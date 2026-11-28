@@ -2689,6 +2689,13 @@ mod tests {
         assert!(matches!(outcome.ending, Ending::Escaped(_)), "{outcome:?}");
         assert_eq!(connection(all[1]).owned.money, START_MONEY + 200_000);
         assert_eq!(police(all[0]), (vec![], 0), "no police once it's over");
+        // Everyone hears of it, in whatever world they are.
+        let heard = |app: &mut App, text: &str| {
+            (connection(app).chat.iter()).any(|line| line.from.is_none() && line.text == text)
+        };
+        let news = format!("Anna got away with {}", crate::trade::euros(200_000));
+        assert!(heard(all[2], &news), "{:?}", connection(all[2]).chat);
+        assert!(heard(all[1], &news));
         // Ben robs his and gives up: nothing.
         act(all[2], Action::Start);
         run(&mut all, 10);
@@ -2697,6 +2704,7 @@ mod tests {
         run(&mut all, 10);
         assert_eq!(round(all[2]), None);
         assert_eq!(connection(all[2]).owned.money, START_MONEY);
+        assert!(heard(all[1], "Ben gave up a heist"));
     }
 
     /// A hot heist (heat 5) gets the police helicopter over the robber once the police

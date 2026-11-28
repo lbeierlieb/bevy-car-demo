@@ -205,6 +205,19 @@ impl Outcome {
             }
         }
     }
+
+    /// The server's line in everyone's chat.
+    pub fn news(&self) -> String {
+        let (name, loot) = (
+            &self.robber,
+            crate::trade::euros(i64::from(self.loot) * 100),
+        );
+        match self.ending {
+            Ending::Escaped(_) => format!("{name} got away with {loot}"),
+            Ending::Busted { gave_up: false, .. } => format!("{name} was busted with {loot}"),
+            Ending::Busted { gave_up: true, .. } => format!("{name} gave up a heist"),
+        }
+    }
 }
 
 impl Wire for Settings {

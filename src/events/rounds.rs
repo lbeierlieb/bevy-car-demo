@@ -18,7 +18,7 @@ use crate::car::{CarSetup, ResetRule, heading};
 use crate::catalogue::Current;
 use crate::heli::{CHASE_HEIGHT, Chase, HeliPose};
 use crate::net::protocol::CarId;
-use crate::net::protocol::{CarState, PlayerId, ToClient};
+use crate::net::protocol::{CarState, PlayerId, SERVER, ToClient};
 use crate::net::server::{Peer, Server};
 use crate::net::shadow::Spot;
 use crate::shops::ShopKind;
@@ -103,6 +103,8 @@ struct Live {
     seen: HashMap<PlayerId, Vec2>,
     /// A heist's escort carrying the robber away, once they got to the escape point.
     escort: Option<Escort>,
+    /// Lines for everyone's chat (in every world): how a heist ended.
+    news: Vec<String>,
 }
 
 /// Where a heist's escort takes the robber's car (map x, z, and the yaw it's set down
@@ -140,6 +142,7 @@ impl Live {
             course: None,
             seen: HashMap::new(),
             escort: None,
+            news: Vec::new(),
         }
     }
 
@@ -774,6 +777,13 @@ pub fn run_rounds(
         }
         i += 1;
     }
+    // How heists ended, in everyone's chat, whatever world they're in (taken before a
+    // round left empty goes).
+    let news: Vec<ToClient> = (rounds.list.iter_mut())
+        .flat_map(|live| live.news.drain(..))
+        .filter(|_| server.chat_on())
+        .map(|text| ToClient::Chat { from: SERVER, text })
+        .collect();
     rounds.list.retain(|live| !live.round.players.is_empty());
     // Each lobby with its best times.
     for live in &mut rounds.list {
@@ -803,6 +813,11 @@ pub fn run_rounds(
         .started
         .retain(|player, _| present.contains_key(player));
     for (entity, mut peer, realm) in &mut peers {
+        if peer.name.is_some() {
+            for line in &news {
+                peer.tell(line);
+            }
+        }
         let wanted = realm_of.get(&peer.id).copied();
         let ours = wanted.is_some() || rounds.in_realms.contains(&peer.id);
         if ours && realm.copied() != wanted {
@@ -1056,6 +1071,9 @@ fn end_heist(live: &mut Live, ending: heist::Ending) {
         ending,
     });
     info!("A heist ended: {}", outcome.text());
+    if let Outcome::Heist(heist) = &outcome {
+        live.news.push(heist.news());
+    }
     live.round.phase = Phase::Lobby {
         last: Some(outcome),
     };
