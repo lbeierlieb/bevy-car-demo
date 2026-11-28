@@ -169,6 +169,8 @@ fn window(
                 leave(&mut connection, &mut state);
             }
         }
+        // (The escort carries us away: the server's notice says so.)
+        Phase::Running { .. } if round.escorted() => {}
         Phase::Running { start, .. } => {
             let elapsed = elapsed(&connection, &state, *start, now).max(0.0) as u32;
             let Settings { loot } = settings;

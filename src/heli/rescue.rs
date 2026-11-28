@@ -31,6 +31,9 @@ const SET_DOWN: f32 = 1.1;
 const PER_METRE: f32 = 0.12;
 const UNHOOK: f32 = 0.8;
 const DEPART: f32 = 8.0;
+/// It turns towards where it's flying in to only from farther away than this (m): an
+/// escort comes down from right above the car.
+const TURN_TOWARDS: f32 = 5.0;
 /// How far ahead of the car it comes from and how high above (m), and how fast it flies at
 /// the start (m/s).
 const COMES_FROM: f32 = 140.0;
@@ -159,6 +162,38 @@ impl Rescue {
             load: None,
             left_at: None,
             leaving: None,
+            escort: false,
+        }
+    }
+
+    /// A heist's escort, hovering at `from` facing `heading`, comes down for `car` and
+    /// carries it to `to` (xz), facing along `yaw`. Nothing if a flight is under way.
+    pub fn escort(
+        &mut self,
+        car: &Car,
+        terrain: &Terrain,
+        (to, yaw): (Vec2, f32),
+        (from, heading): (Vec3, f32),
+    ) {
+        if self.flight.is_none() {
+            let mut flight = Self::flight_for(car, terrain, to, yaw);
+            flight.start = from;
+            flight.heli.position = from;
+            flight.heli.yaw = heading;
+            flight.escort = true;
+            self.flight = Some(flight);
+        }
+    }
+
+    /// Whether the flight under way is a heist's escort.
+    pub fn escorting(&self) -> bool {
+        self.flight.as_ref().is_some_and(|flight| flight.escort)
+    }
+
+    /// Nobody's at the wheel: a rescue lets go of the car (an escort holds on).
+    pub fn driver_away(&mut self) {
+        if !self.escorting() {
+            self.let_go();
         }
     }
 
@@ -220,6 +255,9 @@ struct Flight {
     left_at: Option<Vec3>,
     /// When it flies off (s since the call): set down and unhooked, or let go of.
     leaving: Option<f32>,
+    /// Whether it's a heist's escort: it was waiting over the car, and holds on to it
+    /// whoever's at the wheel.
+    escort: bool,
 }
 
 /// The helicopter as it flies.
@@ -351,8 +389,11 @@ pub fn fly(rescue: &mut Rescue, car: &mut Car, terrain: &Terrain, dt: f32) {
         return;
     };
     flight.t += dt;
-    // Something else moved the car: the helicopter lets go and flies off.
-    let moved = (flight.left_at).is_some_and(|at| car.body.position.distance(at) > LET_GO);
+    // Something else moved the car: the helicopter lets go and flies off. (Beyond the
+    // step the simulation took it on at its speed: carried fast over a long way, that's
+    // more than `LET_GO` a step.)
+    let reach = LET_GO + car.body.velocity.length() * dt;
+    let moved = (flight.left_at).is_some_and(|at| car.body.position.distance(at) > reach);
     if moved && flight.leaving.is_none() {
         flight.leaving = Some(flight.t);
         flight.load = None;
@@ -401,11 +442,14 @@ fn carry(flight: &mut Flight, car: &mut Car, terrain: &Terrain, dt: f32) {
         let hover = load + Vec3::Y * flight.cable - HOOK;
         let u = (t / APPROACH).min(1.0);
         // A cubic from where it came from, coming in fast, to a standstill over the car.
-        let tangent = (hover - flight.start).normalize_or_zero() * COMES_AT * APPROACH;
+        // (An escort was hovering there: it comes down from a standstill.)
+        let comes_at = if flight.escort { 0.0 } else { COMES_AT };
+        let tangent = (hover - flight.start).normalize_or_zero() * comes_at * APPROACH;
         let h1 = 1.0 - 3.0 * u * u + 2.0 * u * u * u;
         let h2 = u * u * u - 2.0 * u * u + u;
         let position = flight.start * h1 + hover * (1.0 - h1) + tangent * h2;
-        let wanted = (u < 0.8).then(|| yaw_of((hover - flight.heli.position).xz()));
+        let towards = (hover - flight.heli.position).xz();
+        let wanted = (u < 0.8 && towards.length() > TURN_TOWARDS).then(|| yaw_of(towards));
         flight.heli.fly_to(position, wanted, dt);
         let lowered = ((t - APPROACH) / lower).clamp(0.0, 1.0);
         flight.heli.cable = (hover + HOOK).distance(load) * smootherstep(lowered);
@@ -525,6 +569,39 @@ mod tests {
             spots.iter().any(|s| s.distance(spots[0]) > 1.0),
             "always the same spot"
         );
+    }
+
+    /// A heist's escort, hovering above, carries a car 5 km in `LONGEST_CARRY` (fast:
+    /// it doesn't let go for that) and sets it down upright where it was to go.
+    #[test]
+    fn an_escort_carries_the_car_a_long_way() {
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        let to = Vec2::new(4000.0, -3000.0);
+        let mut rescue = Rescue::default();
+        let above = car.body.position + Vec3::Y * 50.0;
+        rescue.escort(&car, &terrain, (to, 1.0), (above, 0.0));
+        assert!(rescue.escorting());
+        // Nobody at the wheel doesn't make it let go.
+        rescue.driver_away();
+        assert!(rescue.has_car());
+        let dt = 1.0 / 120.0;
+        let mut t = 0.0;
+        while rescue.has_car() {
+            car.drive(&crate::car::DriverInput::default(), dt);
+            crate::sim::step_car(&mut car, &terrain, dt);
+            fly(&mut rescue, &mut car, &terrain, dt);
+            t += dt;
+            assert!(t < 60.0, "never let go");
+        }
+        assert!(
+            car.body.position.xz().distance(to) < 0.1,
+            "let go at {}",
+            car.body.position
+        );
+        assert!((car.body.rotation * Vec3::Y).y > 0.99, "not upright");
+        // (Coming down, letting the cable down, lifting it 25 m and setting it down too.)
+        assert!(t < LONGEST_CARRY + 20.0, "{t} s");
     }
 
     #[test]

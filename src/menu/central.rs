@@ -340,7 +340,7 @@ fn main(
             Game::Hunt(_) => "Leave the hunt",
             Game::Heist(_) => "Give up the heist",
         };
-        if kit::button(ui, leave).clicked() {
+        if !round.escorted() && kit::button(ui, leave).clicked() {
             crate::events::lobby::leave(connection, state);
             menu.close();
         }

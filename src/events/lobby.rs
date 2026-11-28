@@ -134,6 +134,10 @@ pub(super) fn elapsed(connection: &Connection, state: &EventState, start: f64, n
 
 /// Out of the round we're in (told the server; we don't wait for its answer).
 pub fn leave(connection: &mut Connection, state: &mut EventState) {
+    if connection.round.as_ref().is_some_and(Round::escorted) {
+        // The escort carries us away: we got away, there's no leaving.
+        return;
+    }
     if let Some(round) = connection.round.take() {
         connection.act(Action::Leave);
         state.left = Some(usize::from(round.event));
@@ -302,7 +306,9 @@ pub(super) fn follow(
             }
         }
     }
-    if was_running && !running {
+    // (A heist's escort set us down at the garage park: the server put us there.)
+    let escorted = state.seen.as_ref().is_some_and(Round::escorted);
+    if was_running && !running && !escorted {
         // Back by the marker of the round we were in.
         let back = round.as_ref().or(state.seen.as_ref()).and_then(spot);
         // (Our own car instead of a lent one comes from the server, `YourCar`.)

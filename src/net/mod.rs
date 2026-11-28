@@ -2596,9 +2596,13 @@ mod tests {
 
     /// A player's game with the events' lobby and the bank at the origin.
     fn robber(listener: &LoopbackListener, name: &str, x: f32) -> App {
+        at_the_bank(player(listener, name, x))
+    }
+
+    /// `app` with the events' lobby and the bank at the origin.
+    fn at_the_bank(mut app: App) -> App {
         use crate::car::Held;
         use crate::events::{Events, Placed, lobby::LobbyPlugin};
-        let mut app = player(listener, name, x);
         app.add_plugins(LobbyPlugin)
             .init_resource::<Held>()
             .init_resource::<ButtonInput<KeyCode>>()
@@ -2657,23 +2661,8 @@ mod tests {
         // Heat 1: one of the two nearest escape points.
         let escape = running.escape(&connection(all[1]).events).unwrap();
         assert!([150.0, 300.0].contains(&escape.x), "{escape}");
-        // Driven there (by hand) and stopped on it.
-        let from = car(all[1]).body.position.xz();
-        let way = escape - from;
-        let mut s = 0.0;
-        while s < way.length() {
-            s = (s + 8.0).min(way.length());
-            let p = from + way.normalize() * s;
-            let mut car = car(all[1]);
-            car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
-            car.body.velocity = Vec3::new(way.x, 0.0, way.y).normalize() * 20.0;
-            run(&mut all, 3);
-            assert!(
-                round(all[1]).unwrap().running(),
-                "not there yet at {s:.0} m"
-            );
-        }
-        car(all[1]).body.velocity = Vec3::ZERO;
+        // Driven there and stopped on it: without a garage park, paid at once.
+        drive_to(&mut all, 1, escape);
         run(&mut all, 20);
         let after = round(all[1]).unwrap();
         let Phase::Lobby {
@@ -2694,6 +2683,101 @@ mod tests {
         run(&mut all, 10);
         assert_eq!(round(all[2]), None);
         assert_eq!(connection(all[2]).owned.money, START_MONEY);
+    }
+
+    /// Drives player `i`'s car (by hand) to `to` at 20 m/s, their round running all the
+    /// way, and stops it there.
+    fn drive_to(all: &mut [&mut App], i: usize, to: Vec2) {
+        let from = car(all[i]).body.position.xz();
+        let way = to - from;
+        let mut s = 0.0;
+        while s < way.length() {
+            s = (s + 8.0).min(way.length());
+            let p = from + way.normalize() * s;
+            let mut car = car(all[i]);
+            car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
+            car.body.velocity = Vec3::new(way.x, 0.0, way.y).normalize() * 20.0;
+            run(all, 3);
+            assert!(
+                round(all[i]).unwrap().running(),
+                "not there yet at {s:.0} m"
+            );
+        }
+        car(all[i]).body.velocity = Vec3::ZERO;
+    }
+
+    /// A heist's getaway: the escort waits over the escape point (seen by the robber);
+    /// stopped there, it comes down for the car, and the server has it (no giving up
+    /// then); it carries it to the garage park, sets it down there and the loot is paid;
+    /// the robber is out of the round where the escort put them (not back at the bank),
+    /// told to go into the garage park.
+    #[test]
+    fn a_heist_gets_away_by_helicopter_to_the_garage_park() {
+        use crate::car::Spectating;
+        use crate::events::round::{Action, Game};
+        use crate::trade::START_MONEY;
+        let taken = |server: &mut App, name: &str| {
+            let mut peers = server.world_mut().query::<&super::server::Peer>();
+            (peers.iter(server.world()))
+                .any(|peer| peer.name.as_deref() == Some(name) && peer.shadow.taken())
+        };
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let garage = crate::shops::Shop {
+            kind: crate::shops::ShopKind::Garage,
+            name: "Garages".to_string(),
+            at: Vec2::new(225.0, 60.0),
+            sells: Vec::new(),
+        };
+        let with = server.world_mut().remove_resource::<Server>().unwrap();
+        server.insert_resource(with.with_shops(vec![garage.clone()]));
+        (server.world_mut().resource_mut::<Server>()).set_events(vec![bank_event()]);
+        // (Driving: the server drives her car, and so the escort's flight, from her
+        // inputs.)
+        let mut anna = at_the_bank(driver(&listener, "Anna"));
+        let mut all = [&mut server, &mut anna];
+        run(&mut all, 20);
+        act(all[1], Action::Game(Game::Heist(Default::default())));
+        act(all[1], Action::Start);
+        run(&mut all, 30);
+        let running = round(all[1]).unwrap();
+        let escape = running.escape(&connection(all[1]).events).unwrap();
+        // The escort waits over the escape point.
+        let (pose, _) = connection(all[1]).hunt_heli.expect("no escort");
+        assert!(pose.position.xz().distance(escape) < 20.0, "{pose:?}");
+        assert!(pose.position.y > 30.0);
+        drive_to(&mut all, 1, escape);
+        run(&mut all, 30);
+        let carried = round(all[1]).unwrap();
+        assert!(carried.escorted(), "{:?}", carried.phase);
+        assert!(taken(all[0], "Anna"), "the server hasn't got the car");
+        let notice = all[1].world().resource::<Spectating>().0.clone();
+        assert!(notice.is_some_and(|n| n.contains("Got away")));
+        // No giving up now.
+        act(all[1], Action::Leave);
+        run(&mut all, 5);
+        assert!(round(all[1]).is_some_and(|round| round.escorted()));
+        assert_eq!(connection(all[1]).owned.money, START_MONEY, "paid too soon");
+        // Carried to the garage park (on flat land without roads, its building's point).
+        let mut highest = f32::NEG_INFINITY;
+        for _ in 0..60 * 40 {
+            run(&mut all, 1);
+            let at = on_server(all[0], "Anna").unwrap_or(Vec3::NEG_INFINITY);
+            highest = highest.max(at.y);
+            if round(all[1]).is_none() {
+                break;
+            }
+        }
+        assert_eq!(round(all[1]), None, "never set down");
+        assert!(highest > 5.0, "only lifted to {highest}");
+        run(&mut all, 30);
+        let there = on_server(all[0], "Anna").unwrap();
+        assert!(there.xz().distance(garage.at) < 1.0, "set down at {there}");
+        assert!(car(all[1]).body.position.distance(there) < 0.5);
+        assert_eq!(connection(all[1]).owned.money, START_MONEY + 1_000_000);
+        let (shop, said, _) = connection(all[1]).into_shop.clone().expect("not told");
+        assert_eq!(shop, 0);
+        assert!(said.contains("got away with 10 000"), "{said}");
     }
 
     /// A link that hands over what came in with the datagrams first (states and traffic

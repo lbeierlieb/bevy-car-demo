@@ -292,6 +292,9 @@ pub struct Connection {
     /// The car hunt's helicopter, as the server last told, and when that came (s, on
     /// `Time<Real>`).
     pub hunt_heli: Option<(HeliPose, f64)>,
+    /// The shop the server put our car at, to go into (`ToClient::IntoShop`: its place in
+    /// `shops`, what to say there, and when that came, s on `Time<Real>`), until taken.
+    pub into_shop: Option<(u16, String, f64)>,
     /// The server's clock against ours (every state comes on it).
     clock: ClockOffset,
     /// Our latest step the server's word came for, and when the server drove it (its
@@ -420,6 +423,7 @@ impl Connection {
             round: None,
             busy: HashMap::new(),
             hunt_heli: None,
+            into_shop: None,
             chat: VecDeque::new(),
             clock: ClockOffset::default(),
             timeline: None,
@@ -836,6 +840,7 @@ fn receive(
             }
             ToClient::Stock(stock) => connection.stock = Some(*stock),
             ToClient::Market(market) => connection.market = Some(*market),
+            ToClient::IntoShop { shop, said } => connection.into_shop = Some((shop, said, now)),
             ToClient::Maps { fingerprint, text } => {
                 let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
                 // Kept with the maps baked here, if they're what was asked for.

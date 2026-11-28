@@ -112,11 +112,15 @@ fn shop(
     }
     let cars = connection.as_ref().map_or(0, |c| c.owned.cars.len());
     let parts = connection.as_ref().map_or(0, |c| c.owned.parts.len());
-    let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    let (mut enter, mut go) = (false, None);
+    let placed = at.shop.and_then(|i| shops.list.get(i));
+    let marker = placed.map(|p| p.marker);
+    // The server put us here (a heist's getaway): straight into the hall.
+    let straight_in = placed.is_some_and(|p| p.shop.kind == ShopKind::Garage)
+        && std::mem::take(&mut at.straight_in);
+    let (mut enter, mut go) = (straight_in, None);
     let ctx = contexts.ctx_mut()?;
     shop_window(ctx, &shops, &mut at, ShopKind::Garage, |ui, _| {
-        enter = kit::button(ui, "Into your garage").clicked();
+        enter |= kit::button(ui, "Into your garage").clicked();
         if kit::submenu_with(ui, "Your cars", &format!("{} more", cars)).clicked() {
             go = Some(Screen::Cars);
         }
@@ -513,6 +517,9 @@ fn window(
         .width(420.0)
         .back(Some("Back to the car"))
         .show(ctx, |ui| {
+            if let Some(said) = &at.said {
+                kit::section(ui, said);
+            }
             kit::section(ui, "Cars");
             let driven = kit::button_with(ui, &car_name(catalogue, &car.setup.car), "You drive it");
             if kit::focused(ui, &driven) || driven.hovered() {

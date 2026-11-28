@@ -244,6 +244,11 @@ impl Server {
         self.events = events;
     }
 
+    /// The shops on the map.
+    pub fn shops(&self) -> &[Shop] {
+        &self.shops
+    }
+
     /// The events on the map.
     pub fn events(&self) -> &[Event] {
         &self.events

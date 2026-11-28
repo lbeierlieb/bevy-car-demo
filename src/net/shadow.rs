@@ -75,6 +75,8 @@ const REPORT: f64 = 10.0;
 /// What the player's game shows while the rescue helicopter has their car (the first line
 /// large).
 const RESCUED: &str = "⚠ You are being rescued ⚠\nPlease do not resist!";
+/// The same while a heist's escort carries it away.
+const ESCORTED: &str = "Got away!\nThe helicopter flies you to your garage";
 /// The most checks waiting for the copy to get to their step.
 const MOST_WAITING: usize = 4;
 /// How far a player's placement may be from where the server has the car (m), and how
@@ -425,7 +427,10 @@ impl Shadow {
             time: self.time,
             placed: self.placed,
             moved: self.moved,
-            notice: self.taken.then(|| RESCUED.to_string()),
+            notice: (self.taken).then(|| {
+                let escorted = self.rescue.escorting();
+                (if escorted { ESCORTED } else { RESCUED }).to_string()
+            }),
             state: snapshot::save(car),
         });
     }
@@ -445,6 +450,19 @@ impl Shadow {
             && self.own.is_none()
         {
             self.rescue.call(car, terrain, at, yaw);
+        }
+    }
+
+    /// A heist's escort, hovering at `from` facing `heading` (rad), carries the car to
+    /// `to` (map x, z) facing `yaw`. Whether it does: not without a car, or while a rescue
+    /// is under way or a lent car is driven.
+    pub fn escort(&mut self, terrain: &Terrain, to: (Vec2, f32), from: (Vec3, f32)) -> bool {
+        match &self.car {
+            Some(car) if !self.rescue.busy() && self.own.is_none() => {
+                self.rescue.escort(car, terrain, to, from);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -551,7 +569,7 @@ impl Shadow {
         press_later(&mut input, &std::mem::take(&mut self.late));
         // R calls the rescue (as the rules say); nobody at the wheel lets it go.
         if input.away {
-            self.rescue.let_go();
+            self.rescue.driver_away();
         } else if input.reset && !self.rescue.busy() {
             self.rescue.press(self.rule, car, terrain, step as u64);
         }

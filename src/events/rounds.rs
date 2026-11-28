@@ -12,20 +12,25 @@ use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending, TAG_RANGE};
 use super::race::{self, BEST_KEPT, Best, COUNTDOWN, Course, FINISH_GRACE, MAX_RACERS, Racer};
 use super::round::{Action, Game, Outcome, Phase, Play, Round};
 use super::{Event, EventKind, marker_spot, start_spot};
-use crate::car::{CarSetup, ResetRule};
+use crate::car::{CarSetup, ResetRule, heading};
 use crate::catalogue::Current;
-use crate::heli::{Chase, HeliPose};
+use crate::heli::{CHASE_HEIGHT, Chase, HeliPose};
 use crate::net::protocol::CarId;
 use crate::net::protocol::{CarState, PlayerId, ToClient};
 use crate::net::server::{Peer, Server};
 use crate::net::shadow::Spot;
+use crate::shops::ShopKind;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
 use crate::traffic::network::Network;
 use crate::traffic::{Realm, Traffic};
 
-/// How often the hunt's helicopter is sent to the players in the round (per second).
+/// How often the hunt's helicopter (a heist's escort) is sent to the players in the round
+/// (per second).
 const HELI_RATE: f64 = 15.0;
+/// A robber's car the escort never took (it couldn't: put at the garage park at once
+/// instead) counts as set down this long after they got to the escape point (s).
+const ESCORT_GRACE: f64 = 1.0;
 
 /// A player asks to enter only this near the event's marker (m): stopped on it, as their
 /// game sees it, give or take what their state is behind.
@@ -83,12 +88,29 @@ struct Live {
     host_name: String,
     /// Its players need telling how it stands.
     changed: bool,
-    /// The helicopter over the hunted while a hunt runs, and when it was last sent (s).
+    /// The helicopter over the hunted while a hunt runs (over the escape point while a
+    /// heist does), and when it was last sent (s).
     heli: Option<Chase>,
     heli_sent: f64,
     /// A race's course while it runs, and where each racer's car was last seen (map x, z).
     course: Option<Course>,
     seen: HashMap<PlayerId, Vec2>,
+    /// A heist's escort carrying the robber away, once they got to the escape point.
+    escort: Option<Escort>,
+}
+
+/// Where a heist's escort takes the robber's car (map x, z, and the yaw it's set down
+/// facing), and where it hovers when it comes down for it (and its yaw).
+type EscortCall = ((Vec2, f32), (Vec3, f32));
+
+/// A heist's getaway: the escort carries the car to the garage park.
+struct Escort {
+    /// The garage park (its place in the server's shops).
+    garage: u16,
+    /// When the robber got there (s, the server's clock), and whether the server has had
+    /// the car since.
+    since: f64,
+    taken: bool,
 }
 
 impl Live {
@@ -109,6 +131,7 @@ impl Live {
             heli_sent: f64::NEG_INFINITY,
             course: None,
             seen: HashMap::new(),
+            escort: None,
         }
     }
 
@@ -171,6 +194,15 @@ pub fn run_rounds(
     let mut out = Vec::new();
     // Who's paid what (cents): robbers who got away.
     let mut prizes: HashMap<PlayerId, i64> = HashMap::new();
+    // Robbers the escort comes for now: where to, and where it hovers.
+    let mut escorts: HashMap<PlayerId, EscortCall> = HashMap::new();
+    // Robbers set down at the garage park, to go in there (the shop, what to say).
+    let mut into_shop: HashMap<PlayerId, (u16, String)> = HashMap::new();
+    // Whose car the server has (a rescue or an escort carrying it).
+    let taken: HashSet<PlayerId> = (peers.iter())
+        .filter(|(_, peer, _)| peer.shadow.taken())
+        .map(|(_, peer, _)| peer.id)
+        .collect();
 
     // The ones gone from the server leave their rounds.
     for live in &mut rounds.list {
@@ -234,7 +266,8 @@ pub fn run_rounds(
                 }
             }
             Action::Leave => {
-                if let Some(i) = mine {
+                // (Not while the escort carries a robber away: they got away.)
+                if let Some(i) = mine.filter(|&i| rounds.list[i].escort.is_none()) {
                     leave(&mut rounds.list[i], player, &name, events);
                     out.push(player);
                 }
@@ -329,7 +362,10 @@ pub fn run_rounds(
                         else {
                             continue;
                         };
-                        Play::Heist { escape }
+                        Play::Heist {
+                            escape,
+                            escorted: false,
+                        }
                     }
                     Game::Race(settings) | Game::Trial(settings) => {
                         let Some(route) =
@@ -411,23 +447,71 @@ pub fn run_rounds(
             live.changed = true;
         }
     }
-    // The heists under way: stopped at the escape point, they got away with the loot.
+    // The heists under way: stopped at the escape point, the escort carries the robber
+    // to the garage park, and they got away with the loot once set down there (without a
+    // garage park, at once).
     for live in &mut rounds.list {
         let (Game::Heist(settings), Some(escape)) = (live.round.game, live.round.escape(events))
         else {
             continue;
         };
-        let Phase::Running { start, .. } = live.round.phase else {
+        let Phase::Running { start, play } = &mut live.round.phase else {
             continue;
         };
-        let robber = live.round.host;
+        let (start, robber) = (*start, live.round.host);
+        let loot = i64::from(settings.loot) * 100;
+        if let Some(escort) = &mut live.escort {
+            // (Timed to the escape point, not the garage park.)
+            let ending = heist::Ending::Escaped((escort.since - start) as f32);
+            let carried = taken.contains(&robber);
+            escort.taken |= carried;
+            // Set down (or never taken: put there at once, see below).
+            let down = !carried && (escort.taken || now - escort.since > ESCORT_GRACE);
+            if down {
+                let garage = escort.garage;
+                live.escort = None;
+                prizes.insert(robber, loot);
+                end_heist(live, ending);
+                let said = (live.round.last()).map_or_else(String::new, Outcome::text);
+                into_shop.insert(robber, (garage, said));
+                // Out of the round, where they are (not back to the bank).
+                live.round.players.retain(|&p| p != robber);
+                live.seen.remove(&robber);
+                rounds.started.remove(&robber);
+                out.push(robber);
+            }
+            continue;
+        }
         let Some((_, Some(at), Some(speed))) = present.get(&robber) else {
             continue;
         };
-        if at.xz().distance(escape) < ESCAPE_RANGE && *speed < ESCAPE_SPEED {
-            prizes.insert(robber, i64::from(settings.loot) * 100);
-            end_heist(live, heist::Ending::Escaped((now - start) as f32));
+        if at.xz().distance(escape) >= ESCAPE_RANGE || *speed >= ESCAPE_SPEED {
+            continue;
         }
+        let garage = (server.shops().iter().enumerate())
+            .filter(|(_, shop)| shop.kind == ShopKind::Garage)
+            .min_by(|(_, a), (_, b)| a.at.distance(escape).total_cmp(&b.at.distance(escape)));
+        let Some((garage, shop)) = garage else {
+            prizes.insert(robber, loot);
+            end_heist(live, heist::Ending::Escaped((now - start) as f32));
+            continue;
+        };
+        let from = live.heli.map_or_else(
+            || (*at + Vec3::Y * CHASE_HEIGHT, 0.0),
+            |heli| (heli.position, heli.yaw),
+        );
+        let to = crate::shops::kerb(&terrain, shop.at);
+        escorts.insert(robber, (to, from));
+        live.escort = Some(Escort {
+            garage: garage as u16,
+            since: now,
+            taken: false,
+        });
+        live.heli = None;
+        if let Play::Heist { escorted, .. } = play {
+            *escorted = true;
+        }
+        live.changed = true;
     }
     // The races under way: who went through their next gate, who's through, is it over?
     let mut new_best: Vec<(BestKey, Best)> = Vec::new();
@@ -511,18 +595,29 @@ pub fn run_rounds(
         .collect();
     let mut helis: HashMap<PlayerId, HeliPose> = HashMap::new();
     for live in &mut rounds.list {
-        if !live.round.running() || live.round.hunt().is_none() {
+        // Over the hunted, or a heist's escort waiting over the escape point (until it
+        // comes down for the robber).
+        let target = if !live.round.running() || live.escort.is_some() {
+            None
+        } else if live.round.hunt().is_some() {
+            let Some(state) = hunted_states.get(&live.round.host) else {
+                // (Kept as it was until the hunted's state comes.)
+                continue;
+            };
+            Some((state.position, state.velocity, heading(state.rotation)))
+        } else {
+            (live.round.escape(events)).map(|p| {
+                let ground = terrain.sample(p.x, p.y).0;
+                (Vec3::new(p.x, ground, p.y), Vec3::ZERO, 0.0)
+            })
+        };
+        let Some((position, velocity, yaw)) = target else {
             live.heli = None;
             continue;
-        }
-        let Some(state) = hunted_states.get(&live.round.host) else {
-            continue;
         };
-        let heli = live
-            .heli
-            .get_or_insert_with(|| Chase::new(state.position, crate::car::heading(state.rotation)));
+        let heli = (live.heli).get_or_insert_with(|| Chase::new(position, yaw));
         let ground = terrain.sample(heli.position.x, heli.position.z).0;
-        heli.step(state.position, state.velocity, ground, dt);
+        heli.step(position, velocity, ground, dt);
         if now - live.heli_sent >= 1.0 / HELI_RATE - 0.004 {
             live.heli_sent = now;
             let pose = heli.pose(stamp);
@@ -680,8 +775,27 @@ pub fn run_rounds(
                 }
             }
         }
+        // The escort comes down for the robber (or, should it not, the car is put at the
+        // garage park at once).
+        if let Some(&(to, from)) = escorts.get(&peer.id)
+            && !peer.shadow.escort(&terrain, to, from)
+        {
+            let spot = Spot {
+                at: to.0,
+                yaw: to.1,
+                parked: true,
+                hold: 0.0,
+            };
+            peer.shadow.put(&terrain, spot);
+        }
         if let Some(&cents) = prizes.get(&peer.id) {
             server.reward(&mut peer, cents, &catalogue);
+        }
+        if let Some((shop, said)) = into_shop.get(&peer.id) {
+            peer.tell(&ToClient::IntoShop {
+                shop: *shop,
+                said: said.clone(),
+            });
         }
         if peer.name.is_none() {
             continue;

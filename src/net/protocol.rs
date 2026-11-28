@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 74;
+pub const PROTOCOL: u32 = 75;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -221,6 +221,13 @@ pub enum ToClient {
     },
     /// What the shop that trades we're at has, after we asked (`ToServer::Trade`).
     Stock(Box<Stock>),
+    /// The server put our car at this shop (its place in the list): the game goes in
+    /// (into its scene, if it has one) once it's stopped on the marker, saying `said`
+    /// (a heist's escort set it down at the garage park).
+    IntoShop {
+        shop: u16,
+        said: String,
+    },
     /// The offers at the marketplace, after we asked or changed something there.
     Market(Box<Market>),
 }
@@ -566,6 +573,11 @@ impl Wire for ToClient {
                 24u8.put(out);
                 market.put(out);
             }
+            ToClient::IntoShop { shop, said } => {
+                25u8.put(out);
+                shop.put(out);
+                said.put(out);
+            }
         }
     }
 
@@ -626,6 +638,10 @@ impl Wire for ToClient {
             22 => ToClient::Done { id: r.get()? },
             23 => ToClient::Stock(Box::new(r.get()?)),
             24 => ToClient::Market(Box::new(r.get()?)),
+            25 => ToClient::IntoShop {
+                shop: r.get()?,
+                said: r.get()?,
+            },
             _ => return None,
         })
     }
@@ -1080,9 +1096,17 @@ mod tests {
         round.game = Game::Heist(heist::Settings { loot: 70_000 });
         round.phase = Phase::Running {
             start: 3.0,
-            play: Play::Heist { escape: 2 },
+            play: Play::Heist {
+                escape: 2,
+                escorted: true,
+            },
         };
         let message = ToClient::Round(Some(round.clone()));
+        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        let message = ToClient::IntoShop {
+            shop: 3,
+            said: "Anna got away".into(),
+        };
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
         for ending in [heist::Ending::Escaped(95.5), heist::Ending::Left] {
             round.phase = Phase::Lobby {

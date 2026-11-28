@@ -655,8 +655,13 @@ fn follow_the_hunt(
     mut helis: Query<(Entity, &mut Flown), With<HuntHeli>>,
 ) {
     let now = time.elapsed_secs_f64();
+    // (A heist's escort that came down for the robber is their rescue's from then on.)
+    let escorted = connection
+        .round
+        .as_ref()
+        .is_some_and(|round| round.escorted());
     let current = (connection.hunt_heli)
-        .filter(|&(_, heard)| now - heard < GONE && connection.in_running_round());
+        .filter(|&(_, heard)| now - heard < GONE && connection.in_running_round() && !escorted);
     let Some((pose, heard)) = current else {
         for (entity, _) in &helis {
             commands.entity(entity).despawn();

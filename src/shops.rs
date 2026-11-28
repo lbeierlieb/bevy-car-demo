@@ -14,7 +14,7 @@ use bevy_egui::egui::{self, Align2, Color32, FontId};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car};
+use crate::car::{ActiveCar, Away, Car, Spectating};
 use crate::chassis::CarBuild;
 use crate::input::{Action, Nav, WheelConfig};
 use crate::map::{MapLegend, MapMark, MapMarks, MapView};
@@ -35,6 +35,9 @@ pub const MARKER_RADIUS: f32 = 3.5;
 /// far from the marker's middle (m).
 const STOPPED: f32 = 1.5;
 const LEAVE: f32 = 6.0;
+/// How long a shop the server put our car at waits to be gone into (s): until the car's
+/// stopped on its marker (`ToClient::IntoShop`).
+const INTO_SHOP_WAIT: f64 = 10.0;
 /// Names float above markers nearer than this (m).
 const LABEL_RANGE: f32 = 500.0;
 /// On the map (M), shop names show when zoomed in to fewer metres per screen point than
@@ -291,12 +294,20 @@ pub struct AtShop {
     came_in: [bool; ShopKind::ALL.len()],
     /// The trunk and parts screens open over the shop's window, if any (see `trunk`).
     pub stash: Vec<crate::trunk::Screen>,
+    /// What the server said putting us here (`ToClient::IntoShop`), shown at the top of
+    /// the shop's window until we leave.
+    pub said: Option<String>,
+    /// The server put us here: straight into the shop's scene, if it has one (taken by
+    /// the scene: the garage park's hall).
+    pub straight_in: bool,
 }
 
 impl AtShop {
     fn leave(&mut self) {
         self.shop = None;
         self.stash.clear();
+        self.said = None;
+        self.straight_in = false;
     }
 }
 
@@ -314,6 +325,9 @@ pub fn arrive(
     (mut input, focus, keys): (ResMut<MenuInput>, Res<MenuFocus>, Res<ButtonInput<KeyCode>>),
     away: Res<Away>,
     map: Option<Res<MapView>>,
+    connection: Option<ResMut<Connection>>,
+    spectating: Option<Res<Spectating>>,
+    time: Res<Time<Real>>,
 ) {
     at.offered = None;
     if away.0 && at.shop.is_some() {
@@ -343,6 +357,25 @@ pub fn arrive(
     }
     let stopped = car.body.velocity.length() < STOPPED;
     let on = (shops.list.iter()).position(|placed| placed.marker.distance(p) < MARKER_RADIUS);
+    // The server put us at a shop (a heist's escort set us down at the garage park): in,
+    // once we're ours again and stopped on its marker.
+    if let Some(mut connection) = connection
+        && let Some((shop, said, came)) = connection.into_shop.clone()
+    {
+        let ours = spectating.is_none_or(|s| s.0.is_none());
+        if time.elapsed_secs_f64() - came > INTO_SHOP_WAIT {
+            connection.into_shop = None;
+        } else if ours && stopped && on == Some(usize::from(shop)) && at.shop.is_none() {
+            connection.into_shop = None;
+            at.shop = on;
+            if let Some(placed) = shops.list.get(usize::from(shop)) {
+                at.came_in[placed.shop.kind as usize] = true;
+            }
+            at.said = (!said.is_empty()).then_some(said);
+            at.straight_in = true;
+            car.parking_brake = true;
+        }
+    }
     if at.shop.is_none() && stopped && on.is_some() {
         // Choose goes in, unless a menu or the map has it.
         let free = !focus.active && !map.is_some_and(|map| map.open);
@@ -387,6 +420,9 @@ pub fn shop_window(
         .width(420.0)
         .back(Some("Leave"))
         .show(ctx, |ui| {
+            if let Some(said) = &at.said {
+                kit::section(ui, said);
+            }
             kit::info(ui, "In your wallet", &crate::trade::euros(shops.money));
             contents(ui, came_in);
             ui.add_space(4.0);

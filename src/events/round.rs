@@ -58,8 +58,9 @@ pub enum Play {
     Hunt { slow: Option<f64> },
     /// A race's or time trial's.
     Race(race::Standing),
-    /// A heist's: where it gets away (its place among the event's escape points).
-    Heist { escape: u8 },
+    /// A heist's: where it gets away (its place among the event's escape points), and
+    /// whether the robber got there: the escort helicopter is carrying them away.
+    Heist { escape: u8, escorted: bool },
 }
 
 /// How a round ended, per game.
@@ -125,6 +126,26 @@ impl Round {
         }
     }
 
+    /// Whether it's a heist whose robber the escort is carrying away (it can't be left
+    /// then: they got away).
+    pub fn escorted(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Running {
+                play: Play::Heist { escorted: true, .. },
+                ..
+            }
+        )
+    }
+
+    /// How the last round ended, in a lobby the players came back to.
+    pub fn last(&self) -> Option<&Outcome> {
+        match &self.phase {
+            Phase::Lobby { last } => last.as_ref(),
+            Phase::Running { .. } => None,
+        }
+    }
+
     /// The heist's settings, if it's a heist.
     pub fn heist(&self) -> Option<&heist::Settings> {
         match &self.game {
@@ -137,7 +158,7 @@ impl Round {
     /// list).
     pub fn escape(&self, events: &[super::Event]) -> Option<bevy::math::Vec2> {
         let Phase::Running {
-            play: Play::Heist { escape },
+            play: Play::Heist { escape, .. },
             ..
         } = self.phase
         else {
@@ -273,9 +294,10 @@ impl Wire for Play {
                 1u8.put(out);
                 standing.put(out);
             }
-            Self::Heist { escape } => {
+            Self::Heist { escape, escorted } => {
                 2u8.put(out);
                 escape.put(out);
+                escorted.put(out);
             }
         }
     }
@@ -283,7 +305,10 @@ impl Wire for Play {
         Some(match r.get::<u8>()? {
             0 => Self::Hunt { slow: r.get()? },
             1 => Self::Race(r.get()?),
-            2 => Self::Heist { escape: r.get()? },
+            2 => Self::Heist {
+                escape: r.get()?,
+                escorted: r.get()?,
+            },
             _ => return None,
         })
     }
