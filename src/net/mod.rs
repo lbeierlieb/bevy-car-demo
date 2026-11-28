@@ -2901,6 +2901,15 @@ mod tests {
         assert_eq!(connection(&back).carless, Some(0));
         assert!(!has_car(&mut back));
         assert_eq!(connection(&back).owned.impounded, 1);
+        // No free car with one in the garage.
+        back.world_mut()
+            .resource_mut::<Connection>()
+            .say(&protocol::ToServer::Stash(Stash::FreeCar));
+        run(&mut [&mut server, &mut back], 30);
+        let (why, _) = connection(&back).refused.clone().expect("not refused");
+        assert!(why.contains("in your garage"), "{why}");
+        assert_eq!(connection(&back).carless, Some(0));
+        assert!(!has_car(&mut back));
         // Out in the garage's car, at the garage park.
         back.world_mut()
             .resource_mut::<Connection>()
@@ -2932,9 +2941,30 @@ mod tests {
         assert!(!has_car(all[1]));
         let (_, said, _) = connection(all[1]).into_shop.clone().unwrap();
         assert!(said.contains("gave up"), "{said}");
-        let peer = peer_mut(all[0], "Ben");
-        assert_eq!(peer.owned.impounded.len(), 1);
-        assert!(peer.owned.cars.is_empty());
+        {
+            let peer = peer_mut(all[0], "Ben");
+            assert_eq!(peer.owned.impounded.len(), 1);
+            assert!(peer.owned.cars.is_empty());
+        }
+        // Nothing left: his parents give him the start car, once, at the garage park.
+        let free = protocol::ToServer::Stash(Stash::FreeCar);
+        all[1].world_mut().resource_mut::<Connection>().say(&free);
+        run(&mut all, 120);
+        assert_eq!(connection(all[1]).carless, None);
+        assert!(has_car(all[1]));
+        let start = all[0].world().resource::<crate::catalogue::Current>().start;
+        assert_eq!(car(all[1]).setup.build.chassis, start);
+        assert!(car(all[1]).body.position.xz().distance(garage.at) < 1.0);
+        let there = on_server(all[0], "Ben").expect("no car on the server");
+        assert!(there.xz().distance(garage.at) < 1.0, "{there}");
+        all[1].world_mut().resource_mut::<Connection>().say(&free);
+        run(&mut all, 30);
+        let (why, _) = connection(all[1]).refused.clone().expect("not refused");
+        assert!(why.contains("You have a car"), "{why}");
+        assert!(
+            peer_mut(all[0], "Ben").owned.cars.is_empty(),
+            "a second car"
+        );
         let _ = std::fs::remove_file(file);
     }
 

@@ -138,6 +138,9 @@ pub enum Stash {
     /// At the garage park: drive the garage's car `car` (the one driven parked in the
     /// garage in its place).
     Drive { car: u16 },
+    /// In the garage park's hall without a car, none in the garage either: the parents'
+    /// gift, the server's start car.
+    FreeCar,
 }
 
 impl Wire for Source {
@@ -169,6 +172,7 @@ impl Wire for Stash {
                 shop.put(out);
             }
             Stash::Drive { car } => (4u8, car).put(out),
+            Stash::FreeCar => 5u8.put(out),
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -184,6 +188,7 @@ impl Wire for Stash {
                 shop: r.get()?,
             },
             4 => Stash::Drive { car: r.get()? },
+            5 => Stash::FreeCar,
             _ => return None,
         })
     }
@@ -324,6 +329,7 @@ mod tests {
             },
             Stash::Ship { item: 4, shop: 7 },
             Stash::Drive { car: 1 },
+            Stash::FreeCar,
         ] {
             assert_eq!(decode_with(&encode(&stash), None), Some(stash));
         }

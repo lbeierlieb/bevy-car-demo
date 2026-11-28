@@ -128,12 +128,34 @@ pub(super) fn drive(peer: &mut Peer, spec: CarSpec, baked: &mut BakedMaps) {
     }
 }
 
+/// The parents' gift: the server's start car, factory-built, for a player in the garage
+/// park's hall with no car at all (none driven, none in the garage; impounded ones don't
+/// count), out at the garage park's marker.
+fn free_car(peer: &mut Peer, catalogue: &Shared, baked: &mut BakedMaps) -> Result<(), String> {
+    let Some((_, at, yaw)) = peer.home.filter(|_| peer.carless()) else {
+        return Err("You have a car".into());
+    };
+    if !peer.owned.cars.is_empty() {
+        return Err("You have cars in your garage".into());
+    }
+    let setup = CarSetup::factory_in(catalogue, catalogue.start, 0);
+    peer.shadow.anchor(Spot {
+        at,
+        yaw,
+        parked: true,
+        hold: 0.0,
+    });
+    info!("Player {}: given the start car", peer.id);
+    drive(peer, CarSpec::of(&setup), baked);
+    Ok(())
+}
+
 /// Does what `peer` asked (as far as the rules allow), and tells them what they own now.
 pub fn act(
     peer: &mut Peer,
     stash: Stash,
     shops: &[Shop],
-    catalogue: &Catalogue,
+    catalogue: &Shared,
     baked: &mut BakedMaps,
 ) {
     let why = try_act(peer, stash, shops, catalogue, baked).err();
@@ -147,7 +169,7 @@ fn try_act(
     peer: &mut Peer,
     stash: Stash,
     shops: &[Shop],
-    catalogue: &Catalogue,
+    catalogue: &Shared,
     baked: &mut BakedMaps,
 ) -> Result<(), String> {
     let here = peer.at_shop().and_then(|i| Some((i, shops.get(i)?)));
@@ -169,6 +191,9 @@ fn try_act(
         peer.shadow.set_condition(picked.condition);
         drive(peer, picked.spec, baked);
         return Ok(());
+    }
+    if stash == Stash::FreeCar {
+        return free_car(peer, catalogue, baked);
     }
     let Some(mut spec) = peer.shadow.spec().cloned() else {
         return Err("You have no car yet".into());
@@ -265,6 +290,8 @@ fn try_act(
             let part = owned.parts.remove(usize::from(item));
             owned.held_at_mut(&to.name).push(part);
         }
+        // (Handled above.)
+        Stash::FreeCar => return Err("You have a car".into()),
         Stash::Drive { car } => {
             if !garage(here) {
                 return Err("Cars are switched at the garage park".into());
