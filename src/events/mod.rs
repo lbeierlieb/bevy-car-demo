@@ -6,6 +6,7 @@
 //! checkpoints; the server finds the way along the roads between the checkpoints
 //! (`resolve`) and sends the lines. A bank's escape points are under it.
 
+pub mod bank;
 pub mod getaway;
 pub mod heist;
 pub mod hunt;
@@ -373,6 +374,7 @@ impl Plugin for EventsPlugin {
                 lobby::LobbyPlugin,
                 racing::RacingPlugin,
                 getaway::GetawayPlugin,
+                bank::BankPlugin,
             ))
             .add_systems(Update, place)
             .add_systems(EguiPrimaryContextPass, labels);
