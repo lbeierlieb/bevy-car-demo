@@ -426,24 +426,30 @@ fn actions(
     let can_reset = car.is_some()
         && !driving.away.0
         && (driving.spectating.as_deref()).is_none_or(|s| s.0.is_none());
-    let reset = ui
-        .add_enabled_ui(can_reset, |ui| {
-            kit::button_with(
-                ui,
-                "Reset the car (helicopter)",
-                &bound(config, Action::Reset),
-            )
-        })
-        .inner;
-    if reset.clicked() {
-        driving.presses.press(Action::Reset);
-        menu.close();
+    // Without a car (busted: in the garage park's hall) there's nothing to reset or look
+    // at from the driver's seat.
+    if car.is_some() {
+        let reset = ui
+            .add_enabled_ui(can_reset, |ui| {
+                kit::button_with(
+                    ui,
+                    "Reset the car (helicopter)",
+                    &bound(config, Action::Reset),
+                )
+            })
+            .inner;
+        if reset.clicked() {
+            driving.presses.press(Action::Reset);
+            menu.close();
+        }
     }
     if kit::button_with(ui, "Map", &bound(config, Action::Map)).clicked() {
         driving.presses.press(Action::Map);
         menu.close();
     }
-    if kit::button_with(ui, "Chase or driver's view", &bound(config, Action::View)).clicked() {
+    if car.is_some()
+        && kit::button_with(ui, "Chase or driver's view", &bound(config, Action::View)).clicked()
+    {
         driving.presses.press(Action::View);
         menu.close();
     }
