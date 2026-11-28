@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 86;
+pub const PROTOCOL: u32 = 87;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -110,8 +110,10 @@ pub enum ToServer {
     /// Something asked of the shop that trades we're at (see `trade`): answered with what
     /// it has (`Stock`) and what we own (`Owned`).
     Trade(Trade),
-    /// Still here: sent every second while we have no car (whose states would say so).
+    /// Still here: sent every second.
     Here,
+    /// A tune of ours saved or deleted (answered with `Tunes`).
+    Tune(crate::tunes::TuneAct),
 }
 
 /// Server to client.
@@ -223,6 +225,8 @@ pub enum ToClient {
     },
     /// The offers at the marketplace, after we asked or changed something there.
     Market(Box<Market>),
+    /// Our saved tunes, all of them (on joining, and after each change).
+    Tunes(Vec<crate::tunes::Tune>),
 }
 
 /// A player's car's whole state as the server drives it: after their step `step`, which
@@ -394,6 +398,10 @@ impl Wire for ToServer {
                 trade.put(out);
             }
             ToServer::Here => 15u8.put(out),
+            ToServer::Tune(act) => {
+                16u8.put(out);
+                act.put(out);
+            }
         }
     }
 
@@ -431,6 +439,7 @@ impl Wire for ToServer {
             12 => ToServer::Rescue { to: r.get()? },
             14 => ToServer::Trade(r.get()?),
             15 => ToServer::Here,
+            16 => ToServer::Tune(r.get()?),
             _ => return None,
         })
     }
@@ -571,6 +580,10 @@ impl Wire for ToClient {
                 garage.put(out);
                 said.put(out);
             }
+            ToClient::Tunes(tunes) => {
+                28u8.put(out);
+                tunes.put(out);
+            }
         }
     }
 
@@ -639,6 +652,7 @@ impl Wire for ToClient {
                 said: r.get()?,
             },
             27 => ToClient::PoliceHeli(r.get()?),
+            28 => ToClient::Tunes(r.get()?),
             _ => return None,
         })
     }

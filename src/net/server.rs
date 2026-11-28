@@ -354,6 +354,8 @@ pub struct Peer {
     /// database's word on it from before a change is stale).
     pub money: i64,
     money_changes: u32,
+    /// Their saved tunes, by name.
+    tunes: std::collections::BTreeMap<String, String>,
     /// How many things they asked of the marketplace the database hasn't answered yet
     /// (what it did is in the database, not here, until it has), and what they offered
     /// meanwhile (in case it's refused).
@@ -466,6 +468,7 @@ fn accept(
             owned_saved: 0,
             money: 0,
             money_changes: 0,
+            tunes: Default::default(),
             market_waiting: 0,
             offering: VecDeque::new(),
         });
@@ -612,6 +615,7 @@ fn receive(
                                 account: None,
                                 belongings: Default::default(),
                                 money: crate::trade::START_MONEY,
+                                tunes: Vec::new(),
                             };
                             names.insert(admitted.name.to_lowercase());
                             let (network, catalogue) = (network.as_deref(), &catalogue);
@@ -703,6 +707,10 @@ fn receive(
                     }
                 }
                 ToServer::Here => {}
+                ToServer::Tune(act) => {
+                    let accounts = server.accounts.as_ref();
+                    tune(&mut peer, act, accounts);
+                }
                 // (A car they no longer have: on its way still when it was impounded.)
                 ToServer::Inputs { .. } | ToServer::Fill { .. } | ToServer::Put { .. }
                     if peer.carless() => {}
@@ -870,6 +878,7 @@ fn admit(
         account,
         belongings,
         money,
+        tunes,
     } = admitted;
     info!("{name} joined (player {})", peer.id);
     let id = peer.id;
@@ -896,6 +905,8 @@ fn admit(
     peer.owned = owned;
     peer.owned_saved = peer.owned.revision;
     peer.money = money;
+    peer.tunes = tunes.into_iter().collect();
+    tell_tunes(peer);
     // Without a car driven, but cars of their own (in the garage, impounded): busted
     // and gone since, they're back in the garage park's hall without one. A new player
     // (nothing at all) gets the start car.
@@ -1110,6 +1121,45 @@ fn haunt(
 
 /// How often each player is told how early their inputs come (s).
 const PACE_EVERY: f64 = 0.25;
+
+/// Saves or deletes a player's tune (with their account, in the database too), and tells
+/// them their tunes.
+fn tune(peer: &mut Peer, act: crate::tunes::TuneAct, accounts: Option<&Accounts>) {
+    use crate::tunes::{MOST_TUNES, TuneAct, clean_name};
+    let (name, text) = match act {
+        TuneAct::Save(tune) => (tune.name, Some(tune.text)),
+        TuneAct::Delete { name } => (name, None),
+    };
+    let Some(name) = clean_name(&name) else {
+        return;
+    };
+    match &text {
+        Some(_) if !peer.tunes.contains_key(&name) && peer.tunes.len() >= MOST_TUNES => {}
+        Some(text) => {
+            peer.tunes.insert(name.clone(), text.clone());
+        }
+        None => {
+            peer.tunes.remove(&name);
+        }
+    }
+    if let (Some(accounts), Some(account)) = (accounts, peer.account)
+        && text.as_ref().is_none_or(|_| peer.tunes.contains_key(&name))
+    {
+        accounts.tune(account, name, text);
+    }
+    tell_tunes(peer);
+}
+
+/// Tells a player their tunes.
+fn tell_tunes(peer: &mut Peer) {
+    let tunes = (peer.tunes.iter())
+        .map(|(name, text)| crate::tunes::Tune {
+            name: name.clone(),
+            text: text.clone(),
+        })
+        .collect();
+    peer.tell(&ToClient::Tunes(tunes));
+}
 
 /// Players' cars that touched on the server since the events last looked (pairs of
 /// players, each once): what a car hunt's tag is.

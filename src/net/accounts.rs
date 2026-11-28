@@ -83,6 +83,8 @@ pub struct Admitted {
     pub belongings: Belongings,
     /// What's in their wallet (cents).
     pub money: i64,
+    /// Their tunes: (name, text).
+    pub tunes: Vec<(String, String)>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -161,12 +163,14 @@ mod native {
                             account: Some(account.id),
                             belongings: account.belongings,
                             money: account.money,
+                            tunes: account.tunes,
                         },
                         Login::Guest(name) => Admitted {
                             name,
                             account: None,
                             belongings: Belongings::default(),
                             money: crate::trade::START_MONEY,
+                            tunes: Vec::new(),
                         },
                     });
                     (peer, admitted)
@@ -258,6 +262,11 @@ mod native {
             self.db.save(account, car);
         }
 
+        /// Saves `account`'s tune `name` as `text`, or deletes it (none).
+        pub fn tune(&self, account: AccountId, name: String, text: Option<String>) {
+            self.db.tune(account, name, text);
+        }
+
         /// Saves everything `account` owns.
         pub fn save_all(&self, account: AccountId, belongings: Belongings) {
             self.db.save_all(account, belongings);
@@ -292,6 +301,7 @@ impl Accounts {
     }
     pub fn save(&self, _: AccountId, _: String) {}
     pub fn save_all(&self, _: AccountId, _: Belongings) {}
+    pub fn tune(&self, _: AccountId, _: String, _: Option<String>) {}
     pub fn refresh(&self, _: Vec<AccountId>) {}
     pub fn release(&self, _: AccountId) {}
     pub fn balances(&mut self) -> Vec<Vec<(AccountId, i64)>> {

@@ -771,6 +771,7 @@ fn results(
     active: Res<ActiveCar>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
+    mut connection: Option<ResMut<crate::net::Connection>>,
 ) -> Result {
     let mut again = false;
     let (mut hold, mut stop) = (false, false);
@@ -848,7 +849,7 @@ fn results(
                 }
                 Tab::Ecu => {
                     if let Some(car) = &mut view.car {
-                        ecu_ui::tuning(ui, &mut view.ecu, car);
+                        ecu_ui::tuning(ui, &mut view.ecu, car, connection.as_deref_mut());
                     }
                 }
                 Tab::Cams => cams(ui, view),

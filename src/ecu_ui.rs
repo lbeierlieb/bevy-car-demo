@@ -21,8 +21,6 @@ const LAMBDA_OFF: f32 = 0.03;
 /// What the tuning shows and holds between frames.
 #[derive(Default)]
 pub struct EcuPanel {
-    /// Whether the saved tunes were listed (when it's first shown).
-    listed: bool,
     map: MapKind,
     /// Editing the second cam profile's fuel, λ and spark maps.
     high_cam: bool,
@@ -35,10 +33,9 @@ pub struct EcuPanel {
     anchor: Option<(usize, usize)>,
     /// Value for "Set", as shown.
     value: f32,
-    /// Name to save the tune under, the saved tunes, the one picked from them, whether
-    /// "Delete" was clicked once already, and what the last save or load did.
+    /// Name to save the tune under, the saved tune picked, whether "Delete" was clicked
+    /// once already, and what the last save or load did.
     name: String,
-    saved: Vec<String>,
     chosen: Option<String>,
     deleting: bool,
     status: String,
@@ -130,11 +127,13 @@ impl MapKind {
 /// The ECU tuning in the dyno's room, on the car on the rollers: what the engine does
 /// right now against what the ECU aims for, the maps as grids to edit with the operating
 /// point on them, the rev limiter and idle settings, and saving and loading tunes.
-pub fn tuning(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
-    if !panel.listed {
-        panel.saved = tunes::list();
-        panel.listed = true;
-    }
+/// The saved tunes are the player's on the server (`connection`).
+pub fn tuning(
+    ui: &mut egui::Ui,
+    panel: &mut EcuPanel,
+    car: &mut Car,
+    connection: Option<&mut crate::net::Connection>,
+) {
     readings(ui, car);
     let ecu = car.setup.engine.parts.ecu_def();
     if ecu.model.locked {
@@ -151,7 +150,9 @@ pub fn tuning(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
     }
     map_editor(ui, panel, car);
     settings(ui, car);
-    saved_tunes(ui, panel, car);
+    if let Some(connection) = connection {
+        saved_tunes(ui, panel, car, connection);
+    }
 }
 
 /// How wide `tuning` is (points).
@@ -289,10 +290,22 @@ fn settings(ui: &mut egui::Ui, car: &mut Car) {
     }
 }
 
-/// Saving the tune under a name, and loading or deleting saved ones.
-fn saved_tunes(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
+/// Saving the tune under a name, and loading or deleting saved ones (kept by the server).
+fn saved_tunes(
+    ui: &mut egui::Ui,
+    panel: &mut EcuPanel,
+    car: &mut Car,
+    connection: &mut crate::net::Connection,
+) {
+    use crate::net::protocol::ToServer;
+    use crate::tunes::{Tune, TuneAct};
     let ecu_name = &car.setup.engine.parts.ecu_def().name.clone();
     let build = &mut car.setup.engine.build;
+    let saved: Vec<String> = connection
+        .tunes
+        .iter()
+        .map(|tune| tune.name.clone())
+        .collect();
     kit::section(ui, "Tunes");
     kit::text_field(ui, &mut panel.name, "Name to save the tune under", 1);
     if kit::button(ui, "Save the tune").clicked() {
@@ -300,55 +313,57 @@ fn saved_tunes(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
         let name = if panel.name.trim().is_empty() {
             (1..)
                 .map(|n| format!("Tune {n}"))
-                .find(|name| !panel.saved.contains(name))
+                .find(|name| !saved.contains(name))
                 .expect("a free number")
         } else {
             panel.name.clone()
         };
         panel.status = match tunes::clean_name(&name) {
-            None => "That name won't do as a file name.".to_string(),
+            None => "That name won't do.".to_string(),
+            Some(_) if !saved.contains(&name) && saved.len() >= tunes::MOST_TUNES => {
+                format!("{} tunes at most: delete one first.", tunes::MOST_TUNES)
+            }
             Some(name) => {
-                match tunes::save(&name, &build.ecu.to_text(&build.hardware.name, ecu_name)) {
-                    Ok(()) => {
-                        panel.saved = tunes::list();
-                        panel.chosen = Some(name.clone());
-                        panel.name = name.clone();
-                        format!("Saved \"{name}\".")
-                    }
-                    Err(err) => format!("Couldn't save: {err}"),
-                }
+                let text = build.ecu.to_text(&build.hardware.name, ecu_name);
+                connection.say(&ToServer::Tune(TuneAct::Save(Tune {
+                    name: name.clone(),
+                    text,
+                })));
+                panel.chosen = Some(name.clone());
+                panel.name = name.clone();
+                format!("Saved \"{name}\".")
             }
         };
     }
-    if !panel.saved.is_empty() {
+    if !saved.is_empty() {
         let mut index = (panel.chosen.as_ref())
-            .and_then(|chosen| panel.saved.iter().position(|name| name == chosen))
+            .and_then(|chosen| saved.iter().position(|name| name == chosen))
             .unwrap_or(0);
-        kit::choice(ui, "Saved tune", &mut index, &panel.saved);
-        panel.chosen = panel.saved.get(index).cloned();
+        kit::choice(ui, "Saved tune", &mut index, &saved);
+        panel.chosen = saved.get(index).cloned();
     }
-    if let Some(chosen) = panel.chosen.clone() {
+    let chosen = (panel.chosen.clone()).filter(|chosen| saved.contains(chosen));
+    if let Some(chosen) = chosen {
         if kit::button(ui, &format!("Load \"{chosen}\"")).clicked() {
             panel.deleting = false;
-            panel.status = match tunes::load(&chosen) {
-                None => format!("Couldn't read \"{chosen}\"."),
-                Some(text) => {
-                    // Over this engine's factory tune: anything the file lacks comes from it.
-                    let model = build.ecu.model;
-                    let mut ecu = Ecu::calibrated(&build.hardware, &build.maps, 95.0, model);
-                    let origin = ecu.read_text(&text);
-                    build.ecu = ecu;
-                    panel.name = chosen.clone();
-                    let mut status = format!("Loaded \"{chosen}\".");
-                    if let Some(engine) = origin.engine.filter(|e| *e != build.hardware.name) {
-                        status += &format!(" Made for the {engine}: watch λ and knock.");
-                    }
-                    if let Some(made) = origin.ecu.filter(|made| made != ecu_name) {
-                        status += &format!(" Made on the {made}: this one takes what it can use.");
-                    }
-                    status
-                }
-            };
+            let text = (connection.tunes.iter())
+                .find(|tune| tune.name == chosen)
+                .map(|tune| tune.text.clone())
+                .unwrap_or_default();
+            // Over this engine's factory tune: anything the text lacks comes from it.
+            let model = build.ecu.model;
+            let mut ecu = Ecu::calibrated(&build.hardware, &build.maps, 95.0, model);
+            let origin = ecu.read_text(&text);
+            build.ecu = ecu;
+            panel.name = chosen.clone();
+            let mut status = format!("Loaded \"{chosen}\".");
+            if let Some(engine) = origin.engine.filter(|e| *e != build.hardware.name) {
+                status += &format!(" Made for the {engine}: watch λ and knock.");
+            }
+            if let Some(made) = origin.ecu.filter(|made| made != ecu_name) {
+                status += &format!(" Made on the {made}: this one takes what it can use.");
+            }
+            panel.status = status;
         }
         let delete = if panel.deleting {
             format!("Really delete \"{chosen}\"?")
@@ -357,8 +372,9 @@ fn saved_tunes(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
         };
         if kit::button(ui, &delete).clicked() {
             if panel.deleting {
-                tunes::delete(&chosen);
-                panel.saved = tunes::list();
+                connection.say(&ToServer::Tune(TuneAct::Delete {
+                    name: chosen.clone(),
+                }));
                 panel.chosen = None;
                 panel.status = format!("Deleted \"{chosen}\".");
             }

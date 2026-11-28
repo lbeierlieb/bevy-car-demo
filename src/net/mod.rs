@@ -1204,6 +1204,15 @@ mod tests {
             car.drivetrain.engine.damage.head_gasket = 0.25
         });
         run(&mut [&mut server, &mut anna], 30);
+        // A tune saved.
+        let tune = crate::tunes::Tune {
+            name: "Track".into(),
+            text: "# car-sim ECU tune\nrev_limit 7100\n".into(),
+        };
+        let act = protocol::ToServer::Tune(crate::tunes::TuneAct::Save(tune.clone()));
+        anna.world_mut().resource_mut::<Connection>().say(&act);
+        run(&mut [&mut server, &mut anna], 10);
+        assert_eq!(connection(&anna).tunes, std::slice::from_ref(&tune));
         // Twice at once is once too many.
         let mut again = account_driver(&listener, "Anna", "secret");
         assert!(matches!(
@@ -1222,6 +1231,7 @@ mod tests {
         let car = car(&mut back);
         assert_eq!(car.setup.build.paint, build.paint, "the paint");
         assert_eq!(car.drivetrain.engine.damage.head_gasket, 0.25, "the wear");
+        assert_eq!(connection(&back).tunes, [tune], "the tune");
         let _ = std::fs::remove_file(file);
     }
 
