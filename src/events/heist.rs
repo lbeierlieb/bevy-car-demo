@@ -1,5 +1,5 @@
 //! The heist's rules, the robber's settings and how a round of it ended (the round itself
-//! is `round`'s; the plan is `docs/heist.md`).
+//! is `round`'s; see "Heists" in `src/events/CLAUDE.md`).
 //!
 //! Stopping on a bank's marker opens a private round of one: the robber picks how much to
 //! take (`LOOT`), which sets the heat (`heat`). Running, it's in a realm of its own: the

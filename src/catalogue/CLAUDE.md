@@ -46,13 +46,17 @@ As built:
   `CarSetup::to_look_at` (blank maps and ECU, `EngineMaps::blank`, `Ecu::blank`) is for
   cars only looked at: the showroom's and traffic's looks.
 - Shops' changes are requests (`fitting::Work`, see "Owning cars and parts", milestone 6).
-- Not done: the dyno's cam changes bake without asking the server for maps; the server
-  only gives the stock engines' maps (not ones it baked); the race editor uses the
-  built-in catalogue (biggest car box); a catalogue file.
+- The server gives a car only once it has its engine's maps (stock, or baked on the
+  server: `BakedMaps`, answered to `ToServer::Maps` too); the game bakes none for the car
+  it's given. The dyno's runs bake for the car on its rollers (a local copy) and keep the
+  maps in the cache; the cams and tune go to the server as works when it's driven out.
+- Not done: the race editor uses the built-in catalogue (biggest car box); a catalogue
+  file.
 
 ## Owning cars and parts (planned with the user, 2026-11-26; milestones 1–9 built)
 
-The whole plan, with milestones: `docs/cars-and-parts.md` (keep it up to date).
+The plan was `docs/cars-and-parts.md` (deleted once built; in git history, with the
+decisions made while building milestones 7–9 for the user to look over).
 
 **Built so far** (2026-11-26, milestone 7 on 2026-11-27): milestone 1, parts as data (`src/items.rs`, the hatch's
 definitions in `catalogue/items.rs`). `PartDef` (string `id`, `Kind` of slot it goes in,
@@ -86,7 +90,7 @@ so the server's start car, the showroom's "Drive it" and lent cars are trims);
 forest now, `OFFLINE=1 CARCAM="-6,1.3,0"` shows the car side on in the village
 (`TRIM="chassis,option"` any stock car: `TRIM=1,0` the Merrow).
 
-**The Merrow** (2026-11-27, `docs/pushrod-v10.md` milestone C; the second chassis, at
+**The Merrow** (2026-11-27; the second chassis, at
 place 1): an early-90s open V10 roadster (made up), the R80 at 0.42 m behind the front
 axle, rear-wheel drive, limited slip, 1460 kg full (49.8 % front), 2.44 m wheelbase,
 4.45 × 1.92 m, 275/40 R17 front and 335/35 R17 rear on 9.5"/11.5" alloys, its own vented
@@ -157,15 +161,18 @@ picked up by `answers`, `flush` waits). `net/accounts.rs`: `Accounts` (the serve
 `password` (protocol 33; read as empty when missing, so an old game is told the version),
 a player with accounts waits (`Peer::logging_in`) until the database answers, then
 `admit` (the old join code): the saved car (`saved::read`; unreadable: the start car,
-logged) with its `Condition` given to the shadow's car when it first has a state (a move,
+logged) with its `Condition` given to the server's car when it starts (a move,
 `Yours::moved`, so the game takes it up), else the start car. An account plays once per
 server, a name once (case-insensitive). Saved (`saved::write` of `Shadow::kept`: the own
 car while one is lent) every `SAVE_EVERY` 60 s (`keep`), when the player leaves (then
 released), and by `Server::save_everyone` when the game's own server stops (`LocalLink`'s
 drop waits up to 4 s). `saved.rs`: `part` lines (tab-separated depth, slot name, def id,
-paint name, variant (rims/tires by label), `knob=value`s), a definition gone drops its
-item, then `fuel`, `tread`, `engine`, `cylinder` lines, then `tune` and the whole ECU
-(`Ecu::to_text_whole`), read into `Ecu::blank`, checked by a wire round trip. The server
+paint name, variant (rims/tires by label), `knob=value`s, `wear=…`), a definition gone
+drops its item, a slot renamed takes the part into a free one of its kind, a required
+slot new gets its first part, `RENAMED` maps renamed ids; then `fuel`, the loose parts
+(`cargo`), `tune` and the whole ECU (`Ecu::to_text_whole`), read into `Ecu::blank`,
+checked by a wire round trip. `version 1` since 2026-11-28 (no cars were saved anywhere:
+the converters for the formats before went); a change that needs converting bumps it. The server
 binary: `--database URL`, `--database-file F`, `--guests on|off` (off; needs a database),
 `server --database URL user add|password|remove NAME | list` (password from the terminal
 via rpassword, else a stdin line). Playing alone: `Accounts::alone`, SQLite at
@@ -269,8 +276,8 @@ rib, trailing zeros left out, at most `MOST_WEAR` 12 (8 before protocol 50); on 
 `Condition::put_on` puts a car's live `Damage` and treads on its parts, `of_parts` reads
 them back; the server does that around every shop's work (`stash::try_work`), so a new
 part is new, one taken off keeps its wear, one brought brings it (`Fresh`/`renew` gone),
-and parked cars' trees carry it. Saved cars: format 3, a `wear=a,b,…` field after the
-knobs (older files' `tread`/`engine`/`cylinder` lines go onto the parts). The "Internals"
+and parked cars' trees carry it. Saved cars: a `wear=a,b,…` field after the knobs. The
+"Internals"
 slot (forged rods/pistons) carries no wear. **Bores**: `items::OVERSIZES` (0, +0.25,
 +0.5, +0.75, +1.0 mm), `PartDef::bores` (long blocks and the Pistons slot's parts: their
 `variant` is the oversize step), `Parts::bore` (resolved from the block's variant; adds to
@@ -443,7 +450,7 @@ for the three, shipping straight to the marketplace from a shop, money earned ot
 prices at the other shops (so new free parts sold to a used parts shop, or a free new car
 traded in at a used car dealer, make money).
 
-**Impound lot** (heists, milestone 7, 2026-11-28; `docs/heist.md`): shop kind `impound`
+**Impound lot** (heists, milestone 7, 2026-11-28): shop kind `impound`
 ("Verwahrplatz Reckendorf" (−1235, −1000)), window-only like the dealers
 (`dealers::impound`, `Screen::Impounded`). `Trade::Look` there answers `Stock::impounded`
 (`trade::Impounded`: the car as worn as it is, its trunk, the fine); the fine is
@@ -522,7 +529,7 @@ The game is about tuning every aspect of a car. Agreed so far (the user's answer
 - **One car for now**: the hot hatch with 1.6 and 1.8 engine options (1.6, 2.0 and 1.6R since 2026-11-27), made to look like
   an early-90s hatchback (the user: like an EG Civic; no real names or badges); the other
   twelve chassis go (others come later). The second, since 2026-11-27: the Merrow, an
-  early-90s V10 roadster (`docs/pushrod-v10.md`).
+  early-90s V10 roadster (see "The Merrow").
 - Engines come out whole (bolt-ons on); the ECU, exhaust after the manifold and cooling
   stay with the car. Rims and tires are items of their own too (loose in trunks and
   garages), put together only at the tire shop. Springs, dampers, brakes, wheels per
@@ -531,8 +538,8 @@ The game is about tuning every aspect of a car. Agreed so far (the user's answer
 
 ## Exhaust manifolds (planned with the user, 2026-11-27; built the same day)
 
-The plan, with milestones: `docs/exhaust-manifolds.md` (keep it up to date; its last
-section lists what was decided while building). **The manifold decides the layout,
+The plan was `docs/exhaust-manifolds.md` (in git history, with what was decided while
+building). **The manifold decides the layout,
 turbos sit in its mounts.** Milestone 1 (data, no physics change): `Family::manifolds`
 (`ManifoldDef`: id, name, `hardware::Manifold` (primary length, `Collector`, branches),
 `mounts`), `Parts::manifold`/`Preset::manifold` (its place in the family's; sets
@@ -545,8 +552,7 @@ with a supercharger), used by `Item::fine`, `resolve` and `Bench::finish`;
 `fitting::mounts`, `engine_on`, `made_for_engine` for the workshop window ("Fit one on
 every mount"). B series: `b.manifold.stock`, `b.headers.short`, `b.headers.long-tube`,
 `b.manifold.turbo` (1 mount); R80: `r.manifolds.stock`, `r.headers.long-tube`,
-`r.manifolds.turbo` (2), `r.manifold.turbo-crossover` (1). Saved cars format 4 (old ids
-converted, `saved::mount_old_turbo`). Protocol 53. Every factory engine and old part
+`r.manifolds.turbo` (2), `r.manifold.turbo-crossover` (1). Protocol 53. Every factory engine and old part
 combination comes out the same hardware (no re-bake). Milestone 2 (physics, protocol 54):
 `EngineHardware::turbos` alike (`turbo_count`), each turbine and wastegate passing its
 share (`exhaust_pressure`), compressors and diverters × turbos into the ducts
@@ -592,7 +598,7 @@ cast 4-2-1 between; on the 8-valve B16/B20 any header gains under 1 % (little ov
 scavenge, power peaking low). `factory_engines_on_their_manifolds` (ignored) prints every
 factory engine on each of its family's manifolds.
 
-## Cylinder heads (asked for by the user, 2026-11-27: the Vireo lineup, see `docs/vireo-lineup.md`)
+## Cylinder heads (asked for by the user, 2026-11-27, for the Vireo's lineup)
 
 A head is an item of its own (`Kind::Head`, `Does::Head { family, head }`), in the long
 block's "Cylinder head" slot: `Family::heads` (`HeadDef`: id, name, the bore it's made for,
@@ -605,11 +611,9 @@ diameters rescaled), so a 1.6 head on a 2.0 block has small valves for its bore.
 `HEAD_SLOTS` (Porting, the old "Cylinder head" slot, ids `porting.*`; Camshafts, Valve springs,
 Cam phasers), wears the valves, and provides overhead cams (not the long block any more). Any
 head of a family fits any of its blocks (`engines` = the family). Engine shop work, like the
-long block's insides (`fitting::in_long_block`). Saved cars before version 5 (the parts in the
-block, `cylinder-head.*`) are read into the version's factory head (`saved::into_old_head`, the
-valves' wear with it). Protocol 60.
+long block's insides (`fitting::in_long_block`). Protocol 60.
 
-## ECUs (asked for by the user, 2026-11-27, see `docs/vireo-lineup.md`)
+## ECUs (asked for by the user, 2026-11-27)
 
 `Catalogue::ecus` (`EcuDef`: id, name, `EcuModel` (most cylinders, switching, phasers,
 wideband, locked), `factory` code, `tune`); `Does::Ecu(place)`, `Parts::ecu` (a place;
@@ -620,11 +624,9 @@ bake), `ecu.programmable-4` (cam switching, phasers, wideband) and `ecu.programm
 control). A locked ECU runs its tune on whatever engine (`EngineBuild::of_parts`,
 `Bench::finish`, `saved::read`; `CarSpec` reading checks it); the dyno shows its readings
 but no editor; `Work::Tune` on it is refused. Fitting refuses an ECU firing fewer cylinders than
-the engine has. `Parts::is_factory` ignores the ECU. Saved `ecu.stock`/`ecu.programmable`
-(before version 5) are the car's engine's stock ECU / the smallest programmable one for its
-cylinders (`saved::old_ecu`). Tunes say `ecu <name>`. Protocol 62.
+the engine has. `Parts::is_factory` ignores the ECU. Tunes say `ecu <name>`. Protocol 62.
 
-## The Vireo's lineup (2026-11-27, `docs/vireo-lineup.md` step 4)
+## The Vireo's lineup (2026-11-27)
 
 B16 (1.6, SOHC, 8 valves: `Head::SINGLE_CAM`, port flow 0.93 (0.95 until the manifolds'
 make counted, 2026-11-28), 153 N·m, 66 kW, 6300 rpm), B20 (2.0, SOHC, 188 N·m, 79 kW, 6000
@@ -646,15 +648,13 @@ torque is near the stock 5-speed's 200 N·m. Saved `b18`, `b18.head`, `ecu.b18` 
 (`twin_cam_turbo`): the 8-valve head doesn't breathe enough to. Protocol 63.
 
 The engine slot "Lambda sensor" (place 20, on the engine: `ENGINE_SLOTS`; `lambda-sensor.narrowband`
-stock, `lambda-sensor.wideband` at the tuning shops, `Effect::Wideband`): saved cars from before
-get the narrowband one (`saved::fill_new_slots` fills any required engine part slot left empty
-with its first part). Protocol 64.
+stock, `lambda-sensor.wideband` at the tuning shops, `Effect::Wideband`). Protocol 64.
 
 Looks: `mechanicals` draws an inline engine's cam cover by its head (one narrow hump over a
 single cam, a wide cover with a ridge over each of two). Shots of the bay: `OFFLINE=1 TRIM="0,2"
 UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"` (`TRIM` 0,0 the B16, 0,1 the B20, 0,2 the B16R).
 
-## The K family (2026-11-28, `docs/k-lineup.md` step 1)
+## The K family (2026-11-28)
 
 The second four (`K-series four`, 115 kg, the third family): K20 (86 × 86, 9.8:1, fixed
 236°/112° cams, 211 N·m, 119 kW at 6500, 6900 rpm), K20R (11.5:1, `Head::K_R`, cams
@@ -673,7 +673,7 @@ programmable ECU. The trims of step 3 (below) make `engine.k20`, `engine.k20r`,
 `engine.k24`. Sold: long blocks and heads at engine shops, stock ECUs and the
 cast manifolds at car workshops, `k.*` at tuning shops.
 
-## The K cars (2026-11-28, `docs/k-lineup.md` step 3)
+## The K cars (2026-11-28)
 
 Three chassis at places 2–4, all front-drive with transverse bays sized for a K, its
 gearbox and the K20R's 960 mm long tubes (bay 0.85–0.9 m long, header room 1.2: no factory
@@ -714,7 +714,7 @@ parts and the K engines, tuning shops their tuning parts. Traffic weights Vireo 
 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the Bothy) `CARCAM="-6.5,1.3,0"`; the lineup's forest
 straight hides them. Protocol 69 (rear doors on the wire).
 
-## Drivetrains made of parts (2026-11-28, `docs/k-lineup.md` step 4)
+## Drivetrains made of parts (2026-11-28)
 
 `Chassis::drive`, `Chassis::limited_slip` and `CarBuild::limited_slip` are gone; the drive
 is worked out from the tree (`items::driveline`; see "Cars" in `src/physics/CLAUDE.md`).
@@ -740,16 +740,14 @@ mass; fitted ones count their difference (`car::driveline_masses`: subframe tree
 rear axle, prop shaft and tunnel kit halfway, coupling at the gearbox), so stock cars
 drive to the bit as before (checked against the commit before). Shops: car workshops sell
 every chassis' rear parts, the tunnel kits, `centre.reactive`; tuning shops
-`centre.open`, `centre.viscous` and `differential.limited-slip` (front or rear). Saved cars:
-an empty "Rear subframe" gets the chassis' factory one (`saved::fill_rear`), a
-differential saved in an inline gearbox goes into its mount (loose ones stay loose).
+`centre.open`, `centre.viscous` and `differential.limited-slip` (front or rear).
 Showrooms list a chassis' trims (`items::trims_of`; two Bothys share the K24), not
 engine options. Protocol 70. Tests: `the_hatch_is_made_all_wheel_drive_a_piece_at_a_time`,
 `the_saloon_converts_at_the_shops_and_drives_all_four`,
 `the_roadsters_prop_shaft_stays_and_the_vireo_takes_none`,
 `cars_saved_before_rear_subframes_get_their_factory_one`, `sim::all_wheel_drive`.
 
-## Drive shafts (2026-11-28, `docs/k-lineup.md` step 5)
+## Drive shafts (2026-11-28)
 
 `Does::DriveShafts { torque }` and `Does::PropShaft { torque }` (N·m each shaft takes for
 good; the prop shaft's counted before the final drive), `Wear::Shaft` (one value), all from
@@ -765,14 +763,13 @@ finds the three (front in the car, rear in the subframe, prop), `Driveline::shaf
 ratings into `EngineSetup::shafts`. Condition: `Condition::shafts` (from and to
 `Drivetrain::shaft_wear`, onto the items by `shaft_mut`); `Car::rebuilt` keeps a shaft's
 wear while it's the same part, `place` (R, rescues) always: a broken one stays broken until a
-workshop fits another. Saved cars without front shafts get new stock ones
-(`saved::fill_front_shafts`). Shops: car workshops the stock ones, tuning shops
+workshop fits another. Shops: car workshops the stock ones, tuning shops
 `*.drive-shafts.*`, `*.rear-drive-shafts.*`, `*.prop-shaft.uprated` (prices: "uprated" is a
 tuning word now). The fitting window shows "Takes … N·m". Tests:
-`a_workshop_mends_broken_drive_shafts`, `shaft_wear_reads_back_and_old_cars_get_front_shafts`,
+`a_workshop_mends_broken_drive_shafts`, `shaft_wear_reads_back`,
 `sim::shafts`.
 
-## The rear-engine subframe (2026-11-28, `docs/k-lineup.md` step 6)
+## The rear-engine subframe (2026-11-28)
 
 `<chassis>.rear-subframe.engine` ("Rear subframe with an engine bay", 45 kg: frame, mounts,
 firewall, shift cables, coolant lines) for the Vireo, Tessel and Aldine (`REAR_ENGINED` in
@@ -799,7 +796,7 @@ car workshops' lines name exact ids now); engine shops work on the engine in it
 (`fits_into`: Engine in a RearSubframe). The window lists the subframe's slots "(in the rear
 bay)" with the car's, hides the rear bench and the car's empty bay slots, and the ware says
 what moves (warning if refused). Hold: `cargo::grid` closes the bay's length
-(`Grid::close`). Saved cars: nothing to convert; `fill_front_shafts` skips rear-engined ones.
+(`Grid::close`).
 Protocol 72. Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s (6.2 stock). Tests:
 `the_hatch_gets_its_engine_behind_the_seats`, `sim::handling::the_mid_engined_hatch_pulls_away`,
 `mechanicals::tests::an_engine_at_the_rear_is_drawn_there`; `fitting::mid_engined(catalogue,

@@ -6,26 +6,22 @@ Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loa
 
 Agreed with the user: lots of variety; a chassis is independent of engines and the
 other components, engines are shared between cars, and a bigger (or better) engine can
-be dropped into another car. **Space is the only hard limit** for a swap. Front- and
-all-wheel drive exist. One car at a time, picked from a menu. Later this becomes a game
-with a campaign, upgrades and personal cars, so a car is an instance built from
-catalogue entries, and things like swap subframes are named so they can be priced.
+be dropped into another car. **Space is the only hard limit** for a swap. Front-, rear-
+and all-wheel drive exist. A car is an instance built from catalogue entries (a tree of
+parts, see "Owning cars and parts"), owned and changed through the server.
 
 - **Catalogues** (data in a `catalogue::Catalogue`, the server's, see "Server
   catalogue"; entries referred to by their place; engine versions also by code). The
-  built-in one (`src/catalogue/`): `chassis.rs` has the chassis (only the Vireo hatch, from 2026-11-26: B16, B20 and B16R since 2026-11-27; the
-  Merrow roadster with the R80 since 2026-11-27; the Tessel hatch (K20, K20R), the Aldine
-  saloon (K20, K24) and the Bothy tall box (K24) since 2026-11-28, `docs/k-lineup.md` step 3,
-  see "The K cars" in `src/catalogue/CLAUDE.md`;
-  see "Owning cars and parts"; the other twelve (Minim, Linnet, Tarn, Halden, Skarn,
-  Harrow, Calder, Rheon, Vespera, Wisp, Drover, Carrow) and their engines are in git
-  history before that; names are made up, no real cars), gearboxes (two
-  transverse B-series ones, five transverse K-series ones (k-lineup step 2: 5-speed,
+  built-in one (`src/catalogue/`): `chassis.rs` has the chassis (the Vireo hatch: B16, B20,
+  B16R; the Merrow roadster: R80; the Tessel hatch: K20, K20R; the Aldine saloon: K20, K24;
+  the Bothy tall box: K24; see "The K cars" in `src/catalogue/CLAUDE.md`; names are made
+  up, no real cars; twelve older chassis are in git history before 2026-11-26), gearboxes (two
+  transverse B-series ones, five transverse K-series ones (5-speed,
   5-speed long, short, AWD with `Gearbox::transfer` (a transfer output and a centre coupling slot, step 4),
   6-speed close-ratio; `k_gearbox`) and the R-series inline 6-speed), the adapter plates, clutches, suspension kits and paints (the tire
   compounds' rubber is `physics/tire.rs`'s `COMPOUNDS`, named in `catalogue/parts.rs`).
   `engines.rs` has the families (the B series, versions B16 and B20 (one cam, 8 valves) and B16R (two cams, 16
-  valves, switching cams; see `docs/vireo-lineup.md`); the R-series V10,
+  valves, switching cams; see "The Vireo's lineup"); the R-series V10,
   R80, the Merrow's; `EngineHardware::default`
   is still the W20 2-litre four everything is scaled from). Tests needing another kind
   of car change the one: `catalogue::builtin_changed` (heavier…), or the drive on the
@@ -33,8 +29,8 @@ catalogue entries, and things like swap subframes are named so they can be price
   more).
 - **A car** is a `CarBuild` (chassis, paint, gearbox, clutch, final drive,
   suspension, a `Wheel` per axle) plus its engine's `Parts` (family, version, a part per slot, ECU).
-  The drive and the differentials come from the car's tree (`items::driveline`, k-lineup
-  step 4, 2026-11-28): `EngineSetup::drive`, `differentials` (front, rear; each counts on a
+  The drive and the differentials come from the car's tree (`items::driveline`, see
+  "Drivetrains made of parts"): `EngineSetup::drive`, `differentials` (front, rear; each counts on a
   driven axle, one driven only through the centre coupling too) and `centre`. A transverse
   gearbox drives the front through its differential; with a transfer output and a centre
   coupling also the rear, when a prop shaft links it to a rear subframe's differential with
@@ -43,7 +39,7 @@ catalogue entries, and things like swap subframes are named so they can be price
   N·m·s / 1500 N·m (`catalogue/items.rs`'s `CENTRES`; stable in the air from 150 to 500,
   at 500 cruising got a limit cycle on the rears); the open and viscous centres split
   50/50 (viscous 60 / 600). Tests: `sim::all_wheel_drive`.
-  **Shafts** (k-lineup step 5): `EngineSetup::shafts` (what each front drive shaft, rear
+  **Shafts** (see "Drive shafts"): `EngineSetup::shafts` (what each front drive shaft, rear
   one and the prop shaft takes) and `Drivetrain::shaft_wear` (`FRONT_SHAFTS`, `REAR_SHAFTS`,
   `PROP_SHAFT`; in the snapshot). `sim::shaft_torques` takes each step's torque through them
   from the corners: `drive_torque − drive_inertia × Δω/dt` (the locked engine's inertia
@@ -57,7 +53,7 @@ catalogue entries, and things like swap subframes are named so they can be price
   (`help.rs`): "A front/rear drive shaft has broken", "The prop shaft has broken".
   `CarSetup::new` works everything the simulation needs out of them: the engine's and
   the gearbox's masses sit where their bay has them (`CarBuild::bay()`: the chassis', or an
-  engine subframe's behind the seats, k-lineup step 6, see "The rear-engine subframe" in
+  engine subframe's behind the seats, see "The rear-engine subframe" in
   `src/catalogue/CLAUDE.md`), which gives the balance and
   the inertia; springs and dampers come from ride frequencies and the weight on each
   axle (`AxleSetup::tune`); brake torque is a share of the stock tires' grip (about
@@ -77,26 +73,22 @@ catalogue entries, and things like swap subframes are named so they can be price
   more, about 5 % for a fifth more width; there's no per-chassis grip any more); tread
   heat capacities, cooling and life ∝ tread area; rolling resistance per compound ×
   √(width/215 mm); a lower sidewall is stiffer and peaks at a smaller slip angle; extra
-  tire front adds drag. Factory compounds: Minim and Drover touring, Calder, Rheon and
-  Vespera sport, the rest street. `tires_are_sized_for_their_cars` holds three cars at
-  70 % grip; `cornering_temperatures` (ignored) prints every car. Sandbox: per axle in
-  4 (another rim diameter or tire width keeps the outside diameter).
+  tire front adds drag. `tires_are_sized_for_their_cars` holds the cars at 70 % grip;
+  `cornering_temperatures` (ignored) prints every car. Rims and tires are changed per
+  axle at tire shops.
 - **Anti-roll bars** (asked for by the user: a part, never adjustable; each chassis has
-  its own sizes per axle, `Chassis::bars`, `RollBars`; picked in 4; the suspension kits are only
+  its own sizes per axle, `Chassis::bars`, `RollBars`; parts at workshops; the suspension kits are only
   springs, dampers and camber): solid bars, roll stiffness ∝ diameter⁴ from a 20 mm
   rate. In the sim each axle's bar is a force ±rate × the travel difference on the two
   corners' arm equations (`Corner::bar_force`, set every substep, so the substep loop
   runs over substeps outside and corners inside). Factory bars (real-car style, agreed):
   roll 1.4–5 °/g at 0.5 g, load transfer front-biased on RWD, rear-biased on FWD
-  (`roll_stiffness` prints every car; before the bars, roll was 2.5–9.4 °/g with the
-  transfer following the springs). The power-slide bot got shallower slides with less
-  snap back on most cars (Halden W20T and Rheon H30 now caught), but the Tarn S30 now
-  spins and the Wisp B16 snaps back 28° (was 6°). Not done: hollow bars, a bar's mass.
+  (`roll_stiffness` prints every car). Not done: hollow bars, a bar's mass.
 - **What fits** (`Chassis::fit`): the engine's length, width and height against the
   bay's (a transverse engine needs its length plus 36 cm for the gearbox across the
   car). That's all the chassis can stop. An engine family the factory never offered in
   the chassis "needs a swap subframe" (derived, only shown). A gearbox must be of the
-  chassis' kind, and bolt to the engine (k-lineup step 2, 2026-11-28): `Family::bellhousing`
+  chassis' kind, and bolt to the engine (2026-11-28): `Family::bellhousing`
   and `Gearbox::bellhousing` are pattern names (`B-series`, `K-series`, `R-series`);
   `Catalogue::bolting` says `Direct` (same pattern), `Adapter(a)` or `Never`. Transverse
   gearboxes never cross families (the B series turns the other way from the K series);
@@ -176,7 +168,7 @@ catalogue entries, and things like swap subframes are named so they can be price
 - **Fuel** (`physics/fuel.rs`; filled at gas stations (95/98/102, the tank's octane mixes by
   volume, `Fuel::fill`, and the car sets `EngineBuild::octane` from it every step); R
   keeps the fuel; with starvation): each chassis has a `Tank` (litres, centre
-  behind the front axle and height; mid-engined Calder and rear-engined Rheon up front).
+  behind the front axle and height).
   The engine reports what it injects (`Engine::fuel_flow`) and gets `fuel_supply`, a
   share of it. Level kept in f64 (a step's burn vanishes against a full tank in f32).
   The fuel is a point mass at the tank: `RigidBody` has a centre-of-mass offset from its
@@ -199,8 +191,8 @@ catalogue entries, and things like swap subframes are named so they can be price
   projecting back and forth between the boxes. Impulses (sequential, accumulated, with
   friction, restitution above 1 m/s, 40 % of the overlap pushed out per step) between
   `RigidBody::integrate_velocity` and `integrate_position`. Car against car is
-  `sim::collide_cars`, run over all pairs in `simulate` after the steps (only one
-  player car in the game; traffic has its own, see below). No damage, sounds or wheel collisions yet; a crash at speed
+  `sim::collide_cars`, run over all pairs in `simulate` after the steps (on the server,
+  between players' cars in `step_shadows`; traffic has its own, see below). No damage, sounds or wheel collisions yet; a crash at speed
   just stops the body (wheel spin is left as it was).
 - **Traffic** (`traffic.rs`, `traffic/network.rs`; agreed with the user: no real
   physics needed, following the roads matters, crashes at junctions are fine, 0–60 cars, default 20 (the
@@ -230,8 +222,7 @@ catalogue entries, and things like swap subframes are named so they can be price
   what the IDM wants (kickdown); clutch slips pulling away; load = engine torque for the
   wheel force (acceleration, slope from the body's pitch, rolling, air) over the curve;
   0.4 s without pull per shift; turbos spool with rpm and load. The IDM's acceleration is
-  capped by `most_acceleration` (0–100: 23 s keen; calm 23 s Vespera to 37 s Minim; all
-  do 60 up 10 %; `traffic_shifts_through_the_gears` prints every car). Only the server's
+  capped by `most_acceleration` (all do 60 up 10 %; `traffic_shifts_through_the_gears` prints every car). Only the server's
   `Motion` changes: no protocol bump. Not done: right of way, overtaking, sounds,
   wrecks blocking a lane hold the queue behind them until they despawn.
 - Not done: the engine sound per layout was never listened to (no audio in the
@@ -264,20 +255,16 @@ and without traction control; `trace_power_slide` prints one step by step
   (`RELAXATION`, × sidewall height^0.4, × √(load/design), ÷ pressure stiffness), 0.15 of
   that along; shortened by the Magic Formula's local slope (to 0.1 at saturation), since
   the first-order model otherwise winds up a huge deflection in a slide and reverses far
-  too late (that made the bot spin the Halden). Low-speed damping below 4 m/s (0.01 s
+  too late. Low-speed damping below 4 m/s (0.01 s
   along, 0.03 s across) against the unshortened carcass lengths; damping against the
   shortened one blew up on locked wheels. No `LOW_SPEED` slip floor any more (only the
   steady `force` for tests). `tires_hold_a_parked_car` pushes a parked car 0.15 g
-  sideways and, on the brakes, along. Snap back in caught power slides grew a little
-  (Tarn W20 4.6° → 6°, Halden S30 12° → 15°); the Halden W20T without traction control
-  now spins with the bot.
-- The mid-engined Tessel K20R (k-lineup step 6, printed last by `power_slides`): without
+  sideways and, on the brakes, along.
+- The mid-engined Tessel K20R (printed last by `power_slides`): without
   traction control it spins in second, is caught in third (13°, snapping back 11°); with it
   8.4° and 10.5°, caught.
-- With the bot, mid- and rear-engined cars still spin (plausible), as does the 6.2 V8
-  Harrow floored in second, and the 5-litre V8s snap back; the other front-engined cars
-  were caught (asserted by `a_power_slide_can_be_caught` until the rear-wheel-drive cars
-  went, 2026-11-26).
+- With the bot, mid- and rear-engined cars spin without traction control (plausible);
+  `a_power_slide_can_be_caught` asserts the Merrow is caught with it (see "The Merrow").
 - Tire compounds (`tire::COMPOUNDS`, agreed with the user; touring added later: least
   grip, best at 55 °C, lasts longest, rolls easiest): street (grips from cold,
   best at 65 °C, lets go gently past the peak, overheats when driven hard), sport, race
@@ -367,24 +354,19 @@ phasing, VTEC-style cam switching).
   position), with fuel (VE table × target λ), spark map, rev limiter and idle valve.
   Later ECUs differ in sensors and features: closed loop, cam switching and phasing,
   wastegate/boost, knock, launch control, anti-lag.
-- Order: mean-value model with the simple ECU and placeholder maps; then turbo, thermal
-  model, knock; then an ECU tuning UI; then the offline cycle sim and hardware parts.
-- Done so far: `src/physics/engine/` (hardware, placeholder maps, simple ECU with
-  overrun fuel cut and an intake temperature sensor, runtime model); the drivetrain
-  calls it. Default build is tuned to the old torque curve (about 200 N·m at 4200 rpm).
-  Coolant/oil lumps with thermostat, radiator and fan (`thermal.rs`); knock limit and
-  damage (see below); turbo (`turbo.rs`: parametric compressor
-  and turbine, spring wastegate, intercooler, diverter valve). The setup panel swaps
-  between the NA and turbo builds (about 310 N·m on 0.7 bar) and sets the octane.
-  No exhaust thermal mass yet: the exhaust temperature is that of the gas leaving the
+- Built: `src/physics/engine/` (hardware, maps, ECU with overrun fuel cut and an intake
+  temperature sensor, the runtime model; the drivetrain calls it). Coolant/oil lumps with
+  thermostat, radiator and fan (`thermal.rs`); knock limit and damage (see below); turbo
+  (`turbo.rs`: parametric compressor and turbine, spring wastegate, intercooler, diverter
+  valve; `EngineHardware::turbo`, the B16T, is a test engine). No exhaust thermal mass yet: the exhaust temperature is that of the gas leaving the
   cylinders, and it drives the turbine directly.
 - ECU tuning (`src/ecu_ui.rs`, a tab in the dyno's room): VE, target λ and spark grids with the
   operating point, block selection and +/-/set, "Correct VE here" (scales the cells
   around the operating point by measured/target λ), rev limiter, idle, factory tune.
-  Tunes are saved by name as text (`src/tunes.rs`: `~/.config/car-sim/tunes/*.tune`,
-  local storage on the web) with the build they were made for; loading reads over the
-  engine's factory tune and warns if the build differs. Swapping the engine build in
-  the setup panel replaces the tune with the new build's factory tune.
+  Tunes are saved by name as text with the build they were made for, kept per account on
+  the server (`src/tunes.rs`, `ToServer::Tune`, `ToClient::Tunes`; the database's `tunes`
+  table; a guest's for the session; at most 50); loading reads over the engine's factory
+  tune and warns if the build differs.
 - Engine parts (fitted at car workshops and tuning shops, see "Owning cars and parts"):
   parts from the catalogue (`engine/parts.rs`: a
   slot per kind of part, each part a list of `Effect`s on the engine's hardware, relative
@@ -420,7 +402,7 @@ phasing, VTEC-style cam switching).
   of its limit (the X25T sat right on it and lost its turbo in ~10 min of hard driving;
   2026-11-22). Exhaust temperatures run hot (no losses before the turbine),
   hence the high turbine limit.
-- **Valvetrain kinds** (2026-11-27, `docs/pushrod-v10.md` milestone A):
+- **Valvetrain kinds** (2026-11-27):
   `EngineHardware::valvetrain` (`ValveLayout`: `CamDrive` Ohv/Sohc/Dohc, 2–4 valves, the
   valves' diameters relative to the bore; in the fingerprint) is what `cycle.rs` breathes
   through; `ValveTrain` has `rocker_ratio`, `cam_side_mass` (lifter and pushrod, at the
@@ -476,7 +458,7 @@ phasing, VTEC-style cam switching).
   valve's diameter of lift, so lift chokes only below that (the B16R's mild cam lifts 4.2
   mm on 33 mm valves); a cam's longer duration moves the header's tuned speed up, and the
   wild cam's dip under it (4500–5500) is what keeps it out at low revs.
-- **Lambda sensors and closed loop** (2026-11-27, `docs/vireo-lineup.md` step 5): the
+- **Lambda sensors and closed loop** (2026-11-27): the
   engine slot "Lambda sensor" (narrowband stock, wideband: `EngineHardware::wideband`, live,
   not in the maps' fingerprint). `Sensors::lambda` is the last step's exhaust λ
   (`Engine::exhaust_lambda`); the ECU's sensor follows it (`SENSOR_LAG` 80 ms). The loop

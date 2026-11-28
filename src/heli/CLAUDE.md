@@ -27,7 +27,7 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
   `Rescue`, calls it by its `ResetRule`
   (`Round::reset_rule`, `Shadow::rule`; `Rescue::press`), drives the car as nobody's at
   the wheel while it has it, runs `rescue::fly` after the collisions
-  (`Shadow::finish_step`) and refuses placements meanwhile. While it has the car
+  (`Shadow::finish_step`) and ignores even a dev `Put` meanwhile. While it has the car
   (`Shadow::taken`), `Yours::notice` carries what to tell the player ("⚠ You are being
   rescued ⚠\nPlease do not resist!"), and the server sends the player their own car like
   anyone's (`Cars`, no tag; our number comes in `Welcome::car`). The client
@@ -69,4 +69,5 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
   at a frame and shoot soon after: `TAPS="KeyR@30" HELICAM="-40,12,-30" bash
   tools/dev/shot.sh out.png 44` (the car carried over the houses; the server has it from
   frame ~30 to ~54 at lavapipe's pace). `TOPPLE="side,frame"` (the car onto its roof off
-  the road) is a placement the server refuses now, and `OFFLINE=1` has no rescue.
+  the road) is sent as a `Put`, which the game's own server takes up in shots; `OFFLINE=1`
+  has no rescue.

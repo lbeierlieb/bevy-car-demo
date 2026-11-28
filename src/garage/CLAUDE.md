@@ -134,7 +134,7 @@ back (Esc, a pad's or wheel's back button) leaves, and the prompt line says so.
 goes into the hall at once, the bays hold only the garage's cars (`rebuild` keyed on no
 driven car), the window lists them ("Drive it"), how many the police have
 (`OwnedView::impounded`), no trunk or parts, no back. With an empty garage: "Get a free
-car" (`docs/heist.md` 4b, 2026-11-28, the user: "a scene were your parents gift you a
+car" (heists' milestone 4b, 2026-11-28, the user: "a scene were your parents gift you a
 car"), the parents' house (`garage/gift.rs`, `GiftPlugin`; the hall waits under it:
 `park::in_hall` is false while `Gift::inside`): 600 m over the garage park, a meadow,
 the street with a pavement and a picket fence, the garage behind the drive and the

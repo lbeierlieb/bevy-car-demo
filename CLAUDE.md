@@ -20,6 +20,11 @@ repo, so everything worth knowing between sessions belongs here.
 
 ## Cross-cutting rules (always apply)
 
+- The server is in charge of every car (see "Server authority"): players send only their
+  inputs and requests; the game predicts its own car and takes up the server's word.
+  Nothing the game does to its car outside the simulation counts: anything gameplay
+  changes about a car (moving it, filling it, fitting parts, tunes) is the server's, asked
+  for by a message the server checks.
 - Any new state field in the physics goes into its module's `snapshot!` list, or replays
   and the server drift.
 - Bump `PROTOCOL` (`protocol.rs`) whenever a message's content changes; a physics change
@@ -50,7 +55,8 @@ Topic notes live next to the code and load when working there; update them there
 - `src/editor/CLAUDE.md`: Map editing
 - `src/audio/CLAUDE.md`: Audio
 - Skills (`.claude/skills/`, loaded on use): `screenshots` (shot.sh, formerly "Screenshots" under the sandbox workflow), `fake-wheel` (the virtual wheel), `windows-build`.
-- Plans: `docs/cars-and-parts.md`, `docs/exhaust-manifolds.md`, `docs/pushrod-v10.md`, `docs/vireo-lineup.md`, `docs/k-lineup.md`, `docs/heist.md` (built).
+- Plans for features being built go in `docs/` while they're built; once built, what's
+  worth knowing moves into the topic's notes and the plan is deleted (git keeps it).
 
 ## Apps (agreed with the user)
 
@@ -58,10 +64,11 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
 **sandbox** (`src/main.rs`: the shared `CorePlugin` (`WorldPlugin` (terrain, obstacles,
 simulation, traffic: all the server has too), scenery, input, driving, visuals, camera,
 HUD, map, sound, egui), help (quick start, hints), the car the server gives (its catalogue's start: the Vireo hot hatch, B16, the 8-valve 1.6),
-gizmos, 2 telemetry, the central menu (Esc), shops (online), F11 fullscreen in all apps). The career was removed for the multiplayer work (see
-"Multiplayer"). Keep it that way: no mode flags; something only one app has is a plugin
+gizmos, 2 telemetry, the central menu (Esc), shops, F11 fullscreen in all apps). Keep it
+that way: no mode flags; something only one app has is a plugin
 of its own (e.g. `ui::PanelPlugin`), and
-shared pieces are public functions (e.g. `workshop`, `garage::start`). Two apps, the
+shared pieces are public functions (e.g. `workshop`, `garage::start`). Playing alone is
+joining a server of the game's own (see "Multiplayer"). Two apps, the
 map editor (`src/bin/editor.rs`) and the race editor (`src/bin/races.rs`; both native
 only), have no `CorePlugin` (no cars): `editor::EditorPlugin` and
 `race_editor::RaceEditorPlugin` add the terrain, scenery, sky and map plugins
@@ -145,17 +152,6 @@ the embedded copy, `Terrain::baked`, the fallback otherwise); commit the re-bake
   `nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'`.
   A new factory version needs an (empty) file there first, for `include_str!`, and a
   line in `BAKED`.
-
-## Career (removed 2026-11-19, to come back on top of multiplayer)
-
-The first career (`src/career/`, `src/bin/career.rs`) is in git history up to c34bfbf.
-Its agreed design, to revisit for multiplayer: start with €500 and mom's car (always full
-and repaired); home with a garage that is its own 3D scene; gas station; pizzeria
-(deliveries against the clock); car dealer (buy cars, deliver cars, trust unlocking
-nicer cars and pay); parts shop (parts wait in the garage to be fitted, never touching
-the ECU); a chassis dyno in its own scene (through the gears to fourth, then a full
-pull; wheel and crank power, runs saved with names and notes); towing home, or mom
-fetching you; 3 own bays, one save slot.
 
 ## Graphics (agreed with the user, 2026-11-24)
 

@@ -35,7 +35,7 @@ car's latest state, network delay and all, never predicted (agreed with the user
 sound is late too). Not done: propagation delay, occlusion, the cost of 6 voices on wasm
 untried (a slow page could lower `VOICES`).
 
-**Sirens** (heists, milestone 7, 2026-11-28; `docs/heist.md`): a police car seen (`Looks::police`,
+**Sirens** (heists, milestone 7, 2026-11-28): a police car seen (`Looks::police`,
 not driven here) gets a `Siren` (`wail`, before `hear_others`), sounding while the car
 has moved within `SIREN_QUIET` (20 s): a roadblock's cars never move, so they only flash;
 nothing sent for it. Through the car's own voice (placement, low-pass, Doppler, cabin):

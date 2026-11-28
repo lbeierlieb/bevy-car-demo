@@ -36,12 +36,11 @@ Baunach, (−87, 2286), the `amenity=parking` area's centroid):
   everyone in the round on the map, whatever the server's settings.
 - Hunters win when the hunted's car is under 10 km/h for 10 s, anywhere (after the head
   start), or, with "Tag them", the moment a hunter's car touches the hunted's (or the
-  other way round); the hunted wins when the time runs out. As built: each game's
-  `push_off_remote_cars` collects the remote cars ours touched (`net::Touching`), the lobby
-  sends them in a running tag round (`Action::Touched(CarId)`, at most every 0.2 s), and
-  the server ends the round (`Ending::Tagged { by }`) if the car's owner and the sender are
-  the hunted and a hunter, past the head start, their states within `TAG_RANGE` (15 m).
-  Ghosts touch nothing, so cars that waited overlapping in the lobby tag only once apart.
+  other way round); the hunted wins when the time runs out. As built: the server's own
+  collisions between players' cars (`net::server::Contacts`, from `step_shadows`) end the
+  round (`Ending::Tagged { by }`) when they're the hunted and a hunter, past the head start
+  (since 2026-11-28, protocol 86; the hunter's game reported its touches before). Ghosts
+  touch nothing, so cars that waited overlapping in the lobby tag only once apart.
 - The hunted sees the nearest hunter's distance in the bar (from `Connection::on_map`,
   1 Hz, carried on at speed; rounded to 5/10 m, yellow under 200 m, red under 50 m). If the hunted leaves, the round ends.
 - Afterwards everyone is back in the normal world at the marker, in the lobby menu (the
@@ -56,11 +55,11 @@ markers, map marks: `MapMarks`/`MapLegend` are keyed by owner now), `hunt.rs` (r
 `Rounds`, `run_rounds` in `ServerPlugin` between `receive` and `send`; gives and takes
 only the realms it manages; one lobby per event, a round over merges into the waiting
 one), `lobby.rs` (client: `arrive` asks to enter when stopped on a marker, drive 8 m or
-Esc leaves; `follow` places the car at `online::lane_spots` near the marker by slot
-(a lent car and our own back come from the server as `YourCar`), sets `Car::hold` and
-`car::ResetRule`; `window`: lobby window and the bar at the top). Protocol 7:
+Esc leaves (a move by the server isn't driving off); `follow` follows the round's clock,
+`Held` and `car::ResetRule` (the server puts the car at `online::lane_spots` near the
+marker by slot, holds it, and sends a lent car and our own back as `YourCar`); `window`: lobby window and the bar at the top). Protocol 7:
 `ToClient::Events`, `Round(Option<Round>)`, `Busy`, `ToServer::Event(Action)`; protocol 8
-added `Settings::catch`, `Ending::Tagged`, `Action::Touched`. Times are
+added `Settings::catch`, `Ending::Tagged`. Times are
 on the server's clock (`Connection::server_time`). Shops and event markers are hidden
 in a running round (`Connection::in_running_round`). Tests: `realms_see_only_themselves`,
 `a_car_hunt_runs_in_a_realm_of_its_own`, `a_hunt_lends_cars_and_gives_them_back`,
@@ -123,8 +122,8 @@ Tests: `a_race_runs_from_the_grid_to_the_results`, `a_time_trial_puts_its_lap_on
 Not done: race-specific cars ("everyone the same car"), saving best times, rolling
 starts, a minimap.
 
-**Heists** (asked for by the user, 2026-11-28; the plan with its milestones is
-`docs/heist.md`). Milestones 1–7 and 4b (all of it) (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
+**Heists** (asked for by the user, 2026-11-28; the plan was `docs/heist.md`, in git
+history). Milestones 1–7 and 4b (all of it) (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
 sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
 The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
 Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape
@@ -261,7 +260,7 @@ ends) can't be driven to from the bank's (`police::reachable`).
   server does), `a_hot_heist_has_the_police_helicopter_over_the_robber`. Shots: heat 5
   (`ArrowRight@191` … `@198`, then rob it) and `HELICAM="-70,8,-70"`, 290 frames: a police
   car by the bank, the helicopter (behind the bar there). Not shot yet: a roadblock.
-- **Busted** (milestone 4): the robber's car (as `present` has it, the player's state)
+- **Busted** (milestone 4): the robber's car (as `present` has it: the server's)
   slower than `BUST_SPEED` (10 km/h) with a police car of the realm within `BUST_RANGE`
   (12 m; not one knocked out: `TrafficCar::crashed`, set by `traffic::crash`) is
   cornered, `Play::Heist::cornered` (the server's clock, protocol 78; `Round::cornered`),

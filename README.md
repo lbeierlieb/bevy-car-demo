@@ -1,6 +1,8 @@
 # Car Sim
 
-A small Bevy demo of car simulation techniques:
+A multiplayer car simulation in Bevy: a server simulates every car from its players'
+inputs (playing alone is a server of the game's own), on a real-world map with traffic,
+shops, events and heists. What it's built from:
 
 - **Rigid-body chassis**: a hand-written rigid body (force/torque accumulation,
   semi-implicit Euler, gyroscopic term) integrated at 120 Hz. No physics engine.
@@ -10,64 +12,54 @@ A small Bevy demo of car simulation techniques:
   intersection, so camber gain, track change and roll centre come out of the arm
   geometry. Steering rotates the upright about the kingpin axis. θ is integrated
   with a generalised force from virtual work (tire force at the contact patch,
-  coilover spring and damper, anti-roll bar, bump stops). Each axle's anti-roll bar
-  pushes its two wheels by how far one is up against the other, so it stiffens roll
-  without touching the ride. Whatever part of the hub force doesn't
-  move the linkage goes straight into the chassis. Each chassis step, every corner
-  runs 10 substeps against the chassis extrapolated at constant velocity, and the
-  average force is applied to the chassis.
-- **Raycast tires**: one ray per wheel, from the hub along the upright, against the
-  terrain triangles. Tire load comes from carcass stiffness and damping. Forces come
-  from a simplified Pacejka Magic Formula, with combined slip normalised by peak
-  slip. Wheel spin is updated implicitly, which keeps it stable.
-- **Engine and gearbox**: an engine with a torque curve, idle control, engine
-  braking and a rev limiter that cuts the fuel in short bursts (so it bounces audibly
-  off the redline) drives the rear wheels, the front wheels or all four through the
-  car's gearbox and open or limited-slip differentials. Once the clutch locks, the
-  engine turns with the wheels and its inertia is added to theirs, so the wheel-spin
-  update stays implicit. The clutch slips when pulling away (and under an engine too
-  strong for it) and closes gradually after each shift, during which the throttle is
-  cut. Gears are shifted by hand (automatic gearboxes are to come); without a clutch
-  pedal the clutch works by itself. Traction control eases the throttle while a driven wheel spins.
-- **Thirteen cars, twelve engine families**: from a city car to a supercar, a
-  pickup and a van, each a chassis with a procedurally built low-poly body. Engines
-  (a 1.0 three to a 6.5 V12, 22 factory versions) are independent of the cars: the
-  car dealers (on a server) sell trims, and car workshops, tuning shops and tire shops
-  fit parts (each shop what the server's list says it sells, or what you bring in the
-  trunk): engines, gearboxes, clutches, differentials, suspension, brakes, body parts,
-  the engine's bolt-ons, rims and tires; engine shops work inside long blocks
-  (pistons, rods, cams, heads…, rebores) and keep an engine for you. Parts wear and keep
-  their wear when taken off. Weight and balance follow from what's fitted where.
+  coilover spring and damper, anti-roll bar, bump stops). Each chassis step, every
+  corner runs 10 substeps against the chassis extrapolated at constant velocity, and
+  the average force is applied to the chassis.
+- **Tires**: five ribs across each tread, each sampling the ground under it and gripping
+  by its own load, temperature and wear, summed on one Magic Formula curve; relaxation
+  lengths, camber thrust, pressure from the carcass' heat, surface and core temperatures
+  per rib, compounds (touring, street, sport, race) and sizes like real ones.
+- **Engines**: a mean-value engine model running live, with maps baked per build by a
+  one-cylinder cycle simulation (valves, runners and headers as acoustic delay lines,
+  Wiebe burn, Woschni heat transfer, a knock integral); an ECU that only sees sensors and
+  drives actuators (speed-density fuelling, spark, cam switching and phasing, closed-loop
+  λ, rev limiter, idle), tunable at a dyno; turbos and superchargers; coolant and oil
+  temperatures; knock, valve float, rod and turbo damage per cylinder; fuel with
+  starvation in long corners.
+- **Drivetrains made of parts**: clutches that slip and wear, gearboxes with synchros
+  that wear and torque limits, open, limited-slip and viscous differentials, a reactive
+  all-wheel-drive coupling, drive and prop shafts that break, an automatic clutch without a
+  clutch pedal, traction control and ABS as driver aids.
+- **Five cars, three engine families**: the Vireo hatch (B16, B20, B16R), the Merrow V10
+  roadster (R80), the Tessel hatch (K20, K20R), the Aldine saloon (K20, K24) and the Bothy
+  box (K24, all-wheel drive), each a chassis with a procedurally built low-poly body in
+  pieces. A car is a tree of parts the server owns: car dealers sell trims, workshops,
+  tuning shops and tire shops fit parts (body panels, aero, suspension, brakes, wheels,
+  the engine's bolt-ons, gearboxes, subframes, even the engine behind the seats), engine
+  shops work inside long blocks; parts keep their wear, and weight, balance and aero
+  follow from what's fitted where. Garages, a marketplace, used parts and used cars.
 - **Synthesised engine sound** that follows the cylinder layout: each firing sends a
-  pulse through its bank's exhaust resonances. A cross-plane V8's banks fire at
-  uneven intervals, which gives the burble; a flat four's unequal headers give its
-  rumble; the others fire evenly. Two banks are panned apart, and the fuel the engine
-  gets makes the pulses louder and harsher.
-- **Aerodynamic drag and downforce**, and rolling resistance.
-- **Real-world low-poly terrain**: a 9.6 × 8.4 km area of Upper Franconia,
-  from Gerach (96161, Bavaria), Mauschendorf and Sendelbach in the north-west to
-  Rattelsdorf and Ebing in the east and Baunach in the south, with Reckendorf,
-  Laimbach, Höfen, Daschendorf, Freudeneck and more in between. Elevation comes from the Bavarian 1 m lidar terrain model. The map is split into 96 m chunks, each meshed at its own
-  resolution: 2 m near buildings and paved roads, 4 m around farm tracks, 8 m
-  elsewhere, with seams kept crack-free. Roads
-  (with widths and surfaces from their OSM tags), streams, land use (fields,
-  forest, meadows, gardens, water, parking areas) and buildings come from
-  OpenStreetMap. Houses are boxes with gable roofs fitted to each footprint;
-  they're visual only, with no collisions. Forests are filled with low-poly
-  spruces and broadleaf trees (and scrub with bushes), scattered on a jittered
-  7 m grid and kept clear of roads and streams. They're also visual only. The
-  height and raycast queries use the exact rendered triangles.
-- **Streamed meshes**: ground, roads, houses and trees are meshed per 96 m chunk
-  when the chunk comes within 560 m of the camera, and freed again when it's left
-  behind. GPU memory therefore doesn't grow with the map size.
-- Debug gizmos for the linkage and forces, and a telemetry panel. A HUD in the bottom
-  right shows speed and gear inside a rev counter.
-- A map of the whole area (M): the ground in its land use colours, drawn once into
-  a single image, so it needs no terrain chunks. Roads, houses and the cars are drawn
-  on top; drag to move it, scroll to zoom, and click to put the car on the nearest
-  road there.
-- A driver's view (C) from inside a low-poly cockpit, with a steering wheel that
-  turns and a working rev counter and speedometer on the dashboard.
+  pulse through its bank's exhaust resonances (uneven V8 and V10 firing, flat-four
+  rumble, turbos, blower whine); sirens.
+- **Real-world low-poly terrain**: a 9.6 × 8.4 km area of Upper Franconia, from Gerach
+  (96161, Bavaria), Mauschendorf and Sendelbach in the north-west to Rattelsdorf and
+  Ebing in the east and Baunach in the south, with Reckendorf, Laimbach, Höfen,
+  Daschendorf, Freudeneck and more in between. Elevation comes from the Bavarian 1 m
+  lidar terrain model. The map is split into 96 m chunks, each meshed at its own
+  resolution: 2 m near buildings and paved roads, 4 m around farm tracks, 8 m elsewhere,
+  with seams kept crack-free. Roads (with widths and surfaces from their OSM tags),
+  streams, land use and buildings come from OpenStreetMap. Houses are boxes with gable
+  roofs fitted to each footprint and lit windows at night; forests are low-poly spruces
+  and broadleaf trees on a jittered 7 m grid. Cars collide with houses, tree trunks,
+  fences and guard rails.
+- **Streamed meshes**: ground, roads, houses and trees are meshed per 96 m chunk as they
+  come within view and freed once left behind.
+- **Traffic and police**: drivers on the road network with engines and gears, crashing
+  into loose bodies; police chasing a heist's robber, with roadblocks and a helicopter.
+- **Looks**: a colour grade, a day and night cycle with lamps, tire smoke and dirt,
+  shadows, bloom.
+- A map of the whole area (M), a driver's view (C) from a low-poly cockpit, debug gizmos
+  for the linkage and forces, and a telemetry panel.
 
 ## Running
 
@@ -79,10 +71,10 @@ cargo run --bin races     # the race editor (native only): a race's grid and che
 cargo test                # physics unit tests and headless driving tests
 ```
 
-The apps are built from the same library: the **sandbox** (`src/main.rs`, every car and
-part for free, with the developer tools), the **map editor** (`src/bin/editor.rs`, no
+The apps are built from the same library: the **game** (`src/main.rs`, with the developer
+tools: gizmos and telemetry), the **map editor** (`src/bin/editor.rs`, no
 cars; see "The map editor" below), the **race editor** (`src/bin/races.rs`, no cars;
-see "The race editor") and the server. The sandbox is the list of
+see "The race editor") and the **server** (`src/bin/server.rs`). The game is the list of
 plugins it adds to the shared `CorePlugin`. On
 native, they read the baked map from `assets/gerach.terrain` at startup, so a fresh
 bake shows up without recompiling (the copy built in is the fallback, and the web
@@ -117,10 +109,11 @@ the game's own in the background and joins it: the same map, traffic, shops and 
 on a server (`assets/shops.cfg`, `assets/events.cfg`), with nobody else there. Your car
 (what it's built of, its tune, fuel and wear) is kept: playing alone in
 `~/.local/share/car-sim/alone.db`, on a server with an account in its database; you start
-in it next time. On a server each player
-drives their own car (physics and
-force feedback stay on your machine) and sees the others near them (within 600 m), with
-their names over the cars; the list of players (top left) has **Leave the server**.
+in it next time; your ECU tunes are kept with your account too. The server simulates every
+car from its players' inputs; your game drives yours at once and takes up the server's
+word where it differs (force feedback, sound and the camera stay on your machine). You see
+the others near you (within 600 m), with their names over the cars; the list of players
+(top left) has **Leave the server**.
 
 The server puts **shops** on the map (M shows them): stop on a marker and press Enter (a pad's A, the wheel's choose button) to go in. Gas
 stations take the car up to a pump under their canopy, with 95, 98 and 102 octane
@@ -278,7 +271,7 @@ to the bot (it's in `https://api.telegram.org/bot<token>/getUpdates`), or a grou
 bot is in. The flake
 also has the packages alone: `nix build .#server` and `nix build .#web`.
 
-## Controls (sandbox)
+## Controls
 
 The game starts with a quick start: the few keys needed to drive off (Esc or "Let's
 drive" closes it, H brings it back). **Esc** (or a gamepad's Start, or a wheel button bound to it) opens the
@@ -395,44 +388,27 @@ tire grip force, cyan for roll centres.
 
 | File | Contents |
 | --- | --- |
-| `src/physics/rigid_body.rs` | Chassis rigid body |
-| `src/physics/suspension.rs` | A-arm linkage, corner dynamics, wheel spin |
-| `src/physics/tire.rs` | Magic Formula tire |
-| `src/physics/drivetrain.rs` | Clutch, gearbox, drive layouts and differentials |
-| `src/physics/engine/` | Engine model, ECU, engine families and their parts, baked maps |
-| `src/chassis.rs` | The cars: chassis, gearboxes, and which engine fits where |
-| `src/body.rs` | Procedural low-poly car bodies |
-| `src/lib.rs`, `src/main.rs` | The shared `WorldPlugin` and `CorePlugin`; the sandbox app |
-| `src/net/`, `src/online.rs`, `src/bin/server.rs` | Multiplayer: protocol, server, client, WebTransport; the start menu; the server app |
-| `src/db.rs`, `src/net/accounts.rs`, `src/saved.rs` | The server's database (accounts, the instance lock, saved cars); a saved car as text |
-| `src/editor/`, `src/bin/editor.rs` | The map editor |
-| `src/race_editor/`, `src/bin/races.rs` | The race editor |
-| `src/osm.rs` | The map file's reader and writer (shared with the bake) |
-| `src/shops.rs` | Shops on the map (from the server): going in |
-| `src/paint.rs` | The paint shops' spray booth: tins, a test card, the mist of a coat |
-| `src/gas.rs` | The gas stations' forecourt: the car at a pump, its display, pumping |
-| `src/alignment.rs` | The alignment shops' bay: the lift, laser heads, the aligner's screen |
-| `src/events/` | Events on the map (from the server): lobbies, rounds and rules of the car hunt, races and time trials; routes, their grids and gates along the roads |
-| `src/garage/` | The car dealers' showroom, the workshops' fitting window (`fit.rs`; `bay.rs`: the workshop, the car on a two-post lift), the garage park |
-| `src/fitting.rs` | What shops may do to a car, as the server checks it: fitting, taking off, knobs, paint, tunes, wheels |
-| `src/dyno/`, `src/ecu_ui.rs` | The dyno shops' room: rollers, runs, holds, ECU tuning, cam timing |
+| `src/lib.rs`, `src/main.rs` | The shared `WorldPlugin` and `CorePlugin`; the game app |
+| `src/physics/` | Rigid body, A-arm suspension, tires, drivetrain, brakes, fuel, collisions, the engine model (`engine/`: hardware, cycle simulation and baked maps, ECU, turbos, superchargers, damage) |
+| `src/sim.rs`, `src/sim/` | Multi-rate loop, controls to wheel torques, driving tests; handling tests with a bot driver |
+| `src/car.rs`, `src/chassis.rs`, `src/wheels.rs` | A car's setup from what it's built of, the driver's input; chassis, gearboxes and what fits; rims and tires |
+| `src/catalogue.rs`, `src/catalogue/` | The cars and parts there are (the server's catalogue): chassis, engine families, parts, trims, on the wire |
+| `src/items.rs`, `src/fitting.rs`, `src/cargo.rs`, `src/owned.rs` | A car as a tree of parts; what shops may do to it (the server's rules); trunks; what a player owns |
+| `src/net/`, `src/online.rs`, `src/bin/server.rs` | Multiplayer: protocol, server (cars driven from inputs, `shadow.rs`), prediction, WebTransport, accounts, the garage and marketplace; the start menu; the server app |
+| `src/db.rs`, `src/saved.rs`, `src/tunes.rs`, `src/trade.rs` | The server's database (accounts, cars, parts, tunes, offers); a saved car as text; tunes; money and prices |
+| `src/shops.rs`, `src/garage/`, `src/gas.rs`, `src/paint.rs`, `src/alignment.rs`, `src/dyno/`, `src/ecu_ui.rs`, `src/dealers.rs`, `src/trunk.rs` | Shops on the map and their scenes: showroom, workshops, garage park, gas station, paint booth, alignment lift, dyno and ECU tuning, used dealers, trunk and parts |
+| `src/events/` | Events on the map: car hunts, races and time trials, heists; lobbies and rounds |
+| `src/traffic.rs`, `src/traffic/` | Traffic on the road network, its engines and gears, the police |
+| `src/heli/` | The rescue helicopter, the hunt's and the heist's helicopters |
 | `src/workshop.rs` | Baking engine maps in the background, and their cache |
-| `src/sim.rs` | Multi-rate loop, controls to wheel torques, driving tests |
-| `src/car.rs` | A car's setup from what it's built of, spawning, keyboard and wheel to controls |
-| `src/input.rs` | Wheel, pedal and shifter bindings, config file |
-| `src/wheel_base.rs` | Wheel base rotation range and force feedback (Linux) |
-| `src/terrain.rs` | Baked map loading, terrain and road meshes, raycast, spawns |
-| `src/buildings.rs` | Low-poly houses from the OSM building outlines (visual only) |
-| `src/trees.rs` | Trees in forest areas and bushes on scrub (visual only) |
-| `src/scenery.rs` | Loads and unloads chunk meshes around the camera |
+| `src/input.rs`, `src/input/`, `src/wheel_base.rs` | Keys, wheels, pedals, shifters and pads; bindings and curves; force feedback (Linux) |
+| `src/audio.rs`, `src/audio/` | Synthesised engine sound, effects, sirens |
+| `src/terrain.rs`, `src/terrain/`, `src/scenery.rs`, `src/buildings.rs`, `src/trees.rs`, `src/obstacles.rs`, `src/osm.rs` | Baked map, meshes, raycasts, spawns; streaming chunks; houses, trees and their collision boxes; the map file |
+| `src/body.rs`, `src/mechanicals.rs`, `src/looks.rs`, `src/visuals.rs`, `src/livery.rs` | Procedural car bodies in pieces, what's under them, what others see of a car, drawing it |
+| `src/graphics.rs`, `src/grade.rs`, `src/night.rs`, `src/sky.rs`, `src/spray.rs` | Graphics settings, colour grade and day cycle, lamps, sky, tire smoke |
+| `src/camera.rs`, `src/cockpit.rs`, `src/hud.rs`, `src/map.rs`, `src/help.rs`, `src/menu/`, `src/ui.rs`, `src/debug.rs` | Cameras, the driver's view, HUD, map, quick start and hints, menus, telemetry, gizmos |
+| `src/editor/`, `src/race_editor/` | The map editor and the race editor |
 | `tools/bake` | Separate crate that bakes `assets/*.terrain` from online data |
-| `src/visuals.rs` | Bodies, wheels and suspension posed from the simulation |
-| `src/debug.rs`, `src/ui.rs`, `src/camera.rs` | Gizmos, telemetry panel, chase and driver cameras |
-| `src/hud.rs` | Speed, gear and rev counter HUD |
-| `src/help.rs` | The quick start and the hints for beginners |
-| `src/menu/` | The menus' scale, fonts and look (`kit.rs`), working them with any device (`nav.rs`), and the central menu (`central.rs`) |
-| `src/map.rs` | Map of the whole area with roads, houses and the cars |
-| `src/cockpit.rs` | Interior for the driver's view: dashboard, steering wheel, gauges |
 
 ## The map and baking it
 
@@ -620,12 +596,11 @@ map) and makes one race route: its grid and its checkpoints.
 
 ## Deliberate simplifications
 
-Massless arms with a point unsprung mass. No anti-roll bars or tire relaxation
-length. Every car has double A-arms all round. Without a clutch pedal the clutch is
-automatic, and the engine stays coupled to the driven wheels' average speed. No render interpolation between chassis steps. At very
-low speed, slips are computed against a 3 m/s floor, so a parked car can creep
-slowly down steep slopes. Bridges have no piers. Land use is coloured
-per cell (2–8 m), so area edges are stepped, most visibly in coarse chunks.
+Massless arms with a point unsprung mass; every car has double A-arms all round. The
+cycle simulation is one cylinder, and friction is a correlation. Traffic and police
+follow the roads kinematically and only become loose bodies when they crash. No render
+interpolation between chassis steps. Bridges have no piers. Land use is coloured per
+cell (2–8 m), so area edges are stepped, most visibly in coarse chunks.
 
 ## Data attribution
 

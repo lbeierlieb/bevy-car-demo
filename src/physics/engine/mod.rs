@@ -1009,11 +1009,11 @@ mod tests {
         }
     }
 
-    /// The K series as the table in `docs/k-lineup.md` has it: the K20 about 118 kW at
+    /// The K series as agreed with the user (2026-11-28): the K20 about 118 kW at
     /// 6500 (limit 6900), the K20R 158 kW at 8000 (8600), the K24 120 kW at 5800 (6500)
     /// with far more torque. Only the K20R's ECU switches its cams and phases the intake.
     #[test]
-    fn the_k_series_is_what_the_table_says() {
+    fn the_k_series_is_what_was_agreed() {
         let k20 = factory_peaks("K20");
         let k20r = factory_peaks("K20R");
         let k24 = factory_peaks("K24");
@@ -1052,7 +1052,7 @@ mod tests {
         assert_eq!(engine.actuators.cam_profile, 1);
     }
 
-    /// The B16R as `docs/vireo-lineup.md` has it: about 129 kW at 7500 to 8000 rpm (limit
+    /// The B16R as agreed with the user (2026-11-27): about 129 kW at 7500 to 8000 rpm (limit
     /// 8200), its locked ECU putting the wild cam in between 5000 and 6000 rpm.
     #[test]
     fn the_b16r_switches_to_its_wild_cam() {
