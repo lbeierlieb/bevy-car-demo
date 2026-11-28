@@ -306,9 +306,10 @@ pub(super) fn follow(
             }
         }
     }
-    // (A heist's escort set us down at the garage park: the server put us there.)
+    // (A heist's escort set us down at the garage park: the server put us there. Busted,
+    // the police took the car: we're in the garage park's hall without one.)
     let escorted = state.seen.as_ref().is_some_and(Round::escorted);
-    if was_running && !running && !escorted {
+    if was_running && !running && !escorted && connection.carless.is_none() {
         // Back by the marker of the round we were in.
         let back = round.as_ref().or(state.seen.as_ref()).and_then(spot);
         // (Our own car instead of a lent one comes from the server, `YourCar`.)

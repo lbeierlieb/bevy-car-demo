@@ -156,9 +156,11 @@ impl Plugin for ClientPlugin {
 }
 
 /// Builds the car the server said ours is now: in place of the active car (where it is,
-/// keeping the driver's settings), or the first one, by the spawn. The server's state of
-/// it follows (`Yours`). It's always placed (`ToServer::Place`): the server's copy of a car
-/// built anew waits for that, which a car rebuilt alike wouldn't otherwise send.
+/// keeping the driver's settings), or the first one, by the spawn (at the garage park, if
+/// we were there without one). The server's state of it follows (`Yours`). It's always
+/// placed (`ToServer::Place`): the server's copy of a car built anew waits for that, which
+/// a car rebuilt alike wouldn't otherwise send. Without a car (`Connection::carless`), ours
+/// goes.
 fn take_your_car(
     mut commands: Commands,
     mut connection: ResMut<Connection>,
@@ -167,6 +169,15 @@ fn take_your_car(
     active: Res<ActiveCar>,
     mut cars: Query<(Entity, &mut Car)>,
 ) {
+    if connection.carless.is_some() {
+        for (entity, car) in &cars {
+            if car.index == active.0 {
+                commands.entity(entity).despawn();
+                prediction.forget_end();
+            }
+        }
+        return;
+    }
     let Some(spec) = connection.your_car.take() else {
         return;
     };
@@ -232,7 +243,11 @@ fn take_your_car(
             commands.spawn((Transform::from_translation(new.body.position), new));
         }
         None => {
-            let (p, yaw) = terrain.road_spawns(&connection.spawn, 1, 0.0)[0];
+            let home = (connection.home.take())
+                .and_then(|i| connection.shops.get(usize::from(i)))
+                .map(|shop| crate::shops::kerb(&terrain, shop.at));
+            let (p, yaw) =
+                home.unwrap_or_else(|| terrain.road_spawns(&connection.spawn, 1, 0.0)[0]);
             let mut car = Car::spawn_at(active.0, setup, &terrain, p.x, p.y, yaw);
             car.drivetrain.neutral();
             commands.spawn((Transform::from_translation(car.body.position), car));
@@ -295,6 +310,11 @@ pub struct Connection {
     /// The shop the server put our car at, to go into (`ToClient::IntoShop`: its place in
     /// `shops`, what to say there, and when that came, s on `Time<Real>`), until taken.
     pub into_shop: Option<(u16, String, f64)>,
+    /// We have no car (busted: impounded), and are in the hall of this garage park (its
+    /// place in `shops`) until a car comes; and the garage park a car that comes then is
+    /// put at (`take_your_car`).
+    pub carless: Option<u16>,
+    home: Option<u16>,
     /// The server's clock against ours (every state comes on it).
     clock: ClockOffset,
     /// Our latest step the server's word came for, and when the server drove it (its
@@ -424,6 +444,8 @@ impl Connection {
             busy: HashMap::new(),
             hunt_heli: None,
             into_shop: None,
+            carless: None,
+            home: None,
             chat: VecDeque::new(),
             clock: ClockOffset::default(),
             timeline: None,
@@ -813,7 +835,20 @@ fn receive(
                 commands.insert_resource(Current(catalogue.clone()));
                 connection.catalogue = Some(catalogue);
             }
+            ToClient::Carless { garage, said } => {
+                // Our car is gone (`take_your_car` drops it): into the garage park's hall.
+                connection.carless = Some(garage);
+                connection.home = Some(garage);
+                connection.into_shop = Some((garage, said, now));
+                connection.your_car = None;
+                connection.server_spec = None;
+                connection.sent_spec = None;
+                connection.inputs.clear();
+                connection.inputs_sent = None;
+                connection.check = None;
+            }
             ToClient::YourCar(spec) => {
+                connection.carless = None;
                 // Built as told once our requests are answered (a change of ours the
                 // server hasn't heard yet stays till then).
                 connection.server_spec = Some((*spec).clone());
@@ -1031,6 +1066,14 @@ fn send(
 ) {
     let now = now(&time);
     if !matches!(connection.status, Status::Joined { .. }) {
+        return;
+    }
+    if connection.carless.is_some() {
+        // Nothing of a car to send: only that we're still here.
+        if now - connection.sent >= 1.0 {
+            connection.sent = now;
+            connection.say(&ToServer::Here);
+        }
         return;
     }
     let Some((car, motion, ghost)) = cars.iter().find(|(car, ..)| car.index == active.0) else {

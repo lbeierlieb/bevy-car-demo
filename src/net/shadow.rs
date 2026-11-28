@@ -416,6 +416,11 @@ impl Shadow {
         }
     }
 
+    /// Where a car built while there's none (`take_car`) goes when it gets its state.
+    pub fn anchor(&mut self, spot: Spot) {
+        self.anchor = Some(spot);
+    }
+
     /// The car's state after `step` for the player, now.
     fn tell(&mut self, step: u32) {
         let Some(car) = &self.car else {
@@ -433,6 +438,22 @@ impl Shadow {
             }),
             state: snapshot::save(car),
         });
+    }
+
+    /// Takes the player's car away (their own, if they drive a lent one): what it's built
+    /// of and the car as it is (none if it never had a state). Afterwards there's no car,
+    /// as before the first; a car built anew later goes where `put` says.
+    pub fn take_car(&mut self) -> Option<(CarSpec, Car)> {
+        let kept = match self.own.take() {
+            Some((spec, car)) => spec.map(|spec| (spec, car)),
+            None => (self.spec.take()).zip(self.car.take().or(self.built.take())),
+        };
+        // (Moved: the player's game takes up whatever state comes next.)
+        *self = Self {
+            moved: self.moved.wrapping_add(1),
+            ..default()
+        };
+        kept
     }
 
     /// Whether the player drives a car lent for an event's round (theirs is kept).

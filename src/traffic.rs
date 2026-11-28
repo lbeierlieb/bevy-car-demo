@@ -260,6 +260,8 @@ pub struct TrafficCar {
     pub id: u32,
     /// A police car (`police.rs`).
     pub police: bool,
+    /// Whether it crashed (knocked out, for a police car: it can't bust anyone).
+    pub crashed: bool,
     /// What it looks like: its chassis and paint (in the catalogue).
     pub chassis: usize,
     pub paint: usize,
@@ -755,6 +757,18 @@ impl TrafficCar {
         car
     }
 
+    /// A police car (number `id`) standing at `at` (map x, z) on flat ground, its driver
+    /// out of it (not knocked out: it can bust a robber).
+    #[cfg(test)]
+    pub fn police_standing(catalogue: &Shared, id: u32, at: Vec2) -> Self {
+        let (chassis, paint) = police::livery(catalogue);
+        let mut car = Self::parked(catalogue, chassis, paint);
+        car.id = id;
+        car.police = true;
+        car.body.position = Vec3::new(at.x, 0.0, at.y);
+        car
+    }
+
     /// A car of `chassis` and `paint` (in `catalogue`) without a driver, at the origin.
     fn parked(catalogue: &Shared, chassis: usize, paint: usize) -> Self {
         let model = &catalogue.chassis[chassis];
@@ -775,6 +789,7 @@ impl TrafficCar {
         Self {
             id: 0,
             police: false,
+            crashed: false,
             chassis,
             paint,
             body,
@@ -961,6 +976,7 @@ fn touch(a: &Obb, b: &Obb) -> Option<Contact> {
 /// The driver's done: the car is a loose body from now on (and awake).
 fn crash(car: &mut TrafficCar) {
     car.driver = None;
+    car.crashed = true;
     car.still = 0.0;
 }
 

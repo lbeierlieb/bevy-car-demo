@@ -254,6 +254,36 @@ impl Server {
         &self.events
     }
 
+    /// The garage park nearest `p` (map x, z): its place in the shops and its marker's
+    /// spot.
+    pub(crate) fn garage_near(&self, terrain: &Terrain, p: Vec2) -> Option<(u16, Vec2, f32)> {
+        let (i, shop) = (self.shops.iter().enumerate())
+            .filter(|(_, shop)| shop.kind == ShopKind::Garage)
+            .min_by(|(_, a), (_, b)| a.at.distance(p).total_cmp(&b.at.distance(p)))?;
+        let (at, yaw) = crate::shops::kerb(terrain, shop.at);
+        Some((i as u16, at, yaw))
+    }
+
+    /// `peer`, a heist's robber, is busted: the police impound their car (saved at once
+    /// with their account), and they're put in the hall of the garage park nearest `p`
+    /// without one, told `said`. Without a garage park (nowhere to be without a car),
+    /// nothing is impounded.
+    pub(crate) fn bust(
+        &self,
+        peer: &mut Peer,
+        terrain: &Terrain,
+        p: Vec2,
+        said: String,
+        catalogue: &Catalogue,
+    ) {
+        let Some(home) = self.garage_near(terrain, p) else {
+            return;
+        };
+        super::stash::impound(peer, self.accounts.as_ref(), catalogue);
+        peer.send_home(home, said);
+        super::stash::tell(peer, &self.shops, None);
+    }
+
     /// Pays `peer` `cents` of the server's own (an event's prize: a heist's loot), saved
     /// with their account if they have one, and tells them.
     pub(crate) fn reward(&self, peer: &mut Peer, cents: i64, catalogue: &Catalogue) {
@@ -309,6 +339,9 @@ pub struct Peer {
     at_marker: Option<Marker>,
     /// The police chase them (`traffic::Wanted` on their entity): a heist's robber.
     pub wanted: bool,
+    /// The garage park they're at without a car (its place in the shops, and its marker's
+    /// spot: where a car they drive out in is put).
+    pub home: Option<(u16, Vec2, f32)>,
     /// What they own besides the car they drive, and its revision last saved.
     pub owned: Owned,
     pub(super) owned_saved: u32,
@@ -359,6 +392,37 @@ impl Peer {
         self.money += delta;
         self.money_changes = self.money_changes.wrapping_add(1);
     }
+
+    /// Whether they're let in and have no car (busted, or back without one): nothing of
+    /// theirs is driven, sent or collided with until they drive one out of the garage.
+    pub fn carless(&self) -> bool {
+        self.name.is_some() && self.shadow.spec().is_none()
+    }
+
+    /// Their car goes (impounded): what it was built of and the car as it was, if it had
+    /// a state. Nobody's told of it any more, and they're told of every car afresh once
+    /// they have one again.
+    pub(super) fn lose_car(&mut self) -> Option<(CarSpec, crate::car::Car)> {
+        let kept = self.shadow.take_car();
+        self.state = None;
+        self.looks = None;
+        self.looks_of = None;
+        self.revision = self.revision.wrapping_add(1);
+        self.told.clear();
+        self.ghost = false;
+        self.at_marker = None;
+        kept
+    }
+
+    /// Puts them, without a car, in the hall of the garage park `home` (its place in the
+    /// shops, its marker's spot), saying `said`.
+    pub(crate) fn send_home(&mut self, home: (u16, Vec2, f32), said: String) {
+        self.home = Some(home);
+        self.tell(&ToClient::Carless {
+            garage: home.0,
+            said,
+        });
+    }
 }
 
 fn now(time: &Time<Real>) -> f64 {
@@ -393,6 +457,7 @@ fn accept(
             ghost: false,
             at_marker: None,
             wanted: false,
+            home: None,
             owned: Owned::default(),
             owned_saved: 0,
             money: 0,
@@ -633,6 +698,13 @@ fn receive(
                         peer.shadow.special_rescue(&terrain, at, yaw);
                     }
                 }
+                ToServer::Here => {}
+                // (A car they no longer have: on its way still when it was impounded.)
+                ToServer::Inputs { .. }
+                | ToServer::Check { .. }
+                | ToServer::Place { .. }
+                | ToServer::State(_)
+                    if peer.carless() => {}
                 ToServer::Inputs { last, inputs } => {
                     if !inputs.is_empty() {
                         peer.shadow.take_inputs(last, &inputs, tick.0);
@@ -680,6 +752,10 @@ fn receive(
                 left.push((peer.id, name.clone()));
             }
             let server = &mut *server;
+            if peer.wanted {
+                // Gone mid-heist: busted, the car impounded (before it's saved as driven).
+                super::stash::impound(&mut peer, None, &catalogue);
+            }
             if peer.market_waiting > 0
                 && let Some(accounts) = server.accounts.as_mut()
             {
@@ -843,22 +919,38 @@ fn admit(
     peer.owned = owned;
     peer.owned_saved = peer.owned.revision;
     peer.money = money;
-    let spec = match saved {
-        Some((spec, condition)) => {
-            peer.shadow.set_condition(condition);
-            spec
-        }
-        None => CarSpec::of(&CarSetup::factory_in(catalogue, catalogue.start, 0)),
-    };
-    peer.shadow.set_spec(spec.clone(), baked);
-    peer.tell(&ToClient::YourCar(Box::new(spec)));
+    // Without a car driven, but cars of their own (in the garage, impounded): busted
+    // and gone since, they're back in the garage park's hall without one. A new player
+    // (nothing at all) gets the start car.
+    let owns_cars = !peer.owned.cars.is_empty() || !peer.owned.impounded.is_empty();
+    let home = (saved.is_none() && owns_cars)
+        .then(|| server.garage_near(terrain, server.spawn.at))
+        .flatten();
+    if home.is_none() {
+        let spec = match saved {
+            Some((spec, condition)) => {
+                peer.shadow.set_condition(condition);
+                spec
+            }
+            None => CarSpec::of(&CarSetup::factory_in(catalogue, catalogue.start, 0)),
+        };
+        peer.shadow.set_spec(spec.clone(), baked);
+        peer.tell(&ToClient::YourCar(Box::new(spec)));
+    }
     peer.tell(&ToClient::Shops(server.shops.clone()));
     super::stash::tell(peer, &server.shops, None);
     peer.tell(&ToClient::Events(server.events.clone()));
     peer.account = account;
     peer.name = Some(name.clone());
+    if let Some(home) = home {
+        info!("{name} has no car: in the garage park");
+        peer.send_home(home, NO_CAR.to_string());
+    }
     name
 }
+
+/// What a player back without a car is told in the garage park's hall.
+const NO_CAR: &str = "You have no car: pick one of yours to drive out in";
 
 /// Saves what `peer` owns, if they have an account: everything if anything but their car
 /// driven changed since it was last saved, else that car (if the server has it).

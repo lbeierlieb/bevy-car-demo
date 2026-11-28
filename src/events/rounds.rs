@@ -7,7 +7,9 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 
-use super::heist::{self, ESCAPE_RANGE, ESCAPE_SPEED, pick_escape};
+use super::heist::{
+    self, BUST_RANGE, BUST_SPEED, BUST_TIME, ESCAPE_RANGE, ESCAPE_SPEED, pick_escape,
+};
 use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending, TAG_RANGE};
 use super::race::{self, BEST_KEPT, Best, COUNTDOWN, Course, FINISH_GRACE, MAX_RACERS, Racer};
 use super::round::{Action, Game, Outcome, Phase, Play, Round};
@@ -23,7 +25,7 @@ use crate::shops::ShopKind;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
 use crate::traffic::network::Network;
-use crate::traffic::{Realm, Traffic, Wanted};
+use crate::traffic::{Realm, Traffic, TrafficCar, Wanted};
 
 /// How often the hunt's helicopter (a heist's escort) is sent to the players in the round
 /// (per second).
@@ -163,6 +165,7 @@ pub fn run_rounds(
     (network, catalogue): (Option<Res<Network>>, Res<Current>),
     mut actions: MessageReader<EventAction>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
+    police: Query<(&TrafficCar, &Realm)>,
 ) {
     let now = time.elapsed_secs_f64();
     let rounds = &mut *rounds;
@@ -198,17 +201,33 @@ pub fn run_rounds(
     let mut escorts: HashMap<PlayerId, EscortCall> = HashMap::new();
     // Robbers set down at the garage park, to go in there (the shop, what to say).
     let mut into_shop: HashMap<PlayerId, (u16, String)> = HashMap::new();
+    // Robbers busted (or who gave up): their cars impounded, they're put in the garage
+    // park's hall without one (what to say there).
+    let mut busted: HashMap<PlayerId, String> = HashMap::new();
+    // (Without a garage park nothing's impounded: a busted robber is back at the bank.)
+    let impounds = (server.shops().iter()).any(|shop| shop.kind == ShopKind::Garage);
+    // Where the police on duty are, by realm (map x, z).
+    let mut on_duty: HashMap<Realm, Vec<Vec2>> = HashMap::new();
+    for (car, realm) in &police {
+        if car.police && !car.crashed {
+            on_duty
+                .entry(*realm)
+                .or_default()
+                .push(car.body.position.xz());
+        }
+    }
     // Whose car the server has (a rescue or an escort carrying it).
     let taken: HashSet<PlayerId> = (peers.iter())
         .filter(|(_, peer, _)| peer.shadow.taken())
         .map(|(_, peer, _)| peer.id)
         .collect();
 
-    // The ones gone from the server leave their rounds.
+    // The ones gone from the server leave their rounds (a robber's car was impounded as
+    // they went).
     for live in &mut rounds.list {
         for player in live.round.players.clone() {
             if !present.contains_key(&player) {
-                leave(live, player, &name, events);
+                leave(live, player, &name, events, now);
             }
         }
     }
@@ -268,7 +287,17 @@ pub fn run_rounds(
             Action::Leave => {
                 // (Not while the escort carries a robber away: they got away.)
                 if let Some(i) = mine.filter(|&i| rounds.list[i].escort.is_none()) {
-                    leave(&mut rounds.list[i], player, &name, events);
+                    let live = &mut rounds.list[i];
+                    // Giving up a heist under way is a bust.
+                    let robbing = live.round.running() && live.round.heist().is_some();
+                    leave(live, player, &name, events, now);
+                    if robbing {
+                        let said = (live.round.last()).map_or_else(String::new, Outcome::text);
+                        busted.insert(player, said);
+                        if impounds {
+                            rounds.started.remove(&player);
+                        }
+                    }
                     out.push(player);
                 }
             }
@@ -365,6 +394,7 @@ pub fn run_rounds(
                         Play::Heist {
                             escape,
                             escorted: false,
+                            cornered: None,
                         }
                     }
                     Game::Race(settings) | Game::Trial(settings) => {
@@ -488,6 +518,42 @@ pub fn run_rounds(
         let Some((_, Some(at), Some(speed))) = present.get(&robber) else {
             continue;
         };
+        // Slow with the police near: cornered, and busted if it lasts.
+        let police_near = (on_duty.get(&live.realm).into_iter().flatten())
+            .any(|p| p.distance(at.xz()) < BUST_RANGE);
+        let cornered = (*speed < BUST_SPEED && police_near).then_some(now);
+        if let Play::Heist {
+            cornered: since, ..
+        } = play
+        {
+            match (*since, cornered) {
+                (Some(since), Some(_)) if now - since >= BUST_TIME => {
+                    let after = (now - start) as f32;
+                    end_heist(
+                        live,
+                        heist::Ending::Busted {
+                            after,
+                            gave_up: false,
+                        },
+                    );
+                    let said = (live.round.last()).map_or_else(String::new, Outcome::text);
+                    busted.insert(robber, said);
+                    if impounds {
+                        // Out of the round where they are (not back to the bank).
+                        live.round.players.retain(|&p| p != robber);
+                        live.seen.remove(&robber);
+                        rounds.started.remove(&robber);
+                        out.push(robber);
+                    }
+                    continue;
+                }
+                (Some(_), Some(_)) | (None, None) => {}
+                _ => {
+                    *since = cornered;
+                    live.changed = true;
+                }
+            }
+        }
         if at.xz().distance(escape) >= ESCAPE_RANGE || *speed >= ESCAPE_SPEED {
             continue;
         }
@@ -806,6 +872,13 @@ pub fn run_rounds(
         if let Some(&cents) = prizes.get(&peer.id) {
             server.reward(&mut peer, cents, &catalogue);
         }
+        if let Some(said) = busted.get(&peer.id) {
+            let at = present
+                .get(&peer.id)
+                .and_then(|p| p.1)
+                .map_or(Vec2::ZERO, |p| p.xz());
+            server.bust(&mut peer, &terrain, at, said.clone(), &catalogue);
+        }
         if let Some((shop, said)) = into_shop.get(&peer.id) {
             peer.tell(&ToClient::IntoShop {
                 shop: *shop,
@@ -867,9 +940,15 @@ fn standing(players: &[PlayerId], name: &impl Fn(PlayerId) -> String, now: f64) 
 
 /// `player` leaves the round: in the lobby someone else hosts it if they did; a hunt under
 /// way ends if they were hunted, or if they were the last hunter; a race goes on without
-/// them (they're listed as having left), unless nobody's left racing; a heist ends (with
-/// nothing).
-fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, events: &[Event]) {
+/// them (they're listed as having left), unless nobody's left racing; a heist ends (a bust:
+/// the robber gave up).
+fn leave(
+    live: &mut Live,
+    player: PlayerId,
+    name: &impl Fn(PlayerId) -> String,
+    events: &[Event],
+    now: f64,
+) {
     live.round.players.retain(|&p| p != player);
     live.seen.remove(&player);
     live.changed = true;
@@ -888,7 +967,16 @@ fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, 
                     end_race(live, events);
                 }
             }
-            _ if heist => end_heist(live, heist::Ending::Left),
+            &mut Phase::Running { start, .. } if heist => {
+                let after = (now - start) as f32;
+                end_heist(
+                    live,
+                    heist::Ending::Busted {
+                        after,
+                        gave_up: true,
+                    },
+                );
+            }
             _ => {
                 if was_host {
                     end_hunt(live, Ending::HuntedLeft);

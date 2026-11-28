@@ -1,13 +1,14 @@
 //! A player's side of a heist: on a bank's marker the window to pick how much to take (and
 //! the heat that brings), then the bar at the top while it runs (the loot, the clock, an
-//! arrow and the distance to the escape point), the escape point as a marker on the road
-//! and on the map (M). The round itself, going in and leaving are `lobby`'s.
+//! arrow and the distance to the escape point; cornered by the police, a meter filling up
+//! to the bust), the escape point as a marker on the road and on the map (M). The round
+//! itself, going in and leaving are `lobby`'s.
 
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use super::heist::{ESCAPE_RANGE, HOTTEST, LOOT, Settings, heat};
+use super::heist::{BUST_TIME, ESCAPE_RANGE, HOTTEST, LOOT, Settings, heat};
 use super::lobby::{EventState, elapsed, leave, you};
 use super::racing::Line;
 use super::round::{Action, Game, Phase};
@@ -22,6 +23,8 @@ use crate::trade::euros;
 /// The escape point's colour, on the road and on the map, and the bar's words for it.
 const ESCAPE_COLOR: [u8; 3] = [80, 255, 80];
 const ESCAPE_TEXT: Color32 = Color32::from_rgb(80, 255, 80);
+/// The bust meter's colour.
+const BUST_COLOR: Color32 = Color32::from_rgb(70, 110, 255);
 /// The heat's colour in the window and the bar: cool to hot.
 const HEAT_COLORS: [Color32; HOTTEST as usize] = [
     Color32::from_rgb(255, 230, 120),
@@ -151,7 +154,8 @@ fn window(
                         ui,
                         "Take the money to the escape point (on the map, M) and stop on it. \
                          The more you take, the hotter it gets, and the farther the escape \
-                         point. No helicopter comes for you on the way (R).",
+                         point. No helicopter comes for you on the way (R). If the police \
+                         stop you, or you give up, they impound your car.",
                     );
                     kit::info(ui, "In your wallet", &euros(connection.owned.money));
                 });
@@ -207,6 +211,12 @@ fn window(
                 };
                 lines.push(Line::new(words, ESCAPE_TEXT, 16.0));
             }
+            // Cornered: how far the bust has got.
+            let bust = (round.cornered())
+                .map(|since| {
+                    (super::lobby::elapsed(&connection, &state, since, now) / BUST_TIME) as f32
+                })
+                .map(|share| share.clamp(0.0, 1.0));
             let mut leaving = false;
             egui::Area::new(egui::Id::new("heist bar"))
                 .anchor(Align2::CENTER_TOP, egui::vec2(0.0, 8.0))
@@ -217,6 +227,17 @@ fn window(
                             ui.vertical_centered(|ui| {
                                 for line in &lines {
                                     line.show(ui);
+                                }
+                                if let Some(share) = bust {
+                                    let words = egui::RichText::new("Police! Get moving")
+                                        .size(16.0)
+                                        .color(Color32::WHITE);
+                                    ui.add(
+                                        egui::ProgressBar::new(share)
+                                            .desired_width(200.0)
+                                            .fill(BUST_COLOR)
+                                            .text(words),
+                                    );
                                 }
                                 leaving = ui.small_button("Give up").clicked();
                             });

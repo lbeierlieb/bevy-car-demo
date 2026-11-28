@@ -5,8 +5,10 @@
 //! take (`LOOT`), which sets the heat (`heat`). Running, it's in a realm of its own: the
 //! car starts by the bank, and the server picks one of the bank's escape points (the more
 //! loot, the farther: `pick_escape`). Stopping within `ESCAPE_RANGE` of it, slower than
-//! `ESCAPE_SPEED`, gets away with the loot (paid then). Leaving ends it with nothing.
-//! Then the robber is back at the bank, in its lobby.
+//! `ESCAPE_SPEED`, gets away with the loot (paid then: the escort flies them to the garage
+//! park). Slower than `BUST_SPEED` for `BUST_TIME` with a police car within `BUST_RANGE`,
+//! they're busted: the police impound the car, and the robber is put in the garage park's
+//! hall without one. Giving up (or leaving) is a bust too.
 
 use bevy::math::Vec2;
 
@@ -24,6 +26,12 @@ pub const ESCAPE_RANGE: f32 = 8.0;
 pub const ESCAPE_SPEED: f32 = 10.0 / 3.6;
 /// How many police chase the robber (the same at every heat, until heat sets them).
 pub const POLICE: usize = 2;
+/// The robber is busted when their car is slower than this (m/s) for this long (s) with a
+/// police car (not knocked out) within this (m) of it. A wrecked or stalled car is slow
+/// like any other.
+pub const BUST_SPEED: f32 = 10.0 / 3.6;
+pub const BUST_TIME: f64 = 5.0;
+pub const BUST_RANGE: f32 = 12.0;
 
 /// How hot `loot` (€) makes it: 1 to `HOTTEST`.
 pub fn heat(loot: u32) -> u8 {
@@ -83,8 +91,9 @@ impl Settings {
 pub enum Ending {
     /// They got away, this long after the start (s).
     Escaped(f32),
-    /// They gave up (or left the server).
-    Left,
+    /// The police stopped them this long after the start (s), or they gave up (left the
+    /// round or the server): the car is impounded.
+    Busted { after: f32, gave_up: bool },
 }
 
 /// The last heist's end, as shown in the lobby afterwards.
@@ -104,16 +113,23 @@ impl Outcome {
             &self.robber,
             crate::trade::euros(i64::from(self.loot) * 100),
         );
+        let time = |after: f32| {
+            let after = after.max(0.0) as u32;
+            format!("{}:{:02}", after / 60, after % 60)
+        };
         match self.ending {
-            Ending::Escaped(after) => {
-                let after = after.max(0.0) as u32;
-                format!(
-                    "{name} got away with {loot} in {}:{:02}",
-                    after / 60,
-                    after % 60
-                )
+            Ending::Escaped(after) => format!("{name} got away with {loot} in {}", time(after)),
+            Ending::Busted {
+                gave_up: false,
+                after,
+            } => format!(
+                "{name} was busted after {}: the police impounded the car, the {loot} are \
+                 back in the bank",
+                time(after)
+            ),
+            Ending::Busted { gave_up: true, .. } => {
+                format!("{name} gave up: the police impounded the car, the {loot} stay in the bank")
             }
-            Ending::Left => format!("{name} gave up: the {loot} stay in the bank"),
         }
     }
 }
@@ -136,7 +152,11 @@ impl Wire for Outcome {
                 0u8.put(out);
                 after.put(out);
             }
-            Ending::Left => 1u8.put(out),
+            Ending::Busted { after, gave_up } => {
+                1u8.put(out);
+                after.put(out);
+                gave_up.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -144,7 +164,10 @@ impl Wire for Outcome {
         let loot = r.get()?;
         let ending = match r.get::<u8>()? {
             0 => Ending::Escaped(r.get()?),
-            1 => Ending::Left,
+            1 => Ending::Busted {
+                after: r.get()?,
+                gave_up: r.get()?,
+            },
             _ => return None,
         };
         Some(Self {

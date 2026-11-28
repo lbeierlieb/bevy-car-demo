@@ -2791,6 +2791,153 @@ mod tests {
         assert!(said.contains("got away with 10 000"), "{said}");
     }
 
+    /// The peer called `name` on `server`, to look at or change.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn peer_mut<'a>(server: &'a mut App, name: &str) -> Mut<'a, super::server::Peer> {
+        let mut peers = server.world_mut().query::<&mut super::server::Peer>();
+        (peers.iter_mut(server.world_mut()))
+            .find(|peer| peer.name.as_deref() == Some(name))
+            .unwrap()
+    }
+
+    /// Whether a player's game has a car.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn has_car(app: &mut App) -> bool {
+        (app.world_mut().query_filtered::<(), With<Car>>())
+            .iter(app.world())
+            .count()
+            > 0
+    }
+
+    /// A heist's robber busted: stopped with a police car by her for `BUST_TIME`, the
+    /// police impound her car (with her account, in the database: she's without one when
+    /// she comes back) and she's put in the garage park's hall without one, kept there (her
+    /// game says it's still there) until she drives one of the garage's out. Giving up a
+    /// heist under way is a bust too.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_busted_robber_loses_the_car_and_drives_out_of_the_garage() {
+        use crate::events::heist::BUST_TIME;
+        use crate::events::round::{Action, Game};
+        use crate::owned::{Parked, Stash};
+        use crate::traffic::{Realm, TrafficCar};
+        let listener = LoopbackListener::default();
+        let (file, mut server) = server_with_accounts(&listener, false);
+        let garage = crate::shops::Shop {
+            kind: crate::shops::ShopKind::Garage,
+            name: "Garages".to_string(),
+            at: Vec2::new(225.0, 60.0),
+            sells: Vec::new(),
+        };
+        let with = server.world_mut().remove_resource::<Server>().unwrap();
+        server.insert_resource(with.with_shops(vec![garage.clone()]));
+        (server.world_mut().resource_mut::<Server>()).set_events(vec![bank_event()]);
+        let mut anna = at_the_bank(account_driver(&listener, "Anna", "secret"));
+        assert!(matches!(
+            log_in(&mut server, &mut anna),
+            Status::Joined { .. }
+        ));
+        // A second car in her garage: a copy of hers.
+        {
+            let mut peer = peer_mut(&mut server, "Anna");
+            let (spec, car) = peer.shadow.kept().unwrap();
+            let parked = Parked {
+                spec: spec.clone(),
+                condition: crate::saved::Condition::of(car),
+            };
+            peer.owned.cars.push(parked);
+            peer.owned.touch();
+        }
+        let mut all = [&mut server, &mut anna];
+        run(&mut all, 20);
+        act(all[1], Action::Game(Game::Heist(Default::default())));
+        act(all[1], Action::Start);
+        run(&mut all, 30);
+        assert!(round(all[1]).unwrap().running());
+        // A police car stops by her, in her realm.
+        let (realm, at) = {
+            let mut peers = all[0].world_mut().query::<(&super::server::Peer, &Realm)>();
+            let (peer, realm) = (peers.iter(all[0].world()))
+                .find(|(peer, _)| peer.name.as_deref() == Some("Anna"))
+                .expect("Anna has no realm");
+            (*realm, peer.shadow.car().unwrap().body.position.xz())
+        };
+        let catalogue = all[0]
+            .world()
+            .resource::<crate::catalogue::Current>()
+            .0
+            .clone();
+        let police = TrafficCar::police_standing(&catalogue, 9_999, at + Vec2::new(0.0, 8.0));
+        all[0].world_mut().spawn((police, realm));
+        run(&mut all, 30);
+        assert!(round(all[1]).unwrap().cornered().is_some(), "not cornered");
+        run(&mut all, (BUST_TIME / FRAME) as usize + 30);
+        // Busted: no round, no car, in the garage park's hall.
+        assert_eq!(round(all[1]), None);
+        assert_eq!(connection(all[1]).carless, Some(0));
+        assert!(!has_car(all[1]), "her game still has the car");
+        let (shop, said, _) = connection(all[1]).into_shop.clone().unwrap();
+        assert_eq!(shop, 0);
+        assert!(said.contains("was busted"), "{said}");
+        assert_eq!(connection(all[1]).owned.impounded, 1);
+        {
+            let peer = peer_mut(all[0], "Anna");
+            assert!(peer.carless());
+            assert_eq!(peer.owned.impounded.len(), 1);
+            assert_eq!(peer.owned.cars.len(), 1);
+        }
+        assert_eq!(on_server(all[0], "Anna"), None);
+        // Without a car for longer than a silent player is kept: still there.
+        run(&mut all, (35.0 / FRAME) as usize);
+        assert!(matches!(connection(all[1]).status, Status::Joined { .. }));
+        // Gone and back: still without a car, in the hall (kept in the database).
+        all[1].world_mut().resource_mut::<Connection>().close();
+        run(&mut [&mut server], 5);
+        let mut back = at_the_bank(account_driver(&listener, "Anna", "secret"));
+        assert!(matches!(
+            log_in(&mut server, &mut back),
+            Status::Joined { .. }
+        ));
+        assert_eq!(connection(&back).carless, Some(0));
+        assert!(!has_car(&mut back));
+        assert_eq!(connection(&back).owned.impounded, 1);
+        // Out in the garage's car, at the garage park.
+        back.world_mut()
+            .resource_mut::<Connection>()
+            .say(&protocol::ToServer::Stash(Stash::Drive { car: 0 }));
+        run(&mut [&mut server, &mut back], 120);
+        assert_eq!(connection(&back).carless, None);
+        assert!(has_car(&mut back));
+        assert!(car(&mut back).body.position.xz().distance(garage.at) < 1.0);
+        let there = on_server(&mut server, "Anna").expect("no car on the server");
+        assert!(there.xz().distance(garage.at) < 1.0, "{there}");
+        assert!(connection(&back).owned.cars.is_empty());
+        assert!(!peer_mut(&mut server, "Anna").carless());
+
+        // Ben robs his and gives up: busted, his car impounded, and his garage is empty.
+        let mut ben = at_the_bank(account_driver(&listener, "Ben", "secret"));
+        assert!(matches!(
+            log_in(&mut server, &mut ben),
+            Status::Joined { .. }
+        ));
+        let mut all = [&mut server, &mut ben];
+        run(&mut all, 20);
+        act(all[1], Action::Game(Game::Heist(Default::default())));
+        act(all[1], Action::Start);
+        run(&mut all, 30);
+        assert!(round(all[1]).unwrap().running());
+        act(all[1], Action::Leave);
+        run(&mut all, 30);
+        assert_eq!(connection(all[1]).carless, Some(0));
+        assert!(!has_car(all[1]));
+        let (_, said, _) = connection(all[1]).into_shop.clone().unwrap();
+        assert!(said.contains("gave up"), "{said}");
+        let peer = peer_mut(all[0], "Ben");
+        assert_eq!(peer.owned.impounded.len(), 1);
+        assert!(peer.owned.cars.is_empty());
+        let _ = std::fs::remove_file(file);
+    }
+
     /// A link that hands over what came in with the datagrams first (states and traffic
     /// overtaking the stream, as they may on the internet).
     struct Overtaking {

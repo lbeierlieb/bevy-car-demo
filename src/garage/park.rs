@@ -8,6 +8,10 @@
 //! Like the shops' scenes, the driven car stays parked on the marker meanwhile (a ghost,
 //! its input held), and everything in the hall is drawn from looks. The hall is built
 //! again whenever what's in it changes (another car driven, a part unloaded).
+//!
+//! A player without a car (busted in a heist: the police impounded it) is put in the hall
+//! and stays there until they drive one of the garage's out: the bays hold only the
+//! garage's cars, and there's no leaving.
 
 use std::f32::consts::TAU;
 use std::hash::{Hash, Hasher};
@@ -111,13 +115,14 @@ fn shop(
         return Ok(());
     }
     let cars = connection.as_ref().map_or(0, |c| c.owned.cars.len());
+    let carless = connection.as_ref().is_some_and(|c| c.carless.is_some());
     let parts = connection.as_ref().map_or(0, |c| c.owned.parts.len());
     let placed = at.shop.and_then(|i| shops.list.get(i));
     let marker = placed.map(|p| p.marker);
     // The server put us here (a heist's getaway): straight into the hall.
     let straight_in = placed.is_some_and(|p| p.shop.kind == ShopKind::Garage)
         && std::mem::take(&mut at.straight_in);
-    let (mut enter, mut go) = (straight_in, None);
+    let (mut enter, mut go) = (straight_in || carless, None);
     let ctx = contexts.ctx_mut()?;
     shop_window(ctx, &shops, &mut at, ShopKind::Garage, |ui, _| {
         enter |= kit::button(ui, "Into your garage").clicked();
@@ -200,11 +205,12 @@ fn at_rest(looks: &Looks) -> Motion {
     motion
 }
 
-/// What the hall is built of, as a number: the car driven and what's kept in the garage.
-fn key(car: &Item, owned: &crate::owned::OwnedView) -> u64 {
+/// What the hall is built of, as a number: the car driven (if any) and what's kept in the
+/// garage.
+fn key(car: Option<&Item>, owned: &crate::owned::OwnedView) -> u64 {
     use crate::net::wire::encode;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    encode(car).hash(&mut hasher);
+    car.map(encode).hash(&mut hasher);
     encode(owned).hash(&mut hasher);
     hasher.finish()
 }
@@ -224,11 +230,13 @@ fn rebuild(
     let (Some(connection), Some(catalogue)) = (connection, catalogue) else {
         return;
     };
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    // (None without a car: only the garage's in the bays.)
+    let car = cars.iter().find(|car| car.index == active.0);
+    if car.is_none() && connection.carless.is_none() {
         return;
-    };
+    }
     let owned = &connection.owned;
-    let key = key(&car.setup.car, owned);
+    let key = key(car.map(|car| &car.setup.car), owned);
     if hall.built == Some(key) {
         return;
     }
@@ -236,10 +244,11 @@ fn rebuild(
         commands.entity(entity).despawn();
     }
     hall.built = Some(key);
-    hall.bays = (owned.cars.len() + 1).max(LEAST_BAYS);
-    hall.looked_at = hall.looked_at.min(owned.cars.len());
+    let driven = usize::from(car.is_some());
+    hall.bays = (owned.cars.len() + driven).max(LEAST_BAYS);
+    hall.looked_at = hall.looked_at.min((owned.cars.len() + driven).max(1) - 1);
     let catalogue = &catalogue.0;
-    let mut looks = vec![Looks::of(&car.setup)];
+    let mut looks: Vec<Looks> = car.map(|car| Looks::of(&car.setup)).into_iter().collect();
     looks.extend(
         (owned.cars.iter())
             .filter_map(|parked| CarSetup::looked_at(catalogue, &parked.car, &parked.cargo))
@@ -504,48 +513,73 @@ fn window(
     let (Some(mut connection), Some(catalogue)) = (connection, catalogue) else {
         return Ok(());
     };
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    // Without a car (busted), only the garage's, and no way out but in one of them.
+    let car = cars.iter().find(|car| car.index == active.0);
+    let carless = connection.carless.is_some();
+    if car.is_none() && !carless {
         return Ok(());
-    };
+    }
     let catalogue = &catalogue.0;
     let owned = &connection.owned;
     let (mut drive, mut stash) = (None, false);
     let mut looked_at = None;
+    // The bay of the garage's first car.
+    let first = usize::from(car.is_some());
     let ctx = contexts.ctx_mut()?;
     Panel::new("garage hall", "Your garage")
         .place(Place::Right)
         .width(420.0)
-        .back(Some("Back to the car"))
+        .back(car.is_some().then_some("Back to the car"))
         .show(ctx, |ui| {
             if let Some(said) = &at.said {
                 kit::section(ui, said);
             }
             kit::section(ui, "Cars");
-            let driven = kit::button_with(ui, &car_name(catalogue, &car.setup.car), "You drive it");
-            if kit::focused(ui, &driven) || driven.hovered() {
-                looked_at = Some(0);
+            if let Some(car) = car {
+                let name = car_name(catalogue, &car.setup.car);
+                let driven = kit::button_with(ui, &name, "You drive it");
+                if kit::focused(ui, &driven) || driven.hovered() {
+                    looked_at = Some(0);
+                }
             }
             for (i, parked) in owned.cars.iter().enumerate() {
                 let row = kit::button_with(ui, &car_name(catalogue, &parked.car), "Drive it");
                 if kit::focused(ui, &row) || row.hovered() {
-                    looked_at = Some(i + 1);
+                    looked_at = Some(i + first);
                 }
                 if row.clicked() {
                     drive = Some(i);
                 }
             }
-            kit::note(
-                ui,
-                "Driving another, the one you drive takes its place here.",
-            );
-            kit::section(ui, "Parts");
-            let summary = format!(
-                "{} here, {} in the trunk",
-                owned.parts.len(),
-                car.setup.cargo.len()
-            );
-            if kit::submenu_with(ui, Screen::List.title(), &summary).clicked() {
-                stash = true;
+            if owned.impounded > 0 {
+                let cars = if owned.impounded == 1 { "car" } else { "cars" };
+                kit::note(
+                    ui,
+                    &format!("The police have {} {cars} of yours.", owned.impounded),
+                );
+            }
+            match car {
+                Some(car) => {
+                    kit::note(
+                        ui,
+                        "Driving another, the one you drive takes its place here.",
+                    );
+                    kit::section(ui, "Parts");
+                    let summary = format!(
+                        "{} here, {} in the trunk",
+                        owned.parts.len(),
+                        car.setup.cargo.len()
+                    );
+                    if kit::submenu_with(ui, Screen::List.title(), &summary).clicked() {
+                        stash = true;
+                    }
+                }
+                // Milestone 4b of `docs/heist.md`: "Get a free car" (the parents' gift)
+                // goes here, for a player with no car at all.
+                None if owned.cars.is_empty() => {
+                    kit::note(ui, "You have no car, and none in your garage.");
+                }
+                None => kit::note(ui, "You have no car: pick one to drive out in."),
             }
         });
     if let Some(i) = looked_at {
@@ -559,7 +593,7 @@ fn window(
     if stash {
         at.stash.push(Screen::List);
     }
-    if out {
+    if out && !carless {
         leave(
             &mut commands,
             &mut hall,

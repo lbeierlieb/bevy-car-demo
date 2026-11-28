@@ -337,8 +337,22 @@ pub fn arrive(
     }
     ghost.0 = false;
     let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) else {
-        // (No car for a frame while one built anew takes its place: still in the shop.
-        // Gone from the server, the shops go, and `place` lets go of the shop.)
+        // Without a car (busted: impounded), in the garage park's hall (`park`) until
+        // one's driven out.
+        if let Some(mut connection) = connection
+            && let Some(garage) = connection.carless
+            && at.shop != Some(usize::from(garage))
+            && let Some(placed) = shops.list.get(usize::from(garage))
+        {
+            let said = (connection.into_shop.take()).map(|(_, said, _)| said);
+            at.leave();
+            at.shop = Some(usize::from(garage));
+            at.came_in[placed.shop.kind as usize] = true;
+            at.said = said.filter(|said| !said.is_empty());
+            at.straight_in = true;
+        }
+        // (Else no car for a frame while one built anew takes its place: still in the
+        // shop. Gone from the server, the shops go, and `place` lets go of the shop.)
         return;
     };
     let p = car.body.position.xz();

@@ -59,8 +59,14 @@ pub enum Play {
     /// A race's or time trial's.
     Race(race::Standing),
     /// A heist's: where it gets away (its place among the event's escape points), and
-    /// whether the robber got there: the escort helicopter is carrying them away.
-    Heist { escape: u8, escorted: bool },
+    /// whether the robber got there: the escort helicopter is carrying them away; and
+    /// since when the police have had them cornered (s, the server's clock: busted at
+    /// `heist::BUST_TIME`), if they have.
+    Heist {
+        escape: u8,
+        escorted: bool,
+        cornered: Option<f64>,
+    },
 }
 
 /// How a round ended, per game.
@@ -136,6 +142,18 @@ impl Round {
                 ..
             }
         )
+    }
+
+    /// Since when the police have had a heist's robber cornered (s, the server's clock),
+    /// if they have.
+    pub fn cornered(&self) -> Option<f64> {
+        match self.phase {
+            Phase::Running {
+                play: Play::Heist { cornered, .. },
+                ..
+            } => cornered,
+            _ => None,
+        }
     }
 
     /// How the last round ended, in a lobby the players came back to.
@@ -294,10 +312,15 @@ impl Wire for Play {
                 1u8.put(out);
                 standing.put(out);
             }
-            Self::Heist { escape, escorted } => {
+            Self::Heist {
+                escape,
+                escorted,
+                cornered,
+            } => {
                 2u8.put(out);
                 escape.put(out);
                 escorted.put(out);
+                cornered.put(out);
             }
         }
     }
@@ -308,6 +331,7 @@ impl Wire for Play {
             2 => Self::Heist {
                 escape: r.get()?,
                 escorted: r.get()?,
+                cornered: r.get()?,
             },
             _ => return None,
         })

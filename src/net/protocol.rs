@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 77;
+pub const PROTOCOL: u32 = 78;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -130,6 +130,8 @@ pub enum ToServer {
     /// Something asked of the shop that trades we're at (see `trade`): answered with what
     /// it has (`Stock`) and what we own (`Owned`).
     Trade(Trade),
+    /// Still here: sent every second while we have no car (whose states would say so).
+    Here,
 }
 
 /// Server to client.
@@ -226,6 +228,14 @@ pub enum ToClient {
     /// (a heist's escort set it down at the garage park).
     IntoShop {
         shop: u16,
+        said: String,
+    },
+    /// We have no car (busted in a heist: the police impounded it; or come back without
+    /// one): our game drops it and puts us in the hall of the garage park `garage` (its
+    /// place in the shops), saying `said`, to pick a car to drive out in. Over once a car
+    /// comes (`YourCar`).
+    Carless {
+        garage: u16,
         said: String,
     },
     /// The offers at the marketplace, after we asked or changed something there.
@@ -405,6 +415,7 @@ impl Wire for ToServer {
                 14u8.put(out);
                 trade.put(out);
             }
+            ToServer::Here => 15u8.put(out),
         }
     }
 
@@ -446,6 +457,7 @@ impl Wire for ToServer {
             11 => ToServer::Stash(r.get()?),
             12 => ToServer::Rescue { to: r.get()? },
             14 => ToServer::Trade(r.get()?),
+            15 => ToServer::Here,
             _ => return None,
         })
     }
@@ -578,6 +590,11 @@ impl Wire for ToClient {
                 shop.put(out);
                 said.put(out);
             }
+            ToClient::Carless { garage, said } => {
+                26u8.put(out);
+                garage.put(out);
+                said.put(out);
+            }
         }
     }
 
@@ -640,6 +657,10 @@ impl Wire for ToClient {
             24 => ToClient::Market(Box::new(r.get()?)),
             25 => ToClient::IntoShop {
                 shop: r.get()?,
+                said: r.get()?,
+            },
+            26 => ToClient::Carless {
+                garage: r.get()?,
                 said: r.get()?,
             },
             _ => return None,
@@ -1101,6 +1122,7 @@ mod tests {
             play: Play::Heist {
                 escape: 2,
                 escorted: true,
+                cornered: Some(7.5),
             },
         };
         let message = ToClient::Round(Some(round.clone()));
@@ -1110,7 +1132,20 @@ mod tests {
             said: "Anna got away".into(),
         };
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        for ending in [heist::Ending::Escaped(95.5), heist::Ending::Left] {
+        let message = ToClient::Carless {
+            garage: 2,
+            said: "Anna was busted".into(),
+        };
+        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        assert_eq!(
+            decode::<ToServer>(&encode(&ToServer::Here)),
+            Some(ToServer::Here)
+        );
+        let busted = |gave_up| heist::Ending::Busted {
+            after: 61.0,
+            gave_up,
+        };
+        for ending in [heist::Ending::Escaped(95.5), busted(false), busted(true)] {
             round.phase = Phase::Lobby {
                 last: Some(Outcome::Heist(heist::Outcome {
                     robber: "Anna".into(),

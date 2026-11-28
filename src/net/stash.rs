@@ -3,10 +3,10 @@
 
 use bevy::prelude::*;
 
-use super::accounts::{Belongings, GARAGE, held_at};
+use super::accounts::{Accounts, Belongings, GARAGE, held_at};
 use super::protocol::ToClient;
 use super::server::Peer;
-use super::shadow::BakedMaps;
+use super::shadow::{BakedMaps, Spot};
 use crate::car::CarSetup;
 use crate::cargo;
 use crate::catalogue::{Catalogue, Shared};
@@ -93,6 +93,25 @@ pub fn belongings(peer: &Peer, catalogue: &Catalogue) -> Belongings {
     }
 }
 
+/// The police take `peer`'s car (with its trunk) to the impound: it's theirs still, but
+/// not to drive or see until it's bought back, and they have no car. Saved at once with an
+/// account (else with the rest when they leave). Whether there was a car to take.
+pub fn impound(peer: &mut Peer, accounts: Option<&Accounts>, catalogue: &Catalogue) -> bool {
+    let Some((mut spec, car)) = peer.lose_car() else {
+        return false;
+    };
+    let condition = Condition::of(&car);
+    condition.put_on(catalogue, &mut spec.car);
+    peer.owned.impounded.push(Parked { spec, condition });
+    peer.owned.touch();
+    if let (Some(accounts), Some(account)) = (accounts, peer.account) {
+        accounts.save_all(account, belongings(peer, catalogue));
+        peer.owned_saved = peer.owned.revision;
+    }
+    info!("Player {}: the car impounded", peer.id);
+    true
+}
+
 /// Tells `peer` what they own (and why what they asked wasn't done, if it wasn't).
 pub fn tell(peer: &mut Peer, shops: &[Shop], why: Option<String>) {
     let mut owned = Box::new(peer.owned.view(shops));
@@ -132,6 +151,25 @@ fn try_act(
     baked: &mut BakedMaps,
 ) -> Result<(), String> {
     let here = peer.at_shop().and_then(|i| Some((i, shops.get(i)?)));
+    if let (Stash::Drive { car }, Some((_, at, yaw))) = (stash, peer.home)
+        && peer.carless()
+    {
+        // Out of the garage park's hall without a car: in one of the garage's.
+        let picked = (usize::from(car) < peer.owned.cars.len())
+            .then(|| peer.owned.cars.remove(usize::from(car)))
+            .ok_or("That's gone already")?;
+        peer.owned.touch();
+        let spot = Spot {
+            at,
+            yaw,
+            parked: true,
+            hold: 0.0,
+        };
+        peer.shadow.anchor(spot);
+        peer.shadow.set_condition(picked.condition);
+        drive(peer, picked.spec, baked);
+        return Ok(());
+    }
     let Some(mut spec) = peer.shadow.spec().cloned() else {
         return Err("You have no car yet".into());
     };
