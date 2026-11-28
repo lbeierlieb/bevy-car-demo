@@ -65,8 +65,13 @@ pub(super) const PASS_RATE: f32 = 2.5;
 const TURN_COST: f32 = 6.0;
 const TURN_SPEED: f32 = 5.0;
 const TURNED: f32 = 0.7;
-/// Stuck against a house or a tree this long, it goes back to the roads (s).
+/// Stopped by a house or a tree, it backs away this long (s) at this speed (m/s).
+const BACK_TIME: f32 = 1.5;
+const BACK_SPEED: f32 = 3.0;
+/// Stopped by houses or trees more than this many times lately, it goes back to the
+/// roads; one is forgotten in every 1 / this driving freely (1/s).
 const STUCK: f32 = 3.0;
+const FORGET_STUCK: f32 = 0.2;
 /// Where police appear: this far from the target, and no nearer anyone in its realm (m).
 const SPAWN_RING: (f32, f32) = (300.0, 500.0);
 /// A sample of the lanes this often along them, in cells this big, for finding the
@@ -101,12 +106,14 @@ pub(super) struct Pursuit {
     /// How far left of its lane it is (m, passing), and how far it wants to be.
     pub shift: f32,
     pub pass: f32,
-    /// How long it's been stuck off the road (s).
+    /// How often houses or trees stopped it lately, off the road.
     pub stuck: f32,
     /// Off the road on its way back to the lanes (not chasing).
     pub rejoining: bool,
     /// Turning round to the lane back: the way it wants to face.
     pub turn: Option<Vec2>,
+    /// Backing away from a house or a tree it ran into (s left).
+    pub backing: f32,
 }
 
 /// The lanes sampled in a grid, the time to drive each stretch and where each junction
@@ -513,10 +520,23 @@ pub(super) fn drive_loose(
         .angle_to(toward)
         .clamp(-MOST_STEER.min(grip), MOST_STEER.min(grip));
     let direction = Vec2::from_angle(steer).rotate(heading);
-    let new_front = front + direction * driver.speed * dt;
-    let rear = new_front - (new_front - driver.rear).normalize_or(-direction) * wheelbase;
+    let backing = pursuit.backing > 0.0;
+    let (new_front, rear) = if backing {
+        // Backing away from what stopped it, the rear swinging the other way, the front
+        // dragged after it.
+        pursuit.backing -= dt;
+        driver.speed = 0.0;
+        let back = Vec2::from_angle(-steer).rotate(-heading);
+        let rear = driver.rear + back * BACK_SPEED * dt;
+        let front = rear + (front - rear).normalize_or(heading) * wheelbase;
+        (front, rear)
+    } else {
+        let new_front = front + direction * driver.speed * dt;
+        let rear = new_front - (new_front - driver.rear).normalize_or(-direction) * wheelbase;
+        (new_front, rear)
+    };
     let new_heading = (new_front - rear).normalize_or(direction);
-    // Into a house or a tree: it stays where it was, stopped.
+    // Into a house or a tree: it stays where it was, stopped, and backs away.
     let middle = (new_front + rear) / 2.0;
     let placed = hull.placed(
         Vec3::new(middle.x, level.y, middle.y),
@@ -526,7 +546,10 @@ pub(super) fn drive_loose(
     terrain.obstacles.contacts(&placed, &mut contacts);
     let (front, rear, steer) = if contacts.iter().any(|c| c.depth > 0.02) {
         driver.speed = 0.0;
-        pursuit.stuck += dt;
+        if !backing {
+            pursuit.backing = BACK_TIME;
+            pursuit.stuck += 1.0;
+        }
         if pursuit.stuck > STUCK {
             pursuit.rejoining = true;
             pursuit.turn = None;
@@ -534,13 +557,19 @@ pub(super) fn drive_loose(
         }
         (front, driver.rear, steer)
     } else {
-        pursuit.stuck = 0.0;
+        if !backing {
+            pursuit.stuck = (pursuit.stuck - FORGET_STUCK * dt).max(0.0);
+        }
         (new_front, rear, steer)
     };
     let yaw_rate = -heading.angle_to((front - rear).normalize_or(heading)) / dt.max(1e-6);
     pursuit.loose = Some(front);
     driver.rear = rear;
-    let speed = driver.speed;
+    let speed = if pursuit.backing > 0.0 {
+        -BACK_SPEED
+    } else {
+        driver.speed
+    };
     car.steer = -steer;
     car.rolled += speed * dt;
     car.place(terrain, front, rear, speed, yaw_rate);
