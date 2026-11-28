@@ -31,7 +31,7 @@ use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
 use crate::terrain::Terrain;
 use network::{Leg, Network};
-pub use police::Wanted;
+pub use police::{Force, Wanted};
 use police::{Lanes, Pursuit};
 use powertrain::{Powertrain, Shifter};
 
@@ -90,12 +90,12 @@ const SETTLE_TIME: f32 = 2.0;
 
 /// How many traffic cars drive around each player (the server's `--traffic`), and in
 /// the realms that want another number (e.g. none in an event's round without traffic);
-/// how many police chase whoever is `Wanted` in a realm (none where it isn't listed).
+/// the police that chase whoever is `Wanted` in a realm (none where it isn't listed).
 #[derive(Resource)]
 pub struct Traffic {
     pub cars: usize,
     pub realms: HashMap<Realm, usize>,
-    pub police: HashMap<Realm, usize>,
+    pub police: HashMap<Realm, Force>,
 }
 
 impl Default for Traffic {
@@ -169,7 +169,10 @@ impl Plugin for TrafficPlugin {
                 .after(make_network),
             )
             .init_resource::<CarNumbers>()
-            .add_systems(Update, (populate, police::dispatch).chain())
+            .add_systems(
+                Update,
+                (populate, police::dispatch, police::roadblocks).chain(),
+            )
             .add_systems(
                 Update,
                 show.after(police::dispatch).before(crate::looks::show_cars),
@@ -912,6 +915,12 @@ fn step(
         .collect();
     let mut contacts = Vec::new();
     for (i, (mut car, _)) in traffic.iter_mut().enumerate() {
+        // A roadblock's car stands where it was put (a knock may have pushed it).
+        if police::parked(&car) {
+            car.body.velocity = Vec3::ZERO;
+            car.body.angular_velocity = Vec3::ZERO;
+            continue;
+        }
         police::plan(&mut car, &network, &lanes, dt);
         let loose = (car.driver.as_ref())
             .is_some_and(|d| d.pursuit.as_ref().is_some_and(|p| p.loose.is_some()));

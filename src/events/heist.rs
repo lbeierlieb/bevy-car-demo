@@ -24,8 +24,81 @@ pub const HOTTEST: u8 = HEAT.len() as u8;
 /// The robber gets away stopped this near the escape point (m), slower than this (m/s).
 pub const ESCAPE_RANGE: f32 = 8.0;
 pub const ESCAPE_SPEED: f32 = 10.0 / 3.6;
-/// How many police chase the robber (the same at every heat, until heat sets them).
-pub const POLICE: usize = 2;
+/// What each heat level sends after the robber (`force`): how many police cars, how long
+/// after the start they come (s), how much over the limit they go (a share of it), how
+/// many of them cut the robber off rather than ram (one in this many), whether they set up
+/// roadblocks and whether a helicopter follows the robber (telling the police where they
+/// are wherever they are).
+pub struct Level {
+    pub cars: usize,
+    pub join: f32,
+    pub over: f32,
+    pub cut_off_every: u32,
+    pub roadblocks: bool,
+    pub helicopter: bool,
+}
+
+pub const LEVELS: [Level; HEAT.len()] = [
+    Level {
+        cars: 2,
+        join: 25.0,
+        over: 0.2,
+        cut_off_every: 2,
+        roadblocks: false,
+        helicopter: false,
+    },
+    Level {
+        cars: 3,
+        join: 20.0,
+        over: 0.35,
+        cut_off_every: 2,
+        roadblocks: false,
+        helicopter: false,
+    },
+    Level {
+        cars: 5,
+        join: 15.0,
+        over: 0.5,
+        cut_off_every: 2,
+        roadblocks: true,
+        helicopter: false,
+    },
+    Level {
+        cars: 7,
+        join: 10.0,
+        over: 0.7,
+        cut_off_every: 2,
+        roadblocks: true,
+        helicopter: true,
+    },
+    // More ramming: only one in three cuts off.
+    Level {
+        cars: 10,
+        join: 5.0,
+        over: 0.9,
+        cut_off_every: 3,
+        roadblocks: true,
+        helicopter: true,
+    },
+];
+
+/// Heat level `heat`'s (1 to `HOTTEST`).
+pub fn level(heat: u8) -> &'static Level {
+    &LEVELS[usize::from(heat.clamp(1, HOTTEST) - 1)]
+}
+
+/// The police a heist at `heat` gets, roadblocks (if any) on the way to `escape`.
+pub fn force(heat: u8, escape: Option<Vec2>) -> crate::traffic::Force {
+    let level = level(heat);
+    crate::traffic::Force {
+        cars: level.cars,
+        join: level.join,
+        keen: 1.0 + level.over,
+        cut_off_every: level.cut_off_every,
+        roadblocks: escape.filter(|_| level.roadblocks),
+        informed: level.helicopter,
+    }
+}
 /// The robber is busted when their car is slower than this (m/s) for this long (s) with a
 /// police car (not knocked out) within this (m) of it. A wrecked or stalled car is slow
 /// like any other.

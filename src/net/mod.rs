@@ -2663,9 +2663,12 @@ mod tests {
                 .iter(server.world())
                 .count();
             let traffic = server.world().resource::<crate::traffic::Traffic>();
-            (traffic.police.values().copied().collect(), wanted)
+            (
+                traffic.police.values().map(|force| force.cars).collect(),
+                wanted,
+            )
         };
-        assert_eq!(police(all[0]), (vec![crate::events::heist::POLICE], 1));
+        assert_eq!(police(all[0]), (vec![2], 1));
         assert_eq!(tags(all[2]), [], "Anna is in a world of her own");
         assert_eq!(tags(all[1]), []);
         // Heat 1: one of the two nearest escape points.

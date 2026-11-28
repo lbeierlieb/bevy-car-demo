@@ -420,10 +420,12 @@ pub fn run_rounds(
                 };
                 let cars = if traffic_on { traffic.cars } else { 0 };
                 traffic.realms.insert(live.realm, cars);
-                if live.round.heist().is_some() {
-                    traffic.police.insert(live.realm, heist::POLICE);
-                }
                 live.round.phase = Phase::Running { start: now, play };
+                if let Game::Heist(settings) = &live.round.game {
+                    let escape = live.round.escape(events);
+                    let force = heist::force(settings.heat(), escape);
+                    traffic.police.insert(live.realm, force);
+                }
                 live.changed = true;
                 info!(
                     "A {} started in realm {} with {} players",
