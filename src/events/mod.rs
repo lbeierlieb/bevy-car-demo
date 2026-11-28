@@ -256,7 +256,7 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
 const ESCAPE_OFF_ROAD: f32 = 30.0;
 
 /// Finds the races' routes along the roads (`routes`), or says what's wrong with one (or
-/// with a heist's escape point away from the roads).
+/// with a heist's escape point away from the roads or cut off from its bank's).
 pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
     for event in events.iter() {
         for (i, &escape) in event.escapes.iter().enumerate() {
@@ -267,6 +267,24 @@ pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
                     event.name,
                     i + 1
                 ));
+            }
+        }
+    }
+    // Every escape point on the roads the bank's are joined to (the police and the
+    // roadblocks drive them).
+    if events.iter().any(|event| !event.escapes.is_empty()) {
+        let network = Network::new(terrain);
+        let lanes = crate::traffic::police::Lanes::new(&network);
+        for event in events.iter() {
+            for (i, &escape) in event.escapes.iter().enumerate() {
+                if !crate::traffic::police::reachable(&network, &lanes, event.at, escape) {
+                    return Err(format!(
+                        "{}: escape point {} can't be reached from the bank on the roads \
+                         traffic drives",
+                        event.name,
+                        i + 1
+                    ));
+                }
             }
         }
     }
@@ -623,6 +641,13 @@ mod tests {
             resolve(&mut off, &terrain)
                 .unwrap_err()
                 .contains("from a road")
+        );
+        // By a road, but one cut off from the bank's (the repo's old south-east point).
+        let mut cut_off = parse("heist -1294 -869 Bank\nescape 1340 955").unwrap();
+        assert!(
+            resolve(&mut cut_off, &terrain)
+                .unwrap_err()
+                .contains("escape point 1 can't be reached")
         );
         for event in events {
             let surface = terrain.surface(event.at.x, event.at.y);

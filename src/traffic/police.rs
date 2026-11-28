@@ -1025,6 +1025,19 @@ pub(super) fn way(
     Some(pieces)
 }
 
+/// Whether the traffic lane nearest `goal` (within `GOAL_REACH`, as a roadblock's way
+/// ends) can be driven to from the lane nearest `from` (within 60 m): an escape point
+/// cut off from its bank's roads gets no roadblocks, and police only find it loose.
+pub fn reachable(network: &Network, lanes: &Lanes, from: Vec2, goal: Vec2) -> bool {
+    let Some((leg, along, _)) = lanes.nearest(from, 60.0, None) else {
+        return false;
+    };
+    let Some((to, to_s, _)) = lanes.nearest(goal, GOAL_REACH, None) else {
+        return false;
+    };
+    lanes.route(network, leg, along, (to, to_s)).is_some()
+}
+
 /// Where on the target's quickest way to `goal` a roadblock goes: `BLOCK_AHEAD` along it
 /// (a leg and how far along its lane), if that's at least `BLOCK_SHORT` short of the
 /// way's end, out of sight of the target and `others` (`BLOCK_UNSEEN`) and on the map.

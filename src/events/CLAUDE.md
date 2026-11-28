@@ -128,8 +128,11 @@ starts, a minimap.
 sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
 The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
 Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape
-points (−1270, −2445) 1.6 km north, (−3649, −1761) 2.5 km west, (1340, 955) 3.2 km
-south-east, each on a narrow asphalt lane.
+points (−1270, −2445) 1.6 km north, (−3649, −1761) 2.5 km west (both on narrow asphalt
+lanes), (−299, 1669) 2.7 km south on the road towards Baunach (until 2026-11-28 (1340,
+955) south-east, whose roads milestone 5 found cut off from the bank's); `resolve` also
+refuses an escape point whose nearest traffic lane (within 1 km, as a roadblock's way
+ends) can't be driven to from the bank's (`police::reachable`).
 - Stopping on the marker sends `Action::Enter` like a hunt's; for a heist that always
   opens a private round of one (`Live::open` is false, as for a time trial). No
   `Action::Heist` of its own (the plan had one; Enter was enough).
@@ -210,8 +213,8 @@ south-east, each on a narrow asphalt lane.
   robber aims at where they were `LAG` (5 s) ago (`Dispatch::trails`). **Roadblocks**
   (`police::roadblocks`, after `dispatch`; `Force::roadblocks` = the escape point): one
   at a time, `BLOCK_AHEAD` (380 m) along the quickest way (`police::way`: to the traffic
-  lane nearest the escape point within 1 km; the repo's south-east one's is cut off from
-  the bank's roads, so none on the way there) if that's 250 m from the robber and anyone
+  lane nearest the escape point within 1 km, which the server checks is joined to the
+  bank's) if that's 250 m from the robber and anyone
   in the realm in a straight line and 150 m short of the end; two cars across the road
   (three from 7 m wide), skewed 20°, lights flashing, parked (`Pursuit::post`: `step`
   leaves them, zeroing what a knock gave them; a knock over `KNOCK_OUT` makes them
@@ -252,8 +255,8 @@ south-east, each on a narrow asphalt lane.
   already shows the hall without a car; the meter wasn't caught in a shot yet).
 - Shots: `PLACE_EXACT=1 PLACE="-1294,-869,150"` (the window opens at once, 220 frames),
   then `TAPS="ArrowDown@200;Enter@204"` robs it (the bar). The getaway at heat 5 (always
-  the south-east escape point): `ArrowRight@191` … `@198` (eight steps to 250 000 €)
-  before those taps, `PLACE="-1294,-869,150;1340,955,240"`; lifted at frame 275
+  the south one): `ArrowRight@191` … `@198` (eight steps to 250 000 €)
+  before those taps, `PLACE="-1294,-869,150;-299,1669,240"`; lifted at frame 275
   (`HELICAM="-30,10,-25"`), in the garage park's hall by 420.
 
 **Race editor** (asked for by the user, 2026-11-24, instead of recording a route while
