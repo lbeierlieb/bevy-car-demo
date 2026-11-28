@@ -59,14 +59,21 @@ pub const MARGIN: i32 = 4;
 /// that stalled, or a clock that ran away).
 const TOO_LATE: i32 = 120;
 const TOO_EARLY: i32 = 240;
-/// Every this many server steps, the offset moves by however late the player's inputs
-/// came at the worst (a game whose frames are long sends many steps at once, and needs a
-/// margin of a frame), or however much earlier than `MARGIN` they came at the least if
-/// that's more than `SLACK` (the frames got quicker).
+/// Inputs coming late move the offset at once, for them to come `MARGIN` early (a game
+/// whose frames are long sends many steps at once, wifi delivers in bursts). Every this
+/// many server steps, if they came more than `SLACK` earlier than `MARGIN` at the least,
+/// the offset moves back a `SHRINK`th of that (the way got quicker; slowly, since bursts
+/// come and go: taken back at once, the next burst came late, and the user's friend's
+/// steps were 70 % guessed).
 const WINDOW: i32 = 120;
 const SLACK: i32 = 12;
-/// Without any input for this many steps, the copy is driven as if nobody's at the wheel.
+const SHRINK: i32 = 4;
+/// Without any input for this many steps, the player isn't driving the copy (for the
+/// others, it's where their game says); without any for `HOLD` steps, it's driven as if
+/// nobody's at the wheel (until then, as with the last input: wifi pauses for a few tenths
+/// of a second, and the car braked hard each time).
 const SILENT: u32 = 30;
+const HOLD: u32 = 120;
 /// The car's state goes to its player after every step whose number is a multiple of
 /// this (ten times a second).
 const YOURS_STEPS: u32 = 12;
@@ -340,17 +347,19 @@ impl Shadow {
         match early {
             Some(early) if (-TOO_LATE..=TOO_EARLY).contains(&early) => {
                 self.early = Some(self.early.map_or(early, |least| least.min(early)));
+                // (The car takes up the server's new numbering of its steps.)
+                let offset = self.offset.expect("an offset");
                 let (start, least) = self.window.get_or_insert((tick, early));
                 *least = (*least).min(early);
-                if after(tick, *start) >= WINDOW {
-                    let least = *least;
-                    if !(0..=MARGIN + SLACK).contains(&least) {
-                        // The car takes up the server's new numbering of its steps.
-                        let offset = self
-                            .offset
-                            .expect("an offset")
-                            .wrapping_add_signed(least - MARGIN);
-                        self.offset = Some(offset);
+                if early < 0 {
+                    self.offset = Some(offset.wrapping_add_signed(early - MARGIN));
+                    self.report.anchored += 1;
+                    self.window = None;
+                } else if after(tick, *start) >= WINDOW {
+                    let spare = *least - MARGIN;
+                    if spare > SLACK {
+                        let shrink = (spare / SHRINK).max(1);
+                        self.offset = Some(offset.wrapping_add_signed(shrink));
                         self.report.anchored += 1;
                     }
                     self.window = None;
@@ -874,6 +883,14 @@ impl Shadow {
     pub fn matched(&self) -> (usize, usize) {
         (self.report.exact, self.report.checks)
     }
+
+    /// The steps driven since the last log, how many with a guessed input, and how often
+    /// the offset moved (for tests).
+    #[cfg(test)]
+    pub fn timing(&self) -> (usize, usize, usize) {
+        let report = &self.report;
+        (report.steps, report.guessed, report.anchored)
+    }
 }
 
 /// Adds the buttons pressed in `from` to `to`.
@@ -887,7 +904,7 @@ fn press_later(to: &mut DriverInput, from: &DriverInput) {
 /// A stand-in for the input of `step`, which didn't come in time: the one before, with
 /// nothing pressed (presses count once); nobody at the wheel if the player's been silent.
 fn guess(inputs: &BTreeMap<u32, DriverInput>, latest: Option<u32>, step: u32) -> DriverInput {
-    let silent = latest.is_none_or(|latest| after(step, latest) > SILENT as i32);
+    let silent = latest.is_none_or(|latest| after(step, latest) > HOLD as i32);
     let before = inputs.range(..step).next_back().map(|(_, &input)| input);
     match before {
         Some(input) if !silent => DriverInput {

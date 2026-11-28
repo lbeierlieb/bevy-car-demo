@@ -47,7 +47,16 @@ Built (phases 0, 1, 2 and the start of 3):
   they come `MARGIN` (4) steps early. The server tells the least margin 4× a second
   (`Pace`); the client's `pace` stretches its fixed timestep by up to 3 % to keep it at 2
   (each step still simulates `sim::STEP`). A missing input is guessed (the one before
-  without presses; nobody at the wheel after 30 silent steps).
+  without presses; nobody at the wheel after `HOLD`, 120 silent steps; the car counts as
+  not driven by the player after `SILENT`, 30).
+  Over bursty wifi (2026-11-28: the user's friend had 50–80 % of their steps guessed, the
+  offset moving every second) the server and the client fought: the server took its whole
+  margin back after one calm second, the client paced on the last quarter second's
+  report. Now a late input moves the offset at once, spare margin goes a quarter per
+  second (`SHRINK`), and the client paces on the least `early` of the last 2 s
+  (`PACE_MEMORY`). Test: `over_bursty_wifi_the_server_waits_for_the_inputs` (`Bursty`
+  link, radio wake-ups 1–20 frames apart: 50 steps of 3600 guessed and 9 moves before,
+  3 and none after).
 - `net/shadow.rs` (`Peer::shadow`): the server builds the car (baking maps on a thread,
   cached in `BakedMaps`), drives it from the inputs on its clock, compares at each check
   (a check ahead of the copy waits for it), logs every 10 s (`… car on the

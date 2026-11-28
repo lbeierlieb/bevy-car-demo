@@ -104,6 +104,10 @@ const PACE_GAIN: f64 = 0.004;
 const MOST_PACE: f64 = 0.03;
 /// Without word from the server for this long, our clock runs at its own pace (s).
 const PACE_GONE: f64 = 1.0;
+/// Our clock keeps the inputs early enough at the least over this long (s): over wifi
+/// delivering in bursts, the server's word every quarter second is mostly from between
+/// them.
+const PACE_MEMORY: f64 = 2.0;
 /// The most game time a frame may move on by (s). Bevy's own limit (0.25 s) let a game
 /// at a few frames a second fall behind the server's clock for good; a step costs a
 /// fraction of a millisecond, so catching up a second is cheap.
@@ -359,8 +363,9 @@ pub struct Connection {
     inputs_sent: Option<u32>,
     /// Our car's whole state after the latest step to check, to send.
     check: Option<(u32, Vec<u8>)>,
-    /// How early our inputs came to the server lately (steps), and when it said (s).
-    early: Option<(i16, f64)>,
+    /// How early our inputs came to the server lately (steps), and when it said (s), the
+    /// latest last (`PACE_MEMORY`).
+    early: VecDeque<(i16, f64)>,
     /// How the cars' states came lately, logged every `REPORT` seconds.
     report: Report,
 }
@@ -471,7 +476,7 @@ impl Connection {
             inputs: VecDeque::new(),
             inputs_sent: None,
             check: None,
-            early: None,
+            early: VecDeque::new(),
             report: Report::default(),
         };
         connection.say(&ToServer::Hello {
@@ -895,7 +900,16 @@ fn receive(
             ToClient::Busy(busy) => connection.busy = busy.into_iter().collect(),
             ToClient::Heli(pose) => connection.hunt_heli = Some((pose, now)),
             ToClient::PoliceHeli(pose) => connection.police_heli = Some((pose, now)),
-            ToClient::Pace { early } => connection.early = Some((early, now)),
+            ToClient::Pace { early } => {
+                connection.early.push_back((early, now));
+                while connection
+                    .early
+                    .front()
+                    .is_some_and(|&(_, said)| now - said > PACE_MEMORY)
+                {
+                    connection.early.pop_front();
+                }
+            }
             ToClient::Yours(yours) => {
                 let newer = (connection.timeline)
                     .is_none_or(|(step, _)| (yours.step.wrapping_sub(step) as i32) >= 0);
@@ -997,8 +1011,13 @@ fn pace(
         virtual_time.set_max_delta(most);
     }
     let now = now(&time);
-    let pace = match connection.early {
-        Some((early, at)) if now - at < PACE_GONE => {
+    let heard = connection
+        .early
+        .back()
+        .is_some_and(|&(_, at)| now - at < PACE_GONE);
+    let least = (connection.early.iter()).map(|&(early, _)| early).min();
+    let pace = match least {
+        Some(early) if heard => {
             (PACE_GAIN * f64::from(f32::from(early) - EARLY)).clamp(-MOST_PACE, MOST_PACE)
         }
         _ => 0.0,

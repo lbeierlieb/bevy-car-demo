@@ -3276,4 +3276,112 @@ mod tests {
         assert!(coasted, "never on the fuel cut");
         assert!(corrected > 5, "corrected {corrected} times");
     }
+
+    /// A way to the server over wifi saving power: what's sent waits for the next of the
+    /// radio's wake-ups, which come 1 to 20 frames apart (17 to 330 ms), each way; nothing
+    /// is lost.
+    struct Bursty {
+        link: link::Loopback,
+        frame: usize,
+        /// The frames the radio wakes up in, each way, and the next of each.
+        wakes: [usize; 2],
+        turn: [usize; 2],
+        incoming: std::collections::VecDeque<Vec<u8>>,
+        outgoing: std::collections::VecDeque<(bool, Vec<u8>)>,
+    }
+
+    /// Frames between the radio's wake-ups, in turn.
+    const WAKES: [usize; 12] = [3, 18, 6, 12, 1, 20, 9, 15, 4, 7, 19, 2];
+
+    impl Bursty {
+        fn new(link: link::Loopback) -> Self {
+            Self {
+                link,
+                frame: 0,
+                wakes: [WAKES[0], WAKES[5]],
+                turn: [0, 5],
+                incoming: default(),
+                outgoing: default(),
+            }
+        }
+
+        /// Whether the radio's awake this frame for way `i` (0 out, 1 in).
+        fn awake(&mut self, i: usize) -> bool {
+            if self.frame < self.wakes[i] {
+                return false;
+            }
+            self.turn[i] = (self.turn[i] + 1) % WAKES.len();
+            self.wakes[i] = self.frame + WAKES[self.turn[i]];
+            true
+        }
+    }
+
+    impl link::Link for Bursty {
+        fn send(&mut self, reliable: bool, message: Vec<u8>) {
+            self.outgoing.push_back((reliable, message));
+        }
+
+        fn receive(&mut self) -> Option<Vec<u8>> {
+            if let Some(message) = self.incoming.pop_front() {
+                return Some(message);
+            }
+            if self.awake(0) {
+                for (reliable, message) in std::mem::take(&mut self.outgoing) {
+                    self.link.send(reliable, message);
+                }
+            }
+            if self.awake(1) {
+                while let Some(message) = self.link.receive() {
+                    self.incoming.push_back(message);
+                }
+            }
+            self.frame += 1;
+            self.incoming.pop_front()
+        }
+
+        fn is_open(&self) -> bool {
+            self.link.is_open()
+        }
+
+        fn close(&mut self) {
+            self.link.close();
+        }
+    }
+
+    /// Over wifi that delivers in bursts up to a third of a second apart (as the user's
+    /// friend's did: 70 % of their steps driven without their input, the offset moved
+    /// every second), the server soon waits long enough for the inputs, and keeps doing
+    /// so.
+    #[test]
+    fn over_bursty_wifi_the_server_waits_for_the_inputs() {
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let mut anna = driver_over(Bursty::new(listener.connect()), "Anna", Vec2::ZERO);
+        anna.world_mut()
+            .resource_mut::<crate::input::WheelInput>()
+            .throttle = Some(0.4);
+        run(&mut [&mut server, &mut anna], 600);
+        let timing = |server: &mut App| {
+            let mut peers = server.world_mut().query::<&super::server::Peer>();
+            peers.single(server.world()).unwrap().shadow.timing()
+        };
+        let (mut steps, mut guessed, mut moved) = (0, 0, 0);
+        let mut last = timing(&mut server);
+        for _ in 0..1800 {
+            run(&mut [&mut server, &mut anna], 1);
+            let now = timing(&mut server);
+            if now.0 < last.0 {
+                // (Logged and begun afresh.)
+                last = (0, 0, 0);
+            }
+            steps += now.0 - last.0;
+            guessed += now.1 - last.1;
+            moved += now.2 - last.2;
+            last = now;
+        }
+        println!("{guessed} of {steps} steps guessed, the offset moved {moved} times");
+        assert!(steps > 3000, "{steps} steps");
+        assert!(guessed * 100 < steps, "{guessed} of {steps} steps guessed");
+        assert!(moved <= 3, "the offset moved {moved} times");
+    }
 }
