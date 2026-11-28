@@ -61,6 +61,16 @@ struct Report {
     agreed: usize,
     corrected: usize,
     farthest: f32,
+    /// States not compared: from before our latest placement, while nobody's at the
+    /// wheel, for a step we no longer keep (or never had), not loading into our car.
+    unplaced: usize,
+    away: usize,
+    unkept: usize,
+    unloaded: usize,
+    /// Our latest placement, our step and the step of the server's latest state then.
+    placed: Option<u32>,
+    step: Option<u32>,
+    their_step: Option<u32>,
 }
 
 impl Prediction {
@@ -156,6 +166,9 @@ pub fn reconcile(
     let Some(yours) = prediction.yours.take() else {
         return;
     };
+    let report = &mut prediction.report;
+    (report.placed, report.step) = (prediction.placed, Some(step.step));
+    report.their_step = Some(yours.step);
     if !matches!(connection.status, Status::Joined { .. }) {
         return;
     }
@@ -169,7 +182,12 @@ pub fn reconcile(
         return;
     }
     let moved = yours.moved != prediction.moved;
-    if !moved && (yours.placed != prediction.placed || step.input.away) {
+    if !moved && yours.placed != prediction.placed {
+        prediction.report.unplaced += 1;
+        return;
+    }
+    if !moved && step.input.away {
+        prediction.report.away += 1;
         return;
     }
     // Ours for the same step (a move from before what we kept: from now on).
@@ -179,6 +197,7 @@ pub fn reconcile(
         return;
     }
     if !moved && i.is_none() {
+        prediction.report.unkept += 1;
         return;
     }
     let Some((mut car, ghost)) = (cars.iter_mut()).find(|(car, _)| car.index == chosen.0) else {
@@ -189,7 +208,7 @@ pub fn reconcile(
         // (A car the server moved that we haven't got yet, a lent one: again with its next
         // state.)
         if !moved {
-            warn!("The server sent a state that isn't our car's");
+            prediction.report.unloaded += 1;
         }
         return;
     }
@@ -235,6 +254,21 @@ fn log(report: &mut Report, now: f64) {
             "Last {REPORT} s: the server corrected our car {} times (agreed {} times), \
              moving it up to {:.2} m",
             report.corrected, report.agreed, report.farthest
+        );
+    }
+    let ignored = report.unplaced + report.away + report.unkept + report.unloaded;
+    if ignored > 0 {
+        warn!(
+            "Last {REPORT} s: {ignored} of the server's states of our car not compared: {} \
+             from before our latest placement ({:?}), {} while away, {} for steps not kept \
+             (we're at {:?}, the last came for {:?}), {} that didn't load into our car",
+            report.unplaced,
+            report.placed,
+            report.away,
+            report.unkept,
+            report.step,
+            report.their_step,
+            report.unloaded
         );
     }
     *report = Report {

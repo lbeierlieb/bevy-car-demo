@@ -686,6 +686,7 @@ impl Shadow {
         let anchor = if fresh { self.anchor } else { None };
         if !snapshot::load(&mut car, &state) {
             // Not a state of this car (from before it changed).
+            warn!("A player's placement after step {step} isn't a state of their car: ignored");
             if fresh {
                 self.built = Some(car);
             } else {
