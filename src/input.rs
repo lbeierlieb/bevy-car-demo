@@ -453,8 +453,6 @@ impl Default for Curves {
         }
     }
 }
-/// The keyboard defaults' version written to `wheel.cfg` (2: no arrows; see `from_text`).
-const KEYS_VERSION: u32 = 3;
 
 /// A set of bindings with a name.
 #[derive(Clone, Debug, PartialEq)]
@@ -603,7 +601,7 @@ impl WheelConfig {
 
     fn to_text(&self) -> String {
         let mut text = format!(
-            "# car-sim wheel settings\nkeys {KEYS_VERSION}\nrange {}\ndeadzone {}\nffb_gain {}\nffb_road {}\nffb_enabled {}\nffb_invert {}\nactive {}\n",
+            "# car-sim wheel settings\nrange {}\ndeadzone {}\nffb_gain {}\nffb_road {}\nffb_enabled {}\nffb_invert {}\nactive {}\n",
             self.range,
             self.deadzone,
             self.ffb_gain,
@@ -639,24 +637,11 @@ impl WheelConfig {
         text
     }
 
-    /// Reads settings written by `to_text`; unknown or broken lines are skipped. A file
-    /// from before the profiles has its bindings put in the second profile ("Wheel"),
-    /// which is then in use; the first gets the keyboard's defaults. A file from when the
-    /// keyboard's defaults steered with the arrows too has those taken out of the first.
-    /// A steering curve from before the profiles had curves goes into every profile, and
-    /// curves from before they were drawn (exponents) become drawn ones.
+    /// Reads settings written by `to_text`; unknown or broken lines are skipped.
     fn from_text(text: &str) -> Self {
         let mut config = Self::default();
-        let mut keys_version = 1;
         let mut profiles: Option<Vec<Profile>> = None;
         let mut current = 0;
-        // A wheel and pedals: linear.
-        let mut old = Profile {
-            name: "Wheel".into(),
-            curves: Curves::linear(),
-            ..default()
-        };
-        let mut stick_curve = None;
         let mut active = None;
         for line in text.lines() {
             let mut words = line.split_whitespace();
@@ -664,11 +649,9 @@ impl WheelConfig {
                 continue;
             };
             match key {
-                "keys" => keys_version = value.parse().unwrap_or(keys_version),
                 "range" => config.range = value.parse().unwrap_or(config.range),
                 "base_range" => config.base_range = value.parse().ok().or(config.base_range),
                 "deadzone" => config.deadzone = value.parse().unwrap_or(config.deadzone),
-                "stick_curve" => stick_curve = value.parse::<f32>().ok().map(Curve::power),
                 "ffb_gain" => config.ffb_gain = value.parse().unwrap_or(config.ffb_gain),
                 "ffb_road" => config.ffb_road = value.parse().unwrap_or(config.ffb_road),
                 "ffb_enabled" => config.ffb_enabled = value.parse().unwrap_or(config.ffb_enabled),
@@ -691,22 +674,6 @@ impl WheelConfig {
                         list[i].name = name;
                     }
                     current = i;
-                    if let Some(steer) = &stick_curve {
-                        list[i].curves.steer = steer.clone();
-                    }
-                }
-                "curves" => {
-                    let values: Vec<f32> = std::iter::once(value)
-                        .chain(words)
-                        .filter_map(|w| w.parse().ok())
-                        .collect();
-                    if let (Some(list), &[steer, throttle, brake]) = (&mut profiles, &values[..]) {
-                        list[current].curves = Curves {
-                            steer: Curve::power(steer),
-                            throttle: Curve::power(throttle),
-                            brake: Curve::power(brake),
-                        };
-                    }
                 }
                 "max_throttle" => {
                     if let (Some(list), Ok(most)) = (&mut profiles, value.parse::<f32>())
@@ -738,52 +705,17 @@ impl WheelConfig {
                             rest,
                             full,
                         };
-                        match &mut profiles {
-                            Some(list) => list[current].bind(action, binding),
-                            None => old.bind(action, binding),
+                        if let Some(list) = &mut profiles {
+                            list[current].bind(action, binding);
                         }
                     }
                 }
                 _ => {}
             }
         }
-        match profiles {
-            Some(mut list) => {
-                if keys_version < 2 {
-                    let arrows = [
-                        (Action::Throttle, KeyCode::ArrowUp),
-                        (Action::Brake, KeyCode::ArrowDown),
-                        (Action::SteerLeft, KeyCode::ArrowLeft),
-                        (Action::SteerRight, KeyCode::ArrowRight),
-                    ];
-                    list[0].bindings.retain(|(action, b)| {
-                        !arrows
-                            .iter()
-                            .any(|&(a, key)| a == *action && b.input == Input::Key(key))
-                    });
-                }
-                // Full power came later: on the left Shift, if that's still free.
-                let keyboard = &mut list[0];
-                let shift = Input::Key(KeyCode::ShiftLeft);
-                if keys_version < 3
-                    && keyboard.bindings_of(Action::FullThrottle).next().is_none()
-                    && !keyboard.bindings.iter().any(|(_, b)| b.input == shift)
-                {
-                    keyboard.bind(Action::FullThrottle, Binding::key(KeyCode::ShiftLeft));
-                }
-                config.profiles = list;
-                config.active = active.unwrap_or(0);
-            }
-            None if !old.bindings.is_empty() => {
-                config.profiles[1] = old;
-                config.active = 1;
-            }
-            None => {}
-        }
-        if let Some(steer) = stick_curve {
-            for profile in &mut config.profiles[..] {
-                profile.curves.steer = steer.clone();
-            }
+        if let Some(list) = profiles {
+            config.profiles = list;
+            config.active = active.unwrap_or(0);
         }
         config
     }
@@ -1539,21 +1471,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_from_before_the_profiles_becomes_the_second() {
-        let old = "enabled true\nrange 900\nbind steer axis:LeftStickX 0 -0.4 Fanatec Wheel\n";
-        let config = WheelConfig::from_text(old);
-        assert_eq!(config.range, 900.0);
-        assert_eq!(config.active, 1);
-        assert_eq!(config.profiles[0], Profile::keyboard());
-        assert_eq!(config.profiles[1].name, "Wheel");
-        assert!(
-            config
-                .binding(Action::Steer)
-                .is_some_and(|b| b.is_on("Fanatec Wheel"))
-        );
-    }
-
-    #[test]
     fn a_control_takes_two_inputs_and_an_input_one_control() {
         let mut profile = Profile::default();
         let keys = [KeyCode::KeyW, KeyCode::ArrowUp, KeyCode::KeyK];
@@ -1597,21 +1514,6 @@ mod tests {
         let back = WheelConfig::from_text(&config.to_text());
         assert_eq!(back, config);
         assert_eq!(back.profiles[0].curves, Curves::default());
-        // A steering curve from before goes into every profile.
-        let old = WheelConfig::from_text("stick_curve 2.6\nprofile 0 Keys\nprofile 1 Pad\n");
-        assert!(
-            old.profiles
-                .iter()
-                .all(|p| p.curves.steer == Preset::Precise.curve())
-        );
-        assert_eq!(old.profiles[1].curves.brake, Curves::default().brake);
-        // Exponents from before the curves were drawn.
-        let old = WheelConfig::from_text("profile 0 Pad\ncurves 1.8 1 1.5\n");
-        assert_eq!(old.profiles[0].curves.steer, Preset::Stick.curve());
-        assert_eq!(old.profiles[0].curves.throttle, Curve::power(1.0));
-        // A file from before the profiles is a wheel's: linear.
-        let wheel = WheelConfig::from_text("bind brake axis:LeftZ -1 1 Fake Wheel\n");
-        assert_eq!(wheel.profiles[1].curves, Curves::linear());
     }
 
     #[test]
@@ -1809,68 +1711,6 @@ mod tests {
         let views: Vec<_> = config.profile().bindings_of(Action::View).collect();
         assert!(views.iter().any(|b| b.input == Input::Key(KeyCode::KeyK)));
         assert!(!views.iter().any(|b| b.input == Input::Key(KeyCode::KeyJ)));
-    }
-
-    #[test]
-    fn a_file_from_before_drops_the_arrows() {
-        let mut old = Profile::keyboard();
-        old.bind(Action::Throttle, Binding::key(KeyCode::ArrowUp));
-        old.bind(Action::SteerLeft, Binding::key(KeyCode::ArrowLeft));
-        let mut config = WheelConfig::default();
-        config.profiles[0] = old;
-        let text = config.to_text().replace("keys 3\n", "");
-        assert_eq!(
-            WheelConfig::from_text(&text).profiles[0],
-            Profile::keyboard()
-        );
-        // Bound since, they stay.
-        let text = config.to_text();
-        assert_eq!(
-            WheelConfig::from_text(&text).profiles[0],
-            config.profiles[0]
-        );
-    }
-
-    #[test]
-    fn a_file_from_before_gets_full_power_on_shift_if_free() {
-        let mut config = WheelConfig::default();
-        config.profiles[0]
-            .bindings
-            .retain(|(action, _)| *action != Action::FullThrottle);
-        let text = config.to_text().replace("keys 3\n", "keys 2\n");
-        let read = WheelConfig::from_text(&text);
-        assert_eq!(
-            read.profiles[0]
-                .bindings_of(Action::FullThrottle)
-                .collect::<Vec<_>>(),
-            [&Binding::key(KeyCode::ShiftLeft)]
-        );
-        assert_eq!(
-            read.profiles[0].bindings.len(),
-            Profile::keyboard().bindings.len()
-        );
-        // Shift taken by something else: left alone.
-        config.profiles[0].bind(Action::LookBack, Binding::key(KeyCode::ShiftLeft));
-        let text = config.to_text().replace("keys 3\n", "keys 2\n");
-        let read = WheelConfig::from_text(&text);
-        assert!(
-            read.profiles[0]
-                .bindings_of(Action::FullThrottle)
-                .next()
-                .is_none()
-        );
-        // Unbound since: stays unbound.
-        config.profiles[0] = Profile::keyboard();
-        config.profiles[0]
-            .bindings
-            .retain(|(action, _)| *action != Action::FullThrottle);
-        let read = WheelConfig::from_text(&config.to_text());
-        assert!(
-            read.profiles[0]
-                .bindings_of(Action::FullThrottle)
-                .next()
-                .is_none()
-        );
     }
 
     #[test]

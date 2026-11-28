@@ -429,8 +429,7 @@ impl Wire for ToServer {
                 protocol: r.get()?,
                 map: r.get()?,
                 name: r.get()?,
-                // Older games say no password: they're told the version is wrong.
-                password: if r.done() { String::new() } else { r.get()? },
+                password: r.get()?,
             },
             2 => ToServer::State(r.get()?),
             3 => ToServer::Chat(r.get()?),
