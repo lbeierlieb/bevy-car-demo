@@ -131,7 +131,24 @@ The protocol is bumped in every milestone that changes a message.
    the garage park and pays. The client opens the hall when the car is set down there
    (a "put in the garage" message, or `Yours::moved` plus where). Test: the car ends at
    the garage park, paid.
-3. **Police cars.** A police livery and lightbar (`Looks` gains a role, so remote cars
+3. ✓ (built 2026-11-28, see "Heists" in `src/events/CLAUDE.md`; decided while building:
+   police are `TrafficCar`s with `police` set and a `Pursuit` beside the traffic driver
+   (`src/traffic/police.rs`), the Aldine saloon in the whitest paint; `Traffic::police`
+   says how many a realm wants (`heist::POLICE`, 2, until milestone 5) and `Wanted` marks
+   the robber's peer (taken off once the escort has them: the police then drive on as
+   traffic until far from everyone); routes by A* on the network's travel times,
+   planned every second, and a **U-turn** where turning round is more than 6 s quicker
+   (without it a police car spawned facing away drove 550 m the wrong way); within
+   40 m (or at the route's end) off the lanes, even ones aiming at the car, odd ones 9 m
+   ahead of it; houses and trees stop them and they back away (1.5 s; after three
+   stops lately they go back to the roads; kinematic cars can't otherwise); passing
+   is a shift onto the other lane while it's clear 90 m ahead; a knock over 6 m/s Δv
+   ends the drive, a lighter one slows it (`police::knock`, also traffic-vs-police);
+   the livery is local (`src/livery.rs`): a light bar flashing blue (brighter in the
+   dark, through `grade::Darkness`, not `night::Glow`) and a blue band with "POLICE" over
+   the doors; `Looks::police` on the wire, protocol 76. No sirens, and traffic doesn't
+   pull over yet.)
+   **Police cars.** A police livery and lightbar (`Looks` gains a role, so remote cars
    draw it; flashing is local), and a pursuit driver in `traffic.rs` (a `Driver` kind or
    a `Pursuer` beside it): spawning out of sight 300–500 m away, routing towards the
    target (Dijkstra on the network, re-planned every second), going over the limit,

@@ -124,7 +124,7 @@ Not done: race-specific cars ("everyone the same car"), saving best times, rolli
 starts, a minimap.
 
 **Heists** (asked for by the user, 2026-11-28; the plan with its milestones is
-`docs/heist.md`). Milestones 1 and 2 built (no police, no bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
+`docs/heist.md`). Milestones 1–3 built (no bust, heat or bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
 sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
 The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
 Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape
@@ -175,6 +175,32 @@ south-east, each on a narrow asphalt lane.
   the loot is paid at once, back at the bank, as in milestone 1. Leaving the server
   mid-carry loses the loot. Tests: `a_heist_gets_away_by_helicopter_to_the_garage_park`,
   `an_escort_carries_the_car_a_long_way`.
+- **Police** (milestone 3): two per running heist (`heist::POLICE`; heat comes in
+  milestone 5), `Traffic::police` per realm, `traffic::Wanted` on the robber's peer
+  entity (`Peer::wanted`, until the escort has them). `src/traffic/police.rs`:
+  `dispatch` (after `populate`, which leaves police out) keeps them driving, spawned on
+  the roads 300–500 m from the target and no nearer anyone in the realm, gone past
+  `DESPAWN` from target and players or when the realm wants none; each knows its target
+  (the server's car, `Visitor`, else the peer's `Transform`). A `Pursuit` beside the
+  traffic `Driver`: `plan` (A* by the stretches' times at their limits over `Lanes`, a
+  grid of lane samples every 5 m, every `REPLAN` 1 s; a U-turn on the spot when the way
+  round is over `TURN_COST` 6 s quicker), on the lanes `drive` with `KEEN` 1.3 × the
+  limit, bends at 5 m/s², braking planned at 5, pulling 3.5, slowing for the route's end,
+  passing a slower car within 45 m on the other lane while it's clear 90 m ahead
+  (`shift`); within `AIM_RANGE` 40 m of the target (or at the route's end) off the lanes
+  (`drive_loose`, a bicycle steered no tighter than the grip allows): even-numbered
+  ones aim at the car (shoving at +1.5 m/s once there), odd ones 9 m ahead of it; back
+  to the roads past 70 m; a house or tree in the way stops it and it backs away 1.5 s,
+  back to the roads after three such stops lately. `police::knock`: past
+  `KNOCK_OUT` (6 m/s Δv) the drive ends, else it's slowed. Drawn by `src/livery.rs`
+  (`LiveryPlugin` in `CorePlugin`, `Looks::police`, protocol 76): a light bar on the
+  roof flashing blue, two flashes a side in turn (`lit`), brighter in the dark, and a
+  blue band over the doors with "POLICE" (Ubuntu Medium through ab_glyph). Tests:
+  `traffic::police::tests` (a car parked 1 km away reached in 86 s, police only in the
+  realm that wants them, a light knock taken, a hard one not), the heist test (the
+  realm's police and `Wanted`, gone once it's over). Shots: rob it (below) and wait at
+  the bank, `POLICE=1 TRAFFICCAM="9,2.5,0"` (the shot tool's traffic camera on police
+  only), 700 frames. Not done: sirens, traffic pulling over, police tuned by playing.
 - Shots: `PLACE_EXACT=1 PLACE="-1294,-869,150"` (the window opens at once, 220 frames),
   then `TAPS="ArrowDown@200;Enter@204"` robs it (the bar). The getaway at heat 5 (always
   the south-east escape point): `ArrowRight@191` … `@198` (eight steps to 250 000 €)
