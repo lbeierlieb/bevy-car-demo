@@ -71,10 +71,12 @@ pub enum ShopKind {
     UsedCars,
     /// Players' offers of parts and cars (see `trade`).
     Market,
+    /// Where the police keep impounded cars, given back for a fine (see `trade`).
+    Impound,
 }
 
 impl ShopKind {
-    pub const ALL: [ShopKind; 13] = [
+    pub const ALL: [ShopKind; 14] = [
         Self::Showroom,
         Self::Car,
         Self::Tuning,
@@ -88,6 +90,7 @@ impl ShopKind {
         Self::Used,
         Self::UsedCars,
         Self::Market,
+        Self::Impound,
     ];
 
     /// Its word in a list of shops.
@@ -106,6 +109,7 @@ impl ShopKind {
             Self::Used => "used",
             Self::UsedCars => "usedcars",
             Self::Market => "market",
+            Self::Impound => "impound",
         }
     }
 
@@ -125,6 +129,7 @@ impl ShopKind {
             Self::Used => "Used parts shop",
             Self::UsedCars => "Used car dealer",
             Self::Market => "Marketplace",
+            Self::Impound => "Impound lot",
         }
     }
 
@@ -149,6 +154,7 @@ impl ShopKind {
             Self::Used => [140, 200, 90],
             Self::UsedCars => [40, 160, 100],
             Self::Market => [255, 225, 140],
+            Self::Impound => [70, 110, 255],
         }
     }
 }
@@ -721,7 +727,7 @@ mod tests {
         assert_eq!(
             parse("gas 1 2 Pumps\n# a comment\n\nbakery 3 4 Bread").unwrap_err(),
             "line 4: not a kind of shop (showroom, car, tuning, tire, alignment, paint, gas, \
-             dyno, garage, engine, used, usedcars, market): bakery 3 4 Bread"
+             dyno, garage, engine, used, usedcars, market, impound): bakery 3 4 Bread"
         );
         assert!(parse("gas 1 Pumps").is_err());
         assert!(parse("gas 1 2").is_err());

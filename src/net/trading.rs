@@ -22,8 +22,8 @@ use crate::owned::{GARAGE_CARS, GARAGE_PARTS, Parked, ParkedView, SHOP_HOLD, Sou
 use crate::saved::{self, Condition};
 use crate::shops::{Shop, ShopKind};
 use crate::trade::{
-    self, CarWare, LEAST_PRICE, MOST_PRICE, Market, OfferView, Offered, Offering, Origin, Stock,
-    Trade, Ware,
+    self, CarWare, Impounded, LEAST_PRICE, MOST_PRICE, Market, OfferView, Offered, Offering,
+    Origin, Stock, Trade, Ware,
 };
 
 /// What a server without a database is told at the marketplace.
@@ -112,16 +112,43 @@ fn tell_stock(peer: &mut Peer, desk: &mut Desk) {
     let Some((at, shop)) = (peer.at_shop()).and_then(|i| Some((i, desk.shops.get(i)?))) else {
         return;
     };
-    if !matches!(shop.kind, ShopKind::Used | ShopKind::UsedCars) {
+    if !matches!(
+        shop.kind,
+        ShopKind::Used | ShopKind::UsedCars | ShopKind::Impound
+    ) {
         return;
     }
+    let impounded = if shop.kind == ShopKind::Impound {
+        impounded(peer, desk.catalogue)
+    } else {
+        Vec::new()
+    };
     let wares = desk.stocks.of(at, shop, desk.catalogue, desk.now);
     let stock = Stock {
         shop: at as u16,
         parts: wares.parts.clone(),
         cars: wares.cars.clone(),
+        impounded,
     };
     peer.tell(&ToClient::Stock(Box::new(stock)));
+}
+
+/// `peer`'s impounded cars as worn as they are, each with its fine.
+fn impounded(peer: &Peer, catalogue: &Catalogue) -> Vec<Impounded> {
+    (peer.owned.impounded.iter())
+        .map(|parked| {
+            let mut car = parked.spec.car.clone();
+            parked.condition.put_on(catalogue, &mut car);
+            let fine = trade::impound_fine(catalogue, &car, &parked.spec.cargo);
+            Impounded {
+                car: ParkedView {
+                    car,
+                    cargo: parked.spec.cargo.clone(),
+                },
+                fine,
+            }
+        })
+        .collect()
 }
 
 fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), String> {
@@ -292,6 +319,32 @@ fn try_trade(peer: &mut Peer, asked: Trade, desk: &mut Desk) -> Result<(), Strin
                 }
             };
             peer.pay(price, desk.accounts, catalogue);
+            Ok(())
+        }
+        Trade::Release { car } => {
+            if shop.kind != ShopKind::Impound {
+                return Err(format!("{} keeps no impounded cars", shop.name));
+            }
+            let i = usize::from(car);
+            let fine = (impounded(peer, catalogue).get(i))
+                .map(|car| car.fine)
+                .ok_or("That car isn't here any more")?;
+            if peer.money < fine {
+                return Err(format!(
+                    "Not enough money: the fine is {}, you have {}",
+                    trade::euros(fine),
+                    trade::euros(peer.money)
+                ));
+            }
+            if peer.owned.cars.len() >= GARAGE_CARS {
+                return Err("Your garage is full".into());
+            }
+            // Into the garage; paying saves it all (wallet and belongings) in one go.
+            let parked = peer.owned.impounded.remove(i);
+            peer.owned.cars.push(parked);
+            peer.owned.touch();
+            peer.pay(-fine, desk.accounts, catalogue);
+            info!("Player {} paid the fine for an impounded car", peer.id);
             Ok(())
         }
         Trade::BuyCar { ware, trade_in } => {

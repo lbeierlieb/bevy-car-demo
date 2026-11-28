@@ -1503,6 +1503,73 @@ mod tests {
         let _ = std::fs::remove_file(file);
     }
 
+    /// The impound lot gives a player's impounded cars back, each for its fine: the wallet
+    /// debited, the car into the garage; refused without the money.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_impound_lot_gives_a_car_back_for_its_fine() {
+        use super::server::Peer;
+        use crate::owned::Parked;
+        use crate::saved::Condition;
+        use crate::shops::{Shop, ShopKind};
+        use crate::trade::{LEAST_FINE, START_MONEY, Trade};
+        let listener = LoopbackListener::default();
+        let (file, mut server) = server_with_accounts(&listener, false);
+        let shop = Shop {
+            kind: ShopKind::Impound,
+            name: "Verwahrplatz".into(),
+            at: Vec2::ZERO,
+            sells: Vec::new(),
+        };
+        let with = server.world_mut().remove_resource::<Server>().unwrap();
+        server.insert_resource(with.with_shops(vec![shop]));
+        let mut anna = account_driver(&listener, "Anna", "secret");
+        assert!(matches!(
+            log_in(&mut server, &mut anna),
+            Status::Joined { .. }
+        ));
+        // Two cars of hers impounded (as a bust leaves them: copies of the one she drives).
+        let mut peers = server.world_mut().query::<&mut Peer>();
+        for mut peer in peers.iter_mut(server.world_mut()) {
+            let (spec, car) = peer.shadow.kept().expect("her car");
+            let parked = Parked {
+                spec: spec.clone(),
+                condition: Condition::of(car),
+            };
+            peer.owned.impounded = vec![parked.clone(), parked];
+            peer.owned.touch();
+        }
+        let ask = |anna: &mut App, trade: Trade| {
+            anna.world_mut()
+                .resource_mut::<Connection>()
+                .say(&protocol::ToServer::Trade(trade));
+        };
+        ask(&mut anna, Trade::Look);
+        run(&mut [&mut server, &mut anna], 30);
+        let impounded = connection(&anna).stock.clone().expect("the lot").impounded;
+        assert_eq!(impounded.len(), 2);
+        let fine = impounded[0].fine;
+        assert!((LEAST_FINE..=START_MONEY).contains(&fine), "{fine}");
+        assert!(connection(&anna).owned.cars.is_empty());
+        ask(&mut anna, Trade::Release { car: 0 });
+        run(&mut [&mut server, &mut anna], 30);
+        let owned = connection(&anna).owned.clone();
+        assert_eq!(owned.money, START_MONEY - fine);
+        assert_eq!(owned.cars.len(), 1, "into the garage");
+        assert_eq!(owned.impounded, 1);
+        assert_eq!(connection(&anna).stock.clone().unwrap().impounded.len(), 1);
+        // Broke: the other stays.
+        for mut peer in peers.iter_mut(server.world_mut()) {
+            peer.money = 0;
+        }
+        ask(&mut anna, Trade::Release { car: 0 });
+        run(&mut [&mut server, &mut anna], 30);
+        assert!(connection(&anna).refused.is_some());
+        assert_eq!(connection(&anna).owned.impounded, 1);
+        assert_eq!(connection(&anna).owned.cars.len(), 1);
+        let _ = std::fs::remove_file(file);
+    }
+
     /// Runs a while with the database answering on its thread.
     #[cfg(not(target_arch = "wasm32"))]
     fn settle(apps: &mut [&mut App]) {

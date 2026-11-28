@@ -1,6 +1,7 @@
 //! The windows of the shops that trade (see `trade`): a used parts shop's wares and what
 //! it pays for what we bring, a used car dealer's cars, the marketplace's offers (buying,
-//! offering at a price, taking an offer back), and the view of what a car or engine is
+//! offering at a price, taking an offer back), the impound lot's (our impounded cars, each
+//! given back for a fine), and the view of what a car or engine is
 //! built of and how worn each part is (also for the garage's cars). Their screens go on the shop's stack (`AtShop::stash`, as
 //! `trunk::Screen::Deal`), so "back" goes back a screen as in the trunk's. Everything is
 //! asked of the server (`ToServer::Trade`), which answers with what the shop has and what
@@ -43,6 +44,8 @@ pub enum Screen {
     Offering,
     /// Its price, before it's offered.
     Price(Offering),
+    /// One of our cars at the impound lot (by its place).
+    Impounded(usize),
 }
 
 /// A car or part looked into.
@@ -54,6 +57,8 @@ pub enum Look {
     Garage(usize),
     /// An offer at the marketplace (by its number).
     Offer(u64),
+    /// One of our cars at the impound lot (by its place).
+    Impounded(usize),
 }
 
 /// What's picked on the screens.
@@ -77,6 +82,7 @@ impl Screen {
             Screen::Offer(_) => "Offer",
             Screen::Offering => "Offer something",
             Screen::Price(_) => "At what price",
+            Screen::Impounded(_) => "Impounded car",
         }
     }
 }
@@ -87,7 +93,7 @@ impl Plugin for DealersPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Deals>().add_systems(
             EguiPrimaryContextPass,
-            (used_parts, used_cars, market, screens),
+            (used_parts, used_cars, market, impound, screens),
         );
     }
 }
@@ -193,6 +199,66 @@ fn used_cars(
             ui,
             "Other cars come in every half hour. The car you drive goes into your garage, or \
              the dealer takes it in part exchange.",
+        );
+    });
+    if look {
+        *asked = time.elapsed_secs_f64();
+        connection.refused = None;
+        connection.say(&ToServer::Trade(Trade::Look));
+    }
+    if let Some(screen) = go {
+        at.stash.push(crate::trunk::Screen::Deal(screen));
+    }
+    Ok(())
+}
+
+/// The impound lot's window: our cars the police took, each given back for a fine.
+fn impound(
+    mut contexts: EguiContexts,
+    (shops, mut at): (Res<Shops>, ResMut<AtShop>),
+    connection: Option<ResMut<Connection>>,
+    catalogue: Option<Res<Current>>,
+    time: Res<Time<Real>>,
+    mut asked: Local<f64>,
+) -> Result {
+    let (Some(mut connection), Some(catalogue)) = (connection, catalogue) else {
+        return Ok(());
+    };
+    let catalogue = &catalogue.0;
+    let here = at.shop;
+    let stock = (connection.stock.as_ref())
+        .filter(|stock| Some(usize::from(stock.shop)) == here)
+        .cloned();
+    let refused = refusal(&connection, &time);
+    let missing = stock.is_none();
+    let (mut look, mut go) = (false, None);
+    let ctx = contexts.ctx_mut()?;
+    shop_window(ctx, &shops, &mut at, ShopKind::Impound, |ui, came_in| {
+        // Asked again while nothing came (the server may not have seen us stop yet).
+        look = came_in || (missing && time.elapsed_secs_f64() - *asked > ASK_AGAIN);
+        if let Some(why) = &refused {
+            kit::warning(ui, why);
+        }
+        kit::section(ui, "Your impounded cars");
+        match &stock {
+            None => kit::note(ui, "Looking what's there…"),
+            Some(stock) if stock.impounded.is_empty() => {
+                kit::note(ui, "The police have none of your cars.");
+            }
+            Some(stock) => {
+                for (i, car) in stock.impounded.iter().enumerate() {
+                    let label = crate::trunk::car_name(catalogue, &car.car.car);
+                    let fine = format!("{} fine", euros(car.fine));
+                    if kit::submenu_with(ui, &label, &fine).clicked() {
+                        go = Some(Screen::Impounded(i));
+                    }
+                }
+            }
+        }
+        kit::note(
+            ui,
+            "Cars the police took from busted robbers. Pay the fine and the car goes into \
+             your garage, with what's in its trunk.",
         );
     });
     if look {
@@ -520,8 +586,44 @@ fn screens(
                         },
                     );
                 }
+                Screen::Impounded(i) => {
+                    let Some(impounded) = stock.impounded.get(i) else {
+                        kit::note(ui, "It's gone.");
+                        up = kit::button(ui, "Back").clicked();
+                        return;
+                    };
+                    let car = &impounded.car.car;
+                    kit::info(ui, "Car", &crate::trunk::car_name(catalogue, car));
+                    let paint = car.paint.and_then(|p| catalogue.paints.get(p));
+                    if let Some(paint) = paint {
+                        kit::info(ui, "Paint", &paint.name);
+                    }
+                    kit::info(ui, "Condition", &trade::condition(catalogue, car));
+                    for loose in &impounded.car.cargo {
+                        kit::info(ui, "In the trunk", &name(catalogue, loose));
+                    }
+                    kit::info(ui, "Fine", &euros(impounded.fine));
+                    let look = Screen::Inspect(Look::Impounded(i));
+                    if kit::submenu(ui, look.title()).clicked() {
+                        go = Some(look);
+                    }
+                    let afford = money >= impounded.fine;
+                    let label = format!("Pay {} and take it home", euros(impounded.fine));
+                    let pay = ui
+                        .add_enabled_ui(afford, |ui| kit::button(ui, &label))
+                        .inner;
+                    if pay.clicked() {
+                        ask = Some(Trade::Release { car: i as u16 });
+                        up = true;
+                    }
+                    if !afford {
+                        kit::note(ui, "You haven't got enough money for the fine.");
+                    }
+                    kit::note(ui, "It goes into your garage at the garage park.");
+                }
                 Screen::Inspect(look) => {
                     let item = match look {
+                        Look::Impounded(i) => stock.impounded.get(i).map(|car| &car.car.car),
                         Look::CarWare(id) => stock.cars.iter().find(|w| w.id == id).map(|w| &w.car),
                         Look::Garage(i) => garage.get(i).map(|parked| &parked.car),
                         Look::Offer(id) => {
