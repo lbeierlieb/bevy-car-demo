@@ -13,7 +13,7 @@ impl Plugin for ShotPlugin {
                 forest_cam.before(bevy::transform::TransformSystems::Propagate),
             );
             // Before the car gets its meshes, which would be added to a despawned car.
-            app.add_systems(PreUpdate, (pick_car, line_up, place_car));
+            app.add_systems(PreUpdate, (pick_car, line_up, place_car, police_looks));
             app.add_systems(PreUpdate, (start_online, say, topple, drain));
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             // STEP="seconds": every frame moves the game on by exactly that (lavapipe's few
@@ -408,6 +408,18 @@ fn line_up(
     }
 }
 
+/// POLICELOOKS=1: the cars driven or lined up look like police cars (`livery`).
+fn police_looks(mut cars: Query<&mut crate::looks::Looks, With<crate::car::Car>>) {
+    if std::env::var("POLICELOOKS").is_err() {
+        return;
+    }
+    for mut looks in &mut cars {
+        if !looks.police {
+            looks.police = true;
+        }
+    }
+}
+
 /// UNFIT="Bonnet,Door": the lined-up cars (or OFFLINE's, the 1.8 with TRIM set) without those body parts; FIT="FrontLip,SideSkirt"
 /// with those (in paint FITPAINT, a place in the catalogue's paints, else the car's);
 /// FITIDS by the parts' ids (see below).
@@ -629,12 +641,13 @@ fn proxy_cam(
 
 /// TRAFFICCAM="back,height[,nth]": follow the nth (default 0) nearest traffic car (sent by
 /// the server: playing alone is on the game's own) to the
-/// player from `back` m behind it and `height` m up.
+/// player from `back` m behind it and `height` m up (and a fourth number: that far to
+/// its right, looking at it). With POLICE=1 only police cars.
 fn traffic_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     cars: Query<&crate::car::Car>,
     traffic: Query<
-        &Transform,
+        (&Transform, &crate::looks::Looks),
         (
             With<crate::net::client::RemoteCar>,
             Without<crate::net::client::Tag>,
@@ -649,7 +662,11 @@ fn traffic_cam(
     let Some(player) = cars.iter().next() else {
         return;
     };
-    let mut near: Vec<&Transform> = traffic.iter().collect();
+    let police = std::env::var("POLICE").is_ok();
+    let mut near: Vec<&Transform> = (traffic.iter())
+        .filter(|(_, looks)| !police || looks.police)
+        .map(|(t, _)| t)
+        .collect();
     near.sort_by(|a, b| {
         a.translation
             .distance(player.body.position)
@@ -659,9 +676,16 @@ fn traffic_cam(
         return;
     };
     let forward = body.rotation * Vec3::NEG_Z;
-    let eye = body.translation - forward * v[0] + Vec3::Y * v[1];
+    // A fourth number: that far to its right (negative: left), looking at it.
+    let side = v.get(3).copied().unwrap_or(0.0);
+    let eye = body.translation - forward * v[0] + Vec3::Y * v[1] + body.rotation * Vec3::X * side;
+    let at = if side == 0.0 {
+        body.translation + forward * 6.0
+    } else {
+        body.translation
+    };
     for mut t in &mut cams {
-        *t = Transform::from_translation(eye).looking_at(body.translation + forward * 6.0, Vec3::Y);
+        *t = Transform::from_translation(eye).looking_at(at, Vec3::Y);
     }
 }
 

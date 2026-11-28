@@ -64,7 +64,7 @@ left, the sunlit side), up, and ahead. Side views of five:
 `LINEUP=0,5 CARCAM="-21,2,0" bash tools/dev/shot.sh out.png 60 2`; one car close up:
 `LINEUP=3,1 CARCAM="-3.6,1.9,4.6"`; from the driver's seat: keys `2c`.
 `TRAFFICCAM="back,height[,nth]"` follows the nth nearest traffic car from behind, e.g.
-`TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`.
+`TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`; with `POLICE=1` only police cars (a heist's, see "Heists").
 `PROXYCAM="distance,height,bearing"` looks at the other player's car (a named remote car) from that far
 towards the bearing (degrees from north). Two players side by side (the second needs
 `PLACE` after it has joined, or the join puts it elsewhere): Anna with
