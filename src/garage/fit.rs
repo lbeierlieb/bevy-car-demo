@@ -332,9 +332,7 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, bench: Bench) {
     if fitter.screens.is_empty() {
         fitter.screens.push(Screen::Slot(Vec::new()));
     }
-    if let Some(progress) = bench.connection.baking() {
-        kit::progress(ui, "Baking the new engine's maps…", progress);
-    } else if bench.connection.waiting() {
+    if bench.connection.waiting() {
         kit::note(ui, "The workshop is on it…");
     }
     let screen = fitter.screens.last().cloned().expect("a screen");

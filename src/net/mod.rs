@@ -408,7 +408,7 @@ mod tests {
         assert!(!pending(&mut server));
         let now = car(&mut anna).setup.engine.parts.hardware();
         assert!(now.displacement() > was.displacement());
-        // The maps came from the server: the game didn't bake them.
+        // The maps came from the server (the game bakes none for its car).
         let print = crate::physics::engine::maps::fingerprint(&now);
         assert!(
             server
@@ -417,7 +417,6 @@ mod tests {
                 .packed(print)
                 .is_some()
         );
-        assert!(!connection(&anna).lacks_maps(print));
     }
 
     #[test]

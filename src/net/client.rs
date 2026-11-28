@@ -185,38 +185,8 @@ fn take_your_car(
     }
     let hardware = spec.parts.hardware();
     let print = crate::physics::engine::maps::fingerprint(&hardware);
-    // A bake for another engine is of no use any more.
-    if connection.baking.as_ref().is_some_and(|(p, _)| *p != print)
-        && let Some((_, work)) = connection.baking.take()
-    {
-        work.cancel();
-    }
     let maps = match crate::workshop::at_hand(&hardware) {
         Some(maps) => maps,
-        None if connection.lacks_maps(print) => {
-            // Not the server's to give: baked here, a few seconds, the car waiting till
-            // then (a car built here before would have them kept already).
-            let (_, work) = connection
-                .baking
-                .get_or_insert_with(|| (print, crate::workshop::Work::start(&hardware)));
-            match work.poll() {
-                Some(Some(maps)) => {
-                    connection.baking = None;
-                    crate::workshop::keep(&hardware, &maps);
-                    maps
-                }
-                Some(None) => {
-                    // Failed: tried again.
-                    connection.baking = None;
-                    connection.your_car = Some(spec);
-                    return;
-                }
-                None => {
-                    connection.your_car = Some(spec);
-                    return;
-                }
-            }
-        }
         None => {
             // From the server; till then the car waits.
             connection.ask_maps(print);
@@ -334,9 +304,6 @@ pub struct Connection {
     next_request: u32,
     /// Our car as the server last said (built once our requests are all answered).
     server_spec: Option<CarSpec>,
-    /// The maps of our car's engine baking here (with its fingerprint), when the server
-    /// hasn't got them.
-    baking: Option<(u64, crate::workshop::Work)>,
     /// What cars and parts there are, as the server told us (none before it has).
     pub catalogue: Option<Shared>,
     /// The car the server said ours is now, until it's built (`take_your_car`).
@@ -351,7 +318,6 @@ pub struct Connection {
     pub market: Option<crate::trade::Market>,
     /// Engine maps asked the server for (by fingerprint), and those it hasn't got.
     maps_asked: HashSet<u64>,
-    maps_missing: HashSet<u64>,
     /// The driver's latest inputs by step, the latest last, and the last step sent.
     inputs: VecDeque<(u32, DriverInput)>,
     inputs_sent: Option<u32>,
@@ -396,11 +362,6 @@ impl Connection {
         self.say(&ToServer::Work { id, works });
     }
 
-    /// How far the maps of our car's new engine have baked, while they are.
-    pub fn baking(&self) -> Option<f32> {
-        self.baking.as_ref().map(|(_, work)| work.progress())
-    }
-
     /// Whether requests of ours are still unanswered.
     pub fn waiting(&self) -> bool {
         !self.unanswered.is_empty()
@@ -412,11 +373,6 @@ impl Connection {
         if self.maps_asked.insert(fingerprint) {
             self.say(&ToServer::Maps { fingerprint });
         }
-    }
-
-    /// Whether the server said it hasn't got the maps of the engine with `fingerprint`.
-    pub fn lacks_maps(&self, fingerprint: u64) -> bool {
-        self.maps_missing.contains(&fingerprint)
     }
 
     /// Joins a server over `link` as `name` (a guest, or playing alone), playing on
@@ -456,7 +412,6 @@ impl Connection {
             unanswered: VecDeque::new(),
             next_request: 0,
             server_spec: None,
-            baking: None,
             catalogue: None,
             your_car: None,
             owned: OwnedView::default(),
@@ -464,7 +419,6 @@ impl Connection {
             stock: None,
             market: None,
             maps_asked: HashSet::new(),
-            maps_missing: HashSet::new(),
             inputs: VecDeque::new(),
             inputs_sent: None,
             early: VecDeque::new(),
@@ -876,11 +830,12 @@ fn receive(
             ToClient::IntoShop { shop, said } => connection.into_shop = Some((shop, said, now)),
             ToClient::Maps { fingerprint, text } => {
                 let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
-                // Kept with the maps baked here, if they're what was asked for.
+                // Kept with the maps baked here, if they're what was asked for. (The server
+                // gives only cars whose maps it has.)
                 match text.filter(|text| EngineMaps::from_text(text, fingerprint).is_some()) {
                     Some(text) => crate::workshop::keep_text(fingerprint, &text),
                     None => {
-                        connection.maps_missing.insert(fingerprint);
+                        warn!("The server hasn't got the maps of our engine ({fingerprint:016x})")
                     }
                 }
             }
