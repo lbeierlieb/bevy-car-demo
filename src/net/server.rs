@@ -249,6 +249,13 @@ impl Server {
         &self.events
     }
 
+    /// Pays `peer` `cents` of the server's own (an event's prize: a heist's loot), saved
+    /// with their account if they have one, and tells them.
+    pub(crate) fn reward(&self, peer: &mut Peer, cents: i64, catalogue: &Catalogue) {
+        peer.pay(cents, self.accounts.as_ref(), catalogue);
+        super::stash::tell(peer, &self.shops, None);
+    }
+
     pub fn with_name_tags(self, name_tags: bool) -> Self {
         Self { name_tags, ..self }
     }

@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 73;
+pub const PROTOCOL: u32 = 74;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -1073,12 +1073,33 @@ mod tests {
             start: 12.5,
             play: Play::Hunt { slow: None },
         };
-        let message = ToClient::Round(Some(round));
+        let message = ToClient::Round(Some(round.clone()));
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        // A heist's, under way and over.
+        use crate::events::heist;
+        round.game = Game::Heist(heist::Settings { loot: 70_000 });
+        round.phase = Phase::Running {
+            start: 3.0,
+            play: Play::Heist { escape: 2 },
+        };
+        let message = ToClient::Round(Some(round.clone()));
+        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        for ending in [heist::Ending::Escaped(95.5), heist::Ending::Left] {
+            round.phase = Phase::Lobby {
+                last: Some(Outcome::Heist(heist::Outcome {
+                    robber: "Anna".into(),
+                    loot: 70_000,
+                    ending,
+                })),
+            };
+            let message = ToClient::Round(Some(round.clone()));
+            assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        }
         for action in [
             Action::Enter(2),
             Action::Leave,
             Action::Game(Game::Hunt(Settings::default())),
+            Action::Game(Game::Heist(heist::Settings::default())),
             Action::Host(4),
             Action::Start,
             Action::Touched(17),

@@ -1,0 +1,184 @@
+//! The heist's rules, the robber's settings and how a round of it ended (the round itself
+//! is `round`'s; the plan is `docs/heist.md`).
+//!
+//! Stopping on a bank's marker opens a private round of one: the robber picks how much to
+//! take (`LOOT`), which sets the heat (`heat`). Running, it's in a realm of its own: the
+//! car starts by the bank, and the server picks one of the bank's escape points (the more
+//! loot, the farther: `pick_escape`). Stopping within `ESCAPE_RANGE` of it, slower than
+//! `ESCAPE_SPEED`, gets away with the loot (paid then). Leaving ends it with nothing.
+//! Then the robber is back at the bank, in its lobby.
+
+use bevy::math::Vec2;
+
+use crate::net::wire::{Reader, Wire};
+
+/// What can be taken (€), in steps.
+pub const LOOT: [u32; 11] = [
+    2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 70_000, 100_000, 150_000, 200_000, 250_000,
+];
+/// The most loot of each heat level (€): 1 up to the first, 5 up to the last.
+const HEAT: [u32; 5] = [10_000, 30_000, 70_000, 150_000, 250_000];
+pub const HOTTEST: u8 = HEAT.len() as u8;
+/// The robber gets away stopped this near the escape point (m), slower than this (m/s).
+pub const ESCAPE_RANGE: f32 = 8.0;
+pub const ESCAPE_SPEED: f32 = 10.0 / 3.6;
+
+/// How hot `loot` (€) makes it: 1 to `HOTTEST`.
+pub fn heat(loot: u32) -> u8 {
+    let level = HEAT.iter().position(|&most| loot <= most);
+    level.map_or(HOTTEST, |i| i as u8 + 1)
+}
+
+/// Which of `escapes` (the bank's, map x and z) a heist at heat `heat` gets away from,
+/// the bank being at `bank`: ordered by distance from it, the hotter the farther, one of
+/// two neighbours by `roll` (any number: the server's dice).
+pub fn pick_escape(escapes: &[Vec2], bank: Vec2, heat: u8, roll: u64) -> Option<u8> {
+    if escapes.is_empty() {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..escapes.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (a, b) = (escapes[a].distance(bank), escapes[b].distance(bank));
+        a.total_cmp(&b)
+    });
+    let last = order.len() - 1;
+    let share = f32::from(heat.clamp(1, HOTTEST) - 1) / f32::from(HOTTEST - 1);
+    let low = ((share * last as f32).floor() as usize).min(last);
+    let high = (low + 1).min(last);
+    let i = if roll.is_multiple_of(2) { low } else { high };
+    u8::try_from(order[i]).ok()
+}
+
+/// What the robber sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// How much they take (€, one of `LOOT`).
+    pub loot: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { loot: LOOT[2] }
+    }
+}
+
+impl Settings {
+    /// Within what can be set: the step of `LOOT` nearest.
+    pub fn clamped(self) -> Self {
+        let loot = (LOOT.into_iter())
+            .min_by_key(|&step| step.abs_diff(self.loot))
+            .unwrap_or(LOOT[0]);
+        Self { loot }
+    }
+
+    pub fn heat(&self) -> u8 {
+        heat(self.loot)
+    }
+}
+
+/// How a heist ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ending {
+    /// They got away, this long after the start (s).
+    Escaped(f32),
+    /// They gave up (or left the server).
+    Left,
+}
+
+/// The last heist's end, as shown in the lobby afterwards.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outcome {
+    /// Who robbed the bank (as they were called).
+    pub robber: String,
+    /// What they took (€).
+    pub loot: u32,
+    pub ending: Ending,
+}
+
+impl Outcome {
+    /// For people.
+    pub fn text(&self) -> String {
+        let (name, loot) = (
+            &self.robber,
+            crate::trade::euros(i64::from(self.loot) * 100),
+        );
+        match self.ending {
+            Ending::Escaped(after) => {
+                let after = after.max(0.0) as u32;
+                format!(
+                    "{name} got away with {loot} in {}:{:02}",
+                    after / 60,
+                    after % 60
+                )
+            }
+            Ending::Left => format!("{name} gave up: the {loot} stay in the bank"),
+        }
+    }
+}
+
+impl Wire for Settings {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.loot.put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some(Self { loot: r.get()? })
+    }
+}
+
+impl Wire for Outcome {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.robber.put(out);
+        self.loot.put(out);
+        match self.ending {
+            Ending::Escaped(after) => {
+                0u8.put(out);
+                after.put(out);
+            }
+            Ending::Left => 1u8.put(out),
+        }
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        let robber = r.get()?;
+        let loot = r.get()?;
+        let ending = match r.get::<u8>()? {
+            0 => Ending::Escaped(r.get()?),
+            1 => Ending::Left,
+            _ => return None,
+        };
+        Some(Self {
+            robber,
+            loot,
+            ending,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn more_loot_is_hotter_and_farther() {
+        assert_eq!(heat(2_000), 1);
+        assert_eq!(heat(10_000), 1);
+        assert_eq!(heat(20_000), 2);
+        assert_eq!(heat(70_000), 3);
+        assert_eq!(heat(100_000), 4);
+        assert_eq!(heat(250_000), HOTTEST);
+        assert_eq!(Settings { loot: 61_000 }.clamped().loot, 70_000);
+        assert_eq!(Settings { loot: 9_999_999 }.clamped().loot, 250_000);
+        let bank = Vec2::ZERO;
+        let escapes = [
+            Vec2::new(3000.0, 0.0),
+            Vec2::new(1000.0, 0.0),
+            Vec2::new(0.0, 2000.0),
+        ];
+        // Heat 1: the nearest two; heat 5: the farthest.
+        for roll in 0..4 {
+            assert!(matches!(pick_escape(&escapes, bank, 1, roll), Some(1 | 2)));
+            assert_eq!(pick_escape(&escapes, bank, 5, roll), Some(0));
+        }
+        assert_eq!(pick_escape(&escapes[..1], bank, 3, 1), Some(0));
+        assert_eq!(pick_escape(&[], bank, 3, 1), None);
+    }
+}

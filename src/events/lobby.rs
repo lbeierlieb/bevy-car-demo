@@ -1,6 +1,7 @@
 //! A player's side of the events: stopping on a hunt's marker goes into its lobby (a
 //! window: who's in, the hunted's settings, start); stopping on a race's first asks whether
-//! to drive a time trial or race (`racing`); driving off or Esc leaves. When the round
+//! to drive a time trial or race (`racing`); stopping on a bank's opens a heist of our own
+//! (`getaway`); driving off or Esc leaves. When the round
 //! starts, the car goes to its spot (by a hunt's marker, a lent one if the round says so;
 //! on a race's grid), held for the head start or the countdown, R as the round allows; a
 //! bar at the top says what's what. Once it's over (or left), the car is back by the
@@ -323,6 +324,7 @@ pub(super) fn follow(
                 let hunted = round.host == you;
                 held.0 = !hunted && elapsed < f64::from(settings.head_start);
             }
+            Game::Heist(_) => {}
             Game::Race(settings) | Game::Trial(settings) => {
                 let settings = *settings;
                 let trial = matches!(round.game, Game::Trial(_));

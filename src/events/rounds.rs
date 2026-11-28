@@ -1,5 +1,5 @@
-//! The server's side of the events: the rounds of car hunts, races and time trials, from
-//! the lobby at a marker to the end (see `hunt`, `race`). Each running round has a realm
+//! The server's side of the events: the rounds of car hunts, races, time trials and
+//! heists, from the lobby at a marker to the end (see `hunt`, `race`, `heist`). Each running round has a realm
 //! of its own: its players' entities get its `Realm` (so they see only each other and its
 //! traffic), and the traffic has the round's density there (none without traffic).
 
@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 
+use super::heist::{self, ESCAPE_RANGE, ESCAPE_SPEED, pick_escape};
 use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending, TAG_RANGE};
 use super::race::{self, BEST_KEPT, Best, COUNTDOWN, Course, FINISH_GRACE, MAX_RACERS, Racer};
 use super::round::{Action, Game, Outcome, Phase, Play, Round};
@@ -115,9 +116,9 @@ impl Live {
         self.round.players.contains(&player)
     }
 
-    /// Whether others can join it in its lobby (a time trial is private).
+    /// Whether others can join it in its lobby (a time trial and a heist are private).
     fn open(&self) -> bool {
-        !matches!(self.round.game, Game::Trial(_))
+        !matches!(self.round.game, Game::Trial(_) | Game::Heist(_))
     }
 
     /// The best times' list it shows.
@@ -168,6 +169,8 @@ pub fn run_rounds(
     };
     // Who's out of their round now, to be told.
     let mut out = Vec::new();
+    // Who's paid what (cents): robbers who got away.
+    let mut prizes: HashMap<PlayerId, i64> = HashMap::new();
 
     // The ones gone from the server leave their rounds.
     for live in &mut rounds.list {
@@ -214,6 +217,7 @@ pub fn run_rounds(
                         let game = match kind {
                             EventKind::Hunt => Game::Hunt(default()),
                             EventKind::Race => Game::Race(default()),
+                            EventKind::Heist => Game::Heist(default()),
                         };
                         rounds
                             .list
@@ -247,6 +251,7 @@ pub fn run_rounds(
                         Game::Hunt(settings) => Game::Hunt(settings.clamped()),
                         Game::Race(settings) => Game::Race(settings.clamped(routes)),
                         Game::Trial(settings) => Game::Trial(settings.clamped(routes)),
+                        Game::Heist(settings) => Game::Heist(settings.clamped()),
                     };
                     live.changed = true;
                 }
@@ -299,7 +304,7 @@ pub fn run_rounds(
                 let Some(live) = mine.map(|i| &mut rounds.list[i]) else {
                     continue;
                 };
-                let fewest = if matches!(live.round.game, Game::Trial(_)) {
+                let fewest = if matches!(live.round.game, Game::Trial(_) | Game::Heist(_)) {
                     1
                 } else {
                     2
@@ -313,6 +318,19 @@ pub fn run_rounds(
                 let event = events.get(usize::from(live.round.event));
                 let play = match &live.round.game {
                     Game::Hunt(_) => Play::Hunt { slow: None },
+                    Game::Heist(settings) => {
+                        let Some(event) = event else {
+                            continue;
+                        };
+                        let roll = now.to_bits() ^ u64::from(player).rotate_left(32);
+                        let roll = roll.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32;
+                        let Some(escape) =
+                            pick_escape(&event.escapes, event.at, settings.heat(), roll)
+                        else {
+                            continue;
+                        };
+                        Play::Heist { escape }
+                    }
                     Game::Race(settings) | Game::Trial(settings) => {
                         let Some(route) =
                             event.and_then(|event| event.routes.get(usize::from(settings.route)))
@@ -332,6 +350,7 @@ pub fn run_rounds(
                 let traffic_on = match &live.round.game {
                     Game::Hunt(settings) => settings.traffic,
                     Game::Race(settings) | Game::Trial(settings) => settings.traffic,
+                    Game::Heist(_) => true,
                 };
                 let cars = if traffic_on { traffic.cars } else { 0 };
                 traffic.realms.insert(live.realm, cars);
@@ -390,6 +409,24 @@ pub fn run_rounds(
         } else {
             *slow = Some(now);
             live.changed = true;
+        }
+    }
+    // The heists under way: stopped at the escape point, they got away with the loot.
+    for live in &mut rounds.list {
+        let (Game::Heist(settings), Some(escape)) = (live.round.game, live.round.escape(events))
+        else {
+            continue;
+        };
+        let Phase::Running { start, .. } = live.round.phase else {
+            continue;
+        };
+        let robber = live.round.host;
+        let Some((_, Some(at), Some(speed))) = present.get(&robber) else {
+            continue;
+        };
+        if at.xz().distance(escape) < ESCAPE_RANGE && *speed < ESCAPE_SPEED {
+            prizes.insert(robber, i64::from(settings.loot) * 100);
+            end_heist(live, heist::Ending::Escaped((now - start) as f32));
         }
     }
     // The races under way: who went through their next gate, who's through, is it over?
@@ -643,6 +680,9 @@ pub fn run_rounds(
                 }
             }
         }
+        if let Some(&cents) = prizes.get(&peer.id) {
+            server.reward(&mut peer, cents, &catalogue);
+        }
         if peer.name.is_none() {
             continue;
         }
@@ -698,12 +738,14 @@ fn standing(players: &[PlayerId], name: &impl Fn(PlayerId) -> String, now: f64) 
 
 /// `player` leaves the round: in the lobby someone else hosts it if they did; a hunt under
 /// way ends if they were hunted, or if they were the last hunter; a race goes on without
-/// them (they're listed as having left), unless nobody's left racing.
+/// them (they're listed as having left), unless nobody's left racing; a heist ends (with
+/// nothing).
 fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, events: &[Event]) {
     live.round.players.retain(|&p| p != player);
     live.seen.remove(&player);
     live.changed = true;
     let was_host = live.round.host == player;
+    let heist = live.round.heist().is_some();
     if live.round.running() {
         match &mut live.round.phase {
             Phase::Running {
@@ -717,6 +759,7 @@ fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, 
                     end_race(live, events);
                 }
             }
+            _ if heist => end_heist(live, heist::Ending::Left),
             _ => {
                 if was_host {
                     end_hunt(live, Ending::HuntedLeft);
@@ -739,6 +782,24 @@ fn end_hunt(live: &mut Live, ending: Ending) {
         ending,
     });
     info!("A car hunt ended: {}", outcome.text());
+    live.round.phase = Phase::Lobby {
+        last: Some(outcome),
+    };
+    live.changed = true;
+}
+
+/// The heist is over: back to the bank's lobby with how it ended (its realm goes
+/// afterwards).
+fn end_heist(live: &mut Live, ending: heist::Ending) {
+    let Some(settings) = live.round.heist() else {
+        return;
+    };
+    let outcome = Outcome::Heist(heist::Outcome {
+        robber: live.host_name.clone(),
+        loot: settings.loot,
+        ending,
+    });
+    info!("A heist ended: {}", outcome.text());
     live.round.phase = Phase::Lobby {
         last: Some(outcome),
     };

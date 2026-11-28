@@ -2,7 +2,7 @@
 //! how it stands (a lobby at the marker, then under way in a realm of its own, then back
 //! in the lobby with how it ended), and what players ask of it.
 
-use super::{hunt, race};
+use super::{heist, hunt, race};
 use crate::car::ResetRule;
 use crate::net::protocol::{CarId, PlayerId};
 use crate::net::wire::{Reader, Wire};
@@ -15,6 +15,8 @@ pub enum Game {
     Race(race::Settings),
     /// A time trial: a round of one, private.
     Trial(race::Settings),
+    /// A bank robbed: a round of one, private.
+    Heist(heist::Settings),
 }
 
 impl Game {
@@ -22,7 +24,7 @@ impl Game {
     pub fn race(&self) -> Option<&race::Settings> {
         match self {
             Self::Race(settings) | Self::Trial(settings) => Some(settings),
-            Self::Hunt(_) => None,
+            Self::Hunt(_) | Self::Heist(_) => None,
         }
     }
 
@@ -33,6 +35,7 @@ impl Game {
             (Self::Hunt(_), Self::Hunt(s)) => Some(Self::Hunt(*s)),
             (Self::Race(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Race(*s)),
             (Self::Trial(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Trial(*s)),
+            (Self::Heist(_), Self::Heist(s)) => Some(Self::Heist(*s)),
             _ => None,
         }
     }
@@ -43,6 +46,7 @@ impl Game {
             Self::Hunt(_) => "Car hunt",
             Self::Race(_) => "Race",
             Self::Trial(_) => "Time trial",
+            Self::Heist(_) => "Heist",
         }
     }
 }
@@ -54,6 +58,8 @@ pub enum Play {
     Hunt { slow: Option<f64> },
     /// A race's or time trial's.
     Race(race::Standing),
+    /// A heist's: where it gets away (its place among the event's escape points).
+    Heist { escape: u8 },
 }
 
 /// How a round ended, per game.
@@ -61,6 +67,7 @@ pub enum Play {
 pub enum Outcome {
     Hunt(hunt::Outcome),
     Race(race::Results),
+    Heist(heist::Outcome),
 }
 
 impl Outcome {
@@ -69,6 +76,7 @@ impl Outcome {
         match self {
             Self::Hunt(outcome) => outcome.text(),
             Self::Race(results) => results.text(),
+            Self::Heist(outcome) => outcome.text(),
         }
     }
 }
@@ -117,10 +125,33 @@ impl Round {
         }
     }
 
+    /// The heist's settings, if it's a heist.
+    pub fn heist(&self) -> Option<&heist::Settings> {
+        match &self.game {
+            Game::Heist(settings) => Some(settings),
+            _ => None,
+        }
+    }
+
+    /// A heist under way's escape point (map x and z), among `events`' (the server's
+    /// list).
+    pub fn escape(&self, events: &[super::Event]) -> Option<bevy::math::Vec2> {
+        let Phase::Running {
+            play: Play::Heist { escape },
+            ..
+        } = self.phase
+        else {
+            return None;
+        };
+        let event = events.get(usize::from(self.event))?;
+        event.escapes.get(usize::from(escape)).copied()
+    }
+
     /// What R does for `player` while the round runs (`course`: a race's), the same in
     /// their game and on the server: in a hunt, the rescue helicopter takes hunters to the
     /// road if the hunted allows it, never the hunted; in a race that allows it, to the
-    /// last gate passed (before any, the grid spot); never in a time trial.
+    /// last gate passed (before any, the grid spot); never in a time trial or a heist (the
+    /// helicopter would be a getaway).
     pub fn reset_rule(&self, course: Option<&race::Course>, player: PlayerId) -> ResetRule {
         if !self.running() {
             return ResetRule::Road;
@@ -129,7 +160,7 @@ impl Round {
             Game::Hunt(settings) if settings.hunters_reset && self.host != player => {
                 ResetRule::Road
             }
-            Game::Hunt(_) | Game::Trial(_) => ResetRule::Never,
+            Game::Hunt(_) | Game::Trial(_) | Game::Heist(_) => ResetRule::Never,
             Game::Race(settings) => match course {
                 Some(course) if settings.resets => {
                     let passed = (self.standing())
@@ -148,7 +179,7 @@ impl Round {
     pub fn hold(&self, player: PlayerId) -> f32 {
         match &self.game {
             Game::Hunt(settings) if self.host != player => f32::from(settings.head_start),
-            Game::Hunt(_) => 0.0,
+            Game::Hunt(_) | Game::Heist(_) => 0.0,
             Game::Race(_) | Game::Trial(_) => race::COUNTDOWN as f32,
         }
     }
@@ -214,6 +245,10 @@ impl Wire for Game {
                 2u8.put(out);
                 settings.put(out);
             }
+            Self::Heist(settings) => {
+                3u8.put(out);
+                settings.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -221,6 +256,7 @@ impl Wire for Game {
             0 => Self::Hunt(r.get()?),
             1 => Self::Race(r.get()?),
             2 => Self::Trial(r.get()?),
+            3 => Self::Heist(r.get()?),
             _ => return None,
         })
     }
@@ -237,12 +273,17 @@ impl Wire for Play {
                 1u8.put(out);
                 standing.put(out);
             }
+            Self::Heist { escape } => {
+                2u8.put(out);
+                escape.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(match r.get::<u8>()? {
             0 => Self::Hunt { slow: r.get()? },
             1 => Self::Race(r.get()?),
+            2 => Self::Heist { escape: r.get()? },
             _ => return None,
         })
     }
@@ -259,12 +300,17 @@ impl Wire for Outcome {
                 1u8.put(out);
                 results.put(out);
             }
+            Self::Heist(outcome) => {
+                2u8.put(out);
+                outcome.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(match r.get::<u8>()? {
             0 => Self::Hunt(r.get()?),
             1 => Self::Race(r.get()?),
+            2 => Self::Heist(r.get()?),
             _ => return None,
         })
     }

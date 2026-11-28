@@ -2367,6 +2367,7 @@ mod tests {
                 marks: vec![0, 2, 4, 6, 8],
                 line,
             }],
+            escapes: Vec::new(),
         }
     }
 
@@ -2584,6 +2585,115 @@ mod tests {
         assert!((after.best[0].time - time).abs() < 0.01);
         // Ben's lobby, on the same route, sees it too.
         assert_eq!(round(all[2]).unwrap().best, after.best);
+    }
+
+    /// A bank at the origin, its escape points along x.
+    fn bank_event() -> crate::events::Event {
+        crate::events::parse("heist 0 0 Bank\nescape 150 0\nescape 300 0\nescape 600 0")
+            .unwrap()
+            .remove(0)
+    }
+
+    /// A player's game with the events' lobby and the bank at the origin.
+    fn robber(listener: &LoopbackListener, name: &str, x: f32) -> App {
+        use crate::car::Held;
+        use crate::events::{Events, Placed, lobby::LobbyPlugin};
+        let mut app = player(listener, name, x);
+        app.add_plugins(LobbyPlugin)
+            .init_resource::<Held>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(Events {
+                list: vec![Placed {
+                    event: bank_event(),
+                    marker: Vec2::ZERO,
+                }],
+            });
+        app
+    }
+
+    /// A heist: stopped on the bank's marker, a private lobby (another player there gets
+    /// one of their own); the loot picked, the start; in a realm of its own, no R; driven
+    /// to the escape point the heat picks and stopped there, it's over and the loot paid.
+    /// Giving up pays nothing.
+    #[test]
+    fn a_heist_runs_in_a_realm_of_its_own_and_pays_the_loot() {
+        use crate::car::ResetRule;
+        use crate::events::heist::{Ending, Settings};
+        use crate::events::round::{Action, Game, Outcome, Phase};
+        use crate::trade::START_MONEY;
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        (server.world_mut().resource_mut::<Server>()).set_events(vec![bank_event()]);
+        let mut anna = robber(&listener, "Anna", 0.0);
+        let mut ben = player(&listener, "Ben", 6.0);
+        let mut all = [&mut server, &mut anna, &mut ben];
+        run(&mut all, 20);
+        // Anna stopped on the marker: her own lobby; Ben asking there gets his own.
+        let lobby = round(all[1]).expect("Anna is at the bank");
+        assert_eq!(lobby.game, Game::Heist(Settings::default()));
+        act(all[2], Action::Enter(0));
+        run(&mut all, 5);
+        assert_eq!(
+            round(all[1]).unwrap().players.len(),
+            1,
+            "a heist is private"
+        );
+        assert_eq!(round(all[2]).unwrap().players.len(), 1);
+        let tags = |app: &mut App| -> Vec<Option<String>> {
+            remote(app).into_iter().map(|(.., tag)| tag).collect()
+        };
+        assert_eq!(tags(all[2]), [Some("Anna".to_string())]);
+        assert_eq!(connection(all[1]).owned.money, START_MONEY);
+        // Too much is taken as the most there is; then the least, and off.
+        act(all[1], Action::Game(Game::Heist(Settings { loot: 1 })));
+        act(all[1], Action::Start);
+        run(&mut all, 30);
+        let running = round(all[1]).unwrap();
+        assert!(running.running());
+        assert_eq!(running.game, Game::Heist(Settings { loot: 2_000 }));
+        assert_eq!(rule(all[0], all[1]), ResetRule::Never);
+        assert_eq!(tags(all[2]), [], "Anna is in a world of her own");
+        assert_eq!(tags(all[1]), []);
+        // Heat 1: one of the two nearest escape points.
+        let escape = running.escape(&connection(all[1]).events).unwrap();
+        assert!([150.0, 300.0].contains(&escape.x), "{escape}");
+        // Driven there (by hand) and stopped on it.
+        let from = car(all[1]).body.position.xz();
+        let way = escape - from;
+        let mut s = 0.0;
+        while s < way.length() {
+            s = (s + 8.0).min(way.length());
+            let p = from + way.normalize() * s;
+            let mut car = car(all[1]);
+            car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
+            car.body.velocity = Vec3::new(way.x, 0.0, way.y).normalize() * 20.0;
+            run(&mut all, 3);
+            assert!(
+                round(all[1]).unwrap().running(),
+                "not there yet at {s:.0} m"
+            );
+        }
+        car(all[1]).body.velocity = Vec3::ZERO;
+        run(&mut all, 20);
+        let after = round(all[1]).unwrap();
+        let Phase::Lobby {
+            last: Some(Outcome::Heist(outcome)),
+        } = &after.phase
+        else {
+            panic!("still {:?}", after.phase);
+        };
+        assert_eq!(outcome.robber, "Anna");
+        assert_eq!(outcome.loot, 2_000);
+        assert!(matches!(outcome.ending, Ending::Escaped(_)), "{outcome:?}");
+        assert_eq!(connection(all[1]).owned.money, START_MONEY + 200_000);
+        // Ben robs his and gives up: nothing.
+        act(all[2], Action::Start);
+        run(&mut all, 10);
+        assert!(round(all[2]).unwrap().running());
+        act(all[2], Action::Leave);
+        run(&mut all, 10);
+        assert_eq!(round(all[2]), None);
+        assert_eq!(connection(all[2]).owned.money, START_MONEY);
     }
 
     /// A link that hands over what came in with the datagrams first (states and traffic

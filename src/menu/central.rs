@@ -338,6 +338,7 @@ fn main(
             Game::Trial(_) => "Stop the time trial",
             Game::Race(_) => "Leave the race",
             Game::Hunt(_) => "Leave the hunt",
+            Game::Heist(_) => "Give up the heist",
         };
         if kit::button(ui, leave).clicked() {
             crate::events::lobby::leave(connection, state);

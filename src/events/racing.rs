@@ -609,7 +609,7 @@ fn window(
 
 /// A line of the bar: text in a colour and size, or an arrow turned this far clockwise
 /// from straight up (rad).
-struct Line {
+pub(super) struct Line {
     text: String,
     color: Color32,
     size: f32,
@@ -617,7 +617,7 @@ struct Line {
 }
 
 impl Line {
-    fn new(text: String, color: Color32, size: f32) -> Self {
+    pub(super) fn new(text: String, color: Color32, size: f32) -> Self {
         Self {
             text,
             color,
@@ -626,7 +626,7 @@ impl Line {
         }
     }
 
-    fn arrow(angle: f32) -> Self {
+    pub(super) fn arrow(angle: f32) -> Self {
         Self {
             text: String::new(),
             color: GATE_TEXT,
@@ -635,7 +635,7 @@ impl Line {
         }
     }
 
-    fn show(&self, ui: &mut egui::Ui) {
+    pub(super) fn show(&self, ui: &mut egui::Ui) {
         let Some(angle) = self.arrow else {
             ui.label(RichText::new(&self.text).size(self.size).color(self.color));
             return;
