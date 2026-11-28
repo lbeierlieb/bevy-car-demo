@@ -35,6 +35,16 @@ car's latest state, network delay and all, never predicted (agreed with the user
 sound is late too). Not done: propagation delay, occlusion, the cost of 6 voices on wasm
 untried (a slow page could lower `VOICES`).
 
+**Sirens** (heists, milestone 7, 2026-11-28; `docs/heist.md`): a police car seen (`Looks::police`,
+not driven here) gets a `Siren` (`wail`, before `hear_others`), sounding while the car
+has moved within `SIREN_QUIET` (20 s): a roadblock's cars never move, so they only flash;
+nothing sent for it. Through the car's own voice (placement, low-pass, Doppler, cabin):
+`Targets::siren` (level, `SIREN` × the engine's distance volume), `EngineVoice::siren`
+two tones in turn (`SIREN_TONES` 440/587 Hz, `SIREN_HOLD` 0.65 s, sliding over 20 ms;
+fundamental plus 2nd and 3rd harmonics) added after the engine's `tanh`. Heard only as one
+of the `VOICES` nearest within `HEARING` (150 m), like any car. Not tuned by ear; test
+`a_siren_wails_in_two_tones`.
+
 Sound effects (asked for by the user, 2026-11-22; `audio/effects.rs`, a second synth
 next to the engine's, with the same sound setting): **tire squeal** of the driven car per wheel (band
 of noise at ~780 Hz with two overtones, wobble and flutter, pitch rising past the peak),
