@@ -4,7 +4,7 @@
 
 use super::{heist, hunt, race};
 use crate::car::ResetRule;
-use crate::net::protocol::{CarId, PlayerId};
+use crate::net::protocol::PlayerId;
 use crate::net::wire::{Reader, Wire};
 
 /// What's played in a round, with its settings.
@@ -257,8 +257,6 @@ pub enum Action {
     Leave,
     /// The host's settings.
     Game(Game),
-    /// Our car touched this one (a player's, we hope: the server checks), for a tag.
-    Touched(CarId),
     /// The host hands their part (in a hunt, the hunted's) to this player.
     Host(PlayerId),
     /// The host starts the round.
@@ -420,10 +418,6 @@ impl Wire for Action {
                 player.put(out);
             }
             Action::Start => 4u8.put(out),
-            Action::Touched(car) => {
-                5u8.put(out);
-                car.put(out);
-            }
             Action::Trial(event) => {
                 6u8.put(out);
                 event.put(out);
@@ -438,7 +432,6 @@ impl Wire for Action {
             2 => Action::Game(r.get()?),
             3 => Action::Host(r.get()?),
             4 => Action::Start,
-            5 => Action::Touched(r.get()?),
             6 => Action::Trial(r.get()?),
             7 => Action::Restart,
             _ => return None,

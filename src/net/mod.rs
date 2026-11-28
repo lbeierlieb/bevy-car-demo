@@ -21,7 +21,7 @@ pub mod trading;
 pub mod web;
 pub mod wire;
 
-pub use client::{ChatLine, ClientPlugin, Connection, GhostPlayers, Status, Touching, WantsGhost};
+pub use client::{ChatLine, ClientPlugin, Connection, GhostPlayers, Status, WantsGhost};
 pub use server::{MapPlayers, Presence, Server, ServerPlugin};
 
 use bevy::time::{Fixed, Real, Time};
@@ -603,7 +603,7 @@ mod tests {
         };
         throttle(&mut ben, 0.15);
         throttle(&mut anna, 1.0);
-        anna.world_mut().resource_mut::<Touching>().0.clear();
+        car(&mut anna).knocks = 0.0;
         let (mut here, mut there) = (None, None);
         for _ in 0..600 {
             server.update();
@@ -624,7 +624,7 @@ mod tests {
             }
             anna.update();
             ben.update();
-            if here.is_none() && !anna.world().resource::<Touching>().0.is_empty() {
+            if here.is_none() && car(&mut anna).knocks > 0.0 {
                 here = connection(&anna).last_step();
             }
             if here.is_some() && there.is_some() {

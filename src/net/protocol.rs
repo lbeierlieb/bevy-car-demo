@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 85;
+pub const PROTOCOL: u32 = 86;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -1145,7 +1145,6 @@ mod tests {
             Action::Game(Game::Heist(heist::Settings::default())),
             Action::Host(4),
             Action::Start,
-            Action::Touched(17),
         ] {
             let message = ToServer::Event(action);
             assert_eq!(decode::<ToServer>(&encode(&message)), Some(message));

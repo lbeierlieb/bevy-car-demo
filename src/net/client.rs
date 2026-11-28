@@ -134,7 +134,6 @@ impl Plugin for ClientPlugin {
         .init_resource::<Prediction>()
         .init_resource::<WantsGhost>()
         .init_resource::<GhostPlayers>()
-        .init_resource::<Touching>()
         .add_systems(Update, haunt.before(send))
         .add_systems(PreUpdate, forget_cars)
         .add_systems(
@@ -1419,11 +1418,6 @@ pub struct WantsGhost(pub bool);
 #[derive(Resource, Default)]
 pub struct GhostPlayers(pub bool);
 
-/// The remote cars ours has touched since whoever wants to know last took them (for the
-/// car hunt's tag), each once.
-#[derive(Resource, Default)]
-pub struct Touching(pub Vec<CarId>);
-
 /// Makes our car a ghost, or not, as `WantsGhost` and the cars around it say (never
 /// alone).
 fn haunt(
@@ -1472,7 +1466,6 @@ fn push_off_remote_cars(
     time: Res<Time>,
     mut cars: Query<&mut Car, (Without<Ghost>, Without<ServerDriven>)>,
     mut remote: Query<(&mut RemoteCar, &Looks), Without<Ghost>>,
-    mut touching: ResMut<Touching>,
 ) {
     let dt = time.delta_secs();
     let others: Vec<(CarId, RigidBody, Obb)> = (remote.iter())
@@ -1481,9 +1474,6 @@ fn push_off_remote_cars(
     for mut car in &mut cars {
         for touch in push_off(&mut car, &others, dt) {
             car.knocks += touch.impulse / car.body.mass;
-            if !touching.0.contains(&touch.id) {
-                touching.0.push(touch.id);
-            }
             let Some((mut other, _)) = remote.iter_mut().find(|(other, _)| other.id == touch.id)
             else {
                 continue;

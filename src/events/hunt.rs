@@ -14,9 +14,6 @@ use crate::net::wire::{Reader, Wire};
 /// The hunted is caught slower than this for this long (m/s, s).
 pub const CAUGHT_SPEED: f32 = 10.0 / 3.6;
 pub const CAUGHT_TIME: f64 = 10.0;
-/// A touch counts only if the two cars are this near on the server (m): their states can be
-/// a little behind, but not further apart than that.
-pub const TAG_RANGE: f32 = 15.0;
 /// What the hunted can set the head start and the time to win to (s).
 pub const HEAD_START: (u16, u16) = (0, 120);
 pub const DURATION: (u16, u16) = (60, 3600);

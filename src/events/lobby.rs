@@ -21,7 +21,7 @@ use crate::car::{ActiveCar, Car, Held};
 use crate::menu::kit::{self, Panel, Place};
 use crate::menu::nav::MenuInput;
 use crate::net::protocol::PlayerId;
-use crate::net::{Connection, GhostPlayers, Status, Touching, WantsGhost};
+use crate::net::{Connection, GhostPlayers, Status, WantsGhost};
 use crate::shops::MARKER_RADIUS;
 
 /// A car slower than this on a marker goes in (m/s); in a lobby, driving this far from
@@ -30,8 +30,6 @@ const STOPPED: f32 = 1.5;
 const LEAVE: f32 = 8.0;
 /// Asking to go in again after this long without an answer (s).
 const ASK_AGAIN: f64 = 1.0;
-/// The cars ours touched go to the server at most this often (s).
-const TOUCHES_EVERY: f64 = 0.2;
 /// The nearest hunter's distance is shown red and yellow within these (m).
 const HUNTER_CLOSE: f32 = 50.0;
 const HUNTER_NEAR: f32 = 200.0;
@@ -44,7 +42,7 @@ impl Plugin for LobbyPlugin {
             .init_resource::<GhostPlayers>()
             .add_systems(
                 Update,
-                (follow, arrive, report_touches)
+                (follow, arrive)
                     .chain()
                     .after(crate::shops::arrive)
                     .in_set(crate::menu::nav::MenuSet::Windows)
@@ -74,8 +72,6 @@ pub struct EventState {
     /// When the round under way started on our clock (s, `Time<Real>`), should the
     /// server's clock not be known yet.
     started: f64,
-    /// When we last told the server which cars ours touched (s, `Time<Real>`).
-    reported: f64,
     /// The race event whose marker we stopped on, asked whether to race or drive a time
     /// trial.
     pub(crate) choosing: Option<usize>,
@@ -97,7 +93,6 @@ impl Default for EventState {
             stood: None,
             stood_moves: 0,
             started: 0.0,
-            reported: f64::NEG_INFINITY,
             choosing: None,
             course: None,
             gate_times: HashMap::new(),
@@ -233,28 +228,6 @@ fn arrive(
         Some(true) => {
             state.choosing = None;
             state.stood = None;
-        }
-    }
-}
-
-/// In a round under way that tagging ends, tells the server which cars ours touched (it
-/// checks whose they are and when), at most every `TOUCHES_EVERY`.
-fn report_touches(
-    mut connection: ResMut<Connection>,
-    mut touching: ResMut<Touching>,
-    mut state: ResMut<EventState>,
-    time: Res<Time<Real>>,
-) {
-    let tagging = (connection.round.as_ref()).is_some_and(|round| {
-        round.running() && round.hunt().is_some_and(|hunt| hunt.catch == Catch::Tag)
-    });
-    let now = time.elapsed_secs_f64();
-    if !tagging {
-        touching.0.clear();
-    } else if !touching.0.is_empty() && now - state.reported >= TOUCHES_EVERY {
-        state.reported = now;
-        for car in std::mem::take(&mut touching.0) {
-            connection.act(Action::Touched(car));
         }
     }
 }

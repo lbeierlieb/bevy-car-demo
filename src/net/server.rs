@@ -91,6 +91,7 @@ impl Plugin for ServerPlugin {
             .init_resource::<Traffic>()
             .init_resource::<BakedMaps>()
             .init_resource::<Tick>()
+            .init_resource::<Contacts>()
             .insert_resource(Time::<Fixed>::from_hz(crate::sim::CHASSIS_HZ))
             .add_systems(
                 Update,
@@ -1110,12 +1111,18 @@ fn haunt(
 /// How often each player is told how early their inputs come (s).
 const PACE_EVERY: f64 = 0.25;
 
+/// Players' cars that touched on the server since the events last looked (pairs of
+/// players, each once): what a car hunt's tag is.
+#[derive(Resource, Default)]
+pub struct Contacts(pub Vec<(PlayerId, PlayerId)>);
+
 /// A server step: drives each player's car on the server one step (see `shadow`), then
 /// lets them meet: players' cars push each other (in the same world, neither a ghost,
 /// not in a race without collisions), and push themselves off the traffic, which moves
 /// itself (`traffic::step`) against where the players' cars are (`Visitor`).
 fn step_shadows(
     mut tick: ResMut<Tick>,
+    mut contacts: ResMut<Contacts>,
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     (terrain, rounds): (Res<Terrain>, Res<Rounds>),
     mut peers: Query<(&mut Peer, Option<&Realm>, Option<&mut Visitor>)>,
@@ -1135,8 +1142,12 @@ fn step_shadows(
         if realm != Realm::of(rb) || !solid(&a) || !solid(&b) || !rounds.players_collide(realm) {
             continue;
         }
-        if let (Some(a), Some(b)) = (a.shadow.car_mut(), b.shadow.car_mut()) {
-            crate::sim::collide_cars(a, b, crate::sim::STEP);
+        let (ida, idb) = (a.id, b.id);
+        if let (Some(a), Some(b)) = (a.shadow.car_mut(), b.shadow.car_mut())
+            && crate::sim::collide_cars(a, b, crate::sim::STEP)
+            && !contacts.0.contains(&(ida, idb))
+        {
+            contacts.0.push((ida, idb));
         }
     }
     for (mut peer, realm, visitor) in &mut peers {

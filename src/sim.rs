@@ -99,19 +99,21 @@ fn recover(car: &mut Car, terrain: &Terrain, before: Vec3) {
     car.place(terrain, p, yaw);
 }
 
-/// Two cars' bodies pushed apart where their boxes overlap.
-pub fn collide_cars(a: &mut Car, b: &mut Car, dt: f32) {
+/// Two cars' bodies pushed apart where their boxes overlap; whether they touched.
+pub fn collide_cars(a: &mut Car, b: &mut Car, dt: f32) -> bool {
     let hull_a = a.setup.hull.placed(a.body.position, a.body.rotation);
     let hull_b = b.setup.hull.placed(b.body.position, b.body.rotation);
     let reach = hull_a.radius() + hull_b.radius();
     if hull_a.center.distance_squared(hull_b.center) > reach * reach {
-        return;
+        return false;
     }
-    if let Some(contact) = hull_a.contact(&hull_b) {
-        let impulse = collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
-        a.knocks += impulse / a.body.mass;
-        b.knocks += impulse / b.body.mass;
-    }
+    let Some(contact) = hull_a.contact(&hull_b) else {
+        return false;
+    };
+    let impulse = collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
+    a.knocks += impulse / a.body.mass;
+    b.knocks += impulse / b.body.mass;
+    true
 }
 
 pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {

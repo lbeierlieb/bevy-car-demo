@@ -10,14 +10,13 @@ use bevy::prelude::*;
 use super::heist::{
     self, BUST_RANGE, BUST_SPEED, BUST_TIME, ESCAPE_RANGE, ESCAPE_SPEED, pick_escape,
 };
-use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending, TAG_RANGE};
+use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending};
 use super::race::{self, BEST_KEPT, Best, COUNTDOWN, Course, FINISH_GRACE, MAX_RACERS, Racer};
 use super::round::{Action, Game, Outcome, Phase, Play, Round};
 use super::{Event, EventKind, marker_spot, start_spot};
 use crate::car::{CarSetup, ResetRule, heading};
 use crate::catalogue::Current;
 use crate::heli::{CHASE_HEIGHT, Chase, HeliPose};
-use crate::net::protocol::CarId;
 use crate::net::protocol::{CarState, PlayerId, SERVER, ToClient};
 use crate::net::server::{Peer, Server};
 use crate::net::shadow::Spot;
@@ -183,6 +182,7 @@ pub fn run_rounds(
     (time, fixed, terrain): (Res<Time<Real>>, Res<Time<Fixed>>, Res<Terrain>),
     (network, catalogue): (Option<Res<Network>>, Res<Current>),
     mut actions: MessageReader<EventAction>,
+    mut contacts: ResMut<crate::net::server::Contacts>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
     police: Query<(&TrafficCar, &Realm)>,
 ) {
@@ -201,10 +201,6 @@ pub fn run_rounds(
                 ),
             ))
         })
-        .collect();
-    // Whose car is whose.
-    let owners: HashMap<CarId, PlayerId> = (peers.iter())
-        .map(|(_, peer, _)| (peer.car, peer.id))
         .collect();
     let name = |player: PlayerId| {
         present
@@ -353,39 +349,6 @@ pub fn run_rounds(
                     live.changed = true;
                 }
             }
-            Action::Touched(car) => {
-                let (Some(&other), Some(live)) =
-                    (owners.get(&car), mine.map(|i| &mut rounds.list[i]))
-                else {
-                    continue;
-                };
-                let (Phase::Running { start, .. }, Some(&settings)) =
-                    (&live.round.phase, live.round.hunt())
-                else {
-                    continue;
-                };
-                let start = *start;
-                let hunted = live.round.host;
-                let hunter = match () {
-                    _ if player == hunted => other,
-                    _ if other == hunted => player,
-                    _ => continue,
-                };
-                let hunting = start + f64::from(settings.head_start);
-                let at = |p: PlayerId| present.get(&p).and_then(|p| p.1);
-                let near =
-                    (at(player).zip(at(other))).is_some_and(|(a, b)| a.distance(b) < TAG_RANGE);
-                if settings.catch == Catch::Tag && live.has(hunter) && now >= hunting && near {
-                    let by = name(hunter);
-                    end_hunt(
-                        live,
-                        Ending::Tagged {
-                            by,
-                            after: (now - hunting) as f32,
-                        },
-                    );
-                }
-            }
             Action::Start => {
                 let Some(live) = mine.map(|i| &mut rounds.list[i]) else {
                     continue;
@@ -482,6 +445,34 @@ pub fn run_rounds(
         }
     }
 
+    // Tagged: a hunter's car touched the hunted's on the server.
+    for (a, b) in std::mem::take(&mut contacts.0) {
+        let Some(live) = (rounds.list.iter_mut()).find(|live| live.has(a) && live.has(b)) else {
+            continue;
+        };
+        let (Phase::Running { start, .. }, Some(&settings)) =
+            (&live.round.phase, live.round.hunt())
+        else {
+            continue;
+        };
+        let hunted = live.round.host;
+        let hunter = match () {
+            _ if a == hunted => b,
+            _ if b == hunted => a,
+            _ => continue,
+        };
+        let hunting = *start + f64::from(settings.head_start);
+        if settings.catch == Catch::Tag && now >= hunting {
+            let by = name(hunter);
+            end_hunt(
+                live,
+                Ending::Tagged {
+                    by,
+                    after: (now - hunting) as f32,
+                },
+            );
+        }
+    }
     // The hunts under way: is the hunted caught, or is the time up?
     for live in &mut rounds.list {
         let Game::Hunt(settings) = live.round.game else {
