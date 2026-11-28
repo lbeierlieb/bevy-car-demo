@@ -11,7 +11,8 @@
 //!
 //! A player without a car (busted in a heist: the police impounded it) is put in the hall
 //! and stays there until they drive one of the garage's out: the bays hold only the
-//! garage's cars, and there's no leaving.
+//! garage's cars, and there's no leaving. With none in the garage either, "Get a free
+//! car" goes to their parents' (`gift`), who give them the start car.
 
 use std::f32::consts::TAU;
 use std::hash::{Hash, Hasher};
@@ -33,6 +34,8 @@ use crate::owned::Stash;
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops, shop_window};
 use crate::terrain::Terrain;
 use crate::trunk::{Screen, car_name};
+
+use super::gift::Gift;
 
 /// How far under the ground at the garage park the hall is (m).
 const DEPTH: f32 = 250.0;
@@ -86,8 +89,9 @@ struct Hall {
     eye: Option<Vec3>,
 }
 
-fn in_hall(hall: Res<Hall>) -> bool {
-    hall.inside
+/// In the hall (and not at the parents', for a free car: the hall waits meanwhile).
+fn in_hall(hall: Res<Hall>, gift: Res<Gift>) -> bool {
+    hall.inside && !gift.inside
 }
 
 /// Everything in the hall, which goes when the player leaves it (or it's built again).
@@ -501,7 +505,14 @@ fn window(
     cars: Query<&Car>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
+    mut gift: ResMut<Gift>,
 ) -> Result {
+    // The parents' car came: out to it.
+    if std::mem::take(&mut gift.out) {
+        let parts = (&mut *away, &mut *audio);
+        leave(&mut commands, &mut hall, &things, parts, &mut cameras);
+        return Ok(());
+    }
     let out = back.take();
     if !at.stash.is_empty() {
         // The trunk and parts screens are up (`trunk`): back goes back a screen there.
@@ -521,7 +532,7 @@ fn window(
     }
     let catalogue = &catalogue.0;
     let owned = &connection.owned;
-    let (mut drive, mut stash) = (None, false);
+    let (mut drive, mut stash, mut free) = (None, false, false);
     let mut looked_at = None;
     // The bay of the garage's first car.
     let first = usize::from(car.is_some());
@@ -574,10 +585,10 @@ fn window(
                         stash = true;
                     }
                 }
-                // Milestone 4b of `docs/heist.md`: "Get a free car" (the parents' gift)
-                // goes here, for a player with no car at all.
+                // No car at all: the parents' gift.
                 None if owned.cars.is_empty() => {
                     kit::note(ui, "You have no car, and none in your garage.");
+                    free = kit::button_with(ui, "Get a free car", "From your parents").clicked();
                 }
                 None => kit::note(ui, "You have no car: pick one to drive out in."),
             }
@@ -592,6 +603,10 @@ fn window(
     }
     if stash {
         at.stash.push(Screen::List);
+    }
+    if free {
+        connection.refused = None;
+        gift.wanted = true;
     }
     if out && !carless {
         leave(

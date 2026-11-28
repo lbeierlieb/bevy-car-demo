@@ -15,6 +15,7 @@ use crate::menu::kit;
 
 mod bay;
 pub mod fit;
+mod gift;
 pub mod park;
 mod showroom;
 
@@ -22,8 +23,13 @@ pub struct GaragePlugin;
 
 impl Plugin for GaragePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((bay::BayPlugin, showroom::ShowroomPlugin, park::ParkPlugin))
-            .add_systems(Update, open);
+        app.add_plugins((
+            bay::BayPlugin,
+            showroom::ShowroomPlugin,
+            park::ParkPlugin,
+            gift::GiftPlugin,
+        ))
+        .add_systems(Update, open);
     }
 }
 

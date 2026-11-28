@@ -51,6 +51,8 @@ pub struct Panel<'a> {
     pub width: f32,
     /// What "back" does here, for the prompt line (none: no back).
     pub back: Option<&'a str>,
+    /// Whether there's anything to choose (else the prompt line doesn't offer it).
+    pub choose: bool,
 }
 
 impl<'a> Panel<'a> {
@@ -62,6 +64,7 @@ impl<'a> Panel<'a> {
             rank: rank::WINDOW,
             width: 440.0,
             back: Some("Back"),
+            choose: true,
         }
     }
 
@@ -82,6 +85,12 @@ impl<'a> Panel<'a> {
 
     pub fn back(mut self, back: Option<&'a str>) -> Self {
         self.back = back;
+        self
+    }
+
+    /// Whether there's anything to choose, for the prompt line.
+    pub fn choose(mut self, choose: bool) -> Self {
+        self.choose = choose;
         self
     }
 
@@ -123,7 +132,7 @@ impl<'a> Panel<'a> {
                             })
                             .inner;
                         ui.add_space(6.0);
-                        prompt(ui, self.back);
+                        prompt(ui, self.choose, self.back);
                         inner
                     })
                     .inner
@@ -137,9 +146,10 @@ pub fn device(ctx: &egui::Context) -> Device {
     nav::device(ctx)
 }
 
-/// "Enter Choose   Esc Back", named for the device in use.
-fn prompt(ui: &mut Ui, back: Option<&str>) {
-    let (choose, go_back) = match device(ui.ctx()) {
+/// "Enter Choose   Esc Back", named for the device in use (either left out when there's
+/// nothing to choose or no back).
+fn prompt(ui: &mut Ui, choose: bool, back: Option<&str>) {
+    let (choose_key, go_back) = match device(ui.ctx()) {
         Device::Keyboard => ("Enter", "Esc"),
         Device::Mouse => ("Click", "Esc"),
         Device::Pad => ("A", "B"),
@@ -148,13 +158,17 @@ fn prompt(ui: &mut Ui, back: Option<&str>) {
     let mut job = egui::text::LayoutJob::default();
     let key = egui::TextFormat::simple(FontId::new(13.0, FontFamily::Name(MEDIUM.into())), ACCENT);
     let text = egui::TextFormat::simple(FontId::proportional(13.0), WEAK);
-    job.append(choose, 0.0, key.clone());
-    job.append("Choose", 6.0, text.clone());
+    if choose {
+        job.append(choose_key, 0.0, key.clone());
+        job.append("Choose", 6.0, text.clone());
+    }
     if let Some(back) = back {
-        job.append(go_back, 22.0, key);
+        job.append(go_back, if choose { 22.0 } else { 0.0 }, key);
         job.append(back, 6.0, text);
     }
-    ui.label(job);
+    if !job.sections.is_empty() {
+        ui.label(job);
+    }
 }
 
 /// Whether the row has the focus (egui's `Response::has_focus` also wants the window to
