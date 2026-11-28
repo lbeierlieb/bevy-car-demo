@@ -129,5 +129,13 @@ window then lists the rear bay's slots "(in the rear bay)" with the car's.
 No scene's window has a "Back to the car" row (removed at the user's wish, 2026-11-27):
 back (Esc, a pad's or wheel's back button) leaves, and the prompt line says so.
 
+**Without a car** (busted in a heist, see "Heists"): `shops::arrive` with no car and
+`Connection::carless` puts us at the garage park (`AtShop::straight_in`), `park::shop`
+goes into the hall at once, the bays hold only the garage's cars (`rebuild` keyed on no
+driven car), the window lists them ("Drive it"), how many the police have
+(`OwnedView::impounded`), no trunk or parts, no back. With an empty garage it only says
+so: "Get a free car" (the parents' gift, `docs/heist.md` 4b) is to go there (marked in
+`park::window`).
+
 Not done yet: dyno runs aren't saved; the HUD shows the parked car's gauges while in the
 dyno's room.

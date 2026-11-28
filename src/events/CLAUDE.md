@@ -124,7 +124,7 @@ Not done: race-specific cars ("everyone the same car"), saving best times, rolli
 starts, a minimap.
 
 **Heists** (asked for by the user, 2026-11-28; the plan with its milestones is
-`docs/heist.md`). Milestones 1–3 built (no bust, heat or bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
+`docs/heist.md`). Milestones 1–4 built (no free car, heat or bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
 sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
 The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
 Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape
@@ -144,9 +144,8 @@ south-east, each on a narrow asphalt lane.
   car is within `ESCAPE_RANGE` (8 m) of the escape point and slower than 10 km/h; the
   escort flies them to the garage park (below), where the loot is paid
   (`Server::reward`: `Peer::pay` with the account, and `stash::tell`). Leaving (Esc, "Give up", the central menu's "Give up the heist", or
-  leaving the server) ends it with `Left`, nothing paid (milestone 4 makes that a bust).
-  Having given up, the robber is back at the bank, in its lobby, the outcome shown;
-  robbing again at once is allowed (the cooldown is milestone 7).
+  leaving the server) is a bust (below), nothing paid. Robbing again at once is allowed
+  (the cooldown is milestone 7).
 - Client (`getaway.rs`): the window on the marker (Take: the loot steps; the heat, in
   colours from yellow to red; "Rob the bank" = `Action::Start`; Leave; the wallet), the
   bar while it runs (loot, clock, heat, arrow and distance to the escape point, "Stop
@@ -201,6 +200,28 @@ south-east, each on a narrow asphalt lane.
   realm's police and `Wanted`, gone once it's over). Shots: rob it (below) and wait at
   the bank, `POLICE=1 TRAFFICCAM="9,2.5,0"` (the shot tool's traffic camera on police
   only), 700 frames. Not done: sirens, traffic pulling over, police tuned by playing.
+- **Busted** (milestone 4): the robber's car (as `present` has it, the player's state)
+  slower than `BUST_SPEED` (10 km/h) with a police car of the realm within `BUST_RANGE`
+  (12 m; not one knocked out: `TrafficCar::crashed`, set by `traffic::crash`) is
+  cornered, `Play::Heist::cornered` (the server's clock, protocol 78; `Round::cornered`),
+  the bar showing a blue meter filling to `BUST_TIME` (5 s; "Police! Get moving"); held
+  that long, `Ending::Busted { after, gave_up: false }` (`Left` is gone: giving up,
+  leaving the round or the server is `Busted { gave_up: true }`). A wrecked or stalled
+  car is slow like any other. `Server::bust`: `stash::impound` (the car and its trunk
+  into `Owned::impounded`, saved at once with an account), then `Peer::send_home`, the
+  garage park nearest where they were: `ToClient::Carless { garage, said }` (the
+  outcome). Out of the round where they are (not moved back to the bank). A robber
+  gone from the server mid-heist (`Peer::wanted`) is impounded in `receive` before
+  their belongings are saved. Without a garage park nothing is impounded (there's
+  nowhere to be without a car): back at the bank as before. The game: see "Without a
+  car" in `src/net/CLAUDE.md` and the hall in `src/garage/CLAUDE.md`; `lobby::follow`
+  doesn't move a car-less (or escorted) robber's car back. Test:
+  `a_busted_robber_loses_the_car_and_drives_out_of_the_garage` (cornered by a
+  `TrafficCar::police_standing`, busted, impounded, still there after 35 s, back from
+  the database without a car, out in the garage's car at the garage park; Ben gives up:
+  impounded, empty garage). Shots: rob it and wait at the bank (`TAPS` above): the
+  police bust the car about 40 s into the heist on the server's real clock (frame 340
+  already shows the hall without a car; the meter wasn't caught in a shot yet).
 - Shots: `PLACE_EXACT=1 PLACE="-1294,-869,150"` (the window opens at once, 220 frames),
   then `TAPS="ArrowDown@200;Enter@204"` robs it (the bar). The getaway at heat 5 (always
   the south-east escape point): `ArrowRight@191` … `@198` (eight steps to 250 000 €)

@@ -155,7 +155,17 @@ The protocol is bumped in every milestone that changes a message.
    overtaking traffic, aiming off the lane when near, and surviving small knocks. Only in
    a heist's realm. Tests: a police car reaches a car parked 1 km away along the roads,
    and one crashes out from a hard knock but not a light one.
-4. **Busted and impounded.** The bust rule on the server and the meter in the bar.
+4. ✓ (built 2026-11-28, see "Heists" in `src/events/CLAUDE.md` and "Without a car" in
+   `src/net/CLAUDE.md`; decided while building: no migration, as `cars.place` is free
+   text (`impound`); a police car knocked out (`TrafficCar::crashed`) can't bust; the
+   bust text replaces milestone 1's `Left` (`Busted { gave_up }`); the game drops its car
+   (no car entity at all) and sends `ToServer::Here` to stay connected; a car-less
+   player in the hall can't leave it; coming back car-less (no car saved but cars in the
+   garage or impounded) is car-less again, a player with no cars at all gets the start
+   car; without a garage park on the server nothing is impounded (back at the bank);
+   the hall's "Back to the car" is its back prompt like every scene's, not a row, so it
+   stayed, hidden while car-less.)
+   **Busted and impounded.** The bust rule on the server and the meter in the bar.
    Impounding moves the car (and trunk) to the `impound` place in the database (a
    migration). Leaving mid-heist counts as busted. You land in the garage park's hall
    without a car: the new car-less state in the server (a peer with no car) and the game

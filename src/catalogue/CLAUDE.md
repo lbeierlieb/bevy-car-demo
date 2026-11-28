@@ -209,7 +209,10 @@ station or car workshop), `Shadow::special_rescue` only for `Car::stranded`; the
 menu's in-game actions list the nearest of each; a carry takes at most `LONGEST_CARRY`
 (30 s). Shots: `CARAT=frame` buys the `CAR` then (so the first car goes into the garage);
 the garage park `PLACE="-2680,-1793,150"`, `TAPS="Enter@200"` into the hall. Protocol 35.
-Test: `a_player_keeps_cars_and_parts_in_their_garage`.
+Test: `a_player_keeps_cars_and_parts_in_their_garage`. **Impounded** (2026-11-28, a heist's
+bust): `Owned::impounded` (`Parked`, trunk and all), saved as cars with place `impound`
+(`accounts::IMPOUND`; `place` is free text, no migration), told as a count
+(`OwnedView::impounded`, protocol 77); nothing buys them back yet (milestone 7).
 
 Milestone 6, fitting at shops (2026-11-26; the user's answers: the parts shops split into
 car workshops and tuning shops, tire shops new; every shop's assortment listed in the

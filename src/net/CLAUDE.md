@@ -130,6 +130,20 @@ Built (phases 0, 1, 2 and the start of 3):
   engines' and turbos' condition itself. Still the client's word (trusted): the condition
   otherwise (wear, fuel, by placements), the parking brake pulled at markers (harmless:
   it only stops our own car).
+- **Without a car** (2026-11-28, heists' milestone 4, protocol 78): a player let in
+  whose `Shadow` has no spec (`Peer::carless`) has no car anywhere: `Shadow::take_car`
+  (the car and spec out, the shadow reset, `moved` kept going) via `Peer::lose_car`
+  (state, looks, `told` cleared: told of every car afresh later), so nothing is
+  simulated, sent, mapped, anchored (no `Anchor`/`Visitor`) or collided; their `State`,
+  `Inputs`, `Check`, `Place` are ignored; `Peer::home` is the garage park they're at
+  (place, marker spot). The game drops its car (`take_your_car` despawns it while
+  `Connection::carless`), sends `ToServer::Here` every second instead of states (or a
+  silent player is dropped after 30 s), and stays in the garage park's hall (see
+  "Shops"). `Stash::Drive` without a car (anywhere: they're in the hall) takes the
+  garage's car out, `Shadow::anchor` at `home`'s spot and `drive`; the game builds the
+  first car at that garage park's `kerb` (`Connection::home`), and `YourCar` ends it.
+  Joining with no car saved but cars owned (garage or impounded) is car-less too, in the
+  garage park nearest the spawn (`NO_CAR` said); with none at all, the start car.
 - Not done: hunt tags from the server's contacts (clients still send `Touched`), the rest
   of phase 3 (placements are trusted: a modified client can teleport), checking a
   client's inputs (rates, ranges are clamped by the encoding).
