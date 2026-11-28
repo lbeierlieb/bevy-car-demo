@@ -117,7 +117,16 @@ The protocol is bumped in every milestone that changes a message.
    marker, the arrow and distance in the bar. Reaching it ends the round and pays the
    loot, for now back at the bank's marker. Tests: a heist runs in its own realm, and
    reaching the escape pays.
-2. **The getaway.** The escort helicopter waits over the escape point (drawn for the
+2. ✓ (built 2026-11-28, see "Heists" in `src/events/CLAUDE.md`; decided while building:
+   a generic `ToClient::IntoShop { shop, said }` puts the player into a shop (the garage
+   park's hall straight away), for milestone 4's bust too; the robber stays in the
+   running round, `Play::Heist { escorted }`, while carried, and can't give up then;
+   paid on being set down (leaving the server mid-carry loses the loot); timed to the
+   escape point, not the garage; the nearest garage park to the escape point; without
+   one it pays at once as in milestone 1. Found: the special rescue's carry over a long
+   way (peaking near 300 m/s at the 30 s cap) dropped the car, `LET_GO` now grows with
+   the speed.)
+   **The getaway.** The escort helicopter waits over the escape point (drawn for the
    round's player like the hunt's). On arrival the server takes the car, carries it to
    the garage park and pays. The client opens the hall when the car is set down there
    (a "put in the garage" message, or `Yours::moved` plus where). Test: the car ends at

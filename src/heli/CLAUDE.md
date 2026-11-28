@@ -50,6 +50,13 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
   (`the_server_rescues_a_players_car_while_their_game_looks_on`). The menu's reset row is
   enabled whenever we're driving: whether R does anything is the server's call. No sound
   yet.
+- **Heist escort** (2026-11-28, see "Heists"): `Rescue::escort` is a rescue flight
+  starting where the escort hovered over the escape point, coming down from a standstill
+  (no `COMES_AT`; it turns towards the car only from over `TURN_TOWARDS` away), holding
+  on when nobody's at the wheel (`Rescue::driver_away` lets go of rescues only), its
+  notice "Got away!" (`shadow::ESCORTED`). A carried car is let go of only when moved
+  more than `LET_GO` plus what its speed takes it in a step: at the 30 s cap a long
+  carry peaks near 300 m/s, and the fixed 2 m dropped the car (special rescues too).
 - **Hunt helicopter**: the server flies a `Chase` per running round in `run_rounds` over
   the hunted (50 m up, at least 30 m over the ground; no top speed, acceleration ≤ 7 m/s²,
   so it lags, overshoots a hard stop and turns back; wanders ±6 m over a slow target) and

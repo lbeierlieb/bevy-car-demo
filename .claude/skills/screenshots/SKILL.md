@@ -38,7 +38,7 @@ holds the left button (a drag with x2, y2), `UICLICK` is the window-event click 
 egui (the map, buttons), `EDITKEYS="Digit2@25;ControlLeft+KeyS@60"` taps keys. A view
 of a village road: `EDITCAM="-2986,-1954,45,0,-70"`, the road at (1000, 381). Saving
 or baking in a shot writes the real map and terrain files: `git checkout map assets`.
-`PLACE="x,z,frame"` puts the driven car on the road nearest that map point (joined, at frame 150 or later, or the join moves it: e.g. by a shop, `JOIN=127.0.0.1 NAME=Anna PLACE="-1476,-1180,150"`, 220 frames). Give a shot
+`PLACE="x,z,frame"` puts the driven car on the road nearest that map point (several `;` apart, e.g. a heist's bank then its escape point; joined, at frame 150 or later, or the join moves it: e.g. by a shop, `JOIN=127.0.0.1 NAME=Anna PLACE="-1476,-1180,150"`, 220 frames). Give a shot
 its own config dir (`XDG_CONFIG_HOME=<scratch>/cfg`) for fresh settings. The start menu
 is closed in shots unless `MENU=1`, the quick start before it unless `INTRO=1`; `JOIN=127.0.0.1 NAME=Anna` joins a server at once.
 Two players: start the server (`target/sandbox/release-dev/server`, throwaway
