@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 79;
+pub const PROTOCOL: u32 = 80;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -191,6 +191,9 @@ pub enum ToClient {
     /// Where the helicopter over the hunted is, to everyone in a car hunt's running
     /// round, wherever they are, a few times a second.
     Heli(HeliPose),
+    /// Where a hot heist's police helicopter (over the robber) is, to the robber, a few
+    /// times a second.
+    PoliceHeli(HeliPose),
     /// How many simulation steps before the server needed them our inputs came lately (at
     /// the least; negative: too late), a few times a second.
     Pace {
@@ -278,6 +281,7 @@ impl ToClient {
                 | ToClient::Map(_)
                 | ToClient::Pings(_)
                 | ToClient::Heli(_)
+                | ToClient::PoliceHeli(_)
                 | ToClient::Pace { .. }
                 | ToClient::Yours(_)
         )
@@ -590,6 +594,10 @@ impl Wire for ToClient {
                 shop.put(out);
                 said.put(out);
             }
+            ToClient::PoliceHeli(pose) => {
+                27u8.put(out);
+                pose.put(out);
+            }
             ToClient::Carless { garage, said } => {
                 26u8.put(out);
                 garage.put(out);
@@ -663,6 +671,7 @@ impl Wire for ToClient {
                 garage: r.get()?,
                 said: r.get()?,
             },
+            27 => ToClient::PoliceHeli(r.get()?),
             _ => return None,
         })
     }
@@ -1050,8 +1059,9 @@ mod tests {
         let bytes = encode(&ToServer::State(state));
         assert!(bytes.len() < 180, "{} bytes", bytes.len());
         assert_eq!(decode::<ToServer>(&bytes), Some(ToServer::State(state)));
-        let message = ToClient::Heli(heli);
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        for message in [ToClient::Heli(heli), ToClient::PoliceHeli(heli)] {
+            assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        }
     }
 
     #[test]

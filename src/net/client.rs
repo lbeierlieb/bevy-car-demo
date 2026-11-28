@@ -307,6 +307,8 @@ pub struct Connection {
     /// The car hunt's helicopter, as the server last told, and when that came (s, on
     /// `Time<Real>`).
     pub hunt_heli: Option<(HeliPose, f64)>,
+    /// A hot heist's police helicopter, likewise.
+    pub police_heli: Option<(HeliPose, f64)>,
     /// The shop the server put our car at, to go into (`ToClient::IntoShop`: its place in
     /// `shops`, what to say there, and when that came, s on `Time<Real>`), until taken.
     pub into_shop: Option<(u16, String, f64)>,
@@ -443,6 +445,7 @@ impl Connection {
             round: None,
             busy: HashMap::new(),
             hunt_heli: None,
+            police_heli: None,
             into_shop: None,
             carless: None,
             home: None,
@@ -891,6 +894,7 @@ fn receive(
             ToClient::Round(round) => connection.round = round,
             ToClient::Busy(busy) => connection.busy = busy.into_iter().collect(),
             ToClient::Heli(pose) => connection.hunt_heli = Some((pose, now)),
+            ToClient::PoliceHeli(pose) => connection.police_heli = Some((pose, now)),
             ToClient::Pace { early } => connection.early = Some((early, now)),
             ToClient::Yours(yours) => {
                 let newer = (connection.timeline)

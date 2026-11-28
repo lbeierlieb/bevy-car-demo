@@ -94,6 +94,10 @@ struct Live {
     /// heist does), and when it was last sent (s).
     heli: Option<Chase>,
     heli_sent: f64,
+    /// A hot heist's police helicopter over the robber (heat 4 on, from when the police
+    /// come), and when it was last sent (s).
+    police_heli: Option<Chase>,
+    police_heli_sent: f64,
     /// A race's course while it runs, and where each racer's car was last seen (map x, z).
     course: Option<Course>,
     seen: HashMap<PlayerId, Vec2>,
@@ -131,6 +135,8 @@ impl Live {
             changed: true,
             heli: None,
             heli_sent: f64::NEG_INFINITY,
+            police_heli: None,
+            police_heli_sent: f64::NEG_INFINITY,
             course: None,
             seen: HashMap::new(),
             escort: None,
@@ -665,7 +671,35 @@ pub fn run_rounds(
         .filter_map(|(_, peer, _)| Some((peer.id, peer.state?)))
         .collect();
     let mut helis: HashMap<PlayerId, HeliPose> = HashMap::new();
+    let mut police_helis: HashMap<PlayerId, HeliPose> = HashMap::new();
     for live in &mut rounds.list {
+        // A hot heist's police helicopter over the robber, once the police come, until
+        // the escort has them.
+        let hunting = match (&live.round.game, &live.round.phase) {
+            (Game::Heist(settings), Phase::Running { start, .. }) if live.escort.is_none() => {
+                let level = heist::level(settings.heat());
+                level.helicopter && now - start >= f64::from(level.join)
+            }
+            _ => false,
+        };
+        let robber = (hunting.then(|| hunted_states.get(&live.round.host))).flatten();
+        match robber {
+            Some(state) => {
+                let (position, velocity) = (state.position, state.velocity);
+                let heli = (live.police_heli)
+                    .get_or_insert_with(|| Chase::new(position, heading(state.rotation)));
+                let ground = terrain.sample(heli.position.x, heli.position.z).0;
+                heli.step(position, velocity, ground, dt);
+                if now - live.police_heli_sent >= 1.0 / HELI_RATE - 0.004 {
+                    live.police_heli_sent = now;
+                    let pose = heli.pose(stamp);
+                    for &player in &live.round.players {
+                        police_helis.insert(player, pose);
+                    }
+                }
+            }
+            None => live.police_heli = None,
+        }
         // Over the hunted, or a heist's escort waiting over the escape point (until it
         // comes down for the robber).
         let target = if !live.round.running() || live.escort.is_some() {
@@ -902,6 +936,9 @@ pub fn run_rounds(
         }
         if let Some(pose) = helis.get(&peer.id) {
             peer.tell(&ToClient::Heli(*pose));
+        }
+        if let Some(pose) = police_helis.get(&peer.id) {
+            peer.tell(&ToClient::PoliceHeli(*pose));
         }
     }
     for live in &mut rounds.list {

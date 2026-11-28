@@ -100,6 +100,8 @@ pub struct Heli {
     pub cable: f32,
     /// Where it's hooked on, if anywhere (a car's roof).
     pub load: Option<Vec3>,
+    /// The police's (white with a blue stripe, blue beacons), not the red rescue one.
+    pub police: bool,
 }
 
 /// A helicopter flown elsewhere: its latest pose, the clock it's on against ours (theirs
@@ -127,9 +129,12 @@ impl Flown {
 #[derive(Component)]
 struct RescueOf(Entity);
 
-/// The car hunt's helicopter.
-#[derive(Component)]
-struct HuntHeli;
+/// The car hunt's helicopter (a heist's escort), or a hot heist's police helicopter.
+#[derive(Component, PartialEq)]
+enum Overhead {
+    Hunt,
+    Police,
+}
 
 /// A spinning part: about its own y axis, this fast (rad/s).
 #[derive(Component)]
@@ -165,6 +170,10 @@ struct Made {
     blur: Handle<StandardMaterial>,
     beacon: Handle<StandardMaterial>,
     beacon_off: Handle<StandardMaterial>,
+    police_paint: Handle<StandardMaterial>,
+    police_stripe: Handle<StandardMaterial>,
+    police_beacon: Handle<StandardMaterial>,
+    police_beacon_off: Handle<StandardMaterial>,
 }
 
 impl Made {
@@ -180,6 +189,8 @@ impl Made {
         };
         let paint = material(Color::srgb(0.78, 0.08, 0.06), 0.35, 0.1);
         let stripe = material(Color::srgb(0.93, 0.93, 0.9), 0.4, 0.0);
+        let police_paint = material(Color::srgb(0.9, 0.91, 0.92), 0.35, 0.1);
+        let police_stripe = material(Color::srgb(0.06, 0.16, 0.55), 0.4, 0.0);
         let glass = material(Color::srgb(0.05, 0.08, 0.12), 0.08, 0.6);
         let dark = material(Color::srgb(0.08, 0.08, 0.09), 0.6, 0.2);
         let metal = material(Color::srgb(0.55, 0.57, 0.6), 0.45, 0.7);
@@ -221,6 +232,15 @@ impl Made {
                 fog_enabled: false,
                 ..default()
             }),
+            police_paint,
+            police_stripe,
+            police_beacon: materials.add(glow(Color::srgb(0.1, 0.25, 1.0))),
+            police_beacon_off: materials.add(StandardMaterial {
+                base_color: Color::srgb(0.02, 0.04, 0.3),
+                unlit: true,
+                fog_enabled: false,
+                ..default()
+            }),
         }
     }
 }
@@ -238,7 +258,7 @@ fn rod(a: Vec3, b: Vec3, radius: f32) -> Transform {
 /// Every new helicopter gets its model.
 fn build_models(
     mut commands: Commands,
-    helis: Query<Entity, Added<Heli>>,
+    helis: Query<(Entity, &Heli), Added<Heli>>,
     mut parts: ResMut<Parts>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -249,7 +269,12 @@ fn build_models(
     let m = parts
         .made
         .get_or_insert_with(|| Made::new(&mut meshes, &mut materials));
-    for entity in &helis {
+    for (entity, kind) in &helis {
+        let (paint, stripe) = if kind.police {
+            (&m.police_paint, &m.police_stripe)
+        } else {
+            (&m.paint, &m.stripe)
+        };
         commands
             .entity(entity)
             .insert(Visibility::default())
@@ -268,12 +293,12 @@ fn build_models(
                 // The cabin, its glazed nose and the engine fairing on top.
                 part(
                     &m.ball,
-                    &m.paint,
+                    paint,
                     ellipsoid(Vec3::new(0.0, 0.0, -0.2), Vec3::new(0.9, 0.95, 2.1)),
                 );
                 part(
                     &m.ball,
-                    &m.stripe,
+                    stripe,
                     ellipsoid(Vec3::new(0.0, -0.25, -0.15), Vec3::new(0.92, 0.35, 1.95)),
                 );
                 part(
@@ -288,34 +313,34 @@ fn build_models(
                 );
                 part(
                     &m.ball,
-                    &m.paint,
+                    paint,
                     ellipsoid(Vec3::new(0.0, 0.85, 0.35), Vec3::new(0.6, 0.45, 1.5)),
                 );
                 // The tail boom, fin, stabiliser with its end plates.
                 part(
                     &m.boom,
-                    &m.paint,
+                    paint,
                     Transform::from_translation(Vec3::new(0.0, 0.45, 3.9))
                         .with_rotation(Quat::from_rotation_x(-FRAC_PI_2 + 0.04))
                         .with_scale(Vec3::new(1.0, 5.4, 1.0)),
                 );
                 part(
                     &m.cube,
-                    &m.paint,
+                    paint,
                     Transform::from_translation(Vec3::new(0.0, 1.05, 6.55))
                         .with_rotation(Quat::from_rotation_x(-0.35))
                         .with_scale(Vec3::new(0.1, 1.5, 0.75)),
                 );
                 part(
                     &m.cube,
-                    &m.stripe,
+                    stripe,
                     Transform::from_translation(Vec3::new(0.0, 0.5, 5.3))
                         .with_scale(Vec3::new(2.1, 0.06, 0.5)),
                 );
                 for side in [-1.0, 1.0] {
                     part(
                         &m.cube,
-                        &m.paint,
+                        paint,
                         Transform::from_translation(Vec3::new(side * 1.05, 0.55, 5.3))
                             .with_scale(Vec3::new(0.05, 0.45, 0.45)),
                     );
@@ -456,7 +481,7 @@ fn flash(
     time: Res<Time>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     parts: Res<Parts>,
-    helis: Query<&GlobalTransform, With<Heli>>,
+    helis: Query<(&GlobalTransform, &Heli)>,
     mut beacons: Query<(
         &Beacon,
         &ChildOf,
@@ -470,13 +495,18 @@ fn flash(
     let eye = cameras.iter().next().map(|c| c.translation());
     let on = time.elapsed_secs().fract() < 0.18;
     for (beacon, child_of, mut transform, mut material) in &mut beacons {
-        let wanted = if on { &m.beacon } else { &m.beacon_off };
+        let Ok((heli, kind)) = helis.get(child_of.parent()) else {
+            continue;
+        };
+        let wanted = match (kind.police, on) {
+            (false, true) => &m.beacon,
+            (false, false) => &m.beacon_off,
+            (true, true) => &m.police_beacon,
+            (true, false) => &m.police_beacon_off,
+        };
         if material.0 != *wanted {
             material.0 = wanted.clone();
         }
-        let Ok(heli) = helis.get(child_of.parent()) else {
-            continue;
-        };
         // The heli may be drawn shrunk (see `keep_in_view`): its scale is how much.
         let shrunk = heli.scale().x.max(1e-6);
         let distance = eye.map_or(0.0, |eye| eye.distance(heli.translation())) / shrunk;
@@ -652,36 +682,46 @@ fn follow_the_hunt(
     mut commands: Commands,
     time: Res<Time<Real>>,
     connection: Res<Connection>,
-    mut helis: Query<(Entity, &mut Flown), With<HuntHeli>>,
+    mut helis: Query<(Entity, &mut Flown, &Overhead)>,
 ) {
     let now = time.elapsed_secs_f64();
-    // (A heist's escort that came down for the robber is their rescue's from then on.)
+    // (A heist's escort that came down for the robber is their rescue's from then on;
+    // the police helicopter goes too.)
     let escorted = connection
         .round
         .as_ref()
         .is_some_and(|round| round.escorted());
-    let current = (connection.hunt_heli)
-        .filter(|&(_, heard)| now - heard < GONE && connection.in_running_round() && !escorted);
-    let Some((pose, heard)) = current else {
-        for (entity, _) in &helis {
-            commands.entity(entity).despawn();
-        }
-        return;
-    };
-    match helis.iter_mut().next() {
-        Some((_, mut flown)) => {
-            if pose.time > flown.pose.time {
-                flown.pose = pose;
-                flown.heard = heard;
+    let live = connection.in_running_round() && !escorted;
+    for (kind, told) in [
+        (Overhead::Hunt, connection.hunt_heli),
+        (Overhead::Police, connection.police_heli),
+    ] {
+        let current = told.filter(|&(_, heard)| now - heard < GONE && live);
+        let mut drawn = helis.iter_mut().filter(|(.., k)| **k == kind);
+        let Some((pose, heard)) = current else {
+            for (entity, ..) in drawn {
+                commands.entity(entity).despawn();
             }
-        }
-        None => {
-            commands.spawn((
-                Heli::default(),
-                Flown::new(pose, heard),
-                HuntHeli,
-                Transform::from_translation(pose.position).with_rotation(pose.rotation),
-            ));
+            continue;
+        };
+        match drawn.next() {
+            Some((_, mut flown, _)) => {
+                if pose.time > flown.pose.time {
+                    flown.pose = pose;
+                    flown.heard = heard;
+                }
+            }
+            None => {
+                commands.spawn((
+                    Heli {
+                        police: kind == Overhead::Police,
+                        ..default()
+                    },
+                    Flown::new(pose, heard),
+                    kind,
+                    Transform::from_translation(pose.position).with_rotation(pose.rotation),
+                ));
+            }
         }
     }
 }

@@ -2699,6 +2699,38 @@ mod tests {
         assert_eq!(connection(all[2]).owned.money, START_MONEY);
     }
 
+    /// A hot heist (heat 5) gets the police helicopter over the robber once the police
+    /// come (`Level::join` after the start); a cool one (heat 1) none.
+    #[test]
+    fn a_hot_heist_has_the_police_helicopter_over_the_robber() {
+        use crate::events::heist::{Settings, level};
+        use crate::events::round::{Action, Game};
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        (server.world_mut().resource_mut::<Server>()).set_events(vec![bank_event()]);
+        let mut anna = robber(&listener, "Anna", 0.0);
+        let mut ben = robber(&listener, "Ben", 0.0);
+        let mut all = [&mut server, &mut anna, &mut ben];
+        run(&mut all, 20);
+        act(
+            all[1],
+            Action::Game(Game::Heist(Settings { loot: 250_000 })),
+        );
+        act(all[1], Action::Start);
+        act(all[2], Action::Game(Game::Heist(Settings { loot: 2_000 })));
+        act(all[2], Action::Start);
+        run(&mut all, 30);
+        assert!(connection(all[1]).police_heli.is_none(), "too soon");
+        run(&mut all, (f64::from(level(5).join) / FRAME) as usize);
+        let (pose, _) = connection(all[1])
+            .police_heli
+            .expect("no police helicopter");
+        let at = car(all[1]).body.position;
+        assert!(pose.position.xz().distance(at.xz()) < 20.0, "{pose:?}");
+        assert!(pose.position.y > at.y + 30.0);
+        assert!(connection(all[2]).police_heli.is_none(), "heat 1 has none");
+    }
+
     /// Drives player `i`'s car (by hand) to `to` at 20 m/s, their round running all the
     /// way, and stops it there.
     fn drive_to(all: &mut [&mut App], i: usize, to: Vec2) {
