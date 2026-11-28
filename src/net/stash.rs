@@ -38,6 +38,12 @@ pub fn read(
             Err(e) => warn!("A car in {who}'s garage: {e}; left out"),
         }
     }
+    for text in &belongings.impounded {
+        match saved::read(catalogue, text) {
+            Ok((spec, condition)) => owned.impounded.push(Parked { spec, condition }),
+            Err(e) => warn!("A car of {who}'s impounded: {e}; left out"),
+        }
+    }
     for (place, text) in &belongings.items {
         let items = saved::read_items(catalogue, text);
         if place == GARAGE {
@@ -73,6 +79,9 @@ pub fn belongings(peer: &Peer, catalogue: &Catalogue) -> Belongings {
     Belongings {
         car,
         garage: (owned.cars.iter())
+            .map(|parked| saved::write(catalogue, &parked.spec, &parked.condition))
+            .collect(),
+        impounded: (owned.impounded.iter())
             .map(|parked| saved::write(catalogue, &parked.spec, &parked.condition))
             .collect(),
         items: (owned

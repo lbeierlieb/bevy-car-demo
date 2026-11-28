@@ -13,7 +13,8 @@
 //! database, and a player plays on one at a time: logging in takes a row naming the
 //! instance, refreshed while they play (`REFRESH`), taken over by another instance once
 //! it's older than `STALE`, deleted when they leave. **Cars**: each account's cars as text
-//! (`saved::write`), the one driven (`DRIVEN`) and those in the garage (`GARAGE`), written
+//! (`saved::write`), the one driven (`DRIVEN`), those in the garage (`GARAGE`) and those
+//! impounded (`IMPOUND`, a heist's robber busted: `place` is free text, no migration), written
 //! while they play and when they leave. **Items**: loose parts (`saved::write_items`, one
 //! each), in the garage or held at a shop (`held_at`). **Wallets**: each account's money,
 //! changed only together with what it pays for (`pay`). **Offers** at the marketplace,
@@ -48,7 +49,7 @@ pub const REFRESH: Duration = Duration::from_secs(10);
 pub const STALE: Duration = Duration::from_secs(30);
 
 pub use crate::net::accounts::{
-    Belongings, CAR, DRIVEN, GARAGE, MOST_OFFERS, MarketReply, OfferRow, PART, held_at,
+    Belongings, CAR, DRIVEN, GARAGE, IMPOUND, MOST_OFFERS, MarketReply, OfferRow, PART, held_at,
 };
 
 /// The most offers listed at once (the newest).
@@ -554,17 +555,8 @@ impl Store {
     /// Everything account `id` owns, as saved.
     pub async fn belongings(&self, id: AccountId) -> Result<Belongings, String> {
         let car = self.car(id).await?;
-        let rows = sqlx::query(
-            self.sql("SELECT data FROM cars WHERE owner = ? AND place = ? ORDER BY id"),
-        )
-        .bind(id)
-        .bind(GARAGE)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(text)?;
-        let garage = (rows.iter())
-            .map(|row| row.try_get(0).map_err(text))
-            .collect::<Result<_, _>>()?;
+        let garage = self.cars_at(id, GARAGE).await?;
+        let impounded = self.cars_at(id, IMPOUND).await?;
         let rows =
             sqlx::query(self.sql("SELECT place, data FROM items WHERE owner = ? ORDER BY id"))
                 .bind(id)
@@ -574,7 +566,27 @@ impl Store {
         let items = (rows.iter())
             .map(|row| Ok((row.try_get(0).map_err(text)?, row.try_get(1).map_err(text)?)))
             .collect::<Result<_, String>>()?;
-        Ok(Belongings { car, garage, items })
+        Ok(Belongings {
+            car,
+            garage,
+            impounded,
+            items,
+        })
+    }
+
+    /// Account `id`'s cars at `place` (`GARAGE`, `IMPOUND`), as saved.
+    async fn cars_at(&self, id: AccountId, place: &str) -> Result<Vec<String>, String> {
+        let rows = sqlx::query(
+            self.sql("SELECT data FROM cars WHERE owner = ? AND place = ? ORDER BY id"),
+        )
+        .bind(id)
+        .bind(place)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(text)?;
+        (rows.iter())
+            .map(|row| row.try_get(0).map_err(text))
+            .collect()
     }
 
     /// Saves account `id`'s car driven.
@@ -860,7 +872,8 @@ impl Store {
                 .map_err(text)?;
         }
         let cars = (belongings.car.iter().map(|car| (DRIVEN, car)))
-            .chain(belongings.garage.iter().map(|car| (GARAGE, car)));
+            .chain(belongings.garage.iter().map(|car| (GARAGE, car)))
+            .chain(belongings.impounded.iter().map(|car| (IMPOUND, car)));
         for (place, car) in cars {
             sqlx::query(
                 self.sql("INSERT INTO cars (owner, data, saved, place) VALUES (?, ?, ?, ?)"),
@@ -1305,10 +1318,12 @@ mod tests {
         };
         assert_eq!(again.id, account.id);
         assert_eq!(again.belongings.car, Some("second".repeat(5000)));
-        // Everything: the car driven, two in the garage, parts here and there.
+        // Everything: the car driven, two in the garage, one impounded, parts here and
+        // there.
         let all = Belongings {
             car: Some("driven".into()),
             garage: vec!["one".into(), "two".into()],
+            impounded: vec!["busted".into()],
             items: vec![
                 (GARAGE.into(), "a part".into()),
                 (held_at("Teile Bastei"), "another".into()),
@@ -1321,7 +1336,16 @@ mod tests {
         let after = store.belongings(account.id).await.unwrap();
         assert_eq!(after.car.as_deref(), Some("driven on"));
         assert_eq!(after.garage, all.garage);
+        assert_eq!(after.impounded, all.impounded);
         assert_eq!(after.items, all.items);
+        // Busted: no car driven, the one driven impounded, the garage as it was.
+        let busted = Belongings {
+            car: None,
+            impounded: vec!["busted".into(), "driven on".into()],
+            ..all.clone()
+        };
+        store.save_belongings(account.id, &busted).await.unwrap();
+        assert_eq!(store.belongings(account.id).await.unwrap(), busted);
     }
 
     async fn wallet(url: &str) {
@@ -1334,8 +1358,8 @@ mod tests {
         // Paid for with what it bought, in one go.
         let bought = Belongings {
             car: Some("a car".into()),
-            garage: Vec::new(),
             items: vec![(GARAGE.into(), "a part bought".into())],
+            ..Default::default()
         };
         store.pay(id, -100_000, Some(&bought)).await.unwrap();
         assert_eq!(store.money(id).await.unwrap(), 400_000);
@@ -1365,6 +1389,7 @@ mod tests {
             car: Some("her car".into()),
             garage: vec!["a car to sell".into()],
             items: vec![(GARAGE.into(), "a part to sell".into())],
+            ..Default::default()
         };
         store.save_belongings(anna, &before).await.unwrap();
         let without = Belongings {

@@ -16,21 +16,25 @@ pub const REFRESH: Duration = crate::db::REFRESH;
 #[cfg(target_arch = "wasm32")]
 pub const REFRESH: Duration = Duration::from_secs(10);
 
-/// Where a car or an item is: the car driven, or in the garage.
+/// Where a car or an item is: the car driven, or in the garage; a car can also be
+/// impounded (taken by the police when its driver was busted in a heist).
 pub const DRIVEN: &str = "driven";
 pub const GARAGE: &str = "garage";
+pub const IMPOUND: &str = "impound";
 
 /// The place of an item held at the shop called `shop`.
 pub fn held_at(shop: &str) -> String {
     format!("shop {shop}")
 }
 
-/// What an account owns as saved: its car driven, the cars in its garage, and loose parts
-/// with where each is (`db::GARAGE` or `db::held_at`), all as text.
+/// What an account owns as saved: its car driven, the cars in its garage, the ones
+/// impounded, and loose parts with where each is (`db::GARAGE` or `db::held_at`), all as
+/// text.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Belongings {
     pub car: Option<String>,
     pub garage: Vec<String>,
+    pub impounded: Vec<String>,
     pub items: Vec<(String, String)>,
 }
 
