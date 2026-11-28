@@ -21,7 +21,7 @@ Shops need `PLACE` at the building's point
 (the car lands on the marker and goes in): gas `-2603,-1736`, car dealer
 `-1476,-1213`, alignment `-1480,-1305`, paint `3500,-63`, car workshop `-1566,-1329`,
 tuning shop `-1950,-3160`, tire shop `-2502,-1763`, engine shop `120,2700`, dyno
-`-2601,-3784`, garage park `-2680,-1793`. Since 2026-11-27 the car stopped on a marker
+`-2601,-3784`, garage park `-2680,-1793`, impound lot `-1235,-1000`. Since 2026-11-27 the car stopped on a marker
 only offers the shop ("Press Enter to go into …"): **put `Enter@190;` before every
 shop's `TAPS` in these notes** (frames after it as they are), which opens the shop's
 window (the focus on its first row, so `TAPS="Enter@190;Enter@200"` goes into the scene: onto the rollers, up to the pump…; older click

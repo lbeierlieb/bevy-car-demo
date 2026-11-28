@@ -443,6 +443,17 @@ for the three, shipping straight to the marketplace from a shop, money earned ot
 prices at the other shops (so new free parts sold to a used parts shop, or a free new car
 traded in at a used car dealer, make money).
 
+**Impound lot** (heists, milestone 7, 2026-11-28; `docs/heist.md`): shop kind `impound`
+("Verwahrplatz Reckendorf" (−1235, −1000)), window-only like the dealers
+(`dealers::impound`, `Screen::Impounded`). `Trade::Look` there answers `Stock::impounded`
+(`trade::Impounded`: the car as worn as it is, its trunk, the fine); the fine is
+`trade::impound_fine`: `FINE_AT` (20 %) of the car's and trunk's `worn_value`, in
+fifties, at least `LEAST_FINE` (500 €). `Trade::Release { car }` (protocol 82) checks the
+wallet and the garage's room, moves the car from `Owned::impounded` into the garage and
+`Peer::pay`s the fine (wallet and belongings in one transaction). Test:
+`the_impound_lot_gives_a_car_back_for_its_fine`. Shot: `PLACE="-1235,-1000,150"
+TAPS="Enter@190"`, 260 frames.
+
 The game is about tuning every aspect of a car. Agreed so far (the user's answers):
 - **Parts are items** you own (a definition from the server's catalogue + condition),
   fitted to cars or carried. A car is a chassis with parts in slots; the engine is a

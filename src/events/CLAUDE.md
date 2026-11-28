@@ -124,7 +124,7 @@ Not done: race-specific cars ("everyone the same car"), saving best times, rolli
 starts, a minimap.
 
 **Heists** (asked for by the user, 2026-11-28; the plan with its milestones is
-`docs/heist.md`). Milestones 1–6 and 4b (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
+`docs/heist.md`). Milestones 1–7 and 4b (all of it) (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
 sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
 The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
 Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape
@@ -147,8 +147,21 @@ ends) can't be driven to from the bank's (`police::reachable`).
   car is within `ESCAPE_RANGE` (8 m) of the escape point and slower than 10 km/h; the
   escort flies them to the garage park (below), where the loot is paid
   (`Server::reward`: `Peer::pay` with the account, and `stash::tell`). Leaving (Esc, "Give up", the central menu's "Give up the heist", or
-  leaving the server) is a bust (below), nothing paid. Robbing again at once is allowed
-  (the cooldown is milestone 7).
+  leaving the server) is a bust (below), nothing paid. **Cooldown** (milestone 7): one
+  heist per player every `heist::COOLDOWN` (10 min) from its start, by name, for the
+  session (`Rounds::robbed`); `Settings::ready` (the server's clock, whole s; the
+  server's word, kept whatever the robber sends) tells the window, which shows the wait
+  and greys out "Rob the bank"; `Action::Start` is refused before then (protocol 81).
+  **The chat line** (milestone 7): `end_heist` puts `heist::Outcome::news` ("Anna got
+  away with 70 000 €", "… was busted with …", "… gave up a heist") on `Live::news`,
+  sent to everyone in every world from `SERVER` (with the server's chat on), taken
+  before a round left empty goes. **Police on the map** (milestone 7,
+  `getaway::show_police`): while our heist runs (not escorted), every remote car with
+  `Looks::police` (the server sends them like any car, ~600 m) is a blue mark
+  (`MapMarks` key `police`, legend "Police"). Sirens: see `src/audio/CLAUDE.md`. Tests:
+  the heist test (the chat line, robbing again refused), `a_siren_wails_in_two_tones`.
+  Shots: heat 5 robbed (below) with `TAPS="…;KeyM@250"`, 262 frames: the police closing
+  in on the map.
 - Client (`getaway.rs`): the window on the marker (Take: the loot steps; the heat, in
   colours from yellow to red; "Rob the bank" = `Action::Start`; Leave; the wallet), the
   bar while it runs (loot, clock, heat, arrow and distance to the escape point, "Stop
@@ -219,7 +232,7 @@ ends) can't be driven to from the bank's (`police::reachable`).
   realm that wants them, a light knock taken, a hard one not), the heist test (the
   realm's police and `Wanted`, gone once it's over). Shots: rob it (below) and wait at
   the bank, `POLICE=1 TRAFFICCAM="9,2.5,0"` (the shot tool's traffic camera on police
-  only), 700 frames. Not done: sirens, traffic pulling over, police tuned by playing.
+  only), 700 frames. Not done: traffic pulling over, police tuned by playing.
 - **Heat** (milestone 5): `heist::LEVELS` (`Level`: cars 2/3/5/7/10, join 25/20/15/10/5 s,
   over the limit +20/35/50/70/90 %, one in 2 cutting off (heat 5: one in 3), roadblocks
   from heat 3, the helicopter from heat 4), `heist::force(heat, escape)` makes the

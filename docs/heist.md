@@ -1,4 +1,4 @@
-# Heists (planned with the user, 2026-11-28)
+# Heists (planned with the user, 2026-11-28; built the same day, milestones 1–7 and 4b)
 
 The user asked for a new event: pull up to a bank (a disc, like any event's marker), see
 the robbery in a scene of its own, pick how much money to take, then drive in a world of
@@ -217,7 +217,20 @@ The protocol is bumped in every milestone that changes a message.
    alarm light turning, money bags on a trolley and notes on the floor. The loot window moves into the scene, and the bags
    on the trolley grow with the amount. "Go!" drives you out into the heist's world.
    Shots for the notes and the screenshots skill.
-7. **Polish.** Sirens (synthesised like the engine, two-tone, with Doppler through
+7. ✓ (built 2026-11-28, see "Heists" in `src/events/CLAUDE.md`; decided while building:
+   the siren sounds on a police car that has moved within 20 s, which is how the game
+   tells a chasing car from a roadblock's without anything sent; two tones, 440/587 Hz,
+   0.65 s each, not tuned by ear; heard like any car's engine, the 6 nearest within
+   150 m. Police on the robber's map: every police car the server sends (within ~600 m),
+   blue dots with a legend. The chat line goes to everyone in every world ("Anna got away
+   with 70 000 €", "… was busted with …", "… gave up a heist"), with the server's chat
+   on. The cooldown runs from a heist's start, by player name, for the session; the
+   bank's window shows the wait and greys out "Rob the bank". The impound lot: kind
+   `impound`, "Verwahrplatz Reckendorf" (−1235, −1000), a window listing your impounded
+   cars, the fine 20 % of the car's and its trunk's worth (new less wear), in fifties, at
+   least 500 €; paid, the car goes into the garage (wallet and belongings saved in one
+   transaction). Without a car the central menu has no reset or view rows.)
+   **Polish.** Sirens (synthesised like the engine, two-tone, with Doppler through
    `hear_others`), police on the map, the round's chat line ("… got away with 70 000 €"),
    the cooldown, and the impound lot to buy a car back for a fine (a window-only shop,
    like the dealers).
