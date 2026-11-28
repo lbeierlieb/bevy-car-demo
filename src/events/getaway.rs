@@ -1,8 +1,9 @@
 //! A player's side of a heist: on a bank's marker the window to pick how much to take (and
 //! the heat that brings), then the bar at the top while it runs (the loot, the clock, an
 //! arrow and the distance to the escape point; cornered by the police, a meter filling up
-//! to the bust), the escape point as a marker on the road and on the map (M). The round
-//! itself, going in and leaving are `lobby`'s.
+//! to the bust), the escape point as a marker on the road and on the map (M), and the
+//! police cars we know of on the map too. The round itself, going in and leaving are
+//! `lobby`'s.
 
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32};
@@ -13,7 +14,8 @@ use super::lobby::{EventState, elapsed, leave, you};
 use super::racing::Line;
 use super::round::{Action, Game, Phase};
 use crate::car::{ActiveCar, Car};
-use crate::map::{MapMark, MapMarks};
+use crate::looks::Looks;
+use crate::map::{MapLegend, MapMark, MapMarks};
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::shops::spawn_marker;
@@ -23,6 +25,8 @@ use crate::trade::euros;
 /// The escape point's colour, on the road and on the map, and the bar's words for it.
 const ESCAPE_COLOR: [u8; 3] = [80, 255, 80];
 const ESCAPE_TEXT: Color32 = Color32::from_rgb(80, 255, 80);
+/// The police cars' colour on the map.
+const POLICE_COLOR: [u8; 3] = [60, 110, 255];
 /// The bust meter's colour.
 const BUST_COLOR: Color32 = Color32::from_rgb(70, 110, 255);
 /// The heat's colour in the window and the bar: cool to hot.
@@ -41,7 +45,7 @@ impl Plugin for GetawayPlugin {
         app.init_resource::<EscapeMarker>()
             .add_systems(
                 Update,
-                show_escape
+                (show_escape, show_police)
                     .after(super::lobby::follow)
                     .run_if(resource_exists::<Connection>),
             )
@@ -92,6 +96,37 @@ fn show_escape(
             marks.0.remove("heist");
         }
     }
+}
+
+/// The police cars around (those the server sends us, as any car near: ~600 m) on the map,
+/// while our heist runs and the escort hasn't got us yet.
+fn show_police(
+    connection: Res<Connection>,
+    cars: Query<(&Looks, &GlobalTransform), Without<Car>>,
+    (mut marks, mut legend): (ResMut<MapMarks>, ResMut<MapLegend>),
+) {
+    let chased = (connection.round.as_ref())
+        .is_some_and(|round| round.heist().is_some() && round.running() && !round.escorted());
+    if !chased {
+        if marks.0.remove("police").is_some() {
+            legend.0.remove("police");
+        }
+        return;
+    }
+    let police = (cars.iter())
+        .filter(|(looks, _)| looks.police)
+        .map(|(_, transform)| MapMark {
+            at: transform.translation().xz(),
+            color: POLICE_COLOR,
+            label: String::new(),
+            label_below: f32::INFINITY,
+        })
+        .collect();
+    marks.0.insert("police", police);
+    legend
+        .0
+        .entry("police")
+        .or_insert_with(|| vec![(POLICE_COLOR, "Police".into())]);
 }
 
 /// "Heat 3/5", for people.
