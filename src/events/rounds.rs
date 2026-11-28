@@ -23,7 +23,7 @@ use crate::shops::ShopKind;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
 use crate::traffic::network::Network;
-use crate::traffic::{Realm, Traffic};
+use crate::traffic::{Realm, Traffic, Wanted};
 
 /// How often the hunt's helicopter (a heist's escort) is sent to the players in the round
 /// (per second).
@@ -390,6 +390,9 @@ pub fn run_rounds(
                 };
                 let cars = if traffic_on { traffic.cars } else { 0 };
                 traffic.realms.insert(live.realm, cars);
+                if live.round.heist().is_some() {
+                    traffic.police.insert(live.realm, heist::POLICE);
+                }
                 live.round.phase = Phase::Running { start: now, play };
                 live.changed = true;
                 info!(
@@ -630,6 +633,7 @@ pub fn run_rounds(
     for live in &mut rounds.list {
         if !live.round.running() && live.realm != Realm::NORMAL {
             traffic.realms.remove(&live.realm);
+            traffic.police.remove(&live.realm);
             live.realm = Realm::NORMAL;
             live.course = None;
         }
@@ -707,6 +711,17 @@ pub fn run_rounds(
         }
         // What R does with their car.
         let running = (rounds.list.iter()).find(|live| live.round.running() && live.has(peer.id));
+        // A robber is wanted until the escort has them.
+        let wanted =
+            running.is_some_and(|live| live.round.heist().is_some() && !live.round.escorted());
+        if wanted != peer.wanted {
+            peer.wanted = wanted;
+            if wanted {
+                commands.entity(entity).insert(Wanted);
+            } else {
+                commands.entity(entity).remove::<Wanted>();
+            }
+        }
         peer.shadow.rule = running.map_or(ResetRule::Road, |live| {
             live.round.reset_rule(live.course.as_ref(), peer.id)
         });

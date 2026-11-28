@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 75;
+pub const PROTOCOL: u32 = 76;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -763,6 +763,7 @@ impl Wire for Looks {
         self.hull.put(out);
         self.mass.put(out);
         self.inertia.put(out);
+        self.police.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         let looks = Self {
@@ -774,6 +775,7 @@ impl Wire for Looks {
             hull: r.get()?,
             mass: r.get()?,
             inertia: r.get()?,
+            police: r.get()?,
         };
         let sane = |x: f32, low: f32, high: f32| (low..=high).contains(&x);
         let fine = sane(looks.body_offset.length(), 0.0, 5.0)

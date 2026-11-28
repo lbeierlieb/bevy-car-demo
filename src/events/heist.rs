@@ -22,6 +22,8 @@ pub const HOTTEST: u8 = HEAT.len() as u8;
 /// The robber gets away stopped this near the escape point (m), slower than this (m/s).
 pub const ESCAPE_RANGE: f32 = 8.0;
 pub const ESCAPE_SPEED: f32 = 10.0 / 3.6;
+/// How many police chase the robber (the same at every heat, until heat sets them).
+pub const POLICE: usize = 2;
 
 /// How hot `loot` (€) makes it: 1 to `HOTTEST`.
 pub fn heat(loot: u32) -> u8 {

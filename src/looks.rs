@@ -46,6 +46,8 @@ pub struct Looks {
     pub hull: Obb,
     pub mass: f32,
     pub inertia: Vec3,
+    /// A police car: drawn with a police livery and a flashing light bar (`livery`).
+    pub police: bool,
 }
 
 /// An axle's linkage and where it is.
@@ -74,6 +76,7 @@ impl Looks {
             hull: setup.hull,
             mass: setup.mass_with(setup.tank.litres / 2.0),
             inertia: setup.inertia,
+            police: false,
         }
     }
 

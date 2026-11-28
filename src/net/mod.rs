@@ -2656,6 +2656,16 @@ mod tests {
         assert!(running.running());
         assert_eq!(running.game, Game::Heist(Settings { loot: 2_000 }));
         assert_eq!(rule(all[0], all[1]), ResetRule::Never);
+        // The police are sent to her realm, after her.
+        let police = |server: &mut App| -> (Vec<usize>, usize) {
+            let wanted = (server.world_mut())
+                .query_filtered::<(), With<crate::traffic::Wanted>>()
+                .iter(server.world())
+                .count();
+            let traffic = server.world().resource::<crate::traffic::Traffic>();
+            (traffic.police.values().copied().collect(), wanted)
+        };
+        assert_eq!(police(all[0]), (vec![crate::events::heist::POLICE], 1));
         assert_eq!(tags(all[2]), [], "Anna is in a world of her own");
         assert_eq!(tags(all[1]), []);
         // Heat 1: one of the two nearest escape points.
@@ -2675,6 +2685,7 @@ mod tests {
         assert_eq!(outcome.loot, 2_000);
         assert!(matches!(outcome.ending, Ending::Escaped(_)), "{outcome:?}");
         assert_eq!(connection(all[1]).owned.money, START_MONEY + 200_000);
+        assert_eq!(police(all[0]), (vec![], 0), "no police once it's over");
         // Ben robs his and gives up: nothing.
         act(all[2], Action::Start);
         run(&mut all, 10);

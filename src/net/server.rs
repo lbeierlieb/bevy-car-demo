@@ -307,6 +307,8 @@ pub struct Peer {
     /// shop's place in the list, if it's a shop's), while it's still near.
     pub ghost: bool,
     at_marker: Option<Marker>,
+    /// The police chase them (`traffic::Wanted` on their entity): a heist's robber.
+    pub wanted: bool,
     /// What they own besides the car they drive, and its revision last saved.
     pub owned: Owned,
     pub(super) owned_saved: u32,
@@ -390,6 +392,7 @@ fn accept(
             shadow: Shadow::default(),
             ghost: false,
             at_marker: None,
+            wanted: false,
             owned: Owned::default(),
             owned_saved: 0,
             money: 0,
