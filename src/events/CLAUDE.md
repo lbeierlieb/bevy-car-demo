@@ -124,7 +124,7 @@ Not done: race-specific cars ("everyone the same car"), saving best times, rolli
 starts, a minimap.
 
 **Heists** (asked for by the user, 2026-11-28; the plan with its milestones is
-`docs/heist.md`). Milestones 1–4 built (no free car, heat or bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
+`docs/heist.md`). Milestones 1–4 and 4b (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built (no heat or bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
 sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
 The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
 Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape

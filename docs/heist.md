@@ -172,7 +172,14 @@ The protocol is bumped in every milestone that changes a message.
    (only the hall, picking a garage car to drive out in). Test: sitting still with police
    near busts, the car is gone from `Owned`, the player has no car, then drives a garage
    car out.
-4b. **"Get a free car".** In the hall with no car and an empty garage: the button, then a
+4b. ✓ (built 2026-11-28, see "Without a car" in `src/garage/CLAUDE.md`; decided while
+   building: `Stash::FreeCar` (protocol 79), refused with a car driven or any in the
+   garage, impounded ones not counting; the car is put at the garage park's marker like a
+   garage car driven out (the drive is only the scene's), and once it's ours the scene and
+   the hall close; the parents' house is 600 m over the garage park; the card reads "For
+   you!", a heart, "From Mum and Dad"; panels can leave "Choose" out of their prompt
+   (`Panel::choose`), used while waiting for the car.)
+   **"Get a free car".** In the hall with no car and an empty garage: the button, then a
    scene of its own (your parents' house: a drive, the start car with a big bow on it, a
    card "From Mum and Dad"), "Drive it" builds the server's start car and drives out. The
    server gives it only to a player with no car at all. Test: a car-less player with an

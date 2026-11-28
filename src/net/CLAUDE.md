@@ -144,6 +144,8 @@ Built (phases 0, 1, 2 and the start of 3):
   first car at that garage park's `kerb` (`Connection::home`), and `YourCar` ends it.
   Joining with no car saved but cars owned (garage or impounded) is car-less too, in the
   garage park nearest the spawn (`NO_CAR` said); with none at all, the start car.
+  `Stash::FreeCar` (protocol 79, heists' 4b): with no car driven and none in the garage,
+  the start car at `home`'s spot (`stash::free_car`), else refused.
 - Not done: hunt tags from the server's contacts (clients still send `Touched`), the rest
   of phase 3 (placements are trusted: a modified client can teleport), checking a
   client's inputs (rates, ranges are clamped by the encoding).

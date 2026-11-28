@@ -133,9 +133,24 @@ back (Esc, a pad's or wheel's back button) leaves, and the prompt line says so.
 `Connection::carless` puts us at the garage park (`AtShop::straight_in`), `park::shop`
 goes into the hall at once, the bays hold only the garage's cars (`rebuild` keyed on no
 driven car), the window lists them ("Drive it"), how many the police have
-(`OwnedView::impounded`), no trunk or parts, no back. With an empty garage it only says
-so: "Get a free car" (the parents' gift, `docs/heist.md` 4b) is to go there (marked in
-`park::window`).
+(`OwnedView::impounded`), no trunk or parts, no back. With an empty garage: "Get a free
+car" (`docs/heist.md` 4b, 2026-11-28, the user: "a scene were your parents gift you a
+car"), the parents' house (`garage/gift.rs`, `GiftPlugin`; the hall waits under it:
+`park::in_hall` is false while `Gift::inside`): 600 m over the garage park, a meadow,
+the street with a pavement and a picket fence, the garage behind the drive and the
+two-storey house beside it (windows, door with a lamp, tiled roof, flowers), hedges,
+trees, two neighbours' houses; the start car on the drive in its factory paint with a red
+ribbon along the middle (following the body's top: deck or cabin, `top`) and across the
+roof down both sides, a bow on the roof; a card on a stand by its front corner,
+egui-painted ("For you!", a heart, "From Mum and Dad"; `card`). No people. The window:
+the line about the parents and "Drive it" (`Stash::FreeCar`; the server gives the start
+car only with no car driven and none in the garage, impounded ones not counting, at
+the garage park's marker as `Drive` does; then "Getting the keys…", no back, no
+"Choose" in the prompt (`kit::Panel::choose`)); once the car's ours (`Gift::out`) the
+scene and the hall close. Back goes back to the hall. Shots: rob the bank and wait (see
+"Heists"), then `Enter@420` (the bust comes ~1:00 into the heist on the server's real
+clock; `Enter@340` was too early), 500 frames. Not tried: the scene at night (the door's
+lamp is lit, the windows aren't).
 
 Not done yet: dyno runs aren't saved; the HUD shows the parked car's gauges while in the
 dyno's room.
