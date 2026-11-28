@@ -69,6 +69,13 @@ Built (phases 0, 1, 2 and the start of 3):
   Server margin: moved once a second by the worst lateness (a game at 4 fps sends 30
   steps at once); the client's frames may catch up 1 s of game time (Bevy's 0.25 s let
   a slow game fall behind the server's clock for good).
+- Every saved state must load (found 2026-11-28, protocol 83: the user and a friend over
+  wifi were never corrected until a rescue): the exhaust's λ is infinite on the fuel
+  cut, the wire's `f32` refused it, and the half-loaded car was noticed as a placement,
+  which the server couldn't load either, so the game ignored every `Yours` (placed
+  differs). λ is now an `unbounded` field of the `snapshot!` (anything but NaN), and
+  `snapshot::load` leaves the value as it was when it fails. A test over a lossy, stalling
+  link (`Flaky`): `over_bad_wifi_the_server_keeps_correcting_our_car`.
 - `car::Correction`: after a correction the active car is drawn where it was and glides
   to where it is (0.1 s; past 4 m at once); the camera follows the drawn car (its
   `Transform`), not `car.body`.

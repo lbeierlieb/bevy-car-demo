@@ -634,8 +634,7 @@ crate::snapshot::snapshot!(Engine {
     peak_pressure,
     fuel_supply,
     fuel_flow,
-    exhaust_lambda,
-});
+} unbounded { exhaust_lambda });
 
 #[cfg(test)]
 mod tests {

@@ -3166,4 +3166,114 @@ mod tests {
         assert!(seen[0].2.is_some(), "Anna's car has its looks");
         assert_eq!(seen[0].3.as_deref(), Some("Anna"));
     }
+
+    /// A way to the server over bad wifi: `delay` frames each way, every `every` frames
+    /// a stall of `stall` frames in which nothing gets through (reliable messages come
+    /// after it, datagrams sent in it are lost), and one datagram in `drop` lost anyway.
+    struct Flaky {
+        link: link::Loopback,
+        delay: usize,
+        every: usize,
+        stall: usize,
+        drop: usize,
+        frame: usize,
+        count: usize,
+        incoming: std::collections::VecDeque<(usize, Vec<u8>)>,
+        outgoing: std::collections::VecDeque<(usize, bool, Vec<u8>)>,
+    }
+
+    impl Flaky {
+        fn new(link: link::Loopback) -> Self {
+            Self {
+                link,
+                delay: 3,
+                every: 240,
+                stall: 90,
+                drop: 5,
+                frame: 0,
+                count: 0,
+                incoming: default(),
+                outgoing: default(),
+            }
+        }
+
+        fn stalled(&self, frame: usize) -> bool {
+            frame % self.every >= self.every - self.stall
+        }
+
+        /// Whether a message sent now is lost.
+        fn lost(&mut self, reliable: bool) -> bool {
+            self.count += 1;
+            !reliable && (self.stalled(self.frame) || self.count.is_multiple_of(self.drop))
+        }
+    }
+
+    impl link::Link for Flaky {
+        fn send(&mut self, reliable: bool, message: Vec<u8>) {
+            if !self.lost(reliable) {
+                self.outgoing.push_back((self.frame, reliable, message));
+            }
+        }
+
+        fn receive(&mut self) -> Option<Vec<u8>> {
+            let (frame, delay, open) = (self.frame, self.delay, !self.stalled(self.frame));
+            let due = move |sent: usize| open && sent + delay <= frame;
+            while self.outgoing.front().is_some_and(|(sent, ..)| due(*sent)) {
+                let (_, reliable, message) = self.outgoing.pop_front().unwrap();
+                self.link.send(reliable, message);
+            }
+            while let Some(message) = self.link.receive() {
+                let reliable = super::wire::decode::<super::protocol::ToClient>(&message)
+                    .is_none_or(|message| message.reliable());
+                if !self.lost(reliable) {
+                    self.incoming.push_back((frame, message));
+                }
+            }
+            if self.incoming.front().is_some_and(|(came, _)| due(*came)) {
+                return self.incoming.pop_front().map(|(_, message)| message);
+            }
+            self.frame += 1;
+            None
+        }
+
+        fn is_open(&self) -> bool {
+            self.link.is_open()
+        }
+
+        fn close(&mut self) {
+            self.link.close();
+        }
+    }
+
+    /// Over bad wifi (stalls of 1.5 s every 4 s, a datagram in 5 lost, 50 ms each way),
+    /// coasting on the fuel cut now and then, the server's states of Anna's car are taken
+    /// up: none is refused (half loaded, it was told to the server as a placement, and the
+    /// game ignored the server's word until it took that up; found by the user, playing
+    /// over wifi).
+    #[test]
+    fn over_bad_wifi_the_server_keeps_correcting_our_car() {
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let mut anna = driver_over(Flaky::new(listener.connect()), "Anna", Vec2::ZERO);
+        run(&mut [&mut server, &mut anna], 120);
+        let placed = (anna.world().resource::<super::predict::Prediction>()).placed();
+        let (mut corrected, mut coasted) = (0, false);
+        for frame in 0..2400 {
+            let t = frame as f32 * FRAME as f32;
+            let mut wheel = anna.world_mut().resource_mut::<crate::input::WheelInput>();
+            wheel.throttle = Some((0.2 + 0.8 * (t * 0.8).sin()).max(0.0));
+            wheel.steer = Some(0.4 * (t * 0.5).sin());
+            run(&mut [&mut server, &mut anna], 1);
+            coasted |= car(&mut anna)
+                .drivetrain
+                .engine
+                .exhaust_lambda
+                .is_infinite();
+            let prediction = anna.world().resource::<super::predict::Prediction>();
+            corrected = corrected.max(prediction.corrections().0);
+            assert_eq!(prediction.placed(), placed, "placed at {t:.1} s");
+        }
+        assert!(coasted, "never on the fuel cut");
+        assert!(corrected > 5, "corrected {corrected} times");
+    }
 }

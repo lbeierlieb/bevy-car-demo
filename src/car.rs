@@ -1479,6 +1479,25 @@ mod tests {
         van.drivetrain.gear = top + 1;
         assert!(!load(&mut minim, &save(&van)));
         assert!(!load(&mut minim, &save(&van)[..20]), "cut short");
+        assert_eq!(
+            minim.drivetrain.gear, top,
+            "a refused snapshot changes nothing"
+        );
+    }
+
+    /// Without fuel (the overrun cut, stalled) the exhaust's λ is infinite: such a state
+    /// loads like any other. (The players' games refused the server's, half loading it,
+    /// whenever they coasted.)
+    #[test]
+    fn a_car_coasting_on_the_fuel_cut_loads() {
+        use crate::snapshot::{load, save};
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        car.drivetrain.engine.exhaust_lambda = f32::INFINITY;
+        let mut other = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        assert!(load(&mut other, &save(&car)));
+        assert_eq!(other.drivetrain.engine.exhaust_lambda, f32::INFINITY);
+        assert_eq!(save(&other), save(&car));
     }
 
     #[test]

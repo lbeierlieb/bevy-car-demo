@@ -101,15 +101,18 @@ impl<A: Snapshot, B: Snapshot> Snapshot for (A, B) {
 }
 
 /// A snapshot of a struct made of the fields listed (the others are its setup's): used in
-/// the struct's own module, so private fields can be listed.
+/// the struct's own module, so private fields can be listed. Fields listed after
+/// `unbounded` are `f32`s that may be infinite (λ without fuel), saved after the others.
 macro_rules! snapshot {
-    ($t:ty { $($field:ident),* $(,)? }) => {
+    ($t:ty { $($field:ident),* $(,)? } $(unbounded { $($wide:ident),* $(,)? })?) => {
         impl $crate::snapshot::Snapshot for $t {
             fn save(&self, out: &mut Vec<u8>) {
                 $($crate::snapshot::Snapshot::save(&self.$field, out);)*
+                $($($crate::snapshot::save_unbounded(self.$wide, out);)*)?
             }
             fn load(&mut self, r: &mut $crate::net::wire::Reader) -> Option<()> {
                 $($crate::snapshot::Snapshot::load(&mut self.$field, r)?;)*
+                $($($crate::snapshot::load_unbounded(&mut self.$wide, r)?;)*)?
                 Some(())
             }
         }
@@ -124,9 +127,28 @@ pub fn save<T: Snapshot>(value: &T) -> Vec<u8> {
     out
 }
 
-/// Loads all of `bytes` into `value`; false (and `value` possibly half loaded) if they're
-/// malformed or there are bytes left over.
+/// An `f32` that may be infinite, exactly as it is.
+pub fn save_unbounded(x: f32, out: &mut Vec<u8>) {
+    out.extend_from_slice(&x.to_le_bytes());
+}
+
+/// The same read back: anything but NaN.
+pub fn load_unbounded(x: &mut f32, r: &mut Reader) -> Option<()> {
+    let read = f32::from_le_bytes(r.take(4)?.try_into().ok()?);
+    (!read.is_nan()).then(|| *x = read)
+}
+
+/// Loads all of `bytes` into `value`; false (and `value` as it was) if they're malformed
+/// or there are bytes left over.
 pub fn load<T: Snapshot>(value: &mut T, bytes: &[u8]) -> bool {
+    let before = save(value);
     let mut r = Reader::new(bytes);
-    value.load(&mut r).is_some() && r.done()
+    if value.load(&mut r).is_some() && r.done() {
+        return true;
+    }
+    // (A value's own state always loads.)
+    let mut r = Reader::new(&before);
+    let restored = value.load(&mut r).is_some() && r.done();
+    debug_assert!(restored, "a state saved couldn't be loaded back");
+    false
 }
