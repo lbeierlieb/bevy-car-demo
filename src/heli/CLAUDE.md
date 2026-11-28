@@ -61,7 +61,10 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
   the hunted (50 m up, at least 30 m over the ground; no top speed, acceleration ≤ 7 m/s²,
   so it lags, overshoots a hard stop and turns back; wanders ±6 m over a slow target) and
   sends `ToClient::Heli` 15/s to everyone in the round, wherever they are
-  (`Connection::hunt_heli`; drawn only in a running round).
+  (`Connection::hunt_heli`; drawn only in a running round). A hot heist's **police
+  helicopter** (heat 4 on) is a `Chase` over the robber likewise, sent as
+  `ToClient::PoliceHeli` (`Connection::police_heli`), drawn white with a blue stripe and
+  blue beacons (`Heli::police`; `follow_the_hunt` keeps one of each `Overhead` kind).
 - Shots: the rescue runs on the game's own server, on real time (not `STEP`), so tap R
   at a frame and shoot soon after: `TAPS="KeyR@30" HELICAM="-40,12,-30" bash
   tools/dev/shot.sh out.png 44` (the car carried over the houses; the server has it from

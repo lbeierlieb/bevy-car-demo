@@ -124,7 +124,7 @@ Not done: race-specific cars ("everyone the same car"), saving best times, rolli
 starts, a minimap.
 
 **Heists** (asked for by the user, 2026-11-28; the plan with its milestones is
-`docs/heist.md`). Milestones 1–4 and 4b (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built (no heat or bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
+`docs/heist.md`). Milestones 1–5 and 4b (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built (no bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
 sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
 The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
 Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape
@@ -174,21 +174,21 @@ south-east, each on a narrow asphalt lane.
   the loot is paid at once, back at the bank, as in milestone 1. Leaving the server
   mid-carry loses the loot. Tests: `a_heist_gets_away_by_helicopter_to_the_garage_park`,
   `an_escort_carries_the_car_a_long_way`.
-- **Police** (milestone 3): two per running heist (`heist::POLICE`; heat comes in
-  milestone 5), `Traffic::police` per realm, `traffic::Wanted` on the robber's peer
+- **Police** (milestone 3): `Traffic::police` per realm (a `traffic::Force`, heat's since
+  milestone 5, below), `traffic::Wanted` on the robber's peer
   entity (`Peer::wanted`, until the escort has them). `src/traffic/police.rs`:
-  `dispatch` (after `populate`, which leaves police out) keeps them driving, spawned on
+  `dispatch` (after `populate`, which leaves police out) keeps `Force::cars` driving, spawned on
   the roads 300–500 m from the target and no nearer anyone in the realm, gone past
   `DESPAWN` from target and players or when the realm wants none; each knows its target
   (the server's car, `Visitor`, else the peer's `Transform`). A `Pursuit` beside the
   traffic `Driver`: `plan` (A* by the stretches' times at their limits over `Lanes`, a
   grid of lane samples every 5 m, every `REPLAN` 1 s; a U-turn on the spot when the way
-  round is over `TURN_COST` 6 s quicker), on the lanes `drive` with `KEEN` 1.3 × the
-  limit, bends at 5 m/s², braking planned at 5, pulling 3.5, slowing for the route's end,
+  round is over `TURN_COST` 6 s quicker), on the lanes `drive` with `Force::keen` × the
+  limit (`KEEN` 1.3 by default), bends at 5 m/s², braking planned at 5, pulling 3.5, slowing for the route's end,
   passing a slower car within 45 m on the other lane while it's clear 90 m ahead
   (`shift`); within `AIM_RANGE` 40 m of the target (or at the route's end) off the lanes
   (`drive_loose`, a bicycle steered no tighter than the grip allows): even-numbered
-  ones aim at the car (shoving at +1.5 m/s once there), odd ones 9 m ahead of it; back
+  ones aim at the car (shoving at +1.5 m/s once there), `Pursuit::cuts_off` ones (one in `Force::cut_off_every`) 9 m ahead of it; back
   to the roads past 70 m; a house or tree in the way stops it and it backs away 1.5 s,
   back to the roads after three such stops lately. `police::knock`: past
   `KNOCK_OUT` (6 m/s Δv) the drive ends, else it's slowed. Drawn by `src/livery.rs`
@@ -200,6 +200,34 @@ south-east, each on a narrow asphalt lane.
   realm's police and `Wanted`, gone once it's over). Shots: rob it (below) and wait at
   the bank, `POLICE=1 TRAFFICCAM="9,2.5,0"` (the shot tool's traffic camera on police
   only), 700 frames. Not done: sirens, traffic pulling over, police tuned by playing.
+- **Heat** (milestone 5): `heist::LEVELS` (`Level`: cars 2/3/5/7/10, join 25/20/15/10/5 s,
+  over the limit +20/35/50/70/90 %, one in 2 cutting off (heat 5: one in 3), roadblocks
+  from heat 3, the helicopter from heat 4), `heist::force(heat, escape)` makes the
+  `Force` set at the start (`Force::join`: `dispatch` and `roadblocks` wait that long
+  from when the realm first wants police). Lost police (crashed out, or 700 m from
+  everyone) are replaced `REPLACE` (20 s) after once the force was whole. Without the
+  helicopter (`Force::informed`) a police car farther than `KNOW_RANGE` (400 m) from the
+  robber aims at where they were `LAG` (5 s) ago (`Dispatch::trails`). **Roadblocks**
+  (`police::roadblocks`, after `dispatch`; `Force::roadblocks` = the escape point): one
+  at a time, `BLOCK_AHEAD` (380 m) along the quickest way (`police::way`: to the traffic
+  lane nearest the escape point within 1 km; the repo's south-east one's is cut off from
+  the bank's roads, so none on the way there) if that's 250 m from the robber and anyone
+  in the realm in a straight line and 150 m short of the end; two cars across the road
+  (three from 7 m wide), skewed 20°, lights flashing, parked (`Pursuit::post`: `step`
+  leaves them, zeroing what a knock gave them; a knock over `KNOCK_OUT` makes them
+  crashed police); cleared once the robber came within 30 m and is 120 m off again (or
+  620 m off), the next `BLOCK_GAP` (15 s) after. A roadblock's car busts like any.
+  **The police helicopter** (heat 4 on, from the join): `Live::police_heli`, a `Chase`
+  over the robber's state, sent as `ToClient::PoliceHeli` (protocol 80) 15/s to the
+  round, drawn by `follow_the_hunt` (`Overhead::Police`, `Heli::police`: white with a
+  blue stripe, blue beacons), gone once the escort has them. Tests:
+  `traffic::police::tests` (`at_heat_one_a_steady_drive_gets_away`,
+  `at_heat_five_stopping_halfway_is_busted` (busted 7 s after stopping; prints the cost:
+  ~0.29 ms a 1/30 s frame with ten police), `roadblocks_stand_on_the_way_ahead`: the
+  robber a `Visitor` moved along the way from the repo's bank at 60 km/h, busted as the
+  server does), `a_hot_heist_has_the_police_helicopter_over_the_robber`. Shots: heat 5
+  (`ArrowRight@191` … `@198`, then rob it) and `HELICAM="-70,8,-70"`, 290 frames: a police
+  car by the bank, the helicopter (behind the bar there). Not shot yet: a roadblock.
 - **Busted** (milestone 4): the robber's car (as `present` has it, the player's state)
   slower than `BUST_SPEED` (10 km/h) with a police car of the realm within `BUST_RANGE`
   (12 m; not one knocked out: `TrafficCar::crashed`, set by `traffic::crash`) is

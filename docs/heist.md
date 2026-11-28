@@ -184,7 +184,22 @@ The protocol is bumped in every milestone that changes a message.
    card "From Mum and Dad"), "Drive it" builds the server's start car and drives out. The
    server gives it only to a player with no car at all. Test: a car-less player with an
    empty garage gets the start car once, one with a garage car is refused.
-5. **Heat.** The table above: counts, join delays, speeds. Roadblocks (two or three
+5. ✓ (built 2026-11-28, see "Heists" in `src/events/CLAUDE.md`; the table's numbers as
+   they are; decided while building: the join delay and replacing are the police's
+   (`traffic::Force`), so the roadblocks wait for it too; one lost is replaced 20 s after
+   once the force was whole (none sooner, so knocking one out buys time); "more ramming"
+   at heat 5 is one in three cutting off instead of one in two; one roadblock at a time,
+   380 m ahead along the quickest way to the escape point (or to the traffic lane nearest
+   it, within 1 km), at least 250 m from the robber in a straight line and 150 m short of
+   the end, two cars across the road (three on roads 7 m wide or more), skewed 20°;
+   cleared once the robber came within 30 m and is 120 m off again (or 620 m off: another
+   way), the next 15 s after; a roadblock's cars only leave it knocked out (6 m/s), then
+   crashed police; the police helicopter is its own message (`ToClient::PoliceHeli`,
+   protocol 80), the rescue model white with a blue stripe and blue beacons; the tests
+   play the robber as a `Visitor` moved along the way at 60 km/h, not the full game;
+   cost: ~0.29 ms a 1/30 s frame here with ten police and a roadblock, under 1 % of a
+   core, so ~5 % of the VPS's.)
+   **Heat.** The table above: counts, join delays, speeds. Roadblocks (two or three
    parked police cars across the road ahead on your likely way, placed out of sight).
    The police helicopter (a `Chase` per heist, sent like the hunt's) and what police know
    without it. Tests: at heat 1 a scripted drive to the escape gets away. At heat 5
