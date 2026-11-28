@@ -1,4 +1,4 @@
-# Notes: Events, races and the race editor
+# Notes: Events, races, heists and the race editor
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/events/`; keep it up to date.
 
@@ -123,7 +123,43 @@ Tests: `a_race_runs_from_the_grid_to_the_results`, `a_time_trial_puts_its_lap_on
 Not done: race-specific cars ("everyone the same car"), saving best times, rolling
 starts, a minimap.
 
-**Race editor** (asked for by the user, 2026-11-24, instead of recording a route while
+**Heists** (asked for by the user, 2026-11-28; the plan with its milestones is
+`docs/heist.md`). Milestone 1 built (no police, no getaway helicopter, no bank scene
+yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
+sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
+The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
+Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape
+points (−1270, −2445) 1.6 km north, (−3649, −1761) 2.5 km west, (1340, 955) 3.2 km
+south-east, each on a narrow asphalt lane.
+- Stopping on the marker sends `Action::Enter` like a hunt's; for a heist that always
+  opens a private round of one (`Live::open` is false, as for a time trial). No
+  `Action::Heist` of its own (the plan had one; Enter was enough).
+- `heist.rs`: `Settings { loot }` (whole €, one of `LOOT`, 2 000 to 250 000; `clamped`
+  takes the nearest step), `heat` (1 up to 10 000 €, 2 to 30 000, 3 to 70 000, 4 to
+  150 000, 5 above), `pick_escape` (escapes ordered by distance from the bank, the
+  heat's share of the way along picks one of two neighbours by the server's roll),
+  `Outcome { robber, loot, ending: Escaped(s) | Left }`. `Game::Heist`, `Play::Heist {
+  escape }` (index among the event's), `Outcome::Heist`; `Round::escape(events)`.
+- Running: in a realm of its own with traffic (always), the car by the bank
+  (`start_spot` = `marker_spot`), not held, R never. The server ends it with `Escaped`
+  when the robber's car is within `ESCAPE_RANGE` (8 m) of the escape point and slower
+  than 10 km/h, and pays the loot (`Server::reward`: `Peer::pay` with the account, and
+  `stash::tell`). Leaving (Esc, "Give up", the central menu's "Give up the heist", or
+  leaving the server) ends it with `Left`, nothing paid (milestone 4 makes that a bust).
+  Afterwards the robber is back at the bank, in its lobby, the outcome shown; robbing
+  again at once is allowed (the cooldown is milestone 7).
+- Client (`getaway.rs`): the window on the marker (Take: the loot steps; the heat, in
+  colours from yellow to red; "Rob the bank" = `Action::Start`; Leave; the wallet), the
+  bar while it runs (loot, clock, heat, arrow and distance to the escape point, "Stop
+  here!" within 8 m, "Give up"; `racing::Line` shared), the escape point as a green
+  marker on the road and on the map ("Escape", `MapMarks` key `heist`).
+- Tests: `a_heist_runs_in_a_realm_of_its_own_and_pays_the_loot`, `heist::tests`,
+  `rounds_come_through`, `the_list_reads`, `every_event_is_on_paved_ground` (also
+  resolves the repo's list: the escape points by roads).
+- Shots: `PLACE_EXACT=1 PLACE="-1294,-869,150"` (the window opens at once, 220 frames),
+  then `TAPS="ArrowDown@200;Enter@204"` robs it (the bar).
+
+, instead of recording a route while
 driving; `src/race_editor/`, `src/bin/races.rs`, `cargo run --bin races [FILE]`): the
 map editor's fly camera (`editor::camera`, 3× as fast: `SpeedScale`; Shift+wheel no longer sets its speed) and
 ground hit (`editor::overlay::ground_hit`), no cars. `mod.rs`: `Draft` (the `Plan`:

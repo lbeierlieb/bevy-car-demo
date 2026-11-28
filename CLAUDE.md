@@ -41,7 +41,7 @@ Topic notes live next to the code and load when working there; update them there
 
 - `src/menu/CLAUDE.md`: Menus
 - `src/garage/CLAUDE.md`: Shops
-- `src/events/CLAUDE.md`: Events
+- `src/events/CLAUDE.md`: Events, Heists
 - `src/heli/CLAUDE.md`: Helicopters
 - `src/net/CLAUDE.md`: Server authority, Multiplayer
 - `src/catalogue/CLAUDE.md`: Server catalogue, Owning cars and parts, Exhaust manifolds

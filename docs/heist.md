@@ -102,7 +102,13 @@ ago. With one, they always know where you are.
 Each ends with its tests, clippy (native and wasm), `cargo fmt`, the notes and a commit.
 The protocol is bumped in every milestone that changes a message.
 
-1. **The event and the round, no police.** Kind `heist` in the events file, with
+1. ✓ (built 2026-11-28, see "Heists" in `src/events/CLAUDE.md`; decided while building:
+   stopping on the marker sends the existing `Action::Enter`, which opens a private
+   round for a heist, so no `Action::Heist`; `Outcome::Heist` has `Escaped` and `Left`
+   for now, `Busted` comes with milestone 4; the loot is whole euros on the wire; the
+   escape point is chosen among the bank's ordered by distance, one of two neighbours at
+   the heat's share of the way; robbing again at once is allowed until the cooldown.)
+   **The event and the round, no police.** Kind `heist` in the events file, with
    `escape` lines under it (`events::parse`, the server's check that each point is near
    a road). `Game::Heist(heist::Settings { loot })`, `Play::Heist`,
    `Outcome::Heist(Escaped | Busted | Left)`, all on the wire. `Action::Heist(event)`
