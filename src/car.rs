@@ -398,20 +398,11 @@ impl CarSetup {
     }
 
     /// What the stock car of `chassis` with its factory engine `option` is built of: its
-    /// trim's, if it has one, else the chassis' and the engine's own.
+    /// trim's (every factory engine of every chassis has one: a catalogue is checked so).
     fn stock(catalogue: &Shared, chassis: usize, option: usize) -> (CarBuild, Parts, Item) {
-        let trim = crate::items::trim_of(catalogue, chassis, option);
-        if let Some((build, parts, car)) = trim.and_then(|trim| {
-            let (build, parts) = trim.car.resolve(catalogue).ok()?;
-            Some((build, parts, trim.car.clone()))
-        }) {
-            return (build, parts, car);
-        }
-        let build = CarBuild::factory_in(catalogue, chassis);
-        let parts = build.factory_engine(option);
-        let car = crate::items::assemble(catalogue, None, &build, &parts)
-            .expect("every part of a car is in its catalogue");
-        (build, parts, car)
+        let trim = crate::items::trim_of(catalogue, chassis, option).expect("a stock car's trim");
+        let (build, parts) = trim.car.resolve(catalogue).expect("a trim makes a car");
+        (build, parts, trim.car.clone())
     }
 
     /// `catalogue`'s `chassis` as it leaves the factory with its engine `option`, only to

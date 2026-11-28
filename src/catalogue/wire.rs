@@ -1052,6 +1052,11 @@ impl Catalogue {
             && self.families.iter().all(family)
             && self.defs.iter().all(def)
             && self.trims.iter().all(trim)
+            // Every factory engine of every chassis has its trim (the stock car).
+            && (self.chassis.iter().enumerate()).all(|(c, chassis)| {
+                (0..chassis.engines.len())
+                    .all(|option| crate::items::trim_of(self, c, option).is_some())
+            })
             && self.assemblies.iter().all(assembly)
     }
 }
