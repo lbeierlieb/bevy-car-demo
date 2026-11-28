@@ -327,22 +327,30 @@ pub fn arrive(
     mut at: ResMut<AtShop>,
     mut ghost: ResMut<WantsGhost>,
     active: Res<ActiveCar>,
-    mut cars: Query<&mut Car>,
+    cars: Query<&Car>,
     (mut input, focus, keys): (ResMut<MenuInput>, Res<MenuFocus>, Res<ButtonInput<KeyCode>>),
     away: Res<Away>,
     map: Option<Res<MapView>>,
     connection: Option<ResMut<Connection>>,
     spectating: Option<Res<Spectating>>,
     time: Res<Time<Real>>,
+    mut presses: Option<ResMut<crate::car::Presses>>,
 ) {
     at.offered = None;
+    // Stopped at a shop, the parking brake goes on (asked for in the input: the server's
+    // car does it too).
+    let mut park = || {
+        if let Some(presses) = presses.as_deref_mut() {
+            presses.park = true;
+        }
+    };
     if away.0 && at.shop.is_some() {
         // In the dyno's room: the car stays in the shop (a ghost) until it comes out.
         ghost.0 = true;
         return;
     }
     ghost.0 = false;
-    let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) else {
+    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
         // Without a car (busted: impounded), in the garage park's hall (`park`) until
         // one's driven out.
         if let Some(mut connection) = connection
@@ -393,7 +401,7 @@ pub fn arrive(
             }
             at.said = (!said.is_empty()).then_some(said);
             at.straight_in = true;
-            car.parking_brake = true;
+            park();
         }
     }
     if at.shop.is_none() && stopped && on.is_some() {
@@ -404,7 +412,7 @@ pub fn arrive(
             if let Some(placed) = on.and_then(|i| shops.list.get(i)) {
                 at.came_in[placed.shop.kind as usize] = true;
             }
-            car.parking_brake = true;
+            park();
         } else {
             at.offered = on;
         }

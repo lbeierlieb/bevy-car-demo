@@ -1018,6 +1018,9 @@ pub struct DriverInput {
     pub ignition_held: bool,
     /// R (reset) pressed since the last step.
     pub reset: bool,
+    /// The game pulled the parking brake on since the last step (stopped at a shop's or
+    /// an event's marker): on if the car is standing, whatever it was.
+    pub park: bool,
     /// Nobody's at the wheel (away in a shop's room): all brakes, nothing else.
     pub away: bool,
     /// The driver's aids (`DriverAids`).
@@ -1045,6 +1048,7 @@ impl DriverInput {
             ignition: presses.ignition,
             ignition_held: wheel.ignition_held,
             reset: presses.reset,
+            park: presses.park,
             away: false,
             traction_control: true,
             abs: true,
@@ -1087,6 +1091,7 @@ impl Wire for DriverInput {
             self.steer_keys < 0.0,
             self.traction_control,
             self.abs,
+            self.park,
         ];
         let flags = (bits.iter().enumerate()).fold(0u16, |f, (i, &b)| f | (u16::from(b) << i));
         flags.put(out);
@@ -1151,6 +1156,7 @@ impl Wire for DriverInput {
             traction_control: bit(12),
             abs: bit(13),
             reset: bit(9),
+            park: bit(14),
         })
     }
 }
@@ -1162,6 +1168,8 @@ pub struct Presses {
     pub ignition: bool,
     pub handbrake: bool,
     pub reset: bool,
+    /// The game parks the car (see `DriverInput::park`).
+    pub park: bool,
 }
 
 /// The simulation step under way (or the last), numbered from the start, and the driver's
@@ -1233,6 +1241,9 @@ impl Car {
         self.abs = input.abs;
         let held = self.hold > 0.0;
         self.hold = (self.hold - dt).max(0.0);
+        if input.park && self.forward_speed().abs() < PARKING_SPEED {
+            self.parking_brake = true;
+        }
         if input.away {
             self.controls = Controls {
                 brake: 1.0,
@@ -1516,6 +1527,7 @@ mod tests {
             ignition: false,
             ignition_held: true,
             reset: true,
+            park: true,
             away: false,
             traction_control: false,
             abs: true,

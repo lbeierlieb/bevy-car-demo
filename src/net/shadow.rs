@@ -896,6 +896,7 @@ impl Shadow {
 /// Adds the buttons pressed in `from` to `to`.
 fn press_later(to: &mut DriverInput, from: &DriverInput) {
     to.reset |= from.reset;
+    to.park |= from.park;
     to.ignition |= from.ignition;
     to.handbrake_toggle |= from.handbrake_toggle;
     to.shift = to.shift.saturating_add(from.shift);
@@ -912,6 +913,7 @@ fn guess(inputs: &BTreeMap<u32, DriverInput>, latest: Option<u32>, step: u32) ->
             shift: 0,
             ignition: false,
             reset: false,
+            park: false,
             ..input
         },
         Some(input) => DriverInput {

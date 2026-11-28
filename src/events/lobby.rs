@@ -162,15 +162,22 @@ fn arrive(
     mut state: ResMut<EventState>,
     mut ghost: ResMut<WantsGhost>,
     active: Res<ActiveCar>,
-    mut cars: Query<&mut Car>,
+    cars: Query<&Car>,
     mut input: Option<ResMut<MenuInput>>,
     time: Res<Time<Real>>,
+    mut presses: Option<ResMut<crate::car::Presses>>,
 ) {
     let mut back = || input.as_mut().is_some_and(|input| input.take_back());
+    // Stopped on a marker, the parking brake goes on (asked for in the input).
+    let mut park = || {
+        if let Some(presses) = presses.as_deref_mut() {
+            presses.park = true;
+        }
+    };
     if you(&connection).is_none() {
         return;
     }
-    let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) else {
+    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
         return;
     };
     let now = time.elapsed_secs_f64();
@@ -200,10 +207,10 @@ fn arrive(
                 ghost.0 = true;
                 if events.list[i].event.kind == EventKind::Race {
                     state.choosing = Some(i);
-                    car.parking_brake = true;
+                    park();
                 } else if now - state.asked > ASK_AGAIN {
                     state.asked = now;
-                    car.parking_brake = true;
+                    park();
                     connection.act(Action::Enter(i as u16));
                 }
             }
