@@ -337,7 +337,7 @@ fn cruising_consumption(setup: CarSetup, speed: f32) -> f32 {
     (litres / distance * 100e3) as f32
 }
 
-/// The coupé's 2-litre burns about what such a car does at 100 km/h.
+/// The hatch's 1.6 burns about what such a car does at 100 km/h.
 #[test]
 fn cruising_consumption_is_plausible() {
     let consumption = cruising_consumption(CarSetup::factory(0, 0), 100.0 / 3.6);
@@ -392,7 +392,7 @@ fn a_nearly_empty_tank_starves_the_engine_in_a_long_corner() {
     assert!(starved(3.0) < 0.8);
 }
 
-/// The coupé driving at `speed` (m/s) along -z on flat ground towards `obstacle`, for
+/// The hatch driving at `speed` (m/s) along -z on flat ground towards `obstacle`, for
 /// `seconds`, without the driver doing anything once it's let go.
 fn drive_into(obstacle: crate::physics::collision::Upright, speed: f32, seconds: f32) -> Car {
     use crate::physics::collision::Obstacles;
@@ -703,7 +703,7 @@ fn factory_cars_roll_like_real_ones() {
     }
 }
 
-/// A stiffer front bar rolls the coupé less and moves more of the load across the front.
+/// A stiffer front bar rolls the hatch less and moves more of the load across the front.
 #[test]
 fn a_stiffer_front_bar_moves_the_load_forward() {
     let factory = CarSetup::factory(0, 0);

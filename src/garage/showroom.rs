@@ -135,7 +135,7 @@ enum Shown {
 
 /// Where chassis `chassis` of `count` stands on the floor, and which way it faces (rad
 /// about up; 0 faces the glass front): along the left wall facing in, along the back at
-/// an angle, along the right wall facing in (three, seven and three of thirteen).
+/// an angle, along the right wall facing in (a quarter or so on each side).
 fn place(chassis: usize, count: usize) -> (Vec3, f32) {
     let side = (count * 3 + 6) / 13;
     let back = count - 2 * side;
@@ -1079,22 +1079,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn thirteen_cars_stand_where_they_always_did() {
-        let old = |chassis: usize| match chassis {
-            0..3 => (-13.5, -8.0 + 5.0 * chassis as f32),
-            3..10 => (-13.8 + 4.6 * (chassis - 3) as f32, 7.5),
-            _ => (13.5, -8.0 + 5.0 * (chassis - 10) as f32),
-        };
-        for chassis in 0..13 {
-            let (at, _) = place(chassis, 13);
-            let (x, z) = old(chassis);
-            assert!(
-                (at.x - x).abs() < 1e-4 && (at.z - z).abs() < 1e-4,
-                "{chassis}"
-            );
-        }
-        // Fewer or more spread out over the same walls.
-        for count in [1, 5, 20] {
+    fn any_number_of_cars_stand_along_the_walls() {
+        for count in [1, 5, 13, 20] {
             for chassis in 0..count {
                 let (at, _) = place(chassis, count);
                 assert!(

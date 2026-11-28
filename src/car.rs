@@ -1467,20 +1467,20 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_of_another_gearbox_is_refused() {
+    fn a_snapshot_the_car_cant_take_is_refused() {
         use crate::snapshot::{load, save};
         let terrain = Terrain::flat();
-        // The van's in fifth, a gear the city car's box has; then sixth.
-        let mut van = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
-        let mut minim = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
-        let top = minim.setup.engine.top_gear();
-        van.drivetrain.gear = top;
-        assert!(load(&mut minim, &save(&van)));
-        van.drivetrain.gear = top + 1;
-        assert!(!load(&mut minim, &save(&van)));
-        assert!(!load(&mut minim, &save(&van)[..20]), "cut short");
+        // Top gear loads; a gear past it (another gearbox's) doesn't, nor a cut-off state.
+        let mut other = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let top = car.setup.engine.top_gear();
+        other.drivetrain.gear = top;
+        assert!(load(&mut car, &save(&other)));
+        other.drivetrain.gear = top + 1;
+        assert!(!load(&mut car, &save(&other)));
+        assert!(!load(&mut car, &save(&other)[..20]), "cut short");
         assert_eq!(
-            minim.drivetrain.gear, top,
+            car.drivetrain.gear, top,
             "a refused snapshot changes nothing"
         );
     }
