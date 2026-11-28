@@ -667,7 +667,7 @@ fn traffic_cam(
 
 /// PLACE="x,z,frame": put the car being driven on the road nearest map point (x, z) at
 /// that frame (with PLACE_EXACT=1 exactly there, e.g. on an event's marker in a parking
-/// lot).
+/// lot); several are `;` apart (e.g. the bank, then a heist's escape point).
 fn place_car(
     terrain: Res<crate::terrain::Terrain>,
     active: Res<crate::car::ActiveCar>,
@@ -678,10 +678,13 @@ fn place_car(
     let Ok(spec) = std::env::var("PLACE") else {
         return;
     };
-    let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
-    if *frame != v[2] as u32 {
+    let now = spec.split(';').find_map(|one| {
+        let v: Vec<f32> = one.split(',').map(|s| s.trim().parse().unwrap()).collect();
+        (*frame == v[2] as u32).then_some(v)
+    });
+    let Some(v) = now else {
         return;
-    }
+    };
     let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) else {
         return;
     };
