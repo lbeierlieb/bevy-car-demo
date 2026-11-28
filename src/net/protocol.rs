@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 80;
+pub const PROTOCOL: u32 = 81;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -1126,7 +1126,10 @@ mod tests {
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
         // A heist's, under way and over.
         use crate::events::heist;
-        round.game = Game::Heist(heist::Settings { loot: 70_000 });
+        round.game = Game::Heist(heist::Settings {
+            loot: 70_000,
+            ready: 1234,
+        });
         round.phase = Phase::Running {
             start: 3.0,
             play: Play::Heist {

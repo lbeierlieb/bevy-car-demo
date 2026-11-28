@@ -64,6 +64,16 @@ pub struct Rounds {
     /// Each player in a running round: its event, when it started and their slot in it
     /// (their car was put on its start spot then).
     started: HashMap<PlayerId, (u16, f64, usize)>,
+    /// When each player (by name) last robbed a bank (the server's clock, s), for the
+    /// cooldown; this session only.
+    robbed: HashMap<String, f64>,
+}
+
+/// From when on the player called `name` may rob a bank again (`Settings::ready`).
+fn ready(robbed: &HashMap<String, f64>, name: &str) -> u32 {
+    robbed
+        .get(name)
+        .map_or(0, |&at| (at + heist::COOLDOWN).ceil() as u32)
 }
 
 impl Rounds {
@@ -263,6 +273,7 @@ pub fn run_rounds(
                 if mine.is_some() {
                     continue;
                 }
+                let ready = ready(&rounds.robbed, &name(player));
                 let lobby = (rounds.list.iter_mut())
                     .find(|live| live.round.event == event && !live.round.running() && live.open());
                 match lobby {
@@ -277,7 +288,7 @@ pub fn run_rounds(
                         let game = match kind {
                             EventKind::Hunt => Game::Hunt(default()),
                             EventKind::Race => Game::Race(default()),
-                            EventKind::Heist => Game::Heist(default()),
+                            EventKind::Heist => Game::Heist(heist::Settings { ready, ..default() }),
                         };
                         rounds
                             .list
@@ -322,7 +333,11 @@ pub fn run_rounds(
                         Game::Hunt(settings) => Game::Hunt(settings.clamped()),
                         Game::Race(settings) => Game::Race(settings.clamped(routes)),
                         Game::Trial(settings) => Game::Trial(settings.clamped(routes)),
-                        Game::Heist(settings) => Game::Heist(settings.clamped()),
+                        // (When they may rob again is the server's.)
+                        Game::Heist(settings) => Game::Heist(heist::Settings {
+                            ready: live.round.heist().map_or(0, |s| s.ready),
+                            ..settings.clamped()
+                        }),
                     };
                     live.changed = true;
                 }
@@ -386,6 +401,10 @@ pub fn run_rounds(
                 {
                     continue;
                 }
+                // A bank robbed lately: not again yet.
+                if (live.round.heist()).is_some_and(|settings| settings.wait(now) > 0.0) {
+                    continue;
+                }
                 let event = events.get(usize::from(live.round.event));
                 let play = match &live.round.game {
                     Game::Hunt(_) => Play::Hunt { slow: None },
@@ -434,6 +453,10 @@ pub fn run_rounds(
                     let escape = live.round.escape(events);
                     let force = heist::force(settings.heat(), escape);
                     traffic.police.insert(live.realm, force);
+                    // Robbed: not again until the cooldown's over.
+                    rounds.robbed.insert(name(player), now);
+                    let ready = ready(&rounds.robbed, &name(player));
+                    live.round.game = Game::Heist(heist::Settings { ready, ..*settings });
                 }
                 live.changed = true;
                 info!(

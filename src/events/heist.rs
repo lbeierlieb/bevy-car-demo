@@ -14,6 +14,9 @@ use bevy::math::Vec2;
 
 use crate::net::wire::{Reader, Wire};
 
+/// A player may rob a bank once in this long (s, the server's clock; for the session).
+pub const COOLDOWN: f64 = 600.0;
+
 /// What can be taken (€), in steps.
 pub const LOOT: [u32; 11] = [
     2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 70_000, 100_000, 150_000, 200_000, 250_000,
@@ -132,16 +135,22 @@ pub fn pick_escape(escapes: &[Vec2], bank: Vec2, heat: u8, roll: u64) -> Option<
     u8::try_from(order[i]).ok()
 }
 
-/// What the robber sets.
+/// What the robber sets, and (the server's word) when they may rob again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// How much they take (€, one of `LOOT`).
     pub loot: u32,
+    /// From when on (the server's clock, whole s) the robber may rob a bank again
+    /// (`COOLDOWN` after their last heist started); 0: any time. Only the server sets it.
+    pub ready: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { loot: LOOT[2] }
+        Self {
+            loot: LOOT[2],
+            ready: 0,
+        }
     }
 }
 
@@ -151,7 +160,12 @@ impl Settings {
         let loot = (LOOT.into_iter())
             .min_by_key(|&step| step.abs_diff(self.loot))
             .unwrap_or(LOOT[0]);
-        Self { loot }
+        Self { loot, ..self }
+    }
+
+    /// How long until the robber may rob again (s) at `now` (the server's clock).
+    pub fn wait(&self, now: f64) -> f64 {
+        (f64::from(self.ready) - now).max(0.0)
     }
 
     pub fn heat(&self) -> u8 {
@@ -223,9 +237,13 @@ impl Outcome {
 impl Wire for Settings {
     fn put(&self, out: &mut Vec<u8>) {
         self.loot.put(out);
+        self.ready.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self { loot: r.get()? })
+        Some(Self {
+            loot: r.get()?,
+            ready: r.get()?,
+        })
     }
 }
 
@@ -276,8 +294,12 @@ mod tests {
         assert_eq!(heat(70_000), 3);
         assert_eq!(heat(100_000), 4);
         assert_eq!(heat(250_000), HOTTEST);
-        assert_eq!(Settings { loot: 61_000 }.clamped().loot, 70_000);
-        assert_eq!(Settings { loot: 9_999_999 }.clamped().loot, 250_000);
+        let taking = |loot| Settings {
+            loot,
+            ..Settings::default()
+        };
+        assert_eq!(taking(61_000).clamped().loot, 70_000);
+        assert_eq!(taking(9_999_999).clamped().loot, 250_000);
         let bank = Vec2::ZERO;
         let escapes = [
             Vec2::new(3000.0, 0.0),

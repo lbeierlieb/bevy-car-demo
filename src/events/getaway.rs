@@ -166,6 +166,8 @@ fn window(
         Phase::Lobby { last } => {
             let mut picked = settings;
             let (mut rob, mut leaving) = (false, false);
+            // Robbed lately: not again until the server says.
+            let wait = (connection.server_time(now)).map_or(0.0, |t| settings.wait(t));
             Panel::new("heist", &event.name)
                 .place(Place::Right)
                 .width(440.0)
@@ -183,7 +185,21 @@ fn window(
                             .size(16.0)
                             .color(heat_color(heat)),
                     );
-                    rob = kit::button(ui, "Rob the bank").clicked();
+                    if wait > 0.0 {
+                        let wait = wait.ceil() as u32;
+                        kit::warning(
+                            ui,
+                            &format!(
+                                "The police are still on the lookout: you can rob a bank \
+                                 again in {}:{:02}",
+                                wait / 60,
+                                wait % 60
+                            ),
+                        );
+                    }
+                    rob = (ui.add_enabled_ui(wait <= 0.0, |ui| kit::button(ui, "Rob the bank")))
+                        .inner
+                        .clicked();
                     leaving = kit::button(ui, "Leave").clicked();
                     kit::note(
                         ui,
@@ -212,7 +228,7 @@ fn window(
         Phase::Running { .. } if round.escorted() => {}
         Phase::Running { start, .. } => {
             let elapsed = elapsed(&connection, &state, *start, now).max(0.0) as u32;
-            let Settings { loot } = settings;
+            let Settings { loot, .. } = settings;
             let heat = heat(loot);
             let mut lines = vec![
                 Line::new("Get away!".into(), Color32::WHITE, 22.0),

@@ -2649,12 +2649,18 @@ mod tests {
         assert_eq!(tags(all[2]), [Some("Anna".to_string())]);
         assert_eq!(connection(all[1]).owned.money, START_MONEY);
         // Too much is taken as the most there is; then the least, and off.
-        act(all[1], Action::Game(Game::Heist(Settings { loot: 1 })));
+        act(
+            all[1],
+            Action::Game(Game::Heist(Settings {
+                loot: 1,
+                ..Settings::default()
+            })),
+        );
         act(all[1], Action::Start);
         run(&mut all, 30);
         let running = round(all[1]).unwrap();
         assert!(running.running());
-        assert_eq!(running.game, Game::Heist(Settings { loot: 2_000 }));
+        assert_eq!(running.heist().map(|s| s.loot), Some(2_000));
         assert_eq!(rule(all[0], all[1]), ResetRule::Never);
         // The police are sent to her realm, after her.
         let police = |server: &mut App| -> (Vec<usize>, usize) {
@@ -2696,6 +2702,16 @@ mod tests {
         let news = format!("Anna got away with {}", crate::trade::euros(200_000));
         assert!(heard(all[2], &news), "{:?}", connection(all[2]).chat);
         assert!(heard(all[1], &news));
+        // Robbed lately: not again until the cooldown's over (the window says how long).
+        let ready = round(all[1]).unwrap().heist().unwrap().ready;
+        let now = all[0].world().resource::<Time<Real>>().elapsed_secs_f64();
+        assert!(
+            f64::from(ready) > now + crate::events::heist::COOLDOWN - 120.0,
+            "{ready}"
+        );
+        act(all[1], Action::Start);
+        run(&mut all, 10);
+        assert!(!round(all[1]).unwrap().running(), "robbed again at once");
         // Ben robs his and gives up: nothing.
         act(all[2], Action::Start);
         run(&mut all, 10);
@@ -2722,10 +2738,19 @@ mod tests {
         run(&mut all, 20);
         act(
             all[1],
-            Action::Game(Game::Heist(Settings { loot: 250_000 })),
+            Action::Game(Game::Heist(Settings {
+                loot: 250_000,
+                ..Settings::default()
+            })),
         );
         act(all[1], Action::Start);
-        act(all[2], Action::Game(Game::Heist(Settings { loot: 2_000 })));
+        act(
+            all[2],
+            Action::Game(Game::Heist(Settings {
+                loot: 2_000,
+                ..Settings::default()
+            })),
+        );
         act(all[2], Action::Start);
         run(&mut all, 30);
         assert!(connection(all[1]).police_heli.is_none(), "too soon");
