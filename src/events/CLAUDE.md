@@ -124,7 +124,7 @@ Not done: race-specific cars ("everyone the same car"), saving best times, rolli
 starts, a minimap.
 
 **Heists** (asked for by the user, 2026-11-28; the plan with its milestones is
-`docs/heist.md`). Milestones 1–5 and 4b (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built (no bank scene yet): a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
+`docs/heist.md`). Milestones 1–6 and 4b (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
 sent with the events, protocol 74; `resolve` refuses one over 30 m from a paved road).
 The repo's: "Kreditkasse Reckendorf" (−1294, −869), in the street in front of the real
 Raiffeisen bank's building (OSM: "VR Bank Bamberg eG", centroid (−1297, −878)); escape
@@ -154,6 +154,23 @@ ends) can't be driven to from the bank's (`police::reachable`).
   bar while it runs (loot, clock, heat, arrow and distance to the escape point, "Stop
   here!" within 8 m, "Give up"; `racing::Line` shared), the escape point as a green
   marker on the road and on the map ("Escape", `MapMarks` key `heist`).
+- **The bank scene** (milestone 6, `bank.rs`, `BankPlugin`): up while we're in a heist's
+  lobby (`waiting`: our round a heist, `Phase::Lobby`) with a driven car, so the
+  window above sits on it and "Rob the bank" (the round running) or leaving closes it;
+  `Away` and the engine hushed meanwhile, like the shops' scenes. 280 m under the
+  marker: a hall 16 × 14 m in two shades of stone tiles, counters with glass screens,
+  tellers' screens and chairs along the left wall (x < 0; the camera looks along +z
+  from the front corner at +x, so that's on screen right), papers behind them, the
+  vault's doorway at the back in a steel ring, its round door swung open on its hinge
+  (bolts, wheel), the vault behind (deposit boxes on three walls, a fifth pulled out and
+  empty, a rack with a few bundles left), the alarm light over the doorway (a red dome,
+  `Beacon`: two red spot lights turning at `BEACON_TURN`), a burst bag by the vault, 260
+  banknotes (five colours) from the vault to the trolley, a customer's chair knocked
+  over, benches, two pillars, the bank's name on a sign (egui-painted, `sign`). The bags
+  on the trolley follow the loot (`BAGS` by `LOOT`'s step: 1 to 16, `ON_TROLLEY` 12, the
+  rest on the floor; rebuilt when it changes). Drag swings the camera (±0.9 rad), the
+  wheel zooms. Shots: `PLACE_EXACT=1 PLACE="-1294,-869,150"`, 240 frames, is the scene
+  (`ArrowRight@191` … `@198` before 250 for the most bags); robbing it as below.
 - Tests: `a_heist_runs_in_a_realm_of_its_own_and_pays_the_loot`, `heist::tests`,
   `rounds_come_through`, `the_list_reads`, `every_event_is_on_paved_ground` (also
   resolves the repo's list: the escape points by roads).

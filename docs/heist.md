@@ -204,7 +204,15 @@ The protocol is bumped in every milestone that changes a message.
    The police helicopter (a `Chase` per heist, sent like the hunt's) and what police know
    without it. Tests: at heat 1 a scripted drive to the escape gets away. At heat 5
    stopping halfway gets busted.
-6. **The bank scene.** Like the other scenes, under the marker: the aftermath only (the
+6. ✓ (built 2026-11-28, see "Heists" in `src/events/CLAUDE.md`; decided while building:
+   the scene is up for as long as the heist's lobby is, so stopping on the bank still
+   goes straight in and "Rob the bank" (no "Go!") or leaving takes you out to the car;
+   280 m under the marker; the bags 1 to 16 by the loot's step, twelve on the trolley,
+   the rest on the floor beside it; the bank's name painted on a sign. Before it, the
+   repo's south-east escape point, cut off from the bank's roads, moved to the road
+   south towards Baunach (2.7 km), and the server refuses an escape point it can't
+   reach from its bank on the traffic network.)
+   **The bank scene.** Like the other scenes, under the marker: the aftermath only (the
    user's answer, no robbers): a banking hall with counters, an open vault door, a red
    alarm light turning, money bags on a trolley and notes on the floor. The loot window moves into the scene, and the bags
    on the trolley grow with the amount. "Go!" drives you out into the heist's world.
