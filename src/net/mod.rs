@@ -183,9 +183,37 @@ mod tests {
 
     fn server(listener: &LoopbackListener) -> App {
         let mut app = app();
-        app.add_plugins(ServerPlugin)
-            .insert_resource(Server::new(listener.clone()));
+        // Players' cars start at the origin, unless a test puts them elsewhere.
+        let mut server = Server::new(listener.clone()).with_spawn(Spawn {
+            at: Vec2::ZERO,
+            heading: None,
+        });
+        server.trust_placements = true;
+        app.add_plugins(ServerPlugin).insert_resource(server);
         app
+    }
+
+    /// A state a test put a player's car in (where it starts, moved by hand), to put on
+    /// the server's (`ToServer::Put`, as the screenshots do).
+    #[derive(Resource)]
+    struct PutCar(Option<Vec<u8>>);
+
+    fn put_car(mut put: ResMut<PutCar>, mut connection: ResMut<Connection>) {
+        if matches!(connection.status, Status::Joined { .. })
+            && let Some(state) = put.0.take()
+        {
+            connection.say(&protocol::ToServer::Put { state });
+        }
+    }
+
+    /// Changes a player's car by hand (`change`), here and on the server.
+    fn teleport(app: &mut App, change: impl FnOnce(&mut Car)) {
+        let state = {
+            let mut car = car(app);
+            change(&mut car);
+            crate::snapshot::save(&*car)
+        };
+        app.world_mut().resource_mut::<PutCar>().0 = Some(state);
     }
 
     /// A player in the start car at (x, 0), joined to the server behind `listener`.
@@ -202,9 +230,11 @@ mod tests {
         let car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, at.x, at.y, 0.0);
         let connection = Connection::new(link, name, &terrain);
         let mut app = app_on(terrain);
-        app.add_systems(Update, crate::looks::show_cars)
-            .add_plugins(ClientPlugin)
+        app.add_systems(Update, (crate::looks::show_cars, put_car))
+            .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
             .init_resource::<ActiveCar>()
+            .init_resource::<crate::input::WheelInput>()
+            .insert_resource(PutCar(Some(crate::snapshot::save(&car))))
             .insert_resource(connection);
         app.world_mut().spawn((
             Transform::default(),
@@ -265,14 +295,6 @@ mod tests {
         assert_eq!(url("127.0.0.1:47433"), "https://127.0.0.1:47433");
         assert_eq!(url("[::1]:5000"), "https://[::1]:5000");
         assert_eq!(url("[::1]"), "https://[::1]:4433");
-    }
-
-    /// The server's copy of a player's car (see `shadow`): how many of the player's checks
-    /// it matched to the bit, of how many.
-    fn shadow_matched(server: &mut App) -> (usize, usize) {
-        let mut peers = server.world_mut().query::<&super::server::Peer>();
-        let peer = peers.single(server.world()).unwrap();
-        peer.shadow.matched()
     }
 
     /// The server with a shop of `kind` where players start.
@@ -413,10 +435,12 @@ mod tests {
             wheel.shift_up = frame == 200 || frame == 400;
             run(&mut [&mut server, &mut anna], 1);
         }
-        let (exact, checks) = shadow_matched(&mut server);
-        println!("{exact} of {checks} checks to the bit");
-        assert!(checks >= 5, "{checks} checks");
-        assert_eq!(exact, checks, "the server's copy went its own way");
+        // The server's states of Anna's car (since the last log) agree with hers to the bit.
+        let prediction = anna.world().resource::<super::predict::Prediction>();
+        let (corrected, compared) = prediction.corrections();
+        println!("{corrected} of {compared} of the server's states corrected Anna's car");
+        assert!(compared >= 20, "{compared} compared");
+        assert_eq!(corrected, 0, "the server's copy went its own way");
         assert!(
             car(&mut anna).fuel.distance > 50.0,
             "Anna should have driven off"
@@ -436,10 +460,8 @@ mod tests {
     /// The same, over `link`.
     fn driver_over(link: impl link::Link + 'static, name: &str, at: Vec2) -> App {
         let mut app = player_over(link, name, at, Terrain::flat());
-        app.add_plugins((crate::sim::SimPlugin, crate::car::CarPlugin))
-            .init_resource::<crate::input::WheelInput>();
         let engine = car(&mut app).setup.engine.clone();
-        car(&mut app).drivetrain.shift_to(&engine, 1);
+        teleport(&mut app, |car| car.drivetrain.shift_to(&engine, 1));
         app
     }
 
@@ -748,7 +770,7 @@ mod tests {
         let (again, _) = (anna.world())
             .resource::<super::predict::Prediction>()
             .corrections();
-        assert_eq!(again, corrected + 1, "only the move: the hold predicted");
+        assert_eq!(again, corrected, "the hold predicted");
     }
 
     /// Anna stands with the parking brake on (at a shop, if `at_shop`); Ben comes from
@@ -784,8 +806,9 @@ mod tests {
         )
     }
 
-    /// Anna's game drains her tank to 10 L, then fills it up (at a gas station's marker if
-    /// `at_gas`): how much is in it afterwards, in her game and on the server.
+    /// Anna's tank down to 10 L on the server, her game asks for 30 L of the first grade
+    /// (at a gas station's marker if `at_gas`): how much is in it afterwards, in her game
+    /// and on the server.
     fn anna_fills_up(at_gas: bool) -> (f32, f32) {
         let listener = LoopbackListener::default();
         let mut server = server(&listener);
@@ -801,14 +824,16 @@ mod tests {
         }
         let mut anna = driver(&listener, "Anna");
         run(&mut [&mut server, &mut anna], 120);
-        let fill = |anna: &mut App, litres: f32| {
-            let mut car = car(anna);
-            let share = litres / car.setup.tank.litres;
-            car.refuel(share);
-        };
-        fill(&mut anna, 10.0);
+        let mut peers = server.world_mut().query::<&mut super::server::Peer>();
+        let mut peer = peers.single_mut(server.world_mut()).unwrap();
+        let theirs = peer.shadow.car_mut().expect("Anna's car on the server");
+        theirs.fuel = crate::physics::fuel::Fuel::new(10.0);
+        theirs.load_fuel();
         run(&mut [&mut server, &mut anna], 60);
-        fill(&mut anna, 40.0);
+        (anna.world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::Fill {
+            grade: 0,
+            litres: 30.0,
+        });
         run(&mut [&mut server, &mut anna], 60);
         let mut peers = server.world_mut().query::<&super::server::Peer>();
         let on_server = (peers.single(server.world()).ok())
@@ -866,9 +891,10 @@ mod tests {
         );
         // Ben drives off along x at 10 m/s.
         for _ in 0..60 {
-            let mut car = car(&mut ben);
-            car.body.velocity = Vec3::new(10.0, 0.0, 0.0);
-            car.body.position.x += 10.0 * FRAME as f32;
+            teleport(&mut ben, |car| {
+                car.body.velocity = Vec3::new(10.0, 0.0, 0.0);
+                car.body.position.x += 10.0 * FRAME as f32;
+            });
             run(&mut [&mut server, &mut anna, &mut ben], 1);
         }
         let ben_at = car(&mut ben).body.position;
@@ -880,7 +906,8 @@ mod tests {
         // Predicted to where he is by now, short only of the frame or two on the way.
         let behind = ben_at.x - at.x;
         println!("Anna sees Ben {behind:.2} m behind where he is");
-        assert!((-0.1..0.6).contains(&behind), "{behind}");
+        // (His moves reach the server a frame after his game made them.)
+        assert!((-0.1..0.8).contains(&behind), "{behind}");
         assert_eq!(remote(&mut ben).len(), 1);
     }
 
@@ -996,13 +1023,13 @@ mod tests {
         run(&mut [&mut server, &mut anna, &mut ben], 60);
         assert_eq!(connection(&anna).players.len(), 1, "knows who's there");
         assert!(remote(&mut anna).is_empty() && remote(&mut ben).is_empty());
-        car(&mut ben).body.position.x = -300.0;
+        teleport(&mut ben, |car| car.body.position.x = -300.0);
         run(&mut [&mut server, &mut anna, &mut ben], 30);
         let seen = remote(&mut anna);
         assert_eq!(seen.len(), 1);
         assert!(seen[0].2.is_some(), "with looks");
         // Far apart again: the proxy goes.
-        car(&mut ben).body.position.x = 480.0;
+        teleport(&mut ben, |car| car.body.position.x = 480.0);
         run(&mut [&mut server, &mut anna, &mut ben], 180);
         assert!(remote(&mut anna).is_empty());
     }
@@ -1019,7 +1046,7 @@ mod tests {
             run(&mut [&mut server, &mut anna, &mut ben], 90);
             let now = anna.world().resource::<Time<Real>>().elapsed_secs_f64();
             let far: Vec<_> = connection(&anna).on_map(now).collect();
-            car(&mut ben).body.position.x = 100.0;
+            teleport(&mut ben, |car| car.body.position.x = 100.0);
             run(&mut [&mut server, &mut anna, &mut ben], 90);
             let now = anna.world().resource::<Time<Real>>().elapsed_secs_f64();
             let near: Vec<_> = connection(&anna).on_map(now).collect();
@@ -1110,10 +1137,11 @@ mod tests {
         let car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
         let connection = Connection::login(listener.connect(), name, password, &terrain);
         let mut app = app_on(terrain);
-        app.add_systems(Update, crate::looks::show_cars)
+        app.add_systems(Update, (crate::looks::show_cars, put_car))
             .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
             .init_resource::<ActiveCar>()
             .init_resource::<crate::input::WheelInput>()
+            .insert_resource(PutCar(None))
             .insert_resource(connection);
         app.world_mut().spawn((
             Transform::default(),
@@ -1173,7 +1201,9 @@ mod tests {
         run(&mut [&mut server, &mut anna], 30);
         let build = repaint(&mut anna);
         run(&mut [&mut server, &mut anna], 30);
-        car(&mut anna).drivetrain.engine.damage.head_gasket = 0.25;
+        teleport(&mut anna, |car| {
+            car.drivetrain.engine.damage.head_gasket = 0.25
+        });
         run(&mut [&mut server, &mut anna], 30);
         // Twice at once is once too many.
         let mut again = account_driver(&listener, "Anna", "secret");
@@ -1322,7 +1352,7 @@ mod tests {
         set_shops(&mut server, shops.clone());
         // Driven nearly dry.
         let tank = car(&mut anna).setup.tank.litres;
-        car(&mut anna).refuel(5.0 / tank);
+        teleport(&mut anna, |car| car.refuel(5.0 / tank));
         run(&mut [&mut server, &mut anna], 60);
         assert_eq!(
             car(&mut anna).setup.engine.differentials[0],
@@ -1876,22 +1906,29 @@ mod tests {
         let mut anna = player(&listener, "Anna", 0.0);
         let mut ben = player(&listener, "Ben", 30.0);
         run(&mut [&mut server, &mut anna, &mut ben], 30);
-        // Ben's car is put right beside Anna's, overlapping it by half a metre (and Anna's
-        // game sees it there after the delay).
+        // Ben's car is put right beside Anna's, overlapping it by half a metre.
         let width = 2.0 * Looks::of(&car(&mut anna).setup).hull.half.x;
-        car(&mut ben).body.position.x = width - 0.5;
-        run(&mut [&mut server, &mut anna, &mut ben], 30);
-        // Nothing integrates the cars here: what each got is a push away from the other.
+        teleport(&mut ben, |car| car.body.position.x = width - 0.5);
+        run(&mut [&mut server, &mut anna, &mut ben], 60);
+        // Pushed apart, each the other way, here and on the server.
         let (a, b) = (
-            car(&mut anna).body.velocity.x,
-            car(&mut ben).body.velocity.x,
+            car(&mut anna).body.position.x,
+            car(&mut ben).body.position.x,
         );
-        println!("Anna pushed off at {a:.3} m/s, Ben at {b:.3} m/s");
-        assert!(a < -0.1 && b > 0.1, "both pushed apart");
+        println!("Anna at {a:.3} m, Ben at {b:.3} m");
+        assert!(a < -0.05 && b > width - 0.45, "both pushed apart");
+        let (a, b) = (
+            on_server(&mut server, "Anna"),
+            on_server(&mut server, "Ben"),
+        );
+        assert!(
+            b.unwrap().x - a.unwrap().x >= width - 0.05,
+            "apart on the server"
+        );
     }
 
-    /// A car at a shop is a ghost: overlapping cars don't push each other, and it stays a
-    /// ghost after the shop until it overlaps nobody.
+    /// A car whose driver is away (in a shop's room) is a ghost: overlapping cars don't
+    /// push each other, and it stays a ghost after until it overlaps nobody.
     #[test]
     fn ghosts_run_into_nothing_until_clear() {
         use crate::looks::Ghost;
@@ -1906,9 +1943,10 @@ mod tests {
         let mut ben = player(&listener, "Ben", 30.0);
         run(&mut [&mut server, &mut anna, &mut ben], 30);
         anna.insert_resource(WantsGhost(true));
+        anna.insert_resource(crate::car::Away(true));
         run(&mut [&mut server, &mut anna, &mut ben], 30);
         let width = 2.0 * Looks::of(&car(&mut anna).setup).hull.half.x;
-        car(&mut ben).body.position.x = width - 0.5;
+        teleport(&mut ben, |car| car.body.position.x = width - 0.5);
         run(&mut [&mut server, &mut anna, &mut ben], 30);
         assert_eq!(ghosts(&mut anna), 1, "Anna's car is a ghost");
         assert_eq!(ghosts(&mut ben), 1, "and Ben sees it as one");
@@ -1916,13 +1954,14 @@ mod tests {
             car(&mut anna).body.velocity.x,
             car(&mut ben).body.velocity.x,
         );
-        assert!(a == 0.0 && b == 0.0, "nobody pushed: {a}, {b}");
+        assert!(a.abs() < 0.01 && b.abs() < 0.01, "nobody pushed: {a}, {b}");
         // Anna leaves the shop: still a ghost while overlapping Ben.
         anna.insert_resource(WantsGhost(false));
+        anna.insert_resource(crate::car::Away(false));
         run(&mut [&mut server, &mut anna, &mut ben], 30);
         assert_eq!(ghosts(&mut anna), 1, "still a ghost on top of Ben");
         // Ben drives off.
-        car(&mut ben).body.position.x = 30.0;
+        teleport(&mut ben, |car| car.body.position.x = 30.0);
         run(&mut [&mut server, &mut anna, &mut ben], 30);
         assert_eq!(ghosts(&mut anna), 0, "clear of Ben, no ghost");
         assert_eq!(ghosts(&mut ben), 0);
@@ -2131,6 +2170,7 @@ mod tests {
         assert_eq!(connection(all[3]).busy.len(), 2, "Cleo sees who's in it");
         // Only the hunted sets things and starts.
         act(all[2], Action::Start);
+        run(&mut all, 5);
         act(all[1], Action::Host(ben_id));
         let settings = Settings {
             head_start: 2,
@@ -2206,6 +2246,8 @@ mod tests {
         act(all[2], Action::Leave);
         run(&mut all, 10);
         assert_eq!(round(all[2]), None);
+        // Anna back by the marker (the server puts her there), in its lobby once stopped.
+        run(&mut all, 90);
         let after = round(all[1]).unwrap();
         assert_eq!(after.players, [anna_id]);
         assert_eq!(after.host, anna_id);
@@ -2255,7 +2297,7 @@ mod tests {
         let mut anna = hunter(&listener, "Anna", 0.0);
         let mut ben = hunter(&listener, "Ben", 3.0);
         let mut all = [&mut server, &mut anna, &mut ben];
-        run(&mut all, 30);
+        run(&mut all, 90);
         let lobby = round(all[1]).expect("in the lobby by stopping on the marker");
         let you = |app: &App| match connection(app).status {
             Status::Joined { you } => you,
@@ -2281,11 +2323,11 @@ mod tests {
         for i in [h, k] {
             all[i].world_mut().resource_mut::<WantsGhost>().0 = false;
         }
-        car(all[k]).body.position.x += 30.0;
+        teleport(all[k], |car| car.body.position.x += 30.0);
         run(&mut all, 30);
         assert!(round(all[k]).unwrap().running(), "nobody touched yet");
         let at = car(all[h]).body.position;
-        car(all[k]).body.position = at + Vec3::X * 1.5;
+        teleport(all[k], |car| car.body.position = at + Vec3::X * 1.5);
         run(&mut all, 20);
         let after = round(all[h]).unwrap();
         let Phase::Lobby {
@@ -2312,18 +2354,12 @@ mod tests {
         use crate::events::round::{Action, Game};
         let listener = LoopbackListener::default();
         let mut server = hunt_server(&listener);
-        // Driving, so the server has their cars too.
-        let driving = |mut app: App| {
-            app.add_plugins((crate::sim::SimPlugin, crate::car::CarPlugin))
-                .init_resource::<crate::input::WheelInput>();
-            app
-        };
-        let mut anna = driving(hunter(&listener, "Anna", 0.0));
-        let mut ben = driving(hunter(&listener, "Ben", 3.0));
-        car(&mut anna).refuel(0.5);
+        let mut anna = hunter(&listener, "Anna", 0.0);
+        let mut ben = hunter(&listener, "Ben", 3.0);
+        teleport(&mut anna, |car| car.refuel(0.5));
         let annas_fuel = car(&mut anna).fuel.litres();
         let mut all = [&mut server, &mut anna, &mut ben];
-        run(&mut all, 30);
+        run(&mut all, 90);
         let lobby = round(all[1]).expect("in the lobby by stopping on the marker");
         assert_eq!(lobby.players.len(), 2);
         // Whoever came in first is hunted.
@@ -2474,9 +2510,10 @@ mod tests {
         while s < to {
             s = (s + 8.0).min(to);
             let (p, forward, _) = course.point(s % course.length());
-            let mut car = car(all[who]);
-            car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
-            car.body.velocity = Vec3::new(forward.x, 0.0, forward.y) * 20.0;
+            teleport(all[who], |car| {
+                car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
+                car.body.velocity = Vec3::new(forward.x, 0.0, forward.y) * 20.0;
+            });
             run(all, 3);
         }
     }
@@ -2564,6 +2601,8 @@ mod tests {
         act(all[2], Action::Leave);
         run(&mut all, 10);
         assert_eq!(round(all[2]), None);
+        // Anna back by the marker (the server puts her there), in its lobby once stopped.
+        run(&mut all, 90);
         let after = round(all[1]).unwrap();
         let Phase::Lobby {
             last: Some(Outcome::Race(results)),
@@ -2698,7 +2737,7 @@ mod tests {
         let mut anna = robber(&listener, "Anna", 0.0);
         let mut ben = player(&listener, "Ben", 6.0);
         let mut all = [&mut server, &mut anna, &mut ben];
-        run(&mut all, 20);
+        run(&mut all, 90);
         // Anna stopped on the marker: her own lobby; Ben asking there gets his own.
         let lobby = round(all[1]).expect("Anna is at the bank");
         assert_eq!(lobby.game, Game::Heist(Settings::default()));
@@ -2802,7 +2841,7 @@ mod tests {
         let mut anna = robber(&listener, "Anna", 0.0);
         let mut ben = robber(&listener, "Ben", 0.0);
         let mut all = [&mut server, &mut anna, &mut ben];
-        run(&mut all, 20);
+        run(&mut all, 90);
         act(
             all[1],
             Action::Game(Game::Heist(Settings {
@@ -2840,16 +2879,17 @@ mod tests {
         while s < way.length() {
             s = (s + 8.0).min(way.length());
             let p = from + way.normalize() * s;
-            let mut car = car(all[i]);
-            car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
-            car.body.velocity = Vec3::new(way.x, 0.0, way.y).normalize() * 20.0;
+            teleport(all[i], |car| {
+                car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
+                car.body.velocity = Vec3::new(way.x, 0.0, way.y).normalize() * 20.0;
+            });
             run(all, 3);
             assert!(
                 round(all[i]).unwrap().running(),
                 "not there yet at {s:.0} m"
             );
         }
-        car(all[i]).body.velocity = Vec3::ZERO;
+        teleport(all[i], |car| car.body.velocity = Vec3::ZERO);
     }
 
     /// A heist's getaway: the escort waits over the escape point (seen by the robber);
@@ -2882,7 +2922,7 @@ mod tests {
         // inputs.)
         let mut anna = at_the_bank(driver(&listener, "Anna"));
         let mut all = [&mut server, &mut anna];
-        run(&mut all, 20);
+        run(&mut all, 90);
         act(all[1], Action::Game(Game::Heist(Default::default())));
         act(all[1], Action::Start);
         run(&mut all, 30);
@@ -2984,7 +3024,7 @@ mod tests {
             peer.owned.touch();
         }
         let mut all = [&mut server, &mut anna];
-        run(&mut all, 20);
+        run(&mut all, 90);
         act(all[1], Action::Game(Game::Heist(Default::default())));
         act(all[1], Action::Start);
         run(&mut all, 30);
@@ -3150,9 +3190,11 @@ mod tests {
         let mut ben = app();
         let terrain = Terrain::flat();
         let car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 30.0, 0.0, 0.0);
-        ben.add_systems(Update, crate::looks::show_cars)
-            .add_plugins(ClientPlugin)
+        ben.add_systems(Update, (crate::looks::show_cars, put_car))
+            .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
             .init_resource::<ActiveCar>()
+            .init_resource::<crate::input::WheelInput>()
+            .insert_resource(PutCar(Some(crate::snapshot::save(&car))))
             .insert_resource(Connection::new(link, "Ben", &terrain));
         ben.world_mut().spawn((
             Transform::default(),
@@ -3247,16 +3289,14 @@ mod tests {
 
     /// Over bad wifi (stalls of 1.5 s every 4 s, a datagram in 5 lost, 50 ms each way),
     /// coasting on the fuel cut now and then, the server's states of Anna's car are taken
-    /// up: none is refused (half loaded, it was told to the server as a placement, and the
-    /// game ignored the server's word until it took that up; found by the user, playing
-    /// over wifi).
+    /// up (a state on the fuel cut didn't load once, and the game ignored the server's word
+    /// from then on; found by the user, playing over wifi).
     #[test]
     fn over_bad_wifi_the_server_keeps_correcting_our_car() {
         let listener = LoopbackListener::default();
         let mut server = server(&listener);
         let mut anna = driver_over(Flaky::new(listener.connect()), "Anna", Vec2::ZERO);
         run(&mut [&mut server, &mut anna], 120);
-        let placed = (anna.world().resource::<super::predict::Prediction>()).placed();
         let (mut corrected, mut coasted) = (0, false);
         for frame in 0..2400 {
             let t = frame as f32 * FRAME as f32;
@@ -3271,7 +3311,6 @@ mod tests {
                 .is_infinite();
             let prediction = anna.world().resource::<super::predict::Prediction>();
             corrected = corrected.max(prediction.corrections().0);
-            assert_eq!(prediction.placed(), placed, "placed at {t:.1} s");
         }
         assert!(coasted, "never on the fuel cut");
         assert!(corrected > 5, "corrected {corrected} times");

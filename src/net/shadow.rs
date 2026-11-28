@@ -13,16 +13,13 @@
 //! before, with nothing pressed); the buttons pressed in it, if it comes after all, are
 //! pressed in the next step (R, a shift: none is lost).
 //!
-//! The server moves the car itself where the game's rules do (`put`: on joining, to an
-//! event's spots, onto the grid, back after a round), telling the player's game, which
-//! takes the state up whatever it had (`ToClient::Yours::moved`). Where the player's game
-//! changes the car outside the simulation (built anew in a shop, refuelled), it says so
-//! (`place`): the server takes up that state and drives the steps since again (trusted,
-//! until the server does those things itself), but never where it would move the car:
-//! a placement more than `REACH` from where the server has the car is refused (a car built
-//! anew goes where the old one was, or where the server put it). Once a second the player's game also sends
-//! its car's state after a numbered step (`check`), which is only compared with the
-//! server's for the log (how many matched to the bit, how far off the others were).
+//! The server alone puts the car anywhere: it starts every car built (on joining, from a
+//! shop's work, out of the garage) where the game's rules say (`anchor`: the spot by the
+//! spawn, where the car it replaces was, a garage's kerb), at rest and in the condition it's
+//! to be in, and moves it where they say (`put`: to an event's spots, onto the grid, back
+//! after a round); it fills it up at a gas station when the player asks (`fill`). Each time
+//! it tells the player's game, which takes the state up whatever it had
+//! (`ToClient::Yours::moved`). Nothing else the player's game does to its car counts.
 //!
 //! A car built of an engine whose maps don't come with the game, nor were baked before,
 //! is baked on a thread of its own at the lowest priority (seconds, the physics going
@@ -36,7 +33,6 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 
-use super::client::CHECK_STEPS;
 use super::protocol::Yours;
 use crate::car::{Car, DriverInput, ResetRule, heading};
 use crate::heli::HeliPose;
@@ -48,9 +44,8 @@ use crate::snapshot;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
 
-/// Inputs kept after they're driven, for driving the steps after a check again (steps:
-/// two checks' worth).
-const KEPT: u32 = 2 * CHECK_STEPS;
+/// Inputs kept after they're driven, for the guesses of the steps after them (steps).
+const KEPT: u32 = 240;
 /// How many steps before they're needed a player's inputs should come: enough for the
 /// way's jitter and the server's frames (two steps each), little enough not to delay the
 /// car much once the server's in charge.
@@ -84,25 +79,14 @@ const REPORT: f64 = 10.0;
 const RESCUED: &str = "⚠ You are being rescued ⚠\nPlease do not resist!";
 /// The same while a heist's escort carries it away.
 const ESCORTED: &str = "Got away!\nThe helicopter flies you to your garage";
-/// The most checks waiting for the copy to get to their step.
-const MOST_WAITING: usize = 4;
-/// How far a player's placement may be from where the server has the car (m), and how
-/// much farther for each m/s it moves per second the placement is old.
-const REACH: f32 = 2.0;
-
-/// Whether placements are taken up however far they move the car, and cars bought away
-/// from a car dealer: only for screenshots of the game's own server
+/// Whether a player's game may put its car anywhere (`ToServer::Put`) and buy cars away
+/// from a car dealer: only for screenshots on the game's own server
 /// (`CAR_SIM_TRUST_PLACEMENTS=1`, which `tools/dev/shot.sh` sets for `PLACE` and `CAR`).
 pub fn trusts_placements() -> bool {
     static TRUSTS: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var("CAR_SIM_TRUST_PLACEMENTS").is_ok());
     *TRUSTS
 }
-const REACH_PER_SPEED: f32 = 1.5;
-/// How much more fuel a player's placement may have than the server's car (L), and how
-/// much more for each second it's old (what the engine could burn meanwhile).
-const FUEL_SLACK: f32 = 0.05;
-const FUEL_PER_SECOND: f32 = 0.1;
 
 /// The server's simulation step, counted.
 #[derive(Resource, Default)]
@@ -140,13 +124,13 @@ pub struct Shadow {
     switched: bool,
     /// Its engine's maps being baked (by their fingerprint), there when done.
     baking: Option<(u64, Baking)>,
-    /// The copy (none until a check gave it a state), and the last step it was driven
-    /// through.
+    /// The car (none until it's started), and the last step it was driven through.
     car: Option<Car>,
     done: u32,
     /// When the server step that drove it through `done` ended (the server's clock, s).
     time: f64,
-    /// A car of the spec without a state yet (waiting for a check).
+    /// A car of the spec built, not started yet (waiting for its first inputs, or for where
+    /// it's to go).
     built: Option<Car>,
     /// The player's step driven at server step 0 (wrapping): step `tick + offset` is
     /// driven at `tick`. None until their inputs come.
@@ -167,21 +151,14 @@ pub struct Shadow {
     /// The server step the window for moving the offset began at, and how early the
     /// inputs came in it at the least.
     window: Option<(u32, i32)>,
-    /// The copy's state after each check step it's driven through, not yet compared.
-    ours: BTreeMap<u32, Vec<u8>>,
-    /// The player's checks for steps the car hasn't got to yet.
-    waiting: BTreeMap<u32, Vec<u8>>,
-    /// The player's placements (their car put somewhere after a step), not taken up yet,
-    /// and the latest taken up.
-    placements: BTreeMap<u32, Vec<u8>>,
-    placed: Option<u32>,
     /// The car's latest state to send the player.
     yours: Option<Yours>,
-    /// How many times the server moved the car (`put`).
+    /// How many times the server started or moved the car.
     moved: u32,
-    /// Where a car without a state yet goes when it gets one, if it's elsewhere: where the
-    /// server put it (or the car it replaces was).
+    /// Where a car built goes when it's started: where the server put it (or the car it
+    /// replaces was); or the state the player's game put it in (`put_state`).
     anchor: Option<Spot>,
+    put: Option<Vec<u8>>,
     /// The player's own car while they drive one lent for an event's round: its spec and
     /// state (the player's game can't change the lent one's build meanwhile).
     own: Option<(Option<CarSpec>, Car)>,
@@ -192,7 +169,8 @@ pub struct Shadow {
     taken: bool,
     /// Whether the car may be refuelled (stopped at a gas station).
     pub refuel: bool,
-    /// The condition a saved car was left in, for the car once it has a state.
+    /// The condition the car built is to be in once it's started (a saved car's, one
+    /// changed at a shop).
     condition: Option<Condition>,
     report: Report,
 }
@@ -220,18 +198,10 @@ impl Spot {
 #[derive(Default)]
 struct Report {
     since: f64,
-    checks: usize,
-    /// Checks whose states were the same to the bit.
-    exact: usize,
     /// Steps driven with a guess for an input that didn't come in time.
     guessed: usize,
     /// Times the offset was set afresh.
     anchored: usize,
-    /// The farthest the copy was off (m), and the largest difference in speed (m/s) and
-    /// engine speed (rpm).
-    position: f32,
-    velocity: f32,
-    rpm: f32,
     steps: usize,
     time: Duration,
 }
@@ -277,9 +247,6 @@ impl Shadow {
         }
         self.built = None;
         self.baking = None;
-        self.ours.clear();
-        self.waiting.clear();
-        self.placements.clear();
         self.car = None;
         match maps {
             Some(maps) => self.built = Some(spec_car(&spec, maps)),
@@ -302,12 +269,12 @@ impl Shadow {
         std::mem::take(&mut self.switched)
     }
 
-    /// The car, once it has a state, is in `condition` (a saved car's: its fuel and wear).
+    /// The car, once started, is in `condition` (a saved car's: its fuel and wear).
     pub fn set_condition(&mut self, condition: Condition) {
         self.condition = Some(condition);
     }
 
-    /// The condition the car is to be in once it has a state, if it's waiting for one.
+    /// The condition the car is to be in once it's started, if it's waiting for that.
     pub fn condition_waiting(&self) -> Option<&Condition> {
         self.condition.as_ref()
     }
@@ -386,12 +353,34 @@ impl Shadow {
         self.early.take()
     }
 
-    /// The player's car was put somewhere after `step`: its whole state then.
-    pub fn place(&mut self, step: u32, state: Vec<u8>) {
-        if self.placements.len() >= MOST_WAITING {
-            self.placements.pop_first();
+    /// The player's game put its car somewhere: its whole state (screenshots only, see
+    /// `trusts_placements`), taken up as a move.
+    pub fn put_state(&mut self, state: &[u8]) {
+        let Some(car) = self.car.as_mut() else {
+            // It starts so.
+            self.put = Some(state.to_vec());
+            return;
+        };
+        if !self.rescue.has_car() && snapshot::load(car, state) {
+            self.moved = self.moved.wrapping_add(1);
+            self.tell(self.done);
         }
-        self.placements.insert(step, state);
+    }
+
+    /// Fills the car up with `litres` of `octane` (as far as the tank takes them), if it may
+    /// be refuelled (stopped at a gas station), as a move.
+    pub fn fill(&mut self, litres: f32, octane: f32) {
+        let Some(car) = self.car.as_mut().filter(|_| self.refuel) else {
+            return;
+        };
+        if !litres.is_finite() || !octane.is_finite() {
+            return;
+        }
+        let tank = car.setup.tank;
+        car.fuel.fill(&tank, litres, octane.clamp(80.0, 110.0));
+        car.load_fuel();
+        self.moved = self.moved.wrapping_add(1);
+        self.tell(self.done);
     }
 
     /// The car's latest state for the player, if there's a new one.
@@ -410,22 +399,21 @@ impl Shadow {
         self.spec.as_ref()
     }
 
-    /// Moves the car to `spot`, as it was otherwise (a rescue under way lets go). A car
-    /// without a state yet goes there when it gets one.
+    /// Moves the car to `spot`, as it was otherwise (a rescue under way lets go). A car not
+    /// started yet starts there.
     pub fn put(&mut self, terrain: &Terrain, spot: Spot) {
         match &mut self.car {
             Some(car) => {
                 spot.put(car, terrain);
                 self.rescue.let_go();
                 self.moved = self.moved.wrapping_add(1);
-                self.ours.clear();
                 self.tell(self.done);
             }
             None => self.anchor = Some(spot),
         }
     }
 
-    /// Where a car built while there's none (`take_car`) goes when it gets its state.
+    /// Where a car built while there's none (`take_car`) starts.
     pub fn anchor(&mut self, spot: Spot) {
         self.anchor = Some(spot);
     }
@@ -439,7 +427,6 @@ impl Shadow {
         self.yours = Some(Yours {
             step,
             time: self.time,
-            placed: self.placed,
             moved: self.moved,
             notice: (self.taken).then(|| {
                 let escorted = self.rescue.escorting();
@@ -523,8 +510,6 @@ impl Shadow {
         self.baking = None;
         self.built = None;
         self.car = Some(lent);
-        self.waiting.clear();
-        self.placements.clear();
         self.put(terrain, spot);
         Some(spec)
     }
@@ -537,8 +522,6 @@ impl Shadow {
             self.baking = None;
             self.built = None;
             self.car = Some(own);
-            self.waiting.clear();
-            self.placements.clear();
             self.spec.clone()
         });
         self.put(terrain, spot);
@@ -551,9 +534,15 @@ impl Shadow {
         self.done
     }
 
-    /// Where the car is, as the server has it (none before it has a state).
+    /// Where the car is, as the server has it (none before it's started).
     pub fn position(&self) -> Option<Vec3> {
         self.car.as_ref().map(|car| car.body.position)
+    }
+
+    /// The car as the server has it, whether the player's inputs come or not (none before
+    /// it's started).
+    pub fn latest(&self) -> Option<&Car> {
+        self.car.as_ref()
     }
 
     /// The car as the server drives it, while the player's inputs come (a game that
@@ -563,14 +552,6 @@ impl Shadow {
         self.car
             .as_ref()
             .filter(|_| after(self.done, latest) <= SILENT as i32)
-    }
-
-    /// The player's car's whole state after `step`, as their game has it (for the log).
-    pub fn check(&mut self, step: u32, state: Vec<u8>) {
-        if self.waiting.len() >= MOST_WAITING {
-            self.waiting.pop_first();
-        }
-        self.waiting.insert(step, state);
     }
 
     /// Server step `tick`, ending at `time` (the server's clock): drives the copy through
@@ -616,16 +597,13 @@ impl Shadow {
     }
 
     /// The end of the step `step` began, once the cars have met: the rescue flies on, and
-    /// the car's state is kept to compare and send.
+    /// the car's state is sent now and then.
     pub fn finish_step(&mut self, terrain: &Terrain) {
         let (Some(car), Some(started)) = (&mut self.car, self.started.take()) else {
             return;
         };
         let step = self.done;
         fly(&mut self.rescue, car, terrain, STEP);
-        if step.is_multiple_of(CHECK_STEPS) {
-            self.ours.insert(step, snapshot::save(car));
-        }
         // The server takes the car, or gives it back (set down: a move), and says so at
         // once.
         let taken = self.rescue.has_car();
@@ -642,169 +620,53 @@ impl Shadow {
         report.time += started.elapsed();
         self.inputs
             .retain(|&kept, _| after(step, kept) < KEPT as i32);
-        self.ours.retain(|&kept, _| after(step, kept) < KEPT as i32);
         self.guesses.retain(|&kept| after(step, kept) < KEPT as i32);
     }
 
-    /// Between server frames, `tick` the last server step: finishes baking, gives a copy
-    /// its first state, compares the checks the copy has got to, and logs how it went now
-    /// and then (as `who`'s car).
+    /// Between server frames, `tick` the last server step (ending at `time`): finishes
+    /// baking, starts a car built, and logs how it went now and then (as `who`'s car).
     pub fn update(
         &mut self,
         terrain: &Terrain,
         baked: &mut BakedMaps,
-        tick: u32,
+        (tick, time): (u32, f64),
         now: f64,
         who: &str,
     ) {
         self.finish_baking(baked);
-        self.take_up_placement(tick, terrain);
-        self.compare();
+        self.start(tick, time, terrain);
         self.log(now, who);
     }
 
-    /// Takes up the player's latest placement the car has got to (or any, for a car
-    /// without a state yet), driving the steps since again.
-    fn take_up_placement(&mut self, tick: u32, terrain: &Terrain) {
-        let Some(offset) = self.offset else {
+    /// Starts a car built, once its player's inputs come and it has somewhere to go: there
+    /// at rest, in the condition it's to be in, driven from the step due now on.
+    fn start(&mut self, tick: u32, time: f64, terrain: &Terrain) {
+        let (None, Some(offset), Some(_)) = (&self.car, self.offset, &self.built) else {
             return;
         };
-        // The step the car is (or should be) through by now.
-        let done = match &self.car {
-            Some(_) => self.done,
-            None => tick.wrapping_add(offset),
-        };
-        let fresh = self.car.is_none();
-        let Some(&step) = (self.placements.keys())
-            .rev()
-            .find(|&&step| after(done, step) >= 0)
-        else {
-            return;
-        };
-        let state = self.placements.remove(&step).expect("the placement");
-        self.placements.retain(|&later, _| after(later, step) > 0);
-        if self.rescue.has_car() {
-            // The server has the car: nothing the player's game says changes it.
-            self.placed = Some(step);
+        // (Not before the player's inputs reach that far: driven from a step before their
+        // first, it would go on guesses.)
+        let done = tick.wrapping_add(offset);
+        if (self.anchor.is_none() && self.put.is_none())
+            || !self.inputs.contains_key(&done.wrapping_add(1))
+        {
             return;
         }
-        let Some(mut car) = self.car.take().or_else(|| self.built.take()) else {
-            return;
-        };
-        let was = (!fresh).then(|| car.clone());
-        let anchor = if fresh { self.anchor } else { None };
-        if !snapshot::load(&mut car, &state) {
-            // Not a state of this car (from before it changed).
-            warn!("A player's placement after step {step} isn't a state of their car: ignored");
-            if fresh {
-                self.built = Some(car);
-            } else {
-                self.car = Some(car);
-            }
-            return;
-        }
-        self.placed = Some(step);
-        let mut moved = false;
-        if let Some(was) = was {
-            // Not moved: where the server has it, give or take how far it went since.
-            let age = after(done, step).max(0) as f32 * STEP;
-            let speed = was.body.velocity.length().max(car.body.velocity.length());
-            let reach = REACH + REACH_PER_SPEED * speed * age;
-            if was.body.position.distance(car.body.position) > reach && !trusts_placements() {
-                warn!("A player's game moved their car: refused");
-                self.car = Some(was);
-                return;
-            }
-            // Nor let it go early, nor fill it up away from a gas station.
-            car.hold = if was.hold > 0.0 { was.hold + age } else { 0.0 };
-            let most = was.fuel.litres() + FUEL_SLACK + FUEL_PER_SECOND * age;
-            if !self.refuel && car.fuel.litres() > most {
-                warn!("A player's game filled their car away from a gas station: refused");
-                car.fuel = was.fuel;
-                car.load_fuel();
-            }
-        } else if let Some(spot) = self.anchor.take() {
-            // Held as the server says.
-            car.hold = spot.hold;
-        }
-        if let Some(spot) = anchor.filter(|spot| car.body.position.xz().distance(spot.at) > REACH) {
-            // Where the server has it.
+        let mut car = self.built.take().expect("a car built");
+        if let Some(spot) = self.anchor.take() {
             spot.put(&mut car, terrain);
-            self.moved = self.moved.wrapping_add(1);
-            moved = true;
         }
-        if let Some(condition) = fresh.then(|| self.condition.take()).flatten() {
-            // As it was left (a move, so the player's game takes it up).
+        if let Some(condition) = self.condition.take() {
             condition.apply(&mut car);
-            if !moved {
-                self.moved = self.moved.wrapping_add(1);
-                moved = true;
-            }
         }
-        // Driven on to where it's due from the inputs kept (a placement from long ago, a
-        // car whose engine was baking: from where it was put).
-        let since = after(done, step);
-        if (0..=KEPT as i32).contains(&since) {
-            self.ours.retain(|&kept, _| after(kept, step) <= 0);
-            self.redrive(&mut car, step, done, terrain);
+        if let Some(state) = self.put.take() {
+            snapshot::load(&mut car, &state);
         }
         self.car = Some(car);
         self.done = done;
-        if moved {
-            self.tell(done);
-        }
-    }
-
-    /// Compares the player's checks the car has got to with its own states, for the log.
-    fn compare(&mut self) {
-        let Some(car) = &self.car else {
-            return;
-        };
-        let done = self.done;
-        let ready: Vec<u32> = (self.waiting.keys())
-            .copied()
-            .filter(|&step| after(done, step) >= 0)
-            .collect();
-        for step in ready {
-            let theirs = self.waiting.remove(&step).expect("a waiting check");
-            let Some(ours) = self.ours.remove(&step) else {
-                continue;
-            };
-            let report = &mut self.report;
-            report.checks += 1;
-            if ours == theirs {
-                report.exact += 1;
-                continue;
-            }
-            let (mut a, mut b) = (car.clone(), car.clone());
-            if snapshot::load(&mut a, &ours) && snapshot::load(&mut b, &theirs) {
-                let off = |x: Vec3, y: Vec3| x.distance(y);
-                report.position = (report.position).max(off(a.body.position, b.body.position));
-                report.velocity = (report.velocity).max(off(a.body.velocity, b.body.velocity));
-                report.rpm = (report.rpm).max((a.drivetrain.rpm - b.drivetrain.rpm).abs());
-            }
-        }
-    }
-
-    /// Drives `car` from after step `from` through step `to` again, from the inputs kept.
-    fn redrive(&mut self, car: &mut Car, from: u32, to: u32, terrain: &Terrain) {
-        let mut step = from;
-        while after(to, step) > 0 {
-            step = step.wrapping_add(1);
-            let input = match self.inputs.get(&step) {
-                Some(&input) => input,
-                None => {
-                    let input = guess(&self.inputs, self.latest, step);
-                    self.inputs.insert(step, input);
-                    input
-                }
-            };
-            car.drive(&input, STEP);
-            step_car(car, terrain, STEP);
-            if step.is_multiple_of(CHECK_STEPS) {
-                self.ours.insert(step, snapshot::save(car));
-            }
-        }
+        self.time = time;
+        self.moved = self.moved.wrapping_add(1);
+        self.tell(self.done);
     }
 
     fn finish_baking(&mut self, baked: &mut BakedMaps) {
@@ -820,8 +682,8 @@ impl Shadow {
         self.baking = None;
         if let Some(spec) = self.pending.take() {
             if fingerprint(&spec.parts.hardware()) == print {
-                // The fuel it's to have from its first state is what's in it now (a shop
-                // set its wear when the change was asked for).
+                // The fuel it's to start with is what's in it now (a shop set its wear when
+                // the change was asked for).
                 if let (Some(condition), Some(car)) = (&mut self.condition, &self.car) {
                     condition.fuel = car.fuel.litres();
                     condition.octane = car.fuel.octane();
@@ -842,20 +704,12 @@ impl Shadow {
         if now - report.since < REPORT {
             return;
         }
-        if report.checks > 0 || report.steps > 0 {
+        if report.steps > 0 {
             let cost = report.time.as_secs_f64() * 1e6 / report.steps.max(1) as f64;
             info!(
-                "{who}'s car on the server: {} of {} checks to the bit, the others up to \
-                 {:.3} m, {:.3} m/s and {:.0} rpm off; {} steps ({cost:.0} µs each), {} \
-                 without their input in time, the offset moved {} times",
-                report.exact,
-                report.checks,
-                report.position,
-                report.velocity,
-                report.rpm,
-                report.steps,
-                report.guessed,
-                report.anchored,
+                "{who}'s car on the server: {} steps ({cost:.0} µs each), {} without their \
+                 input in time, the offset moved {} times",
+                report.steps, report.guessed, report.anchored,
             );
         }
         *report = Report {
@@ -876,12 +730,6 @@ impl Shadow {
         self.car
             .as_mut()
             .filter(|_| after(done, latest) <= SILENT as i32)
-    }
-
-    /// How many of the checks so far matched to the bit, of how many (for tests).
-    #[cfg(test)]
-    pub fn matched(&self) -> (usize, usize) {
-        (self.report.exact, self.report.checks)
     }
 
     /// The steps driven since the last log, how many with a guessed input, and how often
@@ -929,7 +777,7 @@ fn guess(inputs: &BTreeMap<u32, DriverInput>, latest: Option<u32>, step: u32) ->
     }
 }
 
-/// A car of `spec` with `maps`, anywhere (a check gives it its state).
+/// A car of `spec` with `maps`, anywhere (`start` puts it somewhere).
 fn spec_car(spec: &CarSpec, maps: EngineMaps) -> Car {
     Car::new(0, spec.setup_with(maps), Vec3::ZERO, Quat::IDENTITY)
 }

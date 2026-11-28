@@ -16,15 +16,13 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use super::hunt::{CAUGHT_TIME, Cars, Catch};
 use super::race::{COUNTDOWN, Course};
 use super::round::{Action, Game, Phase, Play, Round};
-use super::{EventKind, Events, marker_spot, start_spot};
+use super::{EventKind, Events};
 use crate::car::{ActiveCar, Car, Held};
 use crate::menu::kit::{self, Panel, Place};
 use crate::menu::nav::MenuInput;
 use crate::net::protocol::PlayerId;
 use crate::net::{Connection, GhostPlayers, Status, Touching, WantsGhost};
 use crate::shops::MARKER_RADIUS;
-use crate::terrain::Terrain;
-use crate::traffic::network::Network;
 
 /// A car slower than this on a marker goes in (m/s); in a lobby, driving this far from
 /// where the car stood leaves it (m).
@@ -71,6 +69,8 @@ pub struct EventState {
     /// Where the car stood when the lobby (or the choice at a race's marker) began:
     /// driving off from there leaves it.
     stood: Option<Vec2>,
+    /// The server's moves of our car taken up when `stood` was (a move isn't driving off).
+    stood_moves: u32,
     /// When the round under way started on our clock (s, `Time<Real>`), should the
     /// server's clock not be known yet.
     started: f64,
@@ -95,6 +95,7 @@ impl Default for EventState {
             left: None,
             asked: f64::NEG_INFINITY,
             stood: None,
+            stood_moves: 0,
             started: 0.0,
             reported: f64::NEG_INFINITY,
             choosing: None,
@@ -166,8 +167,14 @@ fn arrive(
     mut input: Option<ResMut<MenuInput>>,
     time: Res<Time<Real>>,
     mut presses: Option<ResMut<crate::car::Presses>>,
+    prediction: Option<Res<crate::net::predict::Prediction>>,
 ) {
     let mut back = || input.as_mut().is_some_and(|input| input.take_back());
+    let moves = prediction.map_or(0, |prediction| prediction.moves());
+    if state.stood_moves != moves {
+        state.stood_moves = moves;
+        state.stood = None;
+    }
     // Stopped on a marker, the parking brake goes on (asked for in the input).
     let mut park = || {
         if let Some(presses) = presses.as_deref_mut() {
@@ -252,18 +259,13 @@ fn report_touches(
     }
 }
 
-/// Follows the round: when it starts (or a time trial starts again), the car goes to its
-/// spot (lent, if so); hunters are held for the head start, racers for the countdown; R
-/// follows the round's rules; in a race without contact the others are ghosts. When it
-/// ends (or we left), our own car is back by the marker.
+/// Follows the round: when it starts (or a time trial starts again), the clocks start;
+/// hunters are held for the head start, racers for the countdown; R follows the round's
+/// rules; in a race without contact the others are ghosts. (The server moves the car.)
 #[allow(clippy::too_many_arguments)]
 pub(super) fn follow(
     connection: Res<Connection>,
     mut state: ResMut<EventState>,
-    terrain: Res<Terrain>,
-    network: Option<Res<Network>>,
-    active: Res<ActiveCar>,
-    mut cars: Query<&mut Car>,
     (mut held, mut ghost_players): (ResMut<Held>, ResMut<GhostPlayers>),
     time: Res<Time<Real>>,
 ) {
@@ -274,57 +276,13 @@ pub(super) fn follow(
     let was_running = state.seen.as_ref().is_some_and(Round::running);
     let running = round.as_ref().is_some_and(Round::running);
     let start = start_of(round.as_ref());
-    // Our spot by the round's marker: (where, yaw).
-    let spot = |round: &Round| {
-        let event = connection.events.get(usize::from(round.event))?;
-        Some(marker_spot(
-            &terrain,
-            network.as_deref(),
-            event.at,
-            round.slot(you),
-        ))
-    };
     if running && start != start_of(state.seen.as_ref()) {
-        let round = round.as_ref().unwrap();
         state.started = now;
         state.gate_times.clear();
         state.wrong_way = None;
-        let at = (connection.events.get(usize::from(round.event))).map(|event| event.at);
-        let course = state.course(&connection, round).cloned();
-        let place = at.and_then(|at| {
-            start_spot(
-                round,
-                course.as_ref(),
-                &terrain,
-                network.as_deref(),
-                at,
-                you,
-            )
-        });
-        // (A car lent for the round comes from the server, `YourCar`, built where ours is.)
-        if let (Some((p, yaw)), Some(mut car)) =
-            (place, cars.iter_mut().find(|car| car.index == active.0))
-        {
-            car.place(&terrain, p, yaw);
-            car.hold = round.hold(you);
-            // On a grid, held for the countdown: off at the green light.
-            if round.game.race().is_some() {
-                car.parking_brake = false;
-            }
-        }
     }
-    // (A heist's escort set us down at the garage park: the server put us there. Busted,
-    // the police took the car: we're in the garage park's hall without one.)
-    let escorted = state.seen.as_ref().is_some_and(Round::escorted);
-    if was_running && !running && !escorted && connection.carless.is_none() {
-        // Back by the marker of the round we were in.
-        let back = round.as_ref().or(state.seen.as_ref()).and_then(spot);
-        // (Our own car instead of a lent one comes from the server, `YourCar`.)
-        if let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) {
-            let (p, yaw) = back.unwrap_or((car.body.position.xz(), 0.0));
-            car.place(&terrain, p, yaw);
-        }
-    }
+    // (The server puts our car on its spot when a round starts, held as the round says,
+    // and back by the marker when it's over: `Yours::moved`.)
     if running != was_running {
         state.stood = None;
     }

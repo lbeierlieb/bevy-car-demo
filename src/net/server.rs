@@ -9,8 +9,8 @@
 //! Once a second each player is told where the others
 //! are for the map: nobody, the ones near them or everyone, as the server is set
 //! (`MapPlayers`), and every two seconds everyone's ping (the connection's round trip).
-//! Every state goes out stamped on the server's clock (a player's converted from theirs),
-//! so a player has one clock for every car they're sent.
+//! Every state goes out stamped on the server's clock, so a player has one clock for every
+//! car they're sent.
 //! With chat on, what a player writes goes to everyone in their realm (cleaned up, a few
 //! lines at a time at most), and everyone is told in the chat who joined and left.
 //! A player's entity may have a `Realm` (an event's round): they then see only the cars
@@ -27,18 +27,16 @@ use super::protocol::{
 };
 use super::shadow::{BakedMaps, Shadow, Spot, Tick};
 use super::wire::{decode_with, encode};
-use super::{ClockOffset, NEAR, RATES, SEND_RATE};
+use super::{NEAR, RATES, SEND_RATE};
 use crate::car::CarSetup;
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
 use crate::events::rounds::{EventAction, Rounds, run_rounds};
-use crate::heli::HeliPose;
 use crate::looks::{Looks, Motion};
 use crate::online::join_spot;
 use crate::owned::Owned;
 use crate::physics::collision::{self, OBSTACLE};
 use crate::physics::engine::maps::EngineMaps;
-use crate::physics::rigid_body::RigidBody;
 use crate::shops::{Shop, ShopKind};
 use crate::spec::CarSpec;
 use crate::terrain::{Spawn, Terrain};
@@ -163,6 +161,9 @@ pub struct Server {
     sent: f64,
     map_sent: f64,
     pings_sent: f64,
+    /// Whether a player's game may put its car anywhere (`ToServer::Put`): for the
+    /// screenshots (see `shadow::trusts_placements`) and tests.
+    pub trust_placements: bool,
 }
 
 impl Server {
@@ -177,6 +178,7 @@ impl Server {
             shops: Vec::new(),
             events: Vec::new(),
             spawn: Spawn::DEFAULT,
+            trust_placements: super::shadow::trusts_placements(),
             accounts: None,
             saved: 0.0,
             refreshed: 0.0,
@@ -322,14 +324,12 @@ pub struct Peer {
     logging_in: bool,
     /// When they were last heard from (s).
     heard: f64,
-    /// Their car's latest state and looks (with a revision counting the changes), and what
-    /// it was built of when the looks were worked out.
+    /// Their car's latest state as the server drives it (`step_shadows`), and its looks
+    /// (with a revision counting the changes), and what it was built of when the looks
+    /// were worked out.
     pub state: Option<CarState>,
     pub looks: Option<Looks>,
     looks_of: Option<CarSpec>,
-    /// Our clock less theirs: their states are passed on stamped on ours, so that every
-    /// car a player is sent is on one clock.
-    clock: ClockOffset,
     revision: u32,
     /// What they've been told of each car near them.
     told: HashMap<CarId, Told>,
@@ -453,7 +453,6 @@ fn accept(
             state: None,
             looks: None,
             looks_of: None,
-            clock: ClockOffset::default(),
             revision: 0,
             told: HashMap::new(),
             chatted: VecDeque::new(),
@@ -483,7 +482,7 @@ fn receive(
     ),
     (network, catalogue): (Option<Res<Network>>, Res<Current>),
     time: Res<Time<Real>>,
-    mut peers: Query<(Entity, &mut Peer, Option<&mut Transform>, Option<&Realm>)>,
+    mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
     mut presence: MessageWriter<Presence>,
     mut actions: MessageWriter<EventAction>,
 ) {
@@ -507,7 +506,7 @@ fn receive(
     let mut chat: Vec<(Option<Realm>, ToClient)> = Vec::new();
     // Who wrote too much at once.
     let mut too_fast = HashSet::new();
-    for (entity, mut peer, mut transform, realm) in &mut peers {
+    for (entity, mut peer, realm) in &mut peers {
         // Their car's looks, from what the server has it built of (only the hardware
         // matters to them, not the engine's maps).
         if let Some(spec) = peer
@@ -704,47 +703,21 @@ fn receive(
                 }
                 ToServer::Here => {}
                 // (A car they no longer have: on its way still when it was impounded.)
-                ToServer::Inputs { .. }
-                | ToServer::Check { .. }
-                | ToServer::Place { .. }
-                | ToServer::State(_)
+                ToServer::Inputs { .. } | ToServer::Fill { .. } | ToServer::Put { .. }
                     if peer.carless() => {}
                 ToServer::Inputs { last, inputs } => {
                     if !inputs.is_empty() {
                         peer.shadow.take_inputs(last, &inputs, tick.0);
                     }
                 }
-                ToServer::Check { step, state } => peer.shadow.check(step, state),
-                ToServer::Place { step, state } => peer.shadow.place(step, state),
-                ToServer::State(state) => {
-                    peer.clock.heard(state.time, now);
-                    if peer.state.is_none_or(|old| state.time > old.time) {
-                        peer.state = Some(state);
-                        if peer.ghost {
-                            // Traffic drives through a ghost.
-                            commands.entity(entity).remove::<Visitor>();
-                        } else if let Some(looks) = &peer.looks {
-                            let mut body = RigidBody::new(
-                                state.position,
-                                state.rotation,
-                                looks.mass,
-                                looks.inertia,
-                            );
-                            body.velocity = state.velocity;
-                            body.angular_velocity = state.angular_velocity;
-                            commands.entity(entity).insert(Visitor {
-                                body,
-                                hull: looks.hull,
-                            });
-                        }
-                        let at = Transform::from_translation(state.position)
-                            .with_rotation(state.rotation);
-                        match transform.as_deref_mut() {
-                            Some(t) => *t = at,
-                            None => {
-                                commands.entity(entity).insert(at);
-                            }
-                        }
+                ToServer::Fill { grade, litres } => {
+                    if let Some(&(_, octane, _)) = crate::gas::GRADES.get(usize::from(grade)) {
+                        peer.shadow.fill(litres, octane);
+                    }
+                }
+                ToServer::Put { state } => {
+                    if server.trust_placements {
+                        peer.shadow.put_state(&state);
                     }
                 }
             }
@@ -842,7 +815,7 @@ fn receive(
         }
     }
     // Everyone there hears the chat of their realm, and then the ones held back why.
-    for (_, mut peer, _, realm) in &mut peers {
+    for (_, mut peer, realm) in &mut peers {
         if peer.name.is_none() || left.iter().any(|(id, _)| *id == peer.id) {
             continue;
         }
@@ -899,17 +872,16 @@ fn admit(
     } = admitted;
     info!("{name} joined (player {})", peer.id);
     let id = peer.id;
-    // Their car starts where their game puts it, by the spawn.
+    // Their car starts by the spawn (on a lane spot of its own, where there are roads).
     let spot = network.and_then(|network| join_spot(terrain, network, &server.spawn, id));
-    if let Some((at, yaw)) = spot {
-        let spot = Spot {
-            at,
-            yaw,
-            parked: true,
-            hold: 0.0,
-        };
-        peer.shadow.put(terrain, spot);
-    }
+    let (at, yaw) = spot.unwrap_or((server.spawn.at, 0.0));
+    let spot = Spot {
+        at,
+        yaw,
+        parked: true,
+        hold: 0.0,
+    };
+    peer.shadow.put(terrain, spot);
     let car_id = peer.car;
     peer.tell(&ToClient::Welcome {
         you: id,
@@ -1100,10 +1072,13 @@ fn haunt(
             continue;
         };
         let p = car.body.position.xz();
-        if (peer.at_marker).is_some_and(|(marker, _)| marker.distance(p) > MARKER_LEAVE) {
+        // (An event's round has no shops or markers.)
+        let in_round = Realm::of(realm) != Realm::NORMAL;
+        if in_round || (peer.at_marker).is_some_and(|(marker, _)| marker.distance(p) > MARKER_LEAVE)
+        {
             peer.at_marker = None;
         }
-        if car.body.velocity.length() < MARKER_STOPPED && peer.at_marker.is_none() {
+        if car.body.velocity.length() < MARKER_STOPPED && peer.at_marker.is_none() && !in_round {
             peer.at_marker = (markers.iter())
                 .find(|(m, _)| m.distance(p) < crate::shops::MARKER_RADIUS)
                 .copied();
@@ -1197,24 +1172,57 @@ fn step_shadows(
     }
 }
 
-/// Between server frames: the copies of players' cars compared with their checks, and
-/// each player told now and then how early their inputs come.
+/// Between server frames: players' cars started and their maps baked, their latest
+/// states taken for everything else on the server (traffic driving round them, the
+/// events, sending), and each player told now and then how early their inputs come.
+#[allow(clippy::type_complexity)]
 fn run_shadows(
+    mut commands: Commands,
     (terrain, tick): (Res<Terrain>, Res<Tick>),
-    time: Res<Time<Real>>,
+    (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     mut baked: ResMut<BakedMaps>,
     mut paced: Local<f64>,
-    mut peers: Query<&mut Peer>,
+    mut peers: Query<(Entity, &mut Peer, Option<&mut Transform>, Has<Visitor>)>,
 ) {
     let now = now(&time);
     let pace = now - *paced >= PACE_EVERY;
     if pace {
         *paced = now;
     }
-    for mut peer in &mut peers {
+    let stamp = super::stamp(&time, &fixed);
+    for (entity, mut peer, transform, visitor) in &mut peers {
         let peer = &mut *peer;
         if let Some(name) = &peer.name {
-            peer.shadow.update(&terrain, &mut baked, tick.0, now, name);
+            peer.shadow
+                .update(&terrain, &mut baked, (tick.0, stamp), now, name);
+        }
+        peer.state = peer.shadow.latest().map(|car| CarState {
+            time: stamp,
+            position: car.body.position,
+            rotation: car.body.rotation,
+            velocity: car.body.velocity,
+            angular_velocity: car.body.angular_velocity,
+            motion: Motion::of(car),
+            ghost: peer.ghost,
+            scripted: peer.shadow.taken(),
+            heli: peer.shadow.heli(stamp),
+        });
+        if let Some(car) = peer.shadow.latest() {
+            let at =
+                Transform::from_translation(car.body.position).with_rotation(car.body.rotation);
+            match transform {
+                Some(mut transform) => *transform = at,
+                None => {
+                    commands.entity(entity).insert(at);
+                }
+            }
+        }
+        // Traffic drives round their car (not a ghost, nor one the player stopped driving).
+        if let Some(car) = peer.shadow.car().filter(|_| !visitor && !peer.ghost) {
+            commands.entity(entity).insert(Visitor {
+                body: car.body.clone(),
+                hull: car.setup.hull,
+            });
         }
         if peer.shadow.take_switched()
             && let Some(spec) = peer.shadow.driven().cloned()
@@ -1289,32 +1297,6 @@ fn send(
         .filter(|(peer, _)| now - peer.heard <= FROZEN)
         .filter_map(|(peer, realm)| {
             let state = peer.state?;
-            let time = peer.clock.ours(state.time)?;
-            // Their rescue helicopter's pose on our clock too.
-            let heli = (state.heli).map(|heli| HeliPose {
-                time: heli.time + (time - state.time),
-                ..heli
-            });
-            // Their car as we drive it (where we have it), with its rescue, whether it's a
-            // ghost as they say.
-            let state = match peer.shadow.car() {
-                Some(car) => CarState {
-                    time: stamp,
-                    position: car.body.position,
-                    rotation: car.body.rotation,
-                    velocity: car.body.velocity,
-                    angular_velocity: car.body.angular_velocity,
-                    motion: Motion::of(car),
-                    ghost: peer.ghost,
-                    scripted: peer.shadow.taken(),
-                    heli: peer.shadow.heli(stamp),
-                },
-                None => CarState {
-                    time,
-                    heli,
-                    ..state
-                },
-            };
             Some(Car {
                 id: peer.car,
                 state,

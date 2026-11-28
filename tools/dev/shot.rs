@@ -697,6 +697,7 @@ fn place_car(
     active: Res<crate::car::ActiveCar>,
     mut cars: Query<&mut crate::car::Car>,
     mut frame: Local<u32>,
+    connection: Option<ResMut<crate::net::Connection>>,
 ) {
     *frame += 1;
     let Ok(spec) = std::env::var("PLACE") else {
@@ -720,6 +721,16 @@ fn place_car(
     } else if let Some((spot, yaw)) = terrain.drive_spot(target, heading) {
         car.place(&terrain, spot, yaw);
     }
+    tell_server(&car, connection);
+}
+
+/// The car as a shot changed it, put on the server's (`CAR_SIM_TRUST_PLACEMENTS`, which
+/// `shot.sh` sets): the server's word goes otherwise.
+fn tell_server(car: &crate::car::Car, connection: Option<ResMut<crate::net::Connection>>) {
+    if let Some(mut connection) = connection {
+        let state = crate::snapshot::save(car);
+        connection.say(&crate::net::protocol::ToServer::Put { state });
+    }
 }
 
 /// FUEL="litres": the driven car has that much in its tank from frame 160 on (after a
@@ -728,6 +739,7 @@ fn drain(
     active: Res<crate::car::ActiveCar>,
     mut cars: Query<&mut crate::car::Car>,
     mut frame: Local<u32>,
+    connection: Option<ResMut<crate::net::Connection>>,
 ) {
     *frame += 1;
     let Ok(spec) = std::env::var("FUEL") else {
@@ -738,6 +750,8 @@ fn drain(
     }
     if let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) {
         car.fuel = crate::physics::fuel::Fuel::new(spec.parse().unwrap());
+        car.load_fuel();
+        tell_server(&car, connection);
     }
 }
 
@@ -748,6 +762,7 @@ fn topple(
     active: Res<crate::car::ActiveCar>,
     mut cars: Query<&mut crate::car::Car>,
     mut frame: Local<u32>,
+    connection: Option<ResMut<crate::net::Connection>>,
 ) {
     *frame += 1;
     let Ok(spec) = std::env::var("TOPPLE") else {
@@ -765,6 +780,7 @@ fn topple(
     car.place(&terrain, p, yaw);
     car.body.position.y += 1.0;
     car.body.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(3.0);
+    tell_server(&car, connection);
 }
 
 /// HELICAM="side,height,along": like CARCAM for the driven car, looking at the middle

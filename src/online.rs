@@ -11,7 +11,7 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::car::{ActiveCar, Car, SETTINGS};
+use crate::car::SETTINGS;
 use crate::catalogue::Current;
 use crate::help::Intro;
 use crate::map::{MapCar, MapCars};
@@ -39,7 +39,7 @@ impl Plugin for OnlinePlugin {
                 settings,
                 password: String::new(),
             })
-            .add_systems(Update, (place_on_joining, show_on_map))
+            .add_systems(Update, show_on_map)
             .add_systems(EguiPrimaryContextPass, menu);
     }
 }
@@ -207,40 +207,8 @@ fn menu(
     Ok(())
 }
 
-/// Once joined, the car goes to a spot of its own on the road by the spawn point.
-fn place_on_joining(
-    connection: Option<Res<Connection>>,
-    mut placed: Local<Option<u32>>,
-    terrain: Res<Terrain>,
-    network: Res<Network>,
-    active: Res<ActiveCar>,
-    mut cars: Query<&mut Car>,
-) {
-    let Some(connection) = connection else {
-        *placed = None;
-        return;
-    };
-    let you = match connection.status {
-        Status::Joined { you } => you,
-        _ => {
-            *placed = None;
-            return;
-        }
-    };
-    if *placed == Some(you) {
-        return;
-    }
-    *placed = Some(you);
-    let Some((p, yaw)) = join_spot(&terrain, &network, &connection.spawn, you) else {
-        return;
-    };
-    for mut car in cars.iter_mut().filter(|car| car.index == active.0) {
-        car.place(&terrain, p, yaw);
-    }
-}
-
 /// Where player `you` starts on joining a server whose players start at `spawn`: a lane
-/// spot near it by their number (the server puts their car there too).
+/// spot near it by their number.
 pub fn join_spot(
     terrain: &Terrain,
     network: &Network,

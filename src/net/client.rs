@@ -1,5 +1,5 @@
-//! A player's side: say hello, send the car being driven (its looks when they change, its
-//! state `SEND_RATE` times a second), and show the cars the server sends, the traffic's
+//! A player's side: say hello, send the driver's inputs (the server drives our car from
+//! them, see `predict`) and what's asked of shops, and show the cars the server sends, the traffic's
 //! and the other players' alike, as `RemoteCar`s: entities with their `Looks` and
 //! `Motion` (so they're drawn and heard like any car) and the name they show, if any
 //! (`Tag`), where they are by now: carried on from their latest state (dead reckoning),
@@ -21,13 +21,13 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
 
+use super::ClockOffset;
 use super::link::Link;
 use super::predict::Prediction;
 use super::protocol::{
     CarId, CarState, MapPlayer, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
 };
 use super::wire::{decode_with, encode};
-use super::{ClockOffset, SEND_RATE};
 use crate::car::{ActiveCar, Car, DriverInput, ServerDriven, Spectating, StepInput, heading};
 use crate::catalogue::{Current, Shared};
 use crate::events::Event;
@@ -92,9 +92,6 @@ const LATE: f64 = 0.03;
 /// `MOST_INPUTS` (a slow frame runs many steps; a datagram holds about 80).
 const INPUTS_AGAIN: u32 = 12;
 const MOST_INPUTS: usize = 64;
-/// Our car's whole state goes to the server after every step whose number is a multiple
-/// of this (once a second), for checking against the server's own simulation of it.
-pub const CHECK_STEPS: u32 = 120;
 /// How early (in steps, at the least) we keep our inputs coming to the server: our clock
 /// runs a little faster or slower until they do (see `pace`).
 const EARLY: f32 = 2.0;
@@ -143,7 +140,7 @@ impl Plugin for ClientPlugin {
         .add_systems(
             FixedUpdate,
             (
-                (record_input, super::predict::notice_placing)
+                record_input
                     .after(crate::car::take_input)
                     .before(crate::car::drive),
                 (place_bodies, push_off_remote_cars)
@@ -154,17 +151,15 @@ impl Plugin for ClientPlugin {
         )
         .add_systems(
             FixedLast,
-            (super::predict::note_step, take_check).run_if(resource_exists::<Connection>),
+            super::predict::note_step.run_if(resource_exists::<Connection>),
         );
     }
 }
 
 /// Builds the car the server said ours is now: in place of the active car (where it is,
 /// keeping the driver's settings), or the first one, by the spawn (at the garage park, if
-/// we were there without one). The server's state of it follows (`Yours`). It's always
-/// placed (`ToServer::Place`): the server's copy of a car built anew waits for that, which
-/// a car rebuilt alike wouldn't otherwise send. Without a car (`Connection::carless`), ours
-/// goes.
+/// we were there without one). The server starts its copy where it's to go and says so
+/// (`Yours::moved`). Without a car (`Connection::carless`), ours goes.
 fn take_your_car(
     mut commands: Commands,
     mut connection: ResMut<Connection>,
@@ -177,7 +172,7 @@ fn take_your_car(
         for (entity, car) in &cars {
             if car.index == active.0 {
                 commands.entity(entity).despawn();
-                prediction.forget_end();
+                prediction.forget();
             }
         }
         return;
@@ -231,7 +226,7 @@ fn take_your_car(
         }
     };
     let setup = spec.setup_with(maps);
-    prediction.forget_end();
+    prediction.forget();
     match cars.iter_mut().find(|(_, car)| car.index == active.0) {
         Some((_, mut car)) if car.setup.build == setup.build => {
             let rebuilt = car.rebuilt(setup);
@@ -361,8 +356,6 @@ pub struct Connection {
     /// The driver's latest inputs by step, the latest last, and the last step sent.
     inputs: VecDeque<(u32, DriverInput)>,
     inputs_sent: Option<u32>,
-    /// Our car's whole state after the latest step to check, to send.
-    check: Option<(u32, Vec<u8>)>,
     /// How early our inputs came to the server lately (steps), and when it said (s), the
     /// latest last (`PACE_MEMORY`).
     early: VecDeque<(i16, f64)>,
@@ -475,7 +468,6 @@ impl Connection {
             maps_missing: HashSet::new(),
             inputs: VecDeque::new(),
             inputs_sent: None,
-            check: None,
             early: VecDeque::new(),
             report: Report::default(),
         };
@@ -853,7 +845,6 @@ fn receive(
                 connection.sent_spec = None;
                 connection.inputs.clear();
                 connection.inputs_sent = None;
-                connection.check = None;
             }
             ToClient::YourCar(spec) => {
                 connection.carless = None;
@@ -1061,45 +1052,27 @@ fn record_input(mut connection: ResMut<Connection>, input: Res<StepInput>) {
     }
 }
 
-/// Our car's whole state after a step to check, once all of the step is done (the
-/// pushes off other cars, the rescue helicopter).
-fn take_check(
-    mut connection: ResMut<Connection>,
-    (active, step): (Res<ActiveCar>, Res<StepInput>),
-    cars: Query<&Car, Without<ServerDriven>>,
-) {
-    if step.step % CHECK_STEPS != 0 {
-        return;
-    }
-    if let Some(car) = cars.iter().find(|car| car.index == active.0) {
-        connection.check = Some((step.step, crate::snapshot::save(car)));
-    }
-}
-
-/// Our car's looks when they change, and its state every so often; what it's built of
-/// when that changes, the driver's input in every step, and its whole state now and then
-/// (for the server to drive it too).
+/// What's asked of the shops when our car's settings change here, the driver's input in
+/// every step (the server drives our car from them), and that we're still here.
 fn send(
     mut connection: ResMut<Connection>,
     time: Res<Time<Real>>,
-    fixed: Res<Time<Fixed>>,
     active: Res<ActiveCar>,
-    mut prediction: ResMut<Prediction>,
-    cars: Query<(&Car, &Motion, Has<Ghost>)>,
+    cars: Query<&Car>,
 ) {
     let now = now(&time);
     if !matches!(connection.status, Status::Joined { .. }) {
         return;
     }
+    // Still here (the inputs say so too, while there's a car).
+    if now - connection.sent >= 1.0 {
+        connection.sent = now;
+        connection.say(&ToServer::Here);
+    }
     if connection.carless.is_some() {
-        // Nothing of a car to send: only that we're still here.
-        if now - connection.sent >= 1.0 {
-            connection.sent = now;
-            connection.say(&ToServer::Here);
-        }
         return;
     }
-    let Some((car, motion, ghost)) = cars.iter().find(|(car, ..)| car.index == active.0) else {
+    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
         return;
     };
     let spec = CarSpec::of(&car.setup);
@@ -1116,9 +1089,6 @@ fn send(
             connection.your_car = connection.server_spec.clone();
         }
     }
-    if let Some((step, state)) = prediction.place.take() {
-        connection.say(&ToServer::Place { step, state });
-    }
     if let Some(&(last, _)) = connection.inputs.back()
         && connection.inputs_sent != Some(last)
     {
@@ -1130,24 +1100,6 @@ fn send(
         let inputs = inputs.map(|&(_, input)| input).collect();
         connection.inputs_sent = Some(last);
         connection.say(&ToServer::Inputs { last, inputs });
-    }
-    if let Some((step, state)) = connection.check.take() {
-        connection.say(&ToServer::Check { step, state });
-    }
-    if now - connection.sent >= 1.0 / SEND_RATE {
-        connection.sent = now;
-        let stamp = super::stamp(&time, &fixed);
-        connection.say(&ToServer::State(CarState {
-            time: stamp,
-            position: car.body.position,
-            rotation: car.body.rotation,
-            velocity: car.body.velocity,
-            angular_velocity: car.body.angular_velocity,
-            motion: *motion,
-            ghost,
-            scripted: false,
-            heli: None,
-        }));
     }
 }
 

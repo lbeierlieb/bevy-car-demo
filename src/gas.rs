@@ -66,6 +66,7 @@ impl Plugin for GasPlugin {
                 (
                     leave_when_gone,
                     (fill, dress, look.after(crate::camera::follow)).run_if(at_pump),
+                    tell_server,
                 )
                     .chain(),
             )
@@ -94,6 +95,10 @@ struct Station {
     /// Pumping (until stopped or full), and how much went in this fill (L).
     pumping: bool,
     pumped: f32,
+    /// Pumped and not yet told the server (L), of which grade: the server fills its car
+    /// once we stop (or switch grades).
+    untold: f32,
+    untold_grade: usize,
 }
 
 fn at_pump(station: Res<Station>) -> bool {
@@ -674,6 +679,8 @@ fn pump_fuel(station: &mut Station, car: &mut Car, dt: f32) {
     let step = (FLOW * dt).min(room).max(0.0);
     car.fuel.fill(&tank, step, GRADES[station.grade].1);
     station.pumped += step;
+    station.untold += step;
+    station.untold_grade = station.grade;
     if room - step < 1e-3 {
         station.pumping = false;
     }
@@ -688,6 +695,22 @@ fn fill(
     if let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) {
         pump_fuel(&mut station, &mut car, time.delta_secs());
     }
+}
+
+/// What was pumped, told the server once the pump stops or the grade changes (it fills its
+/// car alike: `ToServer::Fill`).
+fn tell_server(mut station: ResMut<Station>, connection: Option<ResMut<crate::net::Connection>>) {
+    let done = !station.pumping || station.grade != station.untold_grade;
+    if station.untold <= 0.0 || !done {
+        return;
+    }
+    if let Some(mut connection) = connection {
+        connection.say(&crate::net::protocol::ToServer::Fill {
+            grade: station.untold_grade as u8,
+            litres: station.untold,
+        });
+    }
+    station.untold = 0.0;
 }
 
 /// The materials that show the grade: per grade, the nozzle's grip, and its button unlit

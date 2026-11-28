@@ -1,11 +1,11 @@
 //! What players and the server say to each other.
 //!
-//! A client says hello (protocol version, the map's fingerprint, the player's name), then
-//! sends its car's looks whenever they change (reliably) and its state ~30 times a second
-//! (unreliably: a lost one is soon replaced). For the server to drive the same car, it
-//! also sends what the car is built of whenever that changes, the driver's input in every
-//! simulation step (unreliably, each with the few before it) and now and then the car's
-//! whole state after a step. The server welcomes it (or refuses it) and
+//! A client says hello (protocol version, the map's fingerprint, the player's name and
+//! password), then sends the driver's input in every simulation step (unreliably, each with
+//! the few before it): the server drives every player's car from those and sends each
+//! player its own car's state (`Yours`), which their game takes up where it predicted it
+//! differently. What's asked of shops (works, buying, filling up) are requests the server
+//! checks. The server welcomes it (or refuses it) and
 //! tells it where the shops and events are (its own lists, separate from the map), then
 //! tells everyone who joins and leaves, and sends each player the states of the cars near
 //! them, the nearer the more often, with their looks before the first state and after
@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 84;
+pub const PROTOCOL: u32 = 85;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -78,7 +78,6 @@ pub enum ToServer {
         name: String,
         password: String,
     },
-    State(CarState),
     /// A chat message for everyone.
     Chat(String),
     /// About the events: into a lobby, out, the hunted's settings and choices.
@@ -86,47 +85,28 @@ pub enum ToServer {
     /// Request `id`: works done to our car at the shop it's at (see `fitting`), all or
     /// none; answered with the car (`YourCar`), what we own and why it wasn't done, if it
     /// wasn't (`Owned`), then `Done`.
-    Work {
-        id: u32,
-        works: Vec<Work>,
-    },
+    Work { id: u32, works: Vec<Work> },
     /// A car from the car dealer we're at: the catalogue's trim `trim`; the car we drove
     /// goes into the garage, or is traded in (gone, with what's in its trunk).
-    Buy {
-        trim: u16,
-        trade_in: bool,
-    },
+    Buy { trim: u16, trade_in: bool },
     /// The maps of the engine whose hardware has `fingerprint` (`maps::fingerprint`), if
     /// the server has them (a factory engine's).
-    Maps {
-        fingerprint: u64,
-    },
+    Maps { fingerprint: u64 },
     /// The driver's input in the simulation steps up to `last`, the latest last (the
     /// last few each time, so a lost message loses nothing).
-    Inputs {
-        last: u32,
-        inputs: Vec<DriverInput>,
-    },
-    /// Our car's whole state (`snapshot`) after simulation step `step`, now and then (for
-    /// the server's log of how well it follows).
-    Check {
-        step: u32,
-        state: Vec<u8>,
-    },
-    /// Our car was put somewhere (or changed) outside the simulation after step `step`:
-    /// its whole state then.
-    Place {
-        step: u32,
-        state: Vec<u8>,
-    },
+    Inputs { last: u32, inputs: Vec<DriverInput> },
+    /// `litres` of gas station grade `grade` (`gas::GRADES`) pumped into our car (taken
+    /// only where it's stopped at a gas station).
+    Fill { grade: u8, litres: f32 },
+    /// Our car put somewhere: its whole state (`snapshot`). Only for screenshots: taken
+    /// only by a server that trusts placements (`shadow::trusts_placements`).
+    Put { state: Vec<u8> },
     /// Something done with what we own: a part loaded or unloaded, shipped, another car
     /// driven (see `owned`).
     Stash(Stash),
     /// The special rescue: our car (one that can't drive) carried to the shop `to` (its
     /// place in the list: a gas station or a parts shop).
-    Rescue {
-        to: u16,
-    },
+    Rescue { to: u16 },
     /// Something asked of the shop that trades we're at (see `trade`): answered with what
     /// it has (`Stock`) and what we own (`Owned`).
     Trade(Trade),
@@ -247,7 +227,7 @@ pub enum ToClient {
 
 /// A player's car's whole state as the server drives it: after their step `step`, which
 /// ended at `time` on the server's clock (the clock every car's state is stamped on: the
-/// player's game shows the other cars as of each of its steps by it), with the latest of their placements the server had taken up then and how many times it had
+/// player's game shows the other cars as of each of its steps by it), with how many times it had started or
 /// moved the car itself; and, while the server has the car (the rescue helicopter carrying
 /// it), what to tell the player about that: their game then doesn't drive it, it shows it
 /// as the server sends it to everyone (`Cars`), until it's given back as a move.
@@ -255,7 +235,6 @@ pub enum ToClient {
 pub struct Yours {
     pub step: u32,
     pub time: f64,
-    pub placed: Option<u32>,
     pub moved: u32,
     pub notice: Option<String>,
     pub state: Vec<u8>,
@@ -264,7 +243,7 @@ pub struct Yours {
 impl ToServer {
     /// Whether it must arrive (else a newer one will do).
     pub fn reliable(&self) -> bool {
-        !matches!(self, ToServer::State(_) | ToServer::Inputs { .. })
+        !matches!(self, ToServer::Inputs { .. })
     }
 }
 
@@ -366,10 +345,6 @@ impl Wire for ToServer {
                 name.put(out);
                 password.put(out);
             }
-            ToServer::State(state) => {
-                2u8.put(out);
-                state.put(out);
-            }
             ToServer::Chat(text) => {
                 3u8.put(out);
                 text.put(out);
@@ -388,14 +363,13 @@ impl Wire for ToServer {
                 last.put(out);
                 inputs.put(out);
             }
-            ToServer::Check { step, state } => {
+            ToServer::Fill { grade, litres } => {
                 7u8.put(out);
-                step.put(out);
-                state.put(out);
+                grade.put(out);
+                litres.put(out);
             }
-            ToServer::Place { step, state } => {
+            ToServer::Put { state } => {
                 8u8.put(out);
-                step.put(out);
                 state.put(out);
             }
             ToServer::Buy { trim, trade_in } => {
@@ -431,7 +405,6 @@ impl Wire for ToServer {
                 name: r.get()?,
                 password: r.get()?,
             },
-            2 => ToServer::State(r.get()?),
             3 => ToServer::Chat(r.get()?),
             4 => ToServer::Event(r.get()?),
             13 => ToServer::Work {
@@ -442,14 +415,11 @@ impl Wire for ToServer {
                 last: r.get()?,
                 inputs: r.get()?,
             },
-            7 => ToServer::Check {
-                step: r.get()?,
-                state: r.get()?,
+            7 => ToServer::Fill {
+                grade: r.get()?,
+                litres: r.get()?,
             },
-            8 => ToServer::Place {
-                step: r.get()?,
-                state: r.get()?,
-            },
+            8 => ToServer::Put { state: r.get()? },
             9 => ToServer::Buy {
                 trim: r.get()?,
                 trade_in: r.get()?,
@@ -553,7 +523,6 @@ impl Wire for ToClient {
                 17u8.put(out);
                 yours.step.put(out);
                 yours.time.put(out);
-                yours.placed.put(out);
                 yours.moved.put(out);
                 yours.notice.put(out);
                 yours.state.put(out);
@@ -644,7 +613,6 @@ impl Wire for ToClient {
             17 => ToClient::Yours(Yours {
                 step: r.get()?,
                 time: r.get()?,
-                placed: r.get()?,
                 moved: r.get()?,
                 notice: r.get()?,
                 state: r.get()?,
@@ -1039,9 +1007,10 @@ mod tests {
             scripted: false,
             heli: None,
         };
-        let bytes = encode(&ToServer::State(state));
-        assert!(bytes.len() < 130, "{} bytes", bytes.len());
-        assert_eq!(decode::<ToServer>(&bytes), Some(ToServer::State(state)));
+        let message = ToClient::Cars(vec![(7, state)]);
+        let bytes = encode(&message);
+        assert!(bytes.len() < 140, "{} bytes", bytes.len());
+        assert_eq!(decode::<ToClient>(&bytes), Some(message));
         // With a helicopter coming for it.
         let heli = HeliPose {
             time: 12.4,
@@ -1055,9 +1024,10 @@ mod tests {
             heli: Some(heli),
             ..state
         };
-        let bytes = encode(&ToServer::State(state));
-        assert!(bytes.len() < 180, "{} bytes", bytes.len());
-        assert_eq!(decode::<ToServer>(&bytes), Some(ToServer::State(state)));
+        let message = ToClient::Cars(vec![(7, state)]);
+        let bytes = encode(&message);
+        assert!(bytes.len() < 190, "{} bytes", bytes.len());
+        assert_eq!(decode::<ToClient>(&bytes), Some(message));
         for message in [ToClient::Heli(heli), ToClient::PoliceHeli(heli)] {
             assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
         }
