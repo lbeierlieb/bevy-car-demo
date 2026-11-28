@@ -36,6 +36,7 @@ pub mod hud;
 pub mod icon;
 pub mod input;
 pub mod items;
+pub mod livery;
 pub mod looks;
 pub mod map;
 pub mod mechanicals;
@@ -165,6 +166,7 @@ impl Plugin for CorePlugin {
                 graphics::GraphicsPlugin,
                 night::NightPlugin,
                 spray::SprayPlugin,
+                livery::LiveryPlugin,
             ),
         ))
         .add_systems(Startup, setup);

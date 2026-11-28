@@ -129,7 +129,12 @@ pub fn show_cars(
     for (entity, car, looks, motion) in &mut cars {
         match (looks, motion) {
             (Some(mut looks), Some(mut motion)) => {
-                looks.set_if_neq(Looks::of(&car.setup));
+                // Whether it's a police car isn't in its setup: kept as it was.
+                let new = Looks {
+                    police: looks.police,
+                    ..Looks::of(&car.setup)
+                };
+                looks.set_if_neq(new);
                 *motion = Motion::of(car);
             }
             _ => {
