@@ -52,6 +52,12 @@ repo, so everything worth knowing between sessions belongs here.
 ## Where the rest of the notes are
 
 Topic notes live next to the code and load when working there; update them there.
+They hold what one needs to change code there safely (rules, invariants, gotchas, where
+things live, key constants). Reference-only bulk sits beside them in
+`src/<topic>/NOTES-reference.md` (test lists, measured numbers and specs, tools, the
+details behind a summary), loaded on demand: each topic note's head says what's in it
+and when to read it. Put new material of that kind there, not in the topic note.
+Screenshot recipes go in the `screenshots` skill's `recipes.md`.
 
 - `src/menu/CLAUDE.md`: Menus
 - `src/garage/CLAUDE.md`: Shops (with "Without a car")
