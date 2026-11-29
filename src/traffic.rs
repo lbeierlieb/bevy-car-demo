@@ -907,7 +907,9 @@ fn step(
     (terrain, network, lanes): (Res<Terrain>, Res<Network>, Res<Lanes>),
     mut traffic: Query<(&mut TrafficCar, Option<&Realm>)>,
     visitors: Query<(&Visitor, Option<&Realm>)>,
+    load: Option<ResMut<crate::net::server::Load>>,
 ) {
+    let started = std::time::Instant::now();
     let dt = time.delta_secs();
     let vehicles: Vec<Vehicle> = (traffic.iter())
         .map(|(car, realm)| Vehicle::of(&car.body, &car.hull, realm))
@@ -970,6 +972,13 @@ fn step(
                 police::knock(&mut car, &mut other, contact, dt);
             }
         }
+    }
+    if let Some(mut load) = load {
+        let (spent, cars) = (started.elapsed(), traffic.iter().count() as u32);
+        load.add(|costs| {
+            costs.traffic += spent;
+            costs.traffic_steps += cars;
+        });
     }
 }
 

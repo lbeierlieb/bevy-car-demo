@@ -2931,6 +2931,198 @@ mod tests {
         assert!(touches.len() <= 2, "{touches:?}");
     }
 
+    /// The `RING` test route through Baunach with a full grid of `spots` (pole where
+    /// the route's is, the rest in single file behind it every 7.5 m: the road is 5 m
+    /// wide there): each on the road, facing along it, apart from the others.
+    fn ring_with_grid(terrain: &Terrain, spots: usize) -> crate::events::Event {
+        use crate::events::race::{Course, GridSpot, order_grid};
+        let mut events = crate::events::parse(crate::events::tests::RING).unwrap();
+        crate::events::resolve(&mut events, terrain).unwrap();
+        let mut event = events.remove(0);
+        let route = &mut event.routes[0];
+        let course = Course::new(route, 1);
+        let length = course.length();
+        let (pole, ..) = course.nearest(route.grid[0].at, 0.0, length).unwrap();
+        route.grid = (0..spots)
+            .map(|i| {
+                let (at, forward, _) = course.point((pole - 7.5 * i as f32).rem_euclid(length));
+                GridSpot {
+                    at,
+                    heading: GridSpot::heading_of(forward),
+                }
+            })
+            .collect();
+        order_grid(&mut route.grid, route.checkpoints[0]);
+        for (i, spot) in route.grid.iter().enumerate() {
+            let (on, along, width) = terrain.paved_road_near(spot.at).unwrap();
+            assert!(
+                on.distance(spot.at) < width / 2.0 - 1.0,
+                "{spot:?} in {width} m"
+            );
+            assert!(
+                along.dot(spot.forward()).abs() > 0.99,
+                "{spot:?} along {along}"
+            );
+            for other in &route.grid[..i] {
+                assert!(other.at.distance(spot.at) > 3.5, "{spot:?} by {other:?}");
+            }
+        }
+        event
+    }
+
+    /// What a server step costs with full grids racing: `lobbies` races on the `RING`
+    /// test route (the map's houses and trees there, cars colliding, traffic as asked),
+    /// each with one player (parked by the marker) and `ai` AI drivers in a mix of the
+    /// catalogue's trims, measured over `seconds` from the green light: µs a step for the
+    /// cars' steps, their collisions, the AI drivers' thinking and the traffic, and for the
+    /// whole server frame (sending, the rounds, the traffic coming and going too).
+    fn grid_cost(lobbies: usize, ai: usize, traffic: bool, seconds: f64) -> String {
+        use crate::events::race::{AiDriver, COUNTDOWN, Settings};
+        use crate::events::round::{Action, Game};
+        use crate::events::{Events, Placed, lobby::LobbyPlugin};
+        let mut terrain = Terrain::baked();
+        terrain.obstacles = crate::obstacles::build(&terrain);
+        let ring = ring_with_grid(&terrain, 16);
+        let marker = ring.at;
+        let events: Vec<_> = (0..lobbies)
+            .map(|i| crate::events::Event {
+                name: format!("Ring {i}"),
+                ..ring.clone()
+            })
+            .collect();
+        let listener = LoopbackListener::default();
+        let mut server = app_on(terrain);
+        let mut with = Server::new(listener.clone()).with_spawn(Spawn {
+            at: marker,
+            heading: None,
+        });
+        with.trust_placements = true;
+        with.set_events(events.clone());
+        server.add_plugins(ServerPlugin).insert_resource(with);
+        if traffic {
+            server.add_plugins(crate::traffic::TrafficPlugin);
+        }
+        let mut players: Vec<App> = (0..lobbies)
+            .map(|i| {
+                let mut app = player_on(&listener, &format!("P{i}"), marker, Terrain::baked());
+                app.add_plugins(LobbyPlugin)
+                    .init_resource::<crate::car::Held>()
+                    .init_resource::<ButtonInput<KeyCode>>()
+                    .insert_resource(Events {
+                        list: (events.iter())
+                            .map(|event| Placed {
+                                event: event.clone(),
+                                marker,
+                            })
+                            .collect(),
+                    });
+                app
+            })
+            .collect();
+        let trims = crate::catalogue::builtin().trims.len();
+        let settings = Settings {
+            laps: 3,
+            traffic,
+            collisions: true,
+            ai: (0..ai)
+                .map(|i| AiDriver {
+                    trim: (i % trims) as u16,
+                })
+                .collect(),
+            ai_skill: 1,
+            ..Settings::default()
+        };
+        let mut all: Vec<&mut App> = std::iter::once(&mut server)
+            .chain(players.iter_mut())
+            .collect();
+        run(&mut all, 20);
+        for (i, player) in all[1..].iter_mut().enumerate() {
+            act(player, Action::Enter(i as u16));
+        }
+        run(&mut all, 5);
+        for player in &mut all[1..] {
+            act(player, Action::Game(Game::Race(settings.clone())));
+        }
+        run(&mut all, 5);
+        let mut waited = 0;
+        while all[1..].iter().any(|p| round(p).unwrap().preparing) {
+            run(&mut all, 10);
+            waited += 10;
+            assert!(waited < 3000, "the cars weren't prepared");
+        }
+        for player in &mut all[1..] {
+            assert_eq!(race_settings(player).ai.len(), ai);
+            act(player, Action::Start);
+        }
+        run(&mut all, 10);
+        for player in &mut all[1..] {
+            assert!(round(player).unwrap().running());
+            // Parked by the marker, off the course.
+            teleport(player, |car| {
+                *car = Car::spawn_at(
+                    0,
+                    car.setup.clone(),
+                    &Terrain::baked(),
+                    marker.x,
+                    marker.y,
+                    0.0,
+                )
+            });
+        }
+        assert_eq!(bots(all[0]).len(), lobbies * ai);
+        run(&mut all, (COUNTDOWN / FRAME) as usize);
+        all[0].world_mut().resource_mut::<server::Load>().all = Default::default();
+        let mut frame = Duration::ZERO;
+        for _ in 0..(seconds / FRAME) as usize {
+            let started = std::time::Instant::now();
+            all[0].update();
+            frame += started.elapsed();
+            for player in &mut all[1..] {
+                player.update();
+            }
+        }
+        let load = all[0].world().resource::<server::Load>().all.clone();
+        let steps = f64::from(load.steps.max(1));
+        let whole = frame.as_secs_f64() * 1e6 / steps;
+        format!(
+            "{lobbies} × (1 player + {}) {:<11} | {:5.0} ({:4.1} cars) | {:4.0} | {:4.0} | {:4.0} \
+             ({:3.0} cars) | {:5.0} | {whole:5.0} ({:2.0} %)",
+            ai,
+            if traffic { "traffic" } else { "no traffic" },
+            load.per_step(load.cars),
+            f64::from(load.car_steps) / steps,
+            load.per_step(load.collisions),
+            load.per_step(load.think),
+            load.per_step(load.traffic),
+            f64::from(load.traffic_steps) / steps,
+            load.total(),
+            whole * 1e-6 * crate::sim::CHASSIS_HZ * 100.0,
+        )
+    }
+
+    /// What a server step costs with full grids racing (printed; `GRID_SECONDS` each, 60
+    /// by default): one player and 15 AI drivers on a race, without and with traffic, and
+    /// the server's default limit of AI drivers (24) over two races.
+    #[test]
+    #[ignore]
+    fn a_full_grid_costs() {
+        let seconds = (std::env::var("GRID_SECONDS").ok())
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(60.0);
+        let lines = [
+            grid_cost(1, 15, false, seconds),
+            grid_cost(1, 15, true, seconds),
+            grid_cost(2, 12, true, seconds),
+        ];
+        println!(
+            "µs a server step:\nraces                              | car steps        | \
+             collisions | think | traffic      | sum   | whole frame (of the thread)"
+        );
+        for line in lines {
+            println!("{line}");
+        }
+    }
+
     /// AI drivers in race lobbies: no more than the grid has spots for besides the players,
     /// nor than the server takes in all lobbies (`--ai-cars`); a player joining a full
     /// lobby takes the last one's spot; only players count as host; a race of AI drivers

@@ -20,6 +20,7 @@
 //! they're never timed out, saved, told anything or listed, and never host.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 
@@ -72,6 +73,8 @@ pub const MAP_NEAR: f32 = 200.0;
 /// The most AI drivers racing at once by default, in all rounds (`--ai-cars`): about half
 /// the server's thread (a car's step is ~2 % of a core at 120 steps a second).
 pub const AI_CARS: usize = 24;
+/// How often the server's steps' cost is logged (s).
+const LOAD_REPORT: f64 = 10.0;
 
 /// Which other players a player sees on their map (their own car is always there).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +102,7 @@ impl Plugin for ServerPlugin {
             .init_resource::<BakedMaps>()
             .init_resource::<Tick>()
             .init_resource::<Contacts>()
+            .init_resource::<Load>()
             .insert_resource(Time::<Fixed>::from_hz(crate::sim::CHASSIS_HZ))
             .add_systems(
                 Update,
@@ -1247,6 +1251,7 @@ fn think(
     traffic: Query<(&TrafficCar, Option<&Realm>)>,
     mut cars: Local<Vec<(Realm, Option<PlayerId>, Other)>>,
     mut near: Local<Vec<Other>>,
+    mut load: ResMut<Load>,
 ) {
     // The worlds AI drivers are in (few: one per race with them), and every car there.
     let mut realms: Vec<Realm> = Vec::new();
@@ -1258,6 +1263,7 @@ fn think(
     if realms.is_empty() {
         return;
     }
+    let (started, mut bots) = (Instant::now(), 0);
     cars.clear();
     for (peer, realm) in &peers {
         let realm = Realm::of(realm);
@@ -1305,7 +1311,76 @@ fn think(
             };
             let input = bot.drive(car, &sense);
             peer.shadow.drive_now(tick.0.wrapping_add(1), input);
+            bots += 1;
         }
+    }
+    let think = started.elapsed();
+    load.add(|costs| {
+        costs.think += think;
+        costs.bots += bots;
+    });
+}
+
+/// What the server's steps cost: since the last log (`since`, s; logged every
+/// `LOAD_REPORT` seconds), and since it started (for tests: `all`).
+#[derive(Resource, Default, Debug, Clone)]
+pub struct Load {
+    since: f64,
+    last: Costs,
+    pub all: Costs,
+}
+
+impl Load {
+    pub(crate) fn add(&mut self, add: impl Fn(&mut Costs)) {
+        add(&mut self.last);
+        add(&mut self.all);
+    }
+}
+
+/// What server steps cost: how many, the time spent stepping the players' and AI drivers'
+/// cars (and how many car steps), letting them collide with each other and the traffic,
+/// the AI drivers thinking (and how many thinks), and the traffic driving (and how many
+/// traffic car steps).
+#[derive(Default, Debug, Clone)]
+pub struct Costs {
+    pub steps: u32,
+    pub cars: Duration,
+    pub car_steps: u32,
+    pub collisions: Duration,
+    pub think: Duration,
+    pub bots: u32,
+    pub traffic: Duration,
+    pub traffic_steps: u32,
+}
+
+impl Costs {
+    /// Microseconds a step for `part` (over `self.steps`).
+    pub fn per_step(&self, part: Duration) -> f64 {
+        part.as_secs_f64() * 1e6 / f64::from(self.steps.max(1))
+    }
+
+    /// The whole of it a step (µs).
+    pub fn total(&self) -> f64 {
+        self.per_step(self.cars + self.collisions + self.think + self.traffic)
+    }
+
+    fn report(&self) -> String {
+        let steps = f64::from(self.steps.max(1));
+        format!(
+            "{} server steps, {:.0} µs each ({:.0} % of the thread at {} a second): cars {:.0} \
+             ({:.1} at once), collisions {:.0}, AI drivers {:.0} ({:.1}), traffic {:.0} ({:.1})",
+            self.steps,
+            self.total(),
+            self.total() * 1e-6 * crate::sim::CHASSIS_HZ * 100.0,
+            crate::sim::CHASSIS_HZ,
+            self.per_step(self.cars),
+            f64::from(self.car_steps) / steps,
+            self.per_step(self.collisions),
+            self.per_step(self.think),
+            f64::from(self.bots) / steps,
+            self.per_step(self.traffic),
+            f64::from(self.traffic_steps) / steps,
+        )
     }
 }
 
@@ -1320,7 +1395,7 @@ pub struct Contacts(pub Vec<(PlayerId, PlayerId)>);
 /// itself (`traffic::step`) against where the players' cars are (`Visitor`).
 fn step_shadows(
     mut tick: ResMut<Tick>,
-    mut contacts: ResMut<Contacts>,
+    (mut contacts, mut load): (ResMut<Contacts>, ResMut<Load>),
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     (terrain, rounds): (Res<Terrain>, Res<Rounds>),
     mut peers: Query<(&mut Peer, Option<&Realm>, Option<&mut Visitor>)>,
@@ -1330,9 +1405,14 @@ fn step_shadows(
     // When this step ends, on the clock the cars' states are stamped on (the traffic's
     // step comes after the players' cars', within the same step).
     let end = super::stamp(&time, &fixed);
+    let (started, mut car_steps) = (Instant::now(), 0);
     for (mut peer, ..) in &mut peers {
+        if peer.shadow.car().is_some() {
+            car_steps += 1;
+        }
         peer.shadow.step(tick.0, end, &terrain);
     }
+    let stepped = Instant::now();
     let solid = |peer: &Peer| peer.state.is_some() && !peer.ghost;
     let mut pairs = peers.iter_combinations_mut();
     while let Some([(mut a, ra, _), (mut b, rb, _)]) = pairs.fetch_next() {
@@ -1348,6 +1428,7 @@ fn step_shadows(
             contacts.0.push((ida, idb));
         }
     }
+    let mut finishing = Duration::ZERO;
     for (mut peer, realm, visitor) in &mut peers {
         let solid = solid(&peer);
         if let Some(car) = peer.shadow.car_mut().filter(|_| solid) {
@@ -1374,10 +1455,28 @@ fn step_shadows(
                 }
             }
         }
+        let finish = Instant::now();
         peer.shadow.finish_step(&terrain);
+        finishing += finish.elapsed();
         if let (Some(mut visitor), Some(car)) = (visitor, peer.shadow.car()) {
             visitor.body = car.body.clone();
         }
+    }
+    let collisions = stepped.elapsed().saturating_sub(finishing);
+    let cars = stepped - started + finishing;
+    load.add(|costs| {
+        costs.steps += 1;
+        costs.car_steps += car_steps;
+        costs.cars += cars;
+        costs.collisions += collisions;
+    });
+    let now = now(&time);
+    if now - load.since >= LOAD_REPORT {
+        if load.last.car_steps > 0 {
+            info!("{}", load.last.report());
+        }
+        load.since = now;
+        load.last = Costs::default();
     }
 }
 
