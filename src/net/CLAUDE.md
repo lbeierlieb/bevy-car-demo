@@ -102,26 +102,28 @@ sends models, parameters, purchases).
   out, saved, told or listed, never host; left out of the server-full count and taken
   names), its car a `Shadow::direct()` (offset 0, no `Yours`) fed by `server::think`
   before `step_shadows` (`Shadow::drive_now`), which also hands each its `ai::Sense` (the
-  cars of its realm near it: traffic, and racers unless ghosts or not colliding; resets;
-  rescued). Ids from `Server::next_player`, car numbers from `CarNumbers`. `--ai-cars`
+  other racers' cars of its realm near it, unless ghosts or not colliding (a race with AI
+  drivers has no traffic); resets; rescued). Ids from `Server::next_player`, car numbers from `CarNumbers`. `--ai-cars`
   (NixOS `aiCars`, default `server::AI_CARS` 24, 0 none) caps those racing at once.
 - **Load** (2026-11-29): `server::Load` logs every 10 s what the steps cost: cars (and
   how many), collisions, the AI drivers' thinking, traffic (`traffic::step` adds its
   time). `a_full_grid_costs` (ignored, `GRID_SECONDS`, 60 by default) races the RING
   with a 16-spot grid (`ring_with_grid`: single file every 7.5 m, the road is 5 m wide),
-  collisions on, the players parked; µs a step here:
+  collisions on, the players parked; traffic only in a race of players (a race with AI
+  drivers has none, see "AI drivers" in `src/events/CLAUDE.md`); µs a step here (2026-11-29, after
+  that change):
 
   | races | cars | collisions | think | traffic | sum | whole frame |
   |---|---|---|---|---|---|---|
-  | 1 × (1 + 15 AI), no traffic | 2923 (16) | 7 | 50 | 0 | 2980 | 3219 (39 %) |
-  | 1 × (1 + 15 AI), traffic | 3053 (16) | 19 | 63 | 178 (25) | 3313 | 3592 (43 %) |
-  | 2 × (1 + 12 AI), traffic | 4624 (26) | 28 | 76 | 337 (48) | 5065 | 5447 (65 %) |
+  | 1 × (1 + 15 AI), no traffic | 2894 (16) | 5 | 50 | 0 | 2948 | 3190 (38 %) |
+  | 2 × (1 + 12 AI), no traffic | 4703 (26) | 8 | 70 | 0 | 4780 | 5078 (61 %) |
+  | 1 × (2 players), traffic | 277 (2) | 4 | 0 | 123 (20) | 404 | 554 (7 %) |
 
-  A car step is ~180 µs (2.2 % of the thread); a think ~3–4 µs (the brain's, the
-  server's list is nothing); collisions ~1 µs a car; a traffic car ~7 µs. Nothing scales
-  badly yet, so no spatial cuts. The 24 of `--ai-cars` are ~53 % of the thread, ~65 % with
-  their hosts and traffic, leaving room for about 15 more players driving (32 players
-  alone would be ~73 %): kept.
+  A car step is ~180 µs (2.2 % of the thread); a think ~3 µs (the brain's, the server's
+  list is nothing); collisions under 1 µs a car; a traffic car ~6 µs. Nothing scales
+  badly yet, so no spatial cuts. The 24 of `--ai-cars` are ~55 % of the thread, ~61 % with
+  their hosts, leaving room for about 15 more players driving (32 players alone would be
+  ~73 %): kept.
 - Not done: checking a client's inputs (rates; ranges are clamped by the encoding).
 
 ## Multiplayer (agreed with the user, 2026-11-19)

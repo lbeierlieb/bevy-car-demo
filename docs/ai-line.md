@@ -1,8 +1,19 @@
 # Plan: AI drivers or traffic, and a racing line for the AI
 
-Status: plan, nothing built yet (2026-11-29). Once built, what's worth knowing moves into
+Status: milestone 1 built (2026-11-29; notes in `src/events/CLAUDE.md`, "AI drivers": "AI drivers or
+traffic"), milestones 2–4 to do. Once built, what's worth knowing moves into
 `src/events/CLAUDE.md` ("AI drivers" under "Races and time trials") and this file is
 deleted.
+
+For milestone 2: the bots now meet only other racers (`server::think` gathers no
+traffic), so the lap tests (`an_ai_driver_laps_the_ring`, the ignored
+`every_car_laps_the_ring`, `ai_drivers_race_from_the_grid_to_the_results`) and the pass
+and recovery tests are what a line change has to keep passing; nothing traffic-shaped is
+left in the brain to break. Kept as generic (they serve human racers too): following,
+passing, the verge past a crawling car, backing off from a car standing in the way and
+waiting `MAKE_WAY`, the 20 s no-progress rule, recovery, and the "oncoming" handling (a
+car coming the other way within `MEET_TIME`, e.g. a racer turned round after a spin).
+`a_full_grid_costs` now measures traffic in a race of two players, not with AI drivers.
 
 ## Why
 
