@@ -1105,6 +1105,19 @@ const BLOCKED_TIME: f32 = 1.5;
 const BLOCKED_WAIT: f32 = 4.0;
 const BLOCKED_ASIDE: f32 = 1.0;
 const BACK_OFF: f32 = 1.5;
+/// Too near a standing car to swing out round it (by more than `SHORT_LEAST`, m), it backs
+/// off straight as far as it takes and this much farther (m), keeping `BEHIND_GAP` (m)
+/// from a car behind it.
+const SHORT_LEAST: f32 = 0.3;
+const SHORT_MORE: f32 = 0.5;
+const BEHIND_GAP: f32 = 1.5;
+/// A car in its way that's stood this long (s) is standing (not pulling away, as on the
+/// grid).
+const STOOD: f32 = 1.0;
+/// Swinging out round a standing car: arcs this many times as wide as the lock turns, at
+/// most this fast (m/s).
+const SWING: f32 = 1.5;
+const SWING_SPEED: f32 = 3.0;
 /// Backed off from a car that waited for it, it stands this long (s), making way.
 const MAKE_WAY: f32 = 4.0;
 /// Driven on this long (s) without getting stuck, its tries are forgotten.
@@ -1136,6 +1149,9 @@ enum Recovery {
         wait: f32,
         /// Turning round on the road (`TURN_EDGE`): done once its tail nears the edge.
         turning: bool,
+        /// Backing off as far as here along the path (m), if it's a distance it backs off
+        /// (or up to a car behind it).
+        back_to: Option<f32>,
     },
     /// Standing this long more (s), making way.
     Wait(f32),
@@ -1204,6 +1220,19 @@ pub struct Brain {
     throttle: f32,
     /// The others as it sees them (kept for the memory).
     seen: Vec<Seen>,
+    /// The radius its car turns at full lock (m, the rear axle's).
+    radius: f32,
+    /// How much nearer than it takes to swing out round it a standing car in its way is
+    /// (m; 0: none).
+    short: f32,
+    /// How far past the room it may go onto the verge now (m), past a car standing ahead.
+    verge: f32,
+    /// The gap to the car behind it in line with it (m; infinite: none).
+    behind: f32,
+    /// How long a car in its way has stood (s).
+    stood: f32,
+    /// Its car's heading along and left of the path's way (a unit vector).
+    facing: Vec2,
 }
 
 impl Brain {
@@ -1239,6 +1268,12 @@ impl Brain {
             was_taken: false,
             throttle: 0.0,
             seen: Vec::new(),
+            radius: (setup.rear_z - setup.front_z) / setup.max_steer.tan(),
+            short: 0.0,
+            verge: 0.0,
+            behind: f32::INFINITY,
+            stood: 0.0,
+            facing: Vec2::X,
         }
     }
 
@@ -1341,10 +1376,20 @@ impl Brain {
         let wanted_speed = self.profile.at(path, s + SPEED_AHEAD * speed.max(0.0));
         let me = Other::of(&car.body, &car.setup.hull);
         let room = self.room(path, s, car);
-        let follow = if going && self.recovery.is_none() {
+        if going {
             self.see(path, s, &me, sense.others);
+        } else {
+            self.seen.clear();
+        }
+        self.behind = self.behind(off_left, &me);
+        let follow = if going && self.recovery.is_none() {
             self.plan(room, off_left, speed, wanted_speed, &me)
         } else {
+            // (A car standing in its way still stands while it backs off.)
+            self.short = 0.0;
+            if !going {
+                self.stood = 0.0;
+            }
             f32::INFINITY
         };
         if !going {
@@ -1360,8 +1405,8 @@ impl Brain {
         let change = SIDEWAYS_ACCEL * dt;
         self.offset_rate += (rate - self.offset_rate).clamp(-change, change);
         self.offset += self.offset_rate * dt;
-        // (Never outside the room, as it narrows.)
-        let within = room.clamp_now(self.offset);
+        // (Never outside the room, as it narrows; nor the verge it may use.)
+        let within = room.wide(self.verge).clamp_now(self.offset);
         if within != self.offset {
             (self.offset, self.offset_rate) = (within, 0.0);
         }
@@ -1387,7 +1432,7 @@ impl Brain {
             let (point, _, side) = path.frame(s + look);
             // (Never at a point off the road there, nor too near what stands by it: the
             // road turns, the offset follows the room only so fast.)
-            let (least, most) = road_at(path, s + look, car.setup.hull.half.x);
+            let (least, most) = road_at(path, s + look, car.setup.hull.half.x, self.verge);
             let target = point + side * offset.clamp(least, most);
             let to = target - rear;
             let (x, y) = (to.dot(forward), to.dot(left));
@@ -1496,7 +1541,24 @@ impl Brain {
             // that waits for it to make way), it backs off straight.
             let by = (self.wanted - off_left).abs() > BLOCKED_ASIDE;
             self.blocked = count(self.blocked, speed.abs() < STUCK_SPEED && follow < 1.0);
-            if (by && self.blocked >= BLOCKED_TIME) || self.blocked >= BLOCKED_WAIT {
+            // Too near a car standing in its way to swing out round it: straight back as far
+            // as it takes.
+            let short = (self.short + SHORT_MORE).min(self.behind - BEHIND_GAP);
+            if self.short > SHORT_LEAST && short > SHORT_LEAST && speed.abs() < STUCK_SPEED {
+                self.blocked = 0.0;
+                self.recovery = Some(Recovery::Reverse {
+                    t: 0.0,
+                    waited: 0.0,
+                    length: REVERSE_MOST,
+                    lock: 0.0,
+                    wait: 0.0,
+                    turning: false,
+                    back_to: Some(s - short),
+                });
+            }
+            if self.recovery.is_none()
+                && ((by && self.blocked >= BLOCKED_TIME) || self.blocked >= BLOCKED_WAIT)
+            {
                 self.blocked = 0.0;
                 let mut back = self.backing_out(steer);
                 if let Recovery::Reverse {
@@ -1534,6 +1596,7 @@ impl Brain {
                     lock,
                     wait: 0.0,
                     turning: true,
+                    back_to: None,
                 });
             }
             self.since_stuck += dt;
@@ -1578,6 +1641,7 @@ impl Brain {
                 lock,
                 wait,
                 turning,
+                back_to,
             }) => {
                 input.steer = Some(lock);
                 input.throttle = 0.0;
@@ -1589,6 +1653,13 @@ impl Brain {
                 let stopping = speed.min(0.0).powi(2) / (2.0 * self.grip.braking);
                 let edge = TURN_EDGE + stopping;
                 if turning && t > 0.0 && (tail > edge_left - edge || tail < edge_right + edge) {
+                    t = length;
+                }
+                // (Backed off as far as it meant to, or up to a car behind it.)
+                if back_to.is_some_and(|to| path.ahead(to, s) <= 0.0)
+                    || (t > 0.0
+                        && self.behind < BEHIND_GAP + speed.powi(2) / (2.0 * self.grip.braking))
+                {
                     t = length;
                 }
                 if t < length && waited < REVERSE_GIVE_UP {
@@ -1615,6 +1686,7 @@ impl Brain {
                         lock,
                         wait,
                         turning,
+                        back_to,
                     });
                 } else {
                     // Done: stopped, then on (forwards again), or first making way.
@@ -1661,6 +1733,7 @@ impl Brain {
             lock,
             wait: 0.0,
             turning: false,
+            back_to: None,
         }
     }
 
@@ -1717,7 +1790,8 @@ impl Brain {
     /// The others near the car (`me`, `s` m along the path) as seen from the path.
     fn see(&mut self, path: &Path, s: f32, me: &Other, others: &[Other]) {
         self.seen.clear();
-        let (_, way, _) = path.frame(s);
+        let (_, way, side) = path.frame(s);
+        self.facing = Vec2::new(me.forward.dot(way), me.forward.dot(side));
         for other in others {
             let guess = s + (other.at - me.at).dot(way);
             let (along, distance) = path.nearest(other.at, guess - SEE_WINDOW, guess + SEE_WINDOW);
@@ -1739,27 +1813,39 @@ impl Brain {
         }
     }
 
+    /// The gap to the nearest car behind it in line with it (`my_left` of the path; m,
+    /// infinite: none).
+    fn behind(&self, my_left: f32, me: &Other) -> f32 {
+        (self.seen.iter())
+            .filter(|seen| {
+                seen.ahead < 0.0
+                    && (seen.left - my_left).abs() < me.half_width + seen.across + CLEARANCE_SLOW
+            })
+            .map(|seen| (-seen.ahead - me.half_length - seen.along).max(0.0))
+            .fold(f32::INFINITY, f32::min)
+    }
+
     /// Picks the offset to drive at (`wanted`) among those in `room`: as fast as the cars
     /// ahead let it go (`wanting` m/s, now `speed`, `my_left` of the path), near the path
     /// and where it's going, with room beside the cars alongside and not through them.
     /// Gives the speed the car in its way (at its offset now, or on the way to the
     /// wanted) lets it go.
     fn plan(&mut self, room: Room, my_left: f32, speed: f32, wanting: f32, me: &Other) -> f32 {
+        self.verge = 0.0;
+        self.short = 0.0;
         if self.seen.is_empty() {
+            self.stood = 0.0;
             self.wanted = room.clamp_now(0.0);
             return f32::INFINITY;
         }
-        // Past a car standing (or crawling) in the road it may put a wheel on the verge.
-        let verge = if (self.seen.iter()).any(|seen| seen.ahead > 0.0 && seen.speed.abs() < CRAWL) {
-            VERGE
-        } else {
-            0.0
-        };
-        let wide = Room {
-            right: (room.right - verge).max(room.walls.0),
-            left: (room.left + verge).min(room.walls.1),
-            ..room
-        };
+        // Past a car crawling in the road it may plan to put a wheel on the verge, and past
+        // one standing it may go there.
+        let crawling =
+            |most: f32| (self.seen.iter()).any(|seen| seen.ahead > 0.0 && seen.speed.abs() < most);
+        if crawling(STANDING) {
+            self.verge = VERGE;
+        }
+        let wide = room.wide(if crawling(CRAWL) { VERGE } else { 0.0 });
         // Slowly past a car standing still it squeezes by nearer.
         let slowly = (speed.abs() / CLEARANCE_SPEED).min(1.0);
         let clearance = |seen: &Seen| {
@@ -1822,10 +1908,38 @@ impl Brain {
         // Following the car in its way.
         let (a, b) = (my_left.min(self.offset), my_left.max(self.offset));
         let braking = self.grip.braking * FOLLOW_BRAKING;
+        let mut stands = false;
         for seen in &self.seen {
             let gap = seen.ahead - me.half_length - seen.along;
             let clear = me.half_width + seen.across + clearance(seen);
             if gap <= 0.0 || (seen.left.clamp(a, b) - seen.left).abs() >= clear {
+                continue;
+            }
+            stands |= seen.speed.abs() < STANDING && gap < FOLLOW_RANGE;
+            // A car that's stood in its way a while (not one pulling away) and that it means
+            // to go round: on slowly while there's room to swing out (two arcs, `SWING`
+            // times as wide as the lock turns, from where it is across to clear of it).
+            let going_to = room.wide(self.verge).clamp_now(self.wanted);
+            if seen.speed.abs() < STANDING
+                && self.stood >= STOOD
+                && (going_to - seen.left).abs() >= clear
+            {
+                // (Turning towards it by `φ` already, the first arc turns on to `θ`, the
+                // second back to the path's way: across r(1 + cos φ - 2 cos θ), along
+                // r(2 sin θ - sin φ).)
+                let r = SWING * self.radius;
+                let towards = (going_to - seen.left).signum();
+                let (cos_phi, sin_phi) = (self.facing.x.max(0.0), self.facing.y * towards);
+                let across = (clear - (my_left - seen.left).abs()).max(0.0);
+                let cos = ((1.0 + cos_phi - across / r) / 2.0).clamp(-1.0, 1.0);
+                let need = (r * (2.0 * (1.0 - cos * cos).sqrt() - sin_phi)).max(0.0);
+                if gap > need {
+                    most = most.min(SWING_SPEED);
+                    continue;
+                }
+                // (Too near: no nearer, it backs off.)
+                self.short = self.short.max(need - gap);
+                most = 0.0;
                 continue;
             }
             let (gap, lead) = if seen.speed < -ONCOMING {
@@ -1840,6 +1954,7 @@ impl Brain {
             let stopping = (lead * lead + 2.0 * braking * (gap - FOLLOW_GAP).max(0.0)).sqrt();
             most = most.min(closing.min(stopping).max(0.0));
         }
+        self.stood = if stands { self.stood + STEP } else { 0.0 };
         most
     }
 }
@@ -1847,12 +1962,15 @@ impl Brain {
 /// How far right and left of the path (m) the middle of a car `half` wide (m) can be
 /// `s` m along: within the road, `SIDE_MARGIN` from its edges, as far from the houses,
 /// trees and fences as the line keeps; the line itself always.
-fn road_at(path: &Path, s: f32, half: f32) -> (f32, f32) {
+/// (`verge` m farther past the edges, slowly past a standing car.)
+fn road_at(path: &Path, s: f32, half: f32, verge: f32) -> (f32, f32) {
     let (edge_right, edge_left) = path.edges_at(s);
     let (right, left) = path.clear_between(s, s);
     (
-        (edge_right + half + SIDE_MARGIN).max(right).min(0.0),
-        (edge_left - half - SIDE_MARGIN).min(left).max(0.0),
+        (edge_right + half + SIDE_MARGIN - verge)
+            .max(right)
+            .min(0.0),
+        (edge_left - half - SIDE_MARGIN + verge).min(left).max(0.0),
     )
 }
 
@@ -1869,6 +1987,15 @@ struct Room {
 impl Room {
     fn clamp_now(self, o: f32) -> f32 {
         o.clamp(self.right, self.left.max(self.right))
+    }
+
+    /// The room and `verge` m more either side, up to the houses, trees and fences.
+    fn wide(self, verge: f32) -> Room {
+        Room {
+            right: (self.right - verge).max(self.walls.0).min(self.right),
+            left: (self.left + verge).min(self.walls.1).max(self.left),
+            ..self
+        }
     }
 }
 
@@ -2349,6 +2476,8 @@ mod tests {
         passed_at: f32,
         /// Times R called the helicopter.
         rescues: u32,
+        /// Nobody at the wheel (a player standing in neutral): not driven.
+        parked: bool,
         /// How it went (laps, the road's edge, touches) until it finished, as `race_field`
         /// saw it.
         log: Log,
@@ -2501,6 +2630,7 @@ mod tests {
                 passed: 0,
                 passed_at: 0.0,
                 rescues: 0,
+                parked: false,
                 log: Log::default(),
             }
         }
@@ -2550,6 +2680,10 @@ mod tests {
                 .collect();
             let mut inputs = Vec::new();
             for (i, racer) in field.iter_mut().enumerate() {
+                if racer.parked {
+                    inputs.push(DriverInput::default());
+                    continue;
+                }
                 Brain::prepare(&mut racer.car);
                 let others: Vec<Other> = (all.iter().enumerate())
                     .filter(|&(j, _)| j != i && collide)
@@ -2616,7 +2750,7 @@ mod tests {
                         log.lap_start = raced.time;
                     }
                 }
-                if racer.passed < course.total() {
+                if racer.passed < course.total() && !racer.parked {
                     let racing = (&racer.car, &racer.brain, &racer.rescue);
                     racer.log.watch(terrain, course, racing, raced.time);
                 }
@@ -2972,8 +3106,145 @@ mod tests {
                 }
             }
         }
+        // Round a car standing on pole: on the ring and each of the user's routes, other
+        // cars standing and going round it. (The loops' grids leave no room beside pole
+        // between the fences and houses: there they wait, touching nothing.)
+        let mut courses = vec![("RING".to_string(), course.clone())];
+        for route in user_routes(&terrain) {
+            courses.push((route.name.clone(), Course::new(&route, 1)));
+        }
+        for (name, course) in &courses {
+            let room = !course.looped || name == "RING";
+            for (standing, first, second) in [
+                ("Merrow", ("Vireo", 0.78), ("Bothy", 0.88)),
+                ("Bothy", ("Merrow", 0.96), ("Vireo", 0.96)),
+                ("Vireo", ("Aldine", 0.88), ("Tessel", 0.78)),
+            ] {
+                runs += 1;
+                let cars =
+                    [first, second].map(|(car, skill)| (car.to_string(), factory(car), skill));
+                let round = || {
+                    let (past, raced) = round_a_standing_car(
+                        &terrain,
+                        course,
+                        name,
+                        factory(standing),
+                        &cars,
+                        60.0,
+                    );
+                    if room {
+                        assert!(past.iter().all(|t| t.is_some_and(|t| t < 20.0)), "{past:?}");
+                        assert!(raced.contacts.is_empty(), "{:?}", raced.contacts);
+                    }
+                };
+                if !held(&round) {
+                    failed.push(format!("{name}: round the {standing}"));
+                }
+            }
+        }
         println!("{} of {runs} held; failed: {failed:?}", runs - failed.len());
         assert!(failed.is_empty(), "failed: {failed:?}");
+    }
+
+    /// `cars` (a name, the car, the skill) from `course`'s grid behind `standing` on pole
+    /// (a player in neutral, cars colliding, resets on): how long after the green each
+    /// took to be 10 m past it along the path (none: not within `most` s), and the
+    /// contacts.
+    fn round_a_standing_car(
+        terrain: &Terrain,
+        course: &Course,
+        route: &str,
+        standing: CarSetup,
+        cars: &[(String, CarSetup, f32)],
+        most: f32,
+    ) -> (Vec<Option<f32>>, Raced) {
+        let mut field = vec![Racer::on_grid(terrain, course, standing, 0, 1.0)];
+        field[0].parked = true;
+        for (slot, (_, setup, skill)) in cars.iter().enumerate() {
+            field.push(Racer::on_grid(
+                terrain,
+                course,
+                setup.clone(),
+                slot + 1,
+                *skill,
+            ));
+        }
+        let mut past = vec![None; cars.len()];
+        let green = COUNTDOWN as f32;
+        let raced = race_field(
+            terrain,
+            course,
+            &mut field,
+            (true, true),
+            green + most + 1.0,
+            |time, r| {
+                let standing = r[0].car.body.position.xz();
+                for (racer, past) in r[1..].iter().zip(&mut past) {
+                    let Some(s) = racer.brain.along() else {
+                        continue;
+                    };
+                    let path = &racer.brain.path;
+                    let (at, _) = path.nearest(standing, s - 60.0, s + 60.0);
+                    if past.is_none() && path.ahead(at, s) > 10.0 {
+                        *past = Some(time - green);
+                    }
+                }
+                past.iter().all(Option::is_some) || time > green + most
+            },
+        );
+        let times: Vec<String> = (cars.iter().zip(&past))
+            .map(|((name, ..), t)| match t {
+                Some(t) => format!("{name} {t:.1} s"),
+                None => format!("{name} not in {most} s"),
+            })
+            .collect();
+        let pushed = field[0].car.body.position.xz().distance(course.grid(0).0);
+        println!(
+            "{route}: round a car standing on pole: {}; contacts {} steps (first {:?}), the \
+             standing car pushed {pushed:.1} m, stuck {:?}, rescues {:?}",
+            times.join(", "),
+            raced.contacts.len(),
+            raced.contacts.first(),
+            field[1..].iter().map(|r| r.brain.stuck).collect::<Vec<_>>(),
+            field[1..].iter().map(|r| r.rescues).collect::<Vec<_>>(),
+        );
+        for racer in &field[1..] {
+            assert_eq!(
+                racer.log.touched, 0,
+                "{route}: touched {:?}",
+                racer.log.touched_at
+            );
+        }
+        (past, raced)
+    }
+
+    #[test]
+    fn bots_get_round_a_car_standing_on_the_rings_pole() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        let cars = [
+            ("Vireo B16".to_string(), factory("Vireo"), 0.96),
+            ("Merrow R80".to_string(), factory("Merrow"), 0.96),
+        ];
+        let (past, raced) =
+            round_a_standing_car(&terrain, &course, "RING", factory("Vireo"), &cars, 60.0);
+        assert!(past.iter().all(|t| t.is_some_and(|t| t < 15.0)), "{past:?}");
+        assert!(raced.contacts.is_empty(), "{:?}", raced.contacts);
+    }
+
+    #[test]
+    fn bots_get_round_a_car_standing_on_the_hillclimbs_pole() {
+        let terrain = with_obstacles();
+        let name = "Wasserhäusle Hillclimb";
+        let course = user_course(&terrain, name, 1);
+        let cars = [
+            ("Vireo B16".to_string(), factory("Vireo"), 0.96),
+            ("Merrow R80".to_string(), factory("Merrow"), 0.96),
+        ];
+        let (past, raced) =
+            round_a_standing_car(&terrain, &course, name, factory("Vireo"), &cars, 60.0);
+        assert!(past.iter().all(|t| t.is_some_and(|t| t < 15.0)), "{past:?}");
+        assert!(raced.contacts.is_empty(), "{:?}", raced.contacts);
     }
 
     /// What thinking costs with a full grid around (the 15 other racers within 60 m, all
