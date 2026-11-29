@@ -44,11 +44,10 @@ fallback until every chassis has a model.
 1. **Pipeline** (done): `tools/models/` (`car.py`, `vireo.py` a block-out from the
    Vireo's outlines, `build.sh`), `src/body/model.rs`, `catalogue/models.rs`, the
    messages, the tests; how it works is in `tools/models/CLAUDE.md`.
-2. **The Vireo** (the start car, so the one everyone sees). Block-out from the
-   dimensions; turntable renders (front, side, rear, top, three-quarter) sent to the user
-   for review before details; then the nose and tail of its own, glass, lamps, the
-   wheel arches fitted to its wheels, the interior faces, the aero parts. Screenshots in
-   the game next to the old body. Raise its bonnet/deck numbers as the model needs.
+2. **The Vireo** (the start car, so the one everyone sees). The shape (an EG hatch's
+   proportions, our own nose and tail) is approved and its outlines follow it; next the
+   detail pass: mirrors, grille and intake, handles, plate recess, arch lips, crease,
+   tail lamps, the aero parts as real aftermarket parts, reviewed from renders.
 3. **The checks**: the livery bands and night lamps placed right on the model;
    mechanicals visible through openings without poking through. (Model vs outlines:
    `models_follow_their_outlines`, done.)

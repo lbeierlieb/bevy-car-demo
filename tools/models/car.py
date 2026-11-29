@@ -13,7 +13,8 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Vector, geometry
+from mathutils.bvhtree import BVHTree
 
 # The model file's tones, in their order in the file (`src/body/model.rs`, `color`).
 # Colours here are only the renders'; the game picks its own.
@@ -58,32 +59,92 @@ def reset():
         bsdf.inputs["Roughness"].default_value = 0.1 if name == "Glass" else 0.5
         if name in ("Lamp", "TailLamp"):
             bsdf.inputs["Emission Color"].default_value = (*color, 1.0)
-            bsdf.inputs["Emission Strength"].default_value = 0.3
+            bsdf.inputs["Emission Strength"].default_value = 0.3 if name == "Lamp" else 1.0
+        # Back faces invisible, as in the game (a panel and its inside share a place).
+        nodes, links = material.node_tree.nodes, material.node_tree.links
+        mix = nodes.new("ShaderNodeMixShader")
+        links.new(nodes.new("ShaderNodeNewGeometry").outputs["Backfacing"], mix.inputs[0])
+        links.new(bsdf.outputs[0], mix.inputs[1])
+        links.new(nodes.new("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[2])
+        links.new(mix.outputs[0], nodes["Material Output"].inputs["Surface"])
 
 
 def material(name):
     return bpy.data.materials[name]
 
 
+class Curve:
+    """A smooth curve y(x) through points (x, y), x rising: monotone cubic (Fritsch-Carlson),
+    so it never overshoots between points (a kink is two points close together). Flat
+    beyond the ends."""
+
+    def __init__(self, points):
+        self.x = [p[0] for p in points]
+        self.y = [p[1] for p in points]
+        n = len(points)
+        d = [(self.y[i + 1] - self.y[i]) / (self.x[i + 1] - self.x[i]) for i in range(n - 1)]
+        m = [d[0]] + [0.0 if d[i - 1] * d[i] <= 0 else (d[i - 1] + d[i]) / 2 for i in range(1, n - 1)] + [d[-1]]
+        for i in range(n - 1):
+            if d[i] == 0:
+                m[i] = m[i + 1] = 0.0
+                continue
+            a, b = m[i] / d[i], m[i + 1] / d[i]
+            s = a * a + b * b
+            if s > 9:
+                t = 3 / math.sqrt(s)
+                m[i], m[i + 1] = t * a * d[i], t * b * d[i]
+        self.m = m
+
+    def __call__(self, x):
+        xs, ys = self.x, self.y
+        if x <= xs[0]:
+            return ys[0]
+        if x >= xs[-1]:
+            return ys[-1]
+        lo, hi = 0, len(xs) - 1
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            lo, hi = (mid, hi) if xs[mid] <= x else (lo, mid)
+        h = xs[hi] - xs[lo]
+        t = (x - xs[lo]) / h
+        h00, h10 = 2 * t**3 - 3 * t**2 + 1, t**3 - 2 * t**2 + t
+        h01, h11 = -2 * t**3 + 3 * t**2, t**3 - t**2
+        return h00 * ys[lo] + h10 * h * self.m[lo] + h01 * ys[hi] + h11 * h * self.m[hi]
+
+
+def normal(points):
+    """A polygon's normal (Newell's method: right for any polygon, degenerate corners too),
+    not normalised; counter-clockwise seen from where it points."""
+    n = Vector((0.0, 0.0, 0.0))
+    for p, q in zip(points, points[1:] + points[:1]):
+        n.x += (p[1] - q[1]) * (p[2] + q[2])
+        n.y += (p[2] - q[2]) * (p[0] + q[0])
+        n.z += (p[0] - q[0]) * (p[1] + q[1])
+    return n
+
+
 class Mesh:
-    """Collects faces (vertex lists, each with a tone) for one object."""
+    """Collects faces (vertex lists, each with a tone and, for a panel, the tone of its
+    inside: the same face turned) for one object."""
 
     def __init__(self):
         self.verts = []
         self.faces = []
         self.tones = []
+        self.insides = []
 
-    def face(self, points, tone):
-        """A face through `points` (counter-clockwise seen from outside)."""
+    def face(self, points, tone, inside=None):
+        """A face through `points` (counter-clockwise seen from outside), with its inside
+        in `inside`'s tone if given."""
         base = len(self.verts)
         self.verts.extend(Vector(p) for p in points)
         self.faces.append(list(range(base, base + len(points))))
         self.tones.append(tone)
+        self.insides.append(inside)
 
     def both(self, points, outside, inside):
         """A face and its inside (the same face turned), in their tones."""
-        self.face(points, outside)
-        self.face(list(reversed(points)), inside)
+        self.face(points, outside, inside)
 
     def box(self, centre, size, tone):
         """A box: centre (X, Y, Z) and size along X, Y, Z."""
@@ -108,27 +169,203 @@ class Mesh:
     def mirrored(self):
         """This mesh with its mirror image across X = 0 added."""
         out = Mesh()
-        out.verts, out.faces, out.tones = list(self.verts), list(self.faces), list(self.tones)
-        for face, tone in zip(self.faces, self.tones):
-            out.face([(-self.verts[i].x, self.verts[i].y, self.verts[i].z) for i in reversed(face)], tone)
+        out.verts, out.faces = list(self.verts), list(self.faces)
+        out.tones, out.insides = list(self.tones), list(self.insides)
+        for face, tone, inside in zip(self.faces, self.tones, self.insides):
+            out.face([(-self.verts[i].x, self.verts[i].y, self.verts[i].z) for i in reversed(face)], tone, inside)
         return out
 
-    def object(self, name):
-        """A Blender object of these faces, with doubled vertices merged."""
+    def object(self, name, flat=math.radians(0.5)):
+        """A Blender object of these faces: doubled vertices merged, neighbouring faces of
+        the same tones that meet flatter than `flat` (radians; 0: never) merged into one
+        (cheaper, the same look when flat shaded), then the insides added."""
+        pairs = sorted(set(zip(self.tones, (i or "" for i in self.insides))))
+        slot = {pair: k for k, pair in enumerate(pairs)}
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata([tuple(v) for v in self.verts], [], self.faces)
-        for tone in TONES:
-            mesh.materials.append(material(tone))
-        for polygon, tone in zip(mesh.polygons, self.tones):
-            polygon.material_index = TONE_INDEX[tone]
+        for polygon, tone, inside in zip(mesh.polygons, self.tones, self.insides):
+            polygon.material_index = slot[(tone, inside or "")]
         bm = bmesh.new()
         bm.from_mesh(mesh)
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
-        bm.to_mesh(mesh)
+        if flat > 0:
+            bmesh.ops.dissolve_limit(
+                bm, angle_limit=flat, use_dissolve_boundaries=False,
+                verts=list(bm.verts), edges=list(bm.edges), delimit={"MATERIAL"},
+            )
+        # Triangles before the insides: a bent quad and its turned copy would be split
+        # along different diagonals and cross.
+        bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
+        verts, faces, slots = [], [], []
+        for f in bm.faces:
+            tone, inside = pairs[f.material_index]
+            loop = [tuple(v.co) for v in f.verts]
+            # The inside 1.5 mm in, so the two never share a place (a ray tracer can't
+            # tell which it hit).
+            back = [tuple(v.co - f.normal * 0.0015) for v in reversed(f.verts)]
+            for points, t in [(loop, tone), (back, inside)]:
+                if t:
+                    faces.append(list(range(len(verts), len(verts) + len(points))))
+                    verts.extend(points)
+                    slots.append(TONE_INDEX[t])
         bm.free()
+        bpy.data.meshes.remove(mesh)
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(verts, [], faces)
+        for tone in TONES:
+            mesh.materials.append(material(tone))
+        for polygon, k in zip(mesh.polygons, slots):
+            polygon.material_index = k
         obj = bpy.data.objects.new(name, mesh)
         bpy.context.scene.collection.objects.link(obj)
         return obj
+
+    def slab(self, outline, z0, z1, tone, bottom=None):
+        """A flat plate: the polygon `outline` (X, Y) from z0 to z1, its underside in
+        `bottom`'s tone (else `tone`)."""
+        pts = [tuple(p) for p in outline]
+        if normal([(p[0], p[1], 0.0) for p in pts]).z < 0:
+            pts.reverse()
+        flat = [Vector((p[0], p[1], 0.0)) for p in pts]
+        for tri in geometry.tessellate_polygon([flat]):
+            top = [(pts[i][0], pts[i][1], z1) for i in tri]
+            if normal(top).z < 0:
+                top.reverse()
+            self.face(top, tone)
+            self.face([(p[0], p[1], z0) for p in reversed(top)], bottom or tone)
+        for p, q in zip(pts, pts[1:] + pts[:1]):
+            self.face([(p[0], p[1], z0), (q[0], q[1], z0), (q[0], q[1], z1), (p[0], p[1], z1)], tone)
+        return self
+
+    def solid(self, rings, tone, caps=True):
+        """A closed solid lofted through `rings` (each the same number of points, going
+        round the same way), its ends capped."""
+        for a, b in zip(rings, rings[1:]):
+            for i in range(len(a)):
+                j = (i + 1) % len(a)
+                self.face([a[i], a[j], b[j], b[i]], tone)
+        if caps:
+            self.face(list(reversed(rings[0])), tone)
+            self.face(list(rings[-1]), tone)
+        return self
+
+
+class Pieces:
+    """The right half (+X) of every piece, mirrored when made into objects, and what's
+    whole (on the centreline, not mirrored). A ".R" piece's mirror image becomes its ".L"."""
+
+    def __init__(self):
+        self.halves = {}
+        self.wholes = {}
+
+    def mesh(self, name):
+        return self.halves.setdefault(name, Mesh())
+
+    def whole(self, name):
+        return self.wholes.setdefault(name, Mesh())
+
+    def face(self, name, points, out, tone, inside=None):
+        """A face turned to face `out` (a direction), and its inside in `inside`'s tone if
+        given."""
+        if normal(points).dot(Vector(out)) < 0:
+            points = list(reversed(points))
+        mesh = self.mesh(name)
+        if inside:
+            mesh.both(points, tone, inside)
+        else:
+            mesh.face(points, tone)
+
+    def bvh(self, names=None):
+        """A BVH tree of the right halves (of `names`, else all), for `decal`."""
+        verts, polys = [], []
+        for name, mesh in self.halves.items():
+            if names is not None and name not in names:
+                continue
+            base = len(verts)
+            verts.extend(mesh.verts)
+            polys.extend([base + i for i in face] for face in mesh.faces)
+        return BVHTree.FromPolygons(verts, polys)
+
+    def objects(self):
+        meshes = {}
+        for name, half in self.halves.items():
+            mirror = half.mirrored()
+            if name.endswith(".R"):
+                right, left = Mesh(), Mesh()
+                n = len(half.faces)
+                for k, (face, tone, inside) in enumerate(zip(mirror.faces, mirror.tones, mirror.insides)):
+                    target = right if k < n else left
+                    target.face([mirror.verts[i] for i in face], tone, inside)
+                meshes[name] = right
+                meshes[name[:-2] + ".L"] = left
+            else:
+                meshes[name] = mirror
+        for name, whole in self.wholes.items():
+            mesh = meshes.setdefault(name, Mesh())
+            for face, tone, inside in zip(whole.faces, whole.tones, whole.insides):
+                mesh.face([whole.verts[i] for i in face], tone, inside)
+        for name, mesh in meshes.items():
+            mesh.object(name)
+
+
+def _clip(polygon, axis, value, keep_above):
+    """Sutherland-Hodgman: `polygon` (2D) clipped to one side of the line axis = value."""
+    out = []
+    for p, q in zip(polygon, polygon[1:] + polygon[:1]):
+        pin = (p[axis] >= value) == keep_above
+        qin = (q[axis] >= value) == keep_above
+        if pin:
+            out.append(p)
+        if pin != qin:
+            t = (value - p[axis]) / (q[axis] - p[axis])
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def decal(mesh, bvh, polygon, origin, u, v, tone, cell=0.06, lift=0.004):
+    """Paints `polygon` onto a surface: its 2D points (s, t) are the points origin + s u + t v
+    of a plane, cast along u x v (so u, v are the decal's right and up seen from where it's
+    looked at) onto the surface in `bvh` and lifted `lift` back towards the viewer. Cut
+    into cells of `cell` so it follows the surface's curve. Triangles whose rays miss are
+    left out, so keep the polygon inside the surface's outline."""
+    origin, u, v = Vector(origin), Vector(u), Vector(v)
+    direction = u.cross(v).normalized() * -1  # from the viewer into the surface
+    xs = [p[0] for p in polygon]
+    ys = [p[1] for p in polygon]
+    hits = {}
+
+    def project(s, t):
+        key = (round(s, 6), round(t, 6))
+        if key not in hits:
+            start = origin + s * u + t * v - direction * 5.0
+            hit = bvh.ray_cast(start, direction, 10.0)[0]
+            hits[key] = None if hit is None else hit - direction * lift
+        return hits[key]
+
+    nx = max(1, math.ceil((max(xs) - min(xs)) / cell))
+    ny = max(1, math.ceil((max(ys) - min(ys)) / cell))
+    for i in range(nx):
+        for j in range(ny):
+            x0 = min(xs) + (max(xs) - min(xs)) * i / nx
+            x1 = min(xs) + (max(xs) - min(xs)) * (i + 1) / nx
+            y0 = min(ys) + (max(ys) - min(ys)) * j / ny
+            y1 = min(ys) + (max(ys) - min(ys)) * (j + 1) / ny
+            piece = list(polygon)
+            for axis, value, above in [(0, x0, True), (0, x1, False), (1, y0, True), (1, y1, False)]:
+                piece = _clip(piece, axis, value, above)
+                if len(piece) < 3:
+                    break
+            if len(piece) < 3:
+                continue
+            flat = [Vector((p[0], p[1], 0.0)) for p in piece]
+            for tri in geometry.tessellate_polygon([flat]):
+                points = [project(*piece[k]) for k in tri]
+                if any(p is None for p in points):
+                    continue
+                if normal(points).dot(direction) > 0:
+                    points.reverse()
+                if normal(points).length > 1e-10:
+                    mesh.face(points, tone)
 
 
 def export(path):
@@ -192,6 +429,17 @@ def preview_wheels(wheelbase, track, radius, width):
             wheel = bpy.context.object
             wheel.name = f"_wheel{axle}{side}"
             wheel.data.materials.append(material("Dark"))
+            # The rim, a disc on the outside.
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=24,
+                radius=0.62 * radius[axle],
+                depth=0.01,
+                location=(side * (track[axle] / 2 + width[axle] / 2 - 0.01), y, radius[axle]),
+                rotation=(0, math.pi / 2, 0),
+            )
+            rim = bpy.context.object
+            rim.name = f"_rim{axle}{side}"
+            rim.data.materials.append(material("Metal"))
 
 
 VIEWS = {
@@ -204,14 +452,23 @@ VIEWS = {
     "top": (0.0, 0.001, 1.0),
 }
 
+# Views rendered only when asked for (--views), to judge a shape.
+EXTRA_VIEWS = {
+    "low34": (0.85, 1.0, 0.1),
+    "lowrear34": (-0.85, -1.0, 0.1),
+    "side_left": (-1.0, 0.0, 0.05),
+    "under": (0.0, 0.001, -1.0),
+}
+
 
 # The body parts a stock car hasn't got (hidden in renders unless asked for).
 ADD_ONS = ["FrontLip", "SideSkirt.L", "SideSkirt.R", "RearSpoiler", "RearWing", "Diffuser"]
 
 
-def render(folder, size=(960, 540), samples=24, add_ons=False):
-    """Renders the model from each of `VIEWS` into `folder` (Cycles, on the CPU), the
-    stock pieces only unless `add_ons`."""
+def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65)):
+    """Renders the model from each of `views` (names in `VIEWS` or `EXTRA_VIEWS`; all of
+    `VIEWS` if none) into `folder` (Cycles, on the CPU), the stock pieces only unless
+    `add_ons`. `scale`: the width the orthographic views show (m), round `target`."""
     scene = bpy.context.scene
     for name in ADD_ONS:
         if name in bpy.data.objects:
@@ -239,26 +496,34 @@ def render(folder, size=(960, 540), samples=24, add_ons=False):
     ground.data.materials.append(mat)
     camera = bpy.data.objects.new("_camera", bpy.data.cameras.new("_camera"))
     camera.data.type = "ORTHO"
-    camera.data.ortho_scale = 5.2
+    camera.data.ortho_scale = scale
     scene.collection.objects.link(camera)
     scene.camera = camera
-    target = Vector((0.0, 0.0, 0.65))
+    target = Vector(target)
     os.makedirs(folder, exist_ok=True)
-    for name, direction in VIEWS.items():
-        direction = Vector(direction).normalized()
+    all_views = {**VIEWS, **EXTRA_VIEWS}
+    names = views or list(VIEWS)
+    for name in names:
+        direction = Vector(all_views[name]).normalized()
+        ground.hide_render = direction.z < 0
         camera.location = target + direction * 12.0
-        camera.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
+        if abs(direction.z) > 0.99:  # straight down or up: the car lengthwise, nose right
+            camera.rotation_euler = (0, 0, math.pi / 2) if direction.z > 0 else (math.pi, 0, math.pi / 2)
+        else:
+            camera.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
         scene.render.filepath = os.path.join(folder, f"{name}.png")
         bpy.ops.render.render(write_still=True)
-    print(f"rendered {len(VIEWS)} views into {folder}")
+    print(f"rendered {len(names)} views into {folder}")
 
 
 def args():
     """The script's own arguments (after Blender's "--"): --out FILE, --render DIR,
-    --add-ons (render the add-on parts too)."""
+    --add-ons (render the add-on parts too), --views a,b (which views, see `render`)."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    out = {"out": None, "render": None, "add-ons": False}
+    out = {"out": None, "render": None, "add-ons": False, "views": None}
     while argv:
         key = argv.pop(0).lstrip("-")
         out[key] = True if key == "add-ons" else argv.pop(0)
+    if out["views"]:
+        out["views"] = out["views"].split(",")
     return out

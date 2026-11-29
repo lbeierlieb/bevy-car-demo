@@ -25,17 +25,59 @@ finds its lamps (`Model::lamps`).
   Tessel an EP hatch, the Merrow a Viper RT/10, the Aldine the seventh-generation Accord
   saloon, the Bothy an Element), from public dimensions and photos, with a nose, tail
   and details of its own and made-up names. Never trace a downloaded model.
-- `tools/models/build.sh <car> [--render DIR [--add-ons]]` runs Blender (5.2, nixpkgs,
-  headless; first run fetches it) and writes `src/catalogue/models/<car>.model` (text,
-  millimetres; ~60 KiB, ~15 KiB packed for the block-out), committed with the script. A
-  new model needs a line in `catalogue/models.rs`'s `MODELS` and
-  `models::fingerprint("<car>")` as the chassis' `Body::model` (`catalogue/chassis.rs`).
-  A rebuilt model is a new fingerprint, so players fetch it again by themselves.
+- `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]` runs Blender
+  (5.2, nixpkgs, headless; first run fetches it) and writes
+  `src/catalogue/models/<car>.model` (text, millimetres; the Vireo ~180 KiB, ~60 KiB
+  packed), committed with the script. A new model needs a line in
+  `catalogue/models.rs`'s `MODELS` and `models::fingerprint("<car>")` as the chassis'
+  `Body::model` (`catalogue/chassis.rs`). A rebuilt model is a new fingerprint, so
+  players fetch it again by themselves. The build is deterministic.
 - Renders: Cycles on the CPU only (Workbench and EEVEE need OpenGL, which the sandbox
-  hasn't got); six orthographic views, 960×540, ~3 s each. Send them to the user with
-  SendUserFile for review. The game's own look is checked with the `screenshots` skill
-  playing alone, not `OFFLINE` (no server, so no model: lofted), e.g.
-  `CARCAM="-4.2,1.8,3.2"` (the start car is the Vireo), 150 frames.
+  hasn't got); six orthographic views, 960×540, ~3 s each (`car.render`; `--views`
+  picks others: `car.EXTRA_VIEWS` has `low34`, `lowrear34`, `side_left`, `under`; its
+  `scale` and `target` zoom in, e.g. from a scratch script calling the car's `build()`).
+  Back faces render transparent, as the game culls them. Send them to the user with
+  SendUserFile for review.
+- In the game (`screenshots` skill): play alone, not `OFFLINE` (no server, so no model:
+  lofted), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car is the Vireo), 150 frames, with a
+  fresh `XDG_CACHE_HOME`; the driver's view: keys `c`. `UNFIT` only works `OFFLINE`, but
+  an `OFFLINE` shot finds the model in a cache a played shot filled (same
+  `XDG_CACHE_HOME`), so the bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
+  CARCAM="-0.9,1.9,1.5,1.5"` after a played shot.
+
+## How a model is built (the Vireo's way)
+
+- **One loft** (`vireo.py`): rings (the right half's cross-section, the same points in
+  each) at stations from the nose's tip to the tail's. Each ring point has its own rule:
+  heights from smooth side-view profiles (`car.Curve`, a monotone cubic that never
+  overshoots; a kink is two close points), across from the plan (`half_width` as
+  `Body::half_width`, the corners curving back by `shift`). The ends collapse to a tip
+  line where the top and bottom profiles meet, so nose and tail come from the same grid.
+  The bands between ring points run the length (floor, sill, crease, belt, pillars,
+  roof); pieces are cut along bands and stations (`classify`), so put a station on
+  every cut line. The arches are stations round the circle, their edges in pairs (just
+  outside, just in).
+- **Decals** (`car.decal`): lamps, frames, shut lines, the C pillar's rake: a 2D
+  polygon in a view plane, cut into cells, cast onto the body (a BVH of the right
+  halves) and lifted a few mm. Keep it inside the surface's outline (rays that miss
+  drop triangles); split one at a piece's edge (`car._clip`) so each half goes with its
+  piece.
+- **Insides**: `Mesh.face(points, tone, inside)`; `Mesh.object` merges flat neighbours
+  of the same tones (`dissolve_limit`, 0.5°: cheap floors and sides), triangulates, then
+  adds each inside as its own turned triangle 1.5 mm in. Triangulate first: a bent quad
+  and its turned copy split along different diagonals and cross; never share a face's
+  vertices with its turned copy (bmesh drops the duplicate: the block-out lost every
+  inside that way). `painted_pieces_have_their_insides` checks.
+- **Glass is single-sided** (no inside), real body faces, not a decal over paint: the
+  driver looks out through it from the cabin, where every inside face would block the
+  view.
+- **The game draws the interior**: seats (items, taken out), dashboard
+  (`mechanicals.rs`, `cockpit.rs` by the eye), steering wheel and roof lining. A model
+  has none of them; the chassis' `eye` must sit far enough behind the windscreen's base
+  that the cockpit's dash (from the eye 0.43–0.78 m forward, 0.17–0.27 m down) stays
+  inside. Moving the eye moves the seats' mass: keep the car's centre with `mass_at`.
+- `models_follow_their_outlines` cuts the triangles at each station, so the model's
+  stations don't matter; the outlines are best sampled from the script's curves.
 
 ## Rules a model must keep
 

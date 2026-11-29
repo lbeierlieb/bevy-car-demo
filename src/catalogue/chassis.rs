@@ -644,9 +644,10 @@ fn vireo() -> Chassis {
                 chopped tail, front-wheel drive and eager fours; the 2.0 and the high-revving \
                 1.6R come with alloys, bigger brakes and a limited-slip differential"
             .into(),
-        // Without the seats (see `items`: 50 kg with them, the car's centre where it was).
+        // Without the seats (see `items`: 50 kg with them, placed by the eyes, the car's centre
+        // where it was).
         mass: 770.0,
-        mass_at: 1.2665,
+        mass_at: 1.2503,
         cg_height: 0.5,
         wheelbase: 2.57,
         track: [1.475, 1.465],
@@ -703,50 +704,89 @@ fn vireo() -> Chassis {
         paint: 11,
         body: Body {
             length: 4.07,
-            width: 1.69,
+            width: 1.695,
             front_overhang: 0.85,
             floor: 0.14,
-            // A low, pointed nose, the bonnet rising to a raked windscreen, a belt line
-            // rising a little to the tail.
+            // As its model (`tools/models/vireo.py`): an upright bumper under slim lamps,
+            // the bonnet rising to the cowl, then the belt along the greenhouse rising a
+            // little to the rear and dipping into the tail; the tailgate falls nearly
+            // upright from the rear glass's foot to the bumper.
             deck: vec![
-                [0.0, 0.42],
-                [0.05, 0.56],
-                [0.7, 0.68],
-                [1.12, 0.8],
-                [3.95, 0.92],
-                [4.07, 0.8],
+                [0.0, 0.29],
+                [0.004, 0.38],
+                [0.012, 0.455],
+                [0.03, 0.5],
+                [0.06, 0.525],
+                [0.1, 0.588],
+                [0.145, 0.645],
+                [0.25, 0.68],
+                [0.45, 0.722],
+                [0.7, 0.77],
+                [0.95, 0.811],
+                [1.15, 0.845],
+                [1.3, 0.872],
+                [1.34, 0.859],
+                [1.6, 0.88],
+                [1.8, 0.894],
+                [2.1, 0.907],
+                [2.5, 0.917],
+                [2.9, 0.927],
+                [3.3, 0.933],
+                [3.6, 0.934],
+                [3.75, 0.915],
+                [3.88, 0.89],
+                [3.92, 0.885],
+                [3.95, 0.8],
+                [3.975, 0.68],
+                [3.99, 0.605],
+                [4.03, 0.59],
+                [4.055, 0.566],
+                [4.065, 0.523],
+                [4.07, 0.33],
             ],
-            // Long door glass and a small quarter window, the roof falling a little to a
-            // thick C pillar and a steep, short hatch.
+            // A long, fast windscreen, a nearly flat roof falling a little to the rear,
+            // long door glass and a quarter window raked at its rear edge, then a painted
+            // C pillar beside the steep rear glass in the hatch.
             cabin: vec![
-                [1.1, 0.8, 1.0],
-                [1.85, 1.32, 1.0],
-                [3.0, 1.34, 1.0],
-                [3.5, 1.28, 2.0],
-                [3.95, 0.95, 0.0],
+                [1.34, 0.884, 1.0],
+                [1.47, 0.958, 1.0],
+                [1.6, 1.04, 1.0],
+                [1.73, 1.114, 1.0],
+                [1.85, 1.18, 1.0],
+                [1.98, 1.249, 1.0],
+                [2.12, 1.3, 1.0],
+                [2.3, 1.333, 1.0],
+                [2.6, 1.345, 1.0],
+                [3.0, 1.339, 1.0],
+                [3.3, 1.323, 2.0],
+                [3.5, 1.302, 2.0],
+                [3.62, 1.285, 2.0],
+                [3.67, 1.22, 2.0],
+                [3.73, 1.143, 2.0],
+                [3.78, 1.075, 2.0],
+                [3.83, 0.991, 2.0],
+                [3.88, 0.915, 0.0],
             ],
             nose: 0.8,
-            tail: 0.92,
-            tumblehome: 0.8,
+            tail: 0.9,
+            tumblehome: 0.87,
             open_wheels: false,
             openings: vec![],
             details: vec![
-                // The glass panel low in the hatch, under the number plate's lip.
-                detail([4.06, 0.72, 0.0], [0.03, 0.14, 1.1], Tone::Glass),
-                // Dark rubbing strips along the doors.
-                detail([2.0, 0.5, 0.84], [1.6, 0.06, 0.03], Tone::Dark),
-                detail([2.0, 0.5, -0.84], [1.6, 0.06, 0.03], Tone::Dark),
+                // The glass panel low in the tailgate, between the tail lamps.
+                detail([3.97, 0.77, 0.0], [0.03, 0.13, 0.9], Tone::Glass),
             ],
-            // Long doors from the front wheel arch; bumpers wrapping round the ends.
+            // Long doors from the front wheel arch; bumpers wrapping round the ends, their
+            // tops along the side's crease.
             door: [1.22, 2.45],
             rear_door: None,
             bumpers: [0.3, 0.3],
-            bumper_top: 0.44,
+            bumper_top: 0.53,
             bulges: vec![],
             side_pipes: false,
             model: super::models::fingerprint("vireo"),
         },
-        eye: [2.0, 1.1, 0.36],
+        eye: [2.25, 1.08, 0.36],
         insulation: 0.4,
         traffic: 3.0,
         // From the passenger's footwell to the hatch: the trunk under its cover, 0.7 m

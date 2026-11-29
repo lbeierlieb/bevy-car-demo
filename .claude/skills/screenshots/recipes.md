@@ -8,7 +8,8 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 
 - Any stock car side on in the village: `OFFLINE=1 TRIM="chassis,option"
   CARCAM="-6,1.3,0"` (`TRIM=1,0` the Merrow).
-- The Vireo's bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
+- The Vireo's bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`; lofted
+  unless `XDG_CACHE_HOME` is one a played (not `OFFLINE`) shot filled with its model
   (`TRIM` 0,0 the B16, 0,1 the B20, 0,2 the B16R).
 - The K cars: `OFFLINE=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
   Bothy) `CARCAM="-6.5,1.3,0"`; the lineup's forest straight hides them.

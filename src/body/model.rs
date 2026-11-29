@@ -313,6 +313,44 @@ mod tests {
     }
 
     #[test]
+    fn painted_pieces_have_their_insides() {
+        // Every painted piece but the small mounted ones has an inside (the bay's or the
+        // cabin's colour, the headliner under the roof) about as large as its paint, so a
+        // missing piece shows what's under it, not the far side's back faces.
+        let area = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0;
+        for (name, text) in crate::catalogue::models::all() {
+            let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for piece in &model.pieces {
+                if let Part::Panel(panel, _, _) = piece.part
+                    && matches!(
+                        panel,
+                        Panel::Mirror
+                            | Panel::FrontLip
+                            | Panel::SideSkirt
+                            | Panel::RearSpoiler
+                            | Panel::Diffuser
+                    )
+                {
+                    continue;
+                }
+                let sum = |tones: &[u8]| -> f32 {
+                    (piece.triangles.iter())
+                        .filter(|(_, tone)| tones.contains(tone))
+                        .map(|(t, _)| area(t))
+                        .sum()
+                };
+                let (paint, inside) = (sum(&[0]), sum(&[1, 7, 9]));
+                assert!(paint > 0.0, "{name} {:?}: no paint", piece.part);
+                assert!(
+                    inside > 0.8 * paint,
+                    "{name} {:?}: {inside} m² inside, {paint} m² painted",
+                    piece.part
+                );
+            }
+        }
+    }
+
+    #[test]
     fn every_built_in_model_is_some_chassis_body() {
         let catalogue = crate::catalogue::builtin();
         for (name, text) in crate::catalogue::models::all() {

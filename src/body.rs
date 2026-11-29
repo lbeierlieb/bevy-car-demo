@@ -1463,8 +1463,20 @@ mod tests {
             for k in 1..10 {
                 let x = body.length * k as f32 / 10.0;
                 let z = body.z(x, &wheels);
-                let near = |v: &&Vec3| (v.z - z).abs() < 0.03 && v.y < body.deck_height(x);
-                let side = p.iter().filter(near).map(|v| v.x).fold(0.0, f32::max);
+                // The widest point of the section through the triangles at x, under the
+                // deck (not the mirrors).
+                let mut side = 0.0f32;
+                for t in p.chunks(3) {
+                    for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                        if (a.z - z) * (b.z - z) > 0.0 || a.z == b.z {
+                            continue;
+                        }
+                        let cut = a.lerp(b, (z - a.z) / (b.z - a.z));
+                        if cut.y < body.deck_height(x) {
+                            side = side.max(cut.x);
+                        }
+                    }
+                }
                 let half = body.half_width(x);
                 assert!(
                     (side - half).abs() < 0.04,
