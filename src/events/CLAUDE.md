@@ -87,7 +87,7 @@ points kept), widths and `marks` (each checkpoint's index in the line) go out wi
 user:
 - On the marker a window asks: time trial (`Action::Trial`, a private round of one,
   `Game::Trial`, never merged or joined) or race (`Action::Enter`: the lobby there, the
-  first in hosts and sets things; at most the route's grid spots; starts with 2+, not
+  first in hosts and sets things; at most the route's grid spots; starts with 2+ (AI drivers count), not
   with more racers than the picked route's spots).
 - Settings (`race::Settings`): route, laps (loops, 1–20, default 3; no reverse since
   the grid is by hand: a reverse race is a route of its own),
@@ -118,11 +118,13 @@ user:
   gates on the road (two posts and a banner: next green, the two after white, the finish
   yellow), the route on the map (`map::MapLines`) and the next gate as a mark.
 Tests: `a_race_runs_from_the_grid_to_the_results`, `a_time_trial_puts_its_lap_on_the_best_times`,
+`ai_drivers_race_from_the_grid_to_the_results`, `ai_drivers_are_limited_by_the_grid_and_the_server`,
 `the_races_routes_are_found_along_the_roads`, `race::tests`.
 Not done: race-specific cars ("everyone the same car"), saving best times, rolling
 starts, a minimap.
-AI drivers are being built (`docs/ai-drivers.md`, milestone 1 of 5: the controller,
-`ai.rs`, with its tests; nothing on the server yet).
+AI drivers are being built (`docs/ai-drivers.md`, milestones 1–2 of 5 built: the
+controller, `ai.rs`; the bots on the server, `Peer::bot`, spawned and despawned by
+`rounds.rs`, chosen in the lobby's "AI drivers" section; its "As built" notes say how).
 
 **Heists** (asked for by the user, 2026-11-28; the plan was `docs/heist.md`, in git
 history). Milestones 1–7 and 4b (all of it) (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,

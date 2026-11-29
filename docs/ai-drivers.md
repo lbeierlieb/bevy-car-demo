@@ -1,8 +1,62 @@
 # Plan: AI drivers in race lobbies
 
-Status: milestone 1 built (2026-11-29), the rest is plan. Once built, what's worth
-knowing moves into `src/events/CLAUDE.md` ("Races and time trials") and this file is
-deleted.
+Status: milestones 1 and 2 built (2026-11-29), the rest is plan. Once built, what's
+worth knowing moves into `src/events/CLAUDE.md` ("Races and time trials") and this file
+is deleted.
+
+**As built (milestone 2), for milestones 3–5:** an AI driver is a `Peer` made by
+`Peer::bot` (`link::Nowhere`, `heard` infinite so never frozen or dropped, `tell` sends
+nothing, `bot: Some(ai::Bot)`), left out of the server-full count, the taken names, the
+players list (`Joined`) and `Rounds::busy`; no account, so nothing is saved. Its car is
+`Shadow::direct()` (offset 0, started as soon as it's built and placed, no `Yours`);
+`server::think` (`FixedUpdate`, chained before `step_shadows`) calls `Bot::drive(car)`
+(the `Brain` made for the car the first time, `Brain::prepare` then) and
+`Shadow::drive_now(tick + 1, input)`. Ids: `Server::next_player` (`next_id` is atomic now,
+so `run_rounds` keeps `Res<Server>`); car numbers from `CarNumbers`. `race::Settings`
+(no longer `Copy`, nor `Game`) has `ai: Vec<AiDriver { trim }>` (the trim's place in the
+catalogue; a bad one becomes `ai::start_trim`) and `ai_skill` (index into
+`race::DIFFICULTIES`); `// (The players' cars … milestone 3)` marks where `cars` goes.
+`Round` gained `ai_room` (how many more the server takes for that lobby) and `preparing`.
+`Racer::ai`, `Entry::ai`; protocol 88. Server side (`rounds.rs`): `Action::Game` clamps
+`ai` to the route's spots less the players and to `--ai-cars` (`Server::with_ai_cars`,
+default `server::AI_CARS` 24, the NixOS module's `aiCars`) less `ai_in_use` (bots racing
+plus AI set in other lobbies: a lobby reserves its AI drivers); every frame each lobby's
+`ai` is cut to the spots the players leave (so a player joining a full lobby simply joins,
+and the last AI driver goes), and its `preparing`/`ai_room` worked out
+(`BakedMaps::ready` bakes a non-stock engine on a thread as soon as it's in a lobby;
+`Rounds::trims` caches each trim's `CarSpec`, hardware and fingerprint, `Rounds::ready`
+the fingerprints known ready). `Action::Start` for a race wants players + AI ≥ 2, ≤ the
+spots, not `preparing`, within the limit; it builds the `Path` once, spawns the bots
+(`ai::skill(level, hash of start time and event, slot)`: skill 0.78/0.88/0.96 ± 3 %,
+reaction 0.5/0.38/0.27 s less up to 0.12 s; names `ai::name(slot)`, a fixed made-up
+list) and appends them to `Round::players` (`Live::bots` remembers them), so slots, the
+grid, gates, standing and results work as for players. A bot's car is placed a frame or
+two after the start, so a car's hold is now `hold − (now − start)`. Once the round isn't
+running the bots are taken out of its players and despawned. `leave`: a race with only AI
+drivers left ends; the host passes to a player, never an AI driver. Client: the lobby
+window's "AI drivers" section (host's to change: "Add AI driver" first, greyed with the
+reason (grid full / the server takes no more), so it keeps the focus as rows come;
+"Difficulty"; per driver a trim chooser row and a "Remove" row); "(AI)"
+(`racing::marked`) after their names in the results, the bar's "… ahead" and their name
+tags (the server's); on the map their names come from the standing
+(`online::ai_driver`). Shot (`assets/events.cfg` with the RING race added for it, not
+committed): `PLACE_EXACT=1 PLACE="-62,2280,150" CARCAM="-7,4,6,-8"
+TAPS="ArrowDown@200;Enter@204;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowDown@234;ArrowRight@236;ArrowDown@240;ArrowRight@242;ArrowRight@244;ArrowRight@246;ArrowUp@250;ArrowUp@252;ArrowUp@254;Enter@258"`,
+266 frames: two AI drivers at hard, a Merrow and a Vireo, on the grid behind the player
+in the countdown (the server runs on real time while a shot renders slowly: 180 frames
+were 46 s, so shoot a few frames after the start). Tests:
+`ai_drivers_race_from_the_grid_to_the_results` (RING, which has three grid spots on the
+road now: Anna on pole stays put, a Merrow and a Vireo at hard lap from behind her in
+127.7 s and 150.1 s, then the results), `ai_drivers_are_limited_by_the_grid_and_the_server`.
+Deviations: removing is a row of its own under each driver's chooser (a button beside
+the chooser couldn't be reached with the arrows: left/right change the trim); names
+follow the slot, so removing one renames those after it. Open for milestones 3+: the
+`Cars` setting and lending (`Shadow::lend` already keeps the own car); a bot's car built
+of a non-stock engine waits on `Shadow::set_spec`'s bake (the lobby's `preparing` should
+make that never happen); no recovery yet (a bot off the road or stuck stays there until
+the race closes); the bots' cars are logged every 10 s like players' (`step_cost`-like
+numbers for milestone 5); the server's limit counts lobbies' AI drivers before the start,
+which a lobby nobody starts keeps reserved.
 
 **As built (milestone 1), for milestone 2:** `src/events/ai.rs`: `Path::new(&Course)`
 once per round (shared as `Arc<Path>`: the line resampled every 2 m, smoothed within

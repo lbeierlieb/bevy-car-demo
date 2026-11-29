@@ -96,6 +96,10 @@ sends models, parameters, purchases).
   `Stash::Drive` takes the garage's car out at `home`'s spot; `Stash::FreeCar` gives the
   start car when there's none at all. Joining with no car saved but cars owned is car-less
   too, in the garage park nearest the spawn.
+- **AI drivers** (being built, `docs/ai-drivers.md`): a race's AI driver is a `Peer`
+  of its own (`Peer::bot`, `link::Nowhere`, never timed out, saved, told or listed),
+  its car a `Shadow::direct()` fed by `server::think` before `step_shadows`
+  (`Shadow::drive_now`); `--ai-cars` (NixOS `aiCars`, default 24) caps them.
 - Not done: checking a client's inputs (rates; ranges are clamped by the encoding).
 
 ## Multiplayer (agreed with the user, 2026-11-19)
@@ -170,7 +174,7 @@ audio libraries at runtime.
 - **Nix**: `packages.default` (`native`, the game alone: `--bin car-sim`), `packages.windows`
   (see the `windows-build` skill), `packages.server`, `packages.web`, `nixosModules.server`
   (`nix/module.nix`): `services.car-sim = { enable; domain; port; openFirewall; traffic;
-  maxPlayers; mapPlayers; mapNear; spawn; chat; nameTags; shops; events; telegram; database;
+  maxPlayers; mapPlayers; mapNear; spawn; chat; nameTags; aiCars; shops; events; telegram; database;
   databaseFile; guests; web.enable; }`, certificate via `security.acme`, hardened service as
   system user `car-sim` (not `DynamicUser`: systemd refuses one named like the existing
   `car-sim` certificate group); `car-sim-user` for accounts. `checks.nixos-module`
