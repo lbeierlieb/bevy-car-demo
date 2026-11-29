@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Every check a commit must pass (what CI's `nix flake check` runs, done the fast way).
+# usage: check.sh [full|quick|fix]
+#   full (default): quick, then clippy native and wasm (`-D warnings`), then all tests.
+#   quick: rustfmt everywhere, Nix lints, no screenshot hook left, the stock engine maps
+#          if their sources changed, and a warning if messages changed but PROTOCOL didn't.
+#   fix:   runs the formatters (cargo fmt, rustfmt, nixfmt) instead of checking.
+# Runs itself inside the dev shell (entered once); stops at the first failure.
+set -uo pipefail
+
+MODE="${1:-full}"
+case "$MODE" in
+full | quick | fix) ;;
+*)
+    echo "usage: $0 [full|quick|fix]" >&2
+    exit 2
+    ;;
+esac
+
+REPO=/repo
+cd "$REPO" || exit 1
+
+if [ -z "${CAR_SIM_CHECK_SHELL:-}" ]; then
+    CAR_SIM_CHECK_SHELL=1 exec nix develop "$REPO" -c bash "$REPO/tools/dev/check.sh" "$MODE"
+fi
+
+export CARGO_TARGET_DIR="$REPO/target/sandbox"
+START=$SECONDS
+
+step() { printf '\n== %s\n' "$*"; }
+fail() {
+    printf '\nFAILED: %s\n' "$1" >&2
+    shift
+    for line in "$@"; do printf '  %s\n' "$line" >&2; done
+    exit 1
+}
+NIX_FILES=(flake.nix nix/module.nix)
+
+if [ "$MODE" = fix ]; then
+    step "Formatting"
+    cargo fmt --all || fail "cargo fmt"
+    (cd tools/bake && cargo fmt) || fail "cargo fmt in tools/bake"
+    (cd tools/dev/fakewheel && cargo fmt) || fail "cargo fmt in tools/dev/fakewheel"
+    rustfmt --edition 2024 tools/dev/shot.rs || fail "rustfmt tools/dev/shot.rs"
+    nixfmt "${NIX_FILES[@]}" || fail "nixfmt"
+    echo "Formatted. (cycle.rs or maps.rs reformatted? Their text is in the maps' fingerprint: run the checks.)"
+    exit 0
+fi
+
+FMT_FIX="run: bash tools/dev/check.sh fix"
+
+step "Screenshot hook"
+hooked=$(grep -cw shot src/lib.rs src/main.rs src/bin/*.rs | grep -v ':0$')
+[ -z "$hooked" ] || fail "the screenshot hook is still in:" $hooked "run: bash tools/dev/strip.sh"
+echo "none"
+
+step "rustfmt"
+cargo fmt --all --check || fail "rustfmt (main crate)" "$FMT_FIX"
+(cd tools/bake && cargo fmt --check) || fail "rustfmt (tools/bake)" "$FMT_FIX"
+(cd tools/dev/fakewheel && cargo fmt --check) || fail "rustfmt (tools/dev/fakewheel)" "$FMT_FIX"
+rustfmt --edition 2024 --check tools/dev/shot.rs || fail "rustfmt (tools/dev/shot.rs)" "$FMT_FIX"
+
+step "Nix lints (nixfmt, deadnix)"
+nixfmt --check "${NIX_FILES[@]}" || fail "nixfmt" "$FMT_FIX"
+deadnix --fail "${NIX_FILES[@]}" || fail "deadnix" "remove the unused bindings it lists"
+
+# Files that differ from HEAD, staged, unstaged or new.
+changed=$( (
+    git diff HEAD --name-only
+    git ls-files --others --exclude-standard
+) | sort -u)
+
+step "Stock engine maps"
+if grep -qxE 'src/physics/engine/(cycle|maps)\.rs|src/catalogue/engines\.rs' <<<"$changed"; then
+    cargo test --profile release-dev --lib physics::engine::store::tests::stock_maps_are_current -- --exact ||
+        fail "the baked stock engine maps are out of date" \
+            "re-bake them and commit src/physics/engine/baked/:" \
+            "nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'"
+else
+    echo "cycle.rs, maps.rs and engines.rs unchanged: skipped"
+fi
+
+step "Protocol version"
+# The messages are made of every type with a wire encoding (`impl Wire for`).
+wire_files=$(git grep --untracked -lE 'impl(<[^>]*>)? +Wire +for' -- src)
+touched=$(comm -12 <(sort -u <<<"$wire_files") <(sort -u <<<"$changed") | grep -v '^$')
+if [ -n "$touched" ] && ! git diff HEAD -- src/net/protocol.rs | grep -qE '^\+pub const PROTOCOL'; then
+    echo "WARNING: files with message encodings changed but PROTOCOL (src/net/protocol.rs) didn't:"
+    printf '  %s\n' $touched
+    echo "  If a message's content changed, bump PROTOCOL."
+else
+    echo "ok"
+fi
+
+if [ "$MODE" = full ]; then
+    touch src/main.rs
+    step "clippy (native)"
+    cargo clippy --all-targets -- -D warnings || fail "clippy (native)" "fix the warnings above"
+    step "clippy (wasm)"
+    cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings ||
+        fail "clippy (wasm)" "fix the warnings above (code behind cfg(target_arch = \"wasm32\") counts)"
+    step "Tests"
+    cargo test --profile release-dev || fail "tests" "run one: cargo test --profile release-dev <name>"
+fi
+
+printf '\nAll %s checks passed in %d s.\n' "$MODE" $((SECONDS - START))
