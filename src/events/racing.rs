@@ -543,17 +543,9 @@ fn window(
                                 kit::info(ui, &name(id), "");
                             }
                         }
-                        if let Some(catalogue) = &catalogue {
-                            ui.add_enabled_ui(host, |ui| {
-                                players_cars(ui, &mut wanted, catalogue);
-                                ai_drivers(ui, &mut wanted, &round, spots, catalogue);
-                            });
-                        }
                     }
-                    kit::section(ui, "The race");
-                    ui.add_enabled_ui(host, |ui| {
-                        race_settings(ui, &mut wanted, &event, trial);
-                    });
+                    let catalogue = catalogue.as_ref().map(|c| &****c);
+                    settings_rows(ui, &mut wanted, &round, spots, catalogue, &event, host);
                     if !host {
                         kit::note(ui, &format!("{} sets these.", name(round.host)));
                     }
@@ -902,14 +894,7 @@ fn ai_drivers(
     catalogue: &crate::catalogue::Catalogue,
 ) {
     kit::section(ui, "AI drivers");
-    let racers = round.players.len() + settings.ai.len();
-    let why_not = if racers >= spots {
-        Some(format!("The grid is full ({spots} spots)."))
-    } else if settings.ai.len() >= usize::from(round.ai_room) {
-        Some("The server takes no more AI drivers now.".to_string())
-    } else {
-        None
-    };
+    let why_not = why_no_ai(settings, round, spots);
     let add = ui
         .add_enabled_ui(why_not.is_none(), |ui| kit::button(ui, "Add AI driver"))
         .inner;
@@ -949,6 +934,46 @@ fn ai_drivers(
     }
 }
 
+/// Why "Add AI driver" is greyed out, if it is: the grid's `spots` taken, the server
+/// taking no more, or traffic on (AI drivers and traffic are either-or).
+fn why_no_ai(settings: &race::Settings, round: &Round, spots: usize) -> Option<String> {
+    let racers = round.players.len() + settings.ai.len();
+    if racers >= spots {
+        Some(format!("The grid is full ({spots} spots)."))
+    } else if settings.ai.len() >= usize::from(round.ai_room) {
+        Some("The server takes no more AI drivers now.".to_string())
+    } else if settings.traffic {
+        Some("Not with traffic.".to_string())
+    } else {
+        None
+    }
+}
+
+/// The lobby's settings (the host's to change, read-only for the others): a race's
+/// players' cars and AI drivers, then the race's own.
+fn settings_rows(
+    ui: &mut egui::Ui,
+    settings: &mut race::Settings,
+    round: &Round,
+    spots: usize,
+    catalogue: Option<&crate::catalogue::Catalogue>,
+    event: &super::Event,
+    host: bool,
+) {
+    let trial = matches!(round.game, Game::Trial(_));
+    // (In a scope: rows coming and going in it, as the reason under "Add AI driver" when
+    // traffic is turned on, don't change the ids of the rows after it, which would take
+    // the focus off "Traffic".)
+    if let (false, Some(catalogue)) = (trial, catalogue) {
+        ui.add_enabled_ui(host, |ui| {
+            players_cars(ui, settings, catalogue);
+            ai_drivers(ui, settings, round, spots, catalogue);
+        });
+    }
+    kit::section(ui, "The race");
+    ui.add_enabled_ui(host, |ui| race_settings(ui, settings, event, trial));
+}
+
 /// The settings, a row each.
 fn race_settings(
     ui: &mut egui::Ui,
@@ -984,7 +1009,12 @@ fn race_settings(
         );
         settings.laps = laps as u8;
     }
-    kit::toggle(ui, "Traffic", &mut settings.traffic);
+    // AI drivers and traffic are either-or (the server keeps the AI drivers).
+    let ai = !settings.ai.is_empty();
+    ui.add_enabled_ui(!ai, |ui| kit::toggle(ui, "Traffic", &mut settings.traffic));
+    if ai {
+        kit::note(ui, "Not with AI drivers.");
+    }
     if !trial {
         kit::toggle(ui, "Cars collide", &mut settings.collisions);
         kit::note(
@@ -997,5 +1027,93 @@ fn race_settings(
             ui,
             "A helicopter carries the car back to the last gate passed: it takes a while.",
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::Key;
+    use std::cell::RefCell;
+
+    /// The lobby's rows with the arrows: on "Traffic", right turns it on (greying out "Add
+    /// AI driver", with its reason above) and the focus stays there, so left turns it off
+    /// again; with an AI driver, "Traffic" is greyed out with its reason.
+    #[test]
+    fn traffic_and_ai_drivers_grey_each_other_out() {
+        let ctx = egui::Context::default();
+        crate::menu::style(&ctx);
+        crate::menu::nav::hook(&ctx);
+        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let mut events = super::super::parse(super::super::tests::RING).unwrap();
+        let event = events.remove(0);
+        let catalogue = crate::catalogue::builtin();
+        let round = RefCell::new(Round {
+            event: 0,
+            players: vec![1],
+            host: 1,
+            game: Game::Race(race::Settings::default()),
+            phase: Phase::Lobby { last: None },
+            best: Vec::new(),
+            ai_room: 3,
+            preparing: false,
+        });
+        let pass = |keys: &[Key]| {
+            let mut input = egui::RawInput::default();
+            for &key in keys {
+                for pressed in [true, false] {
+                    input.events.push(egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+            }
+            let _ = ctx.run_ui(input, |root| {
+                let mut round = round.borrow_mut();
+                let mut settings = round.game.race().unwrap().clone();
+                Panel::new("test", "Test").show(root.ctx(), |ui| {
+                    let spots = event.routes[0].spots();
+                    settings_rows(
+                        ui,
+                        &mut settings,
+                        &round,
+                        spots,
+                        Some(&catalogue),
+                        &event,
+                        true,
+                    );
+                });
+                round.game = Game::Race(settings);
+            });
+        };
+        let settings = || round.borrow().game.race().unwrap().clone();
+        let why = |settings: &race::Settings| why_no_ai(settings, &round.borrow(), 3);
+        pass(&[]);
+        pass(&[]);
+        // Down past "Players drive", "Add AI driver", "Route" and "Laps".
+        for _ in 0..4 {
+            pass(&[Key::ArrowDown]);
+        }
+        assert_eq!(why(&settings()), None);
+        pass(&[Key::ArrowRight]);
+        pass(&[]);
+        assert!(settings().traffic, "on");
+        assert_eq!(why(&settings()).as_deref(), Some("Not with traffic."));
+        pass(&[Key::ArrowLeft]);
+        pass(&[]);
+        assert!(!settings().traffic, "off again: the focus stayed on it");
+        assert_eq!(settings().cars, race::Cars::Own);
+        // With an AI driver, traffic can't be turned on.
+        round.borrow_mut().game = Game::Race(race::Settings {
+            ai: vec![race::AiDriver { trim: 0 }],
+            ..settings()
+        });
+        pass(&[]);
+        pass(&[Key::ArrowRight]);
+        pass(&[]);
+        assert!(!settings().traffic);
     }
 }
