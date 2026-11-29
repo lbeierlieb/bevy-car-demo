@@ -1401,6 +1401,8 @@ mod tests {
         /// half width (m; negative: always on the road by that much).
         widest: f32,
         top_speed: f32,
+        /// Steps the car's body touched a house, tree or fence in.
+        touched: u32,
         /// Time spent thinking, and the steps driven.
         thought: std::time::Duration,
         steps: u32,
@@ -1421,6 +1423,7 @@ mod tests {
             laps: Vec::new(),
             widest: f32::NEG_INFINITY,
             top_speed: 0.0,
+            touched: 0,
             thought: std::time::Duration::ZERO,
             steps: 0,
         };
@@ -1438,6 +1441,12 @@ mod tests {
             time += STEP;
             let p = car.body.position;
             assert!(p.is_finite(), "the simulation blew up at {time:.1} s");
+            let mut contacts = Vec::new();
+            let hull = car.setup.hull.placed(p, car.body.rotation);
+            terrain.obstacles.contacts(&hull, &mut contacts);
+            if !contacts.is_empty() {
+                run.touched += 1;
+            }
             assert!(
                 (car.body.rotation * Vec3::Y).y > 0.5,
                 "rolled over at {time:.1} s, {p}"
@@ -1484,13 +1493,15 @@ mod tests {
         println!(
             "{trim} on the ring ({length:.0} m): laps {:.1} s and {flying:.1} s ({:.0} km/h on \
              the flying lap), top {:.0} km/h, widest {:+.2} m past the road's half width, {:.1} µs \
-             a step thinking",
+             a step thinking, {} steps touching a house or tree",
             run.laps[0],
             length / flying * 3.6,
             run.top_speed * 3.6,
             run.widest,
-            run.thought.as_secs_f64() * 1e6 / f64::from(run.steps)
+            run.thought.as_secs_f64() * 1e6 / f64::from(run.steps),
+            run.touched
         );
+        assert_eq!(run.touched, 0, "{trim}: touched a house or tree");
         // A sane pace, and on the road (its middle within the road and a little).
         assert!(length / flying * 3.6 > 45.0, "{trim}: {run:?}");
         assert!(run.widest < 1.0, "{trim}: {run:?}");
