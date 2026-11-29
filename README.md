@@ -115,7 +115,7 @@ word where it differs (force feedback, sound and the camera stay on your machine
 the others near you (within 600 m), with their names over the cars; the list of players
 (top left) has **Leave the server**.
 
-The server puts **shops** on the map (M shows them): stop on a marker and press Enter (a pad's A, the wheel's choose button) to go in. Gas
+The server puts **shops** on the map (M shows them): stop on a marker and press Enter (a pad's A, the wheel's choose button) to go straight in (back, Esc, comes out again). Gas
 stations take the car up to a pump under their canopy, with 95, 98 and 102 octane
 (pumped at 1 L/s; grades mix by volume in the tank, and the engine's knock limit follows); alignment shops put the car on an alignment lift with laser
 heads on its wheels, to set camber, toe, tire pressures and the brakes against the
@@ -129,7 +129,7 @@ in a room under the shop, for power runs, holding it at an rpm and throttle, ECU
 cam timing and the wastegate. A car at a shop is a ghost: other cars drive through it.
 
 It can also put **events** on the map. The first is the **car hunt** (red markers): stop
-on its marker to join the lobby there. The first player in is hunted, everyone after
+on its marker and press Enter to join the lobby there. The first player in is hunted, everyone after
 that hunts. The hunted can hand that part to another player, sets the head start
 (10 s), the time to get away (10 min), traffic (on), whether the hunters can reset
 (R: the rescue helicopter carries them back to the road, which takes a while; the hunted
@@ -146,7 +146,7 @@ the marker, in its lobby, with their own car. Other groups can start their own h
 the same marker meanwhile.
 
 **Races** (blue markers) have routes of their own, loops or sprints, made in the race
-editor, which needn't start at the marker. Stopped on its marker, choose a **time
+editor, which needn't start at the marker. Stopped on its marker, press Enter and choose a **time
 trial** (alone, against the clock) or a **race**: the first one in opens the lobby
 there and sets the route, the laps (on a loop), traffic, whether the cars collide (if not, the other racers are
 see-through and pass through each other; traffic still counts) and whether racers can

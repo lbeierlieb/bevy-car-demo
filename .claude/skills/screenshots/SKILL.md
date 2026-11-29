@@ -22,14 +22,15 @@ Shops need `PLACE` at the building's point
 `-1476,-1213`, alignment `-1480,-1305`, paint `3500,-63`, car workshop `-1566,-1329`,
 tuning shop `-1950,-3160`, tire shop `-2502,-1763`, engine shop `120,2700`, dyno
 `-2601,-3784`, garage park `-2680,-1793`, impound lot `-1235,-1000`. Since 2026-11-27 the car stopped on a marker
-only offers the shop ("Press Enter to go into …"): **put `Enter@190;` before every
-shop's `TAPS` in these notes** (frames after it as they are), which opens the shop's
-window (the focus on its first row, so `TAPS="Enter@190;Enter@200"` goes into the scene: onto the rollers, up to the pump…; older click
-coordinates in these notes are from before the menus, 2026-11-23, and are wrong now;
-the car hunt's marker `-95,2341`, its lobby window opens
-at once; a race marker exactly (the repo list has none since 2026-11-24: add one with a
-route; "Races Baunach" was at (−62, 2280)): `PLACE_EXACT=1 PLACE="-62,2280,150"`, then
-`TAPS="Enter@200"` is "Time trial", `ArrowDown@200;Enter@204` "Race"; in the dyno's room
+only offers the shop ("Press Enter to go into …"); since 2026-11-29 **`Enter@190` goes
+straight into the shop's scene** (onto the lift, up to the pump…; the dealers: their
+window), and `Escape` there leaves to the prompt. Older notes' `TAPS` that start
+`Enter@190;Enter@200` (the window before the scene, gone): drop the `Enter@200`. Older
+click coordinates in these notes are from before the menus, 2026-11-23, and are wrong now.
+Events' markers need `PLACE_EXACT=1` and `Enter` too (the same prompt): the car hunt's
+`PLACE="-87,2286,150"`, the race marker `-73,2290` (`TAPS="Enter@200"` opens the window,
+whose first row is "Time trial", the second "Race", e.g. `Enter@200;ArrowDown@210;Enter@214`),
+the bank `-1294,-869`; in the dyno's room
 the page is the first row (`ArrowRight` steps it: runs, ECU tune, cams and boost), "Hold"
 the third; a hold needs ~200 frames more to settle).
 The editor (`BIN=editor`, hooked by `EditorShotPlugin`): `EDITCAM="x,z,height,yaw,pitch"`

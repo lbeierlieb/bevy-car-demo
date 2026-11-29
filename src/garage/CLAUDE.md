@@ -21,8 +21,16 @@ as built, in order:
    stopped on a marker only offers it: "Press Enter to go into …" at the bottom middle
    (`shops::offer`, the button named for the device: Enter, A, the wheel's bound choose),
    choose goes in (`arrive`, unless a menu has the focus or the map is open), back leaves
-   to the offer again, Esc on the marker is the central menu. No "Leave" row. Shots: see
-   the screenshots skill (`Enter@190` first). 3. ✓ **Ghosts**: a car stopped on a marker,
+   to the offer again, Esc on the marker is the central menu. No "Leave" row. Since
+   2026-11-29 (the user's wish: one prompt for every disc, no window in between) choose
+   goes **straight into the shop's scene** (`AtShop::door`: the pump, the lifts, the booth,
+   the showroom, the dyno's room, the garage hall) and coming out of the scene (`Away`
+   off) is out of the shop, back to the prompt (`arrive`, `AtShop::was_away`); every
+   scene's window ends with the wallet and the trunk and parts (`shops::scene_rows`; the
+   trunk's screens take the window's place, back there goes back a screen:
+   `scene_back`). Only the dealers (used parts, used cars, marketplace, impound lot) have
+   no scene and keep their window (`shop_window`). The events' markers share the prompt
+   (`shops::Offer`, see "Events"). Shots: see the screenshots skill (`Enter@190` goes in). 3. ✓ **Ghosts**: a car stopped on a marker,
    in a shop or in the dyno is a ghost (a flag in its state): no collisions with players'
    cars or traffic (the server's traffic ignores it), drawn half transparent; it stays a
    ghost after leaving until it overlaps nobody. So several players use a shop at once.
@@ -42,7 +50,7 @@ as built, in order:
    button lights and its nozzle leaves the holster. The window on the right (simplified
    at the user's wish, 2026-11-23): the grade, then "Pump" (at `FLOW`, 1 L/s, until
    stopped or full; while it pumps the focus is locked on it, now "Stop", and back does
-   nothing), what's in the tank. Shots: `TAPS="Enter@200"` is "Up to the
+   nothing), what's in the tank. Shots: `TAPS="Enter@190"` is "Up to the
    pump", then "Pump" is the pump window's second row (`ArrowDown@236;Enter@240`);
    `FUEL=12` empties the tank to 12 L at frame 160. 6. ✓ **Alignment shop**: camber, pressures
    (from the garage), toe and brake torque/balance (from the old panel; into `CarBuild`).
@@ -55,7 +63,7 @@ as built, in order:
    wheel's camber (measured from the pose, so the car's weight shows), toe and pressure
    against the spec (kit camber ±0.5°, `FACTORY_TOE` ±0.1°, suited pressure ±0.15 bar),
    green or red. The window on the right is `garage::alignment`, applied live to the
-   parked car (`car::Away` set, as in the dyno); drag swings, the wheel zooms. Shots: `TAPS="Enter@200"`
+   parked car (`car::Away` set, as in the dyno); drag swings, the wheel zooms. Shots: `TAPS="Enter@190"`
    onto the lift; the rows are camber, toe, pressure per axle.
 7. ✓ **Paint shop**: the shop paints (swatches; gone from the garage). Every chassis
    leaves the factory in one dull paint, no choice (asked for by the user, 2026-11-22, so
@@ -76,7 +84,7 @@ as built, in order:
    "Spray it X" sprays a coat (`SPRAY` 6 s): a mist of the paint (12
    nested unlit ellipsoid shells round the body, `cull_mode` none, plus 600 droplets going
    round and sinking) thickens, the paint goes onto the parked car at `THICKEST` (3 s,
-   `shops::rebuild`), then it clears. Shots: `TAPS="Enter@200"` into the booth; "Colour" is the first
+   `shops::rebuild`), then it clears. Shots: `TAPS="Enter@190"` into the booth; "Colour" is the first
    row (`Enter` opens the picker), "Spray it" the second; use `STEP=0.05`
    (60 frames to the thickest). 8. ✓ **Showroom**: since 2026-11-22 (asked for by the user) a scene like the gas
    station's (`garage/showroom.rs`): "Into the showroom" puts you in a hall with glass
@@ -90,7 +98,7 @@ as built, in order:
    `items::trims_of`, since 2026-11-28) and `brochure`; "Drive it"
    builds the car and goes straight out to it (once built), in neutral with the parking
    brake on (`fit` leaves every car put down afresh so). The camera stays within `REACH` (7.4 m) of the
-   turntable, clear of the floor cars. Shots: `TAPS="Enter@200"` in, then the first row is the car
+   turntable, clear of the floor cars. Shots: `TAPS="Enter@190"` in, then the first row is the car
    (`ArrowRight` the next), then the trim, "Buy it and drive it", the trade-in, "Start it".
    (`shops::shop_window` draws a shop's window for other modules, saying when the car came in).
 9. ✓ **Parts shop**, since 2026-11-26 **car workshops, tuning shops and tire shops**
@@ -103,7 +111,7 @@ as built, in order:
    like the car's stands on an engine stand in front of the car (family size and layout:
    inline, V or flat; a turbo if it has one), tires like its in a rack at the back;
    workbench with pegboard, tool chest, shelves of boxes, roller door, oil drain. The
-   fitting window (`garage::fit`) is on the right. Shots: `TAPS="Enter@200"` onto the lift;
+   fitting window (`garage::fit`) is on the right. Shots: `TAPS="Enter@190"` onto the lift;
    the rows are the car's slots by group (Engine first). Back steps out of a screen, on
    the row gone into it from (`Fitter::came_from`, as in the central menu; a mouse click
    counts as that row), and from the first screen back to the car. 10. ✓ **Dyno** (`dyno/`): the career's chassis dyno room back

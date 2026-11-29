@@ -20,7 +20,11 @@ whoever opened a race's lobby).
 **Car Hunt** (first event, "Car Hunt Baunach" in the middle of the Rewe's parking lot in
 Baunach, (−87, 2286), the `amenity=parking` area's centroid):
 
-- Stopping on the marker joins the lobby forming there (or opens one). The first one in
+- Stopped on an event's marker, "Press Enter to …" (the shops' prompt, `shops::Offer`;
+  since 2026-11-29, the user's wish: windows opening by themselves kept the brakes from
+  working, and the car rolled off); choose goes in, the parking brake on. Leaving (back,
+  "Leave", driving 8 m off) is back to the prompt at once.
+- Choosing on the marker joins the lobby forming there (or opens one). The first one in
   is the hunted, all later ones hunters. The hunted can click another name to make them
   the hunted, sets the options and starts (at least one hunter). No late joining.
 - Options (the hunted's): head start (10 s), time until the hunted wins (10 min),
@@ -54,7 +58,7 @@ markers, map marks: `MapMarks`/`MapLegend` are keyed by owner now), `hunt.rs` (r
 `Settings`, `Outcome`, their wire), `round.rs` (`Round`, `Phase`, `Action`), `rounds.rs` (server:
 `Rounds`, `run_rounds` in `ServerPlugin` between `receive` and `send`; gives and takes
 only the realms it manages; one lobby per event, a round over merges into the waiting
-one), `lobby.rs` (client: `arrive` asks to enter when stopped on a marker, drive 8 m or
+one), `lobby.rs` (client: `arrive` asks to enter when stopped on a marker and choose is pressed, drive 8 m or
 Esc leaves (a move by the server isn't driving off); `follow` follows the round's clock,
 `Held` and `car::ResetRule` (the server puts the car at `online::lane_spots` near the
 marker by slot, holds it, and sends a lent car and our own back as `YourCar`); `window`: lobby window and the bar at the top). Protocol 7:
@@ -85,7 +89,7 @@ points kept), widths and `marks` (each checkpoint's index in the line) go out wi
 "Races Baunach" with them, as a race needs a route). The user's own are in `assets/events.cfg`: "Races" (−73, 2290) with the sprint "Wasserhäusle Hillclimb" and the loops "Grubenholz-Schleife" and "Geracher Dorfrunde" (2026-11-24). The old
 "Baunacher Ring" points are the `RING` test route in `events/mod.rs`. Agreed with the
 user:
-- On the marker a window asks: time trial (`Action::Trial`, a private round of one,
+- On the marker, choose opens a window asking: time trial (`Action::Trial`, a private round of one,
   `Game::Trial`, never merged or joined) or race (`Action::Enter`: the lobby there, the
   first in hosts and sets things; at most the route's grid spots; starts with 2+ (AI drivers count), not
   with more racers than the picked route's spots).
@@ -276,14 +280,16 @@ races either-or, the line is built for an empty road and may use both lanes.
   of a full grid around);
   in `net/mod.rs` the race tests above and `a_full_grid_costs` (see "Server authority").
 - Shot of the user's Hillclimb (`PLACE_EXACT=1 PLACE="-73,2290,150"`, the "Races"
-  marker; "Cars collide" off, as when it was taken the player on pole blocked the bots;
+  marker; since 2026-11-29 the `TAPS` below need `Enter@194;` first, the marker waiting
+  for choose; "Cars collide" off, as when it was taken the player on pole blocked the bots;
   with it on they now get round in the test, not shot yet),
   `CAMAT="-2467,-2412,22,14"` over the first corner (the side road into the lane),
   `TAPS="ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowRight@234;ArrowDown@236;ArrowDown@238;ArrowDown@240;ArrowDown@242;ArrowDown@244;ArrowDown@246;ArrowLeft@250"`
   then `ArrowUp` every 2 frames 252–270 and `Enter@274` (two AI drivers, hard, collide
   off, start), 348 frames: the two (see-through) turning into the lane across the
   junction's paving. The lobby opens with the focus on "Leave".
-- Shot (`assets/events.cfg` with the RING race added, not committed):
+- Shot (`assets/events.cfg` with the RING race added, not committed; `Enter@194;` first
+  since 2026-11-29):
   `PLACE_EXACT=1 PLACE="-62,2280,150" CARCAM="-7,4,6,-8"
   TAPS="ArrowDown@200;Enter@204;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowDown@234;ArrowRight@236;ArrowDown@240;ArrowRight@242;ArrowRight@244;ArrowRight@246;ArrowUp@250;ArrowUp@252;ArrowUp@254;Enter@258"`
   with `ArrowDown@216` and `ArrowUp@256` added (the Cars row), 266 frames: two AI
@@ -330,7 +336,7 @@ lanes), (−299, 1669) 2.7 km south on the road towards Baunach (until 2026-11-2
 955) south-east, whose roads milestone 5 found cut off from the bank's); `resolve` also
 refuses an escape point whose nearest traffic lane (within 1 km, as a roadblock's way
 ends) can't be driven to from the bank's (`police::reachable`).
-- Stopping on the marker sends `Action::Enter` like a hunt's; for a heist that always
+- Choosing on the marker sends `Action::Enter` like a hunt's; for a heist that always
   opens a private round of one (`Live::open` is false, as for a time trial). No
   `Action::Heist` of its own (the plan had one; Enter was enough).
 - `heist.rs`: `Settings { loot }` (whole €, one of `LOOT`, 2 000 to 250 000; `clamped`
@@ -480,8 +486,8 @@ ends) can't be driven to from the bank's (`police::reachable`).
   impounded, empty garage). Shots: rob it and wait at the bank (`TAPS` above): the
   police bust the car about 40 s into the heist on the server's real clock (frame 340
   already shows the hall without a car; the meter wasn't caught in a shot yet).
-- Shots: `PLACE_EXACT=1 PLACE="-1294,-869,150"` (the window opens at once, 220 frames),
-  then `TAPS="ArrowDown@200;Enter@204"` robs it (the bar). The getaway at heat 5 (always
+- Shots: `PLACE_EXACT=1 PLACE="-1294,-869,150"` (`Enter@190` opens the window, 220 frames),
+  then `TAPS="Enter@190;ArrowDown@200;Enter@204"` robs it (the bar). The getaway at heat 5 (always
   the south one): `ArrowRight@191` … `@198` (eight steps to 250 000 €)
   before those taps, `PLACE="-1294,-869,150;-299,1669,240"`; lifted at frame 275
   (`HELICAM="-30,10,-25"`), in the garage park's hall by 420.
