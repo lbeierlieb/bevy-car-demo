@@ -1,6 +1,7 @@
 # Notes: Audio
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/audio/`; keep it up to date.
+Reference in `src/audio/NOTES-reference.md`: rendering sounds to WAV and measuring them, measured levels, the headless-browser audio check; read it when changing how anything sounds.
 
 ## Audio
 
@@ -12,8 +13,7 @@ which bank's exhaust each goes down (`audio.rs`, `sound`): a cross-plane V8's ba
 unevenly, a flat four's pulses bunch up through unequal headers, the odd-fire V10
 (`Layout::OddFireV10`, the R-series, common crank pins) fires 54° and 90° apart in turn
 (`Sound::late`: each firing's lateness in firing intervals); the rest fire evenly.
-Inline engines have one exhaust (no panning). R80 at 2500 rpm for reference: mono order
-2.5 is 14 dB over order 5, order 7.5 +5.5 dB; peak 0.93 outside, 0.98 inside.
+Inline engines have one exhaust (no panning). Measured levels to compare: the reference.
 
 - A pulse lasts a crank angle (20° up, 70° down); each cylinder has a fixed strength and
   lateness (`CYLINDERS`: the lope); the pulse runs through three pipes as delay lines
@@ -28,14 +28,13 @@ Inline engines have one exhaust (no panning). R80 at 2500 rpm for reference: mon
   over displacement, above 1 on boost; sent as `EngineRun::fill`; the 0–1 tone load is
   `drivetrain::firing_load(fill)` on the receiver; traffic and the showroom send
   `fill_for(load)`). `CYLINDER` (0.5 L at full fill = strength 1) leaves the big engines
-  room under the limiter. A-weighted at full throttle: three −27.5 dB, 1.6 four −24.2,
-  V8 −22.6/−21.3, V10/V12 −20.
+  room under the limiter.
 - The exhaust hardware colours it (`ExhaustSound::of`, parts compared with the stock ones
   for the engine's size): silencer and cat muffle (level, upper resonances; straight pipe
   loud and rasping), bore (deeper, louder), header length (a quarter-wave resonance), a
   turbine (smeared, quieter pulses).
 - Turbo whistle: band-passed noise (Q 4) centred at 1 Hz per shaft rev/s, level ∝ share
-  of its limit², more under load (~34 dB under the exhaust at 4000 rpm). No diverter
+  of its limit², more under load. No diverter
   "pssh" or overrun pops (fuel cut leaves nothing to burn).
 
 **Other cars** (`hear_others`): any car with `Looks` and `Motion` that isn't a `Car`,
@@ -72,7 +71,7 @@ for the driven car only (`Motion` has no slip, so no other cars' squeal or crash
   hardest, glass from 0.45; knocks kept up while moving scrape
 - the starter while cranking (motor geared 12:1; spins down over ~0.5 s when let go)
 
-`write_effects_wav` (ignored, `EFFECTS_WAV=path`) renders them all.
+`write_effects_wav` (ignored) renders them all (see the reference).
 
 **Inside and outside** (`audio/paths.rs`): outside, the road's reflection of the exhaust
 (`ground_delay` from car and camera places, ~0.6 ms behind our car), scaled so the lows
@@ -87,13 +86,7 @@ the eyes (`CabinShape::of_bay`: an engine behind the seats comes through brighte
 cars (cabin outline of ≤ 2 points) get a third of the cabin. One `paths::Listener`
 shared by every synth (`Listening` resource). Synthetic, no recorded IR.
 
-**Listening offline**: `ENGINE_WAV=dir ENGINES=M50,B16 cargo test --profile release-dev
-write_engine_wavs -- --ignored --nocapture` renders each factory engine (all without
-`ENGINES`) to `dir/<code>.wav` (23 s; idle, three blips, full-throttle pull from 2000 rpm
-to the redline, lift-off, cruise, pass-by at 90 km/h from 8 m via the remote-car path),
-plus `<code>-inside.wav` and `<code>-switch.wav`. Raw levels, same program every time,
-so renders before and after a change compare. Measured with numpy (order levels over
-the pull, envelope modulation at half orders).
+**Listening offline**: `write_engine_wavs` (ignored) renders every factory engine to WAV files, the same program every time, so renders before and after a change compare (how to run and measure: the reference).
 
 **Output gotchas**
 - The engine sound goes through bevy_audio, which can't set the output buffer size.
@@ -101,7 +94,5 @@ the pull, envelope modulation at half orders).
   tried again, keep the bevy_audio path on wasm.
 - Web: the browser creates the `AudioContext` suspended unless the page already had an
   input, and cpal resumes it only once, at startup; `web/index.html` resumes every
-  context on the first pointer/key/touch event. Checked in headless Chromium (pinned
-  nixpkgs, `--use-angle=swiftshader --enable-unsafe-swiftshader`) with a script hooking
-  `AudioContext` and `AudioBuffer.copyToChannel` (cpal copies every buffer through it)
-  reporting state and RMS, clicks via DevTools `Input.dispatchMouseEvent`.
+  context on the first pointer/key/touch event (checked in headless Chromium, see the
+  reference).
