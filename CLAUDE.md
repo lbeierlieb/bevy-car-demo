@@ -153,6 +153,16 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev <name>'`. All tests are in the library: the apps have `test = false` and the
   library `doctest = false`, so the crate is built once, with the tests (17 s for a full
   rebuild of it; a small change about 10 s).
+- Test run time (2026-11-29: 75 → ~45 s on the idle VM, 775 → 435 CPU-s): tests share
+  what's expensive within the one test process, behind `#[cfg(test)]`: `Terrain::baked`
+  parses once and clones (1.2 s → 0.12 s), `EngineMaps::for_hardware` bakes each build
+  once (`store::bake_once`), `ai.rs`'s `with_obstacles` builds once; `net/mod.rs`'s test
+  apps run single-threaded (`single_threaded`, as `run_server`). Keep new fixtures that
+  way. Per-test times: `RUSTC_BOOTSTRAP=1 <test binary> -Z unstable-options --report-time
+  --format json`. The end is set by the longest tests (`ai_drivers_race_from_the_grid_to_the_results`,
+  the `events::ai` laps: 60 % of their time is `Terrain::ground_and_roads` and
+  `relief::Waves::at`). cargo-nextest was tried: 9 min, every test a process redoing the
+  shared work, oversubscribing the cores.
 - `cargo run` in the dev shell is a wrapper for `--profile release-dev`; build that
   profile, not `dev`, before screenshots.
 - No python/perl installed: `nix shell nixpkgs#python3 -c python3 -I`.
