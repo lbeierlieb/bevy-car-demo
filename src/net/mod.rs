@@ -2799,6 +2799,138 @@ mod tests {
         assert_eq!(round(all[1]).unwrap().players, [anna_id]);
     }
 
+    /// AI drivers with traffic on and cars colliding (the RING test route, the map's
+    /// houses and trees there; Anna parked off the course): they slow for the traffic, pass
+    /// it and finish; how often one touched a traffic car (each touch once, a
+    /// pair touching again only after 2 s apart) is printed, and a few are tolerated.
+    #[test]
+    fn ai_drivers_race_through_traffic() {
+        use crate::events::race::{AiDriver, COUNTDOWN, FINISH_GRACE, Settings};
+        use crate::events::round::{Action, Game, Outcome, Phase};
+        use crate::events::{Events, Placed, lobby::LobbyPlugin};
+        use crate::traffic::{Realm, TrafficCar, TrafficPlugin};
+        let mut terrain = Terrain::baked();
+        terrain.obstacles = crate::obstacles::build(&terrain);
+        let mut events = crate::events::parse(crate::events::tests::RING).unwrap();
+        crate::events::resolve(&mut events, &terrain).unwrap();
+        let marker = events[0].at;
+        let listener = LoopbackListener::default();
+        let mut server = app_on(terrain);
+        let mut with = Server::new(listener.clone()).with_spawn(Spawn {
+            at: marker,
+            heading: None,
+        });
+        with.trust_placements = true;
+        with.set_events(events.clone());
+        server
+            .add_plugins((ServerPlugin, TrafficPlugin))
+            .insert_resource(with);
+        let mut anna = player_on(&listener, "Anna", marker, Terrain::baked());
+        anna.add_plugins(LobbyPlugin)
+            .init_resource::<crate::car::Held>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(Events {
+                list: vec![Placed {
+                    event: events[0].clone(),
+                    marker,
+                }],
+            });
+        let mut all = [&mut server, &mut anna];
+        run(&mut all, 20);
+        act(all[1], Action::Enter(0));
+        run(&mut all, 5);
+        let settings = Settings {
+            laps: 1,
+            traffic: true,
+            collisions: true,
+            ai: vec![
+                AiDriver {
+                    trim: trim("merrow.r80"),
+                },
+                AiDriver {
+                    trim: trim("vireo.1-6"),
+                },
+            ],
+            ai_skill: 2,
+            ..Settings::default()
+        };
+        act(all[1], Action::Game(Game::Race(settings)));
+        run(&mut all, 5);
+        act(all[1], Action::Start);
+        run(&mut all, 10);
+        assert!(round(all[1]).unwrap().running());
+        // Anna parks by the marker, off the course (traffic would queue behind her car on
+        // the grid).
+        teleport(all[1], |car| {
+            *car = Car::spawn_at(
+                0,
+                car.setup.clone(),
+                &Terrain::baked(),
+                marker.x,
+                marker.y,
+                0.0,
+            )
+        });
+        let most = ((COUNTDOWN + 300.0 + FINISH_GRACE) / FRAME) as usize;
+        let (mut touches, mut met) = (Vec::new(), 0);
+        let mut last: std::collections::HashMap<(u32, u32), f64> = Default::default();
+        let mut seen = std::collections::HashSet::new();
+        let mut frames = 0;
+        let results = loop {
+            run(&mut all, 1);
+            frames += 1;
+            let now = frames as f64 * FRAME;
+            let world = all[0].world_mut();
+            let traffic: Vec<_> = (world.query::<(&TrafficCar, Option<&Realm>)>())
+                .iter(world)
+                .map(|(car, realm)| {
+                    let hull = car.hull.placed(car.body.position, car.body.rotation);
+                    (car.id, Realm::of(realm), hull)
+                })
+                .collect();
+            for (peer, realm) in (world.query::<(&server::Peer, Option<&Realm>)>()).iter(world) {
+                let Some(car) = peer.shadow.latest().filter(|_| peer.bot.is_some()) else {
+                    continue;
+                };
+                let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
+                for (id, r, other) in &traffic {
+                    if *r != Realm::of(realm) {
+                        continue;
+                    }
+                    let d = hull.center.distance(other.center);
+                    if d < 30.0 && seen.insert((peer.car, *id)) {
+                        met += 1;
+                    }
+                    if d < hull.radius() + other.radius() && hull.contact(other).is_some() {
+                        let key = (peer.car, *id);
+                        if last.get(&key).is_none_or(|&at| now - at > 2.0) {
+                            touches.push((peer.car, *id, now, car.forward_speed()));
+                        }
+                        last.insert(key, now);
+                    }
+                }
+            }
+            if frames % 60 == 0
+                && let Some(Phase::Lobby {
+                    last: Some(Outcome::Race(results)),
+                }) = round(all[1]).map(|r| r.phase)
+            {
+                break results;
+            }
+            assert!(frames < most, "not over in {most} frames: {touches:?}");
+        };
+        println!(
+            "{results:?}\ntraffic cars met (within 30 m): {met}, touched: {touches:?} (car, \
+             traffic car, s, the AI's speed)"
+        );
+        for entry in results.entries.iter().filter(|e| e.ai) {
+            let time = entry.time.expect("through");
+            assert!((100.0..300.0).contains(&time), "{entry:?}");
+        }
+        assert!(met >= 3, "there was traffic to meet");
+        assert!(touches.len() <= 2, "{touches:?}");
+    }
+
     /// AI drivers in race lobbies: no more than the grid has spots for besides the players,
     /// nor than the server takes in all lobbies (`--ai-cars`); a player joining a full
     /// lobby takes the last one's spot; only players count as host; a race of AI drivers

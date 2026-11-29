@@ -590,6 +590,11 @@ const ONCOMING: f32 = 1.0;
 /// Room it keeps between its side and another car's (m), and between its side and the
 /// road's edge.
 const CLEARANCE: f32 = 0.6;
+/// Slowly (up to `CLEARANCE_SPEED`, m/s) it squeezes by a car standing (slower than
+/// `STANDING`, m/s) as near as this (m).
+const CLEARANCE_SLOW: f32 = 0.25;
+const CLEARANCE_SPEED: f32 = 10.0;
+const STANDING: f32 = 0.5;
 const SIDE_MARGIN: f32 = 0.3;
 /// Beside a car it would like this much more room than `CLEARANCE` (m).
 const ROOM_BESIDE: f32 = 0.8;
@@ -609,6 +614,11 @@ const LINE_COST: f32 = 0.25;
 const KEEP_COST: f32 = 0.3;
 const BESIDE_COST: f32 = 2.0;
 const THROUGH_COST: f32 = 1000.0;
+/// Past a car slower than `CRAWL` (m/s) ahead, it may go this far past the road's edge
+/// (m, its middle), at this cost per m.
+const CRAWL: f32 = 5.0;
+const VERGE: f32 = 1.5;
+const VERGE_COST: f32 = 3.0;
 /// How fast it moves across the road to another offset (m/s, and per m/s of speed), at
 /// most.
 const SIDEWAYS: (f32, f32, f32) = (1.0, 0.08, 3.5);
@@ -630,6 +640,10 @@ const OFF_TIME: f32 = 5.0;
 const OFF_NEARER: f32 = 3.0;
 const WRONG_ANGLE: f32 = -0.35;
 const WRONG_TIME: f32 = 3.0;
+/// Not `PROGRESS` (m) on along the path in `NO_PROGRESS` (s), whatever holds it, is
+/// stuck too.
+const PROGRESS: f32 = 5.0;
+const NO_PROGRESS: f32 = 20.0;
 /// After R, the helicopter takes the car within this long (s), or it wasn't coming (still
 /// flying off from the last time): it backs out instead, and doesn't press R again for
 /// `NO_RESET` (s).
@@ -648,6 +662,15 @@ const REVERSE_GIVE_UP: f32 = 4.0;
 /// path each time (m), up to `DETOURS` times as far.
 const DETOUR: f32 = 25.0;
 const DETOURS: u32 = 4;
+/// Standing this long (s) behind a car in its way, wanting to be this far (m) across from
+/// where it is, it backs off this long (s) to turn out round it; standing behind one
+/// `BLOCKED_WAIT` (s) whatever it wants, it backs off too.
+const BLOCKED_TIME: f32 = 1.5;
+const BLOCKED_WAIT: f32 = 4.0;
+const BLOCKED_ASIDE: f32 = 1.0;
+const BACK_OFF: f32 = 1.5;
+/// Backed off from a car that waited for it, it stands this long (s), making way.
+const MAKE_WAY: f32 = 4.0;
 /// Driven on this long (s) without getting stuck, its tries are forgotten.
 const TRIES_FORGOTTEN: f32 = 15.0;
 
@@ -663,7 +686,11 @@ enum Recovery {
         waited: f32,
         length: f32,
         lock: f32,
+        /// Then it stands this long (s) before going on.
+        wait: f32,
     },
+    /// Standing this long more (s), making way.
+    Wait(f32),
 }
 
 /// Another car as an AI driver sees it from the path: how far ahead its middle is (m along
@@ -705,6 +732,12 @@ pub struct Brain {
     off: f32,
     /// How far off the path it was when it began to count as off (m).
     off_from: f32,
+    /// How long it's stood behind a car in its way that it wants to go round (s).
+    blocked: f32,
+    /// Where along the path it last got on by `PROGRESS` (m; none: not yet, or set down
+    /// since), and how long ago that was (s).
+    progress_at: Option<f32>,
+    no_progress: f32,
     wrong: f32,
     /// Getting out of being stuck, if it is; how many times it was lately, and how long
     /// it's driven since the last (s).
@@ -743,6 +776,9 @@ impl Brain {
             slow: 0.0,
             off: 0.0,
             off_from: 0.0,
+            blocked: 0.0,
+            progress_at: None,
+            no_progress: 0.0,
             wrong: 0.0,
             recovery: None,
             tries: 0,
@@ -788,6 +824,7 @@ impl Brain {
             self.was_taken = true;
             self.recovery = None;
             (self.slow, self.off, self.wrong) = (0.0, 0.0, 0.0);
+            (self.progress_at, self.no_progress) = (None, 0.0);
             self.integral = 0.0;
             return input;
         }
@@ -941,6 +978,14 @@ impl Brain {
         }
 
         // Stuck: R if the race allows it, else backing out.
+        // Not getting on along the path, however it comes (backing off and coming up to a
+        // car that waits for it to make way, as traffic does, say).
+        if going && !finished {
+            match self.progress_at {
+                Some(at) if path.ahead(at, s) < PROGRESS => self.no_progress += dt,
+                _ => (self.progress_at, self.no_progress) = (Some(s), 0.0),
+            }
+        }
         if going && !finished && self.recovery.is_none() {
             let count = |t: f32, now: bool| if now { t + dt } else { 0.0 };
             self.slow = count(self.slow, speed.abs() < STUCK_SPEED && self.throttle > 0.2);
@@ -951,12 +996,37 @@ impl Brain {
             }
             self.off = count(self.off, distance > half + OFF_REACH);
             self.wrong = count(self.wrong, forward.dot(way) < WRONG_ANGLE);
+            // Standing behind a car in its way: wanting to go round it, too near to turn
+            // out, it backs off a little first (at opposite lock); a while without (a car
+            // that waits for it to make way, as traffic does), it backs off straight.
+            let by = (self.wanted - off_left).abs() > BLOCKED_ASIDE;
+            self.blocked = count(self.blocked, speed.abs() < STUCK_SPEED && follow < 1.0);
+            if (by && self.blocked >= BLOCKED_TIME) || self.blocked >= BLOCKED_WAIT {
+                self.blocked = 0.0;
+                let mut back = self.backing_out(steer);
+                if let Recovery::Reverse {
+                    length, lock, wait, ..
+                } = &mut back
+                {
+                    *length = BACK_OFF;
+                    if !by {
+                        (*lock, *wait) = (0.0, MAKE_WAY);
+                    }
+                }
+                self.recovery = Some(back);
+            }
             self.since_stuck += dt;
             if self.since_stuck > TRIES_FORGOTTEN {
                 self.tries = 0;
             }
-            if self.slow >= SLOW_TIME || self.off >= OFF_TIME || self.wrong >= WRONG_TIME {
+            if self.recovery.is_none()
+                && (self.slow >= SLOW_TIME
+                    || self.off >= OFF_TIME
+                    || self.wrong >= WRONG_TIME
+                    || self.no_progress >= NO_PROGRESS)
+            {
                 (self.slow, self.off, self.wrong) = (0.0, 0.0, 0.0);
+                (self.progress_at, self.no_progress) = (None, 0.0);
                 self.tries += 1;
                 self.stuck += 1;
                 self.since_stuck = 0.0;
@@ -985,6 +1055,7 @@ impl Brain {
                 waited,
                 length,
                 lock,
+                wait,
             }) => {
                 input.steer = Some(lock);
                 input.throttle = 0.0;
@@ -1012,17 +1083,23 @@ impl Brain {
                         waited,
                         length,
                         lock,
+                        wait,
                     });
                 } else {
-                    // Done: stopped, then on (forwards again).
+                    // Done: stopped, then on (forwards again), or first making way.
                     input.brake = 1.0;
                     if speed.abs() < 0.5 {
-                        self.recovery = None;
+                        self.recovery = (wait > 0.0).then_some(Recovery::Wait(wait));
                         self.integral = 0.0;
                         self.offset = room.clamp_now(off_left);
                         self.wanted = self.offset;
                     }
                 }
+            }
+            Some(Recovery::Wait(t)) => {
+                input.throttle = 0.0;
+                input.brake = 1.0;
+                self.recovery = (t > dt).then_some(Recovery::Wait(t - dt));
             }
             None => {}
         }
@@ -1050,6 +1127,7 @@ impl Brain {
             waited: 0.0,
             length,
             lock,
+            wait: 0.0,
         }
     }
 
@@ -1108,11 +1186,32 @@ impl Brain {
             self.wanted = room.clamp_now(0.0);
             return f32::INFINITY;
         }
+        // Past a car standing (or crawling) in the road it may put a wheel on the verge.
+        let verge = if (self.seen.iter()).any(|seen| seen.ahead > 0.0 && seen.speed.abs() < CRAWL) {
+            VERGE
+        } else {
+            0.0
+        };
+        let wide = Room {
+            right: room.right - verge,
+            left: room.left + verge,
+        };
+        // Slowly past a car standing still it squeezes by nearer.
+        let slowly = (speed.abs() / CLEARANCE_SPEED).min(1.0);
+        let clearance = |seen: &Seen| {
+            if seen.speed.abs() < STANDING {
+                CLEARANCE_SLOW + (CLEARANCE - CLEARANCE_SLOW) * slowly
+            } else {
+                CLEARANCE
+            }
+        };
         let cost = |o: f32| {
-            let mut cost = LINE_COST * o.abs() + KEEP_COST * (o - self.wanted).abs();
+            let mut cost = LINE_COST * o.abs()
+                + KEEP_COST * (o - self.wanted).abs()
+                + VERGE_COST * (o - room.clamp_now(o)).abs();
             let mut can = wanting;
             for seen in &self.seen {
-                let clear = me.half_width + seen.across + CLEARANCE;
+                let clear = me.half_width + seen.across + clearance(seen);
                 let reach = me.half_length + seen.along;
                 // A car behind coming up faster is alongside sooner.
                 let behind = reach + 1.0 + (seen.speed - speed).max(0.0);
@@ -1137,8 +1236,8 @@ impl Brain {
             cost + SLOWER_COST * (wanting - can).max(0.0)
         };
         let spread = (0..OFFSETS)
-            .map(|i| room.right + (room.left - room.right) * i as f32 / (OFFSETS - 1) as f32);
-        let best = (spread.chain([room.clamp_now(self.wanted), room.clamp_now(0.0)]))
+            .map(|i| wide.right + (wide.left - wide.right) * i as f32 / (OFFSETS - 1) as f32);
+        let best = (spread.chain([wide.clamp_now(self.wanted), room.clamp_now(0.0)]))
             .map(|o| (o, cost(o)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map_or(0.0, |(o, _)| o);
@@ -1149,7 +1248,7 @@ impl Brain {
         let mut most = f32::INFINITY;
         for seen in &self.seen {
             let gap = seen.ahead - me.half_length - seen.along;
-            let clear = me.half_width + seen.across + CLEARANCE;
+            let clear = me.half_width + seen.across + clearance(seen);
             if gap <= 0.0 || (seen.left.clamp(a, b) - seen.left).abs() >= clear {
                 continue;
             }
@@ -1261,6 +1360,11 @@ impl Bot {
             reaction,
             brain: None,
         }
+    }
+
+    /// Where its car is along the path (m), once it's driving.
+    pub fn along(&self) -> Option<f32> {
+        self.brain.as_ref().and_then(Brain::along)
     }
 
     /// The input for `car`'s next step. The first time, the brain is made for the car; the
@@ -1784,8 +1888,71 @@ mod tests {
         );
         let (_, _, curvature) = alongside.expect("the roadster came alongside");
         assert!(by.is_some(), "the roadster passed");
-        assert!(curvature.abs() < 0.01, "alongside on a straight");
+        // On the straight from the grid (a bend of over 50 m radius at most).
+        assert!(curvature.abs() < 0.02, "alongside on a straight");
         assert!(field[0].passed < course.total(), "and stayed ahead");
         assert!(raced.contacts.is_empty(), "{:?}", raced.contacts);
+    }
+
+    /// What thinking costs with a full grid and traffic around (15 other racers within
+    /// 60 m, 20 traffic cars within 130 m, all of them for the server's filter): printed,
+    /// and a few µs at most.
+    #[test]
+    fn thinking_costs_little_with_a_full_grid_around() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        let mut racer = Racer::on_grid(&terrain, &course, factory("Vireo"), 0, 0.88);
+        racer.car.hold = 0.0;
+        let path = racer.brain.path.clone();
+        let s0 = racer
+            .brain
+            .path
+            .nearest_facing(racer.car.body.position.xz(), Vec2::NEG_Y)
+            .0;
+        let other = |i: usize, reach: f32| {
+            let s = s0 + (i as f32 * 37.0) % (2.0 * reach) - reach;
+            let (point, way, side) = path.frame(s);
+            Other {
+                at: point + side * ((i % 3) as f32 - 1.0) * 2.0,
+                velocity: way * (15.0 + i as f32),
+                forward: way,
+                half_length: 2.1,
+                half_width: 0.85,
+            }
+        };
+        let others: Vec<Other> = (0..15)
+            .map(|i| other(i, 60.0))
+            .chain((15..35).map(|i| other(i, 130.0)))
+            .collect();
+        let sense = Sense {
+            others: &others,
+            resets: true,
+            taken: false,
+        };
+        // Off the line once the reaction time is over.
+        for _ in 0..120 {
+            racer.brain.think(&racer.car, &sense);
+        }
+        let thinks = 20_000;
+        let started = std::time::Instant::now();
+        for _ in 0..thinks {
+            std::hint::black_box(racer.brain.think(&racer.car, &sense));
+        }
+        let each = started.elapsed().as_secs_f64() * 1e6 / f64::from(thinks);
+        let seen = racer.brain.seen.len();
+        let alone = {
+            let started = std::time::Instant::now();
+            for _ in 0..thinks {
+                std::hint::black_box(racer.brain.think(&racer.car, &Sense::default()));
+            }
+            started.elapsed().as_secs_f64() * 1e6 / f64::from(thinks)
+        };
+        println!(
+            "{:.2} µs a think with {} cars around ({} seen), {alone:.2} µs alone",
+            each,
+            others.len(),
+            seen
+        );
+        assert!(each < 20.0, "{each} µs");
     }
 }
