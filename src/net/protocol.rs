@@ -92,6 +92,8 @@ pub enum ToServer {
     /// The maps of the engine whose hardware has `fingerprint` (`maps::fingerprint`), if
     /// the server has them (a factory engine's).
     Maps { fingerprint: u64 },
+    /// The body model with `fingerprint` (a chassis' `Body::model`).
+    Model { fingerprint: u64 },
     /// The driver's input in the simulation steps up to `last`, the latest last (the
     /// last few each time, so a lost message loses nothing).
     Inputs { last: u32, inputs: Vec<DriverInput> },
@@ -192,6 +194,12 @@ pub enum ToClient {
     /// The engine maps asked for (`maps::EngineMaps::to_text`, zlib-compressed), or none
     /// if the server hasn't got them.
     Maps {
+        fingerprint: u64,
+        text: Option<Blob>,
+    },
+    /// The body model asked for (its text, zlib-compressed), or none if the server hasn't
+    /// got it.
+    Model {
         fingerprint: u64,
         text: Option<Blob>,
     },
@@ -402,6 +410,10 @@ impl Wire for ToServer {
                 16u8.put(out);
                 act.put(out);
             }
+            ToServer::Model { fingerprint } => {
+                17u8.put(out);
+                fingerprint.put(out);
+            }
         }
     }
 
@@ -440,6 +452,9 @@ impl Wire for ToServer {
             14 => ToServer::Trade(r.get()?),
             15 => ToServer::Here,
             16 => ToServer::Tune(r.get()?),
+            17 => ToServer::Model {
+                fingerprint: r.get()?,
+            },
             _ => return None,
         })
     }
@@ -549,6 +564,11 @@ impl Wire for ToClient {
                 fingerprint.put(out);
                 text.put(out);
             }
+            ToClient::Model { fingerprint, text } => {
+                29u8.put(out);
+                fingerprint.put(out);
+                text.put(out);
+            }
             ToClient::Owned { owned, why } => {
                 21u8.put(out);
                 owned.put(out);
@@ -653,6 +673,10 @@ impl Wire for ToClient {
             },
             27 => ToClient::PoliceHeli(r.get()?),
             28 => ToClient::Tunes(r.get()?),
+            29 => ToClient::Model {
+                fingerprint: r.get()?,
+                text: r.get()?,
+            },
             _ => return None,
         })
     }
@@ -1053,6 +1077,29 @@ mod tests {
             let message = ToClient::Tag { car: 7, name };
             assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
         }
+    }
+
+    #[test]
+    fn a_body_model_comes_through_and_is_kept() {
+        // As the server sends it (`server.rs`) and the client takes it (`client.rs`).
+        let (_, text) = crate::catalogue::models::all().next().unwrap();
+        let fingerprint = crate::body::model::fingerprint(text);
+        let ask = ToServer::Model { fingerprint };
+        assert_eq!(decode::<ToServer>(&encode(&ask)), Some(ask));
+        let packed = crate::physics::engine::store::pack(text);
+        assert!(packed.len() < text.len() / 2, "{} bytes", packed.len());
+        let reply = ToClient::Model {
+            fingerprint,
+            text: Some(Blob(packed)),
+        };
+        let Some(ToClient::Model {
+            text: Some(blob), ..
+        }) = decode::<ToClient>(&encode(&reply))
+        else {
+            panic!("didn't come through");
+        };
+        let text = crate::physics::engine::store::unpack(&blob.0).unwrap();
+        assert_eq!(crate::body::Model::keep(fingerprint, &text), Ok(()));
     }
 
     #[test]

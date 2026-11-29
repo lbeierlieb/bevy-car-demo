@@ -24,7 +24,7 @@ use bevy::prelude::*;
 
 use crate::items::Panel;
 
-mod model;
+pub mod model;
 
 pub(crate) use model::Model;
 
@@ -121,9 +121,10 @@ pub struct Body {
     /// The exhaust leaves at the sides, ahead of the rear wheels (else under the rear
     /// bumper).
     pub side_pipes: bool,
-    /// The model it's drawn as (`model.rs`, built around the factory's wheels); empty or
-    /// one the game hasn't got: lofted from the outlines.
-    pub model: String,
+    /// The fingerprint of the model it's drawn as (`model.rs`, built around the factory's
+    /// wheels; the server sends it); 0, or until the game has it: lofted from the
+    /// outlines.
+    pub model: u64,
 }
 
 /// The wheels the body is built around: front and rear.
@@ -616,7 +617,7 @@ impl Body {
 
     /// The body as a mesh in the design frame, with the pieces `dress` has.
     pub fn mesh(&self, wheels: &Wheels, dress: &Dress) -> Mesh {
-        if let Some(model) = Model::baked(&self.model) {
+        if let Some(model) = Model::get(self.model) {
             return model.mesh(dress);
         }
         let mut builder = Builder::default();
@@ -676,7 +677,7 @@ impl Body {
     /// lit over it at night: the head lamps' mesh, the tail lamps' and the head lamps'
     /// centres (for their light).
     pub fn lamps(&self, wheels: &Wheels) -> (Mesh, Mesh, Vec<Vec3>) {
-        if let Some(model) = Model::baked(&self.model) {
+        if let Some(model) = Model::get(self.model) {
             return model.lamps();
         }
         let at = |x: f32, y: f32, across: f32| Vec3::new(across, y, self.z(x, wheels));
@@ -1256,7 +1257,7 @@ mod tests {
             let (body, wheels) = (&chassis.body, chassis.wheels());
             let positions = positions(&body.mesh_stock(&wheels, Color::WHITE));
             let triangles = positions.len() / 3;
-            let most = if body.model.is_empty() { 4000 } else { 12000 };
+            let most = if body.model == 0 { 4000 } else { 12000 };
             assert!(
                 (300..most).contains(&triangles),
                 "{}: {triangles} triangles",
@@ -1346,7 +1347,7 @@ mod tests {
         // hatch, on every four-door (rear doors too) and every model.
         let catalogue = crate::catalogue::builtin();
         let closed = (catalogue.chassis.iter().enumerate()).filter(|(c, chassis)| {
-            *c == 0 || chassis.body.rear_door.is_some() || !chassis.body.model.is_empty()
+            *c == 0 || chassis.body.rear_door.is_some() || chassis.body.model != 0
         });
         for (_, chassis) in closed {
             let (body, wheels) = (&chassis.body, chassis.wheels());
@@ -1384,7 +1385,7 @@ mod tests {
         // floor's carpet side or a well) under the deck instead of the bonnet.
         let catalogue = crate::catalogue::builtin();
         let checked = (catalogue.chassis.iter().enumerate())
-            .filter(|(c, chassis)| *c == 0 || !chassis.body.model.is_empty());
+            .filter(|(c, chassis)| *c == 0 || chassis.body.model != 0);
         for (_, chassis) in checked {
             the_bay_shows_without_the_bonnet(chassis);
         }
@@ -1437,7 +1438,7 @@ mod tests {
         // its sides as wide.
         for chassis in &crate::catalogue::builtin().chassis {
             let (body, wheels) = (&chassis.body, chassis.wheels());
-            if body.model.is_empty() {
+            if body.model == 0 {
                 continue;
             }
             let p = positions(&body.mesh_stock(&wheels, Color::WHITE));

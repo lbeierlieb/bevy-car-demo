@@ -42,6 +42,7 @@ use crate::online::join_spot;
 use crate::owned::Owned;
 use crate::physics::collision::{self, OBSTACLE};
 use crate::physics::engine::maps::EngineMaps;
+use crate::physics::engine::store;
 use crate::shops::{Shop, ShopKind};
 use crate::spec::CarSpec;
 use crate::terrain::{Spawn, Terrain};
@@ -749,11 +750,17 @@ fn receive(
                 }
                 ToServer::Maps { fingerprint } => {
                     // The stock ones, or those baked here for a player's car.
-                    let text = crate::physics::engine::store::packed(fingerprint)
-                        .or_else(|| baked.packed(fingerprint));
+                    let text = store::packed(fingerprint).or_else(|| baked.packed(fingerprint));
                     peer.tell(&ToClient::Maps {
                         fingerprint,
                         text: text.map(super::wire::Blob),
+                    });
+                }
+                ToServer::Model { fingerprint } => {
+                    let text = crate::catalogue::models::text(fingerprint);
+                    peer.tell(&ToClient::Model {
+                        fingerprint,
+                        text: text.map(|text| super::wire::Blob(store::pack(text))),
                     });
                 }
                 ToServer::Buy { trim, trade_in } => {

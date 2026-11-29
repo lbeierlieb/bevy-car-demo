@@ -26,6 +26,15 @@ mod engines;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod items;
 #[cfg(any(test, not(target_arch = "wasm32")))]
+pub mod models;
+/// None on the web, which has no built-in catalogue (its server serves no models).
+#[cfg(all(not(test), target_arch = "wasm32"))]
+pub mod models {
+    pub fn text(_: u64) -> Option<&'static str> {
+        None
+    }
+}
+#[cfg(any(test, not(target_arch = "wasm32")))]
 mod parts;
 mod wire;
 

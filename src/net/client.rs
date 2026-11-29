@@ -788,6 +788,13 @@ fn receive(
                 }
             }
             ToClient::Catalogue(catalogue) => {
+                // The body models we haven't got.
+                for chassis in &catalogue.chassis {
+                    let model = chassis.body.model;
+                    if model != 0 && crate::body::Model::get(model).is_none() {
+                        connection.say(&ToServer::Model { fingerprint: model });
+                    }
+                }
                 commands.insert_resource(Current(catalogue.clone()));
                 connection.catalogue = Some(catalogue);
             }
@@ -841,6 +848,13 @@ fn receive(
                     None => {
                         warn!("The server hasn't got the maps of our engine ({fingerprint:016x})")
                     }
+                }
+            }
+            ToClient::Model { fingerprint, text } => {
+                let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
+                let kept = text.ok_or_else(|| "the server hasn't got it".to_string());
+                if let Err(e) = kept.and_then(|text| crate::body::Model::keep(fingerprint, &text)) {
+                    warn!("Body model {fingerprint:016x}: {e}");
                 }
             }
             ToClient::Shops(shops) => connection.shops = shops,

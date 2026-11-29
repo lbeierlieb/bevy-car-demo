@@ -30,22 +30,20 @@ fallback until every chassis has a model.
   `Wing`, `Diffuser`) and the shell; each piece has its inner faces (engine bay, cabin
   trim) so a missing one shows what's under it, as now. Lamps are named objects or
   empties (for `Body::lamps` and the night lights).
-- **No glTF**: the script writes the game's own model file (`src/body/baked/`,
-  built in with `include_bytes!`), so native, wasm and Windows behave the same and
-  nothing loads async.
+- **No glTF**: the script writes the game's own model file (text, in
+  `src/catalogue/models/`).
 - **`Body`'s outlines stay** for everything that isn't drawing: the collision box
   (`car::body_box`), `bonnet_top` (intake clearance), cockpit, `mechanicals.rs`, the
   livery's bands, `gas.rs`, `cockpit.rs`. A test checks each model against its outlines
   (bonnet height, deck, cabin, bounds within a few cm), so they can't drift apart.
-- **The catalogue says which model a chassis uses** (`Body::model`, empty for the
-  loft). The meshes aren't on the wire; a name the game hasn't got falls back to the
-  loft.
+- **The server has the models** (`Body::model` is a fingerprint; the client asks for
+  and caches them, like engine maps); lofted until one comes.
 
 ## Steps
 
 1. **Pipeline** (done): `tools/models/` (`car.py`, `vireo.py` a block-out from the
-   Vireo's outlines, `build.sh`), `src/body/model.rs`, the tests; how it works is in
-   `tools/models/CLAUDE.md`.
+   Vireo's outlines, `build.sh`), `src/body/model.rs`, `catalogue/models.rs`, the
+   messages, the tests; how it works is in `tools/models/CLAUDE.md`.
 2. **The Vireo** (the start car, so the one everyone sees). Block-out from the
    dimensions; turntable renders (front, side, rear, top, three-quarter) sent to the user
    for review before details; then the nose and tail of its own, glass, lamps, the

@@ -9,14 +9,13 @@ Objects named after a body piece are written to the file; others (names starting
 
 import math
 import os
-import struct
 import sys
 
 import bmesh
 import bpy
 from mathutils import Vector
 
-# The model file's tones, in their order in the file (`src/body/model.rs`, `Look`).
+# The model file's tones, in their order in the file (`src/body/model.rs`, `color`).
 # Colours here are only the renders'; the game picks its own.
 TONES = {
     "Paint": (0.55, 0.05, 0.04),
@@ -45,8 +44,7 @@ PIECES = (
     ]
 )
 
-MAGIC = b"CARMODEL"
-VERSION = 1
+HEADER = "carmodel 1"
 
 
 def reset():
@@ -134,7 +132,10 @@ class Mesh:
 
 
 def export(path):
-    """Writes every piece object (modifiers applied) to the game's model file."""
+    """Writes every piece object (modifiers applied) to the game's model file: text,
+    "carmodel 1", then per piece "piece <name>", its vertices "v x y z" (the game's
+    design frame, millimetres) and triangles "t a b c tone" (vertex numbers within the
+    piece, the tone's place in `TONES`)."""
     depsgraph = bpy.context.evaluated_depsgraph_get()
     pieces = []
     for obj in bpy.context.scene.objects:
@@ -146,31 +147,35 @@ def export(path):
         mesh = evaluated.to_mesh()
         mesh.calc_loop_triangles()
         matrix = obj.matrix_world
-        triangles = []
+        verts, index, triangles = [], {}, []
         for tri in mesh.loop_triangles:
             tone = mesh.materials[tri.material_index].name.split(".")[0]
             if tone not in TONE_INDEX:
                 sys.exit(f"{obj.name}: material {tone} is not a tone")
-            points = [matrix @ mesh.vertices[v].co for v in tri.vertices]
-            triangles.append((points, TONE_INDEX[tone]))
+            corners = []
+            for v in tri.vertices:
+                p = matrix @ mesh.vertices[v].co
+                key = (round(p.x * 1000), round(p.z * 1000), round(-p.y * 1000))
+                if key not in index:
+                    index[key] = len(verts)
+                    verts.append(key)
+                corners.append(index[key])
+            if len(set(corners)) == 3:
+                triangles.append((*corners, TONE_INDEX[tone]))
         evaluated.to_mesh_clear()
-        pieces.append((obj.name, triangles))
+        pieces.append((obj.name, verts, triangles))
     pieces.sort(key=lambda piece: PIECES.index(piece[0]))
-    out = bytearray(MAGIC)
-    out += struct.pack("<II", VERSION, len(pieces))
-    for name, triangles in pieces:
-        encoded = name.encode()
-        out += struct.pack("<B", len(encoded)) + encoded
-        out += struct.pack("<I", len(triangles))
-        for points, tone in triangles:
-            for p in points:
-                out += struct.pack("<fff", p.x, p.z, -p.y)
-            out += struct.pack("<B", tone)
+    lines = [HEADER]
+    for name, verts, triangles in pieces:
+        lines.append(f"piece {name}")
+        lines.extend("v %d %d %d" % v for v in verts)
+        lines.extend("t %d %d %d %d" % t for t in triangles)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(out)
-    count = sum(len(t) for _, t in pieces)
-    print(f"wrote {path}: {len(pieces)} pieces, {count} triangles")
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    count = sum(len(t) for _, _, t in pieces)
+    size = os.path.getsize(path)
+    print(f"wrote {path}: {len(pieces)} pieces, {count} triangles, {size // 1024} KiB")
 
 
 def preview_wheels(wheelbase, track, radius, width):

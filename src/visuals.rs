@@ -22,7 +22,7 @@ impl Plugin for VisualsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Shared>().add_systems(
             Update,
-            (add_car_meshes, ghosts, pose_parts)
+            (redraw_when_models_come, add_car_meshes, ghosts, pose_parts)
                 .chain()
                 .after(crate::looks::show_cars),
         );
@@ -73,11 +73,24 @@ struct Shared {
     materials: Option<[Materials; 2]>,
     wheel: Handle<Mesh>,
     bar: Handle<Mesh>,
-    bodies: HashMap<(u64, usize, u64), Handle<Mesh>>,
+    /// By catalogue, chassis, `Dress::key` and whether it's the model (else lofted).
+    bodies: HashMap<(u64, usize, u64, bool), Handle<Mesh>>,
     /// What's under each body (see `mechanicals`), made once per chassis and tree.
     unders: HashMap<(u64, usize, u64), Handle<Mesh>>,
     /// Each chassis' lamp lenses, head and tail (lit at night, `night::Glow`).
-    lamps: HashMap<(u64, usize), [Handle<Mesh>; 2]>,
+    lamps: HashMap<(u64, usize, bool), [Handle<Mesh>; 2]>,
+}
+
+/// Every car's looks count as changed when a body model has come from the server, so the
+/// cars drawn lofted before it are drawn again (and their head lights placed again).
+fn redraw_when_models_come(mut seen: Local<u32>, mut cars: Query<&mut Looks>) {
+    let came = crate::body::Model::came();
+    if *seen != came {
+        *seen = came;
+        for mut looks in &mut cars {
+            looks.set_changed();
+        }
+    }
 }
 
 impl Shared {
@@ -166,8 +179,15 @@ fn add_car_meshes(
         }
         let build = &looks.build;
         let dress = crate::items::dress(&build.catalogue, &looks.car);
+        // Lofted until its model comes.
+        let modelled = crate::body::Model::get(build.chassis().body.model).is_some();
         let body = (shared.bodies)
-            .entry((build.catalogue.fingerprint(), build.chassis, dress.key()))
+            .entry((
+                build.catalogue.fingerprint(),
+                build.chassis,
+                dress.key(),
+                modelled,
+            ))
             .or_insert_with(|| {
                 let chassis = build.chassis();
                 meshes.add(chassis.body.mesh(&chassis.wheels(), &dress))
@@ -191,7 +211,7 @@ fn add_car_meshes(
         let lamps = glow.as_ref().filter(|_| !ghost).map(|glow| {
             let [head, tail] = shared
                 .lamps
-                .entry((build.catalogue.fingerprint(), build.chassis))
+                .entry((build.catalogue.fingerprint(), build.chassis, modelled))
                 .or_insert_with(|| {
                     let chassis = build.chassis();
                     let (head, tail, _) = chassis.body.lamps(&chassis.wheels());

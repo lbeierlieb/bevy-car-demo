@@ -42,6 +42,8 @@ catalogue is Rust data in the server.
   the server has none (`Connection::baking`, without blocking). The dyno's runs bake for
   the copy on its rollers and keep the maps in the cache; cams and tune go to the server
   as works when it's driven out.
+- Body models (see "Car models"): `ToServer::Model { fingerprint }` →
+  `ToClient::Model`, asked for on `Catalogue`, cached by the client (`body/model.rs`).
 - `CarSetup::to_look_at` (blank maps and ECU, `EngineMaps::blank`, `Ecu::blank`) is for
   cars only looked at: the showroom's and traffic's.
 
@@ -153,8 +155,9 @@ bonnet, hatch, fenders, the shell), add-ons are drawn only with what they're fit
 `mechanicals.rs` draws what's under the body from the tree as a second mesh (cached by
 `mechanicals::key`). `Looks::car` is the tree; `visuals` caches bodies by `Dress::key`.
 How the pieces, the hollow shell and the mechanicals are made: the reference's "The body
-in pieces" (read it before changing either file). A chassis whose `Body::model` names a
-Blender model is drawn from it instead (`body/model.rs`; see "Car models").
+in pieces" (read it before changing either file). A chassis whose `Body::model` is a
+Blender model's fingerprint is drawn from it once the server has sent it
+(`body/model.rs`; see "Car models").
 
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 

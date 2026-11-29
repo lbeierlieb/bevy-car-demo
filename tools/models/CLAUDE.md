@@ -6,10 +6,18 @@ working in `tools/models/`; keep it up to date. The plan being built: `docs/car-
 ## What they are
 
 A chassis' body can be a model made in Blender instead of the loft from its outlines
-(`src/body.rs`): `Body::model` names it, `src/body/model.rs` reads it and draws it with
-the `Dress` (`Model::mesh`) and finds its lamps (`Model::lamps`). A name the game hasn't
-got falls back to the loft.
+(`src/body.rs`): `Body::model` is the model's fingerprint (`model::fingerprint`, FNV-1a of
+its text), `src/body/model.rs` reads it and draws it with the `Dress` (`Model::mesh`) and
+finds its lamps (`Model::lamps`).
 
+- **The server has the models, the game none** (user's decision, as for the whole
+  catalogue): `catalogue/models.rs` holds the built-in ones (not compiled for wasm). On
+  `ToClient::Catalogue` the client asks for each it hasn't got (`ToServer::Model`); the
+  server answers `ToClient::Model` (zlib, `store::pack`), the client checks the
+  fingerprint and keeps it (`Model::keep`: in memory and `~/.cache/car-sim/models`, local
+  storage on the web). Until then the body is lofted; when one comes, `visuals` draws
+  every car again (`Model::came`, `redraw_when_models_come`). Never build a model into
+  the game. Tests take the built-in models directly (`Model::cached` under `cfg(test)`).
 - **Scripts only** (user's decision: the user doesn't open Blender, they review
   renders). `tools/models/<car>.py` builds the model in Python (`bpy`) and is its only
   source; `car.py` holds what all share (tones, piece names, the writer, renders).
@@ -18,13 +26,16 @@ got falls back to the loft.
   saloon, the Bothy an Element), from public dimensions and photos, with a nose, tail
   and details of its own and made-up names. Never trace a downloaded model.
 - `tools/models/build.sh <car> [--render DIR [--add-ons]]` runs Blender (5.2, nixpkgs,
-  headless; first run fetches it) and writes `src/body/baked/<car>.model`, committed
-  with the script. A new model needs a line in `model.rs`'s `BAKED` and its name in the
-  chassis' `Body::model` (`catalogue/chassis.rs`).
+  headless; first run fetches it) and writes `src/catalogue/models/<car>.model` (text,
+  millimetres; ~60 KiB, ~15 KiB packed for the block-out), committed with the script. A
+  new model needs a line in `catalogue/models.rs`'s `MODELS` and
+  `models::fingerprint("<car>")` as the chassis' `Body::model` (`catalogue/chassis.rs`).
+  A rebuilt model is a new fingerprint, so players fetch it again by themselves.
 - Renders: Cycles on the CPU only (Workbench and EEVEE need OpenGL, which the sandbox
   hasn't got); six orthographic views, 960×540, ~3 s each. Send them to the user with
   SendUserFile for review. The game's own look is checked with the `screenshots` skill
-  (e.g. `OFFLINE=1 TRIM="0,0" CARCAM="-4.2,1.8,3.2"`).
+  playing alone, not `OFFLINE` (no server, so no model: lofted), e.g.
+  `CARCAM="-4.2,1.8,3.2"` (the start car is the Vireo), 150 frames.
 
 ## Rules a model must keep
 

@@ -1,15 +1,18 @@
-//! Bodies modelled in Blender (`tools/models/`): a model is the shell and the body parts
-//! as triangles in the design frame, each with a tone, baked into `baked/<name>.model`
-//! by the model's script and built in. A chassis' `Body::model` names its model; the
-//! outlines stay for everything that isn't drawing (collision, mechanicals, livery).
+//! Bodies modelled in Blender (`tools/models/`, see "Car models"): a model is the shell
+//! and the body parts as triangles in the design frame, each with a tone. The game has
+//! none of its own: a chassis' `Body::model` is a model's fingerprint, the server sends
+//! the model when asked (`ToServer::Model`, from `catalogue::models`) and the game keeps
+//! it (here and in its cache, `~/.cache/car-sim/models`). Until it has it, the body is
+//! lofted from the outlines, which stay for everything that isn't drawing.
 //!
-//! The file (little-endian): `CARMODEL`, version (u32), piece count (u32); per piece its
-//! name (u8 length, UTF-8: "Shell", a `Panel`'s name with ".L"/".R" for paired ones,
-//! "RearWing" for the rear spoiler as a wing), triangle count (u32) and the triangles:
-//! three corners (x, y, z as f32) and a tone (u8, `color`).
+//! The file is text: "carmodel 1", then per piece "piece <name>" ("Shell", a `Panel`'s
+//! name with ".L"/".R" for paired ones, "RearWing" for the rear spoiler as a wing), its
+//! vertices "v x y z" (millimetres) and triangles "t a b c tone" (vertices of the piece,
+//! the tone as in `color`).
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
 
@@ -18,11 +21,27 @@ use super::{
 };
 use crate::items::Panel;
 
-/// The built-in models: a name (`Body::model`) and the baked file.
-const BAKED: &[(&str, &[u8])] = &[("vireo", include_bytes!("baked/vireo.model"))];
+const HEADER: &str = "carmodel 1";
 
-const MAGIC: &[u8] = b"CARMODEL";
-const VERSION: u32 = 1;
+#[cfg(not(test))]
+const CACHE: crate::storage::Folder = crate::storage::Folder {
+    cache: true,
+    name: "models",
+    extension: "model",
+    web_prefix: "car-sim-model:",
+};
+
+/// A model's fingerprint: FNV-1a of its text (the same everywhere).
+pub fn fingerprint(text: &str) -> u64 {
+    (text.bytes()).fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The models the game has, by fingerprint (none: looked for in the cache and not there).
+static MODELS: Mutex<Option<HashMap<u64, Option<Arc<Model>>>>> = Mutex::new(None);
+/// Counts the models that came, so the cars drawn before are drawn again.
+static CAME: AtomicU32 = AtomicU32::new(0);
 
 /// How many tones there are.
 const TONES: usize = 10;
@@ -106,84 +125,111 @@ pub(crate) struct Piece {
     pub(crate) triangles: Vec<([Vec3; 3], u8)>,
 }
 
-struct Cursor<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Cursor<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let slice = self.bytes.get(self.at..self.at + n).ok_or("cut short")?;
-        self.at += n;
-        Ok(slice)
-    }
-
-    fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-}
-
 pub(crate) struct Model {
     pub(crate) pieces: Vec<Piece>,
 }
 
 impl Model {
     /// Reads a model file.
-    fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let mut r = Cursor { bytes, at: 0 };
-        if r.take(MAGIC.len())? != MAGIC {
+    fn parse(text: &str) -> Result<Self, String> {
+        let mut lines = text.lines().enumerate();
+        if lines.next().map(|l| l.1) != Some(HEADER) {
             return Err("not a model".into());
         }
-        let version = r.u32()?;
-        if version != VERSION {
-            return Err(format!("version {version}, not {VERSION}"));
-        }
-        let mut pieces = Vec::new();
-        for _ in 0..r.u32()? {
-            let n = usize::from(r.take(1)?[0]);
-            let name = std::str::from_utf8(r.take(n)?).map_err(|e| e.to_string())?;
-            let part = Part::from_name(name).ok_or_else(|| format!("no piece {name}"))?;
-            let count = r.u32()? as usize;
-            let mut triangles = Vec::with_capacity(count);
-            for _ in 0..count {
-                let data = r.take(37)?;
-                let f = |k: usize| f32::from_le_bytes(data[4 * k..4 * k + 4].try_into().unwrap());
-                let corner = |c: usize| Vec3::new(f(3 * c), f(3 * c + 1), f(3 * c + 2));
-                let tone = data[36];
-                if usize::from(tone) >= TONES {
-                    return Err(format!("{name}: tone {tone}"));
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut vertices: Vec<Vec3> = Vec::new();
+        for (n, line) in lines {
+            let fail = || format!("line {}: {line}", n + 1);
+            let mut words = line.split_ascii_whitespace();
+            let first = words.next();
+            let mut numbers = |count: usize| -> Result<Vec<i32>, String> {
+                let numbers: Vec<i32> = (words.by_ref())
+                    .map(|w| w.parse().map_err(|_| fail()))
+                    .collect::<Result<_, _>>()?;
+                (numbers.len() == count).then_some(numbers).ok_or_else(fail)
+            };
+            match first {
+                Some("piece") => {
+                    let name = line[5..].trim();
+                    let part = Part::from_name(name).ok_or_else(|| format!("no piece {name}"))?;
+                    if pieces.iter().any(|p| p.part == part) {
+                        return Err(format!("{name} twice"));
+                    }
+                    pieces.push(Piece {
+                        part,
+                        triangles: Vec::new(),
+                    });
+                    vertices.clear();
                 }
-                triangles.push(([corner(0), corner(1), corner(2)], tone));
+                Some("v") => {
+                    let v = numbers(3)?;
+                    vertices.push(Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32) / 1000.0);
+                }
+                Some("t") => {
+                    let t = numbers(4)?;
+                    let corner = |k: usize| {
+                        (usize::try_from(t[k]).ok())
+                            .and_then(|i| vertices.get(i).copied())
+                            .ok_or_else(fail)
+                    };
+                    let tone = u8::try_from(t[3]).ok().filter(|&t| usize::from(t) < TONES);
+                    let piece = pieces.last_mut().ok_or_else(fail)?;
+                    let corners = [corner(0)?, corner(1)?, corner(2)?];
+                    piece.triangles.push((corners, tone.ok_or_else(fail)?));
+                }
+                None => {}
+                Some(_) => return Err(fail()),
             }
-            pieces.push(Piece { part, triangles });
-        }
-        if r.at != bytes.len() {
-            return Err("trailing bytes".into());
         }
         Ok(Self { pieces })
     }
 
-    /// The built-in model called `name`.
-    pub(crate) fn baked(name: &str) -> Option<&'static Model> {
-        static MODELS: OnceLock<HashMap<&'static str, Model>> = OnceLock::new();
-        let models = MODELS.get_or_init(|| {
-            (BAKED.iter())
-                .filter_map(|&(name, bytes)| match Model::parse(bytes) {
-                    Ok(model) => Some((name, model)),
-                    Err(e) => {
-                        error!("model {name}: {e}");
-                        None
-                    }
-                })
-                .collect()
-        });
-        models.get(name)
+    /// The model with `fingerprint`, if the game has it (or has it in its cache).
+    pub(crate) fn get(fingerprint: u64) -> Option<Arc<Model>> {
+        if fingerprint == 0 {
+            return None;
+        }
+        let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        let models = models.get_or_insert_with(HashMap::new);
+        (models.entry(fingerprint))
+            .or_insert_with(|| {
+                let text = Self::cached(fingerprint)?;
+                (self::fingerprint(&text) == fingerprint)
+                    .then(|| Self::parse(&text).ok().map(Arc::new))
+                    .flatten()
+            })
+            .clone()
     }
 
-    /// The names of the built-in models.
+    #[cfg(not(test))]
+    fn cached(fingerprint: u64) -> Option<String> {
+        CACHE.load(&format!("{fingerprint:016x}"))
+    }
+
+    /// Tests have the built-in catalogue's models at hand.
     #[cfg(test)]
-    pub(crate) fn names() -> impl Iterator<Item = &'static str> {
-        BAKED.iter().map(|b| b.0)
+    fn cached(fingerprint: u64) -> Option<String> {
+        crate::catalogue::models::text(fingerprint).map(str::to_string)
+    }
+
+    /// Takes the text of the model with `fingerprint` (from the server): kept if it is
+    /// that model.
+    pub fn keep(fingerprint: u64, text: &str) -> Result<(), String> {
+        if self::fingerprint(text) != fingerprint {
+            return Err("not the model asked for".into());
+        }
+        let model = Self::parse(text)?;
+        #[cfg(not(test))]
+        let _ = CACHE.save(&format!("{fingerprint:016x}"), text);
+        let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        (models.get_or_insert_with(HashMap::new)).insert(fingerprint, Some(Arc::new(model)));
+        CAME.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// How many models have come from the server so far.
+    pub fn came() -> u32 {
+        CAME.load(Ordering::Relaxed)
     }
 
     /// The pieces `dress` has, with their paint.
@@ -239,9 +285,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_baked_models_read_and_have_every_piece() {
-        for name in Model::names() {
-            let model = Model::baked(name).unwrap_or_else(|| panic!("{name} doesn't read"));
+    fn the_built_in_models_read_and_have_every_piece() {
+        for (name, text) in crate::catalogue::models::all() {
+            let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             let has = |part: Part| model.pieces.iter().any(|p| p.part == part);
             assert!(has(Part::Shell), "{name}");
             for panel in Panel::ALL {
@@ -267,21 +313,29 @@ mod tests {
     }
 
     #[test]
-    fn every_baked_model_is_some_chassis_body() {
+    fn every_built_in_model_is_some_chassis_body() {
         let catalogue = crate::catalogue::builtin();
-        for name in Model::names() {
+        for (name, text) in crate::catalogue::models::all() {
             assert!(
-                catalogue.chassis.iter().any(|c| c.body.model == name),
+                (catalogue.chassis.iter()).any(|c| c.body.model == fingerprint(text)),
                 "{name} isn't used"
             );
         }
         for chassis in &catalogue.chassis {
-            let model = &chassis.body.model;
+            let model = chassis.body.model;
             assert!(
-                model.is_empty() || Model::baked(model).is_some(),
-                "{}: no model {model}",
+                model == 0 || crate::catalogue::models::text(model).is_some(),
+                "{}: no model {model:016x}",
                 chassis.name
             );
         }
+    }
+
+    #[test]
+    fn a_model_is_kept_only_if_it_is_the_one_asked_for() {
+        let (_, text) = crate::catalogue::models::all().next().unwrap();
+        assert!(Model::keep(fingerprint(text) ^ 1, text).is_err());
+        assert!(Model::keep(fingerprint(text), "carmodel 1\nv 1 2").is_err());
+        assert!(Model::parse("carmodel 1\npiece Shell\nt 0 1 2 0").is_err());
     }
 }

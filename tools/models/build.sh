@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a car model with Blender (headless): writes src/body/baked/<car>.model and,
+# Builds a car model with Blender (headless): writes src/catalogue/models/<car>.model and,
 # with --render DIR, review renders of it (--add-ons: with the parts a stock car hasn't).
 #   tools/models/build.sh vireo [--render DIR [--add-ons]]
 set -euo pipefail
@@ -7,4 +7,4 @@ car=${1:?usage: build.sh <car> [--render DIR]}
 shift
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 exec nix shell nixpkgs#blender -c blender -b --factory-startup --python-exit-code 1 \
-    --python "$repo/tools/models/$car.py" -- --out "$repo/src/body/baked/$car.model" "$@"
+    --python "$repo/tools/models/$car.py" -- --out "$repo/src/catalogue/models/$car.model" "$@"
