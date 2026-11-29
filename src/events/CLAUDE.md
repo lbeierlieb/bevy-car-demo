@@ -146,8 +146,14 @@ values the server takes).
   once per route by the server when its events come on the map (`rounds::Lines`,
   `build_lines` before `run_rounds`, again when `Server::events_version` changes; the
   ring ~17 ms, the user's three routes 5/11/15 ms), for the current catalogue's widest
-  stock car (`ai::widest`, 0.96 m). The course's line resampled every 2 m (a sprint gets
-  a 120 m run-out); `racing_line`: a reference line (the centre smoothed, `smooth`), its
+  stock car (`ai::widest`, 0.96 m). The course's line resampled every 2 m; a sprint's
+  path begins on the road its grid stands on (`run_in`: from behind the last spot to the
+  start, if the grid isn't on the course; metres along count from the start, negative
+  before it: the Hillclimb's grid is on a side road, and with the path starting at the
+  first checkpoint every car there was "at the start" and the second rear-ended the
+  first) and goes on 120 m along the road past the finish (`run_out`, both by
+  `Terrain::road_from`; straight on into a field, the Merrow hit something after
+  finishing); `racing_line`: a reference line (the centre smoothed, `smooth`), its
   normals, the room along each (`road_room`: within the road less the widest car and
   `LINE_MARGIN` 0.5 m of the centre line's nearby segments, so a sharp corner gets its
   full room; on the centre's own normals it got too little), offsets solved for least
@@ -157,7 +163,10 @@ values the server takes).
   `KEEP_OFF` 1.8 m (also halfway between points: a house's corner reached in between),
   on the side with room (the line's own if both), and it's solved again; with no room
   either side (a house's corner in the road at (510, 2786)) it may use the margin
-  (`WIDE_MARGIN` 0). Tried and dropped: the old push-and-smooth `clear` after the line
+  (`WIDE_MARGIN` 0). Per point the path also keeps the road's edges across the line
+  (`edges`: `road_room` with the bare half widths, the union of the road's segments near
+  it, so a junction's corner counts) and how far the houses, trees and fences leave room
+  (`clear`: `clear`'s limits, those beyond the line's room too). Tried and dropped: the old push-and-smooth `clear` after the line
   (its smoothing undid much of the gain, its pushes kinked the line), margin 0.8 (more
   touches at that house, the line pinned harder), `KEEP_OFF` 2.0 (a tight kink round
   that house, the long Aldine cut into it), grip shares 0.82/0.74 (the Bothy at skill 1
@@ -179,10 +188,25 @@ values the server takes).
   from the start time, event and slot.
 - **Racecraft**: `ai::Sense { others, resets, taken }` from `server::think` (the other
   racers of its realm within `SEE` 130 m, unless ghosts or not colliding).
-  Others are placed along the path (`see`); `plan` weighs nine offsets across the road's
-  room (slower car ahead in that band within 40 m, off the racing line (offsets are from
+  Others are placed along the path (`see`); `plan` weighs nine offsets across the room
+  (slower car ahead in that band within 40 m, off the racing line (offsets are from
   the path, so passing leaves the line and comes back to it), a car alongside, through
   one: 1000, the verge past a car slower than 5 m/s); following at 2 m + 0.4 s.
+  **Passing is conservative** (`docs/ai-line.md`'s milestone 3, the user's choice after
+  overtaking on the narrow routes put the Merrow on the grass): the room (`Brain::room`)
+  is the road's `edges` (over 0.8 s ahead, `EDGES_TIME`; narrower as the road narrows
+  20 m ahead) less the car and `SIDE_MARGIN`, within the `clear` limits (looked for
+  `WALLS_TIME` 1.5 s farther at speed; the verge no farther), shut towards the line
+  through bends within 30 m (`BEND_SHUTS` from 1/50 m, to the line at 1/17 m) in
+  proportion to its speed up to 10 m/s (slowly round a car standing before a bend it
+  opens again), the line itself always inside. Where that leaves no room beside the car
+  ahead it follows. The offset moves smoothly (`SIDEWAYS_ACCEL` 4 m/s², at most
+  2.5 m/s), never outside the room; beside a car with every offset through it the one
+  behind holds its place and drops back (`DROP_BACK` 3 m/s); the pursuit target is kept
+  on the road there (`road_at`). Tried and dropped: the room over the whole 20 m (the
+  RING pass never came), a hard limit on the offset with it (swerved into the car
+  alongside), aiming where the offset will be (worse), slowing to a crawl at hairpins
+  and steering in earlier (worse at the Grubenholz hairpin).
 - **Recovery** (`Recovery`): stuck (under 1 m/s with throttle 3 s, half the road + 6 m
   off 5 s, facing over 110° off 3 s, or not 5 m on in 20 s) → R if the race allows
   (`Reset`; no helicopter within 1 s: backing out, no R for 10 s), else backing out
@@ -220,6 +244,13 @@ values the server takes).
   `thinking_costs_little_with_a_full_grid_around` (1.8 µs a think with the 15 others
   of a full grid around);
   in `net/mod.rs` the race tests above and `a_full_grid_costs` (see "Server authority").
+- Shot of the user's Hillclimb (`PLACE_EXACT=1 PLACE="-73,2290,150"`, the "Races"
+  marker; "Cars collide" off, as the player on pole blocks the bots otherwise),
+  `CAMAT="-2467,-2412,22,14"` over the first corner (the side road into the lane),
+  `TAPS="ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowRight@234;ArrowDown@236;ArrowDown@238;ArrowDown@240;ArrowDown@242;ArrowDown@244;ArrowDown@246;ArrowLeft@250"`
+  then `ArrowUp` every 2 frames 252–270 and `Enter@274` (two AI drivers, hard, collide
+  off, start), 348 frames: the two (see-through) turning into the lane across the
+  junction's paving. The lobby opens with the focus on "Leave".
 - Shot (`assets/events.cfg` with the RING race added, not committed):
   `PLACE_EXACT=1 PLACE="-62,2280,150" CARCAM="-7,4,6,-8"
   TAPS="ArrowDown@200;Enter@204;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowDown@234;ArrowRight@236;ArrowDown@240;ArrowRight@242;ArrowRight@244;ArrowRight@246;ArrowUp@250;ArrowUp@252;ArrowUp@254;Enter@258"`
@@ -227,10 +258,33 @@ values the server takes).
   drivers at hard on the grid behind the player; `CARCAM="-5,6,-12,2"`, 360 frames: one
   goes by the player's car on pole. The server runs on real time while a shot renders
   slowly (180 frames were 46 s): shoot a few frames after the start.
-- Not done: the user's routes with the line (`docs/ai-line.md`'s milestone 3). Also:
-  getting round a car standing on pole takes ~10 s; off a 3.5 m
-  embankment without resets it never gets back; offsets are assumed constant along the
-  path (rough in junction turns).
+- **The user's routes** (`docs/ai-line.md`'s milestone 3, 2026-11-29): tests
+  `ai_drivers_climb_the_wasserhaeusle_hillclimb`, `…_lap_the_grubenholz_schleife`,
+  `…_lap_the_geracher_dorfrunde` (the Vireo B16 and the Merrow R80 at 0.96 from the grid
+  of the embedded list, raced as the server does, resets and collisions on, the
+  Hillclimb to the finish, the loops two laps; `drive_route` prints laps, the side's
+  closest to the road's edge, steps with the middle off the road's surface (junction
+  paving counts as road), touches, stuck/rescues, contacts; none touch anything or
+  leave the road but at hairpins tighter than the lock turns) and the ignored
+  `every_car_drives_the_users_routes` (every factory car at 0.78/0.88/1 alone, ~4.5 min,
+  all 81 clean: no touches, nothing stuck). Times at skill 1: Hillclimb (1064 m) 55.8 s
+  (Merrow) to 64.9 s (Bothy, Vireo B16 64.7); Grubenholz-Schleife (1652 m) flying laps
+  78.8 s (Merrow) to 87.6 (Aldine K20), Vireo B16 87.2; Geracher Dorfrunde (2239 m)
+  106.1 s (Merrow) to 121.1 (Vireo B16). The Hillclimb is a 2.8 m lane: the side runs
+  up to ~0.1 m over the edge; elsewhere 0.15–0.6 m inside. RING unchanged (Vireo
+  138.4 s, Merrow 119.9 s flying; every car still 0 touches).
+- **A problem of the user's route** (tell the user; the file is theirs): the
+  Grubenholz-Schleife turns back 150° at the junction near (−3291, −1511), from the
+  westbound road onto the 2.8 m lane north-east (just before its checkpoint at
+  (−3286.3, −1519.8)): tighter than any car's lock turns within the lane, so every car
+  runs 1.5–4.7 m wide onto the grass there (the test keeps it apart, "at hairpins"),
+  and the Merrow coming in slowly behind another car once stuck on the bank and needed
+  R. Moving that checkpoint, or routing the loop the other way there, would fix it.
+- Not done: getting round a car standing on pole takes over 10 s (at the Hillclimb's
+  grid, the player on pole in neutral, the bots pushed and backed off: milestone 4);
+  off a 3.5 m embankment without resets it never gets back; offsets are assumed
+  constant along the path (rough in junction turns); grip shares not retuned (kept
+  0.78/0.70).
 
 **Heists** (asked for by the user, 2026-11-28; the plan was `docs/heist.md`, in git
 history). Milestones 1–7 and 4b (all of it) (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,

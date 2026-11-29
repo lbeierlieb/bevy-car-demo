@@ -1,24 +1,25 @@
 # Plan: AI drivers or traffic, and a racing line for the AI
 
-Status: milestones 1 and 2 built (2026-11-29; notes in `src/events/CLAUDE.md`, "AI
-drivers": "AI drivers or traffic" and "The racing line"), milestones 3–4 to do. Once
-built, what's worth knowing moves into `src/events/CLAUDE.md` ("AI drivers" under "Races
-and time trials") and this file is deleted.
+Status: milestones 1–3 built (2026-11-29; notes in `src/events/CLAUDE.md`, "AI
+drivers": "AI drivers or traffic", "The racing line", "Racecraft" and "The user's
+routes"), milestone 4 to do. Once built, what's worth knowing moves into
+`src/events/CLAUDE.md` ("AI drivers" under "Races and time trials") and this file is
+deleted.
 
-For milestone 3: the line is built per route at the server's start (`rounds::Lines`;
-the user's three routes 5/11/15 ms), so a test can build it as the server does with
-`ai::Path::new(&Course::new(route, 1), &terrain, ai::widest(&catalogue))` on the
-embedded `assets/events.cfg` resolved with `terrain.obstacles` built (`with_obstacles`).
-What the ring taught: the line runs at the road's edge and the obstacles' `KEEP_OFF`,
-so tracking matters; the hard spots were a house's corner in the road (fixed by letting
-the line use the margin where there's no room, `WIDE_MARGIN`), a fence on the outside
-of a braking bend after a straight (the tall Bothy weaved under braking: yaw damping
-doubled) and the Merrow spinning on the power out of hairpins (`YAW_EASE`). Expect the
-Hillclimb's steep ground and narrow lanes to find more of these: `every_car_laps_the_ring`
-prints where a car first touched (`Run::touched_at`), the closest its side came to the
-edge and where it strayed most off the line; a trace of a car near a spot (speed, offset,
-heading, slip, yaw, pedals) found each cause quickly. Grip shares stay 0.78/0.70 (0.82/0.74
-made the Bothy at skill 1 touch a fence). `widest` scans every trim (~4 ms).
+For milestone 4: passing is conservative now (milestone 3, the user's choice): the room
+across the road comes from the road's real edges and the houses, trees and fences
+(`Path::edges`, `Path::clear`), shuts towards the line through bends within 30 m
+(`BEND_SHUTS` 1/50–1/17 m, in proportion to speed up to 10 m/s) and counts the edges
+0.8 s ahead; where that leaves no room beside the car ahead, the bot follows; beside a
+car with no room left the one behind drops back (`DROP_BACK`). So on the user's narrow
+routes the Merrow mostly stays behind the Vireo (the two-bot tests; on the
+Grubenholz-Schleife it gets by in the second lap), and
+`a_fast_bot_passes_a_slow_one_without_touching_it` still passes alongside on the RING
+straight from the grid. Check the recovery test again with that (it passes), and that a
+bot gets round a car standing on pole: at the Hillclimb's grid (the player on pole, in
+neutral) the bots pushed and backed off for over 10 s with cars colliding (the shot was
+taken with "Cars collide" off). Use `drive_route` (`ai.rs` tests: prints laps, the edge,
+steps off the road's surface, touches, stuck/rescues, contacts) for new field tests.
 
 ## Why
 
