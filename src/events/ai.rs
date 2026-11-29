@@ -92,8 +92,13 @@ pub struct Path {
     pub points: Vec<Vec2>,
     pub widths: Vec<f32>,
     pub curvature: Vec<f32>,
-    /// How far left of each point the road's centre line is (m).
-    pub centre: Vec<f32>,
+    /// How far right and left of each point (m, the car's middle; negative: right) the
+    /// line keeps `KEEP_OFF` from the houses, trees and fences near it, as far as they
+    /// shut the road (infinite where nothing does; zero where the line itself is nearer).
+    pub clear: Vec<(f32, f32)>,
+    /// How far right and left of each point (m, negative: right) the road's edges are,
+    /// across the road's line near it (at a sharp corner, where the roads meet).
+    pub edges: Vec<(f32, f32)>,
     /// The line's length (a loop's lap; a sprint's from the start to the finish).
     pub length: f32,
     /// Where along it the first point is (m: a sprint's run-in, negative).
@@ -121,7 +126,8 @@ impl Path {
                 points: vec![p, p + Vec2::NEG_Y * SPACING],
                 widths: vec![6.0; 2],
                 curvature: vec![0.0; 2],
-                centre: vec![0.0; 2],
+                clear: vec![(f32::NEG_INFINITY, f32::INFINITY); 2],
+                edges: vec![(-3.0, 3.0); 2],
                 length: SPACING,
                 first: 0.0,
                 step: SPACING,
@@ -135,25 +141,23 @@ impl Path {
             step,
         } = sampled;
         let bounds = bounds(&road, half_width);
-        let points = racing_line(&centre, &bounds, looped, terrain);
+        let Line {
+            points,
+            walls: clear,
+            edges,
+        } = racing_line(&centre, &road, &bounds, looped, terrain);
         let curvature = curvatures(&points, looped);
-        let mut path = Self {
+        Self {
             looped,
             points,
             widths: road,
             curvature,
-            centre: Vec::new(),
+            clear,
+            edges,
             length,
             first,
             step,
-        };
-        path.centre = (centre.iter().enumerate())
-            .map(|(i, c)| {
-                let s = path.first + i as f32 * path.step;
-                (*c - path.points[i]).dot(path.frame(s).2)
-            })
-            .collect();
-        path
+        }
     }
 
     /// The distance between points (m).
@@ -204,6 +208,32 @@ impl Path {
     /// The road's width `s` metres along (m).
     pub fn width(&self, s: f32) -> f32 {
         self.value(&self.widths, s)
+    }
+
+    /// How far right and left (m, negative: right) the car's middle may go from the line
+    /// for the houses, trees and fences from `from` to `to` metres along (the least room
+    /// there), never shutting the line itself.
+    fn clear_between(&self, from: f32, to: f32) -> (f32, f32) {
+        let (first, last) = (
+            ((from - self.first) / self.step).floor() as isize,
+            ((to - self.first) / self.step).ceil() as isize,
+        );
+        (first..=last)
+            .map(|i| self.clear[self.index(i)])
+            .fold((f32::NEG_INFINITY, f32::INFINITY), |(r, l), (a, b)| {
+                (r.max(a.min(0.0)), l.min(b.max(0.0)))
+            })
+    }
+
+    /// How far right and left of the line the road's edges are `s` metres along (m,
+    /// negative: right).
+    fn edges_at(&self, s: f32) -> (f32, f32) {
+        let f = (s - self.first) / self.step;
+        let i = f.floor();
+        let (a, b) = (self.index(i as isize), self.index(i as isize + 1));
+        let t = if a == b { 0.0 } else { f - i };
+        let (ea, eb) = (self.edges[a], self.edges[b]);
+        (ea.0 + (eb.0 - ea.0) * t, ea.1 + (eb.1 - ea.1) * t)
     }
 
     /// How far `b` metres along is ahead of `a` (m; round a loop the shorter way).
@@ -427,7 +457,13 @@ fn resample(
 /// the normals of a smoothed reference line, within the road's room across it there
 /// (`road_room`), solved by `least_curvature`, then narrowed by the houses, trees and
 /// fences (`clear`) and solved again from there.
-fn racing_line(centre: &[Vec2], bounds: &[f32], looped: bool, terrain: &Terrain) -> Vec<Vec2> {
+fn racing_line(
+    centre: &[Vec2],
+    road: &[f32],
+    bounds: &[f32],
+    looped: bool,
+    terrain: &Terrain,
+) -> Line {
     // (On the centre line's own normals the room across a sharp corner is too little: they
     // fan out at its point.)
     let reference = smooth(centre, bounds, looped);
@@ -447,7 +483,11 @@ fn racing_line(centre: &[Vec2], bounds: &[f32], looped: bool, terrain: &Terrain)
         .map(|b| b + LINE_MARGIN - WIDE_MARGIN)
         .collect();
     let wide = road_room(&reference, &normals, centre, &wide, looped);
-    if clear(&mut room, &wide, &offsets, &reference, &normals, terrain) {
+    let mut walls = vec![(f32::NEG_INFINITY, f32::INFINITY); centre.len()];
+    let narrowed = clear(
+        &mut room, &mut walls, &wide, &offsets, &reference, &normals, terrain,
+    );
+    if narrowed {
         least_curvature(
             &reference,
             &normals,
@@ -457,9 +497,30 @@ fn racing_line(centre: &[Vec2], bounds: &[f32], looped: bool, terrain: &Terrain)
             &mut offsets,
         );
     }
-    (reference.iter().zip(&normals).zip(&offsets))
+    let points = (reference.iter().zip(&normals).zip(&offsets))
         .map(|((c, n), d)| c + n * d)
-        .collect()
+        .collect();
+    let halves: Vec<f32> = road.iter().map(|w| w / 2.0).collect();
+    let edges = road_room(&reference, &normals, centre, &halves, looped);
+    let relative = |limits: &[(f32, f32)]| {
+        (limits.iter().zip(&offsets))
+            .map(|(&(least, most), d)| (least - d, most - d))
+            .collect()
+    };
+    Line {
+        points,
+        walls: relative(&walls),
+        edges: relative(&edges),
+    }
+}
+
+/// A racing line (`racing_line`): its points, and how far right and left of each (m,
+/// negative: right) the houses, trees and fences leave room for the widest car's middle
+/// and where the road's edges are.
+struct Line {
+    points: Vec<Vec2>,
+    walls: Vec<(f32, f32)>,
+    edges: Vec<(f32, f32)>,
 }
 
 /// By a house reaching into the road, the line's margin may shrink to this (m).
@@ -638,10 +699,12 @@ const KEEP_OFF_REACH: f32 = 3.0;
 /// at the road's height: each one shuts the offsets that come nearer it, and the line
 /// keeps to the side of it with room, the side the line is on (`offsets`) if it can.
 /// Where one leaves no room either side (a house's corner in the road), the line may use
-/// the `wide` room (the road less the car's half width alone). Whether any room was
-/// narrowed.
+/// the `wide` room (the road less the car's half width alone). `walls` (from no limits)
+/// get the limits the houses, trees and fences alone set, those beyond the room too.
+/// Whether any room was narrowed.
 fn clear(
     room: &mut [(f32, f32)],
+    walls: &mut [(f32, f32)],
     wide: &[(f32, f32)],
     offsets: &[f32],
     centre: &[Vec2],
@@ -667,7 +730,13 @@ fn clear(
             else {
                 continue;
             };
-            if b <= least || a >= most {
+            let wall = &mut walls[i];
+            if b <= least {
+                wall.0 = wall.0.max(b);
+                continue;
+            }
+            if a >= most {
+                wall.1 = wall.1.min(a);
                 continue;
             }
             // Its side with room, the line's own if both have.
@@ -685,17 +754,21 @@ fn clear(
                     if wide_above >= wide_below {
                         least = b.min(wide[i].1);
                         most = most.max(least);
+                        wall.0 = wall.0.max(b);
                     } else {
                         most = a.max(wide[i].0);
                         least = least.min(most);
+                        wall.1 = wall.1.min(a);
                     }
                     continue;
                 }
             };
             if keep_below {
                 most = most.min(a).max(least);
+                wall.1 = wall.1.min(a);
             } else {
                 least = least.max(b).min(most);
+                wall.0 = wall.0.max(b);
             }
         }
         room[i] = (least, most);
@@ -1280,7 +1353,10 @@ impl Brain {
         let mut look = LOOK_TIME * speed.max(0.0) + LOOK_LEAST + detour;
         let (mut curvature, target) = loop {
             let (point, _, side) = path.frame(s + look);
-            let target = point + side * offset;
+            // (Never at a point off the road there, nor too near what stands by it: the
+            // road turns, the offset follows the room only so fast.)
+            let (least, most) = road_at(path, s + look, car.setup.hull.half.x);
+            let target = point + side * offset.clamp(least, most);
             let to = target - rear;
             let (x, y) = (to.dot(forward), to.dot(left));
             let curvature = 2.0 * y / (x * x + y * y).max(1.0);
@@ -1518,16 +1594,29 @@ impl Brain {
     }
 
     /// The offsets from the path (m, left) the car's middle can be at `s` and over the
-    /// next stretch: within the road, `SIDE_MARGIN` from its edges.
+    /// next stretch: within the road, `SIDE_MARGIN` from its edges, and as far from the
+    /// houses, trees and fences as the line keeps (`Path::clear`) from a little behind to
+    /// `ROOM_AHEAD` ahead (and `WALLS_TIME` at its speed); the line itself always.
     fn room(&self, path: &Path, s: f32, car: &Car) -> Room {
         let half = car.setup.hull.half.x;
-        let ahead = s + 20.0;
-        let reach = |s: f32| (path.width(s) / 2.0 - half - SIDE_MARGIN).max(0.0);
-        let room = reach(s).min(reach(ahead));
-        let centre = path.value(&path.centre, s);
+        let ahead = s + ROOM_AHEAD;
+        // (Narrower by as much as the road narrows ahead.)
+        let narrows = ((path.width(s) - path.width(ahead)) / 2.0).max(0.0);
+        let (right, left) = path.edges_at(s);
+        let (road_right, road_left) = (
+            right + half + SIDE_MARGIN + narrows,
+            left - half - SIDE_MARGIN - narrows,
+        );
+        // (The houses, trees and fences ahead as far as it takes to move across in time.)
+        let walls_ahead = ahead + WALLS_TIME * car.forward_speed().max(0.0);
+        let (right, left) = path.clear_between(s - car.setup.hull.half.z, walls_ahead);
+        // (The line itself is always within: where the road turns sharply, its centre
+        // and width here say little of the room the line has across the corner.)
+        let walls = (right.min(0.0), left.max(0.0));
         Room {
-            right: centre - room,
-            left: centre + room,
+            right: road_right.max(walls.0).min(0.0),
+            left: road_left.min(walls.1).max(0.0),
+            walls,
         }
     }
 
@@ -1573,8 +1662,9 @@ impl Brain {
             0.0
         };
         let wide = Room {
-            right: room.right - verge,
-            left: room.left + verge,
+            right: (room.right - verge).max(room.walls.0),
+            left: (room.left + verge).min(room.walls.1),
+            ..room
         };
         // Slowly past a car standing still it squeezes by nearer.
         let slowly = (speed.abs() / CLEARANCE_SPEED).min(1.0);
@@ -1648,11 +1738,26 @@ impl Brain {
     }
 }
 
+/// How far right and left of the path (m) the middle of a car `half` wide (m) can be
+/// `s` m along: within the road, `SIDE_MARGIN` from its edges, as far from the houses,
+/// trees and fences as the line keeps; the line itself always.
+fn road_at(path: &Path, s: f32, half: f32) -> (f32, f32) {
+    let (edge_right, edge_left) = path.edges_at(s);
+    let (right, left) = path.clear_between(s, s);
+    (
+        (edge_right + half + SIDE_MARGIN).max(right).min(0.0),
+        (edge_left - half - SIDE_MARGIN).min(left).max(0.0),
+    )
+}
+
 /// The offsets from the path (m, left) the car's middle can be at.
 #[derive(Clone, Copy, Debug)]
 struct Room {
     right: f32,
     left: f32,
+    /// How far right and left the houses, trees and fences leave room (m; infinite where
+    /// nothing stands near): the verge goes no farther.
+    walls: (f32, f32),
 }
 
 impl Room {
@@ -1661,6 +1766,10 @@ impl Room {
     }
 }
 
+/// The room across the road is the least over this far ahead (m); for the houses, trees
+/// and fences, farther by this long at its speed (s).
+const ROOM_AHEAD: f32 = 20.0;
+const WALLS_TIME: f32 = 1.5;
 /// Looking for another car's place along the path: this far either side of where it's
 /// reckoned to be (m), and no farther off it than `SEE_OFF` (m).
 const SEE_WINDOW: f32 = 16.0;
