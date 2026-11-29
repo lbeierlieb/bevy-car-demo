@@ -1,0 +1,102 @@
+# Screenshot recipes
+
+Per-scene recipes for `tools/dev/shot.sh` (mechanics in `SKILL.md`). Frame numbers are
+at lavapipe's pace; the game's own server runs on real time, so anything it does
+(rescues, races, heists) needs frames counted from when it starts.
+
+## Cars
+
+- Any stock car side on in the village: `OFFLINE=1 TRIM="chassis,option"
+  CARCAM="-6,1.3,0"` (`TRIM=1,0` the Merrow).
+- The Vireo's bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
+  (`TRIM` 0,0 the B16, 0,1 the B20, 0,2 the B16R).
+- The K cars: `OFFLINE=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
+  Bothy) `CARCAM="-6.5,1.3,0"`; the lineup's forest straight hides them.
+- A mid-engined car: `OFFLINE=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a
+  shop does, the engine moving along); into the bay `UNFIT=Hatch
+  CARCAM="-1.4,2.5,-3.4,-1.0"`.
+- Supercharger, cut-out bonnet and wing: `FITIDS="vireo.bonnet.cut-out,turbocharger.roots-blower,vireo.wing"
+  WING=12` with `OFFLINE=1 TRIM=1 FITPAINT=0 CARCAM="-2.4,2.3,3.2"`.
+- Manifolds: the R80 bay from behind (`OFFLINE=1 TRIM=1,0 UNFIT=Bonnet
+  FITIDS="r.manifolds.turbo,turbocharger.medium" CARCAM="0.4,2.6,-1.6,1.0"`), from the
+  side (`UNFIT=Bonnet,Fender CARCAM="-1.6,0.8,-0.5,1.0"`), the Vireo's from above
+  (`TRIM=0,0 UNFIT=Bonnet FITIDS="b.manifold.turbo,turbocharger.medium"
+  CARCAM="0.5,2.5,0.1,1.3"`).
+- The police livery on the driven car: `OFFLINE=1 POLICELOOKS=1 CARCAM="-4.2,2.2,3.0"`,
+  60 frames.
+- A burnout (tire smoke): the Merrow with traction control off in the shot's config
+  (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 OFFLINE=1
+  TAPS="KeyE@20"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
+  floored from the spawn without `STEP` runs onto a meadow by frame 150.
+
+## Shops
+
+`TAPS="Enter@190"` goes into the scene (points in `SKILL.md`).
+
+- Gas station: "Pump" is the second row (`ArrowDown@236;Enter@240`); `FUEL=12` empties
+  the tank to 12 L at frame 160.
+- Paint shop: use `STEP=0.05` (60 frames to the thickest mist).
+- Showroom rows: the car (`ArrowRight` the next; the Merrow is the second), the trim,
+  "Buy it and drive it", the trade-in, "Start it".
+- Dyno: the page is the first row (`ArrowRight` steps it: runs, ECU tune, cams and
+  boost), "Hold" the third; a hold needs ~200 frames more to settle.
+- Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200"` onto the lift, then
+  `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
+  `Enter@234` the rebore.
+- The manifold screen at the tuning shop: `CAR=1 PLACE="-1950,-3160,150"
+  TAPS="Enter@200;ArrowDown*2@206;Enter@214;ArrowDown*2@222;Enter@230"`.
+- Garage park: `CARAT=frame` buys the `CAR` then (so the first car goes into the
+  garage); `PLACE="-2680,-1793,150"`, `TAPS="Enter@200"` into the hall.
+- Dealers (300 frames): `PLACE="-2560,-1700,150"` (used parts), `"-1380,-1150,150"`
+  (used cars), `"100,2450,150"` (marketplace); the impound lot `PLACE="-1235,-1000,150"
+  TAPS="Enter@190"`, 260 frames.
+- The parents' house ("Get a free car"): rob the bank and wait (see Heists), then
+  `Enter@420` (the bust comes ~1:00 into the heist on the server's real clock;
+  `Enter@340` is too early), 500 frames.
+
+## Rescue helicopter
+
+The rescue runs on the game's own server in real time (not `STEP`), so tap R and shoot
+soon after: `TAPS="KeyR@30" HELICAM="-40,12,-30" bash tools/dev/shot.sh out.png 44` (the
+server has the car from frame ~30 to ~54). `TOPPLE="side,frame"` (car onto its roof off
+the road) is sent as a `Put`, which the game's own server takes in shots; `OFFLINE=1`
+has no rescue.
+
+## Races
+
+Shoot a few frames after the start (the server runs on real time while a shot renders
+slowly); the marker waits for choose, so `Enter@194;` comes first in `TAPS`; the lobby
+opens with the focus on "Leave".
+
+- The Hillclimb: `PLACE_EXACT=1 PLACE="-73,2290,150"`, `CAMAT="-2467,-2412,22,14"` over
+  the first corner,
+  `TAPS="Enter@194;ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowRight@234;ArrowDown@236;ArrowDown@238;ArrowDown@240;ArrowDown@242;ArrowDown@244;ArrowDown@246;ArrowLeft@250"`
+  then `ArrowUp` every 2 frames 252–270 and `Enter@274` (two AI drivers, hard, collide
+  off, start), 348 frames.
+- The RING (with the RING race added to `assets/events.cfg`, not committed):
+  `PLACE_EXACT=1 PLACE="-62,2280,150" CARCAM="-7,4,6,-8"
+  TAPS="Enter@194;ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowDown@234;ArrowRight@236;ArrowDown@240;ArrowRight@242;ArrowRight@244;ArrowRight@246;ArrowUp@250;ArrowUp@252;ArrowUp@254;ArrowUp@256;Enter@258"`,
+  266 frames: two AI drivers at hard on the grid behind the player;
+  `CARCAM="-5,6,-12,2"`, 360 frames: one goes by the player's car on pole.
+
+## Heists
+
+- The bank scene: `PLACE_EXACT=1 PLACE="-1294,-869,150"`, 240 frames (`Enter@190` opens
+  it); `TAPS="Enter@190;ArrowDown@200;Enter@204"` robs it (the bar). `ArrowRight@191` …
+  `@198` before those taps is heat 5 / 250 000 € (always the south escape).
+- Getaway at heat 5: `PLACE="-1294,-869,150;-299,1669,240"`; lifted at frame 275
+  (`HELICAM="-30,10,-25"`), in the garage park's hall by 420.
+- Police: rob it and wait at the bank, `POLICE=1 TRAFFICCAM="9,2.5,0"` (the traffic
+  camera on police only), 700 frames. Heat 5 with `HELICAM="-70,8,-70"`, 290 frames:
+  police and the helicopter. Heat 5 with `TAPS="…;KeyM@250"`, 262 frames: police on the
+  map.
+- Busted: rob it and wait at the bank; the bust comes ~40 s in on the server's real clock
+  (frame 340 already shows the hall without a car).
+
+## Editors
+
+- Map editor, a village road: `BIN=editor EDITCAM="-2986,-1954,45,0,-70"`, the road at
+  (1000, 381).
+- Race editor: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC` in `EDITKEYS`); a road at a village:
+  `EDITCAM="-2965,-1972,28,-153,-62"` runs up the screen through x 600–660
+  (`CLICK="600,520,30;600,380,40"` places a spot facing up it).

@@ -68,7 +68,7 @@ Topic notes live next to the code and load when working there; update them there
 - `src/audio/CLAUDE.md`: Audio
 - Skills (`.claude/skills/`, loaded on use): `visuals` (graphics settings,
   post-processing, day/night, night lights, sky, tire smoke and dirt), `screenshots`
-  (shot.sh), `fake-wheel` (the virtual wheel), `windows-build`.
+  (shot.sh; per-scene recipes in its `recipes.md`), `fake-wheel` (the virtual wheel), `windows-build`.
 - Open items go in `docs/backlog.md`: known bugs and limitations, what's not done yet,
   what was never tried, the user's wishes and ideas, one line each with a pointer. Add an
   item when the user mentions something for later or a known limitation is left in;

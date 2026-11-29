@@ -1,6 +1,7 @@
 # Notes: Helicopters
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/heli/`; keep it up to date.
+Screenshot recipes (cars, parts, shops, races, heists, the rescue): the `screenshots` skill's `recipes.md`.
 
 ## Helicopters
 
@@ -63,8 +64,3 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
   helicopter** (heat 4 on) is a `Chase` over the robber, sent as `ToClient::PoliceHeli`
   (`Connection::police_heli`), drawn white/blue (`Heli::police`; `follow_the_hunt` keeps
   one of each `Overhead` kind).
-- Shots: the rescue runs on the game's own server in real time (not `STEP`), so tap R and
-  shoot soon after: `TAPS="KeyR@30" HELICAM="-40,12,-30" bash tools/dev/shot.sh out.png
-  44` (the server has the car from frame ~30 to ~54 at lavapipe's pace).
-  `TOPPLE="side,frame"` (car onto its roof off the road) is sent as a `Put`, which the
-  game's own server takes in shots; `OFFLINE=1` has no rescue.

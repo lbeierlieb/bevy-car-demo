@@ -104,7 +104,4 @@ Knobs at the top of the file. The sun is 59° up, so it's never in the chase vie
   (`PostUpdate` in `PlaceTags`), a generated texture (soft puff, round blob), dimmed by
   `grade::Darkness`.
 - `Graphics::particles`: web low (600 at 0.4 the rate), native high (2000).
-- Shots: a burnout is the Merrow with traction control off in the shot's config
-  (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 OFFLINE=1
-  TAPS="KeyE@20"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
-  floored from the spawn without `STEP` runs onto a meadow by frame 150.
+- Shots: a burnout, in the `screenshots` skill's `recipes.md`.

@@ -36,7 +36,8 @@ central menu. The events' markers share the prompt (`shops::Offer`, see "Events"
   a pad's or wheel's back) leaves, and the prompt line says so.
 - Scenes put the driven car drawn from `Looks` (engine off) in a room far above or below
   the marker, with `car::Away` set on the parked car.
-- Shots: see the screenshots skill; `TAPS="Enter@190"` goes in.
+- Shots: the `screenshots` skill (shop points, `TAPS="Enter@190"` goes in; per-shop
+  recipes in its `recipes.md`).
 
 **Ghosts**: a car stopped on a marker, in a shop or in the dyno is a ghost
 (`CarState::ghost`): no collisions with players' cars or traffic (the server's traffic
@@ -60,9 +61,7 @@ or a wrecked engine (decided with the user).
   rear wheel (front wheel when the tank is up front); the pump's display (egui-painted
   in perspective, point by point) shows grade, litres of this fill and the tank. Window:
   the grade, "Pump" (`FLOW` 1 L/s until stopped or full; while it pumps the focus is
-  locked on it, now "Stop", and back does nothing), the tank. Shots: "Pump" is the
-  second row (`ArrowDown@236;Enter@240`); `FUEL=12` empties the tank to 12 L at frame
-  160.
+  locked on it, now "Stop", and back does nothing), the tank.
 - **Alignment shop** (`alignment.rs`): camber, pressures, toe and brake torque/balance
   (into `CarBuild`). Bay 220 m under the marker, a four-post lift, the car with steer
   and spin zeroed, a head clamped on each wheel, the console's screen (egui-painted)
@@ -79,8 +78,7 @@ or a wrecked engine (decided with the user).
   "Colour" (a picker screen of swatches: the arrows pick, the booth shows it, choose
   keeps, back restores), "Spray it X" (`SPRAY` 6 s: a mist of 12 nested unlit ellipsoid
   shells, `cull_mode` none, plus 600 droplets, thickens; the paint goes onto the parked
-  car at `THICKEST` 3 s via `shops::rebuild`, then it clears). Shots: use `STEP=0.05`
-  (60 frames to the thickest).
+  car at `THICKEST` 3 s via `shops::rebuild`, then it clears).
 - **Showroom** (`garage/showroom.rs`): a glass hall 600 m **over** the marker, the
   driven car waiting outside. Every chassis stands in its factory paint at its own
   `place` (`traffic::FactoryLooks`); the picked one turns on a turntable (its floor place
@@ -89,8 +87,8 @@ or a wrecked engine (decided with the user).
   every 3.5 s. Window: the car, its trim (`items::trims_of`), `brochure`; "Buy it and
   drive it" builds the car and goes straight out to it, in neutral with the parking
   brake on (`fit` leaves every car put down afresh so). The camera stays within `REACH`
-  (7.4 m) of the turntable. Shot rows: the car (`ArrowRight` the next), the trim, "Buy
-  it and drive it", the trade-in, "Start it".
+  (7.4 m) of the turntable. Rows: the car (the arrows pick another), the trim, "Buy it
+  and drive it", the trade-in, "Start it".
 - **Car workshops, tuning shops, tire shops** (`garage/bay.rs`; see "Owning cars and
   parts", the fitting window): the car on a two-post lift (`RAISE` 1.3 m, wheels hanging
   at `DROOP`) 260 m under the marker; the arms' pads go under the sills, made afresh for
@@ -127,6 +125,4 @@ people. Window: a line about the parents and "Drive it" (`Stash::FreeCar`; the s
 gives the start car only with no car driven and none in the garage, impounded ones not
 counting, at the garage park's marker as `Drive` does; then "Getting the keys…", no back,
 no "Choose" in the prompt (`kit::Panel::choose`)); once the car's ours (`Gift::out`) the
-scene and the hall close. Back goes back to the hall. Shots: rob the bank and wait (see
-"Heists"), then `Enter@420` (the bust comes ~1:00 into the heist on the server's real
-clock; `Enter@340` is too early), 500 frames.
+scene and the hall close. Back goes back to the hall.

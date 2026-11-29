@@ -1,73 +1,121 @@
 ---
 name: screenshots
-description: How to render headless screenshots of the game, the editors, shops, scenes and two-player sessions with tools/dev/shot.sh (env vars, places, taps, cameras). Use before taking any screenshot or checking anything visually.
+description: How to render headless screenshots of the game, the editors, shops, scenes and two-player sessions with tools/dev/shot.sh (env vars, places, taps, cameras), with recipes per scene. Use before taking any screenshot or checking anything visually.
 ---
 
 # Screenshots (`tools/dev`)
 
+Recipes for particular scenes (shops, events, heists, cars, parts, the rescue, the
+editors) are in `recipes.md` next to this file: read the section you need.
+
 The hook is `src/shot.rs`, in the apps only with the `shot` cargo feature (native only;
 `check.sh` clippies it). `tools/dev/shot.sh out.png [frames] [keys]` builds the app with
 `--features shot` (the first shot after a plain build rebuilds the crate) and renders
-headless, saving a screenshot (`BIN=editor` for the editor). Keys are pressed from a third of
-the frames until the shot (`m` opens the map, `2` shows the telemetry panel, `f` shows the gizmos (off by default), `c` the driver's view, `b` looks back; keys stay held through the shot's frame),
-so clicks on a window must come after that (`T` presses the key T, `E` Enter).
-Shots play alone (on the game's own server, with the repo's shops and events) unless
-`JOIN`, `MENU=1`, `OFFLINE=1` (no server, no traffic; the shot spawns the built-in
-catalogue's first car itself, as no server gives one) or `LINEUP` (likewise, as a join
-would move the car). `PLACE`, `FUEL` and `TOPPLE` work because `shot.sh` sets `CAR_SIM_TRUST_PLACEMENTS=1`
-(the shot sends the changed car as `ToServer::Put`, which only such a server takes up).
+headless, saving a screenshot (`BIN=editor` for the editor, `BIN=races` for the race
+editor). `shot.sh` fetches Mesa and Xvfb from the pinned nixpkgs on first use. A shot
+takes about 35 s.
+
+## Keys and taps
+
+- Keys are pressed from a third of the frames until the shot (`m` opens the map, `2`
+  shows the telemetry panel, `f` shows the gizmos (off by default), `c` the driver's
+  view, `b` looks back; keys stay held through the shot's frame), so clicks on a window
+  must come after that (`T` presses the key T, `E` Enter). The keys argument only
+  presses `ButtonInput`.
+- `TAPS="ArrowDown*3@100;Enter@110;Escape@120"` sends window key events, which egui
+  takes (menus, shop windows).
+- `CLICK="x,y,frame;x,y,frame…"` clicks into the 1280×720 window, e.g. on the map.
+  Egui headers can't be clicked open in shots (change `default_open` for a shot).
+- Under Xvfb the window never has focus: the menu kit shows the focus anyway
+  (`kit::focused`), but egui's own sliders don't take arrows in shots.
+
+## Where the shot plays
+
+- Shots play alone (on the game's own server, with the repo's shops and events) unless
+  `JOIN`, `MENU=1`, `OFFLINE=1` (no server, no traffic; the shot spawns the built-in
+  catalogue's first car itself, as no server gives one) or `LINEUP` (likewise, as a join
+  would move the car). `JOIN=127.0.0.1 NAME=Anna` joins a server at once (`PASSWORD` for
+  an account).
+- The start menu is closed in shots unless `MENU=1`, the quick start before it unless
+  `INTRO=1`.
+- Give a shot its own config dir (`XDG_CONFIG_HOME=<scratch>/cfg`) for fresh settings.
+  Shots get a fresh `XDG_DATA_HOME` each (`DATA=dir` keeps one).
+- `PLACE`, `FUEL` and `TOPPLE` work because `shot.sh` sets `CAR_SIM_TRUST_PLACEMENTS=1`
+  (the shot sends the changed car as `ToServer::Put`, which only such a server takes
+  up). `PLACE="x,z,frame"` puts the driven car on the road nearest that map point
+  (several `;` apart, e.g. a heist's bank then its escape point); joined, at frame 150
+  or later, or the join moves it (e.g. by a shop, `JOIN=127.0.0.1 NAME=Anna
+  PLACE="-1476,-1180,150"`, 220 frames). `PLACE_EXACT=1` puts it exactly at the point
+  (events' markers).
+- `STEP="seconds"`: every frame moves the game on by exactly that (e.g. `STEP=0.05`);
+  without it lavapipe's few frames a second make the game run on in jumps of up to
+  0.25 s. The game's own server runs on real time either way (rescues, races, heists).
+- **Never name a shot variable `STRIP`** (the dev shell exports it).
+
+## Shops and events
+
 Shops need `PLACE` at the building's point, with a frame (`PLACE="-2603,-1736,150"`;
-without one the shot panics)
-(the car lands on the marker and goes in): gas `-2603,-1736`, car dealer
-`-1476,-1213`, alignment `-1480,-1305`, paint `3500,-63`, car workshop `-1566,-1329`,
-tuning shop `-1950,-3160`, tire shop `-2502,-1763`, engine shop `120,2700`, dyno
-`-2601,-3784`, garage park `-2680,-1793`, impound lot `-1235,-1000`. Since 2026-11-27 the car stopped on a marker
-only offers the shop ("Press Enter to go into …"); since 2026-11-29 **`Enter@190` goes
-straight into the shop's scene** (onto the lift, up to the pump…; the dealers: their
-window), and `Escape` there leaves to the prompt. Older notes' `TAPS` that start
-`Enter@190;Enter@200` (the window before the scene, gone): drop the `Enter@200`. Older
-click coordinates in these notes are from before the menus, 2026-11-23, and are wrong now.
+without one the shot panics); the car lands on the marker. Stopped on a marker it's
+offered the shop ("Press Enter to go into …"); `Enter@190` goes straight into the shop's
+scene (onto the lift, up to the pump…; the dealers: their window), and `Escape` there
+leaves to the prompt. Points: gas `-2603,-1736`, car dealer `-1476,-1213`, alignment
+`-1480,-1305`, paint `3500,-63`, car workshop `-1566,-1329`, tuning shop `-1950,-3160`,
+tire shop `-2502,-1763`, engine shop `120,2700`, dyno `-2601,-3784`, garage park
+`-2680,-1793`, impound lot `-1235,-1000`, used parts `-2560,-1700`, used cars
+`-1380,-1150`, marketplace `100,2450`.
+
 Events' markers need `PLACE_EXACT=1` and `Enter` too (the same prompt): the car hunt's
 `PLACE="-87,2286,150"`, the race marker `-73,2290` (`TAPS="Enter@200"` opens the window,
 whose first row is "Time trial", the second "Race", e.g. `Enter@200;ArrowDown@210;Enter@214`),
-the bank `-1294,-869`; in the dyno's room
-the page is the first row (`ArrowRight` steps it: runs, ECU tune, cams and boost), "Hold"
-the third; a hold needs ~200 frames more to settle).
-The editor (`BIN=editor`, hooked by `EditorShotPlugin`): `EDITCAM="x,z,height,yaw,pitch"`
-(degrees, the first 20 frames), `CLICK="x,y,frame[,x2,y2]"` sets the window's cursor and
-holds the left button (a drag with x2, y2), `UICLICK` is the window-event click for
-egui (the map, buttons), `EDITKEYS="Digit2@25;ControlLeft+KeyS@60"` taps keys. A view
-of a village road: `EDITCAM="-2986,-1954,45,0,-70"`, the road at (1000, 381). Saving
-or baking in a shot writes the real map and terrain files: `git checkout map assets`.
-`PLACE="x,z,frame"` puts the driven car on the road nearest that map point (several `;` apart, e.g. a heist's bank then its escape point; joined, at frame 150 or later, or the join moves it: e.g. by a shop, `JOIN=127.0.0.1 NAME=Anna PLACE="-1476,-1180,150"`, 220 frames). Give a shot
-its own config dir (`XDG_CONFIG_HOME=<scratch>/cfg`) for fresh settings. The start menu
-is closed in shots unless `MENU=1`, the quick start before it unless `INTRO=1`; `JOIN=127.0.0.1 NAME=Anna` joins a server at once.
-Two players: start the server (`target/sandbox/release-dev/server`, throwaway
-certificate, in the background with `nohup`), then two shots with `CAR_SIM_INSECURE=1`
-and their own config dirs, the second started a few seconds after the first, more
-frames for the first (they take turns building). Don't `pkill -f` anything matching
-your own command line (it kills the shell); `pgrep -x server`, then `kill`.
-Likewise, never wait for a shot with `until … ! pgrep -f shot.sh` in a background
-shell: the pattern matches the loop's own command line, so it never ends (three such
-loops ran for hours, 2026-11-22). Wait for the output file, or `pgrep -x`/a PID.
-`CLICK="x,y,frame;x,y,frame…"` clicks into the
-1280×720 window, e.g. on the map. `CAM`/`CAMAT` env vars place the camera (see
-`src/shot.rs`). `shot.sh` fetches Mesa and Xvfb from the pinned nixpkgs on first use.
-A shot takes about 35 s.
+the bank `-1294,-869`.
 
-A mid-engined car: `OFFLINE=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a
-shop does, the engine moving along); into the bay `UNFIT=Hatch CARCAM="-1.4,2.5,-3.4,-1.0"`.
-For looking at cars: `CAR="chassis[,engine]"` starts in that car (its place in the
-catalogue; bought from the server's showroom, `Buy`); `LINEUP="first,count"` parks that many cars one behind the other on an open,
-flat straight (the spawn is in a village, where walls and slopes block the view);
-`CARCAM="side,height,along[,ahead]"` looks at them (or `ahead` m ahead of their middle) from that far to their right (negative:
-left, the sunlit side), up, and ahead. Side views of five:
-`LINEUP=0,5 CARCAM="-21,2,0" bash tools/dev/shot.sh out.png 60 2`; one car close up:
-`LINEUP=3,1 CARCAM="-3.6,1.9,4.6"`; from the driver's seat: keys `2c`.
-`TRAFFICCAM="back,height[,nth]"` follows the nth nearest traffic car from behind, e.g.
-`TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`; with `POLICE=1` only police cars (a heist's, see "Heists"; the bank scene, before robbing it, is `PLACE_EXACT=1 PLACE="-1294,-869,150"`, 240 frames); a fourth number looks at it from that far to its right (negative: left). `POLICELOOKS=1` dresses the driven car as a police car: `OFFLINE=1 POLICELOOKS=1 CARCAM="-4.2,2.2,3.0"`, 60 frames, shows the livery (the `LINEUP` straight is in a forest since the map changed).
-`PROXYCAM="distance,height,bearing"` looks at the other player's car (a named remote car) from that far
-towards the bearing (degrees from north). Two players side by side (the second needs
-`PLACE` after it has joined, or the join puts it elsewhere): Anna with
-`PLACE="-2986,-1954,150"` and many frames, Ben with `PLACE="-2986,-1975,150"` sees her
-ahead. Egui headers can't be clicked open in shots (change `default_open` for a shot).
+## Cars and cameras
+
+- `CAR="chassis[,engine]"` starts in that car (its place in the catalogue; bought from
+  the server's showroom, `Buy`); `CARAT=frame` buys it then. `TRIM="chassis,option"`
+  any stock car (`TRIM=1,0` the Merrow).
+- `LINEUP="first,count"` parks that many cars one behind the other on an open, flat
+  straight (in a forest; the spawn is in a village, where walls and slopes block the
+  view); `LINEUP` counts stock cars (each chassis × factory engine).
+- `CARCAM="side,height,along[,ahead]"` looks at the car(s) from that far to their right
+  (negative: left, the sunlit side), up, and ahead (or `ahead` m ahead of their middle).
+  Side views of five: `LINEUP=0,5 CARCAM="-21,2,0" bash tools/dev/shot.sh out.png 60 2`;
+  one car close up: `LINEUP=3,1 CARCAM="-3.6,1.9,4.6"`; from the driver's seat: keys
+  `2c`.
+- Dressing a car (the lined-up or `OFFLINE` car): `UNFIT="Bonnet,Door"`,
+  `FIT="FrontLip,SideSkirt,Diffuser"`, `FITPAINT=0`; `FITIDS="id,…"` puts parts by id
+  into the first slot of their kind (manifold first; fills every mount), as a shop does;
+  `WING=12` the wing's angle.
+- `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
+  m up; `CAM="distance,height"` at the forest edge nearest the spawn (see `src/shot.rs`).
+- `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from
+  behind (a fourth number looks at it from that far to its right; negative: left), e.g.
+  `TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`; with `POLICE=1` only
+  police cars. `POLICELOOKS=1` dresses the driven car as a police car.
+- `HELICAM="side,height,back"`: a camera at that offset from the car (turned with its
+  heading) looking between the car and the nearest helicopter.
+- `PROXYCAM="distance,height,bearing"` looks at the other player's car (a named remote
+  car) from that far towards the bearing (degrees from north).
+
+## Editors
+
+The map editor (`BIN=editor`, hooked by `EditorShotPlugin`; the race editor `BIN=races`
+too): `EDITCAM="x,z,height,yaw,pitch"` (degrees, the first 20 frames),
+`CLICK="x,y,frame[,x2,y2]"` sets the window's cursor and holds the left button (a drag
+with x2, y2), `UICLICK` is the window-event click for egui (the map, buttons),
+`EDITKEYS="Digit2@25;ControlLeft+KeyS@60"` taps keys. Saving or baking in a shot writes
+the real map and terrain files: `git checkout map assets`.
+
+## Two players
+
+Start the server (`target/sandbox/release-dev/server`, throwaway certificate, in the
+background with `nohup`), then two shots with `CAR_SIM_INSECURE=1` and their own config
+dirs, the second started a few seconds after the first, more frames for the first (they
+take turns building). The second needs `PLACE` after it has joined, or the join puts it
+elsewhere: Anna with `PLACE="-2986,-1954,150"` and many frames, Ben with
+`PLACE="-2986,-1975,150"` sees her ahead.
+
+Don't `pkill -f` anything matching your own command line (it kills the shell); `pgrep -x
+server`, then `kill`. Never wait for a shot with `until … ! pgrep -f shot.sh` in a
+background shell: the pattern matches the loop's own command line, so it never ends.
+Wait for the output file, or `pgrep -x`/a PID.

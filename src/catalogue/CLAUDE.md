@@ -1,6 +1,7 @@
 # Notes: Catalogue, owned cars and parts
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/catalogue/`; keep it up to date.
+Screenshot recipes (cars, parts, shops, races, heists, the rescue): the `screenshots` skill's `recipes.md`.
 
 ## Server catalogue
 
@@ -129,9 +130,6 @@ The game is about tuning every aspect of a car.
   parts, `of_parts` reads them back; the server does that around every shop's work
   (`stash::try_work`), so a new part is new, one taken off keeps its wear, and parked
   cars carry it. The "Internals" slot (forged rods/pistons) carries no wear.
-- Shots: `LINEUP` counts stock cars (each chassis × factory engine; its straight is in a
-  forest); `OFFLINE=1 CARCAM="-6,1.3,0"` shows the car side on in the village;
-  `TRIM="chassis,option"` any stock car (`TRIM=1,0` the Merrow).
 
 ### The Merrow
 
@@ -151,7 +149,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   gears 2 and 3; `trace_power_slide` reads `SLIDE_GEAR`, `SLIDE_TC`).
   `traction_control_launches_the_roadster`; ABS stops it from 90 km/h in ~28 m (33
   without).
-- Shots: the showroom's second car is `ArrowRight` on its first row.
 
 ### The body in pieces (`body.rs`, `mechanicals.rs`)
 
@@ -174,11 +171,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   cam, a ridge over each of two; red on a reworked head), intake, filter, manifold,
   turbos, supercharger, radiator, battery, seats, dashboard, tank, exhaust line.
   `Looks::car` is the tree; `visuals` caches bodies by `Dress::key`.
-- Shots: `UNFIT="Bonnet,Door"`, `FIT="FrontLip,SideSkirt,Diffuser"`, `FITPAINT=0` dress
-  the lined-up or `OFFLINE` car; `FITIDS="id,…"` puts parts by id into the first slot of
-  their kind (manifold first; fills every mount), `WING=12`; `CARCAM`'s fourth number
-  looks that far ahead of the car's middle. **Never name a shot variable `STRIP`** (the
-  dev shell exports it).
 
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 
@@ -216,8 +208,7 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
 - Tests: `db::tests` (all dialects through `on_another_database`, ignored,
   `CAR_SIM_TEST_DB=postgres://…|mysql://…`; tried against PostgreSQL 18 and MariaDB 11.4
   started by hand from nixpkgs in the scratchpad), `saved::tests`,
-  `a_players_car_is_kept_between_sessions`; tests use `sqlite::memory:`. Shots get a
-  fresh `XDG_DATA_HOME` each (`DATA=dir` keeps one); `JOIN` with `PASSWORD`.
+  `a_players_car_is_kept_between_sessions`; tests use `sqlite::memory:`.
 
 ### Garage park, trunks, owned things
 
@@ -249,14 +240,12 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   (`AtShop::stash`, a stack of `trunk::Screen`s; back pops it). The trunk can be looked
   into anywhere from the central menu ("Look in the trunk", `trunk::look_inside`, view
   only).
+- Test: `a_player_keeps_cars_and_parts_in_their_garage`.
 - **Special rescue**: `ToServer::Rescue { to }` (a gas station or car workshop),
   `Shadow::special_rescue` only for `Car::stranded`; the central menu lists the nearest of
   each; a carry takes at most `LONGEST_CARRY` (30 s).
 - **Impounded** (a heist's bust): `Owned::impounded` (trunk and all), saved with place
   `impound` (`accounts::IMPOUND`), told as a count (`OwnedView::impounded`).
-- Shots: `CARAT=frame` buys the `CAR` then (so the first car goes into the garage); the
-  garage park `PLACE="-2680,-1793,150"`, `TAPS="Enter@200"` into the hall. Test:
-  `a_player_keeps_cars_and_parts_in_their_garage`.
 
 ### Fitting at shops (`fitting.rs`, `garage/fit.rs`)
 
@@ -311,9 +300,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   player told (`take_switched` → `YourCar`). `BakedMaps` keeps the packed text too.
 - Game: the Engine slot, its long block with a "Rebore" row, the internals, "Brought"
   (`Screen::Loose`), the rebore screen (one request of two works).
-- Shots: `PLACE="120,2700,150"`, `TAPS="Enter@200"` onto the lift, then
-  `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
-  `Enter@234` the rebore.
 - Tests: `an_engine_shop_works_on_long_blocks_only`,
   `a_rebored_block_takes_pistons_of_its_size`,
   `an_engine_kept_at_the_engine_shop_is_worked_on_and_swapped_in`,
@@ -362,8 +348,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   blower.
 - Telemetry (2) shows clutch and gear wear, downforce, boost, brake temperatures and
   pads; hints for fading brakes, worn pads, a slipping clutch and a grinding synchro.
-- Shots: `FITIDS="vireo.bonnet.cut-out,turbocharger.roots-blower,vireo.wing" WING=12`
-  with `OFFLINE=1 TRIM=1 FITPAINT=0 CARCAM="-2.4,2.3,3.2"`.
 - Tests: `car::tests_with_parts`, `brakes::tests`, `a_worn_clutch_slips_and_wears_on`,
   `worn_synchros_grind_then_refuse_the_gear`,
   `torque_over_what_the_gearbox_takes_wears_the_gear`, `supercharger::tests`,
@@ -412,9 +396,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   its trunk, the fine); `trade::impound_fine` = `FINE_AT` (20 %) of car and trunk's
   `worn_value`, in fifties, at least `LEAST_FINE` (500 €). `Trade::Release { car }` checks
   the wallet and the garage's room, moves the car into the garage and pays the fine.
-- Shots (300 frames): `PLACE="-2560,-1700,150"` (used parts), `"-1380,-1150,150"` (used
-  cars), `"100,2450,150"` (marketplace); impound lot `PLACE="-1235,-1000,150"
-  TAPS="Enter@190"`, 260 frames.
 - Tests: `db::tests` (`wallet`, `market`), `trade::tests`,
   `a_used_parts_shop_sells_and_buys_parts`, `a_used_car_dealer_sells_worn_cars`,
   `players_trade_at_the_marketplace`, `the_impound_lot_gives_a_car_back_for_its_fine`.
@@ -449,12 +430,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   across to the right bank's turbo; a snail and compressor per filled mount, sized by
   the displacement behind it); `ExhaustSound::turbos` (twins whistle as two bands
   `TWIN_DETUNE` apart, together as loud as one).
-- Shots: R80 bay from behind (`OFFLINE=1 TRIM=1,0 UNFIT=Bonnet
-  FITIDS="r.manifolds.turbo,turbocharger.medium" CARCAM="0.4,2.6,-1.6,1.0"`), from the side
-  (`UNFIT=Bonnet,Fender CARCAM="-1.6,0.8,-0.5,1.0"`), the Vireo's from above (`TRIM=0,0
-  UNFIT=Bonnet FITIDS="b.manifold.turbo,turbocharger.medium" CARCAM="0.5,2.5,0.1,1.3"`);
-  the manifold screen at the tuning shop: `CAR=1 PLACE="-1950,-3160,150"
-  TAPS="Enter@200;ArrowDown*2@206;Enter@214;ArrowDown*2@222;Enter@230"`.
 
 **How a manifold is made** (user's decision): `hardware::Manifold::made` (`Made::Tubes`,
 `Cast`, `CastPaired`; in the fingerprint and on the wire; `ManifoldDef::cast()` derives
@@ -516,8 +491,6 @@ beside it, header room 0.84).
   1.6-litre maps), torque near the stock 5-speed's 200 N·m.
 - Tests that break things with a turbo on the B16 use the B16R (`twin_cam_turbo`): the
   8-valve head doesn't breathe enough.
-- Shots of the bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
-  (`TRIM` 0,0 the B16, 0,1 the B20, 0,2 the B16R).
 
 ## The K family
 
@@ -562,8 +535,6 @@ capped):
   its rear on track tires). They don't power-slide (front drive).
 - Traffic weights: Vireo 3.0, Aldine 2.0, Tessel 1.6, Bothy 0.8, Merrow 0.15 (~1 in 50;
   `drivers_follow_the_roads` makes every fifth car the rarest chassis).
-- Shots: `OFFLINE=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the Bothy)
-  `CARCAM="-6.5,1.3,0"`; the lineup's forest straight hides them.
 
 ## Drivetrains made of parts
 

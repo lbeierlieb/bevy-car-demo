@@ -1,6 +1,7 @@
 # Notes: Events, races, heists and the race editor
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/events/`; keep it up to date.
+Screenshot recipes (cars, parts, shops, races, heists, the rescue): the `screenshots` skill's `recipes.md`.
 
 ## Events
 
@@ -248,18 +249,6 @@ road and may use both lanes.
 - The Grubenholz-Schleife's hairpin near (−3291, −1511) is too tight for any car in its
   lane: every bot runs wide onto the grass there, and the route test allows it ("at
   hairpins"). The route file is the user's: see the backlog.
-- Shots (the server runs on real time while a shot renders slowly: shoot a few frames
-  after the start; the marker waits for choose, so `Enter@194;` comes first in `TAPS`;
-  the lobby opens with the focus on "Leave"):
-  - the Hillclimb: `PLACE_EXACT=1 PLACE="-73,2290,150"`, `CAMAT="-2467,-2412,22,14"`
-    over the first corner, `TAPS="Enter@194;ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowRight@234;ArrowDown@236;ArrowDown@238;ArrowDown@240;ArrowDown@242;ArrowDown@244;ArrowDown@246;ArrowLeft@250"`
-    then `ArrowUp` every 2 frames 252–270 and `Enter@274` (two AI drivers, hard, collide
-    off, start), 348 frames.
-  - the RING (with the RING race added to `assets/events.cfg`, not committed):
-    `PLACE_EXACT=1 PLACE="-62,2280,150" CARCAM="-7,4,6,-8"
-    TAPS="Enter@194;ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowDown@234;ArrowRight@236;ArrowDown@240;ArrowRight@242;ArrowRight@244;ArrowRight@246;ArrowUp@250;ArrowUp@252;ArrowUp@254;ArrowUp@256;Enter@258"`,
-    266 frames: two AI drivers at hard on the grid behind the player;
-    `CARCAM="-5,6,-12,2"`, 360 frames: one goes by the player's car on pole.
 
 ### Heists
 
@@ -385,18 +374,6 @@ nearest traffic lane (within 1 km) can't be driven to from the bank's,
   `roadblocks_stand_on_the_way_ahead`), `a_hot_heist_has_the_police_helicopter_over_the_robber`,
   `a_busted_robber_loses_the_car_and_drives_out_of_the_garage` (cornered by a
   `TrafficCar::police_standing`; giving up: impounded, empty garage).
-- Shots: `PLACE_EXACT=1 PLACE="-1294,-869,150"`, 240 frames, is the bank scene
-  (`Enter@190` opens it); `TAPS="Enter@190;ArrowDown@200;Enter@204"` robs it (the bar).
-  `ArrowRight@191` … `@198` before those taps is heat 5 / 250 000 € (always the south
-  escape).
-  - Getaway at heat 5: `PLACE="-1294,-869,150;-299,1669,240"`; lifted at frame 275
-    (`HELICAM="-30,10,-25"`), in the garage park's hall by 420.
-  - Police: rob it and wait at the bank, `POLICE=1 TRAFFICCAM="9,2.5,0"` (the traffic
-    camera on police only), 700 frames. Heat 5 with `HELICAM="-70,8,-70"`, 290 frames:
-    police and the helicopter. Heat 5 with `TAPS="…;KeyM@250"`, 262 frames: police on
-    the map.
-  - Busted: rob it and wait at the bank; the bust comes ~40 s in on the server's real
-    clock (frame 340 already shows the hall without a car).
 
 ## Race editor
 
@@ -419,6 +396,3 @@ camera (`editor::camera`, 3× as fast: `SpeedScale`) and ground hit
   gizmos, red straight lines while not found, labels, map lines and marks.
 - `panel.rs`: Open and Export dialogs asking a file name in the working directory,
   `.cfg` added, asking before overwriting.
-- Shots: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC` in
-  `EDITKEYS`); a road at a village: `EDITCAM="-2965,-1972,28,-153,-62"` runs up the
-  screen through x 600–660 (`CLICK="600,520,30;600,380,40"` places a spot facing up it).

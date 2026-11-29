@@ -112,6 +112,5 @@ Rules (user's decisions):
   catch it.
 - Gotchas: under Xvfb the window never has focus, and egui's `Response::has_focus` asks
   for it: the kit uses `kit::focused` (egui's memory), so shots show the focus; egui's
-  own sliders don't take arrows in shots. Shots press keys for egui with
-  `TAPS="ArrowDown*3@100;Enter@110;Escape@120"` (window key events; the keys argument
-  only presses `ButtonInput`).
+  own sliders don't take arrows in shots. Shots press keys for egui with `TAPS` (window
+  key events; see the `screenshots` skill).
