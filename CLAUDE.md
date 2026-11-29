@@ -125,11 +125,12 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 
 ## Sandbox workflow
 
-- Build inside the dev shell with a separate target dir (the shared `target/` broke):
-  `nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo clippy --all-targets -j 4 -- -D warnings'`.
+- Build inside the dev shell with `CARGO_TARGET_DIR=/repo/target/sandbox`, the only
+  target dir in use (the shared `target/` broke; never build into plain `target/`):
+  `nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo clippy --all-targets -- -D warnings'`.
   Touch `src/main.rs` first to make clippy actually re-check. Wasm:
-  `cargo clippy --target wasm32-unknown-unknown --all-targets -j 4 -- -D warnings` (as
-  the flake's `clippy-wasm` check).
+  `cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings` (as the
+  flake's `clippy-wasm` check).
 - Tests: `cargo test --profile release-dev` (no LTO, incremental; the physics tests need
   the optimisation). All tests are in the library: the apps have `test = false` and the
   library `doctest = false`, so the crate is built once, with the tests (17 s for a full
@@ -137,12 +138,12 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 - `cargo run` in the dev shell is a wrapper for `--profile release-dev`; build that
   profile, not `dev`, before screenshots.
 - No python/perl installed: `nix shell nixpkgs#python3 -c python3 -I`.
-- 4 cores, 7.8 GB RAM, no swap: a full `nix flake check` got OOM-killed once.
-- Anything that copies the repo flake into the Nix store (`nix build .#…`,
-  `builtins.getFlake`) fails with "No space left on device": `target/` is over 20 GB.
-  `nix build 'git+file:///repo#…'` works (only tracked files; it built
-  `checks.x86_64-linux.nixos-module`, server included, in ~10 min).
-  To look at nixpkgs, use the pinned rev from `flake.lock` directly, e.g.
+- 16 cores, 15 GiB RAM, no swap. The root filesystem (`/tmp`, home) is RAM-backed,
+  ~8 GB, so big scratch files cost memory.
+- `nix flake metadata .` and `nix eval .#packages.x86_64-linux` work on the repo flake
+  (`target/` is git-ignored and not copied). The `/nix/store` overlay has ~36 GB free;
+  if a `.#` build ever fails on space, `nix build 'git+file:///repo#…'` (only tracked
+  files) still works. To look at nixpkgs, use the pinned rev from `flake.lock` directly, e.g.
   `nix build 'github:NixOS/nixpkgs/<rev>#linuxPackages.hid-fanatecff'`.
 - Passwordless sudo works.
 - Never search the whole filesystem (`find /` and the like): the read-only part of
