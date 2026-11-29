@@ -1046,6 +1046,8 @@ const LINE_COST: f32 = 0.25;
 const KEEP_COST: f32 = 0.3;
 const BESIDE_COST: f32 = 2.0;
 const THROUGH_COST: f32 = 1000.0;
+/// Beside a car with no room to stay there, it drops back this much slower than it (m/s).
+const DROP_BACK: f32 = 3.0;
 /// Past a car slower than `CRAWL` (m/s) ahead, it may go this far past the road's edge
 /// (m, its middle), at this cost per m.
 const CRAWL: f32 = 5.0;
@@ -1053,7 +1055,9 @@ const VERGE: f32 = 1.5;
 const VERGE_COST: f32 = 3.0;
 /// How fast it moves across the road to another offset (m/s, and per m/s of speed), at
 /// most.
-const SIDEWAYS: (f32, f32, f32) = (1.0, 0.08, 3.5);
+const SIDEWAYS: (f32, f32, f32) = (1.0, 0.08, 2.5);
+/// And how quickly that speed changes (m/s²).
+const SIDEWAYS_ACCEL: f32 = 4.0;
 /// Off the path, the corners ahead are tighter (or wider): checked at these distances
 /// ahead (m).
 const CORNERS_AHEAD: [f32; 4] = [0.0, 10.0, 20.0, 30.0];
@@ -1158,6 +1162,8 @@ pub struct Brain {
     /// How far left of the path it drives now (m), and the offset it's moving to.
     offset: f32,
     wanted: f32,
+    /// How fast the offset moves (m/s, leftwards).
+    offset_rate: f32,
     /// How long it's been slow with the throttle on, far off the path, facing the wrong
     /// way (s).
     slow: f32,
@@ -1205,6 +1211,7 @@ impl Brain {
             since_shift: SHIFT_AGAIN,
             offset: 0.0,
             wanted: 0.0,
+            offset_rate: 0.0,
             slow: 0.0,
             off: 0.0,
             off_from: 0.0,
@@ -1287,6 +1294,7 @@ impl Brain {
                 .room(path, s, car)
                 .clamp_now(self.off_left(path, s, position));
             self.wanted = self.offset;
+            self.offset_rate = 0.0;
         }
         self.s = Some(s);
         let (_, way, side) = path.frame(s);
@@ -1330,9 +1338,21 @@ impl Brain {
         if !going {
             self.offset = room.clamp_now(off_left);
             self.wanted = self.offset;
+            self.offset_rate = 0.0;
         }
-        let rate = (SIDEWAYS.0 + SIDEWAYS.1 * speed.abs()).min(SIDEWAYS.2) * dt;
-        self.offset += (self.wanted - self.offset).clamp(-rate, rate);
+        // Across the road smoothly: speeding up and slowing down sideways at
+        // `SIDEWAYS_ACCEL`, so it comes to the wanted offset without overshooting it.
+        let most = (SIDEWAYS.0 + SIDEWAYS.1 * speed.abs()).min(SIDEWAYS.2);
+        let to_go = self.wanted - self.offset;
+        let rate = (2.0 * SIDEWAYS_ACCEL * to_go.abs()).sqrt().min(most) * to_go.signum();
+        let change = SIDEWAYS_ACCEL * dt;
+        self.offset_rate += (rate - self.offset_rate).clamp(-change, change);
+        self.offset += self.offset_rate * dt;
+        // (Never outside the room, as it narrows.)
+        let within = room.clamp_now(self.offset);
+        if within != self.offset {
+            (self.offset, self.offset_rate) = (within, 0.0);
+        }
         let offset = self.offset;
 
         // Steering: pure pursuit from the rear axle to a point ahead on the path (at the
@@ -1549,6 +1569,7 @@ impl Brain {
                         self.integral = 0.0;
                         self.offset = room.clamp_now(off_left);
                         self.wanted = self.offset;
+                        self.offset_rate = 0.0;
                     }
                 }
             }
@@ -1602,7 +1623,14 @@ impl Brain {
         let ahead = s + ROOM_AHEAD;
         // (Narrower by as much as the road narrows ahead.)
         let narrows = ((path.width(s) - path.width(ahead)) / 2.0).max(0.0);
-        let (right, left) = path.edges_at(s);
+        // (And by the edges a little ahead: the line crosses the road, so they move across
+        // it as the car goes on.)
+        let (mut right, mut left) = path.edges_at(s);
+        let reach = EDGES_TIME * car.forward_speed().max(0.0);
+        for i in 1..=(reach / SPACING).ceil() as usize {
+            let (r, l) = path.edges_at(s + (i as f32 * SPACING).min(reach));
+            (right, left) = (right.max(r), left.min(l));
+        }
         let (road_right, road_left) = (
             right + half + SIDE_MARGIN + narrows,
             left - half - SIDE_MARGIN - narrows,
@@ -1613,9 +1641,15 @@ impl Brain {
         // (The line itself is always within: where the road turns sharply, its centre
         // and width here say little of the room the line has across the corner.)
         let walls = (right.min(0.0), left.max(0.0));
+        // (Through bends ahead it keeps nearer the line: there the line crosses the road
+        // and the room moves across it quicker than the car follows.)
+        let bend = (CORNERS_AHEAD.iter())
+            .map(|d| path.value(&path.curvature, s + d).abs())
+            .fold(0.0, f32::max);
+        let open = 1.0 - ((bend - BEND_SHUTS.0) / (BEND_SHUTS.1 - BEND_SHUTS.0)).clamp(0.0, 1.0);
         Room {
-            right: road_right.max(walls.0).min(0.0),
-            left: road_left.min(walls.1).max(0.0),
+            right: road_right.max(walls.0).min(0.0) * open,
+            left: road_left.min(walls.1).max(0.0) * open,
             walls,
         }
     }
@@ -1707,15 +1741,27 @@ impl Brain {
         };
         let spread = (0..OFFSETS)
             .map(|i| wide.right + (wide.left - wide.right) * i as f32 / (OFFSETS - 1) as f32);
-        let best = (spread.chain([wide.clamp_now(self.wanted), room.clamp_now(0.0)]))
+        let (best, least) = (spread.chain([wide.clamp_now(self.wanted), room.clamp_now(0.0)]))
             .map(|o| (o, cost(o)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map_or(0.0, |(o, _)| o);
-        self.wanted = best;
+            .unwrap_or((0.0, 0.0));
+        let mut most = f32::INFINITY;
+        if least >= THROUGH_COST {
+            // Beside a car where the room narrows (every offset through it): where it is,
+            // dropping back behind it if it's the one behind.
+            self.wanted = my_left;
+            for seen in &self.seen {
+                let reach = me.half_length + seen.along + 1.0;
+                if (0.0..reach).contains(&seen.ahead) {
+                    most = most.min((seen.speed - DROP_BACK).max(0.0));
+                }
+            }
+        } else {
+            self.wanted = best;
+        }
         // Following the car in its way.
         let (a, b) = (my_left.min(self.offset), my_left.max(self.offset));
         let braking = self.grip.braking * FOLLOW_BRAKING;
-        let mut most = f32::INFINITY;
         for seen in &self.seen {
             let gap = seen.ahead - me.half_length - seen.along;
             let clear = me.half_width + seen.across + clearance(seen);
@@ -1766,6 +1812,11 @@ impl Room {
     }
 }
 
+/// The road's edges count over this long ahead at its speed (s).
+const EDGES_TIME: f32 = 0.8;
+/// A bend within `CORNERS_AHEAD` sharper than the first (1/m) shuts the room across the
+/// road towards the line, one as sharp as the second down to it.
+const BEND_SHUTS: (f32, f32) = (0.02, 0.06);
 /// The room across the road is the least over this far ahead (m); for the houses, trees
 /// and fences, farther by this long at its speed (s).
 const ROOM_AHEAD: f32 = 20.0;
