@@ -1,7 +1,7 @@
-//! A player's side of the events: stopping on a hunt's marker goes into its lobby (a
-//! window: who's in, the hunted's settings, start); stopping on a race's first asks whether
-//! to drive a time trial or race (`racing`); stopping on a bank's opens a heist of our own
-//! (`getaway`); driving off or Esc leaves. When the round
+//! A player's side of the events: stopped on an event's marker, choose (Enter, the prompt
+//! says so) goes in: a hunt's lobby (a window: who's in, the hunted's settings, start); at
+//! a race's, asked whether to drive a time trial or race (`racing`); at a bank's, a heist of
+//! our own (`getaway`); driving off or Esc leaves, back to the prompt. When the round
 //! starts, the car goes to its spot (by a hunt's marker, a lent one if the round says so;
 //! on a race's grid), held for the head start or the countdown, R as the round allows; a
 //! bar at the top says what's what. Once it's over (or left), the car is back by the
@@ -40,6 +40,7 @@ impl Plugin for LobbyPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<EventState>()
             .init_resource::<GhostPlayers>()
+            .init_resource::<crate::shops::Offer>()
             .add_systems(
                 Update,
                 (follow, arrive)
@@ -60,8 +61,6 @@ type CourseKey = (u16, u8, u8);
 pub struct EventState {
     /// The round as last seen, to notice it starting and ending.
     seen: Option<Round>,
-    /// An event left while on its marker: not gone into again until the car is off it.
-    pub(super) left: Option<usize>,
     /// When we last asked to go in (s, `Time<Real>`).
     pub(super) asked: f64,
     /// Where the car stood when the lobby (or the choice at a race's marker) began:
@@ -88,7 +87,6 @@ impl Default for EventState {
     fn default() -> Self {
         Self {
             seen: None,
-            left: None,
             asked: f64::NEG_INFINITY,
             stood: None,
             stood_moves: 0,
@@ -134,9 +132,9 @@ pub fn leave(connection: &mut Connection, state: &mut EventState) {
         // The escort carries us away: we got away, there's no leaving.
         return;
     }
-    if let Some(round) = connection.round.take() {
+    if connection.round.take().is_some() {
         connection.act(Action::Leave);
-        state.left = Some(usize::from(round.event));
+        state.asked = f64::NEG_INFINITY;
     }
 }
 
@@ -148,22 +146,26 @@ fn start_of(round: Option<&Round>) -> Option<f64> {
     }
 }
 
-/// Stopping on a hunt's marker asks to go into its lobby, on a race's asks what to do
-/// there; in the lobby (or asked), driving off or Esc leaves. Stopped on a marker or in a
+/// Stopped on an event's marker, the prompt offers it (`shops::Offer`) and choose goes in:
+/// a hunt's or bank's asks the server, a race's asks what to do there; in the lobby (or
+/// asked), driving off or Esc leaves, back to the prompt. Stopped on a marker or in a
 /// lobby, the car is a ghost (several wait there at once).
 #[allow(clippy::too_many_arguments)]
 fn arrive(
     mut connection: ResMut<Connection>,
     events: Res<Events>,
-    mut state: ResMut<EventState>,
+    (mut state, mut offer): (ResMut<EventState>, ResMut<crate::shops::Offer>),
     mut ghost: ResMut<WantsGhost>,
     active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut input: Option<ResMut<MenuInput>>,
+    choice: crate::shops::DiscChoice,
     time: Res<Time<Real>>,
     mut presses: Option<ResMut<crate::car::Presses>>,
     prediction: Option<Res<crate::net::predict::Prediction>>,
 ) {
+    offer.event = None;
+    let chosen = choice.chosen(input.as_deref());
     let mut back = || input.as_mut().is_some_and(|input| input.take_back());
     let moves = prediction.map_or(0, |prediction| prediction.moves());
     if state.stood_moves != moves {
@@ -184,36 +186,44 @@ fn arrive(
     };
     let now = time.elapsed_secs_f64();
     let p = car.body.position.xz();
-    let marker = |i: usize| events.list.get(i).map(|placed| placed.marker);
-    if (state.left).is_some_and(|i| marker(i).is_none_or(|m| m.distance(p) > LEAVE)) {
-        state.left = None;
-    }
     let stopped = car.body.velocity.length() < STOPPED;
     match connection.round.as_ref().map(Round::running) {
         None => {
-            if let Some(i) = state.choosing {
+            if state.choosing.is_some() {
                 // Asked what to do at a race's marker.
                 ghost.0 = true;
                 let stood = *state.stood.get_or_insert(p);
                 if p.distance(stood) > LEAVE || back() {
                     state.choosing = None;
-                    state.left = Some(i);
+                    state.asked = f64::NEG_INFINITY;
                 }
                 return;
             }
             state.stood = None;
             let on = (events.list.iter())
                 .position(|placed| placed.marker.distance(p) < MARKER_RADIUS)
-                .filter(|&i| stopped && state.left != Some(i));
+                .filter(|_| stopped);
             if let Some(i) = on {
                 ghost.0 = true;
-                if events.list[i].event.kind == EventKind::Race {
-                    state.choosing = Some(i);
+                let event = &events.list[i].event;
+                if now - state.asked < ASK_AGAIN {
+                    // Asked to go in: waiting for the server's answer.
+                } else if chosen {
                     park();
-                } else if now - state.asked > ASK_AGAIN {
-                    state.asked = now;
-                    park();
-                    connection.act(Action::Enter(i as u16));
+                    if event.kind == EventKind::Race {
+                        state.choosing = Some(i);
+                    } else {
+                        state.asked = now;
+                        connection.act(Action::Enter(i as u16));
+                    }
+                } else {
+                    // (Its name floats above the marker.)
+                    let what = match event.kind {
+                        EventKind::Race => "race or drive a time trial here",
+                        EventKind::Hunt => "join the car hunt here",
+                        EventKind::Heist => "rob the bank",
+                    };
+                    offer.event = Some(what.into());
                 }
             }
         }

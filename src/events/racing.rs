@@ -437,7 +437,6 @@ fn choose(
     }
     if leaving {
         state.choosing = None;
-        state.left = Some(i);
     }
     Ok(())
 }

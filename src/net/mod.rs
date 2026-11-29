@@ -2278,6 +2278,14 @@ mod tests {
         server
     }
 
+    /// Enter held (never released, as test apps don't clear their input): a player stopped
+    /// on an event's marker chooses to go in.
+    fn choosing() -> ButtonInput<KeyCode> {
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::Enter);
+        keys
+    }
+
     /// A player's game with the events' lobby, the car hunt at the origin on its map.
     fn hunter(listener: &LoopbackListener, name: &str, x: f32) -> App {
         use crate::car::Held;
@@ -2286,7 +2294,7 @@ mod tests {
         let mut app = player(listener, name, x);
         app.add_plugins(LobbyPlugin)
             .init_resource::<Held>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(choosing())
             .insert_resource(Events {
                 list: vec![Placed {
                     event,
@@ -2496,7 +2504,7 @@ mod tests {
         let mut app = player(listener, name, x);
         app.add_plugins(LobbyPlugin)
             .init_resource::<Held>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(choosing())
             .insert_resource(Events {
                 list: vec![Placed {
                     event: race_event(),
@@ -2679,7 +2687,7 @@ mod tests {
         let mut anna = player_on(&listener, "Anna", marker, terrain);
         anna.add_plugins(LobbyPlugin)
             .init_resource::<crate::car::Held>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(choosing())
             .insert_resource(Events {
                 list: vec![Placed {
                     event: events[0].clone(),
@@ -2880,7 +2888,7 @@ mod tests {
                 let mut app = player_on(&listener, &name, marker, Terrain::baked());
                 app.add_plugins(LobbyPlugin)
                     .init_resource::<crate::car::Held>()
-                    .init_resource::<ButtonInput<KeyCode>>()
+                    .insert_resource(choosing())
                     .insert_resource(Events {
                         list: (events.iter())
                             .map(|event| Placed {
@@ -3033,7 +3041,7 @@ mod tests {
             let mut app = player(&listener, name, x);
             app.add_plugins(LobbyPlugin)
                 .init_resource::<crate::car::Held>()
-                .init_resource::<ButtonInput<KeyCode>>()
+                .insert_resource(choosing())
                 .insert_resource(Events {
                     list: (events.iter())
                         .map(|event| Placed {
@@ -3197,7 +3205,7 @@ mod tests {
             let mut app = player(&listener, name, x);
             app.add_plugins(LobbyPlugin)
                 .init_resource::<crate::car::Held>()
-                .init_resource::<ButtonInput<KeyCode>>()
+                .insert_resource(choosing())
                 .insert_resource(Events {
                     list: vec![Placed {
                         event: square.clone(),
@@ -3410,7 +3418,7 @@ mod tests {
         use crate::events::{Events, Placed, lobby::LobbyPlugin};
         app.add_plugins(LobbyPlugin)
             .init_resource::<Held>()
-            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(choosing())
             .insert_resource(Events {
                 list: vec![Placed {
                     event: bank_event(),

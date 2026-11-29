@@ -8,6 +8,7 @@
 //! Each has a glowing marker on the road in front of it, at the edge on its side, and its
 //! name floats above it when near.
 
+use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId};
@@ -280,6 +281,7 @@ impl Plugin for ShopsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Shops>()
             .init_resource::<AtShop>()
+            .init_resource::<Offer>()
             .init_resource::<SceneBack>()
             .add_systems(
                 Update,
@@ -293,9 +295,6 @@ impl Plugin for ShopsPlugin {
 #[derive(Resource, Default)]
 pub struct AtShop {
     pub shop: Option<usize>,
-    /// The shop whose marker the car is stopped on, not in it: choose goes in (the prompt
-    /// says so, `offer`).
-    offered: Option<usize>,
     /// Per kind of shop, whether the car just came into one (until its window is shown).
     came_in: [bool; ShopKind::ALL.len()],
     /// The trunk and parts screens open over the shop's window, if any (see `trunk`).
@@ -317,6 +316,35 @@ impl AtShop {
     }
 }
 
+/// What the disc the car is stopped on offers, said as "Press Enter to …" at the bottom
+/// middle (`offer`): a shop's (set by `arrive`) or an event's (by the events' lobby), each
+/// set afresh every frame.
+#[derive(Resource, Default)]
+pub struct Offer {
+    pub shop: Option<String>,
+    pub event: Option<String>,
+}
+
+/// What tells whether choose was pressed for what a disc offers (`chosen`).
+#[derive(SystemParam)]
+pub struct DiscChoice<'w> {
+    focus: Option<Res<'w, MenuFocus>>,
+    keys: Option<Res<'w, ButtonInput<KeyCode>>>,
+    map: Option<Res<'w, MapView>>,
+}
+
+impl DiscChoice<'_> {
+    /// Whether choose (Enter, a pad's A, the wheel's bound choose, in `input`) was just
+    /// pressed for what a disc offers: not while a menu or the map has it.
+    pub fn chosen(&self, input: Option<&MenuInput>) -> bool {
+        let busy = self.focus.as_ref().is_some_and(|focus| focus.active)
+            || self.map.as_ref().is_some_and(|map| map.open);
+        !busy
+            && (input.is_some_and(|input| input.confirm)
+                || (self.keys.as_ref()).is_some_and(|keys| keys.just_pressed(KeyCode::Enter)))
+    }
+}
+
 /// Stopped on a marker, choose (Enter, a pad's A, the wheel's choose button) goes into its
 /// shop (with the parking brake pulled); back or moving off it, leaving. A car stopped on
 /// a marker, or in a shop, is a ghost (see `WantsGhost`), so several can use a shop at
@@ -324,19 +352,18 @@ impl AtShop {
 #[allow(clippy::too_many_arguments)]
 pub fn arrive(
     shops: Res<Shops>,
-    mut at: ResMut<AtShop>,
+    (mut at, mut offer): (ResMut<AtShop>, ResMut<Offer>),
     mut ghost: ResMut<WantsGhost>,
     active: Res<ActiveCar>,
     cars: Query<&Car>,
-    (mut input, focus, keys): (ResMut<MenuInput>, Res<MenuFocus>, Res<ButtonInput<KeyCode>>),
+    (mut input, choice): (ResMut<MenuInput>, DiscChoice),
     away: Res<Away>,
-    map: Option<Res<MapView>>,
     connection: Option<ResMut<Connection>>,
     spectating: Option<Res<Spectating>>,
     time: Res<Time<Real>>,
     mut presses: Option<ResMut<crate::car::Presses>>,
 ) {
-    at.offered = None;
+    offer.shop = None;
     // Stopped at a shop, the parking brake goes on (asked for in the input: the server's
     // car does it too).
     let mut park = || {
@@ -405,16 +432,16 @@ pub fn arrive(
         }
     }
     if at.shop.is_none() && stopped && on.is_some() {
-        // Choose goes in, unless a menu or the map has it.
-        let free = !focus.active && !map.is_some_and(|map| map.open);
-        if free && (input.confirm || keys.just_pressed(KeyCode::Enter)) {
+        let placed = on.and_then(|i| shops.list.get(i));
+        if choice.chosen(Some(&input)) {
             at.shop = on;
-            if let Some(placed) = on.and_then(|i| shops.list.get(i)) {
+            if let Some(placed) = placed {
                 at.came_in[placed.shop.kind as usize] = true;
             }
             park();
-        } else {
-            at.offered = on;
+        } else if let Some(placed) = placed {
+            let shop = &placed.shop;
+            offer.shop = Some(format!("go into {} ({})", shop.name, shop.kind.title()));
         }
     }
     ghost.0 = at.shop.is_some() || (stopped && on.is_some());
@@ -464,16 +491,15 @@ pub fn shop_window(
     true
 }
 
-/// "Press Enter to go into …" while stopped on a marker, at the bottom middle, the button
+/// "Press Enter to …" while stopped on a disc (`Offer`), at the bottom middle, the button
 /// named for the device in use.
 fn offer(
     mut contexts: EguiContexts,
-    at: Res<AtShop>,
-    shops: Res<Shops>,
+    offer: Res<Offer>,
     input: Res<MenuInput>,
     config: Res<WheelConfig>,
 ) -> Result {
-    let Some(placed) = at.offered.and_then(|i| shops.list.get(i)) else {
+    let Some(what) = offer.shop.as_ref().or(offer.event.as_ref()) else {
         return Ok(());
     };
     let button = match input.device {
@@ -489,12 +515,7 @@ fn offer(
     let mut job = egui::text::LayoutJob::default();
     job.append("Press ", 0.0, text.clone());
     job.append(&button, 0.0, key);
-    let place = format!(
-        " to go into {} ({})",
-        placed.shop.name,
-        placed.shop.kind.title()
-    );
-    job.append(&place, 0.0, text);
+    job.append(&format!(" to {what}"), 0.0, text);
     egui::Area::new(egui::Id::new("shop offer"))
         .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -150.0))
         .interactable(false)
