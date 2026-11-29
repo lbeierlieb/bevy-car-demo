@@ -84,6 +84,8 @@ const SEARCH_AHEAD: f32 = 60.0;
 
 /// A course's line as the AI drives it: points every `SPACING` metres, smoothed within the
 /// road, each with the road's width and the signed curvature (1/m, positive turning left).
+/// Metres along it count from the course's start: a sprint's path begins before it, on
+/// the road its grid stands on (negative), and goes on past the finish along the road.
 #[derive(Clone, Debug)]
 pub struct Path {
     pub looped: bool,
@@ -92,35 +94,28 @@ pub struct Path {
     pub curvature: Vec<f32>,
     /// How far left of each point the road's centre line is (m).
     pub centre: Vec<f32>,
-    /// The line's length (a loop's lap; a sprint's to the finish, without the run-out).
+    /// The line's length (a loop's lap; a sprint's from the start to the finish).
     pub length: f32,
+    /// Where along it the first point is (m: a sprint's run-in, negative).
+    first: f32,
+    /// The distance between points (m).
+    step: f32,
 }
 
 impl Path {
     /// The racing line along `course`'s roads for cars up to `half_width` (m, half their
     /// box's width), clear of what stands on `terrain` (its houses, trees and fences where
-    /// they reach into the road).
+    /// they reach into the road). A sprint's begins on the road its grid is on
+    /// (`run_in`) and goes on along the road past the finish (`run_out`).
     pub fn new(course: &Course, terrain: &Terrain, half_width: f32) -> Self {
-        Self::along(
-            &course.line,
-            &course.widths,
-            course.looped,
-            terrain,
-            half_width,
-        )
-    }
-
-    /// The racing line along `line` (a loop's last point its first) with the road
-    /// `widths`, for cars up to `half_width`.
-    pub fn along(
-        line: &[Vec2],
-        widths: &[f32],
-        looped: bool,
-        terrain: &Terrain,
-        half_width: f32,
-    ) -> Self {
-        let Some((centre, road, length)) = resample(line, widths, looped) else {
-            let p = line.first().copied().unwrap_or_default();
+        let (before, after) = if course.looped {
+            (Vec::new(), Vec::new())
+        } else {
+            (run_in(course, terrain), run_out(course, terrain))
+        };
+        let looped = course.looped;
+        let Some(sampled) = resample(&course.line, &course.widths, looped, &before, &after) else {
+            let p = course.line.first().copied().unwrap_or_default();
             return Self {
                 looped: false,
                 points: vec![p, p + Vec2::NEG_Y * SPACING],
@@ -128,8 +123,17 @@ impl Path {
                 curvature: vec![0.0; 2],
                 centre: vec![0.0; 2],
                 length: SPACING,
+                first: 0.0,
+                step: SPACING,
             };
         };
+        let Sampled {
+            points: centre,
+            road,
+            length,
+            first,
+            step,
+        } = sampled;
         let bounds = bounds(&road, half_width);
         let points = racing_line(&centre, &bounds, looped, terrain);
         let curvature = curvatures(&points, looped);
@@ -140,10 +144,12 @@ impl Path {
             curvature,
             centre: Vec::new(),
             length,
+            first,
+            step,
         };
         path.centre = (centre.iter().enumerate())
             .map(|(i, c)| {
-                let s = i as f32 * path.spacing();
+                let s = path.first + i as f32 * path.step;
                 (*c - path.points[i]).dot(path.frame(s).2)
             })
             .collect();
@@ -152,11 +158,12 @@ impl Path {
 
     /// The distance between points (m).
     pub fn spacing(&self) -> f32 {
-        if self.looped {
-            self.length / self.points.len() as f32
-        } else {
-            self.length / ((self.points.len() as f32 - 1.0) - (RUN_OUT / SPACING).floor()).max(1.0)
-        }
+        self.step
+    }
+
+    /// Where along the path its first point is (m; before a sprint's start, negative).
+    pub fn first(&self) -> f32 {
+        self.first
     }
 
     /// The point index `i` stands for (round a loop, clamped on a sprint).
@@ -169,10 +176,10 @@ impl Path {
         }
     }
 
-    /// The point `s` metres along (round a loop; on a sprint from the start to the run-out's
-    /// end).
+    /// The point `s` metres along (round a loop; on a sprint from the run-in's beginning to
+    /// the run-out's end).
     pub fn point(&self, s: f32) -> Vec2 {
-        let f = s / self.spacing();
+        let f = (s - self.first) / self.step;
         let i = f.floor();
         let t = f - i;
         let (a, b) = (self.index(i as isize), self.index(i as isize + 1));
@@ -187,7 +194,7 @@ impl Path {
 
     /// `values` (one per point) at `s` metres along, in between points interpolated.
     fn value(&self, values: &[f32], s: f32) -> f32 {
-        let f = s / self.spacing();
+        let f = (s - self.first) / self.step;
         let i = f.floor();
         let (a, b) = (self.index(i as isize), self.index(i as isize + 1));
         let t = if a == b { 0.0 } else { f - i };
@@ -213,7 +220,7 @@ impl Path {
     /// is against `forward` as `FACING_WEIGHT` farther (a car put down where the path
     /// passes near itself, or crosses itself, is on the way it faces).
     fn nearest_facing(&self, p: Vec2, forward: Vec2) -> (f32, f32) {
-        let ds = self.spacing();
+        let ds = self.step;
         let mut best = (0.0, f32::INFINITY, f32::INFINITY);
         for i in 0..self.points.len() as isize {
             let (a, b) = (self.index(i), self.index(i + 1));
@@ -227,7 +234,7 @@ impl Path {
             let facing = (1.0 - along.normalize_or_zero().dot(forward)) / 2.0;
             let score = distance + FACING_WEIGHT * facing;
             if score < best.2 {
-                best = ((i as f32 + t) * ds, distance, score);
+                best = (self.first + (i as f32 + t) * ds, distance, score);
             }
         }
         (best.0, best.1)
@@ -236,9 +243,12 @@ impl Path {
     /// The point of the path nearest `p` among those from `from` to `to` metres along, as
     /// metres along, and how far `p` is from it (m).
     fn nearest(&self, p: Vec2, from: f32, to: f32) -> (f32, f32) {
-        let ds = self.spacing();
-        let (first, last) = ((from / ds).floor() as isize, (to / ds).ceil() as isize);
-        let mut best = (from.max(0.0), f32::INFINITY);
+        let ds = self.step;
+        let (first, last) = (
+            ((from - self.first) / ds).floor() as isize,
+            ((to - self.first) / ds).ceil() as isize,
+        );
+        let mut best = (from.max(self.first), f32::INFINITY);
         for i in first..last {
             let (a, b) = (self.index(i), self.index(i + 1));
             if a == b {
@@ -249,7 +259,7 @@ impl Path {
             let t = ((p - pa).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
             let distance = pa.lerp(pb, t).distance(p);
             if distance < best.1 {
-                best = ((i as f32 + t) * ds, distance);
+                best = (self.first + (i as f32 + t) * ds, distance);
             }
         }
         if self.looped {
@@ -258,6 +268,73 @@ impl Path {
         best
     }
 }
+
+/// A sprint's run-in: the road its grid stands on, from behind the last spot to the
+/// point nearest its start (in driving order, without that point), if the grid isn't on
+/// the course itself and that road passes by every spot.
+fn run_in(course: &Course, terrain: &Terrain) -> Vec<(Vec2, f32)> {
+    let (Some(&start), Some(pole)) = (course.line.first(), course.grid.first()) else {
+        return Vec::new();
+    };
+    // A grid on the course past its start needs none.
+    if let Some((along, _, off)) = course.nearest(pole.at, 0.0, course.length())
+        && along > 1.0
+        && off < course.point(along).2 / 2.0 + 2.0
+    {
+        return Vec::new();
+    }
+    let spots: Vec<Vec2> = course.grid.iter().map(|spot| spot.at).collect();
+    let behind = (spots.iter()).fold(0.0f32, |far, p| far.max(p.distance(pole.at)));
+    let facing = pole.forward();
+    // Back along the pole's road behind the grid, then on from the pole towards the start
+    // as far as it comes nearest.
+    let mut way = terrain.road_from(pole.at, -facing, behind + RUN_IN_BEHIND);
+    way.reverse();
+    let on = terrain.road_from(pole.at, facing, pole.at.distance(start) + RUN_IN_BEHIND);
+    let Some(nearest) = (on.iter().enumerate())
+        .min_by(|a, b| a.1.0.distance(start).total_cmp(&b.1.0.distance(start)))
+        .map(|(i, _)| i)
+    else {
+        return Vec::new();
+    };
+    way.extend_from_slice(&on[..nearest]);
+    let by = |p: Vec2| {
+        (way.windows(2))
+            .map(|pair| {
+                let ((a, width), (b, _)) = (pair[0], pair[1]);
+                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                a.lerp(b, t).distance(p) - width / 2.0
+            })
+            .fold(f32::INFINITY, f32::min)
+    };
+    if way.len() < 2 || spots.iter().any(|&p| by(p) > ON_ROAD) {
+        return Vec::new();
+    }
+    way
+}
+
+/// A sprint's run-out: the road on from the finish (without it), as far as it goes up to
+/// `RUN_OUT` and a little.
+fn run_out(course: &Course, terrain: &Terrain) -> Vec<(Vec2, f32)> {
+    let n = course.line.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    let end = course.line[n - 1];
+    let way = course.line[n - 1] - course.line[n - 2];
+    let mut road = terrain.road_from(end, way, RUN_OUT + SPACING * 2.0);
+    if road.first().is_none_or(|(p, _)| p.distance(end) > ON_ROAD) {
+        return Vec::new();
+    }
+    road.remove(0);
+    road
+}
+
+/// A sprint's run-in reaches this far behind its grid's last spot (m).
+const RUN_IN_BEHIND: f32 = 15.0;
+/// The run-in and run-out start on a road within this of the course's ends (m), and the
+/// run-in passes each grid spot within this beyond the road's half width.
+const ON_ROAD: f32 = 3.0;
 
 /// How far the racing line may go either way of the road's centre at each point (m, the
 /// car's middle): the road's half `widths` less `half_width` (the widest car's) and
@@ -268,49 +345,81 @@ fn bounds(widths: &[f32], half_width: f32) -> Vec<f32> {
         .collect()
 }
 
-/// `line` (with the road `widths`) resampled evenly about every `SPACING`: the points, the
-/// road's width at each and the length (a loop's points go round to just short of its
-/// start; a sprint's go on straight past the finish for `RUN_OUT`, not counted in the
-/// length). None if it's too short.
-fn resample(line: &[Vec2], widths: &[f32], looped: bool) -> Option<(Vec<Vec2>, Vec<f32>, f32)> {
-    let mut at = vec![0.0];
-    for pair in line.windows(2) {
-        at.push(at.last().unwrap() + pair[0].distance(pair[1]));
-    }
-    let length = at.last().copied().unwrap_or(0.0);
+/// A course's line resampled (`resample`): the points, the road's width at each, the
+/// length (a loop's lap, a sprint's from start to finish), where along it the first point
+/// is (m) and the distance between points (m).
+struct Sampled {
+    points: Vec<Vec2>,
+    road: Vec<f32>,
+    length: f32,
+    first: f32,
+    step: f32,
+}
+
+/// `line` (with the road `widths`) resampled evenly about every `SPACING`. A loop's points
+/// go round to just short of its start; a sprint's begin on its run-in (`before`, the
+/// points before its start with the road's width) and go on along its run-out (`after`)
+/// for `RUN_OUT`, straight on where that ends sooner (neither counted in the length).
+/// None if it's too short.
+fn resample(
+    line: &[Vec2],
+    widths: &[f32],
+    looped: bool,
+    before: &[(Vec2, f32)],
+    after: &[(Vec2, f32)],
+) -> Option<Sampled> {
+    let length: f32 = line.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
     if line.len() < 2 || length < SPACING * 4.0 {
         return None;
     }
-    let sample = |s: f32| {
-        let i = at
-            .partition_point(|&a| a <= s)
-            .clamp(1, line.len().max(2) - 1)
-            - 1;
-        let span = (at[i + 1] - at[i]).max(1e-6);
-        let t = ((s - at[i]) / span).clamp(0.0, 1.0);
-        (
-            line[i].lerp(line[i + 1], t),
-            widths[i] + (widths[i + 1] - widths[i]) * t,
-        )
-    };
     let n = (length / SPACING).round().max(4.0) as usize;
     let step = length / n as f32;
-    let count = if looped { n } else { n + 1 };
-    let (mut points, mut road): (Vec<Vec2>, Vec<f32>) =
-        (0..count).map(|i| sample(i as f32 * step)).unzip();
-    let mut length = length;
-    if !looped {
-        let end = points[n];
-        let way = (end - points[n - 1]).normalize_or(Vec2::NEG_Y);
-        let width = road[n];
-        for i in 1..=(RUN_OUT / step) as usize {
-            points.push(end + way * step * i as f32);
-            road.push(width);
-        }
-    } else {
-        length = step * n as f32;
+    // The whole line, run-in and run-out too, metres along it from the start.
+    let mut whole: Vec<(Vec2, f32)> = before.to_vec();
+    whole.extend(line.iter().copied().zip(widths.iter().copied()));
+    whole.extend_from_slice(after);
+    whole.dedup_by(|a, b| a.0.distance(b.0) < 1e-3);
+    let mut at = vec![0.0];
+    for pair in whole.windows(2) {
+        at.push(at.last().unwrap() + pair[0].0.distance(pair[1].0));
     }
-    Some((points, road, length))
+    let start = (before.iter().map(|b| b.0))
+        .chain([line[0]])
+        .collect::<Vec<_>>()
+        .windows(2)
+        .map(|pair| pair[0].distance(pair[1]))
+        .sum::<f32>();
+    let (count_in, count_out) = if looped {
+        (0, 0)
+    } else {
+        ((start / step).floor() as usize, (RUN_OUT / step) as usize)
+    };
+    let first = -(count_in as f32) * step;
+    let sample = |s: f32| {
+        let s = s + start;
+        let last = whole.len() - 1;
+        let i = at.partition_point(|&a| a <= s).clamp(1, last) - 1;
+        let span = (at[i + 1] - at[i]).max(1e-6);
+        // (Straight on past the end.)
+        let t = ((s - at[i]) / span).max(0.0);
+        let t = if i + 1 < last { t.min(1.0) } else { t };
+        let ((a, wa), (b, wb)) = (whole[i], whole[i + 1]);
+        (a.lerp(b, t), wa + (wb - wa) * t.min(1.0))
+    };
+    let count = if looped {
+        n
+    } else {
+        count_in + n + 1 + count_out
+    };
+    let (points, road): (Vec<Vec2>, Vec<f32>) =
+        (0..count).map(|i| sample(first + i as f32 * step)).unzip();
+    Some(Sampled {
+        points,
+        road,
+        length: step * n as f32,
+        first,
+        step,
+    })
 }
 
 /// The line of least curvature within `bounds` of the road's `centre` (its points evenly
@@ -2126,7 +2235,11 @@ mod tests {
         let started = std::time::Instant::now();
         let path = Path::new(&course, &terrain, half_width);
         let took = started.elapsed();
-        let (centre, road, _) = resample(&course.line, &course.widths, true).unwrap();
+        let Sampled {
+            points: centre,
+            road,
+            ..
+        } = resample(&course.line, &course.widths, true, &[], &[]).unwrap();
         let bounds = bounds(&road, half_width);
         // How far past its bound from the road's centre line (its nearest segment) each
         // point is, at most.
