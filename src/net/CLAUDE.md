@@ -1,6 +1,7 @@
 # Notes: Networking
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/net/`; keep it up to date.
+Reference in `src/net/NOTES-reference.md`: the server's measured load, the tests and the real-server check, deployment (Nix packages, the NixOS module, Telegram); read it when changing what the server steps, deploying, or looking for tests.
 
 ## Server authority
 
@@ -25,7 +26,7 @@ models, parameters, purchases).
   parking brake at a shop's or event's marker (on if standing, here and on the server).
 - `snapshot.rs`: `Snapshot` (save, load into a value of the same setup), the `snapshot!`
   macro listing a struct's state fields in its own module (a car ~1.1 kB; a loaded car
-  drives on to the bit, `a_loaded_car_drives_on_as_the_saved_one`). Every saved state must
+  drives on to the bit). Every saved state must
   load: λ on the fuel cut is infinite (an `unbounded` field), and `snapshot::load` leaves
   the value as it was when it fails.
 - **One timeline** (`shadow.rs`): `shadow::Tick` counts the server's steps
@@ -38,7 +39,7 @@ models, parameters, purchases).
   simulates `sim::STEP`. A missing input is guessed (the one before without presses;
   nobody at the wheel after `HOLD`, 120 silent steps); presses in an input that came late
   are pressed in the next step. The game's frames may catch up 1 s of game time. Shaped by
-  bursty wifi: `over_bursty_wifi_the_server_waits_for_the_inputs`.
+  bursty wifi.
 - **The server's car** (`Shadow`): built from the player's `CarSpec` (maps stock, from
   `BakedMaps`, or baked on a thread at the lowest priority), it waits until it can start:
   inputs reaching the step due, and somewhere to go (`anchor`: the join spot, where the
@@ -47,8 +48,7 @@ models, parameters, purchases).
   `ToClient::Yours { step, time, moved, notice, state }` every 12th step
   (`YOURS_STEPS`) and at once on a move; `moved` counts the server's starts and moves,
   which the game takes up whatever it had. Logs every 10 s: steps, µs each (~178), how
-  many guessed, offset moves, and `Load` (below). `step_cost` (ignored,
-  `sim/handling.rs`) prints one car's cost.
+  many guessed, offset moves, and `Load` (below).
 - **Prediction** (`predict.rs`): each step's input and state kept (240); `reconcile`
   (Update after `receive`) takes up a differing state and drives the kept steps after it
   again, meeting the remote cars as of each step (`others_at`, `meet_again`; knocks
@@ -74,9 +74,7 @@ models, parameters, purchases).
   carried to the server's time of our step (`Connection::step_time`, `meet_time`), not to
   `now`. Bodies are placed per step (`place_bodies`, before `push_off_remote_cars`) and
   drawn as of the last step. A push our car gives a remote car is a `Kick`, carried on
-  until a state from then on comes. Tests over a 6-frame link (`Slow`):
-  `other_cars_are_met_where_the_server_has_them_as_it_drives_our_step`,
-  `a_car_rear_ended_is_met_in_the_same_step_here_and_on_the_server`.
+  until a state from then on comes (tested over a 6-frame link, `Slow`).
 - **Collisions** (`server::step_shadows`, after the cars' steps): players' cars push each
   other (same realm, neither a ghost, `Rounds::players_collide`), push themselves off
   traffic, and traffic reacts to the server's car (`Visitor`). Contacts between players'
@@ -108,15 +106,9 @@ models, parameters, purchases).
   0 none) caps those racing at once. Racing lines are built when the events come on the
   map (`events::rounds::Lines`, `build_lines` in `ServerPlugin` before `run_rounds`), not
   at a race's start.
-- **Load**: `server::Load` logs every 10 s what the steps cost: cars (and how many),
-  collisions, AI thinking, traffic (`traffic::step` adds its time). `a_full_grid_costs`
-  (ignored, `GRID_SECONDS`, default 60) races the RING with a 16-spot grid
-  (`ring_with_grid`: single file every 7.5 m, the road 5 m wide), collisions on, players
-  parked. Measured: a car step ~180 µs (2.2 % of the thread), a think ~3 µs, collisions
-  under 1 µs a car, a traffic car ~6 µs; 1 player + 15 AI ≈ 38 % of the thread, 2 × (1 +
-  12 AI) ≈ 61 %, 2 players with traffic ≈ 7 %. Nothing scales badly yet, so no spatial
-  cuts. The 24 of `--ai-cars` are ~55 % of the thread (~61 % with their hosts), leaving
-  room for ~15 more players driving: kept.
+- **Load**: `server::Load` logs every 10 s what the steps cost (cars, collisions, AI
+  thinking, traffic). A car step is ~180 µs (2.2 % of the thread); nothing scales badly
+  yet, so no spatial cuts (measurements and `a_full_grid_costs` in the reference).
 - A client's inputs aren't checked beyond what the encoding clamps.
 
 ## Multiplayer
@@ -135,7 +127,7 @@ joins the server the page came from.
   `NetworkPlugin`: the road network and `FactoryLooks`).
 - No hosting from the game: a dedicated server (`src/bin/server.rs`, headless:
   `MinimalPlugins` + `LogPlugin` + `WorldPlugin` at 60 updates/s, every schedule
-  single-threaded; idle 0.6 % of a core) runs on the user's VPS (cores slightly faster than
+  single-threaded) runs on the user's VPS (cores slightly faster than
   the sandbox's; the traffic's paths are cached for it). It links all of Bevy, so it
   needs the render and audio libraries at runtime.
 - Tests in `net/mod.rs` step time by hand (`TimeUpdateStrategy::ManualDuration`);
@@ -176,8 +168,7 @@ joins the server the page came from.
     certificate files every 60 s and reloads them (`Endpoint::reload_config`).
   - Closing waits up to 2 s for the send stream to be acknowledged (`FINISH_TIMEOUT`), so
     a refusal arrives.
-  - "No answer" with the page loading over HTTPS means UDP is dropped before the server
-    (seen on the user's IONOS VPS).
+  - "No answer" with the page loading over HTTPS: UDP dropped before the server.
 - **Updates**: the server checks only `PROTOCOL` and the map fingerprint. Bump
   `PROTOCOL` whenever a message's content changes. Anything that drives a car (physics,
   engine, tires, aids) needs client and server updated together; catalogue changes need
@@ -185,13 +176,9 @@ joins the server the page came from.
   `web.enable` the web build updates with the server (`nixos-rebuild` restarts it,
   dropping everyone). A browser left on an old page is refused with "Press Ctrl+F5…"
   (the server words it; it knows a browser by the `Origin` header).
-- **Nix**: `packages.default` (the game alone: `--bin car-sim`), `packages.windows`
-  (see the `windows-build` skill), `packages.server`, `packages.web`,
-  `nixosModules.server` (`nix/module.nix`, `services.car-sim`; certificate via
-  `security.acme`; system user `car-sim`, not `DynamicUser`: systemd refuses one named
-  like the existing `car-sim` certificate group); `car-sim-user` for accounts.
-  `checks.nixos-module` evaluates both modes. Building flake outputs here: see "Sandbox
-  workflow".
+- **Nix**: packages `default`, `windows`, `server`, `web`; `nixosModules.server`
+  (`nix/module.nix`, `services.car-sim`; system user `car-sim`, not `DynamicUser`: see
+  the reference); details in the reference.
 - **Server settings for gameplay** (user's decision): command-line options plus a NixOS
   option each.
   - Who's on the map (M): `--map-players self|near|all` (default near), `--map-near` (m,
@@ -208,11 +195,8 @@ joins the server the page came from.
     size, within 150 m; systems that move the camera after `Update` go before
     `name_tags::PlaceTags`.
   - **Ping**: QUIC round-trip time (`Link::rtt`), `ToClient::Pings` every 2 s.
-  - **Telegram**: `--telegram-token-file F --telegram-chat-file F` (systemd credentials
-    in the module) sends "The server started" and who joined/left (`ureq`, a thread of
-    its own).
+  - **Telegram** (`--telegram-token-file`, `--telegram-chat-file`): see the reference.
 - Timing logs: the server warns every 10 s when it didn't keep up; the game logs every
   10 s how far new states of near cars landed from their prediction, and how many of the
   server's states of our car it corrected or didn't compare.
-- Checking a deployed server from outside: `CAR_SIM_SERVER=host cargo test --profile
-  release-dev join_a_real_server -- --ignored --nocapture`.
+- Checking a deployed server from outside: `join_a_real_server` (see the reference).
