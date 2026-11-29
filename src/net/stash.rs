@@ -12,7 +12,6 @@ use crate::cargo;
 use crate::catalogue::{Catalogue, Shared};
 use crate::fitting::{Bench, Work, engine_shop_takes};
 use crate::items::Item;
-use crate::items::{Does, trim_of};
 use crate::owned::{GARAGE_CARS, GARAGE_PARTS, Owned, Parked, SHOP_HOLD, Source, Stash, name};
 use crate::saved::{self, Condition};
 use crate::shops::{Shop, ShopKind};
@@ -432,13 +431,7 @@ pub fn buy(
         }
         _ => {}
     }
-    let Does::Chassis(chassis) = made.car.def(catalogue).does else {
-        return Err("No such car".into());
-    };
-    let option = (0..catalogue.chassis[chassis].engines.len())
-        .find(|&option| trim_of(catalogue, chassis, option).is_some_and(|t| t.id == made.id))
-        .ok_or("No such car")?;
-    let spec = CarSpec::of(&CarSetup::factory_in(catalogue, chassis, option));
+    let spec = CarSpec::of(&CarSetup::of_trim(catalogue, &made.id).ok_or("No such car")?);
     bought(peer, (spec, None), catalogue, baked, trade_in)?;
     Ok(made.name.clone())
 }
@@ -447,12 +440,7 @@ pub fn buy(
 /// another paint): a used car's.
 pub(super) fn spec_of_trim(catalogue: &Shared, trim: usize, car: &Item) -> Option<CarSpec> {
     let made = catalogue.trims.get(trim)?;
-    let Does::Chassis(chassis) = made.car.def(catalogue).does else {
-        return None;
-    };
-    let option = (0..catalogue.chassis[chassis].engines.len())
-        .find(|&option| trim_of(catalogue, chassis, option).is_some_and(|t| t.id == made.id))?;
-    let mut spec = CarSpec::of(&CarSetup::factory_in(catalogue, chassis, option));
+    let mut spec = CarSpec::of(&CarSetup::of_trim(catalogue, &made.id)?);
     let (build, parts) = car.resolve(catalogue).ok()?;
     (spec.car, spec.build, spec.parts) = (car.clone(), build, parts);
     Some(spec)
@@ -488,4 +476,34 @@ pub(super) fn bought(
     }
     drive(peer, spec, baked);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every trim makes its own car, also where a chassis has two with the same engine
+    /// (the Bothy's 2.4 and 2.4 AWD): buying one was looked up by its engine.
+    #[test]
+    fn every_trim_makes_its_own_car() {
+        let catalogue = crate::catalogue::builtin();
+        for (i, trim) in catalogue.trims.iter().enumerate() {
+            let spec = spec_of_trim(&catalogue, i, &trim.car).expect(&trim.id);
+            assert_eq!(spec.car, trim.car, "{}", trim.id);
+            let new = CarSetup::of_trim(&catalogue, &trim.id).expect(&trim.id);
+            assert_eq!(CarSpec::of(&new).car, trim.car, "{}", trim.id);
+        }
+        let awd = (catalogue.trims.iter())
+            .find(|trim| trim.name.contains("AWD"))
+            .expect("an AWD trim");
+        let new = CarSetup::of_trim(&catalogue, &awd.id).unwrap();
+        assert!(
+            matches!(
+                new.engine.drive,
+                crate::physics::drivetrain::Drive::All { .. }
+            ),
+            "{}",
+            awd.id
+        );
+    }
 }
