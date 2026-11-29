@@ -241,14 +241,14 @@
             exec ${toolchain}/bin/cargo "$@"
           '';
 
-          # `cargo clippy` for one target, failing on any warning.
+          # `cargo clippy` for one target and extra flags (e.g. features), failing on any warning.
           clippy =
-            args: deps:
+            args: deps: flags:
             craneLib.cargoClippy (
               args
               // {
                 cargoArtifacts = deps;
-                cargoClippyExtraArgs = "--all-targets -- --deny warnings";
+                cargoClippyExtraArgs = "--all-targets ${flags} -- --deny warnings";
               }
             );
 
@@ -365,8 +365,10 @@
             # Packaging steps clippy doesn't exercise: linking, wasm-bindgen, wasm-opt.
             inherit native wasm;
             fmt = craneLib.cargoFmt { inherit pname version src; };
-            clippy-native = clippy nativeArgs nativeDeps;
-            clippy-wasm = clippy wasmArgs wasmDeps;
+            clippy-native = clippy nativeArgs nativeDeps "";
+            # The screenshot hook (`src/shot.rs`), native only, so it can't rot unseen.
+            clippy-shot = clippy nativeArgs nativeDeps "--features shot";
+            clippy-wasm = clippy wasmArgs wasmDeps "";
             inherit server;
           }
           // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
