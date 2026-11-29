@@ -1109,6 +1109,16 @@ const BACK_OFF: f32 = 1.5;
 const MAKE_WAY: f32 = 4.0;
 /// Driven on this long (s) without getting stuck, its tries are forgotten.
 const TRIES_FORGOTTEN: f32 = 15.0;
+/// Facing back along the path on the road (put there, or spun), it turns round slowly
+/// (`TURN_SPEED`, m/s) and in as many goes as it takes: facing more than `TURN_BACK` (the
+/// cosine) against the path's way, it backs up at opposite lock when its nose comes
+/// within this far (m; and its braking distance) of the road's edge, and goes forwards
+/// again when its tail does. Driving on into the verge, it ran the nose up the bank, the
+/// light front wheel spinning, stuck for good. (Across the road, more than a car's length
+/// wide only by a little, it drives on: it would back and fill on the spot.)
+const TURN_EDGE: f32 = 0.3;
+const TURN_SPEED: f32 = 3.0;
+const TURN_BACK: f32 = -0.3;
 
 /// Getting out of being stuck.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1124,6 +1134,8 @@ enum Recovery {
         lock: f32,
         /// Then it stands this long (s) before going on.
         wait: f32,
+        /// Turning round on the road (`TURN_EDGE`): done once its tail nears the edge.
+        turning: bool,
     },
     /// Standing this long more (s), making way.
     Wait(f32),
@@ -1422,6 +1434,13 @@ impl Brain {
         // way lets it.
         let turn = (self.grip.lateral / (curvature - bend).abs().max(1e-6)).sqrt();
         let mut aimed = wanted_speed.min(turn).min(follow);
+        // (Turning round on the road: slowly.)
+        let (edge_right, edge_left) = path.edges_at(s);
+        let on_road = (edge_right..edge_left).contains(&off_left);
+        let facing_back = on_road && forward.dot(way) < 0.0;
+        if facing_back {
+            aimed = aimed.min(TURN_SPEED);
+        }
         if offset.abs() > 0.3 {
             for d in CORNERS_AHEAD {
                 let k = path.value(&path.curvature, s + d);
@@ -1491,6 +1510,32 @@ impl Brain {
                 }
                 self.recovery = Some(back);
             }
+            // Turning round on the road, the nose near its edge: back up at opposite lock.
+            let reach = car.setup.hull.half.z;
+            let nose = off_left + forward.dot(side) * reach;
+            let stopping = speed.max(0.0).powi(2) / (2.0 * self.grip.braking);
+            let edge = TURN_EDGE + stopping;
+            if self.recovery.is_none()
+                && facing_back
+                && forward.dot(way) < TURN_BACK
+                && (nose > edge_left - edge || nose < edge_right + edge)
+            {
+                let lock = if steer.abs() > 0.2 {
+                    -steer.signum()
+                } else {
+                    // (Swinging the nose round towards the path's way.)
+                    forward.perp_dot(way).signum()
+                };
+                self.wrong = 0.0;
+                self.recovery = Some(Recovery::Reverse {
+                    t: 0.0,
+                    waited: 0.0,
+                    length: REVERSE_MOST,
+                    lock,
+                    wait: 0.0,
+                    turning: true,
+                });
+            }
             self.since_stuck += dt;
             if self.since_stuck > TRIES_FORGOTTEN {
                 self.tries = 0;
@@ -1532,11 +1577,20 @@ impl Brain {
                 length,
                 lock,
                 wait,
+                turning,
             }) => {
                 input.steer = Some(lock);
                 input.throttle = 0.0;
                 input.brake = 0.0;
                 let (mut t, mut waited) = (t, waited);
+                // (Turning round: forwards again once the tail nears the road's edge.)
+                let (edge_right, edge_left) = path.edges_at(s);
+                let tail = off_left - forward.dot(side) * car.setup.hull.half.z;
+                let stopping = speed.min(0.0).powi(2) / (2.0 * self.grip.braking);
+                let edge = TURN_EDGE + stopping;
+                if turning && t > 0.0 && (tail > edge_left - edge || tail < edge_right + edge) {
+                    t = length;
+                }
                 if t < length && waited < REVERSE_GIVE_UP {
                     if gear >= 0 {
                         // Stopped first, then into reverse.
@@ -1560,6 +1614,7 @@ impl Brain {
                         length,
                         lock,
                         wait,
+                        turning,
                     });
                 } else {
                     // Done: stopped, then on (forwards again), or first making way.
@@ -1605,6 +1660,7 @@ impl Brain {
             length,
             lock,
             wait: 0.0,
+            turning: false,
         }
     }
 
@@ -2599,16 +2655,22 @@ mod tests {
     }
 
     impl Put {
-        /// The spot and the yaw.
-        fn spot(self, terrain: &Terrain, course: &Course, setup: &CarSetup) -> (Vec2, f32) {
+        /// The spot and the yaw, the first looked at `from` m past the first gate.
+        fn spot(
+            self,
+            terrain: &Terrain,
+            course: &Course,
+            setup: &CarSetup,
+            from: f32,
+        ) -> (Vec2, f32) {
             let gates = &course.gates;
             let yaw = |facing: Vec2| (-facing.x).atan2(-facing.y);
-            let along = |i: usize| course.point(gates[0].s + 60.0 + 5.0 * i as f32);
+            let along = |i: usize| course.point(gates[0].s + from + 5.0 * i as f32);
             let clear = |p: Vec2, reach: f32| {
                 (terrain.obstacles.near(p, reach))
                     .all(|o| o.center.distance(p) > reach + o.half.length())
             };
-            let spots = (0..(course.length() - gates[0].s - 120.0) as usize / 5).map(along);
+            let spots = (0..(course.length() - gates[0].s - from - 60.0) as usize / 5).map(along);
             match self {
                 Put::Beside(off) => (spots.flat_map(|(point, way, _)| {
                     [1.0, -1.0].map(|sign| {
@@ -2757,61 +2819,65 @@ mod tests {
         assert!(line < solved * 1.02, "{line} against {solved}");
     }
 
-    /// A bot put off the road (in a field beside it, facing away from it), on it facing
-    /// the wrong way or nose to a wall, mid-race, gets back into the race: R (the
-    /// helicopter to the last gate) with resets, backing out and turning by itself without.
+    /// A bot (the hatch at `skill`) put off the road (in a field beside it, facing away
+    /// from it), on it facing the wrong way or nose to a wall, mid-race (the first spot
+    /// looked at `from` m past the first gate), gets back into the race: R (the helicopter
+    /// to the last gate) with resets, backing out and turning by itself without.
+    fn put_back(terrain: &Terrain, course: &Course, put: Put, resets: bool, skill: f32, from: f32) {
+        let mut racer = Racer::on_grid(terrain, course, factory("Vireo"), 0, skill);
+        // Off the grid and through the first gate, then put there.
+        let field = std::slice::from_mut(&mut racer);
+        race_field(terrain, course, field, (resets, true), 60.0, |_, r| {
+            r[0].passed >= 1
+        });
+        let (at, yaw) = put.spot(terrain, course, &racer.car.setup, from);
+        // The gates before it count as passed.
+        let (s, ..) = course.nearest(at, 0.0, course.length()).unwrap();
+        racer.passed = course.gates.iter().take_while(|g| g.s < s + 20.0).count();
+        let goal = racer.passed + 2;
+        let mut car = Car::spawn_at(0, racer.car.setup.clone(), terrain, at.x, at.y, yaw);
+        Brain::prepare(&mut car);
+        racer.car = car;
+        let start = racer.brain.stuck;
+        let field = std::slice::from_mut(&mut racer);
+        let raced = race_field(terrain, course, field, (resets, true), 240.0, |_, r| {
+            r[0].passed >= goal
+        });
+        let tries = racer.brain.stuck - start;
+        println!(
+            "{put:?} at {at}, resets {resets}, skill {skill}: through two more gates in {:.1} s, \
+             {tries} tries, {} rescues",
+            raced.time, racer.rescues
+        );
+        if resets {
+            assert_eq!(racer.rescues, tries, "{put:?}: R each time");
+        } else {
+            assert_eq!(racer.rescues, 0);
+        }
+        // (Nose to a wall it can only back out; in a field, it may turn round and come
+        // back by itself.)
+        if matches!(put, Put::AtAWall) {
+            assert!(tries >= 1, "{put:?}: got stuck");
+        }
+    }
+
     #[test]
     fn a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race() {
         let terrain = with_obstacles();
         let course = ring(&terrain);
         for resets in [true, false] {
             for put in [Put::Beside(22.0), Put::WrongWay, Put::AtAWall] {
-                let mut racer = Racer::on_grid(&terrain, &course, factory("Vireo"), 0, 0.88);
-                // Off the grid and through the first gate, then put there.
-                let field = std::slice::from_mut(&mut racer);
-                race_field(&terrain, &course, field, (resets, true), 60.0, |_, r| {
-                    r[0].passed >= 1
-                });
-                let (at, yaw) = put.spot(&terrain, &course, &racer.car.setup);
-                // The gates before it count as passed.
-                let (s, ..) = course.nearest(at, 0.0, course.length()).unwrap();
-                racer.passed = course.gates.iter().take_while(|g| g.s < s + 20.0).count();
-                let goal = racer.passed + 2;
-                let mut car = Car::spawn_at(0, racer.car.setup.clone(), &terrain, at.x, at.y, yaw);
-                Brain::prepare(&mut car);
-                racer.car = car;
-                let start = racer.brain.stuck;
-                let field = std::slice::from_mut(&mut racer);
-                let raced = race_field(&terrain, &course, field, (resets, true), 240.0, |_, r| {
-                    r[0].passed >= goal
-                });
-                let tries = racer.brain.stuck - start;
-                println!(
-                    "{put:?} at {at}, resets {resets}: through two more gates in {:.1} s, {tries} \
-                     tries, {} rescues",
-                    raced.time, racer.rescues
-                );
-                if resets {
-                    assert_eq!(racer.rescues, tries, "{put:?}: R each time");
-                } else {
-                    assert_eq!(racer.rescues, 0);
-                }
-                if !matches!(put, Put::WrongWay) {
-                    assert!(tries >= 1, "{put:?}: got stuck");
-                }
+                put_back(&terrain, &course, put, resets, 0.88, 60.0);
             }
         }
     }
 
-    /// A fast bot (the roadster at hard) behind a slow one (the hatch at a low skill)
-    /// passes it without touching it.
-    #[test]
-    fn a_fast_bot_passes_a_slow_one_without_touching_it() {
-        let terrain = with_obstacles();
-        let course = ring(&terrain);
+    /// A fast bot (the roadster at `fast`) behind a slow one (the hatch at `slow`) passes it
+    /// without touching it, alongside on the straight from the grid.
+    fn pass(terrain: &Terrain, course: &Course, slow: f32, fast: f32) {
         let mut field = [
-            Racer::on_grid(&terrain, &course, factory("Vireo"), 0, 0.6),
-            Racer::on_grid(&terrain, &course, factory("Merrow"), 1, 0.96),
+            Racer::on_grid(terrain, course, factory("Vireo"), 0, slow),
+            Racer::on_grid(terrain, course, factory("Merrow"), 1, fast),
         ];
         // When the roadster came alongside (its middle level with the hatch's) and when
         // it was by (6 m ahead): the time, where along the path and the curvature there;
@@ -2819,13 +2885,13 @@ mod tests {
         let (mut alongside, mut by) = (None, None);
         let mut closest = f32::INFINITY;
         let raced = race_field(
-            &terrain,
-            &course,
+            terrain,
+            course,
             &mut field,
             (true, true),
             300.0,
             |time, r| {
-                let ahead = r[1].progress(&course) - r[0].progress(&course);
+                let ahead = r[1].progress(course) - r[0].progress(course);
                 let s = r[1].brain.along().unwrap_or(0.0);
                 let at = (
                     time,
@@ -2848,9 +2914,9 @@ mod tests {
             },
         );
         println!(
-            "alongside {alongside:?}, by {by:?} (time, m along, curvature), {closest:.2} m apart \
-             at the closest, the roadster through at {:.1} s with the hatch {} gates of {} \
-             behind, contacts {:?}, {:.2} µs a think, {} stuck",
+            "skills {slow}/{fast}: alongside {alongside:?}, by {by:?} (time, m along, \
+             curvature), {closest:.2} m apart at the closest, the roadster through at {:.1} s \
+             with the hatch {} gates of {} behind, contacts {:?}, {:.2} µs a think, {} stuck",
             raced.time,
             course.total() - field[0].passed,
             course.total(),
@@ -2864,6 +2930,50 @@ mod tests {
         assert!(curvature.abs() < 0.02, "alongside on a straight");
         assert!(field[0].passed < course.total(), "and stayed ahead");
         assert!(raced.contacts.is_empty(), "{:?}", raced.contacts);
+    }
+
+    #[test]
+    fn a_fast_bot_passes_a_slow_one_without_touching_it() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        pass(&terrain, &course, 0.6, 0.96);
+    }
+
+    /// The pass and the recoveries again and again, the skills and the spots a little
+    /// different each time (prints how many held).
+    #[test]
+    #[ignore]
+    fn passing_and_getting_back_hold_up() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        let held = |f: &dyn Fn()| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_ok();
+        let mut failed = Vec::new();
+        let mut runs = 0;
+        for slow in [0.55, 0.6, 0.65] {
+            for fast in [0.9, 0.96, 1.0] {
+                runs += 1;
+                if !held(&|| pass(&terrain, &course, slow, fast)) {
+                    failed.push(format!("pass {slow}/{fast}"));
+                }
+            }
+        }
+        for resets in [true, false] {
+            for put in [
+                Put::Beside(22.0),
+                Put::Beside(15.0),
+                Put::WrongWay,
+                Put::AtAWall,
+            ] {
+                for (skill, from) in [(0.84, 60.0), (0.88, 200.0), (0.92, 600.0), (0.88, 1200.0)] {
+                    runs += 1;
+                    if !held(&|| put_back(&terrain, &course, put, resets, skill, from)) {
+                        failed.push(format!("{put:?} resets {resets} skill {skill} from {from}"));
+                    }
+                }
+            }
+        }
+        println!("{} of {runs} held; failed: {failed:?}", runs - failed.len());
+        assert!(failed.is_empty(), "failed: {failed:?}");
     }
 
     /// What thinking costs with a full grid around (the 15 other racers within 60 m, all
