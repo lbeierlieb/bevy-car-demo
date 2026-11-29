@@ -1,4 +1,6 @@
-// Headless screenshot helper, copied to src/shot.rs by unstrip.sh while testing; never commit src/shot.rs.
+//! Headless screenshots for `tools/dev/shot.sh` (the `shot` feature, native only): env
+//! vars set up the car, camera, keys and clicks, and save the frame given to a PNG.
+
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 
@@ -612,6 +614,7 @@ fn wheel_log(
 
 /// PROXYCAM="distance,height,bearing": look at the other player's car nearest to ours
 /// from `distance` m away towards `bearing` (degrees from north, clockwise), `height` m up.
+#[allow(clippy::type_complexity)]
 fn proxy_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     // The named remote cars: the other players'.
@@ -643,6 +646,7 @@ fn proxy_cam(
 /// the server: playing alone is on the game's own) to the
 /// player from `back` m behind it and `height` m up (and a fourth number: that far to
 /// its right, looking at it). With POLICE=1 only police cars.
+#[allow(clippy::type_complexity)]
 fn traffic_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     cars: Query<&crate::car::Car>,
@@ -785,6 +789,7 @@ fn topple(
 
 /// HELICAM="side,height,along": like CARCAM for the driven car, looking at the middle
 /// between it and the nearest helicopter (at the car while there's none).
+#[allow(clippy::type_complexity)]
 fn heli_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     cars: Query<(&crate::car::Car, &Transform), Without<Camera3d>>,

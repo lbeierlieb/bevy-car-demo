@@ -57,6 +57,8 @@ pub mod rumble;
 pub mod saved;
 pub mod scenery;
 pub mod shops;
+#[cfg(all(feature = "shot", not(target_arch = "wasm32")))]
+pub mod shot;
 pub mod sim;
 pub mod sky;
 pub mod snapshot;

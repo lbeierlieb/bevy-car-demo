@@ -32,6 +32,10 @@ name = "server"
 path = "src/bin/server.rs"
 test = false
 
+# `shot`: the headless screenshot hook (`src/shot.rs`, native only) for `tools/dev/shot.sh`.
+[features]
+shot = []
+
 [dependencies]
 bevy = { version = "0.20", default-features = false, features = ["3d", "keyboard", "mouse", "bevy_audio", "bevy_gilrs"] }
 bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts"] }

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Every check a commit must pass (what CI's `nix flake check` runs, done the fast way).
 # usage: check.sh [full|quick|fix]
-#   full (default): quick, then clippy native and wasm (`-D warnings`), then all tests.
-#   quick: rustfmt everywhere, Nix lints, no screenshot hook left, the stock engine maps
-#          if their sources changed, and a warning if messages changed but PROTOCOL didn't.
-#   fix:   runs the formatters (cargo fmt, rustfmt, nixfmt) instead of checking.
+#   full (default): quick, then clippy native (with and without the `shot` feature) and
+#          wasm (`-D warnings`), then all tests.
+#   quick: rustfmt everywhere, Nix lints, the stock engine maps if their sources changed,
+#          and a warning if messages changed but PROTOCOL didn't.
+#   fix:   runs the formatters (cargo fmt, nixfmt) instead of checking.
 # Runs itself inside the dev shell (entered once); stops at the first failure.
 set -uo pipefail
 
@@ -41,7 +42,6 @@ if [ "$MODE" = fix ]; then
     cargo fmt --all || fail "cargo fmt"
     (cd tools/bake && cargo fmt) || fail "cargo fmt in tools/bake"
     (cd tools/dev/fakewheel && cargo fmt) || fail "cargo fmt in tools/dev/fakewheel"
-    rustfmt --edition 2024 tools/dev/shot.rs || fail "rustfmt tools/dev/shot.rs"
     nixfmt "${NIX_FILES[@]}" || fail "nixfmt"
     echo "Formatted. (cycle.rs or maps.rs reformatted? Their text is in the maps' fingerprint: run the checks.)"
     exit 0
@@ -49,16 +49,10 @@ fi
 
 FMT_FIX="run: bash tools/dev/check.sh fix"
 
-step "Screenshot hook"
-hooked=$(grep -cw shot src/lib.rs src/main.rs src/bin/*.rs | grep -v ':0$')
-[ -z "$hooked" ] || fail "the screenshot hook is still in:" $hooked "run: bash tools/dev/strip.sh"
-echo "none"
-
 step "rustfmt"
 cargo fmt --all --check || fail "rustfmt (main crate)" "$FMT_FIX"
 (cd tools/bake && cargo fmt --check) || fail "rustfmt (tools/bake)" "$FMT_FIX"
 (cd tools/dev/fakewheel && cargo fmt --check) || fail "rustfmt (tools/dev/fakewheel)" "$FMT_FIX"
-rustfmt --edition 2024 --check tools/dev/shot.rs || fail "rustfmt (tools/dev/shot.rs)" "$FMT_FIX"
 
 step "Nix lints (nixfmt, deadnix)"
 nixfmt --check "${NIX_FILES[@]}" || fail "nixfmt" "$FMT_FIX"
@@ -99,6 +93,9 @@ if [ "$MODE" = full ]; then
     step "clippy (wasm)"
     cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings ||
         fail "clippy (wasm)" "fix the warnings above (code behind cfg(target_arch = \"wasm32\") counts)"
+    step "clippy (native, the screenshot hook)"
+    cargo clippy --all-targets --features shot -- -D warnings ||
+        fail "clippy (--features shot)" "fix the warnings above (src/shot.rs, or code behind cfg(feature = \"shot\"))"
     step "Tests"
     cargo test --profile release-dev || fail "tests" "run one: cargo test --profile release-dev <name>"
 fi

@@ -5,10 +5,12 @@ fn main() {
     use bevy::prelude::*;
     use car_sim::*;
 
-    App::new()
-        .add_plugins(default_plugins("Car Sim: Map editor"))
-        .add_plugins(editor::EditorPlugin)
-        .run();
+    let mut app = App::new();
+    app.add_plugins(default_plugins("Car Sim: Map editor"))
+        .add_plugins(editor::EditorPlugin);
+    #[cfg(feature = "shot")]
+    app.add_plugins(shot::EditorShotPlugin);
+    app.run();
 }
 
 #[cfg(target_arch = "wasm32")]

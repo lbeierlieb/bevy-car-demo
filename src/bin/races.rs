@@ -16,10 +16,12 @@ fn main() {
         eprintln!("Usage: races [FILE]   (FILE: a route the race editor exported, to open)");
         std::process::exit(2);
     }
-    App::new()
-        .add_plugins(default_plugins("Car Sim: Race editor"))
-        .add_plugins(race_editor::RaceEditorPlugin { open })
-        .run();
+    let mut app = App::new();
+    app.add_plugins(default_plugins("Car Sim: Race editor"))
+        .add_plugins(race_editor::RaceEditorPlugin { open });
+    #[cfg(feature = "shot")]
+    app.add_plugins(shot::EditorShotPlugin);
+    app.run();
 }
 
 #[cfg(target_arch = "wasm32")]
