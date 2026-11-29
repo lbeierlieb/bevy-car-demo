@@ -11,13 +11,13 @@ fallback until every chassis has a model.
   height, wheelbase, track) and photos/side views of the real car, which stay out of the
   repo. No downloaded third-party mesh is traced or shrinkwrapped (their modellers own
   them). Front and rear ends, lamps, grille and details are our own.
-- **Reference per chassis** (user to confirm or change): Vireo: EG hatch. Tessel: EP
-  hatch. Merrow: Viper RT/10. Aldine and Bothy: to pick.
-- **Models are Python scripts** (`tools/models/<chassis>.py`, run headless with
-  `nix shell nixpkgs#blender -c blender -b --factory-startup --python …`), so they are
-  reviewable and reproducible; the script also writes a `.blend` the user can open. If
-  the user edits in the Blender GUI, the `.blend` becomes the source for that car and
-  the script is retired for it.
+- **Reference per chassis**: Vireo: EG hatch. Tessel: EP hatch. Merrow: Viper RT/10.
+  Aldine: the seventh-generation Accord saloon (the K24 one). Bothy: the Element.
+- **Models are Python scripts** (`tools/models/<chassis>.py`), the only source; the
+  user doesn't edit in Blender (user's decision) and reviews renders. Blender 5.2 runs
+  headless from nixpkgs, scripts only, Cycles on the CPU (no GPU):
+  `nix shell nixpkgs#blender -c blender -b --factory-startup --python <script>`. This
+  goes into `tools/models/CLAUDE.md` (listed in the main notes) in step 1.
 - **Same look as now**: flat shaded, vertex colours (paint, dark trim, glass, lamps,
   metal), no textures. About 3–6k triangles per car (more than the lofts, to carry the
   curves through wings, bonnet and greenhouse).
@@ -62,9 +62,3 @@ fallback until every chassis has a model.
 5. **When all are converted**: decide whether the loft goes (traffic and AI use the
    same chassis, so they come along) or stays as the fallback; what's worth knowing
    moves into the catalogue's notes and this plan is deleted.
-
-## Open questions
-
-- Does the user want to edit models in the Blender GUI too (then `.blend` files are
-  committed and are the source), or only review renders?
-- References for the Aldine and the Bothy.
