@@ -511,6 +511,15 @@ fn window(
                                  another route."
                             ),
                         );
+                    } else if settings.ai.len() > usize::from(round.ai_room) {
+                        kit::warning(
+                            ui,
+                            &format!(
+                                "Other races have the server's AI drivers: it takes {} now. \
+                                 Remove some, or wait for a race to end.",
+                                round.ai_room
+                            ),
+                        );
                     } else if round.preparing {
                         kit::note(ui, "Preparing the cars…");
                     } else if kit::button(ui, "Start the race").clicked() {
@@ -894,12 +903,10 @@ fn ai_drivers(
 ) {
     kit::section(ui, "AI drivers");
     let racers = round.players.len() + settings.ai.len();
-    // (The server's room counts this lobby's AI drivers as it last had them.)
-    let added = (settings.ai.len()).saturating_sub(round.game.race().map_or(0, |s| s.ai.len()));
     let why_not = if racers >= spots {
         Some(format!("The grid is full ({spots} spots)."))
-    } else if usize::from(round.ai_room) <= added {
-        Some("The server takes no more AI drivers.".to_string())
+    } else if settings.ai.len() >= usize::from(round.ai_room) {
+        Some("The server takes no more AI drivers now.".to_string())
     } else {
         None
     };

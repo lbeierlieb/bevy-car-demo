@@ -103,16 +103,12 @@ fn trim_car<'a>(
     }
 }
 
-/// The AI drivers there are or will be in `list`'s rounds but the one at `except`: those
-/// racing, and those set in lobbies.
+/// The AI drivers racing in `list`'s rounds but the one at `except` (those set in a lobby
+/// count only once it starts: a lobby nobody starts keeps none from the others).
 fn ai_in_use(list: &[Live], except: Option<usize>) -> usize {
     (list.iter().enumerate())
-        .filter(|&(i, _)| Some(i) != except)
-        .map(|(_, live)| match &live.round.game {
-            _ if live.round.running() => live.bots.len(),
-            Game::Race(settings) => settings.ai.len(),
-            _ => 0,
-        })
+        .filter(|&(i, live)| Some(i) != except && live.round.running())
+        .map(|(_, live)| live.bots.len())
         .sum()
 }
 
@@ -803,7 +799,8 @@ pub fn run_rounds(
         live.changed = true;
     }
     // Each lobby's AI drivers: no more than the grid's spots the players leave, their
-    // cars' engines' maps baked before it can start, and how many more the server takes.
+    // cars' engines' maps baked before it can start, and how many the server takes for it
+    // now (its limit less those racing elsewhere: a lobby with more can't start).
     for i in 0..rounds.list.len() {
         let elsewhere = ai_in_use(&rounds.list, Some(i));
         let live = &mut rounds.list[i];
@@ -836,9 +833,7 @@ pub fn run_rounds(
                 }
             }
         }
-        let room = ai_cars
-            .saturating_sub(elsewhere + settings.ai.len())
-            .min(255) as u8;
+        let room = ai_cars.saturating_sub(elsewhere).min(255) as u8;
         if (preparing, room) != (live.round.preparing, live.round.ai_room) {
             (live.round.preparing, live.round.ai_room) = (preparing, room);
             live.changed = true;

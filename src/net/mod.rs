@@ -3124,9 +3124,10 @@ mod tests {
     }
 
     /// AI drivers in race lobbies: no more than the grid has spots for besides the players,
-    /// nor than the server takes in all lobbies (`--ai-cars`); a player joining a full
-    /// lobby takes the last one's spot; only players count as host; a race of AI drivers
-    /// alone ends.
+    /// nor than the server takes for all races (`--ai-cars`), counting only those racing (a
+    /// lobby's are taken up at its start, which is refused while other races have them);
+    /// a player joining a full lobby takes the last one's spot; only players count as
+    /// host; a race of AI drivers alone ends.
     #[test]
     fn ai_drivers_are_limited_by_the_grid_and_the_server() {
         use crate::events::race::{AiDriver, Settings};
@@ -3179,21 +3180,17 @@ mod tests {
         run(&mut all, 5);
         assert_eq!(race_settings(all[1]).ai.len(), 3, "four spots, one player");
         let lobby = round(all[1]).unwrap();
-        assert_eq!(lobby.ai_room, 0, "the server takes three");
-        // Cleo's lobby gets none: the server's three are Anna's.
+        assert_eq!(lobby.ai_room, 3, "the server takes three");
+        // Cleo's lobby gets three as well: Anna's aren't racing.
         act(all[3], Action::Game(Game::Race(five.clone())));
         run(&mut all, 5);
-        assert!(race_settings(all[3]).ai.is_empty());
-        // Ben joins Anna's full lobby: he takes the last AI driver's spot, and there's room
-        // for one more on the server now: Cleo gets it.
+        assert_eq!(race_settings(all[3]).ai.len(), 3);
+        assert_eq!(round(all[3]).unwrap().ai_room, 3);
+        // Ben joins Anna's full lobby: he takes the last AI driver's spot.
         act(all[2], Action::Enter(0));
         run(&mut all, 5);
         assert_eq!(round(all[2]).unwrap().players.len(), 2);
         assert_eq!(race_settings(all[1]).ai.len(), 2);
-        act(all[3], Action::Game(Game::Race(five)));
-        run(&mut all, 5);
-        assert_eq!(race_settings(all[3]).ai.len(), 1);
-        assert_eq!(round(all[3]).unwrap().ai_room, 0);
         // A trim the catalogue hasn't got is the start car.
         let mut odd = race_settings(all[1]);
         odd.ai[1].trim = 999;
@@ -3209,6 +3206,15 @@ mod tests {
         assert_eq!(running.players.len(), 4);
         assert_eq!(bots(all[0]).len(), 2);
         assert_eq!(connection(all[2]).players.len(), 2, "Anna and Cleo");
+        // Cleo's three are more than the server takes now: she's told (the window shows
+        // why), and her start is refused.
+        let lobby = round(all[3]).unwrap();
+        assert_eq!(lobby.ai_room, 1, "two of three racing");
+        assert!(lobby.game.race().unwrap().ai.len() > usize::from(lobby.ai_room));
+        act(all[3], Action::Start);
+        run(&mut all, 10);
+        assert!(!round(all[3]).unwrap().running(), "refused");
+        assert_eq!(bots(all[0]).len(), 2);
         // Anna leaves: Ben hosts, not an AI driver; Ben leaves: AI drivers alone, it's
         // over, and they're gone.
         act(all[1], Action::Leave);
@@ -3221,6 +3227,12 @@ mod tests {
         assert!(bots(all[0]).is_empty());
         let rounds = all[0].world().resource::<crate::events::rounds::Rounds>();
         assert_eq!(rounds.iter().count(), 1, "only Cleo's lobby is left");
+        // Now Cleo's three can race.
+        assert_eq!(round(all[3]).unwrap().ai_room, 3);
+        act(all[3], Action::Start);
+        run(&mut all, 10);
+        assert!(round(all[3]).unwrap().running());
+        assert_eq!(bots(all[0]).len(), 3);
     }
 
     /// A race on one trim for everyone: the players are lent a stock car of it at the

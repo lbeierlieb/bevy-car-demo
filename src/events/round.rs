@@ -112,9 +112,9 @@ pub struct Round {
     /// A race's or time trial's best times on the server (this session), for its route
     /// and traffic, best first.
     pub best: Vec<race::Best>,
-    /// How many more AI drivers the server would take for it (its limit for all rounds
-    /// less those racing or set in other lobbies), and whether its AI drivers' cars are
-    /// still being prepared (their engines' maps baked: it can't start before).
+    /// How many AI drivers the server takes for it now (its limit for all rounds less
+    /// those racing in others: with more set it can't start), and whether its AI drivers'
+    /// cars are still being prepared (their engines' maps baked: it can't start before).
     pub ai_room: u8,
     pub preparing: bool,
 }
