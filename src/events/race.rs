@@ -363,7 +363,7 @@ pub struct Settings {
     pub route: u8,
     /// How many laps, on a loop.
     pub laps: u8,
-    /// Whether there's traffic (the round's own).
+    /// Whether there's traffic (the round's own). Not in a race with AI drivers.
     pub traffic: bool,
     /// Whether the racers' cars run into each other (else they're ghosts to each other,
     /// though not to traffic). Races only.
@@ -406,9 +406,13 @@ impl Settings {
     }
 
     /// At most `most` AI drivers, each in one of the catalogue's `trims`, and the
-    /// players' cars one of them too (`start` instead of one that isn't).
+    /// players' cars one of them too (`start` instead of one that isn't). AI drivers and
+    /// traffic are either-or: with AI drivers, no traffic.
     pub fn clamp_ai(&mut self, most: usize, trims: usize, start: u16) {
         self.ai.truncate(most);
+        if !self.ai.is_empty() {
+            self.traffic = false;
+        }
         let known = |trim: &mut u16| {
             if usize::from(*trim) >= trims {
                 *trim = start;
@@ -873,5 +877,22 @@ mod tests {
         settings.clamp_ai(16, 8, 3);
         assert_eq!(settings.ai, [AiDriver { trim: 3 }, AiDriver { trim: 1 }]);
         assert_eq!(settings.cars, Cars::Trim(3));
+    }
+
+    /// AI drivers and traffic are either-or: with both, the AI drivers stay; with none
+    /// left (the grid full), traffic stays as asked.
+    #[test]
+    fn ai_drivers_turn_traffic_off() {
+        let mut settings = Settings {
+            traffic: true,
+            ai: vec![AiDriver { trim: 0 }],
+            ..Settings::default()
+        };
+        settings.clamp_ai(16, 8, 3);
+        assert!(!settings.traffic);
+        assert_eq!(settings.ai.len(), 1);
+        settings.traffic = true;
+        settings.clamp_ai(0, 8, 3);
+        assert!(settings.traffic && settings.ai.is_empty());
     }
 }
