@@ -50,7 +50,7 @@ line can be built for an empty road.
 
 ### Exclusive settings
 
-- `race::Settings::clamp` (where `clamp_ai` lives): `if !ai.is_empty() { traffic = false }`.
+- `race::Settings::clamp_ai` (called by the server in `rounds.rs`): `if !ai.is_empty() { traffic = false }`.
 - `racing.rs`: the two greyed-out states with their reasons, as above. When a human
   joins and the AI list is cut to fit the grid, the traffic toggle frees up once the
   last AI driver is gone.
