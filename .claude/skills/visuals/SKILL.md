@@ -39,7 +39,7 @@ so `world_to_viewport` still gives window points). egui sits on a `Camera2d` of 
 over the window at the start of every egui pass (`Backdrop`, an `egui::Plugin`):
 bevy_egui runs the pass in `PostUpdate`, so painting from `Update` would be lost, and
 background-layer shapes draw in the order added. At 100 % the shot is pixel for pixel the
-same as rendering to the window. Not tried in a browser yet.
+same as rendering to the window.
 
 ## Post-processing and time of day (`src/grade.rs`)
 
@@ -108,5 +108,3 @@ Knobs at the top of the file. The sun is 59° up, so it's never in the chase vie
   (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 OFFLINE=1
   TAPS="KeyE@20"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
   floored from the spawn without `STEP` runs onto a meadow by frame 150.
-- Not done: tuning by playing, soft particles (puffs cut hard into the ground), dirt
-  left on the cars, tire marks.

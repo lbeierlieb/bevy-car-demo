@@ -109,12 +109,9 @@ Rules (user's decisions):
   whole font texture (natively, panels and scene screens flickered in shops).
   `menu::scene_text` (a ladder of sizes) fixes it: **any text whose size follows the
   camera must go through it**. Under lavapipe the rebuilds show no gap, so shots can't
-  catch it. Open: in Firefox (wasm) black rectangles flickered over the lower half of the
-  screen, not following geometry (not investigated).
+  catch it.
 - Gotchas: under Xvfb the window never has focus, and egui's `Response::has_focus` asks
   for it: the kit uses `kit::focused` (egui's memory), so shots show the focus; egui's
   own sliders don't take arrows in shots. Shots press keys for egui with
   `TAPS="ArrowDown*3@100;Enter@110;Escape@120"` (window key events; the keys argument
   only presses `ButtonInput`).
-- Not done: no default driving bindings for pads (a gamepad needs its sticks bound);
-  typing on a controller.

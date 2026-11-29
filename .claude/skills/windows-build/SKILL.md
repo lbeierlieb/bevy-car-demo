@@ -3,7 +3,7 @@ name: windows-build
 description: Building, packaging and trying the Windows (mingw) build of the game, its icon and Windows storage paths. Use when touching the windows package, icon.rs, build.rs or storage on Windows.
 ---
 
-# Windows build (asked for by the user, 2026-11-27)
+# Windows build
 
 `nix build 'git+file:///repo#windows'` (x86_64-linux only; not in `checks`, at the
 user's wish): the game cross-compiled for `x86_64-pc-windows-gnu` with
@@ -19,11 +19,11 @@ written by the ignored test `write_icon`; `the_icon_file_is_current` fails after
 drawing change until it's re-run. `build.rs` puts the `.ico` into the exe with mingw's
 `windres` (`WINDRES` in the package) for the windows-gnu target only. Storage on Windows:
 `storage::game_dir` (`%APPDATA%\car-sim` config and data, `%LOCALAPPDATA%\car-sim` cache;
-before, nothing had a folder there, and playing alone couldn't open its database).
+without them playing alone can't open its database).
 Tried under wine 11 (from the pinned nixpkgs, lavapipe as its Vulkan via
 `VK_ICD_FILENAMES`, Xvfb): it starts and renders the quick start with the icon in the
 title bar, but only in wine's virtual desktop (`wine explorer /desktop=game,1280x720
 car-sim.exe`); on the bare Xvfb screen winit panics listing display modes (wine's modes
 lack fields). Keys from xdotool never reached it (Xvfb's focus), so playing alone wasn't
-tried there. Never run on real Windows yet. With the GUI subsystem the log only shows
+tried there; never run on real Windows (see `docs/backlog.md`). With the GUI subsystem the log only shows
 under wine.

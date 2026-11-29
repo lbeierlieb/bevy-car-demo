@@ -60,7 +60,7 @@ Linux.
   at 55 % with 3 % of the capacity (creeps at idle), rising steeply to the top. On idle
   alone it pulls away held around 45–50 % until rolling; with 10 % throttle even a
   half-second release works (stock coupé, 350 N·m).
-- No automatic gearbox for the player (real automatic gearboxes may come later).
+- No automatic gearbox for the player.
   `Drivetrain::automatic` (rpm-based shifting) is only for the test drivers
   (consumption, flat-out runs).
 - H-shifter: with a clutch pedal bound, a gear only goes in with the clutch pressed
@@ -85,19 +85,10 @@ Linux.
   (bevy_gilrs plays it), on the gamepads the profile in use binds, never the force
   feedback wheel; the crash rule is the crash sound's (`effects::CrashGate`; read in
   `Update`, before `effects::cue` clears the knocks); not while away, held or while the
-  server has the car; native only. Strengths (`WEAK`, `LENGTH`) are a first guess,
-  never felt.
+  server has the car; native only. Strengths (`WEAK`, `LENGTH`) are a first guess.
 
-### Still to check on the real wheel
-
-- "Test: push left" in the menu (Controls, Force feedback): turn on "Reverse direction"
-  if it pushes right (hid-fanatecff's sign convention couldn't be verified without
-  hardware).
-- Tune the default force strength (0.5) and road feel (2.5); the physical road content
-  is small (std ~2 % of full scale on a rough road, ~5 % floored in a FWD car), and the
-  0.5 per-step smoothing in `force_feedback` eats some of it.
-- That the game can set the rotation range (last seen failing), and the soft lock where
-  it can't (strength and feel on a direct drive base; may need damping).
+What's still to check on the real wheel (force direction, default strengths, setting
+the rotation range) is in `docs/backlog.md`.
 
 ### Troubleshooting on the user's machine
 

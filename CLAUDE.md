@@ -69,8 +69,14 @@ Topic notes live next to the code and load when working there; update them there
 - Skills (`.claude/skills/`, loaded on use): `visuals` (graphics settings,
   post-processing, day/night, night lights, sky, tire smoke and dirt), `screenshots`
   (shot.sh), `fake-wheel` (the virtual wheel), `windows-build`.
-- Plans for features being built go in `docs/` while they're built; once built, what's
-  worth knowing moves into the topic's notes and the plan is deleted.
+- Open items go in `docs/backlog.md`: known bugs and limitations, what's not done yet,
+  what was never tried, the user's wishes and ideas, one line each with a pointer. Add an
+  item when the user mentions something for later or a known limitation is left in;
+  delete it when it's done. Topic notes don't list open items (only a short warning
+  where someone working there must know).
+- Plans for features being built go in `docs/<feature>.md` while they're built; once
+  built, what's worth knowing moves into the topic's notes, what's left open into the
+  backlog, and the plan is deleted.
 
 ## Apps (user's decision)
 

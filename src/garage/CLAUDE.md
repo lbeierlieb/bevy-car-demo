@@ -108,8 +108,7 @@ or a wrecked engine (decided with the user).
   (`ecu_ui::tuning`), Cams and boost (applied to the copy, baking maps if needed, tune
   and wear kept). Hold: up through the gears, then the rollers are motored to the speed
   for an rpm in fourth (`HOLD_RATE`) at a set throttle; power = what the wheels push
-  with. Runs can't be skipped (user's decision). Not done: runs aren't saved; the HUD
-  shows the parked car's gauges in the room.
+  with. Runs can't be skipped (user's decision); they're kept for the session only.
 
 ### Without a car
 
@@ -130,5 +129,4 @@ counting, at the garage park's marker as `Drive` does; then "Getting the keys…
 no "Choose" in the prompt (`kit::Panel::choose`)); once the car's ours (`Gift::out`) the
 scene and the hall close. Back goes back to the hall. Shots: rob the bank and wait (see
 "Heists"), then `Enter@420` (the bust comes ~1:00 into the heist on the server's real
-clock; `Enter@340` is too early), 500 frames. Not tried: the scene at night (the door's
-lamp is lit, the windows aren't).
+clock; `Enter@340` is too early), 500 frames.

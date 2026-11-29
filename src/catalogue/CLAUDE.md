@@ -7,7 +7,7 @@ Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loa
 The game knows no cars or parts by itself: the server defines which exist and tells
 players on joining, like shops and events. User's decisions: car changes are requests to
 the server; the server sends engine maps (the client doesn't bake factory engines); the
-catalogue is Rust data in the server (a `--catalogue FILE` maybe later).
+catalogue is Rust data in the server.
 
 - `src/catalogue.rs`: `Catalogue` (chassis, gearboxes, clutches, suspensions, paints
   with a `shop` flag, compounds (`TireCompound`: name, about, the `tire::Compound`
@@ -42,8 +42,6 @@ catalogue is Rust data in the server (a `--catalogue FILE` maybe later).
   as works when it's driven out.
 - `CarSetup::to_look_at` (blank maps and ECU, `EngineMaps::blank`, `Ecu::blank`) is for
   cars only looked at: the showroom's and traffic's.
-- Not done: the race editor uses the built-in catalogue (biggest car box); a catalogue
-  file.
 
 ## Owning cars and parts
 
@@ -58,7 +56,7 @@ The game is about tuning every aspect of a car.
   smoothly).
 - **Money**: a wallet per account; catalogue prices are all 0 € for now (shops' new parts
   and cars are free), so money moves only at the dealers, marketplace and impound lot.
-  Earning comes later; special parts only from multiplayer events (later).
+  Special parts are to come only from multiplayer events.
 - **Persistence**: SQLite playing alone, MySQL for a single server, PostgreSQL for several
   instances sharing it (a player active on one at a time: a lock row). With several
   instances everything persisted is shared, marketplace included: instances only spread
@@ -298,8 +296,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   `fit::Bench::worn`). Paint shop: "What" picks the whole car or one body part.
 - Tests: `fitting::tests`, `the_server_takes_a_car_changed_in_a_shop` (refused away from a
   paint shop), the garage test.
-- Not done: the rack and engine stand showing what's picked, removing "None" parts from
-  the catalogue, intercooler needing a bumper opening.
 
 **Engine shop** (`ShopKind::Engine`; the repo's "Motorenbau Mühlbach", Baunach (120, 2700)):
 - Bores: `items::OVERSIZES` (0, +0.25, +0.5, +0.75, +1.0 mm), `PartDef::bores` (long
@@ -323,8 +319,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   `an_engine_kept_at_the_engine_shop_is_worked_on_and_swapped_in`,
   `saved::tests::the_wear_goes_onto_the_parts_it_is_in`,
   `the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs`.
-- Not done: bore wear (pistons carry the knock wear), selling internals loose, a lower
-  bake priority on non-Linux, the dyno's own bakes going to the server.
 
 ### Parts with physics
 
@@ -375,9 +369,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
   `torque_over_what_the_gearbox_takes_wears_the_gear`, `supercharger::tests`,
   `fitting::tests::a_big_brake_needs_a_big_rim`,
   `a_roots_blower_needs_a_bonnet_with_a_cut_out`.
-- Not done: the dyno's boost knob for superchargers (fixed pulleys), an intercooler with
-  a supercharger, supercharger wear, the tune after fitting forced induction (retune at a
-  dyno).
 
 ### Trading (`trade.rs`, `net/trading.rs`, `dealers.rs`)
 
@@ -427,8 +418,6 @@ chassis whose gearbox is of their kind). 0–100 in 4.7 s (`zero_to_hundred`, ig
 - Tests: `db::tests` (`wallet`, `market`), `trade::tests`,
   `a_used_parts_shop_sells_and_buys_parts`, `a_used_car_dealer_sells_worn_cars`,
   `players_trade_at_the_marketplace`, `the_impound_lot_gives_a_car_back_for_its_fine`.
-- Not done: scenes for the dealers, shipping straight to the marketplace, earning money,
-  prices at the other shops.
 
 ## Exhaust manifolds
 

@@ -47,8 +47,7 @@ fifth), low-pass from 10 kHz at 6 m falling with √distance, Doppler (engine ti
 by 343/(343 − closing speed), closing speed smoothed 0.1 s, capped 100 m/s). Runs in
 PostUpdate after transform propagation (shot cameras move in PostUpdate). The engine
 comes from the car's latest state, delay and all, never predicted (user's decision:
-real sound is late too). Not done: propagation delay, occlusion; 6 voices on wasm
-untried (a slow page could lower `VOICES`).
+real sound is late too).
 
 **Sirens** (heists): a police car seen (`Looks::police`, not driven here) gets a
 `Siren` (`wail`, before `hear_others`), sounding while it has moved within `SIREN_QUIET`

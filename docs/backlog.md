@@ -1,0 +1,96 @@
+# Backlog
+
+Open items that would otherwise get lost between sessions (the sandbox VM keeps only the
+repo): known problems, things not done yet, things never tried, and ideas. One line each,
+with a pointer to the topic note or code. Add an item when the user mentions something
+for later or a known limitation is left in; delete it when it's done.
+
+## Known problems
+
+- Events: the Grubenholz-Schleife turns back 150° at the junction near (−3291, −1511),
+  just before its checkpoint at (−3286.3, −1519.8): tighter than any car's lock in the
+  2.8 m lane, so every AI car runs 1.5–4.7 m onto the grass (one got stuck once and
+  needed R). The route file is the user's: tell them; moving that checkpoint or routing
+  the loop the other way there would fix it (`assets/events.cfg`, "AI drivers").
+- Events: on the loops' grids (Grubenholz-Schleife, Geracher Dorfrunde) fences and houses
+  leave no room beside a car standing on pole (within `KEEP_OFF`), so AI drivers wait
+  behind it (R before the first gate puts them back on the grid) ("AI drivers").
+- Events: an AI driver off a 3.5 m embankment in a race without resets never gets back.
+- Events: AI racing offsets are assumed constant along the path (rough in junction
+  turns) (`ai.rs`).
+- Shops: the HUD shows the parked car's gauges in the dyno's room (`garage/dyno/`).
+- Menus: in Firefox (wasm) black rectangles flickered over the lower half of the screen,
+  not following geometry; not investigated ("Menus", flicker).
+- Cars: traffic wrecks blocking a lane hold the queue behind them until they despawn
+  ("Traffic").
+- Map editing: faint shading seams between overlapping road ribbons' facets at junction
+  middles ("Roads").
+
+## Not done yet
+
+- Catalogue: a catalogue file for the server (`--catalogue FILE`); it's Rust data now
+  ("Server catalogue").
+- Catalogue: the race editor uses the built-in catalogue (for the biggest car box).
+- Money: earning money (prices are all 0 € for now); prices at the other shops; special
+  parts only from multiplayer events ("Owning cars and parts").
+- Dealers: scenes for the dealers (window-only now); shipping straight to the
+  marketplace ("Trading").
+- Fitting: the bay's rack and engine stand showing what's picked; removing the "None"
+  parts from the catalogue; an intercooler needing a bumper opening ("Fitting at shops").
+- Engine shop: bore wear (pistons carry the knock wear); selling internals loose; a lower
+  bake priority on non-Linux; the dyno's own bakes going to the server.
+- Superchargers: a boost knob at the dyno (pulleys are fixed); an intercooler with a
+  supercharger; supercharger wear; retuning after fitting forced induction is by hand at
+  a dyno ("Parts with physics").
+- Cars: other suspension types; turbo kits limited by bay room; gearbox and clutch
+  damage (they only wear); body damage ("Cars").
+- Cars: hollow anti-roll bars, a bar's mass ("Cars", anti-roll bars).
+- Traffic: right of way, overtaking.
+- Tires: not tuned by driving: heating rates, temperature windows, what overheating
+  costs, wear rates, how strongly camber and pressure matter ("Handling").
+- Events: a car hunt round's own chat lines (who caught whom) ("Car Hunt").
+- Races: saving best times (session only now), rolling starts, a minimap ("Races and
+  time trials").
+- AI drivers: the grip shares (78 % sideways, 70 % braking) not retuned (`ai.rs`).
+- Police: traffic pulling over for police; police tuned by playing ("Heists").
+- Shops: dyno runs aren't saved (session only) (`garage/dyno/`).
+- Menus: no default driving bindings for gamepads (sticks must be bound); typing on a
+  controller ("Menus").
+- Input: an automatic gearbox for the player (`Drivetrain::automatic` is only for test
+  drivers) ("Wheel support").
+- Audio: nothing tuned by ear yet (constants at the top of `audio.rs`); propagation
+  delay and occlusion for other cars ("Audio").
+- Net: checking a client's inputs (rates; ranges are clamped by the encoding); rate
+  limits on what a player sends (chat has one) ("Server authority").
+- Map editing: tunnels, piers; junction middles as one mesh; the ground isn't cut under
+  bridges and waterways ("Roads").
+- Tire smoke and dirt: tuning by playing, soft particles (puffs cut hard into the
+  ground), dirt left on the cars, tire marks (`visuals` skill).
+
+## To check / never tried
+
+- Wheel: "Test: push left" (Controls, Force feedback): turn on "Reverse direction" if it
+  pushes right (hid-fanatecff's sign convention unverified without hardware).
+- Wheel: tune the default force strength (0.5) and road feel (2.5); the road content is
+  small (std ~2 % of full scale on a rough road, ~5 % floored in a FWD car), and the 0.5
+  per-step smoothing in `force_feedback` eats some of it.
+- Wheel: that the game can set the rotation range (last seen failing), and the soft lock
+  where it can't (strength and feel on a direct drive base; may need damping).
+- Input: gamepad rumble strengths (`rumble.rs`, `WEAK`, `LENGTH`) are a first guess,
+  never felt.
+- Web: the browser's WebTransport path (`net/web.rs`) in a real browser; Safari.
+- Web: render resolution below 100 % in a browser (`visuals` skill).
+- Web: 6 voices of other cars on wasm (a slow page could lower `VOICES`).
+- Editors: the map editor and the race editor were only tried headless, never with a
+  real mouse.
+- Shops: the parents' house scene at night (the door's lamp is lit, the windows aren't)
+  (`garage/gift.rs`).
+- Heists: roadblocks have never been seen in a screenshot.
+- Windows: never run on real Windows; playing alone not tried under wine (keys from
+  xdotool never reached it) (`windows-build` skill).
+
+## Ideas
+
+- Engine: knock sensor and knock control, boost control, launch control / anti-lag.
+- Audio: misfire sound for dead cylinders.
+- Tires: rim width affecting the sidewall; brake heat into the rim and the tire's air.

@@ -112,9 +112,6 @@ against the better roads' ribbons over it (`Strip::covered`, `outranks`: kind as
 ribbons' union is the same); the physics' surface is the best covering road's.
 `where_roads_overlap_only_the_best_is_drawn` checks three chunks by colour.
 
-Not done: junction middles as one mesh (faint shading seams between overlapping
-ribbons' facets), tunnels, piers.
-
 ### Map editor
 
 `src/bin/editor.rs` (`cargo run --bin editor`), native only, no `CorePlugin` and **no
@@ -147,8 +144,7 @@ cars** (no simulation, traffic, HUD, sound). User's decisions:
 - Inspector: what's under the cursor (way id, tags), and the bake's conflict markers in
   3D with next/previous.
 
-Code (`src/editor/`, see its module docs and README "The map editor"; only tried
-headless, never with a real mouse): `doc.rs` (the `Osm` with node positions, ways per
+Code (`src/editor/`, see its module docs and README "The map editor"): `doc.rs` (the `Osm` with node positions, ways per
 node, `Change`-based undo via `Doc::edit`), `index.rs` (`Class` of a way by tags,
 `PointKind`, 64 m grid rebuilt per revision), `overlay.rs` (gizmo lines draped 0.3 m
 above `Terrain::sample`, cached per revision; hover picks the nearest node within

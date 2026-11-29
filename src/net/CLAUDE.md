@@ -117,7 +117,7 @@ models, parameters, purchases).
   12 AI) ≈ 61 %, 2 players with traffic ≈ 7 %. Nothing scales badly yet, so no spatial
   cuts. The 24 of `--ai-cars` are ~55 % of the thread (~61 % with their hosts), leaving
   room for ~15 more players driving: kept.
-- Not done: checking a client's inputs (rates; ranges are clamped by the encoding).
+- A client's inputs aren't checked beyond what the encoding clamps.
 
 ## Multiplayer
 
@@ -169,8 +169,7 @@ joins the server the page came from.
 - **Transport**: WebTransport (QUIC, one UDP port, default 4433) with a real
   certificate; `wtransport` for the server and the native game (tokio runtime
   "network", streams framed by u32 length, datagrams ≤ 1200 B), the browser's
-  WebTransport on the web (`web.rs`, hand-made wasm-bindgen bindings, not tried in a real
-  browser yet). Datagrams for states, streams for the rest. The hello checks the protocol
+  WebTransport on the web (`web.rs`, hand-made wasm-bindgen bindings). Datagrams for states, streams for the rest. The hello checks the protocol
   version and the terrain's fingerprint.
   - Without a certificate the server makes a throwaway one and a native game can skip
     verification (`CAR_SIM_INSECURE=1`; browsers can't join). The server stats its
@@ -217,5 +216,3 @@ joins the server the page came from.
   server's states of our car it corrected or didn't compare.
 - Checking a deployed server from outside: `CAR_SIM_SERVER=host cargo test --profile
   release-dev join_a_real_server -- --ignored --nocapture`.
-- Not done: rate limits on what a player sends (chat has one), Safari, the browser path
-  tried in a real browser.

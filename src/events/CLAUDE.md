@@ -62,7 +62,6 @@ marker" against the point too).
   tag only once apart. The hunted wins when the time runs out.
 - The hunted sees the nearest hunter's distance in the bar (from `Connection::on_map`,
   1 Hz, carried on at speed; rounded to 5/10 m, yellow under 200 m, red under 50 m).
-- Not done: a round's own chat lines (who caught whom).
 
 ### Races and time trials
 
@@ -118,7 +117,6 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   `a_time_trial_puts_its_lap_on_the_best_times`,
   `a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back`,
   `the_races_routes_are_found_along_the_roads`, `race::tests`, and the AI tests below.
-- Not done: saving best times, rolling starts, a minimap.
 
 ### AI drivers
 
@@ -247,18 +245,9 @@ road and may use both lanes.
   `every_car_drives_the_users_routes` (~4.5 min, all clean); in `net/mod.rs`
   `ai_drivers_race_from_the_grid_to_the_results`, `a_race_has_ai_drivers_or_traffic`,
   `ai_drivers_are_limited_by_the_grid_and_the_server`, `a_full_grid_costs`.
-- **A problem of the user's route** (tell the user; the file is theirs): the
-  Grubenholz-Schleife turns back 150° at the junction near (−3291, −1511), from the
-  westbound road onto the 2.8 m lane north-east (just before its checkpoint at
-  (−3286.3, −1519.8)): tighter than any car's lock turns within the lane, so every car
-  runs 1.5–4.7 m wide onto the grass (the test allows it, "at hairpins"), and a car
-  coming in slowly behind another once stuck on the bank and needed R. Moving that
-  checkpoint, or routing the loop the other way there, would fix it.
-- Not done: on the loops' grids (Grubenholz-Schleife, Geracher Dorfrunde) fences and
-  houses leave no room beside a car standing on pole (within `KEEP_OFF`), so the bots
-  wait behind it (R before the first gate puts them back on their grid spots); off a
-  3.5 m embankment without resets a bot never gets back; offsets are assumed constant
-  along the path (rough in junction turns); grip shares not retuned.
+- The Grubenholz-Schleife's hairpin near (−3291, −1511) is too tight for any car in its
+  lane: every bot runs wide onto the grass there, and the route test allows it ("at
+  hairpins"). The route file is the user's: see the backlog.
 - Shots (the server runs on real time while a shot renders slowly: shoot a few frames
   after the start; the marker waits for choose, so `Enter@194;` comes first in `TAPS`;
   the lobby opens with the focus on "Leave"):
@@ -355,7 +344,6 @@ nearest traffic lane (within 1 km) can't be driven to from the bank's,
   - Drawn by `src/livery.rs` (`LiveryPlugin` in `CorePlugin`, `Looks::police`): a
     flashing blue light bar (`lit`), brighter in the dark, a blue band with "POLICE"
     (Ubuntu Medium through ab_glyph).
-  - Not done: traffic pulling over, police tuned by playing.
 - **Heat**: `heist::LEVELS` (`Level`: cars 2/3/5/7/10, join 25/20/15/10/5 s, over the
   limit +20/35/50/70/90 %, one in 2 cutting off (heat 5: one in 3), roadblocks from heat
   3, the helicopter from heat 4), `heist::force(heat, escape)` makes the `Force`
@@ -372,7 +360,7 @@ nearest traffic lane (within 1 km) can't be driven to from the bank's,
     (`Pursuit::post`: `step` leaves them, zeroing what a knock gave them; a knock over
     `KNOCK_OUT` makes them crashed police); cleared once the robber came within 30 m and
     is 120 m off again (or 620 m off), the next `BLOCK_GAP` (15 s) after. A roadblock's
-    car busts like any. Not shot yet.
+    car busts like any.
   - **The police helicopter** (heat 4 on, from the join): `Live::police_heli`, a `Chase`
     over the robber, `ToClient::PoliceHeli` 15/s to the round (see "Helicopters"), gone
     once the escort has them.
@@ -434,4 +422,3 @@ camera (`editor::camera`, 3× as fast: `SpeedScale`) and ground hit
 - Shots: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC` in
   `EDITKEYS`); a road at a village: `EDITCAM="-2965,-1972,28,-153,-62"` runs up the
   screen through x 600–660 (`CLICK="600,520,30;600,380,40"` places a spot facing up it).
-  Never tried with a real mouse.

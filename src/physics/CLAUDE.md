@@ -72,7 +72,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   is a force ±rate × the travel difference on the corners' arm equations (`bar_force`,
   set every substep, so the substep loop runs over substeps outside and corners inside).
   Factory bars: roll 1.4–5 °/g at 0.5 g, load transfer front-biased on RWD, rear-biased
-  on FWD (`roll_stiffness` prints every car). Not done: hollow bars, a bar's mass.
+  on FWD (`roll_stiffness` prints every car).
 - **What fits** (`Chassis::fit`): the engine's length, width and height against the
   bay's (a transverse engine needs its length plus 36 cm for the gearbox across). That's
   all the chassis can stop. A family the factory never offered in the chassis "needs a
@@ -194,10 +194,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     capped by `most_acceleration` (`traffic_shifts_through_the_gears` prints every car).
     Only the server's `Motion` changes.
   - Police are traffic too (see "Heists", `traffic/police.rs`).
-  - Not done: right of way, overtaking; wrecks blocking a lane hold the queue behind
-    them until they despawn.
-- Not done: other suspension types; turbo kits limited by bay room; gearbox and clutch
-  damage; body damage.
+  - No right of way or overtaking; a wreck blocking a lane holds the queue behind it
+    until it despawns.
 
 ## Handling
 
@@ -258,9 +256,7 @@ one step by step (`SLIDE_CAR=chassis,engine SLIDE_TRACE=1`).
     camber and allows ± its reach (`SUSPENSIONS`). Set at alignment shops with toe and
     the brakes' force and balance (`CarBuild::toe`, `brake_force`, `brake_balance`; not
     sent to others; applied live by `Car::rebuilt`).
-- Not tuned by driving yet: heating rates, the windows, how much overheating costs, wear
-  rates, how strongly camber and pressure matter. Ideas: rim width affecting the
-  sidewall, brake heat into the rim and the tire's air.
+- The tires' heat, wear and camber/pressure numbers aren't tuned by driving yet.
 
 ## Engine model
 
@@ -408,5 +404,3 @@ cam switching).
   0.60 m, 300 kg (long block item `r80`, 210 kg). `the_pushrod_v10_pulls_low_and_broad`;
   the NA torque range in `every_factory_engine_idles_and_pulls` starts at 75 N·m/l for
   it. Layout `Layout::OddFireV10` (see "Audio").
-- Next ideas: knock sensor/control, boost control, launch/anti-lag; clutch and gearbox
-  damage; misfire sound for dead cylinders.
