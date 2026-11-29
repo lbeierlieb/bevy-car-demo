@@ -64,7 +64,30 @@ pub fn unpack(bytes: &[u8]) -> Option<String> {
 impl EngineMaps {
     /// The maps for `hardware`: baked with the game for the stock builds, or baked now.
     pub fn for_hardware(hardware: &EngineHardware) -> Self {
-        Self::stock(hardware).unwrap_or_else(|| Self::bake(hardware))
+        Self::stock(hardware).unwrap_or_else(|| Self::bake_once(hardware))
+    }
+
+    #[cfg(not(test))]
+    fn bake_once(hardware: &EngineHardware) -> Self {
+        Self::bake(hardware)
+    }
+
+    /// In the tests, each build is baked once for all of them: several tests (and cars
+    /// in one test) ask for the same changed engine, and a bake takes seconds on every
+    /// core. The bake is deterministic, so they get what they'd have baked.
+    #[cfg(test)]
+    fn bake_once(hardware: &EngineHardware) -> Self {
+        use std::collections::HashMap;
+        use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+        type Baked = Arc<OnceLock<EngineMaps>>;
+        static CACHE: LazyLock<Mutex<HashMap<u64, Baked>>> = LazyLock::new(Default::default);
+        let slot = (CACHE.lock().unwrap())
+            .entry(fingerprint(hardware))
+            .or_default()
+            .clone();
+        // Outside the lock: another test asking for the same build waits for this bake,
+        // others go on.
+        slot.get_or_init(|| Self::bake(hardware)).clone()
     }
 
     /// The maps baked with the game, if `hardware` is (on the cylinder side) a factory
