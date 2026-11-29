@@ -58,7 +58,8 @@ As built (`src/menu/`):
   arrows and dropped it, `claim` giving it to the first row: stuck there (2026-11-23).
 - `central.rs` (restructured at the user's wish, 2026-11-23): Main = In-game actions
   (reset, map, camera: pressed for the driver through `input::MenuPresses` as the
-  wheel's next frame), Settings (Driving aids, Controls, Sound
+  wheel's next frame; "Look in the trunk", view only, since 2026-11-29; the special
+  rescue), Settings (Driving aids, Controls, Sound
   (`audio::SoundSettings`: on/off, volume, `sound.cfg`), Display (UI size, the driver's
   and chase view's vertical field of view (`Display::driver_fov`/`chase_fov`, degrees,
   `camera::apply_fov` puts them on the lens unless a shop's scene has it; asked for by

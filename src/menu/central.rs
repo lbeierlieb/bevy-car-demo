@@ -58,6 +58,7 @@ enum Screen {
     Display,
     Graphics,
     Online,
+    Trunk,
     Curve(CurveKind),
 }
 
@@ -75,6 +76,7 @@ impl Screen {
             Screen::Display => "Display",
             Screen::Graphics => "Graphics",
             Screen::Online => "Online",
+            Screen::Trunk => "Trunk",
             Screen::Curve(CurveKind::Steer) => "Steering curve",
             Screen::Curve(CurveKind::Throttle) => "Gas curve",
             Screen::Curve(CurveKind::Brake) => "Brake curve",
@@ -204,6 +206,7 @@ struct Driving<'w, 's> {
     away: Res<'w, Away>,
     presses: ResMut<'w, MenuPresses>,
     shops: Option<Res<'w, crate::shops::Shops>>,
+    catalogue: Option<Res<'w, crate::catalogue::Current>>,
 }
 
 #[derive(SystemParam)]
@@ -269,7 +272,10 @@ fn show(
         .back(Some(back))
         .show(ctx, |ui| match screen {
             Screen::Main => go = main(ui, &mut menu, &mut online, &mut commands, &mut exit),
-            Screen::Actions => actions(ui, &mut menu, &mut driving, &wheel.config, &mut online),
+            Screen::Actions => {
+                go = actions(ui, &mut menu, &mut driving, &wheel.config, &mut online)
+            }
+            Screen::Trunk => trunk(ui, &driving),
             Screen::Settings => {
                 for screen in [
                     Screen::Aids,
@@ -417,7 +423,7 @@ fn actions(
     driving: &mut Driving,
     config: &WheelConfig,
     online: &mut Online,
-) {
+) -> Option<Screen> {
     let car = driving
         .cars
         .iter()
@@ -453,13 +459,26 @@ fn actions(
         driving.presses.press(Action::View);
         menu.close();
     }
+    // What's in the trunk, to look at anywhere (loading it is at the shops that keep parts).
+    let mut go = None;
+    if let (Some(car), Some(_)) = (car, &driving.catalogue) {
+        let count = car.setup.cargo.len();
+        let carried = match count {
+            0 => "empty".to_string(),
+            1 => "1 part".to_string(),
+            n => format!("{n} parts"),
+        };
+        if kit::submenu_with(ui, "Look in the trunk", &carried).clicked() {
+            go = Some(Screen::Trunk);
+        }
+    }
     // The special rescue: a car that can't drive on, to the nearest gas station or car
     // workshop (whether it goes is the server's call too).
     let Some(connection) = online.connection.as_deref_mut() else {
-        return;
+        return go;
     };
     let Some(car) = car else {
-        return;
+        return go;
     };
     kit::section(ui, "Special rescue");
     let stranded = can_reset && car.stranded();
@@ -491,6 +510,18 @@ fn actions(
          shafts broken): the rescue helicopter takes it to the nearest gas station or parts \
          shop.",
     );
+    go
+}
+
+/// What's in the trunk of the car driven (`trunk::look_inside`).
+fn trunk(ui: &mut egui::Ui, driving: &Driving) {
+    let car = (driving.cars.iter()).find(|car| car.index == driving.active.0);
+    match (car, &driving.catalogue) {
+        (Some(car), Some(catalogue)) => {
+            crate::trunk::look_inside(ui, &catalogue.0, &car.setup.cargo);
+        }
+        _ => kit::note(ui, "No car."),
+    }
 }
 
 fn toggle_fullscreen(windows: &mut Query<&mut Window>) {

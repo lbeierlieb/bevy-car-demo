@@ -7,7 +7,7 @@
 //! car, when it changed).
 
 use bevy::prelude::*;
-use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
+use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 use crate::car::{ActiveCar, Car};
 use crate::catalogue::{Catalogue, Current};
@@ -82,6 +82,27 @@ pub fn car_name(catalogue: &Catalogue, car: &Item) -> String {
 /// A part's mass with what's fitted to it, and its box, for a row's right side.
 fn detail(catalogue: &Catalogue, item: &Item) -> String {
     format!("{:.0} kg", crate::cargo::mass(catalogue, item))
+}
+
+/// What's in the trunk (`cargo`), to look at anywhere (the central menu's): each part and
+/// its mass, and where it's loaded and unloaded.
+pub fn look_inside(ui: &mut egui::Ui, catalogue: &Catalogue, cargo: &[Item]) {
+    let mass: f32 = (cargo.iter())
+        .map(|item| crate::cargo::mass(catalogue, item))
+        .sum();
+    kit::section(ui, &format!("In the trunk ({:.0} kg)", mass.abs()));
+    if cargo.is_empty() {
+        kit::note(ui, "Nothing.");
+    }
+    for item in cargo {
+        kit::info(ui, &name(catalogue, item), &detail(catalogue, item));
+    }
+    kit::note(
+        ui,
+        "Parts are loaded and unloaded at the garage park and at the shops that fit or buy \
+         them (car workshops, tuning, tire and engine shops, used parts shops, the \
+         marketplace): \"Trunk and parts\" in their windows.",
+    );
 }
 
 /// The screens, while one is open at a shop.

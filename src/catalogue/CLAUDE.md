@@ -218,7 +218,8 @@ and the marketplace; gas, alignment, paint, dyno and the car dealers have no "Tr
 parts", the server refuses `Unload`/`Load`/`ShipHome` there (`stash::keeping`) and
 shipping to them; parts held at such a shop from before go to the garage when the player
 joins (`Owned::send_home_from_shops_not_keeping`; a shop no longer in the list keeps
-them). Protocol 91. **Special rescue**: `ToServer::Rescue { to }` (a gas
+them). Protocol 91. The trunk can be looked into anywhere: the central menu's in-game
+actions, "Look in the trunk" (`trunk::look_inside`, view only). **Special rescue**: `ToServer::Rescue { to }` (a gas
 station or car workshop), `Shadow::special_rescue` only for `Car::stranded`; the central
 menu's in-game actions list the nearest of each; a carry takes at most `LONGEST_CARRY`
 (30 s). Shots: `CARAT=frame` buys the `CAR` then (so the first car goes into the garage);
