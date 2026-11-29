@@ -1,6 +1,6 @@
 //! A player's side of races and time trials: the question on a race's marker (time trial
 //! or race), the lobby's window (route, laps, traffic, contact, resets; who's
-//! in; the best times; the last results), the bar at the top while it runs (countdown,
+//! in; the AI drivers, their cars and difficulty; the best times; the last results), the bar at the top while it runs (countdown,
 //! lap, place, times, the next gate, wrong way), the gates on the road and the route on
 //! the map (M).
 
@@ -10,7 +10,7 @@ use bevy_egui::egui::{self, Align2, Color32, RichText};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::lobby::{EventState, elapsed, leave, you};
-use super::race::{self, COUNTDOWN, Course, LAPS, Results, clock};
+use super::race::{self, COUNTDOWN, Course, DIFFICULTIES, LAPS, Results, clock};
 use super::round::{Action, Game, Outcome, Phase, Round};
 use super::{EventKind, Events};
 use crate::audio::effects::{Call, Effects};
@@ -450,6 +450,7 @@ fn window(
     time: Res<Time<Real>>,
     active: Res<ActiveCar>,
     cars: Query<&Car>,
+    catalogue: Option<Res<crate::catalogue::Current>>,
 ) -> Result {
     let Some(mut connection) = connection else {
         return Ok(());
@@ -532,6 +533,11 @@ fn window(
                             } else {
                                 kit::info(ui, &name(id), "");
                             }
+                        }
+                        if let Some(catalogue) = &catalogue {
+                            ui.add_enabled_ui(host, |ui| {
+                                ai_drivers(ui, &mut wanted, &round, spots, catalogue);
+                            });
                         }
                     }
                     kit::section(ui, "The race");
@@ -836,6 +842,68 @@ pub fn marked(name: &str, ai: bool) -> String {
         format!("{name} (AI)")
     } else {
         name.to_string()
+    }
+}
+
+/// A race lobby's AI drivers (the host's to change): adding one (while the grid's `spots`
+/// and the server have room), the difficulty, each one's car and removing one. (Adding
+/// comes first, so the button stays where it is, and keeps the focus, as rows come.)
+fn ai_drivers(
+    ui: &mut egui::Ui,
+    settings: &mut race::Settings,
+    round: &Round,
+    spots: usize,
+    catalogue: &crate::catalogue::Catalogue,
+) {
+    kit::section(ui, "AI drivers");
+    let racers = round.players.len() + settings.ai.len();
+    // (The server's room counts this lobby's AI drivers as it last had them.)
+    let added = (settings.ai.len()).saturating_sub(round.game.race().map_or(0, |s| s.ai.len()));
+    let why_not = if racers >= spots {
+        Some(format!("The grid is full ({spots} spots)."))
+    } else if usize::from(round.ai_room) <= added {
+        Some("The server takes no more AI drivers.".to_string())
+    } else {
+        None
+    };
+    let add = ui
+        .add_enabled_ui(why_not.is_none(), |ui| kit::button(ui, "Add AI driver"))
+        .inner;
+    if let Some(why) = why_not {
+        kit::note(ui, &why);
+    }
+    if !settings.ai.is_empty() {
+        let mut level = settings.ai_skill;
+        kit::pick(ui, "Difficulty", &mut level, &[0, 1, 2], |i| {
+            DIFFICULTIES[usize::from(i)].to_string()
+        });
+        settings.ai_skill = level;
+    }
+    let trims: Vec<u16> = (0..catalogue.trims.len() as u16).collect();
+    let trim_name = |trim: u16| {
+        (catalogue.trims.get(usize::from(trim))).map_or_else(String::new, |t| t.name.clone())
+    };
+    let mut removed = None;
+    for (slot, driver) in settings.ai.iter_mut().enumerate() {
+        let name = super::ai::name(slot);
+        kit::pick(
+            ui,
+            &marked(&name, true),
+            &mut driver.trim,
+            &trims,
+            trim_name,
+        );
+        if kit::button_with(ui, "    Remove", &name).clicked() {
+            removed = Some(slot);
+        }
+    }
+    if let Some(slot) = removed {
+        settings.ai.remove(slot);
+    }
+    if add.clicked() {
+        settings.ai.push(race::AiDriver {
+            trim: super::ai::start_trim(catalogue),
+        });
     }
 }
 

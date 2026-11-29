@@ -1452,9 +1452,10 @@ fn send(
                 state,
                 looks: peer.looks.clone()?,
                 revision: peer.revision,
-                // In an event's round, everyone shows their name.
-                tag: (peer.name.clone())
-                    .filter(|_| server.name_tags || realm.is_some_and(|r| *r != Realm::NORMAL)),
+                // In an event's round, everyone shows their name (an AI driver's marked).
+                tag: (peer.name.as_ref())
+                    .filter(|_| server.name_tags || realm.is_some_and(|r| *r != Realm::NORMAL))
+                    .map(|name| crate::events::racing::marked(name, peer.bot.is_some())),
                 player: Some(peer.id),
                 realm: Realm::of(realm),
             })

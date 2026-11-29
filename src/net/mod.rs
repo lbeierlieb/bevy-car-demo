@@ -2736,6 +2736,10 @@ mod tests {
             ids.iter()
                 .all(|id| !connection(all[1]).players.contains_key(id))
         );
+        // Their cars show their names, marked.
+        let mut tags: Vec<String> = remote(all[1]).into_iter().filter_map(|c| c.3).collect();
+        tags.sort();
+        assert_eq!(tags, [format!("{first} (AI)"), format!("{second} (AI)")]);
         // On the grid behind her, held, in her round's world.
         let course = Course::new(&events[0].routes[0], 1);
         let anna_realm = {
