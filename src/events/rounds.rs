@@ -103,6 +103,57 @@ fn trim_car<'a>(
     }
 }
 
+/// The AI drivers' racing line of every route of the server's events, by event and
+/// route: built once the events are on the map (at the server's start, again when they're
+/// put there anew), with room for the catalogue's widest car, so a race's start doesn't
+/// wait for it.
+#[derive(Resource, Default)]
+pub struct Lines {
+    /// The `Server::events_version` they were built for.
+    version: Option<u32>,
+    paths: HashMap<(u16, u8), Arc<Path>>,
+}
+
+impl Lines {
+    /// The racing line of `event`'s `route` (their places in the server's lists).
+    pub fn get(&self, event: u16, route: u8) -> Option<&Arc<Path>> {
+        self.paths.get(&(event, route))
+    }
+}
+
+/// Builds the racing lines (`Lines`) of the server's events if they aren't yet.
+pub fn build_lines(
+    mut lines: ResMut<Lines>,
+    server: Res<Server>,
+    terrain: Res<Terrain>,
+    catalogue: Res<Current>,
+) {
+    let version = server.events_version();
+    if lines.version == Some(version) {
+        return;
+    }
+    let started = bevy::platform::time::Instant::now();
+    let half_width = ai::widest(&catalogue.0);
+    lines.paths = (server.events().iter().enumerate())
+        .flat_map(|(e, event)| {
+            let terrain = &terrain;
+            (event.routes.iter().enumerate()).map(move |(r, route)| {
+                let course = Course::new(route, 1);
+                let path = Path::new(&course, terrain, half_width);
+                ((e as u16, r as u8), Arc::new(path))
+            })
+        })
+        .collect();
+    lines.version = Some(version);
+    if !lines.paths.is_empty() {
+        info!(
+            "The AI's racing lines of {} routes built in {:.0} ms",
+            lines.paths.len(),
+            started.elapsed().as_secs_f64() * 1e3
+        );
+    }
+}
+
 /// The AI drivers racing in `list`'s rounds but the one at `except` (those set in a lobby
 /// count only once it starts: a lobby nobody starts keeps none from the others).
 fn ai_in_use(list: &[Live], except: Option<usize>) -> usize {
@@ -230,7 +281,7 @@ pub fn run_rounds(
     mut traffic: ResMut<Traffic>,
     (mut numbers, mut baked): (ResMut<CarNumbers>, ResMut<BakedMaps>),
     (time, fixed, terrain): (Res<Time<Real>>, Res<Time<Fixed>>, Res<Terrain>),
-    (network, catalogue): (Option<Res<Network>>, Res<Current>),
+    (network, catalogue, lines): (Option<Res<Network>>, Res<Current>, Res<Lines>),
     mut actions: MessageReader<EventAction>,
     mut contacts: ResMut<crate::net::server::Contacts>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
@@ -483,8 +534,12 @@ pub fn run_rounds(
                         // trims' stock cars.
                         let mut bots = Vec::new();
                         if ai > 0 {
-                            let half_width = ai::widest(&catalogue.0);
-                            let path = Arc::new(Path::new(&course, &terrain, half_width));
+                            let line = lines.get(live.round.event, settings.route).cloned();
+                            let path = line.unwrap_or_else(|| {
+                                // (Never so: `build_lines` runs first.)
+                                let half_width = ai::widest(&catalogue.0);
+                                Arc::new(Path::new(&course, &terrain, half_width))
+                            });
                             let round = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
                             for (slot, driver) in settings.ai.iter().enumerate() {
                                 let Some((spec, ..)) =

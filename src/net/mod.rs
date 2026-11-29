@@ -2688,6 +2688,9 @@ mod tests {
             });
         let mut all = [&mut server, &mut anna];
         run(&mut all, 20);
+        // The route's racing line was built as the events came on the map.
+        let lines = all[0].world().resource::<crate::events::rounds::Lines>();
+        assert!(lines.get(0, 0).is_some(), "the racing line built");
         act(all[1], Action::Enter(0));
         run(&mut all, 5);
         // Three AI drivers asked for: the grid has room for two besides Anna.

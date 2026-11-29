@@ -36,7 +36,7 @@ use crate::car::{CarSetup, ResetRule};
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
 use crate::events::ai::{Other, SEE, Sense};
-use crate::events::rounds::{EventAction, Rounds, run_rounds};
+use crate::events::rounds::{EventAction, Lines, Rounds, build_lines, run_rounds};
 use crate::looks::{Looks, Motion};
 use crate::online::join_spot;
 use crate::owned::Owned;
@@ -98,6 +98,7 @@ impl Plugin for ServerPlugin {
             .add_message::<EventAction>()
             .init_resource::<CarNumbers>()
             .init_resource::<Rounds>()
+            .init_resource::<Lines>()
             .init_resource::<Traffic>()
             .init_resource::<BakedMaps>()
             .init_resource::<Tick>()
@@ -112,6 +113,7 @@ impl Plugin for ServerPlugin {
                     keep,
                     market,
                     run_shadows,
+                    build_lines,
                     run_rounds,
                     haunt,
                     send,
@@ -156,8 +158,10 @@ pub struct Server {
     name_tags: bool,
     /// The shops on the map, told to every player who joins.
     shops: Vec<Shop>,
-    /// The events on the map, likewise.
+    /// The events on the map, likewise, and how many times they were put there anew
+    /// since (what the AI's racing lines were built for, see `events::rounds::Lines`).
     events: Vec<Event>,
+    events_version: u32,
     /// Where players start.
     spawn: Spawn,
     /// Who's let in and what's kept for them (none: everyone by their name, nothing
@@ -193,6 +197,7 @@ impl Server {
             name_tags: true,
             shops: Vec::new(),
             events: Vec::new(),
+            events_version: 0,
             spawn: Spawn::DEFAULT,
             trust_placements: super::shadow::trusts_placements(),
             accounts: None,
@@ -276,6 +281,7 @@ impl Server {
     /// Puts other events on the map (for players joining from now on).
     pub fn set_events(&mut self, events: Vec<Event>) {
         self.events = events;
+        self.events_version += 1;
     }
 
     /// The shops on the map.
@@ -286,6 +292,11 @@ impl Server {
     /// The events on the map.
     pub fn events(&self) -> &[Event] {
         &self.events
+    }
+
+    /// How many times the events were put on the map anew (`set_events`).
+    pub fn events_version(&self) -> u32 {
+        self.events_version
     }
 
     /// The garage park nearest `p` (map x, z): its place in the shops and its marker's
