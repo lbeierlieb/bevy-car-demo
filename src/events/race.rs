@@ -342,6 +342,17 @@ pub struct AiDriver {
     pub trim: u16,
 }
 
+/// Which cars the players race in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cars {
+    /// Everyone their own (as they are).
+    #[default]
+    Own,
+    /// Everyone lent a stock car of this trim (its place in the server's catalogue), full
+    /// and on fresh tires, for the race; their own back afterwards as it was.
+    Trim(u16),
+}
+
 /// The difficulties AI drivers can be set to, for people.
 pub const DIFFICULTIES: [&str; 3] = ["Easy", "Medium", "Hard"];
 
@@ -360,8 +371,8 @@ pub struct Settings {
     /// Whether R calls the rescue helicopter, which puts the car back at the last gate it
     /// passed (its flight is the penalty). Races only: a time trial is restarted instead.
     pub resets: bool,
-    // (The players' cars, own or one trim lent to everyone, come here: the plan's
-    // milestone 3, `docs/ai-drivers.md`.)
+    /// The players' cars (races only: a time trial is driven in one's own).
+    pub cars: Cars,
     /// The AI drivers on the grid after the players (races only), and how good they are
     /// (an index into `DIFFICULTIES`).
     pub ai: Vec<AiDriver>,
@@ -376,6 +387,7 @@ impl Default for Settings {
             traffic: false,
             collisions: true,
             resets: true,
+            cars: Cars::Own,
             ai: Vec::new(),
             ai_skill: 1,
         }
@@ -393,14 +405,29 @@ impl Settings {
         }
     }
 
-    /// At most `most` AI drivers, each in one of the catalogue's `trims` (`start` instead
-    /// of one that isn't).
+    /// At most `most` AI drivers, each in one of the catalogue's `trims`, and the
+    /// players' cars one of them too (`start` instead of one that isn't).
     pub fn clamp_ai(&mut self, most: usize, trims: usize, start: u16) {
         self.ai.truncate(most);
-        for driver in &mut self.ai {
-            if usize::from(driver.trim) >= trims {
-                driver.trim = start;
+        let known = |trim: &mut u16| {
+            if usize::from(*trim) >= trims {
+                *trim = start;
             }
+        };
+        for driver in &mut self.ai {
+            known(&mut driver.trim);
+        }
+        if let Cars::Trim(trim) = &mut self.cars {
+            known(trim);
+        }
+    }
+
+    /// The trim a new AI driver drives: the players' if they're lent one, else `start`
+    /// (the start car's).
+    pub fn new_ai_trim(&self, start: u16) -> u16 {
+        match self.cars {
+            Cars::Trim(trim) => trim,
+            Cars::Own => start,
         }
     }
 }
@@ -574,6 +601,7 @@ impl Wire for Settings {
         self.traffic.put(out);
         self.collisions.put(out);
         self.resets.put(out);
+        self.cars.put(out);
         self.ai.put(out);
         self.ai_skill.put(out);
     }
@@ -584,10 +612,30 @@ impl Wire for Settings {
             traffic: r.get()?,
             collisions: r.get()?,
             resets: r.get()?,
+            cars: r.get()?,
             ai: r.get()?,
             ai_skill: r.get()?,
         };
         (settings.ai.len() < MAX_RACERS).then_some(settings)
+    }
+}
+
+impl Wire for Cars {
+    fn put(&self, out: &mut Vec<u8>) {
+        match self {
+            Self::Own => 0u8.put(out),
+            Self::Trim(trim) => {
+                1u8.put(out);
+                trim.put(out);
+            }
+        }
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        match r.get::<u8>()? {
+            0 => Some(Self::Own),
+            1 => Some(Self::Trim(r.get()?)),
+            _ => None,
+        }
     }
 }
 
@@ -810,5 +858,20 @@ mod tests {
         };
         assert_eq!(standing.order(), [4, 1, 2, 0, 3]);
         assert_eq!(clock(83.46), "1:23.5");
+    }
+
+    /// A new AI driver drives the players' trim when they're lent one, else the start
+    /// car; trims the catalogue hasn't got are the start car's.
+    #[test]
+    fn ai_drivers_and_players_get_known_trims() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.new_ai_trim(3), 3);
+        settings.cars = Cars::Trim(5);
+        assert_eq!(settings.new_ai_trim(3), 5);
+        settings.ai = vec![AiDriver { trim: 9 }, AiDriver { trim: 1 }];
+        settings.cars = Cars::Trim(8);
+        settings.clamp_ai(16, 8, 3);
+        assert_eq!(settings.ai, [AiDriver { trim: 3 }, AiDriver { trim: 1 }]);
+        assert_eq!(settings.cars, Cars::Trim(3));
     }
 }

@@ -544,9 +544,16 @@ impl Shadow {
     }
 
     /// Lends the player a car of `spec` (a factory build) at `spot`, keeping theirs until
-    /// `give_back`. Without a car of theirs yet, or maps for it, it's only put there.
-    pub fn lend(&mut self, spec: CarSpec, terrain: &Terrain, spot: Spot) -> Option<CarSpec> {
-        let maps = spec.stock_maps();
+    /// `give_back`. Without a car of theirs yet, or maps for it (stock, or baked here), it's
+    /// only put there.
+    pub fn lend(
+        &mut self,
+        spec: CarSpec,
+        baked: &BakedMaps,
+        terrain: &Terrain,
+        spot: Spot,
+    ) -> Option<CarSpec> {
+        let maps = (spec.stock_maps()).or_else(|| baked.maps(fingerprint(&spec.parts.hardware())));
         let (Some(maps), Some(own), None) = (maps, self.car.take(), &self.own) else {
             self.put(terrain, spot);
             return None;

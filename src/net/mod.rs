@@ -2899,6 +2899,152 @@ mod tests {
         assert_eq!(rounds.iter().count(), 1, "only Cleo's lobby is left");
     }
 
+    /// A race on one trim for everyone: the players are lent a stock car of it at the
+    /// start (full, the server's the same; the AI driver keeps its own trim), and each has
+    /// their own car back as it was once it's over for them: Ben leaving mid-race, Anna
+    /// when the race ends.
+    #[test]
+    fn a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back() {
+        use crate::events::race::{AiDriver, Cars, Course, Settings};
+        use crate::events::round::{Action, Game, Outcome, Phase};
+        use crate::events::{Events, Placed, lobby::LobbyPlugin};
+        use crate::spec::CarSpec;
+        let mut square = race_event();
+        square.routes[0].grid.push(crate::events::race::GridSpot {
+            at: Vec2::new(-22.0, -198.5),
+            heading: 90.0,
+        });
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        (server.world_mut().resource_mut::<Server>()).set_events(vec![square.clone()]);
+        let racer = |name: &str, x: f32| {
+            let mut app = player(&listener, name, x);
+            app.add_plugins(LobbyPlugin)
+                .init_resource::<crate::car::Held>()
+                .init_resource::<ButtonInput<KeyCode>>()
+                .insert_resource(Events {
+                    list: vec![Placed {
+                        event: square.clone(),
+                        marker: Vec2::ZERO,
+                    }],
+                });
+            app
+        };
+        let mut anna = racer("Anna", 0.0);
+        let mut ben = racer("Ben", 3.0);
+        teleport(&mut anna, |car| car.refuel(0.5));
+        teleport(&mut ben, |car| car.refuel(0.3));
+        let mut all = [&mut server, &mut anna, &mut ben];
+        run(&mut all, 20);
+        act(all[1], Action::Enter(0));
+        run(&mut all, 5);
+        act(all[2], Action::Enter(0));
+        run(&mut all, 5);
+        // Their own cars as they are.
+        let own = |app: &mut App| {
+            let car = car(app);
+            (CarSpec::of(&car.setup), car.fuel.litres())
+        };
+        let (annas, bens) = (own(all[1]), own(all[2]));
+        let catalogue = crate::catalogue::builtin();
+        let (vireo, merrow) = (trim("vireo.1-6"), trim("merrow.r80"));
+        let lent = CarSpec::of(&CarSetup::of_trim(&catalogue, "merrow.r80").unwrap());
+        assert_ne!(annas.0, lent);
+        let settings = Settings {
+            laps: 1,
+            collisions: false,
+            cars: Cars::Trim(merrow),
+            ai: vec![AiDriver { trim: vireo }],
+            ..Settings::default()
+        };
+        act(all[1], Action::Game(Game::Race(settings.clone())));
+        run(&mut all, 5);
+        assert_eq!(race_settings(all[2]), settings, "Ben sees it");
+        assert!(!round(all[1]).unwrap().preparing);
+        act(all[1], Action::Start);
+        run(&mut all, 10);
+        assert!(round(all[1]).unwrap().running());
+        // Both lent the roadster, full; the AI driver in its Vireo.
+        for i in [1, 2] {
+            let car = car(all[i]);
+            assert_eq!(CarSpec::of(&car.setup), lent, "lent");
+            assert!(
+                (car.fuel.litres() - car.setup.tank.litres).abs() < 0.01,
+                "full"
+            );
+        }
+        let on_server = |server: &mut App| {
+            let world = server.world_mut();
+            let mut peers = world.query::<&server::Peer>();
+            (peers.iter(world))
+                .map(|peer| {
+                    let car = peer.shadow.latest().map(|car| car.fuel.litres());
+                    (peer.bot.is_some(), peer.shadow.spec().cloned(), car)
+                })
+                .collect::<Vec<_>>()
+        };
+        // A player's car on the server: what it's built of, and its fuel.
+        let servers = |server: &mut App, name: &str| {
+            let world = server.world_mut();
+            let mut peers = world.query::<&server::Peer>();
+            let peer = (peers.iter(world))
+                .find(|peer| peer.name.as_deref() == Some(name))
+                .unwrap();
+            let car = peer.shadow.latest().unwrap();
+            (peer.shadow.spec().unwrap().clone(), car.fuel.litres())
+        };
+        let vireos = CarSpec::of(&CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap());
+        let full = car(all[1]).setup.tank.litres;
+        for (bot, spec, litres) in on_server(all[0]) {
+            let want = if bot { &vireos } else { &lent };
+            assert_eq!(spec.as_ref(), Some(want), "bot {bot}");
+            if !bot {
+                assert!((litres.unwrap() - full).abs() < 0.01, "lent full");
+            }
+        }
+        // Off they go; Ben leaves mid-race: his own car back as it was.
+        run(
+            &mut all,
+            (crate::events::race::COUNTDOWN / FRAME) as usize + 10,
+        );
+        let course = Course::new(&square.routes[0], 1);
+        drive_along(&mut all, 2, &course, 20.0, 200.0);
+        act(all[2], Action::Leave);
+        run(&mut all, 10);
+        assert_eq!(round(all[2]), None);
+        assert!(round(all[1]).unwrap().running(), "Anna races on");
+        let back = own(all[2]);
+        assert_eq!(back.0, bens.0, "Ben's own car");
+        assert!((back.1 - bens.1).abs() < 0.01, "as it was");
+        let (spec, litres) = servers(all[0], "Ben");
+        assert_eq!(spec, bens.0, "the server's the same");
+        assert!((litres - bens.1).abs() < 0.01);
+        assert!(CarSpec::of(&car(all[1]).setup) == lent, "Anna still lent");
+        // Anna through the finish; the race over a minute later at the most (the AI
+        // driver may finish first): her own car back as it was.
+        drive_along(&mut all, 1, &course, 20.0, course.length() + 5.0);
+        let mut frames = 0;
+        loop {
+            run(&mut all, 60);
+            frames += 60;
+            if let Some(Phase::Lobby {
+                last: Some(Outcome::Race(_)),
+            }) = round(all[1]).map(|r| r.phase)
+            {
+                break;
+            }
+            assert!(frames < 70 * 60, "not over");
+        }
+        run(&mut all, 10);
+        let back = own(all[1]);
+        assert_eq!(back.0, annas.0, "Anna's own car");
+        assert!((back.1 - annas.1).abs() < 0.01, "as it was");
+        assert_eq!(on_server(all[0]).len(), 2, "the AI driver's gone");
+        let (spec, litres) = servers(all[0], "Anna");
+        assert_eq!(spec, annas.0, "the server's the same");
+        assert!((litres - annas.1).abs() < 0.01);
+    }
+
     /// A time trial: a round of one nobody else joins; started again, then a lap that
     /// goes on the best times.
     #[test]

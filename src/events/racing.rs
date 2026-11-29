@@ -512,7 +512,7 @@ fn window(
                             ),
                         );
                     } else if round.preparing {
-                        kit::note(ui, "Preparing the AI drivers' cars…");
+                        kit::note(ui, "Preparing the cars…");
                     } else if kit::button(ui, "Start the race").clicked() {
                         action = Some(Action::Start);
                     }
@@ -536,6 +536,7 @@ fn window(
                         }
                         if let Some(catalogue) = &catalogue {
                             ui.add_enabled_ui(host, |ui| {
+                                players_cars(ui, &mut wanted, catalogue);
                                 ai_drivers(ui, &mut wanted, &round, spots, catalogue);
                             });
                         }
@@ -845,6 +846,42 @@ pub fn marked(name: &str, ai: bool) -> String {
     }
 }
 
+/// The name of the catalogue's trim `trim` (by its place), for people.
+fn trim_name(catalogue: &crate::catalogue::Catalogue, trim: u16) -> String {
+    (catalogue.trims.get(usize::from(trim))).map_or_else(String::new, |t| t.name.clone())
+}
+
+/// Which cars a race lobby's players race in (the host's to change): their own, or one of
+/// the catalogue's trims lent to everyone. (One row: left and right pick, as the AI
+/// drivers' rows do.)
+fn players_cars(
+    ui: &mut egui::Ui,
+    settings: &mut race::Settings,
+    catalogue: &crate::catalogue::Catalogue,
+) {
+    kit::section(ui, "Cars");
+    let options: Vec<race::Cars> = std::iter::once(race::Cars::Own)
+        .chain((0..catalogue.trims.len() as u16).map(race::Cars::Trim))
+        .collect();
+    kit::pick(
+        ui,
+        "Players drive",
+        &mut settings.cars,
+        &options,
+        |cars| match cars {
+            race::Cars::Own => "Their own cars".to_string(),
+            race::Cars::Trim(trim) => trim_name(catalogue, trim),
+        },
+    );
+    if settings.cars != race::Cars::Own {
+        kit::note(
+            ui,
+            "Everyone is lent this car for the race: stock, full and on fresh tires. Your \
+             own comes back afterwards as it was.",
+        );
+    }
+}
+
 /// A race lobby's AI drivers (the host's to change): adding one (while the grid's `spots`
 /// and the server have room), the difficulty, each one's car and removing one. (Adding
 /// comes first, so the button stays where it is, and keeps the focus, as rows come.)
@@ -880,9 +917,7 @@ fn ai_drivers(
         settings.ai_skill = level;
     }
     let trims: Vec<u16> = (0..catalogue.trims.len() as u16).collect();
-    let trim_name = |trim: u16| {
-        (catalogue.trims.get(usize::from(trim))).map_or_else(String::new, |t| t.name.clone())
-    };
+    let trim_name = |trim: u16| trim_name(catalogue, trim);
     let mut removed = None;
     for (slot, driver) in settings.ai.iter_mut().enumerate() {
         let name = super::ai::name(slot);
@@ -902,7 +937,7 @@ fn ai_drivers(
     }
     if add.clicked() {
         settings.ai.push(race::AiDriver {
-            trim: super::ai::start_trim(catalogue),
+            trim: settings.new_ai_trim(super::ai::start_trim(catalogue)),
         });
     }
 }

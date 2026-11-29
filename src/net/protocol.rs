@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 88;
+pub const PROTOCOL: u32 = 89;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -1112,6 +1112,7 @@ mod tests {
         // A race's with AI drivers, under way and over.
         use crate::events::race;
         let racers = race::Settings {
+            cars: race::Cars::Trim(1),
             ai: vec![race::AiDriver { trim: 2 }, race::AiDriver { trim: 0 }],
             ai_skill: 2,
             ..race::Settings::default()
@@ -1142,8 +1143,17 @@ mod tests {
         };
         let message = ToClient::Round(Some(round.clone()));
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        let message = ToServer::Event(Action::Game(Game::Race(racers)));
+        let message = ToServer::Event(Action::Game(Game::Race(racers.clone())));
         assert_eq!(decode::<ToServer>(&encode(&message)), Some(message));
+        // The players lent a trim, and their own cars again.
+        for cars in [race::Cars::Trim(4), race::Cars::Own] {
+            let settings = race::Settings {
+                cars,
+                ..racers.clone()
+            };
+            let message = ToServer::Event(Action::Game(Game::Race(settings)));
+            assert_eq!(decode::<ToServer>(&encode(&message)), Some(message));
+        }
         // A heist's, under way and over.
         use crate::events::heist;
         round.game = Game::Heist(heist::Settings {
