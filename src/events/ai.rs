@@ -2126,6 +2126,158 @@ mod tests {
         }
     }
 
+    /// The user's own routes in the repo's events list (the embedded copy), resolved along
+    /// the roads as the server does.
+    fn user_routes(terrain: &Terrain) -> Vec<crate::events::race::Route> {
+        let mut events = crate::events::parse(crate::events::LIST).unwrap();
+        events.retain(|event| !event.routes.is_empty());
+        crate::events::resolve(&mut events, terrain).unwrap();
+        events.into_iter().flat_map(|event| event.routes).collect()
+    }
+
+    /// The user's route called `name`, driven so many laps (a sprint once).
+    fn user_course(terrain: &Terrain, name: &str, laps: u8) -> Course {
+        let routes = user_routes(terrain);
+        let route = (routes.iter().find(|route| route.name == name))
+            .unwrap_or_else(|| panic!("no route {name}"));
+        Course::new(route, laps)
+    }
+
+    /// `cars` (a name, the car, the skill) from `course`'s grid (in that order from pole)
+    /// to the finish, as the server races them (resets and collisions on): prints each
+    /// one's laps, its side's closest approach to the road's edge (negative: over it; at
+    /// hairpins tighter than its lock turns apart), the steps its middle was off the road's
+    /// surface, where it first touched a house, tree or fence, how often it got stuck and R
+    /// called the helicopter, and when the racers touched each other. Each finishes
+    /// without touching anything or its middle leaving the road but at such hairpins.
+    fn drive_route(
+        terrain: &Terrain,
+        course: &Course,
+        route: &str,
+        cars: &[(String, CarSetup, f32)],
+    ) {
+        let mut field: Vec<Racer> = (cars.iter().enumerate())
+            .map(|(slot, (_, setup, skill))| {
+                Racer::on_grid(terrain, course, setup.clone(), slot, *skill)
+            })
+            .collect();
+        let most = COUNTDOWN as f32 + 60.0 + course.length() * f32::from(course.laps) / 8.0;
+        let total = course.total();
+        let raced = race_field(terrain, course, &mut field, (true, true), most, |_, r| {
+            r.iter().all(|r| r.passed >= total)
+        });
+        for ((name, ..), racer) in cars.iter().zip(&field) {
+            let log = &racer.log;
+            let laps: Vec<String> = log.laps.iter().map(|t| format!("{t:.1}")).collect();
+            let half = racer.car.setup.hull.half.x;
+            let hairpin = if log.hairpin.0.is_finite() {
+                format!(
+                    " ({:.2} m at hairpins, at {})",
+                    -(log.hairpin.0 + half),
+                    log.hairpin.1
+                )
+            } else {
+                String::new()
+            };
+            println!(
+                "{route} ({:.0} m): {name}: {} s, its side {:.2} m inside the road's edge at the \
+                 closest (at {}){hairpin}, {} steps with its middle off the road (first {:?}; \
+                 {} at hairpins), {} steps touching (first {:?}), stuck {}, rescues {}",
+                course.length(),
+                laps.join(" / "),
+                -(log.widest.0 + half),
+                log.widest.1,
+                log.off_road,
+                log.off_road_at,
+                log.off_at_hairpins,
+                log.touched,
+                log.touched_at,
+                racer.brain.stuck,
+                racer.rescues,
+            );
+        }
+        if !raced.contacts.is_empty() {
+            // Each run of contacts (steps less than 0.5 s apart): when it began, how long.
+            let mut runs: Vec<(f32, f32)> = Vec::new();
+            for &(.., t) in &raced.contacts {
+                match runs.last_mut() {
+                    Some((from, to)) if t - (*from + *to) < 0.5 => *to = t - *from,
+                    _ => runs.push((t, 0.0)),
+                }
+            }
+            let runs: Vec<String> = (runs.iter())
+                .map(|(t, d)| format!("{t:.1} s ({d:.1} s)"))
+                .collect();
+            println!("{route}: the racers touched at {}", runs.join(", "));
+        }
+        for ((name, ..), racer) in cars.iter().zip(&field) {
+            assert_eq!(
+                racer.log.touched, 0,
+                "{route}: {name} touched: {:?}",
+                racer.log
+            );
+            assert_eq!(
+                racer.log.off_road, 0,
+                "{route}: {name} off the road: {:?}",
+                racer.log
+            );
+        }
+    }
+
+    /// Two bots in different cars (the hatch, the roadster) at hard on one of the user's
+    /// routes: a sprint to the finish, a loop two laps.
+    fn two_bots_on(name: &str) {
+        let terrain = with_obstacles();
+        let course = user_course(&terrain, name, 2);
+        let cars = [
+            ("Vireo B16".to_string(), factory("Vireo"), 0.96),
+            ("Merrow R80".to_string(), factory("Merrow"), 0.96),
+        ];
+        drive_route(&terrain, &course, name, &cars);
+    }
+
+    #[test]
+    fn ai_drivers_climb_the_wasserhaeusle_hillclimb() {
+        two_bots_on("Wasserhäusle Hillclimb");
+    }
+
+    #[test]
+    fn ai_drivers_lap_the_grubenholz_schleife() {
+        two_bots_on("Grubenholz-Schleife");
+    }
+
+    #[test]
+    fn ai_drivers_lap_the_geracher_dorfrunde() {
+        two_bots_on("Geracher Dorfrunde");
+    }
+
+    /// Every factory car at the difficulties' skills alone on each of the user's routes
+    /// (prints how each went).
+    #[test]
+    #[ignore]
+    fn every_car_drives_the_users_routes() {
+        let terrain = with_obstacles();
+        let mut failed = Vec::new();
+        for route in user_routes(&terrain) {
+            let course = Course::new(&route, 2);
+            for (index, chassis) in crate::catalogue::builtin().chassis.iter().enumerate() {
+                for (option, engine) in chassis.engines.iter().enumerate() {
+                    for skill in [0.78, 0.88, 1.0] {
+                        let name = format!("{} {engine} at skill {skill}", chassis.name);
+                        let car = (name.clone(), CarSetup::factory(index, option), skill);
+                        let drive = || drive_route(&terrain, &course, &route.name, &[car]);
+                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(drive)).is_err() {
+                            failed.push(format!("{}: {name}", route.name));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "failed: {failed:?}");
+    }
+
+    use crate::heli::rescue::Rescue;
+
     /// A racer in `field`: its car, brain and rescue (as the server's `Shadow` has them),
     /// the gates it passed and when it passed the last.
     struct Racer {
@@ -2137,7 +2289,127 @@ mod tests {
         passed_at: f32,
         /// Times R called the helicopter.
         rescues: u32,
+        /// How it went (laps, the road's edge, touches) until it finished, as `race_field`
+        /// saw it.
+        log: Log,
     }
+
+    /// How a racer of `race_field` went: each lap's time (s; the first from the green
+    /// light; a sprint's one is the whole way), the farthest its middle was past the road's
+    /// half width (m; negative: always inside by that much) and where, and the steps its
+    /// body touched a house, tree or fence in (not while carried), where and when it first
+    /// did.
+    #[derive(Debug)]
+    struct Log {
+        laps: Vec<f32>,
+        green: Option<f32>,
+        lap_start: f32,
+        on_line: bool,
+        widest: (f32, Vec2),
+        /// The same at hairpins tighter than its lock turns.
+        hairpin: (f32, Vec2),
+        /// Steps its middle was off the road's surface (not at such hairpins), where it
+        /// first was, and steps it was at hairpins.
+        off_road: u32,
+        off_road_at: Option<(Vec2, f32)>,
+        off_at_hairpins: u32,
+        touched: u32,
+        touched_at: Option<(Vec2, f32)>,
+    }
+
+    impl Default for Log {
+        fn default() -> Self {
+            Self {
+                laps: Vec::new(),
+                green: None,
+                lap_start: 0.0,
+                on_line: false,
+                widest: (f32::NEG_INFINITY, Vec2::ZERO),
+                hairpin: (f32::NEG_INFINITY, Vec2::ZERO),
+                off_road: 0,
+                off_road_at: None,
+                off_at_hairpins: 0,
+                touched: 0,
+                touched_at: None,
+            }
+        }
+    }
+
+    impl Log {
+        /// Takes in `car` after a step (`time` s in), unless `rescue` carries it.
+        fn watch(
+            &mut self,
+            terrain: &Terrain,
+            course: &Course,
+            racer: (&Car, &Brain, &Rescue),
+            time: f32,
+        ) {
+            let (car, brain, rescue) = racer;
+            if self.green.is_none() && car.hold <= 0.0 {
+                self.green = Some(time);
+                self.lap_start = time;
+            }
+            if rescue.has_car() {
+                return;
+            }
+            let p = car.body.position;
+            let mut contacts = Vec::new();
+            let hull = car.setup.hull.placed(p, car.body.rotation);
+            terrain.obstacles.contacts(&hull, &mut contacts);
+            if !contacts.is_empty() {
+                self.touched += 1;
+                self.touched_at.get_or_insert((p.xz(), time));
+            }
+            // Near a bend tighter than its lock turns, kept apart.
+            let setup = &car.setup;
+            let tightest = setup.max_steer.tan() / (setup.rear_z - setup.front_z);
+            let path = &brain.path;
+            let s = brain.along().unwrap_or(0.0);
+            let hairpin = (-HAIRPIN_NEAR..=HAIRPIN_NEAR).any(|j| {
+                let k = path.value(&path.curvature, s + j as f32 * SPACING);
+                k.abs() > HAIRPIN_SHARE * tightest
+            });
+            // Its middle off the road's surface (a junction's paving counts as road).
+            use crate::physics::surface::Surface;
+            let surface = terrain.surface(p.x, p.z);
+            if !matches!(
+                surface,
+                Surface::Asphalt | Surface::Cobbles | Surface::Gravel | Surface::Dirt
+            ) {
+                if hairpin {
+                    self.off_at_hairpins += 1;
+                } else {
+                    self.off_road += 1;
+                    self.off_road_at.get_or_insert((p.xz(), time));
+                }
+            }
+            // The road's edge: the course's own line and widths, once on it (the grid can
+            // be beside it).
+            let Some((along, _, off)) = course.nearest(p.xz(), 0.0, course.length()) else {
+                return;
+            };
+            self.on_line |= off < 3.0;
+            let half = course.point(along).2 / 2.0;
+            // (A sprint's line ends at its first checkpoint: from the grid on a road into it,
+            // a car is beyond it, not off it.)
+            if !self.on_line || !(course.looped || along > 0.5) {
+                return;
+            }
+            let widest = if hairpin {
+                &mut self.hairpin
+            } else {
+                &mut self.widest
+            };
+            if off - half > widest.0 {
+                *widest = (off - half, p.xz());
+            }
+        }
+    }
+
+    /// A bend tighter than this share of the tightest the lock turns, within this many
+    /// points of the path, is a hairpin (where going wide is no fault of the AI's).
+    const HAIRPIN_SHARE: f32 = 0.8;
+    const HAIRPIN_NEAR: i32 = 10;
 
     impl Racer {
         /// The car built as `setup` on its grid `slot` of `course`, held for the countdown,
@@ -2169,6 +2441,7 @@ mod tests {
                 passed: 0,
                 passed_at: 0.0,
                 rescues: 0,
+                log: Log::default(),
             }
         }
 
@@ -2277,6 +2550,15 @@ mod tests {
                 {
                     racer.passed += 1;
                     racer.passed_at = raced.time;
+                    if course.ends_lap(racer.passed) {
+                        let log = &mut racer.log;
+                        log.laps.push(raced.time - log.lap_start);
+                        log.lap_start = raced.time;
+                    }
+                }
+                if racer.passed < course.total() {
+                    let racing = (&racer.car, &racer.brain, &racer.rescue);
+                    racer.log.watch(terrain, course, racing, raced.time);
                 }
             }
             assert!(
