@@ -107,3 +107,9 @@ finds its lamps (`Model::lamps`).
 - **Built around the factory wheels** (the chassis' `wheelbase`, `track`, tire radius
   and width, copied into the script): wider wheels fitted later don't move the arches.
 - Under 12000 triangles (`bodies_are_closed_and_within_their_size`).
+- **Details** are decals in tones, each on the piece it goes with: the plate recesses in
+  `Inside` (darker paint), lamp housings `Dark` under the lenses (lifts 3 mm under 5 mm),
+  the C pillar's rake `Paint` over glass. Lamp-tone faces in the front half count for the
+  night lights' centres (the fog lamps too). Mounted solids (mirror pod, wing, skirts,
+  diffuser) are `Mesh.solid` lofts: rings counter-clockwise seen from where the loft
+  goes (`vireo.section` for rings across the car).

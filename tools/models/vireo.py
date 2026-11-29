@@ -118,9 +118,9 @@ def flare(s):
     """The arches' lips stand out a little."""
     out = 0.0
     for axle in (0, 1):
-        d = abs(s - AXLES[axle]) / 0.5
+        d = abs(s - AXLES[axle]) / 0.55
         if d < 1:
-            out = max(out, 0.012 * (1 + math.cos(math.pi * d)) / 2)
+            out = max(out, 0.016 * (1 + math.cos(math.pi * d)) / 2)
     return out
 
 
@@ -144,13 +144,13 @@ def fade(s):
 def deck_top(w):
     """The bonnet's (and tailgate's) top points from its edge in: (across, drop under the
     middle)."""
-    return [(f * w, 0.03 * f * f) for f in (0.86, 0.80, 0.64, 0.45, 0.24, 0.0)]
+    return [(f * w, 0.03 * f * f) for f in (0.86, 0.80, 0.66, 0.51, 0.35, 0.18, 0.0)]
 
 
 def roof_top(s, rear=False):
     rw = ROOF_HALF - 0.025 * clamp((s - 3.0) / 0.6)
     edge = 0.06 if rear else 0.03
-    return [(rw, 0.07), (rw - edge, 0.04)] + [(f * rw, 0.03 * f * f) for f in (0.78, 0.52, 0.26, 0.0)]
+    return [(rw, 0.07), (rw - edge, 0.04)] + [(f * rw, 0.03 * f * f) for f in (0.8, 0.6, 0.4, 0.2, 0.0)]
 
 
 def top_points(s, w):
@@ -169,7 +169,7 @@ def top_points(s, w):
 
 # Ring points (their places in a ring) and the bands between them (band k: points k, k+1).
 WELL_TOP, ROCKER, CREASE_POINT, BELT_POINT, PILLAR = 4, 6, 7, 10, 11
-RING = 17
+RING = 18
 
 
 def ring(s):
@@ -183,7 +183,7 @@ def ring(s):
         axle, dx, r = arch
         over = RADIUS[axle] + math.sqrt(max(r * r - dx * dx, 0.0))
         wall = TRACK[axle] / 2 - TIRE_WIDTH[axle] / 2 - WELL_CLEARANCE[axle]
-        wi, z2, z3, a3 = wall, over, over, w + f
+        wi, z2, z3, a3 = wall, over, over, w + f - 0.008  # the lip rolled in
     else:
         wi, z2, z3, a3 = 0.8 * w, lo, lo + 0.03 * fade(s), w - 0.03 + f
     sides = []
@@ -194,8 +194,8 @@ def ring(s):
     z3, z4, z5, z6, z7, z8 = sides
     points = [
         (0.0, lo), (0.35 * wi, lo), (0.7 * wi, lo), (wi, lo), (wi, z2),
-        (a3, z3), (w - 0.012 + 0.7 * f, z4), (w + 0.3 * f, z5), (w - 0.008, z6),
-        (w - 0.03, z7), (0.94 * w, z8),
+        (a3, z3), (w + f if arch else w - 0.025 + 0.7 * f, z4), (w + 0.3 * f, z5), (w - 0.022, z6),
+        (w - 0.035, z7), (0.94 * w, z8),
     ]
     k = fade(s)
     for a, drop in top_points(s, w):
@@ -206,9 +206,9 @@ def ring(s):
 def stations():
     xs = [0, 0.004, 0.01, 0.03, 0.045, BUMPER_TOPS[0], 0.085, 0.115, BONNET[0]]
     xs += [0.19, 0.26, 0.35, 0.43, DOOR[0], BONNET[1], 1.30]
-    xs += [lerp(*SCREEN, i / 6) for i in range(7)]
+    xs += [lerp(*SCREEN, i / 8) for i in range(9)]
     xs += [2.3, DOOR[1], 2.6, 2.85, 3.1, 3.3, 3.48]
-    xs += [lerp(*REAR_GLASS, i / 5) for i in range(6)]
+    xs += [lerp(*REAR_GLASS, i / 8) for i in range(9)]
     xs += [3.91, 3.94, 3.97, BUMPER_TOPS[1], 4.02, 4.045, 4.058, 4.066, LENGTH]
     # Round the arches, but not crowding the stations above; their edges in pairs, one
     # just outside, one just in.
@@ -344,47 +344,66 @@ def decals(pieces):
     paint("Door.R", outline(DOOR[1] - 0.045, DOOR[1], belt, top, 2), SIDE, "Dark", 0.005, 0.1)
     paint("Shell", outline(DOOR[1], DOOR[1] + 0.05, belt, top, 2), SIDE, "Dark", 0.005, 0.1)
 
-    # Head lamps: slim and wide under the bonnet's edge, their outer ends rising a little
-    # round the corners, a dark bar between them.
-    lamp = [(-0.235, 0.546), (-0.60, 0.548), (-0.648, 0.566), (-0.655, 0.60), (-0.62, 0.612), (-0.24, 0.612)]
-    paint("Shell", lamp, FRONT, "Lamp", cell=0.04)
-    paint("Shell", [(0.0, 0.556), (-0.215, 0.556), (-0.215, 0.602), (0.0, 0.602)], FRONT, "Dark", cell=0.05)
-    # A slot under the bumper's crease and the intake low in it, wider at its foot.
-    paint("FrontBumper", [(0.0, 0.30), (-0.42, 0.30), (-0.37, 0.375), (0.0, 0.375)], FRONT, "Dark", cell=0.05)
-    paint("FrontBumper", [(-0.47, 0.33), (-0.58, 0.33), (-0.58, 0.36), (-0.47, 0.36)], FRONT, "Lamp", cell=0.05)
-    # The tail: a black band across the tailgate from corner to corner, the lamps at its
-    # ends (on into the tailgate, a white reversing bar along their foot) and in its
-    # middle the glass panel low in the tailgate (the car's mark). Grooves along the
-    # bumpers.
+    # The nose: slim, wide head lamps in dark housings under the bonnet's edge, their
+    # outer ends rising round the corners, split into a main lamp and a narrow outer one;
+    # between them a dark slot with a bar across and a small badge in its middle.
+    housing = [(-0.225, 0.541), (-0.605, 0.543), (-0.655, 0.562), (-0.662, 0.604), (-0.625, 0.617), (-0.23, 0.617)]
+    paint("Shell", housing, FRONT, "Dark", 0.003, 0.04)
+    paint("Shell", [(-0.24, 0.548), (-0.555, 0.549), (-0.555, 0.611), (-0.245, 0.611)], FRONT, "Lamp", 0.005, 0.04)
+    paint("Shell", [(-0.568, 0.551), (-0.60, 0.551), (-0.645, 0.567), (-0.65, 0.601), (-0.62, 0.61), (-0.568, 0.61)], FRONT, "Lamp", 0.005, 0.04)
+    paint("Shell", [(0.0, 0.554), (-0.212, 0.554), (-0.212, 0.604), (0.0, 0.604)], FRONT, "Dark", 0.003, 0.05)
+    paint("Shell", [(0.0, 0.576), (-0.205, 0.576), (-0.205, 0.583), (0.0, 0.583)], FRONT, "Paint", 0.005, 0.1)
+    badge = [(0.0, 0.562), (-0.02, 0.568), (-0.03, 0.5795), (-0.02, 0.591), (0.0, 0.597)]
+    paint("Shell", badge, FRONT, "Metal", 0.007, 0.05)
+    # The bumper: a groove along it, the number plate's recess, a wide intake low under
+    # it and dark vents in the corners with round-cornered fog lamps.
+    paint("FrontBumper", strip([(0.0, 0.458), (-0.62, 0.458)], 0.01), FRONT, "Dark", 0.002, 0.1)
+    paint("FrontBumper", [(0.0, 0.352), (-0.255, 0.352), (-0.26, 0.357), (-0.26, 0.437), (-0.255, 0.442), (0.0, 0.442)], FRONT, "Inside", 0.002, 0.08)
+    paint("FrontBumper", [(0.0, 0.297), (-0.47, 0.297), (-0.43, 0.343), (0.0, 0.343)], FRONT, "Dark", 0.003, 0.06)
+    paint("FrontBumper", [(-0.35, 0.36), (-0.57, 0.36), (-0.6, 0.437), (-0.35, 0.437)], FRONT, "Dark", 0.003, 0.05)
+    paint("FrontBumper", [(-0.41, 0.378), (-0.52, 0.378), (-0.53, 0.388), (-0.53, 0.41), (-0.52, 0.42), (-0.41, 0.42)], FRONT, "Lamp", 0.005, 0.05)
+
+    # The tail: the lamps wholly on the shell's corners (dark housings, two dark ribs
+    # across, a white reversing bar along their foot); a black band across the tailgate
+    # between them (on the hatch) with the glass panel low in it (the car's mark). The
+    # bumper: a groove and the number plate's recess.
     hatch_edge = ring(3.93)[12][1]
+    l0, l1 = hatch_edge + 0.008, 0.752
+    paint("Shell", [(l0, 0.648), (l1, 0.636), (l1 + 0.004, 0.878), (l0, 0.878)], REAR, "Dark", 0.003, 0.04)
+    paint("Shell", [(l0 + 0.008, 0.682), (l1 - 0.012, 0.672), (l1 - 0.008, 0.868), (l0 + 0.008, 0.868)], REAR, "TailLamp", 0.005, 0.04)
+    paint("Shell", [(l0 + 0.008, 0.655), (l1 - 0.012, 0.645), (l1 - 0.012, 0.667), (l0 + 0.008, 0.677)], REAR, "Lamp", 0.005, 0.04)
+    for z in (0.738, 0.805):
+        paint("Shell", strip([(l0 + 0.008, z), (l1 - 0.01, z - 0.004)], 0.006), REAR, "Dark", 0.007, 0.05)
+    paint("Hatch", [(0.0, 0.655), (hatch_edge - 0.008, 0.652), (hatch_edge - 0.008, 0.878), (0.0, 0.878)], REAR, "Dark", 0.003, 0.05)
+    paint("Hatch", [(0.0, 0.69), (0.455, 0.69), (0.46, 0.695), (0.46, 0.84), (0.455, 0.845), (0.0, 0.845)], REAR, "Glass", 0.005, 0.05)
+    paint("RearBumper", strip([(0.0, 0.535), (0.72, 0.535)], 0.01), REAR, "Dark", 0.002, 0.1)
+    paint("RearBumper", [(0.0, 0.392), (0.255, 0.392), (0.26, 0.397), (0.26, 0.497), (0.255, 0.502), (0.0, 0.502)], REAR, "Inside", 0.002, 0.08)
 
-    def split(polygon, tone, lift):
-        paint("Hatch", car_clip(polygon, hatch_edge - 0.01, False), REAR, tone, lift, 0.05)
-        paint("Shell", car_clip(polygon, hatch_edge + 0.01, True), REAR, tone, lift, 0.05)
-
-    split([(0.0, 0.655), (0.75, 0.64), (0.755, 0.875), (0.0, 0.875)], "Dark", 0.003)
-    split([(0.49, 0.695), (0.735, 0.68), (0.74, 0.862), (0.49, 0.862)], "TailLamp", 0.005)
-    split([(0.49, 0.668), (0.735, 0.653), (0.735, 0.675), (0.49, 0.69)], "Lamp", 0.005)
-    paint("Hatch", [(0.0, 0.70), (0.45, 0.70), (0.45, 0.835), (0.0, 0.835)], REAR, "Glass", 0.005, 0.05)
-    paint("RearBumper", strip([(0.0, 0.48), (0.7, 0.48)], 0.012), REAR, "Dark", 0.002, 0.1)
-    paint("FrontBumper", strip([(0.0, 0.44), (-0.6, 0.44)], 0.012), FRONT, "Dark", 0.002, 0.1)
+    # Door handles: dark pulls under the belt near the door's rear edge.
+    handle = [(side_y(2.385), 0.828), (side_y(2.265), 0.828), (side_y(2.26), 0.838), (side_y(2.265), 0.848), (side_y(2.385), 0.848)]
+    paint("Door.R", handle, SIDE, "Dark", 0.003, 0.1)
+    # The cowl's dark grille and the wipers parked at the windscreen's foot.
+    cowl = [(0.0, side_y(1.272)), (0.6, side_y(1.272)), (0.6, side_y(1.316)), (0.0, side_y(1.318))]
+    paint("Shell", cowl, TOP, "Dark", 0.003, 0.1)
+    for a0, a1, x0, x1 in ((0.06, 0.6, 1.375, 1.40),):
+        paint("Shell", strip([(a0, side_y(x0)), (a1, side_y(x1))], 0.012), TOP, "Dark", 0.008, 0.1)
 
     # Shut lines: the doors' edges, the bumpers' tops along the sides, the bonnet's and the
     # hatch's edges.
     line = 0.007
     for x in DOOR:
         z0 = ring(x)[ROCKER][2] + 0.005
-        paint("Door.R", strip([(side_y(x), z0), (side_y(x), side_top(x))], line), SIDE, "Dark", 0.002, 0.2)
+        paint("Door.R", strip([(side_y(x), z0), (side_y(x), side_top(x))], line), SIDE, "Dark", 0.002, 0.03)
     front = [(side_y(x), CREASE(x)) for x in (0.12, 0.25, 0.4, ARCH_STARTS[0] + 0.01)]
-    paint("FrontBumper", strip(front, line), SIDE, "Dark", 0.002, 0.2)
+    paint("FrontBumper", strip(front, line), SIDE, "Dark", 0.002, 0.03)
     back = [(side_y(x), CREASE(x)) for x in (ARCH_ENDS[1] - 0.01, 3.85, 3.93)]
-    paint("RearBumper", strip(back, line), SIDE, "Dark", 0.002, 0.2)
+    paint("RearBumper", strip(back, line), SIDE, "Dark", 0.002, 0.03)
     xs = [lerp(BONNET[0] + 0.01, BONNET[1], i / 12) for i in range(13)]
     edge = [(ring(x)[PILLAR][1], side_y(ring(x)[PILLAR][0])) for x in xs]
-    paint("Bonnet", strip(edge + [(0.0, edge[-1][1])], line), TOP, "Dark", 0.002, 0.2)
+    paint("Bonnet", strip(edge + [(0.0, edge[-1][1])], line), TOP, "Dark", 0.002, 0.05)
     xs = [lerp(REAR_GLASS[1], BUMPER_TOPS[1], i / 8) for i in range(9)]
     side = [(p[1], p[2]) for p in (ring(x)[12] for x in xs)]
-    paint("Hatch", strip(side + [(0.0, side[-1][1])], line), REAR, "Dark", 0.002, 0.05)
+    paint("Hatch", strip(side + [(0.0, side[-1][1])], line), REAR, "Dark", 0.002, 0.03)
 
 
 def car_clip(polygon, value, keep_above):
@@ -392,60 +411,90 @@ def car_clip(polygon, value, keep_above):
     return car._clip(polygon, 0, value, keep_above)
 
 
+def section(x, a, z, profile):
+    """A ring of Blender points across the car at `a`: `profile` as (along, up) offsets
+    from (x, z), counter-clockwise seen from the right (+X: forward is right)."""
+    return [P(x + dx, a, z + dz) for dx, dz in profile]
+
+
 def mirror(pieces):
-    """The door mirror on the sail at the door glass's front corner, on a short stalk."""
+    """The door mirror: a rounded pod on a short dark stalk from the sail at the door
+    glass's front corner, its glass facing back."""
     mesh = pieces.mesh("Mirror.R")
-    x, z = 1.45, side_top(1.45)
-    base = 0.94 * half_width(x)
+    x, z = 1.475, side_top(1.43) + 0.058
+    base = ring(1.43)[BELT_POINT][1]
 
-    def rect(a, x0, x1, z0, z1):
-        # Counter-clockwise seen from outside (+X): right is forward (+Y).
-        return [P(x1, a, z0), P(x0, a, z0), P(x0, a, z1), P(x1, a, z1)]
+    def pod(s):
+        # Seen from the side: a rounded front, a flat back (the glass).
+        hl, hh = 0.056 * (1 - 0.2 * s), 0.036 * (1 - 0.15 * s)
+        return [(0.9 * hl, -hh), (-0.45 * hl, -hh), (-hl, -0.45 * hh), (-hl, 0.45 * hh), (-0.45 * hl, hh), (0.9 * hl, hh)]
 
-    mesh.solid([rect(base - 0.02, x - 0.01, x + 0.06, z - 0.005, z + 0.03), rect(base + 0.05, x + 0.02, x + 0.06, z + 0.01, z + 0.035)], "Dark")
-    mesh.solid([rect(base + 0.04, x + 0.0, x + 0.09, z + 0.008, z + 0.075), rect(base + 0.14, x + 0.025, x + 0.095, z + 0.015, z + 0.07)], "Paint")
-    a0, a1 = base + 0.05, base + 0.135
-    glass = [P(x + 0.096, a0, z + 0.016), P(x + 0.101, a1, z + 0.02), P(x + 0.101, a1, z + 0.066), P(x + 0.096, a0, z + 0.07)]
+    stalk = [(0.02, -0.012), (-0.03, -0.012), (-0.03, 0.006), (0.02, 0.006)]
+    mesh.solid([section(x, base - 0.01, z - 0.03, stalk), section(x + 0.005, base + 0.045, z - 0.012, stalk)], "Dark")
+    rings = [section(x, base + 0.03 + 0.12 * s, z, pod(s)) for s in (0.0, 0.5, 1.0)]
+    tip = [(dx * 0.7, dz * 0.6) for dx, dz in pod(1.0)]
+    rings.append(section(x + 0.004, base + 0.165, z, tip))
+    mesh.solid(rings, "Paint")
+    a0, a1 = base + 0.04, base + 0.14
+    back = x + 0.9 * 0.056 * 0.85 + 0.003
+    glass = [P(back, a0, z - 0.029), P(back, a1, z - 0.026), P(back, a1, z + 0.026), P(back, a0, z + 0.029)]
     pieces.face("Mirror.R", glass, (0, -1, 0), "Glass")
 
 
 def add_ons(pieces):
-    # Front lip: a plate under the bumper, standing out a little round the nose.
-    plan = [(0.05 + shift(0.05, f), f * (half_width(0.05) + 0.01)) for f in (0.0, 0.25, 0.5, 0.7, 0.85, 0.95, 1.0)]
-    plan += [(s + shift(s, 1.0), half_width(s) + 0.01) for s in (0.15, 0.25, 0.35, 0.45)]
-    plan += [(0.45, half_width(0.45) - 0.06), (0.22, half_width(0.22) - 0.12), (0.18, 0.0)]
-    pieces.mesh("FrontLip").slab([P(x, a, 0)[:2] for x, a in plan], 0.195, 0.215, "Paint", "Dark")
-    # Side skirts along the sills.
-    a0, a1 = ARCH_ENDS[0] + 0.02, ARCH_STARTS[1] - 0.02
-    xm = (a0 + a1) / 2
-    pieces.mesh("SideSkirt.R").box(P(xm, HALF + 0.008, FLOOR + 0.07), (0.05, a1 - a0, 0.14), "Paint")
-    # Roof spoiler: a wedge along the roof's rear edge, following its crown.
+    # Front lip: a splitter under the bumper standing out round the nose to the arches,
+    # its edge turned down a little, dark underneath.
+    plan = [(0.0 + shift(0.0, f) - 0.035, f * (half_width(0.0) + 0.005)) for f in (0.0, 0.25, 0.5, 0.7, 0.85, 0.95, 1.0)]
+    plan += [(s + shift(s, 1.0), half_width(s) + 0.012) for s in (0.15, 0.25, 0.35, ARCH_STARTS[0] - 0.01)]
+    plan += [(ARCH_STARTS[0] - 0.01, half_width(0.5) - 0.06), (0.25, half_width(0.25) - 0.1), (0.14, 0.0)]
+    mesh = pieces.mesh("FrontLip")
+    mesh.slab([P(x, a, 0)[:2] for x, a in plan], 0.232, 0.244, "Paint", "Dark")
+    front = plan[:7]
+    for p, q in zip(front, front[1:]):
+        lip = [P(p[0], p[1], 0.232), P(q[0], q[1], 0.232), P(q[0], q[1], 0.212), P(p[0], p[1], 0.212)]
+        pieces.face("FrontLip", lip, (0, 1, 0), "Paint", "Dark")
+    # Side skirts: a wedge along each sill between the arches, standing out and down.
+    profile = [(-0.03, 0.135), (0.012, 0.13), (0.035, 0.16), (0.022, 0.255), (-0.01, 0.29)]
+    xs = [ARCH_ENDS[0] + 0.01 + (ARCH_STARTS[1] - ARCH_ENDS[0] - 0.02) * i / 6 for i in range(7)]
+    rings = [[P(x, half_width(x) + da, z) for da, z in profile] for x in xs]
+    pieces.mesh("SideSkirt.R").solid(rings, "Paint")
+    # Roof spoiler: a wedge along the roof's rear edge, following its crown, overhanging
+    # the rear glass, its ends turned down.
     mesh = pieces.whole("RearSpoiler")
     rw = roof_top(REAR_GLASS[0])[1][0]
     rings = []
-    for f in [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1]:
+    for f in [-1, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1]:
         a = f * rw
-        drop = 0.03 * f * f
-        zf = UP(REAR_GLASS[0] - 0.22) - drop
-        zb = UP(REAR_GLASS[0]) - drop
-        back = REAR_GLASS[0] + 0.05
-        rings.append([P(back, a, zb - 0.01), P(REAR_GLASS[0] - 0.22, a, zf - 0.005), P(back, a, zb + 0.045)])
+        drop = 0.03 * f * f + (0.02 if abs(f) == 1 else 0.0)
+        front, back = REAR_GLASS[0] - 0.24, REAR_GLASS[0] + 0.07
+        zf, zb = UP(front) - drop, UP(REAR_GLASS[0]) - drop
+        wedge = [(back - front, -0.015), (0.0, -0.004), (0.02, 0.012), (back - front, 0.03)]
+        rings.append([P(front + dx, a, zf + (zb - zf) * dx / (back - front) + dz) for dx, dz in wedge])
     mesh.solid(rings, "Paint")
-    # The wing on stands over the tailgate.
+    # The wing: an aerofoil on two stands from the tailgate's top, with end plates.
     mesh = pieces.whole("RearWing")
-    wx = REAR_GLASS[1] + 0.02
-    zt = UP(wx)
-    ww = 0.86 * half_width(wx)
+    x0, zt = REAR_GLASS[1] + 0.005, UP(REAR_GLASS[1] + 0.005)
+    span = 0.86 * half_width(x0)
+    chord, lift = 0.24, 0.16
+    foil = [(chord, 0.022), (chord * 0.5, -0.004), (0.0, 0.0), (0.03, 0.02), (chord * 0.5, 0.028)]
+    rings = [section(x0 - 0.02, a, zt + lift, foil) for a in (-span, -span / 2, 0, span / 2, span)]
+    mesh.solid(rings, "Paint")
     for side in (-1, 1):
-        mesh.box(P(wx, side * 0.6 * ww, zt + 0.08), (0.02, 0.1, 0.2), "Dark")
-        mesh.box(P(wx + 0.04, side * ww, zt + 0.2), (0.012, 0.3, 0.12), "Paint")
-    mesh.box(P(wx + 0.04, 0, zt + 0.19), (2 * ww, 0.26, 0.025), "Paint")
-    # Diffuser: a plate under the rear bumper with fins.
+        a = side * 0.55 * span
+        stand = [(0.05, 0.0), (-0.01, 0.0), (0.06, lift + 0.01), (0.11, lift + 0.01)]
+        mesh.solid([section(x0, a - 0.006, zt - 0.01, stand), section(x0, a + 0.006, zt - 0.01, stand)], "Dark")
+        plate = [(chord + 0.03, -0.03), (-0.02, -0.01), (-0.01, 0.06), (chord + 0.04, 0.09)]
+        mesh.solid([section(x0 - 0.02, side * span - 0.004, zt + lift, plate), section(x0 - 0.02, side * span + 0.004, zt + lift, plate)], "Paint")
+    # Diffuser: a panel under the rear bumper rising to the tail, with dark strakes.
     mesh = pieces.whole("Diffuser")
-    dx = LENGTH - 0.15
-    mesh.box(P(dx, 0, 0.235), (1.6 * half_width(dx) - 0.1, 0.26, 0.02), "Paint")
-    for a in (-0.35, -0.12, 0.12, 0.35):
-        mesh.box(P(dx + 0.02, a, 0.205), (0.012, 0.2, 0.05), "Dark")
+    x0, x1 = ARCH_ENDS[1] + 0.03, LENGTH - 0.01
+    half = half_width(x1) - 0.1
+    z0, z1 = LOW(x0) - 0.012, LOW(x1 - 0.03) - 0.006
+    panel = [(x1 - x0, z1 - z0 - 0.008), (0.0, -0.008), (0.0, 0.0), (x1 - x0, z1 - z0)]
+    mesh.solid([section(x0, a, z0, panel) for a in (-half, half)], "Paint")
+    for a in (-0.42, -0.21, 0.0, 0.21, 0.42):
+        strake = [(x1 - x0 - 0.01, z1 - z0 - 0.07), (0.04, -0.006), (x1 - x0 - 0.01, z1 - z0 - 0.006)]
+        mesh.solid([section(x0, a - 0.004, z0, strake), section(x0, a + 0.004, z0, strake)], "Dark")
 
 
 def build():
