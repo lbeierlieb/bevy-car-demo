@@ -1176,6 +1176,102 @@ impl Terrain {
         Some((point, along, road.width))
     }
 
+    /// The way along the roads (not streams) from `p`, about `length` metres: from the
+    /// road near `p` (within `ROAD_FROM_NEAR` of the nearest) that runs most nearly along
+    /// `heading` (a little nearer counting as much as a little straighter), the way of it nearer `heading`, and at its end on along the road meeting
+    /// it there that goes on straightest (none turning more than 45°: it stops there). Its
+    /// points (about a metre apart, `p`'s point on the road first) with the road's width
+    /// at each.
+    pub fn road_from(&self, p: Vec2, heading: Vec2, length: f32) -> Vec<(Vec2, f32)> {
+        const ROAD_FROM_NEAR: f32 = 4.0;
+        // (Per metre off `p`, against running along `heading`.)
+        const ROAD_FROM_OFF: f32 = 0.15;
+        const MEET: f32 = 1.5;
+        let heading = heading.normalize_or(Vec2::NEG_Y);
+        let on = |r: &Road, i: usize| {
+            let (a, b) = (r.points[i], r.points[i + 1]);
+            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+            (a.lerp(b, t), t)
+        };
+        let segments = || {
+            (self.roads.iter().enumerate())
+                .filter(|(_, r)| r.kind != RoadKind::Water && r.points.len() >= 2)
+                .flat_map(|(k, r)| (0..r.points.len() - 1).map(move |i| (k, i)))
+        };
+        let Some(nearest) = segments()
+            .map(|(k, i)| on(&self.roads[k], i).0.distance(p))
+            .min_by(f32::total_cmp)
+        else {
+            return Vec::new();
+        };
+        let Some((mut k, i)) = segments()
+            .filter(|&(k, i)| on(&self.roads[k], i).0.distance(p) <= nearest + ROAD_FROM_NEAR)
+            .max_by(|&(k, i), &(l, j)| {
+                // Running along `heading`, and near (of one road, its segment at `p`).
+                let score = |r: &Road, i: usize| {
+                    let along = (r.points[i + 1] - r.points[i]).normalize_or_zero();
+                    along.dot(heading).abs() - ROAD_FROM_OFF * on(r, i).0.distance(p)
+                };
+                score(&self.roads[k], i).total_cmp(&score(&self.roads[l], j))
+            })
+        else {
+            return Vec::new();
+        };
+        let road = &self.roads[k];
+        let (start, t) = on(road, i);
+        let mut forward = (road.points[i + 1] - road.points[i]).dot(heading) >= 0.0;
+        let width = road.width_at(road.along[i] + t * (road.along[i + 1] - road.along[i]));
+        let mut way = vec![(start, width)];
+        let mut walked = 0.0;
+        // The points of road `k` from point `from` on, the way it's walked.
+        let mut from = if forward { i + 1 } else { i };
+        // (Hops from road to road, at most: a ring of roads shorter than `length` ends.)
+        for _ in 0..64 {
+            let road = &self.roads[k];
+            let n = road.points.len();
+            let indices: Vec<usize> = if forward {
+                (from..n).collect()
+            } else {
+                (0..=from).rev().collect()
+            };
+            for j in indices {
+                let point = road.points[j];
+                let last = way.last().unwrap().0;
+                walked += last.distance(point);
+                if last.distance(point) > 1e-3 {
+                    way.push((point, road.width_at(road.along[j])));
+                }
+                if walked >= length {
+                    return way;
+                }
+            }
+            // At its end: on along the road meeting it there that goes on straightest.
+            let end = way.last().unwrap().0;
+            let came = (end - way[way.len().saturating_sub(2)].0).normalize_or(heading);
+            let next = (self.roads.iter().enumerate())
+                .filter(|&(l, r)| l != k && r.kind != RoadKind::Water && r.points.len() >= 2)
+                .flat_map(|(l, r)| {
+                    let n = r.points.len();
+                    [
+                        (l, true, r.points[0], r.points[1]),
+                        (l, false, r.points[n - 1], r.points[n - 2]),
+                    ]
+                })
+                .filter(|&(_, _, at, _)| at.distance(end) < MEET)
+                .map(|(l, fwd, at, then)| (l, fwd, (then - at).normalize_or_zero().dot(came)))
+                .filter(|&(.., straight)| straight > std::f32::consts::FRAC_1_SQRT_2)
+                .max_by(|a, b| a.2.total_cmp(&b.2));
+            let Some((l, fwd, _)) = next else {
+                return way;
+            };
+            k = l;
+            forward = fwd;
+            let n = self.roads[k].points.len();
+            from = if forward { 1 } else { n - 2 };
+        }
+        way
+    }
+
     /// The point closest to `p` on the roads that pass `keep`, away from the rim: (road,
     /// segment start index, point).
     fn closest_on_road(
