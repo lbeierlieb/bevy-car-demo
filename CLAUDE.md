@@ -16,6 +16,9 @@ repo, so everything worth knowing between sessions belongs here.
   runs the formatters. On a failure it says which check and how to fix it. Git hooks
   can't be used in this sandbox (it forbids automatically running code outside it), so
   the script is run by hand.
+  Quick mode includes `tools/dev/notes-lint.sh`: every backticked path or identifier in
+  the notes must exist in the repo; on a miss fix the note (renamed or gone code), or
+  put a span that isn't code into `tools/dev/notes-lint.allow` with the reason.
 - Git author is set repo-locally (Lukas Beierlieb). Commit messages end with a
   `Co-Authored-By:` line.
 - The user builds and runs the game outside the sandbox at

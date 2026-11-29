@@ -3,8 +3,8 @@
 # usage: check.sh [full|quick|fix]
 #   full (default): quick, then clippy native (with and without the `shot` feature) and
 #          wasm (`-D warnings`), then all tests.
-#   quick: rustfmt everywhere, Nix lints, the stock engine maps if their sources changed,
-#          and a warning if messages changed but PROTOCOL didn't.
+#   quick: rustfmt everywhere, Nix lints, notes-lint.sh, the stock engine maps if their
+#          sources changed, and a warning if messages changed but PROTOCOL didn't.
 #   fix:   runs the formatters (cargo fmt, nixfmt) instead of checking.
 # Runs itself inside the dev shell (entered once); stops at the first failure.
 set -uo pipefail
@@ -57,6 +57,11 @@ cargo fmt --all --check || fail "rustfmt (main crate)" "$FMT_FIX"
 step "Nix lints (nixfmt, deadnix)"
 nixfmt --check "${NIX_FILES[@]}" || fail "nixfmt" "$FMT_FIX"
 deadnix --fail "${NIX_FILES[@]}" || fail "deadnix" "remove the unused bindings it lists"
+
+step "Notes refer to code that exists"
+bash tools/dev/notes-lint.sh || fail "the notes name code that isn't there (listed above)" \
+    "fix the note (notes must match the code), or put a span that isn't code into" \
+    "tools/dev/notes-lint.allow with a # reason"
 
 # Files that differ from HEAD, staged, unstaged or new.
 changed=$( (

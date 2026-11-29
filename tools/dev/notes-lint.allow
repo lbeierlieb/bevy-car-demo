@@ -1,0 +1,7 @@
+# Spans in the notes that look like code references but aren't in the repo, for
+# tools/dev/notes-lint.sh: one span per line, then `# why`.
+_in  # a name suffix (the `_in` versions of the factory constructors)
+STRIP  # an environment variable the dev shell exports
+settings/aids.cfg  # written at runtime into a shot's config folder
+bin/car-sim.exe  # in the Windows package's build output
+map/gerach.conflicts.gpx  # written by the editor's bake, gitignored
