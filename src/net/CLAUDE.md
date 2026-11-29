@@ -46,7 +46,7 @@ sends models, parameters, purchases).
   `Condition` (a saved car's, one changed at a shop), and tells the player as a move.
   `ToClient::Yours { step, time, moved, notice, state }` every 12th step (`YOURS_STEPS`) and
   at once on a move; `moved` counts the server's starts and moves, which the game takes up
-  whatever it had. Logs every 10 s: steps, µs each (~178 here, ~4–5× that on the VPS), how
+  whatever it had. Logs every 10 s: steps, µs each (~178 here, a little less on the VPS), how
   many guessed, offset moves. `step_cost` (ignored) prints one car's cost.
 - **Prediction** (`predict.rs`): each step's input and state kept (240); `reconcile`
   (Update after `receive`) takes up a differing state and drives the kept steps after it
@@ -112,7 +112,7 @@ server" instead of the players). Players never simulate traffic (`traffic::Traff
 is the server's; players have `NetworkPlugin`: the road network and `FactoryLooks`). No
 hosting from the game: a dedicated server (`src/bin/server.rs`, headless: `MinimalPlugins`
 + `LogPlugin` + `WorldPlugin` at 60 updates/s, every schedule single-threaded; idle 0.6 %
-of a core) runs on the user's VPS (one slow vCPU, ~4–5× slower than the sandbox's cores;
+of a core) runs on the user's VPS (its cores slightly faster than the sandbox's since 2026-11-29; the old one, ~4–5× slower, is gone;
 the traffic's paths are cached for it). It links all of Bevy, so it needs the render and
 audio libraries at runtime.
 
