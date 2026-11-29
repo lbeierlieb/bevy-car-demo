@@ -184,6 +184,7 @@ impl RoadKind {
     }
 }
 
+#[derive(Clone)]
 pub struct Road {
     pub kind: RoadKind,
     /// The width but at tapered ends (see `ends`, `width_at`).
@@ -270,7 +271,7 @@ pub struct Ground {
     pub surface: Surface,
 }
 
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct Terrain {
     /// Grid cells along x and z; each cell is two triangles.
     cells_x: usize,
@@ -299,6 +300,7 @@ pub struct Terrain {
     pub fingerprint: u64,
 }
 
+#[derive(Clone)]
 struct Chunk {
     /// Resolution as a step in grid cells (1 is full detail).
     step: usize,
@@ -310,6 +312,7 @@ struct Chunk {
 /// of triangles around its first point (x, height, z). Its surface is divided along the
 /// fan's spokes (from the first point to each of the arc's), and its heights there follow
 /// the roads' surface where they meet them (`Terrain::settle_corners`).
+#[derive(Clone)]
 pub struct Corner {
     pub kind: RoadKind,
     pub points: Vec<Vec3>,
@@ -398,6 +401,7 @@ impl Corner {
     }
 }
 
+#[derive(Clone)]
 pub struct Building {
     /// Storeys tagged in OSM, or 0 if unknown.
     pub levels: f32,
@@ -447,8 +451,18 @@ impl Terrain {
     }
 
     /// The map built into the game.
+    #[cfg(not(test))]
     pub fn baked() -> Self {
         Self::parse(BAKED).expect("the built-in map is broken")
+    }
+
+    /// In the tests, read once and copied: most tests need the map, and reading it takes
+    /// over a second.
+    #[cfg(test)]
+    pub fn baked() -> Self {
+        static BAKED_MAP: std::sync::LazyLock<Terrain> =
+            std::sync::LazyLock::new(|| Terrain::parse(BAKED).expect("the built-in map is broken"));
+        BAKED_MAP.clone()
     }
 
     /// Parses a baked map (format described in `tools/bake`). Chunks are stored at
@@ -1345,6 +1359,7 @@ impl Terrain {
 
 /// The road segments (road, segment start) whose ribbons reach into each cell of a grid
 /// over the map, and the corners ((road count + corner, 0)), in compressed rows.
+#[derive(Clone)]
 struct RoadGrid {
     half: Vec2,
     cells_x: usize,

@@ -2767,10 +2767,14 @@ mod tests {
     }
 
     /// The map with its houses, trees and fences to hit, as the server has it.
+    /// (Built once for all the tests, each getting a copy.)
     fn with_obstacles() -> Terrain {
-        let mut terrain = Terrain::baked();
-        terrain.obstacles = crate::obstacles::build(&terrain);
-        terrain
+        static BUILT: std::sync::LazyLock<Terrain> = std::sync::LazyLock::new(|| {
+            let mut terrain = Terrain::baked();
+            terrain.obstacles = crate::obstacles::build(&terrain);
+            terrain
+        });
+        BUILT.clone()
     }
 
     /// The built-in catalogue's factory car of chassis `name`.

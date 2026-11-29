@@ -52,6 +52,7 @@ impl FenceKind {
     }
 }
 
+#[derive(Clone)]
 pub struct Fence {
     pub kind: FenceKind,
     /// Height above the ground (m).

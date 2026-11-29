@@ -342,7 +342,7 @@ impl Upright {
 
 /// Things that don't move, in a uniform grid over the xz plane: each cell lists the boxes
 /// reaching into it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Obstacles {
     pub boxes: Vec<Upright>,
     origin: Vec2,
