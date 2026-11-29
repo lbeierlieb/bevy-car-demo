@@ -1,14 +1,17 @@
 //! AI drivers (server side): a controller that drives a car round a race's course by the
 //! same `DriverInput`s a player sends, so its car is simulated, judged and seen like any.
 //!
-//! Worked out once per round: the `Path` (the course's line resampled every `SPACING`,
-//! smoothed within the road's width; a loop wraps round). Once per car: its `Profile`, the
-//! speed it aims for at each point of the path, from the path's curvature and the grip its
-//! tires have (`Grip::of`), times the driver's skill: `sqrt(a_lat / k)`, then a backward
-//! pass for braking and a forward one for pulling away. Every step, `Brain::think` reads
-//! the car's state and gives the step's input: pure pursuit at a look-ahead of
-//! `LOOK_TIME × speed + LOOK_LEAST` with the yaw rate damped, turned into the steering axis
-//! by the car's lock; a PI loop on the target speed, split into throttle and brake; ABS,
+//! Worked out once per route (the server, when its events are on the map): the `Path`, the
+//! racing line (the line of least curvature within the road less the widest car and
+//! `LINE_MARGIN`, clear of houses, trees and fences; a loop wraps round). Once per car: its
+//! `Profile`, the speed it aims for at each point of the path, from the path's curvature
+//! and the grip its tires have (`Grip::of`), times the driver's skill: `sqrt(a_lat / k)`,
+//! then a backward pass for braking and a forward one for pulling away (what the bend
+//! leaves of the grip). Every step, `Brain::think` reads the car's state and gives the
+//! step's input: the path's own bend plus pure pursuit at a look-ahead of
+//! `LOOK_TIME × speed + LOOK_LEAST` for what's off it, with the yaw rate damped, turned
+//! into the steering axis by the car's lock; a PI loop on the target speed, split into
+//! throttle and brake (easing off as the car slides or turns quicker than meant); ABS,
 //! traction control and the automatic gearbox (`Brain::prepare`) on. At the start it's in
 //! neutral like a player: it puts the car in gear during the countdown (`Car::hold`) and
 //! goes a reaction time after the green light.
@@ -26,10 +29,11 @@ use crate::terrain::Terrain;
 
 /// The path's points are this far apart (m).
 const SPACING: f32 = 2.0;
-/// Smoothing passes over the resampled line, and how near the road's edge the smoothed
-/// line may come (m, the car's middle).
-const SMOOTHING: usize = 100;
-const EDGE: f32 = 1.1;
+/// The racing line keeps the widest car's side this far from the road's edge (m).
+pub const LINE_MARGIN: f32 = 0.5;
+/// Sweeps of the least-curvature solve, and its over-relaxation.
+const LINE_SWEEPS: usize = 400;
+const LINE_RELAX: f32 = 1.9;
 /// The curvature at a point is the circle through the points this many before and after.
 const CURVE_SPAN: usize = 3;
 /// A sprint's path goes on straight past the finish this far (m), where the car stops.
@@ -46,9 +50,13 @@ const LOOK_LEAST: f32 = 3.0;
 /// by this much (m), up to this far.
 const LOOK_STEP: f32 = 2.0;
 const LOOK_MOST: f32 = 40.0;
+/// The path's own bend is steered by while facing within this of its way (the cosine), read
+/// this far ahead (s at the car's speed).
+const FEED_FACING: f32 = 0.7;
+const FEED_LEAD: f32 = 0.1;
 /// Steering against the yaw rate beyond what the path asks for (rad of wheel angle per
 /// rad/s).
-const YAW_DAMPING: f32 = 0.06;
+const YAW_DAMPING: f32 = 0.12;
 /// Steering back towards the path when off it (Stanley's way): `atan(gain × off /
 /// (speed + least))` of wheel angle (rad).
 const CROSS_TRACK: f32 = 1.5;
@@ -63,6 +71,8 @@ const SPEED_AHEAD: f32 = 0.3;
 /// The throttle eases off from the first to the second body slip angle (rad): the rear
 /// stepping out.
 const SLIDE_EASE: (f32, f32) = (0.08, 0.25);
+/// Likewise from the first to the second yaw rate beyond what it steers for (rad/s).
+const YAW_EASE: (f32, f32) = (0.15, 0.4);
 /// The car is put in gear once the hold has less than this left (s).
 const IN_GEAR_BEFORE: f32 = 2.0;
 /// A gear press is repeated no sooner than this (s), if the gear didn't go in.
@@ -87,32 +97,29 @@ pub struct Path {
 }
 
 impl Path {
-    /// The path along `course`'s line, clear of what stands on `terrain` (its houses,
-    /// trees and fences where they reach into the road).
-    pub fn new(course: &Course, terrain: &Terrain) -> Self {
-        Self::along(&course.line, &course.widths, course.looped, terrain)
+    /// The racing line along `course`'s roads for cars up to `half_width` (m, half their
+    /// box's width), clear of what stands on `terrain` (its houses, trees and fences where
+    /// they reach into the road).
+    pub fn new(course: &Course, terrain: &Terrain, half_width: f32) -> Self {
+        Self::along(
+            &course.line,
+            &course.widths,
+            course.looped,
+            terrain,
+            half_width,
+        )
     }
 
-    /// The path along `line` (a loop's last point its first) with the road `widths`.
-    pub fn along(line: &[Vec2], widths: &[f32], looped: bool, terrain: &Terrain) -> Self {
-        let mut at = vec![0.0];
-        for pair in line.windows(2) {
-            at.push(at.last().unwrap() + pair[0].distance(pair[1]));
-        }
-        let length = at.last().copied().unwrap_or(0.0);
-        let sample = |s: f32| {
-            let i = at
-                .partition_point(|&a| a <= s)
-                .clamp(1, line.len().max(2) - 1)
-                - 1;
-            let span = (at[i + 1] - at[i]).max(1e-6);
-            let t = ((s - at[i]) / span).clamp(0.0, 1.0);
-            (
-                line[i].lerp(line[i + 1], t),
-                widths[i] + (widths[i + 1] - widths[i]) * t,
-            )
-        };
-        if line.len() < 2 || length < SPACING * 4.0 {
+    /// The racing line along `line` (a loop's last point its first) with the road
+    /// `widths`, for cars up to `half_width`.
+    pub fn along(
+        line: &[Vec2],
+        widths: &[f32],
+        looped: bool,
+        terrain: &Terrain,
+        half_width: f32,
+    ) -> Self {
+        let Some((centre, road, length)) = resample(line, widths, looped) else {
             let p = line.first().copied().unwrap_or_default();
             return Self {
                 looped: false,
@@ -122,29 +129,9 @@ impl Path {
                 centre: vec![0.0; 2],
                 length: SPACING,
             };
-        }
-        // Evenly spaced: a loop's points go round to just short of its start.
-        let n = (length / SPACING).round().max(4.0) as usize;
-        let step = length / n as f32;
-        let count = if looped { n } else { n + 1 };
-        let (mut points, mut road): (Vec<Vec2>, Vec<f32>) =
-            (0..count).map(|i| sample(i as f32 * step)).unzip();
-        let mut length = length;
-        if !looped {
-            // A run-out past the finish, straight on.
-            let end = points[n];
-            let way = (end - points[n - 1]).normalize_or(Vec2::NEG_Y);
-            let width = road[n];
-            for i in 1..=(RUN_OUT / step) as usize {
-                points.push(end + way * step * i as f32);
-                road.push(width);
-            }
-        } else {
-            length = step * n as f32;
-        }
-        let centre = points.clone();
-        let mut points = smooth(&centre, &road, looped);
-        clear(&mut points, &centre, &road, looped, terrain);
+        };
+        let bounds = bounds(&road, half_width);
+        let points = racing_line(&centre, &bounds, looped, terrain);
         let curvature = curvatures(&points, looped);
         let mut path = Self {
             looped,
@@ -272,9 +259,109 @@ impl Path {
     }
 }
 
-/// `points` smoothed (the corners of the road's line rounded off), each kept within the
-/// road (`widths`) less `EDGE` of where it was.
-fn smooth(points: &[Vec2], widths: &[f32], looped: bool) -> Vec<Vec2> {
+/// How far the racing line may go either way of the road's centre at each point (m, the
+/// car's middle): the road's half `widths` less `half_width` (the widest car's) and
+/// `LINE_MARGIN`, none where the road is narrower.
+fn bounds(widths: &[f32], half_width: f32) -> Vec<f32> {
+    (widths.iter())
+        .map(|w| (w / 2.0 - half_width - LINE_MARGIN).max(0.0))
+        .collect()
+}
+
+/// `line` (with the road `widths`) resampled evenly about every `SPACING`: the points, the
+/// road's width at each and the length (a loop's points go round to just short of its
+/// start; a sprint's go on straight past the finish for `RUN_OUT`, not counted in the
+/// length). None if it's too short.
+fn resample(line: &[Vec2], widths: &[f32], looped: bool) -> Option<(Vec<Vec2>, Vec<f32>, f32)> {
+    let mut at = vec![0.0];
+    for pair in line.windows(2) {
+        at.push(at.last().unwrap() + pair[0].distance(pair[1]));
+    }
+    let length = at.last().copied().unwrap_or(0.0);
+    if line.len() < 2 || length < SPACING * 4.0 {
+        return None;
+    }
+    let sample = |s: f32| {
+        let i = at
+            .partition_point(|&a| a <= s)
+            .clamp(1, line.len().max(2) - 1)
+            - 1;
+        let span = (at[i + 1] - at[i]).max(1e-6);
+        let t = ((s - at[i]) / span).clamp(0.0, 1.0);
+        (
+            line[i].lerp(line[i + 1], t),
+            widths[i] + (widths[i + 1] - widths[i]) * t,
+        )
+    };
+    let n = (length / SPACING).round().max(4.0) as usize;
+    let step = length / n as f32;
+    let count = if looped { n } else { n + 1 };
+    let (mut points, mut road): (Vec<Vec2>, Vec<f32>) =
+        (0..count).map(|i| sample(i as f32 * step)).unzip();
+    let mut length = length;
+    if !looped {
+        let end = points[n];
+        let way = (end - points[n - 1]).normalize_or(Vec2::NEG_Y);
+        let width = road[n];
+        for i in 1..=(RUN_OUT / step) as usize {
+            points.push(end + way * step * i as f32);
+            road.push(width);
+        }
+    } else {
+        length = step * n as f32;
+    }
+    Some((points, road, length))
+}
+
+/// The line of least curvature within `bounds` of the road's `centre` (its points evenly
+/// spaced; m either way, the car's middle), clear of what stands on `terrain`: offsets on
+/// the normals of a smoothed reference line, within the road's room across it there
+/// (`road_room`), solved by `least_curvature`, then narrowed by the houses, trees and
+/// fences (`clear`) and solved again from there.
+fn racing_line(centre: &[Vec2], bounds: &[f32], looped: bool, terrain: &Terrain) -> Vec<Vec2> {
+    // (On the centre line's own normals the room across a sharp corner is too little: they
+    // fan out at its point.)
+    let reference = smooth(centre, bounds, looped);
+    let normals = normals(&reference, looped);
+    let mut room = road_room(&reference, &normals, centre, bounds, looped);
+    let mut offsets = vec![0.0; centre.len()];
+    least_curvature(
+        &reference,
+        &normals,
+        &room,
+        looped,
+        LINE_SWEEPS,
+        &mut offsets,
+    );
+    let wide: Vec<f32> = bounds
+        .iter()
+        .map(|b| b + LINE_MARGIN - WIDE_MARGIN)
+        .collect();
+    let wide = road_room(&reference, &normals, centre, &wide, looped);
+    if clear(&mut room, &wide, &offsets, &reference, &normals, terrain) {
+        least_curvature(
+            &reference,
+            &normals,
+            &room,
+            looped,
+            LINE_SWEEPS,
+            &mut offsets,
+        );
+    }
+    (reference.iter().zip(&normals).zip(&offsets))
+        .map(|((c, n), d)| c + n * d)
+        .collect()
+}
+
+/// By a house reaching into the road, the line's margin may shrink to this (m).
+const WIDE_MARGIN: f32 = 0.0;
+
+/// Passes of a plain smoothing over the centre line, for the reference line.
+const SMOOTHING: usize = 100;
+
+/// `points` smoothed (the corners of the road's line rounded off), each kept within its
+/// `bounds` of where it was.
+fn smooth(points: &[Vec2], bounds: &[f32], looped: bool) -> Vec<Vec2> {
     let n = points.len();
     let mut smoothed = points.to_vec();
     let mut next = smoothed.clone();
@@ -289,128 +376,279 @@ fn smooth(points: &[Vec2], widths: &[f32], looped: bool) -> Vec<Vec2> {
                 (i - 1, i + 1)
             };
             let p = (smoothed[before] + smoothed[i] * 2.0 + smoothed[after]) / 4.0;
-            // Within the road: as far from the centre line as its half width allows.
-            let room = (widths[i] / 2.0 - EDGE).max(0.0);
-            let off = p - points[i];
-            next[i] = points[i] + off.clamp_length_max(room);
+            next[i] = points[i] + (p - points[i]).clamp_length_max(bounds[i]);
         }
         std::mem::swap(&mut smoothed, &mut next);
     }
     smoothed
 }
 
-/// How far the path keeps from what stands by the road (m, the car's middle), how far it
-/// looks for it (m), and how many times it's pushed away and smoothed again (and how many
-/// smoothing passes each time).
-const KEEP_OFF: f32 = 1.6;
-const KEEP_OFF_REACH: f32 = 8.0;
-const CLEARING: usize = 8;
-const CLEARING_SMOOTHING: usize = 8;
-/// A push is spread over this many points either way, less the farther; and pushed, the
-/// car's middle may come this near the road's edge (m).
-const SPREAD: usize = 5;
-const CLEARING_EDGE: f32 = 0.95;
+/// The centre line's segments either way of a point that its room is measured against.
+const ROOM_SEGMENTS: isize = 6;
 
-/// `points` (smoothed off `centre`) pushed across the road away from the houses, trees and
-/// fences on `terrain` that come nearer than `KEEP_OFF`, still within the road
-/// (`widths`) less `EDGE`: smoothed and pushed again a few times.
-fn clear(points: &mut [Vec2], centre: &[Vec2], widths: &[f32], looped: bool, terrain: &Terrain) {
-    let n = points.len();
-    let room = |i: usize| (widths[i] / 2.0 - EDGE).max(0.0);
-    // Away from what stands by it, the path can come nearer the edge.
-    let wide = |i: usize| (widths[i] / 2.0 - CLEARING_EDGE).max(0.0);
-    // What stands near each point at the road's height.
-    let near: Vec<Vec<crate::physics::collision::Upright>> = (centre.iter().enumerate())
-        .map(|(i, &c)| {
-            let height = terrain.ground(c.x, c.y, f32::INFINITY).height;
-            (terrain.obstacles.near(c, room(i) + KEEP_OFF_REACH))
-                .filter(|o| o.bottom < height + 1.5 && o.top > height + 0.3)
-                .copied()
-                .collect()
-        })
-        .collect();
-    if near.iter().all(Vec::is_empty) {
-        return;
-    }
-    let mut next = points.to_vec();
-    let smoothing = |points: &mut [Vec2], next: &mut [Vec2], passes: usize| {
-        for _ in 0..passes {
-            for i in 0..n {
-                if !looped && (i == 0 || i == n - 1) {
+/// How far along each of the `normals` from the `reference` line's points (the least and
+/// the most, m) the car's middle stays within `bounds` of the road's `centre` line (its
+/// segments near the point), the stretch of it through the point (or the nearest).
+fn road_room(
+    reference: &[Vec2],
+    normals: &[Vec2],
+    centre: &[Vec2],
+    bounds: &[f32],
+    looped: bool,
+) -> Vec<(f32, f32)> {
+    let n = centre.len() as isize;
+    let mut spans: Vec<(f32, f32)> = Vec::new();
+    (0..n)
+        .map(|i| {
+            let (c, normal) = (reference[i as usize], normals[i as usize]);
+            let bound = bounds[i as usize];
+            spans.clear();
+            for j in i - ROOM_SEGMENTS..i + ROOM_SEGMENTS {
+                if !looped && (j < 0 || j + 1 >= n) {
                     continue;
                 }
-                let (before, after) = if looped {
-                    ((i + n - 1) % n, (i + 1) % n)
-                } else {
-                    (i - 1, i + 1)
-                };
-                let p = (points[before] + points[i] * 2.0 + points[after]) / 4.0;
-                let reach = room(i).max((points[i] - centre[i]).length().min(wide(i)));
-                next[i] = centre[i] + (p - centre[i]).clamp_length_max(reach);
+                let (a, b) = (
+                    centre[j.rem_euclid(n) as usize],
+                    centre[(j + 1).rem_euclid(n) as usize],
+                );
+                let axis = (b - a).normalize_or(Vec2::X);
+                let segment = ((a + b) / 2.0, axis, Vec2::new(a.distance(b) / 2.0, 0.0));
+                spans.extend(through(segment, bound.max(1e-3), c, normal));
             }
-            points.copy_from_slice(next);
+            if spans.is_empty() {
+                return (0.0, 0.0);
+            }
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // The stretches the spans make up; the one through the point, or the nearest.
+            let mut best = (f32::INFINITY, (0.0, 0.0));
+            let mut stretch = spans[0];
+            for &span in spans[1..].iter().chain([&(f32::INFINITY, f32::INFINITY)]) {
+                if span.0 <= stretch.1 {
+                    stretch.1 = stretch.1.max(span.1);
+                    continue;
+                }
+                let off = if stretch.0 <= 0.0 && stretch.1 >= 0.0 {
+                    0.0
+                } else {
+                    stretch.0.abs().min(stretch.1.abs())
+                };
+                if off < best.0 {
+                    best = (off, stretch);
+                }
+                stretch = span;
+            }
+            best.1
+        })
+        .collect()
+}
+
+/// The centre line's left at each of `centre`'s points (unit), over two points either way
+/// (the road's line has kinks where it was simplified).
+fn normals(centre: &[Vec2], looped: bool) -> Vec<Vec2> {
+    let n = centre.len() as isize;
+    let at = |i: isize| {
+        if looped {
+            i.rem_euclid(n) as usize
+        } else {
+            i.clamp(0, n - 1) as usize
         }
     };
-    for round in 0..CLEARING {
-        if round > 0 {
-            smoothing(points, &mut next, CLEARING_SMOOTHING);
-        }
-        // How far each point is to go across (m, left), spread to the points around it
-        // so the path bends round what's there instead of kinking.
-        let mut shifts = vec![0.0f32; n];
-        for (i, shift) in shifts.iter_mut().enumerate() {
-            let (before, after) = if looped {
-                ((i + n - 1) % n, (i + 1) % n)
-            } else {
-                (i.saturating_sub(1), (i + 1).min(n - 1))
-            };
-            let way = (points[after] - points[before]).normalize_or(Vec2::NEG_Y);
-            let left = Vec2::new(way.y, -way.x);
-            let p = points[i];
-            for o in &near[i] {
-                let axis = Vec2::from_angle(o.angle);
-                let across = Vec2::new(-axis.y, axis.x);
-                let d = p - o.center;
-                let closest = o.center
-                    + axis * d.dot(axis).clamp(-o.half.x, o.half.x)
-                    + across * d.dot(across).clamp(-o.half.y, o.half.y);
-                let away = p - closest;
-                let distance = away.length();
-                if distance < KEEP_OFF {
-                    let side = if distance > 1e-3 { away } else { d };
-                    *shift += side.dot(left).signum() * (KEEP_OFF - distance);
-                }
-            }
-        }
-        for i in 0..n {
-            let mut shift = 0.0f32;
-            for k in -(SPREAD as isize)..=SPREAD as isize {
-                let j = i as isize + k;
-                let j = if looped {
-                    j.rem_euclid(n as isize) as usize
-                } else if (0..n as isize).contains(&j) {
-                    j as usize
-                } else {
-                    continue;
-                };
-                let weight = 1.0 - k.unsigned_abs() as f32 / (SPREAD + 1) as f32;
-                if (shifts[j] * weight).abs() > shift.abs() {
-                    shift = shifts[j] * weight;
-                }
-            }
-            let (before, after) = if looped {
-                ((i + n - 1) % n, (i + 1) % n)
-            } else {
-                (i.saturating_sub(1), (i + 1).min(n - 1))
-            };
-            let way = (points[after] - points[before]).normalize_or(Vec2::NEG_Y);
-            let p = points[i] + Vec2::new(way.y, -way.x) * shift;
-            next[i] = centre[i] + (p - centre[i]).clamp_length_max(wide(i));
-        }
-        points.copy_from_slice(&next);
+    (0..n)
+        .map(|i| {
+            let way = (centre[at(i + 2)] - centre[at(i - 2)]).normalize_or(Vec2::NEG_Y);
+            Vec2::new(way.y, -way.x)
+        })
+        .collect()
+}
+
+/// The line of least curvature along `centre` (points evenly spaced): each point moved
+/// sideways by its `offsets` (m, on the centre line's `normals`), each within its `room`
+/// (the least and the most, m), so that the sum of the squared second differences of the
+/// points is least. `sweeps` of Gauss–Seidel (over-relaxed) on `offsets` as they are, each
+/// clamped into its room after its update; a loop wraps round, a sprint's ends stay where
+/// they are.
+fn least_curvature(
+    centre: &[Vec2],
+    normals: &[Vec2],
+    room: &[(f32, f32)],
+    looped: bool,
+    sweeps: usize,
+    offsets: &mut [f32],
+) {
+    let n = centre.len();
+    if n < 5 {
+        return;
     }
-    // The last push's kinks taken out (a little of it given back).
-    smoothing(points, &mut next, 2);
+    let at = |i: isize| {
+        if looped {
+            i.rem_euclid(n as isize) as usize
+        } else {
+            i.clamp(0, n as isize - 1) as usize
+        }
+    };
+    let mut points: Vec<Vec2> = (0..n)
+        .map(|i| centre[i] + normals[i] * offsets[i])
+        .collect();
+    // The second difference at `j`, if there's one (a sprint has none at its ends).
+    let second = |points: &[Vec2], j: isize| -> Option<Vec2> {
+        if !looped && (j < 1 || j > n as isize - 2) {
+            return None;
+        }
+        Some(points[at(j - 1)] - points[at(j)] * 2.0 + points[at(j + 1)])
+    };
+    let (first, last) = if looped { (0, n) } else { (1, n - 1) };
+    for _ in 0..sweeps {
+        for i in first..last {
+            let normal = normals[i];
+            let (mut pull, mut weight) = (0.0, 0.0);
+            for (j, c) in [
+                (i as isize - 1, 1.0),
+                (i as isize, -2.0),
+                (i as isize + 1, 1.0),
+            ] {
+                if let Some(r) = second(&points, j) {
+                    pull += c * normal.dot(r);
+                    weight += c * c;
+                }
+            }
+            let (least, most) = room[i];
+            let d = (offsets[i] - LINE_RELAX * pull / weight).clamp(least, most.max(least));
+            offsets[i] = d;
+            points[i] = centre[i] + normal * d;
+        }
+    }
+}
+
+/// How far the line keeps from what stands by the road (m, the car's middle), and how
+/// much farther than the line's room it looks for it (m).
+const KEEP_OFF: f32 = 1.8;
+const KEEP_OFF_REACH: f32 = 3.0;
+
+/// The line's `room` at each point (the least and most offset on `normals` from `centre`)
+/// narrowed so its middle keeps `KEEP_OFF` from the houses, trees and fences on `terrain`
+/// at the road's height: each one shuts the offsets that come nearer it, and the line
+/// keeps to the side of it with room, the side the line is on (`offsets`) if it can.
+/// Where one leaves no room either side (a house's corner in the road), the line may use
+/// the `wide` room (the road less the car's half width alone). Whether any room was
+/// narrowed.
+fn clear(
+    room: &mut [(f32, f32)],
+    wide: &[(f32, f32)],
+    offsets: &[f32],
+    centre: &[Vec2],
+    normals: &[Vec2],
+    terrain: &Terrain,
+) -> bool {
+    let mut narrowed = false;
+    for (i, (&c, &normal)) in centre.iter().zip(normals).enumerate() {
+        let (mut least, mut most) = room[i];
+        let height = terrain.ground(c.x, c.y, f32::INFINITY).height;
+        let reach = least.abs().max(most.abs()) + KEEP_OFF + KEEP_OFF_REACH;
+        for o in terrain.obstacles.near(c, reach) {
+            if !(o.bottom < height + 1.5 && o.top > height + 0.3) {
+                continue;
+            }
+            // (Also halfway to the points either side: a house's corner could reach in
+            // between them.)
+            let shape = (o.center, Vec2::from_angle(o.angle), o.half);
+            let way = Vec2::new(-normal.y, normal.x) * SPACING / 2.0;
+            let Some((a, b)) = ([c - way, c, c + way].into_iter())
+                .filter_map(|c| through(shape, KEEP_OFF, c, normal))
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+            else {
+                continue;
+            };
+            if b <= least || a >= most {
+                continue;
+            }
+            // Its side with room, the line's own if both have.
+            let (below, above) = (a - least, most - b);
+            let d = offsets[i];
+            narrowed = true;
+            let keep_below = match (below > 0.0, above > 0.0) {
+                (true, true) => (d - a).abs() < (d - b).abs() || d <= a,
+                (true, false) => true,
+                (false, true) => false,
+                (false, false) => {
+                    // No room either side (a house reaching into the road): into the
+                    // margin on its far side, as far as it makes room.
+                    let (wide_below, wide_above) = (a - wide[i].0, wide[i].1 - b);
+                    if wide_above >= wide_below {
+                        least = b.min(wide[i].1);
+                        most = most.max(least);
+                    } else {
+                        most = a.max(wide[i].0);
+                        least = least.min(most);
+                    }
+                    continue;
+                }
+            };
+            if keep_below {
+                most = most.min(a).max(least);
+            } else {
+                least = least.max(b).min(most);
+            }
+        }
+        room[i] = (least, most);
+    }
+    narrowed
+}
+
+/// The offsets `d` (m along `normal` from `c`) at which a point `c + normal × d` comes
+/// nearer than `reach` to a box (its middle, `half` its size along its `axis` (unit) and
+/// across): from where to where, if it does anywhere.
+fn through(
+    (center, axis, half): (Vec2, Vec2, Vec2),
+    reach: f32,
+    c: Vec2,
+    normal: Vec2,
+) -> Option<(f32, f32)> {
+    let across = Vec2::new(-axis.y, axis.x);
+    // In the box's frame: the line through `p` going `v`.
+    let (p, v) = {
+        let rel = c - center;
+        (
+            Vec2::new(rel.dot(axis), rel.dot(across)),
+            Vec2::new(normal.dot(axis), normal.dot(across)),
+        )
+    };
+    // Where it's within `half` of the middle on both axes.
+    let slab = |half: Vec2| {
+        let mut span = (f32::NEG_INFINITY, f32::INFINITY);
+        for k in 0..2 {
+            let (p, v, h) = (p[k], v[k], half[k]);
+            if v.abs() < 1e-6 {
+                if p.abs() > h {
+                    return None;
+                }
+            } else {
+                let (t1, t2) = ((-h - p) / v, (h - p) / v);
+                span = (span.0.max(t1.min(t2)), span.1.min(t1.max(t2)));
+            }
+        }
+        (span.0 < span.1).then_some(span)
+    };
+    // Where it's within `reach` of `corner`.
+    let disc = |corner: Vec2| {
+        let rel = p - corner;
+        let (b, cc) = (rel.dot(v), rel.length_squared() - reach * reach);
+        let root = b * b - cc;
+        (root > 0.0).then(|| (-b - root.sqrt(), -b + root.sqrt()))
+    };
+    // The box grown by `reach`, round at the corners: two crossed slabs and four discs;
+    // it's convex, so the line's way through it is one span.
+    let h = half;
+    [
+        slab(h + Vec2::new(reach, 0.0)),
+        slab(h + Vec2::new(0.0, reach)),
+        disc(h),
+        disc(-h),
+        disc(Vec2::new(h.x, -h.y)),
+        disc(Vec2::new(-h.x, h.y)),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
 /// The signed curvature at each of `points` (1/m, positive turning left as the car sees it;
@@ -486,6 +724,10 @@ impl Grip {
     }
 }
 
+/// In a bend taking all the grip sideways, the AI still counts on this share of it for
+/// braking and pulling away.
+const LEFT_OVER: f32 = 0.3;
+
 /// The speed aimed for at each point of a path (m/s), for a car with `grip`.
 #[derive(Clone, Debug)]
 pub struct Profile {
@@ -494,6 +736,12 @@ pub struct Profile {
 
 impl Profile {
     pub fn new(path: &Path, grip: Grip) -> Self {
+        // Of the tires' grip along the car, the share the bend at `v` (m/s) and `k` (1/m)
+        // leaves (the friction circle), but never all of it.
+        let left_over = |v: f32, k: f32| {
+            let sideways = (v * v * k.abs() / grip.lateral).min(1.0);
+            (1.0 - sideways * sideways).sqrt().max(LEFT_OVER)
+        };
         let n = path.points.len();
         let ds = path.spacing();
         let mut speeds: Vec<f32> = (path.curvature.iter())
@@ -514,7 +762,8 @@ impl Profile {
             }) else {
                 continue;
             };
-            let most = (speeds[after].powi(2) + 2.0 * grip.braking * ds).sqrt();
+            let braking = grip.braking * left_over(speeds[after], path.curvature[after]);
+            let most = (speeds[after].powi(2) + 2.0 * braking * ds).sqrt();
             speeds[i] = speeds[i].min(most);
         }
         // Pulling away no harder than the driven wheels can (a sprint from a standstill).
@@ -530,7 +779,8 @@ impl Profile {
             }) else {
                 continue;
             };
-            let most = (speeds[before].powi(2) + 2.0 * grip.accel * ds).sqrt();
+            let accel = grip.accel * left_over(speeds[before], path.curvature[before]);
+            let most = (speeds[before].powi(2) + 2.0 * accel * ds).sqrt();
             speeds[i] = speeds[i].min(most);
         }
         Self { speeds }
@@ -919,16 +1169,32 @@ impl Brain {
             0.0
         };
         let mut look = LOOK_TIME * speed.max(0.0) + LOOK_LEAST + detour;
-        let curvature = loop {
+        let (mut curvature, target) = loop {
             let (point, _, side) = path.frame(s + look);
-            let to = point + side * offset - rear;
+            let target = point + side * offset;
+            let to = target - rear;
             let (x, y) = (to.dot(forward), to.dot(left));
             let curvature = 2.0 * y / (x * x + y * y).max(1.0);
             if curvature.abs() <= tightest || look >= LOOK_MOST + detour {
-                break curvature;
+                break (curvature, target);
             }
             look += LOOK_STEP;
         };
+        // On the path, the arc to a point ahead is the path's bend averaged over the
+        // look-ahead: into a bend it turns in early and cuts its inside. So the arc's
+        // difference from the one it would take on the path, facing its way, is what's
+        // steered by, on top of the path's own bend (a little ahead, for the steering's
+        // lag).
+        let mut bend = 0.0;
+        if detour == 0.0 && forward.dot(way) > FEED_FACING {
+            let on = path.point(s) + side * offset - way * car.setup.rear_z;
+            let to = target - on;
+            let (x, y) = (to.dot(way), to.dot(side));
+            let arc = 2.0 * y / (x * x + y * y).max(1.0);
+            let k = path.value(&path.curvature, s + FEED_LEAD * speed.max(0.0));
+            bend = k / (1.0 - k * offset).max(0.3);
+            curvature += bend - arc;
+        }
         let yaw_rate = car.body.angular_velocity.y;
         let wanted_yaw = speed * curvature;
         // Back towards the path (at the offset) when off it.
@@ -946,9 +1212,10 @@ impl Brain {
 
         // Pedals: a PI loop on the speed aimed for a little ahead.
         // No faster than the turn back to the path allows either (off it, or facing
-        // elsewhere, as on a grid spot beside the road), than the corners ahead allow at
-        // the offset, or than the car in the way lets it.
-        let turn = (self.grip.lateral / curvature.abs().max(1e-6)).sqrt();
+        // elsewhere, as on a grid spot beside the road; the path's own bend is the
+        // profile's), than the corners ahead allow at the offset, or than the car in the
+        // way lets it.
+        let turn = (self.grip.lateral / (curvature - bend).abs().max(1e-6)).sqrt();
         let mut aimed = wanted_speed.min(turn).min(follow);
         if offset.abs() > 0.3 {
             for d in CORNERS_AHEAD {
@@ -969,7 +1236,11 @@ impl Brain {
                 let slip = (sideways.abs() / speed.abs().max(3.0)).atan();
                 let ease =
                     (1.0 - (slip - SLIDE_EASE.0) / (SLIDE_EASE.1 - SLIDE_EASE.0)).clamp(0.0, 1.0);
-                input.throttle = u.min(1.0) * ease;
+                // And while it turns quicker than it means to (the rear coming round
+                // before it slides far).
+                let over = yaw_rate.abs() - wanted_yaw.abs();
+                let calm = (1.0 - (over - YAW_EASE.0) / (YAW_EASE.1 - YAW_EASE.0)).clamp(0.0, 1.0);
+                input.throttle = u.min(1.0) * ease.min(calm);
             } else {
                 input.brake = (-u).min(1.0);
             }
@@ -1308,6 +1579,18 @@ const NAMES: [&str; 16] = [
     "Greta Lind",
 ];
 
+/// Half the width of the widest stock car of `catalogue` (m, its box's): the racing
+/// line keeps room for it.
+pub fn widest(catalogue: &crate::catalogue::Shared) -> f32 {
+    (catalogue.trims.iter())
+        .filter_map(|trim| CarSetup::of_trim(catalogue, &trim.id))
+        .map(|setup| setup.hull.half.x)
+        .fold(None, |most: Option<f32>, half| {
+            Some(most.map_or(half, |m| m.max(half)))
+        })
+        .unwrap_or(1.0)
+}
+
 /// The trim a new AI driver drives (its place in `catalogue`'s): the start car's.
 pub fn start_trim(catalogue: &crate::catalogue::Catalogue) -> u16 {
     let start = crate::items::trim_of(catalogue, catalogue.start, 0);
@@ -1400,9 +1683,17 @@ mod tests {
         /// The farthest the car's middle was from the road's centre line beyond the road's
         /// half width (m; negative: always on the road by that much).
         widest: f32,
+        /// Where that was.
+        widest_at: Vec2,
+        /// The farthest the car's middle was from the racing line past the first gate (m),
+        /// and where.
+        strayed: f32,
+        strayed_at: Vec2,
         top_speed: f32,
         /// Steps the car's body touched a house, tree or fence in.
         touched: u32,
+        /// Where it first touched one, and when (s).
+        touched_at: Option<(Vec2, f32)>,
         /// Time spent thinking, and the steps driven.
         thought: std::time::Duration,
         steps: u32,
@@ -1417,13 +1708,21 @@ mod tests {
         car.parking_brake = false;
         car.hold = COUNTDOWN as f32;
         Brain::prepare(&mut car);
-        let path = Arc::new(Path::new(course, terrain));
+        let path = Arc::new(Path::new(
+            course,
+            terrain,
+            widest(&crate::catalogue::builtin()),
+        ));
         let mut brain = Brain::new(path, &car.setup, skill, 0.3);
         let mut run = Run {
             laps: Vec::new(),
             widest: f32::NEG_INFINITY,
+            widest_at: Vec2::ZERO,
+            strayed: 0.0,
+            strayed_at: Vec2::ZERO,
             top_speed: 0.0,
             touched: 0,
+            touched_at: None,
             thought: std::time::Duration::ZERO,
             steps: 0,
         };
@@ -1446,6 +1745,7 @@ mod tests {
             terrain.obstacles.contacts(&hull, &mut contacts);
             if !contacts.is_empty() {
                 run.touched += 1;
+                run.touched_at.get_or_insert((p.xz(), time));
             }
             assert!(
                 (car.body.rotation * Vec3::Y).y > 0.5,
@@ -1471,7 +1771,15 @@ mod tests {
                 on_line |= off < 3.0;
                 if on_line {
                     let half = course.point(along).2 / 2.0;
-                    run.widest = run.widest.max(off - half);
+                    if off - half > run.widest {
+                        (run.widest, run.widest_at) = (off - half, p.xz());
+                    }
+                    let path = &brain.path;
+                    let s = brain.along().unwrap_or(0.0);
+                    let strayed = path.nearest(p.xz(), s - 10.0, s + 10.0).1;
+                    if passed > 0 && strayed > run.strayed {
+                        (run.strayed, run.strayed_at) = (strayed, p.xz());
+                    }
                 }
             }
             run.top_speed = run.top_speed.max(car.forward_speed());
@@ -1488,20 +1796,26 @@ mod tests {
         let terrain = with_obstacles();
         let course = ring(&terrain);
         let length = course.length();
+        let setup_half = setup.hull.half.x;
         let run = race(&terrain, &course, setup, skill, 600.0);
         let flying = run.laps[1];
         println!(
             "{trim} on the ring ({length:.0} m): laps {:.1} s and {flying:.1} s ({:.0} km/h on \
-             the flying lap), top {:.0} km/h, widest {:+.2} m past the road's half width, {:.1} µs \
-             a step thinking, {} steps touching a house or tree",
+             the flying lap), top {:.0} km/h, widest {:+.2} m past the road's half width (at {}; \
+             its side {:.2} m from the edge at the closest), {:.2} m off the line at most (at {}), {:.1} \
+             µs a step thinking, {} steps touching a house or tree",
             run.laps[0],
             length / flying * 3.6,
             run.top_speed * 3.6,
             run.widest,
+            run.widest_at,
+            -(run.widest + setup_half),
+            run.strayed,
+            run.strayed_at,
             run.thought.as_secs_f64() * 1e6 / f64::from(run.steps),
             run.touched
         );
-        assert_eq!(run.touched, 0, "{trim}: touched a house or tree");
+        assert_eq!(run.touched, 0, "{trim}: touched a house or tree: {run:?}");
         // A sane pace, and on the road (its middle within the road and a little).
         assert!(length / flying * 3.6 > 45.0, "{trim}: {run:?}");
         assert!(run.widest < 1.0, "{trim}: {run:?}");
@@ -1572,7 +1886,11 @@ mod tests {
             car.parking_brake = false;
             car.hold = COUNTDOWN as f32;
             Brain::prepare(&mut car);
-            let path = Arc::new(Path::new(course, terrain));
+            let path = Arc::new(Path::new(
+                course,
+                terrain,
+                widest(&crate::catalogue::builtin()),
+            ));
             let brain = Brain::new(path, &car.setup, skill, 0.3);
             Self {
                 car,
@@ -1794,6 +2112,90 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The racing line round the ring: built in a few ms, within the road less the widest
+    /// car and the margin everywhere, clear of the houses, trees and fences, much less bent
+    /// than the road's centre line and as good as solved (more sweeps make it hardly
+    /// straighter).
+    #[test]
+    fn the_racing_line_cuts_the_corners_within_the_road() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        let half_width = widest(&crate::catalogue::builtin());
+        let started = std::time::Instant::now();
+        let path = Path::new(&course, &terrain, half_width);
+        let took = started.elapsed();
+        let (centre, road, _) = resample(&course.line, &course.widths, true).unwrap();
+        let bounds = bounds(&road, half_width);
+        // How far past its bound from the road's centre line (its nearest segment) each
+        // point is, at most.
+        let n = centre.len();
+        let used = (0..n)
+            .map(|i| {
+                let p = path.points[i];
+                let off = (i + n - 8..i + n + 8)
+                    .map(|j| {
+                        let (a, b) = (centre[j % n], centre[(j + 1) % n]);
+                        let t = ((p - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+                        a.lerp(b, t).distance(p)
+                    })
+                    .fold(f32::INFINITY, f32::min);
+                off - bounds[i]
+            })
+            .fold(f32::NEG_INFINITY, f32::max);
+        // The nearest the line's points come to what stands by the road at its height.
+        let nearest = (path.points.iter().zip(&centre))
+            .map(|(&p, &c)| {
+                let height = terrain.ground(c.x, c.y, f32::INFINITY).height;
+                (terrain.obstacles.near(p, 6.0))
+                    .filter(|o| o.bottom < height + 1.5 && o.top > height + 0.3)
+                    .map(|o| {
+                        let axis = Vec2::from_angle(o.angle);
+                        let d = p - o.center;
+                        let local = Vec2::new(d.dot(axis), d.dot(Vec2::new(-axis.y, axis.x)));
+                        (local.abs() - o.half).max(Vec2::ZERO).length()
+                    })
+                    .fold(f32::INFINITY, f32::min)
+            })
+            .fold(f32::INFINITY, f32::min);
+        let reference = smooth(&centre, &bounds, true);
+        let normals = normals(&reference, true);
+        let room = road_room(&reference, &normals, &centre, &bounds, true);
+        let solve = |sweeps: usize| {
+            let mut offsets = vec![0.0; centre.len()];
+            least_curvature(&reference, &normals, &room, true, sweeps, &mut offsets);
+            (reference.iter().zip(&normals).zip(&offsets))
+                .map(|((c, n), d)| c + n * d)
+                .collect::<Vec<_>>()
+        };
+        let k2 = |points: &[Vec2]| curvatures(points, true).iter().map(|k| k * k).sum::<f32>();
+        let (road, line, solved) = (
+            k2(&centre),
+            k2(&solve(LINE_SWEEPS)),
+            k2(&solve(20 * LINE_SWEEPS)),
+        );
+        println!(
+            "the racing line ({} points, the widest car's half width {half_width:.2} m) built in \
+             {:.1} ms; curvature² summed {road:.3} along the centre, {line:.3} solved \
+             ({solved:.3} with 20 times the sweeps), {:.3} cleared; nearest its bounds' edge \
+             {used:+.3} m, nearest a house, tree or fence {nearest:.2} m",
+            centre.len(),
+            took.as_secs_f64() * 1e3,
+            k2(&path.points),
+        );
+        assert!(
+            used < LINE_MARGIN - WIDE_MARGIN + 0.01,
+            "outside its bounds by {used} m"
+        );
+        // (A house's corner reaches into the road at (510, 2786): the line keeps to the
+        // far edge of its room there, 1.25 m from it.)
+        assert!(
+            nearest > half_width + 0.25,
+            "{nearest} m from a house, tree or fence"
+        );
+        assert!(line < road * 0.8, "{line} against {road}");
+        assert!(line < solved * 1.02, "{line} against {solved}");
     }
 
     /// A bot put off the road (in a field beside it, facing away from it), on it facing

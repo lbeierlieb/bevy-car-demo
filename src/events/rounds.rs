@@ -483,7 +483,8 @@ pub fn run_rounds(
                         // trims' stock cars.
                         let mut bots = Vec::new();
                         if ai > 0 {
-                            let path = Arc::new(Path::new(&course, &terrain));
+                            let half_width = ai::widest(&catalogue.0);
+                            let path = Arc::new(Path::new(&course, &terrain, half_width));
                             let round = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
                             for (slot, driver) in settings.ai.iter().enumerate() {
                                 let Some((spec, ..)) =
