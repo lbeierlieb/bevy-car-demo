@@ -30,32 +30,30 @@ fallback until every chassis has a model.
   `Wing`, `Diffuser`) and the shell; each piece has its inner faces (engine bay, cabin
   trim) so a missing one shows what's under it, as now. Lamps are named objects or
   empties (for `Body::lamps` and the night lights).
-- **The game doesn't read glTF at runtime.** The bevy features have no `bevy_gltf`;
-  a bake step (a test marked `#[ignore]`, like the stock engine maps) turns the export
-  into a small mesh file per chassis under `src/body/baked/`, embedded with
-  `include_bytes!`, so native, wasm and Windows behave the same and nothing loads async.
+- **No glTF**: the script writes the game's own model file (`src/body/baked/`,
+  built in with `include_bytes!`), so native, wasm and Windows behave the same and
+  nothing loads async.
 - **`Body`'s outlines stay** for everything that isn't drawing: the collision box
   (`car::body_box`), `bonnet_top` (intake clearance), cockpit, `mechanicals.rs`, the
   livery's bands, `gas.rs`, `cockpit.rs`. A test checks each model against its outlines
   (bonnet height, deck, cabin, bounds within a few cm), so they can't drift apart.
-- **The catalogue says which model a chassis uses** (a field on `Body`, `None` for the
-  lofted one): a wire change, so `PROTOCOL` is bumped. The meshes themselves aren't on
-  the wire; a server catalogue naming a model the game doesn't have falls back to the
+- **The catalogue says which model a chassis uses** (`Body::model`, empty for the
+  loft). The meshes aren't on the wire; a name the game hasn't got falls back to the
   loft.
 
 ## Steps
 
-1. **Pipeline spike.** A script that builds a crude block-out of the Vireo with the
-   named pieces; the bake test; `Body::mesh` drawing the baked mesh with the `Dress`
-   (fitted pieces, their colours, the missing ones leaving openings). Done when the
-   Vireo in the game is the block-out and taking off its bonnet shows the engine.
+1. **Pipeline** (done): `tools/models/` (`car.py`, `vireo.py` a block-out from the
+   Vireo's outlines, `build.sh`), `src/body/model.rs`, the tests; how it works is in
+   `tools/models/CLAUDE.md`.
 2. **The Vireo** (the start car, so the one everyone sees). Block-out from the
    dimensions; turntable renders (front, side, rear, top, three-quarter) sent to the user
    for review before details; then the nose and tail of its own, glass, lamps, the
    wheel arches fitted to its wheels, the interior faces, the aero parts. Screenshots in
    the game next to the old body. Raise its bonnet/deck numbers as the model needs.
-3. **The checks**: model vs outlines test; the livery bands and night lamps placed
-   right on the model; mechanicals visible through openings without poking through.
+3. **The checks**: the livery bands and night lamps placed right on the model;
+   mechanicals visible through openings without poking through. (Model vs outlines:
+   `models_follow_their_outlines`, done.)
 4. **Tessel, Merrow, Aldine, Bothy**, one per step, each reviewed from renders before
    it goes in. The Merrow needs its open cockpit and side pipes; the Bothy its split
    tailgate and cladding.

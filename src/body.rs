@@ -14,12 +14,19 @@
 //! Outlines are given in metres from the nose (`x`, towards the tail) and above the
 //! ground (`y`). The mesh is in the car's design frame: the origin on the ground midway
 //! between the axles, forward along -z.
+//!
+//! A body naming a model (`Body::model`, `model.rs`) is drawn from it instead; the
+//! outlines still say where everything is.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
 use crate::items::Panel;
+
+mod model;
+
+pub(crate) use model::Model;
 
 /// Colours of the parts that aren't painted.
 pub(crate) const DARK: [f32; 3] = [0.035, 0.035, 0.04];
@@ -114,6 +121,9 @@ pub struct Body {
     /// The exhaust leaves at the sides, ahead of the rear wheels (else under the rear
     /// bumper).
     pub side_pipes: bool,
+    /// The model it's drawn as (`model.rs`, built around the factory's wheels); empty or
+    /// one the game hasn't got: lofted from the outlines.
+    pub model: String,
 }
 
 /// The wheels the body is built around: front and rear.
@@ -606,6 +616,9 @@ impl Body {
 
     /// The body as a mesh in the design frame, with the pieces `dress` has.
     pub fn mesh(&self, wheels: &Wheels, dress: &Dress) -> Mesh {
+        if let Some(model) = Model::baked(&self.model) {
+            return model.mesh(dress);
+        }
         let mut builder = Builder::default();
         self.lower_body(&mut builder, wheels, dress);
         match self.cabin.len() {
@@ -663,6 +676,9 @@ impl Body {
     /// lit over it at night: the head lamps' mesh, the tail lamps' and the head lamps'
     /// centres (for their light).
     pub fn lamps(&self, wheels: &Wheels) -> (Mesh, Mesh, Vec<Vec3>) {
+        if let Some(model) = Model::baked(&self.model) {
+            return model.lamps();
+        }
         let at = |x: f32, y: f32, across: f32| Vec3::new(across, y, self.z(x, wheels));
         let (mut heads, mut tails) = (Builder::default(), Builder::default());
         let mut centres = Vec::new();
@@ -1240,8 +1256,9 @@ mod tests {
             let (body, wheels) = (&chassis.body, chassis.wheels());
             let positions = positions(&body.mesh_stock(&wheels, Color::WHITE));
             let triangles = positions.len() / 3;
+            let most = if body.model.is_empty() { 4000 } else { 12000 };
             assert!(
-                (300..4000).contains(&triangles),
+                (300..most).contains(&triangles),
                 "{}: {triangles} triangles",
                 chassis.name
             );
@@ -1326,10 +1343,11 @@ mod tests {
     #[test]
     fn every_piece_has_its_own_faces() {
         // Each piece taken off takes triangles with it, and only its own colour's: on the
-        // hatch, and on every four-door (rear doors too).
+        // hatch, on every four-door (rear doors too) and every model.
         let catalogue = crate::catalogue::builtin();
-        let closed = (catalogue.chassis.iter().enumerate())
-            .filter(|(c, chassis)| *c == 0 || chassis.body.rear_door.is_some());
+        let closed = (catalogue.chassis.iter().enumerate()).filter(|(c, chassis)| {
+            *c == 0 || chassis.body.rear_door.is_some() || !chassis.body.model.is_empty()
+        });
         for (_, chassis) in closed {
             let (body, wheels) = (&chassis.body, chassis.wheels());
             let red = [0.8, 0.1, 0.1];
@@ -1365,32 +1383,93 @@ mod tests {
         // Without the bonnet, a ray straight down onto the bay hits the inside (the
         // floor's carpet side or a well) under the deck instead of the bonnet.
         let catalogue = crate::catalogue::builtin();
-        let chassis = &catalogue.chassis[0];
+        let checked = (catalogue.chassis.iter().enumerate())
+            .filter(|(c, chassis)| *c == 0 || !chassis.body.model.is_empty());
+        for (_, chassis) in checked {
+            the_bay_shows_without_the_bonnet(chassis);
+        }
+    }
+
+    fn the_bay_shows_without_the_bonnet(chassis: &crate::chassis::Chassis) {
         let (body, wheels) = (&chassis.body, chassis.wheels());
         let highest = |dress: &Dress, x: f32| {
-            let z = body.z(x, &wheels);
-            let p = positions(&body.mesh(&wheels, dress));
-            let mut best = f32::MIN;
-            for t in p.chunks(3) {
-                let (a, b, c) = (t[0], t[1], t[2]);
-                // Barycentric test in the x-z plane at (0, z).
-                let d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
-                if d.abs() < 1e-9 {
-                    continue;
-                }
-                let u = ((0.0 - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / d;
-                let v = ((b.x - a.x) * (z - a.z) - (0.0 - a.x) * (b.z - a.z)) / d;
-                if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
-                    best = best.max(a.y + u * (b.y - a.y) + v * (c.y - a.y));
-                }
-            }
-            best
+            highest(
+                &positions(&body.mesh(&wheels, dress)),
+                0.0,
+                body.z(x, &wheels),
+            )
         };
         let x = body.front_overhang - 0.2;
         let stock = Dress::stock([0.5; 3]);
         let on = highest(&stock, x);
         let off = highest(&stock.clone().without(Panel::Bonnet), x);
-        assert!((on - body.deck_height(x)).abs() < 0.05, "{on}");
-        assert!(off < on - 0.2, "{off} under {on}");
+        assert!(
+            (on - body.deck_height(x)).abs() < 0.05,
+            "{}: {on}",
+            chassis.name
+        );
+        assert!(off < on - 0.2, "{}: {off} under {on}", chassis.name);
+    }
+
+    /// The highest point of the triangles of `p` over (`across`, `z`) (f32::MIN: none).
+    fn highest(p: &[Vec3], across: f32, z: f32) -> f32 {
+        let mut best = f32::MIN;
+        for t in p.chunks(3) {
+            let (a, b, c) = (t[0], t[1], t[2]);
+            // Barycentric test in the x-z plane.
+            let d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+            if d.abs() < 1e-9 {
+                continue;
+            }
+            let u = ((across - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / d;
+            let v = ((b.x - a.x) * (z - a.z) - (across - a.x) * (b.z - a.z)) / d;
+            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 {
+                best = best.max(a.y + u * (b.y - a.y) + v * (c.y - a.y));
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn models_follow_their_outlines() {
+        // A model's bonnet and roof are where the outlines say (the engine's room under
+        // the bonnet, the eyes under the roof and the collision box go by those), and
+        // its sides as wide.
+        for chassis in &crate::catalogue::builtin().chassis {
+            let (body, wheels) = (&chassis.body, chassis.wheels());
+            if body.model.is_empty() {
+                continue;
+            }
+            let p = positions(&body.mesh_stock(&wheels, Color::WHITE));
+            let name = &chassis.name;
+            let (start, end) = body.greenhouse().expect("a model with a roof");
+            for k in 1..10 {
+                let x = body.bumpers[0] + (start - body.bumpers[0]) * k as f32 / 10.0;
+                let top = highest(&p, 0.0, body.z(x, &wheels));
+                let deck = body.deck_height(x);
+                assert!(
+                    (top - deck).abs() < 0.04,
+                    "{name}: bonnet {top} at {x}, not {deck}"
+                );
+                let roof_x = start + (end - start) * k as f32 / 10.0;
+                let roof = height(&body.cabin, roof_x);
+                let top = highest(&p, 0.0, body.z(roof_x, &wheels));
+                assert!(
+                    (top - roof).abs() < 0.04,
+                    "{name}: roof {top} at {roof_x}, not {roof}"
+                );
+            }
+            for k in 1..10 {
+                let x = body.length * k as f32 / 10.0;
+                let z = body.z(x, &wheels);
+                let near = |v: &&Vec3| (v.z - z).abs() < 0.03 && v.y < body.deck_height(x);
+                let side = p.iter().filter(near).map(|v| v.x).fold(0.0, f32::max);
+                let half = body.half_width(x);
+                assert!(
+                    (side - half).abs() < 0.04,
+                    "{name}: {side} wide at {x}, not {half}"
+                );
+            }
+        }
     }
 }

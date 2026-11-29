@@ -159,7 +159,7 @@ fields!(Body {
     bumper_top,
     bulges,
     side_pipes
-});
+} text { model });
 fields!(Gearbox {
     kind,
     transfer,

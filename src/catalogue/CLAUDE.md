@@ -153,7 +153,8 @@ bonnet, hatch, fenders, the shell), add-ons are drawn only with what they're fit
 `mechanicals.rs` draws what's under the body from the tree as a second mesh (cached by
 `mechanicals::key`). `Looks::car` is the tree; `visuals` caches bodies by `Dress::key`.
 How the pieces, the hollow shell and the mechanicals are made: the reference's "The body
-in pieces" (read it before changing either file).
+in pieces" (read it before changing either file). A chassis whose `Body::model` names a
+Blender model is drawn from it instead (`body/model.rs`; see "Car models").
 
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 
