@@ -4,3 +4,4 @@
 /tools/bake/cache
 /tools/dev/fakewheel/target
 /map/*.gpx
+__pycache__/
