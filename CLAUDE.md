@@ -5,9 +5,16 @@ repo, so everything worth knowing between sessions belongs here.
 
 ## Working conventions
 
-- Atomic commits: one logical change each, committed as soon as it works, with clippy
-  and tests passing for every commit (CI runs clippy with `--deny warnings` for native
-  and wasm). Don't leave uncommitted files around.
+- Atomic commits: one logical change each, committed as soon as it works. Don't leave
+  uncommitted files around.
+- Run `bash tools/dev/check.sh` before every commit: rustfmt (crate, `tools/bake`,
+  `tools/dev/fakewheel`, `shot.rs`), nixfmt/deadnix, no screenshot hook, the stock
+  engine maps if their sources changed, a warning if message encodings changed without
+  a `PROTOCOL` bump, then clippy native and wasm (`-D warnings`, as CI) and all tests
+  (about 75 s warm). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix`
+  runs the formatters. On a failure it says which check and how to fix it. Git hooks
+  can't be used in this sandbox (it forbids automatically running code outside it), so
+  the script is run by hand.
 - Git author is set repo-locally (Lukas Beierlieb). Commit messages end with a
   `Co-Authored-By:` line.
 - The user builds and runs the game outside the sandbox at
@@ -38,8 +45,8 @@ repo, so everything worth knowing between sessions belongs here.
   workflow"); after changing the icon's drawing (`src/icon.rs`), re-run the ignored
   `write_icon` test.
 - Names of cars, shops, places in events: made up, never a real car, business or brand.
-- Before committing after screenshots: `bash tools/dev/strip.sh`, and `grep -cw shot
-  src/lib.rs src/main.rs src/bin/*.rs` must print 0 for each.
+- Before committing after screenshots: `bash tools/dev/strip.sh` (`check.sh` fails while
+  the hook is in).
 - Never `pkill -f` anything matching your own command line, and never wait with
   `until ! pgrep -f …` (the pattern matches the loop itself): use `pgrep -x` or a PID.
 
@@ -96,10 +103,8 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   buttons, motion and wheel while egui uses the pointer, so game systems just read
   `ButtonInput` and never ask `EguiWantsInput`. The wheel and pedals pass. The editor
   shields only the keyboard (its systems check the pointer themselves).
-- rustfmt (user's decision): the whole repo is rustfmt-clean. Always run
-  `nix develop -c cargo fmt --all` before every commit (and `cargo fmt` in `tools/bake`
-  and `tools/dev/fakewheel`, `rustfmt --edition 2024 tools/dev/shot.rs` if touched). A
-  format change in `cycle.rs` or `maps.rs` needs a re-bake.
+- rustfmt (user's decision): the whole repo is rustfmt-clean (`check.sh` checks it,
+  `check.sh fix` formats). A format change in `cycle.rs` or `maps.rs` needs a re-bake.
 
 ## Beginner help
 
@@ -126,13 +131,12 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 ## Sandbox workflow
 
 - Build inside the dev shell with `CARGO_TARGET_DIR=/repo/target/sandbox`, the only
-  target dir in use (the shared `target/` broke; never build into plain `target/`):
-  `nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo clippy --all-targets -- -D warnings'`.
-  Touch `src/main.rs` first to make clippy actually re-check. Wasm:
-  `cargo clippy --target wasm32-unknown-unknown --all-targets -- -D warnings` (as the
-  flake's `clippy-wasm` check).
-- Tests: `cargo test --profile release-dev` (no LTO, incremental; the physics tests need
-  the optimisation). All tests are in the library: the apps have `test = false` and the
+  target dir in use (the shared `target/` broke; never build into plain `target/`).
+  `check.sh` does so, enters the dev shell once and touches `src/main.rs` so clippy
+  actually re-checks.
+- Tests run with `--profile release-dev` (no LTO, incremental; the physics tests need
+  the optimisation); one test: `nix develop -c bash -c
+  'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev <name>'`. All tests are in the library: the apps have `test = false` and the
   library `doctest = false`, so the crate is built once, with the tests (17 s for a full
   rebuild of it; a small change about 10 s).
 - `cargo run` in the dev shell is a wrapper for `--profile release-dev`; build that
