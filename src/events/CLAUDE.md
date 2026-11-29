@@ -98,7 +98,7 @@ user:
   (`Action::Restart`) instead), cars (`race::Cars`: "Their own cars" (default) or one
   trim of the catalogue lent to every player, as a hunt's factory cars: stock, full,
   fresh tires, their own back afterwards as it was; time trials in one's own), AI drivers
-  (`docs/ai-drivers.md`).
+  (below).
 - Running (`race.rs`: `Course` = a route with laps): each racer on their grid spot by
   slot (R before any gate goes back there), held (`Car::hold`) for `COUNTDOWN` (5 s),
   the parking brake off, in neutral (put in gear during the countdown; agreed with the
@@ -125,13 +125,80 @@ Tests: `a_race_runs_from_the_grid_to_the_results`, `a_time_trial_puts_its_lap_on
 `a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back`,
 `the_races_routes_are_found_along_the_roads`, `race::tests`.
 Not done: saving best times, rolling starts, a minimap.
-AI drivers are being built (`docs/ai-drivers.md`, milestones 1–4 of 5 built: the
-controller, `ai.rs`; the bots on the server, `Peer::bot`, spawned and despawned by
-`rounds.rs`, chosen in the lobby's "AI drivers" section; the players' cars,
-`race::Settings::cars`, lent at the start by `rounds.rs`; recovery (R or backing out),
-racecraft and traffic, from the `ai::Sense` that `server::think` gives each bot; the
-path kept clear of houses and trees; its "As built" notes say how). Tests in `ai.rs`
-that drive need `terrain.obstacles` built (`with_obstacles`): `Terrain::baked` has none.
+**AI drivers** (agreed with the user, 2026-11-29; built the same day, the plan was
+`docs/ai-drivers.md`, in git history). Agreed: races only; the same physics as players
+(a full `Car` the server steps, judged at the gates like anyone's); the host decides
+everything: adds and removes them, each one's car (any trim of the catalogue, stock,
+full, fresh tires; a new one gets the players' trim if set, else the start car) and one
+difficulty for the lobby (easy/medium/hard, a little spread per driver, no rubber
+banding); players + AI within the grid's spots, a race starts with one player and one
+AI driver, a player joining a full lobby takes the last AI driver's spot; made-up names
+(`ai::NAMES`), marked "(AI)"; they obey the race's settings (collisions, resets, traffic);
+nothing saved; at most `--ai-cars` racing at once on the server (see "Server authority").
+- **The brain** (`ai.rs`, server only, no network: tests drive it as the server does).
+  `Path::new(course, terrain)` once per round (`Arc`): the line resampled every 2 m,
+  smoothed (`smooth`, 100 passes within the road less `EDGE` 1.1 m), curvature; a sprint
+  gets a 120 m run-out; `clear` pushes it away from houses, trees and fences
+  (`terrain.obstacles` at road height) nearer than `KEEP_OFF` 1.6 m. `Brain::new` per bot
+  (`Profile`: `sqrt(a_lat / k)` with a backward braking and forward pulling pass, from
+  `Grip::of(setup)` × skill: 78 % of the tires' peak sideways, 70 % braking).
+  `Brain::prepare(&mut car)` every step (automatic gearbox; `Car::place` builds the car
+  afresh after a rescue). `think(car, sense)`: pure pursuit at `0.5 s × v + 3 m`
+  (farther while the arc is tighter than the lock turns), yaw damping, Stanley's
+  cross-track term; a PI loop on the target speed; ABS and traction control; in gear in
+  the countdown's last 2 s, off a reaction time after the green; restarts a stalled
+  engine. Skill (`ai::skill`) 0.78/0.88/0.96 ± 3 %, reaction 0.5/0.38/0.27 s less up to
+  0.12 s, hashed from the start time, event and slot.
+- **Racecraft**: `ai::Sense { others, resets, taken }` from `server::think` (the cars of
+  its realm within `SEE` 130 m: traffic always, racers unless ghosts or not colliding).
+  Others are placed along the path (`see`); `plan` weighs nine offsets across the road's
+  room (slower car ahead in that band within 40 m, off the line, a car alongside, through
+  one: 1000, the verge past a car slower than 5 m/s); following at 2 m + 0.4 s.
+- **Recovery** (`Recovery`): stuck (under 1 m/s with throttle 3 s, half the road + 6 m
+  off 5 s, facing over 110° off 3 s, or not 5 m on in 20 s) → R if the race allows
+  (`Reset`; no helicopter within 1 s: backing out, no R for 10 s), else backing out
+  (`Reverse` at opposite lock, longer each try; off the road again and again it aims
+  farther along). Standing behind a car in its way it backs off and goes round, or backs
+  off straight and waits 4 s (traffic waits for a car in its lane).
+- **Server** (`rounds.rs`, see also "Server authority"): `race::Settings::ai`
+  (`AiDriver { trim }`), `ai_skill`, `cars` (`Cars::Own | Trim`: lent to the players at
+  the start with `Shadow::lend`, given back by `give_back` as a hunt's factory cars); the
+  lobby's `preparing` bakes any non-stock engine's maps first; `Action::Start` spawns
+  each as a `Peer::bot` appended to `Round::players` (`Live::bots`), despawned once the
+  round isn't running. Only running races' AI drivers count against `--ai-cars`:
+  `Round::ai_room` is how many the server takes for a lobby now (the limit less those
+  racing elsewhere); "Add AI driver" greys out at it, and a lobby with more can't start
+  (the host is told; protocol 90).
+- **Lobby** (`racing.rs`): "Cars" ("Players drive": their own cars or a trim) and "AI
+  drivers" ("Add AI driver" first, greyed with the reason; "Difficulty"; per driver a
+  trim chooser and a "Remove" row), the host's; read-only for the others.
+- Laps of the 2.38 km RING with obstacles, flying, skill 0.78/0.88/1: Vireo B16
+  157.7/152.4/146.0 s (59 km/h), Merrow 134.1/129.1/125.5 s, the rest 140–159 s.
+- Tests (`ai.rs`; those that drive need `terrain.obstacles` built, `with_obstacles`:
+  `Terrain::baked` has none): `an_ai_driver_laps_the_ring` (`…_in_the_roadster`),
+  `every_car_laps_the_ring` (ignored: every factory car at three skills, never touching
+  a house), `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race`,
+  `a_fast_bot_passes_a_slow_one_without_touching_it`,
+  `thinking_costs_little_with_a_full_grid_around` (3.4 µs a think with 35 cars around);
+  in `net/mod.rs` the race tests above and `a_full_grid_costs` (see "Server authority").
+- Shot (`assets/events.cfg` with the RING race added, not committed):
+  `PLACE_EXACT=1 PLACE="-62,2280,150" CARCAM="-7,4,6,-8"
+  TAPS="ArrowDown@200;Enter@204;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowDown@234;ArrowRight@236;ArrowDown@240;ArrowRight@242;ArrowRight@244;ArrowRight@246;ArrowUp@250;ArrowUp@252;ArrowUp@254;Enter@258"`
+  with `ArrowDown@216` and `ArrowUp@256` added (the Cars row), 266 frames: two AI
+  drivers at hard on the grid behind the player; `CARCAM="-5,6,-12,2"`, 360 frames: one
+  goes by the player's car on pole. The server runs on real time while a shot renders
+  slowly (180 frames were 46 s): shoot a few frames after the start.
+- Not done: a racing line (tried 2026-11-29: the line of least curvature within the
+  road less 0.8 m, a projected Gauss-Seidel on the second differences after `smooth`,
+  was 2–3 % quicker on every car and skill without touching a house, but
+  `ai_drivers_race_through_traffic` then failed, as it does with any small change of the
+  path (one pass of it): the traffic encounters change, and a bot turning across a
+  junction meets a traffic car pulling out head-on (racecraft sees others only along
+  its path), crashed traffic then blocks the 5 m road, and R takes it back to the last
+  gate to meet them again; that has to be solid first). Also: getting round a car
+  standing on pole takes ~10 s; a deadlock with traffic costs ~10 s, R after 20 s; off a
+  3.5 m embankment without resets it never gets back; offsets are assumed constant
+  along the path (rough in junction turns).
 
 **Heists** (asked for by the user, 2026-11-28; the plan was `docs/heist.md`, in git
 history). Milestones 1–7 and 4b (all of it) (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,

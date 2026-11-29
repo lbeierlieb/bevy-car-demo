@@ -47,7 +47,8 @@ sends models, parameters, purchases).
   `ToClient::Yours { step, time, moved, notice, state }` every 12th step (`YOURS_STEPS`) and
   at once on a move; `moved` counts the server's starts and moves, which the game takes up
   whatever it had. Logs every 10 s: steps, µs each (~178 here, a little less on the VPS), how
-  many guessed, offset moves. `step_cost` (ignored) prints one car's cost.
+  many guessed, offset moves; and the server's (`Load`, see "AI drivers"). `step_cost`
+  (ignored, `sim/handling.rs`) prints one car's cost.
 - **Prediction** (`predict.rs`): each step's input and state kept (240); `reconcile`
   (Update after `receive`) takes up a differing state and drives the kept steps after it
   again, meeting the remote cars as of each step (`others_at`, `meet_again`; knocks
@@ -96,12 +97,31 @@ sends models, parameters, purchases).
   `Stash::Drive` takes the garage's car out at `home`'s spot; `Stash::FreeCar` gives the
   start car when there's none at all. Joining with no car saved but cars owned is car-less
   too, in the garage park nearest the spawn.
-- **AI drivers** (being built, `docs/ai-drivers.md`): a race's AI driver is a `Peer`
-  of its own (`Peer::bot`, `link::Nowhere`, never timed out, saved, told or listed),
-  its car a `Shadow::direct()` fed by `server::think` before `step_shadows`
-  (`Shadow::drive_now`), which also hands each its `ai::Sense` (the cars of its realm
-  near it: traffic, and racers unless ghosts or not colliding; resets; rescued);
-  `--ai-cars` (NixOS `aiCars`, default 24) caps them.
+- **AI drivers** (see "AI drivers" in `src/events/CLAUDE.md`): a race's AI driver is a
+  `Peer` of its own (`Peer::bot`, `link::Nowhere`, `heard` infinite: never frozen, timed
+  out, saved, told or listed, never host; left out of the server-full count and taken
+  names), its car a `Shadow::direct()` (offset 0, no `Yours`) fed by `server::think`
+  before `step_shadows` (`Shadow::drive_now`), which also hands each its `ai::Sense` (the
+  cars of its realm near it: traffic, and racers unless ghosts or not colliding; resets;
+  rescued). Ids from `Server::next_player`, car numbers from `CarNumbers`. `--ai-cars`
+  (NixOS `aiCars`, default `server::AI_CARS` 24, 0 none) caps those racing at once.
+- **Load** (2026-11-29): `server::Load` logs every 10 s what the steps cost: cars (and
+  how many), collisions, the AI drivers' thinking, traffic (`traffic::step` adds its
+  time). `a_full_grid_costs` (ignored, `GRID_SECONDS`, 60 by default) races the RING
+  with a 16-spot grid (`ring_with_grid`: single file every 7.5 m, the road is 5 m wide),
+  collisions on, the players parked; µs a step here:
+
+  | races | cars | collisions | think | traffic | sum | whole frame |
+  |---|---|---|---|---|---|---|
+  | 1 × (1 + 15 AI), no traffic | 2923 (16) | 7 | 50 | 0 | 2980 | 3219 (39 %) |
+  | 1 × (1 + 15 AI), traffic | 3053 (16) | 19 | 63 | 178 (25) | 3313 | 3592 (43 %) |
+  | 2 × (1 + 12 AI), traffic | 4624 (26) | 28 | 76 | 337 (48) | 5065 | 5447 (65 %) |
+
+  A car step is ~180 µs (2.2 % of the thread); a think ~3–4 µs (the brain's, the
+  server's list is nothing); collisions ~1 µs a car; a traffic car ~7 µs. Nothing scales
+  badly yet, so no spatial cuts. The 24 of `--ai-cars` are ~53 % of the thread, ~65 % with
+  their hosts and traffic, leaving room for about 15 more players driving (32 players
+  alone would be ~73 %): kept.
 - Not done: checking a client's inputs (rates; ranges are clamped by the encoding).
 
 ## Multiplayer (agreed with the user, 2026-11-19)
