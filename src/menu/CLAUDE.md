@@ -64,7 +64,7 @@ As built (`src/menu/`):
   and chase view's vertical field of view (`Display::driver_fov`/`chase_fov`, degrees,
   `camera::apply_fov` puts them on the lens unless a shop's scene has it; asked for by
   the user, 2026-11-26), fullscreen),
-  Graphics (see "Graphics")),
+  Graphics (see the `visuals` skill)),
   an event round's restart/leave, online players/leave or join, help and credits, quit
   ("Back to driving" removed at the user's wish, 2026-11-23: the prompt line says how). No engine or parking brake rows, no fullscreen on
   Main (the user: not wanted there). Controls: the profile in use (a choice), its name,
