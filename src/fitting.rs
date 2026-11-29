@@ -76,6 +76,18 @@ pub enum Supply {
     Wheel(Box<Supply>, Box<Supply>),
 }
 
+impl Supply {
+    /// Whether it's new from the shop (a wheel if its rim and tire are), so there's one
+    /// for every place asked for.
+    pub fn is_new(&self) -> bool {
+        match self {
+            Supply::Part { .. } | Supply::Assembly(_) => true,
+            Supply::Trunk(_) | Supply::Held(_) => false,
+            Supply::Wheel(rim, tire) => rim.is_new() && tire.is_new(),
+        }
+    }
+}
+
 /// What a player asks done to their car.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Work {
@@ -541,8 +553,7 @@ impl<'a> Bench<'a> {
                 if slots.is_empty() || slots.len() > MOST_SLOTS {
                     return Err("Fit it where?".into());
                 }
-                let new = matches!(supply, Supply::Part { .. } | Supply::Assembly(_));
-                if slots.len() > 1 && !new {
+                if slots.len() > 1 && !supply.is_new() {
                     return Err("A part brought goes into one place".into());
                 }
                 // A part brought from where the part fitted into lies: the places after
@@ -2592,5 +2603,69 @@ mod tests {
             .collect();
         assert_eq!(ids.len(), 2, "{ids:?}");
         assert!(ids.contains(&"rim.alloy") && ids.contains(&"tire.race"));
+    }
+
+    #[test]
+    fn a_tire_shop_fits_new_wheels_on_an_axle_or_all_four() {
+        let catalogue = builtin();
+        let before = spec(0);
+        let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
+        let wheels = slots_of(&catalogue, &before.car, Kind::Wheel);
+        let rim = Rim::all()
+            .position(|r| r == before.build.wheels[0].rim)
+            .unwrap() as u16;
+        let size = TireSize::all()
+            .position(|t| t == before.build.wheels[0].tire)
+            .unwrap() as u16;
+        let wheel = |tire: Supply| {
+            Supply::Wheel(
+                Box::new(Supply::Part {
+                    def: def(&catalogue, "rim.alloy"),
+                    variant: rim,
+                    paint: 0,
+                }),
+                Box::new(tire),
+            )
+        };
+        let race = Supply::Part {
+            def: def(&catalogue, "tire.race"),
+            variant: size,
+            paint: 0,
+        };
+        let race_id = |spec: &CarSpec, w: u8| {
+            let wheel = spec.car.slots[usize::from(w)].as_ref().unwrap();
+            (wheel.slots.iter().flatten())
+                .map(|part| part.def(&catalogue).id.clone())
+                .collect::<Vec<_>>()
+        };
+        for slots in [&wheels[..2], &wheels[..]] {
+            let fit = Work::Fit {
+                slots: slots.iter().map(|&w| vec![w]).collect(),
+                supply: wheel(race.clone()),
+            };
+            let done = run(&catalogue, &tires, &before, &[fit]).unwrap();
+            for &w in &wheels {
+                let ids = race_id(&done.spec, w);
+                assert_eq!(
+                    ids.contains(&"tire.race".to_string()),
+                    slots.contains(&w),
+                    "{ids:?}"
+                );
+            }
+        }
+        // A wheel with a part brought still goes into one place.
+        let mut with_tire = before.clone();
+        let mut tire = Item::new(&catalogue, usize::from(def(&catalogue, "tire.race")), 0);
+        tire.variant = usize::from(size);
+        with_tire.cargo.push(tire);
+        let brought = Work::Fit {
+            slots: wheels[..2].iter().map(|&w| vec![w]).collect(),
+            supply: wheel(Supply::Trunk(0)),
+        };
+        let refused = run(&catalogue, &tires, &with_tire, &[brought]).err();
+        assert_eq!(
+            refused.as_deref(),
+            Some("A part brought goes into one place")
+        );
     }
 }
