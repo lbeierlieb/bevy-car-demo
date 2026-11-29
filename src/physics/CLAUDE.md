@@ -1,6 +1,7 @@
 # Notes: Cars, handling and the engine model
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/physics/`; keep it up to date.
+Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, and the details behind the summaries of traffic, collisions, engine damage, lambda control, tire heat and relaxation.
 
 ## Cars
 
@@ -64,15 +65,14 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   fifth more width; no per-chassis grip); tread heat capacities, cooling and life ∝
   tread area; rolling resistance per compound × √(width/215 mm); a lower sidewall is
   stiffer and peaks at a smaller slip angle; extra tire front adds drag.
-  `tires_are_sized_for_their_cars` holds the cars at 70 % grip; `cornering_temperatures`
-  (ignored) prints every car.
+  `tires_are_sized_for_their_cars` holds the cars at 70 % grip.
 - **Anti-roll bars** (user's decision: a part, never adjustable; each chassis has its own
   sizes per axle, `Chassis::bars`, `RollBars`; suspension kits are only springs, dampers
   and camber): solid bars, roll stiffness ∝ diameter⁴ from a 20 mm rate. Each axle's bar
   is a force ±rate × the travel difference on the corners' arm equations (`bar_force`,
   set every substep, so the substep loop runs over substeps outside and corners inside).
   Factory bars: roll 1.4–5 °/g at 0.5 g, load transfer front-biased on RWD, rear-biased
-  on FWD (`roll_stiffness` prints every car).
+  on FWD.
 - **What fits** (`Chassis::fit`): the engine's length, width and height against the
   bay's (a transverse engine needs its length plus 36 cm for the gearbox across). That's
   all the chassis can stop. A family the factory never offered in the chassis "needs a
@@ -148,51 +148,28 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   to half a tank (`corner_mass`). Starvation: the fuel needs 1 % of the tank plus 12 %
   per g (sideways and lengthwise, against the floor, so slopes count) to cover the
   pickup, sloshing over 0.4 s, lines bridging 0.25 s. Empty, the engine stops and needs
-  the ignition once fuel comes back. Cars start full. `consumption` (ignored) prints
-  every car at 100 and 150 km/h.
-- **Collisions** (`physics/collision.rs`, `obstacles.rs`): a car's body is one box
-  (`CarSetup::hull`, from the body's outline, widened to open wheels); 26 points on it
-  push against the ground. Houses (`buildings::Shell`, up to the ridge) and tree trunks
-  (`trees::Tree::trunk`; bushes none) are `Upright` boxes in a CSR grid of 8 m cells in
-  `Terrain::obstacles` (610k, ~17 MB, built by a startup system in ~0.15 s; **empty in
-  tests unless set**). Box against box by separating axes (edge axes need a 5 % better
-  overlap to win), the contact point by projecting back and forth between the boxes.
-  Impulses (sequential, accumulated, with friction, restitution above 1 m/s, 40 % of the
-  overlap pushed out per step) between `RigidBody::integrate_velocity` and
-  `integrate_position`. Car against car is `sim::collide_cars`, over all pairs in
-  `simulate` after the steps (on the server between players' cars in `step_shadows`;
-  traffic has its own). Crashes feed `Car::knocks` (crash sounds, rumble). No body
-  damage or wheel collisions; a crash at speed just stops the body (wheel spin left as
-  it was).
+  the ignition once fuel comes back. Cars start full.
+- **Collisions** (`physics/collision.rs`, `obstacles.rs`; the box tests and impulses in
+  the reference's "Collisions: details"): a car's body is one box (`CarSetup::hull`);
+  houses and tree trunks are `Upright` boxes in `Terrain::obstacles` (built by a startup
+  system; **empty in tests unless set**). Impulses go between
+  `RigidBody::integrate_velocity` and `integrate_position`. Car against car is
+  `sim::collide_cars`, over all pairs in `simulate` after the steps (on the server
+  between players' cars in `step_shadows`; traffic has its own). Crashes feed
+  `Car::knocks` (crash sounds, rumble). No body damage or wheel collisions; a crash at
+  speed just stops the body (wheel spin left as it was).
+
 - **Traffic** (`traffic.rs`, `traffic/network.rs`; user's decisions: no real physics
   needed, following the roads matters, crashes at junctions are fine, 0–60 cars, default
   20 (the server's `--traffic`)).
-  - Network: roads 4 m and wider (not water) split into edges at shared OSM points, a
-    lane each way a quarter of the width right of the centreline (1.05–2.6 m), ~151 km,
-    built in ~5 ms. Speed limits every 20 m, German defaults from what the map has: open
-    road 100 (6 m+), 80 (4.5 m+), 60; unpaved ≤ 50; 8 houses within 90 m = built-up, 50,
-    or 30 under 5.5 m wide.
-  - Drivers: front axle on rails along the path (lanes joined by quadratic corners),
-    rear axle dragged, body set on the ground under the axles. Speed: intelligent driver
-    model towards the lowest of limit × keenness (0.88–1.1) and bend speeds (2.5 m/s²
-    sideways) ahead, braking at 2 m/s² for them; leaders are anything reaching into the
-    lane ahead (oncoming cars only with their middle within 1 m). Random way at
-    junctions (wide roads likelier), U-turn at dead ends.
-  - Any box contact with another car crashes it: a loose `RigidBody` on its box with
-    ground and obstacle contacts, asleep once still. Spawn 260–550 m from the player
-    (50 m at the start), despawn past 700 m (crashed 350 m).
-  - `drivers_follow_the_roads` runs 30 cars for a minute (~0.21 ms per step for all).
-    Each driver keeps its path, rebuilt only when the route changes (rebuilding every
-    step cost 4× and a small server couldn't keep up).
-  - **Engines and gears** (`traffic/powertrain.rs`: proper sound and accelerations,
-    cheaply): per chassis its factory gears, final drive, driven wheels and the base
-    engine's full-throttle torque curve (`Powertrain`, every 500 rpm, made when first
-    needed); per driver a `Shifter` (keenness sets shift points, launch rpm and how much
-    torque it uses, 45–80 %, but enough for 0.6 m/s² if the car has it): kickdown,
-    clutch slip pulling away, load = torque for the wheel force over the curve, 0.4 s
-    without pull per shift, turbos spool with rpm and load. The IDM's acceleration is
-    capped by `most_acceleration` (`traffic_shifts_through_the_gears` prints every car).
-    Only the server's `Motion` changes.
+  - Network (`traffic/network.rs`), drivers on rails with an intelligent driver model,
+    crashes and spawning, engines and gears (`traffic/powertrain.rs`): how each works,
+    with its numbers, in the reference's "Traffic: details" (read it before changing
+    traffic). Any box contact with another car crashes it (a loose `RigidBody`).
+  - Each driver keeps its path, rebuilt only when the route changes (rebuilding every
+    step cost 4× and a small server couldn't keep up). Only the server's `Motion`
+    changes.
+
   - Police are traffic too (see "Heists", `traffic/police.rs`).
   - No right of way or overtaking; a wreck blocking a lane holds the queue behind it
     until it despawns.
@@ -202,9 +179,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 The user drives with the wheel and found slides hard to catch on the power.
 `src/sim/handling.rs` has a power-slide test on flat ground (`Terrain::flat`, tests
 only) with a bot driver: circle, floor it, catch after 0.15 s by pointing the front
-wheels where the front axle goes, lifting more the further it's sideways. `power_slides`
-(ignored) prints every car with and without traction control; `trace_power_slide` prints
-one step by step (`SLIDE_CAR=chassis,engine SLIDE_TRACE=1`).
+wheels where the front axle goes, lifting more the further it's sideways (printers in the
+reference).
 
 - Throttle linkage: progressive (`drivetrain::LINKAGE`, about proportional at 3500 rpm);
   a linear plate gave nearly all the torque in the first third of the pedal. The biggest
@@ -212,16 +188,13 @@ one step by step (`SLIDE_CAR=chassis,engine SLIDE_TRACE=1`).
 - Snap back comes from countersteering to zero front slip while the rear is still
   saturated. Real drivers unwind early, helped by caster: mechanical trail is 30 mm.
 - Load sensitivity (`TireParams::load_sensitivity` 0.27) makes axle balance matter.
-- Relaxation: `Corner::slips` are the slip ratio and the slip angle's tangent the tire
-  acts on, lagging the patch (`TireParams::relax`, exact exponential over the substep;
-  standing, they integrate the creep, so the carcass is a spring). Lengths
-  (`TireParams::relaxation`): 0.5 m across on the reference tire (`RELAXATION`,
-  × sidewall height^0.4, × √(load/design), ÷ pressure stiffness), 0.15 of that along;
-  shortened by the Magic Formula's local slope (to 0.1 at saturation), since the
-  first-order model otherwise winds up a huge deflection in a slide. Low-speed damping
-  below 4 m/s (0.01 s along, 0.03 s across) against the **unshortened** lengths (against
-  the shortened one it blew up on locked wheels). No slip floor (only the steady `force`
-  for tests). `tires_hold_a_parked_car` pushes a parked car 0.15 g sideways and along.
+- Relaxation: `Corner::slips` lag the patch (`TireParams::relax`; standing, they
+  integrate the creep, so the carcass is a spring); lengths shortened by the Magic
+  Formula's local slope (else a huge deflection winds up in a slide); low-speed damping
+  against the **unshortened** lengths (against the shortened one it blew up on locked
+  wheels). No slip floor (only the steady `force` for tests). Lengths and constants: the
+  reference's "Relaxation: details".
+
 - With the bot, mid- and rear-engined cars spin without traction control (plausible);
   `a_power_slide_can_be_caught` asserts the Merrow is caught with it (see "The Merrow").
 - Tire compounds (`tire::COMPOUNDS`): touring (least grip, best at 55 °C, lasts longest,
@@ -242,14 +215,11 @@ one step by step (`SLIDE_CAR=chassis,engine SLIDE_TRACE=1`).
   sensitivity punishes an uneven patch: that gives camber and pressure an optimum),
   surface temperature and wear; the forces are the ribs' grip summed on one Magic Formula
   curve. Camber thrust as an equivalent slip angle (0.06 × lean).
-  - Heat: surface per rib (sliding heat, the road's share growing with √slide speed;
-    cools into the core, the air, and the road only while sliding), core per rib (0.7 of
-    the flex power × (load + grip force)), carcass and air (0.3 of the flex; sets the
-    pressure by the gas law from `inflation`, the cold pressure). Pressure also sets
-    vertical stiffness ((p + 0.6)/(2.5 + 0.6)), the peak slip angle and rolling
-    resistance. A 3 s spin at 12 m/s flashes the surface over 100 °C and back within
-    seconds; near the limit on a 40 m circle (`tire_temperatures`, ignored) outside cores
-    reach ~50 °C in 30 s and 80 °C in 2 min on street tires.
+  - Heat: per rib a surface and a core, then carcass and air, whose temperature sets the
+    pressure by the gas law from `inflation` (the cold pressure); pressure also sets
+    vertical stiffness, the peak slip angle and rolling resistance. The shares and
+    paths: the reference's "Tire heat: details".
+
   - `CarBuild` has `camber` and `pressure` per axle (factory: `Chassis::camber`,
     `Chassis::pressure`, checked against `suited_pressure` by
     `factory_pressures_suit_the_tires`); a suspension kit comes aligned to its extra
@@ -293,9 +263,9 @@ cam switching).
   manifold is made (`hardware::Made`: tubes 0.8, cast 4-2-1 0.6, cast log 0.45, a
   turbine's inlet 0.3), and a cast manifold's merge is a live restriction too
   (`Exhaust::resistance`; see "How a manifold is made"). Header tuning is a small effect
-  on mild, low-overlap cams (the 8-valve B16 gains under 1 % from any header). ~1 ms per
-  converged operating point; a whole build bakes in ~5 s on one core (`maps.rs` spreads
-  it over threads, none on wasm). Friction is still a correlation. Calibration knobs are
+  on mild, low-overlap cams (the 8-valve B16 gains under 1 % from any header). A whole
+  build bakes in seconds (`maps.rs` spreads it over threads, none on wasm; times in the
+  reference). Friction is still a correlation. Calibration knobs are
   the constants at the top of `cycle.rs`. **Any edit to `cycle.rs`/`maps.rs` needs the
   stock maps re-baked** (see "Sandbox workflow").
 - `EngineMaps::for_hardware` takes embedded maps when the fingerprint (cylinder-side
@@ -330,12 +300,9 @@ cam switching).
     from 5900; the K20R's phaser advances the intake 25° from 1500 to 3500 rpm under load
     and rests above). With a plain stock ECU, switching cams and phasers stay on the
     first profile, at rest.
-  - Phase axes have 3 points and the ratio axis is coarser with phasers (bake: intake
-    phaser ~2 s, both 6 s, with the switching cam 13 s on 4 cores).
-- **Tuning cams**: the ignored `maps::tests::full_load_ve_by_cam` prints full-load VE per
-  profile across the revs (`VE_ENGINE`, `VE_HEADERS`, `VE_MADE`, `VE_CAMS`, `VE_FLOW`,
-  `VE_RPM`); `engine::tests::factory_engines_on_their_manifolds` prints every factory
-  engine's peaks on each of its family's manifolds (`MEASURE=B16,K20R`). Lessons: port
+  - Phase axes have 3 points and the ratio axis is coarser with phasers (bakes take
+    longer with phasers and switching cams).
+- **Tuning cams** (printers in the reference). Lessons: port
   flow scales runners and headers too, so a mild cam isn't choked at high revs by
   duration; valve area saturates past about 0.225 × the valve's diameter of lift, so
   lift chokes only below that; a longer duration moves the header's tuned speed up.
@@ -346,17 +313,13 @@ cam switching).
   the server (`src/tunes.rs`, `ToServer::Tune`, `ToClient::Tunes`; the database's `tunes`
   table; a guest's for the session; at most 50); loading reads over the engine's factory
   tune and warns if the build differs.
-- **Lambda sensors and closed loop**: the engine slot "Lambda sensor" (narrowband stock,
-  wideband: `EngineHardware::wideband`, live, not in the fingerprint). `Sensors::lambda`
-  is the last step's exhaust λ (`Engine::exhaust_lambda`); the ECU's sensor follows it
-  (`SENSOR_LAG` 80 ms). The loop closes only below `PART_THROTTLE` (80 %; user's
-  decision), never at full throttle. Narrowband: only where the target is λ = 1
-  (±0.005), the trim jumping 2 % at each switch and ramping 8 %/s, so λ hunts round 1 by
-  a percent or two; wideband (with an ECU model with `wideband`): integral to any target
-  (`WIDEBAND_GAIN`); otherwise the trim lets go (`TRIM_RELEASE`). `Ecu::trim_limit` (±25 %
-  factory, tune setting "Closed loop trims up to"). No long-term trims.
-  `Actuators::lambda_sensor`, `trim`; the tuning shows them by the true λ, the telemetry
-  (2) only the sensor.
+- **Lambda sensors and closed loop** (narrowband stock, wideband
+  `EngineHardware::wideband`: live, not in the fingerprint): the loop closes only below
+  `PART_THROTTLE` (80 %; user's decision), never at full throttle; narrowband only where
+  the target is λ = 1, wideband (an ECU model with `wideband`) to any target; trims up to
+  `Ecu::trim_limit`, no long-term trims. The sensor's lag, trim steps and gains: the
+  reference's "Lambda sensors: details".
+
 - Engine parts (fitted at workshops and tuning shops, see "Owning cars and parts";
   `engine/parts.rs`: a slot per kind, each part a list of `Effect`s on the hardware,
   relative to it; built-in ones in `catalogue/parts.rs`; a factory version is a block and
@@ -368,22 +331,16 @@ cam switching).
 - Chassis dyno: see "Shops". The curves are piecewise linear between the maps' 500 rpm
   grid points.
 - **Damage** (`damage.rs`; user's decision: interference engine, engine and turbo only):
-  wear 0..1 per part. Per cylinder (a fixed spread so they fail one by one; up to 12,
-  `damage::MAX_CYLINDERS`): pistons (knock ÷ `piston_toughness`; holed = dead cylinder),
-  valves (float past 6 %: they meet the pistons; bent = dead cylinder), rods (fatigue
-  above 75 % of strength, `load^40` per cycle; broken = wrecked). Engine-wide: head
-  gasket (coolant overheating, peak pressure with knock spikes; blown = less efficiency,
-  coolant heated), bearings (oil overheating; spun = wrecked), turbo (over 520 m/s tip
-  speed, bursting 12 % past it; turbine inlet over 1150 °C; failed = no boost).
-  - Rod loads: pull m·r·ω²·(1+r/l) at TDC, push from the baked peak pressure (raised by
-    spark advance, saturating at +35 %; knock spikes only for the gasket) against 2.5×
-    the strength in buckling; peak pressure averaged over 0.1 s.
-  - Valve float speed from spring force at full lift, moving mass, lift and duration
-    (`ValveTrain::float_rpm`); floating loses VE.
-  - The factory tune is knock-limited at boost and stays safe; greedy spark on race fuel
-    with big boost breaks stock rods. Factory tunes richen where the turbine inlet would
-    come within `TURBINE_MARGIN` (40 K) of its limit (otherwise a turbo engine lost its
-    turbo in ~10 min of hard driving). Repairs are new parts.
+  wear 0..1 per part; per cylinder (pistons, valves, rods; up to
+  `damage::MAX_CYLINDERS` 12, a fixed spread so they fail one by one) and engine-wide
+  (head gasket, bearings, turbo). A holed piston or bent valve is a dead cylinder, a
+  broken rod or spun bearing a wrecked engine, a failed turbo no boost. What wears each
+  and at what loads: the reference's "Damage: details" (read it before changing damage
+  or limits). The factory tune is knock-limited at boost and stays safe; factory tunes
+  richen where the turbine inlet would come within `TURBINE_MARGIN` (40 K) of its limit
+  (otherwise a turbo engine lost its turbo in ~10 min of hard driving). Repairs are new
+  parts.
+
 - **Valvetrain kinds**: `EngineHardware::valvetrain` (`ValveLayout`: `CamDrive`
   Ohv/Sohc/Dohc, 2–4 valves, valve diameters relative to the bore; in the fingerprint)
   is what `cycle.rs` breathes through; `ValveTrain` has `rocker_ratio`, `cam_side_mass`
@@ -395,12 +352,8 @@ cam switching).
   ratio, cam side mass, rollers, lift relative to the bore; `TWIN_CAM` for the B series,
   `PUSHROD` 1.6:1, 0.2 kg, rollers, 0.125). The factory idle speed follows the cams'
   overlap (duration − 2 × separation, past 20°: 12.5 rpm a degree), not the duration.
-- **The R-series V10** (the Merrow's): R80 "8.0 V10", 90°, two valves on pushrods,
-  101.6 × 98.6, CR 9.1, runners 400 mm, headers 500, flow 0.95, a 276° cam on a 130°
-  lobe separation (the model's cams are abstract: a mild cam made far too much torque;
-  only a late intake closing brings the low end down, and the wide separation keeps the
-  overlap, so the idle, low), springs made for 6000 (float 6380 rpm), flywheel 0.35;
-  545 N·m at 1500, ~637 N·m at 3900, peak 305 kW at 5100, idle 850. 0.86 × 0.78 ×
-  0.60 m, 300 kg (long block item `r80`, 210 kg). `the_pushrod_v10_pulls_low_and_broad`;
-  the NA torque range in `every_factory_engine_idles_and_pulls` starts at 75 N·m/l for
-  it. Layout `Layout::OddFireV10` (see "Audio").
+- **The R-series V10** (the Merrow's R80, pushrod two-valve, specs in the reference): a
+  276° cam on a 130° lobe separation, because the model's cams are abstract: a mild cam
+  made far too much torque; only a late intake closing brings the low end down, and the
+  wide separation keeps the overlap, so the idle, low. Layout `Layout::OddFireV10` (see
+  "Audio").
