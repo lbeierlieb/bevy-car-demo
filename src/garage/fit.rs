@@ -1004,7 +1004,7 @@ fn ware_screen(
         }
         _ => return,
     };
-    if made_whole(ui, bench, path, &supply) && !bolts_after(ui, bench, path, &supply, asks) {
+    if made_whole(ui, bench, path, &supply) && bolts_after(ui, bench, path, &supply, asks) {
         fit_buttons(ui, bench, path, supply, ask);
     }
 }
