@@ -166,6 +166,8 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 - `cargo run` in the dev shell is a wrapper for `--profile release-dev`; build that
   profile, not `dev`, before screenshots.
 - No python/perl installed: `nix shell nixpkgs#python3 -c python3 -I`.
+- Blender (5.2) runs headless from nixpkgs, scripts only, Cycles on the CPU (no GPU):
+  `nix shell nixpkgs#blender -c blender -b --factory-startup --python <script>`.
 - 16 cores, 15 GiB RAM, no swap. The root filesystem (`/tmp`, home) is RAM-backed,
   ~8 GB, so big scratch files cost memory.
 - `nix flake metadata .` and `nix eval .#packages.x86_64-linux` work on the repo flake
