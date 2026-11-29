@@ -245,7 +245,26 @@ mod tests {
         app
     }
 
+    /// Every schedule of `app` on one thread, as the dedicated server runs them
+    /// (`run_server`): tests run side by side, and handing the little work of each system
+    /// to the shared task pool's threads cost far more than doing it.
+    fn single_threaded(app: &mut App) {
+        use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
+        #[derive(Resource)]
+        struct OneThread;
+        if app.world().contains_resource::<OneThread>() {
+            return;
+        }
+        for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+            schedule.set_executor(SingleThreadedExecutor::new());
+        }
+        app.insert_resource(OneThread);
+    }
+
     fn run(apps: &mut [&mut App], frames: usize) {
+        for app in apps.iter_mut() {
+            single_threaded(app);
+        }
         for _ in 0..frames {
             for app in apps.iter_mut() {
                 app.update();
