@@ -13,7 +13,9 @@ lines `kind x z name` (the building's map point) plus `sells` lines; its header
 documents every kind. Names made up, never a real business or brand. Sent as
 `ToClient::Shops` after the welcome. The client puts each marker (glowing disc, 3.5 m,
 and a beam) on the nearest paved road at the edge on the building's side (`kerb`); names
-float above within 500 m. On the map (M) with a legend (`map::MapLegend`), names only
+float above within 500 m. New parts and cars at shops are free (catalogue prices are 0);
+only the dealers, marketplace and impound lot move money (see "Owning cars and parts").
+On the map (M) with a legend (`map::MapLegend`), names only
 when zoomed in (under 1.6 m per screen point, `MapMark::label_below`).
 
 **Going in** (user's decision: one prompt for every disc, no window in between):
