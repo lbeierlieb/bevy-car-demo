@@ -625,7 +625,9 @@ impl Parts {
         hardware.exhaust_timing = self.exhaust_timing;
         // One cam in the block: its gear advances the exhaust lobes with the intake ones.
         if hardware.valvetrain.drive.one_cam() {
-            hardware.exhaust_timing = -self.intake_timing;
+            // (0 − rather than −: at no advance that's 0, not −0, which would fingerprint
+            // apart from the block's own 0 and bake the factory engine anew.)
+            hardware.exhaust_timing = 0.0 - self.intake_timing;
         }
         if let Some(turbo) = &mut hardware.turbo {
             turbo.wastegate.spring = (self.boost * 1e5).round();
