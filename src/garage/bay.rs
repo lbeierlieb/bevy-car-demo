@@ -78,7 +78,9 @@ impl Plugin for BayPlugin {
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                (shop, window.run_if(in_bay)).run_if(resource_exists::<Garage>),
+                (shop, window.run_if(in_bay))
+                    .chain()
+                    .run_if(resource_exists::<Garage>),
             );
     }
 }

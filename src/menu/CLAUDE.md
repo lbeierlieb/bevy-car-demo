@@ -32,7 +32,10 @@ Rules (user's decisions):
   moves between widgets.
   - A menu calls `claim(ui, rank)` (the kit's `Panel` does): the highest rank shown keeps
     the focus in it (its first widget gets it); a text field being typed in elsewhere
-    keeps it. `claim` keeps a focus asked for before its widget is drawn.
+    keeps it. `claim` keeps a focus asked for before its widget is drawn. Handing the
+    focus in, `claim` eats that pass's Enter: egui focuses the first row at once, and
+    the Enter that opened the menu (going into a shop) chose it. Shots only show this
+    from a panel's second showing (the first is an invisible sizing pass).
   - Lists scroll to a newly focused widget from inside their scroll area
     (`follow_focus`: a scroll area ignores targets set before it); the focus ring is
     drawn at the end of the pass, clipped to what's in view, not while the mouse is in

@@ -293,6 +293,10 @@ pub fn claim(ui: &egui::Ui, rank: u8) {
         }
         m.move_focus(egui::FocusDirection::Next);
     });
+    // egui gives the first widget the focus in this pass: the Enter that opened the menu
+    // (going into a shop's scene) would choose it too. (Not on a panel's very first
+    // showing, an invisible sizing pass, but on every one after.)
+    ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
 }
 
 /// Called at the start of a menu's scrolling list: a widget in it that got the focus since
