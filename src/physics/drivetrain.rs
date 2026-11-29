@@ -226,6 +226,10 @@ impl Drive {
     }
 }
 
+/// How much faster than the fronts the rears turn before a centre coupling's preload has
+/// let go (rad/s at the wheels; over 1 it chattered on a meadow, shocking the shafts).
+const PRELOAD_FADE: f32 = 3.0;
+
 /// A differential's resistance to its two sides turning at different speeds: none for an
 /// open one, which sends the same torque to both sides however fast either spins.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -234,22 +238,40 @@ pub struct Differential {
     /// (N·m·s), and the most it moves (N·m).
     pub coupling: f32,
     pub limit: f32,
+    /// Only a centre coupling's: the share of the torque driving the front it sends to
+    /// the rear with the pedal floored before anything slips (a clutch pack its controller
+    /// presses with the pedal, by the pedal's square).
+    pub preload: f32,
 }
 
 impl Differential {
     pub const OPEN: Self = Self {
         coupling: 0.0,
         limit: 0.0,
+        preload: 0.0,
     };
     /// A limited-slip differential for the road.
     pub const LIMITED_SLIP: Self = Self {
         coupling: 40.0,
         limit: 400.0,
+        preload: 0.0,
     };
 
     /// Torque it moves from a side turning at `a` to the one turning at `b` (rad/s).
     pub fn transfer(&self, a: f32, b: f32) -> f32 {
         (self.coupling * (a - b)).clamp(-self.limit, self.limit)
+    }
+
+    /// Torque a centre coupling moves from the front axle (its wheels turning at `front`
+    /// on average, rad/s) to the rear (`rear`), with `drive` (N·m at the wheels) driving
+    /// the front at `pedal` (0..1): its preload's share of the drive while the rears don't
+    /// outrun the fronts (fading out over `PRELOAD_FADE`: a clutch pack passes
+    /// torque only towards its slower side), and what it moves for the speeds between
+    /// them, together within its limit.
+    pub fn centre_transfer(&self, front: f32, rear: f32, drive: f32, pedal: f32) -> f32 {
+        let behind = (1.0 + (front - rear) / PRELOAD_FADE).clamp(0.0, 1.0);
+        let pressed = self.preload * pedal.clamp(0.0, 1.0).powi(2) * drive.max(0.0) * behind;
+        (self.coupling * (front - rear) + pressed).clamp(-self.limit, self.limit)
     }
 }
 

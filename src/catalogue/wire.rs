@@ -767,13 +767,17 @@ impl Wire for Differential {
     fn put(&self, out: &mut Vec<u8>) {
         self.coupling.put(out);
         self.limit.put(out);
+        self.preload.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         let made = Self {
             coupling: r.get()?,
             limit: r.get()?,
+            preload: r.get()?,
         };
-        let fine = (0.0..=1e4).contains(&made.coupling) && (0.0..=1e5).contains(&made.limit);
+        let fine = (0.0..=1e4).contains(&made.coupling)
+            && (0.0..=1e5).contains(&made.limit)
+            && (0.0..=1.0).contains(&made.preload);
         fine.then_some(made)
     }
 }

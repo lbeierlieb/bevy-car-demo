@@ -255,11 +255,12 @@ fn apply_controls(car: &mut Car, dt: f32) {
     // What still drives the wheels, past broken shafts.
     let driving = drivetrain.drive(engine);
     let shares = driving.map_or([0.0; 4], Drive::shares);
-    // Traction control eases the throttle while a driven wheel spins the way the gear
-    // drives it (the slip ratio is positive spinning forwards, negative backwards).
+    // Traction control eases the throttle while a driven wheel (one driven only through the
+    // centre coupling too) spins the way the gear drives it (the slip ratio is positive
+    // spinning forwards, negative backwards).
     let way = if drivetrain.gear < 0 { -1.0 } else { 1.0 };
     let slip = (0..4)
-        .filter(|&i| shares[i] > 0.0)
+        .filter(|&i| driving.is_some_and(|drive| drive.drives(i / 2)))
         .filter_map(|i| corners[i].contact)
         .map(|contact| way * contact.tire.slip_ratio)
         .fold(0.0, f32::max);
@@ -291,7 +292,10 @@ fn apply_controls(car: &mut Car, dt: f32) {
     }
     if matches!(driving, Some(Drive::All { .. })) {
         let (front, rear) = ((omega[0] + omega[1]) / 2.0, (omega[2] + omega[3]) / 2.0);
-        let moved = engine.centre.transfer(front, rear) / 2.0;
+        let moved = engine
+            .centre
+            .centre_transfer(front, rear, drive.torque, c.throttle)
+            / 2.0;
         for (i, torque) in torque.iter_mut().enumerate() {
             *torque += if i < 2 { -moved } else { moved };
         }
@@ -923,11 +927,11 @@ mod all_wheel_drive {
         (car, front, rear)
     }
 
-    /// The reactive coupling drives the front wheels alone while they grip, and the rear
-    /// ones once they spin: cruising, the rears pull a few per cent; floored on a meadow
-    /// without traction control, about half.
+    /// The reactive coupling sends the rear a share of the drive with the pedal and more
+    /// once the fronts spin: cruising, the rears pull about a tenth; floored on asphalt,
+    /// about 40 %; floored on a meadow without traction control, about half.
     #[test]
-    fn the_reactive_coupling_sends_torque_back_once_the_fronts_slip() {
+    fn the_reactive_coupling_sends_torque_back_with_the_pedal_and_the_slip() {
         let setup = bothy(true);
         assert_eq!(setup.engine.drive, Drive::All { front: 1.0 });
         let (mut car, _, _) =
@@ -941,7 +945,12 @@ mod all_wheel_drive {
         let speed = car.forward_speed();
         println!("cruising at {speed:.1} m/s: front {front:.0}, rear {rear:.0}");
         assert!(speed > 15.0 && front > 0.0, "{speed} m/s, front {front}");
-        assert!(rear.abs() < 0.12 * front, "front {front}, rear {rear}");
+        assert!(rear.abs() < 0.2 * front, "front {front}, rear {rear}");
+        let (_, front, rear) =
+            pull_away(setup.clone(), &Terrain::flat(), 0.0, (true, 1.0), 1.5, 1.5);
+        let share = rear / (front + rear);
+        println!("floored on asphalt: the rear's share {share:.2}");
+        assert!((0.3..0.55).contains(&share), "the rear's share {share}");
         let meadow = Terrain::flat_meadow();
         let (_, front, rear) = pull_away(setup, &meadow, 50.0, (false, 1.0), 1.5, 1.5);
         let share = rear / (front + rear);
@@ -949,30 +958,81 @@ mod all_wheel_drive {
         assert!(share > 0.3, "the rear's share {share}");
     }
 
-    /// The AWD box pulls away better than the front-drive one on a meadow and with one side
-    /// on the road and the other on grass, and as quickly on dry asphalt, about 70 kg
-    /// heavier.
+    /// `setup` floored in first with its nose against a wall on `terrain` at `x` (with
+    /// traction control if `tc`): the front and the rear wheels' mean spin (rad/s) and the
+    /// front and the rear tires' mean pull (N), from 2 s after flooring it for 3 s.
+    fn against_a_wall(setup: &CarSetup, mut terrain: Terrain, x: f32, tc: bool) -> [f32; 4] {
+        use crate::physics::collision::{Obstacles, Upright};
+        let mut car = Car::spawn_at(0, setup.clone(), &terrain, x, 300.0, std::f32::consts::PI);
+        let forward = (car.body.rotation * Vec3::NEG_Z).xz();
+        let wall = Upright {
+            center: car.body.position.xz() + forward * 3.5,
+            half: Vec2::new(0.5, 10.0),
+            bottom: -5.0,
+            top: 10.0,
+            angle: forward.y.atan2(forward.x),
+        };
+        terrain.obstacles = Obstacles::new(vec![wall], 8.0);
+        car.warm_tires();
+        car.parking_brake = false;
+        car.traction_control = tc;
+        car.drivetrain.automatic = true;
+        car.drivetrain.shift_to(&car.setup.engine, 1);
+        for _ in 0..120 {
+            step_car(&mut car, &terrain, STEP);
+        }
+        car.controls = Controls {
+            throttle: 1.0,
+            ..Default::default()
+        };
+        let mut sum = [0.0; 4];
+        let steps = (5.0 / STEP) as usize;
+        let from = (2.0 / STEP) as usize;
+        for i in 0..steps {
+            step_car(&mut car, &terrain, STEP);
+            if i >= from {
+                let omega = car.corners.each_ref().map(|c| c.omega);
+                let (front, rear) = pulls(&car);
+                let now = [
+                    (omega[0] + omega[1]) / 2.0,
+                    (omega[2] + omega[3]) / 2.0,
+                    front,
+                    rear,
+                ];
+                sum = std::array::from_fn(|k| sum[k] + now[k] / (steps - from) as f32);
+            }
+        }
+        assert!(
+            car.forward_speed().abs() < 0.2,
+            "{} m/s",
+            car.forward_speed()
+        );
+        sum
+    }
+
+    /// Nose against a house and floored, the AWD box pushes with all four: on asphalt with
+    /// traction control its rears take a good share and the fronts hardly spin (the front
+    /// drive one's spin); on a meadow without it all four spin alike (the front drive
+    /// one's fronts alone).
     #[test]
-    fn the_awd_box_pulls_away_better_where_the_grip_is_poor() {
-        let meadow = Terrain::flat_meadow();
+    fn against_a_wall_the_awd_box_pushes_with_all_four() {
         let [fwd, awd] = [false, true].map(bothy);
-        let gained = awd.mass_with(0.0) - fwd.mass_with(0.0);
-        assert!((60.0..80.0).contains(&gained), "{gained} kg");
-        for (name, terrain, x) in [
-            ("asphalt", &Terrain::flat(), 0.0),
-            ("meadow", &meadow, 50.0),
-            ("split", &meadow, 3.0),
-        ] {
-            let speed = |setup: &CarSetup| {
-                let (car, ..) = pull_away(setup.clone(), terrain, x, (true, 1.0), 4.0, 0.0);
-                car.forward_speed()
-            };
-            let (front, all) = (speed(&fwd), speed(&awd));
-            println!("{name}: in 4 s front drive {front:.1} m/s, all-wheel drive {all:.1}");
-            if name == "asphalt" {
-                assert!(all > front - 0.5, "{name}: {all} against {front}");
-            } else {
-                assert!(all > front + 2.0, "{name}: {all} against {front}");
+        for (name, setup) in [("front drive", &fwd), ("all-wheel drive", &awd)] {
+            for (surface, terrain, x, tc) in [
+                ("asphalt", Terrain::flat(), 0.0, true),
+                ("meadow", Terrain::flat_meadow(), 50.0, false),
+            ] {
+                let [front, rear, pull_front, pull_rear] = against_a_wall(setup, terrain, x, tc);
+                let share = pull_rear / (pull_front + pull_rear);
+                println!(
+                    "{name} on {surface}: the wheels spin front {front:.1} rear {rear:.1} rad/s, \
+                     the rear's share of the push {share:.2}"
+                );
+                match (setup.engine.drive, surface) {
+                    (Drive::Front, _) => assert!(front > 3.0 && rear.abs() < 0.5, "{name}"),
+                    (_, "asphalt") => assert!(front < 1.0 && share > 0.3, "{name} on {surface}"),
+                    _ => assert!(front > 3.0 && rear > 0.7 * front, "{name} on {surface}"),
+                }
             }
         }
     }

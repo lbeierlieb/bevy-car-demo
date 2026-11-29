@@ -69,6 +69,10 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
+- Cars: the AWD Bothy's reactive coupling: the floored rear share (`preload` 0.4, by the
+  pedal's square) and the 2500 N·m limit are guesses; try it on the wheel. A stiffer
+  coupling than 250 N·m·s needs it applied implicitly (the explicit step got a limit
+  cycle at 500) ("Cars").
 - Wheel: "Test: push left" (Controls, Force feedback): turn on "Reverse direction" if it
   pushes right (hid-fanatecff's sign convention unverified without hardware).
 - Wheel: tune the default force strength (0.5) and road feel (2.5); the road content is

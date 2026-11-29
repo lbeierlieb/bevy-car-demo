@@ -306,10 +306,11 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
 
 /// The centre couplings: id, name, the share of the torque to the front, and how they
 /// move torque from the faster axle to the slower one. The reactive coupling (stock on
-/// the AWD gearbox) drives the front until the fronts spin faster than the rears, then
-/// sends torque back the more they do, like a pump-pressed clutch pack; the open centre
-/// splits evenly whatever the grip; the viscous one splits evenly and stiffens as one axle
-/// spins away.
+/// the AWD gearbox) is a clutch pack between the front and the rear: its controller
+/// presses it with the pedal (floored, 40 % of the drive goes to the rear; cruising,
+/// little), and it sends torque back the more the fronts spin faster than the rears; the
+/// open centre splits evenly whatever the grip; the viscous one splits evenly and
+/// stiffens as one axle spins away.
 pub const CENTRES: [(&str, &str, f32, Differential); 3] = [
     (
         "centre.reactive",
@@ -317,7 +318,8 @@ pub const CENTRES: [(&str, &str, f32, Differential); 3] = [
         1.0,
         Differential {
             coupling: 250.0,
-            limit: 1500.0,
+            limit: 2500.0,
+            preload: 0.4,
         },
     ),
     (
@@ -333,6 +335,7 @@ pub const CENTRES: [(&str, &str, f32, Differential); 3] = [
         Differential {
             coupling: 60.0,
             limit: 600.0,
+            preload: 0.0,
         },
     ),
 ];

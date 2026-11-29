@@ -29,11 +29,19 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   A transverse gearbox drives the front through its differential; with a transfer output
   and a centre coupling also the rear, when a prop shaft links it to a rear subframe's
   differential with drive shafts; an inline gearbox the rear through the prop shaft.
-  - The AWD Bothy's reactive coupling is `Drive::All { front: 1.0 }` with the centre
-    `Differential` 250 N·m·s / 1500 N·m (`catalogue/items.rs`'s `CENTRES`; stable in the
-    air from 150 to 500, at 500 cruising got a limit cycle on the rears); open and
-    viscous centres split 50/50 (viscous 60 / 600). Tests: `sim::all_wheel_drive`. With
-    AWD, locked front wheels drag the rears along through the centre differential.
+  - The AWD Bothy's reactive coupling (a pressed clutch pack, like real on-demand
+    couplings; share and curve picked by Claude, not settled with the user) is
+    `Drive::All { front: 1.0 }` (the engine turns the fronts) with the centre
+    `Differential` 250 N·m·s / 2500 N·m, preload 0.4 (`catalogue/items.rs`'s `CENTRES`;
+    `Differential::centre_transfer`): the preload's share of the drive × pedal² goes to
+    the rear while the rears don't outrun the fronts, plus 250 per rad/s the fronts spin
+    faster, within the limit (the stiffness: stable in the air from 150 to 500, at 500
+    cruising got a limit cycle on the rears). Cruising the rears pull ~11 %, floored ~45 %;
+    against a wall on asphalt it pushes with all four (rears 41 %, fronts don't spin), on a
+    meadow all four spin alike. Open and viscous centres split 50/50 (viscous 60 / 600,
+    no preload). Traction control watches every driven wheel, rears through the coupling
+    too. Tests: `sim::all_wheel_drive`. With AWD, locked front wheels drag the rears along
+    through the centre differential.
   - **Shafts** (see "Drive shafts"): `EngineSetup::shafts` (what each front drive shaft,
     rear one and the prop shaft takes) and `Drivetrain::shaft_wear` (`FRONT_SHAFTS`,
     `REAR_SHAFTS`, `PROP_SHAFT`; in the snapshot). `sim::shaft_torques` takes each step's

@@ -130,7 +130,7 @@ race pistons 174.
 - Brakes are `scaled_brakes` of the hatch's (× 1.28, 1.55, 1.9; front rims from
   15/15/16"): `front-vented`, `front-vented-large`, `front-big`, `rear-drum`, `rear-disc`.
 - Measured: 0–100 Tessel 2.0 7.3 s, 2.0R 6.2, Aldine 2.0 7.4, 2.4 7.5 (the K24 reaches 100
-  just in second; a 4.25 final drive didn't help), Bothy 8.4 (AWD 8.4); top speeds 223,
+  just in second; a 4.25 final drive didn't help), Bothy 8.4 (AWD 8.1); top speeds 223,
   244, 222, 226, 187 km/h. The Bothy's load transfer is 63 % front on 61 % weight (a
   stiffer rear bar made the brake test lock its rear on track tires).
 
