@@ -19,7 +19,10 @@ use bevy::prelude::*;
 
 use super::race::Course;
 use crate::car::{Car, CarSetup, DriverInput};
+use crate::physics::collision::Obb;
+use crate::physics::rigid_body::RigidBody;
 use crate::sim::STEP;
+use crate::terrain::Terrain;
 
 /// The path's points are this far apart (m).
 const SPACING: f32 = 2.0;
@@ -77,18 +80,21 @@ pub struct Path {
     pub points: Vec<Vec2>,
     pub widths: Vec<f32>,
     pub curvature: Vec<f32>,
+    /// How far left of each point the road's centre line is (m).
+    pub centre: Vec<f32>,
     /// The line's length (a loop's lap; a sprint's to the finish, without the run-out).
     pub length: f32,
 }
 
 impl Path {
-    /// The path along `course`'s line.
-    pub fn new(course: &Course) -> Self {
-        Self::along(&course.line, &course.widths, course.looped)
+    /// The path along `course`'s line, clear of what stands on `terrain` (its houses,
+    /// trees and fences where they reach into the road).
+    pub fn new(course: &Course, terrain: &Terrain) -> Self {
+        Self::along(&course.line, &course.widths, course.looped, terrain)
     }
 
     /// The path along `line` (a loop's last point its first) with the road `widths`.
-    pub fn along(line: &[Vec2], widths: &[f32], looped: bool) -> Self {
+    pub fn along(line: &[Vec2], widths: &[f32], looped: bool, terrain: &Terrain) -> Self {
         let mut at = vec![0.0];
         for pair in line.windows(2) {
             at.push(at.last().unwrap() + pair[0].distance(pair[1]));
@@ -113,6 +119,7 @@ impl Path {
                 points: vec![p, p + Vec2::NEG_Y * SPACING],
                 widths: vec![6.0; 2],
                 curvature: vec![0.0; 2],
+                centre: vec![0.0; 2],
                 length: SPACING,
             };
         }
@@ -136,15 +143,24 @@ impl Path {
             length = step * n as f32;
         }
         let centre = points.clone();
-        let points = smooth(&centre, &road, looped);
+        let mut points = smooth(&centre, &road, looped);
+        clear(&mut points, &centre, &road, looped, terrain);
         let curvature = curvatures(&points, looped);
-        Self {
+        let mut path = Self {
             looped,
             points,
             widths: road,
             curvature,
+            centre: Vec::new(),
             length,
-        }
+        };
+        path.centre = (centre.iter().enumerate())
+            .map(|(i, c)| {
+                let s = i as f32 * path.spacing();
+                (*c - path.points[i]).dot(path.frame(s).2)
+            })
+            .collect();
+        path
     }
 
     /// The distance between points (m).
@@ -174,6 +190,60 @@ impl Path {
         let t = f - i;
         let (a, b) = (self.index(i as isize), self.index(i as isize + 1));
         self.points[a].lerp(self.points[b], if a == b { 0.0 } else { t })
+    }
+
+    /// The point `s` metres along, the way the path goes there and its left (unit).
+    pub fn frame(&self, s: f32) -> (Vec2, Vec2, Vec2) {
+        let way = (self.point(s + 1.0) - self.point(s - 1.0)).normalize_or(Vec2::NEG_Y);
+        (self.point(s), way, Vec2::new(way.y, -way.x))
+    }
+
+    /// `values` (one per point) at `s` metres along, in between points interpolated.
+    fn value(&self, values: &[f32], s: f32) -> f32 {
+        let f = s / self.spacing();
+        let i = f.floor();
+        let (a, b) = (self.index(i as isize), self.index(i as isize + 1));
+        let t = if a == b { 0.0 } else { f - i };
+        values[a] + (values[b] - values[a]) * t
+    }
+
+    /// The road's width `s` metres along (m).
+    pub fn width(&self, s: f32) -> f32 {
+        self.value(&self.widths, s)
+    }
+
+    /// How far `b` metres along is ahead of `a` (m; round a loop the shorter way).
+    fn ahead(&self, a: f32, b: f32) -> f32 {
+        let d = b - a;
+        if self.looped {
+            (d + self.length / 2.0).rem_euclid(self.length) - self.length / 2.0
+        } else {
+            d
+        }
+    }
+
+    /// The point of the path nearest `p` anywhere along it, counting a point whose way
+    /// is against `forward` as `FACING_WEIGHT` farther (a car put down where the path
+    /// passes near itself, or crosses itself, is on the way it faces).
+    fn nearest_facing(&self, p: Vec2, forward: Vec2) -> (f32, f32) {
+        let ds = self.spacing();
+        let mut best = (0.0, f32::INFINITY, f32::INFINITY);
+        for i in 0..self.points.len() as isize {
+            let (a, b) = (self.index(i), self.index(i + 1));
+            if a == b {
+                continue;
+            }
+            let (pa, pb) = (self.points[a], self.points[b]);
+            let along = pb - pa;
+            let t = ((p - pa).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            let distance = pa.lerp(pb, t).distance(p);
+            let facing = (1.0 - along.normalize_or_zero().dot(forward)) / 2.0;
+            let score = distance + FACING_WEIGHT * facing;
+            if score < best.2 {
+                best = ((i as f32 + t) * ds, distance, score);
+            }
+        }
+        (best.0, best.1)
     }
 
     /// The point of the path nearest `p` among those from `from` to `to` metres along, as
@@ -227,6 +297,120 @@ fn smooth(points: &[Vec2], widths: &[f32], looped: bool) -> Vec<Vec2> {
         std::mem::swap(&mut smoothed, &mut next);
     }
     smoothed
+}
+
+/// How far the path keeps from what stands by the road (m, the car's middle), how far it
+/// looks for it (m), and how many times it's pushed away and smoothed again (and how many
+/// smoothing passes each time).
+const KEEP_OFF: f32 = 1.6;
+const KEEP_OFF_REACH: f32 = 8.0;
+const CLEARING: usize = 8;
+const CLEARING_SMOOTHING: usize = 8;
+/// A push is spread over this many points either way, less the farther; and pushed, the
+/// car's middle may come this near the road's edge (m).
+const SPREAD: usize = 5;
+const CLEARING_EDGE: f32 = 0.95;
+
+/// `points` (smoothed off `centre`) pushed across the road away from the houses, trees and
+/// fences on `terrain` that come nearer than `KEEP_OFF`, still within the road
+/// (`widths`) less `EDGE`: smoothed and pushed again a few times.
+fn clear(points: &mut [Vec2], centre: &[Vec2], widths: &[f32], looped: bool, terrain: &Terrain) {
+    let n = points.len();
+    let room = |i: usize| (widths[i] / 2.0 - EDGE).max(0.0);
+    // Away from what stands by it, the path can come nearer the edge.
+    let wide = |i: usize| (widths[i] / 2.0 - CLEARING_EDGE).max(0.0);
+    // What stands near each point at the road's height.
+    let near: Vec<Vec<crate::physics::collision::Upright>> = (centre.iter().enumerate())
+        .map(|(i, &c)| {
+            let height = terrain.ground(c.x, c.y, f32::INFINITY).height;
+            (terrain.obstacles.near(c, room(i) + KEEP_OFF_REACH))
+                .filter(|o| o.bottom < height + 1.5 && o.top > height + 0.3)
+                .copied()
+                .collect()
+        })
+        .collect();
+    if near.iter().all(Vec::is_empty) {
+        return;
+    }
+    let mut next = points.to_vec();
+    let smoothing = |points: &mut [Vec2], next: &mut [Vec2], passes: usize| {
+        for _ in 0..passes {
+            for i in 0..n {
+                if !looped && (i == 0 || i == n - 1) {
+                    continue;
+                }
+                let (before, after) = if looped {
+                    ((i + n - 1) % n, (i + 1) % n)
+                } else {
+                    (i - 1, i + 1)
+                };
+                let p = (points[before] + points[i] * 2.0 + points[after]) / 4.0;
+                let reach = room(i).max((points[i] - centre[i]).length().min(wide(i)));
+                next[i] = centre[i] + (p - centre[i]).clamp_length_max(reach);
+            }
+            points.copy_from_slice(next);
+        }
+    };
+    for round in 0..CLEARING {
+        if round > 0 {
+            smoothing(points, &mut next, CLEARING_SMOOTHING);
+        }
+        // How far each point is to go across (m, left), spread to the points around it
+        // so the path bends round what's there instead of kinking.
+        let mut shifts = vec![0.0f32; n];
+        for (i, shift) in shifts.iter_mut().enumerate() {
+            let (before, after) = if looped {
+                ((i + n - 1) % n, (i + 1) % n)
+            } else {
+                (i.saturating_sub(1), (i + 1).min(n - 1))
+            };
+            let way = (points[after] - points[before]).normalize_or(Vec2::NEG_Y);
+            let left = Vec2::new(way.y, -way.x);
+            let p = points[i];
+            for o in &near[i] {
+                let axis = Vec2::from_angle(o.angle);
+                let across = Vec2::new(-axis.y, axis.x);
+                let d = p - o.center;
+                let closest = o.center
+                    + axis * d.dot(axis).clamp(-o.half.x, o.half.x)
+                    + across * d.dot(across).clamp(-o.half.y, o.half.y);
+                let away = p - closest;
+                let distance = away.length();
+                if distance < KEEP_OFF {
+                    let side = if distance > 1e-3 { away } else { d };
+                    *shift += side.dot(left).signum() * (KEEP_OFF - distance);
+                }
+            }
+        }
+        for i in 0..n {
+            let mut shift = 0.0f32;
+            for k in -(SPREAD as isize)..=SPREAD as isize {
+                let j = i as isize + k;
+                let j = if looped {
+                    j.rem_euclid(n as isize) as usize
+                } else if (0..n as isize).contains(&j) {
+                    j as usize
+                } else {
+                    continue;
+                };
+                let weight = 1.0 - k.unsigned_abs() as f32 / (SPREAD + 1) as f32;
+                if (shifts[j] * weight).abs() > shift.abs() {
+                    shift = shifts[j] * weight;
+                }
+            }
+            let (before, after) = if looped {
+                ((i + n - 1) % n, (i + 1) % n)
+            } else {
+                (i.saturating_sub(1), (i + 1).min(n - 1))
+            };
+            let way = (points[after] - points[before]).normalize_or(Vec2::NEG_Y);
+            let p = points[i] + Vec2::new(way.y, -way.x) * shift;
+            next[i] = centre[i] + (p - centre[i]).clamp_length_max(wide(i));
+        }
+        points.copy_from_slice(&next);
+    }
+    // The last push's kinks taken out (a little of it given back).
+    smoothing(points, &mut next, 2);
 }
 
 /// The signed curvature at each of `points` (1/m, positive turning left as the car sees it;
@@ -354,12 +538,144 @@ impl Profile {
 
     /// The speed aimed for `s` metres along `path`.
     pub fn at(&self, path: &Path, s: f32) -> f32 {
-        let f = s / path.spacing();
-        let i = f.floor();
-        let (a, b) = (path.index(i as isize), path.index(i as isize + 1));
-        let t = if a == b { 0.0 } else { f - i };
-        self.speeds[a] + (self.speeds[b] - self.speeds[a]) * t
+        path.value(&self.speeds, s)
     }
+}
+
+/// Another car near an AI driver, as the server has it: its box's middle, how it moves,
+/// which way it points (unit) and how big its box is (half its length and width, m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Other {
+    pub at: Vec2,
+    pub velocity: Vec2,
+    pub forward: Vec2,
+    pub half_length: f32,
+    pub half_width: f32,
+}
+
+impl Other {
+    /// A car whose body is `body`, its box `hull` (in the body's frame).
+    pub fn of(body: &RigidBody, hull: &Obb) -> Self {
+        let placed = hull.placed(body.position, body.rotation);
+        Self {
+            at: placed.center.xz(),
+            velocity: body.velocity.xz(),
+            forward: (body.rotation * Vec3::NEG_Z).xz().normalize_or(Vec2::NEG_Y),
+            half_length: hull.half.z,
+            half_width: hull.half.x,
+        }
+    }
+}
+
+/// What an AI driver knows each step besides its own car: the cars near it that it has
+/// to mind (the server's: in its world, other racers only if cars collide), whether R
+/// puts it back on the course (the race's resets), and whether the rescue helicopter has
+/// its car.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sense<'a> {
+    pub others: &'a [Other],
+    pub resets: bool,
+    pub taken: bool,
+}
+
+/// The others it minds are within this far of it (m): the server's filter.
+pub const SEE: f32 = 130.0;
+/// A car ahead in its way within this far (m, gap) that's slower than it wants to go
+/// makes it look for another way past (or follow).
+const FOLLOW_RANGE: f32 = 40.0;
+/// A car coming the other way in its way is one it would meet within this long (s).
+const MEET_TIME: f32 = 4.0;
+/// Coming the other way: faster than this towards it (m/s).
+const ONCOMING: f32 = 1.0;
+/// Room it keeps between its side and another car's (m), and between its side and the
+/// road's edge.
+const CLEARANCE: f32 = 0.6;
+const SIDE_MARGIN: f32 = 0.3;
+/// Beside a car it would like this much more room than `CLEARANCE` (m).
+const ROOM_BESIDE: f32 = 0.8;
+/// Following: the gap it keeps at a standstill (m) and per m/s (s), how quickly it closes
+/// a gap (m/s per m), and the share of its braking it counts on doing so.
+const FOLLOW_GAP: f32 = 2.0;
+const FOLLOW_TIME: f32 = 0.4;
+const FOLLOW_CLOSE: f32 = 0.6;
+const FOLLOW_BRAKING: f32 = 0.7;
+/// The offsets from the path it weighs (evenly across the road's room), and what each
+/// costs: per m/s slower than it wants (a car in the way), per m off the path, per m from
+/// where it's going now, per m short of the room it likes beside a car, and through a
+/// car beside it.
+const OFFSETS: usize = 9;
+const SLOWER_COST: f32 = 1.0;
+const LINE_COST: f32 = 0.25;
+const KEEP_COST: f32 = 0.3;
+const BESIDE_COST: f32 = 2.0;
+const THROUGH_COST: f32 = 1000.0;
+/// How fast it moves across the road to another offset (m/s, and per m/s of speed), at
+/// most.
+const SIDEWAYS: (f32, f32, f32) = (1.0, 0.08, 3.5);
+/// Off the path, the corners ahead are tighter (or wider): checked at these distances
+/// ahead (m).
+const CORNERS_AHEAD: [f32; 4] = [0.0, 10.0, 20.0, 30.0];
+/// A point of the path whose way is against the car's counts as this much farther (m),
+/// finding the car's place afresh.
+const FACING_WEIGHT: f32 = 10.0;
+
+/// Stuck: slower than `STUCK_SPEED` (m/s) with the throttle on for `SLOW_TIME` (s), more
+/// than the road's half width and `OFF_REACH` (m, the gates' reach) off the path for
+/// `OFF_TIME` without coming `OFF_NEARER` (m) nearer, or facing over `WRONG_ANGLE` (its cosine) off the path's way for
+/// `WRONG_TIME`.
+const STUCK_SPEED: f32 = 1.0;
+const SLOW_TIME: f32 = 3.0;
+const OFF_REACH: f32 = 6.0;
+const OFF_TIME: f32 = 5.0;
+const OFF_NEARER: f32 = 3.0;
+const WRONG_ANGLE: f32 = -0.35;
+const WRONG_TIME: f32 = 3.0;
+/// After R, the helicopter takes the car within this long (s), or it wasn't coming (still
+/// flying off from the last time): it backs out instead, and doesn't press R again for
+/// `NO_RESET` (s).
+const RESET_WAIT: f32 = 1.0;
+const NO_RESET: f32 = 10.0;
+/// Backing out: this long (s; longer by `REVERSE_MORE` each time again, up to
+/// `REVERSE_MOST`), at this throttle, no faster than `REVERSE_TOP` (m/s); given up after
+/// `REVERSE_GIVE_UP` (s) more if reverse won't go in.
+const REVERSE_TIME: f32 = 2.0;
+const REVERSE_MORE: f32 = 0.5;
+const REVERSE_MOST: f32 = 4.0;
+const REVERSE_THROTTLE: f32 = 0.5;
+const REVERSE_TOP: f32 = 4.0;
+const REVERSE_GIVE_UP: f32 = 4.0;
+/// Stuck off the road more than twice, it makes for a point this much farther along the
+/// path each time (m), up to `DETOURS` times as far.
+const DETOUR: f32 = 25.0;
+const DETOURS: u32 = 4;
+/// Driven on this long (s) without getting stuck, its tries are forgotten.
+const TRIES_FORGOTTEN: f32 = 15.0;
+
+/// Getting out of being stuck.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Recovery {
+    /// R pressed this long ago (s): waiting for the helicopter.
+    Reset(f32),
+    /// Backing out at `lock` (the steering axis) for `length` (s), `t` of it done (in
+    /// reverse; `waited` getting there).
+    Reverse {
+        t: f32,
+        waited: f32,
+        length: f32,
+        lock: f32,
+    },
+}
+
+/// Another car as an AI driver sees it from the path: how far ahead its middle is (m along
+/// the path; behind is negative), how far left of the path, how fast it goes along it
+/// (m/s), and how far its box reaches along and across it (half, m).
+#[derive(Clone, Copy, Debug)]
+struct Seen {
+    ahead: f32,
+    left: f32,
+    speed: f32,
+    along: f32,
+    across: f32,
 }
 
 /// One AI driver at the wheel of one car: the path (shared by the round's drivers), its
@@ -380,6 +696,31 @@ pub struct Brain {
     integral: f32,
     /// Time since the last gear press (s).
     since_shift: f32,
+    /// How far left of the path it drives now (m), and the offset it's moving to.
+    offset: f32,
+    wanted: f32,
+    /// How long it's been slow with the throttle on, far off the path, facing the wrong
+    /// way (s).
+    slow: f32,
+    off: f32,
+    /// How far off the path it was when it began to count as off (m).
+    off_from: f32,
+    wrong: f32,
+    /// Getting out of being stuck, if it is; how many times it was lately, and how long
+    /// it's driven since the last (s).
+    recovery: Option<Recovery>,
+    tries: u32,
+    since_stuck: f32,
+    /// How long before it presses R again (s), after R did nothing.
+    no_reset: f32,
+    /// How many times it got stuck in all.
+    pub stuck: u32,
+    /// Whether the helicopter had the car the step before.
+    was_taken: bool,
+    /// The throttle it gave the step before.
+    throttle: f32,
+    /// The others as it sees them (kept for the memory).
+    seen: Vec<Seen>,
 }
 
 impl Brain {
@@ -397,6 +738,20 @@ impl Brain {
             since_green: None,
             integral: 0.0,
             since_shift: SHIFT_AGAIN,
+            offset: 0.0,
+            wanted: 0.0,
+            slow: 0.0,
+            off: 0.0,
+            off_from: 0.0,
+            wrong: 0.0,
+            recovery: None,
+            tries: 0,
+            stuck: 0,
+            since_stuck: 0.0,
+            no_reset: 0.0,
+            was_taken: false,
+            throttle: 0.0,
+            seen: Vec::new(),
         }
     }
 
@@ -411,15 +766,31 @@ impl Brain {
         self.s
     }
 
-    /// The input for the car's next step, from its state now.
-    pub fn think(&mut self, car: &Car) -> DriverInput {
+    /// Whether it's getting out of being stuck (R pressed, or backing out).
+    pub fn recovering(&self) -> bool {
+        self.recovery.is_some()
+    }
+
+    /// The input for the car's next step, from its state now and what it knows of the
+    /// rest (`sense`).
+    pub fn think(&mut self, car: &Car, sense: &Sense) -> DriverInput {
         let dt = STEP;
-        let path = &*self.path;
+        let path = Arc::clone(&self.path);
+        let path = &*path;
         let mut input = DriverInput {
             traction_control: true,
             abs: true,
             ..default()
         };
+        if sense.taken {
+            // The helicopter has the car: nothing to do (its place is found afresh once
+            // it's set down).
+            self.was_taken = true;
+            self.recovery = None;
+            (self.slow, self.off, self.wrong) = (0.0, 0.0, 0.0);
+            self.integral = 0.0;
+            return input;
+        }
         let position = car.body.position.xz();
         let forward = (car.body.rotation * Vec3::NEG_Z)
             .xz()
@@ -428,22 +799,33 @@ impl Brain {
         let speed = car.forward_speed();
 
         // Where along the path: near where it was, or anywhere the first time (or when it
-        // was put far away).
-        let (s, _) = match self.s {
-            Some(s) => {
+        // was put far away, or set down by the helicopter).
+        let jumped = std::mem::take(&mut self.was_taken);
+        let (s, distance) = match self.s {
+            Some(s) if !jumped => {
                 let near = path.nearest(position, s - SEARCH_BACK, s + SEARCH_AHEAD);
                 if near.1 < 25.0 {
                     near
                 } else {
-                    path.nearest(position, 0.0, path.length + RUN_OUT)
+                    path.nearest_facing(position, forward)
                 }
             }
-            None => path.nearest(position, 0.0, path.length + RUN_OUT),
+            _ => path.nearest_facing(position, forward),
         };
+        if self.s.is_none() || jumped {
+            // Off where it is (beside the line on the grid, say), not straight back to it.
+            self.offset = self
+                .room(path, s, car)
+                .clamp_now(self.off_left(path, s, position));
+            self.wanted = self.offset;
+        }
         self.s = Some(s);
+        let (_, way, side) = path.frame(s);
+        let off_left = (position - path.point(s)).dot(side);
 
         // The start: in gear during the countdown, off a reaction time after the green.
         self.since_shift += dt;
+        self.no_reset = (self.no_reset - dt).max(0.0);
         if car.hold > 0.0 {
             self.since_green = None;
             self.integral = 0.0;
@@ -451,7 +833,11 @@ impl Brain {
             *self.since_green.get_or_insert(0.0) += dt;
         }
         let gear = car.drivetrain.selected_gear();
-        if gear <= 0 && car.hold < IN_GEAR_BEFORE && self.since_shift >= SHIFT_AGAIN {
+        if self.recovery.is_none()
+            && gear <= 0
+            && car.hold < IN_GEAR_BEFORE
+            && self.since_shift >= SHIFT_AGAIN
+        {
             input.shift = 1 - gear.min(0);
             self.since_shift = 0.0;
         }
@@ -459,38 +845,82 @@ impl Brain {
             input.ignition_held = true;
         }
         let going = self.since_green.is_some_and(|t| t >= self.reaction);
+        let finished = !path.looped && s >= path.length;
 
-        // Steering: pure pursuit from the rear axle to a point ahead on the path.
+        // The others: where to be across the road, and how fast the car in the way lets
+        // it go.
+        let wanted_speed = self.profile.at(path, s + SPEED_AHEAD * speed.max(0.0));
+        let me = Other::of(&car.body, &car.setup.hull);
+        let room = self.room(path, s, car);
+        let follow = if going && self.recovery.is_none() {
+            self.see(path, s, &me, sense.others);
+            self.plan(room, off_left, speed, wanted_speed, &me)
+        } else {
+            f32::INFINITY
+        };
+        if !going {
+            self.offset = room.clamp_now(off_left);
+            self.wanted = self.offset;
+        }
+        let rate = (SIDEWAYS.0 + SIDEWAYS.1 * speed.abs()).min(SIDEWAYS.2) * dt;
+        self.offset += (self.wanted - self.offset).clamp(-rate, rate);
+        let offset = self.offset;
+
+        // Steering: pure pursuit from the rear axle to a point ahead on the path (at the
+        // offset).
         let wheelbase = car.setup.rear_z - car.setup.front_z;
         let rear = position - forward * car.setup.rear_z;
         // A point the car can reach: farther ahead while the arc to it is tighter than the
         // car turns (else it would circle round it, as from a grid spot facing elsewhere).
         let tightest = car.setup.max_steer.tan() / wheelbase;
-        let mut look = LOOK_TIME * speed.max(0.0) + LOOK_LEAST;
+        // Off the road and stuck again and again (below an embankment, say), it makes for
+        // a point farther along each time, to find another way up.
+        let half = path.width(s) / 2.0;
+        let detour = if distance > half + 2.0 {
+            DETOUR * self.tries.saturating_sub(2).min(DETOURS) as f32
+        } else {
+            0.0
+        };
+        let mut look = LOOK_TIME * speed.max(0.0) + LOOK_LEAST + detour;
         let curvature = loop {
-            let to = path.point(s + look) - rear;
+            let (point, _, side) = path.frame(s + look);
+            let to = point + side * offset - rear;
             let (x, y) = (to.dot(forward), to.dot(left));
             let curvature = 2.0 * y / (x * x + y * y).max(1.0);
-            if curvature.abs() <= tightest || look >= LOOK_MOST {
+            if curvature.abs() <= tightest || look >= LOOK_MOST + detour {
                 break curvature;
             }
             look += LOOK_STEP;
         };
         let yaw_rate = car.body.angular_velocity.y;
         let wanted_yaw = speed * curvature;
-        // Back towards the path when off it: how far to its left the car is.
-        let ahead = path.point(s + 1.0) - path.point(s - 1.0);
-        let side = Vec2::new(ahead.y, -ahead.x).normalize_or_zero();
-        let off_left = (position - path.point(s)).dot(side);
-        let back = (CROSS_TRACK * off_left / (speed.max(0.0) + CROSS_TRACK_SPEED)).atan();
+        // Back towards the path (at the offset) when off it.
+        // (Only facing the path's way: facing across or against it, the same turn would
+        // take it farther off.)
+        let back = if detour > 0.0 {
+            0.0
+        } else {
+            (CROSS_TRACK * (off_left - offset) / (speed.max(0.0) + CROSS_TRACK_SPEED)).atan()
+                * forward.dot(way).max(0.0)
+        };
         let wheel = (wheelbase * curvature).atan() - YAW_DAMPING * (yaw_rate - wanted_yaw) - back;
-        input.steer = Some((wheel / car.setup.max_steer).clamp(-1.0, 1.0));
+        let steer = (wheel / car.setup.max_steer).clamp(-1.0, 1.0);
+        input.steer = Some(steer);
 
         // Pedals: a PI loop on the speed aimed for a little ahead.
         // No faster than the turn back to the path allows either (off it, or facing
-        // elsewhere, as on a grid spot beside the road).
+        // elsewhere, as on a grid spot beside the road), than the corners ahead allow at
+        // the offset, or than the car in the way lets it.
         let turn = (self.grip.lateral / curvature.abs().max(1e-6)).sqrt();
-        let aimed = (self.profile.at(path, s + SPEED_AHEAD * speed.max(0.0))).min(turn);
+        let mut aimed = wanted_speed.min(turn).min(follow);
+        if offset.abs() > 0.3 {
+            for d in CORNERS_AHEAD {
+                let k = path.value(&path.curvature, s + d);
+                let k = k / (1.0 - k * offset).max(0.3);
+                let v = (self.grip.lateral / k.abs().max(1e-6)).sqrt();
+                aimed = aimed.min((v * v + 2.0 * self.grip.braking * d).sqrt());
+            }
+        }
         let error = aimed - speed;
         if going {
             self.integral =
@@ -509,9 +939,255 @@ impl Brain {
         } else {
             input.brake = 1.0;
         }
+
+        // Stuck: R if the race allows it, else backing out.
+        if going && !finished && self.recovery.is_none() {
+            let count = |t: f32, now: bool| if now { t + dt } else { 0.0 };
+            self.slow = count(self.slow, speed.abs() < STUCK_SPEED && self.throttle > 0.2);
+            // (Off while it isn't getting nearer: by `OFF_NEARER` since it began.)
+            if self.off == 0.0 || distance < self.off_from - OFF_NEARER {
+                self.off_from = distance;
+                self.off = 0.0;
+            }
+            self.off = count(self.off, distance > half + OFF_REACH);
+            self.wrong = count(self.wrong, forward.dot(way) < WRONG_ANGLE);
+            self.since_stuck += dt;
+            if self.since_stuck > TRIES_FORGOTTEN {
+                self.tries = 0;
+            }
+            if self.slow >= SLOW_TIME || self.off >= OFF_TIME || self.wrong >= WRONG_TIME {
+                (self.slow, self.off, self.wrong) = (0.0, 0.0, 0.0);
+                self.tries += 1;
+                self.stuck += 1;
+                self.since_stuck = 0.0;
+                self.recovery = Some(if sense.resets && self.no_reset <= 0.0 {
+                    Recovery::Reset(0.0)
+                } else {
+                    self.backing_out(steer)
+                });
+            }
+        }
+        self.throttle = input.throttle;
+        match self.recovery {
+            Some(Recovery::Reset(t)) => {
+                input.reset = t == 0.0;
+                input.throttle = 0.0;
+                input.brake = 1.0;
+                self.recovery = Some(Recovery::Reset(t + dt));
+                if t + dt > RESET_WAIT {
+                    // No helicopter came.
+                    self.no_reset = NO_RESET;
+                    self.recovery = Some(self.backing_out(steer));
+                }
+            }
+            Some(Recovery::Reverse {
+                t,
+                waited,
+                length,
+                lock,
+            }) => {
+                input.steer = Some(lock);
+                input.throttle = 0.0;
+                input.brake = 0.0;
+                let (mut t, mut waited) = (t, waited);
+                if t < length && waited < REVERSE_GIVE_UP {
+                    if gear >= 0 {
+                        // Stopped first, then into reverse.
+                        input.brake = 1.0;
+                        waited += dt;
+                        if speed.abs() < REVERSE_SPEED_SHIFT && self.since_shift >= SHIFT_AGAIN {
+                            input.shift = -1 - gear;
+                            self.since_shift = 0.0;
+                        }
+                    } else {
+                        t += dt;
+                        if -speed < REVERSE_TOP {
+                            input.throttle = REVERSE_THROTTLE;
+                        } else {
+                            input.brake = 0.5;
+                        }
+                    }
+                    self.recovery = Some(Recovery::Reverse {
+                        t,
+                        waited,
+                        length,
+                        lock,
+                    });
+                } else {
+                    // Done: stopped, then on (forwards again).
+                    input.brake = 1.0;
+                    if speed.abs() < 0.5 {
+                        self.recovery = None;
+                        self.integral = 0.0;
+                        self.offset = room.clamp_now(off_left);
+                        self.wanted = self.offset;
+                    }
+                }
+            }
+            None => {}
+        }
         input
     }
+
+    /// Backing out, for the `tries`th time, the car steering `steer` (the axis) forwards:
+    /// at opposite lock (the nose swings round towards the way it wants to go), each third
+    /// time the other way, longer each time.
+    fn backing_out(&self, steer: f32) -> Recovery {
+        let tries = self.tries.max(1);
+        let mut lock = if steer.abs() > 0.2 {
+            -steer.signum()
+        } else if tries.is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
+        if tries.is_multiple_of(3) {
+            lock = -lock;
+        }
+        let length = (REVERSE_TIME + REVERSE_MORE * (tries - 1) as f32).min(REVERSE_MOST);
+        Recovery::Reverse {
+            t: 0.0,
+            waited: 0.0,
+            length,
+            lock,
+        }
+    }
+
+    /// How far left of the path at `s` (m along) the car at `p` is.
+    fn off_left(&self, path: &Path, s: f32, p: Vec2) -> f32 {
+        let (point, _, side) = path.frame(s);
+        (p - point).dot(side)
+    }
+
+    /// The offsets from the path (m, left) the car's middle can be at `s` and over the
+    /// next stretch: within the road, `SIDE_MARGIN` from its edges.
+    fn room(&self, path: &Path, s: f32, car: &Car) -> Room {
+        let half = car.setup.hull.half.x;
+        let ahead = s + 20.0;
+        let reach = |s: f32| (path.width(s) / 2.0 - half - SIDE_MARGIN).max(0.0);
+        let room = reach(s).min(reach(ahead));
+        let centre = path.value(&path.centre, s);
+        Room {
+            right: centre - room,
+            left: centre + room,
+        }
+    }
+
+    /// The others near the car (`me`, `s` m along the path) as seen from the path.
+    fn see(&mut self, path: &Path, s: f32, me: &Other, others: &[Other]) {
+        self.seen.clear();
+        let (_, way, _) = path.frame(s);
+        for other in others {
+            let guess = s + (other.at - me.at).dot(way);
+            let (along, distance) = path.nearest(other.at, guess - SEE_WINDOW, guess + SEE_WINDOW);
+            if distance > SEE_OFF {
+                continue;
+            }
+            let (point, way, side) = path.frame(along);
+            let (c, n) = (
+                other.forward.dot(way).abs(),
+                other.forward.perp_dot(way).abs(),
+            );
+            self.seen.push(Seen {
+                ahead: path.ahead(s, along),
+                left: (other.at - point).dot(side),
+                speed: other.velocity.dot(way),
+                along: other.half_length * c + other.half_width * n,
+                across: other.half_length * n + other.half_width * c,
+            });
+        }
+    }
+
+    /// Picks the offset to drive at (`wanted`) among those in `room`: as fast as the cars
+    /// ahead let it go (`wanting` m/s, now `speed`, `my_left` of the path), near the path
+    /// and where it's going, with room beside the cars alongside and not through them.
+    /// Gives the speed the car in its way (at its offset now, or on the way to the
+    /// wanted) lets it go.
+    fn plan(&mut self, room: Room, my_left: f32, speed: f32, wanting: f32, me: &Other) -> f32 {
+        if self.seen.is_empty() {
+            self.wanted = room.clamp_now(0.0);
+            return f32::INFINITY;
+        }
+        let cost = |o: f32| {
+            let mut cost = LINE_COST * o.abs() + KEEP_COST * (o - self.wanted).abs();
+            let mut can = wanting;
+            for seen in &self.seen {
+                let clear = me.half_width + seen.across + CLEARANCE;
+                let reach = me.half_length + seen.along;
+                // A car behind coming up faster is alongside sooner.
+                let behind = reach + 1.0 + (seen.speed - speed).max(0.0);
+                if seen.ahead > -behind && seen.ahead < reach + 1.0 {
+                    // Alongside: not across it, and room beside it.
+                    let nearest = seen.left.clamp(my_left.min(o), my_left.max(o));
+                    if (nearest - seen.left).abs() < clear {
+                        cost += THROUGH_COST;
+                    }
+                    cost += BESIDE_COST * (clear + ROOM_BESIDE - (o - seen.left).abs()).max(0.0);
+                } else if seen.ahead > 0.0 && (o - seen.left).abs() < clear {
+                    let gap = seen.ahead - reach;
+                    if seen.speed < -ONCOMING {
+                        if gap < (speed.max(0.0) - seen.speed) * MEET_TIME {
+                            can = 0.0;
+                        }
+                    } else if gap < FOLLOW_RANGE {
+                        can = can.min(seen.speed.max(0.0));
+                    }
+                }
+            }
+            cost + SLOWER_COST * (wanting - can).max(0.0)
+        };
+        let spread = (0..OFFSETS)
+            .map(|i| room.right + (room.left - room.right) * i as f32 / (OFFSETS - 1) as f32);
+        let best = (spread.chain([room.clamp_now(self.wanted), room.clamp_now(0.0)]))
+            .map(|o| (o, cost(o)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(0.0, |(o, _)| o);
+        self.wanted = best;
+        // Following the car in its way.
+        let (a, b) = (my_left.min(self.offset), my_left.max(self.offset));
+        let braking = self.grip.braking * FOLLOW_BRAKING;
+        let mut most = f32::INFINITY;
+        for seen in &self.seen {
+            let gap = seen.ahead - me.half_length - seen.along;
+            let clear = me.half_width + seen.across + CLEARANCE;
+            if gap <= 0.0 || (seen.left.clamp(a, b) - seen.left).abs() >= clear {
+                continue;
+            }
+            let (gap, lead) = if seen.speed < -ONCOMING {
+                // Where they'd meet.
+                let v = speed.max(1.0);
+                (gap * v / (v - seen.speed), 0.0)
+            } else {
+                (gap, seen.speed.max(0.0))
+            };
+            let keep = FOLLOW_GAP + FOLLOW_TIME * speed.max(0.0);
+            let closing = lead + (gap - keep) * FOLLOW_CLOSE;
+            let stopping = (lead * lead + 2.0 * braking * (gap - FOLLOW_GAP).max(0.0)).sqrt();
+            most = most.min(closing.min(stopping).max(0.0));
+        }
+        most
+    }
 }
+
+/// The offsets from the path (m, left) the car's middle can be at.
+#[derive(Clone, Copy, Debug)]
+struct Room {
+    right: f32,
+    left: f32,
+}
+
+impl Room {
+    fn clamp_now(self, o: f32) -> f32 {
+        o.clamp(self.right, self.left.max(self.right))
+    }
+}
+
+/// Looking for another car's place along the path: this far either side of where it's
+/// reckoned to be (m), and no farther off it than `SEE_OFF` (m).
+const SEE_WINDOW: f32 = 16.0;
+const SEE_OFF: f32 = 15.0;
+/// Below this speed (m/s) it puts the car in reverse.
+const REVERSE_SPEED_SHIFT: f32 = 1.0;
 
 /// The AI drivers' names, by their place in a lobby's list (made up).
 const NAMES: [&str; 16] = [
@@ -587,23 +1263,23 @@ impl Bot {
         }
     }
 
-    /// The input for `car`'s next step. The first time, the brain is made for the car and
-    /// the car set up the AI's way (`Brain::prepare`).
-    pub fn drive(&mut self, car: &mut Car) -> DriverInput {
+    /// The input for `car`'s next step. The first time, the brain is made for the car; the
+    /// car is set up the AI's way (`Brain::prepare`).
+    pub fn drive(&mut self, car: &mut Car, sense: &Sense) -> DriverInput {
+        // (Every step: a car set down by the helicopter is made afresh.)
+        Brain::prepare(car);
         let brain = self.brain.get_or_insert_with(|| {
-            Brain::prepare(car);
             Brain::new(self.path.clone(), &car.setup, self.skill, self.reaction)
         });
-        brain.think(car)
+        brain.think(car, sense)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::car::CarSetup;
+    use crate::car::{CarSetup, ResetRule};
     use crate::events::race::{COUNTDOWN, Course};
-    use crate::terrain::Terrain;
 
     /// The RING test route, resolved along the roads.
     fn ring(terrain: &Terrain) -> Course {
@@ -635,7 +1311,7 @@ mod tests {
         car.parking_brake = false;
         car.hold = COUNTDOWN as f32;
         Brain::prepare(&mut car);
-        let path = Arc::new(Path::new(course));
+        let path = Arc::new(Path::new(course, terrain));
         let mut brain = Brain::new(path, &car.setup, skill, 0.3);
         let mut run = Run {
             laps: Vec::new(),
@@ -650,7 +1326,7 @@ mod tests {
         while passed < course.total() {
             let before = car.body.position.xz();
             let thinking = std::time::Instant::now();
-            let input = brain.think(&car);
+            let input = brain.think(&car, &Sense::default());
             run.thought += thinking.elapsed();
             run.steps += 1;
             car.drive(&input, STEP);
@@ -696,7 +1372,7 @@ mod tests {
     }
 
     fn laps(trim: &str, setup: CarSetup, skill: f32) {
-        let terrain = Terrain::baked();
+        let terrain = with_obstacles();
         let course = ring(&terrain);
         let length = course.length();
         let run = race(&terrain, &course, setup, skill, 600.0);
@@ -750,5 +1426,366 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A racer in `field`: its car, brain and rescue (as the server's `Shadow` has them),
+    /// the gates it passed and when it passed the last.
+    struct Racer {
+        car: Car,
+        brain: Brain,
+        rescue: crate::heli::rescue::Rescue,
+        slot: usize,
+        passed: usize,
+        passed_at: f32,
+        /// Times R called the helicopter.
+        rescues: u32,
+    }
+
+    impl Racer {
+        /// The car built as `setup` on its grid `slot` of `course`, held for the countdown,
+        /// at `skill`.
+        fn on_grid(
+            terrain: &Terrain,
+            course: &Course,
+            setup: CarSetup,
+            slot: usize,
+            skill: f32,
+        ) -> Self {
+            let (at, yaw) = course.grid(slot);
+            let mut car = Car::spawn_at(slot, setup, terrain, at.x, at.y, yaw);
+            car.drivetrain.neutral();
+            car.parking_brake = false;
+            car.hold = COUNTDOWN as f32;
+            Brain::prepare(&mut car);
+            let path = Arc::new(Path::new(course, terrain));
+            let brain = Brain::new(path, &car.setup, skill, 0.3);
+            Self {
+                car,
+                brain,
+                rescue: Default::default(),
+                slot,
+                passed: 0,
+                passed_at: 0.0,
+                rescues: 0,
+            }
+        }
+
+        /// How far round it is (m, counting laps), by the gates it passed and where it is
+        /// past the last.
+        fn progress(&self, course: &Course) -> f32 {
+            let gates = course.gates.len();
+            let laps = (self.passed / gates) as f32;
+            let mut s = self.brain.along().unwrap_or(0.0).min(course.length());
+            // (Before the lap's first gate, just short of the line is behind it.)
+            if self.passed.is_multiple_of(gates) && s > course.length() / 2.0 {
+                s -= course.length();
+            }
+            laps * course.length() + s
+        }
+    }
+
+    /// What happened as `field` raced: the contacts between racers (pairs of slots), and
+    /// how long it took (s).
+    #[derive(Debug, Default)]
+    struct Raced {
+        contacts: Vec<(usize, usize, f32)>,
+        time: f32,
+        thought: std::time::Duration,
+        thinks: u32,
+    }
+
+    /// Races `field` round `course` (resets as `resets` says, cars colliding as `collide`
+    /// says) until `done` says so or `most` seconds pass (a failure), stepping it as the
+    /// server does: each brain thinks, R calls the rescue (to the last gate passed), the
+    /// cars are stepped, meet, the rescues fly; gates judged as the server does.
+    fn race_field(
+        terrain: &Terrain,
+        course: &Course,
+        field: &mut [Racer],
+        (resets, collide): (bool, bool),
+        most: f32,
+        mut done: impl FnMut(f32, &[Racer]) -> bool,
+    ) -> Raced {
+        use crate::heli::rescue::fly;
+        let mut raced = Raced::default();
+        let mut step = 0u64;
+        while !done(raced.time, field) {
+            let all: Vec<Other> = (field.iter())
+                .map(|r| Other::of(&r.car.body, &r.car.setup.hull))
+                .collect();
+            let mut inputs = Vec::new();
+            for (i, racer) in field.iter_mut().enumerate() {
+                Brain::prepare(&mut racer.car);
+                let others: Vec<Other> = (all.iter().enumerate())
+                    .filter(|&(j, _)| j != i && collide)
+                    .map(|(_, o)| *o)
+                    .collect();
+                let sense = Sense {
+                    others: &others,
+                    resets,
+                    taken: racer.rescue.has_car(),
+                };
+                let thinking = std::time::Instant::now();
+                inputs.push(racer.brain.think(&racer.car, &sense));
+                raced.thought += thinking.elapsed();
+                raced.thinks += 1;
+            }
+            let befores: Vec<Vec2> = field.iter().map(|r| r.car.body.position.xz()).collect();
+            for (racer, input) in field.iter_mut().zip(inputs) {
+                if input.reset && !racer.rescue.busy() {
+                    let rule = if resets {
+                        let (p, yaw) = course.reset_spot(racer.passed, racer.slot);
+                        ResetRule::Spot(p, yaw)
+                    } else {
+                        ResetRule::Never
+                    };
+                    racer.rescue.press(rule, &racer.car, terrain, step);
+                    racer.rescues += u32::from(racer.rescue.has_car());
+                }
+                let input = DriverInput {
+                    away: racer.rescue.has_car(),
+                    ..input
+                };
+                racer.car.drive(&input, STEP);
+                crate::sim::step_car(&mut racer.car, terrain, STEP);
+            }
+            if collide {
+                for i in 0..field.len() {
+                    for j in i + 1..field.len() {
+                        let (a, b) = field.split_at_mut(j);
+                        let (a, b) = (&mut a[i].car, &mut b[0].car);
+                        if crate::sim::collide_cars(a, b, STEP) {
+                            raced.contacts.push((i, j, raced.time));
+                        }
+                    }
+                }
+            }
+            raced.time += STEP;
+            step += 1;
+            for (racer, before) in field.iter_mut().zip(befores) {
+                fly(&mut racer.rescue, &mut racer.car, terrain, STEP);
+                let p = racer.car.body.position;
+                assert!(
+                    p.is_finite(),
+                    "the simulation blew up at {:.1} s",
+                    raced.time
+                );
+                if racer.passed < course.total()
+                    && course.next(racer.passed).crossed(before, p.xz())
+                {
+                    racer.passed += 1;
+                    racer.passed_at = raced.time;
+                }
+            }
+            assert!(
+                raced.time < most,
+                "not done in {most} s: {:?}",
+                (field.iter())
+                    .map(|r| (r.passed, r.car.body.position, r.brain.stuck, r.rescues))
+                    .collect::<Vec<_>>()
+            );
+        }
+        raced
+    }
+
+    /// The map with its houses, trees and fences to hit, as the server has it.
+    fn with_obstacles() -> Terrain {
+        let mut terrain = Terrain::baked();
+        terrain.obstacles = crate::obstacles::build(&terrain);
+        terrain
+    }
+
+    /// The built-in catalogue's factory car of chassis `name`.
+    fn factory(name: &str) -> CarSetup {
+        CarSetup::factory(chassis(name), 0)
+    }
+
+    /// Where to put a car mid-race (past the course's first gate) to try getting back: in
+    /// the open `off` metres beside the road facing away from it, on the road facing back
+    /// along it, or nose to the wall of a house beside the road.
+    #[derive(Clone, Copy, Debug)]
+    enum Put {
+        Beside(f32),
+        WrongWay,
+        AtAWall,
+    }
+
+    impl Put {
+        /// The spot and the yaw.
+        fn spot(self, terrain: &Terrain, course: &Course, setup: &CarSetup) -> (Vec2, f32) {
+            let gates = &course.gates;
+            let yaw = |facing: Vec2| (-facing.x).atan2(-facing.y);
+            let along = |i: usize| course.point(gates[0].s + 60.0 + 5.0 * i as f32);
+            let clear = |p: Vec2, reach: f32| {
+                (terrain.obstacles.near(p, reach))
+                    .all(|o| o.center.distance(p) > reach + o.half.length())
+            };
+            let spots = (0..(course.length() - gates[0].s - 120.0) as usize / 5).map(along);
+            match self {
+                Put::Beside(off) => (spots.flat_map(|(point, way, _)| {
+                    [1.0, -1.0].map(|sign| {
+                        let side = Vec2::new(way.y, -way.x) * sign;
+                        (point, point + side * off, yaw(side))
+                    })
+                }))
+                // Nothing in the way back to the road either: no obstacles, water or slopes
+                // steeper than 1 in 3.
+                .find(|&(point, at, _)| {
+                    let ground = |i: usize| {
+                        let p = point.lerp(at, i as f32 / off);
+                        (p, terrain.ground(p.x, p.y, f32::INFINITY))
+                    };
+                    clear(at, 8.0)
+                        && (1..=off as usize).all(|i| {
+                            let ((p, here), (_, before)) = (ground(i), ground(i - 1));
+                            clear(p, 3.0)
+                                && here.surface != crate::physics::surface::Surface::Water
+                                && (here.height - before.height).abs() < 0.3
+                        })
+                })
+                .map(|(_, at, yaw)| (at, yaw))
+                .expect("somewhere in the open"),
+                Put::WrongWay => {
+                    let (point, way, _) = along(10);
+                    (point, yaw(-way))
+                }
+                Put::AtAWall => {
+                    let half_length = setup.hull.half.z;
+                    (spots.flat_map(|(point, _, width)| {
+                        (terrain.obstacles.near(point, 25.0)).filter_map(move |o| {
+                            // The house's wall facing the road, the car's nose 0.8 m off it.
+                            let axis = Vec2::from_angle(o.angle);
+                            let perp = Vec2::new(-axis.y, axis.x);
+                            let d = point - o.center;
+                            let (x, y) = (d.dot(axis) / o.half.x, d.dot(perp) / o.half.y);
+                            let (normal, half, across) = if x.abs() > y.abs() {
+                                (axis * x.signum(), o.half.x, (y * o.half.y, o.half.y))
+                            } else {
+                                (perp * y.signum(), o.half.y, (x * o.half.x, o.half.x))
+                            };
+                            let wall = o.center + normal * half;
+                            let off = wall.distance(point);
+                            let fits = across.1 > 3.0 && across.0.abs() < across.1 - 1.5;
+                            (fits && (width / 2.0 + 5.0..20.0).contains(&off))
+                                .then(|| (wall + normal * (half_length + 0.8), yaw(-normal)))
+                        })
+                    }))
+                    .find(|&(at, yaw)| {
+                        let car = Car::spawn_at(0, setup.clone(), terrain, at.x, at.y, yaw);
+                        let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
+                        (terrain.obstacles.near(at, 6.0)).all(|o| hull.contact(&o.obb()).is_none())
+                    })
+                    .expect("a house beside the road")
+                }
+            }
+        }
+    }
+
+    /// A bot put off the road (in a field beside it, facing away from it), on it facing
+    /// the wrong way or nose to a wall, mid-race, gets back into the race: R (the
+    /// helicopter to the last gate) with resets, backing out and turning by itself without.
+    #[test]
+    fn a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        for resets in [true, false] {
+            for put in [Put::Beside(22.0), Put::WrongWay, Put::AtAWall] {
+                let mut racer = Racer::on_grid(&terrain, &course, factory("Vireo"), 0, 0.88);
+                // Off the grid and through the first gate, then put there.
+                let field = std::slice::from_mut(&mut racer);
+                race_field(&terrain, &course, field, (resets, true), 60.0, |_, r| {
+                    r[0].passed >= 1
+                });
+                let (at, yaw) = put.spot(&terrain, &course, &racer.car.setup);
+                // The gates before it count as passed.
+                let (s, ..) = course.nearest(at, 0.0, course.length()).unwrap();
+                racer.passed = course.gates.iter().take_while(|g| g.s < s + 20.0).count();
+                let goal = racer.passed + 2;
+                let mut car = Car::spawn_at(0, racer.car.setup.clone(), &terrain, at.x, at.y, yaw);
+                Brain::prepare(&mut car);
+                racer.car = car;
+                let start = racer.brain.stuck;
+                let field = std::slice::from_mut(&mut racer);
+                let raced = race_field(&terrain, &course, field, (resets, true), 240.0, |_, r| {
+                    r[0].passed >= goal
+                });
+                let tries = racer.brain.stuck - start;
+                println!(
+                    "{put:?} at {at}, resets {resets}: through two more gates in {:.1} s, {tries} \
+                     tries, {} rescues",
+                    raced.time, racer.rescues
+                );
+                if resets {
+                    assert_eq!(racer.rescues, tries, "{put:?}: R each time");
+                } else {
+                    assert_eq!(racer.rescues, 0);
+                }
+                if !matches!(put, Put::WrongWay) {
+                    assert!(tries >= 1, "{put:?}: got stuck");
+                }
+            }
+        }
+    }
+
+    /// A fast bot (the roadster at hard) behind a slow one (the hatch at a low skill)
+    /// passes it without touching it.
+    #[test]
+    fn a_fast_bot_passes_a_slow_one_without_touching_it() {
+        let terrain = with_obstacles();
+        let course = ring(&terrain);
+        let mut field = [
+            Racer::on_grid(&terrain, &course, factory("Vireo"), 0, 0.6),
+            Racer::on_grid(&terrain, &course, factory("Merrow"), 1, 0.96),
+        ];
+        // When the roadster came alongside (its middle level with the hatch's) and when
+        // it was by (6 m ahead): the time, where along the path and the curvature there;
+        // and the least gap between their middles across the road while alongside.
+        let (mut alongside, mut by) = (None, None);
+        let mut closest = f32::INFINITY;
+        let raced = race_field(
+            &terrain,
+            &course,
+            &mut field,
+            (true, true),
+            300.0,
+            |time, r| {
+                let ahead = r[1].progress(&course) - r[0].progress(&course);
+                let s = r[1].brain.along().unwrap_or(0.0);
+                let at = (
+                    time,
+                    s,
+                    r[1].brain.path.value(&r[1].brain.path.curvature, s),
+                );
+                if time > COUNTDOWN as f32 + 1.0 {
+                    if alongside.is_none() && ahead > 0.0 {
+                        alongside = Some(at);
+                    }
+                    if by.is_none() && ahead > 6.0 {
+                        by = Some(at);
+                    }
+                    if ahead.abs() < 5.0 {
+                        let d = r[1].car.body.position.xz() - r[0].car.body.position.xz();
+                        closest = closest.min(d.length());
+                    }
+                }
+                r[1].passed >= course.total()
+            },
+        );
+        println!(
+            "alongside {alongside:?}, by {by:?} (time, m along, curvature), {closest:.2} m apart \
+             at the closest, the roadster through at {:.1} s with the hatch {} gates of {} \
+             behind, contacts {:?}, {:.2} µs a think, {} stuck",
+            raced.time,
+            course.total() - field[0].passed,
+            course.total(),
+            raced.contacts,
+            raced.thought.as_secs_f64() * 1e6 / f64::from(raced.thinks),
+            field.iter().map(|r| r.brain.stuck).sum::<u32>()
+        );
+        let (_, _, curvature) = alongside.expect("the roadster came alongside");
+        assert!(by.is_some(), "the roadster passed");
+        assert!(curvature.abs() < 0.01, "alongside on a straight");
+        assert!(field[0].passed < course.total(), "and stayed ahead");
+        assert!(raced.contacts.is_empty(), "{:?}", raced.contacts);
     }
 }

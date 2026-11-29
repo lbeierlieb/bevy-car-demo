@@ -31,9 +31,10 @@ use super::protocol::{
 use super::shadow::{BakedMaps, Shadow, Spot, Tick};
 use super::wire::{decode_with, encode};
 use super::{NEAR, RATES, SEND_RATE};
-use crate::car::CarSetup;
+use crate::car::{CarSetup, ResetRule};
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
+use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, Rounds, run_rounds};
 use crate::looks::{Looks, Motion};
 use crate::online::join_spot;
@@ -1236,15 +1237,73 @@ fn tell_tunes(peer: &mut Peer) {
 }
 
 /// The AI drivers think: each one's car gets its input for the coming step, from its
-/// state now (before `step_shadows` drives it).
-fn think(tick: Res<Tick>, mut peers: Query<&mut Peer>) {
-    for mut peer in &mut peers {
+/// state now (before `step_shadows` drives it) and the cars near it in its world (the
+/// traffic, and the other racers' unless they're ghosts or cars don't collide).
+#[allow(clippy::type_complexity)]
+fn think(
+    tick: Res<Tick>,
+    rounds: Res<Rounds>,
+    mut peers: Query<(&mut Peer, Option<&Realm>)>,
+    traffic: Query<(&TrafficCar, Option<&Realm>)>,
+    mut cars: Local<Vec<(Realm, Option<PlayerId>, Other)>>,
+    mut near: Local<Vec<Other>>,
+) {
+    // The worlds AI drivers are in (few: one per race with them), and every car there.
+    let mut realms: Vec<Realm> = Vec::new();
+    for (peer, realm) in &peers {
+        if peer.bot.is_some() && !realms.contains(&Realm::of(realm)) {
+            realms.push(Realm::of(realm));
+        }
+    }
+    if realms.is_empty() {
+        return;
+    }
+    cars.clear();
+    for (peer, realm) in &peers {
+        let realm = Realm::of(realm);
+        if let Some(car) = peer.shadow.latest().filter(|_| realms.contains(&realm))
+            && !peer.ghost
+        {
+            cars.push((realm, Some(peer.id), Other::of(&car.body, &car.setup.hull)));
+        }
+    }
+    for (car, realm) in &traffic {
+        let realm = Realm::of(realm);
+        if realms.contains(&realm) {
+            cars.push((realm, None, Other::of(&car.body, &car.hull)));
+        }
+    }
+    for (mut peer, realm) in &mut peers {
         let peer = &mut *peer;
         let Some(bot) = &mut peer.bot else {
             continue;
         };
+        let realm = Realm::of(realm);
+        let collide = rounds.players_collide(realm);
+        let (me, resets, taken) = (
+            peer.id,
+            peer.shadow.rule != ResetRule::Never,
+            peer.shadow.taken(),
+        );
         if let Some(car) = peer.shadow.latest_mut() {
-            let input = bot.drive(car);
+            let at = car.body.position.xz();
+            near.clear();
+            near.extend(
+                (cars.iter())
+                    .filter(|(r, id, other)| {
+                        *r == realm
+                            && *id != Some(me)
+                            && (id.is_none() || collide)
+                            && other.at.distance_squared(at) < SEE * SEE
+                    })
+                    .map(|(.., other)| *other),
+            );
+            let sense = Sense {
+                others: &near,
+                resets,
+                taken,
+            };
+            let input = bot.drive(car, &sense);
             peer.shadow.drive_now(tick.0.wrapping_add(1), input);
         }
     }
