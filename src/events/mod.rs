@@ -6,6 +6,7 @@
 //! checkpoints; the server finds the way along the roads between the checkpoints
 //! (`resolve`) and sends the lines. A bank's escape points are under it.
 
+pub mod ai;
 pub mod bank;
 pub mod getaway;
 pub mod heist;
@@ -575,7 +576,7 @@ mod tests {
 
     /// A loop through Baunach (the old "Baunacher Ring"'s points), its grid before the
     /// first checkpoint.
-    const RING: &str = "race -62 2280 Races\nroute loop Ring\n  grid 240 2552 45\n  254 2566\n  \
+    pub(super) const RING: &str = "race -62 2280 Races\nroute loop Ring\n  grid 232.4 2560.2 106\n  254 2566\n  \
                         518 2830\n  380 2970\n  150 3140\n  -100 3108\n  -250 2962\n  -100 2716\n";
 
     #[test]

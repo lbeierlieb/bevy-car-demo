@@ -1,7 +1,33 @@
 # Plan: AI drivers in race lobbies
 
-Status: plan, nothing built yet (2026-11-29). Once built, what's worth knowing moves into
-`src/events/CLAUDE.md` ("Races and time trials") and this file is deleted.
+Status: milestone 1 built (2026-11-29), the rest is plan. Once built, what's worth
+knowing moves into `src/events/CLAUDE.md` ("Races and time trials") and this file is
+deleted.
+
+**As built (milestone 1), for milestone 2:** `src/events/ai.rs`: `Path::new(&Course)`
+once per round (shared as `Arc<Path>`: the line resampled every 2 m, smoothed within
+the road less 1.1 m, curvature; a sprint gets a 120 m run-out where the car stops),
+`Brain::new(path, &setup, skill, reaction)` once per bot (its `Profile` from
+`Grip::of(setup)` × skill), `Brain::prepare(&mut car)` once on the bot's car (sets
+`drivetrain.automatic`, which is in the snapshot), then `brain.think(&car) ->
+DriverInput` every step before the car's step (~0.4 µs a step; the aids come in the input).
+It needs nothing but the car: the start reads `Car::hold` (in gear with 2 s of the hold
+left, off `reaction` after it ends), so the server's `Spot` (neutral, parking brake off,
+held for the countdown) works as for players. `think` starts the engine if it stalled
+and puts the car back in gear if it's in neutral (after a reset too). Found while
+tuning: pure pursuit circles round a point inside the car's turning circle, so the
+look-ahead grows until the arc is one the lock can turn, and the target speed is capped
+by that arc (`sqrt(a_lat / k)`); a cross-track term (Stanley's) keeps it from cutting
+the village's sharp junction corners. The `RING` test route's grid spot stood 10 m off
+the road facing 90° away from it; it's on the road now (`232.4 2560.2 106`): a bot put
+off the road facing elsewhere still needs milestone 4's recovery. Tests:
+`an_ai_driver_laps_the_ring` (Vireo B16), `…_in_the_roadster` (Merrow R80),
+`every_car_laps_the_ring` (ignored: every factory car at skills 0.78, 0.88, 1). Flying
+laps of the 2.38 km ring at skill 1: Vireo B16 143 s (60 km/h), Merrow 123 s (70 km/h),
+the rest 137–144 s; the cars' middles stay 0.19–0.30 m inside the road's edge. Not done:
+a racing line (the profile counts on 78 % of the tires' peak friction sideways, 70 %
+braking), the path for a car beside the line on a wider grid (the cross-track term
+brings it over), anything about other cars.
 
 ## Assumptions
 
