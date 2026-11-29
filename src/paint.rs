@@ -24,7 +24,7 @@ use crate::car::{ActiveCar, Away, Car};
 use crate::catalogue::Current;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops, shop_window};
+use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 
 /// How far under the ground at the shop the booth is (m).
@@ -208,7 +208,6 @@ fn paint_of(car: &Car, path: Option<&[u8]>) -> usize {
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut commands: Commands,
-    mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     active: Res<ActiveCar>,
@@ -225,12 +224,8 @@ fn shop(
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    let mut enter = false;
-    let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::Paint, |ui, _| {
-        enter = kit::button(ui, "Into the paint booth").clicked();
-        kit::note(ui, &format!("Now: {}", car.setup.build.paint().name));
-    });
+    // Straight in, on coming into the shop.
+    let enter = at.door(&shops, ShopKind::Paint);
     let Some(marker) = marker.filter(|_| enter) else {
         return Ok(());
     };
@@ -937,11 +932,12 @@ fn look(
 }
 
 /// The booth's window, on the right: the colour (a picker screen of swatches), spraying
-/// the picked one, and back to the car.
+/// the picked one, the wallet, the trunk and parts, and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
     mut commands: Commands,
     mut contexts: EguiContexts,
+    (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut booth: ResMut<Booth>,
     things: Query<Entity, With<InBooth>>,
     active: Res<ActiveCar>,
@@ -960,8 +956,12 @@ fn window(
     let back_does = if booth.choosing.is_some() {
         "Cancel"
     } else {
-        "Back to the car"
+        "Leave"
     };
+    if !at.stash.is_empty() {
+        // The trunk and parts are up in its place (`trunk`).
+        return Ok(());
+    }
     Panel::new("paint booth", "Paint booth")
         .place(Place::Right)
         .width(420.0)
@@ -1068,6 +1068,7 @@ fn window(
             }
             kit::info(ui, "Now", &paints[now].name);
             kit::note(ui, "Drag to look round, the mouse wheel to go nearer.");
+            crate::shops::scene_rows(ui, &shops, &mut at);
         });
     if out {
         leave(

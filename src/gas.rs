@@ -18,7 +18,7 @@ use crate::camera::ChaseCamera;
 use crate::car::{ActiveCar, Away, Car, CarSetup};
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops, shop_window};
+use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 
 /// The grades: name, research octane number, and the colour of the nozzle's grip.
@@ -149,7 +149,6 @@ fn island(setup: &CarSetup, filler: Vec3) -> Vec2 {
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut commands: Commands,
-    mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     active: Res<ActiveCar>,
@@ -166,12 +165,8 @@ fn shop(
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    let mut enter = false;
-    let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::Gas, |ui, _| {
-        enter = kit::button(ui, "Up to the pump").clicked();
-        kit::note(ui, &tank_line(car));
-    });
+    // Straight in, on coming into the shop.
+    let enter = at.door(&shops, ShopKind::Gas);
     let Some(marker) = marker.filter(|_| enter) else {
         return Ok(());
     };
@@ -199,16 +194,6 @@ fn shop(
     audio.hushed = true;
     build_forecourt(&mut commands, &station, car, &mut meshes, &mut materials);
     Ok(())
-}
-
-/// What's in the tank, in a line.
-fn tank_line(car: &Car) -> String {
-    format!(
-        "In the tank: {:.1} of {:.0} L, {:.1} octane",
-        car.fuel.litres(),
-        car.setup.tank.litres,
-        car.fuel.octane()
-    )
 }
 
 /// Away from the pump and back to the driven car, parked at the shop (filled already).
@@ -921,11 +906,12 @@ fn display(
 }
 
 /// The pump's window, on the right: the grade, pumping (nothing but stopping while it
-/// pumps), what's in the tank, and back to the car.
+/// pumps), what's in the tank, the wallet, the trunk and parts, and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
     mut commands: Commands,
     mut contexts: EguiContexts,
+    (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut station: ResMut<Station>,
     things: Query<Entity, With<OnForecourt>>,
     active: Res<ActiveCar>,
@@ -941,10 +927,14 @@ fn window(
     let room = (tank - litres).max(0.0);
     let mut out = back.take();
     let ctx = contexts.ctx_mut()?;
+    if !at.stash.is_empty() {
+        // The trunk and parts are up in its place (`trunk`).
+        return Ok(());
+    }
     Panel::new("pump", "Pump")
         .place(Place::Right)
         .width(400.0)
-        .back(Some("Back to the car"))
+        .back(Some("Leave"))
         .show(ctx, |ui| {
             let pumping = station.pumping;
             let names: Vec<String> = GRADES.iter().map(|(name, ..)| name.to_string()).collect();
@@ -992,6 +982,7 @@ fn window(
                 "Grades mix by volume. Higher octane resists knock: the factory tunes are \
                  for 95; more spark advance or boost may want more, and lower knocks.",
             );
+            crate::shops::scene_rows(ui, &shops, &mut at);
         });
     // Back does nothing while it pumps.
     out &= !station.pumping;

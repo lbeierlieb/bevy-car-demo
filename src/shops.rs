@@ -297,6 +297,9 @@ pub struct AtShop {
     pub shop: Option<usize>,
     /// Per kind of shop, whether the car just came into one (until its window is shown).
     came_in: [bool; ShopKind::ALL.len()],
+    /// The car was in a shop's scene last frame (`Away`): when it comes out, it's out of
+    /// the shop, back at its marker with the prompt.
+    was_away: bool,
     /// The trunk and parts screens open over the shop's window, if any (see `trunk`).
     pub stash: Vec<crate::trunk::Screen>,
     /// What the server said putting us here (`ToClient::IntoShop`), shown at the top of
@@ -308,6 +311,14 @@ pub struct AtShop {
 }
 
 impl AtShop {
+    /// Whether the car just came into a shop of `kind` (once): a shop with a scene goes
+    /// straight into it.
+    pub fn door(&mut self, shops: &Shops, kind: ShopKind) -> bool {
+        let here = self.shop.and_then(|i| shops.list.get(i));
+        here.is_some_and(|placed| placed.shop.kind == kind)
+            && std::mem::take(&mut self.came_in[kind as usize])
+    }
+
     fn leave(&mut self) {
         self.shop = None;
         self.stash.clear();
@@ -371,8 +382,13 @@ pub fn arrive(
             presses.park = true;
         }
     };
+    // Out of a shop's scene: out of the shop, back to the prompt.
+    let was_away = std::mem::replace(&mut at.was_away, away.0);
+    if was_away && !away.0 && at.shop.is_some() {
+        at.leave();
+    }
     if away.0 && at.shop.is_some() {
-        // In the dyno's room: the car stays in the shop (a ghost) until it comes out.
+        // In a shop's scene: the car stays in the shop (a ghost) until it comes out.
         ghost.0 = true;
         return;
     }
@@ -448,8 +464,9 @@ pub fn arrive(
 }
 
 /// The window of the shop the car is in, if it's of `kind`: `contents` (told whether the
-/// car just came in), then the trunk and parts (back leaves). Shops whose contents are elsewhere (the
-/// showroom, the parts shop, the dyno) show theirs with it too. Returns whether it's shown.
+/// car just came in), then the trunk and parts (back leaves): the shops without a scene
+/// (the dealers; a shop with one goes straight into it, `AtShop::door`). Returns whether
+/// it's shown.
 pub fn shop_window(
     ctx: &egui::Context,
     shops: &Shops,
@@ -529,8 +546,19 @@ fn offer(
     Ok(())
 }
 
+/// The rows at the end of every shop scene's window: what's in the wallet, and the trunk
+/// and parts (whose screens then take the window's place: `AtShop::stash`).
+pub fn scene_rows(ui: &mut egui::Ui, shops: &Shops, at: &mut AtShop) {
+    ui.add_space(4.0);
+    kit::info(ui, "In your wallet", &crate::trade::euros(shops.money));
+    if kit::submenu(ui, crate::trunk::Screen::List.title()).clicked() {
+        at.stash.push(crate::trunk::Screen::List);
+    }
+}
+
 /// "Back" while in a shop's scene (the pump, a lift, the booth, the showroom, the dyno's
-/// room): the scene's window takes it (`take`) and goes back to the car.
+/// room): the scene's window takes it (`take`) and leaves, out of the shop. With the trunk
+/// and parts open over it, back goes back a screen there instead.
 #[derive(Resource, Default)]
 pub struct SceneBack(bool);
 
@@ -541,12 +569,12 @@ impl SceneBack {
 }
 
 fn scene_back(
-    at: Res<AtShop>,
+    mut at: ResMut<AtShop>,
     away: Res<Away>,
     mut input: ResMut<MenuInput>,
     mut back: ResMut<SceneBack>,
 ) {
-    back.0 = away.0 && at.shop.is_some() && input.take_back();
+    back.0 = away.0 && at.shop.is_some() && input.take_back() && at.stash.pop().is_none();
 }
 
 /// `car` rebuilt as `build`, where it is (if that changed anything).

@@ -31,7 +31,7 @@ use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::net::protocol::ToServer;
 use crate::owned::Stash;
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops, shop_window};
+use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::trunk::{Screen, car_name};
 
@@ -107,7 +107,6 @@ fn bay_x(bay: usize) -> f32 {
 /// parts as at every shop.
 #[allow(clippy::too_many_arguments)]
 fn shop(
-    mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     connection: Option<Res<Connection>>,
@@ -118,31 +117,14 @@ fn shop(
     if hall.inside {
         return Ok(());
     }
-    let cars = connection.as_ref().map_or(0, |c| c.owned.cars.len());
     let carless = connection.as_ref().is_some_and(|c| c.carless.is_some());
-    let parts = connection.as_ref().map_or(0, |c| c.owned.parts.len());
     let placed = at.shop.and_then(|i| shops.list.get(i));
     let marker = placed.map(|p| p.marker);
-    // The server put us here (a heist's getaway): straight into the hall.
+    // Straight in, on coming into the shop or put here by the server (a heist's getaway);
+    // without a car, always in.
     let straight_in = placed.is_some_and(|p| p.shop.kind == ShopKind::Garage)
         && std::mem::take(&mut at.straight_in);
-    let (mut enter, mut go) = (straight_in || carless, None);
-    let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::Garage, |ui, _| {
-        enter |= kit::button(ui, "Into your garage").clicked();
-        if kit::submenu_with(ui, "Your cars", &format!("{} more", cars)).clicked() {
-            go = Some(Screen::Cars);
-        }
-        kit::note(
-            ui,
-            &format!(
-                "Your own garage, for the cars and parts you aren't using: {parts} parts in it."
-            ),
-        );
-    });
-    if let Some(screen) = go {
-        at.stash.push(screen);
-    }
+    let enter = at.door(&shops, ShopKind::Garage) || straight_in || carless;
     let Some(marker) = marker.filter(|_| enter) else {
         return Ok(());
     };
@@ -491,7 +473,7 @@ fn look(
     }
 }
 
-/// The window in the hall: back to the car, the cars (each driven at a click; the camera
+/// The window in the hall: leaving, the cars (each driven at a click; the camera
 /// looks at the one a row is about), and the trunk and parts.
 #[allow(clippy::too_many_arguments)]
 fn window(
@@ -540,7 +522,7 @@ fn window(
     Panel::new("garage hall", "Your garage")
         .place(Place::Right)
         .width(420.0)
-        .back(car.is_some().then_some("Back to the car"))
+        .back(car.is_some().then_some("Leave"))
         .show(ctx, |ui| {
             if let Some(said) = &at.said {
                 kit::section(ui, said);

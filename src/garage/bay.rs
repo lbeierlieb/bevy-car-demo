@@ -26,7 +26,7 @@ use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::physics::engine::families::Layout;
 use crate::physics::engine::parts::Parts;
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops, shop_window};
+use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::wheels::Wheel;
 
@@ -267,7 +267,6 @@ impl Builder<'_, '_, '_> {
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut commands: Commands,
-    mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     active: Res<ActiveCar>,
@@ -284,39 +283,15 @@ fn shop(
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    let mut enter = false;
-    let ctx = contexts.ctx_mut()?;
-    for kind in [
+    // Straight in, on coming into the shop.
+    let enter = [
         ShopKind::Car,
         ShopKind::Tuning,
         ShopKind::Tire,
         ShopKind::Engine,
-    ] {
-        shop_window(ctx, &shops, &mut at, kind, |ui, _| {
-            enter = kit::button(ui, "Onto the lift").clicked();
-            kit::note(
-                ui,
-                match kind {
-                    ShopKind::Tire => {
-                        "Rims and tires: new wheels, new tires, and wheels \
-                         made and taken apart."
-                    }
-                    ShopKind::Engine => {
-                        "Long blocks: pistons, rods, cams, heads and the rest inside, \
-                         rebores, and engines swapped (one kept here for you)."
-                    }
-                    ShopKind::Tuning => {
-                        "Tuning parts fitted: engine bolt-ons, exhausts, \
-                         suspension, clutches, body parts; and any part you bring."
-                    }
-                    _ => {
-                        "Stock parts fitted, engines swapped, and any part you bring \
-                         (but a long block's insides)."
-                    }
-                },
-            );
-        });
-    }
+    ]
+    .into_iter()
+    .any(|kind| at.door(&shops, kind));
     let Some(marker) = marker.filter(|_| enter) else {
         return Ok(());
     };
@@ -1148,13 +1123,13 @@ fn look(
     }
 }
 
-/// The fitting window, on the right; and back to the car.
+/// The fitting window, on the right; the wallet, the trunk and parts; and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
     mut commands: Commands,
     mut contexts: EguiContexts,
     mut bay: ResMut<Bay>,
-    (shops, at): (Res<Shops>, Res<AtShop>),
+    (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     (connection, catalogue): (Option<ResMut<Connection>>, Option<Res<Current>>),
     things: Query<Entity, With<InBay>>,
     active: Res<ActiveCar>,
@@ -1183,14 +1158,14 @@ fn window(
     crate::saved::Condition::of(car).put_on(&catalogue.0, &mut worn);
     let ctx = contexts.ctx_mut()?;
     bay.fitter.refocus(ctx);
+    if !at.stash.is_empty() {
+        // The trunk and parts are up in its place (`trunk`).
+        return Ok(());
+    }
     Panel::new("fitting", shop.kind.title())
         .place(Place::Right)
         .width(470.0)
-        .back(Some(if bay.fitter.deeper() {
-            "Back"
-        } else {
-            "Back to the car"
-        }))
+        .back(Some(if bay.fitter.deeper() { "Back" } else { "Leave" }))
         .show(ctx, |ui| {
             if let Some(why) = &refused {
                 kit::warning(ui, why);
@@ -1205,6 +1180,9 @@ fn window(
             };
             fit::window(ui, &mut bay.fitter, bench);
             kit::note(ui, "Drag to look round, the mouse wheel to go nearer.");
+            if !bay.fitter.deeper() {
+                crate::shops::scene_rows(ui, &shops, &mut at);
+            }
         });
     if out {
         leave(

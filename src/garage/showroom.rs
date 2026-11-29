@@ -27,7 +27,7 @@ use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::client::Connection;
 use crate::net::protocol::ToServer;
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops, shop_window};
+use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::traffic::FactoryLooks;
 
@@ -177,7 +177,6 @@ fn at_rest(looks: &Looks) -> Motion {
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut commands: Commands,
-    mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     active: Res<ActiveCar>,
@@ -195,15 +194,8 @@ fn shop(
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    let mut enter = false;
-    let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::Showroom, |ui, _| {
-        enter = kit::button(ui, "Into the showroom").clicked();
-        kit::note(
-            ui,
-            "Every car as it leaves the factory, to look round and drive away in.",
-        );
-    });
+    // Straight in, on coming into the shop.
+    let enter = at.door(&shops, ShopKind::Showroom);
     let Some(marker) = marker.filter(|_| enter) else {
         return Ok(());
     };
@@ -949,13 +941,13 @@ fn sign(
 }
 
 /// The showroom's window, on the right: every car, the picked one's brochure, starting its
-/// engine and driving it away; and back to the car.
+/// engine and driving it away; the wallet, the trunk and parts; and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
     mut commands: Commands,
     mut contexts: EguiContexts,
     connection: Option<ResMut<Connection>>,
-    (shops, at): (Res<Shops>, Res<AtShop>),
+    (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     (mut hall, mut garage): (ResMut<Hall>, ResMut<Garage>),
     things: Query<Entity, With<InHall>>,
     active: Res<ActiveCar>,
@@ -987,10 +979,14 @@ fn window(
         garage.status = why;
     }
     let ctx = contexts.ctx_mut()?;
+    if !at.stash.is_empty() {
+        // The trunk and parts are up in its place (`trunk`).
+        return Ok(());
+    }
     Panel::new("showroom", "Showroom")
         .place(Place::Right)
         .width(440.0)
-        .back(Some("Back to the car"))
+        .back(Some("Leave"))
         .show(ctx, |ui| {
             let names: Vec<String> = catalogue.chassis.iter().map(|c| c.name.clone()).collect();
             let mut chassis = shown.chassis;
@@ -1035,6 +1031,7 @@ fn window(
             }
             brochure(ui, &catalogue, &shown);
             kit::note(ui, "Drag to look round, the mouse wheel to go nearer.");
+            crate::shops::scene_rows(ui, &shops, &mut at);
         });
     if drive
         && let Some(mut connection) = connection

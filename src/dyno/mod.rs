@@ -26,7 +26,7 @@ use crate::physics::engine::EngineBuild;
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::maps::{self, EngineMaps};
 use crate::physics::engine::parts::Parts;
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops, shop_window};
+use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::workshop::{self, Work};
 use chart::{Axis, HORSEPOWER, Line, chart};
@@ -187,7 +187,6 @@ fn in_room(view: Res<DynoView>) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut commands: Commands,
-    mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     active: Res<ActiveCar>,
@@ -204,23 +203,8 @@ fn shop(
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    let mut enter = false;
-    let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::Dyno, |ui, _| {
-        enter = kit::button(ui, "Onto the rollers").clicked();
-        kit::note(
-            ui,
-            "An all-wheel chassis dyno: a run warms up through the gears and pulls in fourth \
-             to the rev limiter, measuring the power at the wheels.",
-        );
-        if !view.runs.is_empty() {
-            let runs = view.runs.len();
-            kit::note(
-                ui,
-                &format!("{runs} run{} on file.", if runs == 1 { "" } else { "s" }),
-            );
-        }
-    });
+    // Straight in, on coming into the shop.
+    let enter = at.door(&shops, ShopKind::Dyno);
     let Some(marker) = marker.filter(|_| enter) else {
         return Ok(());
     };
@@ -765,6 +749,7 @@ fn screen(
 fn results(
     mut commands: Commands,
     mut contexts: EguiContexts,
+    (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut view: ResMut<DynoView>,
     things: Query<Entity, With<InDyno>>,
     mut cars: Query<&mut Car>,
@@ -782,10 +767,14 @@ fn results(
         Tab::Runs => 640.0,
         Tab::Cams => 460.0,
     };
+    if !at.stash.is_empty() {
+        // The trunk and parts are up in its place (`trunk`).
+        return Ok(());
+    }
     Panel::new("dyno", "Dyno")
         .place(Place::Right)
         .width(width)
-        .back(Some("Back to the car"))
+        .back(Some("Leave"))
         .show(ctx, |ui| {
             let view = &mut *view;
             let tabs = [Tab::Runs, Tab::Ecu, Tab::Cams];
@@ -854,6 +843,7 @@ fn results(
                 }
                 Tab::Cams => cams(ui, view),
             }
+            crate::shops::scene_rows(ui, &shops, &mut at);
         });
     let view = &mut *view;
     if let Some(run) = view.rollers.as_mut().filter(|run| run.hold.is_some()) {

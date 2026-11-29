@@ -21,7 +21,7 @@ use crate::chassis::FACTORY_TOE;
 use crate::garage;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
-use crate::shops::{self, AtShop, SceneBack, ShopKind, Shops, shop_window};
+use crate::shops::{self, AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 
 /// How far under the ground at the shop the bay is (m).
@@ -140,7 +140,6 @@ fn reach(corner: usize) -> f32 {
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut commands: Commands,
-    mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     active: Res<ActiveCar>,
@@ -157,16 +156,8 @@ fn shop(
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    let mut enter = false;
-    let ctx = contexts.ctx_mut()?;
-    shop_window(ctx, &shops, &mut at, ShopKind::Alignment, |ui, _| {
-        enter = kit::button(ui, "Onto the alignment lift").clicked();
-        kit::note(
-            ui,
-            "A four-post alignment lift with laser heads on the wheels: camber, toe, tire \
-             pressures and the brakes.",
-        );
-    });
+    // Straight in, on coming into the shop.
+    let enter = at.door(&shops, ShopKind::Alignment);
     let Some(marker) = marker.filter(|_| enter) else {
         return Ok(());
     };
@@ -953,11 +944,12 @@ fn gauge(painter: &egui::Painter, rect: egui::Rect, reading: &Reading, h: f32) {
 }
 
 /// The aligner's window, on the right: camber, toe, pressures and the brakes, set on the
-/// driven car as they're moved; and back to the car.
+/// driven car as they're moved; the wallet, the trunk and parts; and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
     mut commands: Commands,
     mut contexts: EguiContexts,
+    (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut bay: ResMut<Bay>,
     things: Query<Entity, With<InBay>>,
     active: Res<ActiveCar>,
@@ -970,10 +962,14 @@ fn window(
     };
     let out = back.take();
     let ctx = contexts.ctx_mut()?;
+    if !at.stash.is_empty() {
+        // The trunk and parts are up in its place (`trunk`).
+        return Ok(());
+    }
     Panel::new("alignment", "Alignment")
         .place(Place::Right)
         .width(440.0)
-        .back(Some("Back to the car"))
+        .back(Some("Leave"))
         .show(ctx, |ui| {
             let mut build = car.setup.build.clone();
             garage::alignment(ui, &mut build, &car.setup);
@@ -983,6 +979,7 @@ fn window(
                 "The screen shows each wheel against the spec: green within it. Drag to look \
                  round, the mouse wheel to go nearer.",
             );
+            crate::shops::scene_rows(ui, &shops, &mut at);
         });
     if out {
         leave(
