@@ -454,7 +454,13 @@ fn labels(
     };
     let ctx = contexts.ctx_mut()?;
     let painter = ctx.layer_painter(egui::LayerId::background());
-    for placed in &events.list {
+    let eye = camera.1.translation().xz();
+    let mut list: Vec<_> = events.list.iter().collect();
+    list.sort_by(|a, b| {
+        let away = |p: &&Placed| p.marker.distance_squared(eye);
+        away(b).total_cmp(&away(a))
+    });
+    for placed in list {
         let kind = placed.event.kind;
         let label = (
             placed.marker,

@@ -41,6 +41,12 @@ const LEAVE: f32 = 6.0;
 const INTO_SHOP_WAIT: f64 = 10.0;
 /// Names float above markers nearer than this (m).
 const LABEL_RANGE: f32 = 500.0;
+/// A marker's beam is this tall (m); a name floats `LABEL_LIFT` over the ground plus
+/// `LABEL_CLIMB` of its distance, up to the beam's top, so names sit over the road ahead
+/// at a steady angle above the horizon instead of across it.
+const BEAM: f32 = 40.0;
+const LABEL_LIFT: f32 = 6.0;
+const LABEL_CLIMB: f32 = 0.1;
 /// On the map (M), shop names show when zoomed in to fewer metres per screen point than
 /// this: about 2 km across a 1280-point window, a village like Gerach filling it.
 const MAP_NAMES_BELOW: f32 = 1.6;
@@ -716,9 +722,9 @@ pub fn spawn_marker(
                 NotShadowCaster,
             ));
             parent.spawn((
-                Mesh3d(meshes.add(Cylinder::new(0.35, 40.0))),
+                Mesh3d(meshes.add(Cylinder::new(0.35, BEAM))),
                 MeshMaterial3d(beam),
-                Transform::from_xyz(0.0, 20.0, 0.0),
+                Transform::from_xyz(0.0, BEAM / 2.0, 0.0),
                 NotShadowCaster,
             ));
         })
@@ -740,7 +746,13 @@ fn labels(
     };
     let ctx = contexts.ctx_mut()?;
     let painter = ctx.layer_painter(egui::LayerId::background());
-    for placed in &shops.list {
+    let eye = view.translation().xz();
+    let mut list: Vec<_> = shops.list.iter().collect();
+    list.sort_by(|a, b| {
+        let away = |p: &&Placed| p.marker.distance_squared(eye);
+        away(b).total_cmp(&away(a))
+    });
+    for placed in list {
         let kind = placed.shop.kind;
         let label = (
             placed.marker,
@@ -753,8 +765,10 @@ fn labels(
     Ok(())
 }
 
-/// A marker's name and what it is, floating above it (at `at`, in `color`) when it's in
-/// view within `LABEL_RANGE` (also the events').
+/// A marker's name and what it is, floating up its beam (at `at`, in `color`) when it's
+/// in view within `LABEL_RANGE` (also the events'): the farther, the higher up the beam
+/// (`label_height`); kept below the window's top edge. Paint the farthest first, so the
+/// nearest is on top where they overlap.
 pub fn float_label(
     painter: &egui::Painter,
     (camera, view): (&Camera, &GlobalTransform),
@@ -762,8 +776,8 @@ pub fn float_label(
     (at, name, title, [r, g, b]): (Vec2, &str, &str, [u8; 3]),
 ) {
     let ground = terrain.sample(at.x, at.y).0;
-    let top = Vec3::new(at.x, ground + 3.5, at.y);
-    let distance = top.distance(view.translation());
+    let distance = view.translation().distance(Vec3::new(at.x, ground, at.y));
+    let top = Vec3::new(at.x, ground + label_height(distance), at.y);
     if distance > LABEL_RANGE {
         return;
     }
@@ -772,10 +786,12 @@ pub fn float_label(
     };
     let text = format!("{name}\n{title}  {distance:.0} m");
     let galley = painter.layout_no_wrap(text, FontId::proportional(14.0), Color32::WHITE);
+    let mut point = crate::menu::to_points(painter.ctx(), screen);
+    point.y = point.y.max(galley.size().y + 14.0);
     let rect = Align2::CENTER_BOTTOM
-        .anchor_size(crate::menu::to_points(painter.ctx(), screen), galley.size())
+        .anchor_size(point, galley.size())
         .expand(5.0);
-    painter.rect_filled(rect, 4.0, Color32::from_black_alpha(170));
+    painter.rect_filled(rect, 4.0, Color32::from_black_alpha(210));
     painter.rect_stroke(
         rect,
         4.0,
@@ -783,6 +799,11 @@ pub fn float_label(
         egui::StrokeKind::Inside,
     );
     painter.galley(rect.min + egui::vec2(5.0, 5.0), galley, Color32::WHITE);
+}
+
+/// How high over the ground a marker's name floats (m), seen from `distance` (m) away.
+fn label_height(distance: f32) -> f32 {
+    (LABEL_LIFT + LABEL_CLIMB * distance).min(BEAM)
 }
 
 #[cfg(test)]
