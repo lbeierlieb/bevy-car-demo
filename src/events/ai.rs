@@ -568,7 +568,7 @@ impl Other {
 }
 
 /// What an AI driver knows each step besides its own car: the cars near it that it has
-/// to mind (the server's: in its world, other racers only if cars collide), whether R
+/// to mind (the server's: the other racers in its world, if cars collide), whether R
 /// puts it back on the course (the race's resets), and whether the rescue helicopter has
 /// its car.
 #[derive(Clone, Copy, Debug, Default)]
@@ -979,7 +979,7 @@ impl Brain {
 
         // Stuck: R if the race allows it, else backing out.
         // Not getting on along the path, however it comes (backing off and coming up to a
-        // car that waits for it to make way, as traffic does, say).
+        // car that waits for it to make way, say).
         if going && !finished {
             match self.progress_at {
                 Some(at) if path.ahead(at, s) < PROGRESS => self.no_progress += dt,
@@ -998,7 +998,7 @@ impl Brain {
             self.wrong = count(self.wrong, forward.dot(way) < WRONG_ANGLE);
             // Standing behind a car in its way: wanting to go round it, too near to turn
             // out, it backs off a little first (at opposite lock); a while without (a car
-            // that waits for it to make way, as traffic does), it backs off straight.
+            // that waits for it to make way), it backs off straight.
             let by = (self.wanted - off_left).abs() > BLOCKED_ASIDE;
             self.blocked = count(self.blocked, speed.abs() < STUCK_SPEED && follow < 1.0);
             if (by && self.blocked >= BLOCKED_TIME) || self.blocked >= BLOCKED_WAIT {
@@ -1905,9 +1905,8 @@ mod tests {
         assert!(raced.contacts.is_empty(), "{:?}", raced.contacts);
     }
 
-    /// What thinking costs with a full grid and traffic around (15 other racers within
-    /// 60 m, 20 traffic cars within 130 m, all of them for the server's filter): printed,
-    /// and a few µs at most.
+    /// What thinking costs with a full grid around (the 15 other racers within 60 m, all
+    /// of them for the server's filter): printed, and a few µs at most.
     #[test]
     fn thinking_costs_little_with_a_full_grid_around() {
         let terrain = with_obstacles();
@@ -1931,10 +1930,7 @@ mod tests {
                 half_width: 0.85,
             }
         };
-        let others: Vec<Other> = (0..15)
-            .map(|i| other(i, 60.0))
-            .chain((15..35).map(|i| other(i, 130.0)))
-            .collect();
+        let others: Vec<Other> = (0..15).map(|i| other(i, 60.0)).collect();
         let sense = Sense {
             others: &others,
             resets: true,

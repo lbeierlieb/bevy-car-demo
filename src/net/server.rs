@@ -1241,15 +1241,14 @@ fn tell_tunes(peer: &mut Peer) {
 }
 
 /// The AI drivers think: each one's car gets its input for the coming step, from its
-/// state now (before `step_shadows` drives it) and the cars near it in its world (the
-/// traffic, and the other racers' unless they're ghosts or cars don't collide).
-#[allow(clippy::type_complexity)]
+/// state now (before `step_shadows` drives it) and the other racers' cars near it in its
+/// world, unless they're ghosts or cars don't collide. (A race with AI drivers has no
+/// traffic.)
 fn think(
     tick: Res<Tick>,
     rounds: Res<Rounds>,
     mut peers: Query<(&mut Peer, Option<&Realm>)>,
-    traffic: Query<(&TrafficCar, Option<&Realm>)>,
-    mut cars: Local<Vec<(Realm, Option<PlayerId>, Other)>>,
+    mut cars: Local<Vec<(Realm, PlayerId, Other)>>,
     mut near: Local<Vec<Other>>,
     mut load: ResMut<Load>,
 ) {
@@ -1270,13 +1269,7 @@ fn think(
         if let Some(car) = peer.shadow.latest().filter(|_| realms.contains(&realm))
             && !peer.ghost
         {
-            cars.push((realm, Some(peer.id), Other::of(&car.body, &car.setup.hull)));
-        }
-    }
-    for (car, realm) in &traffic {
-        let realm = Realm::of(realm);
-        if realms.contains(&realm) {
-            cars.push((realm, None, Other::of(&car.body, &car.hull)));
+            cars.push((realm, peer.id, Other::of(&car.body, &car.setup.hull)));
         }
     }
     for (mut peer, realm) in &mut peers {
@@ -1297,9 +1290,9 @@ fn think(
             near.extend(
                 (cars.iter())
                     .filter(|(r, id, other)| {
-                        *r == realm
-                            && *id != Some(me)
-                            && (id.is_none() || collide)
+                        collide
+                            && *r == realm
+                            && *id != me
                             && other.at.distance_squared(at) < SEE * SEE
                     })
                     .map(|(.., other)| *other),

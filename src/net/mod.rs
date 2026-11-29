@@ -2839,12 +2839,13 @@ mod tests {
     }
 
     /// What a server step costs with full grids racing: `lobbies` races on the `RING`
-    /// test route (the map's houses and trees there, cars colliding, traffic as asked),
-    /// each with one player (parked by the marker) and `ai` AI drivers in a mix of the
-    /// catalogue's trims, measured over `seconds` from the green light: µs a step for the
-    /// cars' steps, their collisions, the AI drivers' thinking and the traffic, and for the
-    /// whole server frame (sending, the rounds, the traffic coming and going too).
-    fn grid_cost(lobbies: usize, ai: usize, traffic: bool, seconds: f64) -> String {
+    /// test route (the map's houses and trees there, cars colliding, traffic as asked:
+    /// only without AI drivers), each with `humans` players (parked by the marker) and `ai`
+    /// AI drivers in a mix of the catalogue's trims, measured over `seconds` from the green
+    /// light: µs a step for the cars' steps, their collisions, the AI drivers' thinking and
+    /// the traffic, and for the whole server frame (sending, the rounds, the traffic coming
+    /// and going too).
+    fn grid_cost(lobbies: usize, humans: usize, ai: usize, traffic: bool, seconds: f64) -> String {
         use crate::events::race::{AiDriver, COUNTDOWN, Settings};
         use crate::events::round::{Action, Game};
         use crate::events::{Events, Placed, lobby::LobbyPlugin};
@@ -2870,9 +2871,10 @@ mod tests {
         if traffic {
             server.add_plugins(crate::traffic::TrafficPlugin);
         }
-        let mut players: Vec<App> = (0..lobbies)
+        let mut players: Vec<App> = (0..lobbies * humans)
             .map(|i| {
-                let mut app = player_on(&listener, &format!("P{i}"), marker, Terrain::baked());
+                let name = format!("P{}-{}", i / humans, i % humans);
+                let mut app = player_on(&listener, &name, marker, Terrain::baked());
                 app.add_plugins(LobbyPlugin)
                     .init_resource::<crate::car::Held>()
                     .init_resource::<ButtonInput<KeyCode>>()
@@ -2904,10 +2906,16 @@ mod tests {
             .chain(players.iter_mut())
             .collect();
         run(&mut all, 20);
-        for (i, player) in all[1..].iter_mut().enumerate() {
-            act(player, Action::Enter(i as u16));
+        // The hosts first, then the others.
+        for first in [true, false] {
+            for (i, player) in all[1..].iter_mut().enumerate() {
+                if (i % humans == 0) == first {
+                    act(player, Action::Enter((i / humans) as u16));
+                }
+            }
+            run(&mut all, 5);
         }
-        run(&mut all, 5);
+        // (Only the hosts' settings and starts are taken.)
         for player in &mut all[1..] {
             act(player, Action::Game(Game::Race(settings.clone())));
         }
@@ -2920,6 +2928,7 @@ mod tests {
         }
         for player in &mut all[1..] {
             assert_eq!(race_settings(player).ai.len(), ai);
+            assert_eq!(race_settings(player).traffic, traffic);
             act(player, Action::Start);
         }
         run(&mut all, 10);
@@ -2953,9 +2962,8 @@ mod tests {
         let steps = f64::from(load.steps.max(1));
         let whole = frame.as_secs_f64() * 1e6 / steps;
         format!(
-            "{lobbies} × (1 player + {}) {:<11} | {:5.0} ({:4.1} cars) | {:4.0} | {:4.0} | {:4.0} \
-             ({:3.0} cars) | {:5.0} | {whole:5.0} ({:2.0} %)",
-            ai,
+            "{lobbies} × ({humans} + {ai:2} AI) {:<11} | {:5.0} ({:4.1} cars) | {:4.0} | {:4.0} | \
+             {:4.0} ({:3.0} cars) | {:5.0} | {whole:5.0} ({:2.0} %)",
             if traffic { "traffic" } else { "no traffic" },
             load.per_step(load.cars),
             f64::from(load.car_steps) / steps,
@@ -2969,8 +2977,9 @@ mod tests {
     }
 
     /// What a server step costs with full grids racing (printed; `GRID_SECONDS` each, 60
-    /// by default): one player and 15 AI drivers on a race, without and with traffic, and
-    /// the server's default limit of AI drivers (24) over two races.
+    /// by default): one player and 15 AI drivers on a race, the server's default limit of
+    /// AI drivers (24) over two races, and traffic in a race of two players (a race with AI
+    /// drivers has none).
     #[test]
     #[ignore]
     fn a_full_grid_costs() {
@@ -2978,12 +2987,12 @@ mod tests {
             .and_then(|s| s.parse().ok())
             .unwrap_or(60.0);
         let lines = [
-            grid_cost(1, 15, false, seconds),
-            grid_cost(1, 15, true, seconds),
-            grid_cost(2, 12, true, seconds),
+            grid_cost(1, 1, 15, false, seconds),
+            grid_cost(2, 1, 12, false, seconds),
+            grid_cost(1, 2, 0, true, seconds),
         ];
         println!(
-            "µs a server step:\nraces                              | car steps        | \
+            "µs a server step:\nraces                         | car steps        | \
              collisions | think | traffic      | sum   | whole frame (of the thread)"
         );
         for line in lines {
