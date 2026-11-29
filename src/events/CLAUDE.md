@@ -135,14 +135,17 @@ banding); players + AI within the grid's spots, a race starts with one player an
 AI driver, a player joining a full lobby takes the last AI driver's spot; made-up names
 (`ai::NAMES`), marked "(AI)"; they obey the race's settings (collisions, resets);
 nothing saved; at most `--ai-cars` racing at once on the server (see "Server authority").
-**AI drivers or traffic** (agreed with the user, 2026-11-29, `docs/ai-line.md`'s
-milestone 1): in a race they're either-or; races with players only can have traffic,
+**AI drivers or traffic** (agreed with the user, 2026-11-29; the plan for this and the
+racing line was `docs/ai-line.md`, in git history): in a race they're either-or; races with players only can have traffic,
 time trials, hunts and heists keep theirs. The server's word: `Settings::clamp_ai` turns
 traffic off when AI drivers are left (they stay), so a lobby with them starts without
 traffic in its world; the lobby greys out each (below). No protocol change (only which
-values the server takes).
+values the server takes). Why: the racing line, tried in the AI drivers' first plan, was
+2–3 % quicker but broke racing through traffic (a bot turning across a junction met
+traffic pulling out, the wreck blocked the 5 m road, R put it back behind it); with
+races either-or, the line is built for an empty road and may use both lanes.
 - **The brain** (`ai.rs`, server only, no network: tests drive it as the server does).
-  **The racing line** (`ai::Path`, `docs/ai-line.md`'s milestone 2, 2026-11-29): built
+  **The racing line** (`ai::Path`, 2026-11-29): built
   once per route by the server when its events come on the map (`rounds::Lines`,
   `build_lines` before `run_rounds`, again when `Server::events_version` changes; the
   ring ~17 ms, the user's three routes 5/11/15 ms), for the current catalogue's widest
@@ -192,8 +195,8 @@ values the server takes).
   (slower car ahead in that band within 40 m, off the racing line (offsets are from
   the path, so passing leaves the line and comes back to it), a car alongside, through
   one: 1000, the verge past a car slower than 5 m/s); following at 2 m + 0.4 s.
-  **Passing is conservative** (`docs/ai-line.md`'s milestone 3, the user's choice after
-  overtaking on the narrow routes put the Merrow on the grass): the room (`Brain::room`)
+  **Passing is conservative** (the user's choice, 2026-11-29, after overtaking on the
+  narrow routes put the Merrow on the grass): the room (`Brain::room`)
   is the road's `edges` (over 0.8 s ahead, `EDGES_TIME`; narrower as the road narrows
   20 m ahead) less the car and `SIDE_MARGIN`, within the `clear` limits (looked for
   `WALLS_TIME` 1.5 s farther at speed; the verge no farther), shut towards the line
@@ -203,7 +206,20 @@ values the server takes).
   ahead it follows. The offset moves smoothly (`SIDEWAYS_ACCEL` 4 m/s², at most
   2.5 m/s), never outside the room; beside a car with every offset through it the one
   behind holds its place and drops back (`DROP_BACK` 3 m/s); the pursuit target is kept
-  on the road there (`road_at`). Tried and dropped: the room over the whole 20 m (the
+  on the road there (`road_at`).
+  **Round a car standing in the road** (a player on pole in neutral held the bots for
+  good, 2026-11-29): once a car in its way has stood `STOOD` (1 s: on the grid the one
+  ahead is only pulling away), a bot that means to go round it swings out at up to
+  `SWING_SPEED` (3 m/s) while two arcs `SWING` (1.5) times as wide as its lock turns,
+  from where it is and how it faces (`Brain::facing`), clear it; nearer than that it
+  stands and backs off straight (`Recovery::Reverse::back_to`) as far as it takes and
+  `SHORT_MORE` farther, keeping `BEHIND_GAP` from a car behind (any reversing stops short
+  of one, `Brain::behind`). Past a standing car the offset and the pursuit point may use
+  the verge (`Brain::verge`; `VERGE` 1.5 m past the room, never past the houses, trees
+  and fences), not only the plan. A conservative choice kept: it never squeezes nearer
+  what stands by the road than the line's limits (tried with 0.4 m from a fence: the
+  Grubenholz grid's bots got by only sometimes, backing into each other). Tried and
+  dropped: the room over the whole 20 m (the
   RING pass never came), a hard limit on the offset with it (swerved into the car
   alongside), aiming where the offset will be (worse), slowing to a crawl at hairpins
   and steering in earlier (worse at the Grubenholz hairpin).
@@ -212,7 +228,13 @@ values the server takes).
   (`Reset`; no helicopter within 1 s: backing out, no R for 10 s), else backing out
   (`Reverse` at opposite lock, longer each try; off the road again and again it aims
   farther along). Standing behind a car in its way it backs off and goes round, or backs
-  off straight and waits 4 s (for a car that waits for it to make way).
+  off straight and waits 4 s (for a car that waits for it to make way). Facing back
+  along the road (put there or spun) it turns round slowly (`TURN_SPEED` 3 m/s) in as
+  many goes as it takes: facing over `TURN_BACK` against the path, it backs up at
+  opposite lock when its nose comes within `TURN_EDGE` (0.3 m and its braking distance)
+  of the edge, forwards again when its tail does (driving on at full lock it ran the nose
+  up the bank, the light front wheel spinning on the open differential: stuck for good
+  without resets).
 - **Server** (`rounds.rs`, see also "Server authority"): `race::Settings::ai`
   (`AiDriver { trim }`), `ai_skill`, `cars` (`Cars::Own | Trim`: lent to the players at
   the start with `Shadow::lend`, given back by `give_back` as a hunt's factory cars); the
@@ -239,13 +261,23 @@ values the server takes).
   `every_car_laps_the_ring` (ignored, ~3.5 min: every factory car at three skills, never
   touching a house; prints where it first touched, the closest to the edge and the most
   off the line), `the_racing_line_cuts_the_corners_within_the_road` (cost, within its
-  room, clear, converged), `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race`,
-  `a_fast_bot_passes_a_slow_one_without_touching_it`,
+  room, clear, converged), `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race`
+  (`put_back`), `a_fast_bot_passes_a_slow_one_without_touching_it` (`pass`),
+  `bots_get_round_a_car_standing_on_the_rings_pole` and `…_hillclimbs_pole`
+  (`round_a_standing_car`, a `Racer` with `parked`: the Vireo B16 and the Merrow at 0.96
+  10 m past it in 10.7 / 12.6 s on the RING, 3.9 / 8.9 s at the Hillclimb, before never;
+  no contacts), the ignored `passing_and_getting_back_hold_up` (~3 min: the pass at hatch
+  skills 0.55–0.65 against 0.9–1, the recoveries at four spots round the RING and three
+  skills, with and without resets, and the standing car (Merrow, Bothy, Vireo on pole,
+  other pairs behind) on the RING and every user route: 53 of 53 hold, 2026-11-29; the
+  RING 9–19 s, the Hillclimb 4–10 s; before the turn on the road 2 of 32 recoveries never
+  got back),
   `thinking_costs_little_with_a_full_grid_around` (1.8 µs a think with the 15 others
   of a full grid around);
   in `net/mod.rs` the race tests above and `a_full_grid_costs` (see "Server authority").
 - Shot of the user's Hillclimb (`PLACE_EXACT=1 PLACE="-73,2290,150"`, the "Races"
-  marker; "Cars collide" off, as the player on pole blocks the bots otherwise),
+  marker; "Cars collide" off, as when it was taken the player on pole blocked the bots;
+  with it on they now get round in the test, not shot yet),
   `CAMAT="-2467,-2412,22,14"` over the first corner (the side road into the lane),
   `TAPS="ArrowDown@200;Enter@204;ArrowDown@216;ArrowDown@220;Enter@224;Enter@228;ArrowDown@232;ArrowRight@234;ArrowDown@236;ArrowDown@238;ArrowDown@240;ArrowDown@242;ArrowDown@244;ArrowDown@246;ArrowLeft@250"`
   then `ArrowUp` every 2 frames 252–270 and `Enter@274` (two AI drivers, hard, collide
@@ -258,7 +290,7 @@ values the server takes).
   drivers at hard on the grid behind the player; `CARCAM="-5,6,-12,2"`, 360 frames: one
   goes by the player's car on pole. The server runs on real time while a shot renders
   slowly (180 frames were 46 s): shoot a few frames after the start.
-- **The user's routes** (`docs/ai-line.md`'s milestone 3, 2026-11-29): tests
+- **The user's routes** (2026-11-29): tests
   `ai_drivers_climb_the_wasserhaeusle_hillclimb`, `…_lap_the_grubenholz_schleife`,
   `…_lap_the_geracher_dorfrunde` (the Vireo B16 and the Merrow R80 at 0.96 from the grid
   of the embedded list, raced as the server does, resets and collisions on, the
@@ -280,9 +312,11 @@ values the server takes).
   runs 1.5–4.7 m wide onto the grass there (the test keeps it apart, "at hairpins"),
   and the Merrow coming in slowly behind another car once stuck on the bank and needed
   R. Moving that checkpoint, or routing the loop the other way there, would fix it.
-- Not done: getting round a car standing on pole takes over 10 s (at the Hillclimb's
-  grid, the player on pole in neutral, the bots pushed and backed off: milestone 4);
-  off a 3.5 m embankment without resets it never gets back; offsets are assumed
+- Not done: on the loops' grids (Grubenholz-Schleife, Geracher Dorfrunde) the fences and
+  houses leave no room beside a car standing on pole (within the line's `KEEP_OFF`), so
+  the bots wait behind it, and R before the first gate puts them back on their grid
+  spots: they wait until it moves; off a 3.5 m embankment without resets it
+  never gets back; offsets are assumed
   constant along the path (rough in junction turns); grip shares not retuned (kept
   0.78/0.70).
 
