@@ -223,9 +223,10 @@ reference).
   - `CarBuild` has `camber` and `pressure` per axle (factory: `Chassis::camber`,
     `Chassis::pressure`, checked against `suited_pressure` by
     `factory_pressures_suit_the_tires`); a suspension kit comes aligned to its extra
-    camber and allows ± its reach (`SUSPENSIONS`). Set at alignment shops with toe and
-    the brakes' force and balance (`CarBuild::toe`, `brake_force`, `brake_balance`; not
-    sent to others; applied live by `Car::rebuilt`).
+    camber and allows ± its reach (`Suspension::reach`, the kits in
+    `catalogue::chassis::suspensions`). Set at alignment shops with toe and the brakes'
+    force and balance (`CarBuild::toe`, `brake_force`, `brake_balance`; not sent to
+    others; applied live by `Car::rebuilt`).
 - The tires' heat, wear and camber/pressure numbers aren't tuned by driving yet.
 
 ## Engine model

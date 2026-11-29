@@ -190,9 +190,9 @@ in pieces" (read it before changing either file).
   `ToClient::Owned { owned: OwnedView, why }` (`Connection::owned`, `refused`).
   `ToServer::Stash` (`Unload`, `Load`, `ShipHome`, `Ship`, `Drive`, `FreeCar`) by where
   the car stopped (`Peer::at_shop`). Buying parks the old car in the garage unless traded
-  in. Every `YourCar` the game builds is placed (`Prediction::forget_end`): the server's
-  copy of a car built anew waits for that. `stash::belongings` saves a car being built
-  anew from its spec and waiting condition.
+  in. The server starts its copy of a car built anew where it's to go and says so
+  (`Yours::moved`); the game forgets its kept steps (`Prediction::forget`).
+  `stash::belongings` saves a car being built anew from its spec and waiting condition.
 - **Only some shops keep parts** (user's decision): `ShopKind::keeps_parts`: the garage
   park, the shops that fit parts, the used parts shop and the marketplace. Elsewhere the
   server refuses `Unload`/`Load`/`ShipHome` and shipping (`stash::keeping`); parts held

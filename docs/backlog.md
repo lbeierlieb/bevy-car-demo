@@ -18,7 +18,7 @@ for later or a known limitation is left in; delete it when it's done.
 - Events: an AI driver off a 3.5 m embankment in a race without resets never gets back.
 - Events: AI racing offsets are assumed constant along the path (rough in junction
   turns) (`ai.rs`).
-- Shops: the HUD shows the parked car's gauges in the dyno's room (`garage/dyno/`).
+- Shops: the HUD shows the parked car's gauges in the dyno's room (`src/dyno/`).
 - Menus: in Firefox (wasm) black rectangles flickered over the lower half of the screen,
   not following geometry; not investigated ("Menus", flicker).
 - Cars: traffic wrecks blocking a lane hold the queue behind them until they despawn
@@ -53,7 +53,7 @@ for later or a known limitation is left in; delete it when it's done.
   time trials").
 - AI drivers: the grip shares (78 % sideways, 70 % braking) not retuned (`ai.rs`).
 - Police: traffic pulling over for police; police tuned by playing ("Heists").
-- Shops: dyno runs aren't saved (session only) (`garage/dyno/`).
+- Shops: dyno runs aren't saved (session only) (`src/dyno/`).
 - Menus: no default driving bindings for gamepads (sticks must be bound); typing on a
   controller ("Menus").
 - Input: an automatic gearbox for the player (`Drivetrain::automatic` is only for test

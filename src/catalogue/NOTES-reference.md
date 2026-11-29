@@ -35,7 +35,7 @@ the notes'.
 - Drivetrains made of parts: `the_hatch_is_made_all_wheel_drive_a_piece_at_a_time`,
   `the_saloon_converts_at_the_shops_and_drives_all_four`,
   `the_roadsters_prop_shaft_stays_and_the_vireo_takes_none`,
-  `cars_saved_before_rear_subframes_get_their_factory_one`, `sim::all_wheel_drive`.
+  `sim::all_wheel_drive`.
 - Drive shafts: `a_workshop_mends_broken_drive_shafts`, `shaft_wear_reads_back`,
   `sim::shafts`, `factory_cars_keep_their_shafts`; ignored printers
   `shaft_torques_of_the_stock_cars` and `shaft_torques_of_a_power_build`.
