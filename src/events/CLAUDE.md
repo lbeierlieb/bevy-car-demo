@@ -431,7 +431,7 @@ camera (`editor::camera`, 3× as fast: `SpeedScale`) and ground hit
   gizmos, red straight lines while not found, labels, map lines and marks.
 - `panel.rs`: Open and Export dialogs asking a file name in the working directory,
   `.cfg` added, asking before overwriting.
-- Shots: `BIN=races` (unstrip hooks `EditorShotPlugin`; keys `KeyG`/`KeyC` in
+- Shots: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC` in
   `EDITKEYS`); a road at a village: `EDITCAM="-2965,-1972,28,-153,-62"` runs up the
   screen through x 600–660 (`CLICK="600,520,30;600,380,40"` places a spot facing up it).
   Never tried with a real mouse.

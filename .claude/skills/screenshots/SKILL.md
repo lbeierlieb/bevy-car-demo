@@ -5,11 +5,10 @@ description: How to render headless screenshots of the game, the editors, shops,
 
 # Screenshots (`tools/dev`)
 
-`tools/dev/unstrip.sh` copies `tools/dev/shot.rs` into `src/` and hooks it into
-`lib.rs` and the apps; `tools/dev/shot.sh out.png [frames] [keys]` renders headless and
-saves a screenshot (`BIN=editor` for the editor); `tools/dev/strip.sh` removes the hook.
-Always run `strip.sh` and check that `grep -cw shot src/lib.rs src/main.rs
-src/bin/*.rs` prints 0 for each before committing. Keys are pressed from a third of
+The hook is `src/shot.rs`, in the apps only with the `shot` cargo feature (native only;
+`check.sh` clippies it). `tools/dev/shot.sh out.png [frames] [keys]` builds the app with
+`--features shot` (the first shot after a plain build rebuilds the crate) and renders
+headless, saving a screenshot (`BIN=editor` for the editor). Keys are pressed from a third of
 the frames until the shot (`m` opens the map, `2` shows the telemetry panel, `f` shows the gizmos (off by default), `c` the driver's view, `b` looks back; keys stay held through the shot's frame),
 so clicks on a window must come after that (`T` presses the key T, `E` Enter).
 Shots play alone (on the game's own server, with the repo's shops and events) unless
@@ -53,7 +52,7 @@ shell: the pattern matches the loop's own command line, so it never ends (three 
 loops ran for hours, 2026-11-22). Wait for the output file, or `pgrep -x`/a PID.
 `CLICK="x,y,frame;x,y,frame…"` clicks into the
 1280×720 window, e.g. on the map. `CAM`/`CAMAT` env vars place the camera (see
-`shot.rs`). `shot.sh` fetches Mesa and Xvfb from the pinned nixpkgs on first use.
+`src/shot.rs`). `shot.sh` fetches Mesa and Xvfb from the pinned nixpkgs on first use.
 A shot takes about 35 s.
 
 A mid-engined car: `OFFLINE=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a

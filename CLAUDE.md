@@ -8,10 +8,11 @@ repo, so everything worth knowing between sessions belongs here.
 - Atomic commits: one logical change each, committed as soon as it works. Don't leave
   uncommitted files around.
 - Run `bash tools/dev/check.sh` before every commit: rustfmt (crate, `tools/bake`,
-  `tools/dev/fakewheel`, `shot.rs`), nixfmt/deadnix, no screenshot hook, the stock
-  engine maps if their sources changed, a warning if message encodings changed without
-  a `PROTOCOL` bump, then clippy native and wasm (`-D warnings`, as CI) and all tests
-  (about 75 s warm). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix`
+  `tools/dev/fakewheel`), nixfmt/deadnix, the stock engine maps if their sources
+  changed, a warning if message encodings changed without a `PROTOCOL` bump, then
+  clippy native, wasm (`-D warnings`, as CI) and native with `--features shot` (the
+  screenshot hook, `src/shot.rs`), and all tests
+  (about 100 s warm). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix`
   runs the formatters. On a failure it says which check and how to fix it. Git hooks
   can't be used in this sandbox (it forbids automatically running code outside it), so
   the script is run by hand.
@@ -45,8 +46,6 @@ repo, so everything worth knowing between sessions belongs here.
   workflow"); after changing the icon's drawing (`src/icon.rs`), re-run the ignored
   `write_icon` test.
 - Names of cars, shops, places in events: made up, never a real car, business or brand.
-- Before committing after screenshots: `bash tools/dev/strip.sh` (`check.sh` fails while
-  the hook is in).
 - Never `pkill -f` anything matching your own command line, and never wait with
   `until ! pgrep -f …` (the pattern matches the loop itself): use `pgrep -x` or a PID.
 

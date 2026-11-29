@@ -13,9 +13,8 @@ and logs the force levels the game uploads.
 ```sh
 cd tools/dev/fakewheel && nix develop /repo -c cargo build --release && cd /repo
 sudo tools/dev/fakewheel/target/release/fakewheel > /tmp/fakewheel.log &
-bash tools/dev/unstrip.sh
 XDG_CONFIG_HOME=/repo/tools/dev/wheel-config WHEELLOG=1 bash tools/dev/shot.sh /tmp/wheel.png 600
-bash tools/dev/strip.sh; sudo pkill fakewheel
+sudo pkill -x fakewheel
 ```
 
 `tools/dev/wheel-config` holds bindings for the fake wheel (note: the game saves
