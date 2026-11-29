@@ -1646,7 +1646,11 @@ impl Brain {
         let bend = (CORNERS_AHEAD.iter())
             .map(|d| path.value(&path.curvature, s + d).abs())
             .fold(0.0, f32::max);
-        let open = 1.0 - ((bend - BEND_SHUTS.0) / (BEND_SHUTS.1 - BEND_SHUTS.0)).clamp(0.0, 1.0);
+        // (Slowly, as round a car standing in its way before a bend, it follows the room
+        // well: open up to `CLEARANCE_SPEED`.)
+        let shut = ((bend - BEND_SHUTS.0) / (BEND_SHUTS.1 - BEND_SHUTS.0)).clamp(0.0, 1.0);
+        let slowly = (car.forward_speed().abs() / CLEARANCE_SPEED).min(1.0);
+        let open = 1.0 - shut * slowly;
         Room {
             right: road_right.max(walls.0).min(0.0) * open,
             left: road_left.min(walls.1).max(0.0) * open,
