@@ -1,0 +1,86 @@
+# Reference: map editing
+
+Reference for the notes in `src/editor/CLAUDE.md`: how the roads, curbed corners, the
+ground cut under the roads and the ribbon clipping are built, with every rule and the
+tests that hold them. Read it before changing road geometry in the bake
+(`tools/bake/src/roads.rs`, `profile.rs`, `corners.rs`) or the game (`src/terrain/`).
+
+## Roads
+
+Roads are their own geometry. Bake: `roads.rs` (spline centrelines 1 m apart, crown,
+terrain cut and filled, carved under bridge decks) and `profile.rs` (network least
+squares, block SOR over chains of roads running on into each other).
+
+- Game: `Terrain::ground(x, z, y)` blends overlapping roads (weights fade at road ends;
+  roads sharing a point, `Road::meets`, also out to `JOIN_REACH` (2 m) past their
+  edges, each weighted by its margin + 2 m times how near both edges are: otherwise at a
+  Y the edges part up to 35 cm in height; the bake's profile is too stiff for ties at
+  the tips to fix that, tried). Levels: a deck carries what's within a metre below its
+  surface; `sample` is the level beneath any bridge, `land` the bare terrain. Bridges
+  are drawn as slab and parapets; parapets are obstacles.
+- Width changes: where exactly two roads on the ground meet end to end (no road passing
+  through the node) and differ by ≥ 0.25 m, the narrower widens to the wider over 8 m
+  per metre of difference (6–30 m, at most half the road) with a smoothstep
+  (`roads::taper`, `Road::ends`, the game's `Road::width_at`).
+- Where road ends meet at an angle, both ribbons end on the mitre (`join_ends`), so no
+  wedge opens on the outside of the bend. With more than two ends it mitres the
+  straightest pair of equal width (unequal widths on a mitre leave the cut open edges),
+  so a road split at a side road's node has no wedge.
+- Overlapping roads are one surface in the profile solve (`tie_overlaps`): at five
+  places across each road point lying ≥ 0.25 m inside another road on the ground,
+  connected or not, a tie (`Problem::ties`) pulls the two surfaces (crowns included)
+  together.
+- The bake's `conform` (`Near`): under a road up to `SINK` below the lowest road over it,
+  within the 1 m shoulder level with the edge, blended between several roads by inverse
+  distance⁴ (so an island between roads at different heights slopes), beyond that
+  `EMBANKMENT` from the nearest. A 2 m shoulder was tried and dropped (terrain rose
+  under bridge ends).
+
+**Curbed corners** (`tools/bake/src/corners.rs`): at nodes where 3+ roads on the ground
+leave (none with a bridge), between each two neighbouring ones 25–160° apart, the inside
+of the turn is filled to an arc of radius by the narrower road (2.5 m under 3.5 m wide,
+5 m under 6 m, else 8 m; ×0.6, ×0.35 if it doesn't fit in 0.8 of the arms or its arc
+reaches into a house).
+- Built on the roads' edges as drawn (`Arm::stations`, across as the game's
+  `Strip::side`): the arc's centre is where both edges moved out by the radius first
+  cross, its ends where it touches them; the outline runs from the node out along one
+  centreline, across to the arc, round it and back along the other, so all but the
+  visible part is under the roads (the cut adds no outline segment lying under a road,
+  `Terrain::under_road`: corners either side of a road would overlap along its
+  centreline, which spade asserts on).
+- The game's `Corner`s are in the road grid (entries past the roads), count as ground
+  where no road covers, and are part of the ground mesh. Surfaces follow the ribbons:
+  `Terrain::settle_corners` divides each spoke ~1.5 m apart at load; heights on a road =
+  the roads' blend (`ground_and_roads`), off the roads every near road's drawn surface
+  just inside its nearest edge, weighted 1/(distance + 0.05)² (no baked heights: those
+  leaned towards the terrain); threaded natively; physics uses the same `Corner::at`.
+
+**The ground is cut out under the roads** (`src/terrain/cut.rs`,
+`RoadRibbons::ground_mesh`; no seeing under a road's edge, no terrain through it): per
+chunk, the grid cells a ribbon's or corner's outline crosses go into a constrained
+Delaunay triangulation (crate `spade`) with their corners, sides and diagonals (the rest
+stays the grid's triangles) and the outlines (`add_constraint_and_split`). Pieces whose
+centroid is inside a ribbon segment are dropped, those inside a corner fan are the
+corner (road colour); a point on a ribbon outline gets the drawn ribbon's height, else
+on a corner outline the corner's, else inside a corner its surface, else the grid's.
+- The ribbon segment is shared code (`Strip`), so outline and ribbon agree exactly; its
+  last row is exactly the next segment's first. ~0.8 ms a chunk.
+- Spade asserts on degenerate input (an outline added twice once split): outlines are
+  deduplicated, and a road's end row isn't one where it runs on into another road's end.
+  `every_chunk_is_cut` cuts the whole map (the web build aborts on a panic; natively a
+  failed chunk stays uncut).
+- Tests: the ground is closed up to the outlines, nothing uncovered from above (sample
+  points within ~1 mm: the mesh is f32, a quarter millimetre apart at x 3000);
+  `rays_never_pass_under_the_roads` casts low rays over junction blocks
+  (`rays_at_many_junctions`, ignored, every hundredth junction); slits under 1 cm don't
+  count (where two overlapping roads' edges cross a few mm apart in height, the ground
+  can meet only one).
+- Not cut: bridges, waterways. The physics' `land` is still the grid's triangles, so
+  right beside a road the drawn ground differs from it by the edge's mismatch.
+
+**No two ribbons on top of each other**: `RoadRibbons::mesh` clips each ribbon triangle
+against the better roads' ribbons over it (`Strip::covered`, `outranks`: kind as
+`RoadKind::ALL`, then width, then index; bridges and waterways neither), leaving
+`SEAM_OVERLAP` (3 cm) under their edge against slits. The cut needs no change (the
+ribbons' union is the same); the physics' surface is the best covering road's.
+`where_roads_overlap_only_the_best_is_drawn` checks three chunks by colour.
