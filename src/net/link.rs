@@ -1,7 +1,8 @@
 //! A connection between a player and the server, whatever carries it: a `Link` sends and
 //! receives whole messages, reliably (in order, never lost) or not (may be lost, but
 //! never late behind a lost one). The server takes new links from a `Listener`.
-//! `loopback` connects them in memory (tests); WebTransport is the real one.
+//! `loopback` connects them in memory (tests); WebTransport is the real one; `Nowhere` is
+//! an AI driver's.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -148,4 +149,22 @@ impl Link for Box<dyn Link> {
     fn browser(&self) -> bool {
         (**self).browser()
     }
+}
+
+/// A link to nobody: sends nowhere, never receives, always open (an AI driver's, on the
+/// server).
+pub struct Nowhere;
+
+impl Link for Nowhere {
+    fn send(&mut self, _reliable: bool, _message: Vec<u8>) {}
+
+    fn receive(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn is_open(&self) -> bool {
+        true
+    }
+
+    fn close(&mut self) {}
 }

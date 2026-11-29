@@ -144,6 +144,15 @@ in
       description = "Whether the players' cars show their names.";
     };
 
+    aiCars = mkOption {
+      type = types.ints.unsigned;
+      default = 24;
+      description = ''
+        The most AI drivers racing at once in all race lobbies (0: none). Each car costs
+        the server about 2 % of a core.
+      '';
+    };
+
     shops = mkOption {
       type = types.nullOr types.path;
       default = null;
@@ -330,6 +339,8 @@ in
               (if cfg.chat then "on" else "off")
               "--name-tags"
               (if cfg.nameTags then "on" else "off")
+              "--ai-cars"
+              cfg.aiCars
             ]
             ++ lib.optionals (cfg.shops != null) [
               "--shops"

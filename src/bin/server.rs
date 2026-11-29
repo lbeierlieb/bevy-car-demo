@@ -4,7 +4,7 @@
 //! ```text
 //! server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 20] [--max-players 32]
 //!        [--map-players self|near|all] [--map-near 200] [--chat on|off]
-//!        [--name-tags on|off] [--shops shops.cfg] [--events events.cfg]
+//!        [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]
 //!        [--spawn "x z [heading]"] [--telegram-token-file token --telegram-chat-file chat]
 //!        [--database URL | --database-file file] [--guests on|off]
 //! server --database URL user add|password|remove NAME
@@ -16,7 +16,9 @@
 //! `--chat off` keeps the players from chatting (it's on by default), `--name-tags off`
 //! the players' names off their cars (also on by default). `--shops` reads where the
 //! shops are from a file (e.g. `assets/shops.cfg`; without one there are none), `--events`
-//! where the events are (e.g. `assets/events.cfg`; likewise). `--spawn` is where players
+//! where the events are (e.g. `assets/events.cfg`; likewise). `--ai-cars` is the most AI
+//! drivers racing at once in all race lobbies (0: none; each car costs the server about
+//! 2 % of a core). `--spawn` is where players
 //! start: a map point (x east, z south, m, as the gizmos (1) and the map show them) and a
 //! compass heading to face along the road there (without one, the way with more road
 //! behind); without it, the game's default in Gerach.
@@ -54,7 +56,7 @@ fn main() {
         Ok(options) => options,
         Err(e) => {
             eprintln!(
-                "{e}\n\nusage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 20] [--max-players 32]\n       [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       [--name-tags on|off] [--shops shops.cfg] [--events events.cfg]\n       [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       [--database URL | --database-file file] [--guests on|off]\n       server --database URL user add|password|remove NAME | user list"
+                "{e}\n\nusage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 20] [--max-players 32]\n       [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]\n       [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       [--database URL | --database-file file] [--guests on|off]\n       server --database URL user add|password|remove NAME | user list"
             );
             std::process::exit(2);
         }
@@ -104,7 +106,8 @@ fn main() {
             .with_name_tags(options.name_tags)
             .with_shops(options.shops)
             .with_spawn(options.spawn)
-            .with_events(options.events),
+            .with_events(options.events)
+            .with_ai_cars(options.ai_cars),
         options.traffic,
         true,
     );
@@ -136,6 +139,7 @@ struct Options {
     name_tags: bool,
     shops: Vec<car_sim::shops::Shop>,
     events: Vec<car_sim::events::Event>,
+    ai_cars: usize,
     spawn: car_sim::terrain::Spawn,
     telegram_token_file: Option<std::path::PathBuf>,
     telegram_chat_file: Option<std::path::PathBuf>,
@@ -157,6 +161,7 @@ impl Options {
             name_tags: true,
             shops: Vec::new(),
             events: Vec::new(),
+            ai_cars: car_sim::net::server::AI_CARS,
             spawn: car_sim::terrain::Spawn::DEFAULT,
             telegram_token_file: None,
             telegram_chat_file: None,
@@ -190,6 +195,7 @@ impl Options {
                 "--map-near" => map_near = number(&arg, args.next())?,
                 "--shops" => shops = Some(args.next().ok_or("--shops needs a file")?.into()),
                 "--events" => events = Some(args.next().ok_or("--events needs a file")?.into()),
+                "--ai-cars" => options.ai_cars = number(&arg, args.next())?,
                 "--spawn" => {
                     let text = args.next().ok_or("--spawn needs \"x z [heading]\"")?;
                     options.spawn = car_sim::terrain::Spawn::parse(&text)

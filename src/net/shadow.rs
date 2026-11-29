@@ -93,11 +93,35 @@ pub fn trusts_placements() -> bool {
 pub struct Tick(pub u32);
 
 /// Engine maps the server has baked for players' cars, by their hardware's fingerprint,
-/// with their text packed for the games that ask (`store::packed`'s form).
+/// with their text packed for the games that ask (`store::packed`'s form); and those
+/// being baked ahead of a car built of them (an AI driver's, picked in a race's lobby).
 #[derive(Resource, Default)]
-pub struct BakedMaps(HashMap<u64, (EngineMaps, Vec<u8>)>);
+pub struct BakedMaps(HashMap<u64, (EngineMaps, Vec<u8>)>, HashMap<u64, Baking>);
 
 impl BakedMaps {
+    /// Whether a car built of `hardware` (with the fingerprint `print`) has its engine's
+    /// maps: stock, baked here, or (baking them from now on if they aren't yet) not yet.
+    pub fn ready(
+        &mut self,
+        print: u64,
+        hardware: &crate::physics::engine::hardware::EngineHardware,
+    ) -> bool {
+        if self.0.contains_key(&print) || crate::physics::engine::store::is_stock(hardware) {
+            return true;
+        }
+        let baking = self.1.entry(print).or_insert_with(|| {
+            info!("Baking the maps of an AI driver's engine ({print:016x})");
+            bake(hardware.clone())
+        });
+        let Some(maps) = baking.lock().ok().and_then(|mut done| done.take()) else {
+            return false;
+        };
+        info!("Baked the maps of an AI driver's engine ({print:016x})");
+        self.1.remove(&print);
+        self.0.insert(print, maps);
+        true
+    }
+
     /// The packed text of the maps with `fingerprint`, if they were baked here.
     pub fn packed(&self, fingerprint: u64) -> Option<Vec<u8>> {
         self.0.get(&fingerprint).map(|(_, packed)| packed.clone())
@@ -173,6 +197,9 @@ pub struct Shadow {
     /// changed at a shop).
     condition: Option<Condition>,
     report: Report,
+    /// An AI driver's car: driven by inputs given each step (`drive_now`), started as soon
+    /// as it's built and somewhere, never sent to anyone as theirs.
+    direct: bool,
 }
 
 /// Where the server puts a car: at rest at `at` (map x, z) facing `yaw`, with the
@@ -207,6 +234,28 @@ struct Report {
 }
 
 impl Shadow {
+    /// The car of an AI driver, which is given each step's input as it comes
+    /// (`drive_now`): no network, so no offset, margin or guesses.
+    pub fn direct() -> Self {
+        Self {
+            direct: true,
+            offset: Some(0),
+            ..default()
+        }
+    }
+
+    /// Server step `tick`'s input for the car of an AI driver (`direct`).
+    pub fn drive_now(&mut self, tick: u32, input: DriverInput) {
+        let step = tick.wrapping_add(self.offset.unwrap_or(0));
+        self.inputs.insert(step, input);
+        self.latest = Some(step);
+    }
+
+    /// The car as the server has it, to change (an AI driver's, set up its way).
+    pub fn latest_mut(&mut self) -> Option<&mut Car> {
+        self.car.as_mut()
+    }
+
     /// The player's car is built of `spec` from now on.
     pub fn set_spec(&mut self, spec: CarSpec, baked: &mut BakedMaps) {
         if self.spec() == Some(&spec) || self.own.is_some() {
@@ -418,9 +467,9 @@ impl Shadow {
         self.anchor = Some(spot);
     }
 
-    /// The car's state after `step` for the player, now.
+    /// The car's state after `step` for the player, now (an AI driver's: nobody).
     fn tell(&mut self, step: u32) {
-        let Some(car) = &self.car else {
+        let Some(car) = self.car.as_ref().filter(|_| !self.direct) else {
             return;
         };
         self.taken = self.rescue.has_car();
@@ -648,7 +697,7 @@ impl Shadow {
         // first, it would go on guesses.)
         let done = tick.wrapping_add(offset);
         if (self.anchor.is_none() && self.put.is_none())
-            || !self.inputs.contains_key(&done.wrapping_add(1))
+            || (!self.direct && !self.inputs.contains_key(&done.wrapping_add(1)))
         {
             return;
         }

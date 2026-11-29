@@ -457,7 +457,7 @@ fn window(
     let (Some(you), Some(round)) = (you(&connection), connection.round.clone()) else {
         return Ok(());
     };
-    let Some(settings) = round.game.race().copied() else {
+    let Some(settings) = round.game.race().cloned() else {
         return Ok(());
     };
     let Some(event) = connection.events.get(usize::from(round.event)).cloned() else {
@@ -476,7 +476,9 @@ fn window(
     let host = round.host == you;
     match &round.phase {
         Phase::Lobby { last } => {
-            let mut wanted = settings;
+            let mut wanted = settings.clone();
+            let racers = round.players.len() + settings.ai.len();
+            let spots = (event.routes.get(usize::from(settings.route))).map_or(0, |r| r.spots());
             let mut action = None;
             let mut leaving = false;
             let title = format!("{} ({})", event.name, round.game.title());
@@ -494,23 +496,22 @@ fn window(
                             ui,
                             &format!("Waiting for {} to start the race.", name(round.host)),
                         );
-                    } else if round.players.len() < 2 {
+                    } else if racers < 2 {
                         kit::note(
                             ui,
-                            "Waiting for another racer: anyone stopping on the marker can join.",
+                            "Waiting for another racer: anyone stopping on the marker can join, \
+                             or add an AI driver.",
                         );
-                    } else if let Some(route) = event.routes.get(usize::from(settings.route))
-                        && round.players.len() > route.spots()
-                    {
+                    } else if racers > spots {
                         kit::warning(
                             ui,
                             &format!(
-                                "{} racers, but this route's grid has {} spots: pick another \
-                                 route.",
-                                round.players.len(),
-                                route.spots()
+                                "{racers} racers, but this route's grid has {spots} spots: pick \
+                                 another route."
                             ),
                         );
+                    } else if round.preparing {
+                        kit::note(ui, "Preparing the AI drivers' cars…");
                     } else if kit::button(ui, "Start the race").clicked() {
                         action = Some(Action::Start);
                     }
@@ -559,7 +560,7 @@ fn window(
                 };
                 // Shown at once, not only once the server has it.
                 if let Some(round) = connection.round.as_mut() {
-                    round.game = game;
+                    round.game = game.clone();
                 }
                 connection.act(Action::Game(game));
             }
@@ -769,7 +770,7 @@ fn race_lines(
         {
             let gap = (me.at - theirs).max(0.0);
             lines.push(Line::new(
-                format!("{} ahead by {gap:.1} s", ahead.name),
+                format!("{} ahead by {gap:.1} s", marked(&ahead.name, ahead.ai)),
                 white,
                 16.0,
             ));
@@ -823,9 +824,18 @@ fn results_table(ui: &mut egui::Ui, results: &Results) {
             .unwrap_or_default();
         kit::info(
             ui,
-            &format!("{}. {}", i + 1, entry.name),
+            &format!("{}. {}", i + 1, marked(&entry.name, entry.ai)),
             &format!("{time}{best}"),
         );
+    }
+}
+
+/// A racer's name, marked if they're an AI driver.
+pub fn marked(name: &str, ai: bool) -> String {
+    if ai {
+        format!("{name} (AI)")
+    } else {
+        name.to_string()
     }
 }
 

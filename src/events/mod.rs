@@ -507,7 +507,7 @@ pub fn start_spot(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::physics::surface::Surface;
 
@@ -575,8 +575,8 @@ mod tests {
     }
 
     /// A loop through Baunach (the old "Baunacher Ring"'s points), its grid before the
-    /// first checkpoint.
-    pub(super) const RING: &str = "race -62 2280 Races\nroute loop Ring\n  grid 232.4 2560.2 106\n  254 2566\n  \
+    /// first checkpoint: three spots one behind the other on the road (pole first).
+    pub(crate) const RING: &str = "race -62 2280 Races\nroute loop Ring\n  grid 232.4 2560.2 106\n  grid 224.9 2557.5 111\n  grid 217.5 2554.4 114\n  254 2566\n  \
                         518 2830\n  380 2970\n  150 3140\n  -100 3108\n  -250 2962\n  -100 2716\n";
 
     #[test]
@@ -594,6 +594,17 @@ mod tests {
             assert!(on.distance(p) < 1.0, "{} at {p}", route.name);
         }
         assert_eq!(route.line.first(), route.line.last());
+        // Its grid spots on the road, facing along it, pole first.
+        assert_eq!(route.grid.len(), 3);
+        for spot in &route.grid {
+            let (on, along, width) = terrain.paved_road_near(spot.at).unwrap();
+            assert!(on.distance(spot.at) < width / 2.0 - 1.0, "{spot:?}");
+            assert!(
+                along.dot(spot.forward()).abs() > 0.99,
+                "{spot:?} along {along}"
+            );
+        }
+        assert_eq!(route.grid[0].at, Vec2::new(232.4, 2560.2));
         // Every checkpoint has its place in the line, near it, in order; a loop's first
         // again at the end.
         assert_eq!(route.marks.len(), route.checkpoints.len() + 1);

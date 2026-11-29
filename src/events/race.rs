@@ -334,8 +334,19 @@ impl Course {
     }
 }
 
-/// What the host sets (and a time trial's driver).
+/// An AI driver in a race's lobby: the car it drives, stock (its trim, by its place in
+/// the server's catalogue). Its name and its share of the difficulty's spread come from
+/// its place in the list (`ai::name`, `ai::skill`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AiDriver {
+    pub trim: u16,
+}
+
+/// The difficulties AI drivers can be set to, for people.
+pub const DIFFICULTIES: [&str; 3] = ["Easy", "Medium", "Hard"];
+
+/// What the host sets (and a time trial's driver).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// Which of the event's routes.
     pub route: u8,
@@ -349,6 +360,12 @@ pub struct Settings {
     /// Whether R calls the rescue helicopter, which puts the car back at the last gate it
     /// passed (its flight is the penalty). Races only: a time trial is restarted instead.
     pub resets: bool,
+    // (The players' cars, own or one trim lent to everyone, come here: the plan's
+    // milestone 3, `docs/ai-drivers.md`.)
+    /// The AI drivers on the grid after the players (races only), and how good they are
+    /// (an index into `DIFFICULTIES`).
+    pub ai: Vec<AiDriver>,
+    pub ai_skill: u8,
 }
 
 impl Default for Settings {
@@ -359,6 +376,8 @@ impl Default for Settings {
             traffic: false,
             collisions: true,
             resets: true,
+            ai: Vec::new(),
+            ai_skill: 1,
         }
     }
 }
@@ -369,7 +388,19 @@ impl Settings {
         Self {
             route: self.route.min(routes.saturating_sub(1).min(255) as u8),
             laps: self.laps.clamp(LAPS.0, LAPS.1),
+            ai_skill: self.ai_skill.min(DIFFICULTIES.len() as u8 - 1),
             ..self
+        }
+    }
+
+    /// At most `most` AI drivers, each in one of the catalogue's `trims` (`start` instead
+    /// of one that isn't).
+    pub fn clamp_ai(&mut self, most: usize, trims: usize, start: u16) {
+        self.ai.truncate(most);
+        for driver in &mut self.ai {
+            if usize::from(driver.trim) >= trims {
+                driver.trim = start;
+            }
         }
     }
 }
@@ -391,6 +422,8 @@ pub struct Racer {
     pub finished: Option<f32>,
     /// They left the round.
     pub left: bool,
+    /// An AI driver.
+    pub ai: bool,
 }
 
 impl Racer {
@@ -434,6 +467,8 @@ pub struct Entry {
     pub time: Option<f32>,
     pub best_lap: Option<f32>,
     pub left: bool,
+    /// An AI driver.
+    pub ai: bool,
 }
 
 /// How a race or time trial ended: everyone in the order they placed.
@@ -454,6 +489,7 @@ impl Results {
                     time: racer.finished,
                     best_lap: racer.best_lap(),
                     left: racer.left,
+                    ai: racer.ai,
                 }
             })
             .collect();
@@ -538,15 +574,29 @@ impl Wire for Settings {
         self.traffic.put(out);
         self.collisions.put(out);
         self.resets.put(out);
+        self.ai.put(out);
+        self.ai_skill.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
+        let settings = Self {
             route: r.get()?,
             laps: r.get()?,
             traffic: r.get()?,
             collisions: r.get()?,
             resets: r.get()?,
-        })
+            ai: r.get()?,
+            ai_skill: r.get()?,
+        };
+        (settings.ai.len() < MAX_RACERS).then_some(settings)
+    }
+}
+
+impl Wire for AiDriver {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.trim.put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some(Self { trim: r.get()? })
     }
 }
 
@@ -559,6 +609,7 @@ impl Wire for Racer {
         self.laps.put(out);
         self.finished.put(out);
         self.left.put(out);
+        self.ai.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
@@ -569,6 +620,7 @@ impl Wire for Racer {
             laps: r.get()?,
             finished: r.get()?,
             left: r.get()?,
+            ai: r.get()?,
         })
     }
 }
@@ -592,6 +644,7 @@ impl Wire for Entry {
         self.time.put(out);
         self.best_lap.put(out);
         self.left.put(out);
+        self.ai.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
@@ -599,6 +652,7 @@ impl Wire for Entry {
             time: r.get()?,
             best_lap: r.get()?,
             left: r.get()?,
+            ai: r.get()?,
         })
     }
 }
@@ -742,6 +796,7 @@ mod tests {
             laps: Vec::new(),
             finished,
             left,
+            ai: false,
         };
         let standing = Standing {
             racers: vec![

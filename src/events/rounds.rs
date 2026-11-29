@@ -2,11 +2,16 @@
 //! heists, from the lobby at a marker to the end (see `hunt`, `race`, `heist`). Each running round has a realm
 //! of its own: its players' entities get its `Realm` (so they see only each other and its
 //! traffic), and the traffic has the round's density there (none without traffic).
+//! A race's AI drivers (`race::Settings::ai`, set in the lobby) are spawned at its start
+//! as players of their own (`Peer::bot`), on the grid after the players, and despawned
+//! once it's over.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use bevy::prelude::*;
 
+use super::ai::{self, Bot, Path};
 use super::heist::{
     self, BUST_RANGE, BUST_SPEED, BUST_TIME, ESCAPE_RANGE, ESCAPE_SPEED, pick_escape,
 };
@@ -19,12 +24,13 @@ use crate::catalogue::Current;
 use crate::heli::{CHASE_HEIGHT, Chase, HeliPose};
 use crate::net::protocol::{CarState, PlayerId, SERVER, ToClient};
 use crate::net::server::{Peer, Server};
-use crate::net::shadow::Spot;
+use crate::net::shadow::{BakedMaps, Shadow, Spot};
+use crate::physics::engine::hardware::EngineHardware;
 use crate::shops::ShopKind;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
 use crate::traffic::network::Network;
-use crate::traffic::{Realm, Traffic, TrafficCar, Wanted};
+use crate::traffic::{CarNumbers, Realm, Traffic, TrafficCar, Wanted};
 
 /// How often the hunt's helicopter (a heist's escort) is sent to the players in the round
 /// (per second).
@@ -66,6 +72,46 @@ pub struct Rounds {
     /// When each player (by name) last robbed a bank (the server's clock, s), for the
     /// cooldown; this session only.
     robbed: HashMap<String, f64>,
+    /// The cars AI drivers drive, by their trim (its place in the catalogue): what
+    /// they're built of, their engine's hardware and its fingerprint; and the
+    /// fingerprints whose maps the server has.
+    trims: HashMap<u16, Trim>,
+    ready: HashSet<u64>,
+}
+
+/// An AI driver's car: what it's built of, its engine's hardware and its fingerprint.
+type Trim = (CarSpec, EngineHardware, u64);
+
+/// The car of the catalogue's trim `trim`, worked out once.
+fn trim_car<'a>(
+    trims: &'a mut HashMap<u16, Trim>,
+    catalogue: &crate::catalogue::Shared,
+    trim: u16,
+) -> Option<&'a Trim> {
+    use std::collections::hash_map::Entry;
+    match trims.entry(trim) {
+        Entry::Occupied(known) => Some(known.into_mut()),
+        Entry::Vacant(new) => {
+            let made = catalogue.trims.get(usize::from(trim))?;
+            let spec = CarSpec::of(&CarSetup::of_trim(catalogue, &made.id)?);
+            let hardware = spec.parts.hardware();
+            let print = crate::physics::engine::maps::fingerprint(&hardware);
+            Some(new.insert((spec, hardware, print)))
+        }
+    }
+}
+
+/// The AI drivers there are or will be in `list`'s rounds but the one at `except`: those
+/// racing, and those set in lobbies.
+fn ai_in_use(list: &[Live], except: Option<usize>) -> usize {
+    (list.iter().enumerate())
+        .filter(|&(i, _)| Some(i) != except)
+        .map(|(_, live)| match &live.round.game {
+            _ if live.round.running() => live.bots.len(),
+            Game::Race(settings) => settings.ai.len(),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// From when on the player called `name` may rob a bank again (`Settings::ready`).
@@ -114,6 +160,8 @@ struct Live {
     escort: Option<Escort>,
     /// Lines for everyone's chat (in every world): how a heist ended.
     news: Vec<String>,
+    /// A race's AI drivers while it runs (players of their own, after the others).
+    bots: Vec<PlayerId>,
 }
 
 /// Where a heist's escort takes the robber's car (map x, z, and the yaw it's set down
@@ -140,6 +188,8 @@ impl Live {
                 game,
                 phase: Phase::Lobby { last: None },
                 best: Vec::new(),
+                ai_room: 0,
+                preparing: false,
             },
             realm: Realm::NORMAL,
             host_name: name,
@@ -152,6 +202,7 @@ impl Live {
             seen: HashMap::new(),
             escort: None,
             news: Vec::new(),
+            bots: Vec::new(),
         }
     }
 
@@ -179,6 +230,7 @@ pub fn run_rounds(
     mut rounds: ResMut<Rounds>,
     server: Res<Server>,
     mut traffic: ResMut<Traffic>,
+    (mut numbers, mut baked): (ResMut<CarNumbers>, ResMut<BakedMaps>),
     (time, fixed, terrain): (Res<Time<Real>>, Res<Time<Fixed>>, Res<Terrain>),
     (network, catalogue): (Option<Res<Network>>, Res<Current>),
     mut actions: MessageReader<EventAction>,
@@ -208,6 +260,12 @@ pub fn run_rounds(
             .map(|p| p.0.clone())
             .unwrap_or_default()
     };
+    let entities: HashMap<PlayerId, Entity> = (peers.iter())
+        .map(|(entity, peer, _)| (peer.id, entity))
+        .collect();
+    // The most AI drivers there may be, and the trim a new one drives.
+    let ai_cars = server.ai_cars();
+    let start_trim = ai::start_trim(&catalogue);
     // Who's out of their round now, to be told.
     let mut out = Vec::new();
     // Who's paid what (cents): robbers who got away.
@@ -318,6 +376,7 @@ pub fn run_rounds(
                 }
             }
             Action::Game(game) => {
+                let elsewhere = ai_in_use(&rounds.list, mine);
                 if let Some(live) = mine.map(|i| &mut rounds.list[i])
                     && live.round.host == player
                     && !live.round.running()
@@ -325,10 +384,24 @@ pub fn run_rounds(
                 {
                     let routes = (events.get(usize::from(live.round.event)))
                         .map_or(0, |event| event.routes.len());
+                    let humans = live.round.players.len();
                     live.round.game = match game {
                         Game::Hunt(settings) => Game::Hunt(settings.clamped()),
-                        Game::Race(settings) => Game::Race(settings.clamped(routes)),
-                        Game::Trial(settings) => Game::Trial(settings.clamped(routes)),
+                        Game::Race(settings) => {
+                            // AI drivers on the grid's spots the players leave, as many as
+                            // the server takes.
+                            let mut settings = settings.clamped(routes);
+                            let spots = route_of(events, live.round.event, &settings)
+                                .map_or(0, race::Route::spots);
+                            let most = (spots.saturating_sub(humans))
+                                .min(ai_cars.saturating_sub(elsewhere));
+                            settings.clamp_ai(most, catalogue.trims.len(), start_trim);
+                            Game::Race(settings)
+                        }
+                        Game::Trial(settings) => Game::Trial(race::Settings {
+                            ai: Vec::new(),
+                            ..settings.clamped(routes)
+                        }),
                         // (When they may rob again is the server's.)
                         Game::Heist(settings) => Game::Heist(heist::Settings {
                             ready: live.round.heist().map_or(0, |s| s.ready),
@@ -350,6 +423,7 @@ pub fn run_rounds(
                 }
             }
             Action::Start => {
+                let elsewhere = ai_in_use(&rounds.list, mine);
                 let Some(live) = mine.map(|i| &mut rounds.list[i]) else {
                     continue;
                 };
@@ -358,9 +432,16 @@ pub fn run_rounds(
                 } else {
                     2
                 };
+                // A race's AI drivers count, once their cars are ready, within the
+                // server's limit.
+                let ai = match &live.round.game {
+                    Game::Race(settings) => settings.ai.len(),
+                    _ => 0,
+                };
                 if live.round.host != player
                     || live.round.running()
-                    || live.round.players.len() < fewest
+                    || live.round.players.len() + ai < fewest
+                    || (ai > 0 && (live.round.preparing || elsewhere + ai > ai_cars))
                 {
                     continue;
                 }
@@ -394,12 +475,47 @@ pub fn run_rounds(
                         else {
                             continue;
                         };
-                        if live.round.players.len() > route.spots() {
+                        if live.round.players.len() + ai > route.spots() {
                             continue;
                         }
-                        live.course = Some(Course::new(route, settings.laps));
+                        let course = Course::new(route, settings.laps);
+                        // The AI drivers, players of their own after the others, in their
+                        // trims' stock cars.
+                        let mut bots = Vec::new();
+                        if ai > 0 {
+                            let path = Arc::new(Path::new(&course));
+                            let round = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
+                            for (slot, driver) in settings.ai.iter().enumerate() {
+                                let Some((spec, ..)) =
+                                    trim_car(&mut rounds.trims, &catalogue.0, driver.trim)
+                                else {
+                                    continue;
+                                };
+                                let mut shadow = Shadow::direct();
+                                shadow.set_spec(spec.clone(), &mut baked);
+                                let (skill, reaction) = ai::skill(settings.ai_skill, round, slot);
+                                let bot = Bot::new(path.clone(), skill, reaction);
+                                let id = server.next_player();
+                                let name = ai::name(slot);
+                                commands.spawn(Peer::bot(
+                                    id,
+                                    numbers.take(),
+                                    name.clone(),
+                                    shadow,
+                                    bot,
+                                ));
+                                bots.push((id, name));
+                            }
+                        }
+                        live.round.players.extend(bots.iter().map(|(id, _)| *id));
+                        live.bots = bots.iter().map(|(id, _)| *id).collect();
+                        live.course = Some(course);
                         live.seen.clear();
-                        Play::Race(standing(&live.round.players, &name, now))
+                        let name = |player| match bots.iter().find(|(id, _)| *id == player) {
+                            Some((_, name)) => name.clone(),
+                            None => name(player),
+                        };
+                        Play::Race(standing(&live.round.players, &live.bots, &name, now))
                     }
                 };
                 rounds.realm += 1;
@@ -423,10 +539,11 @@ pub fn run_rounds(
                 }
                 live.changed = true;
                 info!(
-                    "A {} started in realm {} with {} players",
+                    "A {} started in realm {} with {} players ({} AI drivers)",
                     live.round.game.title().to_lowercase(),
                     live.realm.0,
-                    live.round.players.len()
+                    live.round.players.len(),
+                    live.bots.len()
                 );
             }
             Action::Restart => {
@@ -437,7 +554,7 @@ pub fn run_rounds(
                     live.seen.clear();
                     live.round.phase = Phase::Running {
                         start: now,
-                        play: Play::Race(standing(&live.round.players, &name, now)),
+                        play: Play::Race(standing(&live.round.players, &[], &name, now)),
                     };
                     live.changed = true;
                 }
@@ -509,7 +626,8 @@ pub fn run_rounds(
     // to the garage park, and they got away with the loot once set down there (without a
     // garage park, at once).
     for live in &mut rounds.list {
-        let (Game::Heist(settings), Some(escape)) = (live.round.game, live.round.escape(events))
+        let (Game::Heist(settings), Some(escape)) =
+            (live.round.game.clone(), live.round.escape(events))
         else {
             continue;
         };
@@ -664,6 +782,61 @@ pub fn run_rounds(
             end_race(live, events);
         }
     }
+    // The AI drivers of races over go.
+    for live in &mut rounds.list {
+        if live.round.running() || live.bots.is_empty() {
+            continue;
+        }
+        let bots = std::mem::take(&mut live.bots);
+        live.round.players.retain(|p| !bots.contains(p));
+        for bot in bots {
+            live.seen.remove(&bot);
+            rounds.started.remove(&bot);
+            if let Some(&entity) = entities.get(&bot) {
+                commands.entity(entity).despawn();
+            }
+        }
+        live.changed = true;
+    }
+    // Each lobby's AI drivers: no more than the grid's spots the players leave, their
+    // cars' engines' maps baked before it can start, and how many more the server takes.
+    for i in 0..rounds.list.len() {
+        let elsewhere = ai_in_use(&rounds.list, Some(i));
+        let live = &mut rounds.list[i];
+        let humans = live.round.players.len();
+        let spots = (live.round.game.race())
+            .and_then(|settings| route_of(events, live.round.event, settings))
+            .map_or(0, race::Route::spots);
+        let running = live.round.running();
+        let (Game::Race(settings), false) = (&mut live.round.game, running) else {
+            continue;
+        };
+        if settings.ai.len() + humans > spots {
+            settings.ai.truncate(spots.saturating_sub(humans));
+            live.changed = true;
+        }
+        let mut preparing = false;
+        for driver in &settings.ai {
+            let Some((_, hardware, print)) = trim_car(&mut rounds.trims, &catalogue.0, driver.trim)
+            else {
+                continue;
+            };
+            if !rounds.ready.contains(print) {
+                if baked.ready(*print, hardware) {
+                    rounds.ready.insert(*print);
+                } else {
+                    preparing = true;
+                }
+            }
+        }
+        let room = ai_cars
+            .saturating_sub(elsewhere + settings.ai.len())
+            .min(255) as u8;
+        if (preparing, room) != (live.round.preparing, live.round.ai_room) {
+            (live.round.preparing, live.round.ai_room) = (preparing, room);
+            live.changed = true;
+        }
+    }
     // A loop's laps and a sprint's whole way go on the list of best times.
     for (key, best) in new_best {
         let list = rounds.best.entry(key).or_default();
@@ -814,7 +987,11 @@ pub fn run_rounds(
         .flat_map(|live| live.round.players.iter().map(|&p| (p, live.realm)))
         .collect();
     let busy: Vec<(PlayerId, u16)> = (rounds.list.iter())
-        .flat_map(|live| live.round.players.iter().map(|&p| (p, live.round.event)))
+        .flat_map(|live| {
+            (live.round.players.iter())
+                .filter(|p| !live.bots.contains(p))
+                .map(|&p| (p, live.round.event))
+        })
         .collect();
     let busy_changed = busy != rounds.busy;
     if busy_changed {
@@ -880,12 +1057,14 @@ pub fn run_rounds(
                         start_spot(&live.round, course, &terrain, network, at, peer.id)
                     });
                     if let Some((at, yaw)) = spot {
+                        // (An AI driver's car is put there a frame or two after the start.)
+                        let hold = live.round.hold(peer.id) - (now - start) as f32;
                         let spot = Spot {
                             at,
                             yaw,
                             // On a race's grid, the countdown holds the car.
                             parked: live.round.game.race().is_none(),
-                            hold: live.round.hold(peer.id),
+                            hold: hold.max(0.0),
                         };
                         match live.round.lent_chassis(&catalogue, peer.id) {
                             Some(chassis) => {
@@ -987,9 +1166,14 @@ fn route_of<'a>(
         .get(usize::from(settings.route))
 }
 
-/// A race's standing at its start: everyone on the grid, the clock running from the green
-/// light.
-fn standing(players: &[PlayerId], name: &impl Fn(PlayerId) -> String, now: f64) -> race::Standing {
+/// A race's standing at its start: everyone on the grid (`bots` the AI drivers), the clock
+/// running from the green light.
+fn standing(
+    players: &[PlayerId],
+    bots: &[PlayerId],
+    name: &impl Fn(PlayerId) -> String,
+    now: f64,
+) -> race::Standing {
     race::Standing {
         racers: (players.iter())
             .map(|&player| Racer {
@@ -1000,6 +1184,7 @@ fn standing(players: &[PlayerId], name: &impl Fn(PlayerId) -> String, now: f64) 
                 laps: Vec::new(),
                 finished: None,
                 left: false,
+                ai: bots.contains(&player),
             })
             .collect(),
         closes: None,
@@ -1008,8 +1193,8 @@ fn standing(players: &[PlayerId], name: &impl Fn(PlayerId) -> String, now: f64) 
 
 /// `player` leaves the round: in the lobby someone else hosts it if they did; a hunt under
 /// way ends if they were hunted, or if they were the last hunter; a race goes on without
-/// them (they're listed as having left), unless nobody's left racing; a heist ends (a bust:
-/// the robber gave up).
+/// them (they're listed as having left), unless nobody's left racing or only AI drivers
+/// are; a heist ends (a bust: the robber gave up).
 fn leave(
     live: &mut Live,
     player: PlayerId,
@@ -1031,7 +1216,8 @@ fn leave(
                 if let Some(racer) = standing.racers.iter_mut().find(|r| r.player == player) {
                     racer.left = true;
                 }
-                if (standing.racers.iter()).all(|r| r.finished.is_some() || r.left) {
+                let only_ai = (live.round.players.iter()).all(|p| live.bots.contains(p));
+                if only_ai || (standing.racers.iter()).all(|r| r.finished.is_some() || r.left) {
                     end_race(live, events);
                 }
             }
@@ -1054,7 +1240,9 @@ fn leave(
             }
         }
     }
-    if was_host && let Some(&next) = live.round.players.first() {
+    // (Never an AI driver.)
+    let next = (live.round.players.iter()).find(|p| !live.bots.contains(p));
+    if was_host && let Some(&next) = next {
         live.round.host = next;
         live.host_name = name(next);
     }

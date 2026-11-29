@@ -513,6 +513,91 @@ impl Brain {
     }
 }
 
+/// The AI drivers' names, by their place in a lobby's list (made up).
+const NAMES: [&str; 16] = [
+    "Rolf Ambery",
+    "Tilda Vosk",
+    "Emil Harrow",
+    "Nadia Quell",
+    "Bruno Fenk",
+    "Ines Tamber",
+    "Kasimir Dott",
+    "Lene Sorrel",
+    "Otto Brisk",
+    "Vera Hallin",
+    "Jonas Pell",
+    "Mira Okonen",
+    "Fritz Ommen",
+    "Selma Rautio",
+    "Anton Brede",
+    "Greta Lind",
+];
+
+/// The trim a new AI driver drives (its place in `catalogue`'s): the start car's.
+pub fn start_trim(catalogue: &crate::catalogue::Catalogue) -> u16 {
+    let start = crate::items::trim_of(catalogue, catalogue.start, 0);
+    (catalogue.trims.iter())
+        .position(|trim| Some(trim) == start)
+        .unwrap_or(0) as u16
+}
+
+/// What the AI driver in `slot` of a lobby's list is called.
+pub fn name(slot: usize) -> String {
+    NAMES[slot % NAMES.len()].to_string()
+}
+
+/// Each difficulty's skill (the share of the grip the profile counts on) and the
+/// slowest reaction at the green light (s); a driver's are within `SKILL_SPREAD` and
+/// `REACTION_SPREAD` below them, by a hash of the round and their slot.
+const DIFFICULTY: [(f32, f32); 3] = [(0.78, 0.5), (0.88, 0.38), (0.96, 0.27)];
+const SKILL_SPREAD: f32 = 0.03;
+const REACTION_SPREAD: f32 = 0.12;
+
+/// The skill and reaction time (s) of the AI driver in `slot` of a round (`round`: any
+/// number telling rounds apart) at difficulty `level` (an index into
+/// `race::DIFFICULTIES`).
+pub fn skill(level: u8, round: u64, slot: usize) -> (f32, f32) {
+    let (skill, reaction) = DIFFICULTY[usize::from(level).min(DIFFICULTY.len() - 1)];
+    let hash = |salt: u64| {
+        let h = (round ^ (slot as u64).rotate_left(17) ^ salt).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        (h >> 40) as f32 / (1u64 << 24) as f32
+    };
+    (
+        skill * (1.0 + SKILL_SPREAD * (2.0 * hash(0x51) - 1.0)),
+        reaction - REACTION_SPREAD * hash(0xa7),
+    )
+}
+
+/// An AI driver on the server: the round's path, how good it is, and its brain once its
+/// car is there (made for that car).
+pub struct Bot {
+    path: Arc<Path>,
+    skill: f32,
+    reaction: f32,
+    brain: Option<Brain>,
+}
+
+impl Bot {
+    pub fn new(path: Arc<Path>, skill: f32, reaction: f32) -> Self {
+        Self {
+            path,
+            skill,
+            reaction,
+            brain: None,
+        }
+    }
+
+    /// The input for `car`'s next step. The first time, the brain is made for the car and
+    /// the car set up the AI's way (`Brain::prepare`).
+    pub fn drive(&mut self, car: &mut Car) -> DriverInput {
+        let brain = self.brain.get_or_insert_with(|| {
+            Brain::prepare(car);
+            Brain::new(self.path.clone(), &car.setup, self.skill, self.reaction)
+        });
+        brain.think(car)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

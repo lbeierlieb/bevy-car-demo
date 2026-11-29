@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 87;
+pub const PROTOCOL: u32 = 88;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -1083,6 +1083,8 @@ mod tests {
                 })),
             },
             best: Vec::new(),
+            ai_room: 5,
+            preparing: true,
         };
         let message = ToClient::Round(Some(round.clone()));
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
@@ -1107,6 +1109,41 @@ mod tests {
         };
         let message = ToClient::Round(Some(round.clone()));
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        // A race's with AI drivers, under way and over.
+        use crate::events::race;
+        let racers = race::Settings {
+            ai: vec![race::AiDriver { trim: 2 }, race::AiDriver { trim: 0 }],
+            ai_skill: 2,
+            ..race::Settings::default()
+        };
+        round.game = Game::Race(racers.clone());
+        let racer = |player, ai| race::Racer {
+            player,
+            name: format!("{player}"),
+            gates: 3,
+            at: 20.0,
+            laps: vec![81.5],
+            finished: None,
+            left: false,
+            ai,
+        };
+        let standing = race::Standing {
+            racers: vec![racer(1, false), racer(7, true)],
+            closes: Some(90.0),
+        };
+        round.phase = Phase::Running {
+            start: 3.0,
+            play: Play::Race(standing.clone()),
+        };
+        let message = ToClient::Round(Some(round.clone()));
+        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        round.phase = Phase::Lobby {
+            last: Some(Outcome::Race(race::Results::of(&standing, "Ring".into()))),
+        };
+        let message = ToClient::Round(Some(round.clone()));
+        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+        let message = ToServer::Event(Action::Game(Game::Race(racers)));
+        assert_eq!(decode::<ToServer>(&encode(&message)), Some(message));
         // A heist's, under way and over.
         use crate::events::heist;
         round.game = Game::Heist(heist::Settings {

@@ -8,7 +8,7 @@ use crate::net::protocol::PlayerId;
 use crate::net::wire::{Reader, Wire};
 
 /// What's played in a round, with its settings.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Game {
     Hunt(hunt::Settings),
     /// A race, racers from the lobby.
@@ -33,8 +33,8 @@ impl Game {
     pub fn with(&self, other: &Game) -> Option<Game> {
         match (self, other) {
             (Self::Hunt(_), Self::Hunt(s)) => Some(Self::Hunt(*s)),
-            (Self::Race(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Race(*s)),
-            (Self::Trial(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Trial(*s)),
+            (Self::Race(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Race(s.clone())),
+            (Self::Trial(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Trial(s.clone())),
             (Self::Heist(_), Self::Heist(s)) => Some(Self::Heist(*s)),
             _ => None,
         }
@@ -112,10 +112,16 @@ pub struct Round {
     /// A race's or time trial's best times on the server (this session), for its route
     /// and traffic, best first.
     pub best: Vec<race::Best>,
+    /// How many more AI drivers the server would take for it (its limit for all rounds
+    /// less those racing or set in other lobbies), and whether its AI drivers' cars are
+    /// still being prepared (their engines' maps baked: it can't start before).
+    pub ai_room: u8,
+    pub preparing: bool,
 }
 
 impl Round {
-    /// Where `player` starts: their place among the players.
+    /// Where `player` starts: their place among the players (while a race runs, its AI
+    /// drivers are among them, after the players).
     pub fn slot(&self, player: PlayerId) -> usize {
         self.players.iter().position(|&p| p == player).unwrap_or(0)
     }
@@ -381,6 +387,8 @@ impl Wire for Round {
             }
         }
         self.best.put(out);
+        self.ai_room.put(out);
+        self.preparing.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
@@ -397,6 +405,8 @@ impl Wire for Round {
                 _ => return None,
             },
             best: r.get()?,
+            ai_room: r.get()?,
+            preparing: r.get()?,
         })
     }
 }

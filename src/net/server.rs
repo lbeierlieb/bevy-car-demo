@@ -15,6 +15,9 @@
 //! lines at a time at most), and everyone is told in the chat who joined and left.
 //! A player's entity may have a `Realm` (an event's round): they then see only the cars
 //! in it (players' and its traffic's), and only they see theirs.
+//! A race's AI drivers are players too (`Peer::bot`), with no connection
+//! (`link::Nowhere`): their cars are driven, collided, judged and sent like anyone's, but
+//! they're never timed out, saved, told anything or listed, and never host.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -65,6 +68,9 @@ const LAST_SAVE: f64 = 3.0;
 const PING_RATE: f64 = 0.5;
 /// How near other players are shown on the map by default (m).
 pub const MAP_NEAR: f32 = 200.0;
+/// The most AI drivers racing at once by default, in all rounds (`--ai-cars`): about half
+/// the server's thread (a car's step is ~2 % of a core at 120 steps a second).
+pub const AI_CARS: usize = 24;
 
 /// Which other players a player sees on their map (their own car is always there).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,7 +116,8 @@ impl Plugin for ServerPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                step_shadows
+                (think, step_shadows)
+                    .chain()
                     .before(crate::sim::simulate)
                     .run_if(resource_exists::<Server>),
             );
@@ -132,7 +139,8 @@ pub struct Presence {
 #[derive(Resource)]
 pub struct Server {
     listener: Box<dyn Listener>,
-    next_id: PlayerId,
+    /// The next player's number (players' and AI drivers').
+    next_id: std::sync::atomic::AtomicU32,
     /// The most players at once.
     max_players: usize,
     /// Who's shown on the players' maps.
@@ -165,13 +173,15 @@ pub struct Server {
     /// Whether a player's game may put its car anywhere (`ToServer::Put`): for the
     /// screenshots (see `shadow::trusts_placements`) and tests.
     pub trust_placements: bool,
+    /// The most AI drivers racing at once, in all rounds (0: none).
+    ai_cars: usize,
 }
 
 impl Server {
     pub fn new(listener: impl Listener) -> Self {
         Self {
             listener: Box::new(listener),
-            next_id: 1,
+            next_id: 1.into(),
             max_players: 32,
             map: MapPlayers::Near(MAP_NEAR),
             chat: true,
@@ -193,7 +203,23 @@ impl Server {
             sent: 0.0,
             map_sent: f64::NEG_INFINITY,
             pings_sent: f64::NEG_INFINITY,
+            ai_cars: AI_CARS,
         }
+    }
+
+    /// At most `ai_cars` AI drivers racing at once, in all rounds (0: none).
+    pub fn with_ai_cars(self, ai_cars: usize) -> Self {
+        Self { ai_cars, ..self }
+    }
+
+    /// The most AI drivers racing at once.
+    pub(crate) fn ai_cars(&self) -> usize {
+        self.ai_cars
+    }
+
+    /// A new player's number (the AI drivers' too).
+    pub(crate) fn next_player(&self) -> PlayerId {
+        (self.next_id).fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Lets players in by their accounts (and guests, as `accounts` says), and keeps their
@@ -361,6 +387,8 @@ pub struct Peer {
     /// meanwhile (in case it's refused).
     pub(super) market_waiting: u32,
     pub(super) offering: VecDeque<super::trading::Pending>,
+    /// An AI driver's brain (the player is one): no connection, nothing saved or told.
+    pub bot: Option<crate::events::ai::Bot>,
 }
 
 /// What a player has been told of a car: its looks' revision and the name it shows, and
@@ -372,8 +400,51 @@ struct Told {
 }
 
 impl Peer {
+    /// An AI driver called `name` (player `id`, car `car`), its car `shadow` (`direct`,
+    /// built): there from now on, never timed out, until the round's over.
+    pub(crate) fn bot(
+        id: PlayerId,
+        car: CarId,
+        name: String,
+        shadow: Shadow,
+        bot: crate::events::ai::Bot,
+    ) -> Self {
+        Self {
+            id,
+            car,
+            link: Box::new(super::link::Nowhere),
+            name: Some(name),
+            account: None,
+            logging_in: false,
+            // (Always heard from: never frozen or dropped.)
+            heard: f64::INFINITY,
+            state: None,
+            looks: None,
+            looks_of: None,
+            revision: 0,
+            told: HashMap::new(),
+            chatted: VecDeque::new(),
+            shadow,
+            ghost: false,
+            at_marker: None,
+            wanted: false,
+            home: None,
+            owned: Owned::default(),
+            owned_saved: 0,
+            money: 0,
+            money_changes: 0,
+            tunes: Default::default(),
+            market_waiting: 0,
+            offering: VecDeque::new(),
+            bot: Some(bot),
+        }
+    }
+
     pub(crate) fn tell(&mut self, message: &ToClient) {
-        self.link.send(message.reliable(), encode(message));
+        // (An AI driver hears nothing.)
+        if self.bot.is_none() {
+            self.link.send(message.reliable(), encode(message));
+        }
     }
 
     /// The shop (its place in the server's list) whose marker their car stopped at, while
@@ -443,8 +514,7 @@ fn accept(
     time: Res<Time<Real>>,
 ) {
     while let Some(link) = server.listener.accept() {
-        let id = server.next_id;
-        server.next_id += 1;
+        let id = server.next_player();
         commands.spawn(Peer {
             id,
             car: numbers.take(),
@@ -471,6 +541,7 @@ fn accept(
             tunes: Default::default(),
             market_waiting: 0,
             offering: VecDeque::new(),
+            bot: None,
         });
     }
 }
@@ -493,7 +564,7 @@ fn receive(
     let now = now(&time);
     // Saying hello counts: a server is full for those waiting to be let in too.
     let mut present = (peers.iter())
-        .filter(|(_, p, ..)| p.name.is_some() || p.logging_in)
+        .filter(|(_, p, ..)| (p.name.is_some() || p.logging_in) && p.bot.is_none())
         .count();
     // Who the database let in, or why not; and who's playing (an account plays once).
     let mut answers: HashMap<PlayerId, Result<Admitted, String>> = (server.accounts.as_mut())
@@ -501,6 +572,7 @@ fn receive(
         .unwrap_or_default();
     let mut playing: HashSet<AccountId> = peers.iter().filter_map(|(_, p, ..)| p.account).collect();
     let mut names: HashSet<String> = (peers.iter())
+        .filter(|(_, p, ..)| p.bot.is_none())
         .filter_map(|(_, p, ..)| Some(p.name.as_ref()?.to_lowercase()))
         .collect();
     // What everyone else has to be told afterwards.
@@ -784,7 +856,9 @@ fn receive(
             });
         }
     }
+    // (AI drivers aren't listed.)
     let present: Vec<(PlayerId, String)> = (peers.iter())
+        .filter(|(_, peer, ..)| peer.bot.is_none())
         .filter_map(|(_, peer, ..)| Some((peer.id, peer.name.clone()?)))
         .collect();
     for (id, _) in &joined {
@@ -1159,6 +1233,21 @@ fn tell_tunes(peer: &mut Peer) {
         })
         .collect();
     peer.tell(&ToClient::Tunes(tunes));
+}
+
+/// The AI drivers think: each one's car gets its input for the coming step, from its
+/// state now (before `step_shadows` drives it).
+fn think(tick: Res<Tick>, mut peers: Query<&mut Peer>) {
+    for mut peer in &mut peers {
+        let peer = &mut *peer;
+        let Some(bot) = &mut peer.bot else {
+            continue;
+        };
+        if let Some(car) = peer.shadow.latest_mut() {
+            let input = bot.drive(car);
+            peer.shadow.drive_now(tick.0.wrapping_add(1), input);
+        }
+    }
 }
 
 /// Players' cars that touched on the server since the events last looked (pairs of

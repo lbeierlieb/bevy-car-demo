@@ -271,7 +271,7 @@ pub(super) fn follow(
             }
             Game::Heist(_) => {}
             Game::Race(settings) | Game::Trial(settings) => {
-                let settings = *settings;
+                let settings = settings.clone();
                 let trial = matches!(round.game, Game::Trial(_));
                 held.0 = elapsed < COUNTDOWN;
                 ghost_players.0 = !trial && !settings.collisions;
