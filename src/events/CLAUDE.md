@@ -95,7 +95,10 @@ user:
   cars with a name tag (in a realm, players' cars) as ghosts, traffic still collides),
   racers can reset (on; R: `ResetRule::Spot`, the rescue helicopter to the last gate
   passed, right half of the road; time trials never reset, "Start again"
-  (`Action::Restart`) instead). Player cars only, for now.
+  (`Action::Restart`) instead), cars (`race::Cars`: "Their own cars" (default) or one
+  trim of the catalogue lent to every player, as a hunt's factory cars: stock, full,
+  fresh tires, their own back afterwards as it was; time trials in one's own), AI drivers
+  (`docs/ai-drivers.md`).
 - Running (`race.rs`: `Course` = a route with laps): each racer on their grid spot by
   slot (R before any gate goes back there), held (`Car::hold`) for `COUNTDOWN` (5 s),
   the parking brake off, in neutral (put in gear during the countdown; agreed with the
@@ -119,12 +122,13 @@ user:
   yellow), the route on the map (`map::MapLines`) and the next gate as a mark.
 Tests: `a_race_runs_from_the_grid_to_the_results`, `a_time_trial_puts_its_lap_on_the_best_times`,
 `ai_drivers_race_from_the_grid_to_the_results`, `ai_drivers_are_limited_by_the_grid_and_the_server`,
+`a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back`,
 `the_races_routes_are_found_along_the_roads`, `race::tests`.
-Not done: race-specific cars ("everyone the same car"), saving best times, rolling
-starts, a minimap.
-AI drivers are being built (`docs/ai-drivers.md`, milestones 1–2 of 5 built: the
+Not done: saving best times, rolling starts, a minimap.
+AI drivers are being built (`docs/ai-drivers.md`, milestones 1–3 of 5 built: the
 controller, `ai.rs`; the bots on the server, `Peer::bot`, spawned and despawned by
-`rounds.rs`, chosen in the lobby's "AI drivers" section; its "As built" notes say how).
+`rounds.rs`, chosen in the lobby's "AI drivers" section; the players' cars,
+`race::Settings::cars`, lent at the start by `rounds.rs`; its "As built" notes say how).
 
 **Heists** (asked for by the user, 2026-11-28; the plan was `docs/heist.md`, in git
 history). Milestones 1–7 and 4b (all of it) (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,

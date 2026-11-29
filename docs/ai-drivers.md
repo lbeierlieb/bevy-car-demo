@@ -1,8 +1,34 @@
 # Plan: AI drivers in race lobbies
 
-Status: milestones 1 and 2 built (2026-11-29), the rest is plan. Once built, what's
+Status: milestones 1, 2 and 3 built (2026-11-29), the rest is plan. Once built, what's
 worth knowing moves into `src/events/CLAUDE.md` ("Races and time trials") and this file
 is deleted.
+
+**As built (milestone 3), for milestones 4–5:** `race::Settings::cars: race::Cars`
+(`Own`, the default, | `Trim(u16)`, the trim's place in the catalogue; `Copy`; on the
+wire after `resets`, protocol 89). `clamp_ai` also puts a players' trim the catalogue
+hasn't got on `ai::start_trim`; a time trial is always `Own` (the server sets it).
+`Settings::new_ai_trim(start)`: the trim "Add AI driver" gives (the players' if set).
+Server (`rounds.rs`): the lobby's `preparing` counts the players' trim with the AI
+drivers' (`Rounds::trims`/`ready`, `BakedMaps::ready`), and `Action::Start` waits on
+`preparing` whether there are AI drivers or not. At the start, where a racer's car is
+put on its grid spot, a race on a trim lends it to every player but the AI drivers
+(`Live::bots`) with `Shadow::lend(spec, &baked, …)` (`lend` takes `BakedMaps` now, for a
+trim whose engine isn't stock; the hunt's factory cars go through the same code, its
+`Round::lent_chassis`), told as `YourCar`. Given back exactly as the hunt does, by the
+same code: the round over or the player out of it (`Action::Leave` mid-race) drops them
+from `Rounds::started`, and `give_back` puts their own car (as it was when lent) by the
+marker, told as `YourCar`; a player gone from the server is saved from
+`Shadow::kept()`, which is the own car while a lent one is driven. Lobby (`racing.rs`):
+a "Cars" section before "AI drivers" with one `kit::pick` row, "Players drive": "Their
+own cars" or any trim by name (left/right pick, the host's; greyed for the others), and
+a note when a trim is set; "Preparing the cars…" while baking. Test:
+`a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back` (the square with a third
+spot: Anna and Ben lent a Merrow, full, on the server too, the AI driver in its Vireo;
+Ben leaves mid-race and has his own back with his fuel, here and on the server; Anna
+finishes, and once the race is over has hers back), `race::tests::ai_drivers_and_players_get_known_trims`,
+`rounds_come_through` (with `cars`). No screenshot. Open for milestones 4+: nothing
+new; the lent car keeps only the own car's aids (`Car::keep_settings`), as a hunt's.
 
 **As built (milestone 2), for milestones 3–5:** an AI driver is a `Peer` made by
 `Peer::bot` (`link::Nowhere`, `heard` infinite so never frozen or dropped, `tell` sends
