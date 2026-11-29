@@ -210,8 +210,15 @@ server's copy of a car built anew waits for that. **Garage park**: shop kind `ga
 your cars) and the hall 250 m under the marker (a bay per car, at least 3, the car driven in
 the first; parts on shelves at the back, `MOST_SHOWN` 120; rebuilt when what's in it
 changes; the camera looks at the car whose row has the focus); `trunk.rs`: "Trunk and
-parts" in every shop window (`AtShop::stash`, a stack of `trunk::Screen`s drawn in the
-shop window's place; back pops it). **Special rescue**: `ToServer::Rescue { to }` (a gas
+parts" in the window of every shop that keeps parts (`AtShop::stash`, a stack of
+`trunk::Screen`s drawn in the shop window's place; back pops it). **Only some shops keep
+parts** (2026-11-29, the user found the gas station's trunk and held parts unintuitive):
+`ShopKind::keeps_parts`: the garage park, the shops that fit parts, the used parts shop
+and the marketplace; gas, alignment, paint, dyno and the car dealers have no "Trunk and
+parts", the server refuses `Unload`/`Load`/`ShipHome` there (`stash::keeping`) and
+shipping to them; parts held at such a shop from before go to the garage when the player
+joins (`Owned::send_home_from_shops_not_keeping`; a shop no longer in the list keeps
+them). Protocol 91. **Special rescue**: `ToServer::Rescue { to }` (a gas
 station or car workshop), `Shadow::special_rescue` only for `Car::stranded`; the central
 menu's in-game actions list the nearest of each; a carry takes at most `LONGEST_CARRY`
 (30 s). Shots: `CARAT=frame` buys the `CAR` then (so the first car goes into the garage);

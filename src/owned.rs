@@ -51,6 +51,25 @@ impl Owned {
             .map_or(&[], |(_, items)| items.as_slice())
     }
 
+    /// Parts held at shops of `shops` (the server's list) that don't keep parts
+    /// (`ShopKind::keeps_parts`; left there before only some did) go to the garage.
+    /// Returns whether any did.
+    pub fn send_home_from_shops_not_keeping(&mut self, shops: &[crate::shops::Shop]) -> bool {
+        let keeps = |name: &str| {
+            let mut named = shops.iter().filter(|shop| shop.name == name).peekable();
+            named.peek().is_none() || named.any(|shop| shop.kind.keeps_parts())
+        };
+        let mut moved = false;
+        for (name, items) in &mut self.held {
+            if !items.is_empty() && !keeps(name) {
+                self.parts.append(items);
+                moved = true;
+            }
+        }
+        self.held.retain(|(_, items)| !items.is_empty());
+        moved
+    }
+
     pub fn held_at_mut(&mut self, shop: &str) -> &mut Vec<Item> {
         let place = match self.held.iter().position(|(name, _)| name == shop) {
             Some(place) => place,
@@ -333,5 +352,35 @@ mod tests {
         ] {
             assert_eq!(decode_with(&encode(&stash), None), Some(stash));
         }
+    }
+
+    #[test]
+    fn parts_left_at_shops_that_dont_keep_parts_go_to_the_garage() {
+        use crate::shops::{Shop, ShopKind};
+        let catalogue = builtin();
+        let car = &catalogue.trims[0].car;
+        let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap().clone();
+        let shop = |kind, name: &str| Shop {
+            kind,
+            name: name.into(),
+            at: bevy::math::Vec2::ZERO,
+            sells: Vec::new(),
+        };
+        let shops = [shop(ShopKind::Gas, "Pumpe"), shop(ShopKind::Tire, "Reifen")];
+        let mut owned = Owned {
+            held: vec![
+                ("Pumpe".into(), vec![wheel.clone(), wheel.clone()]),
+                ("Reifen".into(), vec![wheel.clone()]),
+                // A shop no longer in the list may come back: left there.
+                ("Gone".into(), vec![wheel.clone()]),
+            ],
+            ..Default::default()
+        };
+        assert!(owned.send_home_from_shops_not_keeping(&shops));
+        assert_eq!(owned.parts.len(), 2);
+        assert!(owned.held_at("Pumpe").is_empty());
+        assert_eq!(owned.held_at("Reifen").len(), 1);
+        assert_eq!(owned.held_at("Gone").len(), 1);
+        assert!(!owned.send_home_from_shops_not_keeping(&shops));
     }
 }

@@ -240,7 +240,7 @@ fn window(
                         &format!("The {} waits for you there.", name(catalogue, item)),
                     );
                     for (s, placed) in shops.list.iter().enumerate() {
-                        if placed.shop.kind == ShopKind::Garage {
+                        if placed.shop.kind == ShopKind::Garage || !placed.shop.kind.keeps_parts() {
                             continue;
                         }
                         let count = owned.held_at(s).len();

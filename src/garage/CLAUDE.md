@@ -26,7 +26,8 @@ as built, in order:
    goes **straight into the shop's scene** (`AtShop::door`: the pump, the lifts, the booth,
    the showroom, the dyno's room, the garage hall) and coming out of the scene (`Away`
    off) is out of the shop, back to the prompt (`arrive`, `AtShop::was_away`); every
-   scene's window ends with the wallet and the trunk and parts (`shops::scene_rows`; the
+   scene's window ends with the wallet and, where the shop keeps parts, the trunk and
+   parts (`shops::scene_rows`; the
    trunk's screens take the window's place, back there goes back a screen:
    `scene_back`). Only the dealers (used parts, used cars, marketplace, impound lot) have
    no scene and keep their window (`shop_window`). The events' markers share the prompt

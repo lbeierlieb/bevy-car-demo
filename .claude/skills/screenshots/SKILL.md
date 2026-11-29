@@ -17,7 +17,8 @@ Shots play alone (on the game's own server, with the repo's shops and events) un
 catalogue's first car itself, as no server gives one) or `LINEUP` (likewise, as a join
 would move the car). `PLACE`, `FUEL` and `TOPPLE` work because `shot.sh` sets `CAR_SIM_TRUST_PLACEMENTS=1`
 (the shot sends the changed car as `ToServer::Put`, which only such a server takes up).
-Shops need `PLACE` at the building's point
+Shops need `PLACE` at the building's point, with a frame (`PLACE="-2603,-1736,150"`;
+without one the shot panics)
 (the car lands on the marker and goes in): gas `-2603,-1736`, car dealer
 `-1476,-1213`, alignment `-1480,-1305`, paint `3500,-63`, car workshop `-1566,-1329`,
 tuning shop `-1950,-3160`, tire shop `-2502,-1763`, engine shop `120,2700`, dyno

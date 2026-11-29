@@ -140,6 +140,14 @@ impl ShopKind {
         matches!(self, Self::Car | Self::Tuning | Self::Tire | Self::Engine)
     }
 
+    /// Whether it keeps loose parts for players (and has "Trunk and parts"): the garage
+    /// park, the shops that fit parts (brought or waiting there to be fitted), and those
+    /// that buy them (sold from the trunk or from what's held there). Not the ones that
+    /// never touch a loose part: gas, alignment, paint, dyno, the car dealers.
+    pub fn keeps_parts(self) -> bool {
+        self.fits_parts() || matches!(self, Self::Garage | Self::Used | Self::Market)
+    }
+
     pub fn color(self) -> [u8; 3] {
         match self {
             Self::Showroom => [80, 230, 120],
@@ -464,7 +472,8 @@ pub fn arrive(
 }
 
 /// The window of the shop the car is in, if it's of `kind`: `contents` (told whether the
-/// car just came in), then the trunk and parts (back leaves): the shops without a scene
+/// car just came in), then the trunk and parts where it keeps parts (back leaves): the
+/// shops without a scene
 /// (the dealers; a shop with one goes straight into it, `AtShop::door`). Returns whether
 /// it's shown.
 pub fn shop_window(
@@ -486,6 +495,7 @@ pub fn shop_window(
     }
     let came_in = std::mem::take(&mut at.came_in[kind as usize]);
     let title = format!("{} ({})", placed.shop.name, kind.title());
+    let keeps_parts = kind.keeps_parts();
     let mut stash = false;
     Panel::new("shop", &title)
         .place(Place::Right)
@@ -498,7 +508,7 @@ pub fn shop_window(
             kit::info(ui, "In your wallet", &crate::trade::euros(shops.money));
             contents(ui, came_in);
             ui.add_space(4.0);
-            if kit::submenu(ui, crate::trunk::Screen::List.title()).clicked() {
+            if keeps_parts && kit::submenu(ui, crate::trunk::Screen::List.title()).clicked() {
                 stash = true;
             }
         });
@@ -546,12 +556,20 @@ fn offer(
     Ok(())
 }
 
+/// Whether the shop the car is in keeps parts (`ShopKind::keeps_parts`): only then does
+/// its window have the trunk and parts.
+fn keeps_parts_here(shops: &Shops, at: &AtShop) -> bool {
+    (at.shop.and_then(|i| shops.list.get(i))).is_some_and(|placed| placed.shop.kind.keeps_parts())
+}
+
 /// The rows at the end of every shop scene's window: what's in the wallet, and the trunk
-/// and parts (whose screens then take the window's place: `AtShop::stash`).
+/// and parts where the shop keeps parts (whose screens then take the window's place:
+/// `AtShop::stash`).
 pub fn scene_rows(ui: &mut egui::Ui, shops: &Shops, at: &mut AtShop) {
     ui.add_space(4.0);
     kit::info(ui, "In your wallet", &crate::trade::euros(shops.money));
-    if kit::submenu(ui, crate::trunk::Screen::List.title()).clicked() {
+    if keeps_parts_here(shops, at) && kit::submenu(ui, crate::trunk::Screen::List.title()).clicked()
+    {
         at.stash.push(crate::trunk::Screen::List);
     }
 }

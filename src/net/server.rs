@@ -994,6 +994,10 @@ fn admit(
     let (saved, owned) = super::stash::read(&catalogue.0, &belongings, &name);
     peer.owned = owned;
     peer.owned_saved = peer.owned.revision;
+    if peer.owned.send_home_from_shops_not_keeping(&server.shops) {
+        info!("{name}: parts held at shops that don't keep parts went to the garage");
+        peer.owned.touch();
+    }
     peer.money = money;
     peer.tunes = tunes.into_iter().collect();
     tell_tunes(peer);

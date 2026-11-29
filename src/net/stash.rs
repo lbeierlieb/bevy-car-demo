@@ -164,6 +164,19 @@ pub fn act(
     tell(peer, shops, why);
 }
 
+/// The shop the car is at (`here`), if it keeps loose parts (`ShopKind::keeps_parts`):
+/// only there are they loaded, unloaded or shipped home.
+fn keeping<'a>(here: Option<(usize, &'a Shop)>, what: &str) -> Result<&'a Shop, String> {
+    match here {
+        Some((_, shop)) if shop.kind.keeps_parts() => Ok(shop),
+        Some((_, shop)) => Err(format!(
+            "{} doesn't keep parts: {what} at the garage park or a shop that fits or buys them",
+            shop.name
+        )),
+        None => Err(format!("Stop at a shop or the garage park to {what}")),
+    }
+}
+
 fn try_act(
     peer: &mut Peer,
     stash: Stash,
@@ -206,7 +219,7 @@ fn try_act(
     let owned = &mut peer.owned;
     match stash {
         Stash::Unload { item } => {
-            let (_, shop) = here.ok_or("Stop at a shop or the garage park to unload")?;
+            let shop = keeping(here, "unload")?;
             let part = spec.cargo.get(usize::from(item)).ok_or_else(none)?;
             if shop.kind == ShopKind::Garage {
                 if owned.parts.len() >= GARAGE_PARTS {
@@ -229,7 +242,7 @@ fn try_act(
             spec.cargo.remove(usize::from(item));
         }
         Stash::Load { item } => {
-            let (_, shop) = here.ok_or("Stop at a shop or the garage park to load")?;
+            let shop = keeping(here, "load")?;
             let from = if shop.kind == ShopKind::Garage {
                 &mut owned.parts
             } else {
@@ -245,7 +258,7 @@ fn try_act(
             spec.cargo.push(from.remove(usize::from(item)));
         }
         Stash::ShipHome { from, item } => {
-            let (_, shop) = here.ok_or("Stop at a shop to ship parts to your garage")?;
+            let shop = keeping(here, "ship parts to your garage")?;
             if owned.parts.len() >= GARAGE_PARTS {
                 return Err("Your garage is full".into());
             }
@@ -271,7 +284,7 @@ fn try_act(
             }
             let to = shops
                 .get(usize::from(to))
-                .filter(|shop| shop.kind != ShopKind::Garage);
+                .filter(|shop| shop.kind != ShopKind::Garage && shop.kind.keeps_parts());
             let to = to.ok_or("Not a shop")?;
             owned.parts.get(usize::from(item)).ok_or_else(none)?;
             if owned.held_at(&to.name).len() >= SHOP_HOLD {
