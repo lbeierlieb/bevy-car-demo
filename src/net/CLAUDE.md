@@ -99,7 +99,9 @@ sends models, parameters, purchases).
 - **AI drivers** (being built, `docs/ai-drivers.md`): a race's AI driver is a `Peer`
   of its own (`Peer::bot`, `link::Nowhere`, never timed out, saved, told or listed),
   its car a `Shadow::direct()` fed by `server::think` before `step_shadows`
-  (`Shadow::drive_now`); `--ai-cars` (NixOS `aiCars`, default 24) caps them.
+  (`Shadow::drive_now`), which also hands each its `ai::Sense` (the cars of its realm
+  near it: traffic, and racers unless ghosts or not colliding; resets; rescued);
+  `--ai-cars` (NixOS `aiCars`, default 24) caps them.
 - Not done: checking a client's inputs (rates; ranges are clamped by the encoding).
 
 ## Multiplayer (agreed with the user, 2026-11-19)

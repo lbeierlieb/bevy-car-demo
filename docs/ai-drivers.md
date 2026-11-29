@@ -1,8 +1,79 @@
 # Plan: AI drivers in race lobbies
 
-Status: milestones 1, 2 and 3 built (2026-11-29), the rest is plan. Once built, what's
+Status: milestones 1, 2, 3 and 4 built (2026-11-29), the rest is plan. Once built, what's
 worth knowing moves into `src/events/CLAUDE.md` ("Races and time trials") and this file
 is deleted.
+
+**As built (milestone 4), for milestone 5:** `server::think` builds, only while some
+bot exists, one list of every car in the bots' realms (`ai::Other`: box middle, velocity,
+heading, half length/width; peers' `latest()` cars unless ghosts, and the realm's
+`TrafficCar`s) and hands each bot an `ai::Sense { others, resets, taken }`: the cars of
+its realm within `ai::SEE` (130 m), racers only if `Rounds::players_collide`;
+`resets` = `Shadow::rule != Never`, `taken` = `Shadow::taken`. `Bot::drive(car, &sense)`
+calls `Brain::prepare` every step (`Car::place`, used by the rescue's set-down, builds
+the car afresh and lost `automatic`: a bot was stuck in first after a rescue).
+`Brain::think(car, sense)`:
+- **Path** (`Path::new(course, terrain)`): after smoothing, `clear` pushes it across the
+  road away from houses, trees and fences (`terrain.obstacles`, at road height) nearer
+  than `KEEP_OFF` 1.6 m, spread over ±5 points, up to 0.95 m from the edge, 8 rounds of
+  push and smoothing. Found: the milestone 1 tests ran without obstacles (tests'
+  `Terrain::baked` has none unless `obstacles::build`); with them the line clipped a
+  house corner reaching into the 5 m village road at s≈370 and crashed. The tests in
+  `ai.rs` now build them (`with_obstacles`). `Path::centre` (the road's centre left of
+  each point), `frame`, `width`, `nearest_facing` (the place found afresh after a jump,
+  a point against the car's heading counting 10 m farther).
+- **Racecraft**: the others are seen from the path (`see`: their place along it found in
+  a ±16 m window round a guess, how far left, speed along it, extents along/across).
+  `plan` weighs nine offsets across the road's room (half width less the car's and
+  0.3 m) plus the current and the line: per m/s slower than it wants behind a car in
+  that band within 40 m (an oncoming one met within 4 s: 0), 0.25/m off the line,
+  0.3/m from where it's going, 2/m short of 0.8 m spare beside a car alongside, 1000
+  through one (sweeping from where it is to the offset), and past a car slower than
+  5 m/s up to 1.5 m onto the verge at 3/m. Clearance 0.6 m between sides; past a
+  standing car, slowly, down to 0.25 m. The offset moves at 1 + 0.08·v m/s (≤ 3.5);
+  steering aims at the path point plus the offset, the corners ahead capped for the
+  offset's radius. Following (the car in the band from where it is to the offset): 2 m
+  + 0.4 s gap, closing at 0.6/s, braking at 0.7 of its grip. Ghost racers aren't in the
+  list, traffic always is.
+- **Recovery** (`Recovery`): stuck = under 1 m/s with throttle 3 s, more than half the
+  road + 6 m (the gates' reach) off the path 5 s without coming 3 m nearer, facing over
+  110° off the path's way 3 s, or not 5 m on along the path in 20 s however it comes
+  (deadlocks). Then R (`Reset`: braking, once; no helicopter within 1 s, the last one
+  still flying off: backing out and no R for 10 s) or backing out (`Reverse`: stopped,
+  into reverse, 0.5 throttle up to 4 m/s, opposite lock to the forward steering (each
+  third try the other way), 2 s + 0.5 s a try up to 4 s; tries forgotten after 15 s of
+  driving). Stuck off the road more than twice, it aims 25 m farther along per try (up to
+  100 m). Standing behind a car in its way 1.5 s wanting to go round it, it backs off
+  1.5 s at opposite lock; 4 s without, it backs off straight and waits 4 s
+  (`Recovery::Wait`): traffic stops for a car in its lane, so a bot waiting for it
+  deadlocked. While the helicopter has the car it does nothing; set down, the place is
+  found afresh. Cross-track steering only counts as much as the car faces the path's way
+  (facing away, it turned it farther off). A sprint past its finish never counts stuck.
+- **Difficulty** unchanged: every car at 0.78/0.88/1 laps the ring with obstacles in
+  order (Vireo B16 157.7/152.4/146.0 s, Merrow 134.1/129.1/125.5 s, the rest
+  140–159 s, `every_car_laps_the_ring`).
+Tests (`ai.rs`, the brain without the network, stepped as the server does, the rescue
+too, `race_field`): `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race`
+(Vireo at 0.88, past the first gate put 22 m beside the road in the open facing away, on
+the road facing back, nose 0.8 m from a house's wall: with resets one R each and through
+the next two gates in 59/62/61 s; without, 52 s (got in by itself), 49 s (3 back-outs),
+39 s (1)); `a_fast_bot_passes_a_slow_one_without_touching_it` (Vireo at 0.6 on pole,
+Merrow at 0.96 behind: alongside 14.5 s after the start at s 112 (curvature 0.011),
+6 m by at s 145, closest 3.1 m between middles, no contacts, a lap ahead after 2);
+`thinking_costs_little_with_a_full_grid_around` (35 cars around: 3.3 µs a think, 0.45
+alone; a car step is ~178 µs). Server: `ai_drivers_race_through_traffic` (RING with the
+map's obstacles, traffic on, cars colliding, Anna parked off the course: Merrow 149.5 s,
+Vireo 177.7 s (128.3/150.3 without traffic), 17 traffic cars met within 30 m, none
+touched). Shot: the milestone 2 recipe with `ArrowDown@216` added (the Cars row) and
+`ArrowUp@256`, `CARCAM="-5,6,-12,2"`: at 360 frames (11 s after the green) Rolf goes by
+the player's car standing on pole on the verge to the left, at 385 Tilda by on the right.
+Not done / for milestone 5: getting round a car standing on pole takes ~10 s (it noses
+up, backs off, turns out); a deadlock with traffic costs ~10 s more at worst, R after
+20 s; off a 3.5 m embankment without resets it never gets back (the test spots are on
+gentle ground: no slope over 0.3 per m); passes in corners use the same offset model
+(an offset is assumed constant along the path, rough in junction turns); no racing
+line; cost on the server: the list is built per step while bots exist (each car once),
+then each bot filters it (O(bots × cars)).
 
 **As built (milestone 3), for milestones 4–5:** `race::Settings::cars: race::Cars`
 (`Own`, the default, | `Trim(u16)`, the trim's place in the catalogue; `Copy`; on the

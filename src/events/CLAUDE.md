@@ -121,14 +121,17 @@ user:
   gates on the road (two posts and a banner: next green, the two after white, the finish
   yellow), the route on the map (`map::MapLines`) and the next gate as a mark.
 Tests: `a_race_runs_from_the_grid_to_the_results`, `a_time_trial_puts_its_lap_on_the_best_times`,
-`ai_drivers_race_from_the_grid_to_the_results`, `ai_drivers_are_limited_by_the_grid_and_the_server`,
+`ai_drivers_race_from_the_grid_to_the_results`, `ai_drivers_race_through_traffic`, `ai_drivers_are_limited_by_the_grid_and_the_server`,
 `a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back`,
 `the_races_routes_are_found_along_the_roads`, `race::tests`.
 Not done: saving best times, rolling starts, a minimap.
-AI drivers are being built (`docs/ai-drivers.md`, milestones 1–3 of 5 built: the
+AI drivers are being built (`docs/ai-drivers.md`, milestones 1–4 of 5 built: the
 controller, `ai.rs`; the bots on the server, `Peer::bot`, spawned and despawned by
 `rounds.rs`, chosen in the lobby's "AI drivers" section; the players' cars,
-`race::Settings::cars`, lent at the start by `rounds.rs`; its "As built" notes say how).
+`race::Settings::cars`, lent at the start by `rounds.rs`; recovery (R or backing out),
+racecraft and traffic, from the `ai::Sense` that `server::think` gives each bot; the
+path kept clear of houses and trees; its "As built" notes say how). Tests in `ai.rs`
+that drive need `terrain.obstacles` built (`with_obstacles`): `Terrain::baked` has none.
 
 **Heists** (asked for by the user, 2026-11-28; the plan was `docs/heist.md`, in git
 history). Milestones 1–7 and 4b (all of it) (the parents' free car, see "Without a car" in `src/garage/CLAUDE.md`) built: a `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
