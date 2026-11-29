@@ -36,10 +36,8 @@ Linux.
   the points change (`Curve::at` is a lookup and lerp). `input::Preset`s: Linear, Gentle
   (^1.25, gas default), Progressive (^1.5, brake default), Stick (^1.8, steering
   default), Precise (^2.6), Smooth (S), Quick.
-  - `wheel.cfg`: `curve steer|throttle|brake x,y x,y …` after the `profile` line; the
-    older `curves s g b` (exponents) or `stick_curve` load as `Curve::power` (five
-    points); a pre-profile file's "Wheel" profile is linear, an old global
-    `stick_curve` goes into every profile.
+  - `wheel.cfg`: `curve steer|throttle|brake x,y x,y …` after the `profile` line
+    (`WheelConfig::from_text`; unknown lines are skipped, no older formats are read).
   - Menu: Controls, Bindings, Curves, a screen per curve (`menu::curve::editor`): the
     graph with the control's push now (`input::push_value`); left/right pick a point,
     choose grabs, arrows move, choose keeps, back restores
