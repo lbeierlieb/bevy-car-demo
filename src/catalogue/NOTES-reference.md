@@ -1,0 +1,304 @@
+# Reference: catalogue, owned cars and parts
+
+Reference for the notes in `src/catalogue/CLAUDE.md`, read the section a task needs:
+the tests per area, the stock cars' and engines' specs and measured numbers, the server's
+account options, and the details behind the notes' summaries (trading, parts with
+physics, the body in pieces, accounts and saving, shop screens). Section names match
+the notes'.
+
+## Tests per area
+
+- Accounts and saving: `db::tests` (all dialects through `on_another_database`, ignored,
+  `CAR_SIM_TEST_DB=postgres://…|mysql://…`; tried against PostgreSQL 18 and MariaDB 11.4
+  started by hand from nixpkgs in the scratchpad), `saved::tests`,
+  `a_players_car_is_kept_between_sessions`; tests use `sqlite::memory:`.
+- Garage park: `a_player_keeps_cars_and_parts_in_their_garage`.
+- Fitting at shops: `fitting::tests`, `the_server_takes_a_car_changed_in_a_shop` (refused
+  away from a paint shop), the garage test; `what_the_shops_sell_is_in_the_catalogue`.
+- Engine shop: `an_engine_shop_works_on_long_blocks_only`,
+  `a_rebored_block_takes_pistons_of_its_size`,
+  `an_engine_kept_at_the_engine_shop_is_worked_on_and_swapped_in`,
+  `saved::tests::the_wear_goes_onto_the_parts_it_is_in`,
+  `the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs`.
+- Parts with physics: `car::tests_with_parts`, `brakes::tests`,
+  `a_worn_clutch_slips_and_wears_on`, `worn_synchros_grind_then_refuse_the_gear`,
+  `torque_over_what_the_gearbox_takes_wears_the_gear`, `supercharger::tests`,
+  `fitting::tests::a_big_brake_needs_a_big_rim`,
+  `a_roots_blower_needs_a_bonnet_with_a_cut_out`.
+- Trading: `db::tests` (`wallet`, `market`), `trade::tests`,
+  `a_used_parts_shop_sells_and_buys_parts`, `a_used_car_dealer_sells_worn_cars`,
+  `players_trade_at_the_marketplace`, `the_impound_lot_gives_a_car_back_for_its_fine`;
+  `every_shop_is_by_a_road` (also checks no two share a marker).
+- Exhaust manifolds: `tube_headers_beat_the_cast_manifold`; ignored printers
+  `turbo_layouts` and `factory_engines_on_their_manifolds` (every factory engine on each
+  of its family's manifolds).
+- Drivetrains made of parts: `the_hatch_is_made_all_wheel_drive_a_piece_at_a_time`,
+  `the_saloon_converts_at_the_shops_and_drives_all_four`,
+  `the_roadsters_prop_shaft_stays_and_the_vireo_takes_none`,
+  `cars_saved_before_rear_subframes_get_their_factory_one`, `sim::all_wheel_drive`.
+- Drive shafts: `a_workshop_mends_broken_drive_shafts`, `shaft_wear_reads_back`,
+  `sim::shafts`, `factory_cars_keep_their_shafts`; ignored printers
+  `shaft_torques_of_the_stock_cars` and `shaft_torques_of_a_power_build`.
+- The rear-engine subframe: `the_hatch_gets_its_engine_behind_the_seats`,
+  `sim::handling::the_mid_engined_hatch_pulls_away`,
+  `mechanicals::tests::an_engine_at_the_rear_is_drawn_there`; `fitting::mid_engined(catalogue,
+  trim)` (tests) builds one.
+- The Merrow: `a_power_slide_can_be_caught` floors it on the circle in second and third
+  **with traction control** (caught); without, the bot spins it (`power_slides` prints
+  gears 2 and 3; `trace_power_slide` reads `SLIDE_GEAR`, `SLIDE_TC`);
+  `traction_control_launches_the_roadster`; `zero_to_hundred` (ignored).
+- The Vireo's lineup: `the_b16r_switches_to_its_wild_cam`,
+  `the_twin_cam_head_on_the_two_litre_pays`; tests that break things with a turbo on the
+  B16 use the B16R (`twin_cam_turbo`): the 8-valve head doesn't breathe enough.
+- The K family and cars: `the_k20r_head_on_the_k24_block_pays`,
+  `the_k_cars_reach_a_hundred_in_their_time`; `drivers_follow_the_roads` makes every fifth
+  traffic car the rarest chassis.
+
+## Server binary and NixOS options for accounts
+
+`--database URL`, `--database-file F`, `--guests on|off` (off; needs a database),
+`server --database URL user add|password|remove NAME | list` (password from the
+terminal via rpassword, else a stdin line). NixOS: `database` (default
+`sqlite:///var/lib/car-sim/car-sim.db`), `databaseFile` (credential), `guests`,
+`car-sim-user` (runuser as car-sim, or root with a URL file).
+
+## Exhaust manifolds: the built-in ones
+
+B `b.manifold.stock` (700 mm), `b.headers.short`, `b.headers.long-tube`,
+`b.manifold.turbo` (1 mount), `b.manifold.4-2-1` (850 mm, cast in pairs); R
+`r.manifolds.stock`, `r.headers.long-tube`, `r.manifolds.turbo` (2),
+`r.manifold.turbo-crossover` (1); K `k.manifold.stock` (650 mm), `k.headers.short`,
+`k.headers.long-tube`, `k.manifold.turbo`, `k.manifold.4-2-1` (850 mm).
+
+Measured: long tubes make 5–6 % more peak power than the K's cast 4-into-1, the cast
+4-2-1 between; on the 8-valve B16/B20 any header gains under 1 %.
+
+## The Merrow
+
+Chassis place 1: an early-90s open V10 roadster, the R80 at 0.42 m behind the front axle,
+rear-wheel drive, limited slip (in its factory rear subframe), 1460 kg full (49.8 %
+front), 2.44 m wheelbase, 4.45 × 1.92 m, 275/40 R17 front and 335/35 R17 rear on
+9.5"/11.5" alloys, its own vented discs (`merrow.brake.front-vented`/`rear-vented`), 85 L
+tank, two seats, a trunk over the rear axle, side pipes; trim `merrow.r80`, paint "Dull
+navy", gearbox "6-speed heavy duty (inline)" (700 N·m, clutch 720). 0–100 in 4.7 s. ABS
+stops it from 90 km/h in ~28 m (33 without).
+
+## The Vireo's lineup
+
+Chassis place 0, an early-90s three-door (4.07 m, 2.57 m wheelbase, 14" wheels, 820 kg
+sprung). Trims `vireo.1-6` (B16; steel rims 185/60 R14, solid front discs, rear drums,
+open differential), `vireo.2-0` (B20) and `vireo.1-6r` (B16R) with 15" alloys, 195/55 R15,
+vented discs, rear discs, limited slip, roof spoiler. Its bay is 0.68 m tall (header room
+0.84).
+- B16: 1.6, SOHC, 8 valves (`Head::SINGLE_CAM`, port flow 0.93), 153 N·m, 66 kW, 6300 rpm.
+- B20: 2.0, SOHC, 188 N·m, 79 kW, 6000 rpm.
+- B16R: 1.6, DOHC (`Head::B_R`, port flow 1.35), switching cams (`Block::high`: 212°/112°
+  lifting 4.2 mm, out of breath past 6000, and 236°/108° × 1.8 lift), on
+  `b.manifold.4-2-1` (the B16 and B20 keep `b.manifold.stock`), 171 N·m, 129 kW at 8000,
+  8200 rpm; its locked ECU switches at 5500.
+- The B20 block with the B16R head: 209 N·m, 125 kW, long runners peak it at 6500; short
+  runners + forged rods (B20 rods cap at 7300) + the B16R's manifold ~134 kW at 7500;
+  needs a programmable ECU (the B16R's runs 1.6-litre maps), torque near the stock
+  5-speed's 200 N·m.
+
+## The K family
+
+`K-series four`, 115 kg: K20 (86 × 86, 9.8:1, fixed 236°/112° cams, 211 N·m, 119 kW at
+6500, 6900 rpm), K20R (11.5:1, `Head::K_R`, cams switched at 5900 and its head's intake
+phaser (`Block::phaser`, 50°), runners 400 mm, `k.manifold.4-2-1` from the factory
+(`preset.manifold` = 4), 225 N·m, 160 kW at 7500, 8600 rpm; long tubes give it 163 kW),
+K24 (87 × 99, 9.7:1, 242 N·m, 122 kW at 5500, 6500 rpm). The K24 with the K20R head:
+260 N·m, 152 kW, rods cap it at 7000; forged rods, short runners and long tubes 164 kW,
+race pistons 174.
+
+## The K cars
+
+- **Tessel**: tall one-box three-door, 4.15 m, 2.57 m wheelbase, 50 L. `tessel.2-0` (K20,
+  K 5-speed, 4.29, open, 195/60 R15, vented front, rear drums) 1194 kg full, 62 % front;
+  `tessel.2-0r` (K20R, K 6-speed close-ratio, 4.76, limited slip, 205/45 R17,
+  `front-vented-large`, rear discs, roof spoiler) 1208 kg. Paint Off-white.
+- **Aldine**: four-door saloon, 4.80 m, 2.74 m, 65 L, a boot ("Boot lid", "Boot
+  spoiler"), rear doors. `aldine.2-0` (K20, 205/60 R16), `aldine.2-4` (K24, 215/50 R17),
+  both K 5-speed long, 4.44, open, vented front, rear discs; ~1360 kg, 62 % front. Paint
+  Slate.
+- **Bothy**: tall box, 4.30 × 1.82 × 1.79 m, 2.575 m, 60 L, four doors, a "Tailgate" (one
+  part, a dark seam at the belt), tall load space (ceiling 1.5 m). `bothy.2-4` (K24, K
+  5-speed short, 4.76, open, 215/70 R16 steel, vented front, rear drums) 1562 kg, 60 %
+  front; `bothy.2-4-awd`: K 5-speed AWD, reactive centre coupling,
+  `bothy.rear-subframe.awd` (open differential), `bothy.rear-drive-shafts`,
+  `bothy.prop-shaft`; 1630 kg. Floor tunnel (`Tunnel::Factory`). Paint Khaki.
+- Brakes are `scaled_brakes` of the hatch's (× 1.28, 1.55, 1.9; front rims from
+  15/15/16"): `front-vented`, `front-vented-large`, `front-big`, `rear-drum`, `rear-disc`.
+- Measured: 0–100 Tessel 2.0 7.3 s, 2.0R 6.2, Aldine 2.0 7.4, 2.4 7.5 (the K24 reaches 100
+  just in second; a 4.25 final drive didn't help), Bothy 8.4 (AWD 8.4); top speeds 223,
+  244, 222, 226, 187 km/h. The Bothy's load transfer is 63 % front on 61 % weight (a
+  stiffer rear bar made the brake test lock its rear on track tires).
+
+## Drive shafts: stock ratings
+
+`stock_shafts`: Vireo 1400, Merrow rear 2600 / prop 1700, Tessel 1850, Aldine 1800,
+Bothy 2100 (rear as the front, prop half), each ~1.2× the most a factory car of the
+chassis passes floored.
+
+## The rear-engine subframe
+
+Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
+
+## Trading (`trade.rs`, `net/trading.rs`, `dealers.rs`)
+
+- **Wallet**: `START_MONEY` 5 000 €, cents everywhere (`euros` formats "5 000 €");
+  `accounts.money` (a test checks the column default equals the constant) →
+  `Peer::money` (guests and servers without a database: the start amount, for the
+  session). Money changes only on the server: `Peer::pay(delta, accounts, catalogue)`
+  adds it and, with an account, sends `Job::Pay` (`Store::pay`: `add_money` `WHERE money
+  + ? >= 0` and the belongings in one transaction); `Peer::paid` when the database did it
+  already. The memory's wallet is a lower bound: the lock refresh also reads wallets
+  (`Answer::Balances`), taken only if the server didn't change that wallet since asking
+  (`money_changes`, `Server::asked_money`). Shown in the central menu and every
+  `shop_window` (`Shops::money`).
+- **Used parts shops** (kind `used`): `trade::used_parts` makes up `USED_PARTS` (12)
+  wares from the `sells` lines every `STOCK_PERIOD` (30 min; seeded by shop name, period
+  and a per-server number, `net::trading::Stocks`), worn at random (`wear_out`), sold at
+  `selling_price` (half of `worn_value`, at least 5 €); anything brought bought at
+  `buying_price` (15 %, at least 1 €) and gone. While catalogue prices are 0, `new_value`
+  is a guess per `Kind` (×2.5 for tuning ids) — so free new parts sold here make money.
+- **Used car dealers** (kind `usedcars`): `used_cars` (`USED_CARS` 4 of the sold trims,
+  any paint, `wear_by_mileage` 25–240k km), `car_price` (40 % of worn value, less up to
+  45 % by mileage, in fifties), `Trade::BuyCar { trade_in }` (`stash::bought`,
+  `spec_of_trim`), trade-in at `trade_in_price` (15 % of car and trunk).
+- **Marketplace** (kind `market`; needs a database): table `offers`; `Store::offer` (at
+  most `MOST_OFFERS` 20 each, saved with the seller's belongings in one transaction),
+  `offers` (newest 300), `withdraw` (into the seller's garage), `buy_offer` (one
+  transaction: the offer must still be there at that price, `DELETE`'s row count decides
+  between two buyers, buyer debited (not a guest), seller credited). Answers in the
+  `market` system (`trading::answered`); `Peer::market_waiting` stops `save_all`
+  overwriting what the database did meanwhile, and a player leaving waits (`flush`).
+  Guests buy, never offer.
+- Protocol: `ToServer::Trade(Trade)` (`Look`, `BuyPart`, `Sell`, `BuyCar`, `Offer`,
+  `Withdraw`, `BuyOffer`, `Release`), `ToClient::Stock`, `ToClient::Market`.
+- Game (`dealers.rs`, `DealersPlugin`): window-only shops (no scenes); a price slider over
+  `trade::price_steps` (1 € to 1 000 000 €); `dealers::inspect` (every part with its
+  wear) for used cars, offers and garage cars. Screens are `trunk::Screen::Deal` on
+  `AtShop::stash`; a window asks `Look` again every second until something came.
+  `every_shop_is_by_a_road` also checks no two share a marker.
+- **Impound lot** (kind `impound`, window-only, `dealers::impound`,
+  `Screen::Impounded`): `Stock::impounded` (`trade::Impounded`: the car as worn as it is,
+  its trunk, the fine); `trade::impound_fine` = `FINE_AT` (20 %) of car and trunk's
+  `worn_value`, in fifties, at least `LEAST_FINE` (500 €). `Trade::Release { car }` checks
+  the wallet and the garage's room, moves the car into the garage and pays the fine.
+
+## Parts with physics: details
+
+- **Aero**: `Does::Body(Aero)` (drag, downforce front/rear at the design ride height,
+  `ground`: share more per cm nearer the ground; a `wing` scales by its angle knob,
+  `Aero::at`, numbers at `WING_REFERENCE` 10°, no lift at −4°); a missing piece adds
+  `Panel::missing_drag` (mirrors take drag away); `CarSetup::downforce(lowered)` per axle
+  from the axles' mean travel (`GROUND_LEAST`..`GROUND_MOST`), so ride height and pitch
+  matter. "Rear wing" (`vireo.wing`, "Wing angle" 0–16°, `Dress::wing`).
+- **Ride height**: sport and track springs' knob "Ride height" (mm, sport −40..0 from
+  −25, track −70..+10 from −40), `CarBuild::ride_height`/`wing`, `AxleSetup::lowered`
+  shortens the spring's rest length (`spring_rest_length`). Set at alignment shops.
+- **Brakes** (`physics/brakes.rs`): `Does::Brake(Brake)` (torque per wheel floored,
+  smallest rim, heat capacity, cooling, fade temperature, pad life in MJ); `BrakeState`
+  per corner (temperature, pad wear, the pads' torque) in the `Corner` snapshot, heated by
+  torque × ω, `grip` fades over `fade` (to `FADED` 200 K over) and falls with worn pads
+  (past `WEARING` 0.8, `THROUGH` worn through). A "Big front brake kit" needs bigger rims
+  (`fitting::finish` checks each corner). Brake parts aren't kept apart front/rear.
+- **Clutch and gearbox** (`drivetrain.rs`): `clutch_wear` (by slipping work,
+  `CLUTCH_LIFE` J per N·m; `clutch_grip` from 0.6 on), `Gearbox::torque` (5-speed 200,
+  6-speed 360 N·m; more wears the gear in, `OVERLOAD_WEAR`), `gear_wear` per forward gear
+  (synchro work ½·`SYNCHRO_INERTIA`·Δω²; `synchro_reach` shrinks from 0.5 to `SYNC_RPM`
+  worn out: refused gears grind (`grind` 0.3 s with the automatic clutch) and stay out;
+  double-clutching gets them in). `Condition` has `pads`, `clutch`, `gears`; `Car::place`
+  keeps them, `rebuilt` for the same parts.
+- **Superchargers** (`physics/engine/supercharger.rs`): `EngineHardware::supercharger`
+  (Roots' displacement per rotor turn and leak area, or a centrifugal `Compressor`; ratio;
+  belt drag; bypass `Diverter`), `Effect::Supercharger(SuperchargerKit)` (scaled like a
+  turbo kit), slot `catalogue::SUPERCHARGER_SLOT` "Supercharger" (ids stay
+  `turbocharger.*`), parts `ROOTS`, `CENTRIFUGAL`. The charge follows the blower's outlet
+  temperature (`CHARGE_LAG`); `Engine::torque` takes the drive torque off
+  (`blower_torque`). Not in the fingerprint (no bake); `Ecu::calibrated` reaches 300 kPa
+  with any forced induction (`expected_charge`). Whine in the engine sound
+  (`EngineCharacter::whine`, `WHINE*`).
+
+## The body in pieces (`body.rs`, `mechanicals.rs`)
+
+- `body.rs` builds the body from a `Dress` (the shell's colour and each fitted body
+  part's, `items::dress` from the tree: the first of a pair of slots is the left one;
+  `Side::Middle` for single ones). Regions of the outlines are pieces: `Body::bumpers`
+  (below `bumper_top`, a crease point in every lower-body section), `Body::door` (the door
+  glass from the windscreen's base to the rear edge), bonnet, hatch, fenders; the rest is
+  the shell. Details belong to the piece they're on (`piece_at`). Lip, skirts, spoiler,
+  diffuser, mirrors, wing are shapes of their own (`add_ons`), drawn only with what
+  they're fitted to.
+- The shell is hollow: the lower body has inner faces (`Builder::skinned`), the deck is
+  open under the greenhouse (sills, a bulkhead at the windscreen's base), the
+  greenhouse's painted panels have inner faces, its glass none. A cabin point's glazing 2
+  is a painted side with the rear window glazed (the C pillar). Loft ends are strips
+  across (`Face::Cap`).
+- `mechanicals.rs` draws what's under the body from the tree as a second mesh (cached by
+  `mechanicals::key`): engine from its family and layout (transverse: exhaust towards the
+  bulkhead, gearbox on the left), cam cover by its head (one narrow hump over a single
+  cam, a ridge over each of two; red on a reworked head), intake, filter, manifold,
+  turbos, supercharger, radiator, battery, seats, dashboard, tank, exhaust line.
+  `Looks::car` is the tree; `visuals` caches bodies by `Dress::key`.
+
+## Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
+
+- `db.rs` (native only): sqlx `Any` over SQLite (bundled), MySQL/MariaDB, PostgreSQL by
+  the URL's scheme (a plain path is an SQLite file made if missing); migrations per
+  dialect in `MIGRATIONS`, `schema_version`; `?` placeholders numbered for PostgreSQL by
+  `Store::sql`. Tables: `accounts` (name, `folded` lowercase unique, argon2 PHC hash,
+  empty = no password (the default user's), `money`), `active` (the instance lock:
+  taken if ours, missing, older than `STALE` 30 s, or by force alone; refreshed every
+  `REFRESH` 10 s; deleted on leaving), `cars` (owner, text, `place`: `driven`,
+  `garage`, `impound`; free text), `items` (place `garage` or `shop NAME`), `offers`,
+  `tunes`. `Database` runs a `Store` on a thread of its own (current-thread tokio
+  runtime, jobs in order; `db::Answer` enum sorted by `Accounts` into `answers`,
+  `balances`, `market`; `flush` waits).
+- Server: a player with accounts waits (`Peer::logging_in`) until the database answers,
+  then `admit`: the saved car with its `Condition` given to the server's car when it
+  starts (a move), else the start car (also when unreadable, logged). An account plays
+  once per server, a name once (case-insensitive). Saved (`Shadow::kept`: the own car
+  while one is lent) every `SAVE_EVERY` 60 s, when the player leaves, and by
+  `Server::save_everyone` when the game's own server stops. The car driven is saved alone
+  unless `Owned::revision` moved (then `save_belongings`, one transaction).
+- `saved.rs`: `version 1`; a change that needs converting bumps it. `part` lines
+  (tab-separated depth, slot name, def id, paint name, variant (rims/tires by label),
+  `knob=value`s, `wear=…`); a definition gone drops its item, a slot renamed takes the
+  part into a free one of its kind, a new required slot gets its first part, `RENAMED`
+  maps renamed ids (e.g. `b18` → the B20's); then `fuel`, `cargo`, `tune` and the whole
+  ECU (`Ecu::to_text_whole`), read into `Ecu::blank`, checked by a wire round trip.
+- Server binary: `--database URL`, `--guests on|off` (off; needs a database), `server
+  --database URL user …` for accounts; NixOS options alike (all under "Server binary and
+  NixOS options for accounts").
+- Tests use `sqlite::memory:`; the other dialects only in ignored tests
+  (`CAR_SIM_TEST_DB`).
+- Playing alone: `Accounts::alone`, SQLite at `storage::data_dir()/alone.db`, user
+  `default`. The start menu has `kit::password_field` (never saved).
+
+## UI and looks details
+
+- Game (`garage/fit.rs`, in the workshop scene): the car's slots the shop works on by
+  group, a slot's screen (fitted, take it off, new from the shop, brought), a ware's screen
+  (sizes that go with what's on the wheel and in the well; paint), fit here / both on the
+  axle / all four; the final drive's ratio; tire shops: a new wheel, loose wheels taken
+  apart or made of a rim brought. Every workshop shows a part's wear ("worn 40 %",
+  `fit::Bench::worn`). Paint shop: "What" picks the whole car or one body part.
+
+- Game: the Engine slot, its long block with a "Rebore" row, the internals, "Brought"
+  (`Screen::Loose`), the rebore screen (one request of two works).
+
+- **Garage park** (shop kind `garage`; `garage/park.rs`): its window and the hall 250 m
+  under the marker (a bay per car, at least 3, the car driven in the first; parts on
+  shelves, `MOST_SHOWN` 120; the camera looks at the car whose row has the focus).
+  `trunk.rs`: "Trunk and parts" in the window of every shop that keeps parts
+  (`AtShop::stash`, a stack of `trunk::Screen`s; back pops it). The trunk can be looked
+  into anywhere from the central menu ("Look in the trunk", `trunk::look_inside`, view
+  only).
+
+- Looks: `mechanicals` (`Headers`: cast logs with stubs or tubes, long ones low and far
+  back, cast in pairs as a 4-2-1 (`Headers::paired`), the 10-into-1's left bank piped
+  across to the right bank's turbo; a snail and compressor per filled mount, sized by
+  the displacement behind it); `ExhaustSound::turbos` (twins whistle as two bands
+  `TWIN_DETUNE` apart, together as loud as one).
