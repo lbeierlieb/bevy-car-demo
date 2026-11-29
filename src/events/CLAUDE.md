@@ -142,23 +142,46 @@ traffic off when AI drivers are left (they stay), so a lobby with them starts wi
 traffic in its world; the lobby greys out each (below). No protocol change (only which
 values the server takes).
 - **The brain** (`ai.rs`, server only, no network: tests drive it as the server does).
-  `Path::new(course, terrain)` once per round (`Arc`): the line resampled every 2 m,
-  smoothed (`smooth`, 100 passes within the road less `EDGE` 1.1 m), curvature; a sprint
-  gets a 120 m run-out; `clear` pushes it away from houses, trees and fences
-  (`terrain.obstacles` at road height) nearer than `KEEP_OFF` 1.6 m. `Brain::new` per bot
-  (`Profile`: `sqrt(a_lat / k)` with a backward braking and forward pulling pass, from
-  `Grip::of(setup)` × skill: 78 % of the tires' peak sideways, 70 % braking).
-  `Brain::prepare(&mut car)` every step (automatic gearbox; `Car::place` builds the car
-  afresh after a rescue). `think(car, sense)`: pure pursuit at `0.5 s × v + 3 m`
-  (farther while the arc is tighter than the lock turns), yaw damping, Stanley's
-  cross-track term; a PI loop on the target speed; ABS and traction control; in gear in
-  the countdown's last 2 s, off a reaction time after the green; restarts a stalled
-  engine. Skill (`ai::skill`) 0.78/0.88/0.96 ± 3 %, reaction 0.5/0.38/0.27 s less up to
-  0.12 s, hashed from the start time, event and slot.
+  **The racing line** (`ai::Path`, `docs/ai-line.md`'s milestone 2, 2026-11-29): built
+  once per route by the server when its events come on the map (`rounds::Lines`,
+  `build_lines` before `run_rounds`, again when `Server::events_version` changes; the
+  ring ~17 ms, the user's three routes 5/11/15 ms), for the current catalogue's widest
+  stock car (`ai::widest`, 0.96 m). The course's line resampled every 2 m (a sprint gets
+  a 120 m run-out); `racing_line`: a reference line (the centre smoothed, `smooth`), its
+  normals, the room along each (`road_room`: within the road less the widest car and
+  `LINE_MARGIN` 0.5 m of the centre line's nearby segments, so a sharp corner gets its
+  full room; on the centre's own normals it got too little), offsets solved for least
+  curvature (`least_curvature`: squared second differences, over-relaxed Gauss-Seidel,
+  400 sweeps at 1.9, clamped; loops wrap, sprints keep their ends), then `clear` narrows
+  the room by each house, tree or fence (`terrain.obstacles` at road height) nearer than
+  `KEEP_OFF` 1.8 m (also halfway between points: a house's corner reached in between),
+  on the side with room (the line's own if both), and it's solved again; with no room
+  either side (a house's corner in the road at (510, 2786)) it may use the margin
+  (`WIDE_MARGIN` 0). Tried and dropped: the old push-and-smooth `clear` after the line
+  (its smoothing undid much of the gain, its pushes kinked the line), margin 0.8 (more
+  touches at that house, the line pinned harder), `KEEP_OFF` 2.0 (a tight kink round
+  that house, the long Aldine cut into it), grip shares 0.82/0.74 (the Bothy at skill 1
+  touched a fence at (60, 3159)): kept 78 %/70 %.
+  `Brain::new` per bot (`Profile`: `sqrt(a_lat / k)` with a backward braking and forward
+  pulling pass with what the bend leaves of the grip (friction circle, at least
+  `LEFT_OVER` 30 %), from `Grip::of(setup)` × skill: 78 % of the tires' peak sideways,
+  70 % braking). `Brain::prepare(&mut car)` every step (automatic gearbox; `Car::place`
+  builds the car afresh after a rescue). `think(car, sense)`: the path's own bend
+  (`FEED_LEAD` 0.1 s ahead) plus pure pursuit at `0.5 s × v + 3 m` (farther while the
+  arc is tighter than the lock turns) less the arc it would take on the path (pursuit
+  alone turned in early and cut the inside of the line's bends), yaw damping (0.12; at
+  0.06 the tall Bothy weaved under braking), Stanley's cross-track term; a PI loop on the
+  target speed (the turn-back limit counts only what's beyond the path's bend); throttle
+  eased by body slip and by yaw rate beyond what it steers for (`YAW_EASE`: the Merrow
+  spun on the power out of bends); ABS and traction control; in gear in the countdown's
+  last 2 s, off a reaction time after the green; restarts a stalled engine. Skill
+  (`ai::skill`) 0.78/0.88/0.96 ± 3 %, reaction 0.5/0.38/0.27 s less up to 0.12 s, hashed
+  from the start time, event and slot.
 - **Racecraft**: `ai::Sense { others, resets, taken }` from `server::think` (the other
   racers of its realm within `SEE` 130 m, unless ghosts or not colliding).
   Others are placed along the path (`see`); `plan` weighs nine offsets across the road's
-  room (slower car ahead in that band within 40 m, off the line, a car alongside, through
+  room (slower car ahead in that band within 40 m, off the racing line (offsets are from
+  the path, so passing leaves the line and comes back to it), a car alongside, through
   one: 1000, the verge past a car slower than 5 m/s); following at 2 m + 0.4 s.
 - **Recovery** (`Recovery`): stuck (under 1 m/s with throttle 3 s, half the road + 6 m
   off 5 s, facing over 110° off 3 s, or not 5 m on in 20 s) → R if the race allows
@@ -182,12 +205,17 @@ values the server takes).
   with AI drivers.") while there are any. The AI rows are in a scope of their own
   (`settings_rows`), so their reason coming and going doesn't change the ids of the rows
   after it and the focus stays on "Traffic" (`racing::tests`).
-- Laps of the 2.38 km RING with obstacles, flying, skill 0.78/0.88/1: Vireo B16
-  157.7/152.4/146.0 s (59 km/h), Merrow 134.1/129.1/125.5 s, the rest 140–159 s.
+- Laps of the 2.38 km RING with obstacles, flying, skill 0.78/0.88/1 (centre line before
+  → racing line): Vireo B16 157.7/152.4/146.0 → 148.3/142.7/138.5 s (64 km/h at 1),
+  Merrow 134.1/129.1/125.5 → 129.9/125.1/120.4 s, the rest 131–148 s (were 140–159).
+  The car's side keeps 0.33–0.79 m inside the road's edge; it strays up to ~1 m off the
+  line (the Merrow 2 m, at a hairpin's exit).
 - Tests (`ai.rs`; those that drive need `terrain.obstacles` built, `with_obstacles`:
   `Terrain::baked` has none): `an_ai_driver_laps_the_ring` (`…_in_the_roadster`),
-  `every_car_laps_the_ring` (ignored: every factory car at three skills, never touching
-  a house), `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race`,
+  `every_car_laps_the_ring` (ignored, ~3.5 min: every factory car at three skills, never
+  touching a house; prints where it first touched, the closest to the edge and the most
+  off the line), `the_racing_line_cuts_the_corners_within_the_road` (cost, within its
+  room, clear, converged), `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race`,
   `a_fast_bot_passes_a_slow_one_without_touching_it`,
   `thinking_costs_little_with_a_full_grid_around` (1.8 µs a think with the 15 others
   of a full grid around);
@@ -199,10 +227,8 @@ values the server takes).
   drivers at hard on the grid behind the player; `CARCAM="-5,6,-12,2"`, 360 frames: one
   goes by the player's car on pole. The server runs on real time while a shot renders
   slowly (180 frames were 46 s): shoot a few frames after the start.
-- Not done: a racing line (being built, `docs/ai-line.md`; tried 2026-11-29: the line
-  of least curvature within the road less 0.8 m, a projected Gauss-Seidel on the second
-  differences after `smooth`, was 2–3 % quicker on every car and skill without touching
-  a house). Also: getting round a car standing on pole takes ~10 s; off a 3.5 m
+- Not done: the user's routes with the line (`docs/ai-line.md`'s milestone 3). Also:
+  getting round a car standing on pole takes ~10 s; off a 3.5 m
   embankment without resets it never gets back; offsets are assumed constant along the
   path (rough in junction turns).
 

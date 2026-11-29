@@ -105,6 +105,8 @@ sends models, parameters, purchases).
   other racers' cars of its realm near it, unless ghosts or not colliding (a race with AI
   drivers has no traffic); resets; rescued). Ids from `Server::next_player`, car numbers from `CarNumbers`. `--ai-cars`
   (NixOS `aiCars`, default `server::AI_CARS` 24, 0 none) caps those racing at once.
+  Their racing lines are built when the events come on the map (`events::rounds::Lines`,
+  `build_lines` in `ServerPlugin` before `run_rounds`), not at a race's start.
 - **Load** (2026-11-29): `server::Load` logs every 10 s what the steps cost: cars (and
   how many), collisions, the AI drivers' thinking, traffic (`traffic::step` adds its
   time). `a_full_grid_costs` (ignored, `GRID_SECONDS`, 60 by default) races the RING
