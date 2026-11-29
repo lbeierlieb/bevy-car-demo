@@ -82,7 +82,7 @@ road, a route turning back at one (way out against way in, cosine < −0.7 over 
 shorter than 500 m, or without a grid; the line (simplified to 0.3 m, the checkpoints'
 points kept), widths and `marks` (each checkpoint's index in the line) go out with
 `ToClient::Events` (protocol 16). The repo's Baunach routes were removed (2026-11-24;
-"Races Baunach" with them, as a race needs a route): the user makes new ones. The old
+"Races Baunach" with them, as a race needs a route). The user's own are in `assets/events.cfg`: "Races" (−73, 2290) with the sprint "Wasserhäusle Hillclimb" and the loops "Grubenholz-Schleife" and "Geracher Dorfrunde" (2026-11-24). The old
 "Baunacher Ring" points are the `RING` test route in `events/mod.rs`. Agreed with the
 user:
 - On the marker a window asks: time trial (`Action::Trial`, a private round of one,
