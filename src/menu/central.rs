@@ -849,6 +849,10 @@ fn force_feedback(ui: &mut egui::Ui, wheel: &mut Wheel) {
         "How strongly bumps and the driven front wheels' tugs come through, against the \
          steady pull of the tires: 1 is as they make it.",
     );
+    kit::note(
+        ui,
+        "Turn up your base's damper (e.g. NDP on Fanatec) for a calmer wheel.",
+    );
     let side = if ffb.level >= 0.0 { "left" } else { "right" };
     let clipping = if ffb.level.abs() > 0.99 {
         "  clipping: lower the strength"
