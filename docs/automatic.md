@@ -13,7 +13,7 @@ Harlows, and sold as a replacement at car workshops.
 - A trim option for both Harlows (2.3T and 5.0).
 - Car workshops sell it as a replacement.
 
-## Assumptions (to confirm or change)
+## Assumptions (confirmed by the user where marked)
 
 1. **The gearbox**: "10-speed automatic (inline, H/D pattern)"
    (`gearbox.10-speed-automatic-h-d-pattern`). The ratios are the real 10-speed's:
@@ -45,7 +45,7 @@ Harlows, and sold as a replacement at car workshops.
      wear above their torque rating, as today.
 6. **The positions and the controls**:
    - Shift down moves the lever back, P → R → N → D → S; shift up moves it forward,
-     S → D → N → R → P (like pulling a console lever back).
+     S → D → N → R → P (like pulling a console lever back) (user's decision).
    - P and R only go in below `REVERSE_SPEED` (2 m/s), and P locks the output shaft.
      Otherwise the press is refused, like reverse with a manual (the hint system can say
      so).
@@ -53,9 +53,9 @@ Harlows, and sold as a replacement at car workshops.
      wheel's paddles bound to shift up/down, move the lever.
    - The starter only works in P or N (neutral safety switch). The hint says "Put it in
      P or N to start".
-   - The game's teleports (rescue R, a round starting or ending, joining) put an
-     automatic in N with the parking brake on, like a manual today. One shift down then
-     gets D.
+   - An automatic is in N by default (user's decision): a new or bought car, and after
+     the game's teleports (rescue R, a round starting or ending, joining), with the
+     parking brake on, like a manual today. One shift down then gets D.
 7. **Shift logic, D (relaxed)**: shifts up by speed and throttle, early everywhere.
    - About 1500 rpm when cruising and at most about 3500 rpm at full throttle (the V8's
      redline is 7500), so even full throttle on keys feels calm.
@@ -83,8 +83,8 @@ Harlows, and sold as a replacement at car workshops.
     flare when pulling away and on kickdown, which is heard for free. No new sounds.
 13. **Shops**: the car workshops sell the automatic, as they do the six-speed today.
     Fitting it to a manual car just swaps the gearbox; the car then has no use for the
-    clutch pedal. The showroom's trim row lists the automatic trims. Traffic includes
-    some automatic Harlows (half).
+    clutch pedal. The showroom's trim row lists the automatic trims. Half the traffic
+    Harlows are automatics (user's decision).
 
 ## Steps
 
