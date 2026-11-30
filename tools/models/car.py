@@ -7,6 +7,7 @@ Objects named after a body piece are written to the file; others (names starting
 "_", e.g. the preview wheels) only show in renders.
 """
 
+import bisect
 import math
 import os
 import sys
@@ -435,6 +436,85 @@ def decal(mesh, bvh, polygon, origin, u, v, tone, cell=0.06, lift=0.004):
                     points.reverse()
                 if normal(points).length > 1e-10:
                     mesh.face(points, tone)
+
+
+def _cuts(lo, hi, fixed, most):
+    """Cut places from lo to hi: the `fixed` ones between, and more where they're further
+    apart than `most`."""
+    marks = [lo] + [v for v in fixed if lo < v < hi] + [hi]
+    out = []
+    for p, q in zip(marks, marks[1:]):
+        n = max(1, math.ceil((q - p) / most - 1e-9))
+        out += [lerp(p, q, k / n) for k in range(n)]
+    return out + [hi]
+
+
+class Wrap:
+    """Painting straight onto a loft's faces: the rings (building points (x, a, z), the
+    same count each) at stations `xs`, `P` turning a building point into Blender's. Made
+    on first use by `make()` (xs, rings)."""
+
+    def __init__(self, P, make):
+        self.P, self.make = P, make
+        self.xs = self.rings = None
+
+    def surface(self, x, u):
+        """The loft's point at station x and place u along the ring (between ring points
+        floor(u) and the next), in Blender's frame: on its faces, between the stations
+        around x."""
+        if self.xs is None:
+            self.xs, self.rings = self.make()
+        xs, rings = self.xs, self.rings
+        j = max(1, min(bisect.bisect_right(xs, x), len(xs) - 1))
+        s = clamp((x - xs[j - 1]) / (xs[j] - xs[j - 1]))
+        i = max(0, min(int(u), len(rings[0]) - 2))
+        t = u - i
+        corner = lambda r, k: Vector(self.P(*r[k]))  # noqa: E731
+        a = corner(rings[j - 1], i).lerp(corner(rings[j - 1], i + 1), t)
+        b = corner(rings[j], i).lerp(corner(rings[j], i + 1), t)
+        return a.lerp(b, s)
+
+    def paint(self, mesh, polygon, tone, lift=0.005, cell=(0.05, 1.0)):
+        """Paints `polygon`, given as (station, place along the ring) points, straight onto
+        the loft's faces: unlike `decal` it follows the surface round a corner (the nose's,
+        the tail's) without stretching. Cut along the loft's stations and ring points (and
+        `cell` apart at most), lifted `lift` along the surface's normal."""
+        xs, us = [p[0] for p in polygon], [p[1] for p in polygon]
+        memo = {}
+        surface = self.surface
+
+        def lifted(x, u):
+            key = (round(x, 6), round(u, 6))
+            if key not in memo:
+                e = 1e-4
+                du = surface(x, u + e) - surface(x, u - e)
+                dx = surface(x + e, u) - surface(x - e, u)
+                n = du.cross(dx)
+                n = n.normalized() if n.length > 1e-14 else Vector((0, 0, 1))
+                memo[key] = (surface(x, u) + n * lift, n)
+            return memo[key]
+
+        surface(0, 0)
+        xcuts = _cuts(min(xs), max(xs), self.xs, cell[0])
+        ucuts = _cuts(min(us), max(us), range(len(self.rings[0])), cell[1])
+        for x0, x1 in zip(xcuts, xcuts[1:]):
+            for u0, u1 in zip(ucuts, ucuts[1:]):
+                piece = list(polygon)
+                for axis, value, above in [(0, x0, True), (0, x1, False), (1, u0, True), (1, u1, False)]:
+                    piece = _clip(piece, axis, value, above)
+                    if len(piece) < 3:
+                        break
+                if len(piece) < 3:
+                    continue
+                flat = [Vector((p[0], p[1], 0.0)) for p in piece]
+                for tri in geometry.tessellate_polygon([flat]):
+                    points = [lifted(*piece[k]) for k in tri]
+                    corners = [p for p, _ in points]
+                    out = sum((n for _, n in points), Vector((0, 0, 0)))
+                    if normal(corners).dot(out) < 0:
+                        corners.reverse()
+                    if normal(corners).length > 1e-10:
+                        mesh.face(corners, tone)
 
 
 def export(path):

@@ -15,7 +15,6 @@ Coordinates while building: x from the nose (station), a across to the right, z 
 `P` turns them into Blender's.
 """
 
-import bisect
 import math
 import os
 import sys
@@ -302,78 +301,8 @@ def glass_top(s):
 SIDE, FRONT, REAR, TOP = car.SIDE, car.FRONT, car.REAR, car.TOP
 
 
-_RINGS = {}
-
-
-def surface(x, u):
-    """The loft's point at station x and place u along the ring (between ring points
-    floor(u) and the next), in Blender's frame: on its faces, between the stations
-    around x."""
-    if not _RINGS:
-        _RINGS["xs"] = stations()
-        _RINGS["rings"] = [ring(s) for s in _RINGS["xs"]]
-    xs, rings = _RINGS["xs"], _RINGS["rings"]
-    j = max(1, min(bisect.bisect_right(xs, x), len(xs) - 1))
-    s = clamp((x - xs[j - 1]) / (xs[j] - xs[j - 1]))
-    i = max(0, min(int(u), len(rings[0]) - 2))
-    t = u - i
-    corner = lambda r, k: car.Vector(P(*r[k]))  # noqa: E731
-    a = corner(rings[j - 1], i).lerp(corner(rings[j - 1], i + 1), t)
-    b = corner(rings[j], i).lerp(corner(rings[j], i + 1), t)
-    return a.lerp(b, s)
-
-
-def _cuts(lo, hi, fixed, most):
-    """Cut places from lo to hi: the `fixed` ones between, and more where they're further
-    apart than `most`."""
-    marks = [lo] + [v for v in fixed if lo < v < hi] + [hi]
-    out = []
-    for p, q in zip(marks, marks[1:]):
-        n = max(1, math.ceil((q - p) / most - 1e-9))
-        out += [lerp(p, q, k / n) for k in range(n)]
-    return out + [hi]
-
-
-def on_body(mesh, polygon, tone, lift=0.005, cell=(0.05, 1.0)):
-    """Paints `polygon`, given as (station, place along the ring) points, straight onto the
-    loft's faces: unlike `car.decal` it follows the surface round a corner (the nose's,
-    the tail's) without stretching. Cut along the loft's stations and ring points (and
-    `cell` apart at most), lifted `lift` along the surface's normal."""
-    xs, us = [p[0] for p in polygon], [p[1] for p in polygon]
-    memo = {}
-
-    def lifted(x, u):
-        key = (round(x, 6), round(u, 6))
-        if key not in memo:
-            e = 1e-4
-            du = surface(x, u + e) - surface(x, u - e)
-            dx = surface(x + e, u) - surface(x - e, u)
-            n = du.cross(dx)
-            n = n.normalized() if n.length > 1e-14 else car.Vector((0, 0, 1))
-            memo[key] = (surface(x, u) + n * lift, n)
-        return memo[key]
-
-    surface(0, 0)
-    xcuts = _cuts(min(xs), max(xs), _RINGS["xs"], cell[0])
-    ucuts = _cuts(min(us), max(us), range(len(_RINGS["rings"][0])), cell[1])
-    for x0, x1 in zip(xcuts, xcuts[1:]):
-        for u0, u1 in zip(ucuts, ucuts[1:]):
-            piece = list(polygon)
-            for axis, value, above in [(0, x0, True), (0, x1, False), (1, u0, True), (1, u1, False)]:
-                piece = car._clip(piece, axis, value, above)
-                if len(piece) < 3:
-                    break
-            if len(piece) < 3:
-                continue
-            flat = [car.Vector((p[0], p[1], 0.0)) for p in piece]
-            for tri in car.geometry.tessellate_polygon([flat]):
-                points = [lifted(*piece[k]) for k in tri]
-                corners = [p for p, _ in points]
-                out = sum((n for _, n in points), car.Vector((0, 0, 0)))
-                if car.normal(corners).dot(out) < 0:
-                    corners.reverse()
-                if car.normal(corners).length > 1e-10:
-                    mesh.face(corners, tone)
+WRAP = car.Wrap(P, lambda: (stations(), [ring(s) for s in stations()]))
+surface, on_body = WRAP.surface, WRAP.paint
 
 
 def decals(pieces):
