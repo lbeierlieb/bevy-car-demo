@@ -3,7 +3,8 @@
 # Builds the app with the `shot` feature (the hook, `src/shot.rs`) and renders headless
 # with Xvfb and Mesa's software Vulkan (lavapipe), both from the nixpkgs pinned in
 # flake.lock (fetched on first use).
-cd /repo
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$REPO" || exit 1
 REV=$(grep -A6 '"nixpkgs": {' flake.lock | grep '"rev"' | head -1 | cut -d'"' -f4)
 pkg() { nix build --no-link --print-out-paths "github:NixOS/nixpkgs/$REV#$1"; }
 MESA=$(pkg mesa)
@@ -11,4 +12,4 @@ XVFB=$(pkg xvfb-run)
 # Playing alone keeps the car in the data folder: a fresh one each shot (or DATA=dir).
 DATA="${DATA:-$(mktemp -d)}"
 export VK_ICD_FILENAMES=$(ls $MESA/share/vulkan/icd.d/lvp_icd*.json | head -1)
-XDG_DATA_HOME="$DATA" CAR_SIM_TRUST_PLACEMENTS=1 SHOT="$1" FRAMES="${2:-120}" KEYS="$3" nix develop -c $XVFB/bin/xvfb-run -a -s "-screen 0 1280x720x24" env CARGO_TARGET_DIR=/repo/target/sandbox cargo run --features shot --bin "${BIN:-car-sim}" -- $ARGS 2>&1 | grep -vE "^\s*$" | grep -iE "error|panic|warn|^WHEEL" | grep -v "Git tree"
+XDG_DATA_HOME="$DATA" CAR_SIM_TRUST_PLACEMENTS=1 SHOT="$1" FRAMES="${2:-120}" KEYS="$3" nix develop -c $XVFB/bin/xvfb-run -a -s "-screen 0 1280x720x24" env CARGO_TARGET_DIR="$REPO/target/sandbox" cargo run --features shot --bin "${BIN:-car-sim}" -- $ARGS 2>&1 | grep -vE "^\s*$" | grep -iE "error|panic|warn|^WHEEL" | grep -v "Git tree"

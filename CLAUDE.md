@@ -149,6 +149,8 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   target dir in use (the shared `target/` broke; never build into plain `target/`).
   `check.sh` does so, enters the dev shell once and touches `src/main.rs` so clippy
   actually re-checks.
+  In a git worktree, `check.sh`, `notes-lint.sh` and `shot.sh` work on that worktree and
+  build into its own `target/sandbox` (a full first build).
 - Tests run with `--profile release-dev` (no LTO, incremental; the physics tests need
   the optimisation); one test: `nix develop -c bash -c
   'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev <name>'`. All tests are in the library: the apps have `test = false` and the

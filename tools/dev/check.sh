@@ -18,7 +18,8 @@ full | quick | fix) ;;
     ;;
 esac
 
-REPO=/repo
+# The checkout this script is in (a git worktree checks itself, not the main one).
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$REPO" || exit 1
 
 if [ -z "${CAR_SIM_CHECK_SHELL:-}" ]; then
