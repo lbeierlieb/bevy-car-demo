@@ -143,6 +143,7 @@ drive, limited slip (in its factory rear subframe), two seats (no "Rear bench" s
 the reference.
 - An open car's first opening is its cockpit (`Body::cockpit`): deck open there, sills
   round it, a bulkhead behind the seats; `Body::bulges` (bonnet ridges) and `side_pipes`.
+  Its model (see "Car models") has its bonnet's bulge in the deck (no `bulges`).
   Mechanicals: a longitudinal V, gearbox case, prop shaft, differential and half shafts.
 - Handling: power slides are caught **with traction control**; without, the test bot
   spins it (`a_power_slide_can_be_caught`; see "Handling").

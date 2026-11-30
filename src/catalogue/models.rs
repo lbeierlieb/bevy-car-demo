@@ -8,6 +8,7 @@ use crate::body::model;
 const MODELS: &[(&str, &str)] = &[
     ("vireo", include_str!("models/vireo.model")),
     ("tessel", include_str!("models/tessel.model")),
+    ("merrow", include_str!("models/merrow.model")),
 ];
 
 /// The fingerprint of the model called `name` (for `Body::model`).

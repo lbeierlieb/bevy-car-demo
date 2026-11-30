@@ -1433,9 +1433,9 @@ mod tests {
 
     #[test]
     fn models_follow_their_outlines() {
-        // A model's bonnet and roof are where the outlines say (the engine's room under
-        // the bonnet, the eyes under the roof and the collision box go by those), and
-        // its sides as wide.
+        // A model's bonnet and roof (an open car's rear deck) are where the outlines say
+        // (the engine's room under the bonnet, the eyes under the roof and the collision
+        // box go by those), and its sides as wide.
         for chassis in &crate::catalogue::builtin().chassis {
             let (body, wheels) = (&chassis.body, chassis.wheels());
             if body.model == 0 {
@@ -1443,15 +1443,28 @@ mod tests {
             }
             let p = positions(&body.mesh_stock(&wheels, Color::WHITE));
             let name = &chassis.name;
-            let (start, end) = body.greenhouse().expect("a model with a roof");
-            for k in 1..10 {
-                let x = body.bumpers[0] + (start - body.bumpers[0]) * k as f32 / 10.0;
+            let (start, end) = body.cockpit().expect("a model with a roof or a cockpit");
+            let deck_at = |x: f32, what: &str| {
                 let top = highest(&p, 0.0, body.z(x, &wheels));
                 let deck = body.deck_height(x);
                 assert!(
                     (top - deck).abs() < 0.04,
-                    "{name}: bonnet {top} at {x}, not {deck}"
+                    "{name}: {what} {top} at {x}, not {deck}"
                 );
+            };
+            for k in 1..10 {
+                deck_at(
+                    body.bumpers[0] + (start - body.bumpers[0]) * k as f32 / 10.0,
+                    "bonnet",
+                );
+                if body.greenhouse().is_none() {
+                    // Not right behind the cockpit, where a hoop may stand over the deck.
+                    let tail = body.length - body.bumpers[1];
+                    if k > 1 {
+                        deck_at(end + (tail - end) * k as f32 / 10.0, "rear deck");
+                    }
+                    continue;
+                }
                 let roof_x = start + (end - start) * k as f32 / 10.0;
                 let roof = height(&body.cabin, roof_x);
                 let top = highest(&p, 0.0, body.z(roof_x, &wheels));

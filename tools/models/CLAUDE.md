@@ -31,8 +31,8 @@ finds its lamps (`Model::lamps`).
 - `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]` runs Blender
   (5.2, nixpkgs, headless; first run fetches it) and writes
   `src/catalogue/models/<car>.model` (text, millimetres; the Vireo and the Tessel
-  ~220 KiB, ~70 KiB packed), committed with the script. A new model needs a line in
-  `catalogue/models.rs`'s `MODELS` and `models::fingerprint("<car>")` as the chassis'
+  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB), committed with the script. A
+  new model needs a line in `catalogue/models.rs`'s `MODELS` and `models::fingerprint("<car>")` as the chassis'
   `Body::model` (`catalogue/chassis.rs`). A rebuilt model is a new fingerprint, so
   players fetch it again by themselves. The build is deterministic.
 - Renders: Cycles on the CPU only (Workbench and EEVEE need OpenGL, which the sandbox
@@ -48,14 +48,16 @@ finds its lamps (`Model::lamps`).
   SendUserFile for review.
 - In the game (`screenshots` skill): play alone, not `OFFLINE` (no server, so no model:
   lofted), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car is the Vireo; `CAR=2` the
-  Tessel), 150 frames, with a fresh `XDG_CACHE_HOME`; the driver's view: keys `c`.
+  Tessel, `CAR=1` the Merrow: `TRIM` only works `OFFLINE`), 150 frames (170 with `CAR`),
+  with a fresh `XDG_CACHE_HOME`; the driver's view: keys `c`.
   `UNFIT` only works `OFFLINE`, but an `OFFLINE` shot finds the model in a cache a played shot filled (same
   `XDG_CACHE_HOME`), so the bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
-  CARCAM="-0.9,1.9,1.5,1.5"` after a played shot (`TRIM="2,0"` the Tessel).
+  CARCAM="-0.9,1.9,1.5,1.5"` after a played shot (`TRIM="2,0"` the Tessel, `"1,0"` the
+  Merrow).
 
 ## How a model is built (the Vireo's way)
 
-- **One loft** (`vireo.py`; `tessel.py` the same way): rings (the right half's
+- **One loft** (`vireo.py`; `tessel.py` and `merrow.py` the same way): rings (the right half's
   cross-section, the same points in each) at stations from the nose's tip to the tail's. Each ring point has its own rule:
   heights from smooth side-view profiles (`car.Curve`, a monotone cubic that never
   overshoots; a kink is two close points), across from the plan (`half_width` as
@@ -87,6 +89,24 @@ finds its lamps (`Model::lamps`).
   `mass_at`, moved by -Δeye × 50 / `mass`.
 - `models_follow_their_outlines` cuts the triangles at each station, so the model's
   stations don't matter; the outlines are best sampled from the script's curves.
+- **An open car** (`merrow.py`): through the cockpit (`TUB`) the rings' top points run
+  over the door's top, round its rim, down its inner wall to the tub's floor and over the
+  tunnel (`tub_points`, `Trim` and `Carpet` facing in) instead of across the deck; a ring
+  `STEP` outside each end makes the tub's front wall (its back the bay's `Inside`) and
+  rear wall. Over the rear wheels the inner wall's foot comes in round the well. The
+  windscreen (single-sided glass on the cowl), its frame and the sports bar are faces and
+  `tube`s of the `Shell` (a `tube`'s ring order is `Mesh.solid`'s; reversed, it renders
+  inside out). Outlines: `cabin` only the windscreen's foot and top (two points: no
+  greenhouse, no roof lining), the deck through the cockpit the doors' tops, the first
+  opening the tub; `models_follow_their_outlines` checks an open car's bonnet and rear
+  deck (not its first tenth, where the bar stands). The game's dashes are 1.63 m wide and
+  end inside the doors: keep the doors' tops above the eye's height − 0.17 m and the
+  tub's front wall no more than a few cm behind the eye − 0.78 m.
+- **Side pipes** are `mechanicals.rs`' (they follow the silencer part), outside the sill
+  ahead of the rear wheel; the model has only a dark recess and a metal heat shield on
+  the sill behind them, and its side skirt runs under them.
+- A bonnet bulge is part of the model's deck (the Merrow's `bulges` is empty), as the
+  test checks the middle's height against the deck.
 
 ## Rules a model must keep
 
@@ -94,8 +114,9 @@ finds its lamps (`Model::lamps`).
   between the axles. The writer turns it into the game's design frame (x right, y up,
   forward -z).
 - **Pieces** are objects named as in `car.PIECES`: `Shell`, the `Panel`s, paired ones
-  `.L`/`.R` (left is -X), `RearSpoiler` (the lip on the roof's edge) and `RearWing` (the
-  wing on stands, `Dress::wing`). Other objects must start with `_` (not written).
+  `.L`/`.R` (left is -X), `RearSpoiler` (the lip on the roof's edge; an open car's on
+  the boot lid's) and `RearWing` (the wing on stands, `Dress::wing`). Other objects
+  must start with `_` (not written).
   Every piece a stock car has plus the add-ons (`FrontLip`, `SideSkirt`, both spoilers,
   `Diffuser`) must be there; `RearDoor` only on a four-door. Mounted parts disappear with
   what they're on (mirror with its door, lip with the front bumper, spoiler with the
@@ -127,7 +148,9 @@ finds its lamps (`Model::lamps`).
   for taller lamps. Decals near a rounded corner where the side turns away get
   stretched far back or torn: keep front and rear decals a few cm inside the corner's
   outline (the Tessel's lamps end at 0.675 m across). Below the bumper's tip the surface
-  faces down: keep intakes above it.
+  faces down: keep intakes above it. Lamps on a sloping nose take a tilted view
+  (`merrow.py`'s `NOSE_VIEW`, points given across and by station) so they aren't
+  stretched along the slope.
 - **The window's foot on a quarter window** (the Tessel's kick-up): paint over the
   side glass band under a curve rising from the belt, glass over the pillar's paint
   below the rake, the frame's lower rim following the same curve; the band and the
