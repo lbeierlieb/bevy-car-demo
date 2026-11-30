@@ -22,10 +22,13 @@ use crate::sim::steering;
 
 /// Where hid-fanatecff lists its devices; each has a `range` file in degrees.
 const DRIVER_DIR: &str = "/sys/module/hid_fanatec/drivers/hid:fanatec";
-/// Time constant (s) of the steering's steady pull: what changes faster than that is the
-/// road's detail, scaled by the road feel. Faster than a driver turns the wheel, so turning
-/// in doesn't feel heavier for it.
-const DETAIL: f32 = 0.03;
+/// Time constant (s) of the steering's steady pull: what changes faster than that (about
+/// 2 Hz up) is the road's detail, scaled by the road feel. With the road feel above 1 that
+/// is a lead on the tires' torque, which keeps the wheel let go from swinging on with the
+/// car (about 1.5 Hz at 100 km/h); a shorter one (the split up at 5–8 Hz) leaves it swinging
+/// even with the base's damper at its most, a longer one makes holding a drift knock
+/// (`sim::wheel_loop`).
+const DETAIL: f32 = 0.08;
 /// Seconds for the force to ramp up after the wheel connects, the window gets focus or
 /// the car changes, so the wheel never jerks.
 const FADE_IN: f32 = 1.0;

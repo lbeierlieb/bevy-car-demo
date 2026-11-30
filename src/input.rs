@@ -358,7 +358,7 @@ impl Default for WheelConfig {
             base_range: None,
             deadzone: 0.02,
             ffb_gain: 0.5,
-            ffb_road: 2.5,
+            ffb_road: 1.5,
             ffb_enabled: true,
             ffb_invert: false,
         }

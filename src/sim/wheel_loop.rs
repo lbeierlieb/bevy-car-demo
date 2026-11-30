@@ -89,6 +89,16 @@ struct Base {
     steps_per_frame: usize,
 }
 
+impl Base {
+    /// At 120 frames a second or more.
+    fn new(damper: Damper) -> Self {
+        Self {
+            damper,
+            steps_per_frame: 1,
+        }
+    }
+}
+
 /// The car driven by `driver` (setting the pedals; giving the rim angle it wants, in
 /// radians, or none with its hands off) with the wheel in the loop for `seconds`.
 fn run(
@@ -446,4 +456,34 @@ fn wheel_in_the_loop() {
             );
         }
     }
+}
+
+/// Let go at 100 km/h at the default strength and road feel, the wheel settles with the base's
+/// damper set (the Vireo swings on without it), and the Harlow's settles even without.
+#[test]
+fn the_wheel_settles_hands_off_with_the_bases_damper() {
+    let config = WheelConfig::default();
+    let vireo = || with_knuckles("vireo.1-6", "knuckle.standard");
+    let harlow = with_knuckles("harlow.5-0", "knuckle.standard");
+    let max = hands_off(vireo(), 100.0, &config, Base::new(Damper::Max));
+    assert!(max.decay < 0.8 && max.settle < 6.0, "{max:?}");
+    let middle = hands_off(vireo(), 100.0, &config, Base::new(Damper::Middle));
+    assert!(middle.decay < 1.05 && middle.end < 5.0, "{middle:?}");
+    let off = hands_off(harlow, 100.0, &config, Base::new(Damper::Off));
+    assert!(off.decay < 0.9 && off.end < 2.0, "{off:?}");
+}
+
+/// Holding a 30° drift in the Harlow with modified knuckles, correcting back and forth, at
+/// the default force feedback with the base's damper at its most: the drift holds and the
+/// force doesn't knock (nowhere near the rate limit).
+#[test]
+fn a_drift_with_modified_knuckles_doesnt_knock() {
+    let config = WheelConfig::default();
+    let setup = with_knuckles("harlow.5-0", "knuckle.modified");
+    let drift = wheel_drift(setup, &config, Base::new(Damper::Max));
+    assert!(
+        !drift.spun && (drift.slip - 30.0).abs() < 2.0 && drift.spread < 2.0,
+        "{drift:?}"
+    );
+    assert!(drift.knocks.knock < 6.0, "{drift:?}");
 }
