@@ -539,10 +539,14 @@ cargo build --release
 The map was imported with `import 50.0118569 10.8455963 9600x8448 ../../map/gerach.osm`
 and is baked with `../../map/gerach.osm 50.0118569 10.8455963 9600x8448
 ../../assets/gerach.terrain` (about 20 seconds; the map editor runs the same with F5).
+Dresden was imported with `import 51.0493 13.742 5760x4512 ../../map/dresden.osm` and is
+baked with `../../map/dresden.osm 51.0493 13.742 5760x4512 ../../assets/dresden.terrain`
+(about 2.5 minutes). The editors read what to bake a map with from its baked file (which
+says its centre, zone and size), so a new map is baked by hand once, as above.
 Where the cars start isn't part of the map: the server says it (`--spawn`), and the game's
-own server (playing alone) starts in Gerach (`Spawn::DEFAULT` in `src/terrain.rs`). To use a different file,
-change `BAKED` and `TERRAIN_FILE` in `src/terrain.rs` (and the map file and bake
-arguments at the top of `src/editor/mod.rs`). To make the map bigger, import the bigger
+own server (playing alone) starts in Gerach (`Spawn::DEFAULT` in `src/terrain.rs`). The
+game itself has Gerach built in (`BAKED` and `TERRAIN_FILE` in `src/terrain.rs`); a
+server can run another map (`--map`, see "Multiplayer"). To make the map bigger, import the bigger
 rectangle into the same file and bake with the new size. The public Overpass server sometimes answers
 that it's busy; the tool then retries every minute, up to five times. Only chunks near the camera are on the GPU, so map size is limited by
 the size of the baked file, which is embedded in the program (zlib-compressed, with heights and road points as small differences: about 0.19 MB per km²
@@ -552,8 +556,10 @@ with the current mix of resolutions).
 
 `cargo run --bin editor` (in `nix develop`, from the repo) flies over the baked map
 with the map file drawn on top, coloured by kind: roads yellow, waterways blue,
-buildings red, barriers purple, land use green, terrain areas orange. It edits
-`map/gerach.osm` directly, written the way JOSM writes it (new elements with negative
+buildings red, barriers purple, land use green, terrain areas orange. It opens Gerach;
+`cargo run --bin editor -- dresden` opens another map by its name (or give its map file,
+`map/dresden.osm`, or its baked file, `assets/dresden.terrain`: the two are paired by
+name). It edits the map file (`map/gerach.osm`) directly, written the way JOSM writes it (new elements with negative
 ids, changed ones marked `action='modify'`, deleted ones kept as `action='delete'`),
 so JOSM and `bake import` still work with the file.
 
@@ -577,15 +583,17 @@ so JOSM and `bake import` still work with the file.
 - **Heights**: Page Up/Down raise and lower the selected node's height pin by 10 cm
   (Shift: 1 m); it starts at the ground there. The pin shows as a cyan post to its
   height.
-- **Conflicts**: the bake's list (`map/gerach.conflicts.gpx`) is shown as red posts with
+- **Conflicts**: the bake's list (`map/gerach.conflicts.gpx`, or the open map's) is shown as red posts with
   labels; Previous/Next fly to them, and buttons select the way and building one names.
 - **File**: Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S saves. F5 (or "Save and bake")
-  saves, builds and runs the bake (about 20 s, progress in the panel) into
-  `assets/gerach.terrain` and reloads the map in place.
+  saves, builds and runs the bake (about 20 s for Gerach, progress in the panel) into
+  `assets/gerach.terrain` (the open map's baked file), with the centre and size that file
+  says, and reloads the map in place.
 
 ## The race editor
 
-`cargo run --bin races [FILE]` (native only) flies over the map like the map editor
+`cargo run --bin races -- [MAP] [FILE]` (native only; MAP as for the map editor,
+`dresden` or `assets/dresden.terrain`, Gerach by default) flies over the map like the map editor
 (right mouse button held to look, WASD, Q/E, Shift, the wheel for the speed, M for the
 map) and makes one race route: its grid and its checkpoints.
 

@@ -132,9 +132,11 @@ don't have it.
    and couple from road to road only at shared nodes, so the block sweeps crawl (~1 mm a
    sweep at the end). Over-relaxation 1.5–1.93 and conjugate gradients with the sweeps as
    preconditioner didn't settle either; left as it is, in the backlog.
-4. **Maps as files.** The editor and race editor take an OSM file (Gerach by default),
-   and read centre, size and zone from it or from the baked file. This replaces
-   `CENTER`/`SIZE`/`MAP_FILE` in `src/editor/mod.rs`. F5 bakes the open map.
+4. **Maps as files.** Done: `editor [MAP]`, `races [MAP] [ROUTE]` (Gerach by default; a
+   name, `map/<name>.osm` or `assets/<name>.terrain`, paired by name: `MapFiles` in
+   `src/editor/mod.rs`). Centre, size and zone come from the baked file (it has the frame
+   and the size), so a new map is baked by hand once. F5 bakes the open map into its
+   baked file; the conflicts file follows the map file's name.
 5. **The server's map.** `--map assets/dresden.terrain` (default: the built-in Gerach),
    with `--shops`, `--events` and `--spawn` as today (these are already files and
    arguments). Add the NixOS module option `map`. Also check `Spawn::DEFAULT`: without

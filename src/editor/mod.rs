@@ -1,6 +1,6 @@
 //! The map editor (`bin/editor.rs`, native only): fly over the baked map and edit the map
-//! file (`map/gerach.osm`) it was baked from, then re-bake and see the result in place.
-//! No cars. Agreed design in CLAUDE.md ("Map editor").
+//! file (`map/gerach.osm`, or another map's: `MapFiles`) it was baked from, then re-bake
+//! and see the result in place. No cars. Agreed design in CLAUDE.md ("Map editor").
 //!
 //! - `doc`: the map file with undo/redo.
 //! - `camera`: the fly camera, and teleporting from the map (M).
@@ -9,7 +9,7 @@
 //! - `tools`: selecting, moving, drawing, placing, deleting, heights.
 //! - `panel`: the side panel (inspector, tags, tools, file, conflicts).
 //! - `bake`: saving, running the bake, and reloading the map.
-//! - `conflicts`: the bake's list of problems (`map/gerach.conflicts.gpx`) in 3D.
+//! - `conflicts`: the bake's list of problems (`map/<name>.conflicts.gpx`) in 3D.
 
 pub mod bake;
 pub mod camera;
@@ -27,14 +27,84 @@ use bevy_egui::EguiPlugin;
 
 use crate::osm::Frame;
 
-/// The map file, from the repo's root.
-pub const MAP_FILE: &str = "map/gerach.osm";
-/// The bake's problem list it writes next to the map file.
-pub const CONFLICTS_FILE: &str = "map/gerach.conflicts.gpx";
-/// The map rectangle: its centre (latitude, longitude) and size in metres, as the bake
-/// takes them (README, "The map and baking it").
-pub const CENTER: (f64, f64) = (50.0118569, 10.8455963);
-pub const SIZE: &str = "9600x8448";
+use crate::terrain::{Spawn, Terrain};
+
+/// The map an editor works on, by name: its map file `map/<name>.osm`, the baked map
+/// `assets/<name>.terrain` and the bake's problem list `map/<name>.conflicts.gpx`
+/// (written next to the map file). What to bake it with (centre, size, zone) is read
+/// from the baked map, which says its frame and size, so a new map is baked by hand
+/// once (README, "The map and baking it").
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct MapFiles {
+    pub name: String,
+    pub osm: PathBuf,
+    pub terrain: PathBuf,
+    pub conflicts: PathBuf,
+}
+
+impl MapFiles {
+    /// Gerach, the built-in map.
+    pub fn gerach() -> Self {
+        Self::named("gerach")
+    }
+
+    /// The map called `name`, in the repo.
+    pub fn named(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            osm: repo_file(&format!("map/{name}.osm")),
+            terrain: repo_file(&format!("assets/{name}.terrain")),
+            conflicts: repo_file(&format!("map/{name}.conflicts.gpx")),
+        }
+    }
+
+    /// A map as given on the command line: a name (`dresden`), a map file
+    /// (`map/dresden.osm`, paired by name with `assets/dresden.terrain`) or a baked map
+    /// (`assets/dresden.terrain`, paired with `map/dresden.osm`).
+    pub fn from_arg(arg: &str) -> Self {
+        let path = Path::new(arg);
+        let stem = path
+            .file_stem()
+            .map_or(arg.to_string(), |s| s.to_string_lossy().into_owned());
+        let mut files = Self::named(&stem);
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("osm") => {
+                files.osm = path.to_path_buf();
+                files.conflicts = path.with_extension("conflicts.gpx");
+            }
+            Some("terrain") => files.terrain = path.to_path_buf(),
+            _ => {}
+        }
+        files
+    }
+
+    /// Whether a command-line argument names a map rather than something else (a file
+    /// ending in `.osm` or `.terrain`, or a name whose baked map is in `assets/`).
+    pub fn is_map(arg: &str) -> bool {
+        arg.ends_with(".osm")
+            || arg.ends_with(".terrain")
+            || (!arg.contains(['.', '/']) && Self::named(arg).terrain.is_file())
+    }
+
+    /// Reads the baked map, and puts it, the files and where the camera starts into the
+    /// app (before the editor's plugins). Gerach is read as the driving apps read it (the
+    /// file in `assets/`, else the built-in copy).
+    pub fn load_into(self, app: &mut App) -> Result<(), String> {
+        let terrain = if self == Self::gerach() {
+            Terrain::load()
+        } else {
+            Terrain::read(&self.terrain)?
+        };
+        if terrain.frame.is_none() {
+            return Err(format!("{}: no frame", self.terrain.display()));
+        }
+        info!("Map {}: {}", self.name, self.terrain.display());
+        app.insert_resource(Spawn::for_map(&terrain))
+            .insert_resource(terrain)
+            .insert_resource(self);
+        Ok(())
+    }
+}
 
 /// A file of the repo: from the working directory if it's there (`cargo run` from the
 /// repo), else in the source tree the editor was built from.
@@ -47,15 +117,22 @@ pub fn repo_file(path: &str) -> PathBuf {
     }
 }
 
-/// The map frame the bake uses.
-pub fn frame() -> Frame {
-    Frame::around(CENTER.0, CENTER.1)
+/// The map's frame, as baked.
+pub fn frame(terrain: &Terrain) -> Frame {
+    terrain.frame.expect("a baked map has its frame")
 }
 
 pub struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
+        // Gerach unless the app put another map in (`bin/editor.rs` does, from its
+        // command line).
+        if !app.world().contains_resource::<MapFiles>()
+            && let Err(e) = MapFiles::gerach().load_into(app)
+        {
+            panic!("Couldn't read the map: {e}");
+        }
         app.insert_resource(GlobalAmbientLight {
             brightness: 250.0,
             ..default()
@@ -83,10 +160,15 @@ impl Plugin for EditorPlugin {
 }
 
 /// Reads the map file; without it there's nothing to edit.
-fn load(mut commands: Commands, mut map: ResMut<crate::map::MapView>) {
-    let path = repo_file(MAP_FILE);
+fn load(
+    mut commands: Commands,
+    mut map: ResMut<crate::map::MapView>,
+    files: Res<MapFiles>,
+    terrain: Res<Terrain>,
+) {
+    let path = files.osm.clone();
     let started = std::time::Instant::now();
-    match doc::Doc::load(path.clone(), frame()) {
+    match doc::Doc::load(path.clone(), frame(&terrain)) {
         Ok(doc) => {
             info!(
                 "Read {} in {:.1} s: {} nodes, {} ways",
@@ -107,4 +189,26 @@ fn setup(mut commands: Commands) {
     // egui's pointer input isn't held back (that would drop a node being dragged as soon
     // as the pointer crosses the panel): the systems ask `EguiWantsInput` themselves.
     crate::spawn_sun(&mut commands);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_are_named_on_the_command_line() {
+        let dresden = MapFiles::from_arg("dresden");
+        assert!(dresden.osm.ends_with("map/dresden.osm"));
+        assert!(dresden.terrain.ends_with("assets/dresden.terrain"));
+        assert!(dresden.conflicts.ends_with("map/dresden.conflicts.gpx"));
+        let file = MapFiles::from_arg("elsewhere/dresden.osm");
+        assert_eq!(file.osm, PathBuf::from("elsewhere/dresden.osm"));
+        assert_eq!(
+            file.conflicts,
+            PathBuf::from("elsewhere/dresden.conflicts.gpx")
+        );
+        assert_eq!(file.terrain, dresden.terrain);
+        assert!(MapFiles::is_map("dresden") && MapFiles::is_map("x/y.terrain"));
+        assert!(!MapFiles::is_map("route.txt") && !MapFiles::is_map("nowhere"));
+    }
 }

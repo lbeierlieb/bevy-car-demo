@@ -1,9 +1,9 @@
 //! Re-baking from the editor (F5 or the panel's button): saves the map file, runs the
 //! bake (`cargo run --release` in `tools/bake`, so it's built first if needed; the built
-//! binary if there's no cargo) into `assets/gerach.terrain`, and reloads the map in place.
+//! binary if there's no cargo) into the open map's `assets/<name>.terrain`, with the centre
+//! and size the baked map says, and reloads the map in place.
 
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -13,10 +13,10 @@ use bevy::prelude::*;
 use super::conflicts::Conflicts;
 use super::doc::Doc;
 use super::tools::Tools;
-use super::{CENTER, MAP_FILE, SIZE, repo_file};
+use super::{MapFiles, repo_file};
 use crate::map::MapView;
 use crate::scenery::Reload;
-use crate::terrain::{TERRAIN_FILE, Terrain};
+use crate::terrain::Terrain;
 
 /// About how long a bake takes (s), for the progress bar.
 const TYPICAL: f32 = 25.0;
@@ -60,14 +60,16 @@ impl Bake {
     }
 }
 
-/// The bake's arguments: map file, centre, size, output.
-fn arguments(out: &Path) -> Vec<String> {
+/// The bake's arguments: map file, centre, size, output. The centre and size are the
+/// baked map's (the zone follows from the centre: the bake picks the region).
+fn arguments(files: &MapFiles, terrain: &Terrain) -> Vec<String> {
+    let center = super::frame(terrain).center;
     vec![
-        repo_file(MAP_FILE).display().to_string(),
-        CENTER.0.to_string(),
-        CENTER.1.to_string(),
-        SIZE.to_string(),
-        out.display().to_string(),
+        files.osm.display().to_string(),
+        center.0.to_string(),
+        center.1.to_string(),
+        terrain.bake_size(),
+        files.terrain.display().to_string(),
     ]
 }
 
@@ -76,6 +78,8 @@ fn start(
     mut bake: ResMut<Bake>,
     mut doc: ResMut<Doc>,
     mut tools: ResMut<Tools>,
+    files: Res<MapFiles>,
+    terrain: Res<Terrain>,
 ) {
     if keys.just_pressed(KeyCode::F5) {
         bake.requested = true;
@@ -89,7 +93,7 @@ fn start(
         tools.status = format!("Couldn't save: {e}");
         return;
     }
-    let out = Terrain::file().unwrap_or_else(|| repo_file(TERRAIN_FILE));
+    let arguments = arguments(&files, &terrain);
     // Built first if cargo is there (`cargo build`: the dev shell's `cargo run` adds a
     // profile of its own), where `tools/bake` builds it by itself, whatever this app was
     // built with; then run.
@@ -102,10 +106,10 @@ fn start(
         .arg(BUILD_AND_RUN)
         .arg(&binary)
         .arg(&manifest)
-        .args(arguments(&out));
+        .args(&arguments);
     let spawned = spawn(script).or_else(|_| {
         let mut built = Command::new(&binary);
-        built.args(arguments(&out));
+        built.args(&arguments);
         spawn(built)
     });
     match spawned {
@@ -170,6 +174,7 @@ fn poll(
     mut conflicts: ResMut<Conflicts>,
     mut reload: MessageWriter<Reload>,
     doc: Res<Doc>,
+    files: Res<MapFiles>,
 ) {
     let Some(job) = &mut bake.job else {
         return;
@@ -192,16 +197,12 @@ fn poll(
         tools.status = "The bake failed".into();
         return;
     }
-    let path = Terrain::file().unwrap_or_else(|| repo_file(TERRAIN_FILE));
-    match std::fs::read(&path)
-        .map_err(|e| e.to_string())
-        .and_then(|bytes| Terrain::parse(&bytes))
-    {
+    match Terrain::read(&files.terrain) {
         Ok(terrain) => {
             commands.insert_resource(terrain);
             reload.write(Reload);
             map.rebuild();
-            conflicts.reload(doc.frame);
+            conflicts.reload(&files.conflicts, doc.frame);
             let summary = lines
                 .iter()
                 .rev()
@@ -214,5 +215,20 @@ fn poll(
         Err(e) => {
             bake.last = Some((false, format!("Couldn't load the new map: {e}")));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// F5 bakes Gerach with what the README says it's baked with.
+    #[test]
+    fn gerach_is_baked_with_its_own_centre_and_size() {
+        let files = MapFiles::gerach();
+        let arguments = arguments(&files, &Terrain::baked());
+        assert_eq!(arguments[1..4], ["50.0118569", "10.8455963", "9600x8448"]);
+        assert!(arguments[0].ends_with("map/gerach.osm"));
+        assert!(arguments[4].ends_with("assets/gerach.terrain"));
     }
 }

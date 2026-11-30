@@ -22,7 +22,7 @@ paved, so driving tests that would leave a road use it (`flat_road` has one road
 0.5–20 m), features from `traffic_calming=bump|hump|table` and `hazard=pothole` nodes.
 
 **Roads off buildings**: bake `clearance.rs` moves roads sideways (≤ 2 m, tapered,
-shared points pinned) and writes what's left to `map/gerach.conflicts.gpx`
+shared points pinned) and writes what's left to `map/<name>.conflicts.gpx`
 (gitignored), for JOSM and the editor's conflict markers. Many remaining overlaps are
 between houses narrower than the road (want a `width` tag).
 
@@ -79,8 +79,16 @@ cars** (no simulation, traffic, HUD, sound). User's decisions:
   `carsim:offset`, `carsim:radius`, `carsim:fade` (default 5 m, inside the outline);
   slope corners and pins are `ele` (above sea level; the baked file stores
   `Terrain::base`, the lowest point's height, to convert).
-- **Re-bake on F5**: save, run the full bake (~20 s, progress shown), reload the map in
-  place. The driving apps load `assets/gerach.terrain` at startup natively (embedded
+- **Maps by name** (`MapFiles`): `editor [MAP]` and `races [MAP] [ROUTE]` open Gerach
+  by default, else a name (`dresden`), `map/<name>.osm` or `assets/<name>.terrain`
+  (paired by name; the conflicts file is `<map file>.conflicts.gpx` beside it, as the
+  bake writes it). The app reads the baked map and inserts `Terrain`, `MapFiles` and
+  `Spawn::for_map` before the plugins (`TerrainPlugin` only loads Gerach when no
+  `Terrain` is there yet). The frame and the bake's arguments (centre, `bake_size`) come
+  from the baked file, so a new map is baked by hand once (README); there are no
+  per-map constants. `shot.sh` passes `ARGS` to the app.
+- **Re-bake on F5**: save, run the full bake (~20 s for Gerach, ~2.5 min for Dresden,
+  progress shown), reload the map in place. The driving apps load `assets/gerach.terrain` at startup natively (embedded
   copy as fallback and for the web), so a bake shows up without recompiling.
 - Inspector: what's under the cursor (way id, tags), and the bake's conflict markers in
   3D with next/previous.

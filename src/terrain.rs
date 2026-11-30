@@ -27,6 +27,8 @@ pub const ABOUT_GERACH: &str = "Map: Gerach to Rattelsdorf and Baunach, Bavaria.
 /// changed.
 pub const ABOUT_DRESDEN: &str = "Map: Dresden, Saxony. Map data © OpenStreetMap contributors \
      (ODbL). Elevation: DGM1, Quelle: GeoSN, dl-de/by-2-0 (heights changed).";
+/// The built-in map's centre (latitude, longitude), as it was baked.
+pub const GERACH_CENTER: (f64, f64) = (50.0118569, 10.8455963);
 /// Width of the raised rim at the map edge (baked into the heights; roads stop before it).
 const RIM: f32 = 30.0;
 /// How far waterway ribbons float above the terrain, to avoid z-fighting.
@@ -71,6 +73,18 @@ impl Spawn {
         heading: Some(180.0),
     };
 
+    /// Where to start on a map when nobody says: on the built-in map (Gerach), `DEFAULT`;
+    /// on any other, the paved road nearest its centre.
+    pub fn for_map(terrain: &Terrain) -> Spawn {
+        match terrain.frame {
+            Some(frame) if frame.center != GERACH_CENTER => Spawn {
+                at: Vec2::ZERO,
+                heading: None,
+            },
+            _ => Self::DEFAULT,
+        }
+    }
+
     /// The heading as a direction in the map frame (x east, z south).
     fn direction(&self) -> Option<Vec2> {
         let h = self.heading?.to_radians();
@@ -113,8 +127,11 @@ pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Terrain::load())
-            .init_resource::<Spawn>();
+        // An app on another map (the server's `--map`, the editors') puts it in first.
+        if !app.world().contains_resource::<Terrain>() {
+            app.insert_resource(Terrain::load());
+        }
+        app.init_resource::<Spawn>();
     }
 }
 
@@ -451,6 +468,13 @@ impl Terrain {
         Self::baked()
     }
 
+    /// Reads a baked map file.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read(path: &std::path::Path) -> Result<Self, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     /// Where the baked map file is on disk: `assets/gerach.terrain` from the working
     /// directory, or in the source tree the game was built from.
     #[cfg(not(target_arch = "wasm32"))]
@@ -709,6 +733,13 @@ impl Terrain {
     }
 
     /// Half the map's extent along x and z; the map is centred on the origin.
+    /// The size in metres as the bake takes it ("9600x8448"): with the frame's centre, what
+    /// it was baked with.
+    pub fn bake_size(&self) -> String {
+        let size = |cells: usize| (cells as f32 * self.cell).round() as u32;
+        format!("{}x{}", size(self.cells_x), size(self.cells_z))
+    }
+
     /// Where the map is and where its data comes from, by the region its frame is in: the
     /// bake takes Saxony's lidar (UTM zone 33) or Bavaria's (zone 32).
     pub fn about(&self) -> &'static str {

@@ -1,4 +1,4 @@
-//! What the last bake found wrong (`map/gerach.conflicts.gpx`: roads still in buildings,
+//! What the last bake found wrong (`map/<name>.conflicts.gpx`: roads still in buildings,
 //! barriers on roads), as red posts in 3D, with next/previous in the panel.
 
 use bevy::prelude::*;
@@ -6,8 +6,8 @@ use bevy_egui::egui::{self, Align2, Color32, FontId};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use quick_xml::events::Event;
 
+use super::MapFiles;
 use super::camera::FlyCamera;
-use super::{CONFLICTS_FILE, repo_file};
 use crate::map::{MapMark, MapMarks, MapView};
 use crate::osm::Frame;
 use crate::terrain::Terrain;
@@ -22,14 +22,17 @@ pub struct ConflictsPlugin;
 
 impl Plugin for ConflictsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, |mut commands: Commands| {
-            let mut conflicts = Conflicts {
-                shown: true,
-                ..default()
-            };
-            conflicts.reload(super::frame());
-            commands.insert_resource(conflicts);
-        })
+        app.add_systems(
+            Startup,
+            |mut commands: Commands, files: Res<MapFiles>, terrain: Res<Terrain>| {
+                let mut conflicts = Conflicts {
+                    shown: true,
+                    ..default()
+                };
+                conflicts.reload(&files.conflicts, super::frame(&terrain));
+                commands.insert_resource(conflicts);
+            },
+        )
         .add_systems(Update, (draw, mark))
         .add_systems(EguiPrimaryContextPass, labels);
     }
@@ -51,8 +54,8 @@ pub struct Conflicts {
 
 impl Conflicts {
     /// Reads the bake's list again (none if there's no file).
-    pub fn reload(&mut self, frame: Frame) {
-        let text = std::fs::read_to_string(repo_file(CONFLICTS_FILE)).unwrap_or_default();
+    pub fn reload(&mut self, file: &std::path::Path, frame: Frame) {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
         self.list = parse(&text, frame);
         self.current = None;
     }
@@ -235,7 +238,8 @@ mod tests {
     fn waypoints_are_read() {
         let gpx = "<?xml version='1.0'?><gpx><wpt lat='50.0139956' lon='10.8847176'>\
             <name>2.2 m</name><desc>way 1 &amp; building 2</desc></wpt></gpx>";
-        let list = parse(gpx, super::super::frame());
+        let (lat, lon) = crate::terrain::GERACH_CENTER;
+        let list = parse(gpx, Frame::around(lat, lon));
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "2.2 m");
         assert_eq!(list[0].desc, "way 1 & building 2");

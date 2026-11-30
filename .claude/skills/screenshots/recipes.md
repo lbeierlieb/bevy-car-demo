@@ -101,6 +101,7 @@ opens with the focus on "Leave".
 
 ## Editors
 
+- Another map: `ARGS=dresden` (passed to the app: `editor dresden`, `races dresden`).
 - Map editor, a village road: `BIN=editor EDITCAM="-2986,-1954,45,0,-70"`, the road at
   (1000, 381).
 - Race editor: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC` in `EDITKEYS`); a road at a village:
