@@ -213,6 +213,18 @@ don't have it.
    - **Progress.** The joining panel says "Looking for the map", "Downloading the map"
      (a bar with MB of MB), "Loading the map"; Cancel drops the connection and whatever
      was downloaded.
+   Done (`net/map_file.rs`, PROTOCOL 103; notes in `src/net/CLAUDE.md`, "The server's
+   map"). Checked natively against `server --map assets/dresden.terrain` (shots): a
+   fresh cache downloaded the 9.9 MB in 3–8 s under lavapipe (the game asks for pieces
+   once a frame, and the headless game runs a few frames a second; at a normal frame rate
+   the server's 4 MiB/s sets it, ~2.5 s), then read it in 1.65–1.9 s on its thread (the
+   file 1.3–1.5 s, obstacles 0.24 s, road network 0.1 s), joined and drove; joining again
+   used the cache. Gerach's built-in file reads in about the same. The wasm binary
+   is 16.2 MB smaller without the map (a `release-dev` wasm build: 132.2 → 116.0 MB;
+   the Nix `web` package's fat-LTO link was killed for memory in the sandbox, so its
+   size wasn't measured: ~43.9 MB before, so ~27.7 MB expected). Not tried in a browser
+   here (none with WebTransport and a trusted certificate in the sandbox): see the
+   backlog.
 7. **Dresden content.** A spawn point, `assets/dresden/shops.cfg` (one shop of each
    kind, made-up names) and `assets/dresden/events.cfg`: a car hunt, a heist with escape
    points, and races made with the race editor (for example a loop through the Altstadt

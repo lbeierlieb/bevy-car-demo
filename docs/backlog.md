@@ -7,6 +7,15 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Known problems
 
+- Web: the map download and its IndexedDB cache (`net/map_file.rs`) were never tried in
+  a browser; reading a map there holds the page up (natively 1.7 s for Dresden; the
+  browser's console logs "The server's map read in …"). If it's too long, read it in
+  steps over frames. The page shows an empty green placeholder behind the start menu.
+- Net: a map file the server sends with its own fingerprint but malformed makes
+  `Terrain::parse` panic: natively caught (the map thread), on the web the page dies.
+- Net: the game asks for map pieces once a frame (at most 4 unanswered, 1 MiB), so at a
+  few frames a second a download is slower than the server's 4 MiB/s (`map_file::WINDOW`).
+
 - Events: the Grubenholz-Schleife turns back 150° at the junction near (−3291, −1511),
   just before its checkpoint at (−3286.3, −1519.8): tighter than any car's lock in the
   2.8 m lane, so every AI car runs 1.5–4.7 m onto the grass (one got stuck once and

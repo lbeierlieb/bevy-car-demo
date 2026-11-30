@@ -207,21 +207,23 @@ map (M) show them), facing as close to the compass heading as the road allows; w
 it, in Gerach (on another map: the paved road nearest its centre).
 
 `--map assets/dresden.terrain` runs another baked map (without it, Gerach). The shops,
-events and spawn are points on that map. Players must have the same map: for now (until
-the server sends its map to players who don't have it) a native game joins such a server
-only when started from a directory whose `assets/gerach.terrain` is that map's file, and
-the web version only when built with it:
+events and spawn are points on that map. A player on another map gets the server's when
+joining ("Downloading the map", about 10–16 MB, sent at up to 4 MiB/s shared by everyone
+downloading) and keeps it for next time: natively in `~/.cache/car-sim/maps/` (on Windows
+`%LOCALAPPDATA%\car-sim\maps\`), in the browser in its IndexedDB; the last three maps
+used are kept. The native game starts on Gerach, built in (so joining a Gerach server,
+or playing alone, needs no download); the web version has no map of its own and always
+plays the server's.
 
 ```sh
-mkdir -p ~/dresden/assets && cp assets/dresden.terrain ~/dresden/assets/gerach.terrain
 cargo run --bin server -- --map assets/dresden.terrain          # in the repo
-cd ~/dresden && CAR_SIM_INSECURE=1 cargo run --manifest-path ~/path/to/repo/Cargo.toml
+CAR_SIM_INSECURE=1 cargo run                                    # join 127.0.0.1
 ```
 
 It needs a real certificate for browsers to join (WebTransport). Without `--cert` and
 `--key` it makes a throwaway one, which only the native game joins, with
 `CAR_SIM_INSECURE=1 cargo run` (for development). The game and the server must be the
-same version, on the same map.
+same version.
 
 ### A server on NixOS
 

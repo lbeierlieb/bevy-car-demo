@@ -162,20 +162,50 @@ joins the server the page came from.
   certificate; `wtransport` for the server and the native game (tokio runtime
   "network", streams framed by u32 length, datagrams ≤ 1200 B), the browser's
   WebTransport on the web (`web.rs`, hand-made wasm-bindgen bindings). Datagrams for states, streams for the rest. The hello checks the protocol
-  version and the terrain's fingerprint.
+  version and the map's fingerprint (see "The server's map").
   - Without a certificate the server makes a throwaway one and a native game can skip
     verification (`CAR_SIM_INSECURE=1`; browsers can't join). The server stats its
     certificate files every 60 s and reloads them (`Endpoint::reload_config`).
   - Closing waits up to 2 s for the send stream to be acknowledged (`FINISH_TIMEOUT`), so
     a refusal arrives.
   - "No answer" with the page loading over HTTPS: UDP dropped before the server.
-- **Updates**: the server checks only `PROTOCOL` and the map fingerprint. Bump
+- **Updates**: the server checks only `PROTOCOL` (and sends its map, see below). Bump
   `PROTOCOL` whenever a message's content changes. Anything that drives a car (physics,
   engine, tires, aids) needs client and server updated together; catalogue changes need
   only the server (it sends its catalogue); UI-only changes only the client. With
   `web.enable` the web build updates with the server (`nixos-rebuild` restarts it,
-  dropping everyone). A browser left on an old page is refused with "Press Ctrl+F5…"
-  (the server words it; it knows a browser by the `Origin` header).
+  dropping everyone). A browser left on an old page (an older `PROTOCOL`) is refused with
+  "Press Ctrl+F5…" (the server words it; it knows a browser by the `Origin` header).
+  `ToServer::Hello`'s layout must never change, or an old page's hello can't be read to
+  be told that.
+- **The server's map** (`map_file.rs`; user's decisions: the server sends its map, the
+  native game starts on the built-in Gerach with no map choice, the web has no map built
+  in): a hello on another map is answered with `ToClient::MapIs { fingerprint, size,
+  piece }` (only by a server with `Server::with_map_file`; without, refused as "another
+  map"), and the player waits, not counted present. The game (`fetch_map`, in
+  `Connection::fetch`) looks for it (natively `Terrain::built_in`, then the cache),
+  else asks `ToServer::MapPiece` by number, at most `WINDOW` (4) unanswered; the server
+  queues at most 8 a player (`Peer::map_asked`) and `send_map` sends them, 256 KiB each
+  (`PIECE`), at most `RATE` (4 MiB/s) all players together. Pieces must come in order
+  and whole; the whole file's FNV hash (`terrain::fingerprint`) must be the fingerprint,
+  else `DAMAGED` and nothing's cached. Natively a `map` thread checks, caches, parses and
+  builds the obstacles and `Network` (`load`, logs the times); the web does it inline
+  the frame after "Loading the map" shows. Then `switch` (exclusive, before there's a
+  car): `Terrain`, `Network`, `Spawn::for_map`, `scenery::Reload`,
+  `MapView::forget_map`, our car despawned (the server gives one), and the game says
+  hello again on the new map (the password is kept in the `Connection` until welcomed).
+  Anything new built once from `Terrain` on the client must be rebuilt in `switch`. The
+  idle camera is keyed by the map's fingerprint. "Play alone" after a Dresden server is
+  the same path back (the local server sends `MapIs` for Gerach, found built in).
+  - Caches (`MapSources`; tests put their own folder in): natively
+    `~/.cache/car-sim/maps/<fingerprint>.terrain` (`map_file::cache`: written as `.part`,
+    renamed; a file whose hash is wrong is deleted when read; touched when used; the
+    `KEPT` (3) newest kept); on the web IndexedDB `car-sim-maps` (stores `maps`, `used`;
+    `inline_js` in `map_file::web`, which `wasm-bindgen --target web` writes beside
+    the page's script, in its snippets folder).
+  - The web build starts on `Terrain::empty` (fingerprint 0, never a server's), so it
+    always gets the map; `Terrain::parse` panics on a malformed file, which a server can
+    only send with a matching fingerprint (natively the thread's panic is caught).
 - **Nix**: packages `default`, `windows`, `server`, `web`; `nixosModules.server`
   (`nix/module.nix`, `services.car-sim`; system user `car-sim`, not `DynamicUser`: see
   the reference); details in the reference.
@@ -185,13 +215,12 @@ joins the server the page came from.
     200); the server sends `ToClient::Map` once a second, the game keeps each for 3 s and
     carries it on (`Connection::on_map`); `online.rs` hands them to the map as
     `map::MapCars`.
-  - **Map**: `--map FILE` (NixOS `map`), a baked map (default `Terrain::load`: Gerach),
-    read in `Options::parse` and handed to `server_app` (which inserts it before
-    `WorldPlugin`; `TerrainPlugin` then leaves it); events resolve and shops snap on it.
-    The hello still refuses another fingerprint: until the server sends its map (step 6
-    of `docs/dresden.md`), a native player needs the same file as `assets/gerach.terrain`
-    in the game's working directory. Dresden tests read `assets/dresden.terrain` from disk
-    (`terrain/dresden.rs`); all others stay on Gerach (`Terrain::baked`).
+  - **Map**: `--map FILE` (NixOS `map`), a baked map (default `Terrain::built_in`:
+    Gerach), read in `Options::parse` and handed to `server_app` (which inserts it before
+    `WorldPlugin`; `TerrainPlugin` then leaves it), its file to `Server::with_map_file`;
+    events resolve and shops snap on it. Dresden tests read `assets/dresden.terrain` from
+    disk (`terrain/dresden.rs`); all others stay on Gerach (`Terrain::baked`) or the flat
+    test ground; the map-sending tests use `Terrain::tiny_file`.
   - **Spawn**: `--spawn "x z [heading]"` (default `Spawn::for_map`: `Spawn::DEFAULT` in
     Gerach, else the paved road nearest the map's centre), in `Welcome`; players start
     on lane spots around it by player id (`online::join_spot`, the server's choice).

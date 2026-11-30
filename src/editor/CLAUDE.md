@@ -89,7 +89,8 @@ cars** (no simulation, traffic, HUD, sound). User's decisions:
   per-map constants. `shot.sh` passes `ARGS` to the app.
 - **Re-bake on F5**: save, run the full bake (~20 s for Gerach, ~2.5 min for Dresden,
   progress shown), reload the map in place. The driving apps load `assets/gerach.terrain` at startup natively (embedded
-  copy as fallback and for the web), so a bake shows up without recompiling.
+  copy as fallback; the web has none and gets the server's), so a bake shows up without
+  recompiling.
 - Inspector: what's under the cursor (way id, tags), and the bake's conflict markers in
   3D with next/previous.
 
