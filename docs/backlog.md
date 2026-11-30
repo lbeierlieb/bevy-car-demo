@@ -49,7 +49,10 @@ for later or a known limitation is left in; delete it when it's done.
 - Harlow: the 2.3T reaches 100 km/h in 6.6 s, the 5.0 in 5.6 (real ~5.8 and ~4.6): the
   test bot's automatic clutch bogs the off-boost four at pulling away, and both shift
   into third just short of 100; the four stalls pulling away in second (the slide and
-  roll tests start in first) ("The Harlow").
+  roll tests start in first) ("The Harlow"). The gap is accepted (user's decision); this
+  is about the test bot's launch.
+- Tests: the ignored `write_saved_cars` printer panics in `changed_cars` against today's
+  tree (the Harlow's saved cars were written another way) (`catalogue/fixtures.rs`).
 - Harlow: performance-pack variants (3.73 final drive, six-piston brakes) not made
   (`docs/pony-car.md`).
 - Widebody fenders and rear flares have no model pieces: the fenders draw as the stock

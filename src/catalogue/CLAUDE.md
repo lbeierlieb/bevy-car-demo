@@ -492,6 +492,9 @@ rear). Its own brakes (`coupe_brakes` in `catalogue/items.rs`, not `scaled_brake
 those are 83 % front, too much for a 52 % front car); the big six-piston kit at tuning
 shops. Struts in front, wishbones at the rear (`linkages`). "Boot lid", "Boot
 spoiler", rear bench, two doors. Specs and measured numbers: the reference.
+- Accepted as they are (user's decisions): the 5.0 is ~70 kg lighter than the real one
+  (1618 kg; the trims differ only in engine, wheels and brakes, no per-trim mass), and
+  the test bot's 0–100 km/h times are ~1 s slower than the real cars'.
 - **Its body has a waist** (doors 6 cm in from the arches): `Body::plan`, a half-width
   outline that `half_width` follows instead of the nose/tail taper (empty on every other
   car). Its outlines (deck, cabin, plan, tumblehome) are in one block in `harlow()`;
