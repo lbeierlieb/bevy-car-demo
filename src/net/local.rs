@@ -50,7 +50,7 @@ pub fn start() -> LocalLink {
     let thread = std::thread::Builder::new()
         .name("local server".into())
         .spawn(move || {
-            let mut app = server_app(Server::new(listener), TRAFFIC, false);
+            let mut app = server_app(Server::new(listener), Terrain::load(), TRAFFIC, false);
             let server = app.world_mut().remove_resource::<Server>().unwrap();
             let server = server
                 .with_map(MapPlayers::Everyone)

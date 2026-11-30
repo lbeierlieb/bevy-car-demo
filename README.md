@@ -168,7 +168,7 @@ A server is a program of its own, run headless:
 ```sh
 cargo run --bin server -- --cert fullchain.pem --key key.pem   # options: --port, --traffic, --max-players,
                                                                # --map-players, --map-near, --chat, --name-tags, --shops, --events,
-                                                               # --spawn, --telegram-token-file with --telegram-chat-file,
+                                                               # --map, --spawn, --telegram-token-file with --telegram-chat-file,
                                                                # --database (or --database-file), --guests
 ```
 
@@ -204,7 +204,19 @@ more than 30 m from a road, a route turning back at one, or a lap under 500 m, s
 which. `--spawn "x z [heading]"` says where players start: the
 paved road nearest that map point (x east, z south, in metres, as the gizmos (1) and the
 map (M) show them), facing as close to the compass heading as the road allows; without
-it, in Gerach.
+it, in Gerach (on another map: the paved road nearest its centre).
+
+`--map assets/dresden.terrain` runs another baked map (without it, Gerach). The shops,
+events and spawn are points on that map. Players must have the same map: for now (until
+the server sends its map to players who don't have it) a native game joins such a server
+only when started from a directory whose `assets/gerach.terrain` is that map's file, and
+the web version only when built with it:
+
+```sh
+mkdir -p ~/dresden/assets && cp assets/dresden.terrain ~/dresden/assets/gerach.terrain
+cargo run --bin server -- --map assets/dresden.terrain          # in the repo
+cd ~/dresden && CAR_SIM_INSECURE=1 cargo run --manifest-path ~/path/to/repo/Cargo.toml
+```
 
 It needs a real certificate for browsers to join (WebTransport). Without `--cert` and
 `--key` it makes a throwaway one, which only the native game joins, with
@@ -242,7 +254,9 @@ joins this server):
             # shops = "${car-sim}/assets/shops.cfg";
             # Where the events are (null: none), e.g. the repo's list:
             # events = "${car-sim}/assets/events.cfg";
-            # Where players start (null: in Gerach):
+            # The map (null: Gerach), e.g. Dresden:
+            # map = "${car-sim}/assets/dresden.terrain";
+            # Where players start (null: in Gerach, or the centre of another map):
             # spawn = { x = -2984.5; z = -2007.2; heading = 180; };
             # A Telegram bot says who joins and leaves (the token file e.g. from sops-nix):
             # telegram = {

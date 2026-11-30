@@ -66,7 +66,12 @@ pub fn connect(address: &str) -> Box<dyn link::Link> {
 /// The app a server runs, 60 updates a second: the world with its traffic (`cars` around
 /// each player) and `server` taking players. With `log`, it logs (the dedicated server;
 /// in a game the game logs already).
-pub fn server_app(server: Server, cars: usize, log: bool) -> bevy::app::App {
+pub fn server_app(
+    server: Server,
+    terrain: crate::terrain::Terrain,
+    cars: usize,
+    log: bool,
+) -> bevy::app::App {
     use bevy::app::ScheduleRunnerPlugin;
     use bevy::prelude::*;
     let mut app = App::new();
@@ -76,13 +81,15 @@ pub fn server_app(server: Server, cars: usize, log: bool) -> bevy::app::App {
     if log {
         app.add_plugins(bevy::log::LogPlugin::default());
     }
-    app.add_plugins((
-        crate::WorldPlugin,
-        crate::traffic::TrafficPlugin,
-        ServerPlugin,
-    ))
-    .insert_resource(server)
-    .insert_resource(crate::traffic::Traffic { cars, ..default() });
+    // The map goes in first, so `TerrainPlugin` doesn't load the built-in one.
+    app.insert_resource(terrain)
+        .add_plugins((
+            crate::WorldPlugin,
+            crate::traffic::TrafficPlugin,
+            ServerPlugin,
+        ))
+        .insert_resource(server)
+        .insert_resource(crate::traffic::Traffic { cars, ..default() });
     app
 }
 

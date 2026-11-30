@@ -75,7 +75,8 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
 "Grubenholz-Schleife" and "Geracher Dorfrunde". The `RING` test route (2.38 km) is in
 `events/mod.rs`.
 
-- `events::resolve_route` (the server at startup, `Terrain::load`; the race editor live)
+- `events::resolve_route` (the server at startup, on its map (`--map`, else
+  `Terrain::load`); the race editor live)
   finds the way along every road but streams (`routes.rs`: a graph of stretches between
   junctions like `traffic::network`, Dijkstra between consecutive checkpoints, unpaved ×3
   and under 3.5 m ×1.5 per metre), refusing a checkpoint over 30 m from a road, a route

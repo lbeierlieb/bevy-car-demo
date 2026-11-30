@@ -137,10 +137,16 @@ don't have it.
    `src/editor/mod.rs`). Centre, size and zone come from the baked file (it has the frame
    and the size), so a new map is baked by hand once. F5 bakes the open map into its
    baked file; the conflicts file follows the map file's name.
-5. **The server's map.** `--map assets/dresden.terrain` (default: the built-in Gerach),
-   with `--shops`, `--events` and `--spawn` as today (these are already files and
-   arguments). Add the NixOS module option `map`. Also check `Spawn::DEFAULT`: without
-   `--spawn`, the server should take a spawn stored for that map, or the map's centre.
+5. **The server's map.** Done: `server --map assets/dresden.terrain` (default
+   `Terrain::load`, Gerach), NixOS `services.car-sim.map`; shops, events (routes) and
+   the spawn are on that map. Without `--spawn`, `Spawn::for_map`: `Spawn::DEFAULT` on
+   Gerach (by the frame's centre), else the paved road nearest the map's centre (in
+   Dresden at (11, −40), about 260 m east of the Altmarkt: a quiet street between
+   lawns and blocks; good enough until step 7 stores a spawn). Tests in
+   `src/terrain/dresden.rs` read the file from disk (parse, zone 33, the spawn, 99 % of
+   the road length in one network: 8 699 roads, 515 km, 51 networks). Stopgap until step
+   6: play Dresden natively by starting the game from a directory whose
+   `assets/gerach.terrain` is the Dresden file (README, "Multiplayer").
 6. **Sending the map.** Change the handshake: instead of refusing a different
    fingerprint, the server answers the hello with its map's fingerprint and size. A
    client without that map asks for it, receives it in pieces with progress shown,

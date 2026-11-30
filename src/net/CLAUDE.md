@@ -185,9 +185,16 @@ joins the server the page came from.
     200); the server sends `ToClient::Map` once a second, the game keeps each for 3 s and
     carries it on (`Connection::on_map`); `online.rs` hands them to the map as
     `map::MapCars`.
-  - **Spawn**: `--spawn "x z [heading]"` (default `Spawn::DEFAULT` in Gerach), in
-    `Welcome`; players start on lane spots around it by player id (`online::join_spot`,
-    the server's choice).
+  - **Map**: `--map FILE` (NixOS `map`), a baked map (default `Terrain::load`: Gerach),
+    read in `Options::parse` and handed to `server_app` (which inserts it before
+    `WorldPlugin`; `TerrainPlugin` then leaves it); events resolve and shops snap on it.
+    The hello still refuses another fingerprint: until the server sends its map (step 6
+    of `docs/dresden.md`), a native player needs the same file as `assets/gerach.terrain`
+    in the game's working directory. Dresden tests read `assets/dresden.terrain` from disk
+    (`terrain/dresden.rs`); all others stay on Gerach (`Terrain::baked`).
+  - **Spawn**: `--spawn "x z [heading]"` (default `Spawn::for_map`: `Spawn::DEFAULT` in
+    Gerach, else the paved road nearest the map's centre), in `Welcome`; players start
+    on lane spots around it by player id (`online::join_spot`, the server's choice).
   - **Chat** (`--chat on|off`, default on): `chat.rs` shows the last 8 bottom left, T
     writes; "Not so fast" past 5 lines in 10 s.
   - **Name tags** (`--name-tags on|off`; no client toggle, user's decision):

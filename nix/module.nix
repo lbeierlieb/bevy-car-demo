@@ -153,6 +153,18 @@ in
       '';
     };
 
+    map = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      example = lib.literalExpression ''"''${car-sim}/assets/dresden.terrain"'';
+      description = ''
+        The baked map the server runs (e.g. the repo's assets/dresden.terrain). Null: the
+        built-in map, Gerach. The shops, events and spawn are points on this map; players
+        must have the same map (until the server sends it, a native game started from a
+        directory whose assets/gerach.terrain is this file).
+      '';
+    };
+
     shops = mkOption {
       type = types.nullOr types.path;
       default = null;
@@ -207,7 +219,7 @@ in
       };
       description = ''
         Where players start: they're placed on the paved road nearest that map point. Null:
-        the game's default, in Gerach.
+        the game's default in Gerach, or on another map the paved road nearest its centre.
       '';
     };
 
@@ -341,6 +353,10 @@ in
               (if cfg.nameTags then "on" else "off")
               "--ai-cars"
               cfg.aiCars
+            ]
+            ++ lib.optionals (cfg.map != null) [
+              "--map"
+              "${cfg.map}"
             ]
             ++ lib.optionals (cfg.shops != null) [
               "--shops"

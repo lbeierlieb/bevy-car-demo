@@ -14,6 +14,8 @@ use crate::physics::surface::Surface;
 use crate::relief::{Feature, Waves};
 
 mod cut;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod dresden;
 
 /// From Gerach (96161, Bavaria) to Rattelsdorf, Ebing and Baunach: 9.6 × 8.4 km.
 const BAKED: &[u8] = include_bytes!("../assets/gerach.terrain");
