@@ -320,8 +320,14 @@ impl Osm {
     }
 }
 
-/// UTM zone 32 (ETRS89) easting and northing of a latitude and longitude (Krüger's series).
-pub fn utm32(lat: f64, lon: f64) -> (f64, f64) {
+/// The UTM zone (6° wide, numbered from 180° W) that a longitude lies in.
+pub fn utm_zone(lon: f64) -> u8 {
+    ((lon + 180.0) / 6.0).floor().clamp(0.0, 59.0) as u8 + 1
+}
+
+/// UTM (ETRS89) easting and northing of a latitude and longitude in that zone, also
+/// outside it (Krüger's series).
+pub fn utm(zone: u8, lat: f64, lon: f64) -> (f64, f64) {
     let (a, f): (f64, f64) = (6_378_137.0, 1.0 / 298.257_222_101);
     let n = f / (2.0 - f);
     let big_a = a / (1.0 + n) * (1.0 + n * n / 4.0 + n.powi(4) / 64.0);
@@ -330,7 +336,8 @@ pub fn utm32(lat: f64, lon: f64) -> (f64, f64) {
         13.0 * n * n / 48.0 - 3.0 * n.powi(3) / 5.0,
         61.0 * n.powi(3) / 240.0,
     ];
-    let (phi, dlambda) = (lat.to_radians(), (lon - 9.0).to_radians());
+    let meridian = zone as f64 * 6.0 - 183.0;
+    let (phi, dlambda) = (lat.to_radians(), (lon - meridian).to_radians());
     let e = 2.0 * n.sqrt() / (1.0 + n);
     let t = (phi.sin().atanh() - e * (e * phi.sin()).atanh()).sinh();
     let xi = (t / dlambda.cos()).atan();
@@ -344,32 +351,45 @@ pub fn utm32(lat: f64, lon: f64) -> (f64, f64) {
     (500_000.0 + 0.9996 * big_a * east, 0.9996 * big_a * north)
 }
 
-/// The map frame: UTM shifted to the map centre, with z pointing south (metres).
-#[derive(Clone, Copy, Debug)]
+/// The map frame: UTM in the centre's zone shifted to the map centre, with z pointing
+/// south (metres). The baked map file says its centre and zone (see `tools/bake`).
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
+    /// The centre as given (latitude, longitude) and its UTM zone.
+    pub center: (f64, f64),
+    pub zone: u8,
     pub east: f64,
     pub north: f64,
 }
 
 impl Frame {
-    /// The frame centred on (lat, lon), rounded to a whole metre so grid vertices line up
-    /// with lidar pixel edges.
+    /// The frame centred on (lat, lon), aligned with the UTM zone it lies in. (A map's
+    /// zone is that of its lidar tiles, which can differ: the bake picks it, and the baked
+    /// file says it.)
     pub fn around(lat: f64, lon: f64) -> Self {
-        let (east, north) = utm32(lat, lon);
+        Self::in_zone(lat, lon, utm_zone(lon))
+    }
+
+    /// The frame centred on (lat, lon), aligned with that UTM zone, its centre rounded
+    /// to a whole metre so grid vertices line up with lidar pixel edges.
+    pub fn in_zone(lat: f64, lon: f64, zone: u8) -> Self {
+        let (east, north) = utm(zone, lat, lon);
         Self {
+            center: (lat, lon),
+            zone,
             east: east.round(),
             north: north.round(),
         }
     }
 
     pub fn to_local(self, lat: f64, lon: f64) -> (f64, f64) {
-        let (e, n) = utm32(lat, lon);
+        let (e, n) = utm(self.zone, lat, lon);
         (e - self.east, self.north - n)
     }
 
     /// Latitude and longitude of a local point (Newton's method on `to_local`).
     pub fn to_geo(self, p: (f64, f64)) -> (f64, f64) {
-        let mut geo = (50.0, 10.0);
+        let mut geo = self.center;
         let step = 1e-6;
         for _ in 0..8 {
             let at = self.to_local(geo.0, geo.1);
@@ -421,5 +441,18 @@ mod tests {
         let p = frame.to_local(50.0305556, 10.8046389);
         let (lat, lon) = frame.to_geo(p);
         assert!((lat - 50.0305556).abs() < 1e-8 && (lon - 10.8046389).abs() < 1e-8);
+    }
+
+    #[test]
+    fn frames_take_the_zone_of_their_centre() {
+        // Gerach in zone 32, Dresden in zone 33 (EPSG:25833, as PROJ's cs2cs has it).
+        assert_eq!(Frame::around(50.0118569, 10.8455963).zone, 32);
+        let dresden = Frame::around(51.0519, 13.7417);
+        assert_eq!(dresden.zone, 33);
+        let (east, north) = utm(33, 51.0519, 13.7417);
+        assert!((east - 411_805.61).abs() < 0.01 && (north - 5_656_349.62).abs() < 0.01);
+        let p = dresden.to_local(51.066, 13.70);
+        let (lat, lon) = dresden.to_geo(p);
+        assert!((lat - 51.066).abs() < 1e-8 && (lon - 13.70).abs() < 1e-8);
     }
 }

@@ -284,6 +284,9 @@ pub struct Terrain {
     chunks: Vec<Chunk>,
     /// Height above sea level of the map's y = 0 (its lowest point).
     pub base: f32,
+    /// Where the map is on Earth: its centre and the UTM zone its x and z are aligned
+    /// with (`None` for the test grounds).
+    pub frame: Option<crate::osm::Frame>,
     pub roads: Vec<Road>,
     /// The insides of turns between roads leaving a junction, curbed.
     pub corners: Vec<Corner>,
@@ -478,13 +481,15 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4);
         let version = r.u32();
-        if version != 16 {
+        if version != 17 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32() as usize, r.u32() as usize);
         let cell = r.f32();
         let chunk_cells = r.u32() as usize;
         let base = r.f32();
+        let (lat, lon) = (r.f64(), r.f64());
+        let frame = Some(crate::osm::Frame::in_zone(lat, lon, r.take(1)[0]));
         let n = cells_x + 1;
         let mut heights = vec![0.0; n * (cells_z + 1)];
         let mut chunks = Vec::new();
@@ -599,6 +604,7 @@ impl Terrain {
             chunk_cells,
             chunks,
             base,
+            frame,
             road_grid: RoadGrid::new(&roads, &corners, half),
             roads,
             corners,
@@ -632,6 +638,7 @@ impl Terrain {
                 })
                 .collect(),
             base: 0.0,
+            frame: None,
             roads: Vec::new(),
             corners: Vec::new(),
             road_grid: RoadGrid::new(&[], &[], Vec2::splat(cells as f32 * 2.0)),
@@ -2009,6 +2016,10 @@ impl<'a> Bytes<'a> {
     fn f32(&mut self) -> f32 {
         f32::from_le_bytes(self.take(4).try_into().unwrap())
     }
+
+    fn f64(&mut self) -> f64 {
+        f64::from_le_bytes(self.take(8).try_into().unwrap())
+    }
 }
 
 /// Accumulates flat-shaded, vertex-coloured triangles.
@@ -2158,6 +2169,13 @@ mod tests {
                 .unwrap();
             assert!((hit.distance - 1.0).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn the_baked_map_says_where_it_is() {
+        let frame = Terrain::baked().frame.unwrap();
+        assert_eq!(frame, crate::osm::Frame::around(50.0118569, 10.8455963));
+        assert_eq!(frame.zone, 32);
     }
 
     #[test]

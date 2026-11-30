@@ -425,11 +425,13 @@ tags it knows (see `road_style` and `land_class` in `tools/bake/src/main.rs`).
 map rectangle to the map file (making it if needed), through a single Overpass API
 query, keeping only the tags the bake might use. Whatever is already in the file stays
 as it was edited, so a new area can be added next to an edited one. The bake reads the
-map file and the lidar terrain model (DGM1, 1 km tiles) from the Bavarian surveying
-administration's open data server. Downloads are cached in `tools/bake/cache`
-(delete it to fetch fresh data), so re-baking doesn't load the servers again. The map
-frame is aligned with UTM zone 32, like the lidar tiles. Elevation is box-filtered
-onto a 2 m grid and land use is rasterised per cell.
+map file and the lidar terrain model (DGM1) from the open data server of the region the
+map's centre is in: Bavaria's surveying administration (1 km tiles, UTM zone 32) or
+Saxony's GeoSN (2 km zipped tiles, UTM zone 33). Downloads are cached in
+`tools/bake/cache` (delete it to fetch fresh data; names start with the region), so
+re-baking doesn't load the servers again. The map frame is aligned with the region's
+UTM zone, like its lidar tiles, and the baked file says its frame (the centre and the
+zone). Elevation is box-filtered onto a 2 m grid and land use is rasterised per cell.
 
 Roads are their own geometry (`tools/bake/src/roads.rs`). Each centreline is a
 Catmull-Rom spline through the mapped points, sampled every metre, so roads still
@@ -512,8 +514,8 @@ their coarse triangles, so physics still matches what's drawn.
 
 The map is a rectangle centred on the given point, with both sides rounded to whole
 chunks; give one size for a square. The output is written to a file that the game
-embeds at compile time. DGM1 only
-covers Bavaria, so locations elsewhere would need another elevation source.
+embeds at compile time. Only Bavaria and Saxony have a lidar source (`Region` in
+`tools/bake/src/main.rs`), so locations elsewhere would need another one.
 
 ```sh
 nix develop

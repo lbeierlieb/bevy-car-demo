@@ -5,15 +5,17 @@
 //! to the map file (`osm.rs`), which is then ours and edited in JOSM; `bake <map.osm> …`
 //! bakes from the map file.
 //!
-//! Elevation is the 1 m lidar terrain model (DGM1) of the Bavarian surveying
-//! administration, so this only works inside Bavaria. OpenStreetMap is read via the
-//! Overpass API. Downloads are cached in `tools/bake/cache`; delete it to fetch fresh
-//! data. The map frame is aligned with UTM zone 32 (x east, z south), the grid the DGM1
-//! tiles use.
+//! Elevation is the 1 m lidar terrain model (DGM1) of the Bavarian or the Saxon surveying
+//! administration (`Region`, picked from the map's centre), so this only works inside
+//! Bavaria or Saxony. OpenStreetMap is read via the Overpass API. Downloads are cached in
+//! `tools/bake/cache`; delete it to fetch fresh data. The map frame is aligned with the
+//! region's UTM zone (x east, z south), the grid its DGM1 tiles use.
 
 mod clearance;
 mod corners;
 mod fences;
+// Shared with the game, which uses some parts the bake doesn't.
+#[allow(dead_code)]
 #[path = "../../../src/osm.rs"]
 mod osm;
 mod profile;
@@ -169,10 +171,125 @@ fn get(url: &str) -> Result<Vec<u8>, Error> {
     read_body(ureq::get(url).header("User-Agent", USER_AGENT).call()?)
 }
 
-/// DGM1 lidar terrain: 1 km tiles of 1000×1000 one-metre pixels, named by their
-/// south-west corner in UTM kilometres.
+/// Where the lidar terrain model (DGM1: one-metre pixels of ground height, float32
+/// GeoTIFF tiles in the region's UTM zone, named by their south-west corner in UTM
+/// kilometres) comes from.
+#[derive(Clone, Copy, Debug)]
+enum Region {
+    /// The Bavarian surveying administration (Bayerische Vermessungsverwaltung): 1 km
+    /// tiles in zone 32, plain GeoTIFF.
+    Bavaria,
+    /// Saxony's (Landesamt für Geobasisinformation Sachsen, GeoSN): 2 km tiles in zone
+    /// 33, each zipped.
+    Saxony,
+}
+
+impl Region {
+    /// The region a map centred there takes its terrain from. The boxes are rough: near
+    /// the Bavarian–Saxon border (Hof, the Vogtland), check which one it picks.
+    fn at((lat, lon): Point) -> Result<Self, Error> {
+        if (50.35..51.70).contains(&lat) && (11.87..15.05).contains(&lon) {
+            Ok(Self::Saxony)
+        } else if (47.25..50.60).contains(&lat) && (8.95..13.85).contains(&lon) {
+            Ok(Self::Bavaria)
+        } else {
+            Err(format!("no lidar terrain for {lat}, {lon}: only Bavaria and Saxony").into())
+        }
+    }
+
+    /// The UTM zone of its tiles, which the map frame is aligned with.
+    fn zone(self) -> u8 {
+        match self {
+            Self::Bavaria => 32,
+            Self::Saxony => 33,
+        }
+    }
+
+    /// Tile side in metres (= pixels).
+    fn tile_size(self) -> i64 {
+        match self {
+            Self::Bavaria => 1000,
+            Self::Saxony => 2000,
+        }
+    }
+
+    /// The heights of the tile whose south-west corner is at (e, n) km, rows from north
+    /// to south; downloaded once, then from the cache.
+    fn tile(self, e: i64, n: i64) -> Result<Vec<f32>, Error> {
+        let (name, tiff) = match self {
+            Self::Bavaria => {
+                let url = format!("https://download1.bayernwolke.de/a/dgm/dgm1/{e}_{n}.tif");
+                let name = format!("bavaria_dgm1_{e}_{n}.tif");
+                (name.clone(), cached(&name, || get(&url))?)
+            }
+            Self::Saxony => {
+                let file = format!("dgm1_33{e}_{n}_2_sn_tiff.zip");
+                let url = format!(
+                    "https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/JCcXyifaNdLDnxZ/{file}"
+                );
+                let name = format!("saxony_dgm1_{e}_{n}.zip");
+                let zip = cached(&name, || get(&url))?;
+                (name, unzip(&zip, ".tif")?)
+            }
+        };
+        let mut decoder = tiff::decoder::Decoder::new(Cursor::new(tiff))?;
+        let tiff::decoder::DecodingResult::F32(heights) = decoder.read_image()? else {
+            return Err(format!("{name}: expected float32 heights").into());
+        };
+        let size = self.tile_size() as usize;
+        if heights.len() != size * size {
+            return Err(format!("{name}: expected {size}×{size} pixels").into());
+        }
+        Ok(heights)
+    }
+}
+
+/// The first file in a zip archive whose name ends with `suffix` (stored or deflated).
+fn unzip(zip: &[u8], suffix: &str) -> Result<Vec<u8>, Error> {
+    let u16_at = |i: usize| -> Result<usize, Error> {
+        let b = zip.get(i..i + 2).ok_or("zip: truncated")?;
+        Ok(u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let u32_at = |i: usize| -> Result<usize, Error> {
+        let b = zip.get(i..i + 4).ok_or("zip: truncated")?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    // The end of the central directory, then its entries.
+    let end = (0..zip.len().saturating_sub(21))
+        .rev()
+        .find(|&i| zip[i..].starts_with(b"PK\x05\x06"))
+        .ok_or("zip: no central directory")?;
+    let mut at = u32_at(end + 16)?;
+    for _ in 0..u16_at(end + 10)? {
+        if !zip[at..].starts_with(b"PK\x01\x02") {
+            return Err("zip: broken central directory".into());
+        }
+        let (method, size) = (u16_at(at + 10)?, u32_at(at + 20)?);
+        let (name_len, extra_len, comment_len) =
+            (u16_at(at + 28)?, u16_at(at + 30)?, u16_at(at + 32)?);
+        let name = zip
+            .get(at + 46..at + 46 + name_len)
+            .ok_or("zip: truncated")?;
+        if name.ends_with(suffix.as_bytes()) {
+            let local = u32_at(at + 42)?;
+            let data = local + 30 + u16_at(local + 26)? + u16_at(local + 28)?;
+            let data = zip.get(data..data + size).ok_or("zip: truncated")?;
+            return match method {
+                0 => Ok(data.to_vec()),
+                8 => miniz_oxide::inflate::decompress_to_vec(data)
+                    .map_err(|e| format!("zip: {e:?}").into()),
+                _ => Err(format!("zip: unknown compression {method}").into()),
+            };
+        }
+        at += 46 + name_len + extra_len + comment_len;
+    }
+    Err(format!("zip: no *{suffix} in it").into())
+}
+
+/// The lidar terrain around the map: the region's tiles covering it.
 struct Dgm1 {
-    /// The south-west tile's name, and the tiles along north.
+    size: i64,
+    /// The south-west tile's index (UTM metres / tile size), and the tiles along north.
     first: (i64, i64),
     rows: i64,
     /// Column-major: east, then north.
@@ -180,37 +297,35 @@ struct Dgm1 {
 }
 
 impl Dgm1 {
-    fn fetch(east: (f64, f64), north: (f64, f64)) -> Result<Self, Error> {
-        let km = |v: f64| (v / 1000.0).floor() as i64;
+    fn fetch(region: Region, east: (f64, f64), north: (f64, f64)) -> Result<Self, Error> {
+        let size = region.tile_size();
+        let index = |v: f64| (v / size as f64).floor() as i64;
+        let km = |i: i64| i * size / 1000;
         let mut tiles = Vec::new();
-        for e in km(east.0)..=km(east.1) {
-            for n in km(north.0)..=km(north.1) {
-                let url = format!("https://download1.bayernwolke.de/a/dgm/dgm1/{e}_{n}.tif");
-                let tile = cached(&format!("dgm1_{e}_{n}.tif"), || get(&url))?;
-                let mut decoder = tiff::decoder::Decoder::new(Cursor::new(tile))?;
-                let tiff::decoder::DecodingResult::F32(heights) = decoder.read_image()? else {
-                    return Err(format!("{url}: expected float32 heights").into());
-                };
-                tiles.push(heights);
+        for e in index(east.0)..=index(east.1) {
+            for n in index(north.0)..=index(north.1) {
+                tiles.push(region.tile(km(e), km(n))?);
             }
         }
         Ok(Self {
-            first: (km(east.0), km(north.0)),
-            rows: km(north.1) - km(north.0) + 1,
+            size,
+            first: (index(east.0), index(north.0)),
+            rows: index(north.1) - index(north.0) + 1,
             tiles,
         })
     }
 
     /// Height of the one-metre pixel whose south-west corner is (east, north).
     fn pixel(&self, east: i64, north: i64) -> f64 {
+        let size = self.size;
         let (e, n) = (
-            east.div_euclid(1000) - self.first.0,
-            north.div_euclid(1000) - self.first.1,
+            east.div_euclid(size) - self.first.0,
+            north.div_euclid(size) - self.first.1,
         );
         let tile = &self.tiles[(e * self.rows + n) as usize];
         // Rows run from north to south.
-        let (col, row) = (east.rem_euclid(1000), 999 - north.rem_euclid(1000));
-        tile[(row * 1000 + col) as usize] as f64
+        let (col, row) = (east.rem_euclid(size), size - 1 - north.rem_euclid(size));
+        tile[(row * size + col) as usize] as f64
     }
 
     /// Bilinear between pixel centres.
@@ -447,7 +562,9 @@ fn import(lat: &str, lon: &str, size: &str, map: &str) -> Result<(), Error> {
 /// Bakes the map of that size around (lat, lon) from the map file and the lidar terrain.
 fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Error> {
     let (center, chunks_x, chunks_z) = extent(lat, lon, size)?;
-    let frame = Frame::around(center.0, center.1);
+    let region = Region::at(center)?;
+    let frame = Frame::in_zone(center.0, center.1, region.zone());
+    eprintln!("terrain from {region:?}, UTM zone {}", frame.zone);
     let (cells_x, cells_z) = (chunks_x * CHUNK_CELLS, chunks_z * CHUNK_CELLS);
     let (half_x, half_z) = (cells_x as f64 * CELL / 2.0, cells_z as f64 * CELL / 2.0);
     // Grid vertices per row, and conversions between vertex indices and local metres.
@@ -460,6 +577,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // Terrain: lidar heights, box-filtered over 3×3 metres to smooth out tiny bumps.
     let margin = 3.0;
     let dgm = Dgm1::fetch(
+        region,
         (frame.east - half_x - margin, frame.east + half_x + margin),
         (frame.north - half_z - margin, frame.north + half_z + margin),
     )?;
@@ -875,6 +993,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // Write (all little-endian, and the whole file compressed with zlib): b"CSTR", version u32, cells along x and z u32, cell size f32,
     // chunk cells u32, the lowest point's height above sea level f32 (heights are above it),
+    // the frame (`osm::Frame`): the centre's latitude and longitude f64 as given and the
+    // UTM zone u8 (x east, z south, from the centre rounded to whole metres in that zone),
     // then per chunk (row-major, rows along z): step u8 (in cells), the chunk's
     // (chunk cells / step + 1)² vertex heights u16 in centimetres above the lowest point
     // (row-major, each as the wrapping difference from left + above - above-left, or the
@@ -910,12 +1030,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&16u32.to_le_bytes());
+    put(&17u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
+    put(&frame.center.0.to_le_bytes());
+    put(&frame.center.1.to_le_bytes());
+    put(&[frame.zone]);
     for cz in 0..chunks_z {
         for cx in 0..chunks_x {
             let s = steps[cz * chunks_x + cx];

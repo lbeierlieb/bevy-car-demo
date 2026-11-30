@@ -38,12 +38,12 @@ don't have it.
    Geodatennutzungsverordnung): Datenlizenz Deutschland – Namensnennung – Version 2.0;
    credit "Quelle: GeoSN, dl-de/by-2-0" (electronic media; the dataset's URI optional),
    and since the bake changes the heights, a note that the data was changed.
-2. **UTM zone 33.** Dresden (13.7° E) lies in zone 33. Today everything assumes zone 32
-   (`osm::utm32`, the bake's tile lookup, the editor's frame). In zone 32 the tiles would
-   be rotated by about 3.7° against the map grid, so the Dresden map's frame is aligned
-   with zone 33. The baked file has to say its frame (centre and zone) so the game and
-   editor don't need to know it from elsewhere. This is a format change, and Gerach's
-   file gets re-baked once with the new header.
+2. **UTM zone 33 (done, step 2).** Dresden (13.7° E) lies in zone 33. `osm::utm` takes
+   any zone, `Frame` carries its centre and zone, and the bake takes the zone of the
+   region it takes the lidar from (`Region` in `tools/bake`: Bavaria zone 32, Saxony
+   zone 33, picked from the centre). The baked file (version 17) says its frame after
+   the header's base height, and `Terrain::frame` has it. Gerach was re-baked: all but
+   the header is byte for byte the same. The editor still uses its own `CENTER` (step 4).
 3. **The rectangle**, roughly 5.8 × 4.2 km, centred near 51.048° N, 13.742° E. From
    west to east, it runs from just west of the Nossener Brücke (about 13.70° E) to past
    the Großer Garten and Johannstadt (about 13.78° E, which takes in the
@@ -73,12 +73,7 @@ don't have it.
 ## Steps
 
 1. **Check the data source.** Done: see assumption 1.
-2. **Bake: regions and zones.** Generalise `osm::utm32` to any zone, and let `Frame`
-   carry it. Turn `Dgm1` into an elevation source per region: Bavaria (zone 32,
-   bayernwolke, 1 km tiles) and Saxony (zone 33, GeoSN, zipped if need be), picked from
-   where the centre is. Cache names get the region. Write the frame into the baked
-   file's header. Gerach's heights, roads and chunks must come out unchanged (compare
-   everything after the header with the committed file).
+2. **Bake: regions and zones.** Done: see assumption 2.
 3. **Trial bake.** Import and bake 2 × 2 km around the Altstadt and the Carolabrücke.
    Measure the size per km² (Gerach: 0.19 MB/km²; I expect 2–4× that for a city), the
    bake time, building and fence counts, and conflicts. Look at it in the editor and on
