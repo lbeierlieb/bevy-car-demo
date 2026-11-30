@@ -801,7 +801,8 @@ fn receive(
                 ToServer::MapPiece { index } if peer.name.is_none() => {
                     let pieces = (server.map_file.as_ref())
                         .map_or(0, |file| (file.len() as u32).div_ceil(server.map_piece));
-                    if index < pieces && peer.map_asked.len() < 2 * super::map_file::WINDOW as usize
+                    if index < pieces
+                        && peer.map_asked.len() < 2 * super::map_file::MOST_WINDOW as usize
                     {
                         peer.map_asked.push_back(index);
                     }

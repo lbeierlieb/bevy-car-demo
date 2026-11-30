@@ -537,6 +537,11 @@ impl Connection {
     pub fn close(&mut self) {
         self.link.close();
     }
+
+    /// The round trip to the server, as far as it's known.
+    pub(super) fn rtt(&self) -> Option<std::time::Duration> {
+        self.link.rtt()
+    }
 }
 
 /// A car's looks and name as we were told, and when it was last heard of (s).

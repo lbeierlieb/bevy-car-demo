@@ -184,11 +184,16 @@ joins the server the page came from.
   piece }` (only by a server with `Server::with_map_file`; without, refused as "another
   map"), and the player waits, not counted present. The game (`fetch_map`, in
   `Connection::fetch`) looks for it (natively `Terrain::built_in`, then the cache),
-  else asks `ToServer::MapPiece` by number, at most `WINDOW` (4) unanswered; the server
-  queues at most 8 a player (`Peer::map_asked`) and `send_map` sends them, 256 KiB each
-  (`PIECE`), at most `RATE` (4 MiB/s) all players together. Pieces must come in order
-  and whole; the whole file's FNV hash (`terrain::fingerprint`) must be the fingerprint,
-  else `DAMAGED` and nothing's cached. Natively a `map` thread checks, parses and builds
+  else asks `ToServer::MapPiece` by number, the next as soon as a piece comes (in
+  `receive`), keeping `map_file::window` unanswered: enough to last the server at `RATE`
+  over two of the game's longest recent frames plus a round trip, 4–16 (`WINDOW`,
+  `MOST_WINDOW`), so a game at 2 frames a second still downloads at the server's rate
+  (`a_map_downloads_at_the_servers_rate_at_a_few_frames_a_second`, 5 and 2 Hz). The
+  server queues at most twice `MOST_WINDOW` a player (`Peer::map_asked`; more are
+  dropped and the game would wait for good: keep the two in step) and `send_map` sends
+  them, 256 KiB each (`PIECE`), at most `RATE` (4 MiB/s) all players together. Pieces
+  must come in order and whole; the whole file's FNV hash (`terrain::fingerprint`) must
+  be the fingerprint, else `DAMAGED` and nothing's cached. Natively a `map` thread checks, parses and builds
   the obstacles and `Network` (`load`, logs the times), then caches it (only a map that
   read); the web does it inline the frame after "Loading the map" shows. While
   fetching, the game says `Here` every second (the server drops a player silent for

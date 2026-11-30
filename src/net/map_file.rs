@@ -2,7 +2,7 @@
 //! empty placeholder): the server answers its hello with `ToClient::MapIs` (the map's
 //! fingerprint, size and piece size). The game looks for that map (natively the built-in
 //! one, then the cache; on the web the cache), else asks the server for its pieces
-//! (`ToServer::MapPiece`, at most `WINDOW` at a time) and checks the whole against the
+//! (`ToServer::MapPiece`, a few at a time: `window`) and checks the whole against the
 //! fingerprint. It reads the map, builds what's built from it once (houses and trees to
 //! hit, the road network) off the main thread natively, caches a download that read
 //! (natively a file per map, on the web in IndexedDB; the last `KEPT`), switches the world
@@ -20,8 +20,10 @@ use crate::traffic::network::Network;
 
 /// The pieces a server sends its map in (bytes): well under the largest message (1 MiB).
 pub const PIECE: u32 = 256 << 10;
-/// The most pieces a game has asked for that haven't come yet.
+/// The least and the most pieces a game has asked for that haven't come yet (`window`;
+/// the server queues at most `MOST_WINDOW` a player).
 pub const WINDOW: u32 = 4;
+pub const MOST_WINDOW: u32 = 16;
 /// How many bytes of maps the server sends a second, all downloads together: a download
 /// mustn't crowd out the states the players are sent.
 pub const RATE: f64 = 4.0 * 1024.0 * 1024.0;
@@ -63,7 +65,35 @@ pub struct Fetch {
     fingerprint: u64,
     size: u32,
     piece: u32,
+    /// How many pieces may be asked for and not come yet (`window`).
+    window: u32,
+    /// The longest a frame took lately (s): the pieces that came are only seen, and more
+    /// asked for, once a frame.
+    frame: f64,
     stage: Stage,
+}
+
+/// How many pieces a game keeps asked for: enough that the server always has one to send
+/// at `RATE` until the game next looks, a frame (`frame`, s) and a round trip (`rtt`, s)
+/// later, whatever its frame rate (a few frames a second while a big map is shown or
+/// loading); within `WINDOW` and `MOST_WINDOW`.
+pub fn window(piece: u32, frame: f64, rtt: f64) -> u32 {
+    let ahead = RATE * (2.0 * frame + rtt) / f64::from(piece.max(1));
+    (ahead.ceil() as u32 + 1).clamp(WINDOW, MOST_WINDOW)
+}
+
+impl Fetch {
+    /// The pieces to ask for now, to keep `window` asked for (counted as asked).
+    fn next_asks(&mut self) -> std::ops::Range<u32> {
+        let Stage::Downloading { bytes, asked } = &mut self.stage else {
+            return 0..0;
+        };
+        let pieces = self.size.div_ceil(self.piece);
+        let came = bytes.len() as u32 / self.piece;
+        let first = *asked;
+        *asked = pieces.min(came + self.window).max(first);
+        first..*asked
+    }
 }
 
 enum Stage {
@@ -116,12 +146,14 @@ pub(super) fn told(connection: &mut Connection, fingerprint: u64, size: u32, pie
         fingerprint,
         size,
         piece,
+        window: WINDOW,
+        frame: 0.0,
         stage: Stage::Told,
     });
 }
 
 /// A piece of the server's map came (`ToClient::MapPiece`): it must be the next one, as
-/// long as a piece (the last one the rest).
+/// long as a piece (the last one the rest). The next is asked for at once.
 pub(super) fn piece(connection: &mut Connection, index: u32, piece: Vec<u8>) {
     let Some(fetch) = &mut connection.fetch else {
         return;
@@ -141,6 +173,10 @@ pub(super) fn piece(connection: &mut Connection, index: u32, piece: Vec<u8>) {
     }
     bytes.extend_from_slice(&piece);
     connection.map_downloaded += piece.len();
+    let ask = fetch.next_asks();
+    for index in ask {
+        connection.say(&ToServer::MapPiece { index });
+    }
 }
 
 /// Gives up joining: `why`.
@@ -157,6 +193,7 @@ pub(super) fn fetch_map(
     mut commands: Commands,
     mut connection: ResMut<Connection>,
     sources: Option<Res<MapSources>>,
+    time: Res<Time<Real>>,
 ) {
     let connection = &mut *connection;
     let Some(mut fetch) = connection.fetch.take() else {
@@ -164,6 +201,10 @@ pub(super) fn fetch_map(
     };
     let sources = sources.map_or_else(MapSources::default, |s| s.clone());
     let print = fetch.fingerprint;
+    // Up at once, down over a few seconds.
+    fetch.frame = (fetch.frame * 0.95).max(time.delta_secs_f64());
+    let rtt = connection.rtt().map_or(0.1, |rtt| rtt.as_secs_f64());
+    fetch.window = window(fetch.piece, fetch.frame, rtt);
     match &mut fetch.stage {
         Stage::Told => fetch.stage = Stage::Finding(find(&sources, print)),
         Stage::Finding(task) => match task.poll() {
@@ -197,14 +238,7 @@ pub(super) fn fetch_map(
                 Ok(loaded)
             }));
         }
-        Stage::Downloading { bytes, asked } => {
-            let pieces = fetch.size.div_ceil(fetch.piece);
-            let came = bytes.len() as u32 / fetch.piece;
-            while *asked < pieces && *asked - came < WINDOW {
-                connection.say(&ToServer::MapPiece { index: *asked });
-                *asked += 1;
-            }
-        }
+        Stage::Downloading { .. } => {}
         Stage::Loading(task) => match task.poll() {
             None => {}
             Some(Ok(Ok(loaded))) => {
@@ -220,6 +254,10 @@ pub(super) fn fetch_map(
             }
             Some(Ok(Err(why)) | Err(why)) => return fail(connection, why),
         },
+    }
+    // The first pieces, or more as the window grows (otherwise asked as pieces come).
+    for index in fetch.next_asks() {
+        connection.say(&ToServer::MapPiece { index });
     }
     connection.fetch = Some(fetch);
 }

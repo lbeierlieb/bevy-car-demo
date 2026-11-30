@@ -16,8 +16,6 @@ for later or a known limitation is left in; delete it when it's done.
 - Net: a map file that parses but holds nonsense the bounds in `Terrain::parse` don't
   catch (e.g. a house of two points) could still panic later, drawing or driving; the
   fuzz test (`a_damaged_map_file_is_an_error`) covers reading, obstacles and the network.
-- Net: the game asks for map pieces once a frame (at most 4 unanswered, 1 MiB), so at a
-  few frames a second a download is slower than the server's 4 MiB/s (`map_file::WINDOW`).
 
 - Events: the Grubenholz-Schleife turns back 150° at the junction near (−3291, −1511),
   just before its checkpoint at (−3286.3, −1519.8): tighter than any car's lock in the

@@ -1323,8 +1323,8 @@ mod tests {
         assert_eq!(anna.world().resource::<Terrain>().fingerprint, 0);
         assert!(std::fs::read_dir(&cache).map_or(true, |mut dir| dir.next().is_none()));
 
-        // Given up after the first pieces.
-        let mut server = map_server(&listener, Terrain::tiny_file(0), 16);
+        // Given up after the first pieces (a byte each: far from the whole by then).
+        let mut server = map_server(&listener, Terrain::tiny_file(0), 1);
         let mut ben = player_elsewhere(&listener, &cache);
         run_until(&mut [&mut server, &mut ben], |ben| {
             connection(ben).map_downloaded() > 0
@@ -1333,6 +1333,78 @@ mod tests {
         run(&mut [&mut server, &mut ben], 30);
         assert_eq!(ben.world().resource::<Terrain>().fingerprint, 0);
         assert!(std::fs::read_dir(&cache).map_or(true, |mut dir| dir.next().is_none()));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Downloads a map file of 16 MiB in `PIECE`s from a server updated 60 times a second
+    /// to a game updated `rate` times a second, and says how fast it came (bytes a
+    /// second). The file has the fingerprint of the server's map but isn't one: the game
+    /// gives up joining, saying it couldn't read it, and caches nothing.
+    fn download_rate(rate: u32) -> f64 {
+        let listener = LoopbackListener::default();
+        let mut seed = rate;
+        let file: Vec<u8> = (0..16 << 20)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 24) as u8
+            })
+            .collect();
+        let mut terrain = Terrain::parse(&Terrain::tiny_file(0)).unwrap();
+        terrain.fingerprint = crate::terrain::fingerprint(&file);
+        let mut server = app_on(terrain);
+        let spawn = Spawn {
+            at: Vec2::ZERO,
+            heading: None,
+        };
+        let with = Server::new(listener.clone()).with_spawn(spawn);
+        (server.add_plugins(ServerPlugin)).insert_resource(with.with_map_file(file.clone()));
+        let cache = map_cache(&format!("rate-{rate}"));
+        let mut anna = player_elsewhere(&listener, &cache);
+        let frame = Duration::from_secs_f64(1.0 / f64::from(rate));
+        anna.insert_resource(TimeUpdateStrategy::ManualDuration(frame));
+        let (mut ticks, mut started, mut done) = (0, None, None);
+        while connection(&anna).status == Status::Joining {
+            assert!(ticks < 60 * 60, "took too long");
+            for _ in 0..60 / rate {
+                run(&mut [&mut server], 1);
+                ticks += 1;
+            }
+            run(&mut [&mut anna], 1);
+            let progress = connection(&anna).map_progress();
+            if matches!(progress, Some(map_file::Progress::Downloading { .. })) {
+                started.get_or_insert(ticks);
+            }
+            if connection(&anna).map_downloaded() == file.len() {
+                done.get_or_insert(ticks);
+            }
+        }
+        let Status::Lost(why) = &connection(&anna).status else {
+            panic!("{:?}", connection(&anna).status);
+        };
+        assert!(
+            why.starts_with("The server's map couldn't be read: "),
+            "{why}"
+        );
+        assert!(std::fs::read_dir(&cache).map_or(true, |mut dir| dir.next().is_none()));
+        let seconds = f64::from(done.unwrap() - started.unwrap()) / 60.0;
+        file.len() as f64 / seconds
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// A game at a few frames a second (a big map shown, or loading) still gets the
+    /// server's map about as fast as the server sends it: it keeps enough pieces asked
+    /// for to last the server until its next frame.
+    #[test]
+    fn a_map_downloads_at_the_servers_rate_at_a_few_frames_a_second() {
+        for rate in [5, 2] {
+            let speed = download_rate(rate);
+            println!(
+                "{rate} frames a second: {:.2} MiB/s",
+                speed / (1 << 20) as f64
+            );
+            // (Measured to the frame it was seen whole in.)
+            assert!(speed > 0.85 * map_file::RATE, "{rate} Hz: {speed}");
+        }
     }
 
     /// A server keeping accounts in a database of its own (a file, so the test can make
