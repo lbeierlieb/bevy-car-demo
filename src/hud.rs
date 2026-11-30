@@ -9,6 +9,7 @@ use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Shape, Stroke, pos2, 
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::car::{ActiveCar, Car, Spectating};
+use crate::dyno::DynoView;
 use crate::menu::MEDIUM;
 use crate::physics::engine::damage::COOLANT_LIMIT;
 use crate::physics::tire::{AMBIENT, Compound, RIBS};
@@ -115,10 +116,21 @@ fn hud(
     mut contexts: EguiContexts,
     active: Res<ActiveCar>,
     cars: Query<(Entity, &Car)>,
+    dyno: Option<Res<DynoView>>,
     time: Res<Time>,
     mut needles: Local<Needles>,
 ) -> Result {
-    let Some((entity, car)) = cars.iter().find(|(_, car)| car.index == active.0) else {
+    // In the dyno's room, the copy running on the rollers (at their speed), not the car
+    // parked at the shop.
+    let on_rollers = dyno.as_deref().and_then(DynoView::on_rollers);
+    let Some((entity, car, rollers)) = on_rollers
+        .map(|(car, speed)| (Entity::PLACEHOLDER, car, Some(speed)))
+        .or_else(|| {
+            (cars.iter())
+                .find(|(_, car)| car.index == active.0)
+                .map(|(entity, car)| (entity, car, None))
+        })
+    else {
         return Ok(());
     };
     needles.follow(entity, car, time.delta_secs());
@@ -175,7 +187,7 @@ fn hud(
             }
 
             // Speed above gear in the middle, from the gearbox output like a real one.
-            let speed = (car.shaft_speed().abs() * 3.6).round();
+            let speed = (rollers.unwrap_or_else(|| car.shaft_speed()).abs() * 3.6).round();
             painter.text(
                 center + vec2(0.0, -14.0),
                 Align2::CENTER_CENTER,

@@ -132,7 +132,7 @@ type ModelOnly = (With<CarModel>, Without<Roller>);
 /// The room and the car in it: where it is, the car on the rollers and its run, the
 /// camera, the runs, the run shown in the results and the one compared with.
 #[derive(Resource, Default)]
-struct DynoView {
+pub struct DynoView {
     origin: Vec3,
     /// The copy of the driven car on the rollers, while the car is in the room.
     car: Option<Car>,
@@ -172,6 +172,13 @@ enum Tab {
 }
 
 impl DynoView {
+    /// The copy on the rollers, while the car is in the room, and the rollers' speed (m/s):
+    /// the HUD's gauges show them (the copy's wheels don't turn in the simulation).
+    pub fn on_rollers(&self) -> Option<(&Car, f32)> {
+        let speed = self.rollers.as_ref().map_or(0.0, Rollers::speed);
+        Some((self.car.as_ref()?, speed))
+    }
+
     fn running(&self) -> bool {
         self.rollers
             .as_ref()

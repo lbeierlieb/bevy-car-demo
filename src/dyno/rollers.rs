@@ -176,6 +176,8 @@ impl Rollers {
         car.drivetrain.automatic = false;
         car.drivetrain.shift_to(engine, 0);
         car.controls = Default::default();
+        // Strapped down, not braked (the parked car keeps its own).
+        car.parking_brake = false;
         Self {
             stage: Stage::Idle,
             time: 0.0,

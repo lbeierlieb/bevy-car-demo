@@ -27,7 +27,6 @@ for later or a known limitation is left in; delete it when it's done.
 - Events: an AI driver off a 3.5 m embankment in a race without resets never gets back.
 - Events: AI racing offsets are assumed constant along the path (rough in junction
   turns) (`ai.rs`).
-- Shops: the HUD shows the parked car's gauges in the dyno's room (`src/dyno/`).
 - Menus: in Firefox (wasm) black rectangles flickered over the lower half of the screen,
   not following geometry; not investigated ("Menus", flicker).
 - Cars: traffic wrecks blocking a lane hold the queue behind them until they despawn
