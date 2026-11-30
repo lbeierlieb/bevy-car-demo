@@ -295,7 +295,7 @@ pub struct Connection {
     known: HashMap<CarId, Known>,
     /// The other players the server shows on our map, and when each was heard of (s).
     map: HashMap<PlayerId, (MapPlayer, f64)>,
-    /// When our car's state was last sent (s).
+    /// When we last said we're still here (`Here`) (s).
     sent: f64,
     /// What our car was built of when last told the server (or as the server built it).
     sent_spec: Option<CarSpec>,
@@ -1064,15 +1064,14 @@ fn send(
     cars: Query<&Car>,
 ) {
     let now = now(&time);
-    if !matches!(connection.status, Status::Joined { .. }) {
-        return;
-    }
-    // Still here (the inputs say so too, while there's a car).
-    if now - connection.sent >= 1.0 {
+    // Still here (the inputs say so too, while there's a car). Also while getting the
+    // server's map: reading it can take longer than the server waits for a silent player.
+    let joined = matches!(connection.status, Status::Joined { .. });
+    if (joined || connection.fetch.is_some()) && now - connection.sent >= 1.0 {
         connection.sent = now;
         connection.say(&ToServer::Here);
     }
-    if connection.carless.is_some() {
+    if !joined || connection.carless.is_some() {
         return;
     }
     let Some(car) = cars.iter().find(|car| car.index == active.0) else {

@@ -190,7 +190,10 @@ joins the server the page came from.
   and whole; the whole file's FNV hash (`terrain::fingerprint`) must be the fingerprint,
   else `DAMAGED` and nothing's cached. Natively a `map` thread checks, caches, parses and
   builds the obstacles and `Network` (`load`, logs the times); the web does it inline
-  the frame after "Loading the map" shows. Then `switch` (exclusive, before there's a
+  the frame after "Loading the map" shows. While fetching, the game says `Here` every
+  second (the server drops a player silent for 30 s, and reading a big map on a slow
+  machine can take that long; the server's clock in tests runs a frame per update, so
+  this hung a test under load). Then `switch` (exclusive, before there's a
   car): `Terrain`, `Network`, `Spawn::for_map`, `scenery::Reload`,
   `MapView::forget_map`, our car despawned (the server gives one), and the game says
   hello again on the new map (the password is kept in the `Connection` until welcomed).

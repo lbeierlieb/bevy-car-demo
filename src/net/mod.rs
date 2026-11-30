@@ -1179,6 +1179,12 @@ mod tests {
     fn run_until(apps: &mut [&mut App], mut done: impl FnMut(&mut App) -> bool) {
         let start = std::time::Instant::now();
         while !done(&mut *apps[apps.len() - 1]) {
+            let last = apps[apps.len() - 1].world();
+            if let Some(connection) = last.get_resource::<Connection>()
+                && let Status::Lost(why) | Status::Refused(why) = &connection.status
+            {
+                panic!("gave up joining: {why}");
+            }
             assert!(start.elapsed().as_secs() < 20, "took too long");
             run(apps, 1);
             std::thread::sleep(Duration::from_millis(1));

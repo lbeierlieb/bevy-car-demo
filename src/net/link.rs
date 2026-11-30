@@ -98,6 +98,13 @@ impl Link for Loopback {
     }
 }
 
+/// Dropped, it's closed (as a real connection is): the other end sees it gone.
+impl Drop for Loopback {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 /// A server's end of in-memory connections: `connect` makes one and hands back the
 /// player's end.
 #[derive(Clone, Default)]
