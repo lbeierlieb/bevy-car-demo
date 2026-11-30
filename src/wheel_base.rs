@@ -215,9 +215,11 @@ impl Feel {
     /// Moves the force towards `target` after a step of `dt`, as fast as it may go; the
     /// force to send.
     pub fn follow(&mut self, target: f32, dt: f32) -> f32 {
-        // Smoothed a little, so the 120 Hz steps don't buzz, and rate-limited.
+        // Rate-limited only: any smoothing here is delay in the loop wheel, car and force,
+        // which makes the wheel swing hands off (`sim::wheel_loop`); the base smooths its
+        // 120 Hz steps itself (its interpolation filter).
         let max_step = MAX_SLEW * dt;
-        self.level += ((target - self.level) * 0.5).clamp(-max_step, max_step);
+        self.level += (target - self.level).clamp(-max_step, max_step);
         self.level
     }
 }
