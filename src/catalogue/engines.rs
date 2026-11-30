@@ -3,8 +3,8 @@
 
 use std::f32::consts::PI;
 
-use super::EcuDef;
 use super::parts::SLOTS;
+use super::{Catalogue, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
 use crate::physics::engine::families::{
     Family, HeadDef, Layout, ManifoldDef, Version, relative_size,
@@ -14,7 +14,7 @@ use crate::physics::engine::hardware::{
     Intake, Made, Manifold, ROD_MARGIN, ValveLayout, ValveTrain,
 };
 use crate::physics::engine::maps::EngineMaps;
-use crate::physics::engine::parts::{Preset, round_to};
+use crate::physics::engine::parts::{Parts, Preset, round_to};
 use crate::physics::fuel::PUMP_OCTANE;
 
 /// What sets one block apart from another; the rest follows from its size.
@@ -30,8 +30,10 @@ struct Block {
     /// A second cam profile to switch to, if it has one: its duration, lobe separation
     /// and lift over the first's.
     high: Option<(f32, f32, f32)>,
-    /// The range of an intake cam phaser in its head (crank degrees), 0 without one.
+    /// The ranges of the intake and exhaust cam phasers in its head (crank degrees), 0
+    /// without one.
     phaser: f32,
+    exhaust_phaser: f32,
     /// The speed its valve springs and rods are made for (rpm).
     redline: f32,
     /// Intake runner length (mm). (The header's primaries are its factory manifold's.)
@@ -151,7 +153,7 @@ fn block(b: Block) -> EngineHardware {
             }))
             .collect(),
         intake_phasing: b.phaser,
-        exhaust_phasing: 0.0,
+        exhaust_phasing: b.exhaust_phaser,
         intake_timing: 0.0,
         exhaust_timing: 0.0,
         valves: ValveTrain {
@@ -407,14 +409,16 @@ fn r_manifolds() -> Vec<ManifoldDef> {
 
 /// The ECUs: a stock one for each factory version (locked on its factory tune, firing its
 /// cylinders and switching or phasing its cams if it has them), each version's preset
-/// fitting its own; and the programmable ones, for up to four cylinders with cam control
-/// and for up to ten without.
-pub fn ecus(families: &mut [Family]) -> Vec<EcuDef> {
+/// fitting its own; and the programmable ones, for up to four cylinders and for up to
+/// ten, both with cam control. A stock ECU is calibrated on the engine as the factory
+/// builds it: the block with its preset's parts (a factory turbo, its intercooler and
+/// boost), so `catalogue`'s families and slots must be in place.
+pub fn ecus(catalogue: &mut Catalogue) -> Vec<EcuDef> {
+    let shared: Shared = std::sync::Arc::new(catalogue.clone());
     let mut ecus = Vec::new();
-    for family in families.iter_mut() {
-        for version in &mut family.versions {
-            let mut hardware = version.block.clone();
-            hardware.name = format!("{} {}", version.code, version.name);
+    for (f, family) in catalogue.families.iter_mut().enumerate() {
+        for (v, version) in family.versions.iter_mut().enumerate() {
+            let hardware = Parts::of_version(&shared, f, v).hardware();
             let model = EcuModel {
                 cylinders: hardware.cylinders,
                 switching: hardware.cams.len() > 1,
@@ -510,6 +514,7 @@ pub fn families() -> Vec<Family> {
                             separation: 112.0,
                             high: None,
                             phaser: 0.0,
+                            exhaust_phaser: 0.0,
                             redline: 6300.0,
                             runner: 420.0,
                             inertia: 0.13,
@@ -532,6 +537,7 @@ pub fn families() -> Vec<Family> {
                             separation: 112.0,
                             high: None,
                             phaser: 0.0,
+                            exhaust_phaser: 0.0,
                             redline: 6000.0,
                             runner: 440.0,
                             inertia: 0.15,
@@ -558,6 +564,7 @@ pub fn families() -> Vec<Family> {
                             separation: 112.0,
                             high: Some((236.0, 108.0, 1.8)),
                             phaser: 0.0,
+                            exhaust_phaser: 0.0,
                             redline: 8200.0,
                             runner: 300.0,
                             inertia: 0.11,
@@ -597,6 +604,7 @@ pub fn families() -> Vec<Family> {
                         separation: 130.0,
                         high: None,
                         phaser: 0.0,
+                        exhaust_phaser: 0.0,
                         redline: 6000.0,
                         runner: 400.0,
                         inertia: 0.35,
@@ -634,6 +642,7 @@ pub fn families() -> Vec<Family> {
                             separation: K_SEPARATION,
                             high: None,
                             phaser: 0.0,
+                            exhaust_phaser: 0.0,
                             redline: 6900.0,
                             runner: 430.0,
                             inertia: 0.13,
@@ -662,6 +671,7 @@ pub fn families() -> Vec<Family> {
                             separation: 112.0,
                             high: Some((236.0, 110.0, 1.3)),
                             phaser: 50.0,
+                            exhaust_phaser: 0.0,
                             redline: 8600.0,
                             runner: 400.0,
                             inertia: 0.12,
@@ -687,6 +697,7 @@ pub fn families() -> Vec<Family> {
                             separation: K_SEPARATION,
                             high: None,
                             phaser: 0.0,
+                            exhaust_phaser: 0.0,
                             redline: 6500.0,
                             runner: 450.0,
                             inertia: 0.15,

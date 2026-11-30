@@ -297,8 +297,6 @@ pub fn builtin() -> Shared {
 /// ECUs.
 #[cfg(any(test, not(target_arch = "wasm32")))]
 fn builtin_parts() -> Catalogue {
-    let mut families = engines::families();
-    let ecus = engines::ecus(&mut families);
     let mut catalogue = Catalogue::new(
         chassis::chassis(),
         chassis::gearboxes(),
@@ -306,11 +304,11 @@ fn builtin_parts() -> Catalogue {
         chassis::suspensions(),
         chassis::paints(),
         parts::compounds(),
-        families,
+        engines::families(),
         parts::slots(),
         DEFAULT_CHASSIS,
     );
-    catalogue.ecus = ecus;
+    catalogue.ecus = engines::ecus(&mut catalogue);
     catalogue.adapters = chassis::adapters();
     catalogue.rehash();
     catalogue
