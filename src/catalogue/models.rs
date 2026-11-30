@@ -28,8 +28,8 @@ pub fn text(fingerprint: u64) -> Option<&'static str> {
         .find(|text| model::fingerprint(text) == fingerprint)
 }
 
-/// All of them, by name.
-#[cfg(test)]
+/// All of them, by name (tests, and the shot hook's offline modes, which have no server
+/// to send them).
 pub fn all() -> impl Iterator<Item = (&'static str, &'static str)> {
     MODELS.iter().copied()
 }

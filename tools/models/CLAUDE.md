@@ -46,14 +46,14 @@ finds its lamps (`Model::lamps`).
   interpolates linearly).
   Back faces render transparent, as the game culls them. Send them to the user with
   SendUserFile for review.
-- In the game (`screenshots` skill): play alone, not `OFFLINE` (no server, so no model:
-  lofted), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car is the Vireo; `CAR=2` the
-  Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine, `CAR=4` the Bothy: `TRIM` only works `OFFLINE`), 150 frames (170 with `CAR`),
-  with a fresh `XDG_CACHE_HOME`; the driver's view: keys `c`.
-  `UNFIT` only works `OFFLINE`, but an `OFFLINE` shot finds the model in a cache a played shot filled (same
-  `XDG_CACHE_HOME`), so the bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
-  CARCAM="-0.9,1.9,1.5,1.5"` after a played shot (`TRIM="2,0"` the Tessel, `"1,0"` the
-  Merrow, `"3,1"` the Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`, `"4,0"` the Bothy with
+- In the game (`screenshots` skill): play alone with a fresh `XDG_CACHE_HOME` (the
+  model comes from the game's own server), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car
+  is the Vireo; `CAR=2` the Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine, `CAR=4` the
+  Bothy), 150 frames (170 with `CAR`); the driver's view: keys `c`. `OFFLINE` and
+  `LINEUP` (no server) keep the built-in models themselves (`shot.rs`), so `TRIM` and
+  `UNFIT` work too: the bay `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
+  CARCAM="-0.9,1.9,1.5,1.5"` (`TRIM="2,0"` the Tessel, `"1,0"` the Merrow, `"3,1"` the
+  Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`, `"4,0"` the Bothy with
   `CARCAM="-1.0,2.4,1.9,1.6"`).
 
 ## How a model is built (the Vireo's way)

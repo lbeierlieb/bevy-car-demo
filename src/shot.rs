@@ -161,6 +161,7 @@ fn start_online(
         commands.insert_resource(connection);
         menu.open = false;
     } else if std::env::var("OFFLINE").is_ok() {
+        keep_built_in_models();
         let (p, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
         // TRIM=1 is the hatch's 1.8, TRIM="chassis,option" any stock car.
         let mut setup = match std::env::var("TRIM") {
@@ -177,6 +178,16 @@ fn start_online(
         commands.spawn((Transform::from_translation(car.body.position), car));
     } else if std::env::var("MENU").is_err() && std::env::var("LINEUP").is_err() {
         crate::online::play_alone(&mut commands, &mut menu, &terrain);
+    }
+}
+
+/// OFFLINE and LINEUP have no server to send the bodies' models: the built-in
+/// catalogue's are kept as if it had.
+fn keep_built_in_models() {
+    for (name, text) in crate::catalogue::models::all() {
+        if let Err(e) = crate::body::Model::keep(crate::body::model::fingerprint(text), text) {
+            panic!("model {name}: {e}");
+        }
     }
 }
 
@@ -352,6 +363,7 @@ fn line_up(
     if std::mem::replace(&mut *done, true) {
         return;
     }
+    keep_built_in_models();
     let v: Vec<usize> = spec.split(',').map(|s| s.parse().unwrap()).collect();
     for entity in &cars {
         commands.entity(entity).despawn();

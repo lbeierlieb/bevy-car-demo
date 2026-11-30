@@ -34,7 +34,8 @@ takes about 35 s.
 - Shots play alone (on the game's own server, with the repo's shops and events) unless
   `JOIN`, `MENU=1`, `OFFLINE=1` (no server, no traffic; the shot spawns the built-in
   catalogue's first car itself, as no server gives one) or `LINEUP` (likewise, as a join
-  would move the car). `JOIN=127.0.0.1 NAME=Anna` joins a server at once (`PASSWORD` for
+  would move the car). Both keep the built-in catalogue's body models themselves, as no
+  server sends them. `JOIN=127.0.0.1 NAME=Anna` joins a server at once (`PASSWORD` for
   an account).
 - The start menu is closed in shots unless `MENU=1`, the quick start before it unless
   `INTRO=1`.
