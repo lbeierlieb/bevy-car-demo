@@ -99,6 +99,16 @@ opens with the focus on "Leave".
 - Busted: rob it and wait at the bank; the bust comes ~40 s in on the server's real clock
   (frame 340 already shows the hall without a car).
 
+## Dresden in the game
+
+The game plays the file at `assets/gerach.terrain`: `cp assets/dresden.terrain
+assets/gerach.terrain`, shoot, then `git checkout assets/gerach.terrain`. Places (x, z):
+Frauenkirche (−35, −289), Südvorstadt (−980, 1590), Waldschlößchenbrücke (2450, −1635),
+Nossener Brücke (−2240, 1034), Wiener Platz (−630, 920); e.g. `PLACE="2450,-1635,150"
+CAMAT="2450,-1635,160,35"`. Higher than ~100 m the haze hides most of it. A server on it:
+`target/sandbox/release-dev/server --map assets/dresden.terrain`, then a shot with
+`CAR_SIM_INSECURE=1 JOIN=127.0.0.1 NAME=Anna`.
+
 ## Editors
 
 - Another map: `ARGS=dresden` (passed to the app: `editor dresden`, `races dresden`).

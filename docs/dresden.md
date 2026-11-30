@@ -147,6 +147,19 @@ don't have it.
    the road length in one network: 8 699 roads, 515 km, 51 networks). Stopgap until step
    6: play Dresden natively by starting the game from a directory whose
    `assets/gerach.terrain` is the Dresden file (README, "Multiplayer").
+   Checked: a server with `--map assets/dresden.terrain` let in a game started on the
+   Dresden file (a joined shot, traffic round it). Shots (Dresden in place of
+   `assets/gerach.terrain`, `PLACE` and `CAMAT`): the Altstadt (boxes, no dome on the
+   Frauenkirche; the Neumarkt cobbled, other squares grass by land use), Südvorstadt
+   (blocks and gables look right), the Waldschlößchenbrücke (deck over the Elbe, both
+   carriageways), the Nossener Brücke area. Seen wrong: by the Hauptbahnhof one huge
+   gabled box over the Wiener Platz (a big outline built as one house; its roof and walls
+   tower over the square), saw-tooth dark pieces along the Waldschlößchenbrücke's north
+   end, and long dark wall-like strips across the Elbe meadows and next to the Nossener
+   Brücke (barriers or `highway=construction`? not looked into). Frame time can't be
+   measured here (lavapipe renders on the CPU): still open for step 8. Playing alone on
+   the Dresden file uses the repo's Gerach shops and events and Gerach's spawn (the
+   game's own server has no map of its own), so its markers sit at the rim.
 6. **Sending the map.** Change the handshake: instead of refusing a different
    fingerprint, the server answers the hello with its map's fingerprint and size. A
    client without that map asks for it, receives it in pieces with progress shown,
