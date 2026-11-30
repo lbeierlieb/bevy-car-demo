@@ -44,17 +44,21 @@ don't have it.
    zone 33, picked from the centre). The baked file (version 17) says its frame after
    the header's base height, and `Terrain::frame` has it. Gerach was re-baked: all but
    the header is byte for byte the same. The editor still uses its own `CENTER` (step 4).
-3. **The rectangle**, roughly 5.8 × 4.2 km, centred near 51.048° N, 13.742° E. From
-   west to east, it runs from just west of the Nossener Brücke (about 13.70° E) to past
-   the Großer Garten and Johannstadt (about 13.78° E, which takes in the
-   Waldschlößchenbrücke). From south to north, it runs from just south of Nürnberger
-   Straße (about 51.030° N) to the Innere Neustadt north of the Elbe (about 51.066° N).
-   That covers Südvorstadt, the Altstadt, Seevorstadt, Friedrichstadt, the Großer Garten,
-   Johannstadt, the Elbe meadows, and the Marienbrücke, Augustusbrücke, Carolabrücke
-   (partly collapsed in 2024: the map has whatever OSM shows), Albertbrücke and
-   Waldschlößchenbrücke. Loschwitz and the Blaues Wunder are left out. The coordinates
-   are from memory: step 3 checks the edges on the imported map, and the trial bake's
-   size per km² may shrink the rectangle.
+3. **The rectangle (proposed after the trial, step 3; the user decides).** From real
+   coordinates (Overpass): the Nossener Brücke runs 13.706–13.715 E, 51.037–51.042 N
+   (partly `highway=construction`: it's being rebuilt, so that part isn't a road in the
+   bake); Nürnberger Straße 51.030–51.036 N, 13.717–13.730 E; the Waldschlößchenbrücke
+   13.777 E, 51.061–51.067 N (Bautzner Straße at its north end 51.067); Albertplatz
+   (Innere Neustadt) 51.063 N; the Wiener Platz tunnel 51.041 N, 13.733 E; the Großer
+   Garten's Hauptallee to 13.771 E. The rectangle the plan guessed (to 51.066 N) would
+   cut the Waldschlößchenbrücke's north end. Proposed: 13.701–13.783 E,
+   51.029–51.0695 N, i.e. `bake import 51.0493 13.742 5760x4512` (60 × 47 chunks,
+   26 km²), roads stopping 30 m inside the rim. At the trial's 0.35 MB/km² that is about
+   9 MB (8–10 MB: the Großer Garten and the Elbe meadows are cheaper, Südvorstadt and
+   Johannstadt about as dense; more once building relations are baked). The import is
+   about 6× the trial's (8 MB of XML): about 50 MB in one Overpass query, which the
+   public server should take (Gerach's 81 km² went in one); if it's busy, import in two
+   halves (the import merges).
 4. **Map transfer.** Messages are at most 1 MiB (`MAX_MESSAGE` in `net/quic.rs`), so the
    map is sent in pieces over the reliable stream, after the hello and before the car
    arrives. The client shows progress. The client checks the result against the
@@ -74,12 +78,36 @@ don't have it.
 
 1. **Check the data source.** Done: see assumption 1.
 2. **Bake: regions and zones.** Done: see assumption 2.
-3. **Trial bake.** Import and bake 2 × 2 km around the Altstadt and the Carolabrücke.
-   Measure the size per km² (Gerach: 0.19 MB/km²; I expect 2–4× that for a city), the
-   bake time, building and fence counts, and conflicts. Look at it in the editor and on
-   screenshots: the bridges, the river, cobbles, dual carriageways and tram streets.
-   Then fix the rectangle. If one Overpass query is too big for the city, import in
-   tiles (the import merges into the existing file).
+3. **Trial bake.** Done: 2016 m square around 51.053 N, 13.745 E (Altstadt, Augustus-,
+   Carola-, Albertbrücke), in the scratchpad (not committed: the real import of the
+   chosen rectangle brings the same data). The import took 36 s (8 MB of XML, 54 584
+   nodes, 9 688 ways); the bake 9.5 s once the four GeoSN tiles were cached, 200 MB of
+   memory. 1 429 KiB for 4.06 km² = 0.35 MB/km² (1.8× Gerach); 409 chunks at 2 m, 32 at
+   8 m. 1 432 roads (with waterways), 815 buildings, 441 barriers, 1 709 areas, relief
+   58 m; 93 roads moved off buildings, 80 still in one and 34 barriers on roads (114
+   conflict markers). Seen in the game (the trial file put in place of
+   `assets/gerach.terrain`, a shot with `PLACE` and `CAMAT`):
+   - The Elbe (a `natural=water` multipolygon) is a blue ground area at the lidar's
+     water surface, drivable; the `waterway=river` centreline adds a 6 m water strip.
+   - Bridges (Augustusbrücke, Albertbrücke, Marienbrücke) span the river as flat decks
+     with parapets. The Carolabrücke isn't in OSM as a road any more (collapsed), so
+     it's missing, as decided.
+   - Building multipolygons aren't baked (only building ways): 88 relations in the
+     trial, among them the Zwinger, Residenzschloss, Landtag, Neues Rathaus, Kunstakademie,
+     Sempergalerie, Japanisches Palais, Hygiene-Museum and several Neumarkt quarters,
+     so the Altstadt has big gaps. Worth fixing (outer rings as buildings) before the
+     real bake.
+   - `tunnel=yes` roads are baked on the surface like any road (only kept from being
+     moved): the Wiener Platz tunnel (outside the trial) would lie across the square.
+     Most of the trial's tunnels are underground car parks (`service`, `layer=-1`).
+   - Tram tracks (`railway=tram`) aren't imported; tram streets are ordinary roads.
+     Surfaces: 965 `sett` and 1 498 `paving_stones` ways (cobbles) next to 1 548 asphalt.
+   - The road profile solver's last two rounds stopped at their 400-sweep limit without
+     settling (Gerach: 30–43): something in the city (bridges, tunnels or the many
+     short ways) keeps it moving. Results still look right (median 0.01 m off the
+     lidar, max 5.5 m), but check before the real bake.
+   - `barrier=retaining_wall` (136 ways) isn't built; `city_wall` and `wall` are, as
+     1.5 m walls along the Terrassenufer.
 4. **Maps as files.** The editor and race editor take an OSM file (Gerach by default),
    and read centre, size and zone from it or from the baked file. This replaces
    `CENTER`/`SIZE`/`MAP_FILE` in `src/editor/mod.rs`. F5 bakes the open map.
@@ -98,7 +126,8 @@ don't have it.
    kind, made-up names) and `assets/dresden/events.cfg`: a car hunt, a heist with escape
    points, and races made with the race editor (for example a loop through the Altstadt
    over two bridges, and a sprint through Südvorstadt). The user's ideas take precedence.
-8. **City-specific problems** found in step 3, fixed or put in the backlog:
+8. **City-specific problems** found in step 3 (see there), fixed or put in the backlog
+   (also: building multipolygons, the profile solver's sweeps, `highway=construction`):
    - The Elbe: a 100 m wide `natural=water` area is only coloured ground today, and
      the lidar holds the water surface. Cars need something that stops or wrecks them
      there, or closed-off banks.
