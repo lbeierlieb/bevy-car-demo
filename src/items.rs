@@ -184,6 +184,8 @@ pub enum Does {
     /// A rear subframe, with a mount for a differential or not.
     RearSubframe {
         mount: bool,
+        /// The linkage its arms make.
+        linkage: crate::physics::suspension::Linkage,
     },
     /// A prop shaft, and the most torque it takes for good (N·m).
     PropShaft {
@@ -206,8 +208,8 @@ pub enum Does {
     /// carries an engine and a transverse gearbox driving the rear wheels through its
     /// drive shafts, in slots of its own (see `powertrain`).
     EngineSubframe(crate::chassis::EngineBay),
-    /// A front subframe.
-    FrontSubframe,
+    /// A front subframe, and the linkage its arms make.
+    FrontSubframe(crate::physics::suspension::Linkage),
     /// Engine mounts for the engine family `family` (by its place).
     EngineMounts {
         family: usize,
@@ -1027,7 +1029,10 @@ pub fn factory_rear(
 ) -> Option<(Item, Option<Item>)> {
     let id = catalogue.chassis.get(chassis)?.name.to_lowercase();
     let subframe = rear_subframe(catalogue, &format!("{id}.rear-subframe"), differential)?;
-    let mounted = subframe.def(catalogue).does == Does::RearSubframe { mount: true };
+    let mounted = matches!(
+        subframe.def(catalogue).does,
+        Does::RearSubframe { mount: true, .. }
+    );
     let prop = mounted
         .then(|| by_id(catalogue, &format!("{id}.prop-shaft")))
         .flatten()
@@ -1105,6 +1110,36 @@ pub fn powertrain<'a>(catalogue: &'a Catalogue, car: &'a Item) -> &'a Item {
         Some((_, subframe, _)) if subframe.find(catalogue, Kind::LongBlock).is_some() => subframe,
         _ => car,
     }
+}
+
+/// The linkages `car`'s (a car's tree) subframes give its axles, front and rear: an
+/// engine subframe has the chassis' factory rear subframe's pickup points.
+pub fn linkages(catalogue: &Catalogue, car: &Item) -> [crate::physics::suspension::Linkage; 2] {
+    use crate::physics::suspension::Linkage;
+    let of = |item: Option<&Item>| match item.map(|item| &item.def(catalogue).does) {
+        Some(Does::FrontSubframe(linkage)) | Some(Does::RearSubframe { linkage, .. }) => {
+            Some(*linkage)
+        }
+        _ => None,
+    };
+    let front = of(car.find(catalogue, Kind::FrontSubframe));
+    let rear = of(car.fitted(catalogue, Kind::RearSubframe).next()).or_else(|| {
+        let Does::Chassis(c) = car.def(catalogue).does else {
+            return None;
+        };
+        let id = format!(
+            "{}.rear-subframe",
+            catalogue.chassis.get(c)?.name.to_lowercase()
+        );
+        match catalogue.defs.get(by_id(catalogue, &id)?)?.does {
+            Does::RearSubframe { linkage, .. } => Some(linkage),
+            _ => None,
+        }
+    });
+    [
+        front.unwrap_or(Linkage::Wishbone),
+        rear.unwrap_or(Linkage::Wishbone),
+    ]
 }
 
 /// The place in `car`'s slots of the engine subframe holding its engine, if one does.

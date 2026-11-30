@@ -59,8 +59,19 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     inertia; springs and dampers from ride frequencies and axle weights
     (`AxleSetup::tune`); brake torque is a share (~0.8) of the stock tires' grip (a
     floored pedal doesn't lock wheels on a dry road), balance following the weight
-    shift. The linkage is the same double A-arm for every car, moved to its track and
-    wheel size.
+    shift. The linkage is the subframe's (`items::linkages`, `Does::FrontSubframe`,
+    `Does::RearSubframe`): `suspension::Linkage` double wishbone (`ArmGeometry::default`),
+    MacPherson strut (`ArmGeometry::strut`: the strut through a fixed top mount, the
+    spring on it) or a single-pivot arm about a 3D axis (`semi_trailing`; the hub turns
+    with the arm but the patch stays under the wheel's centre: only the axle's direction
+    counts), each behind one `pose`, moved to the car's track and wheel size
+    (`ArmGeometry::of`, `moved`). Factory: the Tessel's front on struts (a wishbone
+    conversion subframe, `tessel.front-subframe.wishbone`, at tuning shops), the
+    Bothy's rear on trailing arms swept 6° (`SEMI_TRAILING_SWEEP`: at 20° its inside
+    rear locked braking hard in a turn), the rest wishbones (`catalogue::items::linkages`).
+    `ArmGeometry::character` (roll centre, camber gain, from the moving patch) is shown
+    for subframes in the shop window. Bump stops at `TRAVEL_LIMIT` 0.12 m of wheel travel
+    (`BUMP_STOP` 250 kN/m). Springs stay tuned through each linkage's motion ratio.
 - **Rims and tires** (`wheels.rs`; user's decision: sizes like real ones, every car on a
   matching factory size, upgradable per axle at tire shops): a `Wheel` is a rim (diameter
   and width, tenths of an inch), a `TireSize` (`205/55 R16`) and a compound. A tire goes

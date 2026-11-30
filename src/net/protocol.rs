@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 96;
+pub const PROTOCOL: u32 = 97;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -946,6 +946,9 @@ impl Wire for ArmGeometry {
         self.spring_arm_fraction.put(out);
         self.static_camber.put(out);
         self.static_toe.put(out);
+        self.linkage.put(out);
+        self.arm_axis.put(out);
+        self.arm_pivot_z.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
@@ -958,6 +961,9 @@ impl Wire for ArmGeometry {
             spring_arm_fraction: r.get()?,
             static_camber: r.get()?,
             static_toe: r.get()?,
+            linkage: r.get()?,
+            arm_axis: r.get::<Vec3>()?.try_normalize()?,
+            arm_pivot_z: r.get()?,
         })
     }
 }

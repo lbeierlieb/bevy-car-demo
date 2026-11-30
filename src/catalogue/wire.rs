@@ -101,6 +101,10 @@ listed!(
     ]
 );
 listed!(Tunnel, Tunnel::ALL);
+listed!(
+    crate::physics::suspension::Linkage,
+    crate::physics::suspension::Linkage::ALL
+);
 listed!(Field, Field::ALL);
 listed!(Readout, Readout::ALL);
 listed!(Layout, Layout::ALL);
@@ -678,9 +682,10 @@ impl Wire for Does {
                 (*family, *head).put(out);
             }
             Does::Adapter(a) => (20u8, *a).put(out),
-            Does::RearSubframe { mount } => {
+            Does::RearSubframe { mount, linkage } => {
                 21u8.put(out);
                 mount.put(out);
+                linkage.put(out);
             }
             Does::PropShaft { torque } => (22u8, *torque).put(out),
             Does::DriveShafts { torque } => (23u8, *torque).put(out),
@@ -694,7 +699,10 @@ impl Wire for Does {
                 26u8.put(out);
                 bay.put(out);
             }
-            Does::FrontSubframe => 27u8.put(out),
+            Does::FrontSubframe(linkage) => {
+                27u8.put(out);
+                linkage.put(out);
+            }
             Does::EngineMounts { family } => (28u8, *family).put(out),
         }
     }
@@ -735,7 +743,10 @@ impl Wire for Does {
                 Does::Head { family, head }
             }
             20 => Does::Adapter(r.get()?),
-            21 => Does::RearSubframe { mount: r.get()? },
+            21 => Does::RearSubframe {
+                mount: r.get()?,
+                linkage: r.get()?,
+            },
             22 => Does::PropShaft {
                 torque: r.get::<f32>()?.max(0.0),
             },
@@ -748,7 +759,7 @@ impl Wire for Does {
             },
             25 => Does::Tunnel,
             26 => Does::EngineSubframe(r.get()?),
-            27 => Does::FrontSubframe,
+            27 => Does::FrontSubframe(r.get()?),
             28 => Does::EngineMounts { family: r.get()? },
             _ => return None,
         })

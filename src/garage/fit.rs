@@ -613,6 +613,16 @@ fn slot_screen(
             let wear = wear_note(item).unwrap_or_else(|| "as new".into());
             kit::info(ui, "Condition", &wear);
         }
+        if let Does::FrontSubframe(linkage) | Does::RearSubframe { linkage, .. } =
+            item.def(catalogue).does
+        {
+            let axle = usize::from(kind == Kind::RearSubframe);
+            linkage_readout(
+                ui,
+                linkage,
+                bench.car.setup.build.wheels[axle].tire.radius(),
+            );
+        }
         if kind == Kind::Manifold {
             manifold_readouts(ui, catalogue, item.def(catalogue));
             let all = mounts_of(catalogue, item, path);
@@ -942,6 +952,14 @@ fn ware_screen(
                 }
                 Does::PropShaft { torque } => {
                     kit::info(ui, "Takes", &format!("{torque:.0} N·m"));
+                }
+                Does::FrontSubframe(linkage) | Does::RearSubframe { linkage, .. } => {
+                    let axle = usize::from(made.kind == Kind::RearSubframe);
+                    linkage_readout(
+                        ui,
+                        linkage,
+                        bench.car.setup.build.wheels[axle].tire.radius(),
+                    );
                 }
                 Does::EngineSubframe(ref bay) => {
                     kit::info(
@@ -1613,6 +1631,23 @@ fn removes(slots: &[Path]) -> Vec<Work> {
         .collect()
 }
 
+/// What a subframe's linkage does, on a wheel of `radius`: its kind, roll centre and camber
+/// gain (see `ArmGeometry::character`).
+fn linkage_readout(ui: &mut egui::Ui, linkage: crate::physics::suspension::Linkage, radius: f32) {
+    let geometry = crate::physics::suspension::ArmGeometry::of(linkage);
+    let character = geometry.character(radius);
+    kit::info(ui, "Suspension", linkage.name());
+    kit::info(
+        ui,
+        "Roll centre",
+        &format!("{:.0} mm over the road", character.roll_centre * 1000.0),
+    );
+    kit::info(
+        ui,
+        "Camber gain",
+        &format!("{:.2}° per 10 mm of bump", character.camber_gain),
+    );
+}
 #[cfg(test)]
 mod tests {
     use super::*;

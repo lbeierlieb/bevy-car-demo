@@ -1,4 +1,5 @@
-//! Double A-arm (double wishbone) suspension as a 1-DOF kinematic linkage.
+//! Independent suspension (double wishbone, MacPherson strut, single-pivot arm: `Linkage`)
+//! as a 1-DOF kinematic linkage.
 //!
 //! Seen from the front, chassis, lower arm, upright and upper arm form a four-bar linkage:
 //! the lower arm angle θ fixes everything else. Each corner integrates θ (and the wheel's
@@ -12,16 +13,52 @@ use super::tire::{Patch, RIB_AT, RIBS, TireForce, TireParams, Tread};
 use crate::terrain::Terrain;
 
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
-/// Lower arm travel allowed either side of the design angle before the bump stops engage.
-const TRAVEL_LIMIT: f32 = 0.25;
-/// Bump stop stiffness, in N·m per radian of arm rotation past the limit.
-const BUMP_STOP: f32 = 60_000.0;
+/// Wheel travel allowed either side of the design ride height before the bump stops
+/// engage (m), whatever the linkage.
+const TRAVEL_LIMIT: f32 = 0.12;
+/// Bump stop stiffness, in N per metre of wheel travel past the limit.
+const BUMP_STOP: f32 = 250_000.0;
+/// How far a trailing arm's pivot axis is swept from across the car (radians, about 6°:
+/// at the classic semi-trailing 20° the Bothy's inside rear wheel unloaded and locked
+/// braking hard while turning, `brakes_without_rear_lock_or_spinning`).
+const SEMI_TRAILING_SWEEP: f32 = 0.1;
+
+/// How a corner's wheel is located: what moves it as the suspension travels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Linkage {
+    /// Double wishbone (a multi-link is one with virtual points): lower and upper arm,
+    /// the upright between their ball joints, the coilover on the lower arm.
+    #[default]
+    Wishbone,
+    /// MacPherson strut: a lower arm, and the strut rigid with the upright, sliding
+    /// through its top mount (`upper_ball`, fixed to the body); the spring sits on the
+    /// strut (`spring_arm_fraction` of the way from the lower ball joint to the top).
+    Strut,
+    /// One arm on a single pivot axis (`arm_axis` through `lower_pivot`, `arm_pivot_z`
+    /// along the car from the axle): trailing (the axis across the car), semi-trailing
+    /// (swept) or a swing axle (along it). The hub at `lower_ball`, the spring on the arm.
+    Arm,
+}
+
+impl Linkage {
+    pub const ALL: [Linkage; 3] = [Linkage::Wishbone, Linkage::Strut, Linkage::Arm];
+
+    /// What it's called, for people.
+    pub fn name(self) -> &'static str {
+        match self {
+            Linkage::Wishbone => "double wishbone",
+            Linkage::Strut => "MacPherson strut",
+            Linkage::Arm => "trailing arm",
+        }
+    }
+}
 
 /// Linkage points in the front-view plane of a right-hand corner (x outward from the car's
 /// centreline, y up from the centre of mass), at the design ride height.
 /// Left corners are mirrored.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ArmGeometry {
+    pub linkage: Linkage,
     pub lower_pivot: Vec2,
     pub lower_ball: Vec2,
     pub upper_pivot: Vec2,
@@ -29,18 +66,25 @@ pub struct ArmGeometry {
     pub wheel_center: Vec2,
     /// Coilover top mount on the chassis.
     pub spring_top: Vec2,
-    /// Where the coilover attaches to the lower arm, as a fraction from pivot to ball joint.
+    /// Where the coilover attaches to the lower arm, as a fraction from pivot to ball joint
+    /// (a strut's spring seat: from the lower ball joint to the top mount).
     pub spring_arm_fraction: f32,
     /// Camber at design ride height, in radians (negative: top of the wheel leans inward).
     pub static_camber: f32,
     /// Toe of each wheel, in radians (positive: toe-in, the front of the wheel points
     /// inward).
     pub static_toe: f32,
+    /// A single-pivot arm's axis (a unit vector in a right-hand corner's frame: x out, y
+    /// up, z back) and how far its pivot is along the car from the axle (m; ahead: less
+    /// than nothing).
+    pub arm_axis: Vec3,
+    pub arm_pivot_z: f32,
 }
 
 impl Default for ArmGeometry {
     fn default() -> Self {
         Self {
+            linkage: Linkage::Wishbone,
             lower_pivot: Vec2::new(0.30, -0.22),
             lower_ball: Vec2::new(0.78, -0.22),
             // A shorter upper arm, angled so the arms converge inboard: negative camber gain
@@ -52,12 +96,76 @@ impl Default for ArmGeometry {
             spring_arm_fraction: 0.7,
             static_camber: -0.02,
             static_toe: 0.0,
+            arm_axis: Vec3::X,
+            arm_pivot_z: 0.0,
         }
     }
 }
 
+impl ArmGeometry {
+    /// A MacPherson strut corner of the default's proportions: the default's lower arm,
+    /// the strut from its ball joint up to a top mount high in the tower, the spring on
+    /// the strut.
+    pub fn strut() -> Self {
+        Self {
+            linkage: Linkage::Strut,
+            lower_pivot: Vec2::new(0.32, -0.22),
+            lower_ball: Vec2::new(0.78, -0.22),
+            // The top mount, leaning in (kingpin inclination ~12°).
+            upper_pivot: Vec2::new(0.65, 0.40),
+            upper_ball: Vec2::new(0.65, 0.40),
+            wheel_center: Vec2::new(0.84, -0.09),
+            spring_top: Vec2::new(0.65, 0.40),
+            spring_arm_fraction: 0.55,
+            ..Self::default()
+        }
+    }
+    /// A semi-trailing arm: the pivot ahead of and inboard of the hub, a little above it
+    /// (braking presses the rear down rather than lifting it), its axis swept `sweep`
+    /// (radians; 0 a pure trailing arm) from across the car.
+    pub fn semi_trailing(sweep: f32) -> Self {
+        Self {
+            linkage: Linkage::Arm,
+            lower_pivot: Vec2::new(0.40, -0.05),
+            lower_ball: Vec2::new(0.80, -0.09),
+            upper_pivot: Vec2::new(0.40, -0.05),
+            upper_ball: Vec2::new(0.80, 0.11),
+            wheel_center: Vec2::new(0.84, -0.09),
+            spring_top: Vec2::new(0.62, 0.22),
+            spring_arm_fraction: 0.75,
+            arm_axis: Vec3::new(sweep.cos(), 0.0, -sweep.sin()),
+            arm_pivot_z: -0.38,
+            ..Self::default()
+        }
+    }
+
+    /// The stock geometry of a `linkage` (a semi-trailing arm swept `SEMI_TRAILING_SWEEP`).
+    pub fn of(linkage: Linkage) -> Self {
+        match linkage {
+            Linkage::Wishbone => Self::default(),
+            Linkage::Strut => Self::strut(),
+            Linkage::Arm => Self::semi_trailing(SEMI_TRAILING_SWEEP),
+        }
+    }
+
+    /// Every point of it moved by `shift` (to a car's track and wheel height).
+    pub fn moved(mut self, shift: Vec2) -> Self {
+        for point in [
+            &mut self.lower_pivot,
+            &mut self.lower_ball,
+            &mut self.upper_pivot,
+            &mut self.upper_ball,
+            &mut self.wheel_center,
+            &mut self.spring_top,
+        ] {
+            *point += shift;
+        }
+        self
+    }
+}
+
 /// Solved linkage in the 2D front-view plane.
-struct Linkage {
+struct Solved {
     lower_ball: Vec2,
     upper_ball: Vec2,
     wheel_center: Vec2,
@@ -72,20 +180,35 @@ impl ArmGeometry {
         (self.lower_ball - self.lower_pivot).to_angle()
     }
 
-    fn solve(&self, theta: f32) -> Linkage {
+    /// The front-view linkage with the lower arm at `theta` (a wishbone's or a strut's).
+    fn solve(&self, theta: f32) -> Solved {
         let lower_len = self.lower_pivot.distance(self.lower_ball);
-        let upper_len = self.upper_pivot.distance(self.upper_ball);
-        let upright_len = self.lower_ball.distance(self.upper_ball);
-
         let lower_ball = self.lower_pivot + Vec2::from_angle(theta) * lower_len;
-        let upper_ball = circle_intersection(lower_ball, upright_len, self.upper_pivot, upper_len);
-        let upright_angle = (self.upper_ball - self.lower_ball).angle_to(upper_ball - lower_ball);
-        Linkage {
+        let (upper_ball, upright_angle, spring_bottom) = match self.linkage {
+            Linkage::Strut => {
+                // The strut runs from the ball joint through the fixed top mount.
+                let design = self.upper_ball - self.lower_ball;
+                let now = self.upper_ball - lower_ball;
+                let seat = design.length() * self.spring_arm_fraction;
+                let angle = design.angle_to(now);
+                (self.upper_ball, angle, lower_ball + now.normalize() * seat)
+            }
+            _ => {
+                let upper_len = self.upper_pivot.distance(self.upper_ball);
+                let upright_len = self.lower_ball.distance(self.upper_ball);
+                let upper_ball =
+                    circle_intersection(lower_ball, upright_len, self.upper_pivot, upper_len);
+                let angle = (self.upper_ball - self.lower_ball).angle_to(upper_ball - lower_ball);
+                let bottom = self.lower_pivot.lerp(lower_ball, self.spring_arm_fraction);
+                (upper_ball, angle, bottom)
+            }
+        };
+        Solved {
             lower_ball,
             upper_ball,
             wheel_center: lower_ball
                 + Vec2::from_angle(upright_angle).rotate(self.wheel_center - self.lower_ball),
-            spring_bottom: self.lower_pivot.lerp(lower_ball, self.spring_arm_fraction),
+            spring_bottom,
             upright_angle,
         }
     }
@@ -119,7 +242,7 @@ pub struct CornerPose {
 
 impl CornerPose {
     /// The point on the upright that sits at the bottom of the tire.
-    fn contact_point(&self, radius: f32) -> Vec3 {
+    pub fn contact_point(&self, radius: f32) -> Vec3 {
         self.wheel_center + self.upright * Vec3::new(0.0, -radius, 0.0)
     }
 
@@ -150,6 +273,9 @@ impl ArmGeometry {
     /// on the `side` (+1 right, -1 left) of an axle at `axle_z`.
     pub fn pose(&self, theta: f32, steer: f32, side: f32, axle_z: f32) -> CornerPose {
         let g = self;
+        if g.linkage == Linkage::Arm {
+            return g.arm_pose(theta, steer, side, axle_z);
+        }
         let l = g.solve(theta);
         let to_3d = |p: Vec2| Vec3::new(side * p.x, p.y, axle_z);
         let camber = g.static_camber - l.upright_angle;
@@ -168,6 +294,86 @@ impl ArmGeometry {
             spring_bottom: to_3d(l.spring_bottom),
             upright: steer * Quat::from_rotation_z(-side * camber),
             camber,
+        }
+    }
+}
+
+impl ArmGeometry {
+    /// A single-pivot arm's pose: everything on the arm turned about its axis by `theta`
+    /// past the design angle (up for more), the hub steered (and toed) about the vertical.
+    fn arm_pose(&self, theta: f32, steer: f32, side: f32, axle_z: f32) -> CornerPose {
+        let g = self;
+        let to_3d = |p: Vec2| Vec3::new(side * p.x, p.y, axle_z);
+        let pivot = Vec3::new(
+            side * g.lower_pivot.x,
+            g.lower_pivot.y,
+            axle_z + g.arm_pivot_z,
+        );
+        // Mirrored to the left: the axis's x flips, and so does the way it turns.
+        let axis = Vec3::new(side * g.arm_axis.x, g.arm_axis.y, g.arm_axis.z).normalize();
+        let turn = Quat::from_axis_angle(axis, -side * (theta - g.design_angle()));
+        let on_arm = |p: Vec3| pivot + turn * (p - pivot);
+        let hub = on_arm(to_3d(g.lower_ball));
+        let spring_bottom = on_arm(pivot.lerp(to_3d(g.lower_ball), g.spring_arm_fraction));
+        let steer = Quat::from_rotation_y(steer + side * g.static_toe);
+        // The hub turns with the arm, but a wheel is round: only the axle's direction
+        // counts (no pitch about it), so the patch stays below the centre.
+        let axle = turn * steer * Quat::from_rotation_z(-side * g.static_camber) * Vec3::X;
+        let upright = Quat::from_rotation_arc(Vec3::X, axle.normalize());
+        // The camber the turned upright has (its axle's lean).
+        let camber = -side * axle.y.clamp(-1.0, 1.0).asin();
+        let wheel_center = on_arm(to_3d(g.wheel_center));
+        CornerPose {
+            lower_pivot: pivot,
+            upper_pivot: pivot,
+            lower_ball: hub,
+            upper_ball: hub + upright * Vec3::new(0.0, 0.3, 0.0),
+            wheel_center,
+            spring_top: to_3d(g.spring_top),
+            spring_bottom,
+            upright,
+            camber,
+        }
+    }
+}
+
+/// What a corner's linkage does, for people: the roll centre's height over the ground
+/// (m) and how much negative camber it gains in 10 mm of bump (degrees).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Character {
+    pub roll_centre: f32,
+    pub camber_gain: f32,
+}
+
+impl ArmGeometry {
+    /// Its `Character` on a wheel of `radius` (worked out from the moving contact patch:
+    /// the roll centre is where the line from the patch square to its path meets the
+    /// car's middle).
+    pub fn character(&self, radius: f32) -> Character {
+        const EPS: f32 = 1e-3;
+        let theta = self.design_angle();
+        let contact = |pose: &CornerPose| pose.contact_point(radius);
+        let [minus, now, plus] = [-EPS, 0.0, EPS].map(|d| self.pose(theta + d, 0.0, 1.0, 0.0));
+        let (low, high) = (contact(&minus), contact(&plus));
+        let moved = high - low;
+        let at = contact(&now);
+        // Across the path, towards the middle of the car.
+        let across = Vec2::new(moved.y, -moved.x);
+        let reach = if across.x.abs() > 1e-9 {
+            -at.x / across.x
+        } else {
+            0.0
+        };
+        let roll_centre = (at.y + reach * across.y - at.y).clamp(-1.0, 2.0);
+        let rise = plus.wheel_center.y - minus.wheel_center.y;
+        let camber_gain = if rise.abs() > 1e-9 {
+            (minus.camber - plus.camber).to_degrees() / rise * 0.01
+        } else {
+            0.0
+        };
+        Character {
+            roll_centre,
+            camber_gain,
         }
     }
 }
@@ -468,8 +674,9 @@ impl Corner {
         // point it acts on. The spring/damper act along the coilover.
         let to_local = chassis.rotation.inverse();
         let spring = axle.spring_rate * (spring_rest_length - pose.spring_length());
-        let limit = self.theta - axle.geometry.design_angle();
-        let bump_stop = -BUMP_STOP * (limit - limit.clamp(-TRAVEL_LIMIT, TRAVEL_LIMIT));
+        let travel = pose.wheel_center.y - axle.geometry.wheel_center.y;
+        let bump_stop =
+            -BUMP_STOP * (travel - travel.clamp(-TRAVEL_LIMIT, TRAVEL_LIMIT)) * d.center.y;
         let q = (to_local * tire_force).dot(d.contact)
             + (to_local * GRAVITY * axle.unsprung_mass).dot(d.center)
             + spring * d.length
@@ -491,7 +698,7 @@ impl Corner {
             + (center - chassis.position).cross(hub_force);
 
         self.pose = pose;
-        self.travel = pose.wheel_center.y - axle.geometry.wheel_center.y;
+        self.travel = travel;
     }
 }
 
@@ -573,6 +780,55 @@ mod tests {
         let bump = a.geometry.pose(theta + 0.1, 0.0, 1.0, 0.0);
         assert!(bump.camber < a.geometry.static_camber);
         assert!(bump.wheel_center.y > a.geometry.wheel_center.y);
+    }
+
+    /// Every kind of linkage moves the wheel up as θ grows, holds its design pose at the
+    /// design angle, and has a plausible roll centre and camber gain: a strut gains less
+    /// camber than the wishbones and has its roll centre lower down, a semi-trailing arm
+    /// gains camber, a pure trailing arm none.
+    #[test]
+    fn every_linkage_moves_up_and_says_what_it_does() {
+        let radius = 0.3;
+        let kinds = [
+            ("wishbone", ArmGeometry::default()),
+            ("strut", ArmGeometry::strut()),
+            ("semi-trailing", ArmGeometry::semi_trailing(0.35)),
+            ("trailing", ArmGeometry::semi_trailing(0.0)),
+        ];
+        let mut seen = Vec::new();
+        for (name, g) in kinds {
+            let theta = g.design_angle();
+            let design = g.pose(theta, 0.0, 1.0, 0.0);
+            assert!(
+                design
+                    .wheel_center
+                    .distance(Vec3::new(g.wheel_center.x, g.wheel_center.y, 0.0))
+                    < 1e-4,
+                "{name}"
+            );
+            assert!((design.camber - g.static_camber).abs() < 1e-4, "{name}");
+            let up = g.pose(theta + 0.05, 0.0, 1.0, 0.0);
+            assert!(up.wheel_center.y > design.wheel_center.y, "{name}");
+            // The left is the right mirrored.
+            let left = g.pose(theta + 0.05, 0.0, -1.0, 0.0);
+            assert!(
+                (left.wheel_center.x + up.wheel_center.x).abs() < 1e-4,
+                "{name}"
+            );
+            assert!((left.camber - up.camber).abs() < 1e-4, "{name}");
+            let c = g.character(radius);
+            println!(
+                "{name}: roll centre {:.0} mm, camber gain {:.2}°/10 mm",
+                c.roll_centre * 1000.0,
+                c.camber_gain
+            );
+            seen.push(c);
+        }
+        let [wishbone, strut, semi, trailing] = [seen[0], seen[1], seen[2], seen[3]];
+        assert!(wishbone.camber_gain > strut.camber_gain && strut.camber_gain > 0.0);
+        assert!(semi.camber_gain > 0.05 && trailing.camber_gain.abs() < 0.01);
+        assert!((-0.05..0.25).contains(&wishbone.roll_centre));
+        assert!((-0.05..0.25).contains(&strut.roll_centre));
     }
 
     #[test]

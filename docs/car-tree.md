@@ -219,3 +219,8 @@ Phases 1–5 are the representation; 6–7 are what it is for. 1 and 4 are the b
   trees). Kept on purpose: `Chassis::bay` is the shell's compartment room and the engine
   subframe's bay its own (`CarBuild::rear_bay` says which); `Chassis::gearbox`/`engines`
   still name the factory's (traffic, factory builds).
+- Phase 6 done (physics changed for the Tessel's front and the Bothy's rear only; the
+  fingerprint re-blessed, every other car the same): `Linkage { Wishbone, Strut, Arm }`
+  on the subframes, `ArmGeometry::character` readout in the shop window, the Tessel's
+  wishbone conversion subframe, `TRAVEL_LIMIT` in metres. Not done: arms as their own
+  slot, unsprung masses from subframe and arms (still `Chassis::hub`).

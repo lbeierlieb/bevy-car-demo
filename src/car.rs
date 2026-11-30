@@ -231,25 +231,17 @@ impl CarSetup {
             None => (NO_BRAKE, 0.0),
         });
         let unsprung = |i: usize| chassis.hub[i] + build.wheels[i].mass() + brakes[i].1;
+        let linkages = crate::items::linkages(catalogue, &car);
         let axle = |i: usize| {
             let wheel = &build.wheels[i];
             let radius = wheel.tire.radius();
             let share = share(i);
-            let mut geometry = ArmGeometry::default();
-            // The stock linkage, moved out to the track and to the wheel's height below
-            // the centre of mass.
-            let shift = Vec2::new(chassis.track[i] / 2.0, radius - chassis.cg_height)
-                - geometry.wheel_center;
-            for point in [
-                &mut geometry.lower_pivot,
-                &mut geometry.lower_ball,
-                &mut geometry.upper_pivot,
-                &mut geometry.upper_ball,
-                &mut geometry.wheel_center,
-                &mut geometry.spring_top,
-            ] {
-                *point += shift;
-            }
+            // The subframe's linkage, moved out to the track and to the wheel's height
+            // below the centre of mass.
+            let base = ArmGeometry::of(linkages[i]);
+            let shift =
+                Vec2::new(chassis.track[i] / 2.0, radius - chassis.cg_height) - base.wheel_center;
+            let mut geometry = base.moved(shift);
             geometry.static_camber = build.camber[i].to_radians();
             // Toe-in at the rear keeps the car stable, especially off throttle (the factory's).
             geometry.static_toe = build.toe[i].to_radians();

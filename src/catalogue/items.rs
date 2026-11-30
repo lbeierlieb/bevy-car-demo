@@ -13,6 +13,7 @@ use crate::items::{
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::hardware::CamDrive;
+use crate::physics::suspension::Linkage;
 use crate::physics::tire::STREET;
 use crate::wheels::Wheel;
 
@@ -391,6 +392,17 @@ pub fn bellhousing_mount(pattern: &str) -> String {
     format!("{pattern} bellhousing")
 }
 
+/// The linkages `chassis`' factory subframes have, front and rear (Claude's pick, after the
+/// user's example of a later hatch on MacPherson struts: the Tessel, like the real cars
+/// of its kind; the tall Bothy on trailing arms at the rear); the others double wishbones.
+pub fn linkages(chassis: &str) -> [Linkage; 2] {
+    match chassis {
+        "Tessel" => [Linkage::Strut, Linkage::Wishbone],
+        "Bothy" => [Linkage::Wishbone, Linkage::Arm],
+        _ => [Linkage::Wishbone; 2],
+    }
+}
+
 /// Masses (kg) of a front subframe and of a set of engine mounts (in the chassis' mass as
 /// it leaves the factory, like the factory rear subframe's).
 const FRONT_SUBFRAME_MASS: f32 = 22.0;
@@ -403,16 +415,33 @@ const ENGINE_MOUNTS_MASS: f32 = 5.0;
 fn front_defs(catalogue: &Catalogue, chassis: &Chassis, add: &mut impl FnMut(Def)) {
     let name = &chassis.name;
     let id = name.to_lowercase();
-    add(Def::new(
-        &format!("{id}.front-subframe"),
+    let subframe = |part: String, title: &str, linkage| {
+        Def::new(
+            &part,
+            title,
+            Kind::FrontSubframe,
+            Does::FrontSubframe(linkage),
+            [1.2, 0.9, 0.3],
+            FRONT_SUBFRAME_MASS,
+        )
+        .on(&format!("{id}.front-subframe"))
+        .slots(vec![mounts_slot(name)])
+    };
+    let factory = linkages(name)[0];
+    add(subframe(
+        format!("{id}.front-subframe"),
         "Front subframe",
-        Kind::FrontSubframe,
-        Does::FrontSubframe,
-        [1.2, 0.9, 0.3],
-        FRONT_SUBFRAME_MASS,
-    )
-    .on(&format!("{id}.front-subframe"))
-    .slots(vec![mounts_slot(name)]));
+        factory,
+    ));
+    // A conversion to double wishbones where the factory's are struts (with its own
+    // pickup points for the arms, on the same mounting points to the shell).
+    if factory == Linkage::Strut {
+        add(subframe(
+            format!("{id}.front-subframe.wishbone"),
+            "Front subframe, double wishbone",
+            Linkage::Wishbone,
+        ));
+    }
     let rear = REAR_ENGINED
         .contains(&name.as_str())
         .then(|| rear_bay(chassis));
@@ -634,7 +663,10 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
             &part,
             title,
             Kind::RearSubframe,
-            Does::RearSubframe { mount },
+            Does::RearSubframe {
+                mount,
+                linkage: linkages(name)[1],
+            },
             [1.3, 0.7, 0.35],
             if mount {
                 MOUNTED_SUBFRAME_MASS
