@@ -42,6 +42,13 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Engines: the D23T makes ~375 N·m (target 475) with its boost in by 3000 rpm (target
+  2500): knock-limited on 95 RON at 9.5:1 without direct injection's knock margin (worth
+  ~6 RON), and no factory-sized turbo spools early without hunting (no twin scroll; the
+  small kit's boost hunts). A DI knock factor or a twin-scroll turbo is the user's call
+  ("The D and H families", `docs/pony-car.md`).
+- Shops: used parts shops (`sells *`) may stock the D/H parts and car workshops sell
+  their engine mounts before the Harlow is out ("The D and H families").
 - Widebody fenders and rear flares have no model pieces: the fenders draw as the stock
   ones, the flares not at all (Blender models, see "Car models"; "The chassis shop").
 - Car tree, left out of the plan (see "Owning cars and parts"): ports for drive and

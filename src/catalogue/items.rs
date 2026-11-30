@@ -389,6 +389,24 @@ fn mounts_slot(chassis: &str) -> SlotDef {
 
 /// The mount an engine of `family` goes on (on engine mounts made for it), and the one a
 /// transverse gearbox of a bellhousing pattern goes on (on an engine of that pattern).
+/// What engine mounts for `family` are called (and, slugged, the end of their ids):
+/// by its bellhousing pattern (`K-series`), or where families share the pattern, by the
+/// family's own first word (`D-series`), so each family's mounts are their own.
+fn mounts_name(catalogue: &Catalogue, family: usize) -> String {
+    let made = &catalogue.families[family];
+    let shared = (catalogue.families.iter().enumerate())
+        .any(|(f, other)| f != family && other.bellhousing == made.bellhousing);
+    if shared {
+        made.name
+            .split(' ')
+            .next()
+            .unwrap_or(&made.name)
+            .to_string()
+    } else {
+        made.bellhousing.clone()
+    }
+}
+
 pub fn engine_mount(family: &str) -> String {
     format!("{family} engine")
 }
@@ -457,7 +475,7 @@ fn front_defs(catalogue: &Catalogue, chassis: &Chassis, add: &mut impl FnMut(Def
         if !fits(&chassis.bay) && !rear.as_ref().is_some_and(fits) {
             continue;
         }
-        let short = family.bellhousing.clone();
+        let short = mounts_name(catalogue, f);
         add(Def::new(
             &format!("{id}.engine-mounts.{}", slug(&short)),
             &format!("{short} engine mounts"),
@@ -1748,11 +1766,10 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                 .expect("a factory engine");
             let parts = build.factory_engine(option);
             // The front subframe with engine mounts for the factory engine.
-            let family = &catalogue.families[parts.family];
             let mut front = made(&format!("{id}.front-subframe"));
             front.slots[0] = Some(made(&format!(
                 "{id}.engine-mounts.{}",
-                slug(&family.bellhousing)
+                slug(&mounts_name(catalogue, parts.family))
             )));
             for (slot, item) in slots.iter().zip(&mut car.slots) {
                 if slot.kind == Kind::FrontSubframe {

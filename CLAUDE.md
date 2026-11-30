@@ -69,8 +69,8 @@ Screenshot recipes go in the `screenshots` skill's `recipes.md`.
 - `src/net/CLAUDE.md`: Server authority, Multiplayer
 - `src/catalogue/CLAUDE.md`: Server catalogue, Owning cars and parts (with "The
   Merrow"), Exhaust manifolds (with "How a manifold is made"), Cylinder heads, ECUs, The
-  Vireo's lineup, The K family, The K cars, The chassis shop, Drivetrains made of parts,
-  Drive shafts, The rear-engine subframe
+  Vireo's lineup, The K family, The D and H families, The K cars, The chassis shop,
+  Drivetrains made of parts, Drive shafts, The rear-engine subframe
 - `src/input/CLAUDE.md`: Wheel support
 - `src/physics/CLAUDE.md`: Cars (with "Traffic"), Handling, Engine model
 - `src/editor/CLAUDE.md`: Map editing, Map editor

@@ -16,7 +16,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   (`src/catalogue/`): `chassis.rs` (chassis, gearboxes (`k_gearbox` for the K-series
   ones; AWD with `Gearbox::transfer`), adapter plates, clutches, suspension kits, paints;
   see "The K cars" for which chassis has which engine; names made up, no real cars),
-  `engines.rs` (families: B series, R-series V10, K family). Tire compounds' rubber is
+  `engines.rs` (families: B series, R-series V10, K family, D-series turbo four, H-series
+  V8). Tire compounds' rubber is
   `physics/tire.rs`'s `COMPOUNDS`, named in `catalogue/parts.rs`.
   `EngineHardware::default` is the W20 2-litre four everything is scaled from (a test
   engine). Tests needing another kind of car change one: `catalogue::builtin_changed`,
@@ -297,7 +298,8 @@ cam switching).
   temperature sensor, the runtime model; the drivetrain calls it). Coolant/oil lumps with
   thermostat, radiator and fan (`thermal.rs`); turbo (`turbo.rs`: parametric compressor
   and turbine, spring wastegate, intercooler, diverter valve; `EngineHardware::turbo`,
-  the B16T, is a test engine). No exhaust thermal mass: the exhaust temperature is that
+  the B16T, is a test engine; the D23T is the factory turbo, see "The D and H
+  families"). No exhaust thermal mass: the exhaust temperature is that
   of the gas leaving the cylinders and drives the turbine directly (so exhaust
   temperatures run hot, hence the high turbine limit).
 - **ECUs**: each has its own idea of the engine (its own VE table), so changed hardware

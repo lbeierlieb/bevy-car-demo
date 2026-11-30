@@ -3,7 +3,7 @@
 
 use std::f32::consts::PI;
 
-use super::parts::SLOTS;
+use super::parts::{INTERCOOLER, SLOTS, TURBO};
 use super::{Catalogue, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
 use crate::physics::engine::families::{
@@ -367,6 +367,76 @@ fn k_manifolds() -> Vec<ManifoldDef> {
     ]
 }
 
+/// The D series' factory manifold's primaries (mm): short, cast with the turbo's flange.
+const D_HEADER: f32 = 350.0;
+
+/// The D series' manifolds: the factory's cast one with its turbo mount, a tubular turbo
+/// manifold with longer primaries, and long-tube headers for a build without a turbo.
+fn d_manifolds() -> Vec<ManifoldDef> {
+    use Made::*;
+    vec![
+        manifold(
+            "d.manifold.turbo",
+            "Stock cast turbo manifold",
+            D_HEADER,
+            1,
+            true,
+            Cast,
+        ),
+        manifold(
+            "d.manifold.turbo-tubes",
+            "Tubular turbo manifold",
+            600.0,
+            1,
+            true,
+            Tubes,
+        ),
+        manifold(
+            "d.headers.long-tube",
+            "Long-tube 4-2-1 headers",
+            900.0,
+            1,
+            false,
+            Tubes,
+        ),
+    ]
+}
+
+/// The H series' manifolds, a pair (one per bank): the factory's cast ones, long-tube
+/// headers, and cast turbo manifolds with a turbo on each bank.
+fn h_manifolds() -> Vec<ManifoldDef> {
+    use Made::*;
+    vec![
+        manifold(
+            "h.manifolds.stock",
+            "Stock cast manifolds (pair)",
+            450.0,
+            2,
+            false,
+            Cast,
+        ),
+        manifold(
+            "h.headers.long-tube",
+            "Long-tube headers (pair)",
+            800.0,
+            2,
+            false,
+            Tubes,
+        ),
+        manifold(
+            "h.manifolds.turbo",
+            "Turbo manifolds (pair)",
+            450.0,
+            2,
+            true,
+            Cast,
+        ),
+    ]
+}
+
+/// The bellhousing pattern the D and H series share: a gearbox for one bolts to the other.
+const H_D_BELLHOUSING: &str = "H/D-series";
+
 /// The R series' manifolds, a pair (one per bank) but for the 10-into-1, whose primaries
 /// cross over the valley from the far bank to one big turbo.
 fn r_manifolds() -> Vec<ManifoldDef> {
@@ -710,6 +780,93 @@ pub fn families() -> Vec<Family> {
             heads: Vec::new(),
             bellhousing: "K-series".into(),
         },
+        Family {
+            name: "D-series turbo four".into(),
+            about: "A modern turbocharged four: a big engine's torque from 2.3 litres".into(),
+            layout: Layout::Inline4,
+            length: 0.66,
+            width: 0.62,
+            height: 0.70,
+            // 145 kg with its turbo and intercooler (`Family::built_mass`).
+            mass: 127.0,
+            versions: vec![version(
+                "D23T",
+                "2.3 turbo four",
+                || {
+                    // Long-stroke, low compression for its boost, a twin-cam head phased
+                    // on both cams, long runners for the low end, and a turbo on a short
+                    // cast manifold from the factory.
+                    block(Block {
+                        cylinders: 4,
+                        bore: 87.5,
+                        stroke: 94.0,
+                        compression: 9.5,
+                        duration: 240.0,
+                        separation: 112.0,
+                        high: None,
+                        phaser: 40.0,
+                        exhaust_phaser: 40.0,
+                        redline: 6500.0,
+                        runner: 400.0,
+                        inertia: 0.14,
+                        flow: 1.15,
+                        head: Head::TWIN_CAM,
+                    })
+                },
+                // From the factory: the medium turbo on its cast manifold's mount, the
+                // large intercooler, the wastegate at 1.0 bar. (More boost knocks more on
+                // 95 RON at 9.5:1 and makes no more torque here; the small turbo spools
+                // earlier but hunts. See the catalogue's reference, "The D and H
+                // families".)
+                |preset| {
+                    preset.manifold = 0;
+                    preset.chosen[TURBO] = 2;
+                    preset.chosen[INTERCOOLER] = 1;
+                    preset.boost = 1.0;
+                },
+            )],
+            manifolds: d_manifolds(),
+            heads: Vec::new(),
+            bellhousing: H_D_BELLHOUSING.into(),
+        },
+        Family {
+            name: "H-series V8".into(),
+            about: "Five litres of twin-cam V8, square and high-revving: it pulls and it sings"
+                .into(),
+            layout: Layout::V8,
+            length: 0.70,
+            width: 0.80,
+            height: 0.70,
+            mass: 200.0,
+            versions: vec![version(
+                "H50",
+                "5.0 DOHC V8",
+                || {
+                    // Square, high compression, big valves under two phased cams, short
+                    // runners: it revs.
+                    block(Block {
+                        cylinders: 8,
+                        bore: 93.0,
+                        stroke: 92.7,
+                        compression: 12.0,
+                        duration: 244.0,
+                        separation: 112.0,
+                        high: None,
+                        phaser: 50.0,
+                        exhaust_phaser: 50.0,
+                        redline: 7500.0,
+                        runner: 420.0,
+                        inertia: 0.25,
+                        flow: 1.27,
+                        head: Head::BIG_VALVES,
+                    })
+                },
+                none,
+            )],
+            manifolds: h_manifolds(),
+            heads: Vec::new(),
+            bellhousing: H_D_BELLHOUSING.into(),
+        },
     ]
     .into_iter()
     .map(with_factory_manifolds)
@@ -719,7 +876,7 @@ pub fn families() -> Vec<Family> {
 
 #[cfg(test)]
 mod tests {
-    use crate::catalogue::builtin;
+    use crate::catalogue::{TURBO, builtin};
 
     #[test]
     fn blocks_are_what_they_say() {
@@ -757,12 +914,15 @@ mod tests {
         }
     }
 
+    /// Each version's block has its factory manifold, which has turbo mounts exactly when
+    /// the factory fits a turbo (the D23T's).
     #[test]
     fn the_factory_manifolds_are_the_blocks_headers() {
         for family in &builtin().families {
             for version in &family.versions {
                 let manifold = &family.manifolds[version.preset.manifold];
-                assert!(!manifold.mounts, "{}", version.code);
+                let turbo = version.preset.chosen[TURBO] != 0;
+                assert_eq!(manifold.mounts, turbo, "{}", version.code);
                 assert_eq!(
                     manifold.manifold, version.block.exhaust.manifold,
                     "{}",

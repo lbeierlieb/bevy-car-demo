@@ -53,6 +53,9 @@ the notes'.
 - The K family and cars: `the_k20r_head_on_the_k24_block_pays`,
   `the_k_cars_reach_a_hundred_in_their_time`; `drivers_follow_the_roads` makes every fifth
   traffic car the rarest chassis.
+- The D and H families: `the_pony_engines_make_their_numbers`,
+  `the_factory_manifolds_are_the_blocks_headers`, `the_programmable_ecus_control_the_cams`,
+  `a_factory_turbo_engine_goes_into_the_tree_whole`; ignored printer `pony_engine_curves`.
 
 ## Server binary and NixOS options for accounts
 
@@ -68,7 +71,10 @@ B `b.manifold.stock` (700 mm), `b.headers.short`, `b.headers.long-tube`,
 `b.manifold.turbo` (1 mount), `b.manifold.4-2-1` (850 mm, cast in pairs); R
 `r.manifolds.stock`, `r.headers.long-tube`, `r.manifolds.turbo` (2),
 `r.manifold.turbo-crossover` (1); K `k.manifold.stock` (650 mm), `k.headers.short`,
-`k.headers.long-tube`, `k.manifold.turbo`, `k.manifold.4-2-1` (850 mm).
+`k.headers.long-tube`, `k.manifold.turbo`, `k.manifold.4-2-1` (850 mm); D
+`d.manifold.turbo` (350 mm, cast, 1 mount: the D23T's), `d.manifold.turbo-tubes` (600 mm,
+1), `d.headers.long-tube` (900 mm); H `h.manifolds.stock` (450 mm, cast pair),
+`h.headers.long-tube` (800 mm), `h.manifolds.turbo` (450 mm, 2).
 
 Measured: long tubes make 5–6 % more peak power than the K's cast 4-into-1, the cast
 4-2-1 between; on the 8-valve B16/B20 any header gains under 1 %.
@@ -110,6 +116,34 @@ phaser (`Block::phaser`, 50°), runners 400 mm, `k.manifold.4-2-1` from the fact
 K24 (87 × 99, 9.7:1, 242 N·m, 122 kW at 5500, 6500 rpm). The K24 with the K20R head:
 260 N·m, 152 kW, rods cap it at 7000; forged rods, short runners and long tubes 164 kW,
 race pistons 174.
+
+## The D and H families
+
+Targets (the facelifted sixth-generation pony car's, `docs/pony-car.md`) and what the
+factory engines make on 95 RON with their locked ECUs (`pony_engine_curves`, 250 rpm
+steps):
+
+- **D23T** (`D-series turbo four`, 127 kg bare, 145 with turbo and intercooler
+  (`Family::built_mass`), 0.66 × 0.62 × 0.70 m): 87.5 × 94.0, 9.5:1, `Head::TWIN_CAM`,
+  240°/112° cams, phasers 40° intake and exhaust, runners 400 mm, flow 1.15, inertia
+  0.14; `turbocharger.medium` on `d.manifold.turbo`, `intercooler.large`, wastegate
+  1.0 bar; redline 6500. Makes 374 N·m at 3500 (about 370 from 3250 to 4000), 226 kW at
+  6250 (217 at 6000, 200 at 5500); boost 0.26 bar at 2500, 0.9 at 3000, 1.03–1.09 above.
+  Targets 475 N·m at 3000 (−21 %), 230 kW at 5500 (met, but at the top), boost in by
+  2500 (500 rpm late). Long-tube headers without the turbo: 243 N·m, 136 kW.
+  - Why (sweeps with a programmable ECU): it's knock-limited on boost. The medium turbo
+    at 1.0/1.2/1.4/1.6 bar: 374/371/361/360 N·m (spark −1° → −9°); the large the same
+    later; 8.5:1 at 1.4 bar 386 N·m, 230 kW; 7.5:1 at 1.4 bar 413 N·m. Tuned for better
+    fuel at 1.2 bar: 98 RON 437 N·m, 101 RON 479 N·m, 104 RON 512 N·m: the target needs
+    about 6 RON more knock margin, about what direct injection's charge cooling gives.
+    The small turbo spools in by 2500 (0.86 bar at 2500) but its boost hunts ±0.1–0.24 bar
+    (torque ±40 N·m) and it overspeeds past ~5000 rpm above 1.3 bar. Cams (228°, 118°
+    separation) and phaser range changed little.
+- **H50** (`H-series V8`, 200 kg, 0.70 × 0.80 × 0.70 m): 93.0 × 92.7, 12.0:1,
+  `Head::BIG_VALVES`, 244°/112°, phasers 50° intake and exhaust, runners 420 mm, flow
+  1.27, inertia 0.25, `h.manifolds.stock`; redline 7500. Makes 558 N·m at 4500, 346 kW at
+  6750 (345 at 7000); targets 570 at 4600 (−2 %), 343 at 7000 (+1 %). Not knock-limited at
+  full load on 95. Long-tube headers (programmable ECU): 565 N·m, 368 kW.
 
 ## The K cars
 

@@ -83,6 +83,11 @@ targets are met on 95 with the factory tune (cams, boost, runners tuned until th
 
 ### Phase 1: the engines (`src/catalogue/engines.rs`, `physics/engine/`)
 
+**Built** (what's known is in "The D and H families"): the H50 within 5 % of its
+targets; the D23T meets its power but not its torque (~375 N·m) or boost onset (3000 rpm),
+knock-limited on 95 RON (open, backlog). Engine mounts are named by family where the
+pattern is shared (`items::mounts_name`).
+
 - `Block` gets an exhaust phaser range (`phaser` is the intake's only; `EngineHardware`
   already has `exhaust_phasing`). Both new heads have both phasers; the ECU model of their
   stock ECUs then says `phasers` (already derived).

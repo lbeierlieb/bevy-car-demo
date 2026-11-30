@@ -1857,6 +1857,46 @@ mod tests {
         assert_eq!(assemble(&catalogue, None, &build, &parts).as_ref(), Ok(car));
     }
 
+    /// A factory turbo engine (the D23T) goes into a tree as the factory builds it: its
+    /// turbo on the manifold's mount, the large intercooler in the car, the wastegate's
+    /// boost on the block; and comes back out the factory's. (In the roadster, its
+    /// gearbox made to bolt to it: the D23T's own car comes later.)
+    #[test]
+    fn a_factory_turbo_engine_goes_into_the_tree_whole() {
+        let catalogue = crate::catalogue::builtin_changed(|c| {
+            let (f, _) = c.find_engine("D23T").unwrap();
+            c.families[f].bellhousing = "R-series".into();
+        });
+        let trim = (catalogue.trims.iter())
+            .find(|trim| trim.id == "merrow.r80")
+            .unwrap();
+        let (build, _) = trim.car.resolve(&catalogue).unwrap();
+        let parts = Parts::factory_in(&catalogue, "D23T").unwrap();
+        assert!(parts.is_factory() && parts.has_turbo());
+        let parts = build.install(parts).unwrap();
+        let mut car = trim.car.clone();
+        let front = find_mut(&catalogue, &mut car, Kind::FrontSubframe).unwrap();
+        let mounts = (catalogue.defs.iter())
+            .position(|def| def.id == "merrow.engine-mounts.d-series")
+            .expect("mounts of the D series' own");
+        front.slots[0] = Some(Item::new(&catalogue, mounts, 0));
+        let car = assemble(&catalogue, Some(&car), &build, &parts).unwrap();
+        let (_, back) = car.resolve(&catalogue).unwrap();
+        assert!(back.is_factory(), "{back:?}");
+        assert_eq!(back.hardware(), parts.hardware());
+        let ids: Vec<&str> = (car.all().into_iter())
+            .map(|item| item.def(&catalogue).id.as_str())
+            .collect();
+        for id in [
+            "d23t",
+            "d.manifold.turbo",
+            "turbocharger.medium",
+            "intercooler.large",
+        ] {
+            assert!(ids.contains(&id), "{id} in {ids:?}");
+        }
+    }
+
     #[test]
     fn changes_go_into_the_tree() {
         let catalogue = builtin();

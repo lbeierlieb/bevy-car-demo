@@ -121,7 +121,9 @@ The game is about tuning every aspect of a car.
   `items::chassis_for` is the chassis whose own slots take a part (a loose part's).
 - **Engines sit on subframes** (user's decision): every shell has a required "Front
   subframe" (`<id>.front-subframe`) with a slot for engine mounts; engine mounts
-  (`<id>.engine-mounts.<pattern>`, `Does::EngineMounts { family }`, made by `front_defs`
+  (`<id>.engine-mounts.<pattern>`, `Does::EngineMounts { family }`, made by `front_defs`;
+  named by `items::mounts_name`: the bellhousing pattern, or the family's first word where
+  families share a pattern (`d-series`, `h-series`)
   for every family that fits the shell's bay or its engine subframe's) go on the
   subframe's mount and carry an engine of their family (`engine_mount`). A swap to
   another family is new mounts with the engine on them (the window offers them together:
@@ -358,8 +360,9 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   no turbo with a supercharger), used by `Item::fine`, `resolve`, `Bench::finish`;
   `fitting::mounts`, `engine_on`. Turbos go on and come off every mount
   at once; another manifold takes the turbos over only onto as many mounts.
-- Manifolds: ids `b.*`, `r.*`, `k.*` per family (the list in the reference). A version's
-  block takes its factory manifold (`engines::with_factory_manifolds`).
+- Manifolds: ids `b.*`, `r.*`, `k.*`, `d.*`, `h.*` per family (the list in the reference). A version's
+  block takes its factory manifold (`engines::with_factory_manifolds`); it has turbo mounts
+  only where the factory fits a turbo (the D23T's).
 - Physics: `EngineHardware::turbos` (`turbo_count`), each turbine and wastegate passing
   its share (`exhaust_pressure`), compressors and diverters × turbos (`tract_inflow`), one
   shaft state, one shared intercooler; `TurboKit::fit` sizes a turbo for the displacement
@@ -429,6 +432,30 @@ each with its locked ECU. Saved K20Rs keep the long tubes they have (their maps 
 stock, so the server bakes them). The K24 with the K20R head needs a programmable ECU.
 Specs and outputs: the reference. Sold: long blocks and heads at engine shops, stock ECUs and the
 cast manifolds at car workshops, `k.*` at tuning shops.
+
+## The D and H families
+
+For the coming modern 2+2 coupé (plan: `docs/pony-car.md`), no car using them yet.
+`D-series turbo four` (D23T, 2.3, 9.5:1) and `H-series V8` (H50, 5.0 cross-plane
+`Layout::V8`, 12.0:1): twin-cam heads with intake and exhaust phasers (`Block::phaser`,
+`exhaust_phaser`), so their locked ECUs phase both cams. They share one bellhousing
+pattern (`H_D_BELLHOUSING`, "H/D-series"; no gearbox for it yet), so their engine mounts
+are named by family (`items::mounts_name`).
+- **The D23T is the first factory turbo**: its preset fits `turbocharger.medium` on the
+  cast `d.manifold.turbo` (the family's first manifold, with one mount),
+  `intercooler.large`, wastegate 1.0 bar. Everything factory goes through
+  `Parts::hardware` of the preset (the block alone is NA): `engines::ecus` calibrates
+  the stock ECU on it, `store.rs`'s stock maps and `is_factory` follow it, and
+  `items::assemble` puts the turbo on the mount and the intercooler in the car
+  (`a_factory_turbo_engine_goes_into_the_tree_whole`).
+- **The D23T misses its torque and spool targets** (power is met): knock-limited at 9.5:1
+  on 95 RON (no direct injection's knock margin here: more boost makes no more torque),
+  the medium turbo in at 3000 rpm, the small one hunting (backlog). Numbers in the
+  reference; `the_pony_engines_make_their_numbers` holds both, `pony_engine_curves`
+  prints them.
+- Not sold new yet: no shops.cfg lines name them (the Harlow's phase adds them); `engine.d23t`
+  and `engine.h50` come with the trims. Used parts shops (`sells *`) may stock their
+  parts, and car workshops their engine mounts (`<chassis>.engine-mounts.*`).
 
 ## The K cars
 
