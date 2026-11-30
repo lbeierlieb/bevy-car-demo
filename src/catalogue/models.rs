@@ -5,7 +5,10 @@
 use crate::body::model;
 
 /// The models by name (the script's).
-const MODELS: &[(&str, &str)] = &[("vireo", include_str!("models/vireo.model"))];
+const MODELS: &[(&str, &str)] = &[
+    ("vireo", include_str!("models/vireo.model")),
+    ("tessel", include_str!("models/tessel.model")),
+];
 
 /// The fingerprint of the model called `name` (for `Body::model`).
 pub fn fingerprint(name: &str) -> u64 {

@@ -512,9 +512,10 @@ fn tessel() -> Chassis {
                 across the nose; the 2.0R revs to 8600 with a close six-speed, a limited-slip \
                 differential, 17-inch wheels and bigger brakes"
             .into(),
-        // Without the seats (see `items`).
+        // Without the seats (see `items`: 50 kg with them, placed by the eyes, the car's centre
+        // where it was).
         mass: 820.0,
-        mass_at: 1.06,
+        mass_at: 1.0527,
         cg_height: 0.52,
         wheelbase: 2.57,
         track: [1.48, 1.475],
@@ -575,49 +576,92 @@ fn tessel() -> Chassis {
             width: 1.7,
             front_overhang: 0.87,
             floor: 0.15,
-            // A short nose sloping up to a long windscreen that starts far forward, a
-            // high, level belt and a tall, upright tail.
+            // As its model (`tools/models/tessel.py`): a rounded bumper under the lamps, a
+            // short, high bonnet rising to the cowl far forward, then the high belt along
+            // the greenhouse rising to the rear and dipping into the tail; the tailgate falls
+            // nearly upright from the rear glass's foot to the bumper.
             deck: vec![
-                [0.0, 0.47],
-                [0.06, 0.62],
-                [0.5, 0.74],
-                [0.95, 0.85],
-                [3.95, 0.99],
-                [4.15, 0.88],
+                [0.0, 0.3],
+                [0.005, 0.4],
+                [0.016, 0.48],
+                [0.04, 0.54],
+                [0.07, 0.575],
+                [0.1, 0.617],
+                [0.14, 0.668],
+                [0.18, 0.7],
+                [0.24, 0.727],
+                [0.35, 0.762],
+                [0.55, 0.811],
+                [0.75, 0.857],
+                [0.92, 0.896],
+                [1.045, 0.925],
+                [1.1, 0.915],
+                [1.4, 0.928],
+                [1.8, 0.943],
+                [2.2, 0.955],
+                [2.6, 0.969],
+                [3.0, 0.981],
+                [3.3, 0.989],
+                [3.6, 0.996],
+                [3.75, 0.986],
+                [3.94, 0.965],
+                [3.97, 0.955],
+                [4.01, 0.862],
+                [4.045, 0.755],
+                [4.075, 0.665],
+                [4.11, 0.648],
+                [4.135, 0.627],
+                [4.146, 0.575],
+                [4.149, 0.465],
+                [4.15, 0.34],
             ],
-            // The windscreen from over the front wheels, a tall cabin with long door glass
-            // and a quarter window, a thick C pillar and a near-upright hatch.
+            // A long windscreen raked nearly as the bonnet from over the front wheels, a
+            // high roof falling a little to the rear, long door glass and a quarter window
+            // kicking up to a forward-raked rear edge, then a painted D pillar beside the
+            // steep rear glass in the hatch.
             cabin: vec![
-                [0.95, 0.85, 1.0],
-                [1.82, 1.44, 1.0],
-                [2.95, 1.47, 1.0],
-                [3.62, 1.42, 2.0],
-                [4.06, 1.0, 0.0],
+                [1.1, 0.94, 1.0],
+                [1.2, 0.991, 1.0],
+                [1.3, 1.048, 1.0],
+                [1.4, 1.101, 1.0],
+                [1.5, 1.154, 1.0],
+                [1.6, 1.206, 1.0],
+                [1.7, 1.255, 1.0],
+                [1.78, 1.292, 1.0],
+                [1.86, 1.326, 1.0],
+                [1.96, 1.362, 1.0],
+                [2.04, 1.382, 1.0],
+                [2.2, 1.41, 1.0],
+                [2.5, 1.432, 1.0],
+                [2.85, 1.44, 1.0],
+                [3.2, 1.434, 2.0],
+                [3.45, 1.42, 2.0],
+                [3.62, 1.4, 2.0],
+                [3.66, 1.352, 2.0],
+                [3.71, 1.291, 2.0],
+                [3.76, 1.228, 2.0],
+                [3.81, 1.163, 2.0],
+                [3.86, 1.097, 2.0],
+                [3.9, 1.043, 2.0],
+                [3.94, 0.99, 0.0],
             ],
             nose: 0.8,
             tail: 0.9,
-            tumblehome: 0.82,
+            tumblehome: 0.83,
             open_wheels: false,
             openings: vec![],
-            details: vec![
-                // A dark band across the hatch under the rear window.
-                detail([4.13, 0.92, 0.0], [0.03, 0.05, 1.0], Tone::Dark),
-                // Dark rubbing strips low along the doors.
-                detail([2.0, 0.52, 0.845], [1.5, 0.05, 0.03], Tone::Dark),
-                detail([2.0, 0.52, -0.845], [1.5, 0.05, 0.03], Tone::Dark),
-                // A slot under the bonnet's edge over the grille.
-                detail([0.04, 0.58, 0.0], [0.04, 0.03, 0.7], Tone::Dark),
-            ],
-            // Long doors from the front wheel arch; bumpers wrapping round the ends.
-            door: [1.18, 2.55],
+            details: vec![],
+            // Long doors from the front wheel arch; bumpers wrapping round the ends, their
+            // tops along the side's crease.
+            door: [1.27, 2.53],
             rear_door: None,
             bumpers: [0.32, 0.28],
-            bumper_top: 0.48,
+            bumper_top: 0.62,
             bulges: vec![],
             side_pipes: false,
-            model: 0,
+            model: super::models::fingerprint("tessel"),
         },
-        eye: [2.0, 1.15, 0.37],
+        eye: [2.12, 1.14, 0.37],
         insulation: 0.45,
         traffic: 0.8,
         // From the passenger's footwell to the hatch: the trunk behind the rear bench,

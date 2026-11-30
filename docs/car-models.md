@@ -52,7 +52,9 @@ fallback until every chassis has a model.
    mechanicals visible through openings without poking through. (Model vs outlines:
    `models_follow_their_outlines`, done.)
 4. **Tessel, Merrow, Aldine, Bothy**, one per step, each reviewed from renders before
-   it goes in. The Merrow needs its open cockpit and side pipes; the Bothy its split
+   it goes in. The Tessel (an EP hatch: a short, high bonnet into a long raked
+   windscreen, high roof, upright tail with tall lamps up the D pillars) is built with
+   its details and add-ons, its outlines following it, waiting for the user's review. The Merrow needs its open cockpit and side pipes; the Bothy its split
    tailgate and cladding.
 5. **When all are converted**: decide whether the loft goes (traffic and AI use the
    same chassis, so they come along) or stays as the fallback; what's worth knowing

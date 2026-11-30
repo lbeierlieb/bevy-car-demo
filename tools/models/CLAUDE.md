@@ -20,35 +20,43 @@ finds its lamps (`Model::lamps`).
   the game. Tests take the built-in models directly (`Model::cached` under `cfg(test)`).
 - **Scripts only** (user's decision: the user doesn't open Blender, they review
   renders). `tools/models/<car>.py` builds the model in Python (`bpy`) and is its only
-  source; `car.py` holds what all share (tones, piece names, the writer, renders).
+  source; `car.py` holds what all share (tones, piece names, the writer, renders, the
+  building frame `car.Frame`, `car.loft`, `car.strip`, the decal views). Move anything a
+  second car needs into it rather than copying, and rebuild the others: their `.model`
+  must stay byte for byte the same (`git diff` empty).
 - **Shapes** (user's decision): like a real car of its kind (the Vireo an EG hatch, the
   Tessel an EP hatch, the Merrow a Viper RT/10, the Aldine the seventh-generation Accord
   saloon, the Bothy an Element), from public dimensions and photos, with a nose, tail
   and details of its own and made-up names. Never trace a downloaded model.
 - `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]` runs Blender
   (5.2, nixpkgs, headless; first run fetches it) and writes
-  `src/catalogue/models/<car>.model` (text, millimetres; the Vireo ~180 KiB, ~60 KiB
-  packed), committed with the script. A new model needs a line in
+  `src/catalogue/models/<car>.model` (text, millimetres; the Vireo and the Tessel
+  ~220 KiB, ~70 KiB packed), committed with the script. A new model needs a line in
   `catalogue/models.rs`'s `MODELS` and `models::fingerprint("<car>")` as the chassis'
   `Body::model` (`catalogue/chassis.rs`). A rebuilt model is a new fingerprint, so
   players fetch it again by themselves. The build is deterministic.
 - Renders: Cycles on the CPU only (Workbench and EEVEE need OpenGL, which the sandbox
   hasn't got); six orthographic views, 960×540, ~3 s each (`car.render`; `--views`
   picks others: `car.EXTRA_VIEWS` has `low34`, `lowrear34`, `side_left`, `under`; its
-  `scale` and `target` zoom in, e.g. from a scratch script calling the car's `build()`).
+  `scale` and `target` zoom in, e.g. from a scratch script calling the car's `build()`;
+  such a script also prints the outlines to copy into the chassis, sampled from the
+  car's curves: `deck` = `UP` before the windscreen, `side_top` along the greenhouse,
+  `UP` again behind the rear glass; `cabin` = `UP` from the windscreen's base to the
+  rear glass's foot, dense on both glass slopes, as `models_follow_their_outlines`
+  interpolates linearly).
   Back faces render transparent, as the game culls them. Send them to the user with
   SendUserFile for review.
 - In the game (`screenshots` skill): play alone, not `OFFLINE` (no server, so no model:
-  lofted), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car is the Vireo), 150 frames, with a
-  fresh `XDG_CACHE_HOME`; the driver's view: keys `c`. `UNFIT` only works `OFFLINE`, but
-  an `OFFLINE` shot finds the model in a cache a played shot filled (same
+  lofted), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car is the Vireo; `CAR=2` the
+  Tessel), 150 frames, with a fresh `XDG_CACHE_HOME`; the driver's view: keys `c`.
+  `UNFIT` only works `OFFLINE`, but an `OFFLINE` shot finds the model in a cache a played shot filled (same
   `XDG_CACHE_HOME`), so the bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
-  CARCAM="-0.9,1.9,1.5,1.5"` after a played shot.
+  CARCAM="-0.9,1.9,1.5,1.5"` after a played shot (`TRIM="2,0"` the Tessel).
 
 ## How a model is built (the Vireo's way)
 
-- **One loft** (`vireo.py`): rings (the right half's cross-section, the same points in
-  each) at stations from the nose's tip to the tail's. Each ring point has its own rule:
+- **One loft** (`vireo.py`; `tessel.py` the same way): rings (the right half's
+  cross-section, the same points in each) at stations from the nose's tip to the tail's. Each ring point has its own rule:
   heights from smooth side-view profiles (`car.Curve`, a monotone cubic that never
   overshoots; a kink is two close points), across from the plan (`half_width` as
   `Body::half_width`, the corners curving back by `shift`). The ends collapse to a tip
@@ -75,7 +83,8 @@ finds its lamps (`Model::lamps`).
   (`mechanicals.rs`, `cockpit.rs` by the eye), steering wheel and roof lining. A model
   has none of them; the chassis' `eye` must sit far enough behind the windscreen's base
   that the cockpit's dash (from the eye 0.43–0.78 m forward, 0.17–0.27 m down) stays
-  inside. Moving the eye moves the seats' mass: keep the car's centre with `mass_at`.
+  inside. Moving the eye moves the seats' mass (50 kg): keep the car's centre with
+  `mass_at`, moved by -Δeye × 50 / `mass`.
 - `models_follow_their_outlines` cuts the triangles at each station, so the model's
   stations don't matter; the outlines are best sampled from the script's curves.
 
@@ -112,4 +121,14 @@ finds its lamps (`Model::lamps`).
   the C pillar's rake `Paint` over glass. Lamp-tone faces in the front half count for the
   night lights' centres (the fog lamps too). Mounted solids (mirror pod, wing, skirts,
   diffuser) are `Mesh.solid` lofts: rings counter-clockwise seen from where the loft
-  goes (`vireo.section` for rings across the car).
+  goes (`car.Frame.section` for rings across the car).
+- **Pieces at the ends**: the bonnet's front edge is a station; lamps between it and the
+  bumper's top are on the `Shell`, so raise the bonnet's edge (`BONNET[0]` further back)
+  for taller lamps. Decals near a rounded corner where the side turns away get
+  stretched far back or torn: keep front and rear decals a few cm inside the corner's
+  outline (the Tessel's lamps end at 0.675 m across). Below the bumper's tip the surface
+  faces down: keep intakes above it.
+- **The window's foot on a quarter window** (the Tessel's kick-up): paint over the
+  side glass band under a curve rising from the belt, glass over the pillar's paint
+  below the rake, the frame's lower rim following the same curve; the band and the
+  outlines' belt stay smooth.
