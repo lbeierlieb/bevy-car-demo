@@ -191,6 +191,11 @@ trims made here (version 3). Left for phase 5: sound, notes on what's left out.
 
 ### Phase 5: sound and the rest
 
+**Built** (sound): nothing to fix. The H50 renders clean to 7500 (nothing clipped or
+capped, the burble's half orders kept; its firing order dips near the redline, see
+"Audio"); the D23T's factory turbo whistles as a fitted one (`a_factory_turbo_whistles`).
+There's no blow-off sound for any turbo ("Audio": no diverter "pssh").
+
 - `audio.rs`: the cross-plane V8 exists; check it sounds right at 7500 and that the
   four's turbo whistle and blow-off play with a factory turbo (`ExhaustSound::turbos`).
 - Saved-car fixtures for the two trims (`catalogue/testdata/saved`).

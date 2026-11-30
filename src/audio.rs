@@ -1888,6 +1888,25 @@ mod tests {
         assert!(whistle > 0.01 * turbo_quiet, "whistle {whistle}");
     }
 
+    /// A factory turbo (the D23T's, on its own manifold, in the trim's tree) is heard as
+    /// one fitted by a tuner: a turbine and one whistle, up to the turbo's limit. The V8
+    /// beside it in the same chassis has none.
+    #[test]
+    fn a_factory_turbo_whistles() {
+        let catalogue = crate::catalogue::builtin();
+        let heard = |trim: &str| {
+            let setup = crate::car::CarSetup::of_trim(&catalogue, trim).unwrap();
+            crate::looks::Looks::of(&setup).engine
+        };
+        let four = heard("harlow.2-3t");
+        assert_eq!((four.exhaust.turbine, four.exhaust.turbos), (1.0, 1.0));
+        assert!(four.turbo_limit > 0.0);
+        let eight = heard("harlow.5-0");
+        assert_eq!(eight.layout, Layout::V8);
+        assert_eq!((eight.exhaust.turbine, eight.exhaust.turbos), (0.0, 0.0));
+        assert_eq!(eight.turbo_limit, 0.0);
+    }
+
     #[test]
     fn the_whistle_is_as_loud_as_set_at_any_pitch() {
         // No firings (the engine at a standstill), just the whistle at the shaft's limit.

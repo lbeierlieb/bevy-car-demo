@@ -35,7 +35,13 @@ Inline engines have one exhaust (no panning). Measured levels to compare: the re
   turbine (smeared, quieter pulses).
 - Turbo whistle: band-passed noise (Q 4) centred at 1 Hz per shaft rev/s, level ∝ share
   of its limit², more under load. No diverter
-  "pssh" or overrun pops (fuel cut leaves nothing to burn).
+  "pssh" or overrun pops (fuel cut leaves nothing to burn). Everything reads the built
+  engine (`EngineCharacter::of`, traffic's powertrain), so a factory turbo (the D23T's)
+  whistles like a fitted one (`a_factory_turbo_whistles`).
+- Dual exhausts: the right bank's pulses arrive `RIGHT_DELAY` (1 ms) later, which is
+  what keeps a cross-plane V8's half orders (the burble) in the mono sum; it also notches
+  500 Hz there (half as deep per ear), where the firing order sits at the redline of the
+  H50 (7500, 8 cylinders) and the R80 (6000, 10): measured in the reference.
 
 **Other cars** (`hear_others`): any car with `Looks` and `Motion` that isn't a `Car`,
 the nearest `VOICES` (6) within `HEARING` (150 m; heard from 135 m so one at the edge
