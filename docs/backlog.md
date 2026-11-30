@@ -43,8 +43,6 @@ for later or a known limitation is left in; delete it when it's done.
 - Dresden: by the Hauptbahnhof one huge gabled box covers the Wiener Platz; saw-tooth
   dark pieces along the Waldschlößchenbrücke's north end; long dark wall-like strips on
   the Elbe meadows and by the Nossener Brücke (`docs/dresden.md`, step 5).
-- Map editing: the editor's bake progress bar assumes ~25 s (`TYPICAL` in
-  `src/editor/bake.rs`); Dresden's bake takes ~2.5 min.
 - Map editing: faint shading seams between overlapping road ribbons' facets at junction
   middles ("Roads").
 - Car models: the Bothy's cladding is `Trim` (near-black); a lighter grey tone would

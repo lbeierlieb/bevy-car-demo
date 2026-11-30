@@ -18,8 +18,14 @@ use crate::map::MapView;
 use crate::scenery::Reload;
 use crate::terrain::Terrain;
 
-/// About how long a bake takes (s), for the progress bar.
-const TYPICAL: f32 = 25.0;
+/// How long the last bake of each map took (s), for the progress bar: a file per map
+/// (`~/.cache/car-sim/bake-times/<name>.seconds`).
+const TIMES: crate::storage::Folder = crate::storage::Folder {
+    cache: true,
+    name: "bake-times",
+    extension: "seconds",
+    web_prefix: "car-sim-bake-time:",
+};
 /// Output lines kept.
 const KEEP_LINES: usize = 200;
 
@@ -44,7 +50,17 @@ pub struct Bake {
 struct Job {
     child: Child,
     started: Instant,
+    /// How long it's expected to take (s).
+    expected: f32,
     output: Arc<Mutex<Vec<String>>>,
+}
+
+/// How long a bake of the map is expected to take (s): as long as its last one did
+/// (`last`), else an estimate from the map (`estimate`).
+fn expected(last: Option<String>, terrain: &Terrain) -> f32 {
+    last.and_then(|text| text.trim().parse::<f32>().ok())
+        .filter(|seconds| *seconds > 0.0)
+        .unwrap_or_else(|| estimate(terrain))
 }
 
 impl Bake {
@@ -55,9 +71,18 @@ impl Bake {
         Some((job.started.elapsed().as_secs_f32(), last))
     }
 
-    pub fn progress(elapsed: f32) -> f32 {
-        (elapsed / TYPICAL).min(0.97)
+    /// How far along the running bake is (0..0.97), by the time it's expected to take.
+    pub fn progress(&self, elapsed: f32) -> f32 {
+        let expected = self.job.as_ref().map_or(1.0, |job| job.expected);
+        (elapsed / expected).min(0.97)
     }
+}
+
+/// A first bake's guess (s): Gerach's 3474 roads take about 25 s and the time grows with
+/// the square of the roads (Dresden's 8733: about 2.5 min), whatever the map's area.
+fn estimate(terrain: &Terrain) -> f32 {
+    let roads = terrain.roads.len() as f32 / 3474.0;
+    (25.0 * roads * roads).max(5.0)
 }
 
 /// The bake's arguments: map file, centre, size, output. The centre and size are the
@@ -117,6 +142,7 @@ fn start(
             bake.job = Some(Job {
                 child,
                 started: Instant::now(),
+                expected: expected(TIMES.load(&files.name), &terrain),
                 output,
             });
             bake.last = None;
@@ -210,6 +236,7 @@ fn poll(
                 .cloned()
                 .unwrap_or_default();
             bake.last = Some((true, format!("Baked in {seconds:.0} s. {summary}")));
+            let _ = TIMES.save(&files.name, &format!("{seconds:.0}\n"));
             tools.status = "Baked and reloaded".into();
         }
         Err(e) => {
@@ -230,5 +257,18 @@ mod tests {
         assert_eq!(arguments[1..4], ["50.0118569", "10.8455963", "9600x8448"]);
         assert!(arguments[0].ends_with("map/gerach.osm"));
         assert!(arguments[4].ends_with("assets/gerach.terrain"));
+    }
+
+    /// The progress bar expects the last bake's time, else ~25 s for Gerach and ~2.5 min
+    /// for a map with Dresden's count of roads.
+    #[test]
+    fn a_bake_is_expected_to_take_as_long_as_the_last() {
+        let gerach = Terrain::baked();
+        assert!((expected(None, &gerach) - 25.0).abs() < 1.0);
+        assert_eq!(expected(Some("140\n".into()), &gerach), 140.0);
+        assert!((expected(Some("garbage".into()), &gerach) - 25.0).abs() < 1.0);
+        let mut more = gerach.clone();
+        more.roads = (gerach.roads.iter()).cycle().take(8733).cloned().collect();
+        assert!((140.0..170.0).contains(&expected(None, &more)));
     }
 }

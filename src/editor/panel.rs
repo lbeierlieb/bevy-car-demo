@@ -230,7 +230,8 @@ fn file(ui: &mut egui::Ui, s: &mut State) {
     });
     if let Some((elapsed, line)) = s.bake.running() {
         ui.add(
-            egui::ProgressBar::new(Bake::progress(elapsed)).text(format!("Baking… {elapsed:.0} s")),
+            egui::ProgressBar::new(s.bake.progress(elapsed))
+                .text(format!("Baking… {elapsed:.0} s")),
         );
         ui.small(line);
     } else if let Some((ok, message)) = &s.bake.last {
