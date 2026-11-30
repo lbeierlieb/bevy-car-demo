@@ -103,13 +103,12 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **Parts are relative** to the engine they go onto (`parts.rs`: a stroker is +7 %
   stroke, turbos sized by displacement), labels worked out from the result. The cylinder
   head (port flow) is a slot: the cycle simulation's valves and ports scale with it.
-- **Bodies** (`body.rs`) are generated: a deck outline and a cabin outline in metres
-  from the nose and above the ground, plan taper, tumblehome, details as boxes;
-  four-doors have `Body::rear_door`; a cabin ending more than 0.4 m ahead of the tail (a
-  saloon) keeps its rear window in the shell and gets a boot spoiler. An open car's
-  windscreen is a one-sided pane in a frame (two cabin points). One mesh with vertex
-  colours, in pieces (see "Owning cars and parts"). The cockpit is placed by the
-  chassis' eye point.
+- **Bodies** (`body.rs`) are drawn from Blender models the server sends (see "Car
+  models"; nothing until one comes, user's decision); their outlines (a deck and a
+  cabin outline in metres from the nose and above the ground, plan taper, tumblehome;
+  two cabin points are an open car's windscreen) say where everything is for the rest
+  (collision box, engine room, mechanicals, livery). One mesh with vertex colours, in
+  pieces (see "Owning cars and parts"). The cockpit is placed by the chassis' eye point.
 - The server builds what's bought or fitted, and the game builds what it's told
   (`client::take_your_car`): a changed `CarBuild` respawns the car's entity (meshes are
   children); an engine-only change swaps it in while driving.

@@ -3,7 +3,7 @@
 //! have something does), so a car built from it can't index out of it.
 
 use super::{AdapterDef, Catalogue, Clutch, EcuDef, Paint, Suspension, TireCompound};
-use crate::body::{Body, Detail, Tone};
+use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
 use crate::items::{
@@ -89,17 +89,6 @@ macro_rules! listed {
 }
 
 listed!(
-    Tone,
-    [
-        Tone::Paint,
-        Tone::Dark,
-        Tone::Glass,
-        Tone::Lamp,
-        Tone::TailLamp,
-        Tone::Metal
-    ]
-);
-listed!(
     Orientation,
     [Orientation::Transverse, Orientation::Longitudinal]
 );
@@ -119,7 +108,6 @@ listed!(CamDrive, CamDrive::ALL);
 listed!(Collector, Collector::ALL);
 listed!(Made, Made::ALL);
 
-fields!(Detail { at, size, tone });
 fields!(Tank { litres, at, height });
 fields!(WheelRoom {
     diameter,
@@ -150,14 +138,9 @@ fields!(Body {
     nose,
     tail,
     tumblehome,
-    open_wheels,
     openings,
-    details,
-    door,
-    rear_door,
     bumpers,
     bumper_top,
-    bulges,
     side_pipes,
     model
 });

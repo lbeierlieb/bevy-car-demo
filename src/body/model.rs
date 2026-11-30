@@ -2,8 +2,8 @@
 //! and the body parts as triangles in the design frame, each with a tone. The game has
 //! none of its own: a chassis' `Body::model` is a model's fingerprint, the server sends
 //! the model when asked (`ToServer::Model`, from `catalogue::models`) and the game keeps
-//! it (here and in its cache, `~/.cache/car-sim/models`). Until it has it, the body is
-//! lofted from the outlines, which stay for everything that isn't drawing.
+//! it (here and in its cache, `~/.cache/car-sim/models`). Until it has it, the body isn't
+//! drawn; the outlines say where everything is for what isn't drawing.
 //!
 //! The file is text: "carmodel 1", then per piece "piece <name>" ("Shell", a `Panel`'s
 //! name with ".L"/".R" for paired ones, "RearWing" for the rear spoiler as a wing), its
@@ -247,7 +247,7 @@ impl Model {
         builder.build()
     }
 
-    /// The lamps' lenses a little proud of the body's (see `Body::lamps`): the head
+    /// The lamps' lenses a little proud of the body's (for `Body::lamps`): the head
     /// lamps (lamp-coloured faces in the front half; behind, the number plate's), the
     /// tail lamps and the head lamps' centres, one each side.
     pub(crate) fn lamps(&self) -> (Mesh, Mesh, Vec<Vec3>) {
@@ -351,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn every_built_in_model_is_some_chassis_body() {
+    fn every_built_in_chassis_has_a_model_and_every_model_a_chassis() {
         let catalogue = crate::catalogue::builtin();
         for (name, text) in crate::catalogue::models::all() {
             assert!(
@@ -362,7 +362,7 @@ mod tests {
         for chassis in &catalogue.chassis {
             let model = chassis.body.model;
             assert!(
-                model == 0 || crate::catalogue::models::text(model).is_some(),
+                crate::catalogue::models::text(model).is_some(),
                 "{}: no model {model:016x}",
                 chassis.name
             );

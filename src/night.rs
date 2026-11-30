@@ -100,8 +100,8 @@ fn headlights(
                 commands.entity(child).despawn();
             }
         }
-        let chassis = looks.build.chassis();
-        let (_, _, centres) = chassis.body.lamps(&chassis.wheels());
+        // None until the body's model comes (its looks change then).
+        let centres = (looks.build.chassis().body.lamps()).map_or(Vec::new(), |lamps| lamps.2);
         commands.entity(car).with_children(|parent| {
             for centre in centres.into_iter().take(2) {
                 parent.spawn((

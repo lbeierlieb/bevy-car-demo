@@ -186,7 +186,7 @@ fn look(
 /// The top of the body at `x` behind the nose: the deck, or the cabin over it (m).
 fn top(body: &Body, x: f32) -> f32 {
     let cabin = body.cabin.windows(2).find_map(|pair| {
-        let ([x0, y0, _], [x1, y1, _]) = (pair[0], pair[1]);
+        let ([x0, y0], [x1, y1]) = (pair[0], pair[1]);
         let (lo, hi) = (x0.min(x1), x0.max(x1));
         (x >= lo && x <= hi && hi > lo).then(|| y0 + (y1 - y0) * (x - x0) / (x1 - x0))
     });

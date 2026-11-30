@@ -33,7 +33,7 @@ pub enum Panel {
     RearSpoiler,
     RearBumper,
     Diffuser,
-    /// A four-door's rear doors (behind the front ones, `Body::rear_door`).
+    /// A four-door's rear doors (behind the front ones; only a four-door's model has them).
     RearDoor,
 }
 

@@ -223,19 +223,13 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
 
 ## The body in pieces (`body.rs`, `mechanicals.rs`)
 
-- `body.rs` builds the body from a `Dress` (the shell's colour and each fitted body
-  part's, `items::dress` from the tree: the first of a pair of slots is the left one;
-  `Side::Middle` for single ones). Regions of the outlines are pieces: `Body::bumpers`
-  (below `bumper_top`, a crease point in every lower-body section), `Body::door` (the door
-  glass from the windscreen's base to the rear edge), bonnet, hatch, fenders; the rest is
-  the shell. Details belong to the piece they're on (`piece_at`). Lip, skirts, spoiler,
-  diffuser, mirrors, wing are shapes of their own (`add_ons`), drawn only with what
-  they're fitted to.
-- The shell is hollow: the lower body has inner faces (`Builder::skinned`), the deck is
-  open under the greenhouse (sills, a bulkhead at the windscreen's base), the
-  greenhouse's painted panels have inner faces, its glass none. A cabin point's glazing 2
-  is a painted side with the rear window glazed (the C pillar). Loft ends are strips
-  across (`Face::Cap`).
+- The body is drawn from its model (`body/model.rs`, see "Car models") with a `Dress`
+  (the shell's colour and each fitted body part's, `items::dress` from the tree: the
+  first of a pair of slots is the left one; `Side::Middle` for single ones): each of the
+  model's pieces is drawn if its part is fitted (mounted ones with what they're on), in
+  its paint. Until the game has the model, no body is drawn (user's decision).
+- The model's pieces are hollow (inner faces in the bay's or the cabin's colours, glass
+  single-sided), so a missing piece shows what's under it.
 - `mechanicals.rs` draws what's under the body from the tree as a second mesh (cached by
   `mechanicals::key`): engine from its family and layout (transverse: exhaust towards the
   bulkhead, gearbox on the left), cam cover by its head (one narrow hump over a single

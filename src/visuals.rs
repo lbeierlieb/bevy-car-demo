@@ -73,16 +73,16 @@ struct Shared {
     materials: Option<[Materials; 2]>,
     wheel: Handle<Mesh>,
     bar: Handle<Mesh>,
-    /// By catalogue, chassis, `Dress::key` and whether it's the model (else lofted).
-    bodies: HashMap<(u64, usize, u64, bool), Handle<Mesh>>,
+    /// By catalogue, chassis and `Dress::key` (only once the game has the model).
+    bodies: HashMap<(u64, usize, u64), Handle<Mesh>>,
     /// What's under each body (see `mechanicals`), made once per chassis and tree.
     unders: HashMap<(u64, usize, u64), Handle<Mesh>>,
     /// Each chassis' lamp lenses, head and tail (lit at night, `night::Glow`).
-    lamps: HashMap<(u64, usize, bool), [Handle<Mesh>; 2]>,
+    lamps: HashMap<(u64, usize), [Handle<Mesh>; 2]>,
 }
 
 /// Every car's looks count as changed when a body model has come from the server, so the
-/// cars drawn lofted before it are drawn again (and their head lights placed again).
+/// cars drawn without a body before it are drawn again (and their head lights placed).
 fn redraw_when_models_come(mut seen: Local<u32>, mut cars: Query<&mut Looks>) {
     let came = crate::body::Model::came();
     if *seen != came {
@@ -179,20 +179,16 @@ fn add_car_meshes(
         }
         let build = &looks.build;
         let dress = crate::items::dress(&build.catalogue, &looks.car);
-        // Lofted until its model comes.
-        let modelled = crate::body::Model::get(build.chassis().body.model).is_some();
-        let body = (shared.bodies)
-            .entry((
-                build.catalogue.fingerprint(),
-                build.chassis,
-                dress.key(),
-                modelled,
-            ))
-            .or_insert_with(|| {
-                let chassis = build.chassis();
-                meshes.add(chassis.body.mesh(&chassis.wheels(), &dress))
-            })
-            .clone();
+        // No body until its model comes.
+        let key = (build.catalogue.fingerprint(), build.chassis);
+        let body = match shared.bodies.get(&(key.0, key.1, dress.key())) {
+            Some(body) => Some(body.clone()),
+            None => (build.chassis().body.mesh(&dress)).map(|mesh| {
+                let body = meshes.add(mesh);
+                (shared.bodies).insert((key.0, key.1, dress.key()), body.clone());
+                body
+            }),
+        };
         let under = (shared.unders)
             .entry((
                 build.catalogue.fingerprint(),
@@ -208,18 +204,21 @@ fn add_car_meshes(
             })
             .clone();
         // A ghost's lamps aren't lit (they'd be solid on a see-through car).
-        let lamps = glow.as_ref().filter(|_| !ghost).map(|glow| {
-            let [head, tail] = shared
-                .lamps
-                .entry((build.catalogue.fingerprint(), build.chassis, modelled))
-                .or_insert_with(|| {
-                    let chassis = build.chassis();
-                    let (head, tail, _) = chassis.body.lamps(&chassis.wheels());
-                    [meshes.add(head), meshes.add(tail)]
-                })
-                .clone();
-            [(head, glow.head.clone()), (tail, glow.tail.clone())]
-        });
+        let lamps = glow
+            .as_ref()
+            .filter(|_| !ghost && body.is_some())
+            .and_then(|glow| {
+                let [head, tail] = match shared.lamps.get(&key) {
+                    Some(lamps) => lamps.clone(),
+                    None => {
+                        let (head, tail, _) = build.chassis().body.lamps()?;
+                        let lamps = [meshes.add(head), meshes.add(tail)];
+                        shared.lamps.insert(key, lamps.clone());
+                        lamps
+                    }
+                };
+                Some([(head, glow.head.clone()), (tail, glow.tail.clone())])
+            });
         // A police car's light bar and bands.
         let police = (livery.as_mut())
             .filter(|_| looks.police && !ghost)
@@ -231,21 +230,22 @@ fn add_car_meshes(
             .entity(entity)
             .insert(Visibility::default())
             .with_children(|parent| {
-                parent
-                    .spawn((
-                        Body,
-                        Mesh3d(body),
-                        MeshMaterial3d(m.of(None).clone()),
-                        Transform::from_translation(looks.body_offset),
-                    ))
-                    .with_children(|body| {
-                        for (mesh, material) in lamps.into_iter().flatten() {
-                            body.spawn((Mesh3d(mesh), MeshMaterial3d(material), NotShadowCaster));
-                        }
-                        for (mesh, material, at) in police {
-                            body.spawn((Mesh3d(mesh), MeshMaterial3d(material), at));
-                        }
-                    });
+                let mut shell = parent.spawn((
+                    Body,
+                    MeshMaterial3d(m.of(None).clone()),
+                    Transform::from_translation(looks.body_offset),
+                ));
+                if let Some(body) = body {
+                    shell.insert(Mesh3d(body));
+                }
+                shell.with_children(|body| {
+                    for (mesh, material) in lamps.into_iter().flatten() {
+                        body.spawn((Mesh3d(mesh), MeshMaterial3d(material), NotShadowCaster));
+                    }
+                    for (mesh, material, at) in police {
+                        body.spawn((Mesh3d(mesh), MeshMaterial3d(material), at));
+                    }
+                });
                 parent.spawn((
                     Body,
                     Mesh3d(under),

@@ -141,24 +141,24 @@ drive, limited slip (in its factory rear subframe), two seats (no "Rear bench" s
 "Boot lid", `catalogue/items.rs`'s `layout`), trim `merrow.r80`, an inline 6-speed
 (gearbox definitions are made for the chassis whose gearbox is of their kind). Specs:
 the reference.
-- An open car's first opening is its cockpit (`Body::cockpit`): deck open there, sills
-  round it, a bulkhead behind the seats; `Body::bulges` (bonnet ridges) and `side_pipes`.
-  Its model (see "Car models") has its bonnet's bulge in the deck (no `bulges`).
+- An open car's first opening is its cockpit (`Body::cockpit`); `Body::side_pipes`. Its
+  model (see "Car models") has its bonnet's bulge in the deck (`Body::bonnet_top` is
+  the deck).
   Mechanicals: a longitudinal V, gearbox case, prop shaft, differential and half shafts.
 - Handling: power slides are caught **with traction control**; without, the test bot
   spins it (`a_power_slide_can_be_caught`; see "Handling").
 
 ### The body in pieces (`body.rs`, `mechanicals.rs`)
 
-`body.rs` builds the body from a `Dress` (the shell's and each fitted body part's colour,
-`items::dress` from the tree); regions of the outlines are pieces (bumpers, doors,
-bonnet, hatch, fenders, the shell), add-ons are drawn only with what they're fitted to.
+Every chassis' body is a Blender model (`Body::model`, its fingerprint; `body/model.rs`,
+see "Car models"), drawn with a `Dress` (the shell's and each fitted body part's colour,
+`items::dress` from the tree): each piece if its part is fitted, add-ons only with what
+they're on. **Until the game has the model, the body isn't drawn** (no stand-in, user's
+decision: models are small and come quickly); the wheels and mechanicals are, and
+`visuals` draws the car again when it comes. The outlines stay for everything else.
 `mechanicals.rs` draws what's under the body from the tree as a second mesh (cached by
 `mechanicals::key`). `Looks::car` is the tree; `visuals` caches bodies by `Dress::key`.
-How the pieces, the hollow shell and the mechanicals are made: the reference's "The body
-in pieces" (read it before changing either file). A chassis whose `Body::model` is a
-Blender model's fingerprint is drawn from it once the server has sent it
-(`body/model.rs`; see "Car models").
+Details: the reference's "The body in pieces" (read it before changing either file).
 
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 
