@@ -1224,6 +1224,29 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    /// A player on another map joining a server on the built-in one (playing alone after
+    /// a server on another map) loads the built-in map without a download.
+    #[test]
+    fn the_built_in_map_isnt_downloaded() {
+        let listener = LoopbackListener::default();
+        let file = Terrain::built_in();
+        let mut server = app_on(Terrain::baked());
+        let gerach = Server::new(listener.clone()).with_map_file(file.clone());
+        server.add_plugins(ServerPlugin).insert_resource(gerach);
+        let cache = map_cache("built-in");
+        let mut anna = player_elsewhere(&listener, &cache);
+        anna.insert_resource(map_file::MapSources {
+            built_in: true,
+            cache: Some(cache.clone()),
+        });
+        run_until(&mut [&mut server, &mut anna], joined);
+        let print = crate::terrain::fingerprint(&file);
+        assert_eq!(anna.world().resource::<Terrain>().fingerprint, print);
+        assert_eq!(connection(&anna).map_downloaded(), 0);
+        assert!(!cache.exists());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     /// A player with the server's map cached joins without downloading it.
     #[test]
     fn a_cached_map_isnt_downloaded() {
