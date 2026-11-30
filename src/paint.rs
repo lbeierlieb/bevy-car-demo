@@ -1003,22 +1003,25 @@ fn window(
             // What to paint: the whole car, or a body part fitted to it.
             let tree = &car.setup.car;
             let mut parts: Vec<Option<crate::fitting::Path>> = vec![None];
-            let slots = &tree.def(&catalogue).slots;
-            for (i, (slot, item)) in slots.iter().zip(&tree.slots).enumerate() {
-                let body = matches!(slot.kind, crate::items::Kind::Body(_));
-                if body && item.as_ref().is_some_and(|item| item.paint.is_some()) {
-                    parts.push(Some(vec![i as u8]));
+            // Body parts wherever they hang, named with what they're on ("Mirror on the
+            // left door").
+            let mut names = vec!["The whole car".to_string()];
+            let body = crate::items::body_parts(&catalogue, tree);
+            for (path, slot, item) in &body {
+                if item.is_some_and(|item| item.paint.is_some()) {
+                    parts.push(Some(path.clone()));
+                    let on = (body.iter())
+                        .find(|(p, ..)| p.len() + 1 == path.len() && path.starts_with(p))
+                        .map(|(_, holder, _)| holder.name.to_lowercase());
+                    names.push(match on {
+                        Some(on) => format!("{} on the {on}", slot.name),
+                        None => slot.name.clone(),
+                    });
                 }
             }
             if !parts.contains(&booth.part) {
                 booth.part = None;
             }
-            let names: Vec<String> = (parts.iter())
-                .map(|part| match part {
-                    None => "The whole car".to_string(),
-                    Some(path) => slots[usize::from(path[0])].name.clone(),
-                })
-                .collect();
             let mut which = parts.iter().position(|p| *p == booth.part).unwrap_or(0);
             ui.add_enabled_ui(spraying.is_none(), |ui| {
                 kit::choice(ui, "What", &mut which, &names);

@@ -19,8 +19,7 @@ use crate::car::Car;
 use crate::catalogue::Catalogue;
 use crate::fitting::{
     HELD, IN_TRUNK, Path, Supply, Work, adapter_slot, bore_name, engine_on, fits_into, item_in,
-    loose, made_for, made_for_engine, mounts, new_paints, slot_kinds_in, wares, wheel_of,
-    with_fitted,
+    loose, mounts, new_paints, slot_in, wares, wares_of, wheel_of, with_fitted, worked_on,
 };
 use crate::items::{Does, Fix, Item, Kind, OVERSIZES, drivetrain_misfit};
 use crate::menu::kit;
@@ -174,25 +173,15 @@ impl<'a> Bench<'a> {
         item_in(self.tree(), path)
     }
 
-    fn kinds(&self, path: &[u8]) -> Option<(Kind, Option<Kind>)> {
-        slot_kinds_in(self.catalogue, self.tree(), path)
+    fn kinds(&self, path: &[u8]) -> Option<(Kind, &'a crate::items::SlotDef)> {
+        let slot = slot_in(self.catalogue, self.tree(), path)?;
+        Some((slot.kind, slot))
     }
 
-    /// What the shop sells for the slot of `kind` at `path`: made for the car's chassis
-    /// and for the engine there (exhaust manifolds).
-    fn wares_for(&self, kind: Kind, path: &[u8]) -> Vec<Supply> {
-        let engine = engine_on(self.catalogue, self.tree(), path);
-        let made = wares(self.catalogue, self.shop, kind, chassis_name(self));
-        (made.into_iter())
-            .filter(|ware| match ware {
-                Supply::Part { def, .. } => made_for_engine(
-                    self.catalogue,
-                    &self.catalogue.defs[usize::from(*def)],
-                    engine,
-                ),
-                _ => true,
-            })
-            .collect()
+    /// What the shop sells for the slot at `path` (what goes on its mount).
+    fn wares_for(&self, path: &[u8]) -> Vec<Supply> {
+        self.kinds(path)
+            .map_or_else(Vec::new, |(_, slot)| wares(self.catalogue, self.shop, slot))
     }
 }
 
@@ -401,7 +390,7 @@ fn pick_for(fitter: &mut Fitter, bench: &Bench, screen: &Screen) {
             let wheel = wheel.unwrap_or(bench.car.setup.build.wheels[0]);
             // What's on the wheel now if the shop sells it, else the first it has.
             let first = |kind: Kind| {
-                let made = wares(catalogue, bench.shop, kind, chassis_name(bench));
+                let made = wares_of(catalogue, bench.shop, kind);
                 let defs: Vec<usize> = (made.iter())
                     .filter_map(|ware| match ware {
                         Supply::Part { def, .. } => Some(usize::from(*def)),
@@ -418,17 +407,13 @@ fn pick_for(fitter: &mut Fitter, bench: &Bench, screen: &Screen) {
             fitter.tire = (first(Kind::Tire), wheel.tire);
         }
         Screen::MakeWheel => {
-            fitter.tire.0 = match wares(catalogue, bench.shop, Kind::Tire, "").first() {
+            fitter.tire.0 = match wares_of(catalogue, bench.shop, Kind::Tire).first() {
                 Some(Supply::Part { def, .. }) => usize::from(*def),
                 _ => 0,
             };
         }
         _ => {}
     }
-}
-
-fn chassis_name<'a>(bench: &Bench<'a>) -> &'a str {
-    &bench.catalogue.chassis[bench.car.setup.build.chassis].name
 }
 
 /// The car's slots the shop works on, by group; for a tire shop, loose wheels too.
@@ -446,10 +431,10 @@ fn car_screen(ui: &mut egui::Ui, bench: &Bench, ask: &mut Option<Work>, go: &mut
         subframe.is_some() && kind == Kind::Seat(crate::items::Seat::RearBench)
             || rear.is_some()
                 && car.slots[i].is_none()
-                && matches!(kind, Kind::Engine | Kind::Gearbox | Kind::DriveShafts)
+                && matches!(kind, Kind::LongBlock | Kind::Gearbox | Kind::DriveShafts)
     };
     let mut all: Vec<(Path, String, Kind, Option<&Item>)> = (0..slots.len())
-        .filter(|&i| !hidden(i) && fits_into(bench.shop.kind, slots[i].kind, None))
+        .filter(|&i| !hidden(i) && fits_into(bench.shop.kind, &slots[i]))
         .map(|i| {
             (
                 vec![i as u8],
@@ -462,7 +447,7 @@ fn car_screen(ui: &mut egui::Ui, bench: &Bench, ask: &mut Option<Work>, go: &mut
     if let (Some(at), Some((_, subframe, _))) = (rear, subframe) {
         let inner = &subframe.def(catalogue).slots;
         for (j, slot) in inner.iter().enumerate() {
-            if fits_into(bench.shop.kind, slot.kind, Some(Kind::RearSubframe)) {
+            if fits_into(bench.shop.kind, slot) {
                 let name = format!("{} (in the rear bay)", slot.name);
                 let path = vec![at as u8, j as u8];
                 all.push((path, name, slot.kind, subframe.slots[j].as_ref()));
@@ -486,10 +471,7 @@ fn car_screen(ui: &mut egui::Ui, bench: &Bench, ask: &mut Option<Work>, go: &mut
     }
     // Parts brought with slots this shop works on (an engine or long block at an engine
     // shop).
-    let works_on = |item: &Item| {
-        let def = item.def(catalogue);
-        (def.slots.iter()).any(|slot| fits_into(bench.shop.kind, slot.kind, Some(def.kind)))
-    };
+    let works_on = |item: &Item| !worked_on(catalogue, bench.shop.kind, item, &[]).is_empty();
     let trunk = (bench.car.setup.cargo.iter().enumerate()).map(|(i, item)| (IN_TRUNK, i, item));
     let held = (bench.held.iter().enumerate()).map(|(i, item)| (HELD, i, item));
     let brought: Vec<_> = trunk
@@ -603,15 +585,10 @@ fn slot_screen(
         rebore_row(ui, bench, path, item, go);
         // What's on it that this shop works on (an engine's bolt-ons, a wheel's rim and
         // tire).
-        let inner = &item.def(catalogue).slots;
-        for (i, sub) in inner.iter().enumerate() {
-            if fits_into(bench.shop.kind, sub.kind, Some(kind)) {
-                let mut deeper = path.clone();
-                deeper.push(i as u8);
-                let on = fitted_name(catalogue, item.slots[i].as_ref());
-                if kit::submenu_with(ui, &sub.name, &on).clicked() {
-                    *go = Some(Screen::Slot(deeper));
-                }
+        for (deeper, sub, on) in worked_on(catalogue, bench.shop.kind, item, path) {
+            let on = fitted_name(catalogue, on);
+            if kit::submenu_with(ui, &sub.name, &on).clicked() {
+                *go = Some(Screen::Slot(deeper));
             }
         }
         if let (Some(knob), Some(&now)) = (item.def(catalogue).knobs.first(), item.knobs.first())
@@ -663,7 +640,7 @@ fn slot_screen(
         );
     }
     kit::section(ui, &format!("New from {}", bench.shop.name));
-    let made = bench.wares_for(kind, path);
+    let made = bench.wares_for(path);
     if kind == Kind::Wheel && bench.shop.kind == ShopKind::Tire {
         if kit::submenu(ui, "A new wheel: rim and tire").clicked() {
             *go = Some(Screen::NewWheel(path.clone()));
@@ -677,12 +654,7 @@ fn slot_screen(
         }
     }
     kit::section(ui, "Brought");
-    let chassis = chassis_name(bench);
-    let engine = engine_on(catalogue, bench.tree(), path);
-    let fits = |item: &Item| {
-        let def = item.def(catalogue);
-        def.kind == kind && made_for(def, chassis) && made_for_engine(catalogue, def, engine)
-    };
+    let fits = |item: &Item| slot.takes(item.def(catalogue));
     let trunk = &bench.car.setup.cargo;
     if mounts.len() > 1 {
         // Turbos brought go on every mount at once: as many alike as there are mounts.
@@ -868,10 +840,10 @@ fn ware_screen(
 ) {
     let catalogue = bench.catalogue;
     let car = &bench.car.setup.car;
-    let Some((kind, _)) = bench.kinds(path) else {
+    if bench.kinds(path).is_none() {
         return;
     };
-    let made = bench.wares_for(kind, path);
+    let made = bench.wares_for(path);
     let Some(ware) = made.get(n) else {
         return;
     };
@@ -1024,7 +996,7 @@ fn made_whole(ui: &mut egui::Ui, bench: &Bench, path: &Path, supply: &Supply) ->
     if !subframe || loose(path) {
         return true;
     }
-    let Some(after) = with_fitted(catalogue, bench.worn, path, part) else {
+    let Some(after) = with_fitted(catalogue, bench.worn, path, part, bench.shop.kind) else {
         return true;
     };
     let why = crate::items::bay_problem(catalogue, &after)
@@ -1065,7 +1037,7 @@ fn bolts_after(
     if loose(path) {
         return true;
     }
-    let Some(after) = with_fitted(catalogue, bench.worn, path, part) else {
+    let Some(after) = with_fitted(catalogue, bench.worn, path, part, bench.shop.kind) else {
         return true;
     };
     let Some(misbolt) = drivetrain_misfit(catalogue, &after) else {
@@ -1076,8 +1048,9 @@ fn bolts_after(
         slots: vec![path.clone()],
         supply: supply.clone(),
     };
-    let plate = adapter_slot(catalogue, &after)
-        .filter(|_| fits_into(bench.shop.kind, Kind::Adapter, Some(Kind::Gearbox)));
+    let plate = adapter_slot(catalogue, &after).filter(|p| {
+        crate::fitting::slot_at(catalogue, &after, p).is_some_and(|s| fits_into(bench.shop.kind, s))
+    });
     match (misbolt.fix, plate) {
         (Some(Fix::Fit(a)), Some(plate)) => {
             let adapter = &catalogue.adapters[a];
@@ -1122,9 +1095,8 @@ fn new_wheel_screen(
     ask: &mut Option<Work>,
 ) {
     let catalogue = bench.catalogue;
-    let chassis = chassis_name(bench);
     let defs = |kind| -> Vec<usize> {
-        (wares(catalogue, bench.shop, kind, chassis).iter())
+        (wares_of(catalogue, bench.shop, kind).iter())
             .filter_map(|ware| match ware {
                 Supply::Part { def, .. } => Some(usize::from(*def)),
                 _ => None,
@@ -1247,7 +1219,7 @@ fn make_wheel_screen(
             )));
         }
     }
-    let tires: Vec<usize> = (wares(catalogue, bench.shop, Kind::Tire, "").iter())
+    let tires: Vec<usize> = (wares_of(catalogue, bench.shop, Kind::Tire).iter())
         .filter_map(|ware| match ware {
             Supply::Part { def, .. } => Some(usize::from(*def)),
             _ => None,
@@ -1298,7 +1270,6 @@ fn loose_screen(ui: &mut egui::Ui, bench: &Bench, path: &Path, go: &mut Option<S
         kit::note(ui, "That's gone.");
         return;
     };
-    let def = item.def(catalogue);
     kit::section(ui, &worn_name(catalogue, item));
     kit::info(
         ui,
@@ -1310,14 +1281,10 @@ fn loose_screen(ui: &mut egui::Ui, bench: &Bench, path: &Path, go: &mut Option<S
         },
     );
     rebore_row(ui, bench, path, item, go);
-    for (i, slot) in def.slots.iter().enumerate() {
-        if fits_into(bench.shop.kind, slot.kind, Some(def.kind)) {
-            let mut deeper = path.clone();
-            deeper.push(i as u8);
-            let on = fitted_name(catalogue, item.slots[i].as_ref());
-            if kit::submenu_with(ui, &slot.name, &on).clicked() {
-                *go = Some(Screen::Slot(deeper));
-            }
+    for (deeper, sub, on) in worked_on(catalogue, bench.shop.kind, item, path) {
+        let on = fitted_name(catalogue, on);
+        if kit::submenu_with(ui, &sub.name, &on).clicked() {
+            *go = Some(Screen::Slot(deeper));
         }
     }
     kit::note(
@@ -1377,7 +1344,7 @@ fn rebore_screen(
     kit::pick(ui, "Bored to", &mut fitter.bore, &sizes, bore_name);
     let size = fitter.bore;
     let pistons = (block.def(catalogue).slots.get(slot)).map(|s| s.kind);
-    let Some(pistons) = pistons else {
+    if pistons.is_none() {
         return;
     };
     let mut pistons_path = path.clone();
@@ -1391,7 +1358,7 @@ fn rebore_screen(
         supply,
     };
     kit::section(ui, "With pistons of that size");
-    for ware in wares(catalogue, bench.shop, pistons, chassis_name(bench)) {
+    for ware in bench.wares_for(&pistons_path) {
         let Supply::Part { def, .. } = ware else {
             continue;
         };
@@ -1410,7 +1377,7 @@ fn rebore_screen(
         .chain((bench.held.iter().enumerate()).map(|(i, item)| (Supply::Held(i as u16), item)));
     for (supply, item) in brought {
         let def = item.def(catalogue);
-        if def.kind == pistons && def.bores && item.variant == size {
+        if Some(def.kind) == pistons && def.bores && item.variant == size {
             let label = format!("Rebore, fit {}", worn_name(catalogue, item));
             if kit::button(ui, &label).clicked() {
                 *asks = Some(vec![rebore.clone(), fit(supply)]);

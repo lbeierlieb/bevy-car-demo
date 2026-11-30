@@ -223,8 +223,7 @@ fn engine_bay(
             DARK,
         );
     }
-    let engine = holder.fitted(catalogue, Kind::Engine).next()?;
-    let block = engine.fitted(catalogue, Kind::LongBlock).next()?;
+    let block = holder.fitted(catalogue, Kind::LongBlock).next()?;
     let Does::Block { family, version } = block.def(catalogue).does else {
         return None;
     };
@@ -246,7 +245,7 @@ fn engine_bay(
     let roots = charger == Some(ROOTS);
     let centrifugal = charger == Some(CENTRIFUGAL);
     // The exhaust manifold, and the turbos on its mounts.
-    let manifold = engine.fitted(catalogue, Kind::Manifold).next();
+    let manifold = block.find(catalogue, Kind::Manifold);
     let turbo = manifold.is_some_and(|m| m.fitted(catalogue, Kind::Turbo).next().is_some());
     if turbo && named("Intercooler").is_some_and(|cooler| cooler != "None") {
         let y = body.floor + 0.12;
@@ -1084,19 +1083,37 @@ mod tests {
     fn with_manifold(catalogue: &Catalogue, car: &Item, id: &str, turbo: Option<&str>) -> Item {
         let def = |id: &str| (catalogue.defs.iter()).position(|d| d.id == id).unwrap();
         let mut car = car.clone();
-        let engine_at = (car.def(catalogue).slots.iter())
-            .position(|s| s.kind == Kind::Engine)
-            .unwrap();
-        let engine = car.slots[engine_at].as_mut().unwrap();
+        // The part with the manifold's slot (the head), wherever it is.
+        fn holder<'a>(catalogue: &Catalogue, item: &'a mut Item) -> Option<&'a mut Item> {
+            if item
+                .def(catalogue)
+                .slots
+                .iter()
+                .any(|s| s.kind == Kind::Manifold)
+            {
+                return Some(item);
+            }
+            item.slots
+                .iter_mut()
+                .flatten()
+                .find_map(|child| holder(catalogue, child))
+        }
+        let engine = holder(catalogue, &mut car).unwrap();
         let at = (engine.def(catalogue).slots.iter())
             .position(|s| s.kind == Kind::Manifold)
             .unwrap();
         let mut manifold = Item::new(catalogue, def(id), 0);
+        let old = engine.slots[at].take().unwrap();
         let mounts = manifold.def(catalogue).slots.clone();
         for (slot, mount) in mounts.iter().zip(&mut manifold.slots) {
-            if let (Kind::Turbo, Some(turbo)) = (slot.kind, turbo) {
-                *mount = Some(Item::new(catalogue, def(turbo), 0));
-            }
+            *mount = match (slot.kind, turbo) {
+                (Kind::Turbo, Some(turbo)) => Some(Item::new(catalogue, def(turbo), 0)),
+                (Kind::Turbo, None) => None,
+                // What else is on it (the lambda sensor) moves over.
+                (kind, _) => (old.slots.iter().flatten())
+                    .find(|i| i.def(catalogue).kind == kind)
+                    .cloned(),
+            };
         }
         engine.slots[at] = Some(manifold);
         assert!(car.fine(catalogue), "{id} with {turbo:?}");
@@ -1112,8 +1129,8 @@ mod tests {
             };
             let chassis = &catalogue.chassis[c];
             let body = &chassis.body;
-            let engine = trim.car.fitted(&catalogue, Kind::Engine).next().unwrap();
-            let block = engine.fitted(&catalogue, Kind::LongBlock).next().unwrap();
+
+            let block = trim.car.fitted(&catalogue, Kind::LongBlock).next().unwrap();
             let Does::Block { family, .. } = block.def(&catalogue).does else {
                 panic!("no block");
             };

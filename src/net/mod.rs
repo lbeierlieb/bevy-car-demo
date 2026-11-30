@@ -390,18 +390,18 @@ mod tests {
         let catalogue = car(&mut anna).setup.build.catalogue.clone();
         let tree = car(&mut anna).setup.car.clone();
         let engine = (tree.def(&catalogue).slots.iter())
-            .position(|slot| slot.kind == crate::items::Kind::Engine)
+            .position(|slot| slot.kind == crate::items::Kind::LongBlock)
             .unwrap() as u8;
         let pistons = (catalogue.defs.iter())
             .position(|def| def.id == "pistons.stock")
             .unwrap() as u16;
         anna.world_mut().resource_mut::<Connection>().work(vec![
             crate::fitting::Work::Rebore {
-                at: vec![engine, 0],
+                at: vec![engine],
                 size: 3,
             },
             crate::fitting::Work::Fit {
-                slots: vec![vec![engine, 0, 0]],
+                slots: vec![vec![engine, 0]],
                 supply: crate::fitting::Supply::Part {
                     def: pistons,
                     variant: 3,

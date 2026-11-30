@@ -198,3 +198,14 @@ Phases 1–5 are the representation; 6–7 are what it is for. 1 and 4 are the b
   getting slower to use than today's grouped list.
 - `resolve` and `assemble` (`CarBuild`/`Parts` back into a tree) are the most rewritten
   code; `assemble` may become simpler if shops send works on the tree only.
+
+## Progress
+
+- Phase 0 done: `catalogue/fixtures.rs` (fingerprint, version 1 saved cars).
+- Phases 1 and 2 done together (one save format bump): mounts (`SlotDef::mount`,
+  `PartDef::mounts`, `SlotDef::takes`), shops by slot (`SlotDef::trades`), the engine
+  container gone (the long block is the engine; bolt-ons on the block and head; intake →
+  throttle body → air filter; lambda sensor on the manifold), mirrors/lip/spoiler/diffuser
+  under their parents; `fits`, `engines`, `SlotDef::needs` gone; saved `version 2`
+  (older trees load by adopting orphans). `Catalogue::bolting` stays until phase 4
+  (the bellhousing port replaces it there).

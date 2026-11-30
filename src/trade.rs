@@ -98,7 +98,7 @@ fn own_value(catalogue: &Catalogue, item: &Item) -> i64 {
         Kind::Body(_) => 250,
         Kind::Seat(_) => 150,
         // A rim and a tire, each worth its own.
-        Kind::Wheel | Kind::Engine => 0,
+        Kind::Wheel => 0,
         Kind::Rim => 80,
         Kind::Tire => 70,
         Kind::Brake => 110,
@@ -341,8 +341,7 @@ fn made_up(catalogue: &Catalogue, def: usize, dice: &mut Dice) -> Item {
             sizes.get(dice.below(sizes.len())).copied().unwrap_or(0)
         }
         Kind::AntiRollBar => {
-            let chassis = (catalogue.chassis.iter())
-                .position(|c| made.fits.is_empty() || made.fits.contains(&c.name));
+            let chassis = crate::items::chassis_for(catalogue, made);
             dice.below(made.variants(catalogue, chassis).max(1))
         }
         _ => 0,

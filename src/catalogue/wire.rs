@@ -7,7 +7,7 @@ use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
 use crate::items::{
-    Aero, Assembly, Does, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trim, Wear,
+    Aero, Assembly, Does, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades, Trim, Wear,
 };
 use crate::net::wire::{Reader, Wire};
 use crate::physics::brakes::Brake;
@@ -571,7 +571,7 @@ impl Wire for Kind {
             Kind::Differential => 12,
             Kind::Clutch => 13,
             Kind::Ecu => 14,
-            Kind::Engine => 15,
+
             Kind::LongBlock => 16,
             Kind::EnginePart(_) => 17,
             Kind::Manifold => 18,
@@ -609,7 +609,7 @@ impl Wire for Kind {
             12 => Kind::Differential,
             13 => Kind::Clutch,
             14 => Kind::Ecu,
-            15 => Kind::Engine,
+
             16 => Kind::LongBlock,
             17 => Kind::EnginePart(r.get()?),
             18 => Kind::Manifold,
@@ -652,7 +652,7 @@ impl Wire for Does {
                 13u8.put(out);
                 model.put(out);
             }
-            Does::Engine => 14u8.put(out),
+
             Does::Block { family, version } => {
                 15u8.put(out);
                 (*family, *version).put(out);
@@ -710,7 +710,7 @@ impl Wire for Does {
             },
             12 => Does::Clutch(r.get()?),
             13 => Does::Ecu(r.get()?),
-            14 => Does::Engine,
+
             15 => {
                 let (family, version) = r.get()?;
                 Does::Block { family, version }
@@ -781,12 +781,19 @@ fields!(Aero {
     wing
 });
 fields!(Knob { low, high, default } text { name });
-fields!(SlotDef { kind, required, needs } text { name });
+fields!(SlotDef { kind, required, mount, trades } text { name });
+impl Wire for Trades {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.0.put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some(Trades(r.get()?))
+    }
+}
 fields!(PartDef {
     kind,
     does,
-    fits,
-    engines,
+    mounts,
     size,
     mass,
     price,
@@ -803,7 +810,7 @@ fields!(Trim { car } text { id, name });
 fields!(Assembly { item } text { id, name });
 
 /// How deep a tree of items goes at most (a car, its engine, its long block, a part).
-const ITEM_DEPTH: usize = 6;
+const ITEM_DEPTH: usize = 10;
 
 impl Wire for Item {
     fn put(&self, out: &mut Vec<u8>) {
@@ -867,8 +874,7 @@ impl Item {
                 does: Does::Chassis(c),
                 ..
             }) => Some(*c),
-            Some(def) => (def.fits.first())
-                .and_then(|name| catalogue.chassis.iter().position(|c| c.name == *name)),
+            Some(def) => crate::items::chassis_for(catalogue, def),
             None => None,
         };
         let car = (catalogue.defs.get(self.def)).is_some_and(|def| def.kind == Kind::Chassis);
@@ -894,16 +900,17 @@ impl Item {
             && crate::items::rear_engine(catalogue, self).is_some();
         let needed = |slot: &crate::items::SlotDef| {
             slot.required
-                && !(rear && matches!(slot.kind, Kind::Engine | Kind::Gearbox | Kind::DriveShafts))
+                && !(rear
+                    && matches!(
+                        slot.kind,
+                        Kind::LongBlock | Kind::Gearbox | Kind::DriveShafts
+                    ))
         };
         let slots = self.slots.len() == def.slots.len()
             && (self.slots.iter().zip(&def.slots)).all(|(item, slot)| match item {
                 Some(item) => {
-                    (catalogue.defs.get(item.def)).is_some_and(|d| d.kind == slot.kind)
+                    (catalogue.defs.get(item.def)).is_some_and(|d| slot.takes(d))
                         && item.fine_in(catalogue, chassis, whole)
-                        && slot
-                            .needs
-                            .is_none_or(|n| self.slots.get(n).is_some_and(Option::is_some))
                 }
                 None => !needed(slot) || !whole,
             });
@@ -1018,7 +1025,6 @@ impl Catalogue {
             does(def)
                 && kind(&def.kind)
                 && def.slots.iter().all(|slot| kind(&slot.kind))
-                && (def.slots.iter()).all(|slot| slot.needs.is_none_or(|n| n < def.slots.len()))
                 && def
                     .knobs
                     .iter()

@@ -524,7 +524,8 @@ mod tests {
         for chassis in &catalogue.chassis {
             let four_door = (catalogue.defs.iter()).any(|def| {
                 def.kind == crate::items::Kind::Body(Panel::RearDoor)
-                    && def.fits.contains(&chassis.name)
+                    && crate::items::chassis_for(&catalogue, def)
+                        .is_some_and(|c| catalogue.chassis[c].name == chassis.name)
             });
             let red = [0.8, 0.1, 0.1];
             let full = Dress::stock([0.5; 3])

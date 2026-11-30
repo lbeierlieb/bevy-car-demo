@@ -7,7 +7,7 @@ use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::items::{
     Aero, Assembly, BONNET_CUT_OUT, Does, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef, Seat,
-    SlotDef, TUNNEL, Trim, Wear, assemble, chassis_knobs, damper_knobs, engine_knobs, knob,
+    SlotDef, TUNNEL, Trades, Trim, Wear, assemble, chassis_knobs, damper_knobs, engine_knobs, knob,
     spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
@@ -16,13 +16,19 @@ use crate::physics::engine::hardware::CamDrive;
 use crate::physics::tire::STREET;
 use crate::wheels::Wheel;
 
-/// Where the catalogue's engine slots are: in the long block (its cylinder head a slot of
-/// its own, last), in the head (porting, cams, springs, phasers), on the engine (the
-/// exhaust manifold, a slot of its own, after the first), or in the car (by their places
-/// in `slots`). The turbos' slot is none of them: turbos go on the manifold's mounts.
+/// Where the catalogue's engine slots are (by their places in `slots`): in the long block
+/// (its insides; its cylinder head a slot of its own, after them), in the head (porting,
+/// cams, springs, phasers), bolted onto the block (the flywheel, a supercharger), onto the
+/// head (the intake manifold, with the throttle body on it and the air filter on that;
+/// the exhaust manifold, a slot of its own, with the lambda sensor and turbos on it), or
+/// in the car (the exhaust from the catalyst back, cooling).
 pub const LONG_BLOCK_SLOTS: [usize; 5] = [0, 1, 2, 3, 4];
 pub const HEAD_SLOTS: [usize; 4] = [19, 5, 6, 7];
-pub const ENGINE_SLOTS: [usize; 6] = [8, 9, 10, 12, 18, 20];
+pub const BLOCK_BOLT_ONS: [usize; 2] = [18, 12];
+pub const INTAKE_MANIFOLD: usize = 8;
+pub const THROTTLE_BODY: usize = 10;
+pub const AIR_FILTER: usize = 9;
+pub const LAMBDA_SENSOR: usize = 20;
 pub const CAR_SLOTS: [usize; 5] = [16, 14, 15, 17, 13];
 
 /// `catalogue` with its part definitions and trims.
@@ -54,8 +60,7 @@ struct Def {
     name: String,
     kind: Kind,
     does: Does,
-    fits: Vec<String>,
-    engines: Vec<String>,
+    mounts: Vec<String>,
     size: [f32; 3],
     mass: f32,
     painted: bool,
@@ -75,8 +80,7 @@ impl Def {
             name: name.into(),
             kind,
             does,
-            fits: Vec::new(),
-            engines: Vec::new(),
+            mounts: Vec::new(),
             size,
             mass,
             painted: false,
@@ -100,13 +104,9 @@ impl Def {
         self
     }
 
-    fn fits(mut self, chassis: &str) -> Self {
-        self.fits.push(chassis.into());
-        self
-    }
-
-    fn engines(mut self, engine: &str) -> Self {
-        self.engines.push(engine.into());
+    /// Goes on the mount `mount` (see `SlotDef::mount`).
+    fn on(mut self, mount: &str) -> Self {
+        self.mounts.push(mount.into());
         self
     }
 
@@ -141,8 +141,7 @@ impl Def {
             name: self.name,
             kind: self.kind,
             does: self.does,
-            fits: self.fits,
-            engines: self.engines,
+            mounts: self.mounts,
             size: self.size,
             mass: self.mass,
             price: 0,
@@ -158,21 +157,44 @@ impl Def {
     }
 }
 
+/// A slot car workshops and tuning shops fit, taking any part of its kind.
 fn slot(name: &str, kind: Kind, required: bool) -> SlotDef {
     SlotDef {
         name: name.into(),
         kind,
         required,
-        needs: None,
+        mount: None,
+        trades: Trades::WORKSHOP,
     }
 }
 
-/// `slot` needing the slot at `place` filled.
-fn needing(slot: SlotDef, place: usize) -> SlotDef {
+/// `slot` offering the mount `mount` (see `SlotDef::mount`).
+fn on(slot: SlotDef, mount: &str) -> SlotDef {
     SlotDef {
-        needs: Some(place),
+        mount: Some(mount.into()),
         ..slot
     }
+}
+
+/// `slot` fitted by the shops of `trades`.
+fn by(slot: SlotDef, trades: Trades) -> SlotDef {
+    SlotDef { trades, ..slot }
+}
+
+/// The mount a family's cylinder heads go on, on its blocks, and the one its exhaust
+/// manifolds go on, on its heads.
+pub fn head_mount(family: &str) -> String {
+    format!("{family} head")
+}
+
+pub fn exhaust_mount(family: &str) -> String {
+    format!("{family} exhaust ports")
+}
+
+/// The mount a gearbox of `kind` goes on (where a chassis' gearbox sits: across the car,
+/// along it, at the rear axle).
+pub fn gearbox_mount(kind: GearboxKind) -> String {
+    format!("{} gearbox", kind.name())
 }
 
 /// What a chassis' body is called where it differs: the lid at the back and the spoiler
@@ -217,91 +239,140 @@ fn layout(chassis: &str) -> Layout {
     }
 }
 
-/// A chassis' slots: body, seats, a wheel, brake, spring and damper at each corner,
-/// anti-roll bars, the drivetrain, the exhaust after the manifold, cooling, the ECU and the
-/// engine.
+/// A chassis' slots: body (what goes on a panel hangs on it: see `panel_slots`), seats, a
+/// wheel, brake, spring and damper at each corner, anti-roll bars, the drivetrain, the
+/// exhaust after the manifold, cooling, the ECU and the engine. Each offers the chassis'
+/// own mount (`<id>.<part>`) where parts are made for the chassis.
 fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
     let layout = layout(&made.name);
-    let body = |name: &str, panel| slot(name, Kind::Body(panel), false);
+    let id = made.name.to_lowercase();
+    let own = |name: &str, kind: Kind, required: bool, part: &str| {
+        on(slot(name, kind, required), &format!("{id}.{part}"))
+    };
+    let body = |name: &str, panel, part: &str| own(name, Kind::Body(panel), false, part);
     let mut slots = vec![
-        body("Front bumper", Panel::FrontBumper),
-        body("Front lip", Panel::FrontLip),
-        body("Bonnet", Panel::Bonnet),
-        body("Left fender", Panel::Fender),
-        body("Right fender", Panel::Fender),
-        body("Left door", Panel::Door),
-        body("Right door", Panel::Door),
-        body("Left mirror", Panel::Mirror),
-        body("Right mirror", Panel::Mirror),
+        body("Front bumper", Panel::FrontBumper, "front-bumper"),
+        body("Bonnet", Panel::Bonnet, "bonnet"),
+        body("Left fender", Panel::Fender, "fender"),
+        body("Right fender", Panel::Fender, "fender"),
+        body("Left door", Panel::Door, "door"),
+        body("Right door", Panel::Door, "door"),
     ];
     if layout.rear_doors {
         slots.extend([
-            body("Left rear door", Panel::RearDoor),
-            body("Right rear door", Panel::RearDoor),
+            body("Left rear door", Panel::RearDoor, "rear-door"),
+            body("Right rear door", Panel::RearDoor, "rear-door"),
         ]);
     }
     slots.extend([
-        body("Left side skirt", Panel::SideSkirt),
-        body("Right side skirt", Panel::SideSkirt),
-        body(layout.lid, Panel::Hatch),
-        body("Rear spoiler", Panel::RearSpoiler),
-        body("Rear bumper", Panel::RearBumper),
-        body("Diffuser", Panel::Diffuser),
+        body("Left side skirt", Panel::SideSkirt, "side-skirt"),
+        body("Right side skirt", Panel::SideSkirt, "side-skirt"),
+        body(layout.lid, Panel::Hatch, "hatch"),
+        body("Rear bumper", Panel::RearBumper, "rear-bumper"),
         slot("Driver's seat", Kind::Seat(Seat::Front), true),
         slot("Passenger seat", Kind::Seat(Seat::Front), false),
     ]);
-    // A lip goes on the front bumper, mirrors on the (front) doors, the spoiler on the
-    // hatch, the diffuser under the rear bumper.
-    let place = |slots: &[SlotDef], name: &str| {
-        (slots.iter())
-            .position(|slot| slot.name == name)
-            .expect("a body slot")
-    };
-    for (name, on) in [
-        ("Front lip", "Front bumper"),
-        ("Left mirror", "Left door"),
-        ("Right mirror", "Right door"),
-        ("Rear spoiler", layout.lid),
-        ("Diffuser", "Rear bumper"),
-    ] {
-        let (at, needed) = (place(&slots, name), place(&slots, on));
-        slots[at] = needing(slots[at].clone(), needed);
-    }
     if layout.rear_bench {
         slots.push(slot("Rear bench", Kind::Seat(Seat::RearBench), false));
     }
     for corner in crate::items::CORNERS {
-        slots.push(slot(&format!("Wheel, {corner}"), Kind::Wheel, true));
-        slots.push(slot(&format!("Brake, {corner}"), Kind::Brake, true));
-        slots.push(slot(&format!("Spring, {corner}"), Kind::Spring, true));
-        slots.push(slot(&format!("Damper, {corner}"), Kind::Damper, true));
+        slots.push(by(
+            slot(&format!("Wheel, {corner}"), Kind::Wheel, true),
+            Trades::TIRE,
+        ));
+        slots.push(own(&format!("Brake, {corner}"), Kind::Brake, true, "hub"));
+        slots.push(own(
+            &format!("Spring, {corner}"),
+            Kind::Spring,
+            true,
+            "spring",
+        ));
+        slots.push(own(
+            &format!("Damper, {corner}"),
+            Kind::Damper,
+            true,
+            "damper",
+        ));
     }
+    let gearbox = catalogue.gearboxes[made.gearbox].kind;
     slots.extend([
-        slot("Front anti-roll bar", Kind::AntiRollBar, true),
-        slot("Rear anti-roll bar", Kind::AntiRollBar, true),
-        slot("Gearbox", Kind::Gearbox, true),
+        own(
+            "Front anti-roll bar",
+            Kind::AntiRollBar,
+            true,
+            "anti-roll-bar.front",
+        ),
+        own(
+            "Rear anti-roll bar",
+            Kind::AntiRollBar,
+            true,
+            "anti-roll-bar.rear",
+        ),
+        on(
+            slot("Gearbox", Kind::Gearbox, true),
+            &gearbox_mount(gearbox),
+        ),
         slot("Clutch", Kind::Clutch, true),
     ]);
     // The front drive shafts, where the gearbox sits across the car and drives the front.
-    if catalogue.gearboxes[made.gearbox].kind == GearboxKind::Transverse {
-        slots.push(slot("Front drive shafts", Kind::DriveShafts, true));
+    if gearbox == GearboxKind::Transverse {
+        slots.push(own(
+            "Front drive shafts",
+            Kind::DriveShafts,
+            true,
+            "drive-shafts",
+        ));
     }
-    slots.push(slot("Rear subframe", Kind::RearSubframe, true));
-    // A prop shaft along the floor's tunnel (a kit's, where the floor has none).
+    slots.push(own(
+        "Rear subframe",
+        Kind::RearSubframe,
+        true,
+        "rear-subframe",
+    ));
+    // A prop shaft along the floor's tunnel (a kit's, where the floor has none: welded in
+    // at car workshops).
     if made.tunnel == Tunnel::Kit {
-        slots.push(slot("Tunnel", Kind::Tunnel, false));
+        slots.push(by(
+            own("Tunnel", Kind::Tunnel, false, "tunnel"),
+            Trades::CAR,
+        ));
     }
     if made.tunnel != Tunnel::Never {
-        slots.push(slot("Prop shaft", Kind::PropShaft, false));
+        slots.push(own("Prop shaft", Kind::PropShaft, false, "prop-shaft"));
     }
     for s in CAR_SLOTS {
         slots.push(slot(&catalogue.slots[s].name, Kind::EnginePart(s), true));
     }
-    slots.extend([
-        slot("ECU", Kind::Ecu, true),
-        slot("Engine", Kind::Engine, true),
-    ]);
+    slots.extend([slot("ECU", Kind::Ecu, true), engine_slot("Engine", true)]);
     slots
+}
+
+/// A slot for an engine (a long block with what's on it): car workshops and tuning shops
+/// swap whole engines, engine shops too.
+fn engine_slot(name: &str, required: bool) -> SlotDef {
+    by(
+        slot(name, Kind::LongBlock, required),
+        Trades::WORKSHOP | Trades::ENGINE,
+    )
+}
+
+/// The slots a body panel of `chassis` has for what goes on it: the front lip on the
+/// front bumper, a mirror on a (front) door, the spoiler on the lid, the diffuser under
+/// the rear bumper.
+fn panel_slots(chassis: &str, panel: Panel) -> Vec<SlotDef> {
+    let id = chassis.to_lowercase();
+    let layout = layout(chassis);
+    let (name, kind, part) = match panel {
+        Panel::FrontBumper => ("Front lip", Panel::FrontLip, "front-lip"),
+        Panel::Door => ("Mirror", Panel::Mirror, "mirror"),
+        Panel::Hatch => (layout.spoiler, Panel::RearSpoiler, "rear-spoiler"),
+        Panel::RearBumper => ("Diffuser", Panel::Diffuser, "diffuser"),
+        _ => return Vec::new(),
+    };
+    vec![on(
+        slot(name, Kind::Body(kind), false),
+        &format!("{id}.{part}"),
+    )]
 }
 
 /// The centre couplings: id, name, the share of the torque to the front, and how they
@@ -435,7 +506,7 @@ fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def
                 [0.8, 0.3, 0.15],
                 DRIVE_SHAFTS_MASS,
             )
-            .fits(name)
+            .on(&format!("{id}.drive-shafts"))
             .wears(Wear::Shaft));
         }
         if rear {
@@ -449,7 +520,7 @@ fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def
                 [0.8, 0.3, 0.15],
                 DRIVE_SHAFTS_MASS,
             )
-            .fits(name)
+            .on(&format!("{id}.rear-drive-shafts"))
             .wears(Wear::Shaft));
         }
         if rear && share < 2.0 {
@@ -463,7 +534,7 @@ fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def
                 [1.8, 0.15, 0.15],
                 PROP_SHAFT_MASS,
             )
-            .fits(name)
+            .on(&format!("{id}.prop-shaft"))
             .needs(TUNNEL)
             .wears(Wear::Shaft));
         }
@@ -479,9 +550,9 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
     let name = &chassis.name;
     let id = name.to_lowercase();
     let mounted = gearboxes[chassis.gearbox].kind == GearboxKind::Inline;
-    let subframe = |id: String, title: &str, mount: bool| {
+    let subframe = |part: String, title: &str, mount: bool| {
         let mut def = Def::new(
-            &id,
+            &part,
             title,
             Kind::RearSubframe,
             Does::RearSubframe { mount },
@@ -492,11 +563,14 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
                 SUBFRAME_MASS
             },
         )
-        .fits(name);
+        .on(&format!("{id}.rear-subframe"));
         if mount {
             def = def.slots(vec![
                 slot("Rear differential", Kind::Differential, false),
-                slot("Rear drive shafts", Kind::DriveShafts, false),
+                on(
+                    slot("Rear drive shafts", Kind::DriveShafts, false),
+                    &format!("{id}.rear-drive-shafts"),
+                ),
             ]);
         }
         def
@@ -516,11 +590,17 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
             [1.3, 0.9, 0.5],
             ENGINE_SUBFRAME_MASS,
         )
-        .fits(name)
+        .on(&format!("{id}.rear-subframe"))
         .slots(vec![
-            slot("Engine", Kind::Engine, false),
-            slot("Gearbox", Kind::Gearbox, false),
-            slot("Drive shafts", Kind::DriveShafts, false),
+            engine_slot("Engine", false),
+            on(
+                slot("Gearbox", Kind::Gearbox, false),
+                &gearbox_mount(GearboxKind::Transverse),
+            ),
+            on(
+                slot("Drive shafts", Kind::DriveShafts, false),
+                &format!("{id}.drive-shafts"),
+            ),
         ]));
     }
     if chassis.tunnel == Tunnel::Never {
@@ -542,7 +622,7 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
             [1.6, 0.4, 0.25],
             TUNNEL_KIT_MASS,
         )
-        .fits(name)
+        .on(&format!("{id}.tunnel"))
         .provides(TUNNEL));
     }
 }
@@ -687,7 +767,10 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 size,
                 mass,
             );
-            add(def.fits(name).painted());
+            add(def
+                .on(&format!("{id}.{part}"))
+                .slots(panel_slots(name, panel))
+                .painted());
         }
         // A bonnet with a cut-out for a Roots blower to stick through.
         add(Def::new(
@@ -701,7 +784,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             [1.2, 1.4, 0.12],
             11.0,
         )
-        .fits(name)
+        .on(&format!("{id}.bonnet"))
         .painted()
         .provides(BONNET_CUT_OUT));
         // A tall rear wing on the hatch, its angle set at alignment shops.
@@ -718,7 +801,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             [1.4, 0.45, 0.35],
             6.0,
         )
-        .fits(name)
+        .on(&format!("{id}.rear-spoiler"))
         .painted()
         .knobs(wing_knobs()));
         // Torque (N·m), smallest rim, heat capacity (J/K), cooling standing and per m/s
@@ -801,7 +884,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 [0.35, 0.35, 0.2],
                 mass,
             );
-            add(def.fits(name).wears(Wear::Pads));
+            add(def.on(&format!("{id}.hub")).wears(Wear::Pads));
         }
         for (axle, end) in ["front", "rear"].into_iter().enumerate() {
             add(Def::new(
@@ -812,7 +895,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 [1.3, 0.3, 0.15],
                 3.0,
             )
-            .fits(name));
+            .on(&format!("{id}.anti-roll-bar.{end}")));
         }
         for (kit, suspension) in catalogue.suspensions.iter().enumerate() {
             let s = slug(&suspension.name);
@@ -831,7 +914,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 [0.3, 0.15, 0.15],
                 2.0,
             )
-            .fits(name)
+            .on(&format!("{id}.spring"))
             .knobs(knobs));
             add(Def::new(
                 &format!("{id}.damper.{s}"),
@@ -841,7 +924,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 [0.6, 0.12, 0.12],
                 3.0,
             )
-            .fits(name)
+            .on(&format!("{id}.damper"))
             .knobs(damper_knobs()));
         }
     }
@@ -878,8 +961,8 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         0.0,
     )
     .slots(vec![
-        slot("Rim", Kind::Rim, true),
-        slot("Tire", Kind::Tire, true),
+        by(slot("Rim", Kind::Rim, true), Trades::TIRE),
+        by(slot("Tire", Kind::Tire, true), Trades::TIRE),
     ]));
     add(Def::new(
         "rim.alloy",
@@ -911,7 +994,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
     }
     for (g, gearbox) in catalogue.gearboxes.iter().enumerate() {
         // Made for the chassis whose layout takes it (transverse, inline…).
-        let mut def = Def::new(
+        let def = Def::new(
             &format!("gearbox.{}", slug(&gearbox.name)),
             &gearbox.name,
             Kind::Gearbox,
@@ -931,15 +1014,12 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         }
         // An adapter plate on its face, if it may have one (`Catalogue::bolting`).
         if gearbox.kind != GearboxKind::Transverse {
-            slots.push(slot("Adapter plate", Kind::Adapter, false));
+            slots.push(by(
+                slot("Adapter plate", Kind::Adapter, false),
+                Trades::WORKSHOP | Trades::ENGINE,
+            ));
         }
-        def = def.slots(slots);
-        for chassis in &catalogue.chassis {
-            if catalogue.gearboxes[chassis.gearbox].kind == gearbox.kind {
-                def = def.fits(&chassis.name);
-            }
-        }
-        add(def);
+        add(def.slots(slots).on(&gearbox_mount(gearbox.kind)));
     }
     for (a, adapter) in catalogue.adapters.iter().enumerate() {
         add(Def::new(
@@ -1009,24 +1089,30 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             1.0,
         ));
     }
-    let engine_slot = |s: usize| slot(&catalogue.slots[s].name, Kind::EnginePart(s), true);
-    let mut engine_slots = vec![slot("Long block", Kind::LongBlock, true)];
-    engine_slots.extend(ENGINE_SLOTS.map(engine_slot));
-    engine_slots.insert(2, slot("Exhaust manifold", Kind::Manifold, true));
-    add(Def::new(
-        "engine",
-        "Engine",
-        Kind::Engine,
-        Does::Engine,
-        [0.7, 0.7, 0.7],
-        0.0,
-    )
-    .knobs(engine_knobs())
-    .slots(engine_slots));
+    // Engine part slots: what's inside the block and head is the engine shop's work, the
+    // bolt-ons car workshops' and tuning shops'.
+    let inside = |s: usize| {
+        by(
+            slot(&catalogue.slots[s].name, Kind::EnginePart(s), true),
+            Trades::ENGINE,
+        )
+    };
+    let bolted = |s: usize| slot(&catalogue.slots[s].name, Kind::EnginePart(s), true);
     for (f, family) in catalogue.families.iter().enumerate() {
         for (v, version) in family.versions.iter().enumerate() {
             let size = [family.length, family.width, family.height];
-            let mut def = Def::new(
+            // The engine: the block with its insides and head, the flywheel and a
+            // supercharger on it (the head carries the rest).
+            let mut slots = LONG_BLOCK_SLOTS.map(inside).to_vec();
+            slots.push(by(
+                on(
+                    slot("Cylinder head", Kind::Head, true),
+                    &head_mount(&family.name),
+                ),
+                Trades::ENGINE,
+            ));
+            slots.extend(BLOCK_BOLT_ONS.map(bolted));
+            let def = Def::new(
                 &version.code.to_lowercase(),
                 &format!("{} {} long block", version.code, version.name),
                 Kind::LongBlock,
@@ -1038,11 +1124,18 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 0.7 * family.mass,
             )
             .bored()
-            .slots(LONG_BLOCK_SLOTS.map(engine_slot).to_vec());
-            def.slots.push(slot("Cylinder head", Kind::Head, true));
+            .knobs(engine_knobs())
+            .slots(slots);
             add(def);
         }
         for (h, head) in family.heads.iter().enumerate() {
+            // Its valvetrain inside, the intake and exhaust manifolds on its ports.
+            let mut slots = HEAD_SLOTS.map(inside).to_vec();
+            slots.push(bolted(INTAKE_MANIFOLD));
+            slots.push(on(
+                slot("Exhaust manifold", Kind::Manifold, true),
+                &exhaust_mount(&family.name),
+            ));
             let mut def = Def::new(
                 &head.id,
                 &head.name,
@@ -1051,9 +1144,9 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 [family.length.max(0.5), 0.3, 0.25],
                 0.18 * family.mass,
             )
-            .engines(&family.name)
+            .on(&head_mount(&family.name))
             .wears(Wear::Valves)
-            .slots(HEAD_SLOTS.map(engine_slot).to_vec());
+            .slots(slots);
             if head.valvetrain.drive != CamDrive::Ohv {
                 def = def.provides(OVERHEAD_CAMS);
             }
@@ -1090,8 +1183,8 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 size,
                 mass,
             )
-            .engines(&family.name)
-            .slots(mounts.collect()));
+            .on(&exhaust_mount(&family.name))
+            .slots(mounts.chain([bolted(LAMBDA_SENSOR)]).collect()));
         }
     }
     for (s, kind) in catalogue.slots.iter().enumerate() {
@@ -1119,7 +1212,13 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 Does::EnginePart { slot: s, part: p },
                 size,
                 mass,
-            );
+            )
+            // The throttle body on the intake manifold, the air filter on the throttle body.
+            .slots(match s {
+                INTAKE_MANIFOLD => vec![bolted(THROTTLE_BODY)],
+                THROTTLE_BODY => vec![bolted(AIR_FILTER)],
+                _ => Vec::new(),
+            });
             // "None": no supercharger, no intercooler, no catalyst.
             def.absent = part.name == "None";
             // What wears in the engine sits on the part it's in.
@@ -1424,12 +1523,20 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                     Kind::Body(Panel::FrontBumper) => format!("{id}.front-bumper"),
                     Kind::Body(Panel::Bonnet) => format!("{id}.bonnet"),
                     Kind::Body(Panel::Fender) => format!("{id}.fender"),
-                    Kind::Body(Panel::Door) => format!("{id}.door"),
+                    Kind::Body(Panel::Door) => {
+                        // With its mirror.
+                        let mut door = made(&format!("{id}.door"));
+                        door.slots[0] = Some(made(&format!("{id}.mirror")));
+                        *item = Some(door);
+                        continue;
+                    }
                     Kind::Body(Panel::RearDoor) => format!("{id}.rear-door"),
-                    Kind::Body(Panel::Mirror) => format!("{id}.mirror"),
-                    Kind::Body(Panel::Hatch) => format!("{id}.hatch"),
-                    Kind::Body(Panel::RearSpoiler) if spec.spoiler => {
-                        format!("{id}.rear-spoiler")
+                    Kind::Body(Panel::Hatch) => {
+                        // With its spoiler, if the trim has one.
+                        let mut lid = made(&format!("{id}.hatch"));
+                        lid.slots[0] = spec.spoiler.then(|| made(&format!("{id}.rear-spoiler")));
+                        *item = Some(lid);
+                        continue;
                     }
                     Kind::Body(Panel::RearBumper) => format!("{id}.rear-bumper"),
                     Kind::Seat(Seat::Front) => "seat.stock".into(),
@@ -1516,11 +1623,10 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
 fn engines(catalogue: &Catalogue) -> Vec<Assembly> {
     let mut engines: Vec<Assembly> = Vec::new();
     for trim in &catalogue.trims {
-        let Some(engine) = trim.car.fitted(catalogue, Kind::Engine).next() else {
+        let Some(engine) = trim.car.fitted(catalogue, Kind::LongBlock).next() else {
             continue;
         };
-        let block = engine.fitted(catalogue, Kind::LongBlock).next();
-        let Some(Does::Block { family, version }) = block.map(|b| &b.def(catalogue).does) else {
+        let Does::Block { family, version } = &engine.def(catalogue).does else {
             continue;
         };
         let version = &catalogue.families[*family].versions[*version];

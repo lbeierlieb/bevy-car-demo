@@ -58,6 +58,17 @@ pub enum GearboxKind {
     Transaxle,
 }
 
+impl GearboxKind {
+    /// What it's called, for people and mounts: "transverse".
+    pub fn name(self) -> &'static str {
+        match self {
+            GearboxKind::Transverse => "transverse",
+            GearboxKind::Inline => "inline",
+            GearboxKind::Transaxle => "transaxle",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gearbox {
     pub name: String,

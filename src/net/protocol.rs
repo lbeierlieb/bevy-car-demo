@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 94;
+pub const PROTOCOL: u32 = 95;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -881,7 +881,7 @@ impl Wire for CarBuild {
             && build.rear_bay.is_none_or(|d| {
                 (catalogue.defs.get(d)).is_some_and(|def| {
                     matches!(def.does, crate::items::Does::EngineSubframe(_))
-                        && crate::fitting::made_for(def, &chassis.name)
+                        && crate::items::chassis_for(catalogue, def) == Some(build.chassis)
                 })
             })
             && (0..2).all(|i| build.bars[i] < chassis.bars[i].sizes.len())

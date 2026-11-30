@@ -53,8 +53,8 @@ catalogue is Rust data in the server.
 
 The game is about tuning every aspect of a car.
 - **Parts are items** you own (a catalogue definition + condition), fitted to cars or
-  carried. A car is a chassis with parts in slots; the engine is a long block plus
-  bolt-ons. Body parts and most other parts are chassis-specific. A stock car is an
+  carried. A car is a chassis with parts in slots; the engine is a long block with
+  bolt-ons on it and its head. Body parts and most other parts are chassis-specific. A stock car is an
   assembly of part definitions, in trims (more than the engine); no generated stock
   parts. Catalogue entries are never meant to be removed (if one is, its items go,
   smoothly).
@@ -99,29 +99,50 @@ The game is about tuning every aspect of a car.
 ### Items (`src/items.rs`, definitions in `catalogue/items.rs`)
 
 - `PartDef` (string `id`, `Kind` of slot it goes in, `Does` what the game's code does
-  with it, `fits` chassis names, size box, mass, price in cents, painted, `Knob`s,
-  `SlotDef`s, `wear`, `bores`, `needs`/`provides`, `absent`, `engines`). `Item`
-  (definition by place in `Catalogue::defs`, paint, `variant` (rim and tire sizes index
+  with it, `mounts` it goes on, size box, mass, price in cents, painted, `Knob`s,
+  `SlotDef`s, `wear`, `bores`, `needs`/`provides`, `absent`). `SlotDef` (name, kind,
+  required, `mount` it offers, `trades`: which shops fit it). `Item` (definition by
+  place in `Catalogue::defs`, paint, `variant` (rim and tire sizes index
   `Rim::all`/`TireSize::all`, anti-roll bars the chassis' sizes, a block's oversize),
   knob values, slots, wear). `Trim` (a stock car's tree, from `trim_specs`; trims may
   name their own gearbox and final drive). `items::Assembly` (the factory engines as the
   trims have them, `engine.<code>`).
-- Engine slots sit in the long block (`LONG_BLOCK_SLOTS`), the head (`HEAD_SLOTS`), on
-  the engine (`ENGINE_SLOTS`, and its exhaust manifold with turbos on its mounts) or in
-  the car (`CAR_SLOTS`). Cam gear timing and boost are the engine item's knobs, brake
-  force and balance the chassis', camber and toe each damper's, pressure each tire's,
-  ride height the springs', wing angle the wing's.
+- **A car is a tree of mounted parts** (user's decision): what
+  goes where is the mount, not rules beside it. A part goes into a slot iff
+  `SlotDef::takes` it: its kind, and one of its `mounts` is the slot's (a part with none
+  goes on any slot of its kind). Taking a part off takes what's on it. Mounts made in
+  `catalogue/items.rs`: chassis parts `<id>.<part>` (`vireo.door`, `vireo.hub`,
+  `vireo.anti-roll-bar.front`, `vireo.rear-subframe`, …), gearboxes `gearbox_mount`
+  (`transverse gearbox`), heads `head_mount` (on the block), exhaust manifolds
+  `exhaust_mount` (on the head). The mirror hangs on its door, the lip on the front
+  bumper, the spoiler on the lid, the diffuser under the rear bumper (`panel_slots`);
+  `items::body_parts` walks the body wherever it hangs (aero, paint shop, `dress`).
+  `items::chassis_for` is the chassis whose own slots take a part (a loose part's).
+- **The engine is the long block** (`Kind::LongBlock`, slot "Engine"): its insides
+  (`LONG_BLOCK_SLOTS`) and head (`HEAD_SLOTS` inside it) are engine shop work; on it the
+  flywheel and supercharger (`BLOCK_BOLT_ONS`), on the head the intake manifold (throttle
+  body on it, air filter on that) and the exhaust manifold (lambda sensor and turbos on
+  it); the exhaust from the catalyst back, cooling and the intercooler in the car
+  (`CAR_SLOTS`). Cam gear timing and boost are the block's knobs, brake force and
+  balance the chassis', camber and toe each damper's, pressure each tire's, ride height
+  the springs', wing angle the wing's.
 - **The bridge**: the simulation and the shops use `CarBuild` + `Parts`; `Item::resolve`
-  works them out of a tree (the left corner of an axle counts), `items::assemble` puts a
-  changed `CarBuild`/`Parts` back into a tree, keeping what they don't say (a new paint
-  goes on every painted part; a part that does the same as asked stays). `CarSetup::car`
-  is the tree; shops rebuild with `CarSetup::changed`; `CarSetup::with_car(build, parts,
-  engine, car)` works out what `CarBuild` doesn't say from the tree.
+  works them out of a tree, finding parts by kind wherever they hang
+  (`Item::find_all`, depth first: the corners in their slots' order, the left one of an
+  axle counting), `items::assemble` puts a changed `CarBuild`/`Parts` back into a tree
+  by one walk that settles each slot by its kind (`Settle`), keeping what they don't
+  say (a new paint goes on every painted part; a part that does the same as asked
+  stays). `CarSetup::car` is the tree; shops rebuild with `CarSetup::changed`;
+  `CarSetup::with_car(build, parts, engine, car)` works out what `CarBuild` doesn't say
+  from the tree.
 - `CarSpec` on the wire is the tree and the tune; reading checks every item
-  (`Item::fine`: in the catalogue, in a slot of its kind, required slots filled, knobs in
-  range, `SlotDef::needs` (lip → front bumper, mirrors → doors, spoiler → hatch,
-  diffuser → rear bumper), `items::unmet_need`, engine and drivetrain misfits). Loose
+  (`Item::fine`: in the catalogue, in a slot that takes it, required slots filled, knobs
+  in range, `items::unmet_need`, engine and drivetrain misfits; `ITEM_DEPTH` 10). Loose
   parts may lack what their slots require.
+- Tests that hold reworks of the tree to physics: `catalogue/fixtures.rs` (the
+  fingerprint of what every trim and a few changed cars give the simulation, and the
+  cars saved in older formats in `catalogue/testdata/saved`, which must load as today's
+  trims; `CAR_SIM_BLESS=1` re-blesses the fingerprint where physics is meant to change).
 - `PartDef::absent`: the "None" turbo, intercooler, catalyst: stands for nothing, put in
   when taken off, never kept.
 - A factory car is its trim's (`CarSetup::factory_in`, `to_look_at`, via
@@ -170,9 +191,12 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - Server: a player with accounts waits (`Peer::logging_in`) until the database answers,
   then `admit`; an account plays once per server, a name once (case-insensitive); saved
   every `SAVE_EVERY` 60 s, on leaving and when the game's own server stops.
-- `saved.rs`: `version 1`; **a change that needs converting bumps it**; definitions gone
-  drop their items, renamed ids go in `RENAMED`; every saved car is checked by a wire
-  round trip.
+- `saved.rs`: `version 2`; **a change of the tree's shape bumps it** (older versions still
+  load): a part with no slot for it where it was saved, or whose holder is gone (version
+  1's engine container, its knobs passing on), goes into the first free slot that
+  takes it under its nearest holder, else further up (`adopt`); definitions gone take
+  only themselves; renamed ids go in `RENAMED`; every saved car is checked by a wire
+  round trip. The fixtures in `catalogue/testdata/saved` (version 1) must keep loading.
 - Tests use `sqlite::memory:`; the other dialects only in ignored tests
   (`CAR_SIM_TEST_DB`). Server binary and NixOS options for accounts: the reference.
 - Playing alone: `Accounts::alone`, SQLite at `storage::data_dir()/alone.db`, user
@@ -229,14 +253,20 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   problems first, needs, `fine`, `resolve`, every wheel against the room, brake rims, a
   wire round trip), sets the tune's ECU model to the fitted ECU's, puts what came off into
   the trunk, else held at the shop, else thrown away (said).
-- Who does what: `fits_into` (car/tuning: all but rims, tires, long blocks and their
-  insides; tire: wheels, rims, tires; engine: a long block into an engine, anything
-  inside one (`in_long_block`), a whole engine into the car or a rear subframe),
-  `knobs_at` (alignment: chassis, dampers, tires, springs, body parts; dyno: the engine;
-  car/tuning: the final drive), paint at paint shops (shop paints only), tunes at dynos.
-  A new part is one the shop sells, made for the chassis, a size it comes in, painted in a
-  shop paint or the car's own; what's fitted to the old part moves into the new one's
-  empty slots.
+- **Who does what is the slot's** (`SlotDef::trades`, `items::Trades`; `fits_into`):
+  car workshops and tuning shops (`WORKSHOP`) the body, seats, brakes, suspension,
+  drivetrain, ECU, the bolt-ons and whole engines; car workshops only (`CAR`) the tunnel
+  kit; tire shops (`TIRE`) wheels and their rims and tires; engine shops (`ENGINE`) what's
+  inside the block and head, whole engines and adapter plates. A shop's window lists
+  the slots it works on below a part, looking through parts it doesn't
+  (`fitting::worked_on`: a workshop sees the manifolds through the head). `knobs_at`
+  (alignment: chassis, dampers, tires, springs, body parts; dyno: the engine; car/tuning:
+  the final drive), paint at paint shops (shop paints only), tunes at dynos. A new part
+  is one the shop sells that the slot takes, a size it comes in, painted in a shop paint
+  or the car's own (`fitting::wares`); what's fitted to the old part moves into the new
+  one's empty slots that take it and that the shop works on (`take_over`; an engine shop
+  moves everything, so only there does a bare block get the old one's head and
+  bolt-ons).
 - Protocol: `ToServer::Work { id, works }` → `YourCar`, `Owned { why }`, `Done { id }`; the
   game builds the server's car once all its requests are answered (`Connection::work`,
   `waiting`, `server_spec`); settings changed in the game (alignment, paint, the dyno's
@@ -253,7 +283,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   blocks and the Pistons slot's parts: `variant` is the oversize step), `Parts::bore` adds
   to the hardware's bore (maps change). `Work::Rebore { at, size }` (a block, only
   bigger); `finish` refuses pistons not the block's size (`bores_mismatch`); new blocks
-  come only with the stock bore. It holds one engine and one long block per player
+  come only with the stock bore. It holds two engines (long blocks, bare or dressed) per player
   (`engine_shop_takes`, also for unloading and shipping there).
 - **The server bakes** (`shadow.rs`): maps neither stock nor in `BakedMaps` bake on a
   thread at the lowest priority (`setpriority(PRIO_PROCESS, 0, 19)`, Linux; scoped worker
@@ -304,11 +334,11 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 (`ManifoldDef`: id, name, `hardware::Manifold` (primary length, `Collector`, branches,
 `made`), `mounts`), `Parts::manifold`/`Preset::manifold` (its place in the family's; sets
 `Exhaust::manifold` before the parts' effects). Items `Kind::Manifold` (the engine's
-"Exhaust manifold" slot, `PartDef::engines` = the family's name) and `Kind::Turbo`
+"Exhaust manifold" slot on the head, on the family's `exhaust_mount`) and `Kind::Turbo`
 (`turbocharger.small|medium|large`, the catalogue's `mounted` slot `TURBO`) on its mounts.
-- Rules in `items::engine_misfit` (family, every mount the same turbo and knobs or none,
+- Rules in `items::engine_misfit` (every part in a slot that takes it, every mount the same turbo and knobs or none,
   no turbo with a supercharger), used by `Item::fine`, `resolve`, `Bench::finish`;
-  `fitting::mounts`, `engine_on`, `made_for_engine`. Turbos go on and come off every mount
+  `fitting::mounts`, `engine_on`. Turbos go on and come off every mount
   at once; another manifold takes the turbos over only onto as many mounts.
 - Manifolds: ids `b.*`, `r.*`, `k.*` per family (the list in the reference). A version's
   block takes its factory manifold (`engines::with_factory_manifolds`).
@@ -341,7 +371,8 @@ built-in ones made from the versions' blocks, `<code>.head`, `engines::with_head
 stay what they are on its own bore (a 1.6 head on a 2.0 block has small valves for its
 bore). The head holds `HEAD_SLOTS` (Porting (ids `porting.*`), Camshafts, Valve springs,
 Cam phasers), wears the valves, and provides overhead cams. Any head of a family fits any
-of its blocks. Engine shop work (`fitting::in_long_block`).
+of its blocks (`head_mount`). Engine shop work; the intake and exhaust manifolds on it are
+workshops'.
 
 ## ECUs
 

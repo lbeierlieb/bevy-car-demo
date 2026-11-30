@@ -198,7 +198,7 @@ pub fn alignment(ui: &mut egui::Ui, build: &mut CarBuild, setup: &CarSetup) {
 /// such a part and the part a knob (a spring's ride height, a wing's angle).
 fn knob_range(setup: &CarSetup, kind: Kind, n: usize) -> Option<std::ops::RangeInclusive<f32>> {
     let catalogue = &setup.build.catalogue;
-    let item = setup.car.fitted(catalogue, kind).nth(n)?;
+    let item = *setup.car.find_all(catalogue, kind).get(n)?;
     let knob = item.def(catalogue).knobs.first()?;
     (knob.low < knob.high).then_some(knob.low..=knob.high)
 }

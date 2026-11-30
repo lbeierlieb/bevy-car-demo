@@ -111,7 +111,7 @@ fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<
     fn tree(catalogue: &Catalogue, item: &Item) -> f32 {
         let slots = &item.def(catalogue).slots;
         let inside: f32 = (slots.iter().zip(&item.slots))
-            .filter(|(slot, _)| !matches!(slot.kind, Kind::Engine | Kind::Gearbox))
+            .filter(|(slot, _)| !matches!(slot.kind, Kind::LongBlock | Kind::Gearbox))
             .filter_map(|(_, item)| item.as_ref())
             .map(|item| tree(catalogue, item))
             .sum();
@@ -278,7 +278,7 @@ impl CarSetup {
         // The air: each body part's (at its knobs), each piece missing.
         let mut aero = Aero::default();
         let mut ground = [(0.0, 0.0); 2];
-        for (slot, item) in slots.iter().zip(&car.slots) {
+        for (_, slot, item) in crate::items::body_parts(catalogue, &car) {
             let Kind::Body(panel) = slot.kind else {
                 continue;
             };
@@ -1600,18 +1600,23 @@ pub mod tests_with_parts {
             .unwrap_or_else(|| panic!("no part {id}"))
     }
 
-    /// `car` with a new part `id` (none: nothing) in its slots called `slots`.
+    /// `car` with a new part `id` (none: nothing) in every slot called one of `slots`,
+    /// wherever it is in the tree (a door's "Mirror").
     pub fn fit(catalogue: &Catalogue, car: &mut Item, slots: &[&str], id: Option<&str>) {
-        let names: Vec<String> = (car.def(catalogue).slots.iter())
-            .map(|slot| slot.name.clone())
-            .collect();
-        for name in slots {
-            let place = names
-                .iter()
-                .position(|n| n == name)
-                .unwrap_or_else(|| panic!("no slot {name}"));
-            car.slots[place] = id.map(|id| Item::new(catalogue, def(catalogue, id), 0));
+        fn walk(catalogue: &Catalogue, item: &mut Item, slots: &[&str], id: Option<&str>) -> bool {
+            let names = item.def(catalogue).slots.clone();
+            let mut any = false;
+            for (slot, place) in names.iter().zip(&mut item.slots) {
+                if slots.contains(&slot.name.as_str()) {
+                    *place = id.map(|id| Item::new(catalogue, def(catalogue, id), 0));
+                    any = true;
+                } else if let Some(child) = place {
+                    any |= walk(catalogue, child, slots, id);
+                }
+            }
+            any
         }
+        assert!(walk(catalogue, car, slots, id), "no slot {slots:?}");
     }
 
     /// A car on flat ground at rest after `seconds` with the brakes on.
@@ -1672,7 +1677,7 @@ pub mod tests_with_parts {
         let terrain = Terrain::flat();
         let rear_travel = |angle: f32| {
             let setup = changed(
-                |catalogue, car| fit(catalogue, car, &["Rear spoiler"], Some("vireo.wing")),
+                |catalogue, car| fit(catalogue, car, &["Roof spoiler"], Some("vireo.wing")),
                 |build| build.wing = angle,
             );
             let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 400.0, 0.0);
@@ -1693,7 +1698,7 @@ pub mod tests_with_parts {
         // And it costs drag.
         let drag = |angle: f32| {
             changed(
-                |catalogue, car| fit(catalogue, car, &["Rear spoiler"], Some("vireo.wing")),
+                |catalogue, car| fit(catalogue, car, &["Roof spoiler"], Some("vireo.wing")),
                 |build| build.wing = angle,
             )
             .drag_area
@@ -1707,7 +1712,7 @@ pub mod tests_with_parts {
         let without = |slots: &'static [&'static str]| {
             changed(|catalogue, car| fit(catalogue, car, slots, None), |_| {}).drag_area
         };
-        assert!(without(&["Left mirror", "Right mirror"]) < stock);
+        assert!(without(&["Mirror"]) < stock);
         assert!(without(&["Bonnet"]) > stock + 0.02);
         assert!(without(&["Left door", "Right door"]) > stock);
     }

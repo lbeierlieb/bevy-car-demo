@@ -296,7 +296,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
         &merrow,
         vec![
             Work::Fit {
-                slots: vec![at(&merrow, Kind::Engine)],
+                slots: vec![at(&merrow, Kind::LongBlock)],
                 supply: Supply::Assembly(k20),
             },
             fit(plate, "adapter-plate.k-to-r"),
@@ -307,7 +307,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     cars.push(("merrow.k20".into(), k));
     // The 1.6R with a turbo on a turbo manifold, an intercooler, and loose parts.
     let mut turbo = trim("vireo.1-6r");
-    let engine = at(&turbo, Kind::Engine)[0];
+    let engine = at(&turbo, Kind::LongBlock)[0];
     let engine_slots = &turbo.car.slots[usize::from(engine)]
         .as_ref()
         .unwrap()
