@@ -292,6 +292,14 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
             Trades::TIRE,
         ));
         slots.push(own(&format!("Brake, {corner}"), Kind::Brake, true, "hub"));
+        // The knuckle the brake's caliper bolts to, at the steered corners.
+        if corner.starts_with("front") {
+            slots.push(slot(
+                &format!("Steering knuckle, {corner}"),
+                Kind::Knuckle,
+                true,
+            ));
+        }
         slots.push(own(
             &format!("Spring, {corner}"),
             Kind::Spring,
@@ -1137,6 +1145,27 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         [0.6, 0.55, 1.0],
         16.0,
     ));
+    // Steering knuckles, for any car: the standard one gives the chassis' lock; the
+    // modified one's steering arm is shorter (the tie rod's pickup nearer the steering
+    // axis), so the same rack travel turns the wheel half as far again: more lock for
+    // drifting, and a quicker ratio. The standard one's mass is in the hub's
+    // (`items::HUB_KNUCKLE`).
+    add(Def::new(
+        "knuckle.standard",
+        "Standard steering knuckle",
+        Kind::Knuckle,
+        Does::Knuckle { lock: 1.0 },
+        [0.35, 0.25, 0.2],
+        crate::items::HUB_KNUCKLE,
+    ));
+    add(Def::new(
+        "knuckle.modified",
+        "Modified steering knuckle",
+        Kind::Knuckle,
+        Does::Knuckle { lock: 1.5 },
+        [0.35, 0.25, 0.2],
+        3.5,
+    ));
     add(Def::new(
         "seat.bucket",
         "Bucket seat",
@@ -1789,6 +1818,7 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                     Kind::Seat(Seat::Front) => "seat.stock".into(),
                     Kind::Seat(Seat::RearBench) => "rear-bench.stock".into(),
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
+                    Kind::Knuckle => "knuckle.standard".into(),
                     Kind::Brake => {
                         let front = slot.name.contains("front");
                         format!("{id}.brake.{}", spec.brakes[usize::from(!front)])

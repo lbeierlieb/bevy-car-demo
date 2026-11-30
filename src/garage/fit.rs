@@ -212,7 +212,7 @@ fn group(kind: Kind) -> &'static str {
     match kind {
         Kind::Body(_) => "Body",
         Kind::Seat(_) => "Seats",
-        Kind::Wheel | Kind::Brake => "Wheels and brakes",
+        Kind::Wheel | Kind::Brake | Kind::Knuckle => "Wheels and brakes",
         Kind::Spring | Kind::Damper | Kind::AntiRollBar | Kind::FrontSubframe => "Suspension",
         Kind::Gearbox
         | Kind::Clutch
@@ -299,6 +299,19 @@ fn corners(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Option<(Vec<Path>,
         .map(|&i| at(i))
         .collect();
     Some((axle, same.iter().map(|&i| at(i)).collect()))
+}
+
+/// Both front knuckles' slots, if the slot at `path` is one of them (else none).
+fn knuckle_pair(catalogue: &Catalogue, car: &Item, path: &[u8]) -> Vec<Path> {
+    let slots = &car.def(catalogue).slots;
+    let knuckle = |at: usize| slots.get(at).is_some_and(|slot| slot.kind == Kind::Knuckle);
+    match path {
+        [top] if knuckle(usize::from(*top)) => (0..slots.len())
+            .filter(|&at| knuckle(at))
+            .map(|at| vec![at as u8])
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Which axle the slot at `path` is on (its corner's), if it's at a corner.
@@ -867,6 +880,17 @@ fn fit_buttons(
         }
         return;
     }
+    // Steering knuckles go on as a pair (the two must be alike).
+    let pair = knuckle_pair(bench.catalogue, car, path);
+    if !pair.is_empty() {
+        if kit::button(ui, "Fit the pair").clicked() {
+            *ask = Some(Work::Fit {
+                slots: pair,
+                supply,
+            });
+        }
+        return;
+    }
     if kit::button(ui, "Fit it here").clicked() {
         *ask = Some(Work::Fit {
             slots: vec![path.clone()],
@@ -956,6 +980,22 @@ fn ware_screen(
                 }
                 Does::PropShaft { torque } => {
                     kit::info(ui, "Takes", &format!("{torque:.0} N·m"));
+                }
+                Does::Knuckle { lock } => {
+                    let chassis = bench.car.setup.build.chassis().max_steer * lock;
+                    kit::info(
+                        ui,
+                        "Steering lock",
+                        &format!("{:.0}°", chassis.to_degrees()),
+                    );
+                    if lock > 1.0 {
+                        kit::note(
+                            ui,
+                            "Made for steering wheels: the wheels turn further for drifting, \
+                             and the steering gets quicker. On keys or a pad, the extra lock \
+                             makes the car twitchy.",
+                        );
+                    }
                 }
                 Does::FrontSubframe(linkage) | Does::RearSubframe { linkage, .. } => {
                     let axle = usize::from(made.kind == Kind::RearSubframe);

@@ -20,9 +20,10 @@
 //!
 //! Catalogue changes a saved car survives by itself: a definition gone (its item and
 //! what's in it are dropped), a knob gone or new, a slot renamed (its part goes into the
-//! first free slot of its kind), a required engine part slot new (filled with its first
-//! part). A definition renamed goes into `RENAMED`; anything else that changes how a car is
-//! saved bumps `VERSION` and reads the older version's text into the new.
+//! first free slot of its kind), a required engine part or steering knuckle slot new
+//! (filled with its first part). A definition renamed goes into `RENAMED`; anything else
+//! that changes how a car is saved bumps `VERSION` and reads the older version's text
+//! into the new.
 
 use crate::car::Car;
 use crate::catalogue::{Catalogue, Shared};
@@ -602,20 +603,28 @@ fn set_knob(catalogue: &Catalogue, item: &mut Item, name: &str, value: &str) {
     }
 }
 
-/// Every engine part slot of `item`'s tree that must be filled and isn't (one added since
-/// the car was saved) filled with its first part.
+/// Every engine part slot and steering knuckle slot of `item`'s tree that must be filled
+/// and isn't (one added since the car was saved) filled with its first part (the stock
+/// one: the standard knuckles, the factory's).
 fn fill_new_slots(catalogue: &Catalogue, item: &mut Item) {
     let slots = catalogue.defs[item.def].slots.clone();
     for (slot, place) in slots.iter().zip(&mut item.slots) {
-        match (place.as_mut(), slot.kind) {
-            (Some(child), _) => fill_new_slots(catalogue, child),
+        let first = match (place.as_mut(), slot.kind) {
+            (Some(child), _) => {
+                fill_new_slots(catalogue, child);
+                continue;
+            }
             (None, Kind::EnginePart(s)) if slot.required => {
                 let does = Does::EnginePart { slot: s, part: 0 };
-                if let Some(def) = catalogue.defs.iter().position(|def| def.does == does) {
-                    *place = Some(Item::new(catalogue, def, 0));
-                }
+                catalogue.defs.iter().position(|def| def.does == does)
             }
-            _ => {}
+            (None, Kind::Knuckle) if slot.required => {
+                (catalogue.defs.iter()).position(|def| slot.takes(def))
+            }
+            _ => None,
+        };
+        if let Some(def) = first {
+            *place = Some(Item::new(catalogue, def, 0));
         }
     }
 }

@@ -230,7 +230,10 @@ impl CarSetup {
             },
             None => (NO_BRAKE, 0.0),
         });
-        let unsprung = |i: usize| chassis.hub[i] + build.wheels[i].mass() + brakes[i].1;
+        // The front knuckles count what they weigh more than the standard ones (in the hub).
+        let knuckles = [crate::items::knuckle_mass(catalogue, &car), 0.0];
+        let unsprung =
+            |i: usize| chassis.hub[i] + build.wheels[i].mass() + brakes[i].1 + knuckles[i];
         let linkages = crate::items::linkages(catalogue, &car);
         let axle = |i: usize| {
             let wheel = &build.wheels[i];
@@ -315,7 +318,8 @@ impl CarSetup {
             rear_z,
             front: axle(0),
             rear: axle(1),
-            max_steer: chassis.max_steer,
+            // The chassis' lock, as far as the knuckles turn the wheels.
+            max_steer: chassis.max_steer * crate::items::knuckle_lock(catalogue, &car),
             engine: EngineSetup {
                 parts,
                 build: engine,

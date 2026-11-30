@@ -598,6 +598,7 @@ impl Wire for Kind {
             Kind::FrontSubframe => 27,
             Kind::EngineMounts => 28,
             Kind::Flares => 29,
+            Kind::Knuckle => 30,
         };
         tag.put(out);
         match self {
@@ -639,6 +640,7 @@ impl Wire for Kind {
             27 => Kind::FrontSubframe,
             28 => Kind::EngineMounts,
             29 => Kind::Flares,
+            30 => Kind::Knuckle,
             _ => return None,
         })
     }
@@ -715,6 +717,7 @@ impl Wire for Does {
             }
             Does::EngineMounts { family } => (28u8, *family).put(out),
             Does::Arch { wider } => (29u8, *wider).put(out),
+            Does::Knuckle { lock } => (30u8, *lock).put(out),
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -774,6 +777,9 @@ impl Wire for Does {
             28 => Does::EngineMounts { family: r.get()? },
             29 => Does::Arch {
                 wider: r.get::<u16>()?.min(200),
+            },
+            30 => Does::Knuckle {
+                lock: r.get::<f32>()?.clamp(0.5, 2.0),
             },
             _ => return None,
         })

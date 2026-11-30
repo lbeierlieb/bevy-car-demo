@@ -239,6 +239,24 @@ fn old_turbo_cars_get_the_recirculating_valve() {
     assert_eq!(fingerprint(&vented), fingerprint(&stock));
 }
 
+/// Cars saved before the steering knuckles had slots get the standard ones, and steer as
+/// far as their chassis did.
+#[test]
+fn old_cars_get_standard_knuckles() {
+    use crate::items::Kind;
+    let catalogue = builtin();
+    for (name, saved) in SAVED {
+        assert!(!saved.contains("knuckle"), "{name} was saved with knuckles");
+        let (spec, _) = crate::saved::read(&catalogue, saved).expect("a car");
+        let knuckles: Vec<&str> = (spec.car.fitted(&catalogue, Kind::Knuckle))
+            .map(|knuckle| knuckle.def(&catalogue).id.as_str())
+            .collect();
+        assert_eq!(knuckles, ["knuckle.standard"; 2], "{name}");
+        let setup = setup_of(&spec);
+        assert_eq!(setup.max_steer, setup.build.chassis().max_steer, "{name}");
+    }
+}
+
 /// Writes the saved cars in today's format (`saved::write`): run once per format, before
 /// the format changes, keeping the older files.
 #[test]

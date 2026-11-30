@@ -124,6 +124,9 @@ pub enum Kind {
     EngineMounts,
     /// Flares welded onto the rear quarters: room in the rear arches for wider wheels.
     Flares,
+    /// A front corner's steering knuckle (the upright the hub turns in and the brake's
+    /// caliper bolts to): its steering arm sets how far the wheel turns.
+    Knuckle,
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -221,6 +224,44 @@ pub enum Does {
     Arch {
         wider: u16,
     },
+    /// A steering knuckle: the chassis' steering lock times `lock` (a shorter steering
+    /// arm turns the wheel further for the same rack travel). Both front corners take the
+    /// same kind (`knuckle_misfit`).
+    Knuckle {
+        lock: f32,
+    },
+}
+
+/// The standard knuckle's mass (kg): it's in the chassis' hub mass, so a knuckle counts
+/// only what it weighs more or less than that.
+pub const HUB_KNUCKLE: f32 = 3.0;
+
+/// The steering lock's factor a car's knuckles give (the left one counts; 1 without any).
+pub fn knuckle_lock(catalogue: &Catalogue, car: &Item) -> f32 {
+    match car.fitted(catalogue, Kind::Knuckle).next() {
+        Some(knuckle) => match knuckle.def(catalogue).does {
+            Does::Knuckle { lock } => lock,
+            _ => 1.0,
+        },
+        None => 1.0,
+    }
+}
+
+/// What the front knuckles weigh more than the standard ones, each (kg; the left one's).
+pub fn knuckle_mass(catalogue: &Catalogue, car: &Item) -> f32 {
+    car.fitted(catalogue, Kind::Knuckle)
+        .next()
+        .map_or(0.0, |knuckle| knuckle.def(catalogue).mass - HUB_KNUCKLE)
+}
+
+/// Why a car's front knuckles don't go together, if they don't: both must be the same
+/// kind, or the wheels would turn by different angles.
+pub fn knuckle_misfit(catalogue: &Catalogue, car: &Item) -> Option<String> {
+    let mut knuckles = car.fitted(catalogue, Kind::Knuckle).map(|item| item.def);
+    let first = knuckles.next()?;
+    knuckles
+        .any(|def| def != first)
+        .then(|| "Both front steering knuckles must be the same kind".into())
 }
 
 /// What a body part does to the air flowing round the car (see `CarSetup::aero`). The
@@ -628,6 +669,9 @@ impl Item {
             return Err(Unfit("not a spring".into()));
         };
         build.suspension = kit;
+        if let Some(problem) = knuckle_misfit(catalogue, self) {
+            return Err(Unfit(problem));
+        }
         if let Some(problem) = bay_problem(catalogue, self) {
             return Err(Unfit(problem));
         }

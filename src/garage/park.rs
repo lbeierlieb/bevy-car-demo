@@ -408,7 +408,11 @@ fn build_hall(
         };
         let look = match def.does {
             Does::Wheel | Does::Tire(_) => &rubber,
-            Does::Rim | Does::Block { .. } | Does::Gearbox(_) | Does::Brake(_) => &metal,
+            Does::Rim
+            | Does::Block { .. }
+            | Does::Gearbox(_)
+            | Does::Brake(_)
+            | Does::Knuckle { .. } => &metal,
             _ => item.paint.and_then(|p| paints.get(p)).unwrap_or(&cardboard),
         };
         block(

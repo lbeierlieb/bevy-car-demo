@@ -1417,6 +1417,35 @@ mod tests {
         assert!(setup.brakes[0].torque > CarSetup::factory(0, 1).brakes[0].torque);
     }
 
+    /// A pair of modified knuckles turns the Harlow's wheels half as far again, weighing
+    /// a little more at each front corner; one alone, with a standard one on the other side,
+    /// doesn't make a car.
+    #[test]
+    fn modified_knuckles_give_more_lock_as_a_pair() {
+        let catalogue = builtin();
+        let tuning = shop(ShopKind::Tuning, &["knuckle.modified"]);
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap());
+        let knuckles = slots_of(&catalogue, &before.car, Kind::Knuckle);
+        assert_eq!(knuckles.len(), 2);
+        let standard = before.setup_with(crate::physics::engine::maps::EngineMaps::blank());
+        assert_eq!(standard.max_steer, 0.52);
+        let fit = |slots: &[u8]| Work::Fit {
+            slots: slots.iter().map(|&at| vec![at]).collect(),
+            supply: new(&catalogue, "knuckle.modified"),
+        };
+        let done = run(&catalogue, &tuning, &before, &[fit(&knuckles)]).unwrap();
+        let modified = (done.spec).setup_with(crate::physics::engine::maps::EngineMaps::blank());
+        assert_eq!(modified.max_steer, 0.52 * 1.5);
+        let heavier = modified.front.unsprung_mass - standard.front.unsprung_mass;
+        assert!((heavier - 0.5).abs() < 1e-4, "{heavier} kg");
+        assert_eq!(modified.rear.unsprung_mass, standard.rear.unsprung_mass);
+        let err = run(&catalogue, &tuning, &before, &[fit(&knuckles[..1])]).unwrap_err();
+        assert!(err.contains("same kind"), "{err}");
+        // Only the tuning shop sells them; car workshops the standard ones.
+        let workshop = shop(ShopKind::Car, &["knuckle.standard"]);
+        assert!(run(&catalogue, &workshop, &before, &[fit(&knuckles)]).is_err());
+    }
+
     #[test]
     fn a_gearbox_keeps_its_final_drive_and_differential() {
         let catalogue = builtin();
