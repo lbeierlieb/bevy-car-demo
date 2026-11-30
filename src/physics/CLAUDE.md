@@ -298,7 +298,9 @@ cam switching).
 - Built: `src/physics/engine/` (hardware, maps, ECU with overrun fuel cut and an intake
   temperature sensor, the runtime model; the drivetrain calls it). Coolant/oil lumps with
   thermostat, radiator and fan (`thermal.rs`); turbo (`turbo.rs`: parametric compressor
-  and turbine, spring wastegate, intercooler, diverter valve; `EngineHardware::turbo`,
+  and turbine, spring wastegate, intercooler, diverter valve (recirculating, or vented:
+  `Diverter::vents`; what it lets out is `Engine::diverted`, in the snapshot, for the
+  sound); `EngineHardware::turbo`,
   the B16T, is a test engine; the D23T is the factory turbo, see "The D and H
   families"). No exhaust thermal mass: the exhaust temperature is that
   of the gas leaving the cylinders and drives the turbine directly (so exhaust

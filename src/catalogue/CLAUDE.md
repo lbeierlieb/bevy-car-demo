@@ -136,7 +136,8 @@ The game is about tuning every aspect of a car.
   transverse gearbox stays with its family and comes out with the engine; user's
   decision), on the head the intake manifold (throttle body on it, air filter on that)
   and the exhaust manifold (lambda sensor and turbos on it); the exhaust from the
-  catalyst back, cooling and the intercooler in the car (`CAR_SLOTS`). An inline gearbox
+  catalyst back, cooling, the intercooler and the diverter valve in the car
+  (`CAR_SLOTS`). An inline gearbox
   or transaxle hangs on the shell (the Merrow's "Gearbox" slot) and stays on an engine
   swap; the bellhousing joins it to the engine (`items::drivetrain_misfit` with
   `Catalogue::bolting`: the same pattern, or the adapter plate for the two on it). The
@@ -325,6 +326,15 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `Condition` has `pads`, `clutch`, `gears` (`Car::place` keeps them, `rebuilt` for the
   same parts); the supercharger slot is `catalogue::SUPERCHARGER_SLOT` (ids stay
   `turbocharger.*`), not in the fingerprint (no bake).
+- **Diverter valve** (slot `catalogue::DIVERTER`, last in the slot list, in the car
+  beside the intercooler, `needs_turbo`): "Recirculating" (stock, every turbo's,
+  `diverter-valve.recirculating`, car workshops) or "Vented blow-off"
+  (`diverter-valve.vented-blow-off`, tuning shops; `Effect::Vented` sets each turbo's
+  `Diverter::vents`). Venting lets the air out to the open air instead of the
+  compressor's inlet: the engine barely changes (a hair faster spin-down; no rich stumble,
+  the ECUs are speed-density), not in the maps' fingerprint (no bake). No wear, nothing
+  drawn. Saved cars from before it get the recirculating one (a new required slot is
+  filled with its first part; no `saved.rs` bump). Its sound: see "Audio".
 
 - **Needs/provides** (tags, `items::unmet_need`, `fitting::needs_missing`): the Roots
   blower needs `BONNET_CUT_OUT`, provided by "Bonnet with a blower cut-out"

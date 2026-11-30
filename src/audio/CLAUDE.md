@@ -34,10 +34,24 @@ Inline engines have one exhaust (no panning). Measured levels to compare: the re
   loud and rasping), bore (deeper, louder), header length (a quarter-wave resonance), a
   turbine (smeared, quieter pulses).
 - Turbo whistle: band-passed noise (Q 4) centred at 1 Hz per shaft rev/s, level ∝ share
-  of its limit², more under load. No diverter
-  "pssh" or overrun pops (fuel cut leaves nothing to burn). Everything reads the built
-  engine (`EngineCharacter::of`, traffic's powertrain), so a factory turbo (the D23T's)
-  whistles like a fitted one (`a_factory_turbo_whistles`).
+  of its limit², more under load. No overrun pops (fuel cut leaves nothing to burn).
+  Everything reads the built engine (`EngineCharacter::of`, traffic's powertrain), so a
+  factory turbo (the D23T's) whistles like a fitted one (`a_factory_turbo_whistles`).
+- Diverter valves (`EngineVoice::valve`): from the air the turbos' valves let out
+  (`Engine::diverted`, sent as `EngineRun::diverted`; traffic and the showroom send
+  none) and their kind (`ExhaustSound::vented`, from the built engine). Level ∝ (air per
+  valve / `VALVE_FLOW` 0.2 kg/s)², capped at 1.5: the D23T lifting at 1 bar dumps
+  ~0.28 kg/s, falling to 0.1 within half a second as the shaft spins down (the
+  compressor keeps pumping round the open valve), so a sharp start that dies. One
+  uncorrelated valve per turbo (two √2 as loud). Recirculating (stock): a broad noise
+  band at 450 Hz (Q 0.6), `WHOOSH`, rising over 30 ms, 0.4 of it outside the car (it
+  blows back into the intake), all of it from the driver's seat; other cars' at the
+  outside share. Vented blow-off: a band at 4 kHz (Q 0.8), `HISS`, rising over 3 ms with
+  a crack (twice as loud at the start, dying over 30 ms); the cabin's low-pass keeps
+  most of it out inside. Both die over 80 ms. Nothing without a turbo, nothing with the
+  throttle open (the valve is shut: `the_diverter_lets_the_boost_out_on_lifting`); a
+  supercharger's bypass is silent. Levels against the exhaust and the whistle: the
+  reference; WAVs: `write_blow_off_wavs`.
 - Dual exhausts: the right bank's pulses arrive `RIGHT_DELAY` (1 ms) later, which is
   what keeps a cross-plane V8's half orders (the burble) in the mono sum; it also notches
   500 Hz there (half as deep per ear), where the firing order sits at the redline of the

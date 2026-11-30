@@ -143,4 +143,6 @@ for later or a known limitation is left in; delete it when it's done.
 
 - Engine: knock sensor and knock control, boost control, launch control / anti-lag.
 - Audio: misfire sound for dead cylinders.
+- Audio and engine: no diverter valve at all (compressor surge, the flutter on lifting);
+  only the recirculating and vented valves exist ("Parts with physics", "Audio").
 - Tires: rim width affecting the sidewall; brake heat into the rim and the tire's air.

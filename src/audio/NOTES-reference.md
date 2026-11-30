@@ -18,6 +18,13 @@ headless browser.
   way (without the delay, 10–20 dB less in mono).
 - D23T: the whistle's band rises with the shaft over the pull (1.6, 2.3, 2.9 kHz at
   3500, 5000, 6100 rpm), 12–18 dB over the 1.2–6 kHz band's median.
+- D23T diverter valves at full level (`VALVE_FLOW`), against its exhaust idling outside
+  (RMS 0.028; `a_blow_off_valve_is_as_loud_as_the_idle` prints them): vented hiss
+  +8.7 dB, recirculating whoosh −7.5 dB (−8.6 inside), the whistle at the shaft's limit
+  −8.4 dB. In `write_blow_off_wavs`' render (RMS over idle, outside): the pull's end
+  +15.6 dB; the first 0.2 s after lifting at 5500 rpm +15.1 vented, +6.0 recirculating
+  (the overrun exhaust dominates; the whoosh ~10 dB under it); inside the two differ by
+  under 0.5 dB (the cabin's low-pass).
 
 ## Listening offline
 
@@ -31,6 +38,11 @@ boost): a turbo engine plays louder in the game on boost than in its render. Mea
 the pull, envelope modulation at half orders).
 
 `write_effects_wav` (ignored, `EFFECTS_WAV=path`) renders the sound effects.
+
+`write_blow_off_wavs` (ignored, `BLOW_OFF_WAV=dir`) drives the D23T's engine model
+(harlow.2-3t) through a program (idle, full throttle 2500→5500 rpm, lift there, idle, a
+1.2 s stab of boost at 3500, lift, idle; 14 s) with each diverter valve and renders
+d23t-recirculating.wav, d23t-vented.wav and each one's -inside.wav.
 
 ## Web audio, checked headless
 
