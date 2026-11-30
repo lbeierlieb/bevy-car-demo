@@ -637,7 +637,7 @@ fn engine_bay(
         .flat_map(|su| [-1.0, 1.0].map(|sw| (su, sw)))
         .map(|(su, sw)| {
             let p = cut_out_middle + axes[0] * (su * half_u) + axes[2] * (sw * half_w);
-            body.bonnet_top(body.x(p.z, &frame.wheels))
+            body.deck_height(body.x(p.z, &frame.wheels))
         })
         .fold(f32::MIN, f32::max);
     // A Roots blower on top of the engine, over the intake, sticking up through the

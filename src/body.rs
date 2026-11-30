@@ -327,11 +327,6 @@ impl Body {
         height(&self.deck, x)
     }
 
-    /// The bonnet's top at `x`: the deck (a model's bonnet bulge is in it).
-    pub fn bonnet_top(&self, x: f32) -> f32 {
-        self.deck_height(x)
-    }
-
     /// Half the cabin's width at its base at `x`.
     pub fn cabin_half_width(&self, x: f32) -> f32 {
         CABIN_WIDTH * self.half_width(x)

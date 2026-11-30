@@ -142,8 +142,8 @@ drive, limited slip (in its factory rear subframe), two seats (no "Rear bench" s
 (gearbox definitions are made for the chassis whose gearbox is of their kind). Specs:
 the reference.
 - An open car's first opening is its cockpit (`Body::cockpit`); `Body::side_pipes`. Its
-  model (see "Car models") has its bonnet's bulge in the deck (`Body::bonnet_top` is
-  the deck).
+  model (see "Car models") has its bonnet's bulge in the deck (`Body::deck_height`
+  is the bonnet's top).
   Mechanicals: a longitudinal V, gearbox case, prop shaft, differential and half shafts.
 - Handling: power slides are caught **with traction control**; without, the test bot
   spins it (`a_power_slide_can_be_caught`; see "Handling").
@@ -278,7 +278,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - **Needs/provides** (tags, `items::unmet_need`, `fitting::needs_missing`): the Roots
   blower needs `BONNET_CUT_OUT`, provided by "Bonnet with a blower cut-out"
   (`vireo.bonnet.cut-out`) and by no bonnet at all (user's decision). The cut-out's frame
-  sits on the bonnet's highest point (`Body::bonnet_top`), a dark opening when there's no
+  sits on the bonnet's highest point (`Body::deck_height`), a dark opening when there's no
   blower.
 - Telemetry (2) shows clutch and gear wear, downforce, boost, brake temperatures and
   pads; hints for fading brakes, worn pads, a slipping clutch and a grinding synchro.
