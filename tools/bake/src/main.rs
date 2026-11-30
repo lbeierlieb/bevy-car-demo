@@ -415,6 +415,8 @@ struct Building {
     levels: f64,
     /// Outline in local metres, not closed.
     points: Vec<Point>,
+    /// A piece of a split outline: the game gives it a flat roof.
+    piece: bool,
 }
 
 /// Adds a building outline (not closed) around its courtyards, in pieces that each fill
@@ -443,6 +445,7 @@ fn add_building(
             source,
             levels,
             points,
+            piece: count > 1,
         });
     }
     count
@@ -1115,7 +1118,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // 3 pothole), along the road, right of its centreline, length (potholes: diameter) and
     // height (potholes: negative) f32 in metres,
     // building count u32, then per building: levels f32 (0: unknown), point count u32,
-    // outline points (x, z) f32,
+    // outline points (x, z) f32, roof u8 (0 as the game picks it, 1 flat: a piece of a
+    // split outline),
     // fence count u32, then per fence (barriers: walls, hedges, guard rails too): kind u8
     // (0 rails, 1 metal, 2 panel, 3 wall, 4 hedge, 5 guard rail), height f32, point count
     // u32, points (x, z) f32,
@@ -1134,7 +1138,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&17u32.to_le_bytes());
+    put(&18u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1228,6 +1232,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for building in &buildings {
         put(&(building.levels as f32).to_le_bytes());
         polyline(&mut put, &building.points);
+        put(&[building.piece as u8]);
     }
     put(&(fence_list.len() as u32).to_le_bytes());
     for fence in &fence_list {

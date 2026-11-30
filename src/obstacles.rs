@@ -28,7 +28,7 @@ impl Plugin for ObstaclesPlugin {
 pub fn build(terrain: &Terrain) -> Obstacles {
     let mut boxes = Vec::new();
     for building in &terrain.buildings {
-        if let Some(shell) = Shell::of(terrain, building.levels, &building.outline) {
+        if let Some(shell) = Shell::of(terrain, building) {
             let f = &shell.footprint;
             boxes.push(Upright {
                 center: f.center,

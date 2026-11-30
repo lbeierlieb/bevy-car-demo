@@ -1,10 +1,11 @@
 //! Low-poly houses from the OSM building outlines (visual only). Each outline is fitted
 //! with a rectangle aligned to its longest edge and becomes a box with a gable roof
-//! along its length; small sheds get a flat roof.
+//! along its length; small sheds, and the pieces of outlines the bake split into
+//! rectangles (city blocks), get a flat roof.
 
 use bevy::prelude::*;
 
-use crate::terrain::{FlatMesh, Terrain};
+use crate::terrain::{Building, FlatMesh, Terrain};
 
 const STOREY: f32 = 2.8;
 /// Roof rise per metre of half-width (about 39°).
@@ -52,8 +53,7 @@ impl Buildings {
     /// in `mesh`).
     pub fn mesh(&self, terrain: &Terrain, index: usize, mesh: &mut FlatMesh, lit: &mut FlatMesh) {
         for &i in &self.by_chunk[index] {
-            let building = &terrain.buildings[i];
-            house(mesh, lit, terrain, building.levels, &building.outline, i);
+            house(mesh, lit, terrain, &terrain.buildings[i], i);
         }
     }
 }
@@ -114,14 +114,17 @@ pub struct Shell {
     pub bottom: f32,
     pub top: f32,
     pub storeys: f32,
+    /// A flat roof (else a gable roof).
+    pub flat: bool,
 }
 
 impl Shell {
-    /// The walls built on `outline`, or `None` for outlines too small to become a house.
-    pub fn of(terrain: &Terrain, levels: f32, outline: &[Vec2]) -> Option<Self> {
-        let footprint = Footprint::fit(outline)?;
-        let storeys = if levels > 0.0 {
-            levels
+    /// The walls built on a building's outline, or `None` for outlines too small to
+    /// become a house.
+    pub fn of(terrain: &Terrain, building: &Building) -> Option<Self> {
+        let footprint = Footprint::fit(&building.outline)?;
+        let storeys = if building.levels > 0.0 {
+            building.levels
         } else if footprint.area() > 60.0 {
             2.0
         } else {
@@ -132,6 +135,7 @@ impl Shell {
         let bottom = grounds.iter().copied().fold(f32::MAX, f32::min) - 0.3;
         let top = grounds.iter().copied().fold(f32::MIN, f32::max) + storeys * STOREY + 0.3;
         Some(Self {
+            flat: building.flat || footprint.area() < SHED_AREA,
             footprint,
             bottom,
             top,
@@ -139,9 +143,9 @@ impl Shell {
         })
     }
 
-    /// Height of the ridge above the walls (none on a shed's flat roof).
+    /// Height of the ridge above the walls (none on a flat roof).
     pub fn roof_rise(&self) -> f32 {
-        if self.footprint.area() < SHED_AREA {
+        if self.flat {
             0.0
         } else {
             self.footprint.width / 2.0 * ROOF_PITCH
@@ -153,11 +157,10 @@ fn house(
     mesh: &mut FlatMesh,
     lit: &mut FlatMesh,
     terrain: &Terrain,
-    levels: f32,
-    outline: &[Vec2],
+    building: &Building,
     index: usize,
 ) {
-    let Some(shell) = Shell::of(terrain, levels, outline) else {
+    let Some(shell) = Shell::of(terrain, building) else {
         return;
     };
     let Shell {
@@ -165,6 +168,7 @@ fn house(
         bottom,
         top,
         storeys,
+        flat,
     } = &shell;
     let (bottom, top) = (*bottom, *top);
     let Footprint {
@@ -230,7 +234,7 @@ fn house(
     }
 
     let [t0, t1, t2, t3] = corners.map(|c| at(c, top));
-    if footprint.area() < SHED_AREA {
+    if *flat {
         quad([t0, t1, t2, t3], FLAT_ROOF);
         return;
     }

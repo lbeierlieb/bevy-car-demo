@@ -410,6 +410,8 @@ pub struct Building {
     pub levels: f32,
     /// Footprint outline in the xz plane.
     pub outline: Vec<Vec2>,
+    /// A flat roof: a piece of a building the bake split into rectangles.
+    pub flat: bool,
 }
 
 pub struct RayHit {
@@ -481,7 +483,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4);
         let version = r.u32();
-        if version != 17 {
+        if version != 18 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32() as usize, r.u32() as usize);
@@ -569,7 +571,12 @@ impl Terrain {
             .map(|_| {
                 let levels = r.f32();
                 let outline = (0..r.u32()).map(|_| Vec2::new(r.f32(), r.f32())).collect();
-                Building { levels, outline }
+                let flat = r.take(1)[0] == 1;
+                Building {
+                    levels,
+                    outline,
+                    flat,
+                }
             })
             .collect();
         let fences = (0..r.u32())
