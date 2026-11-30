@@ -20,6 +20,7 @@ mod fences;
 mod osm;
 mod profile;
 mod roads;
+mod split;
 mod terrain;
 
 use std::collections::HashMap;
@@ -416,6 +417,37 @@ struct Building {
     points: Vec<Point>,
 }
 
+/// Adds a building outline (not closed) around its courtyards, in pieces that each fill
+/// the rectangle the game builds (`split.rs`). The pieces of a split outline all get its
+/// storeys (when untagged, as the game guesses them for the whole outline).
+fn add_building(
+    buildings: &mut Vec<Building>,
+    source: Source,
+    levels: f64,
+    outline: &[Point],
+    courtyards: &[Vec<Point>],
+) -> usize {
+    let pieces = split::split(outline, courtyards);
+    let count = pieces.len();
+    let levels = if pieces.len() > 1 && levels <= 0.0 {
+        if split::fit(outline).0 > 60.0 {
+            2.0
+        } else {
+            1.0
+        }
+    } else {
+        levels
+    };
+    for points in pieces {
+        buildings.push(Building {
+            source,
+            levels,
+            points,
+        });
+    }
+    count
+}
+
 struct Area {
     class: u8,
     /// Closed rings (outer and inner alike; filled with the even-odd rule).
@@ -702,6 +734,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut road_ways = Vec::new();
     let mut off_ground = Vec::new();
     let mut buildings = Vec::new();
+    let (mut outlines, mut split_outlines) = (0, 0);
     let mut fence_list = Vec::new();
     let mut areas = Vec::new();
     for (&id, way) in osm.ways.iter().filter(|(_, w)| !w.meta.deleted()) {
@@ -731,11 +764,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             points.pop();
             // An outline with courtyards is built from its relation.
             if points.len() >= 3 && points.iter().all(on_map) && !with_courtyards.contains(&id) {
-                buildings.push(Building {
-                    source: Source::Way(id),
-                    levels: levels(tags),
-                    points,
-                });
+                let count =
+                    add_building(&mut buildings, Source::Way(id), levels(tags), &points, &[]);
+                outlines += 1;
+                split_outlines += usize::from(count > 1);
             }
         } else if let Some(class) = land_class(tags).filter(|_| refs.first() == refs.last()) {
             areas.push(Area {
@@ -777,8 +809,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
         if tags.contains_key("building") {
             // Outer rings are buildings, except ways that are one themselves (unless the
-            // relation has courtyards: then the way is left out above). Courtyards (inner
-            // rings) are left out.
+            // relation has courtyards: then the way is left out above), around their
+            // courtyards (inner rings).
             let outer = |m: &osm::Member| {
                 m.role != "inner"
                     && (with_courtyards.contains(&m.id)
@@ -787,14 +819,18 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                             .get(&m.id)
                             .is_some_and(|w| w.meta.tags.contains_key("building")))
             };
+            let mut inners = rings(&osm, &relation.members, &frame, |m| m.role == "inner");
+            for ring in &mut inners {
+                ring.pop();
+            }
             for mut points in rings(&osm, &relation.members, &frame, outer) {
                 points.pop();
                 if points.len() >= 3 && points.iter().all(on_map) {
-                    buildings.push(Building {
-                        source: Source::Relation(id),
-                        levels: levels(tags),
-                        points,
-                    });
+                    let source = Source::Relation(id);
+                    let count =
+                        add_building(&mut buildings, source, levels(tags), &points, &inners);
+                    outlines += 1;
+                    split_outlines += usize::from(count > 1);
                 }
             }
         } else if let Some(class) = land_class(tags) {
@@ -804,6 +840,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             });
         }
     }
+
+    eprintln!(
+        "{outlines} building outlines, {split_outlines} of them split: {} houses",
+        buildings.len()
+    );
 
     // Rasterise land use per grid cell (tested at the cell centre).
     let mut classes = vec![0u8; cells_x * cells_z];
