@@ -449,10 +449,10 @@ are named by family (`items::mounts_name`).
   `items::assemble` puts the turbo on the mount and the intercooler in the car
   (`a_factory_turbo_engine_goes_into_the_tree_whole`).
 - **The D23T misses its torque and spool targets** (power is met): knock-limited at 9.5:1
-  on 95 RON (no direct injection's knock margin here: more boost makes no more torque),
+  on 95 RON (no direct injection, user's decision: more boost makes no more torque),
   the medium turbo in at 3000 rpm, the small one hunting (backlog). Numbers in the
   reference; `the_pony_engines_make_their_numbers` holds both, `pony_engine_curves`
-  prints them.
+  prints them. Accepted as it is (user's decision).
 - Not sold new yet: no shops.cfg lines name them (the Harlow's phase adds them); `engine.d23t`
   and `engine.h50` come with the trims. Used parts shops (`sells *`) may stock their
   parts, and car workshops their engine mounts (`<chassis>.engine-mounts.*`).

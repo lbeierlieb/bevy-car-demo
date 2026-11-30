@@ -42,11 +42,10 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
-- Engines: the D23T makes ~375 N·m (target 475) with its boost in by 3000 rpm (target
-  2500): knock-limited on 95 RON at 9.5:1 without direct injection's knock margin (worth
-  ~6 RON), and no factory-sized turbo spools early without hunting (no twin scroll; the
-  small kit's boost hunts). A DI knock factor or a twin-scroll turbo is the user's call
-  ("The D and H families", `docs/pony-car.md`).
+- Engines: the D23T makes ~375 N·m (real one 475) with its boost in by 3000 rpm (2500):
+  knock-limited on 95 RON at 9.5:1, accepted as it is (user's decision; no direct
+  injection, ever). A twin-scroll turbo that spools early without hunting is still open
+  ("The D and H families").
 - Shops: used parts shops (`sells *`) may stock the D/H parts and car workshops sell
   their engine mounts before the Harlow is out ("The D and H families").
 - Widebody fenders and rear flares have no model pieces: the fenders draw as the stock
@@ -128,6 +127,9 @@ for later or a known limitation is left in; delete it when it's done.
 ## Ideas
 
 - Cars: a 60s pony car (user's wish), after the Harlow (`docs/pony-car.md`).
+- Engines: injectors as parts (user's wish): the stock ones flow only what the factory
+  power needs, so more power (boost, cams, displacement) needs bigger injectors (and the
+  ECU retuned for them).
 
 - Engine: knock sensor and knock control, boost control, launch control / anti-lag.
 - Audio: misfire sound for dead cylinders.
