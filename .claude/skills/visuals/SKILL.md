@@ -72,14 +72,15 @@ still graded).
 Every car's lamps are on at night. `grade::Darkness` (0 day … 1 night, from the sun's
 share) scales the emissive of `night::Glow` (head and tail lens materials, shared) and
 `scenery::WindowGlow`.
-- `Body::lamps` makes per-chassis lens meshes a little proud of the body's lamps (head
-  lamps: `Tone::Lamp` in the front half; the tail's `Lamp` is the number plate), drawn
-  as children of each car's body (not on ghosts).
+- `Body::lamps` makes per-chassis lens meshes a little proud of the model's lamps (head
+  lamps: lamp-tone faces in the front half, behind them the number plate's; tail lamps
+  the `TailLamp` tone), drawn as children of each car's body (not on ghosts). None until
+  the car's model has come (`visuals` and `night::headlights` draw again then).
 - Houses (`buildings.rs`): windows 1 × 1.2 m every 3.2 m per storey, 3 cm off the wall;
   unlit ones dark glass in the objects mesh, 40 % (by hash) in a chunk mesh of their own
   with the glowing material.
 - Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows), hidden by
-  day.
+  day; none until its model has come.
 
 ## Sky (`src/sky.rs`)
 

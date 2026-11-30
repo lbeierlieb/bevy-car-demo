@@ -1,23 +1,30 @@
 # Notes: Car models (Blender)
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when
-working in `tools/models/`; keep it up to date. The plan being built: `docs/car-models.md`.
+working in `tools/models/`; keep it up to date. Open items: `docs/backlog.md`.
 
 ## What they are
 
-A chassis' body can be a model made in Blender instead of the loft from its outlines
-(`src/body.rs`): `Body::model` is the model's fingerprint (`model::fingerprint`, FNV-1a of
-its text), `src/body/model.rs` reads it and draws it with the `Dress` (`Model::mesh`) and
-finds its lamps (`Model::lamps`).
+Every chassis' body is a model made in Blender (low-poly, flat shaded, vertex colours by
+tone, no textures; the game's own text format, no glTF):
+`Body::model` is the model's fingerprint (`model::fingerprint`, FNV-1a of its text),
+`src/body/model.rs` reads it and draws it with the `Dress` (`Model::mesh`) and finds its
+lamps (`Model::lamps`). The chassis' outlines (`src/body.rs`) stay for everything that
+isn't drawing (collision box, engine room, mechanicals, livery, cockpit, eyes); the
+model follows them. Every built-in chassis has one
+(`every_built_in_chassis_has_a_model_and_every_model_a_chassis`).
 
 - **The server has the models, the game none** (user's decision, as for the whole
   catalogue): `catalogue/models.rs` holds the built-in ones (not compiled for wasm). On
   `ToClient::Catalogue` the client asks for each it hasn't got (`ToServer::Model`); the
   server answers `ToClient::Model` (zlib, `store::pack`), the client checks the
   fingerprint and keeps it (`Model::keep`: in memory and `~/.cache/car-sim/models`, local
-  storage on the web). Until then the body is lofted; when one comes, `visuals` draws
-  every car again (`Model::came`, `redraw_when_models_come`). Never build a model into
-  the game. Tests take the built-in models directly (`Model::cached` under `cfg(test)`).
+  storage on the web). **Until then the body isn't drawn** (no stand-in, user's decision:
+  models are small and come quickly; the wheels and mechanicals are drawn meanwhile,
+  the lamps and head lights come with the model); when one comes, `visuals` draws every
+  car again (`Model::came`, `redraw_when_models_come`). Never build a model into the
+  game. Tests take the built-in models directly (`Model::cached` under `cfg(test)`); the
+  shot hook's `OFFLINE`/`LINEUP` keep them (`Model::keep`, native only).
 - **Scripts only** (user's decision: the user doesn't open Blender, they review
   renders). `tools/models/<car>.py` builds the model in Python (`bpy`) and is its only
   source; `car.py` holds what all share (tones, piece names, the writer, renders, the
@@ -26,8 +33,13 @@ finds its lamps (`Model::lamps`).
   must stay byte for byte the same (`git diff` empty).
 - **Shapes** (user's decision): like a real car of its kind (the Vireo an EG hatch, the
   Tessel an EP hatch, the Merrow a Viper RT/10, the Aldine the seventh-generation Accord
-  saloon, the Bothy an Element), from public dimensions and photos, with a nose, tail
-  and details of its own and made-up names. Never trace a downloaded model.
+  saloon, the Bothy an Element), from public dimensions and photos (which stay out of
+  the repo), with a nose, tail, lamps, grille and details of its own and made-up names.
+  Never trace or shrinkwrap a downloaded model (their modellers own them).
+- **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
+  wheel sizes (physics stays as it is); where its proportions need other numbers (a
+  higher bonnet), the chassis' outlines change in the same commit with the tests that
+  pin them.
 - `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]` runs Blender
   (5.2, nixpkgs, headless; first run fetches it) and writes
   `src/catalogue/models/<car>.model` (text, millimetres; the Vireo and the Tessel

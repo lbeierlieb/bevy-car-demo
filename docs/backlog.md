@@ -25,6 +25,20 @@ for later or a known limitation is left in; delete it when it's done.
   ("Traffic").
 - Map editing: faint shading seams between overlapping road ribbons' facets at junction
   middles ("Roads").
+- Car models: the Bothy's cladding is `Trim` (near-black); a lighter grey tone would
+  need a new tone in the model format ("Car models", `bothy.py`).
+- Car models: unpainted bumpers (the Bothy's) carry a painted insert only because
+  `painted_pieces_have_their_insides` wants paint on every painted piece ("Car models").
+- Car models: the Merrow's windscreen frame reads dark and its sports bar as a thin post
+  (`merrow.py`).
+- Car models: the Aldine's boot looks short (`aldine.py`).
+- Car models: the Vireo's fog lamps are lit as head lamps (lamp-tone faces in the front
+  half, `Model::lamps`) (`vireo.py`).
+- Car models: the Vireo's tail lamps are on the shell, not the hatch (`vireo.py`).
+- Car models: the Vireo's eye sits 0.25 m back (for the cockpit's dash behind the
+  windscreen); check the driver's view (`Chassis::eye`, "Car models").
+- Car models: the rear glass shows facets (the script's loft stations across a curved pane)
+  (`tools/models/`).
 
 ## Not done yet
 
@@ -68,6 +82,10 @@ for later or a known limitation is left in; delete it when it's done.
   ground), dirt left on the cars, tire marks (`visuals` skill).
 
 ## To check / never tried
+
+- Car models: the user's review of the Tessel, Merrow, Aldine and Bothy renders; the
+  livery bands, night lamps and mechanicals (seen through openings, not poking through)
+  checked on every model ("Car models").
 
 - Cars: the AWD Bothy's reactive coupling: the floored rear share (`preload` 0.4, by the
   pedal's square) and the 2500 N·m limit are guesses; try it on the wheel. A stiffer
