@@ -45,8 +45,9 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 - Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200"` onto the lift, then
   `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
   `Enter@234` the rebore.
+- Engine swap at the tuning shop (the start car): `PLACE="-1950,-3160,150"`, `TAPS="Enter@200;ArrowDown@206;Enter@210"` the engine mounts, then `ArrowDown*2@218;Enter@224` the K-series mounts with the K engines to fit with them (250 frames).
 - The manifold screen at the tuning shop: `CAR=1 PLACE="-1950,-3160,150"
-  TAPS="Enter@200;ArrowDown*2@206;Enter@214;ArrowDown*2@222;Enter@230"`.
+  TAPS="Enter@200;ArrowDown*2@206;Enter@214;ArrowDown@222;Enter@230"` (the engine's rows: intake manifold, exhaust manifold, flywheel, …).
 - Garage park: `CARAT=frame` buys the `CAR` then (so the first car goes into the
   garage); `PLACE="-2680,-1793,150"`, `TAPS="Enter@200"` into the hall.
 - Dealers (300 frames): `PLACE="-2560,-1700,150"` (used parts), `"-1380,-1150,150"`

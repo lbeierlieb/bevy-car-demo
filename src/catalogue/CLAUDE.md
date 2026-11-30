@@ -529,6 +529,6 @@ rear axle as the factory's are of the front one.
   them) and the car's front drive shafts, and the rear bench comes off; the other way
   they go back. Only tuning shops do it (car workshops' lines name exact ids); engine
   shops work on the engine in it. The window lists the powertrain wherever it hangs
-  ("Engine mounts (on the rear subframe)": `fit::deep_rows`), hides the rear bench and
+  ("Engine (in the rear bay)": `fit::deep_rows`), hides the rear bench and
   the car's empty front shafts, and says what moves.
 - `fitting::mid_engined(catalogue, trim)` (tests) builds one.

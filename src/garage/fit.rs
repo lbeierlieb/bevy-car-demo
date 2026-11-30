@@ -417,8 +417,8 @@ fn pick_for(fitter: &mut Fitter, bench: &Bench, screen: &Screen) {
 }
 
 /// Slots below the car's own that the car's screen lists (`DEEP`), wherever they hang,
-/// where a shop of `shop` kind works on them: path, name ("Gearbox (on the engine)") and
-/// kind, and what's in it.
+/// where a shop of `shop` kind works on them: path, name ("Engine (in the rear bay)" in
+/// an engine subframe) and kind, and what's in it.
 fn deep_rows<'a>(
     catalogue: &'a Catalogue,
     shop: ShopKind,
@@ -434,7 +434,7 @@ fn deep_rows<'a>(
     fn walk<'a>(
         catalogue: &'a Catalogue,
         shop: ShopKind,
-        (item, on): (&'a Item, &str),
+        (item, rear): (&'a Item, bool),
         path: &mut Path,
         out: &mut Vec<(Path, (String, Kind), Option<&'a Item>)>,
     ) {
@@ -442,18 +442,21 @@ fn deep_rows<'a>(
         for (i, (slot, fitted)) in def.slots.iter().zip(&item.slots).enumerate() {
             path.push(i as u8);
             if path.len() > 1 && DEEP.contains(&slot.kind) && fits_into(shop, slot) {
-                let name = format!("{} (on the {on})", slot.name);
+                let name = match rear {
+                    true => format!("{} (in the rear bay)", slot.name),
+                    false => slot.name.clone(),
+                };
                 out.push((path.clone(), (name, slot.kind), fitted.as_ref()));
             }
             if let Some(fitted) = fitted {
-                let on = slot.name.to_lowercase();
-                walk(catalogue, shop, (fitted, &on), path, out);
+                let rear = rear || slot.kind == Kind::RearSubframe;
+                walk(catalogue, shop, (fitted, rear), path, out);
             }
             path.pop();
         }
     }
     let mut out = Vec::new();
-    walk(catalogue, shop, (car, "car"), &mut Vec::new(), &mut out);
+    walk(catalogue, shop, (car, false), &mut Vec::new(), &mut out);
     out
 }
 
@@ -675,6 +678,7 @@ fn slot_screen(
             }
         } else if !slot.welded()
             && (!slot.required || nothing || loose(path))
+            && (loose(path) || nothing || still_a_car(bench, path))
             && kit::button(ui, "Take it off").clicked()
         {
             *ask = Some(Work::Remove { slot: path.clone() });
@@ -1631,6 +1635,21 @@ fn removes(slots: &[Path]) -> Vec<Work> {
         .collect()
 }
 
+/// Whether the car is still one with the part at `path` taken off (not engine mounts with
+/// the engine on them).
+fn still_a_car(bench: &Bench, path: &[u8]) -> bool {
+    let mut after = bench.worn.clone();
+    let Some((&last, holder)) = path.split_last() else {
+        return false;
+    };
+    let Some(holder) = crate::fitting::item_mut(&mut after, holder) else {
+        return false;
+    };
+    if let Some(place) = holder.slots.get_mut(usize::from(last)) {
+        *place = None;
+    }
+    after.resolve(&bench.car.setup.build.catalogue).is_ok()
+}
 /// What a subframe's linkage does, on a wheel of `radius`: its kind, roll centre and camber
 /// gain (see `ArmGeometry::character`).
 fn linkage_readout(ui: &mut egui::Ui, linkage: crate::physics::suspension::Linkage, radius: f32) {
