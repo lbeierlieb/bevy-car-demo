@@ -71,8 +71,6 @@ for later or a known limitation is left in; delete it when it's done.
   into third just short of 100; the four stalls pulling away in second (the slide and
   roll tests start in first) ("The Harlow"). The gap is accepted (user's decision); this
   is about the test bot's launch.
-- Tests: the ignored `write_saved_cars` printer panics in `changed_cars` against today's
-  tree (the Harlow's saved cars were written another way) (`catalogue/fixtures.rs`).
 - Steering: full angle kits as new arms on the front subframe (a "Front arms" slot per
   linkage, more caster: `MECHANICAL_TRAIL` per car), and a steering rack slot (lock
   spacers, the steering ratio); Ackermann (both front wheels turn alike now); modified

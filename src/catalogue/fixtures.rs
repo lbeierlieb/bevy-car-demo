@@ -257,8 +257,11 @@ fn old_cars_get_standard_knuckles() {
     }
 }
 
-/// Writes the saved cars in today's format (`saved::write`): run once per format, before
-/// the format changes, keeping the older files.
+/// Writes the saved cars that have no file yet (a new trim's, a new changed car's) in
+/// today's format (`saved::write`). The files there are kept: they're the older formats
+/// the tests load, so one is only replaced by deleting it first. Each kept file must still
+/// be the car the printer makes (its fingerprint), or the fixtures and the printer have
+/// drifted apart.
 #[test]
 #[ignore]
 fn write_saved_cars() {
@@ -266,13 +269,25 @@ fn write_saved_cars() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/catalogue/testdata/saved");
     std::fs::create_dir_all(dir).unwrap();
     for (name, spec) in changed_cars(&catalogue) {
+        let path = format!("{dir}/{name}.car");
+        if let Ok(kept) = std::fs::read_to_string(&path) {
+            let (saved, _) = crate::saved::read(&catalogue, &kept).expect("a car");
+            assert_eq!(
+                fingerprint(&setup_of(&saved)),
+                fingerprint(&setup_of(&spec)),
+                "{name}: the saved car isn't the one the printer makes"
+            );
+            println!("kept {name}");
+            continue;
+        }
+        println!("wrote {name}");
         let setup = setup_of(&spec);
         let mut car =
             crate::car::Car::new(0, setup, bevy::math::Vec3::ZERO, bevy::math::Quat::IDENTITY);
         car.fuel = crate::physics::fuel::Fuel::with(21.5, 95.0);
         let condition = crate::saved::Condition::of(&car);
         let text = crate::saved::write(&catalogue, &spec, &condition);
-        std::fs::write(format!("{dir}/{name}.car"), text).unwrap();
+        std::fs::write(&path, text).unwrap();
     }
 }
 
@@ -294,10 +309,13 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
         variant: 0,
         paint: 0,
     };
+    // The path of the first slot of `kind` in the car's tree (the gearbox and the engine
+    // hang on the engine mounts, on the front subframe).
     let at = |spec: &CarSpec, kind| {
-        let slots = &spec.car.def(catalogue).slots;
-        vec![slots.iter().position(|slot| slot.kind == kind).unwrap() as u8]
+        crate::fitting::path_of(catalogue, &spec.car, kind)
+            .unwrap_or_else(|| panic!("no {kind:?} slot"))
     };
+    let under = |path: &[u8], more: u8| [path, &[more]].concat();
     let run = |kind, spec: &CarSpec, works: Vec<Work>| {
         let shop = shop(kind);
         let mut bench = Bench::new(catalogue, &shop, spec, &[]);
@@ -320,59 +338,72 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
         slots: vec![slot],
         supply: new(id),
     };
-    let gearbox = at(&tessel, Kind::Gearbox)[0];
-    let subframe = at(&tessel, Kind::RearSubframe)[0];
+    let gearbox = at(&tessel, Kind::Gearbox);
+    let subframe = at(&tessel, Kind::RearSubframe);
+    // The floor tunnel welded in at a chassis shop, then the rest at a car workshop.
+    let welded = run(
+        ShopKind::Chassis,
+        &tessel,
+        vec![fit(at(&tessel, Kind::Tunnel), "tessel.tunnel")],
+    );
     let awd = run(
         ShopKind::Car,
-        &tessel,
+        &welded,
         vec![
-            fit(at(&tessel, Kind::Tunnel), "tessel.tunnel"),
-            fit(vec![gearbox], "gearbox.k-5-speed-awd-transverse"),
-            fit(vec![gearbox, 2], "centre.viscous"),
-            fit(vec![subframe], "tessel.rear-subframe.awd"),
-            fit(vec![subframe, 0], "differential.limited-slip"),
-            fit(vec![subframe, 1], "tessel.rear-drive-shafts.uprated"),
+            fit(gearbox.clone(), "gearbox.k-5-speed-awd-transverse"),
+            fit(under(&gearbox, 2), "centre.viscous"),
+            fit(subframe.clone(), "tessel.rear-subframe.awd"),
+            fit(under(&subframe, 0), "differential.limited-slip"),
+            fit(under(&subframe, 1), "tessel.rear-drive-shafts.uprated"),
             fit(at(&tessel, Kind::PropShaft), "tessel.prop-shaft"),
         ],
     );
     cars.push(("tessel.2-0.awd".into(), awd));
-    // The Merrow with a K20 (the Aldine's engine, whole) on the K-to-R adapter plate.
+    // The Merrow with a K20 (the Aldine's engine, without its transverse gearbox) on K
+    // engine mounts, bolted to the roadster's gearbox by the K-to-R adapter plate: brought
+    // to a tuning shop on its mounts and fitted with the plate.
     let merrow = trim("merrow.r80");
-    let k20 = (catalogue.assemblies.iter())
-        .position(|a| a.id == "engine.k20")
-        .unwrap() as u16;
-    let plate = crate::fitting::adapter_slot(catalogue, &merrow.car).unwrap();
-    let k = run(
-        ShopKind::Engine,
-        &merrow,
-        vec![
-            Work::Fit {
-                slots: vec![at(&merrow, Kind::LongBlock)],
-                supply: Supply::Assembly(k20),
-            },
-            fit(plate, "adapter-plate.k-to-r"),
-        ],
+    let mut k20 = (catalogue.assemblies.iter())
+        .find(|a| a.id == "engine.k20")
+        .unwrap()
+        .item
+        .clone();
+    let bellhousing = (k20.def(catalogue).slots.iter())
+        .position(|slot| slot.kind == Kind::Gearbox)
+        .unwrap();
+    k20.slots[bellhousing] = None;
+    let mut mounts = crate::items::Item::new(
+        catalogue,
+        by_id(catalogue, "merrow.engine-mounts.k-series").unwrap(),
+        0,
     );
-    let mut k = k;
+    mounts.slots[0] = Some(k20);
+    let plate = crate::fitting::adapter_slot(catalogue, &merrow.car).unwrap();
+    let tuning = shop(ShopKind::Tuning);
+    let mut bench = Bench::new(catalogue, &tuning, &merrow, std::slice::from_ref(&mounts));
+    let works = [
+        Work::Fit {
+            slots: vec![at(&merrow, Kind::EngineMounts)],
+            supply: Supply::Held(0),
+        },
+        fit(plate, "adapter-plate.k-to-r"),
+    ];
+    for work in &works {
+        bench.work(work).unwrap();
+    }
+    let mut k = bench.finish().unwrap().spec;
     k.cargo.clear();
     cars.push(("merrow.k20".into(), k));
     // The 1.6R with a turbo on a turbo manifold, an intercooler, and loose parts.
     let mut turbo = trim("vireo.1-6r");
-    let engine = at(&turbo, Kind::LongBlock)[0];
-    let engine_slots = &turbo.car.slots[usize::from(engine)]
-        .as_ref()
-        .unwrap()
-        .def(catalogue)
-        .slots;
-    let place = |kind| engine_slots.iter().position(|s| s.kind == kind).unwrap() as u8;
-    let manifold = place(Kind::Manifold);
+    let manifold = at(&turbo, Kind::Manifold);
     let intercooler = at(&turbo, Kind::EnginePart(crate::catalogue::INTERCOOLER));
     turbo = run(
         ShopKind::Tuning,
         &turbo,
         vec![
-            fit(vec![engine, manifold], "b.manifold.turbo"),
-            fit(vec![engine, manifold, 0], "turbocharger.medium"),
+            fit(manifold.clone(), "b.manifold.turbo"),
+            fit(under(&manifold, 0), "turbocharger.medium"),
             fit(intercooler, "intercooler.large"),
         ],
     );

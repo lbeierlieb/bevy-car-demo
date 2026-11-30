@@ -162,6 +162,9 @@ The game is about tuning every aspect of a car.
   fingerprint of what every trim and a few changed cars give the simulation, and the
   cars saved in older formats in `catalogue/testdata/saved`, which must load as today's
   trims; `CAR_SIM_BLESS=1` re-blesses the fingerprint where physics is meant to change).
+  The ignored `write_saved_cars` writes only cars with no file yet, in today's format,
+  and checks each kept file still is the car its `changed_cars` builds (by fingerprint):
+  after a change to the tree, fix `changed_cars`, never rewrite the old files.
 - `PartDef::absent`: the "None" turbo, intercooler, catalyst: stands for nothing, put in
   when taken off, never kept.
 - A factory car is its trim's (`CarSetup::factory_in`, `to_look_at`, via
