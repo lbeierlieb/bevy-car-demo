@@ -78,6 +78,11 @@ finds its lamps (`Model::lamps`).
   and its turned copy split along different diagonals and cross; never share a face's
   vertices with its turned copy (bmesh drops the duplicate: the block-out lost every
   inside that way). `painted_pieces_have_their_insides` checks.
+- **Mirrored**: `bodies_are_closed_and_within_their_size` wants the mean x of all
+  stock triangles' corners within 1 mm of 0. A whole piece's halves that meet flat at
+  the middle merge into one n-gon across it, triangulated unevenly: give a crown a
+  little peak in the middle (the Aldine's `deck_top`, `f**1.5`) so they meet at more
+  than the 0.5° merge limit.
 - **Glass is single-sided** (no inside), real body faces, not a decal over paint: the
   driver looks out through it from the cabin, where every inside face would block the
   view.

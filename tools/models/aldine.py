@@ -67,14 +67,14 @@ UP = car.Curve([
     (4.03, 1.12), (REAR_GLASS[1], 1.062), (4.22, 1.058), (4.35, 1.062), (4.5, 1.066),
     (4.62, 1.066), (4.69, 1.058), (4.73, 1.04), (4.755, 1.005), (4.77, 0.95),
     (4.778, 0.88), (BUMPER_TOPS[1], 0.80), (4.788, 0.775), (4.794, 0.74),
-    (4.798, 0.67), (4.7995, 0.60), (LENGTH, 0.53),
+    (4.798, 0.66), (4.7995, 0.56), (LENGTH, 0.46),
 ])
 # The underside: the air dam, the floor, the rear valance.
 LOW = car.Curve([
     (0.0, 0.36), (0.006, 0.318), (0.02, 0.29), (0.06, 0.272), (0.25, 0.258),
     (0.45, 0.24), (0.6, 0.205), (0.8, 0.172), (1.0, FLOOR), (3.3, FLOOR),
-    (3.6, 0.21), (3.9, 0.262), (4.2, 0.29), (4.5, 0.31), (4.65, 0.33), (4.72, 0.36), (4.76, 0.40),
-    (4.785, 0.45), (4.796, 0.49), (LENGTH, 0.53),
+    (3.6, 0.21), (3.9, 0.262), (4.2, 0.29), (4.5, 0.31), (4.65, 0.33), (4.72, 0.35), (4.76, 0.37),
+    (4.785, 0.40), (4.796, 0.43), (LENGTH, 0.46),
 ])
 # The belt (the side glass's foot), rising to the rear and meeting the boot.
 BELT = car.Curve([
@@ -148,7 +148,9 @@ def side_top(s):
 def deck_top(w):
     """The bonnet's (and boot's) top points from its edge in: (across, drop under the
     middle)."""
-    return [(f * w, 0.035 * f * f) for f in (0.86, 0.80, 0.66, 0.51, 0.35, 0.18, 0.0)]
+    # A little peaked in the middle, so the halves never merge into one face across it
+    # (an n-gon triangulated unevenly: the body no longer mirrored).
+    return [(f * w, 0.035 * f**1.5) for f in (0.86, 0.80, 0.66, 0.51, 0.35, 0.18, 0.0)]
 
 
 def roof_top(s, rear=False):
@@ -210,8 +212,8 @@ def ring(s):
     points = [
         (0.0, lo), (0.35 * wi, lo), (0.7 * wi, lo), (wi, lo), (wi, z2),
         (a3, z3), (w + f if arch else w - 0.025 + 0.7 * f, z4),
-        (w - 0.004 + 0.8 * f, z5), (w - 0.010 * h + 0.6 * f, z6), (w - 0.024 * h + 0.4 * f, z7),
-        (w + 0.3 * f, z8), (w - 0.026, z9), (w - 0.036, z10), (0.94 * w, z11),
+        (w - 0.004 + 0.8 * f, z5), (w - 0.012 * h + 0.6 * f, z6), (w - 0.034 * h + 0.4 * f, z7),
+        (w + 0.3 * f, z8), (w - 0.03, z9), (w - 0.036, z10), (0.94 * w, z11),
     ]
     k = fade(s)
     for a, drop in top_points(s, w):
@@ -478,7 +480,7 @@ def decals(pieces):
     paint("Hatch", plate, REAR, "Inside", 0.002, 0.08)
     # The bumper: reflectors at its corners and a dark valance along its foot.
     paint("RearBumper", [(0.58, 0.55), (0.72, 0.55), (0.72, 0.572), (0.58, 0.572)], REAR, "TailLamp", 0.004, 0.05)
-    paint("RearBumper", [(0.0, 0.43), (0.62, 0.435), (0.66, 0.47), (0.0, 0.47)], REAR, "Dark", 0.003, 0.08)
+    paint("RearBumper", [(0.0, 0.47), (0.62, 0.475), (0.66, 0.505), (0.0, 0.505)], REAR, "Dark", 0.003, 0.08)
 
     # Door handles: dark pulls under the crease near each door's rear edge.
     for piece, x1 in (("Door.R", DOOR[1]), ("RearDoor.R", REAR_DOOR[1] - 0.06)):
@@ -518,7 +520,7 @@ def mirror(pieces):
     """The door mirror: a rounded pod on a dark sail at the door's front corner, its glass
     facing back."""
     mesh = pieces.mesh("Mirror.R")
-    x, z = DOOR[0] + 0.15, side_top(DOOR[0] + 0.13) + 0.07
+    x, z = DOOR[0] + 0.15, side_top(DOOR[0] + 0.13) + 0.058
     base = ring(DOOR[0] + 0.13)[BELT_POINT][1]
 
     def pod(s):

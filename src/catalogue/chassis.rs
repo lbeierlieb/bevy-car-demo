@@ -476,9 +476,9 @@ fn aldine() -> Chassis {
                 [4.783, 0.8],
                 [4.788, 0.775],
                 [4.794, 0.74],
-                [4.798, 0.67],
-                [4.7995, 0.6],
-                [4.8, 0.53],
+                [4.798, 0.66],
+                [4.7995, 0.56],
+                [4.8, 0.46],
             ],
             // A raked windscreen, a rounded roof, the side glass ending in a small light in
             // the rear doors, then the broad C pillars beside the long rear glass.
