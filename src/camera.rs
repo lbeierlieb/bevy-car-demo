@@ -184,21 +184,28 @@ pub fn follow(
     (terrain, spawn): (Res<Terrain>, Option<Res<crate::terrain::Spawn>>),
     cars: Query<(&Car, &Transform), Without<ChaseCamera>>,
     mut cameras: Query<(&mut ChaseCamera, &mut Transform)>,
-    mut idle: Local<Option<Transform>>,
+    mut idle: Local<Option<(u64, Transform)>>,
 ) {
     // Where the car is drawn (see `car::Correction`).
     let Some((car, drawn)) = cars.iter().find(|(car, _)| car.index == active.0) else {
-        // No car yet (the server gives it): down the road where players start.
-        let view = idle.get_or_insert_with(|| {
+        // No car yet (the server gives it): down the road where players start (worked out
+        // again when the map changes, joining a server on another).
+        if idle.is_some_and(|(map, _)| map != terrain.fingerprint) {
+            *idle = None;
+        }
+        let (_, view) = idle.get_or_insert_with(|| {
             let spawn = spawn
                 .as_deref()
                 .copied()
                 .unwrap_or(crate::terrain::Spawn::DEFAULT);
-            let (p, yaw) = terrain.road_spawns(&spawn, 1, 0.0)[0];
+            // A map without roads (the web's before the server's comes): over its middle.
+            let (p, yaw) =
+                (terrain.road_spawns(&spawn, 1, 0.0).first().copied()).unwrap_or((Vec2::ZERO, 0.0));
             let ahead = Vec2::new(-yaw.sin(), -yaw.cos());
             let at = |p: Vec2, up: f32| Vec3::new(p.x, terrain.sample(p.x, p.y).0 + up, p.y);
             let (eye, target) = (at(p - ahead * 9.0, 3.0), at(p + ahead * 10.0, 0.5));
-            Transform::from_translation(eye).looking_at(target, Vec3::Y)
+            let view = Transform::from_translation(eye).looking_at(target, Vec3::Y);
+            (terrain.fingerprint, view)
         });
         for (_, mut transform) in &mut cameras {
             *transform = *view;

@@ -50,7 +50,11 @@ pub fn start() -> LocalLink {
     let thread = std::thread::Builder::new()
         .name("local server".into())
         .spawn(move || {
-            let mut app = server_app(Server::new(listener), Terrain::load(), TRAFFIC, false);
+            // The built-in map, which the game has too (it never downloads this one).
+            let file = Terrain::built_in();
+            let terrain = Terrain::parse(&file).expect("the built-in map is broken");
+            let server = Server::new(listener).with_map_file(file);
+            let mut app = server_app(server, terrain, TRAFFIC, false);
             let server = app.world_mut().remove_resource::<Server>().unwrap();
             let server = server
                 .with_map(MapPlayers::Everyone)

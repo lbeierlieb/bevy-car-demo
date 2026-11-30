@@ -17,6 +17,7 @@ use crate::help::Intro;
 use crate::map::{MapCar, MapCars};
 use crate::menu::kit::{self, Panel, rank};
 use crate::name_tags::NameTagPlugin;
+use crate::net::map_file::Progress;
 use crate::net::{self, Connection, Status};
 use crate::terrain::Terrain;
 use crate::traffic::network::{Leg, Network};
@@ -139,6 +140,18 @@ fn menu(
                         format!("Joining {} …", menu.settings.address)
                     };
                     kit::note(ui, &what);
+                    // On another map than the server's: getting it.
+                    let mb = |bytes: u32| f64::from(bytes) / 1e6;
+                    match connection.map_progress() {
+                        None => {}
+                        Some(Progress::Finding) => kit::note(ui, "Looking for the server's map …"),
+                        Some(Progress::Downloading { done, size }) => kit::progress(
+                            ui,
+                            &format!("Downloading the map: {:.1} of {:.1} MB", mb(done), mb(size)),
+                            done as f32 / size as f32,
+                        ),
+                        Some(Progress::Loading) => kit::note(ui, "Loading the map …"),
+                    }
                     if kit::button(ui, "Cancel").clicked() {
                         connection.close();
                         commands.remove_resource::<Connection>();

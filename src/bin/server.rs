@@ -21,8 +21,8 @@
 //! drivers racing at once in all race lobbies (0: none; each car costs the server about
 //! 2 % of a core). `--map` is the baked map to run (e.g. `assets/dresden.terrain`; without
 //! it, Gerach: `assets/gerach.terrain` from the working directory, else the built-in
-//! copy); the shops, events and spawn are on that map, and players must have the same
-//! one. `--spawn` is where players
+//! copy); the shops, events and spawn are on that map, and players on another get it from
+//! the server (and cache it). `--spawn` is where players
 //! start: a map point (x east, z south, m, as the gizmos (1) and the map show them) and a
 //! compass heading to face along the road there (without one, the way with more road
 //! behind); without it, the game's default in Gerach, or on another map the paved road
@@ -112,7 +112,8 @@ fn main() {
             .with_shops(options.shops)
             .with_spawn(options.spawn)
             .with_events(options.events)
-            .with_ai_cars(options.ai_cars),
+            .with_ai_cars(options.ai_cars)
+            .with_map_file(options.map_file),
         options.terrain.expect("parsed with the map"),
         options.traffic,
         true,
@@ -147,8 +148,9 @@ struct Options {
     events: Vec<car_sim::events::Event>,
     ai_cars: usize,
     spawn: car_sim::terrain::Spawn,
-    /// The map (always there once parsed).
+    /// The map (always there once parsed), and its baked file (sent to players on another).
     terrain: Option<car_sim::terrain::Terrain>,
+    map_file: Vec<u8>,
     telegram_token_file: Option<std::path::PathBuf>,
     telegram_chat_file: Option<std::path::PathBuf>,
     database: Option<String>,
@@ -172,6 +174,7 @@ impl Options {
             ai_cars: car_sim::net::server::AI_CARS,
             spawn: car_sim::terrain::Spawn::DEFAULT,
             terrain: None,
+            map_file: Vec::new(),
             telegram_token_file: None,
             telegram_chat_file: None,
             database: None,
@@ -261,12 +264,14 @@ impl Options {
             return Err(format!("--map-near: not a distance: {map_near}"));
         }
         // The map, and everything on it after it.
-        let terrain = match &map {
+        let map_file = match &map {
             Some(file) => {
-                car_sim::terrain::Terrain::read(file).map_err(|e| format!("--map: {e}"))?
+                std::fs::read(file).map_err(|e| format!("--map: {}: {e}", file.display()))?
             }
-            None => car_sim::terrain::Terrain::load(),
+            None => car_sim::terrain::Terrain::built_in(),
         };
+        let terrain =
+            car_sim::terrain::Terrain::parse(&map_file).map_err(|e| format!("--map: {e}"))?;
         options.spawn = spawn.unwrap_or_else(|| car_sim::terrain::Spawn::for_map(&terrain));
         if let Some(file) = &shops {
             let text = std::fs::read_to_string(file)
@@ -282,6 +287,7 @@ impl Options {
                 .map_err(|e| format!("--events: {e}"))?;
         }
         options.terrain = Some(terrain);
+        options.map_file = map_file;
         if options.cert.is_some() != options.key.is_some() {
             return Err("--cert and --key go together".into());
         }

@@ -167,6 +167,14 @@ impl MapView {
         self.ground = None;
         self.layers = None;
     }
+
+    /// Forgets the layers and where it looked: the world is on another map now (joining a
+    /// server on it), drawn whole when next opened.
+    pub fn forget_map(&mut self) {
+        self.rebuild();
+        self.center = Vec2::ZERO;
+        self.scale = 0.0;
+    }
 }
 
 /// The ground in its land use colours, a pixel per `PIXEL` metres, built row by row.

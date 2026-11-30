@@ -118,6 +118,7 @@ impl Plugin for ClientPlugin {
             Update,
             (
                 receive,
+                super::map_file::fetch_map,
                 take_your_car,
                 super::predict::reconcile,
                 pace,
@@ -328,6 +329,13 @@ pub struct Connection {
     early: VecDeque<(i16, f64)>,
     /// How the cars' states came lately, logged every `REPORT` seconds.
     report: Report,
+    /// The account's password, until we're let in (to say hello again once we have the
+    /// server's map).
+    pub(super) password: String,
+    /// Getting the server's map (we're on another), while joining; and how many bytes of
+    /// it came from the server.
+    pub(super) fetch: Option<super::map_file::Fetch>,
+    pub(super) map_downloaded: usize,
 }
 
 /// How far new states landed from where the ones before predicted the cars, and how late
@@ -426,6 +434,9 @@ impl Connection {
             inputs_sent: None,
             early: VecDeque::new(),
             report: Report::default(),
+            password: password.to_string(),
+            fetch: None,
+            map_downloaded: 0,
         };
         connection.say(&ToServer::Hello {
             protocol: PROTOCOL,
@@ -434,6 +445,16 @@ impl Connection {
             password: password.to_string(),
         });
         connection
+    }
+
+    /// How far getting the server's map is, while joining on another.
+    pub fn map_progress(&self) -> Option<super::map_file::Progress> {
+        self.fetch.as_ref().map(super::map_file::Fetch::progress)
+    }
+
+    /// How many bytes of the server's map came from it (none if we had it).
+    pub fn map_downloaded(&self) -> usize {
+        self.map_downloaded
     }
 
     pub fn say(&mut self, message: &ToServer) {
@@ -689,6 +710,7 @@ fn receive(
             } => {
                 info!("Joined the server as player {you}");
                 connection.status = Status::Joined { you };
+                connection.password.clear();
                 connection.car = Some(car);
                 connection.chat_on = chat;
                 connection.spawn = spawn;
@@ -696,6 +718,15 @@ fn receive(
             ToClient::Refused(why) => {
                 warn!("The server refused: {why}");
                 connection.status = Status::Refused(why);
+                connection.fetch = None;
+            }
+            ToClient::MapIs {
+                fingerprint,
+                size,
+                piece,
+            } => super::map_file::told(connection, fingerprint, size, piece),
+            ToClient::MapPiece { index, bytes } => {
+                super::map_file::piece(connection, index, bytes.0);
             }
             ToClient::Joined { id, name } => {
                 connection.players.insert(id, name);

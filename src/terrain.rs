@@ -17,7 +17,9 @@ mod cut;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod dresden;
 
-/// From Gerach (96161, Bavaria) to Rattelsdorf, Ebing and Baunach: 9.6 × 8.4 km.
+/// From Gerach (96161, Bavaria) to Rattelsdorf, Ebing and Baunach: 9.6 × 8.4 km. Not in
+/// the web build: it gets the server's map (see `net::map_file`).
+#[cfg(any(test, not(target_arch = "wasm32")))]
 const BAKED: &[u8] = include_bytes!("../assets/gerach.terrain");
 /// The same, as a path from the repo's root (the native apps read it at startup).
 pub const TERRAIN_FILE: &str = "assets/gerach.terrain";
@@ -450,6 +452,7 @@ pub struct RayHit {
 impl Terrain {
     /// The map the apps start with: on native, the baked file in `assets/` as it is on disk
     /// (so a fresh bake shows up without recompiling), else the copy built into the game.
+    /// The web build has none: it starts on `empty` until the server's map is loaded.
     pub fn load() -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = Self::file() {
@@ -467,7 +470,26 @@ impl Terrain {
                 ),
             }
         }
+        Self::fallback()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn fallback() -> Self {
         Self::baked()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn fallback() -> Self {
+        Self::empty()
+    }
+
+    /// The baked file `load` reads (none on the web): what a server on the built-in map
+    /// sends, and what a game told of that map by a server loads without a download.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn built_in() -> Vec<u8> {
+        Self::file()
+            .and_then(|path| std::fs::read(path).ok())
+            .unwrap_or_else(|| BAKED.to_vec())
     }
 
     /// Reads a baked map file.
@@ -490,7 +512,7 @@ impl Terrain {
     }
 
     /// The map built into the game.
-    #[cfg(not(test))]
+    #[cfg(all(not(test), not(target_arch = "wasm32")))]
     pub fn baked() -> Self {
         Self::parse(BAKED).expect("the built-in map is broken")
     }
@@ -652,17 +674,13 @@ impl Terrain {
             buildings,
             fences,
             obstacles: Obstacles::default(),
-            // FNV-1a.
-            fingerprint: file.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-            }),
+            fingerprint: fingerprint(file),
         };
         terrain.settle_corners();
         Ok(terrain)
     }
 
     /// A flat, empty square 1 km across at height 0, paved all over, for driving tests.
-    #[cfg(test)]
     pub fn flat() -> Self {
         let (cells, chunk_cells) = (256, 32);
         let chunks = (cells / chunk_cells) * (cells / chunk_cells);
@@ -688,6 +706,58 @@ impl Terrain {
             obstacles: Obstacles::default(),
             fingerprint: 0,
         }
+    }
+
+    /// A baked file of a tiny map (for tests of sending maps): 256 m square, flat at height 0
+    /// and paved, with a straight asphalt road 6 m wide along z through the middle;
+    /// `variant` changes its height (and so its fingerprint).
+    #[cfg(test)]
+    pub fn tiny_file(variant: u8) -> Vec<u8> {
+        let mut out = Vec::new();
+        let (cells, chunk_cells) = (64u32, 32u32);
+        out.extend_from_slice(b"CSTR");
+        for n in [18, cells, cells] {
+            out.extend_from_slice(&u32::to_le_bytes(n));
+        }
+        out.extend_from_slice(&4f32.to_le_bytes());
+        out.extend_from_slice(&chunk_cells.to_le_bytes());
+        out.extend_from_slice(&f32::from(variant).to_le_bytes());
+        out.extend_from_slice(&50.0f64.to_le_bytes());
+        out.extend_from_slice(&10.8f64.to_le_bytes());
+        out.push(32);
+        for _ in 0..(cells / chunk_cells).pow(2) {
+            // One step across the chunk: 2 × 2 heights (low bytes, high bytes), one class.
+            out.push(chunk_cells as u8);
+            out.extend_from_slice(&[0; 8]);
+            out.push(PAVED);
+        }
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        for f in [6.0f32, 0.025, 0.0, 6.0, 0.0, 6.0, 0.0] {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+        out.extend_from_slice(&3u32.to_le_bytes());
+        for v in [0i32, 10_000, 100] {
+            out.extend_from_slice(&(v as u32).to_le_bytes());
+        }
+        for _ in 0..2 {
+            for v in [0i16, -10_000, 0] {
+                out.extend_from_slice(&(v as u16).to_le_bytes());
+            }
+        }
+        // No features, buildings, fences or corners.
+        out.extend_from_slice(&[0; 16]);
+        miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
+    }
+
+    /// What the web build shows until the server's map is loaded: `flat` under grass, no
+    /// roads, no fingerprint (a server's is never 0, so it always sends its map).
+    pub fn empty() -> Self {
+        let mut terrain = Self::flat();
+        for chunk in &mut terrain.chunks {
+            chunk.classes = vec![MEADOW];
+        }
+        terrain
     }
 
     /// `flat`, with a straight asphalt road 6 m wide along z through the middle, as uneven
@@ -725,7 +795,7 @@ impl Terrain {
     pub fn flat_meadow() -> Self {
         let mut terrain = Self::flat_road(0.0);
         for chunk in &mut terrain.chunks {
-            chunk.classes = vec![6];
+            chunk.classes = vec![MEADOW];
         }
         for road in &mut terrain.roads {
             road.heights.fill(0.0);
@@ -1178,9 +1248,12 @@ impl Terrain {
     /// road to the spawn point, facing in the road direction closest to the spawn heading;
     /// the others line up behind it.
     pub fn road_spawns(&self, spawn: &Spawn, count: usize, spacing: f32) -> Vec<(Vec2, f32)> {
-        let (road, i, start) = self
-            .closest_on_road(spawn.at, |r| r.kind.paved() && r.width >= 5.0)
-            .expect("map has no paved roads");
+        // None on a map without roads (the web's placeholder, `empty`).
+        let Some((road, i, start)) =
+            self.closest_on_road(spawn.at, |r| r.kind.paved() && r.width >= 5.0)
+        else {
+            return Vec::new();
+        };
         // Face along the spawn heading; without one, so there's more road behind.
         let n = road.points.len();
         let forward = match spawn.direction() {
@@ -2028,6 +2101,14 @@ fn on_coarse_grid(coarse: &[f32], m: usize, step: usize, lx: usize, lz: usize) -
     }
 }
 
+/// A baked file's fingerprint (FNV-1a): players on a server must all drive the same map,
+/// and a map sent by the server is checked by it.
+pub fn fingerprint(file: &[u8]) -> u64 {
+    file.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// A chunk's `side`² heights (m), stored as centimetres predicted from their neighbours
 /// before them (see `tools/bake`): low bytes, then high bytes.
 fn predicted_heights(r: &mut Bytes, side: usize) -> Vec<f32> {
@@ -2132,6 +2213,8 @@ impl FlatMesh {
 
 /// Land use class of paved areas (see `tools/bake`).
 const PAVED: u8 = 10;
+/// Grass (land use class).
+const MEADOW: u8 = 6;
 
 /// What the ground of a land use class (see `tools/bake`) is.
 fn land_surface(class: u8) -> Surface {

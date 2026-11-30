@@ -9,6 +9,7 @@ pub mod client;
 pub mod link;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod local;
+pub mod map_file;
 pub mod predict;
 pub mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
@@ -205,8 +206,9 @@ mod tests {
     #[derive(Resource)]
     struct PutCar(Option<Vec<u8>>);
 
-    fn put_car(mut put: ResMut<PutCar>, mut connection: ResMut<Connection>) {
-        if matches!(connection.status, Status::Joined { .. })
+    fn put_car(mut put: ResMut<PutCar>, connection: Option<ResMut<Connection>>) {
+        if let Some(mut connection) = connection
+            && matches!(connection.status, Status::Joined { .. })
             && let Some(state) = put.0.take()
         {
             connection.say(&protocol::ToServer::Put { state });
@@ -1107,21 +1109,169 @@ mod tests {
         );
     }
 
+    /// An old web page (an older protocol) is told to reload, whatever map it's on; a page
+    /// as new as the server on another map is told the server's map instead.
     #[test]
     fn a_stale_web_page_is_told_to_reload() {
         let listener = LoopbackListener::default();
-        let mut server = server(&listener);
-        let mut anna = player(&listener, "Anna", 0.0);
-        let mut terrain = Terrain::flat();
-        terrain.fingerprint = 42;
-        let ben = Connection::new(listener.connect_from_browser(), "Ben", &terrain);
-        anna.world_mut().insert_resource(ben);
-        run(&mut [&mut server, &mut anna], 10);
-        let Status::Refused(why) = &connection(&anna).status else {
+        let mut server = map_server(&listener, Terrain::tiny_file(0), 100);
+        let answer = |server: &mut App, protocol: u32| {
+            use link::Link;
+            let mut page = listener.connect_from_browser();
+            let hello = protocol::ToServer::Hello {
+                protocol,
+                map: 0,
+                name: "Ben".into(),
+                password: String::new(),
+            };
+            page.send(true, wire::encode(&hello));
+            run(&mut [server], 3);
+            let answer = page.receive().expect("an answer");
+            wire::decode_with::<protocol::ToClient>(&answer, None).expect("readable")
+        };
+        let protocol::ToClient::Refused(why) = answer(&mut server, protocol::PROTOCOL - 1) else {
             panic!("not refused");
         };
         assert!(why.starts_with("Press Ctrl+F5"), "{why}");
-        assert!(why.ends_with("(The server has another map)"), "{why}");
+        let told = answer(&mut server, protocol::PROTOCOL);
+        assert!(matches!(told, protocol::ToClient::MapIs { .. }), "{told:?}");
+    }
+
+    /// A server on the tiny map `file` (`Terrain::tiny_file`), sending it in pieces of
+    /// `piece` bytes.
+    fn map_server(listener: &LoopbackListener, file: Vec<u8>, piece: u32) -> App {
+        let mut app = app_on(Terrain::parse(&file).unwrap());
+        let mut server = Server::new(listener.clone())
+            .with_spawn(Spawn {
+                at: Vec2::ZERO,
+                heading: None,
+            })
+            .with_map_file(file)
+            .with_map_piece(piece);
+        server.trust_placements = true;
+        app.add_plugins(ServerPlugin).insert_resource(server);
+        app
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// An empty map cache folder of a test's own.
+    fn map_cache(test: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("car-sim-maps-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// A player on the flat test ground (not the server's map), finding maps only in
+    /// `cache`.
+    fn player_elsewhere(listener: &LoopbackListener, cache: &std::path::Path) -> App {
+        let mut app = player(listener, "Anna", 0.0);
+        app.insert_resource(map_file::MapSources {
+            built_in: false,
+            cache: Some(cache.to_path_buf()),
+        });
+        app
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Runs until `done` or a few seconds have passed (reading and caching maps runs on
+    /// threads, in real time).
+    fn run_until(apps: &mut [&mut App], mut done: impl FnMut(&mut App) -> bool) {
+        let start = std::time::Instant::now();
+        while !done(&mut *apps[apps.len() - 1]) {
+            assert!(start.elapsed().as_secs() < 20, "took too long");
+            run(apps, 1);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn joined(app: &mut App) -> bool {
+        matches!(connection(app).status, Status::Joined { .. })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// A player on another map gets the server's in pieces, caches it, switches to it and
+    /// joins on it, and gets a car there.
+    #[test]
+    fn a_player_downloads_the_servers_map_and_joins_on_it() {
+        let listener = LoopbackListener::default();
+        let file = Terrain::tiny_file(0);
+        let mut server = map_server(&listener, file.clone(), 8);
+        let cache = map_cache("download");
+        let mut anna = player_elsewhere(&listener, &cache);
+        let mut saw_progress = false;
+        run_until(&mut [&mut server, &mut anna], |anna| {
+            saw_progress |= matches!(
+                connection(anna).map_progress(),
+                Some(map_file::Progress::Downloading { .. })
+            );
+            joined(anna)
+        });
+        let print = crate::terrain::fingerprint(&file);
+        assert!(saw_progress);
+        assert_eq!(anna.world().resource::<Terrain>().fingerprint, print);
+        assert_eq!(connection(&anna).map_downloaded(), file.len());
+        assert!(
+            file.len() > 8 * 2 * map_file::WINDOW as usize,
+            "{}",
+            file.len()
+        );
+        assert_eq!(map_file::cache::find(&cache, print), Some(file));
+        run(&mut [&mut server, &mut anna], 30);
+        assert!(car(&mut anna).body.position.xz().length() < 10.0);
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// A player with the server's map cached joins without downloading it.
+    #[test]
+    fn a_cached_map_isnt_downloaded() {
+        let listener = LoopbackListener::default();
+        let file = Terrain::tiny_file(0);
+        let mut server = map_server(&listener, file.clone(), 100);
+        let cache = map_cache("cached");
+        let print = crate::terrain::fingerprint(&file);
+        map_file::cache::keep(&cache, print, &file).unwrap();
+        let mut anna = player_elsewhere(&listener, &cache);
+        run_until(&mut [&mut server, &mut anna], joined);
+        assert_eq!(anna.world().resource::<Terrain>().fingerprint, print);
+        assert_eq!(connection(&anna).map_downloaded(), 0);
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// A map that came damaged (not what the server said it has) ends the join, and
+    /// nothing's cached; nor is half a download given up (Cancel).
+    #[test]
+    fn a_damaged_or_unfinished_map_isnt_taken() {
+        let listener = LoopbackListener::default();
+        let mut server = map_server(&listener, Terrain::tiny_file(0), 100);
+        // The file sent isn't the map the server runs.
+        let with = server.world_mut().remove_resource::<Server>().unwrap();
+        server.insert_resource(with.with_map_file(Terrain::tiny_file(1)));
+        let cache = map_cache("damaged");
+        let mut anna = player_elsewhere(&listener, &cache);
+        run_until(&mut [&mut server, &mut anna], |anna| {
+            connection(anna).status != Status::Joining
+        });
+        assert_eq!(
+            connection(&anna).status,
+            Status::Lost(map_file::DAMAGED.into())
+        );
+        assert_eq!(anna.world().resource::<Terrain>().fingerprint, 0);
+        assert!(std::fs::read_dir(&cache).map_or(true, |mut dir| dir.next().is_none()));
+
+        // Given up after the first pieces.
+        let mut server = map_server(&listener, Terrain::tiny_file(0), 16);
+        let mut ben = player_elsewhere(&listener, &cache);
+        run_until(&mut [&mut server, &mut ben], |ben| {
+            connection(ben).map_downloaded() > 0
+        });
+        ben.world_mut().remove_resource::<Connection>();
+        run(&mut [&mut server, &mut ben], 30);
+        assert_eq!(ben.world().resource::<Terrain>().fingerprint, 0);
+        assert!(std::fs::read_dir(&cache).map_or(true, |mut dir| dir.next().is_none()));
     }
 
     /// A server keeping accounts in a database of its own (a file, so the test can make

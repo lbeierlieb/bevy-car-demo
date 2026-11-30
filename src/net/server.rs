@@ -111,6 +111,7 @@ impl Plugin for ServerPlugin {
                 (
                     accept,
                     receive,
+                    send_map,
                     keep,
                     market,
                     run_shadows,
@@ -185,6 +186,10 @@ pub struct Server {
     pub trust_placements: bool,
     /// The most AI drivers racing at once, in all rounds (0: none).
     ai_cars: usize,
+    /// The map's baked file, sent to a player on another (none: such a player is
+    /// refused), and the pieces it's sent in (bytes).
+    map_file: Option<std::sync::Arc<[u8]>>,
+    map_piece: u32,
 }
 
 impl Server {
@@ -215,6 +220,26 @@ impl Server {
             map_sent: f64::NEG_INFINITY,
             pings_sent: f64::NEG_INFINITY,
             ai_cars: AI_CARS,
+            map_file: None,
+            map_piece: super::map_file::PIECE,
+        }
+    }
+
+    /// Sends `file` (the baked file of the map the server runs, `Terrain`) to players on
+    /// another map.
+    pub fn with_map_file(self, file: Vec<u8>) -> Self {
+        Self {
+            map_file: Some(file.into()),
+            ..self
+        }
+    }
+
+    /// Sends the map in pieces of `piece` bytes (tests: tiny maps in many pieces).
+    #[cfg(test)]
+    pub fn with_map_piece(self, piece: u32) -> Self {
+        Self {
+            map_piece: piece,
+            ..self
         }
     }
 
@@ -406,6 +431,9 @@ pub struct Peer {
     pub(super) offering: VecDeque<super::trading::Pending>,
     /// An AI driver's brain (the player is one): no connection, nothing saved or told.
     pub bot: Option<crate::events::ai::Bot>,
+    /// The pieces of the map they asked for (on another map, before they're let in), to
+    /// be sent as `send_map` gets to them.
+    map_asked: VecDeque<u32>,
 }
 
 /// What a player has been told of a car: its looks' revision and the name it shows, and
@@ -453,6 +481,7 @@ impl Peer {
             tunes: Default::default(),
             market_waiting: 0,
             offering: VecDeque::new(),
+            map_asked: VecDeque::new(),
             bot: Some(bot),
         }
     }
@@ -558,8 +587,48 @@ fn accept(
             tunes: Default::default(),
             market_waiting: 0,
             offering: VecDeque::new(),
+            map_asked: VecDeque::new(),
             bot: None,
         });
+    }
+}
+
+/// Sends the pieces of the map players asked for, at most `map_file::RATE` bytes a second
+/// all together, a piece to each in turn.
+fn send_map(
+    server: Res<Server>,
+    time: Res<Time>,
+    mut peers: Query<&mut Peer>,
+    mut allowance: Local<f64>,
+) {
+    use super::map_file::RATE;
+    let Some(file) = &server.map_file else {
+        return;
+    };
+    // What's not used in a quarter of a second is lost: no bursts after a quiet while.
+    *allowance = (*allowance + RATE * time.delta_secs_f64()).min(RATE / 4.0);
+    let piece = server.map_piece as usize;
+    while *allowance > 0.0 {
+        let mut sent = false;
+        for mut peer in &mut peers {
+            if *allowance <= 0.0 {
+                break;
+            }
+            let Some(index) = peer.map_asked.pop_front() else {
+                continue;
+            };
+            let start = index as usize * piece;
+            let bytes = file[start..(start + piece).min(file.len())].to_vec();
+            *allowance -= bytes.len() as f64;
+            peer.tell(&ToClient::MapPiece {
+                index,
+                bytes: super::wire::Blob(bytes),
+            });
+            sent = true;
+        }
+        if !sent {
+            break;
+        }
     }
 }
 
@@ -659,6 +728,18 @@ fn receive(
                     name,
                     password,
                 } if peer.name.is_none() && !peer.logging_in => {
+                    // On another map: told ours, to get it and say hello again on it.
+                    if protocol == PROTOCOL
+                        && map != terrain.fingerprint
+                        && let Some(file) = &server.map_file
+                    {
+                        peer.tell(&ToClient::MapIs {
+                            fingerprint: terrain.fingerprint,
+                            size: file.len() as u32,
+                            piece: server.map_piece,
+                        });
+                        continue;
+                    }
                     let refusal = if protocol != PROTOCOL {
                         Some(format!(
                             "The server runs version {PROTOCOL} of the game's protocol, \
@@ -674,8 +755,7 @@ fn receive(
                     // A web page behind the server is most likely an old copy from the
                     // browser's cache: say first how to get the new one. An old page
                     // shows whatever it's told, so the hint has to come from here.
-                    let stale =
-                        protocol < PROTOCOL || (protocol == PROTOCOL && map != terrain.fingerprint);
+                    let stale = protocol < PROTOCOL;
                     let refusal = refusal.map(|why| {
                         if stale && peer.link.browser() {
                             format!(
@@ -716,9 +796,19 @@ fn receive(
                         }
                     }
                 }
+                // The map's pieces, on another map before they're let in (a few at a
+                // time: the game waits for them before asking for more).
+                ToServer::MapPiece { index } if peer.name.is_none() => {
+                    let pieces = (server.map_file.as_ref())
+                        .map_or(0, |file| (file.len() as u32).div_ceil(server.map_piece));
+                    if index < pieces && peer.map_asked.len() < 2 * super::map_file::WINDOW as usize
+                    {
+                        peer.map_asked.push_back(index);
+                    }
+                }
                 // Nothing else before they're let in.
                 _ if peer.name.is_none() => {}
-                ToServer::Hello { .. } => {}
+                ToServer::Hello { .. } | ToServer::MapPiece { .. } => {}
                 ToServer::Event(action) => {
                     actions.write(EventAction {
                         player: peer.id,

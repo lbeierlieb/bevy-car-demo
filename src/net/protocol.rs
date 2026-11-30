@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 102;
+pub const PROTOCOL: u32 = 103;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -71,7 +71,10 @@ pub fn clean_chat(text: &str) -> Option<String> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
     /// Joining: the game's protocol and map, and who's joining (an account's name and
-    /// password; a guest's name without one).
+    /// password; a guest's name without one). On a map other than the server's, it's
+    /// answered with `MapIs`; the game then says hello again on the server's map. Its
+    /// layout must stay as it is: an old game's hello must still be read, to be told to
+    /// update.
     Hello {
         protocol: u32,
         map: u64,
@@ -114,6 +117,8 @@ pub enum ToServer {
     Trade(Trade),
     /// Still here: sent every second.
     Here,
+    /// Piece `index` of the server's map file (after `MapIs`, before being let in).
+    MapPiece { index: u32 },
     /// A tune of ours saved or deleted (answered with `Tunes`).
     Tune(crate::tunes::TuneAct),
 }
@@ -132,6 +137,19 @@ pub enum ToClient {
         spawn: Spawn,
     },
     Refused(String),
+    /// The server's map, as the answer to a hello on another: its fingerprint (the baked
+    /// file's hash, `terrain::fingerprint`), its size in bytes, and the size of the pieces
+    /// it's sent in (`ToServer::MapPiece`; the last one shorter).
+    MapIs {
+        fingerprint: u64,
+        size: u32,
+        piece: u32,
+    },
+    /// Piece `index` of the server's map file.
+    MapPiece {
+        index: u32,
+        bytes: Blob,
+    },
     Joined {
         id: PlayerId,
         name: String,
@@ -414,6 +432,10 @@ impl Wire for ToServer {
                 17u8.put(out);
                 fingerprint.put(out);
             }
+            ToServer::MapPiece { index } => {
+                18u8.put(out);
+                index.put(out);
+            }
         }
     }
 
@@ -455,6 +477,7 @@ impl Wire for ToServer {
             17 => ToServer::Model {
                 fingerprint: r.get()?,
             },
+            18 => ToServer::MapPiece { index: r.get()? },
             _ => return None,
         })
     }
@@ -604,6 +627,21 @@ impl Wire for ToClient {
                 28u8.put(out);
                 tunes.put(out);
             }
+            ToClient::MapIs {
+                fingerprint,
+                size,
+                piece,
+            } => {
+                30u8.put(out);
+                fingerprint.put(out);
+                size.put(out);
+                piece.put(out);
+            }
+            ToClient::MapPiece { index, bytes } => {
+                31u8.put(out);
+                index.put(out);
+                bytes.put(out);
+            }
         }
     }
 
@@ -676,6 +714,15 @@ impl Wire for ToClient {
             29 => ToClient::Model {
                 fingerprint: r.get()?,
                 text: r.get()?,
+            },
+            30 => ToClient::MapIs {
+                fingerprint: r.get()?,
+                size: r.get()?,
+                piece: r.get()?,
+            },
+            31 => ToClient::MapPiece {
+                index: r.get()?,
+                bytes: r.get()?,
             },
             _ => return None,
         })
