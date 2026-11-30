@@ -114,7 +114,7 @@ pub enum Kind {
     /// The centre coupling of an all-wheel-drive gearbox, splitting the torque between
     /// the axles.
     Centre,
-    /// A tunnel kit: makes room in the floor for a prop shaft.
+    /// A floor tunnel: welded in, it makes room in the floor for a prop shaft.
     Tunnel,
 }
 
@@ -344,6 +344,12 @@ pub struct SlotDef {
 }
 
 impl SlotDef {
+    /// Whether it's welded: only the chassis shop fits it, and what's fitted stays for
+    /// good (never taken off, swapped, sold or carried again), in the car's paint.
+    pub fn welded(&self) -> bool {
+        self.trades.has(Trades::CHASSIS)
+    }
+
     /// Whether a part of `def` goes into this slot: of its kind, and on its mount (a part
     /// naming no mounts goes on any).
     pub fn takes(&self, def: &PartDef) -> bool {
@@ -360,13 +366,11 @@ pub struct Trades(pub u8);
 impl Trades {
     /// Car workshops and tuning shops.
     pub const WORKSHOP: Trades = Trades(1);
-    /// Car workshops only.
-    pub const CAR: Trades = Trades(2);
     /// Tire shops: wheels, rims and tires.
     pub const TIRE: Trades = Trades(4);
     /// Engine shops: what's inside an engine, and whole engines.
     pub const ENGINE: Trades = Trades(8);
-    /// The chassis shop: what's welded into the shell.
+    /// The chassis shop: what's welded into the shell (`SlotDef::welded`).
     pub const CHASSIS: Trades = Trades(16);
 
     pub fn has(self, other: Trades) -> bool {
@@ -843,7 +847,7 @@ pub fn drivetrain_misfit(catalogue: &Catalogue, car: &Item) -> Option<Misbolt> {
     }
 }
 
-/// What a prop shaft needs (and a chassis whose floor has a tunnel, or a tunnel kit,
+/// What a prop shaft needs (and a chassis whose floor has a tunnel, or a welded floor tunnel,
 /// provides).
 pub const TUNNEL: &str = "tunnel in the floor";
 

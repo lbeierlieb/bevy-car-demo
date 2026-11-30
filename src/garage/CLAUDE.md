@@ -92,8 +92,8 @@ or a wrecked engine (decided with the user).
   brake on (`fit` leaves every car put down afresh so). The camera stays within `REACH`
   (7.4 m) of the turntable. Rows: the car (the arrows pick another), the trim, "Buy it
   and drive it", the trade-in, "Start it".
-- **Car workshops, tuning shops, tire shops** (`garage/bay.rs`; see "Owning cars and
-  parts", the fitting window): the car on a two-post lift (`RAISE` 1.3 m, wheels hanging
+- **Car workshops, tuning shops, tire shops, engine and chassis shops** (`garage/bay.rs`;
+  see "Owning cars and parts", the fitting window): the car on a two-post lift (`RAISE` 1.3 m, wheels hanging
   at `DROOP`) 260 m under the marker; the arms' pads go under the sills, made afresh for
   another chassis; an engine like the car's on a stand, tires like its in a rack. The
   fitting window (`garage::fit`) on the right; rows are the car's slots by group (Engine

@@ -521,10 +521,15 @@ fn car_screen(ui: &mut egui::Ui, bench: &Bench, ask: &mut Option<Work>, go: &mut
                 "Tires go onto rims and off them only here. What comes off goes into the \
                  trunk while there's room, else the shop holds it."
             }
+            ShopKind::Chassis => {
+                "Welding is for good: a part welded into the shell never comes out again, and \
+                 takes the car's paint."
+            }
             ShopKind::Engine => {
                 "Only long blocks: what's inside them, rebores, and engines swapped (with an \
-                 adapter plate on the gearbox where it needs one). What comes off goes into the trunk while there's room, else the shop keeps it \
-                 (one engine and one long block for you at most). A changed engine runs as \
+                 adapter plate on the gearbox where it needs one). What comes off goes into \
+                 the trunk while there's room, else the shop keeps it \
+                 (two engines for you at most). A changed engine runs as \
                  it was until its maps are worked out."
             }
             _ => {
@@ -624,7 +629,8 @@ fn slot_screen(
             if kit::button(ui, "Take it off every mount").clicked() {
                 *asks = Some(removes(&mounts));
             }
-        } else if (!slot.required || nothing || loose(path))
+        } else if !slot.welded()
+            && (!slot.required || nothing || loose(path))
             && kit::button(ui, "Take it off").clicked()
         {
             *ask = Some(Work::Remove { slot: path.clone() });
@@ -638,6 +644,10 @@ fn slot_screen(
                 mounts.len()
             ),
         );
+    }
+    if slot.welded() && fitted.is_some() {
+        kit::note(ui, "Welded in for good.");
+        return;
     }
     kit::section(ui, &format!("New from {}", bench.shop.name));
     let made = bench.wares_for(path);

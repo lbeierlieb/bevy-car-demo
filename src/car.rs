@@ -103,7 +103,7 @@ pub struct CarSetup {
 /// more than the chassis' factory ones (which its mass includes), and where: the rear
 /// subframe with what's in it at the rear axle (an engine subframe's engine and gearbox
 /// apart: they count where its bay has them), front drive shafts at the front axle, the
-/// prop shaft and a tunnel kit halfway along, a centre coupling at the gearbox. Nothing
+/// prop shaft and a welded floor tunnel halfway along, a centre coupling at the gearbox. Nothing
 /// where they weigh the same (so a stock car's masses are exactly the chassis').
 fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<(f32, f32)> {
     let chassis = build.chassis;

@@ -329,12 +329,12 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
         true,
         "rear-subframe",
     ));
-    // A prop shaft along the floor's tunnel (a kit's, where the floor has none: welded in
-    // at car workshops).
+    // A prop shaft along the floor's tunnel (one welded in where the floor has none, at
+    // a chassis shop).
     if made.tunnel == Tunnel::Kit {
         slots.push(by(
-            own("Tunnel", Kind::Tunnel, false, "tunnel"),
-            Trades::CAR,
+            own("Floor tunnel", Kind::Tunnel, false, "tunnel"),
+            Trades::CHASSIS,
         ));
     }
     if made.tunnel != Tunnel::Never {
@@ -446,7 +446,7 @@ fn rear_bay(chassis: &Chassis) -> EngineBay {
 }
 
 /// Masses of the rear driveline's parts (kg): a plain rear subframe, one with a mount for a
-/// differential (its housing), a prop shaft, a pair of rear drive shafts, a tunnel kit.
+/// differential (its housing), a prop shaft, a pair of rear drive shafts, a floor tunnel.
 const SUBFRAME_MASS: f32 = 18.0;
 const MOUNTED_SUBFRAME_MASS: f32 = 34.0;
 const PROP_SHAFT_MASS: f32 = 14.0;
@@ -545,7 +545,7 @@ fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def
 /// mount for a differential if its factory gearbox (in `gearboxes`) is inline, else plain),
 /// and where its floor has or can take a tunnel a prop shaft, rear drive shafts, a rear
 /// subframe with a mount (`<id>.rear-subframe.awd`, made for its pickup points, unless the
-/// factory one has a mount), and a tunnel kit where it takes one.
+/// factory one has a mount), and a floor tunnel to weld in where it takes one.
 fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     let name = &chassis.name;
     let id = name.to_lowercase();
@@ -615,8 +615,8 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
     }
     if chassis.tunnel == Tunnel::Kit {
         add(Def::new(
-            &format!("{id}.tunnel-kit"),
-            "Tunnel kit",
+            &format!("{id}.tunnel"),
+            "Floor tunnel",
             Kind::Tunnel,
             Does::Tunnel,
             [1.6, 0.4, 0.25],

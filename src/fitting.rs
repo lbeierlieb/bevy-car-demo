@@ -235,10 +235,10 @@ pub fn item_mut<'a>(car: &'a mut Item, path: &[u8]) -> Option<&'a mut Item> {
 pub fn fits_into(kind: ShopKind, slot: &SlotDef) -> bool {
     let trades = slot.trades;
     match kind {
-        ShopKind::Car => trades.has(Trades::WORKSHOP | Trades::CAR),
-        ShopKind::Tuning => trades.has(Trades::WORKSHOP),
+        ShopKind::Car | ShopKind::Tuning => trades.has(Trades::WORKSHOP),
         ShopKind::Tire => trades.has(Trades::TIRE),
         ShopKind::Engine => trades.has(Trades::ENGINE),
+        ShopKind::Chassis => trades.has(Trades::CHASSIS),
         _ => false,
     }
 }
@@ -586,6 +586,9 @@ impl<'a> Bench<'a> {
                     return Err(format!("A {} doesn't do that", kind.title().to_lowercase()));
                 }
                 // A loose part may lack what it needs to run.
+                if slot_def.welded() {
+                    return Err("It's welded in for good".into());
+                }
                 let required = !loose(slot) && slot_def.required;
                 let nothing =
                     (catalogue.defs.iter()).position(|def| def.absent && slot_def.takes(def));
@@ -701,6 +704,11 @@ impl<'a> Bench<'a> {
         }
     }
 
+    /// The part at `path` (in the car or a loose part).
+    fn at(&self, path: &[u8]) -> Option<&Item> {
+        item_in((&self.car, &self.cargo, &self.held), path)
+    }
+
     fn slot_def(&self, path: &[u8]) -> Option<&crate::items::SlotDef> {
         let (root, path) = root_of(&self.car, &self.cargo, &self.held, path)?;
         let (&last, rest) = path.split_last()?;
@@ -808,14 +816,23 @@ impl<'a> Bench<'a> {
                 "Wheels, rims and tires are fitted at tire shops".into()
             } else if slot.trades == Trades::ENGINE {
                 "What's inside an engine is the engine shop's work".into()
-            } else if slot.trades.has(Trades::CAR) {
-                "That's welded in at car workshops".into()
+            } else if slot.welded() {
+                "That's welded in at a chassis shop".into()
             } else {
                 format!(
                     "A {} doesn't fit that",
                     self.shop.kind.title().to_lowercase()
                 )
             });
+        }
+        // Welded in for good: once, in the car's paint.
+        if slot.welded() {
+            if self.at(path).is_some() {
+                return Err("Something's welded in there for good".into());
+            }
+            if part.paint.is_some() {
+                part.paint = self.car.paint;
+            }
         }
         let def = part.def(catalogue);
         if def.kind != slot.kind {
@@ -1418,25 +1435,41 @@ mod tests {
         };
         let drive = |spec: &CarSpec| crate::items::driveline(&catalogue, &spec.car).drive;
         assert_eq!(drive(&before), Drive::Front);
-        // The prop shaft wants the tunnel; the tunnel kit is a car workshop's work.
+        // The prop shaft wants the tunnel; the floor tunnel is welded in at a chassis shop
+        // (in the car's paint, for good).
         let prop = fit(at(Kind::PropShaft), "tessel.prop-shaft");
         let why = run(&catalogue, &workshop, &before, std::slice::from_ref(&prop)).unwrap_err();
         assert!(why.contains("tunnel"), "{why}");
-        let tunnel = fit(at(Kind::Tunnel), "tessel.tunnel-kit");
+        let tunnel = fit(at(Kind::Tunnel), "tessel.tunnel");
         assert!(run(&catalogue, &tuning, &before, std::slice::from_ref(&tunnel)).is_err());
-        // With the tunnel but the front-drive gearbox, nothing turns the prop shaft.
-        let why = run(
+        let chassis_shop = shop(ShopKind::Chassis, &["tessel.tunnel"]);
+        let mut spec = run(
             &catalogue,
-            &workshop,
+            &chassis_shop,
             &before,
-            &[tunnel.clone(), prop.clone()],
+            std::slice::from_ref(&tunnel),
+        )
+        .unwrap()
+        .spec;
+        let off = Work::Remove {
+            slot: at(Kind::Tunnel),
+        };
+        assert!(run(&catalogue, &chassis_shop, &spec, std::slice::from_ref(&off)).is_err());
+        assert!(
+            run(
+                &catalogue,
+                &chassis_shop,
+                &spec,
+                std::slice::from_ref(&tunnel)
+            )
+            .is_err()
         );
+        // With the tunnel but the front-drive gearbox, nothing turns the prop shaft.
+        let why = run(&catalogue, &workshop, &spec, std::slice::from_ref(&prop));
         assert!(why.unwrap_err().contains("nothing to turn it"));
         // A piece at a time, each a car that drives its front wheels.
-        let mut spec = before.clone();
         let subframe = at(Kind::RearSubframe)[0];
         for work in [
-            tunnel,
             fit(at(Kind::Gearbox), "gearbox.k-5-speed-awd-transverse"),
             fit(vec![at(Kind::Gearbox)[0], 2], "centre.reactive"),
             fit(vec![subframe], "tessel.rear-subframe.awd"),
@@ -1469,7 +1502,7 @@ mod tests {
         assert!((55.0..80.0).contains(&gained), "{gained} kg");
     }
 
-    /// The saloon made all-wheel drive at the repo's car workshop in one go, then given
+    /// The saloon made all-wheel drive at the repo's chassis shop and car workshop, then given
     /// limited slips front and rear at its tuning shop: it drives all four wheels and pulls
     /// away on a meadow better than it did.
     #[test]
@@ -1479,6 +1512,7 @@ mod tests {
         let shops = crate::shops::parse(crate::shops::LIST).unwrap();
         let named = |name: &str| shops.iter().find(|shop| shop.name == name).unwrap();
         let (workshop, tuning) = (named("Werkstatt Knockäcker"), named("Tuning Bastei"));
+        let welder = named("Karosseriebau Knockäcker");
         let aldine = catalogue.find_chassis("Aldine").unwrap();
         let before = CarSpec::of(&CarSetup::factory(aldine, 1));
         let at = |kind| slots_of(&catalogue, &before.car, kind);
@@ -1488,7 +1522,6 @@ mod tests {
         };
         let (gearbox, subframe) = (at(Kind::Gearbox)[0], at(Kind::RearSubframe)[0]);
         let works = [
-            fit(at(Kind::Tunnel), "aldine.tunnel-kit"),
             fit(vec![gearbox], "gearbox.k-5-speed-awd-transverse"),
             fit(vec![gearbox, 2], "centre.reactive"),
             fit(vec![subframe], "aldine.rear-subframe.awd"),
@@ -1496,7 +1529,9 @@ mod tests {
             fit(vec![subframe, 1], "aldine.rear-drive-shafts"),
             fit(at(Kind::PropShaft), "aldine.prop-shaft"),
         ];
-        let awd = run(&catalogue, workshop, &before, &works).unwrap().spec;
+        let tunnel = [fit(at(Kind::Tunnel), "aldine.tunnel")];
+        let welded = run(&catalogue, welder, &before, &tunnel).unwrap().spec;
+        let awd = run(&catalogue, workshop, &welded, &works).unwrap().spec;
         let lsd = [vec![gearbox, 1], vec![subframe, 0]]
             .map(|slot| fit(slot, "differential.limited-slip"));
         let awd = run(&catalogue, tuning, &awd, &lsd).unwrap().spec;

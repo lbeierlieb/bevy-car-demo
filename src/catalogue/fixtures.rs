@@ -226,7 +226,7 @@ fn write_saved_cars() {
 }
 
 /// The trims, and the changed cars: the Vireo with its engine at the rear, the Tessel made
-/// all-wheel drive with the tunnel kit, the Merrow with a K20 on its adapter plate, the
+/// all-wheel drive with a floor tunnel, the Merrow with a K20 on its adapter plate, the
 /// Vireo 1.6R with a turbo and intercooler and things in its trunk.
 fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     use crate::fitting::{Bench, Supply, Work, mid_engined};
@@ -275,7 +275,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
         ShopKind::Car,
         &tessel,
         vec![
-            fit(at(&tessel, Kind::Tunnel), "tessel.tunnel-kit"),
+            fit(at(&tessel, Kind::Tunnel), "tessel.tunnel"),
             fit(vec![gearbox], "gearbox.k-5-speed-awd-transverse"),
             fit(vec![gearbox, 2], "centre.viscous"),
             fit(vec![subframe], "tessel.rear-subframe.awd"),

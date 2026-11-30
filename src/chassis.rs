@@ -93,7 +93,7 @@ pub struct Gearbox {
 }
 
 /// Whether a chassis' floor has a tunnel for a prop shaft to the rear axle: from the
-/// factory, once a tunnel kit is fitted (an aftermarket part, at car workshops), or never.
+/// factory, once a floor tunnel is welded in (a part, at a chassis shop), or never.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tunnel {
     Never,

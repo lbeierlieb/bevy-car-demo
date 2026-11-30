@@ -255,8 +255,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   the trunk, else held at the shop, else thrown away (said).
 - **Who does what is the slot's** (`SlotDef::trades`, `items::Trades`; `fits_into`):
   car workshops and tuning shops (`WORKSHOP`) the body, seats, brakes, suspension,
-  drivetrain, ECU, the bolt-ons and whole engines; car workshops only (`CAR`) the tunnel
-  kit; tire shops (`TIRE`) wheels and their rims and tires; engine shops (`ENGINE`) what's
+  drivetrain, ECU, the bolt-ons and whole engines; the chassis shop (`CHASSIS`)
+  welded slots (`SlotDef::welded`, see "The chassis shop"); tire shops (`TIRE`) wheels and their rims and tires; engine shops (`ENGINE`) what's
   inside the block and head, whole engines and adapter plates. A shop's window lists
   the slots it works on below a part, looking through parts it doesn't
   (`fitting::worked_on`: a workshop sees the manifolds through the head). `knobs_at`
@@ -429,18 +429,29 @@ capped):
 - Traffic weights (`Chassis::traffic`): Vireo 3.0, Aldine 2.0, Tessel 1.6, Bothy 0.8,
   Merrow 0.15 (~1 in 50).
 
+## The chassis shop
+
+Shop kind `chassis` (`ShopKind::Chassis`; the repo's "Karosseriebau Knockäcker",
+Reckendorf, beside the car workshop there): welds parts into the shell for good, bought
+like any part and fitted only there. Welded slots (`SlotDef::welded`: trades
+`CHASSIS`) take a part once: it's never taken off, swapped, sold or carried again, and
+takes the car's paint (user's decision: no shell variants, so welded parts combine).
+The window says so ("Welded in for good"). Now: the floor tunnel (`<id>.tunnel`,
+provides `TUNNEL`) on the Tessel and Aldine; the Vireo takes no AWD parts (user's
+decision). Rear flares come with the arches (`docs/car-tree.md`, phase 7).
+
 ## Drivetrains made of parts
 
 The drive is worked out from the tree (`items::driveline`; see "Cars"). Kinds
 `RearSubframe` (chassis slot "Rear subframe", required; `Does::RearSubframe { mount }`:
 with a mount it has "Rear differential" and "Rear drive shafts", both optional),
 `PropShaft` (chassis slot "Prop shaft" where `Chassis::tunnel` isn't `Never`; needs
-`items::TUNNEL`, provided by a `Tunnel::Factory` chassis or the tunnel kit), `Tunnel`
-(slot on `Tunnel::Kit` chassis, fitted only at car workshops), `DriveShafts`, `Centre`
+`items::TUNNEL`, provided by a `Tunnel::Factory` chassis or a welded floor tunnel), `Tunnel`
+(welded slot "Floor tunnel" on `Tunnel::Kit` chassis), `DriveShafts`, `Centre`
 (an AWD gearbox's optional "Centre coupling" slot; `centre.reactive`, `centre.open`,
 `centre.viscous`). Per chassis (`rear_defs`): `<id>.rear-subframe` (with a mount if the
 factory gearbox is inline), and with a tunnel or kit `<id>.rear-subframe.awd`,
-`<id>.prop-shaft`, `<id>.rear-drive-shafts`, `<id>.tunnel-kit` (Tessel, Aldine). The
+`<id>.prop-shaft`, `<id>.rear-drive-shafts`, `<id>.tunnel` (Tessel, Aldine; was `<id>.tunnel-kit`, in `RENAMED`). The
 inline gearbox has no differential slot: the Merrow's limited slip is in its factory rear
 subframe.
 - Rules: a piece missing on the way to the rear leaves the rear undriven; a prop shaft
@@ -450,7 +461,7 @@ subframe.
   coupling.
 - Masses: the factory rear parts' are in the chassis' mass; fitted ones count their
   difference (`car::driveline_masses`), so stock cars drive to the bit the same.
-- Shops: car workshops sell every chassis' rear parts, tunnel kits, `centre.reactive`;
+- Shops: car workshops sell every chassis' rear parts, `centre.reactive`;
   tuning shops `centre.open`, `centre.viscous`, `differential.limited-slip`. Showrooms
   list a chassis' trims (`items::trims_of`).
 

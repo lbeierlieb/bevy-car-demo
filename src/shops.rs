@@ -72,6 +72,8 @@ pub enum ShopKind {
     Garage,
     /// Long blocks: what's inside them, rebores, engines swapped (one kept for you).
     Engine,
+    /// Welds parts into the shell for good (a floor tunnel, flares): see `fitting`.
+    Chassis,
     /// Buys anything brought, sells worn parts (see `trade`).
     Used,
     /// Sells worn stock cars (see `trade`).
@@ -83,7 +85,7 @@ pub enum ShopKind {
 }
 
 impl ShopKind {
-    pub const ALL: [ShopKind; 14] = [
+    pub const ALL: [ShopKind; 15] = [
         Self::Showroom,
         Self::Car,
         Self::Tuning,
@@ -94,6 +96,7 @@ impl ShopKind {
         Self::Dyno,
         Self::Garage,
         Self::Engine,
+        Self::Chassis,
         Self::Used,
         Self::UsedCars,
         Self::Market,
@@ -113,6 +116,7 @@ impl ShopKind {
             Self::Dyno => "dyno",
             Self::Garage => "garage",
             Self::Engine => "engine",
+            Self::Chassis => "chassis",
             Self::Used => "used",
             Self::UsedCars => "usedcars",
             Self::Market => "market",
@@ -133,6 +137,7 @@ impl ShopKind {
             Self::Dyno => "Dyno",
             Self::Garage => "Garage park",
             Self::Engine => "Engine shop",
+            Self::Chassis => "Chassis shop",
             Self::Used => "Used parts shop",
             Self::UsedCars => "Used car dealer",
             Self::Market => "Marketplace",
@@ -143,7 +148,10 @@ impl ShopKind {
     /// Whether it fits parts to cars (with its own window of the car's slots, see
     /// `fitting`).
     pub fn fits_parts(self) -> bool {
-        matches!(self, Self::Car | Self::Tuning | Self::Tire | Self::Engine)
+        matches!(
+            self,
+            Self::Car | Self::Tuning | Self::Tire | Self::Engine | Self::Chassis
+        )
     }
 
     /// Whether it keeps loose parts for players (and has "Trunk and parts"): the garage
@@ -166,6 +174,7 @@ impl ShopKind {
             Self::Dyno => [255, 120, 30],
             Self::Garage => [230, 230, 230],
             Self::Engine => [190, 160, 90],
+            Self::Chassis => [120, 140, 160],
             Self::Used => [140, 200, 90],
             Self::UsedCars => [40, 160, 100],
             Self::Market => [255, 225, 140],
@@ -823,7 +832,7 @@ mod tests {
         assert_eq!(
             parse("gas 1 2 Pumps\n# a comment\n\nbakery 3 4 Bread").unwrap_err(),
             "line 4: not a kind of shop (showroom, car, tuning, tire, alignment, paint, gas, \
-             dyno, garage, engine, used, usedcars, market, impound): bakery 3 4 Bread"
+             dyno, garage, engine, chassis, used, usedcars, market, impound): bakery 3 4 Bread"
         );
         assert!(parse("gas 1 Pumps").is_err());
         assert!(parse("gas 1 2").is_err());
@@ -862,6 +871,7 @@ mod tests {
                         | ShopKind::Tuning
                         | ShopKind::Tire
                         | ShopKind::Engine
+                        | ShopKind::Chassis
                         | ShopKind::Used
                         | ShopKind::UsedCars
                 ),

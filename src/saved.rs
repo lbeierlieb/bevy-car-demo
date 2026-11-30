@@ -40,7 +40,10 @@ use crate::wheels::{Rim, TireSize};
 const VERSION: u32 = 2;
 
 /// Definitions renamed since cars were saved: (old id, new id).
-const RENAMED: [(&str, &str); 0] = [];
+const RENAMED: [(&str, &str); 2] = [
+    ("tessel.tunnel-kit", "tessel.tunnel"),
+    ("aldine.tunnel-kit", "aldine.tunnel"),
+];
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";

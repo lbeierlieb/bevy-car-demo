@@ -291,6 +291,7 @@ fn shop(
         ShopKind::Tuning,
         ShopKind::Tire,
         ShopKind::Engine,
+        ShopKind::Chassis,
     ]
     .into_iter()
     .any(|kind| at.door(&shops, kind));

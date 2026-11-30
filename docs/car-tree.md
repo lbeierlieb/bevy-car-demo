@@ -209,3 +209,6 @@ Phases 1–5 are the representation; 6–7 are what it is for. 1 and 4 are the b
   under their parents; `fits`, `engines`, `SlotDef::needs` gone; saved `version 2`
   (older trees load by adopting orphans). `Catalogue::bolting` stays until phase 4
   (the bellhousing port replaces it there).
+- Phase 3 done: shop kind `chassis` ("Karosseriebau Knockäcker", beside the Reckendorf
+  car workshop), welded slots (`SlotDef::welded` = trades `CHASSIS`), the tunnel kit is
+  the welded floor tunnel `<id>.tunnel` (`RENAMED` from `<id>.tunnel-kit`).
