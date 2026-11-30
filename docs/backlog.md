@@ -23,6 +23,14 @@ for later or a known limitation is left in; delete it when it's done.
   not following geometry; not investigated ("Menus", flicker).
 - Cars: traffic wrecks blocking a lane hold the queue behind them until they despawn
   ("Traffic").
+- Bake: the road profile solve doesn't settle on Dresden (all four rounds stop at their
+  400 sweeps, Gerach settles in 30–43): networks of bridge ways (the Marienbrücke's
+  approaches tied to a parallel road, the interchanges by the Hauptbahnhof) hang almost
+  free of the lidar and are coupled from road to road only at shared nodes; still moving
+  ~1 mm per sweep at the end (a few cm left, on decks). Preconditioned conjugate
+  gradients with the sweeps as preconditioner didn't settle either; it would want a
+  coarse correction per bridge network, or a direct solve of the bridges
+  (`tools/bake/src/profile.rs`). The bake takes ~2.5 min for it.
 - Map editing: faint shading seams between overlapping road ribbons' facets at junction
   middles ("Roads").
 - Car models: the Bothy's cladding is `Trim` (near-black); a lighter grey tone would

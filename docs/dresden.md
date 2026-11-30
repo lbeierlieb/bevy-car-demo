@@ -116,6 +116,22 @@ don't have it.
      lidar, max 5.5 m), but check before the real bake.
    - `barrier=retaining_wall` (136 ways) isn't built; `city_wall` and `wall` are, as
      1.5 m walls along the Terrassenufer.
+   Full map (step 3b). Done: `bake import 51.0493 13.742 5760x4512 ../../map/dresden.osm`
+   in one Overpass query, 41 s: `map/dresden.osm` 36 MB (247 460 nodes, 52 262 ways, 380
+   relations). Bake to `assets/dresden.terrain`: 143 s with the six new GeoSN tiles
+   downloaded (about 1 GB of memory at its peak; most of the time in the profile solve,
+   ~50 s, which never settles: see below), the same bytes again from the cache; 9 713 KiB
+   (9.9 MB, 0.37 MB/km²), 60 × 47 chunks (2 615 at 2 m, 205 at 8 m), relief 90 m. 8 733
+   roads (with waterways), 10 168 building outlines of which 2 142 split, 14 636 houses,
+   2 967 barriers, 5 768 areas, 10 795 curbed corners, 178 708 tie places. 1 049 roads
+   moved off buildings, 813 still in one and 262 barriers on roads (1 075 conflict
+   markers in `map/dresden.conflicts.gpx`). Profiles: median 0.01 m off the lidar, 95 %
+   0.09 m, 99 % 0.19 m, max 6.3 m; all four rounds at 400 sweeps. Why: networks of bridge
+   ways (the Marienbrücke, whose northern approach is tied to a parallel road, and the
+   bridges and ramps around the Hauptbahnhof's west side) hang almost free of the lidar
+   and couple from road to road only at shared nodes, so the block sweeps crawl (~1 mm a
+   sweep at the end). Over-relaxation 1.5–1.93 and conjugate gradients with the sweeps as
+   preconditioner didn't settle either; left as it is, in the backlog.
 4. **Maps as files.** The editor and race editor take an OSM file (Gerach by default),
    and read centre, size and zone from it or from the baked file. This replaces
    `CENTER`/`SIZE`/`MAP_FILE` in `src/editor/mod.rs`. F5 bakes the open map.

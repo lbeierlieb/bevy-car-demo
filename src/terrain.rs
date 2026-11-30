@@ -19,6 +19,14 @@ mod cut;
 const BAKED: &[u8] = include_bytes!("../assets/gerach.terrain");
 /// The same, as a path from the repo's root (the native apps read it at startup).
 pub const TERRAIN_FILE: &str = "assets/gerach.terrain";
+/// Where the built-in map is and where its data comes from (the central menu says it).
+pub const ABOUT_GERACH: &str = "Map: Gerach to Rattelsdorf and Baunach, Bavaria. Map data © \
+     OpenStreetMap contributors (ODbL). Elevation: DGM1 © Bayerische Vermessungsverwaltung \
+     (CC BY 4.0).";
+/// The same for a map in Saxony (Dresden): GeoSN's licence asks to say the heights were
+/// changed.
+pub const ABOUT_DRESDEN: &str = "Map: Dresden, Saxony. Map data © OpenStreetMap contributors \
+     (ODbL). Elevation: DGM1, Quelle: GeoSN, dl-de/by-2-0 (heights changed).";
 /// Width of the raised rim at the map edge (baked into the heights; roads stop before it).
 const RIM: f32 = 30.0;
 /// How far waterway ribbons float above the terrain, to avoid z-fighting.
@@ -701,6 +709,15 @@ impl Terrain {
     }
 
     /// Half the map's extent along x and z; the map is centred on the origin.
+    /// Where the map is and where its data comes from, by the region its frame is in: the
+    /// bake takes Saxony's lidar (UTM zone 33) or Bavaria's (zone 32).
+    pub fn about(&self) -> &'static str {
+        match self.frame {
+            Some(frame) if frame.zone == 33 => ABOUT_DRESDEN,
+            _ => ABOUT_GERACH,
+        }
+    }
+
     pub fn half_size(&self) -> Vec2 {
         Vec2::new(self.cells_x as f32, self.cells_z as f32) * self.cell / 2.0
     }

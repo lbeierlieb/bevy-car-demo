@@ -622,3 +622,7 @@ cell (2–8 m), so area edges are stepped, most visibly in coarse chunks.
 - Elevation: Digitales Geländemodell 1 m (DGM1) © Bayerische
   Vermessungsverwaltung, [geodaten.bayern.de](https://geodaten.bayern.de/opengeodata/),
   licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Elevation of the Dresden map (`assets/dresden.terrain`): Digitales Geländemodell 1 m
+  (DGM1), Quelle: GeoSN, [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)
+  ([geodaten.sachsen.de](https://www.geodaten.sachsen.de/)); the heights were changed
+  (filtered, and cut and filled to the roads) by the bake.

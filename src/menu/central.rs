@@ -232,6 +232,7 @@ struct Online<'w> {
     start: Option<ResMut<'w, crate::online::Menu>>,
     intro: Option<ResMut<'w, crate::help::Intro>>,
     event: Option<ResMut<'w, crate::events::lobby::EventState>>,
+    terrain: Option<Res<'w, crate::terrain::Terrain>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -398,11 +399,11 @@ fn main(
         intro.open = true;
         menu.close();
     }
-    kit::note(
-        ui,
-        "Map: Gerach to Rattelsdorf and Baunach, Bavaria. Map data © OpenStreetMap \
-         contributors (ODbL). Elevation: DGM1 © Bayerische Vermessungsverwaltung (CC BY 4.0).",
-    );
+    let about = online
+        .terrain
+        .as_deref()
+        .map(crate::terrain::Terrain::about);
+    kit::note(ui, about.unwrap_or(crate::terrain::ABOUT_GERACH));
     ui.add_space(8.0);
     if !cfg!(target_arch = "wasm32") && kit::button(ui, "Quit").clicked() {
         exit.write(AppExit::Success);
