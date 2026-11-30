@@ -11,7 +11,9 @@ FILE`, `services.car-sim.shops = FILE`; no shops without one, user's decision). 
 repo's list is `assets/shops.cfg` (tests read it; alone the game's own server uses it);
 Dresden's is `assets/dresden/shops.cfg` (a shop's category isn't a catalogue flag:
 `dresden_shops_sell_their_whole_category` says how stock, tuning and factory options are
-told apart):
+told apart). Gerach's shops each sell a pick, but whatever a Dresden shop sells new, a
+Gerach shop of the same kind sells too (`gerach_shops_sell_what_dresdens_do`: a part
+added to Dresden's lists goes into Gerach's). The format:
 lines `kind x z name` (the building's map point) plus `sells` lines; its header
 documents every kind. Names made up, never a real business or brand. Sent as
 `ToClient::Shops` after the welcome. The client puts each marker (glowing disc, 3.5 m,

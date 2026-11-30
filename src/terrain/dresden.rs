@@ -254,6 +254,39 @@ fn dresden_shops_sell_their_whole_category() {
     assert_eq!(nowhere, ["wheel"]);
 }
 
+/// Gerach's shops (`assets/shops.cfg`) aren't each a whole category, but what Dresden's sell
+/// new is sold somewhere in Gerach too, at a shop of the same kind: every part, engine and
+/// trim of the catalogue can be had on either map.
+#[test]
+fn gerach_shops_sell_what_dresdens_do() {
+    use crate::shops::{self, ShopKind};
+    let catalogue = crate::catalogue::builtin();
+    let parts: Vec<&str> = (catalogue.defs.iter())
+        .filter(|def| !def.absent)
+        .map(|def| def.id.as_str())
+        .chain(catalogue.assemblies.iter().map(|a| a.id.as_str()))
+        .collect();
+    let trims: Vec<&str> = catalogue.trims.iter().map(|t| t.id.as_str()).collect();
+    let (dresden, gerach) = (
+        shops::parse(SHOPS).unwrap(),
+        shops::parse(shops::LIST).unwrap(),
+    );
+    let mut missing = Vec::new();
+    for kind in ShopKind::ALL.into_iter().filter(|&k| k != ShopKind::Used) {
+        // The car dealers' lines name trims (their `vireo.*` matches parts too, unread).
+        let dealer = matches!(kind, ShopKind::Showroom | ShopKind::UsedCars);
+        for &id in if dealer { &trims } else { &parts } {
+            let sells = |list: &[shops::Shop]| {
+                (list.iter()).any(|shop| shop.kind == kind && shop.sells(id))
+            };
+            if sells(&dresden) && !sells(&gerach) {
+                missing.push(format!("{kind:?} {id}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "no Gerach shop sells {missing:#?}");
+}
+
 /// The car hunt and the heist: the server takes the bank's escape points (`resolve`), and
 /// they're each farther from the bank.
 #[test]

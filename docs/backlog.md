@@ -64,8 +64,6 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
-- Shops: no shop in Gerach's list sells `harlow.front-subframe.wishbone` (Dresden's tuning
-  shop does) (`assets/shops.cfg`).
 - Engines: the D23T makes ~375 N·m (real one 475) with its boost in by 3000 rpm (2500):
   knock-limited on 95 RON at 9.5:1, accepted as it is (user's decision; no direct
   injection, ever). A twin-scroll turbo that spools early without hunting is still open
