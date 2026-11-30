@@ -1152,7 +1152,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
     // (`items::HUB_KNUCKLE`).
     add(Def::new(
         "knuckle.standard",
-        "Standard steering knuckle",
+        "Standard knuckle",
         Kind::Knuckle,
         Does::Knuckle { lock: 1.0 },
         [0.35, 0.25, 0.2],
@@ -1160,7 +1160,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
     ));
     add(Def::new(
         "knuckle.modified",
-        "Modified steering knuckle",
+        "Modified knuckle",
         Kind::Knuckle,
         Does::Knuckle { lock: 1.5 },
         [0.35, 0.25, 0.2],

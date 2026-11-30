@@ -463,11 +463,13 @@ fn dress_up(setup: &mut crate::car::CarSetup) {
     // of its kind in the tree (a rear subframe as a shop fits it: "tessel.rear-subframe.engine"
     // moves the engine behind the seats) (WING="angle" sets a wing's); a turbo onto every mount of the
     // first manifold with mounts (so the manifold goes first: FITIDS="r.manifolds.turbo,
-    // turbocharger.medium").
+    // turbocharger.medium"); "knuckle.modified" into both front corners.
     fn put(catalogue: &crate::catalogue::Catalogue, item: &mut Item, part: &Item) -> bool {
         let kind = part.def(catalogue).kind;
         let slots = item.def(catalogue).slots.clone();
-        if kind == Kind::Turbo && slots.iter().any(|slot| slot.kind == kind) {
+        // Turbos on every mount, knuckles at both front corners.
+        if matches!(kind, Kind::Turbo | Kind::Knuckle) && slots.iter().any(|slot| slot.kind == kind)
+        {
             for (slot, place) in slots.iter().zip(&mut item.slots) {
                 if slot.kind == kind {
                     *place = Some(part.clone());
