@@ -79,6 +79,10 @@ for later or a known limitation is left in; delete it when it's done.
   is about the test bot's launch.
 - Tests: the ignored `write_saved_cars` printer panics in `changed_cars` against today's
   tree (the Harlow's saved cars were written another way) (`catalogue/fixtures.rs`).
+- Steering: full angle kits as new arms on the front subframe (a "Front arms" slot per
+  linkage, more caster: `MECHANICAL_TRAIL` per car), and a steering rack slot (lock
+  spacers, the steering ratio); Ackermann (both front wheels turn alike now); modified
+  knuckles drawn (nothing is) ("Parts with physics", "Handling").
 - Harlow: performance-pack variants (3.73 final drive, six-piston brakes) not made
   ("The Harlow").
 - Harlow: left out of its model: the real car's active exhaust valve and line lock; its
@@ -147,6 +151,10 @@ for later or a known limitation is left in; delete it when it's done.
   per-step smoothing in `force_feedback` eats some of it.
 - Wheel: that the game can set the rotation range (last seen failing), and the soft lock
   where it can't (strength and feel on a direct drive base; may need damping).
+- Wheel: modified steering knuckles on the wheel: whether the force feedback should
+  weigh 1.5× with them (a shorter steering arm; try Strength × 1.5, e.g. 50 → 75 %, and
+  if it's better scale `wheel_base.rs`'s share by `items::knuckle_lock`); the pull into
+  the lock at walking pace (0.28 of full scale) ("Handling").
 - Input: gamepad rumble strengths (`rumble.rs`, `WEAK`, `LENGTH`) are a first guess,
   never felt.
 - Web: the browser's WebTransport path (`net/web.rs`) in a real browser; Safari.

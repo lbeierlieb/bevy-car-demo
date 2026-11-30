@@ -215,6 +215,25 @@ reference).
   wheels). No slip floor (only the steady `force` for tests). Lengths and constants: the
   reference's "Relaxation: details".
 
+- **Steering lock** is the chassis' `max_steer` times the front knuckles' factor (see
+  "Parts with physics": standard 1, modified 1.5; the Harlow 30° → 45°). The steering
+  wheel's range stays the full lock, so more lock is a quicker ratio (user's decision;
+  nothing on the input side changes). Parallel steer (no Ackermann): at walking pace
+  the Harlow circles 10 % wider than rolling would at the standard lock (5.5 m), 21 % at
+  the modified (3.8 m), the fronts scrubbing; there the steering pulls slightly further
+  into the lock (0.14 of full scale standard, 0.28 modified: the tires' aligning moments
+  outweigh the lift's centring), centring again from ~6 m/s
+  (`modified_knuckles_turn_tighter`). Lift and roll at 45° are small (under 1 cm, 1°).
+- **Drifts** (`handling.rs`'s `drift`: a driver holding a set body slip angle round a
+  15 m circle, the throttle on the angle, the fronts pointed where the front axle goes):
+  the Harlow 5.0 and the Merrow hold about 32° on standard knuckles (the lock runs out),
+  46° on modified ones (`modified_knuckles_hold_a_deeper_drift`, the ignored
+  `knuckle_drifts`). `power_slide`'s catching driver isn't the tool for comparing locks:
+  with the modified ones it catches sooner but then snaps back the other way.
+- Keys and pads with modified knuckles (not tuned for, user's decision: drifting is for
+  wheels; the ignored `keys_and_pads_with_knuckles`, Harlow at 90 km/h): the same input
+  turns the wheels further, a key lane change yaws ~30 % harder (47 against 36 °/s), a
+  quarter stick ~40 %; both still settle. Half a stick spins it either way.
 - With the bot, mid- and rear-engined cars spin without traction control (plausible);
   `a_power_slide_can_be_caught` asserts the Merrow is caught with it (see "The Merrow").
 - Tire compounds (`tire::COMPOUNDS`): touring (least grip, best at 55 °C, lasts longest,

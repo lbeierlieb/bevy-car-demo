@@ -27,6 +27,9 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
   side (`UNFIT=Bonnet,Fender CARCAM="-1.6,0.8,-0.5,1.0"`), the Vireo's from above
   (`TRIM=0,0 UNFIT=Bonnet FITIDS="b.manifold.turbo,turbocharger.medium"
   CARCAM="0.5,2.5,0.1,1.3"`).
+- Steering lock from above (the wheels turned by holding `a`): `OFFLINE=1 TRIM=5,1
+  FITIDS=knuckle.modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,
+  90 frames, keys `a` (FITIDS puts a knuckle into both front corners).
 - The police livery on the driven car: `OFFLINE=1 POLICELOOKS=1 CARCAM="-4.2,2.2,3.0"`,
   60 frames.
 - A burnout (tire smoke): the Merrow with traction control off in the shot's config
@@ -49,6 +52,9 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
   `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
   `Enter@234` the rebore.
 - Engine swap at the tuning shop (the start car): `PLACE="-1950,-3160,150"`, `TAPS="Enter@200;ArrowDown@206;Enter@210"` the engine mounts, then `ArrowDown*2@218;Enter@224` the K-series mounts with the K engines to fit with them (250 frames).
+- The fitting window's rows need taps a few frames apart (`ArrowDown*10@206` moves only
+  ~4): `ArrowDown@204;ArrowDown@207;…`. The Harlow's (`CAR=5`) steering knuckle, front
+  left, is the 11th row at the tuning shop.
 - The manifold screen at the tuning shop: `CAR=1 PLACE="-1950,-3160,150"
   TAPS="Enter@200;ArrowDown*2@206;Enter@214;ArrowDown@222;Enter@230"` (the engine's rows: intake manifold, exhaust manifold, flywheel, …).
 - Garage park: `CARAT=frame` buys the `CAR` then (so the first car goes into the

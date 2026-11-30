@@ -335,6 +335,21 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   the ECUs are speed-density), not in the maps' fingerprint (no bake). No wear, nothing
   drawn. Saved cars from before it get the recirculating one (a new required slot is
   filled with its first part; no `saved.rs` bump). Its sound: see "Audio".
+- **Steering knuckles** (user's decisions: one slot per front corner beside the brake,
+  two parts for any car, no subframe arms or rack slot): `Kind::Knuckle`, required slots
+  "Steering knuckle, front left/right" right after the front brakes (no mount: any
+  knuckle fits any car). `Does::Knuckle { lock }`: "Standard knuckle"
+  (`knuckle.standard`, lock 1, 3 kg; every trim's; car workshops) and "Modified knuckle"
+  (`knuckle.modified`, lock 1.5, 3.5 kg; tuning shops). `CarSetup::max_steer` = the
+  chassis' × `items::knuckle_lock` (the left one); the standard one's mass is in the hub
+  (`items::HUB_KNUCKLE`), so a knuckle adds only its difference (`knuckle_mass`, front
+  unsprung) and stock cars drive to the bit as before (the fixtures' fingerprint is
+  unchanged: keep it so). A mixed pair doesn't make a car (`items::knuckle_misfit`, in
+  `resolve`); the fitting window fits them only as a pair ("Fit the pair",
+  `fit::knuckle_pair`) and shows the lock they give, the modified one's note saying it's
+  made for steering wheels. Saved cars without the slots get standard ones on loading
+  (`saved::fill_new_slots`; no `saved.rs` bump). No wear, nothing drawn. Physics at
+  45°: see "Handling".
 
 - **Needs/provides** (tags, `items::unmet_need`, `fitting::needs_missing`): the Roots
   blower needs `BONNET_CUT_OUT`, provided by "Bonnet with a blower cut-out"
