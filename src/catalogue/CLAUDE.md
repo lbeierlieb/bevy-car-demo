@@ -483,7 +483,7 @@ capped):
 ## The Harlow
 
 Chassis place 5: a modern long-bonnet fastback 2+2 (shaped like the sixth-generation
-pony car; plan: `docs/pony-car.md`, phases 4–5 open), class "Coupé", rear-wheel drive
+pony car), class "Coupé", rear-wheel drive
 through "6-speed (inline, H/D pattern)" (on the shell's "Gearbox" slot), floor tunnel
 `Tunnel::Factory`, the differential in its factory rear subframe. Trims `harlow.2-3t`
 (D23T, 3.31, open, 235/55 R17, vented front, solid rear discs) and `harlow.5-0` (H50,

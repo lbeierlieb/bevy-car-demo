@@ -121,7 +121,7 @@ race pistons 174.
 
 ## The D and H families
 
-Targets (the facelifted sixth-generation pony car's, `docs/pony-car.md`) and what the
+Targets (the facelifted sixth-generation pony car's: 2018+ figures) and what the
 factory engines make on 95 RON with their locked ECUs (`pony_engine_curves`, 250 rpm
 steps):
 

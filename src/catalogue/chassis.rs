@@ -1698,7 +1698,7 @@ mod harlow {
     use crate::chassis::GearboxKind;
     use crate::physics::drivetrain::{Differential, Drive};
 
-    /// The modern coupé's trims as the plan has them (`docs/pony-car.md`): the turbo four
+    /// The modern coupé's trims as planned ("The Harlow"): the turbo four
     /// and the V8, their full masses (kg) and front shares near the real car's, the shared
     /// inline six-speed, final drives, differentials and tires; rear-wheel drive, both
     /// engines with their long-tube headers fitting the bay.

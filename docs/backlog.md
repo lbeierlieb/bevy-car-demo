@@ -54,7 +54,10 @@ for later or a known limitation is left in; delete it when it's done.
 - Tests: the ignored `write_saved_cars` printer panics in `changed_cars` against today's
   tree (the Harlow's saved cars were written another way) (`catalogue/fixtures.rs`).
 - Harlow: performance-pack variants (3.73 final drive, six-piston brakes) not made
-  (`docs/pony-car.md`).
+  ("The Harlow").
+- Harlow: left out of its model: the real car's active exhaust valve and line lock; its
+  rear is wishbones standing in for the real integral-link rear, its front strut for a
+  double-ball-joint one ("The Harlow").
 - Widebody fenders and rear flares have no model pieces: the fenders draw as the stock
   ones, the flares not at all (Blender models, see "Car models"; "The chassis shop").
 - Car tree, left out of the plan (see "Owning cars and parts"): ports for drive and
@@ -91,7 +94,7 @@ for later or a known limitation is left in; delete it when it's done.
   controller ("Menus").
 - Input: an automatic gearbox for the player (`Drivetrain::automatic` is only for test
   drivers) ("Wheel support"). The user's next step after the Harlow: its 10-speed
-  automatic (details not discussed yet; `docs/pony-car.md`).
+  automatic (details not discussed yet; "The Harlow").
 - Audio: nothing tuned by ear yet (constants at the top of `audio.rs`); propagation
   delay and occlusion for other cars ("Audio").
 - Net: checking a client's inputs (rates; ranges are clamped by the encoding); rate
@@ -133,7 +136,7 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Ideas
 
-- Cars: a 60s pony car (user's wish), after the Harlow (`docs/pony-car.md`).
+- Cars: a 60s pony car (user's wish), after the Harlow ("The Harlow").
 - Engines: injectors as parts (user's wish): the stock ones flow only what the factory
   power needs, so more power (boost, cams, displacement) needs bigger injectors (and the
   ECU retuned for them).
