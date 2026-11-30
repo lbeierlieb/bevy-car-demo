@@ -79,3 +79,176 @@ fn dresden_roads_are_mostly_connected() {
         "the biggest network is {biggest} of {total} m"
     );
 }
+
+const SHOPS: &str = include_str!("../../assets/dresden/shops.cfg");
+
+/// The spawn the server is run with (`--spawn`): on Zwickauer Straße in front of the
+/// climbing gym's lot, facing north-east.
+#[test]
+fn dresden_spawns_on_zwickauer_strasse() {
+    let spawn = Spawn::parse("-1789 922 34").unwrap();
+    let (at, yaw) = DRESDEN.road_spawns(&spawn, 1, 0.0)[0];
+    assert!(at.distance(spawn.at) < 1.0, "starts at {at}");
+    let heading = (-yaw.to_degrees()).rem_euclid(360.0);
+    assert!((heading - 34.0).abs() < 5.0, "faces {heading}°");
+}
+
+/// One shop of every kind, all on the climbing gym's lot (user's decision, for now): each
+/// marker on the lot's lanes, not out on Zwickauer Straße, and none on another's.
+#[test]
+fn dresden_shops_are_on_the_gym_lot() {
+    use crate::shops::{self, MARKER_RADIUS, ShopKind};
+    let list = shops::parse(SHOPS).unwrap();
+    for kind in ShopKind::ALL {
+        assert_eq!(
+            list.iter().filter(|shop| shop.kind == kind).count(),
+            1,
+            "{kind:?}"
+        );
+    }
+    // Zwickauer Straße along the lot (its centreline, south-west to north-east).
+    let (street, along) = (
+        Vec2::new(-1795.0, 931.0),
+        Vec2::new(39.0, -57.0).normalize(),
+    );
+    let mut markers: Vec<(Vec2, &str)> = Vec::new();
+    for shop in &list {
+        let (marker, _) = shops::kerb(&DRESDEN, shop.at);
+        println!("{} at {marker:.1}", shop.name);
+        assert!(marker.distance(shop.at) < 5.0, "{} at {marker}", shop.name);
+        assert!(
+            marker.distance(Vec2::new(-1825.0, 911.0)) < 45.0,
+            "{} is off the lot",
+            shop.name
+        );
+        let off_street = (marker - street).perp_dot(along).abs();
+        assert!(off_street > 15.0, "{} is on Zwickauer Straße", shop.name);
+        for (other, name) in &markers {
+            assert!(
+                other.distance(marker) > 2.0 * MARKER_RADIUS + 1.0,
+                "{} and {name} overlap",
+                shop.name
+            );
+        }
+        markers.push((marker, &shop.name));
+    }
+}
+
+/// Every shop with wares sells everything of its kind of wares there is, and nothing else
+/// (user's decision). The categories, from the catalogue: a showroom's and a used car
+/// dealer's every trim; a tire shop's rims and tires; a car workshop's every part a
+/// workshop fits that a stock car has, the factory's other options (`FACTORY_OPTIONS`)
+/// and the factory engines; a tuning shop's every other part a workshop fits, and the
+/// stock ones its work takes (engines and mounts for swaps, the plain rear subframe of a
+/// chassis that takes an engine subframe, exhaust manifolds, the engine's and exhaust's
+/// bolt-ons, anti-roll bars, the limited slip, the K's close-ratio gearbox); an engine
+/// shop's long blocks, heads, what's inside them and adapter plates; a chassis shop's
+/// what's welded in; a used parts shop's everything.
+#[test]
+fn dresden_shops_sell_their_whole_category() {
+    use crate::items::{Item, Kind, PartDef, Trades};
+    use crate::shops::{self, Shop, ShopKind};
+    const FACTORY_OPTIONS: &[&str] = &[
+        "tessel.rear-subframe.awd",
+        "tessel.prop-shaft",
+        "tessel.rear-drive-shafts",
+        "aldine.rear-subframe.awd",
+        "aldine.prop-shaft",
+        "aldine.rear-drive-shafts",
+        "aldine.brake.front-vented-large",
+        "aldine.brake.rear-drum",
+        "bothy.brake.front-vented-large",
+        "bothy.brake.rear-disc",
+    ];
+    const TUNING_STOCK: &[&str] = &[
+        "differential.limited-slip",
+        "gearbox.k-6-speed-close-ratio-transverse",
+    ];
+    let catalogue = crate::catalogue::builtin();
+    fn walk(catalogue: &crate::catalogue::Catalogue, item: &Item, ids: &mut Vec<String>) {
+        ids.push(catalogue.defs[item.def].id.clone());
+        for child in item.slots.iter().flatten() {
+            walk(catalogue, child, ids);
+        }
+    }
+    let mut stock_ids = Vec::new();
+    for trim in &catalogue.trims {
+        walk(&catalogue, &trim.car, &mut stock_ids);
+    }
+    let fits = |def: &PartDef, trade: Trades| {
+        (catalogue.defs.iter())
+            .any(|holder| (holder.slots.iter()).any(|s| s.takes(def) && s.trades.has(trade)))
+    };
+    let has = |id: &str| catalogue.defs.iter().any(|def| def.id == id);
+    let workshop = |def: &PartDef| fits(def, Trades::WORKSHOP) && def.kind != Kind::LongBlock;
+    let stock = |def: &PartDef| {
+        workshop(def) && (stock_ids.contains(&def.id) || FACTORY_OPTIONS.contains(&def.id.as_str()))
+    };
+    let tuning_stock = |def: &PartDef| {
+        matches!(
+            def.kind,
+            Kind::EngineMounts | Kind::Manifold | Kind::Turbo | Kind::AntiRollBar
+        ) || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, Trades::ENGINE)
+            || def.kind == Kind::RearSubframe && has(&format!("{}.engine", def.id))
+            || TUNING_STOCK.contains(&def.id.as_str())
+    };
+    // Whether a shop of `kind` is to sell `def` (None: it sells no parts).
+    let part = |kind: ShopKind, def: &PartDef| match kind {
+        ShopKind::Car => Some(stock(def)),
+        ShopKind::Tuning => Some(workshop(def) && (!stock(def) || tuning_stock(def))),
+        ShopKind::Tire => Some(matches!(def.kind, Kind::Rim | Kind::Tire)),
+        ShopKind::Engine => Some(
+            matches!(def.kind, Kind::LongBlock | Kind::Head | Kind::Adapter)
+                || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, Trades::WORKSHOP),
+        ),
+        ShopKind::Chassis => Some(fits(def, Trades::CHASSIS)),
+        ShopKind::Used => Some(true),
+        _ => None,
+    };
+    let dealers = |shop: &&Shop| matches!(shop.kind, ShopKind::Showroom | ShopKind::UsedCars);
+    let list = shops::parse(SHOPS).unwrap();
+    // The car dealers' lines name trims only (their `vireo.*` matches parts too, unread).
+    let part_shops = || list.iter().filter(|shop| !dealers(shop));
+    let sold_new = |id: &str| {
+        (list.iter())
+            .filter(|shop| shop.kind != ShopKind::Used)
+            .any(|shop| shop.sells(id))
+    };
+    let mut nowhere = Vec::new();
+    for def in catalogue.defs.iter().filter(|def| !def.absent) {
+        if def.kind == Kind::Chassis {
+            continue;
+        }
+        for shop in part_shops() {
+            let wanted = part(shop.kind, def).unwrap_or(false);
+            assert_eq!(shop.sells(&def.id), wanted, "{} and {}", shop.name, def.id);
+        }
+        if !sold_new(&def.id) {
+            nowhere.push(def.id.as_str());
+        }
+    }
+    for assembly in &catalogue.assemblies {
+        for shop in part_shops() {
+            let wanted = matches!(shop.kind, ShopKind::Car | ShopKind::Tuning | ShopKind::Used);
+            assert_eq!(
+                shop.sells(&assembly.id),
+                wanted,
+                "{} and {}",
+                shop.name,
+                assembly.id
+            );
+        }
+    }
+    for shop in list.iter().filter(dealers) {
+        for trim in &catalogue.trims {
+            assert!(shop.sells(&trim.id), "{} and {}", shop.name, trim.id);
+        }
+    }
+    // Shops that sell nothing have no wares to list.
+    for shop in &list {
+        let sells_parts = part(shop.kind, &catalogue.defs[0]).is_some() || dealers(&shop);
+        assert_eq!(!shop.sells.is_empty(), sells_parts, "{}", shop.name);
+    }
+    // A wheel is put together from a rim and a tire at the tire shop, never sold whole.
+    assert_eq!(nowhere, ["wheel"]);
+}
