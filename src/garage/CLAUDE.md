@@ -8,7 +8,10 @@ Shops are places on the map to drive to (`src/shops.rs`).
 
 **The server says where they are**: its own list, separate from the map (`server --shops
 FILE`, `services.car-sim.shops = FILE`; no shops without one, user's decision). The
-repo's list is `assets/shops.cfg` (tests read it; alone the game's own server uses it):
+repo's list is `assets/shops.cfg` (tests read it; alone the game's own server uses it);
+Dresden's is `assets/dresden/shops.cfg` (a shop's category isn't a catalogue flag:
+`dresden_shops_sell_their_whole_category` says how stock, tuning and factory options are
+told apart):
 lines `kind x z name` (the building's map point) plus `sells` lines; its header
 documents every kind. Names made up, never a real business or brand. Sent as
 `ToClient::Shops` after the welcome. The client puts each marker (glowing disc, 3.5 m,

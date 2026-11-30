@@ -220,6 +220,11 @@ cargo run --bin server -- --map assets/dresden.terrain          # in the repo
 CAR_SIM_INSECURE=1 cargo run                                    # join 127.0.0.1
 ```
 
+Dresden has its own shops and events (`assets/dresden/shops.cfg`, all on one lot for now,
+and `assets/dresden/events.cfg`: a car hunt and a heist; races are still to be made) and
+a start in front of them: `--map assets/dresden.terrain --shops assets/dresden/shops.cfg
+--events assets/dresden/events.cfg --spawn "-1789 922 34"`.
+
 It needs a real certificate for browsers to join (WebTransport). Without `--cert` and
 `--key` it makes a throwaway one, which only the native game joins, with
 `CAR_SIM_INSECURE=1 cargo run` (for development). The game and the server must be the
@@ -256,8 +261,11 @@ joins this server):
             # shops = "${car-sim}/assets/shops.cfg";
             # Where the events are (null: none), e.g. the repo's list:
             # events = "${car-sim}/assets/events.cfg";
-            # The map (null: Gerach), e.g. Dresden:
+            # The map (null: Gerach), e.g. Dresden, with its own shops, events and start:
             # map = "${car-sim}/assets/dresden.terrain";
+            # shops = "${car-sim}/assets/dresden/shops.cfg";
+            # events = "${car-sim}/assets/dresden/events.cfg";
+            # spawn = { x = -1789; z = 922; heading = 34; };
             # Where players start (null: in Gerach, or the centre of another map):
             # spawn = { x = -2984.5; z = -2007.2; heading = 180; };
             # A Telegram bot says who joins and leaves (the token file e.g. from sops-nix):

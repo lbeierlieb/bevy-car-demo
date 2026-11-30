@@ -225,10 +225,16 @@ don't have it.
    size wasn't measured: ~43.9 MB before, so ~27.7 MB expected). Not tried in a browser
    here (none with WebTransport and a trusted certificate in the sandbox): see the
    backlog.
-7. **Dresden content.** A spawn point, `assets/dresden/shops.cfg` (one shop of each
-   kind, made-up names) and `assets/dresden/events.cfg`: a car hunt, a heist with escape
-   points, and races made with the race editor (for example a loop through the Altstadt
-   over two bridges, and a sprint through Südvorstadt). The user's ideas take precedence.
+7. **Dresden content.** Done but the races (the user makes those in the race editor).
+   Spawn `-1789 922 34`: Zwickauer Straße in front of the climbing gym's lot, facing
+   north-east (`dresden_spawns_on_zwickauer_strasse`). `assets/dresden/shops.cfg`: one
+   shop of every kind, all on the gym's lot for now (user's decision), about 10 m apart
+   along its lanes, each selling its whole category (user's decision;
+   `dresden_shops_sell_their_whole_category` proves it both ways). `assets/dresden/events.cfg`:
+   "Car Hunt Zwickauer Straße" (−1732, 923) and the heist "Kreditkasse am Altmarkt"
+   (−349, 5) with escapes at 1.6 km (Hübnerstraße), 2.3 km (Oederaner Straße, over the
+   Nossener Brücke's open carriageway) and 3.4 km (the Waldschlößchenbrücke's north end)
+   (`dresden_heist_escapes_are_on_the_banks_roads`). Tests in `src/terrain/dresden.rs`.
 8. **City-specific problems** found in step 3 (see there), fixed or put in the backlog
    (also: the profile solver's sweeps, `highway=construction`; buildings are done):
    - The Elbe: a 100 m wide `natural=water` area is only coloured ground today, and
