@@ -5,7 +5,7 @@ that knows each layout. Asked for by the user: hierarchies instead of side-by-si
 with constraints (a mirror is mounted on a door, not "needs a door"); engines always on
 subframes, through engine mounts that suit the subframe on one side and the engine on the
 other; fenders limit the wheels (widebody fenders, wider subframes); a chassis shop that
-welds a shell into another (the tunnel), one way only. Leads into the suspension types
+welds parts into the shell for good (a tunnel, rear flares). Leads into the suspension types
 (strut, wishbones, trailing arms; see "Suspension" below).
 
 ## Where it stands now
@@ -67,7 +67,8 @@ phases 1–5.
 shell (welded body: mass, body model, tank, hold; offers the engine compartment's room)
 ├─ doors ─ mirrors           ├─ front bumper ─ lip      ├─ lid ─ spoiler
 ├─ rear bumper ─ diffuser    ├─ fenders (offer the front arches' room)
-├─ seats, ECU, exhaust chain from the downpipe back (hung on the body, ported to the manifold)
+├─ welded: floor tunnel, rear flares (offer the rear arches' room)
+├─ seats, ECU, exhaust from the catalyst back (hung on the body, ported to the manifold)
 ├─ front subframe ─ arms ─ knuckle ─ hub ─ brake, wheel
 │               ├─ spring, damper (top on the tower), anti-roll bar
 │               └─ engine mounts ─ long block (the engine) ─ head ─ intake, exhaust manifold ─ turbo
@@ -89,13 +90,20 @@ shell (welded body: mass, body model, tank, hold; offers the engine compartment'
 `SlotDef` says which shop kinds work on it (body, car workshop, tuning, engine shop
 inside the block, chassis shop for the shell). `fits_into`'s `Kind` matching goes.
 
-### One-way conversions
+### Welded parts (the chassis shop)
 
-`PartDef::becomes: [(def, shop kind)]`: the chassis shop turns an item into another
-definition in place, keeping paint, wear and what's fitted (the new definition has every
-slot the old one had, by name, plus more). Never back. First use: `<chassis>` shell →
-`<chassis>.shell.tunnel` (provides `TUNNEL`); the tunnel kit part and `Tunnel::Kit` go.
-Later uses: a widened rear (rear arches' room), seam welding, a cut-out bonnet.
+Body work is parts too, bought like any other and brought to the chassis shop, which
+welds them into **welded slots** on the shell (`SlotDef::welded`): only the chassis shop
+fits them, nobody takes them off, they're never swapped, sold or carried again. No shell
+variants, so welded parts combine freely (a tunnel and wide rear arches). Paint stays: a
+welded part takes the car's paint. Uses:
+
+- **Floor tunnel** (`<chassis>.tunnel`, today's tunnel kit): provides `TUNNEL`, on chassis
+  whose floor can take one (Tessel, Aldine; `Tunnel::Kit`). Factory-tunnel shells provide
+  it themselves.
+- **Rear flares** (`<chassis>.flares.rear`): welded on the rear quarters, they offer the
+  rear arches' room (wider) in place of the shell's.
+- Later: seam welding, a roll cage.
 
 ## Phases
 
@@ -115,10 +123,11 @@ mean to change physics.
    adapters). Shop UI: the tree a level deeper (a fitted part's own slots under it).
 2. **Shops by slot** and the engine container going: bolt-ons onto the block, head
    chain as above. Engine shop's scope and "engines come out whole" by slot.
-3. **Chassis shop and conversions.** `becomes`, `Work::Convert`, a `chassis` shop kind
-   and one place on the map for it (the user picks it); tunnel shells for the Tessel and
-   Aldine (the Vireo still takes no AWD parts, user's decision); saved cars with a tunnel
-   kit get the tunnel shell.
+3. **Chassis shop and welded slots.** `SlotDef::welded`, a `chassis` shop kind and one
+   place on the map for it (Claude's pick: near a car workshop, on a
+   road traffic uses); the tunnel kit becomes the welded floor tunnel (only the chassis
+   shop fits it; saved cars keep theirs, now welded). The Vireo still takes no AWD parts
+   (user's decision).
 4. **Subframes and engine mounts.** A required "Front subframe" on every shell; engine
    mounts on subframes (`<chassis>.engine-mounts.<family>`: the subframe's pattern on one
    side, the family's on the other; factory ones in the trims, others at tuning shops);
@@ -127,8 +136,9 @@ mean to change physics.
    subframe; `bay_problem`, `Chassis::bay`, `CarBuild::rear_bay`, "needs a swap subframe"
    go. Factory gearbox and engines move into the trims only.
 5. **Ports.** Drive and exhaust as connections; `driveline` walks ports;
-   `drivetrain_misfit`'s special cases become open or mismatched ports. Exhaust after
-   the manifold stays with the car on an engine swap, as now.
+   `drivetrain_misfit`'s special cases become open or mismatched ports. The exhaust
+   belongs to the car from the catalyst back (user's decision): the manifold (and
+   anything before the catalyst) goes with the engine, the rest stays with the car.
 6. **Suspension on subframes** (changes physics; update the fingerprint test). The
    linkage moves from `ArmGeometry::default` to the subframe: `Linkage { Wishbone, Strut,
    Arm }` behind one `pose`, its points per chassis; arms as an optional slot that changes
@@ -136,10 +146,10 @@ mean to change physics.
    (roll centre, camber gain, type). Conversions are subframes of another type (a
    wishbone front subframe for a strut car). `TRAVEL_LIMIT` in metres of wheel travel.
    See "Suspension" below.
-7. **Arches.** Wheel room from fenders (front) and the shell or a widened shell (rear);
-   the wheel's position from the linkage's track (and later rim offset) checked against
-   the arch's inner and outer limits; widebody fenders as parts (need model pieces per
-   fender in the Blender models, see "Car models").
+7. **Arches.** Wheel room from the fenders (front) and the shell or its welded rear
+   flares (rear); the wheel's position from the linkage's track (and later rim offset)
+   checked against the arch's inner and outer limits; widebody fenders and rear flares
+   as parts (need model pieces in the Blender models, see "Car models").
 
 Phases 1–5 are the representation; 6–7 are what it is for. 1 and 4 are the big ones.
 
@@ -155,17 +165,14 @@ Phases 1–5 are the representation; 6–7 are what it is for. 1 and 4 are the b
 - Springs stay tuned to the chassis' ride frequency through the motion ratio, so a
   geometry change doesn't make a car soft or hard by accident.
 
-## Decisions for the user
+## Decided (user's decisions)
 
-- Gearbox on the engine (comes out with it on a swap, as most real swaps do), or on its
-  own mount on the subframe (stays with the car, as now)? The plan assumes on the engine.
-- Exhaust after the manifold: hung on the body and ported to the manifold, so it stays
-  with the car (as now)?
-- Where the chassis shop is, and whether a conversion keeps the paint.
-- Rear widening: a chassis shop conversion (rear quarters are welded) or bolt-on flares
-  on the shell?
-- Engine mounts per subframe × family (a handful of definitions), or per subframe ×
-  version?
+- The gearbox mounts on the engine and comes out with it on a swap.
+- The exhaust belongs to the car from the catalyst back.
+- The chassis shop's place is Claude's pick; welded parts take the car's paint.
+- Rear widening is chassis shop work: rear flares are a part, welded on. The tunnel is a
+  part too, welded in.
+- Engine mounts per subframe × engine family.
 
 ## Risks
 
