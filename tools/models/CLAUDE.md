@@ -33,7 +33,7 @@ model follows them. Every built-in chassis has one
   must stay byte for byte the same (`git diff` empty).
 - **Shapes** (user's decision): like a real car of its kind (the Vireo an EG hatch, the
   Tessel an EP hatch, the Merrow a Viper RT/10, the Aldine the seventh-generation Accord
-  saloon, the Bothy an Element), from public dimensions and photos (which stay out of
+  saloon, the Bothy an Element, the Harlow the sixth-generation pony car), from public dimensions and photos (which stay out of
   the repo), with a nose, tail, lamps, grille and details of its own and made-up names.
   Never trace or shrinkwrap a downloaded model (their modellers own them).
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -43,7 +43,7 @@ model follows them. Every built-in chassis has one
 - `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]` runs Blender
   (5.2, nixpkgs, headless; first run fetches it) and writes
   `src/catalogue/models/<car>.model` (text, millimetres; the Vireo and the Tessel
-  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB, the Aldine ~310 KiB, ~95 KiB, the Bothy ~230 KiB, ~72 KiB), committed with the script. A
+  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB, the Aldine ~310 KiB, ~95 KiB, the Bothy ~230 KiB, ~72 KiB, the Harlow ~330 KiB), committed with the script. A
   new model needs a line in `catalogue/models.rs`'s `MODELS` and `models::fingerprint("<car>")` as the chassis'
   `Body::model` (`catalogue/chassis.rs`). A rebuilt model is a new fingerprint, so
   players fetch it again by themselves. The build is deterministic.
@@ -61,12 +61,13 @@ model follows them. Every built-in chassis has one
 - In the game (`screenshots` skill): play alone with a fresh `XDG_CACHE_HOME` (the
   model comes from the game's own server), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car
   is the Vireo; `CAR=2` the Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine, `CAR=4` the
-  Bothy), 150 frames (170 with `CAR`); the driver's view: keys `c`. `OFFLINE` and
+  Bothy, `CAR=5` the Harlow), 150 frames (170 with `CAR`); the driver's view: keys `c`. `OFFLINE` and
   `LINEUP` (no server) keep the built-in models themselves (`shot.rs`), so `TRIM` and
   `UNFIT` work too: the bay `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
   CARCAM="-0.9,1.9,1.5,1.5"` (`TRIM="2,0"` the Tessel, `"1,0"` the Merrow, `"3,1"` the
   Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`, `"4,0"` the Bothy with
-  `CARCAM="-1.0,2.4,1.9,1.6"`).
+  `CARCAM="-1.0,2.4,1.9,1.6"`, `"5,0"`/`"5,1"` the Harlow 2.3T/5.0 with
+  `CARCAM="-1.0,2.2,2.0,1.6"`).
 
 ## How a model is built (the Vireo's way)
 
@@ -152,6 +153,20 @@ model follows them. Every built-in chassis has one
   at the glass and the gate (the roof's edge widening into it over its last 0.25 m,
   `roof_edge`), so the band between is a rear face of constant width, painted with
   `on_body`.
+- **A fastback with a shark nose** (`harlow.py`): the nose's tip is high (the bonnet's
+  leading edge, the bonnet running to it) and the face leaning back under it is the
+  underside's profile (`LOW`): a short, flat lip underside, then the face. Its floor
+  bands are paint: the shell's down to `FACE_SPLIT` (the lip and the head lamps' part of
+  the face, with the corners' side bands), the bumper's below to `NOSE_FACE`; the
+  grille (a front-view decal) is split there. The head lamps are painted on the loft's
+  faces (`on_body`): on the face by station (height) and place across, round the corner
+  onto the side by the ring's place, their foot from `u_at` (a height's place on the
+  side), kept above the bumper's line. The rear glass is the shell's like a saloon's; the
+  sails are paint over its sides (`SAIL`), the quarter light's pointed rear end paint
+  over the side glass band. The haunches: a waist in the plan (`WAIST`, `BULGES`) and
+  the side's upper points standing out over the rear wheel (`SHOULDER`, `haunch`) with
+  the glass's foot stepping in, so the doors are 6 cm in from the full width: the
+  chassis needs a plan outline, as `Body::half_width`'s nose and tail taper has no waist.
 - **Decals on a whole piece** (not mirrored, e.g. the Bothy's single rear wiper):
   `car.decal(pieces.whole(name), bvh, …)`; the BVH has only the right halves, so draw it
   on the right (+X).
@@ -183,7 +198,10 @@ model follows them. Every built-in chassis has one
   heights along the middle and the half-width at 10 stations within 4 cm. The outlines
   are what the engine room, mechanicals, livery, collision box and eyes go by, so when a
   model needs another shape, change the chassis' `deck`/`cabin`/`width`/`nose`/`tail`
-  with it (and the tests that pin them).
+  with it (and the tests that pin them). Sides the nose/tail taper can't follow (a
+  waist between the arches, the Harlow's) go into `Body::plan`: (x, half-width) points
+  under the deck, linear, which `half_width` then follows (and so the livery, cabin
+  width (`tumblehome` is the roof over 0.85 × that), mechanicals and cockpit).
 - **Built around the factory wheels** (the chassis' `wheelbase`, `track`, tire radius
   and width, copied into the script): wider wheels fitted later don't move the arches.
 - Under 12000 triangles (`bodies_are_closed_and_within_their_size`).

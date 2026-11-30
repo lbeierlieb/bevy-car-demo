@@ -238,6 +238,12 @@ fn layout(chassis: &str) -> Layout {
             rear_doors: true,
             ..hatch
         },
+        // A fastback coupé: two doors, a short boot lid behind the rear glass.
+        "Harlow" => Layout {
+            lid: "Boot lid",
+            spoiler: "Boot spoiler",
+            ..hatch
+        },
         _ => hatch,
     }
 }
@@ -417,10 +423,12 @@ pub fn bellhousing_mount(pattern: &str) -> String {
 
 /// The linkages `chassis`' factory subframes have, front and rear (Claude's pick, after the
 /// user's example of a later hatch on MacPherson struts: the Tessel, like the real cars
-/// of its kind; the tall Bothy on trailing arms at the rear); the others double wishbones.
+/// of its kind; the tall Bothy on trailing arms at the rear; the Harlow on struts in
+/// front, wishbones standing in for its real multi-link rear); the others double
+/// wishbones.
 pub fn linkages(chassis: &str) -> [Linkage; 2] {
     match chassis {
-        "Tessel" => [Linkage::Strut, Linkage::Wishbone],
+        "Tessel" | "Harlow" => [Linkage::Strut, Linkage::Wishbone],
         "Bothy" => [Linkage::Wishbone, Linkage::Arm],
         _ => [Linkage::Wishbone; 2],
     }
@@ -604,6 +612,7 @@ fn stock_shafts(chassis: &str) -> [f32; SHAFTS] {
         "Tessel" => [1850.0, 1850.0, 925.0],
         "Aldine" => [1800.0, 1800.0, 900.0],
         "Bothy" => [2100.0, 2100.0, 1050.0],
+        "Harlow" => [0.0, 3200.0, 1800.0],
         _ => [2000.0, 2000.0, 1000.0],
     };
     [front, rear, prop]
@@ -1015,8 +1024,43 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 brake(720.0, 17, 3600.0, [10.0, 2.4], 680.0, 500.0),
             ),
         ];
+        // The modern coupé's: vented discs all round behind 17" wheels, larger ones with
+        // four pistons behind the V8's 19s.
+        let coupe_brakes = [
+            (
+                "front-vented",
+                "Vented front disc brake",
+                12.0,
+                brake(2000.0, 17, 5000.0, [14.0, 3.2], 700.0, 700.0),
+            ),
+            (
+                "front-vented-large",
+                "Large vented front disc brake, four-piston",
+                14.0,
+                brake(2300.0, 18, 6000.0, [16.0, 3.6], 720.0, 800.0),
+            ),
+            (
+                "front-big",
+                "Big front brake kit, six-piston",
+                15.0,
+                brake(2700.0, 19, 7200.0, [18.0, 4.0], 740.0, 1000.0),
+            ),
+            (
+                "rear-disc",
+                "Rear disc brake",
+                8.0,
+                brake(900.0, 17, 3000.0, [8.0, 1.8], 660.0, 400.0),
+            ),
+            (
+                "rear-vented",
+                "Vented rear disc brake",
+                10.0,
+                brake(1100.0, 17, 3800.0, [10.0, 2.4], 680.0, 500.0),
+            ),
+        ];
         let brakes: Vec<_> = match name.as_str() {
             "Merrow" => roadster_brakes.to_vec(),
+            "Harlow" => coupe_brakes.to_vec(),
             "Vireo" => hatch_brakes.to_vec(),
             // The later, heavier cars': the hatch's kinds made for their weight and
             // wheels (see `scaled_brakes`).
@@ -1650,6 +1694,38 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
                 )
             },
         ],
+        // The turbo four on 17s with the taller final drive and an open differential; the
+        // V8 with a limited slip, staggered 19s and the large discs.
+        "Harlow" => {
+            use super::chassis::wheel;
+            vec![
+                TrimSpec {
+                    final_drive: Some(3.31),
+                    ..TrimSpec::new(
+                        "D23T",
+                        "2.3T",
+                        wheel(17, 80, 235, 55, STREET),
+                        "rim.alloy",
+                        ["front-vented", "rear-disc"],
+                    )
+                },
+                TrimSpec {
+                    wheels: [
+                        wheel(19, 90, 255, 40, STREET),
+                        wheel(19, 95, 275, 40, STREET),
+                    ],
+                    limited_slip: true,
+                    final_drive: Some(3.55),
+                    ..TrimSpec::new(
+                        "H50",
+                        "5.0",
+                        wheel(19, 90, 255, 40, STREET),
+                        "rim.alloy",
+                        ["front-vented-large", "rear-vented"],
+                    )
+                },
+            ]
+        }
         _ => Vec::new(),
     }
 }

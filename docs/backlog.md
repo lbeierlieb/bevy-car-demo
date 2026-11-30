@@ -46,8 +46,12 @@ for later or a known limitation is left in; delete it when it's done.
   knock-limited on 95 RON at 9.5:1, accepted as it is (user's decision; no direct
   injection, ever). A twin-scroll turbo that spools early without hunting is still open
   ("The D and H families").
-- Shops: used parts shops (`sells *`) may stock the D/H parts and car workshops sell
-  their engine mounts before the Harlow is out ("The D and H families").
+- Harlow: the 2.3T reaches 100 km/h in 6.6 s, the 5.0 in 5.6 (real ~5.8 and ~4.6): the
+  test bot's automatic clutch bogs the off-boost four at pulling away, and both shift
+  into third just short of 100; the four stalls pulling away in second (the slide and
+  roll tests start in first) ("The Harlow").
+- Harlow: performance-pack variants (3.73 final drive, six-piston brakes) not made
+  (`docs/pony-car.md`).
 - Widebody fenders and rear flares have no model pieces: the fenders draw as the stock
   ones, the flares not at all (Blender models, see "Car models"; "The chassis shop").
 - Car tree, left out of the plan (see "Owning cars and parts"): ports for drive and

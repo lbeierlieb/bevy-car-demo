@@ -53,6 +53,8 @@ the notes'.
 - The K family and cars: `the_k20r_head_on_the_k24_block_pays`,
   `the_k_cars_reach_a_hundred_in_their_time`; `drivers_follow_the_roads` makes every fifth
   traffic car the rarest chassis.
+- The Harlow: `the_harlow_is_what_the_plan_says`, `the_harlow_goes_and_stops_in_its_time`,
+  `a_power_slide_can_be_caught`; `factory_cars_keep_their_shafts`.
 - The D and H families: `the_pony_engines_make_their_numbers`,
   `the_factory_manifolds_are_the_blocks_headers`, `the_programmable_ecus_control_the_cams`,
   `a_factory_turbo_engine_goes_into_the_tree_whole`; ignored printer `pony_engine_curves`.
@@ -168,11 +170,39 @@ steps):
   244, 222, 226, 187 km/h. The Bothy's load transfer is 63 % front on 61 % weight (a
   stiffer rear bar made the brake test lock its rear on track tires).
 
+## The Harlow
+
+Chassis place 5: 4.78 × 1.92 m, 2.72 m wheelbase, track 1.58 / 1.65, 1055 kg shell
+(without seats, centre 1.36 m behind the front axle, CG 0.50 m up), 61 L tank under the
+rear bench, drag area 0.75 (Cd ~0.35 × 2.2 m²), rear downforce area 0.04 (the lid's
+lip), ride 1.4 / 1.55 Hz, bars 24–32 mm (28) front at 220 N·m/° per 20 mm, 16–24 (20)
+rear at 300, camber −0.8 / −1.0, pressures 2.4 / 2.2, room 275 mm front (0.72 m),
+295 rear (0.73 m), rims from 17". Bay: front, longitudinal, 0.95 × 1.05 × 0.76 m, engine
+0.30 m and gearbox 1.05 m behind the front axle, header room 1.0. Paint "Oxide red".
+Eye [2.75, 1.07, 0.37]. Hold: the boot (0.6 × 1.3 m, 0.5 m tall) behind the rear bench,
+the bench's and passenger seat's places.
+
+- Brakes (`coupe_brakes`): front vented 2000 N·m (17"), large vented four-piston 2300
+  (18"), big six-piston kit 2700 (19"); rear disc 900, vented 1100: ~69 % front.
+- Measured (full tank): 2.3T 1540 kg, 52.3 % front; 5.0 1618 kg, 53.4 % (targets ~1530
+  and ~1690: the V8 trim is only the engine, 19s and brakes heavier). Roll 2.9°/g, load
+  moved 56 % front (`roll_stiffness`).
+- 0–100 (`time_to_hundred`, the bot's automatic and traction control): 2.3T 6.6 s, 5.0
+  5.6 s (targets ~5.5 and ~4.5: the launch bogs the four off boost to ~1100 rpm for a
+  second; both shift into third at ~96 km/h). 100–0 with ABS, warm tires: 35.4 m and
+  34.1 m. Top speed (`top_speed`, still gaining at full throttle; generous by ~3 % against
+  the K cars' earlier figures, no limiter): 252 and 313 km/h.
+- Power slides with traction control (`power_slides`): the 5.0 in second deepest 5.9°,
+  third 6.3°, caught; without, spun in second, 38° in third. The 2.3T stalls pulling
+  away in second (the bot), so it shows nothing there.
+- Shafts floored (`shaft_torques_of_the_stock_cars`): rear 2676 N·m, prop 1507 (5.0, no
+  traction control).
+
 ## Drive shafts: stock ratings
 
 `stock_shafts`: Vireo 1400, Merrow rear 2600 / prop 1700, Tessel 1850, Aldine 1800,
-Bothy 2100 (rear as the front, prop half), each ~1.2× the most a factory car of the
-chassis passes floored.
+Bothy 2100 (rear as the front, prop half), Harlow rear 3200 / prop 1800, each ~1.2× the
+most a factory car of the chassis passes floored.
 
 ## The rear-engine subframe
 

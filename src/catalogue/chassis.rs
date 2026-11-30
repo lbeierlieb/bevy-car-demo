@@ -62,6 +62,7 @@ pub fn paints() -> Vec<Paint> {
         ("Dull navy", [0.18, 0.21, 0.30]),
         ("Dove grey", [0.66, 0.66, 0.64]),
         ("Khaki", [0.58, 0.53, 0.40]),
+        ("Oxide red", [0.45, 0.22, 0.18]),
     ];
     let paint = |shop: bool| {
         move |(name, color): (&str, [f32; 3])| Paint {
@@ -242,7 +243,207 @@ pub const fn wheel(diameter: u8, rim_width: u8, width: u16, aspect: u8, compound
 pub const DEFAULT_CHASSIS: usize = 0;
 
 pub fn chassis() -> Vec<Chassis> {
-    vec![vireo(), merrow(), tessel(), aldine(), bothy()]
+    vec![vireo(), merrow(), tessel(), aldine(), bothy(), harlow()]
+}
+
+/// The modern 2+2 coupé: a long-bonnet fastback with a turbo four or a V8 along the nose,
+/// driving the rear wheels.
+fn harlow() -> Chassis {
+    Chassis {
+        name: "Harlow".into(),
+        class: "Coupé".into(),
+        about: "A modern long-bonnet fastback with two seats in front and two small ones \
+                behind: the engine along the nose, set back behind the front axle, the 2.3 \
+                turbo four or the five-litre twin-cam V8, a six-speed and the rear wheels \
+                driven"
+            .into(),
+        // Without the seats (see `items`).
+        mass: 1055.0,
+        mass_at: 1.36,
+        cg_height: 0.5,
+        wheelbase: 2.72,
+        track: [1.58, 1.65],
+        // The V8's wheels (the model is built round them); the four has its own (see
+        // `items`).
+        wheels: [
+            wheel(19, 90, 255, 40, STREET),
+            wheel(19, 95, 275, 40, STREET),
+        ],
+        // Room for 285s at the rear.
+        room: [
+            WheelRoom {
+                diameter: 0.72,
+                width: 275,
+                min_rim: 17,
+            },
+            WheelRoom {
+                diameter: 0.73,
+                width: 295,
+                min_rim: 17,
+            },
+        ],
+        // Without the brakes (see `items`).
+        hub: [15.0, 17.0],
+        ride: [1.4, 1.55],
+        damping: 0.3,
+        // Front-biased roll stiffness, as a rear-drive car's.
+        bars: [
+            bars(&[24, 26, 28, 30, 32], 2, 220.0),
+            bars(&[16, 18, 20, 22, 24], 2, 300.0),
+        ],
+        camber: [-0.8, -1.0],
+        pressure: [2.4, 2.2],
+        max_steer: 0.52,
+        // Cd ~0.35 on ~2.2 m², a little downforce from the boot lid's lip.
+        drag_area: 0.75,
+        downforce_area: [0.0, 0.04],
+        // Under the rear bench.
+        tank: Tank {
+            litres: 61.0,
+            at: 2.3,
+            height: 0.32,
+        },
+        // Along the nose, set back behind the front axle as far as the V8 allows: wide
+        // enough for its heads and long-tube headers beside them.
+        bay: EngineBay {
+            place: "front, longitudinal".into(),
+            orientation: Orientation::Longitudinal,
+            length: 0.95,
+            width: 1.05,
+            height: 0.76,
+            engine_at: 0.3,
+            gearbox_at: 1.05,
+            header_room: 1.0,
+        },
+        tunnel: Tunnel::Factory,
+        gearbox: gearbox("6-speed (inline, H/D pattern)"),
+        final_drive: 3.55,
+        engines: codes(&["D23T", "H50"]),
+        paint: 21,
+        body: Body {
+            length: 4.78,
+            width: 1.92,
+            front_overhang: 0.94,
+            floor: 0.14,
+            // The body's outlines, as its model (`tools/models/harlow.py`, sampled from its
+            // curves): the shark nose's high leading edge, a long bonnet rising to the cowl,
+            // the belt rising along the greenhouse, a short boot lid with its lip, the tail
+            // falling nearly upright to the bumper.
+            deck: vec![
+                [0.0, 0.675],
+                [0.006, 0.7],
+                [0.02, 0.718],
+                [0.05, 0.736],
+                [0.1, 0.752],
+                [0.15, 0.766],
+                [0.25, 0.79],
+                [0.45, 0.824],
+                [0.7, 0.858],
+                [1.0, 0.89],
+                [1.3, 0.917],
+                [1.6, 0.938],
+                [1.84, 0.952],
+                [1.9, 0.933],
+                [2.283, 0.946],
+                [2.667, 0.96],
+                [3.05, 0.976],
+                [3.433, 0.993],
+                [3.817, 1.013],
+                [4.2, 1.033],
+                [4.3, 1.046],
+                [4.42, 1.041],
+                [4.55, 1.042],
+                [4.63, 1.048],
+                [4.675, 1.057],
+                [4.7, 1.06],
+                [4.708, 1.04],
+                [4.716, 1.0],
+                [4.726, 0.94],
+                [4.737, 0.88],
+                [4.748, 0.82],
+                [4.758, 0.76],
+                [4.766, 0.7],
+                [4.773, 0.63],
+                [4.778, 0.565],
+                [4.78, 0.5],
+            ],
+            // A long raked windscreen, a short roof, the fastback's rear glass running
+            // down to the boot lid.
+            cabin: vec![
+                [1.9, 0.958],
+                [2.002, 1.007],
+                [2.105, 1.057],
+                [2.208, 1.107],
+                [2.31, 1.155],
+                [2.413, 1.2],
+                [2.515, 1.245],
+                [2.618, 1.289],
+                [2.72, 1.33],
+                [2.85, 1.362],
+                [3.0, 1.378],
+                [3.15, 1.376],
+                [3.28, 1.362],
+                [3.4, 1.34],
+                [3.5, 1.312],
+                [3.6, 1.278],
+                [3.7, 1.24],
+                [3.8, 1.2],
+                [3.9, 1.16],
+                [4.0, 1.12],
+                [4.1, 1.083],
+                [4.2, 1.058],
+            ],
+            nose: 0.86,
+            tail: 0.86,
+            // A waist between the arches (the model's half-width under the deck).
+            plan: vec![
+                [0.0, 0.72],
+                [0.239, 0.8],
+                [0.478, 0.878],
+                [0.717, 0.927],
+                [0.956, 0.944],
+                [1.195, 0.932],
+                [1.434, 0.912],
+                [1.673, 0.903],
+                [1.912, 0.9],
+                [2.151, 0.9],
+                [2.39, 0.9],
+                [2.629, 0.9],
+                [2.868, 0.906],
+                [3.107, 0.924],
+                [3.346, 0.944],
+                [3.585, 0.96],
+                [3.824, 0.953],
+                [4.063, 0.926],
+                [4.302, 0.885],
+                [4.541, 0.819],
+                [4.78, 0.75],
+            ],
+            // The roof (0.56 m across at the glass's top) over the cabin's base at the
+            // doors' waist.
+            tumblehome: 0.732,
+            openings: vec![],
+            bumpers: [0.3, 0.32],
+            bumper_top: 0.6,
+            side_pipes: false,
+            model: super::models::fingerprint("harlow"),
+        },
+        eye: [2.75, 1.07, 0.37],
+        insulation: 0.5,
+        traffic: 1.0,
+        // From the passenger's footwell to the boot: the boot under its lid behind the
+        // rear bench, the bench's place and the passenger seat's while they're out.
+        hold: Hold {
+            from: 2.4,
+            left: -0.65,
+            base: 0.2,
+            areas: vec![
+                area([16, 22], [0, 13], 2, 7, None),
+                area([8, 14], [0, 13], 1, 8, Some("Rear bench")),
+                area([0, 7], [8, 13], 0, 8, Some("Passenger seat")),
+            ],
+        },
+    }
 }
 
 /// The K-series box: a tall, square four-door with a split tailgate.
@@ -1485,6 +1686,92 @@ mod k_cars {
             assert!(!fit.swap && fit.header_room >= 0.96, "{name}: {fit:?}");
             // Sold whole as the trim has it.
             let id = format!("engine.{}", plan.engine.to_lowercase());
+            assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod harlow {
+    use crate::car::CarSetup;
+    use crate::catalogue::{Bolting, builtin};
+    use crate::chassis::GearboxKind;
+    use crate::physics::drivetrain::{Differential, Drive};
+
+    /// The modern coupé's trims as the plan has them (`docs/pony-car.md`): the turbo four
+    /// and the V8, their full masses (kg) and front shares near the real car's, the shared
+    /// inline six-speed, final drives, differentials and tires; rear-wheel drive, both
+    /// engines with their long-tube headers fitting the bay.
+    #[test]
+    fn the_harlow_is_what_the_plan_says() {
+        let catalogue = builtin();
+        let c = catalogue.find_chassis("Harlow").expect("the coupé");
+        let made = &catalogue.chassis[c];
+        // Its sides have a waist: the only body with a plan outline of its own.
+        let planned: Vec<&str> = (catalogue.chassis.iter())
+            .filter(|c| !c.body.plan.is_empty())
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(planned, ["Harlow"]);
+        assert!(made.body.half_width(2.4) < made.body.half_width(3.6) - 0.05);
+        let plans = [
+            (
+                "harlow.2-3t",
+                "D23T",
+                1500.0..1580.0,
+                3.31,
+                false,
+                ["235/55 R17"; 2],
+            ),
+            (
+                "harlow.5-0",
+                "H50",
+                1590.0..1700.0,
+                3.55,
+                true,
+                ["255/40 R19", "275/40 R19"],
+            ),
+        ];
+        for (trim, engine, masses, final_drive, limited_slip, tires) in plans {
+            let setup = CarSetup::of_trim(&catalogue, trim).expect("the trim");
+            let full = setup.tank.litres;
+            let (mass, front) = (setup.mass_with(full), setup.front_weight_with(full));
+            println!(
+                "{trim}: {mass:.0} kg full, {:.1} % front, {}, final drive {}",
+                100.0 * front,
+                setup.build.gearbox().name,
+                setup.build.final_drive
+            );
+            assert!(masses.contains(&mass), "{trim}: {mass} kg");
+            assert!((0.51..0.54).contains(&front), "{trim}: {front} front");
+            let parts = &setup.engine.parts;
+            assert_eq!(
+                parts.family().versions[parts.version].code,
+                engine,
+                "{trim}"
+            );
+            assert_eq!(setup.build.gearbox().name, "6-speed (inline, H/D pattern)");
+            assert_eq!(setup.build.gearbox().kind, GearboxKind::Inline);
+            assert_eq!(setup.build.final_drive, final_drive, "{trim}");
+            assert_eq!(setup.engine.drive, Drive::Rear, "{trim}");
+            let differential = match limited_slip {
+                true => Differential::LIMITED_SLIP,
+                false => Differential::OPEN,
+            };
+            assert_eq!(setup.engine.differentials[1], differential, "{trim}");
+            let labels = setup.build.wheels.map(|w| w.tire.label());
+            assert_eq!(labels, tires.map(String::from), "{trim}");
+            let family = catalogue.find_engine(engine).unwrap().0;
+            assert_eq!(
+                catalogue.bolting(setup.build.gearbox, family),
+                Bolting::Direct
+            );
+            // Its own engines without a swap, their long-tube headers uncapped (the D's
+            // 900 mm, the H's 800).
+            let fit = made.fit(&catalogue, family).expect("it fits");
+            assert!(!fit.swap && fit.header_room >= 0.9, "{trim}: {fit:?}");
+            // Sold whole as the trim has it.
+            let id = format!("engine.{}", engine.to_lowercase());
             assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
         }
     }

@@ -147,6 +147,11 @@ phase 3 only adds per chassis: `gearbox: gearbox("6-speed (inline, H/D pattern)"
 
 ### Phase 3: the chassis and its trims
 
+**Built** (with phase 4's model; see "The Harlow"): masses 1540 / 1618 kg, 52–53 %
+front; 0–100 6.6 / 5.6 s with the test bot (slower than the targets, backlog), 100–0
+~35 m; `Body::plan` for the waist (`PROTOCOL` bumped). Saved-car fixtures for both
+trims made here (version 3). Left for phase 5: sound, notes on what's left out.
+
 - `harlow()` in `catalogue/chassis.rs` (place 5, appended: places are on the wire and in
   saved cars): masses, wheels and `room` per axle (room for 285s at the rear), hubs,
   `ride`, bars (front-biased roll stiffness, RWD), camber, pressures, `drag_area` ~0.75

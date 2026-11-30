@@ -11,7 +11,10 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 - The Vireo's bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
   (`TRIM` 0,0 the B16, 0,1 the B20, 0,2 the B16R; 2,0 the Tessel; 1,0 the Merrow; 3,1
   the Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`; 4,0 the Bothy with
-  `CARCAM="-1.0,2.4,1.9,1.6"`).
+  `CARCAM="-1.0,2.4,1.9,1.6"`; 5,0 the Harlow 2.3T, 5,1 the 5.0, with
+  `CARCAM="-1.0,2.2,2.0,1.6"`).
+- The Harlow side on: `OFFLINE=1 TRIM=5,0` (2.3T; 5,1 the 5.0) `CARCAM="-6,1.3,0"`; in
+  the game `CAR=5`.
 - The K cars: `OFFLINE=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
   Bothy) `CARCAM="-6.5,1.3,0"`; the lineup's forest straight hides them.
 - A mid-engined car: `OFFLINE=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a

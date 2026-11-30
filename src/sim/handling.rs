@@ -169,19 +169,27 @@ fn print_state(car: &Car, t: f32) {
 /// `power_slides`.
 #[test]
 fn a_power_slide_can_be_caught() {
-    let merrow = crate::catalogue::builtin()
-        .find_chassis("Merrow")
-        .expect("the roadster");
-    for gear in [2, 3] {
-        let slide = power_slide(CarSetup::factory(merrow, 0), true, gear);
-        assert!(slide.deepest > 3.0, "gear {gear}: no slide: {slide:?}");
+    let catalogue = crate::catalogue::builtin();
+    for (trim, gear) in [
+        ("merrow.r80", 2),
+        ("merrow.r80", 3),
+        ("harlow.5-0", 2),
+        ("harlow.5-0", 3),
+    ] {
+        let setup = CarSetup::of_trim(&catalogue, trim).unwrap();
+        let slide = power_slide(setup, true, gear);
+        println!("{trim} gear {gear}: {slide:?}");
+        assert!(
+            slide.deepest > 3.0,
+            "{trim} gear {gear}: no slide: {slide:?}"
+        );
         assert!(
             !slide.spun() && slide.snap_back < 15.0,
-            "gear {gear}: {slide:?}"
+            "{trim} gear {gear}: {slide:?}"
         );
         assert!(
             slide.end_slip.abs() < 2.0 && slide.end_yaw.abs() < 3.0,
-            "gear {gear}: {slide:?}"
+            "{trim} gear {gear}: {slide:?}"
         );
     }
 }
@@ -658,12 +666,17 @@ fn steady_roll(setup: CarSetup, lateral: f32) -> (f32, f32) {
     let speed = (lateral * 9.81 * radius).sqrt();
     let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
-    car.drivetrain.gear = 2;
+    // Pulling away in first (the heavy coupé's turbo four, off boost, stalls pulling away
+    // in second), then round the circle in second.
+    car.drivetrain.gear = 1;
     let dt = 1.0 / CHASSIS_HZ as f32;
     let (mut roll, mut front, mut moved, mut felt) = (0.0, 0.0, 0.0, 0.0);
     let steps = 12 * CHASSIS_HZ as usize;
     for step in 0..steps {
         let forward = car.forward_speed();
+        if car.drivetrain.gear == 1 && forward > 6.0 {
+            car.drivetrain.shift_to(&car.setup.engine, 2);
+        }
         let (_, yaw) = slip_and_yaw(&car);
         let wanted = forward.max(1.0) / radius;
         let c = &mut car.controls;
@@ -898,4 +911,92 @@ fn the_k_cars_reach_a_hundred_in_their_time() {
     assert!((6.5..8.5).contains(&hatch) && hot < hatch - 0.6, "{hatch}");
     assert!((6.5..9.0).contains(&saloon), "{saloon}");
     assert!((7.5..10.5).contains(&lazy) && lazy > saloon, "{lazy}");
+}
+
+/// A car's top speed (km/h): the fastest it still gains speed at full throttle on flat
+/// asphalt in any of its top three gears, below its redline.
+fn top_speed(setup: CarSetup) -> f32 {
+    let terrain = Terrain::flat();
+    let angle = -0.75 * std::f32::consts::PI;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    let top = setup.engine.gears.len() as i8;
+    let mut fastest: f32 = 0.0;
+    for gear in top - 2..=top {
+        let mut speed = 40.0;
+        while speed < 100.0 {
+            let mut car = Car::spawn_at(0, setup.clone(), &terrain, -480.0, -480.0, angle);
+            car.warm_tires();
+            car.parking_brake = false;
+            car.drivetrain.shift_to(&car.setup.engine, gear);
+            car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+            for corner in car.corners.iter_mut() {
+                corner.omega = speed / car.setup.axle(corner.front).tire.radius;
+            }
+            car.controls.throttle = 1.0;
+            for _ in 0..(1.0 / dt) as usize {
+                step_car(&mut car, &terrain, dt);
+            }
+            let before = car.forward_speed();
+            for _ in 0..(1.0 / dt) as usize {
+                step_car(&mut car, &terrain, dt);
+            }
+            if car.forward_speed() <= before || !car.drivetrain.running {
+                break;
+            }
+            fastest = fastest.max(speed);
+            speed += 1.0;
+        }
+    }
+    fastest * 3.6
+}
+
+/// A car's stopping distance from 100 km/h (m) on full brakes with ABS, on warm tires.
+fn stopping_distance(setup: CarSetup) -> f32 {
+    let terrain = Terrain::flat();
+    let angle = -0.75 * std::f32::consts::PI;
+    let mut car = Car::spawn_at(0, setup, &terrain, -480.0, -480.0, angle);
+    car.warm_tires();
+    car.abs = true;
+    car.drivetrain.shift_to(&car.setup.engine, 0);
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    for _ in 0..CHASSIS_HZ as usize {
+        step_car(&mut car, &terrain, dt);
+    }
+    let speed = 100.0 / 3.6;
+    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+    for corner in car.corners.iter_mut() {
+        corner.omega = speed / car.setup.axle(corner.front).tire.radius;
+    }
+    car.controls.brake = 1.0;
+    let start = car.body.position;
+    while car.body.velocity.length() > 0.05 {
+        step_car(&mut car, &terrain, dt);
+    }
+    car.body.position.distance(start)
+}
+
+/// The modern coupé's trims: the V8 to 100 km/h in about 5.5 s, the turbo four (short of
+/// its real torque and bogging off boost as this driver pulls away, see "The D and H
+/// families") a second later; both stop from 100 km/h in about 35 m on their street tires;
+/// with no limiter, the V8 runs on past 300 km/h (the four about 250).
+#[test]
+fn the_harlow_goes_and_stops_in_its_time() {
+    let catalogue = crate::catalogue::builtin();
+    let measure = |trim: &str| {
+        let setup = || CarSetup::of_trim(&catalogue, trim).unwrap();
+        let hundred = time_to_hundred(setup());
+        let stop = stopping_distance(setup());
+        let top = top_speed(setup());
+        println!("{trim}: 0-100 in {hundred:.1} s, 100-0 in {stop:.1} m, top speed {top:.0} km/h");
+        (hundred, stop, top)
+    };
+    let (four, four_stop, four_top) = measure("harlow.2-3t");
+    let (eight, eight_stop, eight_top) = measure("harlow.5-0");
+    assert!((5.0..6.2).contains(&eight), "{eight}");
+    assert!((5.8..7.5).contains(&four) && four > eight + 0.5, "{four}");
+    for stop in [four_stop, eight_stop] {
+        assert!((31.0..38.0).contains(&stop), "{stop} m");
+    }
+    assert!((230.0..275.0).contains(&four_top), "{four_top}");
+    assert!((280.0..330.0).contains(&eight_top), "{eight_top}");
 }

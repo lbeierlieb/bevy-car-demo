@@ -436,7 +436,7 @@ cast manifolds at car workshops, `k.*` at tuning shops.
 
 ## The D and H families
 
-For the coming modern 2+2 coupé (plan: `docs/pony-car.md`), no car using them yet.
+The Harlow's engines (see "The Harlow").
 `D-series turbo four` (D23T, 2.3, 9.5:1) and `H-series V8` (H50, 5.0 cross-plane
 `Layout::V8`, 12.0:1): twin-cam heads with intake and exhaust phasers (`Block::phaser`,
 `exhaust_phaser`), so their locked ECUs phase both cams. They share one bellhousing
@@ -458,9 +458,9 @@ only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
   the medium turbo in at 3000 rpm, the small one hunting (backlog). Numbers in the
   reference; `the_pony_engines_make_their_numbers` holds both, `pony_engine_curves`
   prints them. Accepted as it is (user's decision).
-- Not sold new yet: no shops.cfg lines name them (the Harlow's phase adds them); `engine.d23t`
-  and `engine.h50` come with the trims. Used parts shops (`sells *`) may stock their gearbox and
-  parts, and car workshops their engine mounts (`<chassis>.engine-mounts.*`).
+- Sold: long blocks and heads at engine shops; `engine.d23t`, `engine.h50`, the stock
+  ECUs, the cast manifolds, the gearbox and the D23T's turbo and intercooler at car
+  workshops; `d.*`, `h.*` at tuning shops.
 
 ## The K cars
 
@@ -477,8 +477,30 @@ capped):
   `rear_doors` (slots "Left/Right rear door", part `<chassis>.rear-door`; slot needs found
   by name). Brakes are `scaled_brakes` of the hatch's. They don't power-slide (front
   drive).
-- Traffic weights (`Chassis::traffic`): Vireo 3.0, Aldine 2.0, Tessel 1.6, Bothy 0.8,
-  Merrow 0.15 (~1 in 50).
+- Traffic weights (`Chassis::traffic`): Vireo 3.0, Aldine 2.0, Bothy 1.6, Harlow 1.0,
+  Tessel 0.8, Merrow 0.15 (~1 in 57).
+
+## The Harlow
+
+Chassis place 5: a modern long-bonnet fastback 2+2 (shaped like the sixth-generation
+pony car; plan: `docs/pony-car.md`, phases 4–5 open), class "Coupé", rear-wheel drive
+through "6-speed (inline, H/D pattern)" (on the shell's "Gearbox" slot), floor tunnel
+`Tunnel::Factory`, the differential in its factory rear subframe. Trims `harlow.2-3t`
+(D23T, 3.31, open, 235/55 R17, vented front, solid rear discs) and `harlow.5-0` (H50,
+3.55, limited slip, 255/40 R19 / 275/40 R19, `front-vented-large` four-piston, vented
+rear). Its own brakes (`coupe_brakes` in `catalogue/items.rs`, not `scaled_brakes`:
+those are 83 % front, too much for a 52 % front car); the big six-piston kit at tuning
+shops. Struts in front, wishbones at the rear (`linkages`). "Boot lid", "Boot
+spoiler", rear bench, two doors. Specs and measured numbers: the reference.
+- **Its body has a waist** (doors 6 cm in from the arches): `Body::plan`, a half-width
+  outline that `half_width` follows instead of the nose/tail taper (empty on every other
+  car). Its outlines (deck, cabin, plan, tumblehome) are in one block in `harlow()`;
+  a new model changes only them.
+- Bay: front, longitudinal, 1.05 m wide (the H50's 0.80 with room for its long tubes:
+  header room 1.0, the D's 900 mm and the H's 800 mm uncapped).
+- Tests: `the_harlow_is_what_the_plan_says`, `the_harlow_goes_and_stops_in_its_time`,
+  `a_power_slide_can_be_caught` (the 5.0 with traction control; without, the bot spins
+  it in second).
 
 ## The chassis shop
 
