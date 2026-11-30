@@ -9,7 +9,7 @@ use crate::terrain::Terrain;
 
 /// The car's body slip angle (rad; positive when it moves to the left of where it points)
 /// and yaw rate (rad/s, positive turning left).
-fn slip_and_yaw(car: &Car) -> (f32, f32) {
+pub(super) fn slip_and_yaw(car: &Car) -> (f32, f32) {
     let rotation = car.body.rotation;
     let velocity = car.body.velocity;
     let forward = velocity.dot(rotation * Vec3::NEG_Z);
@@ -18,7 +18,7 @@ fn slip_and_yaw(car: &Car) -> (f32, f32) {
 }
 
 /// The direction the front axle moves in, relative to where the car points (rad).
-fn front_axle_direction(car: &Car) -> f32 {
+pub(super) fn front_axle_direction(car: &Car) -> f32 {
     let rotation = car.body.rotation;
     let velocity = car.body.velocity;
     let forward = velocity.dot(rotation * Vec3::NEG_Z);
@@ -1002,7 +1002,7 @@ fn the_harlow_goes_and_stops_in_its_time() {
 }
 
 /// The stock car `trim` with a pair of `knuckle`s (a catalogue id) at the front.
-fn with_knuckles(trim: &str, knuckle: &str) -> CarSetup {
+pub(super) fn with_knuckles(trim: &str, knuckle: &str) -> CarSetup {
     use crate::items::{Item, Kind};
     let catalogue = crate::catalogue::builtin();
     let def = crate::items::by_id(&catalogue, knuckle).expect("a knuckle");

@@ -168,8 +168,7 @@ pub struct ForceFeedback {
     /// Time left in a test push from the panel.
     pub test: f32,
     fade: f32,
-    /// The steady part of the steering torque (shares of full scale), see `DETAIL`.
-    steady: f32,
+    feel: Feel,
     /// Time until looking for a device again.
     retry: f32,
     car: usize,
@@ -179,6 +178,47 @@ impl ForceFeedback {
     /// Pushes the wheel left for a moment, to check the direction.
     pub fn test_push(&mut self) {
         self.test = TEST_TIME;
+    }
+}
+
+/// What the force feedback makes of the steering torque, step by step: the game's chain from
+/// the rack to the level sent to the base, kept apart from the device so that tests drive a
+/// virtual wheel with the same code (`sim::wheel_loop`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Feel {
+    /// The steady part of the steering torque (shares of full scale), see `DETAIL`.
+    steady: f32,
+    /// Force last sent (as `ForceFeedback::level`, without the soft lock).
+    pub level: f32,
+}
+
+impl Feel {
+    /// The steering torque of `car` as a share of its full scale, faded out towards a
+    /// standstill.
+    pub fn share(car: &Car) -> f32 {
+        let rolling = (car.body.velocity.length() / ROLLING).min(1.0);
+        car.rack.total() * rolling / steering::full_scale(&car.setup)
+    }
+
+    /// The force wanted for a steering torque `share` (see `share`) after a step of `dt`,
+    /// faded in by `fade` (while it's 0 the steady pull starts afresh).
+    pub fn target(&mut self, config: &WheelConfig, share: f32, fade: f32, dt: f32) -> f32 {
+        self.steady = if fade > 0.0 {
+            self.steady + (share - self.steady) * (dt / DETAIL).min(1.0)
+        } else {
+            share
+        };
+        let felt = with_road_feel(config, share, self.steady);
+        level(config, felt, fade)
+    }
+
+    /// Moves the force towards `target` after a step of `dt`, as fast as it may go; the
+    /// force to send.
+    pub fn follow(&mut self, target: f32, dt: f32) -> f32 {
+        // Smoothed a little, so the 120 Hz steps don't buzz, and rate-limited.
+        let max_step = MAX_SLEW * dt;
+        self.level += ((target - self.level) * 0.5).clamp(-max_step, max_step);
+        self.level
     }
 }
 
@@ -197,7 +237,7 @@ fn with_road_feel(config: &WheelConfig, share: f32, steady: f32) -> f32 {
 /// Force holding the wheel within the rotation range, for a steering wheel `angle` from the
 /// centre (degrees, positive left): none inside, then pushing back, up to the base's full
 /// force `SOFT_LOCK_SPAN` past either end.
-fn soft_lock(angle: f32, range: f32) -> f32 {
+pub(crate) fn soft_lock(angle: f32, range: f32) -> f32 {
     let lock = range / 2.0;
     let past = angle - angle.clamp(-lock, lock);
     -(past / SOFT_LOCK_SPAN).clamp(-1.0, 1.0)
@@ -256,21 +296,12 @@ fn force_feedback(
     } else if config.ffb_enabled
         && let Some(car) = car
     {
-        let rolling = (car.body.velocity.length() / ROLLING).min(1.0);
-        let share = car.rack.total() * rolling / steering::full_scale(&car.setup);
-        ffb.steady = if ffb.fade > 0.0 {
-            ffb.steady + (share - ffb.steady) * (dt / DETAIL).min(1.0)
-        } else {
-            share
-        };
-        let felt = with_road_feel(&config, share, ffb.steady);
-        level(&config, felt, ffb.fade)
+        let fade = ffb.fade;
+        ffb.feel.target(&config, Feel::share(car), fade, dt)
     } else {
         0.0
     };
-    // Smoothed a little, so the 120 Hz steps don't buzz, and rate-limited.
-    let max_step = MAX_SLEW * dt;
-    ffb.level += ((target - ffb.level) * 0.5).clamp(-max_step, max_step);
+    ffb.level = ffb.feel.follow(target, dt);
     // The soft lock isn't part of the feedback: it stays on with the tire forces off.
     ffb.soft_lock = wheel
         .angle

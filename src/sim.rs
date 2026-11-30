@@ -870,6 +870,8 @@ mod tests {
 
 #[cfg(test)]
 mod handling;
+#[cfg(test)]
+mod wheel_loop;
 
 /// All-wheel drive as the factory builds it: the box with its reactive centre coupling.
 #[cfg(test)]
