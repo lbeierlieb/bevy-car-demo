@@ -34,6 +34,8 @@ pub mod models {
         None
     }
 }
+#[cfg(test)]
+mod fixtures;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 mod parts;
 mod wire;

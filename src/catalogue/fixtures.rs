@@ -1,0 +1,338 @@
+//! Tests that hold the car tree's rework to what it promises: every stock car (and a few
+//! changed ones) drives the same, and cars saved in older formats still load.
+//!
+//! - `testdata/fingerprint.txt`: what the simulation is given for each car (masses,
+//!   axles, engine, drivetrain, brakes, aero), as text. A change to the tree's shape
+//!   mustn't change it; a change meant to change physics re-blesses it
+//!   (`CAR_SIM_BLESS=1`, then look at the diff).
+//! - `testdata/saved/<name>.car`: the same cars as saved in older formats (each file says
+//!   its version). They must load, and drive as the fingerprint says.
+
+use crate::car::CarSetup;
+use crate::catalogue::{Shared, builtin};
+use crate::physics::engine::EngineBuild;
+use crate::spec::CarSpec;
+
+const FINGERPRINT: &str = include_str!("testdata/fingerprint.txt");
+
+/// The saved cars: (name, text).
+const SAVED: [(&str, &str); 14] = [
+    ("vireo.1-6", include_str!("testdata/saved/vireo.1-6.car")),
+    ("vireo.2-0", include_str!("testdata/saved/vireo.2-0.car")),
+    ("vireo.1-6r", include_str!("testdata/saved/vireo.1-6r.car")),
+    ("merrow.r80", include_str!("testdata/saved/merrow.r80.car")),
+    ("tessel.2-0", include_str!("testdata/saved/tessel.2-0.car")),
+    (
+        "tessel.2-0r",
+        include_str!("testdata/saved/tessel.2-0r.car"),
+    ),
+    ("aldine.2-0", include_str!("testdata/saved/aldine.2-0.car")),
+    ("aldine.2-4", include_str!("testdata/saved/aldine.2-4.car")),
+    ("bothy.2-4", include_str!("testdata/saved/bothy.2-4.car")),
+    (
+        "bothy.2-4-awd",
+        include_str!("testdata/saved/bothy.2-4-awd.car"),
+    ),
+    (
+        "vireo.1-6.mid-engined",
+        include_str!("testdata/saved/vireo.1-6.mid-engined.car"),
+    ),
+    (
+        "tessel.2-0.awd",
+        include_str!("testdata/saved/tessel.2-0.awd.car"),
+    ),
+    ("merrow.k20", include_str!("testdata/saved/merrow.k20.car")),
+    (
+        "vireo.1-6r.turbo",
+        include_str!("testdata/saved/vireo.1-6r.turbo.car"),
+    ),
+];
+
+/// What the simulation is given for a car, as text (floats exact).
+pub fn fingerprint(setup: &CarSetup) -> String {
+    let engine = &setup.engine;
+    let parts = &engine.parts;
+    let build = &setup.build;
+    let mut text = String::new();
+    let mut line = |name: &str, value: String| text += &format!("  {name}: {value}\n");
+    line(
+        "mass",
+        format!("{:?} {:?}", setup.sprung_mass, setup.inertia),
+    );
+    line("tank", format!("{:?} {:?}", setup.tank, setup.tank_at));
+    line("axles", format!("{:?} {:?}", setup.front_z, setup.rear_z));
+    line("front", format!("{:?}", setup.front));
+    line("rear", format!("{:?}", setup.rear));
+    line("steer", format!("{:?}", setup.max_steer));
+    line(
+        "brakes",
+        format!(
+            "{:?} {:?} {:?} {:?}",
+            setup.brake_torque, setup.brake_bias, setup.brakes, setup.handbrake_torque
+        ),
+    );
+    line(
+        "aero",
+        format!(
+            "{:?} {:?} {:?} {:?}",
+            setup.drag_area, setup.downforce_area, setup.ground_area, setup.ground_effect
+        ),
+    );
+    line(
+        "body",
+        format!("{:?} {:?} {:?}", setup.body_offset, setup.eye, setup.hull),
+    );
+    line(
+        "build",
+        format!(
+            "chassis {} gearbox {} clutch {} final {:?} suspension {} bars {:?} wheels {:?} \
+             camber {:?} pressure {:?} toe {:?} brakes {:?} {:?} ride {:?} wing {:?}",
+            build.chassis,
+            build.gearbox,
+            build.clutch,
+            build.final_drive,
+            build.suspension,
+            build.bars,
+            build.wheels,
+            build.camber,
+            build.pressure,
+            build.toe,
+            build.brake_force,
+            build.brake_balance,
+            build.ride_height,
+            build.wing
+        ),
+    );
+    line(
+        "parts",
+        format!(
+            "family {} version {} chosen {:?} manifold {} head {} bore {} timing {:?} {:?} \
+             boost {:?} ecu {} header room {:?}",
+            parts.family,
+            parts.version,
+            parts.chosen,
+            parts.manifold,
+            parts.head,
+            parts.bore,
+            parts.intake_timing,
+            parts.exhaust_timing,
+            parts.boost,
+            parts.ecu,
+            parts.header_room
+        ),
+    );
+    line("hardware", format!("{:?}", parts.hardware()));
+    line(
+        "drivetrain",
+        format!(
+            "clutch {:?} gearbox {:?} gears {:?} {:?} final {:?} shift {:?} {:?} drive {:?} \
+             differentials {:?} centre {:?} shafts {:?}",
+            engine.clutch_torque,
+            engine.gearbox_torque,
+            engine.gears,
+            engine.reverse,
+            engine.final_drive,
+            engine.shift_time,
+            engine.engage_time,
+            engine.drive,
+            engine.differentials,
+            engine.centre,
+            engine.shafts
+        ),
+    );
+    line(
+        "cargo",
+        format!(
+            "{:?} {:?}",
+            (setup.cargo.iter())
+                .map(|item| item.def(&build.catalogue).id.clone())
+                .collect::<Vec<_>>(),
+            setup.cargo_load
+        ),
+    );
+    text
+}
+
+/// The setup a car's spec makes.
+fn setup_of(spec: &CarSpec) -> CarSetup {
+    let (build, parts) = spec.car.resolve(&spec.build.catalogue).expect("a car");
+    let engine = EngineBuild::of_parts(&parts);
+    let mut setup = CarSetup::with_car(build, parts, engine, spec.car.clone());
+    setup.set_cargo(spec.cargo.clone());
+    setup
+}
+
+/// Each saved car read with today's catalogue, fingerprinted.
+fn fingerprints(catalogue: &Shared) -> String {
+    let mut text = String::new();
+    for (name, saved) in SAVED {
+        let (spec, _) = crate::saved::read(catalogue, saved)
+            .unwrap_or_else(|why| panic!("{name} doesn't load: {why}"));
+        text += &format!("{name}\n{}", fingerprint(&setup_of(&spec)));
+    }
+    text
+}
+
+/// Every saved car loads and drives as before.
+#[test]
+fn saved_cars_load_and_drive_as_before() {
+    let catalogue = builtin();
+    let now = fingerprints(&catalogue);
+    if std::env::var_os("CAR_SIM_BLESS").is_some() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/catalogue/testdata/fingerprint.txt"
+        );
+        std::fs::write(path, &now).expect("the fingerprint written");
+        return;
+    }
+    for (old, new) in FINGERPRINT.lines().zip(now.lines()) {
+        assert_eq!(old, new, "a car drives otherwise than before");
+    }
+    assert_eq!(FINGERPRINT.lines().count(), now.lines().count());
+}
+
+/// Every stock car is its saved one: a trim saved in any older format loads as the trim
+/// is now, part for part.
+#[test]
+fn saved_trims_load_as_the_trims() {
+    let catalogue = builtin();
+    for trim in &catalogue.trims {
+        let (_, saved) = (SAVED.iter())
+            .find(|(name, _)| *name == trim.id)
+            .unwrap_or_else(|| panic!("no saved {}", trim.id));
+        let (spec, _) = crate::saved::read(&catalogue, saved).expect("a car");
+        assert_eq!(spec.car, trim.car, "{} isn't its trim", trim.id);
+    }
+}
+
+/// Writes the saved cars in today's format (`saved::write`): run once per format, before
+/// the format changes, keeping the older files.
+#[test]
+#[ignore]
+fn write_saved_cars() {
+    let catalogue = builtin();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/catalogue/testdata/saved");
+    std::fs::create_dir_all(dir).unwrap();
+    for (name, spec) in changed_cars(&catalogue) {
+        let setup = setup_of(&spec);
+        let mut car =
+            crate::car::Car::new(0, setup, bevy::math::Vec3::ZERO, bevy::math::Quat::IDENTITY);
+        car.fuel = crate::physics::fuel::Fuel::with(21.5, 95.0);
+        let condition = crate::saved::Condition::of(&car);
+        let text = crate::saved::write(&catalogue, &spec, &condition);
+        std::fs::write(format!("{dir}/{name}.car"), text).unwrap();
+    }
+}
+
+/// The trims, and the changed cars: the Vireo with its engine at the rear, the Tessel made
+/// all-wheel drive with the tunnel kit, the Merrow with a K20 on its adapter plate, the
+/// Vireo 1.6R with a turbo and intercooler and things in its trunk.
+fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
+    use crate::fitting::{Bench, Supply, Work, mid_engined};
+    use crate::items::{Kind, by_id};
+    use crate::shops::{Shop, ShopKind};
+    let shop = |kind| Shop {
+        kind,
+        name: "Shop".into(),
+        at: Default::default(),
+        sells: vec!["*".into()],
+    };
+    let new = |id: &str| Supply::Part {
+        def: by_id(catalogue, id).unwrap_or_else(|| panic!("no {id}")) as u16,
+        variant: 0,
+        paint: 0,
+    };
+    let at = |spec: &CarSpec, kind| {
+        let slots = &spec.car.def(catalogue).slots;
+        vec![slots.iter().position(|slot| slot.kind == kind).unwrap() as u8]
+    };
+    let run = |kind, spec: &CarSpec, works: Vec<Work>| {
+        let shop = shop(kind);
+        let mut bench = Bench::new(catalogue, &shop, spec, &[]);
+        for work in &works {
+            bench.work(work).unwrap();
+        }
+        bench.finish().unwrap().spec
+    };
+    let trim = |id: &str| CarSpec::of(&CarSetup::of_trim(catalogue, id).unwrap());
+    let mut cars: Vec<(String, CarSpec)> = (catalogue.trims.iter())
+        .map(|t| (t.id.clone(), trim(&t.id)))
+        .collect();
+    cars.push((
+        "vireo.1-6.mid-engined".into(),
+        mid_engined(catalogue, "vireo.1-6"),
+    ));
+    // The Tessel made all-wheel drive.
+    let tessel = trim("tessel.2-0");
+    let fit = |slot: Vec<u8>, id: &str| Work::Fit {
+        slots: vec![slot],
+        supply: new(id),
+    };
+    let gearbox = at(&tessel, Kind::Gearbox)[0];
+    let subframe = at(&tessel, Kind::RearSubframe)[0];
+    let awd = run(
+        ShopKind::Car,
+        &tessel,
+        vec![
+            fit(at(&tessel, Kind::Tunnel), "tessel.tunnel-kit"),
+            fit(vec![gearbox], "gearbox.k-5-speed-awd-transverse"),
+            fit(vec![gearbox, 2], "centre.viscous"),
+            fit(vec![subframe], "tessel.rear-subframe.awd"),
+            fit(vec![subframe, 0], "differential.limited-slip"),
+            fit(vec![subframe, 1], "tessel.rear-drive-shafts.uprated"),
+            fit(at(&tessel, Kind::PropShaft), "tessel.prop-shaft"),
+        ],
+    );
+    cars.push(("tessel.2-0.awd".into(), awd));
+    // The Merrow with a K20 (the Aldine's engine, whole) on the K-to-R adapter plate.
+    let merrow = trim("merrow.r80");
+    let k20 = (catalogue.assemblies.iter())
+        .position(|a| a.id == "engine.k20")
+        .unwrap() as u16;
+    let plate = crate::fitting::adapter_slot(catalogue, &merrow.car).unwrap();
+    let k = run(
+        ShopKind::Engine,
+        &merrow,
+        vec![
+            Work::Fit {
+                slots: vec![at(&merrow, Kind::Engine)],
+                supply: Supply::Assembly(k20),
+            },
+            fit(plate, "adapter-plate.k-to-r"),
+        ],
+    );
+    let mut k = k;
+    k.cargo.clear();
+    cars.push(("merrow.k20".into(), k));
+    // The 1.6R with a turbo on a turbo manifold, an intercooler, and loose parts.
+    let mut turbo = trim("vireo.1-6r");
+    let engine = at(&turbo, Kind::Engine)[0];
+    let engine_slots = &turbo.car.slots[usize::from(engine)]
+        .as_ref()
+        .unwrap()
+        .def(catalogue)
+        .slots;
+    let place = |kind| engine_slots.iter().position(|s| s.kind == kind).unwrap() as u8;
+    let manifold = place(Kind::Manifold);
+    let intercooler = at(&turbo, Kind::EnginePart(crate::catalogue::INTERCOOLER));
+    turbo = run(
+        ShopKind::Tuning,
+        &turbo,
+        vec![
+            fit(vec![engine, manifold], "b.manifold.turbo"),
+            fit(vec![engine, manifold, 0], "turbocharger.medium"),
+            fit(intercooler, "intercooler.large"),
+        ],
+    );
+    turbo.cargo = vec![
+        crate::items::Item::new(
+            catalogue,
+            by_id(catalogue, "turbocharger.small").unwrap(),
+            0,
+        ),
+        crate::items::Item::new(catalogue, by_id(catalogue, "vireo.mirror").unwrap(), 3),
+    ];
+    cars.push(("vireo.1-6r.turbo".into(), turbo));
+    cars
+}
