@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 100;
+pub const PROTOCOL: u32 = 101;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -775,6 +775,7 @@ impl Wire for EngineRun {
         self.rpm.put(out);
         self.fill.put(out);
         self.turbo_speed.put(out);
+        self.diverted.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
@@ -782,6 +783,7 @@ impl Wire for EngineRun {
             rpm: r.get()?,
             fill: r.get::<f32>()?.clamp(0.0, 4.0),
             turbo_speed: r.get()?,
+            diverted: r.get::<f32>()?.clamp(0.0, 10.0),
         })
     }
 }

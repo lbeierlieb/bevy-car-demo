@@ -336,6 +336,9 @@ pub struct EngineRun {
     pub fill: f32,
     /// The turbo's shaft speed (rad/s).
     pub turbo_speed: f32,
+    /// Air its turbos' diverter valves let out (kg/s, all together; see
+    /// `Engine::diverted`).
+    pub diverted: f32,
 }
 
 impl EngineRun {
@@ -346,6 +349,7 @@ impl EngineRun {
             rpm: drivetrain.rpm,
             fill: drivetrain.fill,
             turbo_speed: drivetrain.engine.turbo_speed,
+            diverted: drivetrain.engine.diverted,
         }
     }
 }
@@ -1537,6 +1541,7 @@ mod tests {
                         rpm,
                         fill: crate::physics::drivetrain::fill_for(load),
                         turbo_speed: spool * character.turbo_limit,
+                        diverted: 0.0,
                     }
                 };
                 // Engine speed and load over time (seconds since the segment began).

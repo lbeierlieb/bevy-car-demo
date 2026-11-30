@@ -768,6 +768,7 @@ fn show(
         rpm: hall.rpm,
         fill: crate::physics::drivetrain::fill_for(if hall.clock < BLIP_HELD { 0.8 } else { 0.05 }),
         turbo_speed: 0.0,
+        diverted: 0.0,
     };
     for (entity, shown, looks, motion, mut transform, visibility) in &mut shown {
         match *shown {

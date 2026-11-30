@@ -315,6 +315,7 @@ impl Shifter {
             rpm: self.rpm,
             fill: crate::physics::drivetrain::fill_for(self.load),
             turbo_speed: self.turbo,
+            diverted: 0.0,
         }
     }
 }
@@ -326,6 +327,7 @@ pub fn idling(catalogue: &Shared, chassis: usize) -> EngineRun {
         rpm: Powertrain::factory(catalogue, chassis).idle,
         fill: crate::physics::drivetrain::fill_for(0.0),
         turbo_speed: 0.0,
+        diverted: 0.0,
     }
 }
 
