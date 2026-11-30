@@ -20,6 +20,11 @@ don't have it.
 - **Area:** Südvorstadt is included. To the south the map reaches at least Nürnberger
   Straße and the Nossener Brücke. The river and its bridges are wanted. Neustadt
   matters less.
+- **The rectangle:** 13.701–13.783 E, 51.029–51.0695 N, imported and baked as
+  `51.0493 13.742 5760x4512` (see assumption 3).
+- **Buildings:** outlines that fill their rectangle poorly are split by the bake into
+  rectangle-like pieces, each built as a house with a flat roof (no gables). Building
+  true outlines in the game is in the backlog, if the boxes look too blocky.
 
 ## Assumptions (to confirm or correct)
 
@@ -44,7 +49,7 @@ don't have it.
    zone 33, picked from the centre). The baked file (version 17) says its frame after
    the header's base height, and `Terrain::frame` has it. Gerach was re-baked: all but
    the header is byte for byte the same. The editor still uses its own `CENTER` (step 4).
-3. **The rectangle (proposed after the trial, step 3; the user decides).** From real
+3. **The rectangle (confirmed by the user).** From real
    coordinates (Overpass): the Nossener Brücke runs 13.706–13.715 E, 51.037–51.042 N
    (partly `highway=construction`: it's being rebuilt, so that part isn't a road in the
    bake); Nürnberger Straße 51.030–51.036 N, 13.717–13.730 E; the Waldschlößchenbrücke
@@ -55,7 +60,7 @@ don't have it.
    51.029–51.0695 N, i.e. `bake import 51.0493 13.742 5760x4512` (60 × 47 chunks,
    26 km²), roads stopping 30 m inside the rim. At the trial's 0.35 MB/km² that is about
    9 MB (8–10 MB: the Großer Garten and the Elbe meadows are cheaper, Südvorstadt and
-   Johannstadt about as dense; more once building relations are baked). The import is
+   Johannstadt about as dense; building relations and split pieces add about 4 %). The import is
    about 6× the trial's (8 MB of XML): about 50 MB in one Overpass query, which the
    public server should take (Gerach's 81 km² went in one); if it's busy, import in two
    halves (the import merges).
@@ -92,11 +97,14 @@ don't have it.
    - Bridges (Augustusbrücke, Albertbrücke, Marienbrücke) span the river as flat decks
      with parapets. The Carolabrücke isn't in OSM as a road any more (collapsed), so
      it's missing, as decided.
-   - Building multipolygons aren't baked (only building ways): 88 relations in the
-     trial, among them the Zwinger, Residenzschloss, Landtag, Neues Rathaus, Kunstakademie,
-     Sempergalerie, Japanisches Palais, Hygiene-Museum and several Neumarkt quarters,
-     so the Altstadt has big gaps. Worth fixing (outer rings as buildings) before the
-     real bake.
+   - Building multipolygons weren't baked (88 relations in the trial: the Zwinger,
+     Residenzschloss, Landtag, Neues Rathaus, Neumarkt quarters…), and 48 % of the
+     footprint area was in outlines filling less than 80 % of the rectangle the game
+     builds on them (courtyards covered, corners in the street). Done: relations are
+     baked, and poorly filling outlines are split into flat-roofed pieces (README,
+     "The map and baking it"). Trial after that: 892 outlines, 317 split, 1 936 houses;
+     rectangles 1.13× the outlines' area (was 1.45×), 7 % of it under 80 % fill;
+     1 480 KiB.
    - `tunnel=yes` roads are baked on the surface like any road (only kept from being
      moved): the Wiener Platz tunnel (outside the trial) would lie across the square.
      Most of the trial's tunnels are underground car parks (`service`, `layer=-1`).
@@ -127,7 +135,7 @@ don't have it.
    points, and races made with the race editor (for example a loop through the Altstadt
    over two bridges, and a sprint through Südvorstadt). The user's ideas take precedence.
 8. **City-specific problems** found in step 3 (see there), fixed or put in the backlog
-   (also: building multipolygons, the profile solver's sweeps, `highway=construction`):
+   (also: the profile solver's sweeps, `highway=construction`; buildings are done):
    - The Elbe: a 100 m wide `natural=water` area is only coloured ground today, and
      the lidar holds the water surface. Cars need something that stops or wrecks them
      there, or closed-off banks.

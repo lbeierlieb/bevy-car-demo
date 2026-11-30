@@ -49,7 +49,8 @@ shops, events and heists. What it's built from:
   resolution: 2 m near buildings and paved roads, 4 m around farm tracks, 8 m elsewhere,
   with seams kept crack-free. Roads (with widths and surfaces from their OSM tags),
   streams, land use and buildings come from OpenStreetMap. Houses are boxes with gable
-  roofs fitted to each footprint and lit windows at night; forests are low-poly spruces
+  roofs fitted to each footprint (city blocks split into flat-roofed pieces) and lit
+  windows at night; forests are low-poly spruces
   and broadleaf trees on a jittered 7 m grid. Cars collide with houses, tree trunks,
   fences and guard rails.
 - **Streamed meshes**: ground, roads, houses and trees are meshed per 96 m chunk as they
@@ -482,6 +483,15 @@ deepest first. Open it in JOSM (File → Open) as a layer of markers beside the 
 then move the way or tag a narrower `width`. Each marker says the way and the
 building, how far the road reaches in, the room between the houses where that's
 narrower than the road, and whether it's at a junction (where the road can't move).
+
+Buildings come from `building` ways and from multipolygon relations tagged `building`
+(their outer rings, around their courtyards). The game builds every outline as the
+rectangle around it, aligned with its longest edge, so the bake splits outlines that
+fill their rectangle poorly (`tools/bake/src/split.rs`): courtyards are cut open along
+one of their walls, then pieces are cut at inward corners along a wall until each fills
+85 % of its own rectangle, with no piece narrower than 2.5 m or smaller than 12 m². Each
+piece is its own house with a flat roof; untagged pieces all get the storeys the whole
+outline would. On the current map 511 of the 7722 outlines are split.
 
 Fences come from `barrier` ways (`tools/bake/src/fences.rs`, drawn and made solid
 in `src/fences.rs`). `barrier=fence` is wooden posts and rails, or thin metal ones for

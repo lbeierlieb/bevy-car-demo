@@ -76,7 +76,9 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
   lamps: lamp-tone faces in the front half, behind them the number plate's; tail lamps
   the `TailLamp` tone), drawn as children of each car's body (not on ghosts). None until
   the car's model has come (`visuals` and `night::headlights` draw again then).
-- Houses (`buildings.rs`): windows 1 × 1.2 m every 3.2 m per storey, 3 cm off the wall;
+- Houses (`buildings.rs`): a box on each outline's fitted rectangle, a gable roof, or a
+  flat one on sheds and on the pieces the bake split a building into (`Building::flat`);
+  windows 1 × 1.2 m every 3.2 m per storey, 3 cm off the wall;
   unlit ones dark glass in the objects mesh, 40 % (by hash) in a chunk mesh of their own
   with the glowing material.
 - Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows), hidden by

@@ -136,6 +136,9 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Ideas
 
+- Map: houses on their true outlines (a wall along every edge, a flat roof following
+  the outline, collision per edge) instead of fitted boxes, if the bake's split boxes
+  look too blocky in Dresden (`tools/bake/src/split.rs`, `buildings.rs`).
 - Cars: a 60s pony car (user's wish), after the Harlow ("The Harlow").
 - Engines: injectors as parts (user's wish): the stock ones flow only what the factory
   power needs, so more power (boost, cams, displacement) needs bigger injectors (and the
