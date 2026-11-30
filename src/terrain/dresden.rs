@@ -81,6 +81,7 @@ fn dresden_roads_are_mostly_connected() {
 }
 
 const SHOPS: &str = include_str!("../../assets/dresden/shops.cfg");
+const EVENTS: &str = include_str!("../../assets/dresden/events.cfg");
 
 /// The spawn the server is run with (`--spawn`): on Zwickauer Straße in front of the
 /// climbing gym's lot, facing north-east.
@@ -251,4 +252,20 @@ fn dresden_shops_sell_their_whole_category() {
     }
     // A wheel is put together from a rim and a tire at the tire shop, never sold whole.
     assert_eq!(nowhere, ["wheel"]);
+}
+
+/// The car hunt and the heist: the server takes the bank's escape points (`resolve`), and
+/// they're each farther from the bank.
+#[test]
+fn dresden_heist_escapes_are_on_the_banks_roads() {
+    let mut events = crate::events::parse(EVENTS).unwrap();
+    crate::events::resolve(&mut events, &DRESDEN).unwrap();
+    let heist = (events.iter())
+        .find(|event| event.kind == crate::events::EventKind::Heist)
+        .unwrap();
+    let distances: Vec<f32> = (heist.escapes.iter())
+        .map(|escape| escape.distance(heist.at))
+        .collect();
+    println!("escapes {distances:?} m from the bank");
+    assert!(distances.windows(2).all(|pair| pair[0] + 500.0 < pair[1]));
 }
