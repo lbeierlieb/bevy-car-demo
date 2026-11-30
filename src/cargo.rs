@@ -238,6 +238,26 @@ pub fn mass(catalogue: &Catalogue, item: &Item) -> f32 {
     item.all().iter().map(|item| item.def(catalogue).mass).sum()
 }
 
+/// The box a part is packed in with what's on it: each of its sides (longest first) as
+/// long as the longest of its tree's (engine mounts carrying an engine take the engine's
+/// room).
+pub fn packed_size(catalogue: &Catalogue, item: &Item) -> [f32; 3] {
+    let sorted = |size: [f32; 3]| {
+        let mut size = size;
+        size.sort_by(|a, b| b.total_cmp(a));
+        size
+    };
+    (item.all().into_iter())
+        .map(|part| sorted(part.def(catalogue).size))
+        .fold([0.0; 3], |most, size| {
+            [
+                most[0].max(size[0]),
+                most[1].max(size[1]),
+                most[2].max(size[2]),
+            ]
+        })
+}
+
 /// Where `cargo` lies in `car`'s hold, or the first that has no room there.
 pub fn stow(catalogue: &Catalogue, car: &Item, cargo: &[Item]) -> Result<Vec<Stowed>, usize> {
     if cargo.len() > MOST {
@@ -246,7 +266,10 @@ pub fn stow(catalogue: &Catalogue, car: &Item, cargo: &[Item]) -> Result<Vec<Sto
     let Some(grid) = grid(catalogue, car) else {
         return Err(0);
     };
-    let sizes: Vec<[f32; 3]> = cargo.iter().map(|item| item.def(catalogue).size).collect();
+    let sizes: Vec<[f32; 3]> = cargo
+        .iter()
+        .map(|item| packed_size(catalogue, item))
+        .collect();
     grid.pack(&sizes)
 }
 

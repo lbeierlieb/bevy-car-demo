@@ -118,14 +118,29 @@ The game is about tuning every aspect of a car.
   bumper, the spoiler on the lid, the diffuser under the rear bumper (`panel_slots`);
   `items::body_parts` walks the body wherever it hangs (aero, paint shop, `dress`).
   `items::chassis_for` is the chassis whose own slots take a part (a loose part's).
-- **The engine is the long block** (`Kind::LongBlock`, slot "Engine"): its insides
-  (`LONG_BLOCK_SLOTS`) and head (`HEAD_SLOTS` inside it) are engine shop work; on it the
-  flywheel and supercharger (`BLOCK_BOLT_ONS`), on the head the intake manifold (throttle
-  body on it, air filter on that) and the exhaust manifold (lambda sensor and turbos on
-  it); the exhaust from the catalyst back, cooling and the intercooler in the car
-  (`CAR_SLOTS`). Cam gear timing and boost are the block's knobs, brake force and
-  balance the chassis', camber and toe each damper's, pressure each tire's, ride height
-  the springs', wing angle the wing's.
+- **Engines sit on subframes** (user's decision): every shell has a required "Front
+  subframe" (`<id>.front-subframe`) with a slot for engine mounts; engine mounts
+  (`<id>.engine-mounts.<pattern>`, `Does::EngineMounts { family }`, made by `front_defs`
+  for every family that fits the shell's bay or its engine subframe's) go on the
+  subframe's mount and carry an engine of their family (`engine_mount`). A swap to
+  another family is new mounts with the engine on them (the window offers them together:
+  `ware_screen`). Factory mounts and subframes at car workshops, all mounts and engines at
+  tuning shops. Their masses are in the chassis' (like the factory rear subframe's).
+- **The engine is the long block** (`Kind::LongBlock`, slot "Engine" on the mounts): its
+  insides (`LONG_BLOCK_SLOTS`) and head (`HEAD_SLOTS` inside it) are engine shop work; on
+  it the flywheel (with the clutch on it, `FLYWHEEL`) and supercharger (`BLOCK_BOLT_ONS`),
+  a transverse gearbox on its bellhousing (`bellhousing_mount`: the family's pattern, so a
+  transverse gearbox stays with its family and comes out with the engine; user's
+  decision), on the head the intake manifold (throttle body on it, air filter on that)
+  and the exhaust manifold (lambda sensor and turbos on it); the exhaust from the
+  catalyst back, cooling and the intercooler in the car (`CAR_SLOTS`). An inline gearbox
+  or transaxle hangs on the shell (the Merrow's "Gearbox" slot) and stays on an engine
+  swap; the bellhousing joins it to the engine (`items::drivetrain_misfit` with
+  `Catalogue::bolting`: the same pattern, or the adapter plate for the two on it). The
+  factory engines (`engine.<code>`) come with their transverse gearbox and clutch. Cam
+  gear timing and boost are the block's knobs, brake force and balance the chassis',
+  camber and toe each damper's, pressure each tire's, ride height the springs', wing
+  angle the wing's.
 - **The bridge**: the simulation and the shops use `CarBuild` + `Parts`; `Item::resolve`
   works them out of a tree, finding parts by kind wherever they hang
   (`Item::find_all`, depth first: the corners in their slots' order, the left one of an
@@ -191,10 +206,12 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - Server: a player with accounts waits (`Peer::logging_in`) until the database answers,
   then `admit`; an account plays once per server, a name once (case-insensitive); saved
   every `SAVE_EVERY` 60 s, on leaving and when the game's own server stops.
-- `saved.rs`: `version 2`; **a change of the tree's shape bumps it** (older versions still
+- `saved.rs`: `version 3`; **a change of the tree's shape bumps it** (older versions still
   load): a part with no slot for it where it was saved, or whose holder is gone (version
   1's engine container, its knobs passing on), goes into the first free slot that
-  takes it under its nearest holder, else further up (`adopt`); definitions gone take
+  takes it under its nearest holder, else further up (`adopt`), on new carriers where
+  none takes it (`CARRIERS`: version 2 had no front subframe or engine mounts, the gearbox
+  and clutch on the shell); definitions gone take
   only themselves; renamed ids go in `RENAMED`; every saved car is checked by a wire
   round trip. The fixtures in `catalogue/testdata/saved` (version 1) must keep loading.
 - Tests use `sqlite::memory:`; the other dialects only in ignored tests
@@ -485,24 +502,26 @@ shows "Takes … N·m".
 
 `<chassis>.rear-subframe.engine` ("Rear subframe with an engine bay", 45 kg) for the
 Vireo, Tessel and Aldine (`REAR_ENGINED`; not the Bothy or Merrow):
-`Does::EngineSubframe(EngineBay)` of `Kind::RearSubframe`, optional slots "Engine",
-"Gearbox", "Drive shafts". Its bay (`rear_bay`): "middle, transverse", the front bay's
-width and height, 0.95 m long, header room 1.1 (the K20R's long tubes fit: no bake),
-engine and gearbox as far ahead of the rear axle as the factory's are of the front one.
+`Does::EngineSubframe(EngineBay)` of `Kind::RearSubframe`, optional slots "Engine mounts"
+(the front subframe's mount, `<id>.engine-mounts`) and "Drive shafts". Its bay
+(`rear_bay`): "middle, transverse", the front bay's width and height, 0.95 m long, header
+room 1.1 (the K20R's long tubes fit: no bake), engine and gearbox as far ahead of the
+rear axle as the factory's are of the front one.
 - **Where the engine is**: `items::engine_subframe` (fitted, even empty), `powertrain`
   (the subframe if it holds the engine, else the car), `rear_engine`; `resolve`,
   `driveline` (`Drive::Rear` through the gearbox's own differential and the subframe's
-  shafts, rated as rear), `drivetrain_misfit`, `assemble`, `car::driveline_masses`,
-  `mechanicals` and `fitting::adapter_slot` look there. `CarBuild::rear_bay` (on the wire)
-  and `CarBuild::bay()`; `Chassis::fit_in` checks against any bay.
-- Rules (`items::bay_problem`, in `resolve` and first in `Bench::finish`): one engine, the
-  gearbox beside it, no front drive shafts or prop shaft with the engine at the rear, no
-  rear bench with an engine subframe. `Item::fine` doesn't require the car's Engine,
-  Gearbox and front shafts then.
+  shafts, rated as rear), `car::driveline_masses` and `mechanicals` look there.
+  `CarBuild::rear_bay` (on the wire) and `CarBuild::bay()`; `Chassis::fit_in` checks
+  against any bay.
+- Rules (`items::bay_problem`, in `resolve` and first in `Bench::finish`): one engine and
+  one gearbox to a car, no front drive shafts or prop shaft with the engine at the rear,
+  no rear bench with an engine subframe. `Item::fine` doesn't require the car's front
+  shafts then.
 - **Fitting** (`fitting::convert`, also in `with_fitted`): an engine subframe in place of
-  one without takes the car's engine, gearbox and front drive shafts, and the rear bench
-  comes off; the other way they go back. Only tuning shops do it (car workshops' lines
-  name exact ids); engine shops work on the engine in it. The window lists the
-  subframe's slots "(in the rear bay)", hides the rear bench and the car's empty bay
-  slots, and says what moves.
+  one without takes the engine mounts off the front subframe (engine and gearbox on
+  them) and the car's front drive shafts, and the rear bench comes off; the other way
+  they go back. Only tuning shops do it (car workshops' lines name exact ids); engine
+  shops work on the engine in it. The window lists the powertrain wherever it hangs
+  ("Engine mounts (on the rear subframe)": `fit::deep_rows`), hides the rear bench and
+  the car's empty front shafts, and says what moves.
 - `fitting::mid_engined(catalogue, trim)` (tests) builds one.

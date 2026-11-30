@@ -110,6 +110,8 @@ fn own_value(catalogue: &Catalogue, item: &Item) -> i64 {
         Kind::FinalDrive => 150,
         Kind::Differential => 250,
         Kind::RearSubframe => 300,
+        Kind::FrontSubframe => 300,
+        Kind::EngineMounts => 120,
         Kind::PropShaft => 180,
         Kind::DriveShafts => 160,
         Kind::Centre => 350,

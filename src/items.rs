@@ -116,6 +116,12 @@ pub enum Kind {
     Centre,
     /// A floor tunnel: welded in, it makes room in the floor for a prop shaft.
     Tunnel,
+    /// The frame at the front axle: the front suspension and (on most cars) the engine
+    /// mounts hang on it.
+    FrontSubframe,
+    /// Engine mounts: made for a subframe's mounting points on one side and an engine
+    /// family's on the other, they carry the engine.
+    EngineMounts,
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -200,6 +206,12 @@ pub enum Does {
     /// carries an engine and a transverse gearbox driving the rear wheels through its
     /// drive shafts, in slots of its own (see `powertrain`).
     EngineSubframe(crate::chassis::EngineBay),
+    /// A front subframe.
+    FrontSubframe,
+    /// Engine mounts for the engine family `family` (by its place).
+    EngineMounts {
+        family: usize,
+    },
 }
 
 /// What a body part does to the air flowing round the car (see `CarSetup::aero`). The
@@ -794,11 +806,11 @@ pub enum Fix {
 /// to bolt.
 pub fn drivetrain_misfit(catalogue: &Catalogue, car: &Item) -> Option<Misbolt> {
     let car = powertrain(catalogue, car);
-    let gearbox = car.fitted(catalogue, Kind::Gearbox).next()?;
+    let gearbox = car.find(catalogue, Kind::Gearbox)?;
     let Does::Gearbox(g) = gearbox.def(catalogue).does else {
         return None;
     };
-    let block = car.fitted(catalogue, Kind::LongBlock).next()?;
+    let block = car.find(catalogue, Kind::LongBlock)?;
     let Does::Block { family, .. } = block.def(catalogue).does else {
         return None;
     };
@@ -892,7 +904,7 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
         problem: None,
     };
     let holder = powertrain(catalogue, car);
-    let Some(gearbox) = holder.fitted(catalogue, Kind::Gearbox).next() else {
+    let Some(gearbox) = holder.find(catalogue, Kind::Gearbox) else {
         return line;
     };
     let Does::Gearbox(g) = gearbox.def(catalogue).does else {
@@ -1047,6 +1059,23 @@ pub fn rear_subframe(catalogue: &Catalogue, id: &str, differential: Option<Item>
     Some(subframe)
 }
 
+/// The first part of `kind` in `item`'s tree below it (depth first), to change.
+pub fn find_mut<'a>(catalogue: &Catalogue, item: &'a mut Item, kind: Kind) -> Option<&'a mut Item> {
+    for child in item.slots.iter_mut().flatten() {
+        if catalogue
+            .defs
+            .get(child.def)
+            .is_some_and(|def| def.kind == kind)
+        {
+            return Some(child);
+        }
+        if let Some(found) = find_mut(catalogue, child, kind) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 /// The definition with `id`.
 pub fn by_id(catalogue: &Catalogue, id: &str) -> Option<usize> {
     catalogue.defs.iter().position(|def| def.id == id)
@@ -1073,9 +1102,7 @@ pub fn engine_subframe<'a>(
 /// in it, else the car itself (its own bay, the chassis').
 pub fn powertrain<'a>(catalogue: &'a Catalogue, car: &'a Item) -> &'a Item {
     match engine_subframe(catalogue, car) {
-        Some((_, subframe, _)) if subframe.fitted(catalogue, Kind::LongBlock).next().is_some() => {
-            subframe
-        }
+        Some((_, subframe, _)) if subframe.find(catalogue, Kind::LongBlock).is_some() => subframe,
         _ => car,
     }
 }
@@ -1083,33 +1110,26 @@ pub fn powertrain<'a>(catalogue: &'a Catalogue, car: &'a Item) -> &'a Item {
 /// The place in `car`'s slots of the engine subframe holding its engine, if one does.
 pub fn rear_engine(catalogue: &Catalogue, car: &Item) -> Option<usize> {
     let (at, subframe, _) = engine_subframe(catalogue, car)?;
-    subframe
-        .fitted(catalogue, Kind::LongBlock)
-        .next()
-        .map(|_| at)
+    subframe.find(catalogue, Kind::LongBlock).map(|_| at)
 }
 
 /// Why where `car`'s (a car's tree) engine sits doesn't make a car, if it doesn't: one
-/// engine to a car, its gearbox beside it, nothing left at the front for an engine at the
-/// rear to turn (front drive shafts, a prop shaft), no rear bench where an engine subframe
-/// has its bay.
+/// engine and one gearbox to a car; with the engine in an engine subframe, nothing left at
+/// the front for it to turn (front drive shafts, a prop shaft), and no rear bench where
+/// the subframe has its bay.
 pub fn bay_problem(catalogue: &Catalogue, car: &Item) -> Option<String> {
+    if car.find_all(catalogue, Kind::LongBlock).len() > 1 {
+        return Some("One engine to a car: take the other one out first".into());
+    }
+    if car.find_all(catalogue, Kind::Gearbox).len() > 1 {
+        return Some(
+            "One gearbox to a car: the engine brings its own, or the car keeps its".into(),
+        );
+    }
     let (_, subframe, _) = engine_subframe(catalogue, car)?;
     let name = subframe.def(catalogue).name.to_lowercase();
     let has = |item: &Item, kind: Kind| item.fitted(catalogue, kind).next().is_some();
-    let rear = has(subframe, Kind::LongBlock);
-    if rear && has(car, Kind::LongBlock) {
-        return Some(format!(
-            "One engine to a car: the {name} carries one already"
-        ));
-    }
-    if has(subframe, Kind::Gearbox) != rear || rear && has(car, Kind::Gearbox) {
-        return Some(if rear {
-            format!("The gearbox goes beside the engine, in the {name}")
-        } else {
-            format!("The gearbox stays beside the engine: the {name} has none in it")
-        });
-    }
+    let rear = subframe.find(catalogue, Kind::LongBlock).is_some();
     if rear && has(car, Kind::DriveShafts) {
         return Some(
             "The front drive shafts have nothing to turn them: the engine sits at the rear".into(),
@@ -1255,7 +1275,7 @@ pub fn trim_of(catalogue: &Catalogue, chassis: usize, option: usize) -> Option<&
     let code = catalogue.chassis.get(chassis)?.engines.get(option)?;
     catalogue.trims.iter().find(|trim| {
         let car = &trim.car;
-        let block = car.fitted(catalogue, Kind::LongBlock).next();
+        let block = car.find(catalogue, Kind::LongBlock);
         car.def(catalogue).does == Does::Chassis(chassis)
             && block.is_some_and(|block| match block.def(catalogue).does {
                 Does::Block { family, version } => {
@@ -1550,6 +1570,17 @@ impl Settle<'_> {
                     new.variant = old.variant;
                     if new.knobs.len() == old.knobs.len() {
                         new.knobs = old.knobs;
+                    }
+                    // What was on it goes on the new one where it takes it (another
+                    // engine of the family keeps its gearbox), to be settled below.
+                    let mut left: Vec<Item> = old.slots.into_iter().flatten().collect();
+                    let slots = catalogue.defs[def].slots.clone();
+                    for (slot, place) in slots.iter().zip(&mut new.slots) {
+                        if let Some(at) =
+                            (left.iter()).position(|item| slot.takes(item.def(catalogue)))
+                        {
+                            *place = Some(left.remove(at));
+                        }
                     }
                     new
                 }

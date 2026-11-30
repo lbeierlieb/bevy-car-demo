@@ -389,19 +389,18 @@ mod tests {
         // Bored 0.75 mm over, with pistons to match.
         let catalogue = car(&mut anna).setup.build.catalogue.clone();
         let tree = car(&mut anna).setup.car.clone();
-        let engine = (tree.def(&catalogue).slots.iter())
-            .position(|slot| slot.kind == crate::items::Kind::LongBlock)
-            .unwrap() as u8;
+        let engine =
+            crate::fitting::path_of(&catalogue, &tree, crate::items::Kind::LongBlock).unwrap();
         let pistons = (catalogue.defs.iter())
             .position(|def| def.id == "pistons.stock")
             .unwrap() as u16;
         anna.world_mut().resource_mut::<Connection>().work(vec![
             crate::fitting::Work::Rebore {
-                at: vec![engine],
+                at: engine.clone(),
                 size: 3,
             },
             crate::fitting::Work::Fit {
-                slots: vec![vec![engine, 0]],
+                slots: vec![[engine.clone(), vec![0]].concat()],
                 supply: crate::fitting::Supply::Part {
                     def: pistons,
                     variant: 3,
@@ -1305,13 +1304,11 @@ mod tests {
         // stock one goes into the trunk. A garage fits nothing.
         let clutch = |anna: &mut App| {
             let car = &car(anna).setup.car;
-            let slots = &car.def(&catalogue).slots;
-            let slot = slots
-                .iter()
-                .position(|s| s.kind == crate::items::Kind::Clutch);
+            let slot =
+                crate::fitting::path_of(&catalogue, car, crate::items::Kind::Clutch).unwrap();
             let def = catalogue.defs.iter().position(|d| d.id == "clutch.sport");
             let work = crate::fitting::Work::Fit {
-                slots: vec![vec![slot.unwrap() as u8]],
+                slots: vec![slot],
                 supply: crate::fitting::Supply::Part {
                     def: def.unwrap() as u16,
                     variant: 0,

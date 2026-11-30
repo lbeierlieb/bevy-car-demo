@@ -223,7 +223,7 @@ fn engine_bay(
             DARK,
         );
     }
-    let block = holder.fitted(catalogue, Kind::LongBlock).next()?;
+    let block = holder.find(catalogue, Kind::LongBlock)?;
     let Does::Block { family, version } = block.def(catalogue).does else {
         return None;
     };
@@ -1130,7 +1130,7 @@ mod tests {
             let chassis = &catalogue.chassis[c];
             let body = &chassis.body;
 
-            let block = trim.car.fitted(&catalogue, Kind::LongBlock).next().unwrap();
+            let block = trim.car.find(&catalogue, Kind::LongBlock).unwrap();
             let Does::Block { family, .. } = block.def(&catalogue).does else {
                 panic!("no block");
             };

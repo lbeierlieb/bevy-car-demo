@@ -583,6 +583,8 @@ impl Wire for Kind {
             Kind::DriveShafts => 24,
             Kind::Centre => 25,
             Kind::Tunnel => 26,
+            Kind::FrontSubframe => 27,
+            Kind::EngineMounts => 28,
         };
         tag.put(out);
         match self {
@@ -621,6 +623,8 @@ impl Wire for Kind {
             24 => Kind::DriveShafts,
             25 => Kind::Centre,
             26 => Kind::Tunnel,
+            27 => Kind::FrontSubframe,
+            28 => Kind::EngineMounts,
             _ => return None,
         })
     }
@@ -690,6 +694,8 @@ impl Wire for Does {
                 26u8.put(out);
                 bay.put(out);
             }
+            Does::FrontSubframe => 27u8.put(out),
+            Does::EngineMounts { family } => (28u8, *family).put(out),
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -742,6 +748,8 @@ impl Wire for Does {
             },
             25 => Does::Tunnel,
             26 => Does::EngineSubframe(r.get()?),
+            27 => Does::FrontSubframe,
+            28 => Does::EngineMounts { family: r.get()? },
             _ => return None,
         })
     }
@@ -1003,6 +1011,7 @@ impl Catalogue {
             Does::Gearbox(g) => g < self.gearboxes.len(),
             Does::Clutch(k) => k < self.clutches.len(),
             Does::Adapter(a) => a < self.adapters.len(),
+            Does::EngineMounts { family } => family < self.families.len(),
             Does::Block { family, version } => {
                 (self.families.get(family)).is_some_and(|f| version < f.versions.len())
             }

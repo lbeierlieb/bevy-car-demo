@@ -212,3 +212,10 @@ Phases 1–5 are the representation; 6–7 are what it is for. 1 and 4 are the b
 - Phase 3 done: shop kind `chassis` ("Karosseriebau Knockäcker", beside the Reckendorf
   car workshop), welded slots (`SlotDef::welded` = trades `CHASSIS`), the tunnel kit is
   the welded floor tunnel `<id>.tunnel` (`RENAMED` from `<id>.tunnel-kit`).
+- Phase 4 done: front subframes, engine mounts per chassis × bellhousing pattern, the
+  engine on them; transverse gearboxes on the engine's bellhousing, the clutch on the
+  flywheel; the Merrow's inline gearbox on the shell, joined by the bellhousing rule
+  (`Catalogue::bolting` stays as that rule). Saved `version 3` (carriers added for older
+  trees). Kept on purpose: `Chassis::bay` is the shell's compartment room and the engine
+  subframe's bay its own (`CarBuild::rear_bay` says which); `Chassis::gearbox`/`engines`
+  still name the factory's (traffic, factory builds).

@@ -101,8 +101,9 @@ pub struct CarSetup {
 
 /// What the driveline's parts fitted to `car` (a car's tree of `build`'s chassis) weigh
 /// more than the chassis' factory ones (which its mass includes), and where: the rear
-/// subframe with what's in it at the rear axle (an engine subframe's engine and gearbox
-/// apart: they count where its bay has them), front drive shafts at the front axle, the
+/// subframe with what's in it at the rear axle (an engine subframe's engine mounts, engine
+/// and gearbox apart: they count where its bay has them), front drive shafts at the front
+/// axle, the
 /// prop shaft and a welded floor tunnel halfway along, a centre coupling at the gearbox. Nothing
 /// where they weigh the same (so a stock car's masses are exactly the chassis').
 fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<(f32, f32)> {
@@ -111,7 +112,12 @@ fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<
     fn tree(catalogue: &Catalogue, item: &Item) -> f32 {
         let slots = &item.def(catalogue).slots;
         let inside: f32 = (slots.iter().zip(&item.slots))
-            .filter(|(slot, _)| !matches!(slot.kind, Kind::LongBlock | Kind::Gearbox))
+            .filter(|(slot, _)| {
+                !matches!(
+                    slot.kind,
+                    Kind::EngineMounts | Kind::LongBlock | Kind::Gearbox
+                )
+            })
             .filter_map(|(_, item)| item.as_ref())
             .map(|item| tree(catalogue, item))
             .sum();
@@ -122,7 +128,8 @@ fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<
     let (subframe, prop) = crate::items::factory_rear(catalogue, chassis, None)
         .map(|(subframe, prop)| (tree(&subframe), prop.as_ref().map_or(0.0, tree)))
         .unwrap_or_default();
-    let centre: f32 = (crate::items::powertrain(catalogue, car).fitted(catalogue, Kind::Gearbox))
+    let centre: f32 = (crate::items::powertrain(catalogue, car).find(catalogue, Kind::Gearbox))
+        .into_iter()
         .flat_map(|gearbox| gearbox.fitted(catalogue, Kind::Centre))
         .map(tree)
         .sum();

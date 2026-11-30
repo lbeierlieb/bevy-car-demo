@@ -213,7 +213,7 @@ fn group(kind: Kind) -> &'static str {
         Kind::Body(_) => "Body",
         Kind::Seat(_) => "Seats",
         Kind::Wheel | Kind::Brake => "Wheels and brakes",
-        Kind::Spring | Kind::Damper | Kind::AntiRollBar => "Suspension",
+        Kind::Spring | Kind::Damper | Kind::AntiRollBar | Kind::FrontSubframe => "Suspension",
         Kind::Gearbox
         | Kind::Clutch
         | Kind::FinalDrive
@@ -416,22 +416,60 @@ fn pick_for(fitter: &mut Fitter, bench: &Bench, screen: &Screen) {
     }
 }
 
+/// Slots below the car's own that the car's screen lists (`DEEP`), wherever they hang,
+/// where a shop of `shop` kind works on them: path, name ("Gearbox (on the engine)") and
+/// kind, and what's in it.
+fn deep_rows<'a>(
+    catalogue: &'a Catalogue,
+    shop: ShopKind,
+    car: &'a Item,
+) -> Vec<(Path, (String, Kind), Option<&'a Item>)> {
+    const DEEP: [Kind; 5] = [
+        Kind::EngineMounts,
+        Kind::LongBlock,
+        Kind::Gearbox,
+        Kind::Clutch,
+        Kind::DriveShafts,
+    ];
+    fn walk<'a>(
+        catalogue: &'a Catalogue,
+        shop: ShopKind,
+        (item, on): (&'a Item, &str),
+        path: &mut Path,
+        out: &mut Vec<(Path, (String, Kind), Option<&'a Item>)>,
+    ) {
+        let def = item.def(catalogue);
+        for (i, (slot, fitted)) in def.slots.iter().zip(&item.slots).enumerate() {
+            path.push(i as u8);
+            if path.len() > 1 && DEEP.contains(&slot.kind) && fits_into(shop, slot) {
+                let name = format!("{} (on the {on})", slot.name);
+                out.push((path.clone(), (name, slot.kind), fitted.as_ref()));
+            }
+            if let Some(fitted) = fitted {
+                let on = slot.name.to_lowercase();
+                walk(catalogue, shop, (fitted, &on), path, out);
+            }
+            path.pop();
+        }
+    }
+    let mut out = Vec::new();
+    walk(catalogue, shop, (car, "car"), &mut Vec::new(), &mut out);
+    out
+}
+
 /// The car's slots the shop works on, by group; for a tire shop, loose wheels too.
 fn car_screen(ui: &mut egui::Ui, bench: &Bench, ask: &mut Option<Work>, go: &mut Option<Screen>) {
     let catalogue = bench.catalogue;
     let car = &bench.car.setup.car;
     let slots = &car.def(catalogue).slots;
     // With an engine subframe there's no rear bench (its place is the bay's); with the
-    // engine in it, its engine, gearbox and drive shafts are listed with the car's (whose
-    // empty ones go).
+    // engine in it, the car's empty front drive shafts go.
     let subframe = crate::items::engine_subframe(catalogue, car);
     let rear = crate::items::rear_engine(catalogue, car);
     let hidden = |i: usize| {
         let kind = slots[i].kind;
         subframe.is_some() && kind == Kind::Seat(crate::items::Seat::RearBench)
-            || rear.is_some()
-                && car.slots[i].is_none()
-                && matches!(kind, Kind::LongBlock | Kind::Gearbox | Kind::DriveShafts)
+            || rear.is_some() && car.slots[i].is_none() && kind == Kind::DriveShafts
     };
     let mut all: Vec<(Path, String, Kind, Option<&Item>)> = (0..slots.len())
         .filter(|&i| !hidden(i) && fits_into(bench.shop.kind, &slots[i]))
@@ -444,15 +482,11 @@ fn car_screen(ui: &mut egui::Ui, bench: &Bench, ask: &mut Option<Work>, go: &mut
             )
         })
         .collect();
-    if let (Some(at), Some((_, subframe, _))) = (rear, subframe) {
-        let inner = &subframe.def(catalogue).slots;
-        for (j, slot) in inner.iter().enumerate() {
-            if fits_into(bench.shop.kind, slot) {
-                let name = format!("{} (in the rear bay)", slot.name);
-                let path = vec![at as u8, j as u8];
-                all.push((path, name, slot.kind, subframe.slots[j].as_ref()));
-            }
-        }
+    // The powertrain wherever it hangs, a row each (the engine on its mounts, a gearbox on
+    // the engine, the clutch on the flywheel, an engine subframe's drive shafts), named
+    // with what it's on.
+    for (path, slot, item) in deep_rows(catalogue, bench.shop.kind, car) {
+        all.push((path, slot.0, slot.1, item));
     }
     for heading in GROUPS {
         let rows: Vec<_> = (all.iter())
@@ -934,6 +968,72 @@ fn ware_screen(
                     );
                 }
                 _ => {}
+            }
+            // Mounts for another engine family: the engine there comes off with the old
+            // ones, so they go on together with an engine for them.
+            if let Does::EngineMounts { family } = made.does
+                && let Some(engine) = bench
+                    .at(path)
+                    .and_then(|old| old.find(catalogue, Kind::LongBlock))
+                && let Some(at) = (made.slots.iter()).position(|s| s.kind == Kind::LongBlock)
+                && !made.slots[at].takes(engine.def(catalogue))
+            {
+                let slot = &made.slots[at];
+                kit::note(
+                    ui,
+                    &format!(
+                        "They take a {} engine: the {} comes off with the old ones.",
+                        catalogue.families[family].name,
+                        name(catalogue, engine)
+                    ),
+                );
+                let mounts = Supply::Part {
+                    def,
+                    variant: 0,
+                    paint: 0,
+                };
+                let engine_at = [path.as_slice(), &[at as u8]].concat();
+                let with = |engine: Supply| {
+                    vec![
+                        Work::Fit {
+                            slots: vec![path.clone()],
+                            supply: mounts.clone(),
+                        },
+                        Work::Fit {
+                            slots: vec![engine_at.clone()],
+                            supply: engine,
+                        },
+                    ]
+                };
+                let mut any = false;
+                for ware in wares(catalogue, bench.shop, slot) {
+                    any = true;
+                    let label = ware_name(catalogue, &ware);
+                    if kit::button_with(ui, "Fit them with a new", &label).clicked() {
+                        *asks = Some(with(ware));
+                    }
+                }
+                let trunk = (bench.car.setup.cargo.iter().enumerate()).map(|(i, item)| {
+                    (
+                        "Fit them with, from the trunk",
+                        Supply::Trunk(i as u16),
+                        item,
+                    )
+                });
+                let held = (bench.held.iter().enumerate())
+                    .map(|(i, item)| ("Fit them with, held here", Supply::Held(i as u16), item));
+                for (label, supply, item) in trunk.chain(held) {
+                    if slot.takes(item.def(catalogue)) {
+                        any = true;
+                        if kit::button_with(ui, label, &worn_name(catalogue, item)).clicked() {
+                            *asks = Some(with(supply));
+                        }
+                    }
+                }
+                if !any {
+                    kit::note(ui, "No engine for them here, new or brought.");
+                }
+                return;
             }
             if made.kind == Kind::Manifold {
                 manifold_readouts(ui, catalogue, made);

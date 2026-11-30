@@ -18,17 +18,19 @@ use crate::wheels::Wheel;
 
 /// Where the catalogue's engine slots are (by their places in `slots`): in the long block
 /// (its insides; its cylinder head a slot of its own, after them), in the head (porting,
-/// cams, springs, phasers), bolted onto the block (the flywheel, a supercharger), onto the
+/// cams, springs, phasers), bolted onto the block (the flywheel, with the clutch on it; a
+/// supercharger), onto the
 /// head (the intake manifold, with the throttle body on it and the air filter on that;
 /// the exhaust manifold, a slot of its own, with the lambda sensor and turbos on it), or
 /// in the car (the exhaust from the catalyst back, cooling).
 pub const LONG_BLOCK_SLOTS: [usize; 5] = [0, 1, 2, 3, 4];
 pub const HEAD_SLOTS: [usize; 4] = [19, 5, 6, 7];
-pub const BLOCK_BOLT_ONS: [usize; 2] = [18, 12];
+pub const BLOCK_BOLT_ONS: [usize; 2] = [FLYWHEEL, 12];
 pub const INTAKE_MANIFOLD: usize = 8;
 pub const THROTTLE_BODY: usize = 10;
 pub const AIR_FILTER: usize = 9;
 pub const LAMBDA_SENSOR: usize = 20;
+pub const FLYWHEEL: usize = 18;
 pub const CAR_SLOTS: [usize; 5] = [16, 14, 15, 17, 13];
 
 /// `catalogue` with its part definitions and trims.
@@ -308,12 +310,16 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
             true,
             "anti-roll-bar.rear",
         ),
-        on(
+    ]);
+    // An inline gearbox or a transaxle hangs on the shell (its transmission mount), joined
+    // to the engine by the bellhousing (`items::drivetrain_misfit`); a transverse one hangs
+    // on the engine.
+    if gearbox != GearboxKind::Transverse {
+        slots.push(on(
             slot("Gearbox", Kind::Gearbox, true),
             &gearbox_mount(gearbox),
-        ),
-        slot("Clutch", Kind::Clutch, true),
-    ]);
+        ));
+    }
     // The front drive shafts, where the gearbox sits across the car and drives the front.
     if gearbox == GearboxKind::Transverse {
         slots.push(own(
@@ -323,6 +329,13 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
             "drive-shafts",
         ));
     }
+    // The engine on its mounts on the front subframe (or an engine subframe's at the rear).
+    slots.push(own(
+        "Front subframe",
+        Kind::FrontSubframe,
+        true,
+        "front-subframe",
+    ));
     slots.push(own(
         "Rear subframe",
         Kind::RearSubframe,
@@ -343,17 +356,83 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
     for s in CAR_SLOTS {
         slots.push(slot(&catalogue.slots[s].name, Kind::EnginePart(s), true));
     }
-    slots.extend([slot("ECU", Kind::Ecu, true), engine_slot("Engine", true)]);
+    slots.push(slot("ECU", Kind::Ecu, true));
     slots
 }
 
-/// A slot for an engine (a long block with what's on it): car workshops and tuning shops
-/// swap whole engines, engine shops too.
-fn engine_slot(name: &str, required: bool) -> SlotDef {
+/// The slot on engine mounts for an engine of `family` (a long block with what's on it):
+/// car workshops and tuning shops swap whole engines, engine shops too.
+fn engine_slot(family: &str) -> SlotDef {
     by(
-        slot(name, Kind::LongBlock, required),
+        on(slot("Engine", Kind::LongBlock, true), &engine_mount(family)),
         Trades::WORKSHOP | Trades::ENGINE,
     )
+}
+
+/// The slot for engine mounts on a subframe of `chassis` (the front one, or an engine
+/// subframe: the same mounting points).
+fn mounts_slot(chassis: &str) -> SlotDef {
+    on(
+        by(
+            slot("Engine mounts", Kind::EngineMounts, false),
+            Trades::WORKSHOP | Trades::ENGINE,
+        ),
+        &format!("{}.engine-mounts", chassis.to_lowercase()),
+    )
+}
+
+/// The mount an engine of `family` goes on (on engine mounts made for it), and the one a
+/// transverse gearbox of a bellhousing pattern goes on (on an engine of that pattern).
+pub fn engine_mount(family: &str) -> String {
+    format!("{family} engine")
+}
+
+pub fn bellhousing_mount(pattern: &str) -> String {
+    format!("{pattern} bellhousing")
+}
+
+/// Masses (kg) of a front subframe and of a set of engine mounts (in the chassis' mass as
+/// it leaves the factory, like the factory rear subframe's).
+const FRONT_SUBFRAME_MASS: f32 = 22.0;
+const ENGINE_MOUNTS_MASS: f32 = 5.0;
+
+/// `chassis`' front subframe (`<id>.front-subframe`, with its slot for engine mounts) and
+/// engine mounts for every engine family that fits its bay or its engine subframe's
+/// (`<id>.engine-mounts.<family>`: the subframe's mounting points on one side, the
+/// family's on the other).
+fn front_defs(catalogue: &Catalogue, chassis: &Chassis, add: &mut impl FnMut(Def)) {
+    let name = &chassis.name;
+    let id = name.to_lowercase();
+    add(Def::new(
+        &format!("{id}.front-subframe"),
+        "Front subframe",
+        Kind::FrontSubframe,
+        Does::FrontSubframe,
+        [1.2, 0.9, 0.3],
+        FRONT_SUBFRAME_MASS,
+    )
+    .on(&format!("{id}.front-subframe"))
+    .slots(vec![mounts_slot(name)]));
+    let rear = REAR_ENGINED
+        .contains(&name.as_str())
+        .then(|| rear_bay(chassis));
+    for (f, family) in catalogue.families.iter().enumerate() {
+        let fits = |bay: &EngineBay| chassis.fit_in(catalogue, f, bay).is_ok();
+        if !fits(&chassis.bay) && !rear.as_ref().is_some_and(fits) {
+            continue;
+        }
+        let short = family.bellhousing.clone();
+        add(Def::new(
+            &format!("{id}.engine-mounts.{}", slug(&short)),
+            &format!("{short} engine mounts"),
+            Kind::EngineMounts,
+            Does::EngineMounts { family: f },
+            [0.5, 0.3, 0.2],
+            ENGINE_MOUNTS_MASS,
+        )
+        .on(&format!("{id}.engine-mounts"))
+        .slots(vec![engine_slot(&family.name)]));
+    }
 }
 
 /// The slots a body panel of `chassis` has for what goes on it: the front lip on the
@@ -592,11 +671,7 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
         )
         .on(&format!("{id}.rear-subframe"))
         .slots(vec![
-            engine_slot("Engine", false),
-            on(
-                slot("Gearbox", Kind::Gearbox, false),
-                &gearbox_mount(GearboxKind::Transverse),
-            ),
+            mounts_slot(name),
             on(
                 slot("Drive shafts", Kind::DriveShafts, false),
                 &format!("{id}.drive-shafts"),
@@ -696,6 +771,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             shell = shell.provides(TUNNEL);
         }
         add(shell);
+        front_defs(catalogue, chassis, &mut add);
         rear_defs(chassis, &catalogue.gearboxes, &mut add);
         shaft_defs(chassis, &catalogue.gearboxes, &mut add);
         let layout = layout(name);
@@ -1019,7 +1095,13 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 Trades::WORKSHOP | Trades::ENGINE,
             ));
         }
-        add(def.slots(slots).on(&gearbox_mount(gearbox.kind)));
+        // A transverse gearbox on its engine's bellhousing (it stays with its engine
+        // family: they don't all turn the same way), the others on the shell.
+        let mount = match gearbox.kind {
+            GearboxKind::Transverse => bellhousing_mount(&gearbox.bellhousing),
+            kind => gearbox_mount(kind),
+        };
+        add(def.slots(slots).on(&mount));
     }
     for (a, adapter) in catalogue.adapters.iter().enumerate() {
         add(Def::new(
@@ -1112,6 +1194,11 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 Trades::ENGINE,
             ));
             slots.extend(BLOCK_BOLT_ONS.map(bolted));
+            // A transverse gearbox of its bellhousing's pattern on it (not engine shop work).
+            slots.push(on(
+                slot("Gearbox", Kind::Gearbox, false),
+                &bellhousing_mount(&family.bellhousing),
+            ));
             let def = Def::new(
                 &version.code.to_lowercase(),
                 &format!("{} {} long block", version.code, version.name),
@@ -1125,6 +1212,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             )
             .bored()
             .knobs(engine_knobs())
+            .on(&engine_mount(&family.name))
             .slots(slots);
             add(def);
         }
@@ -1217,6 +1305,8 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             .slots(match s {
                 INTAKE_MANIFOLD => vec![bolted(THROTTLE_BODY)],
                 THROTTLE_BODY => vec![bolted(AIR_FILTER)],
+                // The clutch on the flywheel: it goes with the engine.
+                FLYWHEEL => vec![slot("Clutch", Kind::Clutch, true)],
                 _ => Vec::new(),
             });
             // "None": no supercharger, no intercooler, no catalyst.
@@ -1597,12 +1687,36 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                 .position(|code| *code == spec.engine)
                 .expect("a factory engine");
             let parts = build.factory_engine(option);
+            // The front subframe with engine mounts for the factory engine.
+            let family = &catalogue.families[parts.family];
+            let mut front = made(&format!("{id}.front-subframe"));
+            front.slots[0] = Some(made(&format!(
+                "{id}.engine-mounts.{}",
+                slug(&family.bellhousing)
+            )));
+            for (slot, item) in slots.iter().zip(&mut car.slots) {
+                if slot.kind == Kind::FrontSubframe {
+                    *item = Some(front.clone());
+                }
+            }
             let mut car = assemble(catalogue, Some(&car), &build, &parts).expect("a stock car");
+            // A transverse gearbox on the engine's bellhousing (`assemble` fills only what
+            // a car must have, and an engine needn't carry a gearbox), set up again.
+            if catalogue.gearboxes[build.gearbox].kind == GearboxKind::Transverse {
+                let block = crate::items::find_mut(catalogue, &mut car, Kind::LongBlock)
+                    .expect("an engine");
+                let def = (catalogue.defs.iter())
+                    .position(|def| def.does == Does::Gearbox(build.gearbox))
+                    .expect("the gearbox");
+                let place = (catalogue.defs[block.def].slots.iter())
+                    .position(|slot| slot.kind == Kind::Gearbox)
+                    .expect("a bellhousing");
+                block.slots[place] = Some(Item::new(catalogue, def, chassis.paint));
+                car = assemble(catalogue, Some(&car), &build, &parts).expect("a stock car");
+            }
             // The gearbox's own differential (the one `assemble` put in is open).
-            let gearbox = (slots.iter().zip(&mut car.slots))
-                .find(|(slot, _)| slot.kind == Kind::Gearbox)
-                .and_then(|(_, gearbox)| gearbox.as_mut())
-                .expect("a gearbox");
+            let gearbox =
+                crate::items::find_mut(catalogue, &mut car, Kind::Gearbox).expect("a gearbox");
             let holes = catalogue.defs[gearbox.def].slots.clone();
             for (slot, item) in holes.iter().zip(&mut gearbox.slots) {
                 if slot.kind == Kind::Differential {
@@ -1623,7 +1737,7 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
 fn engines(catalogue: &Catalogue) -> Vec<Assembly> {
     let mut engines: Vec<Assembly> = Vec::new();
     for trim in &catalogue.trims {
-        let Some(engine) = trim.car.fitted(catalogue, Kind::LongBlock).next() else {
+        let Some(engine) = trim.car.find(catalogue, Kind::LongBlock) else {
             continue;
         };
         let Does::Block { family, version } = &engine.def(catalogue).does else {

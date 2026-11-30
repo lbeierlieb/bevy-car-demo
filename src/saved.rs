@@ -37,7 +37,7 @@ use crate::spec::CarSpec;
 use crate::wheels::{Rim, TireSize};
 
 /// The format's version.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// Definitions renamed since cars were saved: (old id, new id).
 const RENAMED: [(&str, &str); 2] = [
@@ -442,7 +442,22 @@ impl Parts {
                         }
                         self.roots.push(item);
                     }
-                    None => bevy::log::warn!("A saved tree's root isn't in the catalogue"),
+                    // A loose part gone (version 1's engine container): what was on it is
+                    // loose, each on the first of the others that takes it.
+                    None => {
+                        let mut loose: Vec<Item> = Vec::new();
+                        'orphans: for orphan in orphans {
+                            let mut orphan = orphan;
+                            for root in &mut loose {
+                                match place(catalogue, root, orphan) {
+                                    Ok(()) => continue 'orphans,
+                                    Err(back) => orphan = back,
+                                }
+                            }
+                            loose.push(orphan);
+                        }
+                        self.roots.extend(loose);
+                    }
                 }
                 continue;
             };
@@ -481,7 +496,8 @@ impl Parts {
 }
 
 /// `orphans` into the first free slots of `tree` that take them (depth first; again while
-/// any finds a place, as one may go on another): those left.
+/// any finds a place, as one may go on another), else on a carrier made for them
+/// (`carry`): those left.
 fn adopt(catalogue: &Catalogue, tree: &mut Item, orphans: Vec<Item>) -> Vec<Item> {
     let mut orphans = orphans;
     loop {
@@ -494,7 +510,65 @@ fn adopt(catalogue: &Catalogue, tree: &mut Item, orphans: Vec<Item>) -> Vec<Item
         }
         orphans = left;
         if orphans.len() == before {
-            return orphans;
+            // None placed: one on a carrier, then the others again.
+            let Some(at) = (0..orphans.len()).find(|&i| carry(catalogue, tree, &orphans[i])) else {
+                return orphans;
+            };
+            orphans.remove(at);
+        }
+    }
+}
+
+/// What older trees lack that a part needs to hang on: a front subframe and engine mounts
+/// (version 2 had the engine on the shell, and the gearbox and clutch beside it).
+const CARRIERS: [Kind; 2] = [Kind::FrontSubframe, Kind::EngineMounts];
+
+/// `orphan` into `tree` on new carriers (`CARRIERS`), the fewest that make a place for it
+/// (engine mounts into an engine subframe's free slot before a front subframe with mounts
+/// on it): whether it found one.
+fn carry(catalogue: &Catalogue, tree: &mut Item, orphan: &Item) -> bool {
+    let carriers: Vec<usize> = (catalogue.defs.iter().enumerate())
+        .filter(|(_, def)| CARRIERS.contains(&def.kind))
+        .map(|(d, _)| d)
+        .collect();
+    // Each carrier with a slot taking `item`, holding it.
+    let wrap = |item: &Item| -> Vec<Item> {
+        let made = item.def(catalogue);
+        (carriers.iter())
+            .filter_map(|&d| {
+                let at = (catalogue.defs[d].slots.iter()).position(|slot| slot.takes(made))?;
+                let mut carrier = Item::new(catalogue, d, 0);
+                carrier.slots[at] = Some(item.clone());
+                Some(carrier)
+            })
+            .collect()
+    };
+    let mut chains = wrap(orphan);
+    for _ in 0..CARRIERS.len() {
+        for chain in &chains {
+            if place(catalogue, tree, chain.clone()).is_ok() {
+                return true;
+            }
+        }
+        chains = chains.iter().flat_map(&wrap).collect();
+    }
+    false
+}
+
+/// Every empty slot of `item`'s tree that must be filled with a carrier (`CARRIERS`: a
+/// front subframe, on a car whose engine sits in an engine subframe) filled with the
+/// first that goes in.
+fn fill_carriers(catalogue: &Catalogue, item: &mut Item) {
+    let slots = catalogue.defs[item.def].slots.clone();
+    for (slot, place) in slots.iter().zip(&mut item.slots) {
+        match place {
+            Some(child) => fill_carriers(catalogue, child),
+            None if slot.required && CARRIERS.contains(&slot.kind) => {
+                *place = (catalogue.defs.iter())
+                    .position(|def| slot.takes(def))
+                    .map(|d| Item::new(catalogue, d, 0));
+            }
+            None => {}
         }
     }
 }
@@ -634,6 +708,7 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
         .next()
         .ok_or("no chassis")?;
     fill_new_slots(catalogue, &mut car);
+    fill_carriers(catalogue, &mut car);
     let loose = |item: &Item| {
         item.def(catalogue).kind != crate::items::Kind::Chassis && item.fine(catalogue)
     };
@@ -819,10 +894,7 @@ mod tests {
             .fitted(&catalogue, crate::items::Kind::Wheel)
             .next()
             .unwrap();
-        let engine = car
-            .fitted(&catalogue, crate::items::Kind::LongBlock)
-            .next()
-            .unwrap();
+        let engine = car.find(&catalogue, crate::items::Kind::LongBlock).unwrap();
         let items = vec![wheel.clone(), engine.clone()];
         let text = write_items(&catalogue, &items);
         assert_eq!(read_items(&catalogue, &text), items);
