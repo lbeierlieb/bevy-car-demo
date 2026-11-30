@@ -21,7 +21,7 @@ finds its lamps (`Model::lamps`).
 - **Scripts only** (user's decision: the user doesn't open Blender, they review
   renders). `tools/models/<car>.py` builds the model in Python (`bpy`) and is its only
   source; `car.py` holds what all share (tones, piece names, the writer, renders, the
-  building frame `car.Frame`, `car.loft`, `car.strip`, the decal views). Move anything a
+  building frame `car.Frame`, `car.loft`, `car.strip`, the decal views, `car.Wrap`). Move anything a
   second car needs into it rather than copying, and rebuild the others: their `.model`
   must stay byte for byte the same (`git diff` empty).
 - **Shapes** (user's decision): like a real car of its kind (the Vireo an EG hatch, the
@@ -31,7 +31,7 @@ finds its lamps (`Model::lamps`).
 - `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]` runs Blender
   (5.2, nixpkgs, headless; first run fetches it) and writes
   `src/catalogue/models/<car>.model` (text, millimetres; the Vireo and the Tessel
-  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB, the Aldine ~310 KiB, ~95 KiB), committed with the script. A
+  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB, the Aldine ~310 KiB, ~95 KiB, the Bothy ~230 KiB, ~72 KiB), committed with the script. A
   new model needs a line in `catalogue/models.rs`'s `MODELS` and `models::fingerprint("<car>")` as the chassis'
   `Body::model` (`catalogue/chassis.rs`). A rebuilt model is a new fingerprint, so
   players fetch it again by themselves. The build is deterministic.
@@ -48,12 +48,13 @@ finds its lamps (`Model::lamps`).
   SendUserFile for review.
 - In the game (`screenshots` skill): play alone, not `OFFLINE` (no server, so no model:
   lofted), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car is the Vireo; `CAR=2` the
-  Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine: `TRIM` only works `OFFLINE`), 150 frames (170 with `CAR`),
+  Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine, `CAR=4` the Bothy: `TRIM` only works `OFFLINE`), 150 frames (170 with `CAR`),
   with a fresh `XDG_CACHE_HOME`; the driver's view: keys `c`.
   `UNFIT` only works `OFFLINE`, but an `OFFLINE` shot finds the model in a cache a played shot filled (same
   `XDG_CACHE_HOME`), so the bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
   CARCAM="-0.9,1.9,1.5,1.5"` after a played shot (`TRIM="2,0"` the Tessel, `"1,0"` the
-  Merrow, `"3,1"` the Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`).
+  Merrow, `"3,1"` the Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`, `"4,0"` the Bothy with
+  `CARCAM="-1.0,2.4,1.9,1.6"`).
 
 ## How a model is built (the Vireo's way)
 
@@ -118,13 +119,30 @@ finds its lamps (`Model::lamps`).
   arch's front (its lip band stays the shell's). The side glass band ends with the rear
   door; the small fixed light's curved rear edge is paint over the band's glass on the
   door, and the C pillar's paint narrows the rear glass's foot.
-- **Painting round a corner** (`aldine.py`'s `on_body`): a polygon in (station, place
+- **Painting round a corner** (`car.Wrap`, the Aldine's and the Bothy's `on_body`): a polygon in (station, place
   along the ring) is cut along the loft's own stations and ring points and laid on its
   faces (`surface`), lifted along their normal: lamps that wrap from the nose's or the
   tail's face round onto the side, where a view-plane decal would stretch or tear.
   The ring points must then spread over the corner: where the side is too low for the
   crease, the Aldine's points above the bumper line spread to the top instead of
   gathering under it.
+- **Cladding** (`bothy.py`): unpainted plastic is the loft's own bands in `Trim`: three
+  ring points under the paint (the cladding's rounded foot, its face, a step of
+  `CLAD_STEP` back into the paint) whose top follows `clad_top` (the bumpers' line, the
+  flares round the arches, a strip along the doors), so the doors carry their strip and
+  the bumpers are `Trim` all over. `painted_pieces_have_their_insides` wants some paint on
+  every painted piece: unpainted bumpers carry a painted insert (a decal). Square-topped
+  arches: the opening and the flares' tops are `squircle`s round the axle, stations
+  spread by a sine so they gather at the steep sides.
+- **A split tailgate on one piece** (`bothy.py`): the `Hatch` is the upright glass and
+  the lower gate under it; the split is a dark seam across at the glass's foot. The
+  tail lamps stand up the D pillars: the top points' second point steps `D_PILLAR` in
+  at the glass and the gate (the roof's edge widening into it over its last 0.25 m,
+  `roof_edge`), so the band between is a rear face of constant width, painted with
+  `on_body`.
+- **Decals on a whole piece** (not mirrored, e.g. the Bothy's single rear wiper):
+  `car.decal(pieces.whole(name), bvh, …)`; the BVH has only the right halves, so draw it
+  on the right (+X).
 - A bonnet bulge is part of the model's deck (the Merrow's `bulges` is empty), as the
   test checks the middle's height against the deck.
 

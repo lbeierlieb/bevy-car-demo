@@ -60,7 +60,12 @@ fallback until every chassis has a model.
    rear wheels, a short tail, side pipes) likewise, waiting for the user's review. The Aldine (the seventh-generation Accord saloon: a long bonnet, a rounded greenhouse whose
    broad C pillars slope into a short, high boot, a crease rising from the front wheel
    to the tail lamps, big lamps swept round the nose's corners) likewise, waiting for
-   the user's review. The Bothy needs its split tailgate and cladding.
+   the user's review. The Bothy (an Element: a blunt upright nose under a short
+   bonnet, a flat roof stepping up over the rear seats, flat sides, square-topped arches
+   in unpainted flares joined by cladding along the doors and round the bumpers, rear
+   doors without a B pillar or outer handles, the rear windows' feet higher, an upright
+   split tailgate with tall lamps up the D pillars) likewise, waiting for the user's
+   review.
 5. **When all are converted**: decide whether the loft goes (traffic and AI use the
    same chassis, so they come along) or stays as the fallback; what's worth knowing
    moves into the catalogue's notes and this plan is deleted.
