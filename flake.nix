@@ -285,6 +285,8 @@
                         # Tried along with the web version.
                         shops = lib.mkIf web ./assets/shops.cfg;
                         # Tried along with the web version.
+                        map = lib.mkIf web ./assets/dresden.terrain;
+                        # Tried along with the web version.
                         spawn = lib.mkIf web {
                           x = -1476;
                           z = -1213.5;
