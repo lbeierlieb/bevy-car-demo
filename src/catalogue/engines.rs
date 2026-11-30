@@ -458,8 +458,6 @@ pub fn ecus(catalogue: &mut Catalogue) -> Vec<EcuDef> {
         "Programmable ECU (up to 10 cylinders)",
         EcuModel {
             cylinders: 10,
-            switching: false,
-            phasers: false,
             ..EcuModel::PROGRAMMABLE
         },
     ));
@@ -772,6 +770,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Both programmable ECUs switch cams and drive phasers, the 10 for up to ten
+    /// cylinders (the V8's phasers and any switching cams); the stock ones are locked.
+    #[test]
+    fn the_programmable_ecus_control_the_cams() {
+        let catalogue = builtin();
+        for (id, cylinders) in [("ecu.programmable-4", 4), ("ecu.programmable-10", 10)] {
+            let ecu = (catalogue.ecus.iter()).find(|e| e.id == id).unwrap();
+            let model = ecu.model;
+            assert!(model.switching && model.phasers && model.wideband, "{id}");
+            assert!(!model.locked && model.cylinders == cylinders, "{id}");
+        }
+        assert!((catalogue.ecus.iter()).all(|e| e.factory.is_none() || e.model.locked));
     }
 
     #[test]

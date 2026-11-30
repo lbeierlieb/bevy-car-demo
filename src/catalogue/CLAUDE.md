@@ -397,10 +397,11 @@ workshops'.
 `Catalogue::ecus` (`EcuDef`: id, name, `EcuModel` (most cylinders, switching, phasers,
 wideband, locked), `factory` code, `tune`); `Does::Ecu(place)`, `Parts::ecu` (`ecu_def`,
 `ecu_model`), `Preset::ecu`. Built-in (`engines::ecus`): a stock ECU per factory version
-(`ecu.<code>`, locked, its factory tune for 95 octane made from the baked maps when the
+(`ecu.<code>`, locked, its factory tune for 95 octane made from the baked maps of the
+factory build (`Parts::hardware` of the preset: a factory turbo included) when the
 catalogue is built: the catalogue carries it, so the web client needn't bake),
-`ecu.programmable-4` (cam switching, phasers, wideband), `ecu.programmable-10` (no cam
-control). A locked ECU runs its tune on whatever engine (`EngineBuild::of_parts`,
+`ecu.programmable-4` (cam switching, phasers, wideband), `ecu.programmable-10` (the same
+for up to 10 cylinders). A locked ECU runs its tune on whatever engine (`EngineBuild::of_parts`,
 `Bench::finish`, `saved::read`; `CarSpec` reading checks it); the dyno shows its readings
 but no editor; `Work::Tune` on it is refused. Fitting refuses an ECU firing fewer
 cylinders than the engine has. `Parts::is_factory` ignores the ECU. Tunes say `ecu
