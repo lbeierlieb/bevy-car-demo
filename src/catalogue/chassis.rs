@@ -174,6 +174,22 @@ pub fn gearboxes() -> Vec<Gearbox> {
                 320.0,
             )
         },
+        // The D and H series' (`H_D_BELLHOUSING`), for the modern 2+2 coupé: the real car's
+        // ratios (its V8's), a tall sixth for cruising, made for the V8's torque with
+        // margin (H50 ~558 N·m, D23T ~375).
+        Gearbox {
+            name: "6-speed (inline, H/D pattern)".into(),
+            kind: GearboxKind::Inline,
+            bellhousing: super::engines::H_D_BELLHOUSING.into(),
+            transfer: false,
+            gears: vec![3.66, 2.43, 1.69, 1.32, 1.0, 0.65],
+            reverse: 3.2,
+            mass: 55.0,
+            clutch_torque: 620.0,
+            torque: 600.0,
+            shift_time: 0.24,
+            engage_time: 0.15,
+        },
     ]
 }
 
@@ -1192,11 +1208,20 @@ mod tests {
         assert_eq!(setup.engine.drive, Drive::Rear);
         assert_eq!(made.bay.orientation, Orientation::Longitudinal);
         assert_eq!(setup.engine.differentials[1], Differential::LIMITED_SLIP);
-        // Its gearbox takes the V10's torque, and only inline gearboxes go in.
+        // Its gearbox takes the V10's torque, and only inline gearboxes go in (the D and H
+        // series' too: it bolts to their engines only).
         assert_eq!(setup.build.gearbox().kind, GearboxKind::Inline);
         assert!(setup.engine.gearbox_torque >= 640.0 && setup.engine.clutch_torque >= 650.0);
-        let boxes: Vec<usize> = catalogue.gearboxes_for(made).collect();
-        assert_eq!(boxes, [made.gearbox]);
+        let boxes: Vec<&str> = (catalogue.gearboxes_for(made))
+            .map(|g| catalogue.gearboxes[g].name.as_str())
+            .collect();
+        assert_eq!(
+            boxes,
+            [
+                "6-speed heavy duty (inline)",
+                "6-speed (inline, H/D pattern)"
+            ]
+        );
         // Wider tires at the back, on 17" rims.
         let [f, r] = setup.build.wheels;
         assert_eq!(
@@ -1294,6 +1319,54 @@ mod tests {
         assert_eq!(
             catalogue.bolting(roadster.gearbox, family("R80")),
             Bolting::Direct
+        );
+        // The D and H series share their inline gearbox: it bolts straight to both, to no
+        // other family, and they to no other gearbox (no adapter plates for them yet).
+        let h_d = (catalogue.gearboxes.iter())
+            .position(|g| g.name == "6-speed (inline, H/D pattern)")
+            .expect("the D and H series' gearbox");
+        for code in ["D23T", "H50"] {
+            assert_eq!(catalogue.bolting(h_d, family(code)), Bolting::Direct);
+            assert_eq!(
+                catalogue.bolting(roadster.gearbox, family(code)),
+                Bolting::Never
+            );
+        }
+        for code in ["B16", "K20", "R80"] {
+            assert_eq!(
+                catalogue.bolting(h_d, family(code)),
+                Bolting::Never,
+                "{code}"
+            );
+        }
+    }
+
+    /// The D and H series' gearbox: the real car's ratios, inline (on the shell, its
+    /// differential at the rear), taking the V8's torque with margin, its clutch too.
+    #[test]
+    fn the_pony_gearbox_takes_both_engines() {
+        use crate::chassis::GearboxKind;
+        let catalogue = builtin();
+        let made = (catalogue.gearboxes.iter())
+            .find(|g| g.name == "6-speed (inline, H/D pattern)")
+            .expect("the D and H series' gearbox");
+        assert_eq!(made.kind, GearboxKind::Inline);
+        assert!(!made.transfer);
+        assert_eq!(made.gears, [3.66, 2.43, 1.69, 1.32, 1.0, 0.65]);
+        assert!((50.0..60.0).contains(&made.mass));
+        // The H50 makes ~558 N·m (`the_pony_engines_make_their_numbers`, up to its 570
+        // target), the D23T ~375.
+        assert!(made.torque >= 1.05 * 570.0 && made.clutch_torque >= made.torque);
+        // Its part goes on an inline gearbox's mount, with a final drive and an adapter
+        // plate's slot but no differential (that's in the rear subframe).
+        let def = (catalogue.defs.iter())
+            .find(|d| d.id == "gearbox.6-speed-inline-h-d-pattern")
+            .expect("its part");
+        assert_eq!(def.mounts, ["inline gearbox"]);
+        let kinds: Vec<_> = def.slots.iter().map(|slot| slot.kind).collect();
+        assert!(
+            !kinds.contains(&crate::items::Kind::Differential),
+            "{kinds:?}"
         );
     }
 }

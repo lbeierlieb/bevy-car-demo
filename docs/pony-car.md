@@ -129,6 +129,13 @@ and engine shop don't sell them until phase 3).
 
 ### Phase 2: gearbox and drivetrain (`src/catalogue/chassis.rs`, `items.rs`)
 
+**Built**: the gearbox (see "The D and H families"; its part is made like every
+gearbox's, its stock clutch is `clutch.stock` on its 620 N·m). The rear parts are generic
+(`rear_defs`, `shaft_defs`, the trims' differential by `TrimSpec::limited_slip`), so
+phase 3 only adds per chassis: `gearbox: gearbox("6-speed (inline, H/D pattern)")` in
+`harlow()`, and arms for "Harlow" in `catalogue/items.rs`'s `layout`, `stock_shafts`
+(else the `_` default), `linkages` (strut front), the brakes and `trim_specs`.
+
 - `Gearbox` "6-speed (inline, H/D pattern)" with the shared bellhousing; both families'
   `bellhousing` set to it. Adapter plates to the R-series gearbox (and back) are an option
   for later, not in this plan.

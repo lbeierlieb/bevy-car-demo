@@ -178,8 +178,9 @@ The game is about tuning every aspect of a car.
 Chassis place 1: an early-90s open V10 roadster (made up), the R80 in front, rear-wheel
 drive, limited slip (in its factory rear subframe), two seats (no "Rear bench" slot;
 "Boot lid", `catalogue/items.rs`'s `layout`), trim `merrow.r80`, an inline 6-speed
-(gearbox definitions are made for the chassis whose gearbox is of their kind). Specs:
-the reference.
+(every gearbox has a part; a chassis' "Gearbox" slot takes those of its factory
+gearbox's kind, `gearbox_mount`, and `Catalogue::bolting` decides whether it goes on the
+engine). Specs: the reference.
 - An open car's first opening is its cockpit (`Body::cockpit`); `Body::side_pipes`. Its
   model (see "Car models") has its bonnet's bulge in the deck (`Body::deck_height`
   is the bonnet's top).
@@ -439,8 +440,12 @@ For the coming modern 2+2 coupé (plan: `docs/pony-car.md`), no car using them y
 `D-series turbo four` (D23T, 2.3, 9.5:1) and `H-series V8` (H50, 5.0 cross-plane
 `Layout::V8`, 12.0:1): twin-cam heads with intake and exhaust phasers (`Block::phaser`,
 `exhaust_phaser`), so their locked ECUs phase both cams. They share one bellhousing
-pattern (`H_D_BELLHOUSING`, "H/D-series"; no gearbox for it yet), so their engine mounts
-are named by family (`items::mounts_name`).
+pattern (`H_D_BELLHOUSING`, "H/D-series"), so their engine mounts are named by family
+(`items::mounts_name`), and one gearbox bolts to both: "6-speed (inline, H/D pattern)"
+(`gearbox.6-speed-inline-h-d-pattern`; 3.66 … 0.65, 55 kg, 600 N·m, clutch 620). Inline,
+so it fits the Merrow's "Gearbox" slot too, but bolts to neither the R80 nor a K (no
+adapter plates for it), and the Merrow's gearbox not to them: a D or H goes into the Merrow
+only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
 - **The D23T is the first factory turbo**: its preset fits `turbocharger.medium` on the
   cast `d.manifold.turbo` (the family's first manifold, with one mount),
   `intercooler.large`, wastegate 1.0 bar. Everything factory goes through
@@ -454,7 +459,7 @@ are named by family (`items::mounts_name`).
   reference; `the_pony_engines_make_their_numbers` holds both, `pony_engine_curves`
   prints them. Accepted as it is (user's decision).
 - Not sold new yet: no shops.cfg lines name them (the Harlow's phase adds them); `engine.d23t`
-  and `engine.h50` come with the trims. Used parts shops (`sells *`) may stock their
+  and `engine.h50` come with the trims. Used parts shops (`sells *`) may stock their gearbox and
   parts, and car workshops their engine mounts (`<chassis>.engine-mounts.*`).
 
 ## The K cars

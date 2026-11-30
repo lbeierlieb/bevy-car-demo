@@ -2372,19 +2372,37 @@ mod tests {
         let catalogue = builtin();
         let merrow = catalogue.find_chassis("Merrow").unwrap();
         let before = CarSpec::of(&CarSetup::factory(merrow, 0));
+        let (family, _) = catalogue.find_engine(code).unwrap();
+        // The roadster's mounts for the family (named by its pattern, or by the family
+        // where families share one).
+        let mounts = (catalogue.defs.iter())
+            .position(|d| d.id.starts_with("merrow.") && d.does == Does::EngineMounts { family })
+            .expect("mounts for it");
         let id = format!("engine.{}", code.to_lowercase());
-        let assembly = catalogue.assemblies.iter().find(|a| a.id == id).unwrap();
-        let mut engine = assembly.item.clone();
+        let mut engine = match catalogue.assemblies.iter().find(|a| a.id == id) {
+            Some(assembly) => assembly.item.clone(),
+            // No car has it from the factory yet: as the factory builds it, assembled into
+            // the roadster with a gearbox of its pattern.
+            None => {
+                let mut build = before.build.clone();
+                build.gearbox = (catalogue.gearboxes.iter())
+                    .position(|g| g.bellhousing == catalogue.families[family].bellhousing)
+                    .expect("a gearbox for it");
+                let parts = crate::physics::engine::parts::Parts::factory_in(&catalogue, code);
+                let parts = build.install(parts.unwrap()).unwrap();
+                let mut car = before.car.clone();
+                let front =
+                    crate::items::find_mut(&catalogue, &mut car, Kind::FrontSubframe).unwrap();
+                front.slots[0] = Some(Item::new(&catalogue, mounts, 0));
+                let car = crate::items::assemble(&catalogue, Some(&car), &build, &parts).unwrap();
+                car.find(&catalogue, Kind::LongBlock).unwrap().clone()
+            }
+        };
         let bellhousing = (engine.def(&catalogue).slots.iter())
             .position(|slot| slot.kind == Kind::Gearbox)
             .unwrap();
         engine.slots[bellhousing] = None;
-        let Does::Block { family, .. } = engine.def(&catalogue).does else {
-            panic!("an engine");
-        };
-        let family = &catalogue.families[family];
-        let mounts = format!("merrow.engine-mounts.{}", family.bellhousing.to_lowercase());
-        let mut mounts = Item::new(&catalogue, def(&catalogue, &mounts).into(), 0);
+        let mut mounts = Item::new(&catalogue, mounts, 0);
         mounts.slots[0] = Some(engine);
         (before, mounts)
     }
@@ -2516,6 +2534,50 @@ mod tests {
             })
             .unwrap();
         assert_eq!(bench.finish().unwrap_err(), why.why);
+    }
+
+    /// A D or H series engine doesn't bolt to the roadster's gearbox (no adapter plate is
+    /// made for them), but goes in with the two families' own inline gearbox in its place,
+    /// driving the rear wheels through the roadster's prop shaft and limited slip.
+    #[test]
+    fn a_d_or_h_goes_into_the_roadster_with_its_own_gearbox() {
+        use crate::physics::drivetrain::Drive;
+        let catalogue = builtin();
+        let tuning = shop(ShopKind::Tuning, &["merrow.engine-mounts.*", "gearbox.*"]);
+        for code in ["D23T", "H50"] {
+            let (before, engine) = roadster_with(code);
+            let held = std::slice::from_ref(&engine);
+            let swap = Work::Fit {
+                slots: vec![slots_of(&catalogue, &before.car, Kind::EngineMounts)],
+                supply: Supply::Held(0),
+            };
+            let gearbox = Work::Fit {
+                slots: vec![slots_of(&catalogue, &before.car, Kind::Gearbox)],
+                supply: new(&catalogue, "gearbox.6-speed-inline-h-d-pattern"),
+            };
+            let at = |works: &[Work]| {
+                let mut bench = Bench::new(&catalogue, &tuning, &before, held);
+                for work in works {
+                    bench.work(work)?;
+                }
+                bench.finish()
+            };
+            let why = at(std::slice::from_ref(&swap)).unwrap_err();
+            assert!(why.contains("no adapter plate"), "{code}: {why}");
+            let done = at(&[swap, gearbox]).unwrap();
+            let block = done.spec.car.find(&catalogue, Kind::LongBlock).unwrap();
+            assert_eq!(block.def(&catalogue).id, code.to_lowercase());
+            assert_eq!(
+                done.spec.build.gearbox().name,
+                "6-speed (inline, H/D pattern)"
+            );
+            assert_eq!(
+                crate::items::drivetrain_misfit(&catalogue, &done.spec.car),
+                None
+            );
+            let line = crate::items::driveline(&catalogue, &done.spec.car);
+            assert_eq!(line.drive, Drive::Rear);
+        }
     }
 
     #[test]

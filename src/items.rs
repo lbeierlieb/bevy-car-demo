@@ -1837,12 +1837,18 @@ mod tests {
         );
         assert!(slots.iter().any(|slot| slot.name == "Boot lid"));
         assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.r80"));
-        // The hatch's transverse gearboxes aren't made for it.
+        // The hatch's transverse gearboxes aren't made for it, only the inline ones.
         let fitting: Vec<&str> = (catalogue.defs.iter())
             .filter(|def| def.kind == Kind::Gearbox && slots.iter().any(|s| s.takes(def)))
             .map(|def| def.id.as_str())
             .collect();
-        assert_eq!(fitting, ["gearbox.6-speed-heavy-duty-inline"]);
+        assert_eq!(
+            fitting,
+            [
+                "gearbox.6-speed-heavy-duty-inline",
+                "gearbox.6-speed-inline-h-d-pattern"
+            ]
+        );
     }
 
     #[test]
@@ -1859,18 +1865,18 @@ mod tests {
 
     /// A factory turbo engine (the D23T) goes into a tree as the factory builds it: its
     /// turbo on the manifold's mount, the large intercooler in the car, the wastegate's
-    /// boost on the block; and comes back out the factory's. (In the roadster, its
-    /// gearbox made to bolt to it: the D23T's own car comes later.)
+    /// boost on the block; and comes back out the factory's. (In the roadster with the D
+    /// series' gearbox in place of its own: the D23T's own car comes later.)
     #[test]
     fn a_factory_turbo_engine_goes_into_the_tree_whole() {
-        let catalogue = crate::catalogue::builtin_changed(|c| {
-            let (f, _) = c.find_engine("D23T").unwrap();
-            c.families[f].bellhousing = "R-series".into();
-        });
+        let catalogue = builtin();
         let trim = (catalogue.trims.iter())
             .find(|trim| trim.id == "merrow.r80")
             .unwrap();
-        let (build, _) = trim.car.resolve(&catalogue).unwrap();
+        let (mut build, _) = trim.car.resolve(&catalogue).unwrap();
+        build.gearbox = (catalogue.gearboxes.iter())
+            .position(|g| g.name == "6-speed (inline, H/D pattern)")
+            .unwrap();
         let parts = Parts::factory_in(&catalogue, "D23T").unwrap();
         assert!(parts.is_factory() && parts.has_turbo());
         let parts = build.install(parts).unwrap();
@@ -1887,8 +1893,10 @@ mod tests {
         let ids: Vec<&str> = (car.all().into_iter())
             .map(|item| item.def(&catalogue).id.as_str())
             .collect();
+        assert_eq!(drivetrain_misfit(&catalogue, &car), None);
         for id in [
             "d23t",
+            "gearbox.6-speed-inline-h-d-pattern",
             "d.manifold.turbo",
             "turbocharger.medium",
             "intercooler.large",

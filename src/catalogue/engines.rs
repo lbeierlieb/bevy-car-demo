@@ -435,7 +435,7 @@ fn h_manifolds() -> Vec<ManifoldDef> {
 }
 
 /// The bellhousing pattern the D and H series share: a gearbox for one bolts to the other.
-const H_D_BELLHOUSING: &str = "H/D-series";
+pub(super) const H_D_BELLHOUSING: &str = "H/D-series";
 
 /// The R series' manifolds, a pair (one per bank) but for the 10-into-1, whose primaries
 /// cross over the valley from the far bank to one big turbo.
