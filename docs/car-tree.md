@@ -73,11 +73,23 @@ shell (welded body: mass, body model, tank, hold; offers the engine compartment'
 │               ├─ spring, damper (top on the tower), anti-roll bar
 │               └─ engine mounts ─ long block (the engine) ─ head ─ intake, exhaust manifold ─ turbo
 │                                              ├─ internals (engine shop)
-│                                              └─ gearbox (bellhousing; adapter plate between) ─ clutch, final drive, centre
+│                                              ├─ clutch (on the flywheel)
+│                                              └─ transverse gearbox (bellhousing) ─ final drive, centre
+├─ transmission mount ─ inline gearbox (ported to the engine's bellhousing; adapter plate on it)
 ├─ rear subframe ─ arms … wheel, brake; differential mount ─ differential; drive shafts (ported)
+│               ├─ transaxle (ported to the engine through a torque tube or shaft)
 │               └─ (engine subframe: engine mounts ─ engine …, as the front)
 └─ prop shaft (ported gearbox ↔ differential; needs the shell's tunnel)
 ```
+
+- **Where the gearbox hangs is the gearbox's data**, not a rule in code: a transverse
+  gearbox mounts on the engine's bellhousing (one unit, out with the engine on a swap);
+  an inline gearbox mounts on a transmission mount (on the shell's tunnel crossmember)
+  and a transaxle on the rear subframe, each joined to the engine by a **bellhousing
+  port** (an adapter plate on the gearbox changes its pattern, as now). So with a
+  longitudinal engine the gearbox stays in the car when the engine comes out, and an
+  engine swap only has to match the port. The clutch sits on the engine's flywheel and
+  goes with the engine.
 
 - The `Kind::Engine` container goes: the long block is the engine, bolt-ons hang on it
   (intake on the head, throttle body on the intake, air filter on the throttle body).
@@ -131,7 +143,10 @@ mean to change physics.
 4. **Subframes and engine mounts.** A required "Front subframe" on every shell; engine
    mounts on subframes (`<chassis>.engine-mounts.<family>`: the subframe's pattern on one
    side, the family's on the other; factory ones in the trims, others at tuning shops);
-   gearbox onto the engine's bellhousing; the engine subframe offers the same mounts at
+   transverse gearboxes onto the engine's bellhousing, inline ones onto a transmission
+   mount and joined to the engine by the bellhousing port (the first port, so ports'
+   basics come here, phase 5 extends them), the clutch onto the flywheel; the engine
+   subframe offers the same mounts at
    the rear. Room: the compartment's box from the shell, the rear one from the engine
    subframe; `bay_problem`, `Chassis::bay`, `CarBuild::rear_bay`, "needs a swap subframe"
    go. Factory gearbox and engines move into the trims only.
@@ -167,7 +182,8 @@ Phases 1–5 are the representation; 6–7 are what it is for. 1 and 4 are the b
 
 ## Decided (user's decisions)
 
-- The gearbox mounts on the engine and comes out with it on a swap.
+- A transverse gearbox mounts on the engine and comes out with it on a swap; an inline
+  gearbox or a transaxle stays in the car, joined to the engine by the bellhousing port.
 - The exhaust belongs to the car from the catalyst back.
 - The chassis shop's place is Claude's pick; welded parts take the car's paint.
 - Rear widening is chassis shop work: rear flares are a part, welded on. The tunnel is a
