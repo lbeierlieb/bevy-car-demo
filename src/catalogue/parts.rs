@@ -12,8 +12,10 @@ pub const TURBO: usize = 11;
 pub const SUPERCHARGER: usize = 12;
 /// The intercooler's slot: it only matters with a turbo.
 pub const INTERCOOLER: usize = 13;
+/// The diverter valve's slot: it only matters with a turbo.
+pub const DIVERTER: usize = 21;
 /// How many slots there are.
-pub const SLOTS: usize = 21;
+pub const SLOTS: usize = 22;
 
 pub fn compounds() -> Vec<TireCompound> {
     let compound = |rubber: usize, name: &str, about: &str| TireCompound {
@@ -432,6 +434,20 @@ pub fn slots() -> Vec<Slot> {
                 part("Wideband", &[Effect::Wideband]),
             ],
         ),
+        Slot {
+            needs_turbo: true,
+            ..slot(
+                "Diverter valve",
+                "Lets the boost out when the throttle shuts on it (only with a turbo): a \
+                 recirculating one back to the compressor's inlet with a quiet whoosh, a \
+                 vented blow-off valve to the open air with a loud hiss",
+                Readout::Nothing,
+                vec![
+                    part("Recirculating", &[]),
+                    part("Vented blow-off", &[Effect::Vented]),
+                ],
+            )
+        },
     ];
     debug_assert_eq!(slots.len(), SLOTS);
     slots

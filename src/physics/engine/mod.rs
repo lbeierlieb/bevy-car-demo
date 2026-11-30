@@ -178,6 +178,9 @@ pub struct Engine {
     pub fuel_flow: f32,
     /// The exhaust's λ in the last step (infinite without fuel), for the lambda sensor.
     pub exhaust_lambda: f32,
+    /// Air the turbos' diverter valves let out in the last step, all of them together
+    /// (kg/s; none without a turbo), for their sound.
+    pub diverted: f32,
 }
 
 /// One cycle (two revolutions) of all cylinders.
@@ -222,6 +225,7 @@ impl Default for Engine {
             fuel_supply: 1.0,
             fuel_flow: 0.0,
             exhaust_lambda: 1.0,
+            diverted: 0.0,
         }
     }
 }
@@ -287,6 +291,12 @@ impl Engine {
             self.boost_pressure = (pt + (rt * e - b * rm) / det).clamp(1e3, 1e6);
             self.intake_pressure = (pm + (a * rm - c * rt) / det).clamp(1e3, 1e6);
             self.compressor_flow = compressed;
+            // (A supercharger's bypass is silent: it isn't heard.)
+            self.diverted = if hardware.turbo.is_some() {
+                vented
+            } else {
+                0.0
+            };
         }
 
         let cycle = self.cycle(build, rpm);
@@ -371,10 +381,13 @@ impl Engine {
         let speed = self.turbo_speed;
         let compressor = &turbo.compressor;
         let flow = turbo::compressor(compressor, speed, inlet, outlet, AMBIENT_TEMPERATURE).flow;
+        // A recirculating valve lets the air back to the compressor's inlet, a vented one
+        // out to the open air.
         let vented = turbo.diverter.map_or(0.0, |valve| {
             let open = (pressure - self.intake_pressure - valve.opens) / valve.span;
             let area = valve.area * open.clamp(0.0, 1.0);
-            orifice_flow(area, pressure, inlet, self.charge_temperature)
+            let to = if valve.vents { AMBIENT_PRESSURE } else { inlet };
+            orifice_flow(area, pressure, to, self.charge_temperature)
         });
         (flow * turbos, vented * turbos)
     }
@@ -634,6 +647,7 @@ crate::snapshot::snapshot!(Engine {
     peak_pressure,
     fuel_supply,
     fuel_flow,
+    diverted,
 } unbounded { exhaust_lambda });
 
 #[cfg(test)]
@@ -722,6 +736,53 @@ mod tests {
         let speed = engine.turbo_speed;
         assert!(run(&mut engine, 0.0, 0.5) < 0.15);
         assert!(engine.turbo_speed < speed * 0.8);
+    }
+
+    /// The diverter valve stays shut with the throttle open on boost and lets the boost
+    /// out on lifting, a vented blow-off valve about as much as the stock recirculating
+    /// one; without a turbo nothing is let out.
+    #[test]
+    fn the_diverter_lets_the_boost_out_on_lifting() {
+        let lift = |vents: bool| {
+            let mut hardware = EngineHardware::turbo();
+            if let Some(diverter) = hardware.turbo.as_mut().and_then(|t| t.diverter.as_mut()) {
+                diverter.vents = vents;
+            }
+            let build = EngineBuild::new(hardware, ecu::EcuModel::STOCK);
+            let mut engine = Engine::default();
+            let rpm = 4500.0;
+            for _ in 0..(3 * 120) {
+                engine.step(&build, 1.0, rpm, true, 1.0 / 120.0);
+                assert_eq!(engine.diverted, 0.0, "the valve open on the gas");
+            }
+            let (mut most, mut total) = (0.0f32, 0.0);
+            for _ in 0..60 {
+                engine.step(&build, 0.0, rpm, true, 1.0 / 120.0);
+                most = most.max(engine.diverted);
+                total += engine.diverted / 120.0;
+            }
+            (most, total, engine.turbo_speed)
+        };
+        let (stock, stock_total, stock_speed) = lift(false);
+        let (vented, vented_total, vented_speed) = lift(true);
+        assert!(stock > 0.02, "{stock} kg/s");
+        assert!(
+            (vented / stock - 1.0).abs() < 0.2,
+            "{vented} vs {stock} kg/s"
+        );
+        assert!(
+            (vented_total / stock_total - 1.0).abs() < 0.2,
+            "{vented_total} vs {stock_total} kg"
+        );
+        assert!((vented_speed / stock_speed - 1.0).abs() < 0.1);
+        let build = EngineBuild::default();
+        let mut engine = Engine::default();
+        for throttle in [1.0, 0.0] {
+            for _ in 0..120 {
+                engine.step(&build, throttle, 4500.0, true, 1.0 / 120.0);
+                assert_eq!(engine.diverted, 0.0);
+            }
+        }
     }
 
     /// The ECU's fuel map `share` of what it should be, everywhere.

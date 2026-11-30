@@ -60,6 +60,9 @@ pub enum Effect {
     Supercharger(SuperchargerKit),
     /// A wideband lambda sensor in place of the narrowband one.
     Wideband,
+    /// A blow-off valve venting to the open air in place of each turbo's recirculating
+    /// diverter valve (nothing without a turbo).
+    Vented,
 }
 
 /// A number in the hardware a part can change.
@@ -258,6 +261,7 @@ impl TurboKit {
                 area: 5e-4 * size,
                 opens: 0.3e5,
                 span: 0.2e5,
+                vents: false,
             }),
         });
     }
@@ -292,6 +296,7 @@ impl SuperchargerKit {
                 area: 6e-4 * size,
                 opens: 0.3e5,
                 span: 0.2e5,
+                vents: false,
             },
         });
     }
@@ -334,6 +339,11 @@ impl Effect {
             Effect::Turbo(kit) => kit.fit(h),
             Effect::Supercharger(kit) => kit.fit(h),
             Effect::Wideband => h.wideband = true,
+            Effect::Vented => {
+                if let Some(diverter) = h.turbo.as_mut().and_then(|t| t.diverter.as_mut()) {
+                    diverter.vents = true;
+                }
+            }
         }
     }
 }

@@ -212,6 +212,33 @@ fn saved_trims_load_as_the_trims() {
     }
 }
 
+/// Cars saved before the diverter valve had a slot get the stock recirculating one.
+#[test]
+fn old_turbo_cars_get_the_recirculating_valve() {
+    use crate::items::Kind;
+    let catalogue = builtin();
+    for name in ["harlow.2-3t", "vireo.1-6r.turbo", "vireo.1-6"] {
+        let (_, saved) = SAVED.iter().find(|(n, _)| *n == name).unwrap();
+        let (spec, _) = crate::saved::read(&catalogue, saved).expect("a car");
+        let kind = Kind::EnginePart(super::parts::DIVERTER);
+        let valve = spec.car.find(&catalogue, kind).expect("a diverter valve");
+        assert_eq!(valve.def(&catalogue).id, "diverter-valve.recirculating");
+        let hardware = setup_of(&spec).engine.parts.hardware();
+        if let Some(turbo) = hardware.turbo {
+            assert!(!turbo.diverter.unwrap().vents, "{name}");
+        }
+    }
+    // The vented valve vents, and the engine's maps are the stock ones (no bake).
+    let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
+    let mut parts = setup.engine.parts.clone();
+    let stock = parts.hardware();
+    parts.chosen[super::parts::DIVERTER] = 1;
+    let vented = parts.hardware();
+    assert!(vented.turbo.unwrap().diverter.unwrap().vents);
+    use crate::physics::engine::maps::fingerprint;
+    assert_eq!(fingerprint(&vented), fingerprint(&stock));
+}
+
 /// Writes the saved cars in today's format (`saved::write`): run once per format, before
 /// the format changes, keeping the older files.
 #[test]

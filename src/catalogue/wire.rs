@@ -324,7 +324,12 @@ fields!(Turbine {
     efficiency
 });
 fields!(Wastegate { area, spring, span });
-fields!(Diverter { area, opens, span });
+fields!(Diverter {
+    area,
+    opens,
+    span,
+    vents
+});
 fields!(Intercooler {
     effectiveness,
     area
@@ -522,6 +527,7 @@ impl Wire for Effect {
                 kit.put(out);
             }
             Effect::Wideband => 6u8.put(out),
+            Effect::Vented => 7u8.put(out),
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -541,6 +547,7 @@ impl Wire for Effect {
             4 => Effect::Turbo(r.get()?),
             5 => Effect::Supercharger(r.get()?),
             6 => Effect::Wideband,
+            7 => Effect::Vented,
             _ => return None,
         })
     }

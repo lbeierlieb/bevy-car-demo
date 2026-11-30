@@ -293,6 +293,9 @@ pub struct Diverter {
     /// it fully.
     pub opens: f32,
     pub span: f32,
+    /// A blow-off valve venting to the open air; else it lets the air back round to the
+    /// compressor's inlet (recirculating, as every factory one does).
+    pub vents: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

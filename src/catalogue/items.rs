@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::parts::DIVERTER;
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::items::{
@@ -23,7 +24,8 @@ use crate::wheels::Wheel;
 /// supercharger), onto the
 /// head (the intake manifold, with the throttle body on it and the air filter on that;
 /// the exhaust manifold, a slot of its own, with the lambda sensor and turbos on it), or
-/// in the car (the exhaust from the catalyst back, cooling).
+/// in the car (the exhaust from the catalyst back, cooling, the intercooler and the
+/// diverter valve).
 pub const LONG_BLOCK_SLOTS: [usize; 5] = [0, 1, 2, 3, 4];
 pub const HEAD_SLOTS: [usize; 4] = [19, 5, 6, 7];
 pub const BLOCK_BOLT_ONS: [usize; 2] = [FLYWHEEL, 12];
@@ -32,7 +34,7 @@ pub const THROTTLE_BODY: usize = 10;
 pub const AIR_FILTER: usize = 9;
 pub const LAMBDA_SENSOR: usize = 20;
 pub const FLYWHEEL: usize = 18;
-pub const CAR_SLOTS: [usize; 5] = [16, 14, 15, 17, 13];
+pub const CAR_SLOTS: [usize; 6] = [16, 14, 15, 17, 13, DIVERTER];
 
 /// `catalogue` with its part definitions and trims.
 pub fn with_items(catalogue: Catalogue) -> Catalogue {
@@ -783,6 +785,7 @@ fn engine_part_size(name: &str) -> ([f32; 3], f32) {
         "Throttle body" => ([0.15, 0.15, 0.15], 1.0),
         super::TURBO_SLOT | super::SUPERCHARGER_SLOT => ([0.35, 0.3, 0.3], 9.0),
         "Intercooler" => ([0.7, 0.2, 0.1], 5.0),
+        "Diverter valve" => ([0.12, 0.1, 0.1], 0.4),
         "Catalyst" => ([0.5, 0.2, 0.2], 5.0),
         "Silencer" => ([0.6, 0.35, 0.2], 7.0),
         "Exhaust pipe" => ([1.5, 0.15, 0.15], 6.0),
