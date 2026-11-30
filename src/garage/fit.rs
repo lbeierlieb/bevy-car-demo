@@ -992,8 +992,8 @@ fn ware_screen(
                         kit::note(
                             ui,
                             "Made for steering wheels: the wheels turn further for drifting, \
-                             and the steering gets quicker. On keys or a pad, the extra lock \
-                             makes the car twitchy.",
+                             and the steering gets quicker. On keys or a pad the same push \
+                             turns the wheels further, so the car darts about at speed.",
                         );
                     }
                 }

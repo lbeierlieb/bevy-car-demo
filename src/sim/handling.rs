@@ -1000,3 +1000,428 @@ fn the_harlow_goes_and_stops_in_its_time() {
     assert!((230.0..275.0).contains(&four_top), "{four_top}");
     assert!((280.0..330.0).contains(&eight_top), "{eight_top}");
 }
+
+/// The stock car `trim` with a pair of `knuckle`s (a catalogue id) at the front.
+fn with_knuckles(trim: &str, knuckle: &str) -> CarSetup {
+    use crate::items::{Item, Kind};
+    let catalogue = crate::catalogue::builtin();
+    let def = crate::items::by_id(&catalogue, knuckle).expect("a knuckle");
+    let trim = (catalogue.trims.iter())
+        .find(|t| t.id == trim)
+        .expect("a trim");
+    let mut car = trim.car.clone();
+    let slots = car.def(&catalogue).slots.clone();
+    for (slot, item) in slots.iter().zip(&mut car.slots) {
+        if slot.kind == Kind::Knuckle {
+            *item = Some(Item::new(&catalogue, def, 0));
+        }
+    }
+    let (build, parts) = car.resolve(&catalogue).expect("a car");
+    let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
+    CarSetup::with_car(build, parts, engine, car)
+}
+
+/// What driving round at full lock at walking pace does.
+#[derive(Debug)]
+struct FullLock {
+    /// The circle the centre of mass goes round (m), and the one a car steering by
+    /// `max_steer` without slipping would (parallel steer: the rear axle's centre turns
+    /// about the point level with it where the front wheels' axes meet it, so
+    /// `wheelbase / tan(lock)` out, the centre of mass a little farther).
+    radius: f32,
+    rolling: f32,
+    /// The most the body rolled (°) and how much higher it stood than driving straight
+    /// (m).
+    roll: f32,
+    lift: f32,
+    /// Every wheel on the ground all the way round, and the most the steering torque
+    /// changed in one step (shares of full scale).
+    grounded: bool,
+    jolt: f32,
+    /// The steering torque going round (shares of full scale; positive turns left).
+    torque: f32,
+}
+
+/// The car in first gear at walking pace (2 m/s), steering to full lock to the left (or
+/// the right) over a second, then going round for 10 s.
+fn full_lock(setup: CarSetup, left: bool) -> FullLock {
+    let terrain = Terrain::flat();
+    let scale = super::steering::full_scale(&setup);
+    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    car.warm_tires();
+    car.parking_brake = false;
+    car.drivetrain.gear = 1;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    let (mut height, mut roll, mut lift, mut grounded, mut jolt) =
+        (0.0, 0.0f32, 0.0f32, true, 0.0f32);
+    let (mut speed, mut yaw) = (0.0, 0.0);
+    let (mut rack, mut torque, mut n) = (0.0, 0.0, 0.0);
+    let side = if left { 1.0 } else { -1.0 };
+    let steps = 14 * CHASSIS_HZ as usize;
+    for step in 0..steps {
+        let t = step as f32 * dt;
+        let forward = car.forward_speed();
+        let c = &mut car.controls;
+        c.steer = side * ((t - 2.0) / 1.0).clamp(0.0, 1.0);
+        c.throttle = (0.12 + 0.3 * (2.0 - forward)).clamp(0.0, 0.5);
+        c.brake = if forward > 2.6 { 0.3 } else { 0.0 };
+        step_car(&mut car, &terrain, dt);
+        if (1.5..2.0).contains(&t) {
+            height = car.body.position.y;
+        }
+        let total = car.rack.total() / scale;
+        if t > 2.0 {
+            jolt = jolt.max((total - rack).abs());
+            let right = car.body.rotation * Vec3::X;
+            roll = roll.max(right.y.asin().abs().to_degrees());
+            lift = lift.max(car.body.position.y - height);
+            grounded &= car.corners.iter().all(|corner| corner.contact.is_some());
+        }
+        rack = total;
+        if t > 8.0 {
+            speed += car.body.velocity.length();
+            torque += total;
+            n += 1.0;
+            yaw += car.body.angular_velocity.y.abs();
+        }
+    }
+    let setup = &car.setup;
+    let wheelbase = setup.rear_z - setup.front_z;
+    let rear = wheelbase / setup.max_steer.tan();
+    FullLock {
+        radius: speed / yaw.max(1e-6),
+        rolling: (rear * rear + setup.rear_z * setup.rear_z).sqrt(),
+        roll,
+        lift,
+        grounded,
+        jolt,
+        torque: torque / n,
+    }
+}
+/// The Harlow 5.0 at full lock at walking pace, both ways, with standard and modified
+/// knuckles: the modified ones take it round a circle about as much tighter as their
+/// lock says, it stays on its wheels, and the steering neither pulls hard nor jumps at the
+/// end of its travel. Both go round wider than rolling without slipping would (parallel
+/// steer: the front wheels scrub against each other, the more the further they're turned:
+/// 10 % at the standard lock, 21 % at the modified one).
+#[test]
+fn modified_knuckles_turn_tighter() {
+    let mut radii = Vec::new();
+    for knuckle in ["knuckle.standard", "knuckle.modified"] {
+        for left in [true, false] {
+            let lock = full_lock(with_knuckles("harlow.5-0", knuckle), left);
+            println!(
+                "{knuckle} {}: {lock:?}",
+                if left { "left" } else { "right" }
+            );
+            assert!(lock.grounded, "{knuckle}: {lock:?}");
+            assert!(lock.roll < 3.0 && lock.lift < 0.03, "{knuckle}: {lock:?}");
+            assert!(lock.jolt < 0.1, "{knuckle}: {lock:?}");
+            // At walking pace the steering pulls a little further into the lock (the front
+            // wheels scrub against each other without Ackermann, and the tires' aligning
+            // moments outweigh the lift's centring), more with the modified knuckles (0.28 of
+            // full scale against 0.14); from about 6 m/s it centres.
+            assert!(lock.torque.abs() < 0.4, "{knuckle}: {lock:?}");
+            let wider = lock.radius / lock.rolling - 1.0;
+            assert!((0.0..0.3).contains(&wider), "{knuckle}: {lock:?}");
+            radii.push(lock.radius);
+        }
+    }
+    // Rolling, 3.13 m against 4.98 m.
+    let (standard, modified) = (radii[0] + radii[1], radii[2] + radii[3]);
+    assert!(modified < 0.75 * standard, "{radii:?}");
+}
+
+/// How a held drift went: the body slip angle's mean and spread over its last 4 s
+/// (degrees), and whether it spun (past 75° at any time).
+#[derive(Debug)]
+struct Drift {
+    slip: f32,
+    spread: f32,
+    spun: bool,
+}
+
+impl Drift {
+    fn held(&self, target: f32) -> bool {
+        !self.spun && (self.slip - target).abs() < 2.0 && self.spread < 2.0
+    }
+}
+
+/// A driver going round the left-hand circle in second (the front wheels turned 4.5°,
+/// whatever the lock), then flooring it to kick the rear out and holding a drift round a
+/// 15 m circle at a body slip angle of `target` (degrees): the angle built up at 15° a
+/// second with the throttle; the front wheels pointed where the front axle goes, more into
+/// the turn when it turns too slowly, steered at a human's speed (3 locks a second, as in
+/// `power_slide`), as far as the lock goes. Unlike `power_slide`'s driver, who catches a
+/// slide, this one keeps it going, as drifting does.
+fn drift(setup: CarSetup, target: f32) -> Drift {
+    const STEER_RATE: f32 = 3.0;
+    /// Front wheel angle per rad/s turned too slowly (rad).
+    const TURNING: f32 = 0.5;
+    const RADIUS: f32 = 15.0;
+    let terrain = Terrain::flat();
+    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    car.warm_tires();
+    car.traction_control = true;
+    car.drivetrain.gear = 2;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    let max_steer = car.setup.max_steer;
+    let target = target.to_radians();
+    let (mut kicked, mut integral, mut spun) = (None, 0.3, false);
+    let (mut sum, mut squares, mut n) = (0.0f32, 0.0f32, 0.0f32);
+    let mut t = 0.0;
+    let trace = std::env::var("SLIDE_TRACE").is_ok();
+    while t < 18.0 {
+        let (slip, yaw) = slip_and_yaw(&car);
+        let forward = car.forward_speed();
+        let turn = car.body.velocity.length() / RADIUS;
+        let direction = front_axle_direction(&car);
+        if t >= 6.0 {
+            car.traction_control = false;
+        }
+        let c = &mut car.controls;
+        if t < 6.0 {
+            c.steer = 0.078 / max_steer;
+            c.throttle = (0.3 + 0.5 * (13.0 - forward)).clamp(0.0, 1.0);
+        } else if let Some(at) = kicked {
+            let wanted = (direction + TURNING * (turn - yaw)) / max_steer;
+            let step = STEER_RATE * dt;
+            c.steer += (wanted.clamp(-1.0, 1.0) - c.steer).clamp(-step, step);
+            let aim = target.min(0.1 + 15f32.to_radians() * (t - at));
+            let short = aim + slip;
+            integral = (integral + 0.5 * short * dt).clamp(0.0, 1.0);
+            c.throttle = (integral + 1.5 * short).clamp(0.0, 1.0);
+            spun |= -slip > 75f32.to_radians();
+            if t > 14.0 {
+                sum += -slip;
+                squares += slip * slip;
+                n += 1.0;
+            }
+        } else {
+            c.throttle = 1.0;
+            kicked = (-slip > 0.1).then_some(t);
+        }
+        if trace && t > 5.8 && ((t * CHASSIS_HZ as f32) as usize).is_multiple_of(12) {
+            print_state(&car, t);
+        }
+        step_car(&mut car, &terrain, dt);
+        t += dt;
+    }
+    let mean = sum / n.max(1.0);
+    Drift {
+        slip: mean.to_degrees(),
+        spread: (squares / n.max(1.0) - mean * mean)
+            .max(0.0)
+            .sqrt()
+            .to_degrees(),
+        spun,
+    }
+}
+
+/// The Harlow 5.0 drifting: with standard knuckles it holds 30° but spins trying for 40°
+/// (the front wheels run out of lock: about 32° is the most it holds), with modified
+/// ones it holds 40° (and up to about 46°). See `knuckle_drifts`.
+#[test]
+fn modified_knuckles_hold_a_deeper_drift() {
+    let standard = with_knuckles("harlow.5-0", "knuckle.standard");
+    let modified = with_knuckles("harlow.5-0", "knuckle.modified");
+    for (setup, target, holds) in [
+        (&standard, 30.0, true),
+        (&modified, 30.0, true),
+        (&standard, 40.0, false),
+        (&modified, 40.0, true),
+    ] {
+        let drift = drift(setup.clone(), target);
+        println!(
+            "lock {:.0}°, {target}°: {drift:?}",
+            setup.max_steer.to_degrees()
+        );
+        assert_eq!(drift.held(target), holds, "{target}°: {drift:?}");
+    }
+}
+
+/// Prints the deepest drifts the rear-drive cars hold with standard and modified knuckles:
+/// `cargo test --profile release-dev knuckle_drifts -- --ignored --nocapture` (`DRIFT=…`
+/// picks the lines containing it, `SLIDE_TRACE=1` traces them).
+#[test]
+#[ignore]
+fn knuckle_drifts() {
+    let only = std::env::var("DRIFT").unwrap_or_default();
+    for trim in ["harlow.5-0", "merrow.r80"] {
+        for knuckle in ["knuckle.standard", "knuckle.modified"] {
+            let mut deepest = 0.0;
+            for target in (20..=50).step_by(2).map(|t| t as f32) {
+                if !format!("{trim} {knuckle} {target}").contains(only.as_str()) {
+                    continue;
+                }
+                let drift = drift(with_knuckles(trim, knuckle), target);
+                println!("{trim} {knuckle:16} {target}°: {drift:?}");
+                if drift.held(target) {
+                    deepest = target;
+                }
+            }
+            println!("{trim} {knuckle:16} holds {deepest}°");
+        }
+    }
+}
+
+/// What a quick lane change at 90 km/h does: the most the body slipped (°) and yawed
+/// (°/s), and the heading at the end (° from straight on) and whether the car settled
+/// (yaw under 2°/s after 4 s).
+#[derive(Debug)]
+struct LaneChange {
+    slip: f32,
+    yaw: f32,
+    heading: f32,
+    settled: bool,
+}
+
+/// The car with the driving aids on (as for keys and pads) at 25 m/s on the automatic
+/// gearbox, then steered by `steer` (the time since the manoeuvre began: the keys pressed,
+/// -1 to 1, or a pad's stick, through its default curve) for 4 s at a steady throttle.
+fn lane_change(setup: CarSetup, steer: impl Fn(f32) -> (f32, Option<f32>)) -> LaneChange {
+    use crate::car::DriverInput;
+    let terrain = Terrain::flat();
+    let mut car = Car::spawn_at(
+        0,
+        setup,
+        &terrain,
+        -480.0,
+        -480.0,
+        -0.75 * std::f32::consts::PI,
+    );
+    car.warm_tires();
+    car.parking_brake = false;
+    car.drivetrain.automatic = true;
+    car.drivetrain.gear = 1;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    let curve = crate::input::Curves::default().steer;
+    let mut input = DriverInput {
+        traction_control: true,
+        abs: true,
+        ..default()
+    };
+    let mut t = 0.0;
+    while car.forward_speed() < 25.0 && t < 30.0 {
+        input.throttle = 1.0;
+        car.drive(&input, dt);
+        step_car(&mut car, &terrain, dt);
+        t += dt;
+    }
+    let start = car.body.rotation * Vec3::NEG_Z;
+    let (mut slip, mut yaw) = (0.0f32, 0.0f32);
+    for step in 0..4 * CHASSIS_HZ as usize {
+        let t = step as f32 * dt;
+        let (keys, stick) = steer(t);
+        input.steer_keys = keys;
+        input.steer = stick.map(|push| curve.at(push));
+        input.throttle = (0.3 + 0.5 * (25.0 - car.forward_speed())).clamp(0.0, 1.0);
+        car.drive(&input, dt);
+        step_car(&mut car, &terrain, dt);
+        let (s, y) = slip_and_yaw(&car);
+        slip = slip.max(s.abs().to_degrees());
+        yaw = yaw.max(y.abs().to_degrees());
+    }
+    let now = car.body.rotation * Vec3::NEG_Z;
+    LaneChange {
+        slip,
+        yaw,
+        heading: start.xz().angle_to(now.xz()).to_degrees(),
+        settled: car.body.angular_velocity.y.abs().to_degrees() < 2.0,
+    }
+}
+
+/// Prints how keys and a pad's stick do with standard and modified knuckles at 90 km/h
+/// (the Harlow 5.0): a lane change on the keys (left 0.4 s, right 0.4 s), the left key
+/// held 1 s, and on the stick a quarter and half a push either way for 0.5 s each, and a
+/// flick to full lock for 0.2 s. Drifting is for steering wheels (user's decision): this
+/// only says what happens, nothing is tuned for it.
+/// `cargo test --profile release-dev keys_and_pads_with_knuckles -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn keys_and_pads_with_knuckles() {
+    type Steer = fn(f32) -> (f32, Option<f32>);
+    let ways: [(&str, Steer); 5] = [
+        ("keys: lane change", |t| {
+            (
+                if t < 0.4 {
+                    1.0
+                } else if t < 0.8 {
+                    -1.0
+                } else {
+                    0.0
+                },
+                None,
+            )
+        }),
+        ("keys: left held 1 s", |t| {
+            (if t < 1.0 { 1.0 } else { 0.0 }, None)
+        }),
+        ("pad: a quarter push, lane change", |t| {
+            (
+                0.0,
+                Some(if t < 0.5 {
+                    0.25
+                } else if t < 1.0 {
+                    -0.25
+                } else {
+                    0.0
+                }),
+            )
+        }),
+        ("pad: half a push, lane change", |t| {
+            (
+                0.0,
+                Some(if t < 0.5 {
+                    0.5
+                } else if t < 1.0 {
+                    -0.5
+                } else {
+                    0.0
+                }),
+            )
+        }),
+        ("pad: flick to full lock 0.2 s", |t| {
+            (0.0, Some(if t < 0.2 { 1.0 } else { 0.0 }))
+        }),
+    ];
+    for (name, steer) in ways {
+        for knuckle in ["knuckle.standard", "knuckle.modified"] {
+            let change = lane_change(with_knuckles("harlow.5-0", knuckle), steer);
+            println!(
+                "{name:32} {knuckle:16} slip {:4.1}° yaw {:4.1}°/s heading {:5.1}°{}",
+                change.slip,
+                change.yaw,
+                change.heading,
+                if change.settled { "" } else { "  not settled" }
+            );
+        }
+    }
+}
+
+/// A Harlow with modified knuckles at full lock, saved and loaded, drives on to the bit as
+/// the saved one: the lock comes from the parts on both sides, nothing to snapshot.
+#[test]
+fn modified_knuckles_replay_to_the_bit() {
+    use crate::snapshot::{load, save};
+    let flat = Terrain::flat();
+    let setup = with_knuckles("harlow.5-0", "knuckle.modified");
+    let mut car = Car::spawn_at(0, setup.clone(), &flat, 0.0, 0.0, 0.0);
+    car.parking_brake = false;
+    car.drivetrain.gear = 1;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    car.controls.throttle = 0.3;
+    car.controls.steer = 1.0;
+    for _ in 0..2 * CHASSIS_HZ as usize {
+        step_car(&mut car, &flat, dt);
+    }
+    let bytes = save(&car);
+    let mut loaded = Car::spawn_at(0, setup, &flat, 30.0, 0.0, 0.0);
+    assert!(load(&mut loaded, &bytes));
+    loaded.controls = car.controls;
+    for _ in 0..240 {
+        step_car(&mut car, &flat, dt);
+        step_car(&mut loaded, &flat, dt);
+    }
+    assert_eq!(save(&loaded), save(&car));
+}
