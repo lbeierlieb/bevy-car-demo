@@ -62,6 +62,10 @@ pub struct Body {
     /// Width at the nose and at the tail, relative to the full width.
     pub nose: f32,
     pub tail: f32,
+    /// The plan's half-width from nose to tail, as (x, half-width) points, interpolated
+    /// linearly, for a body whose sides the nose's and tail's taper can't follow (a waist
+    /// between the arches); empty: `half_width` is that taper (`nose`, `tail`).
+    pub plan: Vec<[f32; 2]>,
     /// Width of the roof relative to the cabin's base.
     pub tumblehome: f32,
     /// Openings in the deck (a cockpit, a pickup's bed): from x, to x, half-width.
@@ -314,8 +318,12 @@ fn height<const N: usize>(line: &[[f32; N]], x: f32) -> f32 {
 }
 
 impl Body {
-    /// Half the body's width at `x`: narrower at the nose and the tail, rounded off.
+    /// Half the body's width at `x`: its plan outline's, or narrower at the nose and the
+    /// tail, rounded off.
     pub fn half_width(&self, x: f32) -> f32 {
+        if !self.plan.is_empty() {
+            return height(&self.plan, x);
+        }
         let ease = |t: f32| (t.clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin();
         let nose = self.nose + (1.0 - self.nose) * ease(x / NOSE_TAPER);
         let tail = self.tail + (1.0 - self.tail) * ease((self.length - x) / TAIL_TAPER);

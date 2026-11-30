@@ -117,7 +117,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   head (port flow) is a slot: the cycle simulation's valves and ports scale with it.
 - **Bodies** (`body.rs`) are drawn from Blender models the server sends (see "Car
   models"; nothing until one comes, user's decision); their outlines (a deck and a
-  cabin outline in metres from the nose and above the ground, plan taper, tumblehome;
+  cabin outline in metres from the nose and above the ground, plan taper or a plan
+  outline (`Body::plan`, a waist), tumblehome;
   two cabin points are an open car's windscreen) say where everything is for the rest
   (collision box, engine room, mechanicals, livery). One mesh with vertex colours, in
   pieces (see "Owning cars and parts"). The cockpit is placed by the chassis' eye point.

@@ -141,6 +141,7 @@ fields!(Body {
     cabin,
     nose,
     tail,
+    plan,
     tumblehome,
     openings,
     bumpers,

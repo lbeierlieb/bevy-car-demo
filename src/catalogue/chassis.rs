@@ -392,6 +392,7 @@ fn bothy() -> Chassis {
             ],
             nose: 0.86,
             tail: 0.96,
+            plan: vec![],
             tumblehome: 0.9,
             openings: vec![],
             // The bumpers' tops along the sides' cladding.
@@ -563,6 +564,7 @@ fn aldine() -> Chassis {
             ],
             nose: 0.82,
             tail: 0.9,
+            plan: vec![],
             tumblehome: 0.8,
             openings: vec![],
             // Bumpers wrapping round the ends, their tops along the sides' lower line.
@@ -741,6 +743,7 @@ fn tessel() -> Chassis {
             ],
             nose: 0.8,
             tail: 0.9,
+            plan: vec![],
             tumblehome: 0.83,
             openings: vec![],
             // Bumpers wrapping round the ends, their tops along the side's crease.
@@ -901,6 +904,7 @@ fn vireo() -> Chassis {
             ],
             nose: 0.8,
             tail: 0.9,
+            plan: vec![],
             tumblehome: 0.87,
             openings: vec![],
             // Bumpers wrapping round the ends, their tops along the side's crease.
@@ -1043,6 +1047,7 @@ fn merrow() -> Chassis {
             cabin: vec![[1.88, 0.828], [2.36, 1.115]],
             nose: 0.76,
             tail: 0.9,
+            plan: vec![],
             tumblehome: 0.9,
             // The cockpit, from behind the windscreen's foot to behind the seats.
             openings: vec![[1.92, 3.16, 0.66]],
