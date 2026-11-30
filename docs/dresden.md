@@ -167,6 +167,52 @@ don't have it.
    fingerprint in the storage folder. Web: IndexedDB. The wasm build drops the embedded
    map. Old caches are cleaned up (keep the last few maps). `PROTOCOL` bump. Joining
    stays possible for a native client on a server running Gerach without any download.
+   Design:
+   - **Handshake.** `Hello` keeps its layout (protocol, the map the game is on, name,
+     password), so an old page's hello is still read and refused with the Ctrl+F5 hint,
+     now only for an older `PROTOCOL` (a different map no longer means a stale page).
+     A hello on another map isn't refused: the server answers `ToClient::MapIs {
+     fingerprint, size, piece }` and leaves the player waiting, not counted as present.
+     The game finds the map (natively the built-in Gerach, then the cache; on the web
+     the cache) or downloads it, loads it, and says hello again on it; that hello is let
+     in as before. The game is always on one map, and the server lets in only a hello on
+     its own, so prediction and replays run on the server's map.
+   - **Transfer.** The game asks for pieces by number (`ToServer::MapPiece`), at most 4
+     in flight; the server answers each with `ToClient::MapPiece { index, bytes }` on the
+     reliable stream, 256 KiB each (well under `MAX_MESSAGE`), from all downloads
+     together at most `MAP_RATE` (4 MiB/s) a second, so a download can't crowd out the
+     states other players are sent, and one slow player can't pile up more than 1 MiB.
+     The piece size is the server's (in `MapIs`), so tests use tiny pieces. Pieces come
+     in order; one out of order or of the wrong length, or a whole file whose FNV hash
+     isn't the fingerprint, ends the join ("The map from the server was damaged"),
+     nothing cached. A server without its map file (tests) still refuses another map.
+   - **Loading at run time.** The driving app's map-bound state is few things, built
+     once from `Terrain`: the obstacles in it (`obstacles::build`), the road network
+     (`Network`), the scenery's builders (already rebuilt on `scenery::Reload`, the
+     editor's re-bake), the map view's layers (`MapView::rebuild`), and the camera's
+     view before there's a car. Shops, events and the car come from the server after the
+     welcome, so they're placed on the new map anyway. So the map is switched in place
+     while joining, before there's a car: parse, obstacles and network are built off
+     the main thread natively (a thread; inline on the web, which has none), then one
+     exclusive step puts the new `Terrain` and `Network` in, sends `Reload`, rebuilds
+     the map view, points `Spawn` at the new map and drops our car (the server gives
+     one, placed by it). Restarting the app (natively) was rejected: the game can't
+     restart a Bevy app from inside without losing the window, and the web can't at all;
+     building the world only after the download was rejected because the native game
+     shows Gerach before joining, and "Play alone" after a Dresden server would need it
+     again. Same path back: "Play alone" is joining the game's own server on Gerach, so
+     the game on Dresden is told `MapIs` and loads its built-in Gerach (a second or two,
+     no download). The web build starts on a small empty placeholder (`Terrain::empty`)
+     until the server's map is loaded.
+   - **Caches.** Natively `~/.cache/car-sim/maps/<fingerprint>.terrain` (written to a
+     `.part` file and renamed once checked, so a broken download leaves nothing; a
+     cached file is checked by its hash when read, and deleted if it doesn't match); the
+     last 3 used are kept (by modification time, touched on use). On the web an
+     IndexedDB database `car-sim-maps` (stores `maps` and `used`), the same 3 kept;
+     written in one transaction.
+   - **Progress.** The joining panel says "Looking for the map", "Downloading the map"
+     (a bar with MB of MB), "Loading the map"; Cancel drops the connection and whatever
+     was downloaded.
 7. **Dresden content.** A spawn point, `assets/dresden/shops.cfg` (one shop of each
    kind, made-up names) and `assets/dresden/events.cfg`: a car hunt, a heist with escape
    points, and races made with the race editor (for example a loop through the Altstadt
