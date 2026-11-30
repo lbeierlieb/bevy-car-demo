@@ -23,14 +23,21 @@ don't have it.
 
 ## Assumptions (to confirm or correct)
 
-1. **Data.** GeoSN (Landesamt für Geobasisinformation Sachsen) provides DGM1 for free
-   through its "Offene Geodaten" portal. It has 1 m grid spacing, comes as GeoTIFF (or
-   XYZ text) in 1×1 km or 2×2 km tiles, uses ETRS89 / UTM zone 33 (EPSG:25833), and is
-   licensed under Datenlizenz Deutschland – Namensnennung 2.0 (credit "© GeoSN" /
-   "Geodaten Sachsen"). This isn't verified yet. The exact per-tile download URL, whether
-   tiles come zipped, and the pixel type are unknown, so step 1 checks them first. One
-   catalogue entry is marked "non_open", which is probably a harvesting error, but the
-   license has to be checked on GeoSN's own page.
+1. **Data (confirmed, step 1).** GeoSN (Landesamt für Geobasisinformation Sachsen)
+   offers DGM1 for free download, without a login, in 2×2 km tiles named by their
+   south-west corner in UTM kilometres (both even):
+   `https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/JCcXyifaNdLDnxZ/dgm1_33<E>_<N>_2_sn_tiff.zip`
+   (e.g. `dgm1_33410_5656_2_sn_tiff.zip` for 410–412 km E, 5656–5658 km N; about 13 MB).
+   The pattern and the share id are in the batch download page's script
+   (geodaten.sachsen.de, "Batch-Download", product `DGM1_TIFF_2km`), which also lists
+   the few tiles that don't exist. Each zip holds `dgm1_33<E>_<N>_2_sn.tif` (2000×2000
+   float32, LZW, rows north to south, no-data -9999, as Bavaria's tiles but twice the
+   size), a `.tfw`, a `.tif.aux.xml` and an `_akt.csv` with the survey date (Dresden
+   tile: 2024-11-30). CRS ETRS89 / UTM zone 33N (EPSG:25833), heights DHHN2016. License
+   (GeoSN's "Allgemeine Nutzungsbedingungen" for the online data, under the Sächsische
+   Geodatennutzungsverordnung): Datenlizenz Deutschland – Namensnennung – Version 2.0;
+   credit "Quelle: GeoSN, dl-de/by-2-0" (electronic media; the dataset's URI optional),
+   and since the bake changes the heights, a note that the data was changed.
 2. **UTM zone 33.** Dresden (13.7° E) lies in zone 33. Today everything assumes zone 32
    (`osm::utm32`, the bake's tile lookup, the editor's frame). In zone 32 the tiles would
    be rotated by about 3.7° against the map grid, so the Dresden map's frame is aligned
@@ -65,11 +72,7 @@ don't have it.
 
 ## Steps
 
-1. **Check the data source.** Find GeoSN's per-tile download (URL pattern, tile size,
-   zip or plain, GeoTIFF pixel type, EPSG:25833), download one tile into the scratchpad
-   and decode it with the bake's TIFF reader. Confirm the license and the exact credit
-   wording. If GeoSN only offers interactive downloads, fall back to its INSPIRE ATOM
-   feed, or ask the user to put the tiles into `tools/bake/cache` by hand.
+1. **Check the data source.** Done: see assumption 1.
 2. **Bake: regions and zones.** Generalise `osm::utm32` to any zone, and let `Frame`
    carry it. Turn `Dgm1` into an elevation source per region: Bavaria (zone 32,
    bayernwolke, 1 km tiles) and Saxony (zone 33, GeoSN, zipped if need be), picked from
