@@ -78,17 +78,9 @@ BELT = car.Curve([
 CREASE = car.Curve([(0.5, 0.525), (3.8, 0.60)])
 
 
-def P(x, a, z):
-    """Blender's (X, Y, Z) of a point x behind the nose, a right of the middle, z up."""
-    return (a, FRONT_OVERHANG + WHEELBASE / 2 - x, z)
-
-
-def clamp(t):
-    return min(max(t, 0.0), 1.0)
-
-
-def lerp(a, b, t):
-    return a + (b - a) * t
+FRAME = car.Frame(FRONT_OVERHANG, WHEELBASE)
+P, side_y, outline, section = FRAME.P, FRAME.side_y, FRAME.outline, FRAME.section
+clamp, lerp, strip = car.clamp, car.lerp, car.strip
 
 
 def half_width(s):
@@ -259,17 +251,7 @@ def classify(k, xm):
 
 def body(pieces):
     xs = stations()
-    rings = [[P(*p) for p in ring(s)] for s in xs]
-    for i in range(len(xs) - 1):
-        xm = (xs[i] + xs[i + 1]) / 2
-        a, b = rings[i], rings[i + 1]
-        for k in range(RING - 1):
-            quad = [a[k], a[k + 1], b[k + 1], b[k]]
-            if car.normal(quad).length < 1e-9:
-                continue
-            name, tone, inside = classify(k, xm)
-            mesh = pieces.mesh(name)
-            mesh.both(quad, tone, inside)
+    car.loft(pieces, [[P(*p) for p in ring(s)] for s in xs], xs, classify)
     # The firewall, and a dashboard under the windscreen.
     fw = BONNET[1] + 0.03
     wall = [P(fw, 0, FLOOR), P(fw, 0.7, FLOOR), P(fw, 0.7, 0.8), P(fw, 0, 0.8)]
@@ -277,40 +259,12 @@ def body(pieces):
     pieces.mesh("Shell").box(P(1.55, 0.36, 0.76), (0.72, 0.3, 0.16), "Trim")
 
 
-def side_y(x):
-    return P(x, 0, 0)[1]
-
-
-def outline(x0, x1, lower, upper, steps=12):
-    """A polygon in the side view (Blender Y, z) between stations x0 and x1, from the
-    curves lower(x) and upper(x)."""
-    xs = [lerp(x0, x1, i / steps) for i in range(steps + 1)]
-    return [(side_y(x), lower(x)) for x in xs] + [(side_y(x), upper(x)) for x in reversed(xs)]
-
-
-def strip(points, width):
-    """A thin polygon along a 2D polyline."""
-    left, right = [], []
-    for i, p in enumerate(points):
-        q0, q1 = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
-        dx, dy = q1[0] - q0[0], q1[1] - q0[1]
-        n = math.hypot(dx, dy) or 1.0
-        ox, oy = -dy / n * width / 2, dx / n * width / 2
-        left.append((p[0] + ox, p[1] + oy))
-        right.append((p[0] - ox, p[1] - oy))
-    return left + list(reversed(right))
-
-
 def glass_top(s):
     """Height of the side glass's top edge (the pillars' outer edge) at station s."""
     return ring(s)[PILLAR][2]
 
 
-# Views for decals: (origin, right, up) of the plane they're drawn in.
-SIDE = ((0, 0, 0), (0, 1, 0), (0, 0, 1))  # from the right: (Blender Y, z)
-FRONT = ((0, 0, 0), (-1, 0, 0), (0, 0, 1))  # from ahead: (-a, z)
-REAR = ((0, 0, 0), (1, 0, 0), (0, 0, 1))  # from behind: (a, z)
-TOP = ((0, 0, 0), (1, 0, 0), (0, 1, 0))  # from above: (a, Blender Y)
+SIDE, FRONT, REAR, TOP = car.SIDE, car.FRONT, car.REAR, car.TOP
 
 
 def decals(pieces):
@@ -409,12 +363,6 @@ def decals(pieces):
 def car_clip(polygon, value, keep_above):
     """`polygon` (2D) cut at s = value, the part beyond it (keep_above) or before."""
     return car._clip(polygon, 0, value, keep_above)
-
-
-def section(x, a, z, profile):
-    """A ring of Blender points across the car at `a`: `profile` as (along, up) offsets
-    from (x, z), counter-clockwise seen from the right (+X: forward is right)."""
-    return [P(x + dx, a, z + dz) for dx, dz in profile]
 
 
 def mirror(pieces):

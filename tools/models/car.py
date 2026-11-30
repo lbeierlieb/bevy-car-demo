@@ -308,6 +308,75 @@ class Pieces:
             mesh.object(name)
 
 
+def clamp(t):
+    return min(max(t, 0.0), 1.0)
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def strip(points, width):
+    """A thin polygon along a 2D polyline."""
+    left, right = [], []
+    for i, p in enumerate(points):
+        q0, q1 = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
+        dx, dy = q1[0] - q0[0], q1[1] - q0[1]
+        n = math.hypot(dx, dy) or 1.0
+        ox, oy = -dy / n * width / 2, dx / n * width / 2
+        left.append((p[0] + ox, p[1] + oy))
+        right.append((p[0] - ox, p[1] - oy))
+    return left + list(reversed(right))
+
+
+class Frame:
+    """The building frame of a car's script: x behind the nose (a station), a across to the
+    right, z up; `P` turns a point into Blender's (the origin midway between the axles)."""
+
+    def __init__(self, front_overhang, wheelbase):
+        self.front_overhang, self.wheelbase = front_overhang, wheelbase
+
+    def P(self, x, a, z):
+        """Blender's (X, Y, Z) of a point x behind the nose, a right of the middle, z up."""
+        return (a, self.front_overhang + self.wheelbase / 2 - x, z)
+
+    def side_y(self, x):
+        return self.P(x, 0, 0)[1]
+
+    def outline(self, x0, x1, lower, upper, steps=12):
+        """A polygon in the side view (Blender Y, z) between stations x0 and x1, from the
+        curves lower(x) and upper(x)."""
+        xs = [lerp(x0, x1, i / steps) for i in range(steps + 1)]
+        return [(self.side_y(x), lower(x)) for x in xs] + [(self.side_y(x), upper(x)) for x in reversed(xs)]
+
+    def section(self, x, a, z, profile):
+        """A ring of Blender points across the car at `a`: `profile` as (along, up) offsets
+        from (x, z), counter-clockwise seen from the right (+X: forward is right)."""
+        return [self.P(x + dx, a, z + dz) for dx, dz in profile]
+
+
+def loft(pieces, rings, xs, classify):
+    """The body's faces: the quads between neighbouring `rings` (Blender points, at stations
+    `xs`), each band k (ring points k, k + 1) going to the piece `classify(k, xm)` says
+    (piece, outside tone, inside tone; xm the station between)."""
+    for i in range(len(xs) - 1):
+        xm = (xs[i] + xs[i + 1]) / 2
+        a, b = rings[i], rings[i + 1]
+        for k in range(len(a) - 1):
+            quad = [a[k], a[k + 1], b[k + 1], b[k]]
+            if normal(quad).length < 1e-9:
+                continue
+            name, tone, inside = classify(k, xm)
+            pieces.mesh(name).both(quad, tone, inside)
+
+
+# Views for decals: (origin, right, up) of the plane they're drawn in.
+SIDE = ((0, 0, 0), (0, 1, 0), (0, 0, 1))  # from the right: (Blender Y, z)
+FRONT = ((0, 0, 0), (-1, 0, 0), (0, 0, 1))  # from ahead: (-a, z)
+REAR = ((0, 0, 0), (1, 0, 0), (0, 0, 1))  # from behind: (a, z)
+TOP = ((0, 0, 0), (1, 0, 0), (0, 1, 0))  # from above: (a, Blender Y)
+
+
 def _clip(polygon, axis, value, keep_above):
     """Sutherland-Hodgman: `polygon` (2D) clipped to one side of the line axis = value."""
     out = []
