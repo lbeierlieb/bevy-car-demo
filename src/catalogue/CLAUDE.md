@@ -94,7 +94,8 @@ The game is about tuning every aspect of a car.
 - Lent cars in events: your own car, trunk and all, comes back as it was.
 - **The body is built of real pieces**: a missing bonnet shows the engine under it;
   upside down you see the silencer, cat or straight pipe.
-- Cars look like early-90s/2000s cars of their kind, made-up names, no real badges.
+- Cars look like real cars of their kind, from any era (the first ones happen to be
+  90s/2000s), made-up names, no real badges.
 
 ### Items (`src/items.rs`, definitions in `catalogue/items.rs`)
 

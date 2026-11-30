@@ -4,17 +4,23 @@ Asked for by the user: a car like the sixth-generation American pony car (2015�
 a turbocharged 2.3 four and a 5.0 twin-cam V8. Shaped and specified like the real one, but
 under made-up names (repo rule: never a real car, business or brand).
 
-## Assumptions (to confirm with the user)
+## Decided with the user
 
-1. **Names are made up.** Placeholders: the chassis **Harlow** (class "Coupé"), the engine
-   families **D-series turbo four** (version `D23T`, "2.3 turbo four") and **H-series V8**
-   (version `H50`, "5.0 DOHC V8"). No pony badge, no tri-bar tail lamps, no three-slat
-   grille: a nose, tail and lamps of its own (as the Merrow is "a Viper RT/10" without
-   being one).
-2. **The era rule is bent for this car.** The notes say cars look early-90s/2000s; this
-   one is a 2015+ shape at the user's request. If the user wants the rule kept, the same
-   mechanicals go under a late-90s-styled body instead (only the model script changes).
-3. **The facelift (2018+) numbers are the targets**, as the stock figures the engines are
+- **Names** (made up): the chassis **Harlow** (class "Coupé"), the engine families
+  **D-series turbo four** (version `D23T`, "2.3 turbo four") and **H-series V8** (version
+  `H50`, "5.0 DOHC V8"). No pony badge, no tri-bar tail lamps, no three-slat grille: a
+  nose, tail and lamps of its own (as the Merrow is "a Viper RT/10" without being one).
+- **A modern look** (2015+ shape). Cars may be of any era; a 60s pony car may follow
+  (backlog).
+- **The 10-speed automatic is the next step after this car**, not part of this plan
+  (backlog; details not discussed yet).
+- **`ecu.programmable-10` gets cam control** (switching and phasers, like the 4's), so
+  the V8 can be tuned with its phasers; no separate 8-cylinder ECU.
+- **Fuel: 95 RON is enough** (see "Fuel" below).
+
+## Assumptions
+
+1. **The facelift (2018+) numbers are the targets**, as the stock figures the engines are
    tuned to:
 
    | | D23T (turbo four) | H50 (V8) |
@@ -28,31 +34,50 @@ under made-up names (repo rule: never a real car, business or brand).
    | Redline | 6500 | 7500 |
    | Mass, box (l × w × h) | ~145 kg, ~0.66 × 0.62 × 0.70 m | ~200 kg, ~0.70 × 0.80 × 0.70 m (wide heads) |
 
-   Targets within ~5 %, as for the other factory engines (the reference's specs lists).
-4. **Chassis** (public dimensions): wheelbase 2.72 m, length 4.78 m, width 1.92 m (no
+   Targets within ~5 %, as for the other factory engines (the reference's specs lists),
+   measured on 95 RON with the factory tune.
+2. **Chassis** (public dimensions): wheelbase 2.72 m, length 4.78 m, width 1.92 m (no
    mirrors), height 1.38 m, track 1.58 / 1.65 m, kerb mass ~1530 kg (D23T) / ~1690 kg
    (H50), ~52–53 % front, tank 61 l, longitudinal front bay (engine behind the front
    axle line as far as a V8 allows), floor tunnel `Tunnel::Factory`, rear subframe with a
    mount (the differential in it, like the Merrow's).
-5. **Suspension:** struts in front (`ArmGeometry::strut`; the real double-ball-joint strut
+3. **Suspension:** struts in front (`ArmGeometry::strut`; the real double-ball-joint strut
    isn't modelled), double wishbones at the rear standing in for the real integral-link
    rear (no such linkage here).
-6. **Gearbox:** one inline 6-speed manual for both (the real car's ratios, the V8's: 3.66,
+4. **Gearbox:** one inline 6-speed manual for both (the real car's ratios, the V8's: 3.66,
    2.43, 1.69, 1.32, 1.00, 0.65; the four's trim may use a shorter first), ~55 kg, rated
    ~600 N·m. Both families share one bellhousing pattern (as the real gearbox bolts to
    both), so the four and the V8 swap into each other's car directly. The 10-speed
-   automatic is left out: players have no automatic (see the backlog).
-7. **Trims** (two, like the others' lineups): `harlow.2-3t` (D23T, 3.31 final drive,
+   automatic comes next, after this plan.
+5. **Trims** (two, like the others' lineups): `harlow.2-3t` (D23T, 3.31 final drive,
    235/55 R17, open differential; the start car stays the Vireo) and `harlow.5-0` (H50,
    3.55 final drive, limited slip, 255/40 R19 front, 275/40 R19 rear, large vented discs
    front and rear). Performance-pack variants (3.73, six-piston brakes) are left for later.
-8. **Physics left out** (approximations, listed in the backlog when done): direct
+6. **Physics left out** (approximations, listed in the backlog when done): direct
    injection (its extra knock margin is what lets the real four run 9.5:1 at ~1.4 bar; here
    the boost or the timing will be lower, or the knock model gets a DI factor if the
    targets can't be met), the twin-scroll's quicker spool, the V8's dual injection, the
    active exhaust valve, line lock and launch control.
-9. **Traffic weight** ~1.0 (common, between the Tessel and the Bothy).
-10. **Prices** 0 € like everything now.
+7. **Traffic weight** ~1.0 (common, between the Tessel and the Bothy).
+8. **Prices** 0 € like everything now.
+
+## Fuel
+
+No engine needs more than 95 RON, and the new ones won't either: every factory ECU's tune
+is calibrated for `PUMP_OCTANE` (95), the spark held short of the knock limit on it
+(`Ecu::calibrated` in `engines::ecus`), so a factory engine is knock-safe on Super 95 by
+construction, whatever its compression or boost. The price is power: an engine that knocks
+early (the D23T on boost, the H50 at 12:1) gets its spark pulled back and makes less, so the
+targets are met on 95 with the factory tune (cams, boost, runners tuned until they are).
+
+- With a locked ECU, Super Plus 98 and Racing 102 give nothing more (there's no knock
+  sensor: the tune is fixed). Only a programmable ECU tuned at the dyno on the better fuel
+  uses it, and then needs it.
+- In reality (from memory, not looked up): both engines run on regular with knock sensors
+  pulling timing; the US power figures are rated on premium (93 AKI, about 98 RON), the
+  European cars list 95 RON. So "95 is fine, 98 gives a little more" is the real
+  behaviour; the second half would need the knock sensor and knock control already in the
+  backlog's ideas. Not part of this plan.
 
 ## What has to change
 
@@ -80,9 +105,12 @@ under made-up names (repo rule: never a real car, business or brand).
   - `Parts::is_factory`, the engine shop's "stock" labels, the trims' assembly
     (`catalogue/items.rs`: the turbo on the manifold's mount, the intercooler in the car's
     slot) and `engine.d23t` sold whole with its turbo on.
-- New ECUs come by themselves (`ecu.d23t`, `ecu.h50`); a programmable ECU for 8 cylinders
-  with cam control: today's `ecu.programmable-10` has none. Add `ecu.programmable-8`
-  (phasers, wideband) or give the 10 phasers (user's choice; recommend the new 8).
+- New ECUs come by themselves (`ecu.d23t`, `ecu.h50`). `ecu.programmable-10` gets cam
+  control (switching and phasers, as `EcuModel::PROGRAMMABLE`): drop its
+  `switching: false, phasers: false`. Its id stays, so saved cars and tunes with it load
+  as they are; the catalogue's fingerprint changes (players get the new catalogue on
+  joining). Check the dyno's cam editor shows for a 10 on the R80 (one pushrod cam: only
+  its gear timing, no phasers to set).
 - Empty `baked/d23t.maps` and `baked/h50.maps`, lines in `BAKED`, then
   `bake_stock_maps`. Head defs come from `with_heads`.
 - Tests: `blocks_are_what_they_say`, `the_factory_manifolds_are_the_blocks_headers`,
@@ -153,7 +181,7 @@ and engine shop don't sell them until phase 3).
   might; `check.sh` warns).
 - Notes: the trims and engines into `src/catalogue/CLAUDE.md` (a "Harlow" section like
   "The K cars"), specs into its reference, model notes into `tools/models/CLAUDE.md`,
-  what's left out (assumption 8, the automatic, performance packs) into the backlog;
+  what's left out (assumption 6, performance packs) into the backlog;
   this plan deleted.
 
 ## Order and size

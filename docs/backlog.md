@@ -77,7 +77,8 @@ for later or a known limitation is left in; delete it when it's done.
 - Menus: no default driving bindings for gamepads (sticks must be bound); typing on a
   controller ("Menus").
 - Input: an automatic gearbox for the player (`Drivetrain::automatic` is only for test
-  drivers) ("Wheel support").
+  drivers) ("Wheel support"). The user's next step after the Harlow: its 10-speed
+  automatic (details not discussed yet; `docs/pony-car.md`).
 - Audio: nothing tuned by ear yet (constants at the top of `audio.rs`); propagation
   delay and occlusion for other cars ("Audio").
 - Net: checking a client's inputs (rates; ranges are clamped by the encoding); rate
@@ -118,6 +119,8 @@ for later or a known limitation is left in; delete it when it's done.
   xdotool never reached it) (`windows-build` skill).
 
 ## Ideas
+
+- Cars: a 60s pony car (user's wish), after the Harlow (`docs/pony-car.md`).
 
 - Engine: knock sensor and knock control, boost control, launch control / anti-lag.
 - Audio: misfire sound for dead cylinders.
