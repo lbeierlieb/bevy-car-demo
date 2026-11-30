@@ -11,8 +11,11 @@ for later or a known limitation is left in; delete it when it's done.
   a browser; reading a map there holds the page up (natively 1.7 s for Dresden; the
   browser's console logs "The server's map read in …"). If it's too long, read it in
   steps over frames. The page shows an empty green placeholder behind the start menu.
-- Net: a map file the server sends with its own fingerprint but malformed makes
-  `Terrain::parse` panic: natively caught (the map thread), on the web the page dies.
+  Also untried there: an unreadable map's message and its removal from IndexedDB
+  (`map_cache_forget`).
+- Net: a map file that parses but holds nonsense the bounds in `Terrain::parse` don't
+  catch (e.g. a house of two points) could still panic later, drawing or driving; the
+  fuzz test (`a_damaged_map_file_is_an_error`) covers reading, obstacles and the network.
 - Net: the game asks for map pieces once a frame (at most 4 unanswered, 1 MiB), so at a
   few frames a second a download is slower than the server's 4 MiB/s (`map_file::WINDOW`).
 

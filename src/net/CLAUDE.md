@@ -188,12 +188,14 @@ joins the server the page came from.
   queues at most 8 a player (`Peer::map_asked`) and `send_map` sends them, 256 KiB each
   (`PIECE`), at most `RATE` (4 MiB/s) all players together. Pieces must come in order
   and whole; the whole file's FNV hash (`terrain::fingerprint`) must be the fingerprint,
-  else `DAMAGED` and nothing's cached. Natively a `map` thread checks, caches, parses and
-  builds the obstacles and `Network` (`load`, logs the times); the web does it inline
-  the frame after "Loading the map" shows. While fetching, the game says `Here` every
-  second (the server drops a player silent for 30 s, and reading a big map on a slow
-  machine can take that long; the server's clock in tests runs a frame per update, so
-  this hung a test under load). Then `switch` (exclusive, before there's a
+  else `DAMAGED` and nothing's cached. Natively a `map` thread checks, parses and builds
+  the obstacles and `Network` (`load`, logs the times), then caches it (only a map that
+  read); the web does it inline the frame after "Loading the map" shows. While
+  fetching, the game says `Here` every second (the server drops a player silent for
+  30 s, and reading a big map on a slow machine can take that long; the server's clock
+  in tests runs a frame per update, so this hung a test under load). A map that can't be
+  read ends the join with "The server's map couldn't be read: …" (`Status::Lost`) and a
+  cached copy is deleted (`map_file::forget`). Then `switch` (exclusive, before there's a
   car): `Terrain`, `Network`, `Spawn::for_map`, `scenery::Reload`,
   `MapView::forget_map`, our car despawned (the server gives one), and the game says
   hello again on the new map (the password is kept in the `Connection` until welcomed).
@@ -207,8 +209,12 @@ joins the server the page came from.
     `inline_js` in `map_file::web`, which `wasm-bindgen --target web` writes beside
     the page's script, in its snippets folder).
   - The web build starts on `Terrain::empty` (fingerprint 0, never a server's), so it
-    always gets the map; `Terrain::parse` panics on a malformed file, which a server can
-    only send with a matching fingerprint (natively the thread's panic is caught).
+    always gets the map. `Terrain::parse` never panics, whatever the file (a server may
+    send anything with a matching fingerprint; on the web a panic kills the page): the
+    reader (`Bytes`) errs past the end, counts are checked against the bytes left, kinds
+    and indices looked up, floats must be finite, points near the map, sizes within the
+    `MOST_*` bounds (Gerach well inside). Anything new read from the file needs the same
+    (fuzzed by `a_damaged_map_file_is_an_error`).
 - **Nix**: packages `default`, `windows`, `server`, `web`; `nixosModules.server`
   (`nix/module.nix`, `services.car-sim`; system user `car-sim`, not `DynamicUser`: see
   the reference); details in the reference.

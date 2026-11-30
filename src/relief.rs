@@ -138,13 +138,16 @@ pub struct Feature {
 const RAMP: f32 = 1.0;
 
 impl Feature {
-    pub fn kind_from_byte(byte: u8) -> FeatureKind {
+    /// The kind a baked file's byte stands for, if any.
+    pub fn kind_from_byte(byte: u8) -> Option<FeatureKind> {
         [
             FeatureKind::Bump,
             FeatureKind::Hump,
             FeatureKind::Table,
             FeatureKind::Pothole,
-        ][byte as usize]
+        ]
+        .get(usize::from(byte))
+        .copied()
     }
 
     /// How far along the road from its middle it reaches (m).

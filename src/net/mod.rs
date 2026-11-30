@@ -1270,6 +1270,38 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    /// A cached map that's whole (its fingerprint the server's) but can't be read ends
+    /// the join saying so, and is deleted.
+    #[test]
+    fn an_unreadable_cached_map_is_deleted() {
+        let listener = LoopbackListener::default();
+        let mut file = Terrain::tiny_file(0);
+        file.truncate(file.len() / 2);
+        let print = crate::terrain::fingerprint(&file);
+        let mut terrain = Terrain::parse(&Terrain::tiny_file(0)).unwrap();
+        terrain.fingerprint = print;
+        let mut server = app_on(terrain);
+        let with = Server::new(listener.clone()).with_map_file(file.clone());
+        server.add_plugins(ServerPlugin).insert_resource(with);
+        let cache = map_cache("unreadable");
+        map_file::cache::keep(&cache, print, &file).unwrap();
+        let mut anna = player_elsewhere(&listener, &cache);
+        run_until(&mut [&mut server, &mut anna], |anna| {
+            connection(anna).status != Status::Joining
+        });
+        let Status::Lost(why) = &connection(&anna).status else {
+            panic!("{:?}", connection(&anna).status);
+        };
+        assert!(
+            why.starts_with("The server's map couldn't be read: "),
+            "{why}"
+        );
+        assert_eq!(connection(&anna).map_downloaded(), 0);
+        assert!(!map_file::cache::path(&cache, print).exists());
+        std::fs::remove_dir_all(&cache).unwrap();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     /// A map that came damaged (not what the server said it has) ends the join, and
     /// nothing's cached; nor is half a download given up (Cancel).
     #[test]

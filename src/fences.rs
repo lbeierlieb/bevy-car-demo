@@ -28,7 +28,8 @@ pub enum FenceKind {
 }
 
 impl FenceKind {
-    pub fn from_byte(byte: u8) -> Self {
+    /// The kind a baked file's byte stands for, if any.
+    pub fn from_byte(byte: u8) -> Option<Self> {
         [
             Self::Rails,
             Self::Metal,
@@ -36,7 +37,9 @@ impl FenceKind {
             Self::Wall,
             Self::Hedge,
             Self::GuardRail,
-        ][byte as usize]
+        ]
+        .get(usize::from(byte))
+        .copied()
     }
 
     /// How thick it is (m).

@@ -3,11 +3,12 @@
 //! fingerprint, size and piece size). The game looks for that map (natively the built-in
 //! one, then the cache; on the web the cache), else asks the server for its pieces
 //! (`ToServer::MapPiece`, at most `WINDOW` at a time) and checks the whole against the
-//! fingerprint. It caches a download (natively a file per map, on the web in IndexedDB;
-//! the last `KEPT`), reads the map, builds what's built from it once (houses and trees to
-//! hit, the road network) off the main thread natively, switches the world to it
-//! (`switch`) and says hello again on it, which lets it in. The server sends the pieces at
-//! most `RATE` bytes a second, all downloads together (`server::send_map`).
+//! fingerprint. It reads the map, builds what's built from it once (houses and trees to
+//! hit, the road network) off the main thread natively, caches a download that read
+//! (natively a file per map, on the web in IndexedDB; the last `KEPT`), switches the world
+//! to it (`switch`) and says hello again on it, which lets it in. A map that can't be read
+//! ends the join with why (and goes from the cache). The server sends the pieces at most
+//! `RATE` bytes a second, all downloads together (`server::send_map`).
 
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
@@ -150,8 +151,8 @@ fn fail(connection: &mut Connection, why: String) {
     connection.close();
 }
 
-/// Moves getting the server's map on: looks for it, asks for its pieces, checks, caches and
-/// reads it, and once it's read, switches the world to it and says hello again.
+/// Moves getting the server's map on: looks for it, asks for its pieces, checks, reads and
+/// caches it, and once it's read, switches the world to it and says hello again.
 pub(super) fn fetch_map(
     mut commands: Commands,
     mut connection: ResMut<Connection>,
@@ -169,7 +170,14 @@ pub(super) fn fetch_map(
             None => {}
             Some(Ok(Some(bytes))) => {
                 info!("The server's map is here already");
-                fetch.stage = Stage::Loading(Task::spawn(move || load(&bytes)));
+                fetch.stage = Stage::Loading(Task::spawn(move || {
+                    let loaded = load(&bytes);
+                    if loaded.is_err() {
+                        // Not to be found again: the server's (if it's the same) may come.
+                        forget(&sources, print);
+                    }
+                    loaded
+                }));
             }
             Some(Ok(None) | Err(_)) => {
                 fetch.stage = Stage::Downloading {
@@ -184,8 +192,9 @@ pub(super) fn fetch_map(
                 if fingerprint(&bytes) != print {
                     return Err(DAMAGED.to_string());
                 }
+                let loaded = load(&bytes)?;
                 keep(&sources, print, &bytes);
-                load(&bytes)
+                Ok(loaded)
             }));
         }
         Stage::Downloading { bytes, asked } => {
@@ -299,6 +308,19 @@ fn keep(sources: &MapSources, print: u64, bytes: &[u8]) {
     {
         let _ = sources;
         web::keep(print, bytes.to_vec());
+    }
+}
+
+/// Lets go of a cached map that couldn't be read.
+fn forget(sources: &MapSources, print: u64) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(dir) = &sources.cache {
+        cache::forget(dir, print);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = sources;
+        web::forget(print);
     }
 }
 
@@ -419,6 +441,14 @@ pub mod cache {
         Ok(())
     }
 
+    /// Deletes the cached map with `print` (one that couldn't be read).
+    pub fn forget(dir: &Path, print: u64) {
+        let path = path(dir, print);
+        if std::fs::remove_file(&path).is_ok() {
+            warn!("{} couldn't be read; deleted", path.display());
+        }
+    }
+
     fn touch(path: &Path) {
         let file = std::fs::File::options().write(true).open(path);
         let _ = file.and_then(|file| file.set_modified(SystemTime::now()));
@@ -515,10 +545,22 @@ export async function map_cache_keep(key, bytes, kept) {
     db.close();
   }
 }
+export async function map_cache_forget(key) {
+  const db = await open();
+  try {
+    const transaction = db.transaction(["maps", "used"], "readwrite");
+    transaction.objectStore("maps").delete(key);
+    transaction.objectStore("used").delete(key);
+    await finished(transaction);
+  } finally {
+    db.close();
+  }
+}
 "#)]
     extern "C" {
         fn map_cache_find(key: &str) -> Promise;
         fn map_cache_keep(key: &str, bytes: &Uint8Array, kept: u32) -> Promise;
+        fn map_cache_forget(key: &str) -> Promise;
     }
 
     fn key(print: u64) -> String {
@@ -549,6 +591,16 @@ export async function map_cache_keep(key, bytes, kept) {
             let kept = map_cache_keep(&key(print), &array, KEPT as u32);
             if let Err(e) = JsFuture::from(kept).await {
                 warn!("Couldn't cache the server's map: {e:?}");
+            }
+        });
+    }
+
+    /// Lets go of a cached map that couldn't be read (in the background).
+    pub fn forget(print: u64) {
+        let forgotten = map_cache_forget(&key(print));
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(e) = JsFuture::from(forgotten).await {
+                warn!("Couldn't delete the cached map: {e:?}");
             }
         });
     }

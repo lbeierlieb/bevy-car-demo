@@ -41,6 +41,16 @@ const WATER_LIFT: f32 = 0.05;
 const DRAPE_STEP: f32 = 1.0;
 /// Cell size of the grid of road segments, for looking up the surface (m).
 const ROAD_CELL: f32 = 4.0;
+/// What a baked file may hold, so a damaged one (a server's map may be anything) can't
+/// ask for more memory than a map takes: the most it inflates to (bytes; Gerach 52 MB),
+/// cells (Gerach 20 M), cells across a chunk (48), the map's area (m²; Gerach 8.1 × 10⁷),
+/// a road's width or taper (m), how far off the map anything lies (m).
+const MOST_INFLATED: usize = 1 << 30;
+const MOST_CELLS: usize = 1 << 26;
+const MOST_CHUNK: usize = 256;
+const MOST_AREA: f32 = 4e8;
+const MOST_WIDTH: f32 = 1000.0;
+const OFF_MAP: f32 = 1000.0;
 /// A corner's spokes are divided about this finely (m), its surface following the roads'
 /// where it meets them (see `Terrain::settle_corners`).
 const CORNER_LATTICE: f32 = 1.5;
@@ -159,14 +169,17 @@ impl RoadKind {
         RoadKind::Asphalt,
     ];
 
-    fn from_byte(byte: u8) -> Self {
+    /// The kind a baked file's byte stands for, if any.
+    fn from_byte(byte: u8) -> Option<Self> {
         [
             RoadKind::Asphalt,
             RoadKind::Gravel,
             RoadKind::Water,
             RoadKind::Cobbles,
             RoadKind::Dirt,
-        ][byte as usize]
+        ]
+        .get(usize::from(byte))
+        .copied()
     }
 
     /// Its place in `ALL`: where roads overlap, the higher one is drawn (see `outranks`).
@@ -531,91 +544,145 @@ impl Terrain {
     /// vertices of coarse chunks lying on their coarse triangles, so physics queries match
     /// the rendered surface exactly.
     pub fn parse(file: &[u8]) -> Result<Self, String> {
-        let inflated = miniz_oxide::inflate::decompress_to_vec_zlib(file)
+        let inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(file, MOST_INFLATED)
             .map_err(|_| "the file is corrupt".to_string())?;
         if inflated.len() < 8 || &inflated[..4] != b"CSTR" {
             return Err("not a baked terrain file".into());
         }
         let mut r = Bytes(&inflated);
-        r.take(4);
-        let version = r.u32();
+        r.take(4)?;
+        let version = r.u32()?;
         if version != 18 {
             return Err(format!("unsupported terrain version {version}"));
         }
-        let (cells_x, cells_z) = (r.u32() as usize, r.u32() as usize);
-        let cell = r.f32();
-        let chunk_cells = r.u32() as usize;
-        let base = r.f32();
-        let (lat, lon) = (r.f64(), r.f64());
-        let frame = Some(crate::osm::Frame::in_zone(lat, lon, r.take(1)[0]));
+        let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
+        let cell = r.f32()?;
+        let chunk_cells = r.u32()? as usize;
+        let base = r.f32()?;
+        let (lat, lon, zone) = (r.f64()?, r.f64()?, r.u8()?);
+        let shape = (1..=MOST_CHUNK).contains(&chunk_cells)
+            && cells_x > 0
+            && cells_z > 0
+            && cells_x.is_multiple_of(chunk_cells)
+            && cells_z.is_multiple_of(chunk_cells)
+            && cells_x.saturating_mul(cells_z) <= MOST_CELLS;
+        if !shape {
+            return Err(format!(
+                "{cells_x} × {cells_z} cells in chunks of {chunk_cells} isn't a map"
+            ));
+        }
+        let size = Vec2::new(cells_x as f32, cells_z as f32) * cell;
+        if !(cell > 0.0 && size.x * size.y <= MOST_AREA) {
+            return Err(format!("a map of {} × {} m is too big", size.x, size.y));
+        }
+        if !(lat.abs() <= 90.0 && lon.abs() <= 180.0 && (1..=60).contains(&zone)) {
+            return Err(format!("{lat}, {lon} (zone {zone}) isn't on Earth"));
+        }
+        let half = size / 2.0;
+        let frame = Some(crate::osm::Frame::in_zone(lat, lon, zone));
+        let (chunks_x, chunks_z) = (cells_x / chunk_cells, cells_z / chunk_cells);
+        // The least a chunk takes: its step, 2 × 2 heights of 2 bytes, a class.
+        if (chunks_x * chunks_z).saturating_mul(10) > r.0.len() {
+            return Err(CUT_SHORT.into());
+        }
         let n = cells_x + 1;
         let mut heights = vec![0.0; n * (cells_z + 1)];
         let mut chunks = Vec::new();
-        for cz in 0..cells_z / chunk_cells {
-            for cx in 0..cells_x / chunk_cells {
-                let step = r.take(1)[0] as usize;
+        for cz in 0..chunks_z {
+            for cx in 0..chunks_x {
+                let step = r.u8()? as usize;
+                if step == 0 || !chunk_cells.is_multiple_of(step) {
+                    return Err(format!("a chunk in steps of {step} cells"));
+                }
                 let m = chunk_cells / step;
-                let coarse = predicted_heights(&mut r, m + 1);
+                let coarse = predicted_heights(&mut r, m + 1)?;
                 for lz in 0..=chunk_cells {
                     for lx in 0..=chunk_cells {
                         let i = (cz * chunk_cells + lz) * n + cx * chunk_cells + lx;
                         heights[i] = on_coarse_grid(&coarse, m, step, lx, lz);
                     }
                 }
-                let classes = r.take(m * m).to_vec();
+                let classes = r.take(m * m)?.to_vec();
                 chunks.push(Chunk { step, classes });
             }
         }
-        let mut roads: Vec<Road> = (0..r.u32())
-            .map(|_| {
-                let (kind, bridge) = (RoadKind::from_byte(r.take(1)[0]), r.take(1)[0] != 0);
-                let (width, crown, roughness) = (r.f32(), r.f32(), r.f32());
-                let ends = [(r.f32(), r.f32()), (r.f32(), r.f32())];
-                // Centimetres along, millimetres up: the first point, then steps.
-                let count = r.u32() as usize;
-                let mut at = [r.u32() as i32, r.u32() as i32, r.u32() as i32];
-                let (mut points, mut heights) = (Vec::new(), Vec::new());
-                for i in 0..count {
-                    if i > 0 {
-                        for v in &mut at {
-                            *v += r.u16() as i16 as i32;
-                        }
+        // A width (m) or a taper's length, within reason.
+        let width = |r: &mut Bytes| -> Result<f32, String> {
+            let width = r.f32()?;
+            if (0.0..=MOST_WIDTH).contains(&width) {
+                Ok(width)
+            } else {
+                Err(format!("a road {width} m wide"))
+            }
+        };
+        let kind = |byte: u8, kind: Option<RoadKind>| {
+            kind.ok_or_else(|| format!("no road is of kind {byte}"))
+        };
+        // A road: kind, bridge, width, crown, roughness, its ends, then its points (at
+        // least two; each step 6 bytes).
+        let count = r.count(2 + 3 * 4 + 4 * 4 + 4 + 3 * 4 + 6)?;
+        let mut roads: Vec<Road> = Vec::with_capacity(count);
+        for _ in 0..count {
+            let byte = r.u8()?;
+            let (kind, bridge) = (kind(byte, RoadKind::from_byte(byte))?, r.u8()? != 0);
+            let (width_here, crown, roughness) = (width(&mut r)?, r.f32()?, r.f32()?);
+            let ends = [
+                (width(&mut r)?, width(&mut r)?),
+                (width(&mut r)?, width(&mut r)?),
+            ];
+            // Centimetres along, millimetres up: the first point, then steps.
+            let count = r.u32()? as usize;
+            if count < 2 {
+                return Err(format!("a road of {count} points"));
+            }
+            let mut at = [r.u32()? as i32, r.u32()? as i32, r.u32()? as i32];
+            let (mut points, mut heights) = (Vec::new(), Vec::new());
+            if (count - 1).saturating_mul(6) > r.0.len() {
+                return Err(CUT_SHORT.into());
+            }
+            for i in 0..count {
+                if i > 0 {
+                    for v in &mut at {
+                        *v = v.wrapping_add(i32::from(r.u16()? as i16));
                     }
-                    points.push(Vec2::new(at[0] as f32, at[1] as f32) / 100.0);
-                    heights.push(at[2] as f32 / 1000.0);
                 }
-                let mut along = vec![0.0];
-                for pair in points.windows(2) {
-                    along.push(along.last().unwrap() + pair[0].distance(pair[1]));
-                }
-                // The same bumps whatever else changes in the map.
-                let start = (points[0] * 100.0).as_ivec2();
-                let seed = (start.x as u32).wrapping_mul(73_856_093)
-                    ^ (start.y as u32).wrapping_mul(19_349_663);
-                Road {
-                    kind,
-                    width,
-                    bridge,
-                    ends,
-                    joins: [None; 2],
-                    meets: Vec::new(),
-                    crown,
-                    points,
-                    heights,
-                    along,
-                    roughness,
-                    waves: Waves::new(roughness, seed),
-                    features: Vec::new(),
-                }
-            })
-            .collect();
+                points.push(on_map(Vec2::new(at[0] as f32, at[1] as f32) / 100.0, half)?);
+                heights.push(at[2] as f32 / 1000.0);
+            }
+            let mut along = vec![0.0];
+            for pair in points.windows(2) {
+                along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
+            }
+            // The same bumps whatever else changes in the map.
+            let start = (points[0] * 100.0).as_ivec2();
+            let seed = (start.x as u32).wrapping_mul(73_856_093)
+                ^ (start.y as u32).wrapping_mul(19_349_663);
+            roads.push(Road {
+                kind,
+                width: width_here,
+                bridge,
+                ends,
+                joins: [None; 2],
+                meets: Vec::new(),
+                crown,
+                points,
+                heights,
+                along,
+                roughness,
+                waves: Waves::new(roughness, seed),
+                features: Vec::new(),
+            });
+        }
         join_ends(&mut roads);
         find_meetings(&mut roads);
-        for _ in 0..r.u32() {
-            let road = r.u32() as usize;
-            let kind = Feature::kind_from_byte(r.take(1)[0]);
-            let (along, right, size, height) = (r.f32(), r.f32(), r.f32(), r.f32());
-            roads[road].features.push(Feature {
+        for _ in 0..r.count(4 + 1 + 4 * 4)? {
+            let road = r.u32()? as usize;
+            let byte = r.u8()?;
+            let kind = Feature::kind_from_byte(byte)
+                .ok_or_else(|| format!("no road feature is of kind {byte}"))?;
+            let (along, right, size, height) = (r.f32()?, r.f32()?, r.f32()?, r.f32()?);
+            let road = (roads.get_mut(road)).ok_or_else(|| format!("no road {road}"))?;
+            road.features.push(Feature {
                 kind,
                 along,
                 right,
@@ -623,42 +690,55 @@ impl Terrain {
                 height,
             });
         }
-        let buildings = (0..r.u32())
-            .map(|_| {
-                let levels = r.f32();
-                let outline = (0..r.u32()).map(|_| Vec2::new(r.f32(), r.f32())).collect();
-                let flat = r.take(1)[0] == 1;
-                Building {
-                    levels,
-                    outline,
-                    flat,
-                }
-            })
-            .collect();
-        let fences = (0..r.u32())
-            .map(|_| {
-                let (kind, height) = (FenceKind::from_byte(r.take(1)[0]), r.f32());
-                let points = (0..r.u32()).map(|_| Vec2::new(r.f32(), r.f32())).collect();
-                Fence {
-                    kind,
-                    height,
-                    points,
-                }
-            })
-            .collect();
-        let corners: Vec<Corner> = (0..r.u32())
-            .map(|_| {
-                let kind = RoadKind::from_byte(r.take(1)[0]);
-                let points = (0..r.u32())
-                    .map(|_| {
-                        let (x, z, y) = (r.f32(), r.f32(), r.f32());
-                        Vec3::new(x, y, z)
-                    })
-                    .collect();
-                Corner::new(kind, points)
-            })
-            .collect();
-        let half = Vec2::new(cells_x as f32, cells_z as f32) * cell / 2.0;
+        let count = r.count(4 + 4 + 1)?;
+        let mut buildings = Vec::with_capacity(count);
+        for _ in 0..buildings.capacity() {
+            let levels = r.f32()?;
+            let outline = (0..r.count(8)?)
+                .map(|_| r.point(half))
+                .collect::<Result<_, _>>()?;
+            let flat = r.u8()? == 1;
+            buildings.push(Building {
+                levels,
+                outline,
+                flat,
+            });
+        }
+        let count = r.count(1 + 4 + 4)?;
+        let mut fences = Vec::with_capacity(count);
+        for _ in 0..fences.capacity() {
+            let byte = r.u8()?;
+            let kind =
+                FenceKind::from_byte(byte).ok_or_else(|| format!("no fence is of kind {byte}"))?;
+            let height = r.f32()?;
+            let points = (0..r.count(8)?)
+                .map(|_| r.point(half))
+                .collect::<Result<_, _>>()?;
+            fences.push(Fence {
+                kind,
+                height,
+                points,
+            });
+        }
+        // A corner: its kind, then its points (the first where its roads meet, at least
+        // one on its arc).
+        let count = r.count(1 + 4 + 2 * 12)?;
+        let mut corners: Vec<Corner> = Vec::with_capacity(count);
+        for _ in 0..corners.capacity() {
+            let byte = r.u8()?;
+            let kind = kind(byte, RoadKind::from_byte(byte))?;
+            let count = r.count(12)?;
+            if count < 2 {
+                return Err(format!("a corner of {count} points"));
+            }
+            let points = (0..count)
+                .map(|_| {
+                    let p = r.point(half)?;
+                    Ok(Vec3::new(p.x, r.f32()?, p.y))
+                })
+                .collect::<Result<_, String>>()?;
+            corners.push(Corner::new(kind, points));
+        }
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -2111,9 +2191,9 @@ pub fn fingerprint(file: &[u8]) -> u64 {
 
 /// A chunk's `side`² heights (m), stored as centimetres predicted from their neighbours
 /// before them (see `tools/bake`): low bytes, then high bytes.
-fn predicted_heights(r: &mut Bytes, side: usize) -> Vec<f32> {
+fn predicted_heights(r: &mut Bytes, side: usize) -> Result<Vec<f32>, String> {
     let count = side * side;
-    let (low, high) = (r.take(count), r.take(count));
+    let (low, high) = (r.take(count)?, r.take(count)?);
     let mut cm = vec![0u16; count];
     for j in 0..side {
         for i in 0..side {
@@ -2130,33 +2210,75 @@ fn predicted_heights(r: &mut Bytes, side: usize) -> Vec<f32> {
             cm[k] = guess.wrapping_add(u16::from_le_bytes([low[k], high[k]]));
         }
     }
-    cm.into_iter().map(|h| h as f32 / 100.0).collect()
+    Ok(cm.into_iter().map(|h| h as f32 / 100.0).collect())
 }
 
-/// Little-endian reader over the baked file.
+/// Little-endian reader over the baked file; reading past its end is an error (a file
+/// cut short or not a map), never a panic: a map may come from a server.
 struct Bytes<'a>(&'a [u8]);
 
+/// Why a file that inflated isn't a whole map.
+const CUT_SHORT: &str = "the file ends too soon";
+
 impl<'a> Bytes<'a> {
-    fn take(&mut self, n: usize) -> &'a [u8] {
-        let (head, rest) = self.0.split_at(n);
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        let (head, rest) = self.0.split_at_checked(n).ok_or(CUT_SHORT)?;
         self.0 = rest;
-        head
+        Ok(head)
     }
 
-    fn u16(&mut self) -> u16 {
-        u16::from_le_bytes(self.take(2).try_into().unwrap())
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        Ok(self.take(N)?.try_into().expect("N bytes"))
     }
 
-    fn u32(&mut self) -> u32 {
-        u32::from_le_bytes(self.take(4).try_into().unwrap())
+    fn u8(&mut self) -> Result<u8, String> {
+        Ok(self.take(1)?[0])
     }
 
-    fn f32(&mut self) -> f32 {
-        f32::from_le_bytes(self.take(4).try_into().unwrap())
+    fn u16(&mut self) -> Result<u16, String> {
+        self.array().map(u16::from_le_bytes)
     }
 
-    fn f64(&mut self) -> f64 {
-        f64::from_le_bytes(self.take(8).try_into().unwrap())
+    fn u32(&mut self) -> Result<u32, String> {
+        self.array().map(u32::from_le_bytes)
+    }
+
+    /// A float, which must be a number.
+    fn f32(&mut self) -> Result<f32, String> {
+        let value = self.array().map(f32::from_le_bytes)?;
+        if value.is_finite() {
+            Ok(value)
+        } else {
+            Err("a number in the file isn't one".into())
+        }
+    }
+
+    fn f64(&mut self) -> Result<f64, String> {
+        self.array().map(f64::from_le_bytes)
+    }
+
+    /// How many of something follow, each at least `least` bytes long: no more than the
+    /// rest of the file holds (so a damaged count can't ask for more than there is).
+    fn count(&mut self, least: usize) -> Result<usize, String> {
+        let count = self.u32()? as usize;
+        if count.saturating_mul(least) > self.0.len() {
+            return Err(CUT_SHORT.into());
+        }
+        Ok(count)
+    }
+
+    /// A point in the plane, which must lie on the map or near it (`half`: half its size).
+    fn point(&mut self, half: Vec2) -> Result<Vec2, String> {
+        on_map(Vec2::new(self.f32()?, self.f32()?), half)
+    }
+}
+
+/// `p`, if it lies on the map or near it (`half`: half its size).
+fn on_map(p: Vec2, half: Vec2) -> Result<Vec2, String> {
+    if p.abs().cmple(half + OFF_MAP).all() {
+        Ok(p)
+    } else {
+        Err(format!("a point ({}, {}) is far off the map", p.x, p.y))
     }
 }
 
@@ -2638,5 +2760,106 @@ mod tests {
             }
         }
         assert!(coarse_chunks > 0);
+    }
+
+    /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
+    /// bump on the road, a house, a fence and a corner.
+    fn tiny_map_with_everything() -> Vec<u8> {
+        let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
+        // No features, buildings, fences or corners.
+        out.truncate(out.len() - 16);
+        let floats = |out: &mut Vec<u8>, floats: &[f32]| {
+            for f in floats {
+                out.extend_from_slice(&f.to_le_bytes());
+            }
+        };
+        let u32s = |out: &mut Vec<u8>, n: u32| out.extend_from_slice(&n.to_le_bytes());
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        out.push(1);
+        floats(&mut out, &[50.0, 1.0, 4.0, 0.08]);
+        u32s(&mut out, 1);
+        floats(&mut out, &[2.0]);
+        u32s(&mut out, 4);
+        floats(&mut out, &[20.0, 20.0, 30.0, 20.0, 30.0, 30.0, 20.0, 30.0]);
+        out.push(0);
+        u32s(&mut out, 1);
+        out.push(0);
+        floats(&mut out, &[1.2]);
+        u32s(&mut out, 2);
+        floats(&mut out, &[-20.0, -50.0, -20.0, 50.0]);
+        u32s(&mut out, 1);
+        out.push(0);
+        u32s(&mut out, 3);
+        floats(&mut out, &[3.0, 40.0, 0.0, 8.0, 40.0, 0.0, 3.0, 45.0, 0.0]);
+        out
+    }
+
+    /// Reads a map's content as the game reads a server's: the file, the houses and trees
+    /// to hit, the road network.
+    fn read_as_a_server_map(content: &[u8]) -> Result<(), String> {
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(content, 1);
+        let mut terrain = Terrain::parse(&file)?;
+        terrain.obstacles = crate::obstacles::build(&terrain);
+        crate::traffic::network::Network::new(&terrain);
+        Ok(())
+    }
+
+    /// A map file that isn't whole, isn't a map, or is damaged anywhere (a server may send
+    /// anything with its fingerprint) is an error saying why, never a panic.
+    #[test]
+    fn a_damaged_map_file_is_an_error() {
+        let file = Terrain::tiny_file(0);
+        for length in 0..file.len() {
+            assert!(Terrain::parse(&file[..length]).is_err(), "cut at {length}");
+        }
+        let mut seed = 1u32;
+        let garbage: Vec<u8> = (0..file.len())
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 24) as u8
+            })
+            .collect();
+        assert!(Terrain::parse(&garbage).is_err());
+        // Inflating, but cut short or damaged in every byte in turn.
+        let content = tiny_map_with_everything();
+        read_as_a_server_map(&content).unwrap();
+        let mut panics = Vec::new();
+        let mut errors = std::collections::BTreeSet::new();
+        let mut tries: Vec<Vec<u8>> = (0..content.len()).map(|n| content[..n].to_vec()).collect();
+        for i in 0..content.len() {
+            let byte = content[i];
+            for value in [
+                0,
+                1,
+                2,
+                0x7f,
+                0x80,
+                0xff,
+                byte ^ 1,
+                byte ^ 0x10,
+                byte ^ 0x40,
+            ] {
+                let mut damaged = content.clone();
+                damaged[i] = value;
+                tries.push(damaged);
+            }
+        }
+        for (k, content) in tries.iter().enumerate() {
+            match std::panic::catch_unwind(|| read_as_a_server_map(content)) {
+                Ok(Ok(())) => {}
+                Ok(Err(why)) => {
+                    errors.insert(
+                        why.split_once(" (")
+                            .map_or(why.clone(), |(why, _)| why.into()),
+                    );
+                }
+                Err(_) => panics.push(k),
+            }
+        }
+        assert!(panics.is_empty(), "{} panicked: {panics:?}", panics.len());
+        for why in ["the file ends too soon", "no road is of kind 128"] {
+            assert!(errors.contains(why), "{errors:?}");
+        }
     }
 }
