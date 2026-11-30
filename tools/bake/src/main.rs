@@ -111,8 +111,8 @@ impl Marker {
     ) -> Self {
         let road = &roads[c.road];
         let mut desc = format!(
-            "way {} ({:.1} m wide) {:.1} m into building {}",
-            road_ways[c.road], road.width, c.overlap, buildings[c.building].way
+            "way {} ({:.1} m wide) {:.1} m into {}",
+            road_ways[c.road], road.width, c.overlap, buildings[c.building].source
         );
         if let Some(gap) = c.gap {
             desc += &format!(", {gap:.1} m between the houses");
@@ -391,8 +391,25 @@ fn road_style(tags: &Tags) -> Option<(RoadKind, f64)> {
     Some((kind, width))
 }
 
+/// The OSM element a building comes from: a closed way, or a multipolygon relation.
+#[derive(Clone, Copy)]
+enum Source {
+    Way(i64),
+    Relation(i64),
+}
+
+impl std::fmt::Display for Source {
+    /// As the conflict markers name it (the map editor reads "building <way id>").
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Way(id) => write!(f, "building {id}"),
+            Self::Relation(id) => write!(f, "building relation {id}"),
+        }
+    }
+}
+
 struct Building {
-    way: i64,
+    source: Source,
     /// `building:levels` from OSM, or 0 if not tagged.
     levels: f64,
     /// Outline in local metres, not closed.
@@ -413,11 +430,17 @@ fn points(osm: &Osm, refs: &[i64], frame: &Frame) -> Vec<Point> {
         .collect()
 }
 
-/// Joins the member ways of a multipolygon into closed rings; unclosable pieces are dropped.
-fn rings(osm: &Osm, members: &[osm::Member], frame: &Frame) -> Vec<Vec<Point>> {
+/// Joins the member ways of a multipolygon that `take` takes into closed rings (closed:
+/// the first point again at the end); unclosable pieces are dropped.
+fn rings(
+    osm: &Osm,
+    members: &[osm::Member],
+    frame: &Frame,
+    take: impl Fn(&osm::Member) -> bool,
+) -> Vec<Vec<Point>> {
     let mut pieces: Vec<Vec<i64>> = members
         .iter()
-        .filter(|m| m.kind == "way")
+        .filter(|m| m.kind == "way" && take(m))
         .filter_map(|m| osm.ways.get(&m.id))
         .filter(|w| !w.meta.deleted())
         .map(|w| w.refs.clone())
@@ -652,6 +675,26 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // Roads stop where the rim starts to rise.
     let inside = |&(x, z): &Point| x.abs() < half_x - RIM && z.abs() < half_z - RIM;
 
+    // Building ways that are the outer ring of a building relation with courtyards.
+    let with_courtyards: std::collections::HashSet<i64> = osm
+        .relations
+        .values()
+        .filter(|r| !r.meta.deleted() && r.meta.tags.contains_key("building"))
+        .filter(|r| r.meta.tags.get("type").is_some_and(|t| t == "multipolygon"))
+        .filter(|r| r.members.iter().any(|m| m.role == "inner"))
+        .flat_map(|r| {
+            r.members
+                .iter()
+                .filter(|m| m.kind == "way" && m.role != "inner")
+        })
+        .map(|m| m.id)
+        .collect();
+    let levels = |tags: &Tags| -> f64 {
+        tags.get("building:levels")
+            .and_then(|l| l.parse().ok())
+            .unwrap_or(0.0)
+    };
+
     // Roads, waterways, buildings and land use areas. Elements are visited in ID order, so
     // the same data always bakes to the same file.
     let mut roads = Vec::new();
@@ -686,14 +729,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let mut points = points(&osm, refs, &frame);
         if tags.contains_key("building") {
             points.pop();
-            if points.len() >= 3 && points.iter().all(on_map) {
-                let levels = tags
-                    .get("building:levels")
-                    .and_then(|l| l.parse().ok())
-                    .unwrap_or(0.0);
+            // An outline with courtyards is built from its relation.
+            if points.len() >= 3 && points.iter().all(on_map) && !with_courtyards.contains(&id) {
                 buildings.push(Building {
-                    way: id,
-                    levels,
+                    source: Source::Way(id),
+                    levels: levels(tags),
                     points,
                 });
             }
@@ -730,14 +770,37 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             }
         }
     }
-    for relation in osm.relations.values().filter(|r| !r.meta.deleted()) {
+    for (&id, relation) in osm.relations.iter().filter(|(_, r)| !r.meta.deleted()) {
         let tags = &relation.meta.tags;
-        if tags.get("type").is_some_and(|t| t == "multipolygon")
-            && let Some(class) = land_class(tags)
-        {
+        if !tags.get("type").is_some_and(|t| t == "multipolygon") {
+            continue;
+        }
+        if tags.contains_key("building") {
+            // Outer rings are buildings, except ways that are one themselves (unless the
+            // relation has courtyards: then the way is left out above). Courtyards (inner
+            // rings) are left out.
+            let outer = |m: &osm::Member| {
+                m.role != "inner"
+                    && (with_courtyards.contains(&m.id)
+                        || !osm
+                            .ways
+                            .get(&m.id)
+                            .is_some_and(|w| w.meta.tags.contains_key("building")))
+            };
+            for mut points in rings(&osm, &relation.members, &frame, outer) {
+                points.pop();
+                if points.len() >= 3 && points.iter().all(on_map) {
+                    buildings.push(Building {
+                        source: Source::Relation(id),
+                        levels: levels(tags),
+                        points,
+                    });
+                }
+            }
+        } else if let Some(class) = land_class(tags) {
             areas.push(Area {
                 class,
-                rings: rings(&osm, &relation.members, &frame),
+                rings: rings(&osm, &relation.members, &frame, |_| true),
             });
         }
     }
