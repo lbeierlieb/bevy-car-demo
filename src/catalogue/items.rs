@@ -351,6 +351,11 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
             Trades::CHASSIS,
         ));
     }
+    // Flares welded onto the rear quarters (wider rear arches).
+    slots.push(by(
+        own("Rear flares", Kind::Flares, false, "flares.rear"),
+        Trades::CHASSIS,
+    ));
     if made.tunnel != Tunnel::Never {
         slots.push(own("Prop shaft", Kind::PropShaft, false, "prop-shaft"));
     }
@@ -402,6 +407,8 @@ pub fn linkages(chassis: &str) -> [Linkage; 2] {
         _ => [Linkage::Wishbone; 2],
     }
 }
+/// How much wider tires widebody fenders and rear flares make room for (mm).
+const ARCH_WIDER: u16 = 40;
 
 /// Masses (kg) of a front subframe and of a set of engine mounts (in the chassis' mass as
 /// it leaves the factory, like the factory rear subframe's).
@@ -880,6 +887,27 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 .slots(panel_slots(name, panel))
                 .painted());
         }
+        // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider.
+        add(Def::new(
+            &format!("{id}.fender.wide"),
+            "Widebody fender",
+            Kind::Body(Panel::Fender),
+            Does::Arch { wider: ARCH_WIDER },
+            [1.1, 0.4, 0.75],
+            5.0,
+        )
+        .on(&format!("{id}.fender"))
+        .painted());
+        add(Def::new(
+            &format!("{id}.flares.rear"),
+            "Rear flares",
+            Kind::Flares,
+            Does::Arch { wider: ARCH_WIDER },
+            [1.0, 0.5, 0.6],
+            6.0,
+        )
+        .on(&format!("{id}.flares.rear"))
+        .painted());
         // A bonnet with a cut-out for a Roots blower to stick through.
         add(Def::new(
             &format!("{id}.bonnet.cut-out"),

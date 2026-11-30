@@ -455,7 +455,14 @@ like any part and fitted only there. Welded slots (`SlotDef::welded`: trades
 takes the car's paint (user's decision: no shell variants, so welded parts combine).
 The window says so ("Welded in for good"). Now: the floor tunnel (`<id>.tunnel`,
 provides `TUNNEL`) on the Tessel and Aldine; the Vireo takes no AWD parts (user's
-decision). Rear flares come with the arches (`docs/car-tree.md`, phase 7).
+decision); rear flares (`<id>.flares.rear`, welded slot "Rear flares" on every shell).
+- **Arches** (user's wish: fenders limit the wheels): `items::wheel_room` is the shell's
+  `Chassis::room` widened by the parts at the arches (`Does::Arch { wider }`): widebody
+  fenders (`<id>.fender.wide`, tuning shops; the narrower of the two counts) at the front,
+  welded rear flares at the rear, each `ARCH_WIDER` 40 mm. `Bench::finish` and the tire
+  shop's sizes check every wheel against it. The wheel stays centred on the track (no rim
+  offset yet), so the limit is the width. Both are drawn as the stock body (no model
+  pieces yet: see the backlog).
 
 ## Drivetrains made of parts
 

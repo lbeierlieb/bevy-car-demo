@@ -790,7 +790,7 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
     }
     let wheel = holder;
     let axle = axle_of(catalogue, car, path);
-    let room = &bench.car.setup.build.chassis().room[axle];
+    let room = &crate::items::wheel_room(bench.catalogue, bench.worn, axle);
     match made.does {
         Does::Rim => {
             let tire = wheel.and_then(|w| w.fitted(catalogue, Kind::Tire).next());
@@ -1237,7 +1237,7 @@ fn new_wheel_screen(
         return;
     }
     let axle = axle_of(catalogue, &bench.car.setup.car, path);
-    let room = &bench.car.setup.build.chassis().room[axle];
+    let room = &crate::items::wheel_room(bench.catalogue, bench.worn, axle);
     kit::section(ui, "Rim");
     let name = |d: usize| catalogue.defs[d].name.clone();
     kit::pick(ui, "Rim", &mut fitter.rim.0, &rims, name);

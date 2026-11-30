@@ -589,6 +589,7 @@ impl Wire for Kind {
             Kind::Tunnel => 26,
             Kind::FrontSubframe => 27,
             Kind::EngineMounts => 28,
+            Kind::Flares => 29,
         };
         tag.put(out);
         match self {
@@ -629,6 +630,7 @@ impl Wire for Kind {
             26 => Kind::Tunnel,
             27 => Kind::FrontSubframe,
             28 => Kind::EngineMounts,
+            29 => Kind::Flares,
             _ => return None,
         })
     }
@@ -704,6 +706,7 @@ impl Wire for Does {
                 linkage.put(out);
             }
             Does::EngineMounts { family } => (28u8, *family).put(out),
+            Does::Arch { wider } => (29u8, *wider).put(out),
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -761,6 +764,9 @@ impl Wire for Does {
             26 => Does::EngineSubframe(r.get()?),
             27 => Does::FrontSubframe(r.get()?),
             28 => Does::EngineMounts { family: r.get()? },
+            29 => Does::Arch {
+                wider: r.get::<u16>()?.min(200),
+            },
             _ => return None,
         })
     }

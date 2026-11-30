@@ -42,6 +42,12 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Widebody fenders and rear flares have no model pieces: the fenders draw as the stock
+  ones, the flares not at all (Blender models, see "Car models"; "The chassis shop").
+- Car tree, left out of the plan (see "Owning cars and parts"): ports for drive and
+  exhaust (`items::driveline` still walks known places), arms as a slot of their own,
+  unsprung masses from subframes and arms (still `Chassis::hub`), rim offset in the arch
+  check, factory gearbox and engines only in the trims (`Chassis::gearbox`/`engines`).
 - Catalogue: a catalogue file for the server (`--catalogue FILE`); it's Rust data now
   ("Server catalogue").
 - Catalogue: the race editor uses the built-in catalogue (for the biggest car box).

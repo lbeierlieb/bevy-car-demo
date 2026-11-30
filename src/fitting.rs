@@ -928,10 +928,10 @@ impl<'a> Bench<'a> {
         }
         let (build, parts) = self.car.resolve(catalogue).map_err(|e| e.0)?;
         // Every wheel, not just the left ones the simulation goes by.
-        let chassis = build.chassis();
         for (n, wheel) in self.car.fitted(catalogue, Kind::Wheel).enumerate() {
             let wheel = wheel_of(catalogue, wheel).ok_or("A wheel is a rim and a tire")?;
-            if let Some(why) = chassis.room[(n / 2).min(1)].misfit(&wheel) {
+            let room = crate::items::wheel_room(catalogue, &self.car, n / 2);
+            if let Some(why) = room.misfit(&wheel) {
                 return Err(format!("{}: {why}", crate::items::CORNERS[n.min(3)]));
             }
         }
@@ -2531,6 +2531,83 @@ mod tests {
         assert_eq!(catalogue.adapters[plate].id, "adapter-plate.k-to-r");
     }
 
+    /// Tires too wide for the hatch's arches go on once widebody fenders (front) and welded
+    /// rear flares (rear) make the room.
+    #[test]
+    fn wider_arches_take_wider_tires() {
+        let catalogue = builtin();
+        let before = spec(0);
+        let room = |car: &Item, axle| crate::items::wheel_room(&catalogue, car, axle).width;
+        let (front, rear) = (room(&before.car, 0), room(&before.car, 1));
+        // A wheel (rim and tire) wider than the arches take now, and within 40 mm more.
+        let wider = |now: u16| {
+            let room = crate::items::wheel_room(&catalogue, &before.car, 0);
+            let tire = TireSize::all().position(|t| {
+                t.width > now
+                    && t.width <= now + 40
+                    && 2.0 * t.radius() <= room.diameter
+                    && t.rim >= room.min_rim.max(14)
+                    && Rim::all().any(|r| t.fits(&r))
+            })?;
+            let size = TireSize::all().nth(tire)?;
+            let rim = Rim::all().position(|r| size.fits(&r))?;
+            Some((rim, tire))
+        };
+        let tires = shop(ShopKind::Tire, &["tire.*", "rim.*"]);
+        let fit_tires = |at: &[u8], (rim, tire): (usize, usize)| Work::Fit {
+            slots: at.iter().map(|&w| vec![w]).collect(),
+            supply: Supply::Wheel(
+                Box::new(Supply::Part {
+                    def: def(&catalogue, "rim.alloy"),
+                    variant: rim as u16,
+                    paint: 0,
+                }),
+                Box::new(Supply::Part {
+                    def: def(&catalogue, "tire.sport"),
+                    variant: tire as u16,
+                    paint: 0,
+                }),
+            ),
+        };
+        let wheels = slots_of(&catalogue, &before.car, Kind::Wheel);
+        let (fronts, rears) = (&wheels[..2], &wheels[2..]);
+        let (Some(wide_front), Some(wide_rear)) = (wider(front), wider(rear)) else {
+            panic!("no wider tire for the rims");
+        };
+        assert!(
+            run(
+                &catalogue,
+                &tires,
+                &before,
+                &[fit_tires(fronts, wide_front)]
+            )
+            .is_err()
+        );
+        assert!(run(&catalogue, &tires, &before, &[fit_tires(rears, wide_rear)]).is_err());
+        // Widebody fenders at a tuning shop, rear flares welded on at a chassis shop.
+        let tuning = shop(ShopKind::Tuning, &["vireo.fender.wide"]);
+        let fenders = slots_of(
+            &catalogue,
+            &before.car,
+            Kind::Body(crate::items::Panel::Fender),
+        );
+        let wide = Work::Fit {
+            slots: fenders.iter().map(|&f| vec![f]).collect(),
+            supply: new(&catalogue, "vireo.fender.wide"),
+        };
+        let spec = run(&catalogue, &tuning, &before, &[wide]).unwrap().spec;
+        let welder = shop(ShopKind::Chassis, &["vireo.flares.rear"]);
+        let flares = Work::Fit {
+            slots: vec![slots_of(&catalogue, &spec.car, Kind::Flares)],
+            supply: new(&catalogue, "vireo.flares.rear"),
+        };
+        let spec = run(&catalogue, &welder, &spec, &[flares]).unwrap().spec;
+        assert_eq!(room(&spec.car, 0), front + 40);
+        assert_eq!(room(&spec.car, 1), rear + 40);
+        let works = [fit_tires(fronts, wide_front), fit_tires(rears, wide_rear)];
+        let done = run(&catalogue, &tires, &spec, &works).unwrap();
+        assert!(done.spec.build.wheels[0].tire.width > front);
+    }
     #[test]
     fn a_tire_shop_puts_new_tires_on_all_four() {
         let catalogue = builtin();

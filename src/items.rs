@@ -122,6 +122,8 @@ pub enum Kind {
     /// Engine mounts: made for a subframe's mounting points on one side and an engine
     /// family's on the other, they carry the engine.
     EngineMounts,
+    /// Flares welded onto the rear quarters: room in the rear arches for wider wheels.
+    Flares,
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -213,6 +215,11 @@ pub enum Does {
     /// Engine mounts for the engine family `family` (by its place).
     EngineMounts {
         family: usize,
+    },
+    /// Arches with more room (widebody fenders, rear flares): this much more width for
+    /// the tires (mm).
+    Arch {
+        wider: u16,
     },
 }
 
@@ -1110,6 +1117,35 @@ pub fn powertrain<'a>(catalogue: &'a Catalogue, car: &'a Item) -> &'a Item {
         Some((_, subframe, _)) if subframe.find(catalogue, Kind::LongBlock).is_some() => subframe,
         _ => car,
     }
+}
+
+/// The room `car`'s (a car's tree) arches give the wheels of `axle` (0 front): the shell's
+/// (`Chassis::room`), wider by its widebody fenders at the front (as wide as the narrower
+/// of the two; a missing fender leaves the shell's edge) and its welded rear flares at the
+/// rear (`Does::Arch`).
+pub fn wheel_room(catalogue: &Catalogue, car: &Item, axle: usize) -> crate::wheels::WheelRoom {
+    let Does::Chassis(c) = car.def(catalogue).does else {
+        return crate::wheels::WheelRoom {
+            diameter: 0.0,
+            width: 0,
+            min_rim: 0,
+        };
+    };
+    let mut room = catalogue.chassis[c].room[axle.min(1)];
+    let wider = |item: Option<&Item>| match item.map(|item| &item.def(catalogue).does) {
+        Some(Does::Arch { wider }) => *wider,
+        _ => 0,
+    };
+    let slots = &car.def(catalogue).slots;
+    let arches: Vec<u16> = (slots.iter().zip(&car.slots))
+        .filter(|(slot, _)| match axle {
+            0 => slot.kind == Kind::Body(Panel::Fender),
+            _ => slot.kind == Kind::Flares,
+        })
+        .map(|(_, item)| wider(item.as_ref()))
+        .collect();
+    room.width += arches.into_iter().min().unwrap_or(0);
+    room
 }
 
 /// The linkages `car`'s (a car's tree) subframes give its axles, front and rear: an

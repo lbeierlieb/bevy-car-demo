@@ -224,3 +224,5 @@ Phases 1–5 are the representation; 6–7 are what it is for. 1 and 4 are the b
   on the subframes, `ArmGeometry::character` readout in the shop window, the Tessel's
   wishbone conversion subframe, `TRAVEL_LIMIT` in metres. Not done: arms as their own
   slot, unsprung masses from subframe and arms (still `Chassis::hub`).
+- Phase 7 done in part: `items::wheel_room` from widebody fenders and welded rear flares
+  (`Does::Arch`); no model pieces yet, no rim offset (backlog).
