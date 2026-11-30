@@ -1,7 +1,7 @@
 # Notes: Wheel support
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/input/`; keep it up to date.
-Reference in `src/input/NOTES-reference.md`: troubleshooting the user's wheel base (driver, permissions); read it when the wheel misbehaves on their machine.
+Reference in `src/input/NOTES-reference.md`: troubleshooting the user's wheel base (driver, permissions), read it when the wheel misbehaves on their machine; the force feedback loop's measured numbers, read them before tuning `wheel_base.rs`.
 
 ## Wheel support
 
@@ -20,10 +20,22 @@ Linux.
   and the driveshaft torque along the shaft (inner joints by the differential, 0.12 m
   left of the middle with a transverse gearbox: torque steer). Full scale is 0.055 m ×
   the front axle's weight (`full_scale`, every car ~0.6 at 0.7 g), so light cars don't
-  feel too light; "Road feel" (`ffb_road`, default 2.5) scales what's off a 0.03 s
-  low-pass. `steering_feel` (ignored test) prints every car. Damping/friction come from
-  the base's own tuning menu (evdev 0.13 can't send damper parameters). Rate-limited,
-  fades in with speed.
+  feel too light; "Road feel" (`ffb_road`, default 1.5) scales what's off a 0.08 s
+  low-pass (`DETAIL`). `steering_feel` (ignored test) prints every car. Rate-limited
+  (`MAX_SLEW`), no other smoothing, fades in with speed. The chain from rack to level is
+  `wheel_base::Feel`, shared with the tests.
+- **The base's damper is how it's meant to be set up** (user's decision: the game adds
+  no damping of its own): damping/friction come from the base's tuning menu (NDP on a
+  Fanatec; evdev 0.13 can't send damper parameters anyway), and the menu says so under
+  Force feedback. Hands off on a straight, wheel and car make a loop (~1.5 Hz at
+  100 km/h at strength 0.5) that only the base's damper and the lead from road feel
+  above 1 keep from swinging on; any delay in the chain makes it worse.
+- **Virtual wheel in the loop** (`sim/wheel_loop.rs`): the real car and `Feel` with a
+  modelled direct-drive rim (0.05 kg·m², 8 N·m, 540°, damper off 0 / middle 0.07 / max
+  0.15 N·m·s/rad, a compliant hand); `wheel_in_the_loop` (ignored) prints hands-off
+  swings, drift knocks and bumps (`ROAD=…`, `FRAMES=60`). Check any change to
+  `wheel_base.rs`'s chain with it. What it showed (moving the split up, a lower
+  `MAX_SLEW`, the last substep's rack) is in `src/input/NOTES-reference.md`.
 - Rotation range: the game sets the base's (default 540°) and restores it on exit;
   either end is full lock. If it can't, soft lock like BeamNG: the base's range is read
   from sysfs (readable even when not writable) or given in the menu, the axis is scaled

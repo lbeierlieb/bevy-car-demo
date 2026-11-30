@@ -144,9 +144,15 @@ for later or a known limitation is left in; delete it when it's done.
   cycle at 500) ("Cars").
 - Wheel: "Test: push left" (Controls, Force feedback): turn on "Reverse direction" if it
   pushes right (hid-fanatecff's sign convention unverified without hardware).
-- Wheel: tune the default force strength (0.5) and road feel (2.5); the road content is
-  small (std ~2 % of full scale on a rough road, ~5 % floored in a FWD car), and the 0.5
-  per-step smoothing in `force_feedback` eats some of it.
+- Wheel: try the new defaults (road feel 1.5, the split at 0.08 s, no extra smoothing)
+  with the base's damper (NDP) up: hands off at 100 km/h the test wheel settles in ~3 s
+  at the most damper, still swings without it at strength 50 % (not at 100 %); see
+  "Wheel support" and the numbers in `src/input/NOTES-reference.md`.
+- Wheel: force feedback runs at the frame rate: the wheel is read once a frame and a
+  frame's chassis steps run back to back, so at 60 fps the base gets a force every
+  1/60 s and the hands-off swing grows even at the most damper (`wheel_in_the_loop`
+  with `FRAMES=60`). Would need the wheel read and the force sent off the frame (a
+  thread at the step rate or faster).
 - Wheel: that the game can set the rotation range (last seen failing), and the soft lock
   where it can't (strength and feel on a direct drive base; may need damping).
 - Wheel: modified steering knuckles on the wheel: whether the force feedback should
