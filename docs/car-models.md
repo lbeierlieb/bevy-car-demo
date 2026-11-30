@@ -57,8 +57,10 @@ fallback until every chassis has a model.
    its details and add-ons, its outlines following it, waiting for the user's review.
    The Merrow (a Viper RT/10: a very long bonnet with a bulge between high wing crowns,
    the open cockpit far back behind a low windscreen, a sports bar, haunches over the
-   rear wheels, a short tail, side pipes) likewise, waiting for the user's review. The
-   Bothy needs its split tailgate and cladding.
+   rear wheels, a short tail, side pipes) likewise, waiting for the user's review. The Aldine (the seventh-generation Accord saloon: a long bonnet, a rounded greenhouse whose
+   broad C pillars slope into a short, high boot, a crease rising from the front wheel
+   to the tail lamps, big lamps swept round the nose's corners) likewise, waiting for
+   the user's review. The Bothy needs its split tailgate and cladding.
 5. **When all are converted**: decide whether the loft goes (traffic and AI use the
    same chassis, so they come along) or stays as the fallback; what's worth knowing
    moves into the catalogue's notes and this plan is deleted.
