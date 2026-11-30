@@ -14,7 +14,10 @@
 //! higher resonances (a straight pipe is loud and rasping), a bigger bore rings a little
 //! deeper and louder, the header primaries add a resonance of their own (short ones ring
 //! higher), and a turbine in the way smears the pulses and quietens them. A turbo whistles
-//! with its shaft speed, louder as it spools under load.
+//! with its shaft speed, louder as it spools under load. When the throttle shuts on boost
+//! its diverter valve lets the boost out: a recirculating one (every factory turbo's) with
+//! a quiet, dull whoosh heard mostly from inside, a vented blow-off valve with a loud hiss,
+//! both as loud as the air they let out.
 //!
 //! The cars around (other players' and traffic) are heard too, the nearest few within
 //! 150 m, each its own sound: one source panned to where it is from the camera, quieter
@@ -256,6 +259,35 @@ const ROOTS_POCKETS: f32 = 6.0;
 /// Lowest and highest centre of the whistle (Hz).
 const WHISTLE_MIN: f32 = 100.0;
 const WHISTLE_MAX: f32 = 6000.0;
+/// The diverter valves: the air one lets out (kg/s) at its full level, about what the
+/// D23T's lets out lifting off at 1 bar of boost; its level goes with the square of the
+/// air (a sharp start as it dumps the boost, dying as the shaft spins down; a smaller lift
+/// a puff), up to `VALVE_MOST`. The sound follows, rising over `WHOOSH_RISE` or
+/// `HISS_RISE` (s) and dying over `VALVE_FALL`. Each turbo's valve is heard as one of its
+/// own (uncorrelated: two are √2 as loud as one).
+const VALVE_FLOW: f32 = 0.2;
+const VALVE_MOST: f32 = 1.5;
+const VALVE_FALL: f32 = 0.08;
+/// A recirculating valve's whoosh: a broad band of noise low down (centre Hz, Q), its
+/// root mean square level at full flow, rising over this long (s), and the share of it
+/// heard outside the car (it blows back into the intake, under the bonnet).
+const WHOOSH_CENTRE: f32 = 450.0;
+const WHOOSH_Q: f32 = 0.6;
+const WHOOSH: f32 = 0.02;
+const WHOOSH_RISE: f32 = 0.03;
+const WHOOSH_OUTSIDE: f32 = 0.4;
+/// A vented blow-off valve's hiss: a broad band of noise high up (centre Hz, Q), its
+/// root mean square level at full flow, rising over this long (s), and the sharp start:
+/// this much louder at first, dying over `HISS_CRACK_TIME` (s).
+const HISS_CENTRE: f32 = 4000.0;
+const HISS_Q: f32 = 0.8;
+const HISS: f32 = 0.06;
+const HISS_RISE: f32 = 0.003;
+const HISS_CRACK: f32 = 1.0;
+const HISS_CRACK_TIME: f32 = 0.03;
+/// Below this share of its full level a valve counts as shut (where a new hiss starts
+/// sharp).
+const VALVE_SHUT: f32 = 0.02;
 
 /// Other cars are heard up to this far (m), fading out over the last fifth, and a car
 /// starts being heard from a little nearer (so one at the edge doesn't come and go).
@@ -367,6 +399,8 @@ pub struct ExhaustSound {
     pub turbine: f32,
     /// How many turbos (0 without; each whistles, see `TWIN_DETUNE`).
     pub turbos: f32,
+    /// 1 with vented blow-off valves on the turbos, 0 with recirculating ones (or none).
+    pub vented: f32,
 }
 
 impl ExhaustSound {
@@ -394,6 +428,10 @@ impl ExhaustSound {
             header: EXHAUST_SOUND_SPEED / (4.0 * exhaust.manifold.primary_length.max(0.05)),
             turbine: if hardware.turbo.is_some() { 1.0 } else { 0.0 },
             turbos: hardware.turbo_count(),
+            vented: match hardware.turbo.and_then(|turbo| turbo.diverter) {
+                Some(valve) if valve.vents => 1.0,
+                _ => 0.0,
+            },
         }
     }
 }
@@ -494,7 +532,9 @@ struct Targets {
     /// The engine's layout, as its place in `LAYOUTS`.
     layout: AtomicU32,
     /// `ExhaustSound`'s fields.
-    exhaust: [AtomicU32; 5],
+    exhaust: [AtomicU32; 6],
+    /// Air the diverter valves let out (kg/s, all together).
+    valve: AtomicU32,
     /// Turbo shaft speed (revolutions per second), and that relative to its limit.
     turbo: [AtomicU32; 2],
     /// A supercharger's whine in orders of the crank's speed.
@@ -574,6 +614,7 @@ impl Targets {
             sound.header,
             sound.turbine,
             sound.turbos,
+            sound.vented,
         ];
         for (atomic, value) in self.exhaust.iter().zip(values) {
             store(atomic, value);
@@ -581,13 +622,14 @@ impl Targets {
     }
 
     fn exhaust(&self) -> ExhaustSound {
-        let [muffle, bore, header, turbine, turbos] = self.exhaust.each_ref().map(read);
+        let [muffle, bore, header, turbine, turbos, vented] = self.exhaust.each_ref().map(read);
         ExhaustSound {
             muffle,
             bore,
             header,
             turbine,
             turbos,
+            vented,
         }
     }
 
@@ -598,6 +640,10 @@ impl Targets {
 
     fn turbo(&self) -> (f32, f32) {
         (read(&self.turbo[0]), read(&self.turbo[1]))
+    }
+
+    fn set_valve(&self, flow: f32) {
+        store(&self.valve, flow);
     }
 
     fn set_layout(&self, layout: Layout) {
@@ -858,6 +904,17 @@ struct EngineVoice {
     turbo_share: f32,
     whistle: [Resonator; 2],
     whistle_tuned: f32,
+    /// The diverter valves: how loud now (gliding after the air they let out), the
+    /// sharp start of a hiss (1 at its start, dying), how far inside the car it's heard
+    /// from (0..1, gliding), the whoosh's and the hiss's filters and the Doppler factor
+    /// they're tuned for, and whether they were shut.
+    valve: f32,
+    crack: f32,
+    valve_inside: f32,
+    whoosh: Resonator,
+    hiss: Resonator,
+    valve_tuned: f32,
+    valve_shut: bool,
     /// The supercharger's whine: where in its cycle it is (0..1).
     whine: f32,
     /// The siren: its level (gliding), its pitch now (Hz), where in its wave and in its
@@ -904,6 +961,13 @@ impl EngineVoice {
             turbo_share: 0.0,
             whistle: Default::default(),
             whistle_tuned: 0.0,
+            valve: 0.0,
+            crack: 0.0,
+            valve_inside: 0.0,
+            whoosh: Resonator::default(),
+            hiss: Resonator::default(),
+            valve_tuned: 0.0,
+            valve_shut: true,
             whine: 0.0,
             siren: 0.0,
             siren_pitch: SIREN_TONES[0],
@@ -931,7 +995,7 @@ impl EngineVoice {
     /// Advances by one sample, returning the left and right outputs.
     fn frame(&mut self) -> (f32, f32) {
         let (inside, shape) = self.targets.listener.get();
-        let outside = self.engine();
+        let outside = self.engine(inside);
         let (left, right) = self.cabin.process(outside, inside, &shape);
         (paths::limit(left), paths::limit(right))
     }
@@ -956,8 +1020,66 @@ impl EngineVoice {
         self.siren * wave
     }
 
-    /// The engine heard from outside.
-    fn engine(&mut self) -> (f32, f32) {
+    /// The diverter valves' next sample, `doppler` shifting their pitch, heard from inside
+    /// our car to the share `inside` (0 or 1; it glides).
+    fn valve(&mut self, doppler: f32, inside: f32) -> f32 {
+        let rate = SAMPLE_RATE as f32;
+        let turbos = self.exhaust.turbos;
+        let vented = self.exhaust.vented > 0.5;
+        // No turbo, no valve.
+        let flow = if turbos > 0.0 {
+            read(&self.targets.valve).max(0.0)
+        } else {
+            0.0
+        };
+        let target = (flow / turbos.max(1.0) / VALVE_FLOW)
+            .powi(2)
+            .min(VALVE_MOST);
+        let shut = target < VALVE_SHUT;
+        if vented && self.valve_shut && !shut {
+            self.crack = 1.0;
+        }
+        self.valve_shut = shut;
+        let time = if target < self.valve {
+            VALVE_FALL
+        } else if vented {
+            HISS_RISE
+        } else {
+            WHOOSH_RISE
+        };
+        self.valve += (target - self.valve) / (time * rate).max(1.0);
+        self.crack *= 1.0 - 1.0 / (HISS_CRACK_TIME * rate);
+        self.valve_inside += (inside.clamp(0.0, 1.0) - self.valve_inside) / (0.3 * rate);
+        if self.valve < 1e-5 {
+            return 0.0;
+        }
+        if (doppler / self.valve_tuned.max(1e-3) - 1.0).abs() > 0.005 {
+            self.whoosh.tune(WHOOSH_CENTRE * doppler, WHOOSH_Q);
+            self.hiss.tune(HISS_CENTRE * doppler, HISS_Q);
+            self.valve_tuned = doppler;
+        }
+        // Scaled to a root mean square of 1 (as the whistle), one valve per turbo.
+        let band = |centre: f32, q: f32| (PI * centre * doppler / (q * rate)).sqrt() / 3f32.sqrt();
+        let valves = turbos.max(1.0).sqrt();
+        let noise = self.noise();
+        let sound = if vented {
+            HISS * (1.0 + HISS_CRACK * self.crack) * self.hiss.process(noise)
+                / band(HISS_CENTRE, HISS_Q)
+        } else {
+            // Under the bonnet: mostly heard from inside (another car's from outside).
+            let heard = if self.cutoff > 0.0 {
+                WHOOSH_OUTSIDE
+            } else {
+                WHOOSH_OUTSIDE + (1.0 - WHOOSH_OUTSIDE) * self.valve_inside
+            };
+            heard * WHOOSH * self.whoosh.process(noise) / band(WHOOSH_CENTRE, WHOOSH_Q)
+        };
+        sound * self.valve * valves
+    }
+
+    /// The engine heard from outside (its valves' whoosh as heard from inside our car to
+    /// the share `inside`).
+    fn engine(&mut self, inside: f32) -> (f32, f32) {
         let rate = SAMPLE_RATE as f32;
         let glide = |value: &mut f32, target: f32, time: f32| {
             *value += (target - *value) / (time * rate);
@@ -986,8 +1108,9 @@ impl EngineVoice {
             exhaust.turbine.clamp(0.0, 1.0),
             GLIDE,
         );
-        // A count: taken as it is.
+        // A count and a kind: taken as they are.
         self.exhaust.turbos = exhaust.turbos.round().clamp(0.0, 12.0);
+        self.exhaust.vented = exhaust.vented.round().clamp(0.0, 1.0);
         let (revolutions, share) = self.targets.turbo();
         glide(&mut self.turbo_speed, revolutions.max(0.0), GLIDE);
         glide(&mut self.turbo_share, share.clamp(0.0, 1.5), GLIDE);
@@ -1124,6 +1247,9 @@ impl EngineVoice {
         } else {
             0.0
         };
+        // The diverter valves, heard alike on both sides.
+        let valve = self.valve(doppler, inside);
+        let whine = whine + valve;
         // Each side's (a V's twin turbos one on each bank, each as loud there as one turbo),
         // and both together.
         let sides = if twins {
@@ -1226,6 +1352,7 @@ impl Targets {
             0.0
         };
         self.set_turbo(run.turbo_speed / TAU, share);
+        self.set_valve(run.diverted);
     }
 }
 
@@ -1656,6 +1783,104 @@ mod tests {
         }
     }
 
+    /// Renders the D23T (the Harlow 2.3T's) lifting off on boost with each diverter valve
+    /// to `<BLOW_OFF_WAV>/d23t-<valve>.wav` and `-inside.wav` (default `blow-off-wav`):
+    /// the engine model itself driven through a program (engine speed held, throttle
+    /// open or shut) and heard as the game hears it: a second idling, a pull on full
+    /// throttle from 2500 to 5500 rpm and lifting off there, idling, a short stab of
+    /// boost at 3500 rpm and lifting off (a smaller lift), idling again.
+    #[test]
+    #[ignore]
+    fn write_blow_off_wavs() {
+        use crate::physics::engine::{Engine, EngineBuild};
+        let catalogue = crate::catalogue::builtin();
+        let dir = std::env::var("BLOW_OFF_WAV").unwrap_or("blow-off-wav".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        const TICK: f32 = 1.0 / 60.0;
+        const IDLE: f32 = 850.0;
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
+        let family = setup.engine.parts.family().layout;
+        // Engine speed and throttle over time (seconds since the segment began).
+        type Segment = (f32, fn(f32) -> (f32, f32));
+        let program: [Segment; 7] = [
+            (1.0, |_| (IDLE, 0.0)),
+            (4.0, |t| (2500.0 + 750.0 * t, 1.0)),
+            (2.0, |t| (5500.0 - 1750.0 * t, 0.0)),
+            (1.5, |t| {
+                (2000.0 + (IDLE - 2000.0) * (t / 0.5).min(1.0), 0.0)
+            }),
+            (1.5, |t| {
+                (3500.0 + 300.0 * t, if t > 0.3 { 1.0 } else { 0.0 })
+            }),
+            (2.0, |t| {
+                (3950.0 + (IDLE - 3950.0) * (t / 1.5).min(1.0), 0.0)
+            }),
+            (1.0, |_| (IDLE, 0.0)),
+        ];
+        for (valve, name) in ["recirculating", "vented"].into_iter().enumerate() {
+            let mut parts = setup.engine.parts.clone();
+            parts.chosen[crate::catalogue::DIVERTER] = valve;
+            let build = EngineBuild::of_parts(&parts);
+            let hardware = &build.hardware;
+            let character = EngineCharacter {
+                layout: family,
+                exhaust: ExhaustSound::of(hardware),
+                turbo_limit: hardware.turbo.map_or(0.0, |turbo| turbo.max_speed()),
+                displacement: hardware.displacement(),
+                whine: 0.0,
+            };
+            // The engine's run, 120 steps a second.
+            let mut engine = Engine::default();
+            for _ in 0..240 {
+                engine.step(&build, 0.0, IDLE, true, 1.0 / 120.0);
+            }
+            let mut runs = Vec::new();
+            let mut most = 0.0f32;
+            for (length, at) in &program {
+                for tick in 0..(length / TICK) as usize {
+                    let (rpm, throttle) = at(tick as f32 * TICK);
+                    for _ in 0..2 {
+                        engine.step(&build, throttle, rpm, true, TICK / 2.0);
+                    }
+                    let cycle = engine.cycle(&build, rpm);
+                    most = most.max(engine.diverted);
+                    runs.push(EngineRun {
+                        running: true,
+                        rpm,
+                        fill: if cycle.indicated > 0.0 {
+                            cycle.load
+                        } else {
+                            0.0
+                        },
+                        turbo_speed: engine.turbo_speed,
+                        diverted: engine.diverted,
+                    });
+                }
+            }
+            let per_tick = (TICK * SAMPLE_RATE as f32) as usize;
+            let chase = paths::ground_delay(Vec3::ZERO, Vec3::new(0.0, 2.5, 9.0));
+            let cabin = (catalogue.chassis.iter())
+                .find(|chassis| chassis.engines.iter().any(|code| code == "D23T"))
+                .map_or(paths::CabinShape::DEFAULT, paths::CabinShape::of);
+            for inside in [false, true] {
+                let targets = Arc::new(Targets::new());
+                targets.set_ground(chase);
+                targets.listener.set(inside, cabin);
+                let mut voice = EngineVoice::new(targets.clone());
+                let mut frames = Vec::new();
+                for run in &runs {
+                    targets.hear(&character, run, 1.0);
+                    frames.extend((0..per_tick).map(|_| voice.frame()));
+                }
+                frames.extend((0..SAMPLE_RATE as usize / 2).map(|_| (0.0, 0.0)));
+                let end = if inside { "-inside" } else { "" };
+                let path = std::path::Path::new(&dir).join(format!("d23t-{name}{end}.wav"));
+                write_wav(&path, &frames);
+                println!("{}: most let out {most:.3} kg/s", path.display());
+            }
+        }
+    }
+
     #[test]
     fn each_bank_of_a_cross_plane_v8_fires_unevenly() {
         // Firing slots of each bank in the 8-slot cycle, and the gaps between them.
@@ -1715,22 +1940,26 @@ mod tests {
         let targets = Arc::new(Targets::new());
         let mut voice = EngineVoice::new(targets.clone());
         // Every engine in turn, swapped while running, every other one with straight
-        // pipes, short headers, a big bore and a turbo whistling past its limit.
+        // pipes, short headers, a big bore, a turbo whistling past its limit and its
+        // blow-off valves hissing.
         let wild = ExhaustSound {
             muffle: 0.0,
             bore: 1.4,
             header: 400.0,
             turbine: 1.0,
             turbos: 2.0,
+            vented: 1.0,
         };
         for (i, layout) in LAYOUTS.into_iter().enumerate() {
             targets.set_layout(layout);
             if i % 2 == 1 {
                 targets.set_exhaust(wild);
                 targets.set_turbo(3500.0, 1.1);
+                targets.set_valve(1.0);
             } else {
                 targets.set_exhaust(ExhaustSound::default());
                 targets.set_turbo(0.0, 0.0);
+                targets.set_valve(0.0);
             }
             // Idle, then a jump to near the redline at full throttle, then lifting off.
             for (rpm, load) in [(850.0, 0.1), (6800.0, 1.0), (6000.0, 0.0)] {
@@ -1910,6 +2139,130 @@ mod tests {
         assert_eq!(eight.layout, Layout::V8);
         assert_eq!((eight.exhaust.turbine, eight.exhaust.turbos), (0.0, 0.0));
         assert_eq!(eight.turbo_limit, 0.0);
+    }
+
+    /// Root mean square of the left channel over the second second of `exhaust`'s engine
+    /// standing still with its valves letting out `flow` (kg/s), heard from outside our
+    /// car or inside: the valves alone.
+    fn valve_level(exhaust: ExhaustSound, flow: f32, inside: bool) -> f32 {
+        let targets = Arc::new(Targets::new());
+        targets.set_exhaust(exhaust);
+        targets.listener.set(inside, paths::CabinShape::DEFAULT);
+        targets.set(0.0, 0.0, 1.0);
+        targets.set_valve(flow);
+        let mut voice = EngineVoice::new(targets);
+        let mut sum = 0.0;
+        for i in 0..2 * SAMPLE_RATE {
+            let (left, right) = voice.frame();
+            assert!(left.is_finite() && left.abs() <= 1.0 && right.abs() <= 1.0);
+            if i >= SAMPLE_RATE {
+                sum += left * left;
+            }
+        }
+        (sum / SAMPLE_RATE as f32).sqrt()
+    }
+
+    /// The diverter valve is heard only with a turbo, and only while it lets air out (the
+    /// throttle shut on boost; with it open the valve is shut, see
+    /// `the_diverter_lets_the_boost_out_on_lifting`): a vented blow-off valve louder than
+    /// the recirculating one, and either louder the more air it lets out. The whoosh is
+    /// quieter outside than inside; one valve per turbo.
+    #[test]
+    fn a_diverter_valve_is_heard_as_it_lets_the_boost_out() {
+        let recirculating = ExhaustSound {
+            turbine: 1.0,
+            turbos: 1.0,
+            ..ExhaustSound::default()
+        };
+        let vented = ExhaustSound {
+            vented: 1.0,
+            ..recirculating
+        };
+        let none = ExhaustSound {
+            vented: 1.0,
+            ..ExhaustSound::default()
+        };
+        assert_eq!(valve_level(none, 0.15, false), 0.0);
+        assert_eq!(valve_level(vented, 0.0, false), 0.0);
+        assert_eq!(valve_level(recirculating, 0.0, true), 0.0);
+        let whoosh = valve_level(recirculating, VALVE_FLOW, false);
+        let hiss = valve_level(vented, VALVE_FLOW, false);
+        assert!(whoosh > 0.0 && hiss > 4.0 * whoosh, "{whoosh} {hiss}");
+        for exhaust in [recirculating, vented] {
+            let puff = valve_level(exhaust, 0.2 * VALVE_FLOW, false);
+            let full = valve_level(exhaust, VALVE_FLOW, false);
+            assert!(full > 10.0 * puff && puff > 0.0, "{puff} {full}");
+        }
+        // As set, near enough.
+        assert!((hiss / (GAIN * HISS) - 1.0).abs() < 0.3, "{hiss}");
+        let set = GAIN * WHOOSH * WHOOSH_OUTSIDE;
+        assert!((whoosh / set - 1.0).abs() < 0.3, "{whoosh} for {set}");
+        // Inside the whoosh comes through the cabin more than the hiss does.
+        let inside = valve_level(recirculating, VALVE_FLOW, true);
+        let hiss_inside = valve_level(vented, VALVE_FLOW, true);
+        assert!(
+            inside / whoosh > hiss_inside / hiss,
+            "{inside} {hiss_inside}"
+        );
+        // Twin turbos letting out twice the air: two valves, √2 as loud as one.
+        let twins = ExhaustSound {
+            turbos: 2.0,
+            ..vented
+        };
+        let two = valve_level(twins, 2.0 * VALVE_FLOW, false);
+        assert!(
+            (two / hiss / 2f32.sqrt() - 1.0).abs() < 0.15,
+            "{two} {hiss}"
+        );
+    }
+
+    /// The D23T's valves against its exhaust at idle and its whistle (printed for the
+    /// notes): the hiss of a full lift at least as loud as the exhaust idling, the
+    /// whoosh well under it.
+    #[test]
+    fn a_blow_off_valve_is_as_loud_as_the_idle() {
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
+        let character = crate::looks::Looks::of(&setup).engine;
+        let targets = Arc::new(Targets::new());
+        let run = EngineRun {
+            running: true,
+            rpm: 850.0,
+            fill: crate::physics::drivetrain::fill_for(0.12),
+            turbo_speed: 0.0,
+            diverted: 0.0,
+        };
+        targets.hear(&character, &run, 1.0);
+        let mut voice = EngineVoice::new(targets);
+        let mut sum = 0.0;
+        for i in 0..2 * SAMPLE_RATE {
+            let (left, _) = voice.frame();
+            if i >= SAMPLE_RATE {
+                sum += left * left;
+            }
+        }
+        let idle = (sum / SAMPLE_RATE as f32).sqrt();
+        let exhaust = character.exhaust;
+        let whoosh = valve_level(exhaust, VALVE_FLOW, false);
+        let whoosh_inside = valve_level(exhaust, VALVE_FLOW, true);
+        let vented = ExhaustSound {
+            vented: 1.0,
+            ..exhaust
+        };
+        let hiss = valve_level(vented, VALVE_FLOW, false);
+        let db = |x: f32| 20.0 * (x / idle).log10();
+        println!(
+            "D23T idle {idle:.4}; whoosh {:.1} dB (inside {:.1}), hiss {:.1} dB, whistle at \
+             its limit {:.1} dB",
+            db(whoosh),
+            db(whoosh_inside),
+            db(hiss),
+            db(GAIN * WHISTLE),
+        );
+        assert!(
+            hiss >= idle && whoosh < 0.5 * idle,
+            "{idle} {whoosh} {hiss}"
+        );
     }
 
     #[test]
