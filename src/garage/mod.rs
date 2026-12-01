@@ -97,6 +97,13 @@ pub fn static_loads(setup: &CarSetup) -> [f32; 2] {
     [true, false].map(|front| (setup.corner_mass(front) + setup.axle(front).unsprung_mass) * 9.81)
 }
 
+/// What the corner-weight scales read under each wheel (front left, front right, rear left,
+/// rear right; kg) with `litres` of fuel and the driver: the car standing level, worked out
+/// from its setup (`CarSetup::corner_loads`), not from wherever it's parked.
+pub fn corner_weights(setup: &CarSetup, litres: f32) -> [f32; 4] {
+    setup.corner_loads(litres)
+}
+
 /// Camber (within what the suspension kit allows), cold tire pressure and toe per axle,
 /// with the pressure the tires suit standing; and the brakes' force and balance. `setup`
 /// is the car as it is now (for the loads and the factory brake balance).
@@ -246,4 +253,40 @@ fn brochure(ui: &mut egui::Ui, catalogue: &Shared, shown: &Showroom) {
         ui,
         "Car workshops swap engines and fit parts; any paint shop changes the paint.",
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The scales add up to the car with its fuel and driver, front and rear as its balance
+    /// says, the driver's side (left) heavier; the fuel weighs where its tank is.
+    #[test]
+    fn the_scales_weigh_the_whole_car() {
+        let catalogue = crate::catalogue::builtin();
+        for chassis in 0..catalogue.chassis.len() {
+            let setup = CarSetup::factory(chassis, 0);
+            for litres in [0.0, setup.tank.litres / 2.0, setup.tank.litres] {
+                let [fl, fr, rl, rr] = corner_weights(&setup, litres);
+                let total = fl + fr + rl + rr;
+                let name = &setup.name;
+                assert!(
+                    (total - setup.mass_with(litres)).abs() < 0.01,
+                    "{name}: {total}"
+                );
+                let front = (fl + fr) / total;
+                assert!(
+                    (front - setup.front_weight_with(litres)).abs() < 1e-4,
+                    "{name}"
+                );
+                assert!(fl > fr && rl > rr, "{name}: {:?}", [fl, fr, rl, rr]);
+            }
+            let empty = corner_weights(&setup, 0.0).iter().sum::<f32>();
+            let full = corner_weights(&setup, setup.tank.litres)
+                .iter()
+                .sum::<f32>();
+            let fuel = setup.tank.litres * crate::physics::fuel::DENSITY;
+            assert!((full - empty - fuel).abs() < 0.01);
+        }
+    }
 }

@@ -50,6 +50,9 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 
 - Gas station: "Pump" is the second row (`ArrowDown@236;Enter@240`); `FUEL=12` empties
   the tank to 12 L at frame 160.
+- Alignment shop with the scales: `PLACE="-1480,-1305,150" TAPS="Enter@190"`, 260
+  frames (`CAR=5`: `Enter@200`, 280): the console's screen, the scales' readout box and
+  the front left wheel on its pad are all in the first view.
 - Paint shop: use `STEP=0.05` (60 frames to the thickest mist).
 - Showroom rows: the car (`ArrowRight` the next; the Merrow is the second), the trim,
   "Buy it and drive it", the trade-in, "Start it".

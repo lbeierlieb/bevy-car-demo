@@ -77,6 +77,16 @@ or a wrecked engine (decided with the user).
   pressure against the spec (kit camber ±0.5°, `FACTORY_TOE` ±0.1°, suited pressure
   ±0.15 bar), green or red. Window: `garage::alignment`, applied live to the parked car;
   drag swings, the wheel zooms. Rows: camber, toe, pressure per axle.
+  - **Corner-weight scales**: a pad under each tire (`PAD`, 4 cm: the car sits that much
+    higher; they replaced the turn and slip plates), a readout box on a stand in front
+    of the console (placed from the camera like the console's screen, `Bay::scales`),
+    its screen egui-painted (`scales`): kg per wheel round a car from above, total, front,
+    left and cross (front left + rear right) %. The numbers are `garage::corner_weights`
+    (= `CarSetup::corner_loads`, see "The driver"): the car standing level with the fuel
+    in its tank and the driver, worked out from the setup, not read off the parked car
+    (it may stand on a slope); each wheel rounded to 1 kg, the sums from those. Nothing
+    new goes to the server. The window's first line, "Weight", is the same total and
+    front share.
 - **Paint shop** (`paint.rs`): only the paint shop paints. Paints are the catalogue's
   (`Catalogue::paints`, `Paint::shop`, built in `catalogue/chassis.rs`): the paint
   shops' first, then dull factory ones the paint shop never offers. Every chassis leaves

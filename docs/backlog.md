@@ -86,6 +86,13 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Shops: corner weighting at the alignment shop: spring perches per corner, so cross
+  weight can be set; needs ride height per corner instead of per axle (`AxleSetup`) and
+  `corner_loads` to follow ("The shops", "The driver").
+- Cars: ballast to move weight around (it would show on the scales); cargo isn't on
+  the scales yet (`corner_loads` leaves `cargo_load` out, as `mass_with` does).
+- Cars: a car parked empty (no driver) isn't a case: every car always carries one
+  ("The driver").
 - Tires: a real bias-ply tire model (the Corwin's "Classic" compound stands in for it:
   modern radial behaviour with less grip) ("Handling").
 - Brakes: brake fade on the Corwin's drums isn't its own (drums heat like the other

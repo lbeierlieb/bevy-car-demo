@@ -5,6 +5,10 @@
 //! the right sets them (`garage::alignment`), on the driven car as they're moved; the car
 //! on the lift shows its wheels lean and turn with them, and the heads tilt along.
 //!
+//! Corner-weight scales lie under the tires, their readout box on a stand beside the
+//! console: what each wheel weighs with the fuel in the tank and the driver
+//! (`garage::corner_weights`), the total and the front, left and cross shares.
+//!
 //! The driven car stays parked on the shop's marker meanwhile (a ghost, its input held
 //! like in the dyno's room); the car on the lift is drawn from its looks.
 
@@ -56,6 +60,16 @@ const SCREEN_AHEAD: f32 = 2.6;
 const SCREEN_LEFT: f32 = 0.92;
 const SCREEN_UP: f32 = 0.15;
 const SCREEN_SIZE: Vec2 = Vec2::new(0.88, 0.55);
+/// A scale pad under each tire: its size across and along, and its height, which lifts
+/// the car (m).
+const PAD: Vec3 = Vec3::new(0.5, 0.04, 0.56);
+/// The scales' readout box: its screen's place from the camera (ahead, right of the
+/// middle, below it) and size (m).
+const SCALES_AHEAD: f32 = 2.2;
+const SCALES_RIGHT: f32 = 0.25;
+const SCALES_DOWN: f32 = 0.62;
+const SCALES_SIZE: Vec2 = Vec2::new(0.5, 0.34);
+const SCALES_INK: Color32 = Color32::from_rgb(255, 176, 60);
 /// The spec's tolerances either side: camber, toe per wheel (degrees) and pressure (bar).
 const CAMBER_TOLERANCE: f32 = 0.5;
 const TOE_TOLERANCE: f32 = 0.1;
@@ -79,7 +93,7 @@ impl Plugin for AlignmentPlugin {
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                (shop, (screen, window).run_if(in_bay)),
+                (shop, (screen, scales, window).run_if(in_bay)),
             );
     }
 }
@@ -95,6 +109,7 @@ struct Bay {
     eye: Option<Vec3>,
     aside: f32,
     screen: Transform,
+    scales: Transform,
 }
 
 fn in_bay(bay: Res<Bay>) -> bool {
@@ -173,6 +188,8 @@ fn shop(
     let right = ahead.cross(Vec3::Y).normalize();
     let at = eye + ahead * SCREEN_AHEAD - right * SCREEN_LEFT + Vec3::Y * SCREEN_UP;
     bay.screen = Transform::from_translation(at).looking_at(eye.with_y(at.y), Vec3::Y);
+    let at = eye + ahead * SCALES_AHEAD + right * SCALES_RIGHT - Vec3::Y * SCALES_DOWN;
+    bay.scales = Transform::from_translation(at).looking_at(eye, Vec3::Y);
     for mut projection in &mut cameras {
         if let Projection::Perspective(perspective) = &mut *projection {
             (perspective.fov, perspective.near) = (0.9, 0.05);
@@ -232,9 +249,9 @@ fn looks_on_lift(car: &Car) -> (Looks, Motion) {
 }
 
 /// Where the car on the lift is (its centre of mass, as `Looks` are drawn from): on the
-/// runways, midway between its axles over the bay's middle, facing -z.
+/// scales on the runways, midway between its axles over the bay's middle, facing -z.
 fn model_at(bay: &Bay, looks: &Looks) -> Transform {
-    Transform::from_translation(bay.origin + Vec3::Y * RACK - looks.body_offset)
+    Transform::from_translation(bay.origin + Vec3::Y * (RACK + PAD.y) - looks.body_offset)
 }
 
 /// A wheel's clamp (in the wheel's plane on its outside, tilting with it) and its head
@@ -275,10 +292,10 @@ fn port_at(port: Port, heads: &[Transform; 4], arms: &[f32; 4], origin: Vec3) ->
     }
 }
 
-/// The bay: a bright workshop with the lift (four posts, two runways, turn plates under
-/// the front wheels and slip plates under the rear, ramps at the back), the car on it with
-/// a head on each wheel and the beams between them, the aligner's console with its screen,
-/// and lights.
+/// The bay: a bright workshop with the lift (four posts, two runways, a scale pad under
+/// each wheel, ramps at the back), the car on it with a head on each wheel and the beams
+/// between them, the aligner's console with its screen, the scales' readout box on its
+/// stand, and lights.
 fn build_bay(
     commands: &mut Commands,
     bay: &Bay,
@@ -391,10 +408,7 @@ fn build_bay(
             &yellow,
         );
     }
-    // The runways, with yellow edges, a turn plate under each front wheel and a slip plate
-    // under each rear one; ramps up at the back.
-    let turn_plate = meshes.add(Cylinder::new(0.24, 0.02));
-    let turn_ring = meshes.add(Torus::new(0.17, 0.185));
+    // The runways, with yellow edges; ramps up at the back.
     for s in [-1.0, 1.0] {
         let x = s * lane;
         let at = Vec3::new(x, RACK - RUNWAY_DEPTH / 2.0, along);
@@ -408,21 +422,6 @@ fn build_bay(
             let at = Vec3::new(x + edge * (RUNWAY_WIDTH / 2.0 - 0.02), RACK + 0.01, along);
             block(commands, at, Vec3::new(0.04, 0.02, length), &yellow);
         }
-        let plate = o + Vec3::new(x, RACK + 0.006, axles[0]);
-        commands.spawn((
-            InBay,
-            Mesh3d(turn_plate.clone()),
-            MeshMaterial3d(steel.clone()),
-            Transform::from_translation(plate),
-        ));
-        commands.spawn((
-            InBay,
-            Mesh3d(turn_ring.clone()),
-            MeshMaterial3d(dark.clone()),
-            Transform::from_translation(plate + Vec3::Y * 0.011),
-        ));
-        let at = Vec3::new(x, RACK + 0.006, axles[1]);
-        block(commands, at, Vec3::new(0.5, 0.012, 0.55), &steel);
         // The ramp from the floor up to the runway's back end.
         let (foot, top) = (
             Vec3::new(x, 0.0, rear_end + 1.9),
@@ -437,6 +436,22 @@ fn build_bay(
                 .looking_at(o + top, Vec3::Y)
                 .with_scale(Vec3::new(RUNWAY_WIDTH, 0.08, ramp_length)),
         ));
+    }
+    // A scale pad under each tire: a yellow frame round a steel plate, its cable off the
+    // runway's outer edge.
+    for corner in 0..4 {
+        let (s, axle) = (side(corner), corner / 2);
+        let at = Vec3::new(s * track[axle] / 2.0, RACK + PAD.y / 2.0, axles[axle]);
+        block(commands, at, PAD, &yellow);
+        let top = at + Vec3::Y * (PAD.y / 2.0 + 0.002);
+        block(
+            commands,
+            top,
+            Vec3::new(PAD.x - 0.06, 0.004, PAD.z - 0.06),
+            &steel,
+        );
+        let cable = Vec3::new(s * (lane + RUNWAY_WIDTH / 2.0 + 0.01), RACK - 0.04, at.z);
+        block(commands, cable, Vec3::new(0.02, 0.02, 0.3), &dark);
     }
     // The posts and the cross beams carrying the runways.
     let post_x = lane + RUNWAY_WIDTH / 2.0 + 0.35;
@@ -601,8 +616,40 @@ fn build_bay(
     commands.spawn((
         InBay,
         Mesh3d(cube.clone()),
-        MeshMaterial3d(glass),
+        MeshMaterial3d(glass.clone()),
         screen.with_scale(Vec3::new(SCREEN_SIZE.x + 0.08, SCREEN_SIZE.y + 0.08, 0.05)),
+    ));
+    // The scales' readout box on its stand: a foot, a pole, the box tilted to the camera.
+    let scales = bay.scales;
+    let foot = scales.translation.with_y(o.y);
+    block(
+        commands,
+        foot - o + Vec3::Y * 0.015,
+        Vec3::new(0.4, 0.03, 0.4),
+        &dark,
+    );
+    let pole = scales.translation.y - o.y - SCALES_SIZE.y / 2.0;
+    block(
+        commands,
+        foot - o + Vec3::Y * pole / 2.0,
+        Vec3::new(0.05, pole, 0.05),
+        &steel,
+    );
+    commands.spawn((
+        InBay,
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(console.clone()),
+        Transform::from_translation(scales.translation - scales.forward() * 0.06)
+            .with_rotation(scales.rotation)
+            .with_scale(Vec3::new(SCALES_SIZE.x + 0.1, SCALES_SIZE.y + 0.1, 0.1)),
+    ));
+    commands.spawn((
+        InBay,
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(glass.clone()),
+        Transform::from_translation(scales.translation - scales.forward() * 0.012)
+            .with_rotation(scales.rotation)
+            .with_scale(Vec3::new(SCALES_SIZE.x + 0.02, SCALES_SIZE.y + 0.02, 0.01)),
     ));
     // A tool chest by the right wall, and a stand of spare heads' chargers on the left.
     block(
@@ -796,18 +843,10 @@ fn screen(
     let Some(car) = cars.iter().find(|car| car.index == active.0) else {
         return Ok(());
     };
-    // Where the screen's corners are in the window.
-    let s = bay.screen;
-    let half = SCREEN_SIZE / 2.0;
     let ctx = contexts.ctx_mut()?;
-    let mut corners = Vec::new();
-    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        let at = s.translation + s.right() * x * half.x + s.up() * y * half.y;
-        let Ok(p) = camera.world_to_viewport(eye, at) else {
-            return Ok(());
-        };
-        corners.push(crate::menu::to_points(ctx, p));
-    }
+    let Some(corners) = on_window(ctx, camera, eye, bay.screen, SCREEN_SIZE) else {
+        return Ok(());
+    };
     let rect = egui::Rect::from_points(&corners);
     let painter = ctx.layer_painter(egui::LayerId::background());
     painter.add(egui::Shape::convex_polygon(
@@ -897,6 +936,108 @@ fn screen(
     Ok(())
 }
 
+/// Where a screen (its middle `at`, facing the camera, `size` across and up) has its
+/// corners in the window (points); none when one is behind the camera.
+fn on_window(
+    ctx: &egui::Context,
+    camera: &Camera,
+    eye: &GlobalTransform,
+    at: Transform,
+    size: Vec2,
+) -> Option<Vec<egui::Pos2>> {
+    let half = size / 2.0;
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| {
+        let point = at.translation + at.right() * x * half.x + at.up() * y * half.y;
+        let p = camera.world_to_viewport(eye, point).ok()?;
+        Some(crate::menu::to_points(ctx, p))
+    });
+    corners.into_iter().collect()
+}
+
+/// The scales' screen: the car from above with what each wheel weighs at its corner, and
+/// the total, front, left and cross weight (front left and rear right) below.
+fn scales(
+    mut contexts: EguiContexts,
+    bay: Res<Bay>,
+    active: Res<ActiveCar>,
+    cars: Query<&Car>,
+    cameras: Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
+) -> Result {
+    let Ok((camera, eye)) = cameras.single() else {
+        return Ok(());
+    };
+    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+        return Ok(());
+    };
+    let ctx = contexts.ctx_mut()?;
+    let Some(corners) = on_window(ctx, camera, eye, bay.scales, SCALES_SIZE) else {
+        return Ok(());
+    };
+    let rect = egui::Rect::from_points(&corners);
+    let painter = ctx.layer_painter(egui::LayerId::background());
+    painter.add(egui::Shape::convex_polygon(
+        corners,
+        Color32::from_rgb(14, 10, 6),
+        Stroke::new(1.0, Color32::from_rgb(70, 55, 35)),
+    ));
+    let (w, h) = (rect.width(), rect.height());
+    let at = |x: f32, y: f32| rect.min + egui::vec2(x * w, y * h);
+    let font = |size: f32| FontId::monospace(crate::menu::scene_text(size * h));
+    let dim = SCALES_INK.gamma_multiply(0.6);
+    let kg = garage::corner_weights(&car.setup, car.fuel.litres()).map(f32::round);
+    let total: f32 = kg.iter().sum();
+    let share = |a: usize, b: usize| (kg[a] + kg[b]) / total.max(1.0) * 100.0;
+    painter.text(
+        at(0.04, 0.04),
+        Align2::LEFT_TOP,
+        "CORNER WEIGHTS",
+        font(0.08),
+        dim,
+    );
+    // The car from above, its wheels, and the kilograms beside each.
+    let body = egui::Rect::from_min_max(at(0.43, 0.16), at(0.57, 0.68));
+    painter.rect_stroke(
+        body,
+        0.03 * w,
+        Stroke::new(1.5, dim),
+        egui::StrokeKind::Inside,
+    );
+    for (corner, weight) in kg.iter().enumerate() {
+        let (right, rear) = (corner % 2 == 1, corner >= 2);
+        let x = if right { 0.585 } else { 0.415 };
+        let y = if rear { 0.57 } else { 0.27 };
+        let tire = egui::Rect::from_center_size(at(x, y), egui::vec2(0.03 * w, 0.14 * h));
+        painter.rect_filled(tire, 1.0, dim);
+        let (x, align) = if right {
+            (0.64, Align2::LEFT_CENTER)
+        } else {
+            (0.36, Align2::RIGHT_CENTER)
+        };
+        painter.text(
+            at(x, y),
+            align,
+            format!("{weight:.0}"),
+            font(0.15),
+            SCALES_INK,
+        );
+    }
+    painter.text(at(0.96, 0.04), Align2::RIGHT_TOP, "kg", font(0.08), dim);
+    // The sums below, two to a row.
+    let sums = [
+        ("TOTAL", format!("{total:.0}")),
+        ("FRONT", format!("{:.1} %", share(0, 1))),
+        ("LEFT", format!("{:.1} %", share(0, 2))),
+        ("CROSS", format!("{:.1} %", share(0, 3))),
+    ];
+    for (k, (name, value)) in sums.iter().enumerate() {
+        let (x, y) = (0.04 + 0.5 * (k % 2) as f32, 0.75 + 0.12 * (k / 2) as f32);
+        painter.text(at(x, y), Align2::LEFT_CENTER, name, font(0.07), dim);
+        let end = at(x + 0.42, y);
+        painter.text(end, Align2::RIGHT_CENTER, value, font(0.09), SCALES_INK);
+    }
+    Ok(())
+}
+
 /// A reading: its name and value, and a bar with the spec's band in the middle and a
 /// needle at the value.
 fn gauge(painter: &egui::Painter, rect: egui::Rect, reading: &Reading, h: f32) {
@@ -971,13 +1112,20 @@ fn window(
         .width(440.0)
         .back(Some("Leave"))
         .show(ctx, |ui| {
+            // As the scales show it: each wheel to the kilogram.
+            let kg = garage::corner_weights(&car.setup, car.fuel.litres()).map(f32::round);
+            let total: f32 = kg.iter().sum();
+            let front = (kg[0] + kg[1]) / total * 100.0;
+            kit::info(ui, "Weight", &format!("{total:.0} kg, {front:.0} % front"));
             let mut build = car.setup.build.clone();
             garage::alignment(ui, &mut build, &car.setup);
             shops::rebuild(&mut car, build);
             kit::note(
                 ui,
-                "The screen shows each wheel against the spec: green within it. Drag to look \
-                 round, the mouse wheel to go nearer.",
+                "The screen shows each wheel against the spec: green within it. The scales \
+                 weigh each wheel with the fuel in the tank and you in the car: cross weight \
+                 is the front left and the rear right. Drag to look round, the mouse wheel to \
+                 go nearer.",
             );
             crate::shops::scene_rows(ui, &shops, &mut at);
         });
