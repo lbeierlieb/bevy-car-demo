@@ -97,7 +97,8 @@ the bank `-1294,-869`.
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from
   behind (a fourth number looks at it from that far to its right; negative: left), e.g.
   `TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`; with `POLICE=1` only
-  police cars. `POLICELOOKS=1` dresses the driven car as a police car.
+  police cars, with `BRAKING=1` only those braking. `POLICELOOKS=1` dresses the
+  driven car as a police car.
 - `HELICAM="side,height,back"`: a camera at that offset from the car (turned with its
   heading) looking between the car and the nearest helicopter.
 - `PROXYCAM="distance,height,bearing"` looks at the other player's car (a named remote

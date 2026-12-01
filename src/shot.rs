@@ -87,6 +87,7 @@ fn taps(
             "Tab" => (KeyCode::Tab, Key::Tab),
             "KeyT" => (KeyCode::KeyT, Key::Character("t".into())),
             "KeyE" => (KeyCode::KeyE, Key::Character("e".into())),
+            "KeyQ" => (KeyCode::KeyQ, Key::Character("q".into())),
             "KeyM" => (KeyCode::KeyM, Key::Character("m".into())),
             "KeyR" => (KeyCode::KeyR, Key::Character("r".into())),
             other => panic!("TAPS: unknown key {other}"),
@@ -808,13 +809,14 @@ fn proxy_cam(
 /// TRAFFICCAM="back,height[,nth]": follow the nth (default 0) nearest traffic car (sent by
 /// the server: playing alone is on the game's own) to the
 /// player from `back` m behind it and `height` m up (and a fourth number: that far to
-/// its right, looking at it). With POLICE=1 only police cars.
+/// its right, looking at it). With POLICE=1 only police cars, with BRAKING=1 only cars
+/// braking (their brake lamps lit).
 #[allow(clippy::type_complexity)]
 fn traffic_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     cars: Query<&crate::car::Car>,
     traffic: Query<
-        (&Transform, &crate::looks::Looks),
+        (&Transform, &crate::looks::Looks, &crate::looks::Motion),
         (
             With<crate::net::client::RemoteCar>,
             Without<crate::net::client::Tag>,
@@ -830,9 +832,11 @@ fn traffic_cam(
         return;
     };
     let police = std::env::var("POLICE").is_ok();
+    let braking = std::env::var("BRAKING").is_ok();
     let mut near: Vec<&Transform> = (traffic.iter())
-        .filter(|(_, looks)| !police || looks.police)
-        .map(|(t, _)| t)
+        .filter(|(_, looks, _)| !police || looks.police)
+        .filter(|(_, _, motion)| !braking || motion.lamps.braking)
+        .map(|(t, _, _)| t)
         .collect();
     near.sort_by(|a, b| {
         a.translation

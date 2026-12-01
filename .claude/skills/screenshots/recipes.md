@@ -116,6 +116,17 @@ to shot.
 - The REC on the HUD: `LOGS="start@170"`, 260 frames; the save panel: `LOGS="start@170;
   stop@230"`, 280 frames.
 
+## Lamps
+
+The time of day comes from the shot's config dir: settings/graphics.cfg with `time
+night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
+- Braking from behind: `OFFLINE=1 CARCAM="0,1.6,-7"`, 60 frames, keys `s`.
+- Reversing: `TAPS="KeyQ@12;KeyQ@20"` (the stock cars start in first: Q twice is R);
+  each chassis from behind `OFFLINE=1 TRIM="c,0" CARCAM="0,1.5,-5.5"`, 60 frames; at
+  night with `CARCAM="-3,2.2,-7"` the ground behind shows lit.
+- Traffic braking: `BRAKING=1 TRAFFICCAM="9,2.6,0"`, 240 frames (follows the nearest
+  traffic car with its brake lamps lit).
+
 ## Rescue helicopter
 
 The rescue runs on the game's own server in real time (not `STEP`), so tap R and shoot
