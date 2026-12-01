@@ -207,10 +207,6 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
-- Web: the build's size without the bake (wasm-release, the flake's `web` package) not
-  measured: the fat-LTO build ran the sandbox out of memory alongside cargo; build it
-  alone (`nix build .#web`) before and after `The bake is compiled out of the web build`.
-
 - ECU logs: the `logs` table's blob (`MEDIUMBLOB`, `BYTEA`) through sqlx `Any` on MySQL
   and PostgreSQL, not run yet (`db::tests::logs` is in `on_another_database`, ignored).
 - Cars: the Corwin's look (renders and shots) not yet reviewed by the user; its

@@ -176,6 +176,12 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 - `cargo run` in the dev shell is a wrapper for `--profile release-dev`; build that
   profile, not `dev`, before screenshots.
 - No python/perl installed: `nix shell nixpkgs#python3 -c python3 -I`.
+- `nix build .#web` runs out of memory here (nix's build folder is in the RAM-backed
+  `/tmp`, and the fat-LTO link needs ~8 GB more). To measure the web build, build it with
+  cargo onto `/repo` in the dev shell: `cargo build --locked --profile wasm-release
+  --target wasm32-unknown-unknown --bin car-sim` (its own `CARGO_TARGET_DIR` under
+  `/repo/target/`, deleted after), then `wasm-bindgen` and `wasm-opt -Oz` as the flake's
+  `wasm` does. The shipped wasm is ~28 MB (~9.6 MB gzipped).
 - 16 cores, 15 GiB RAM, no swap. The root filesystem (`/tmp`, home) is RAM-backed,
   ~8 GB, so big scratch files cost memory.
 - `nix flake metadata .` and `nix eval .#packages.x86_64-linux` work on the repo flake
