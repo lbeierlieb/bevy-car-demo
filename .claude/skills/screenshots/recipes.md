@@ -76,6 +76,30 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
   `Enter@420` (the bust comes ~1:00 into the heist on the server's real clock;
   `Enter@340` is too early), 500 frames.
 
+## ECU logs
+
+Hooks (`src/shot.rs`, `logs`): `ECU="id@frame"` fits an ECU (the car `PLACE`d at a shop
+selling it: the tuning shop `-1950,-3160`); `LOGS="start@F;up@F;stop@F;save=note@F;
+view=N@F;view=dyno-N@F;dyno@F;dynostop@F;delete=N@F"` (N counts the saved logs from the
+newest; `view=99` the list). Keep one `DATA` folder: the car with its ECU and the logs
+stay in `alone.db` from shot to shot.
+
+- A programmable ECU: `PLACE="-1950,-3160,150" ECU="ecu.programmable-4@175"`.
+- Driving: **no `STEP`** (the game's own server runs on real time; with `STEP` the game's
+  inputs come too slowly, the server drives its car on guesses and the log is nonsense):
+  `LOGS="start@158;up@166;up@174;up@186;up@204;stop@330;save=…@335"`, 480 frames, keys
+  `we`.
+- A dyno pull (the copy on the rollers is the game's: `STEP` is fine): `STEP=0.05
+  PLACE="-2601,-3784,150" TAPS="Enter@190;ArrowDown@236;Enter@240"
+  LOGS="dyno@230;dynostop@860;save=…@880"`, 900 frames.
+- The viewer: `LOGS="view=N@150" TAPS="ArrowRight*25@200"` (the graph has the focus;
+  each press moves the cursor 1 % of the view), 290 frames; from the dyno's room
+  `TAPS="Enter@190;…" LOGS="view=dyno-N@215"`, then `ArrowDown@300;ArrowDown@305;
+  ArrowDown@310;Enter@316` is "Show this point in the ECU grids" (keep the right
+  arrows done before, or they turn the dyno's rows).
+- The REC on the HUD: `LOGS="start@170"`, 260 frames; the save panel: `LOGS="start@170;
+  stop@230"`, 280 frames.
+
 ## Rescue helicopter
 
 The rescue runs on the game's own server in real time (not `STEP`), so tap R and shoot

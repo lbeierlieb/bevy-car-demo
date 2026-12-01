@@ -64,7 +64,7 @@ Rules (user's decisions):
     throws away (the field takes Esc itself: egui would drop the focus and `claim` give
     it to the first row), focus back on the row; a pad's or wheel's back while typing is
     Esc.
-- `central.rs`: Main = In-game actions (reset, map, camera, pressed for the driver
+- `central.rs`: Main = In-game actions (reset, map, camera, the ECU log, pressed for the driver
   through `input::MenuPresses` as the wheel's next frame; "Look in the trunk", view only;
   the special rescue), Settings (Driving aids, Controls, Sound (`audio::SoundSettings`:
   on/off, volume, `sound.cfg`), Display (UI size, the driver's and chase view's vertical
@@ -80,7 +80,7 @@ Rules (user's decisions):
 - **Control profiles** (`input.rs`): keys are bindings like pad inputs
   (`Input::Key`/`Input::Pad`); `WheelConfig::profiles` (4) and `active`. The first is
   `Profile::keyboard()` (WASD (no arrows: they're the menus'), Space, Q/E, I, R, C, B,
-  M, left Shift full power); the others start empty ("set one up for a gamepad, one for
+  M, L (ECU log), left Shift full power); the others start empty ("set one up for a gamepad, one for
   a wheel").
   - Each action takes up to `PER_ACTION` (2) inputs; binding a third drops the oldest.
     An input belongs to one action per profile, except an axis's two halves can go to two

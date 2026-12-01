@@ -86,6 +86,15 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- ECU logs: an injector part with a flow that limits fuel (duty over 100 % only shows red
+  now, it doesn't starve the engine); oil pressure, a knock sensor and a fuel pressure
+  sensor as parts; logging on stock ECUs with a plug-in logger part ("ECU logs").
+- ECU logs: exporting a log as CSV, two logs over each other, sharing logs with other
+  players ("ECU logs").
+- ECU logs: dates show in UTC (no time zone crate); the mouse wheel doesn't zoom the
+  graph (the panel's scroll area takes it) ("ECU logs", `logs/view.rs`, `logs/graph.rs`).
+- ECU logs: a dyno log samples only while the rollers run (runs back to back, the time
+  between left out) ("ECU logs").
 - Shops: corner weighting at the alignment shop: spring perches per corner, so cross
   weight can be set; needs ride height per corner instead of per axle (`AxleSetup`) and
   `corner_loads` to follow ("The shops", "The driver").
@@ -181,6 +190,8 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
+- ECU logs: the `logs` table's blob (`MEDIUMBLOB`, `BYTEA`) through sqlx `Any` on MySQL
+  and PostgreSQL, not run yet (`db::tests::logs` is in `on_another_database`, ignored).
 - Cars: the Corwin's look (renders and shots) not yet reviewed by the user; its
   cockpit's A pillar looks thick from the driver's seat ("The Corwin",
   `tools/models/corwin.py`).

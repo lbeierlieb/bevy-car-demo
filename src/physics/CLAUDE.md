@@ -408,7 +408,9 @@ cam switching).
   chosen like a part; one `Ecu` struct for all models, the model deciding which features
   it uses (cam control lives in every `Ecu` but only the programmable one drives it, and
   only it writes cam settings and maps to tunes). Tunes record `ecu <model>`; loading
-  keeps the fitted model and warns.
+  keeps the fitted model and warns. A programmable ECU logs (see "ECU logs"): the
+  engine keeps the throttle plate it ran with (`Engine::throttle`, in the snapshot) and
+  shows the ECU's rev limiter and overrun cut (`Engine::ecu_state`) for it.
   - Programmable: cam switch-over (rpm and MAP, hysteresis) and intake/exhaust phase
     maps; its factory tune switches where the second profile breathes better at full load
     all the way to the redline (none: 9500), and phases for the most air from 45 to 75

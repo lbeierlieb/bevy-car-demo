@@ -210,7 +210,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   URL's scheme; migrations per dialect in `MIGRATIONS` (`schema_version`); `?`
   placeholders numbered for PostgreSQL by `Store::sql`. `Database` runs a `Store` on a
   thread of its own, jobs in order (`flush` waits). Tables `accounts`, `active` (the
-  instance lock), `cars`, `items`, `offers`, `tunes`.
+  instance lock), `cars`, `items`, `offers`, `tunes`, `logs` (ECU logs, see "ECU logs").
 - Server: a player with accounts waits (`Peer::logging_in`) until the database answers,
   then `admit`; an account plays once per server, a name once (case-insensitive); saved
   every `SAVE_EVERY` 60 s, on leaving and when the game's own server stops.
@@ -439,7 +439,8 @@ cylinders)": the sixties V8s' restomod, tuning shops). A locked ECU runs its tun
 but no editor; `Work::Tune` on it is refused. Fitting refuses an ECU firing fewer
 cylinders than the engine has. `Parts::is_factory` ignores the ECU. Tunes say `ecu
 <name>`. Lambda sensor slot: `lambda-sensor.narrowband` stock, `lambda-sensor.wideband`
-at tuning shops (`Effect::Wideband`).
+at tuning shops (`Effect::Wideband`). Programmable ECUs record logs (see "ECU logs"); stock
+ECUs and carburettors don't.
 - **Carburettors** (user's decision: the sixties engines' factory "ECU" is a carburettor
   and distributor, jets and advance set at the dyno, injection with a programmable ECU
   at tuning shops): `EcuModel::carburettor` (locked too), made by `engines::ecus` for the

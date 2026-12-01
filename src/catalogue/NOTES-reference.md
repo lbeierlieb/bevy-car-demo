@@ -371,7 +371,7 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   taken if ours, missing, older than `STALE` 30 s, or by force alone; refreshed every
   `REFRESH` 10 s; deleted on leaving), `cars` (owner, text, `place`: `driven`,
   `garage`, `impound`; free text), `items` (place `garage` or `shop NAME`), `offers`,
-  `tunes`. `Database` runs a `Store` on a thread of its own (current-thread tokio
+  `tunes`, `logs` (owner, created, meta, note, the samples as a blob; see "ECU logs"). `Database` runs a `Store` on a thread of its own (current-thread tokio
   runtime, jobs in order; `db::Answer` enum sorted by `Accounts` into `answers`,
   `balances`, `market`; `flush` waits).
 - Server: a player with accounts waits (`Peer::logging_in`) until the database answers,

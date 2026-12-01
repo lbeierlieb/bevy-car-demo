@@ -110,6 +110,10 @@ models, parameters, purchases).
   thinking, traffic). A car step is ~180 µs (2.2 % of the thread); nothing scales badly
   yet, so no spatial cuts (measurements and `a_full_grid_costs` in the reference).
 - A client's inputs aren't checked beyond what the encoding clamps.
+- **ECU logs** (see "ECU logs"): the server records them from its own car
+  (`logging::step` in `step_shadows`, after the car's step), never the game; only a dyno
+  run's log (the copy on the rollers is the game's) comes up from the game
+  (`LogAsk::Upload`, checked on reading). Saved logs come down in pieces like the map.
 
 ## Multiplayer
 
