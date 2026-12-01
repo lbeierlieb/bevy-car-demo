@@ -1422,7 +1422,7 @@ pub(super) fn drift(setup: CarSetup, target: f32) -> Drift {
     if car.setup.engine.automatic.is_some() {
         // An automatic in S, from N.
         let engine = car.setup.engine.clone();
-        car.drivetrain.shift_by(&engine, -2, 0.0, 0.0);
+        car.drivetrain.shift_by(&engine, 2, 0.0, 0.0);
     } else {
         car.drivetrain.gear = 2;
     }

@@ -203,11 +203,11 @@ impl Drivetrain {
         if gear > 0 && self.selector.drives() {
             0
         } else {
-            self.selector.place() - want.place()
+            want.place() - self.selector.place()
         }
     }
 
-    /// The lever moved `steps` (positive forward: shift up) one position at a time, the
+    /// The lever moved `steps` (positive: shift up, towards D and S) one position at a time, the
     /// car at `speed` (m/s, forward) with the driven wheels at `wheel_omega`. P only goes
     /// in (nearly) standing, R not while rolling forward; a refused move stops the lever
     /// where it is. Says whether one was refused.
@@ -219,7 +219,7 @@ impl Drivetrain {
         wheel_omega: f32,
     ) -> bool {
         for _ in 0..steps.unsigned_abs() {
-            let place = (self.selector.place() - steps.signum()).clamp(0, 4);
+            let place = (self.selector.place() + steps.signum()).clamp(0, 4);
             let next = Selector::ALL[place as usize];
             let refused = match next {
                 Selector::Park => speed.abs() >= REVERSE_SPEED,

@@ -74,7 +74,7 @@ Linux.
   alone it pulls away held around 45–50 % until rolling; with 10 % throttle even a
   half-second release works (stock coupé, 350 N·m).
 - An automatic gearbox (see "Cars"): shift up and down (keys, the shifter's sequential
-  buttons, the paddles) move its lever (down: P → R → N → D → S); the H-shifter's gates
+  buttons, the paddles) move its lever (up: P → R → N → D → S, user's decision); the H-shifter's gates
   and the clutch pedal do nothing. Keyboard drivers want D (only 0 or 100 % pedal: S
   just runs every gear to the redline). `Drivetrain::automatic` (the robot clutch's
   rpm-based shifting on a manual) is only for the test drivers and the AI.

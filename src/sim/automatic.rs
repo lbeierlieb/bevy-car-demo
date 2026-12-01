@@ -279,14 +279,14 @@ fn park_holds_and_the_lever_refuses() {
     rolling(&mut car, 5.0);
     step_car(&mut car, &terrain, DT);
     let engine = car.setup.engine.clone();
-    assert!(car.drivetrain.move_lever(&engine, 2, 5.0, 0.0));
+    assert!(car.drivetrain.move_lever(&engine, -2, 5.0, 0.0));
     assert_eq!(car.drivetrain.selector(), Selector::Neutral);
-    assert!(car.drivetrain.move_lever(&engine, 1, 5.0, 0.0));
+    assert!(car.drivetrain.move_lever(&engine, -1, 5.0, 0.0));
     assert_eq!(car.drivetrain.selector(), Selector::Neutral);
     // Backing up quickly, R stays in (as a manual's reverse does), P doesn't.
-    assert!(!car.drivetrain.move_lever(&engine, 1, -3.0, 0.0));
+    assert!(!car.drivetrain.move_lever(&engine, -1, -3.0, 0.0));
     assert_eq!(car.drivetrain.selector(), Selector::Reverse);
-    assert!(car.drivetrain.move_lever(&engine, 1, -3.0, 0.0));
+    assert!(car.drivetrain.move_lever(&engine, -1, -3.0, 0.0));
     // Switched off in D, the starter does nothing; in N it starts.
     let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Drive);
     car.drivetrain.switch_off();

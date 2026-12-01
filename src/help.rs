@@ -363,19 +363,19 @@ fn text(
             "Put it in P or N to start".into(),
             format!(
                 "The starter only turns the engine with the lever in P or N. Press {} to \
-                 move the lever forward (S, D, N, R, P), then hold {}.",
-                key("E", Action::ShiftUp),
+                 move the lever towards P (S, D, N, R, P), then hold {}.",
+                key("Q", Action::ShiftDown),
                 key("I", Action::Ignition)
             ),
         ),
         Hint::Reverse if lever.is_some() => (
             "P and R only go in at a standstill".into(),
             format!(
-                "Brake to a stop with {}, then press {} to move the lever forward from N \
-                 into R (and on into P). {} moves it back: R, N, D, then S.",
+                "Brake to a stop with {}, then press {} to move the lever from N into R \
+                 (and on into P). {} moves it the other way: R, N, D, then S.",
                 key("S", Action::Brake),
-                key("E", Action::ShiftUp),
-                key("Q", Action::ShiftDown)
+                key("Q", Action::ShiftDown),
+                key("E", Action::ShiftUp)
             ),
         ),
         Hint::Neutral if lever.is_some() => (
@@ -386,8 +386,8 @@ fn text(
             },
             format!(
                 "The engine turns, but nothing drives the wheels. Press {} to move the \
-                 lever back into D (drive; once more for S, sport).",
-                key("Q", Action::ShiftDown)
+                 lever into D (drive; once more for S, sport).",
+                key("E", Action::ShiftUp)
             ),
         ),
         Hint::Reverse => (

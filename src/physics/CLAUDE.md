@@ -165,7 +165,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   coupling point, lock-up torque; the only one is the Harlow's 10-speed, see "The
   Harlow"). `EngineSetup::automatic` sends `Drivetrain::step` to `step_automatic`.
   - The lever (`Selector` P/R/N/D/S, `Drivetrain::selector`, in the snapshot): shift
-    down moves it back P → R → N → D → S, shift up forward (user's decision);
+    up moves it P → R → N → D → S, shift down back towards P (user's decision);
     `move_lever` refuses P at |speed| ≥ `REVERSE_SPEED`, R rolling forward that fast
     (`ReverseRefused`, the same hint message). N by default: `Drivetrain::new` and
     `neutral` (every teleport) put it there (user's decision). The starter only cranks in
