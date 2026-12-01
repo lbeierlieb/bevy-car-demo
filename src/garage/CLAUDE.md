@@ -125,7 +125,10 @@ or a wrecked engine (decided with the user).
   its parking brake is off). Tabs: Runs (session only), ECU tune
   (`ecu_ui::tuning`; with a carburettor "Jets and advance", `dyno::carburettor`, applied
   like the cams), Cams and boost (applied to the copy, baking maps if needed, tune
-  and wear kept). Hold: up through the gears, then the rollers are motored to the speed
+  and wear kept), Injectors and knock (`ecu_ui::injectors`, `ecu_ui::knock`: what's fitted
+  and what the ECU thinks, a programmable ECU's injector flow, dead time and knock control;
+  see "Engine model"; the page's changes go with the tune). Hold: up through the gears,
+  then the rollers are motored to the speed
   for an rpm in fourth (`HOLD_RATE`) at a set throttle; power = what the wheels push
   with. Runs can't be skipped (user's decision); they're kept for the session only.
 

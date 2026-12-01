@@ -46,7 +46,7 @@ pub struct View {
 
 impl View {
     /// The whole of `log`, with the channels shown first: engine speed, throttle, λ and its
-    /// target, spark.
+    /// target, spark (and, with knock control, knock and the spark it pulls back).
     pub fn of(log: &Log) -> Self {
         let chosen = [
             Channel::Rpm,
@@ -55,9 +55,13 @@ impl View {
             Channel::Narrowband,
             Channel::TargetLambda,
             Channel::Spark,
+            Channel::Knock,
+            Channel::KnockRetard,
         ]
         .into_iter()
+        // (Knock with knock control's retard, where the ECU has it.)
         .filter(|&c| log.index(c).is_some())
+        .filter(|&c| c != Channel::Knock || log.index(Channel::KnockRetard).is_some())
         .collect();
         Self {
             chosen,

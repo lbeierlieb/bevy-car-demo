@@ -84,9 +84,21 @@ for later or a known limitation is left in; delete it when it's done.
 - Car models: the rear glass shows facets (the script's loft stations across a curved pane)
   (`tools/models/`).
 
+- Engine: the ECU fuels and fires a step behind the manifold (no tip-in enrichment or MAP
+  rate), so a tip-in's first step runs lean (λ 1.3–3) with the spark still advanced and
+  knocks; since the mixture moves the knock limit, engines without a knock sensor knock
+  ~2 % more in tip-ins (the reference's "Injectors and knock: details"). Tip-in
+  enrichment would fix both (see "Engine model").
+
 ## Not done yet
 
-- ECU logs: oil pressure, a knock sensor and a fuel pressure sensor as parts; logging on
+- Injectors: short pulses aren't linear (big injectors idling poorly), no wear or
+  clogging; the dyno's injector flow steps 1 cc/min at a time on the arrows (no typing a
+  number in). Knock control is one retard for the engine, not per cylinder. Fuel
+  pressure as its own sensor and regulator part, a bigger fuel pump as a part. The
+  carburettor never runs out of flow on boost (carburettors and boost don't meet). See
+  "Engine model".
+- ECU logs: oil pressure and a fuel pressure sensor as parts; logging on
   stock ECUs with a plug-in logger part ("ECU logs").
 - ECU logs: exporting a log as CSV, two logs over each other, sharing logs with other
   players ("ECU logs").
@@ -248,7 +260,7 @@ for later or a known limitation is left in; delete it when it's done.
 - Cars: the Corwin's name and the F-series V8's are placeholders (Claude's), not chosen
   by the user ("The Corwin", "The F series").
 
-- Engine: knock sensor and knock control, boost control, launch control / anti-lag.
+- Engine: boost control, launch control / anti-lag.
 - Audio: misfire sound for dead cylinders.
 - Audio and engine: no diverter valve at all (compressor surge, the flutter on lifting);
   only the recirculating and vented valves exist ("Parts with physics", "Audio").

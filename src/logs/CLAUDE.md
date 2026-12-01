@@ -25,9 +25,10 @@ there by itself, keeping them, and the HUD says so), at most 20 saved per accoun
   the two), trim %), spark and cams (spark °, knock °, cam profile 1/2, intake and
   exhaust phase °), the rest (idle valve %, rev limiter and overrun cut on/off, boost kPa
   with a turbo or supercharger, turbo krpm with a turbo, gear, speed, four wheel speeds
-  km/h). A channel the engine lacks is left out of the log (`channels_of`). Each has a
+  km/h; with knock control (an ECU that reads a fitted sensor) knock retard ° and knock
+  heard on/off, numbers 28 and 29, listed with spark). A channel the engine lacks is left out of the log (`channels_of`). Each has a
   fixed range packed into a `u16` (`Channel::range`; whole-number channels round back,
-  `Channel::whole`); a log at most ~0.65 MB (`MOST_BYTES`).
+  `Channel::whole`); a log at most ~0.72 MB (`MOST_BYTES`).
 - **Injectors** (see "Engine model"): the pulse is the one the ECU commanded
   (`Actuators::pulse`, worked out for the injectors it's told of), the duty that over two
   revolutions (`hardware::duty`). Over 100 % (shown red) the injectors fitted can't keep
@@ -66,7 +67,7 @@ there by itself, keeping them, and the HUD says so), at most 20 saved per accoun
   hides while the save panel or the viewer is up.
 - **The viewer** (`view::viewer`, `graph.rs`): the list (the unsaved one, then the
   saved, newest first), a log opened: stacked plots of the channels chosen (rpm,
-  throttle, λ with its target drawn over a wideband's, spark by default; toggles for
+  throttle, λ with its target drawn over a wideband's, spark, and with knock control knock and the retard, by default; toggles for
   every channel the log has), one focusable widget like the ECU grids (left/right move
   the cursor and the view follows, choose zooms in, "Zoom out", "The whole log"; mouse
   click sets the cursor, drag pans), every channel's value at the cursor on the right

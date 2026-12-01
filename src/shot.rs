@@ -126,11 +126,13 @@ fn say(mut frame: Local<u32>, connection: Option<ResMut<crate::net::Connection>>
     }
 }
 
-/// ECU logs (`logs`): `ECU="id@frame"` asks the server to fit that ECU (at a shop that
-/// sells it: `PLACE` the car there); `LOGS="start@F;stop@F;save=note@F;view=N@F;dyno@F;
-/// dynostop@F;up@F;delete=N@F"` starts and stops a log of the car, saves it with a note, opens the N-th
+/// ECU logs (`logs`): `ECU="id@frame;id@frame"` asks the server to fit those parts (an ECU,
+/// injectors, a knock sensor: each into the first slot of its kind, at a shop that sells
+/// it: `PLACE` the car there); `LOGS="start@F;stop@F;save=note@F;view=N@F;dyno@F;
+/// dynostop@F;up@F;delete=N@F;spark=D@F"` starts and stops a log of the car, saves it with a note, opens the N-th
 /// newest saved log in the viewer (`view=dyno-N` as from the dyno's room), starts and
-/// stops a log of the runs in the dyno's room, shifts up, deletes the N-th newest log.
+/// stops a log of the runs in the dyno's room, shifts up, deletes the N-th newest log,
+/// advances the spark maps of the dyno's copy D degrees.
 #[allow(clippy::too_many_arguments)]
 fn logs(
     mut frame: Local<u32>,
@@ -139,7 +141,7 @@ fn logs(
     active: Res<crate::car::ActiveCar>,
     mut viewer: ResMut<crate::logs::view::Viewer>,
     mut dyno_log: ResMut<crate::logs::view::DynoLog>,
-    dyno: Res<crate::dyno::DynoView>,
+    mut dyno: ResMut<crate::dyno::DynoView>,
     mut presses: ResMut<crate::input::MenuPresses>,
 ) {
     use crate::logs::LogAsk;
@@ -156,23 +158,25 @@ fn logs(
             .collect()
     };
     if let Ok(spec) = std::env::var("ECU")
-        && let Some(id) = due(&spec).pop()
         && let Some(car) = cars.iter().find(|car| car.index == active.0)
     {
-        let catalogue = &car.setup.build.catalogue;
-        let slot = crate::fitting::path_of(catalogue, &car.setup.car, crate::items::Kind::Ecu)
-            .expect("an ECU slot");
-        let def = (catalogue.defs.iter())
-            .position(|def| def.id == id)
-            .unwrap() as u16;
-        connection.work(vec![crate::fitting::Work::Fit {
-            slots: vec![slot],
-            supply: crate::fitting::Supply::Part {
-                def,
-                variant: 0,
-                paint: 0,
-            },
-        }]);
+        for id in due(&spec) {
+            let catalogue = &car.setup.build.catalogue;
+            let def = (catalogue.defs.iter())
+                .position(|def| def.id == id)
+                .unwrap_or_else(|| panic!("ECU: no part {id}"));
+            let kind = catalogue.defs[def].kind;
+            let slot = crate::fitting::path_of(catalogue, &car.setup.car, kind)
+                .unwrap_or_else(|| panic!("ECU: no slot for {id}"));
+            connection.work(vec![crate::fitting::Work::Fit {
+                slots: vec![slot],
+                supply: crate::fitting::Supply::Part {
+                    def: def as u16,
+                    variant: 0,
+                    paint: 0,
+                },
+            }]);
+        }
     }
     let Ok(spec) = std::env::var("LOGS") else {
         return;
@@ -201,6 +205,18 @@ fn logs(
                 }
             }
             "dynostop" => dyno_log.stop = true,
+            "spark" => {
+                let degrees: f32 = arg.parse().unwrap();
+                if let Some(car) = dyno.car_mut() {
+                    let ecu = &mut car.setup.engine.build.ecu;
+                    for table in [&mut ecu.spark, &mut ecu.cams.spark] {
+                        let values = table.values().iter().map(|v| v + degrees).collect();
+                        let axes = table.axes().to_vec();
+                        *table =
+                            crate::physics::engine::table::Table::from_parts(axes, values).unwrap();
+                    }
+                }
+            }
             "up" => presses.press(crate::input::Action::ShiftUp),
             "delete" => {
                 let n: usize = arg.parse().unwrap();

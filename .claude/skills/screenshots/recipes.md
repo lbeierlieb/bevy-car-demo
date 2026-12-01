@@ -56,8 +56,8 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 - Paint shop: use `STEP=0.05` (60 frames to the thickest mist).
 - Showroom rows: the car (`ArrowRight` the next; the Merrow is the second), the trim,
   "Buy it and drive it", the trade-in, "Start it".
-- Dyno: the page is the first row (`ArrowRight` steps it: runs, ECU tune, cams and
-  boost), "Hold" the third; a hold needs ~200 frames more to settle.
+- Dyno: the page is the first row (`ArrowRight` steps it: runs, ECU tune, cams and boost, injectors and
+  knock), "Hold" the third; a hold needs ~200 frames more to settle.
 - Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200"` onto the lift, then
   `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
   `Enter@234` the rebore.
@@ -78,11 +78,13 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 
 ## ECU logs
 
-Hooks (`src/shot.rs`, `logs`): `ECU="id@frame"` fits an ECU (the car `PLACE`d at a shop
-selling it: the tuning shop `-1950,-3160`); `LOGS="start@F;up@F;stop@F;save=note@F;
-view=N@F;view=dyno-N@F;dyno@F;dynostop@F;delete=N@F"` (N counts the saved logs from the
-newest; `view=99` the list). Keep one `DATA` folder: the car with its ECU and the logs
-stay in `alone.db` from shot to shot.
+Hooks (`src/shot.rs`, `logs`): `ECU="id@frame;id@frame"` fits parts by id, each into the
+first slot of its kind (an ECU, injectors, a knock sensor; the car `PLACE`d at a shop
+selling them: the tuning shop `-1950,-3160`); `LOGS="start@F;up@F;stop@F;save=note@F;
+view=N@F;view=dyno-N@F;dyno@F;dynostop@F;delete=N@F;spark=D@F"` (N counts the saved logs
+from the newest; `view=99` the list; `spark=12` advances the dyno copy's spark maps 12°).
+Keep one `DATA` folder: the car with its parts and the logs stay in `alone.db` from shot
+to shot.
 
 - A programmable ECU: `PLACE="-1950,-3160,150" ECU="ecu.programmable-4@175"`.
 - Driving: **no `STEP`** (the game's own server runs on real time; with `STEP` the game's
@@ -92,6 +94,15 @@ stay in `alone.db` from shot to shot.
 - A dyno pull (the copy on the rollers is the game's: `STEP` is fine): `STEP=0.05
   PLACE="-2601,-3784,150" TAPS="Enter@190;ArrowDown@236;Enter@240"
   LOGS="dyno@230;dynostop@860;save=…@880"`, 900 frames.
+- Injectors and knock: a Tessel K20 (`CAR=2`, its knock sensor from the factory) at the
+  tuning shop with `ECU="injectors.440-cc-min@175;ecu.programmable-4@185"`, 230 frames;
+  then at the dyno `STEP=0.05 TAPS="Enter@190;ArrowRight@236;ArrowRight@240;
+  ArrowRight@244"` (the "Injectors and knock" page: fitted 440s, the ECU still thinking
+  242), 270 frames; ten `ArrowDown`s four frames apart from 250 scroll to the knock
+  control settings. A knock event: the K20 with only the programmable ECU, a dyno pull
+  with `LOGS="dyno@230;spark=12@232;dynostop@860;save=…@880"`, then the viewer
+  (`view=0`; knock and the retard are plotted by default): `TAPS="ArrowRight*26@200;
+  Enter@240;Enter@250"` zooms into the tip-in into fourth at 0:08.
 - The viewer: `LOGS="view=N@150" TAPS="ArrowRight*25@200"` (the graph has the focus;
   each press moves the cursor 1 % of the view), 290 frames; from the dyno's room
   `TAPS="Enter@190;…" LOGS="view=dyno-N@215"`, then `ArrowDown@300;ArrowDown@305;

@@ -176,6 +176,11 @@ enum Tab {
 }
 
 impl DynoView {
+    /// The copy on the rollers, to change (the shot hook's tune changes).
+    pub fn car_mut(&mut self) -> Option<&mut Car> {
+        self.car.as_mut()
+    }
+
     /// The copy on the rollers, while the car is in the room, and the rollers' speed (m/s):
     /// the HUD's gauges show them (the copy's wheels don't turn in the simulation).
     pub fn on_rollers(&self) -> Option<(&Car, f32)> {

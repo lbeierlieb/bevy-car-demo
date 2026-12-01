@@ -1,7 +1,7 @@
 # Notes: Cars, handling and the engine model
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/physics/`; keep it up to date.
-Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, the automatic gearbox's and the live axle's measured numbers, and the details behind the summaries of traffic, collisions, engine damage, lambda control, tire heat and relaxation.
+Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, the automatic gearbox's and the live axle's measured numbers, and the details behind the summaries of traffic, collisions, engine damage, lambda control, injectors and knock, tire heat and relaxation.
 
 ## Cars
 
@@ -365,7 +365,7 @@ cam switching).
   ambient.
 - **Universal curves:** torque vs. spark offset from MBT, efficiency vs. λ, exhaust
   temperature shift with spark retard and λ, knock-limit corrections (intake temp,
-  coolant temp, octane).
+  coolant temp, octane; the mixture, live in `mod.rs`).
 - **Live components (no re-bake):** throttle (orifice flow), idle valve, filter,
   intercooler, cat, silencer, pipes (pressure drop ∝ ṁ²/ρ), compressor and turbine maps,
   wastegate, turbo shaft inertia, manifold volumes, mechanical limits.
@@ -456,6 +456,43 @@ cam switching).
   the target is λ = 1, wideband (an ECU model with `wideband`) to any target; trims up to
   `Ecu::trim_limit`, no long-term trims. The sensor's lag, trim steps and gains: the
   reference's "Lambda sensors: details".
+- **Injectors** (`hardware::Injectors`: flow in cc/min of petrol at 0.74 kg/l, dead time;
+  `EngineHardware::injectors`, live, not in the fingerprint; the parts: see "ECUs"). The
+  ECU works its pulse out from the injectors it's told of (`Ecu::injectors`: a stock
+  ECU's tune has the factory set, a programmable one's tune line `injectors <cc/min>
+  <ms>`; `Actuators::fuel` is what it means, `Actuators::pulse` what it commands).
+  `Engine::cycle` gives the cylinders what the fitted set delivers in that pulse, held open
+  at most a cycle (two revolutions): bigger injectors than the ECU thinks run rich, too
+  small ones run lean past 100 % duty (`hardware::duty`). With the fitted set the one the
+  ECU thinks and the pulse within a cycle, the cylinders get exactly `Actuators::fuel`
+  (`injected`: factory engines drive to the bit as before). The rail follows the boost (no
+  drop under boost); no injectors and no carburettor: no fuel.
+  - Factory sets run at most ~80 % flat out (`factory_engines_have_injectors_to_spare`);
+    the test engines: the W20 300 cc/min, the B16T (`EngineHardware::turbo`) 310 (the
+    B16's run out on boost: `small_injectors_run_lean_on_boost`).
+- **Mixture and knock** (`mixture_knock_shift`; the plan's assumption 6, approved): the
+  knock limit gains `MIXTURE_KNOCK` (15°) per λ richer than 1 and loses as much leaner,
+  within ±`MIXTURE_KNOCK_MOST` (0.4), through `Engine::charge_lambda`: λ evened out over
+  `MIXTURE_LAG` (0.3 s, the fuel film on the ports; in the snapshot). Without the lag the
+  model's tip-in step (the ECU a step behind the manifold: λ 1.3–3 for one step) knocked by
+  itself. `Cycle::knock_limit` and `mixture_knock` say where the limit was. Live; the
+  factory calibration (`Ecu::calibrated`) leaves it out, so factory maps and power are as
+  before and flat out they gain 1.7–4.4°. Measured: the reference's "Injectors and knock:
+  details".
+- **Knock control** (`ecu::KnockControl`, `Ecu::knock`; an `EcuModel::knock` ECU with
+  `EngineHardware::knock_sensor`): the sensor hears the last step's knock
+  (`Engine::knock`, in the snapshot) when knock plus the engine's own noise (3° × (rpm /
+  7000)², `engine_noise`) passes the factory's threshold (the noise plus 0.5° at 2000 rpm,
+  2° at 7000) ÷ sensitivity (`hears`; deterministic). Then the spark comes back `step`
+  (3°) at once and again every `KNOCK_REACTION` (0.1 s) while it hears, at most `most`
+  (10°); `KNOCK_HOLD` (0.5 s) quiet, it gives back `recovery` (1°/s) × 0.5 s every 0.5 s.
+  One retard for the engine (`Actuators::retard`, `heard`; `EcuState` in the snapshot).
+  The engine still knocks until the retard brings it under. Factory engines with a sensor
+  (see "ECUs") hear only the tip-in step's knock: 3° back for a few seconds after a hard
+  tip-in, less knock than before; flat out settled nothing (power unchanged). A
+  programmable ECU's tune: `knock_control`, `knock_sensitivity` (too much: the noise
+  counts high up, `a_too_sensitive_knock_sensor_pulls_spark_for_nothing`), `knock_step`,
+  `knock_recovery`, `knock_most` (ranges `KnockControl::SENSITIVITIES` …).
 
 - Engine parts (fitted at workshops and tuning shops, see "Owning cars and parts";
   `engine/parts.rs`: a slot per kind, each part a list of `Effect`s on the hardware,

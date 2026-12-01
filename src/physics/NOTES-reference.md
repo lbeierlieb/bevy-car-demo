@@ -3,7 +3,7 @@
 Reference for the notes in `src/physics/CLAUDE.md`, read the section a task needs: the
 test printers and tools for measuring cars and engines (when tuning or checking a
 change's effect), measured numbers, the R-series V10's specs, and the details behind the
-notes' summaries (traffic, collisions, damage, lambda sensors, tire heat, relaxation).
+notes' summaries (traffic, collisions, damage, lambda sensors, injectors and knock, tire heat, relaxation).
 Section names match the notes'.
 
 ## Measuring tools (ignored tests that print)
@@ -20,6 +20,9 @@ Section names match the notes'.
   revs (`VE_ENGINE`, `VE_HEADERS`, `VE_MADE`, `VE_CAMS`, `VE_FLOW`, `VE_RPM`);
   `engine::tests::factory_engines_on_their_manifolds` prints every factory engine's peaks
   on each of its family's manifolds (`MEASURE=B16,K20R`).
+- Knock: `engine::tests::factory_power_and_knock` (every factory engine's peaks, its knock
+  settled at three throttles with and without the mixture's shift, the shift flat out),
+  `factory_tip_in_knock` (knock in tip-ins, with and without it).
 - Checks that hold the cars to their design: `tires_are_sized_for_their_cars` (the cars
   at 70 % grip), `factory_pressures_suit_the_tires`, `tires_hold_a_parked_car` (a parked
   car pushed 0.15 g sideways and along), `abs_keeps_the_wheels_turning`,
@@ -144,6 +147,37 @@ R80 "8.0 V10" (the Merrow's), 90°, two valves on pushrods, 101.6 × 98.6, CR 9.
   factory, tune setting "Closed loop trims up to"). No long-term trims.
   `Actuators::lambda_sensor`, `trim`; the tuning shows them by the true λ, the telemetry
   (2) only the sensor.
+
+## Injectors and knock: details
+
+- **Factory injectors** (`catalogue::parts::FACTORY_INJECTORS`, dead time 0.9 ms), sized
+  so the factory engine flat out holds them open 80 % where it burns the most fuel; most
+  duty flat out (`factory_engines_have_injectors_to_spare`): B16 138 cc/min 79.8 %, B20
+  166 79.9 %, B16R 261 79.4 %, R80 284 78.7 %, K20 242 80.1 %, K20R 311 80.4 %, K24 259
+  79.7 %, D23T 625 80.3 %, H50 345 80.1 %. Shops' sets: 240 (0.90 ms), 310 (0.95), 440
+  (1.00), 550 (1.05), 750 (1.10), 1000 (1.15), 1300 (1.20).
+- Measured: the B16T on the B16's 138s (ECU told) at 5000 rpm flat out: duty 130 %,
+  λ 1.07, 188 N·m, 1173 °C; on 310s λ 0.82, 203 N·m, 1078 °C. The K20 on 440s with its
+  stock ECU: flat out at 4000 λ 0.49 (0.88 on its own); at part throttle (10 %, 3000 rpm)
+  the trim at −25 %, λ 0.77; on 310s trimmed out (λ 1.01); a programmable ECU told
+  440 cc/min: λ 0.880, as the factory's. The D23T on 310s (told) at 6000 rpm: λ 1.15,
+  knock 1.2° (none on its own 625s, and none without the mixture's shift).
+- **Mixture and knock**, measured (`factory_power_and_knock`, `factory_tip_in_knock`):
+  peaks unchanged (B16 66.24 kW … H50 345.73); settled at a third, two thirds and full
+  throttle no factory engine knocks (the D23T 0.48° at 6000 rpm two thirds before, now
+  none); flat out the mixture moves the limit +1.7–1.8° (NA, λ ≈ 0.88), D23T +1.9–4.4°,
+  F47 +2.1–2.3°. In tip-ins (from 0–60 % to 40–100 % at 1500–5000 rpm, the first second)
+  the engines without a knock sensor knock 2–2.5 % more than before (B16 0.649 against
+  0.634 °·s; B20, R80 alike): what's left of the tip-in step's lean λ in the 0.3 s
+  average. Those with one knock less than before (K20 0.867 against 0.871, K20R 1.59
+  against 1.77, H50 2.12 against 2.44, D23T 0.43 against 0.55). The bots' Geracher
+  Dorfrunde race: piston wear B16 0.0137 → 0.0122, R80 0.0082 → 0.0079.
+- **Knock control**, measured (`knock_control_pulls_the_spark_back_until_it_stops`, K20
+  stock ECU, spark 12° past its map, 2000 rpm from a light throttle to flat out): knock
+  24° in the tip-in step, 5.6° at 0.1 s (3° back), 2.2° at 0.2 s (6°), none from 0.3 s
+  (9°); given back 0.5° every 0.5 s to 7° at 2.3 s, light knock (0.36°, unheard) until
+  0.9° at 2.8 s pulls it to 9.5°, and so on. Without the sensor 12° knock on. Sensitivity
+  200 %: from ~4800 rpm the noise counts (at 6400 rpm 10° back without knock).
 
 ## Tire heat: details
 

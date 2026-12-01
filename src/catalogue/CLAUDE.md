@@ -134,7 +134,8 @@ The game is about tuning every aspect of a car.
   it the flywheel (with the clutch on it, `FLYWHEEL`) and supercharger (`BLOCK_BOLT_ONS`),
   a transverse gearbox on its bellhousing (`bellhousing_mount`: the family's pattern, so a
   transverse gearbox stays with its family and comes out with the engine; user's
-  decision), on the head the intake manifold (throttle body on it, air filter on that)
+  decision) and the knock sensor, on the head the intake manifold (throttle body and
+  injectors on it, air filter on the throttle body)
   and the exhaust manifold (lambda sensor and turbos on it); the exhaust from the
   catalyst back, cooling, the intercooler and the diverter valve in the car
   (`CAR_SLOTS`). An inline gearbox
@@ -214,12 +215,13 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - Server: a player with accounts waits (`Peer::logging_in`) until the database answers,
   then `admit`; an account plays once per server, a name once (case-insensitive); saved
   every `SAVE_EVERY` 60 s, on leaving and when the game's own server stops.
-- `saved.rs`: `version 3`; **a change of the tree's shape bumps it** (older versions still
+- `saved.rs`: `version 4`; **a change of the tree's shape bumps it** (older versions still
   load): a part with no slot for it where it was saved, or whose holder is gone (version
   1's engine container, its knobs passing on), goes into the first free slot that
   takes it under its nearest holder, else further up (`adopt`), on new carriers where
   none takes it (`CARRIERS`: version 2 had no front subframe or engine mounts, the gearbox
-  and clutch on the shell); definitions gone take
+  and clutch on the shell; version 3 no injectors or knock sensor: a new required engine
+  part slot in a long block gets the version's factory part, `fill_new_slots`); definitions gone take
   only themselves; renamed ids go in `RENAMED`; every saved car is checked by a wire
   round trip. The fixtures in `catalogue/testdata/saved` (version 1) must keep loading.
 - Tests use `sqlite::memory:`; the other dialects only in ignored tests
@@ -329,7 +331,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `Condition` has `pads`, `clutch`, `gears` (`Car::place` keeps them, `rebuilt` for the
   same parts); the supercharger slot is `catalogue::SUPERCHARGER_SLOT` (ids stay
   `turbocharger.*`), not in the fingerprint (no bake).
-- **Diverter valve** (slot `catalogue::DIVERTER`, last in the slot list, in the car
+- **Diverter valve** (slot `catalogue::DIVERTER`, in the car
   beside the intercooler, `needs_turbo`): "Recirculating" (stock, every turbo's,
   `diverter-valve.recirculating`, car workshops) or "Vented blow-off"
   (`diverter-valve.vented-blow-off`, tuning shops; `Effect::Vented` sets each turbo's
@@ -441,6 +443,25 @@ cylinders than the engine has. `Parts::is_factory` ignores the ECU. Tunes say `e
 <name>`. Lambda sensor slot: `lambda-sensor.narrowband` stock, `lambda-sensor.wideband`
 at tuning shops (`Effect::Wideband`). Programmable ECUs record logs (see "ECU logs"); stock
 ECUs and carburettors don't.
+- **Injectors** (slot `catalogue::INJECTORS`, "Injectors", on the intake manifold beside
+  the throttle body; `Effect::Injectors`, `Readout::Injectors` "440 cc/min, 1.00 ms dead
+  time", what's on the box): "None" (absent, stock), each factory version's set
+  (`injectors.<code>`, "B16 injectors", `FACTORY_INJECTORS`, fitted by its preset; car
+  workshops) and the shops' (`SHOP_INJECTORS`, `injectors.440-cc-min`, 240 to 1300
+  cc/min; tuning shops); the F47 has none (`injectors_part` finds one by name). How they
+  run: see "Engine model". A stock ECU always thinks its version's set is fitted (its
+  tune is calibrated on the preset); a programmable one's factory tune
+  (`Ecu::calibrated`) takes what's fitted, a tune loaded at the dyno without an
+  `injectors` line the engine's factory set; fitting new injectors keeps the tune (the ECU
+  isn't told). Fitting an injected ECU (not a carburettor) onto an engine with no
+  injectors is refused ("fit injectors first", `Bench::finish`, only when the ECU changes:
+  taking them off later is allowed, the engine won't start).
+- **Knock sensors** (slot `catalogue::KNOCK_SENSOR`, "Knock sensor", on the long block
+  after its gearbox slot; "None" or "Piezo", `knock-sensor.piezo`, `Effect::KnockSensor`;
+  car workshops and tuning shops): fitted from the factory on `KNOCK_SENSED` (B16R, the
+  K family, D23T, H50), whose stock ECUs have `EcuModel::knock` (knock control, the
+  factory's settings); the programmable ones have it too. How it works: see "Engine
+  model".
 - **Carburettors** (user's decision: the sixties engines' factory "ECU" is a carburettor
   and distributor, jets and advance set at the dyno, injection with a programmable ECU
   at tuning shops): `EcuModel::carburettor` (locked too), made by `engines::ecus` for the
