@@ -8,8 +8,8 @@ use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::items::{
     Aero, Assembly, BONNET_CUT_OUT, Does, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef, Seat,
-    SlotDef, TUNNEL, Trades, Trim, Wear, assemble, chassis_knobs, damper_knobs, engine_knobs, knob,
-    spring_knobs, tire_knobs, wing_knobs,
+    SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs, damper_knobs,
+    engine_knobs, knob, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS, SHAFTS};
@@ -1316,14 +1316,29 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         .wears(Wear::Clutch));
     }
     for (e, ecu) in catalogue.ecus.iter().enumerate() {
-        add(Def::new(
-            &ecu.id,
-            &ecu.name,
-            Kind::Ecu,
-            Does::Ecu(e),
-            [0.25, 0.2, 0.05],
-            1.0,
-        ));
+        // A carburettor (on its intake manifold, with the distributor) is bigger and
+        // heavier than a box of electronics; its jets and advance are knobs.
+        let def = if ecu.model.carburettor {
+            Def::new(
+                &ecu.id,
+                &ecu.name,
+                Kind::Ecu,
+                Does::Ecu(e),
+                [0.3, 0.3, 0.2],
+                6.0,
+            )
+            .knobs(carburettor_knobs())
+        } else {
+            Def::new(
+                &ecu.id,
+                &ecu.name,
+                Kind::Ecu,
+                Does::Ecu(e),
+                [0.25, 0.2, 0.05],
+                1.0,
+            )
+        };
+        add(def);
     }
     // Engine part slots: what's inside the block and head is the engine shop's work, the
     // bolt-ons car workshops' and tuning shops'.

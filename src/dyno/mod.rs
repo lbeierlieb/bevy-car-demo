@@ -23,6 +23,7 @@ use crate::ecu_ui::{self, EcuPanel};
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
 use crate::physics::engine::EngineBuild;
+use crate::physics::engine::carburettor::{self, Carburettor};
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::maps::{self, EngineMaps};
 use crate::physics::engine::parts::Parts;
@@ -765,7 +766,11 @@ fn results(
     let (mut hold, mut stop) = (false, false);
     let out = back.take();
     let ctx = contexts.ctx_mut()?;
+    // A carburettor's jets and advance in place of the ECU's maps.
+    let carburetted =
+        (view.car.as_ref()).is_some_and(|car| car.setup.engine.parts.ecu_model().carburettor);
     let width = match view.tab {
+        Tab::Ecu if carburetted => 460.0,
         Tab::Ecu => ecu_ui::WIDTH + 32.0,
         Tab::Runs => 640.0,
         Tab::Cams => 460.0,
@@ -784,6 +789,7 @@ fn results(
             kit::pick(ui, "Page", &mut view.tab, &tabs, |tab| {
                 match tab {
                     Tab::Runs => "Runs",
+                    Tab::Ecu if carburetted => "Jets and advance",
                     Tab::Ecu => "ECU tune",
                     Tab::Cams => "Cams and boost",
                 }
@@ -839,6 +845,7 @@ fn results(
                     shown_run(ui, view);
                     run_list(ui, view);
                 }
+                Tab::Ecu if carburetted => carburettor(ui, view),
                 Tab::Ecu => {
                     if let Some(car) = &mut view.car {
                         ecu_ui::tuning(ui, &mut view.ecu, car, connection.as_deref_mut());
@@ -1107,6 +1114,90 @@ fn cams(ui: &mut egui::Ui, view: &mut DynoView) {
             |v| format!("{v:.2} bar"),
         );
     });
+    apply_draft(ui, view, running);
+}
+
+/// The carburettor's jets and the distributor's advance on the car on the rollers (its
+/// "ECU": it has no maps to tune), applied as the cams are (the maps stay: the cylinders
+/// breathe the same).
+fn carburettor(ui: &mut egui::Ui, view: &mut DynoView) {
+    let running = view.running();
+    let Some(car) = &view.car else {
+        return;
+    };
+    ecu_ui::readings(ui, car);
+    let fitted = &car.setup.engine.parts;
+    let draft = view.draft.get_or_insert_with(|| fitted.clone());
+    let [jets, initial, mechanical, all_in] = Carburettor::RANGES;
+    let carb = &mut draft.carburettor;
+    kit::section(ui, "Carburettor");
+    kit::slider(ui, "Main jets", &mut carb.jets, jets.0..=jets.1, 1.0, |v| {
+        format!("No. {v:.0}")
+    });
+    kit::note(
+        ui,
+        &format!(
+            "The fuel follows the air through the venturis; the jets set how much: each size \
+             up 2.5 % more at every load (the factory's No. {:.0}). Rich is safe and a little \
+             down on power; lean is hotter and, at full load, past about λ 0.95 down on \
+             power too.",
+            carburettor::FACTORY_JETS
+        ),
+    );
+    kit::section(ui, "Distributor");
+    kit::slider(
+        ui,
+        "Initial advance",
+        &mut carb.initial,
+        initial.0..=initial.1,
+        1.0,
+        |v| format!("{v:.0}°"),
+    );
+    kit::slider(
+        ui,
+        "Mechanical advance",
+        &mut carb.mechanical,
+        mechanical.0..=mechanical.1,
+        1.0,
+        |v| format!("{v:.0}°"),
+    );
+    kit::slider(
+        ui,
+        "All in by",
+        &mut carb.all_in,
+        all_in.0..=all_in.1,
+        100.0,
+        |v| format!("{v:.0} rpm"),
+    );
+    let at = |rpm: f32| carb.advance(rpm, 100e3, 1.0);
+    kit::info(
+        ui,
+        "Spark at full throttle",
+        &format!(
+            "{:.0}° at 1500, {:.0}° at 3000, {:.0}° from {:.0} rpm",
+            at(1500.0),
+            at(3000.0),
+            at(carb.all_in),
+            carb.all_in
+        ),
+    );
+    kit::note(
+        ui,
+        "The weights in the distributor swing out with the revs and turn the spark earlier, \
+         on top of the initial advance at idle, all in by the speed set; at part throttle \
+         the vacuum adds up to 12° more. More advance makes more power, until the engine \
+         knocks: watch the knock on a run, it wears the pistons.",
+    );
+    apply_draft(ui, view, running);
+}
+
+/// The dyno's draft of the engine's settings (cams, boost, a carburettor's): applied
+/// when asked, reverted, or baking meanwhile.
+fn apply_draft(ui: &mut egui::Ui, view: &mut DynoView, running: bool) {
+    let (Some(car), Some(draft)) = (&view.car, &mut view.draft) else {
+        return;
+    };
+    let fitted = &car.setup.engine.parts;
     let changed = draft != fitted;
     let busy = view.work.is_some() || running;
     let apply = ui

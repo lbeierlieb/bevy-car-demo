@@ -265,7 +265,8 @@ pub fn knobs_at(kind: Kind, shop: ShopKind) -> bool {
         Kind::Chassis | Kind::Damper | Kind::Tire | Kind::Spring | Kind::Body(_) => {
             shop == ShopKind::Alignment
         }
-        Kind::LongBlock => shop == ShopKind::Dyno,
+        // The engine's cam gears and boost, a carburettor's jets and advance.
+        Kind::LongBlock | Kind::Ecu => shop == ShopKind::Dyno,
         Kind::FinalDrive => matches!(shop, ShopKind::Car | ShopKind::Tuning),
         _ => false,
     }
@@ -2795,6 +2796,65 @@ mod tests {
         )
         .unwrap();
         assert!(done.spec.car.slots[usize::from(bench[0])].is_none());
+    }
+
+    /// A carburettor (the F47's, here on the hatch's B16: it meters whatever air comes) is
+    /// fitted like an ECU; its jets and advance are knobs set at a dyno, changed in the game
+    /// and sent as works, and they reach the engine; an ECU in its place leaves the engine
+    /// injected again.
+    #[test]
+    fn a_carburettor_is_jetted_and_advanced_at_the_dyno() {
+        use crate::physics::engine::carburettor::Carburettor;
+        let catalogue = builtin();
+        let before = spec(0);
+        let ecu_slot = vec![slots_of(&catalogue, &before.car, Kind::Ecu)[0]];
+        let workshop = shop(ShopKind::Car, &["*"]);
+        let fit = |id: &str| Work::Fit {
+            slots: vec![ecu_slot.clone()],
+            supply: new(&catalogue, id),
+        };
+        let carb = run(&catalogue, &workshop, &before, &[fit("ecu.f47")])
+            .unwrap()
+            .spec;
+        let hardware = carb.parts.hardware();
+        assert_eq!(hardware.carburettor, Some(Carburettor::FACTORY));
+        assert_eq!(
+            hardware.intake.throttle_diameter,
+            Carburettor::throttle_diameter()
+        );
+        // Rejetted and advanced in the dyno's room, then driven out: knob works.
+        let setup = carb.setup_with(crate::physics::engine::maps::EngineMaps::blank());
+        let mut parts = setup.engine.parts.clone();
+        parts.carburettor.jets = 56.0;
+        parts.carburettor.initial = 10.0;
+        let after = CarSpec::of(&setup.changed(
+            setup.build.clone(),
+            parts.clone(),
+            setup.engine.build.clone(),
+        ));
+        assert!(only_settings(&carb, &after));
+        let works = changes(&carb, &after);
+        assert_eq!(works.len(), 2, "{works:?}");
+        let aligner = shop(ShopKind::Alignment, &[]);
+        assert!(run(&catalogue, &aligner, &carb, &works).is_err());
+        let dyno = shop(ShopKind::Dyno, &[]);
+        let done = run(&catalogue, &dyno, &carb, &works).unwrap().spec;
+        assert_eq!(done.parts.carburettor, parts.carburettor);
+        assert_eq!(done.parts.hardware().carburettor, Some(parts.carburettor));
+        // Past its jets' range, refused.
+        let far = Work::Knob {
+            at: ecu_slot.clone(),
+            knob: 0,
+            value: 80.0,
+        };
+        assert!(run(&catalogue, &dyno, &carb, &[far]).is_err());
+        // Its own ECU back in: injected again. (The fuel injection conversion goes on an F47:
+        // the tune it keeps is for eight cylinders.)
+        let injected = run(&catalogue, &workshop, &done, &[fit("ecu.b16")])
+            .unwrap()
+            .spec;
+        assert_eq!(injected.parts.hardware().carburettor, None);
+        assert_eq!(injected.parts.hardware(), before.parts.hardware());
     }
 
     #[test]

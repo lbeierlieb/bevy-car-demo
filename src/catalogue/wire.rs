@@ -12,6 +12,7 @@ use crate::items::{
 use crate::net::wire::{Reader, Wire};
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Automatic, Differential, Drive, MAX_GEARS};
+use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Compressor, Cooling, Diverter, EngineHardware,
@@ -398,8 +399,15 @@ fields!(EngineHardware {
     exhaust,
     wideband,
     cooling,
-    inertia
+    inertia,
+    carburettor
 } text { name });
+fields!(Carburettor {
+    jets,
+    initial,
+    mechanical,
+    all_in
+});
 fields!(Preset {
     chosen,
     manifold,

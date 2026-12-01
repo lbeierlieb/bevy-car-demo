@@ -113,7 +113,8 @@ or a wrecked engine (decided with the user).
   and the fuel go back to it on leaving. The HUD shows the copy (`DynoView::on_rollers`:
   the rollers' speed, as the copy's wheels don't turn in the simulation; strapped down
   its parking brake is off). Tabs: Runs (session only), ECU tune
-  (`ecu_ui::tuning`), Cams and boost (applied to the copy, baking maps if needed, tune
+  (`ecu_ui::tuning`; with a carburettor "Jets and advance", `dyno::carburettor`, applied
+  like the cams), Cams and boost (applied to the copy, baking maps if needed, tune
   and wear kept). Hold: up through the gears, then the rollers are motored to the speed
   for an rpm in fourth (`HOLD_RATE`) at a set throttle; power = what the wheels push
   with. Runs can't be skipped (user's decision); they're kept for the session only.

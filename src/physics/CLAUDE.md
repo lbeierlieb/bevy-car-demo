@@ -395,6 +395,20 @@ cam switching).
   the server (`src/tunes.rs`, `ToServer::Tune`, `ToClient::Tunes`; the database's `tunes`
   table; a guest's for the session; at most 50); loading reads over the engine's factory
   tune and warns if the build differs.
+- **Carburettors** (`engine/carburettor.rs`; see "ECUs" for the part): an ECU model
+  with `carburettor` puts `Parts::carburettor` (its knobs) into
+  `EngineHardware::carburettor` (live, not in the maps' fingerprint) and narrows the
+  throttle to the four-barrel's venturis (`Carburettor::throttle_diameter`: ~480 cfm,
+  an effective 2.46e-3 m²; a bigger throttle body part scales it). `Ecu::step` then
+  takes fuel and spark from it: the fuel follows the air the cylinders draw
+  (`Sensors::air`, the engine's own VE) at the carburettor's λ (main circuit 0.95, the
+  power valve richening to 0.86 from 65 to 78 kPa, idle circuit 0.92, a lean spot off
+  idle, a little richer at high flow; each jet number 2.5 % more fuel), the spark
+  initial + mechanical (from 1000 rpm, all in by the knob's speed) + ported vacuum
+  advance (12° below 50 kPa, none from 80 kPa or with the throttle shut). No closed
+  loop (trim 0), no overrun cut (the idle circuit feeds), the ECU's idle control and
+  rev limiter stay. The factory's distributor keeps ~1.7° under the knock limit at
+  3500 rpm on 95; more advance knocks (`the_carburettor_feeds_and_fires_the_classic_v8`).
 - **Lambda sensors and closed loop** (narrowband stock, wideband
   `EngineHardware::wideband`: live, not in the fingerprint): the loop closes only below
   `PART_THROTTLE` (80 %; user's decision), never at full throttle; narrowband only where

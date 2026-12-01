@@ -433,12 +433,24 @@ wideband, locked), `factory` code, `tune`); `Does::Ecu(place)`, `Parts::ecu` (`e
 factory build (`Parts::hardware` of the preset: a factory turbo included) when the
 catalogue is built: the catalogue carries it, so the web client needn't bake),
 `ecu.programmable-4` (cam switching, phasers, wideband), `ecu.programmable-10` (the same
-for up to 10 cylinders). A locked ECU runs its tune on whatever engine (`EngineBuild::of_parts`,
+for up to 10 cylinders), `ecu.efi-8` ("Fuel injection conversion, programmable ECU (8
+cylinders)": the sixties V8s' restomod, tuning shops). A locked ECU runs its tune on whatever engine (`EngineBuild::of_parts`,
 `Bench::finish`, `saved::read`; `CarSpec` reading checks it); the dyno shows its readings
 but no editor; `Work::Tune` on it is refused. Fitting refuses an ECU firing fewer
 cylinders than the engine has. `Parts::is_factory` ignores the ECU. Tunes say `ecu
 <name>`. Lambda sensor slot: `lambda-sensor.narrowband` stock, `lambda-sensor.wideband`
 at tuning shops (`Effect::Wideband`).
+- **Carburettors** (user's decision: the sixties engines' factory "ECU" is a carburettor
+  and distributor, jets and advance set at the dyno, injection with a programmable ECU
+  at tuning shops): `EcuModel::carburettor` (locked too), made by `engines::ecus` for the
+  versions in `CARBURETTED` (the F47: `ecu.f47`, "F47 carburettor and distributor", 6 kg).
+  Its knobs (`items::carburettor_knobs`: main jets No. 46–62, initial advance 0–16°,
+  mechanical advance 10–30°, all in by 2000–4500 rpm; factory 54, 8°, 20°, 4000) are
+  `Parts::carburettor` (`resolve`/`assemble`, on the wire with `Parts`), set at dynos
+  (`knobs_at`: `Kind::Ecu` like the block's), sent as knob works like the cams. Its
+  locked tune is the injected engine's calibration: only its idle speed and rev limit
+  count, and a programmable ECU fitted in its place starts from it. How it runs: see
+  "Engine model".
 
 ## The Vireo's lineup
 
@@ -499,7 +511,8 @@ only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
 
 `F-series V8` (bellhousing `F-series`, its own): the F47 ("4.7 V8", 4.73 l, 10.0:1,
 pushrods, two valves, hydraulic flat tappets: `Head::SMALL_PUSHROD`), a 60s small block
-for the 60s pony car (see `docs/classic-pony.md`). Its cast log manifolds
+for the 60s pony car (see `docs/classic-pony.md`), fed by a carburettor (see "ECUs").
+Its cast log manifolds
 (`f.manifolds.stock`) from the factory, tube headers (`f.headers.tube`) at tuning shops.
 Its cam is abstract like the R80's (290° on a 134° lobe separation: see "Engine model").
 Specs and outputs: the reference.

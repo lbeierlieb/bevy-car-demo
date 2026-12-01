@@ -159,7 +159,7 @@ pub fn tuning(
 pub const WIDTH: f32 = LABEL_WIDTH + 19.0 * CELL.x + 8.0;
 
 /// What the engine does right now, against what the ECU aims for.
-fn readings(ui: &mut egui::Ui, car: &Car) {
+pub fn readings(ui: &mut egui::Ui, car: &Car) {
     let (drivetrain, build) = (&car.drivetrain, &car.setup.engine.build);
     let engine = &drivetrain.engine;
     let (rpm, map) = (drivetrain.rpm, engine.intake_pressure);
@@ -170,7 +170,10 @@ fn readings(ui: &mut egui::Ui, car: &Car) {
         &format!("{rpm:.0} rpm    {:.0} kPa", map / 1000.0),
         &format!("intake {:.0} °C", engine.charge_temperature - 273.15),
     );
-    let lambda = if cycle.lambda.is_finite() {
+    let lambda = if cycle.lambda.is_finite() && build.hardware.carburettor.is_some() {
+        // A carburettor has no target: it gives what its jets give.
+        format!("λ {:.2}", cycle.lambda)
+    } else if cycle.lambda.is_finite() {
         let off = if (cycle.lambda - target).abs() > LAMBDA_OFF {
             "  off"
         } else {

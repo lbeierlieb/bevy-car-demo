@@ -6,6 +6,7 @@
 //! for its displacement). Some slots change the cylinder side, so fitting their parts
 //! means baking the maps again; the rest act live.
 
+use super::carburettor::Carburettor;
 use super::families::{Family, ManifoldDef, Version, relative_size};
 use super::hardware::{
     CamProfile, Compressor, Diverter, EngineHardware, Intercooler, Turbine, Turbo, Wastegate,
@@ -491,6 +492,9 @@ pub struct Parts {
     pub boost: f32,
     /// The ECU, by its place in the catalogue's `ecus`.
     pub ecu: usize,
+    /// How the carburettor and distributor are set, if the ECU is one (its knobs; kept
+    /// at the factory's otherwise).
+    pub carburettor: Carburettor,
     /// Longest header primaries there's room for around the engine in its car (m).
     pub header_room: f32,
 }
@@ -511,6 +515,7 @@ impl Parts {
             exhaust_timing: 0.0,
             boost: preset.boost,
             ecu: preset.ecu,
+            carburettor: Carburettor::FACTORY,
             header_room: f32::INFINITY,
         }
     }
@@ -599,6 +604,7 @@ impl Parts {
         let factory = Self {
             header_room: self.header_room,
             ecu: self.ecu,
+            carburettor: self.carburettor,
             ..Self::of_version(&self.catalogue, self.family, self.version)
         };
         *self == factory
@@ -641,6 +647,15 @@ impl Parts {
         }
         if let Some(turbo) = &mut hardware.turbo {
             turbo.wastegate.spring = (self.boost * 1e5).round();
+        }
+        // A carburettor feeds it through its venturis, as it's set. (While the catalogue's
+        // ECUs are being made, there are none to look at: the engine is calibrated as
+        // injected.)
+        if (self.catalogue.ecus.get(self.ecu)).is_some_and(|ecu| ecu.model.carburettor) {
+            // (A bigger throttle body stands for a bigger carburettor.)
+            let bigger = hardware.intake.throttle_diameter / version.block.intake.throttle_diameter;
+            hardware.carburettor = Some(self.carburettor);
+            hardware.intake.throttle_diameter = Carburettor::throttle_diameter() * bigger;
         }
         hardware.name = if self.is_factory() {
             format!("{} {}", version.code, version.name)

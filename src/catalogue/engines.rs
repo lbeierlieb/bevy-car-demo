@@ -187,6 +187,7 @@ fn block(b: Block) -> EngineHardware {
         wideband: false,
         cooling: reference.cooling,
         inertia: b.inertia,
+        carburettor: None,
     };
     let size = relative_size(&hardware);
     let (intake, exhaust, cooling) = (reference.intake, reference.exhaust, reference.cooling);
@@ -524,8 +525,8 @@ fn r_manifolds() -> Vec<ManifoldDef> {
 }
 
 /// The ECUs: a stock one for each factory version (locked on its factory tune, firing its
-/// cylinders and switching or phasing its cams if it has them), each version's preset
-/// fitting its own; and the programmable ones, for up to four cylinders and for up to
+/// cylinders and switching or phasing its cams if it has them; for the sixties' engines a
+/// carburettor and distributor, `CARBURETTED`), each version's preset fitting its own; and the programmable ones, for up to four cylinders and for up to
 /// ten, both with cam control. A stock ECU is calibrated on the engine as the factory
 /// builds it: the block with its preset's parts (a factory turbo, its intercooler and
 /// boost), so `catalogue`'s families and slots must be in place.
@@ -535,19 +536,29 @@ pub fn ecus(catalogue: &mut Catalogue) -> Vec<EcuDef> {
     for (f, family) in catalogue.families.iter_mut().enumerate() {
         for (v, version) in family.versions.iter_mut().enumerate() {
             let hardware = Parts::of_version(&shared, f, v).hardware();
+            let carburettor = CARBURETTED.contains(&version.code.as_str());
             let model = EcuModel {
                 cylinders: hardware.cylinders,
                 switching: hardware.cams.len() > 1,
                 phasers: hardware.intake_phasing > 0.0 || hardware.exhaust_phasing > 0.0,
                 wideband: false,
                 locked: true,
+                carburettor,
             };
             let maps = EngineMaps::for_hardware(&hardware);
+            // (A carburettor's tune is the injected engine's: it keeps only its idle
+            // speed and rev limit, and it's what a programmable ECU fitted in its place
+            // starts from.)
             let tune = Ecu::calibrated(&hardware, &maps, PUMP_OCTANE, model);
             version.preset.ecu = ecus.len();
+            let name = if carburettor {
+                format!("{} carburettor and distributor", version.code)
+            } else {
+                format!("{} ECU", version.code)
+            };
             ecus.push(EcuDef {
                 id: format!("ecu.{}", version.code.to_lowercase()),
-                name: format!("{} ECU", version.code),
+                name,
                 model,
                 factory: Some(version.code.clone()),
                 tune: Some(tune),
@@ -577,8 +588,22 @@ pub fn ecus(catalogue: &mut Catalogue) -> Vec<EcuDef> {
             ..EcuModel::PROGRAMMABLE
         },
     ));
+    // The sixties V8s' way to injection: a throttle body and injectors on the intake in
+    // place of the carburettor, run by a programmable ECU (the restomod).
+    ecus.push(programmable(
+        "ecu.efi-8",
+        "Fuel injection conversion, programmable ECU (8 cylinders)",
+        EcuModel {
+            cylinders: 8,
+            ..EcuModel::PROGRAMMABLE
+        },
+    ));
     ecus
 }
+
+/// The factory versions fed by a carburettor and fired by a distributor (their stock
+/// "ECU" is that, `EcuModel::carburettor`): the sixties' engines.
+const CARBURETTED: [&str; 1] = ["F47"];
 
 /// Every version's block given its factory manifold.
 fn with_factory_manifolds(mut family: Family) -> Family {
@@ -1018,12 +1043,18 @@ mod tests {
         }
     }
 
-    /// Both programmable ECUs switch cams and drive phasers, the 10 for up to ten
-    /// cylinders (the V8's phasers and any switching cams); the stock ones are locked.
+    /// The programmable ECUs switch cams and drive phasers, the 10 for up to ten
+    /// cylinders (the V8s' phasers and any switching cams), the fuel injection conversion for
+    /// eight; the stock ones (and the carburettors) are locked.
     #[test]
     fn the_programmable_ecus_control_the_cams() {
         let catalogue = builtin();
-        for (id, cylinders) in [("ecu.programmable-4", 4), ("ecu.programmable-10", 10)] {
+        let programmable = [
+            ("ecu.programmable-4", 4),
+            ("ecu.programmable-10", 10),
+            ("ecu.efi-8", 8),
+        ];
+        for (id, cylinders) in programmable {
             let ecu = (catalogue.ecus.iter()).find(|e| e.id == id).unwrap();
             let model = ecu.model;
             assert!(model.switching && model.phasers && model.wideband, "{id}");

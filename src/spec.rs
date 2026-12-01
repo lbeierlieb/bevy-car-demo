@@ -9,6 +9,7 @@ use crate::chassis::{BRAKE_BALANCES, BRAKE_FORCES, CarBuild, PRESSURES, TOES};
 use crate::items::Item;
 use crate::net::wire::{Reader, Wire};
 use crate::physics::engine::EngineBuild;
+use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::ecu::{CamControl, Ecu, EcuModel};
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::Parts;
@@ -142,6 +143,7 @@ impl Wire for Parts {
         self.exhaust_timing.put(out);
         self.boost.put(out);
         self.ecu.put(out);
+        self.carburettor.knobs().put(out);
     }
 
     /// Their header room is the car's to say (`CarBuild::install`).
@@ -164,6 +166,7 @@ impl Wire for Parts {
             exhaust_timing: r.get()?,
             boost: r.get()?,
             ecu: r.get()?,
+            carburettor: Carburettor::from_knobs(r.get()?),
             header_room: 0.0,
         };
         let fine = (catalogue.families.get(family)).is_some_and(|f| {
@@ -175,7 +178,8 @@ impl Wire for Parts {
             && parts.bore < crate::items::OVERSIZES.len()
             && within(parts.intake_timing, &(-10.0..=10.0))
             && within(parts.exhaust_timing, &(-10.0..=10.0))
-            && within(parts.boost, &(0.3..=1.5));
+            && within(parts.boost, &(0.3..=1.5))
+            && parts.carburettor.fine();
         fine.then_some(parts)
     }
 }
@@ -187,6 +191,7 @@ impl Wire for EcuModel {
         self.phasers.put(out);
         self.wideband.put(out);
         self.locked.put(out);
+        self.carburettor.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         let model = Self {
@@ -195,6 +200,7 @@ impl Wire for EcuModel {
             phasers: r.get()?,
             wideband: r.get()?,
             locked: r.get()?,
+            carburettor: r.get()?,
         };
         let most = crate::physics::engine::damage::MAX_CYLINDERS as u32;
         (1..=most).contains(&model.cylinders).then_some(model)

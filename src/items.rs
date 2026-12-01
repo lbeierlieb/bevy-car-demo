@@ -15,6 +15,7 @@ use crate::chassis::{
     BRAKE_BALANCES, BRAKE_FORCES, CarBuild, EngineBay, GearboxKind, Misfit, PRESSURES, TOES,
 };
 use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
+use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::parts::{Effect, Parts};
 use crate::wheels::{Rim, TireSize, Wheel};
 
@@ -713,6 +714,11 @@ impl Item {
         parts.head = h;
         parts.bore = block.variant.min(OVERSIZES.len() - 1);
         parts.ecu = ecu;
+        // A carburettor's jets and advance are its knobs.
+        let ecu_item = self.nth(catalogue, Kind::Ecu, 0)?;
+        if let Ok(knobs) = <[f32; 4]>::try_from(&ecu_item.knobs[..]) {
+            parts.carburettor = Carburettor::from_knobs(knobs);
+        }
         if let [intake, exhaust, boost, ..] = block.knobs[..] {
             (parts.intake_timing, parts.exhaust_timing, parts.boost) = (intake, exhaust, boost);
         }
@@ -1557,6 +1563,9 @@ impl Settle<'_> {
                         (parts.intake_timing, parts.exhaust_timing, parts.boost);
                 }
             }
+            Kind::Ecu if item.knobs.len() == 4 => {
+                item.knobs = parts.carburettor.knobs().to_vec();
+            }
             // Pistons the block's size.
             Kind::EnginePart(_) if item.def(catalogue).bores => item.variant = parts.bore,
             Kind::Body(Panel::RearSpoiler)
@@ -1783,6 +1792,21 @@ pub fn engine_knobs() -> Vec<Knob> {
         knob("Exhaust cam timing", -10.0, 10.0, 0.0),
         knob("Boost", 0.3, 1.5, 0.6),
     ]
+}
+
+/// A carburettor and distributor's knobs (`Carburettor::RANGES`, at the factory's
+/// settings): the main jets and the spark's advance.
+pub fn carburettor_knobs() -> Vec<Knob> {
+    let names = [
+        "Main jets",
+        "Initial advance",
+        "Mechanical advance",
+        "Advance all in by",
+    ];
+    let factory = Carburettor::FACTORY.knobs();
+    (names.iter().zip(Carburettor::RANGES).zip(factory))
+        .map(|((name, (low, high)), default)| knob(name, low, high, default))
+        .collect()
 }
 
 pub fn knob(name: &str, low: f32, high: f32, default: f32) -> Knob {

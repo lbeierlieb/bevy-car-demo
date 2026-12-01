@@ -62,6 +62,9 @@ pub struct EngineHardware {
     pub cooling: Cooling,
     /// Flywheel and crank inertia (kg·m²).
     pub inertia: f32,
+    /// A carburettor and distributor feeding and firing it (as set), in place of the
+    /// ECU's fuel and spark maps; none with injection. Live, like the throttle.
+    pub carburettor: Option<super::carburettor::Carburettor>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -587,6 +590,7 @@ impl Default for EngineHardware {
             wideband: false,
             cooling: Cooling::default(),
             inertia: 0.18,
+            carburettor: None,
         }
     }
 }

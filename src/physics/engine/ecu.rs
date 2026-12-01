@@ -1,6 +1,7 @@
 //! Engine control units: they read the sensors and drive the actuators, using their own
 //! idea of the engine (their maps), which matches the real one only as well as the tune.
 
+use super::carburettor::Carburettor;
 use super::damage::TURBINE_LIMIT;
 use super::hardware::EngineHardware;
 use super::maps::{self, EngineMaps};
@@ -57,7 +58,9 @@ fn narrowband_volts(lambda: f32) -> f32 {
 
 /// What an ECU's hardware can do: how many cylinders it fires, whether it switches cams
 /// and drives phasers, reads a wideband lambda sensor, and whether its maps are locked
-/// (a stock ECU's, the factory's for one engine). The catalogue names them (`EcuDef`).
+/// (a stock ECU's, the factory's for one engine); or whether it's a carburettor and
+/// distributor (the fuel and spark theirs, see `carburettor`; locked too: it keeps only
+/// its idle speed and rev limit). The catalogue names them (`EcuDef`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EcuModel {
     pub cylinders: u32,
@@ -65,6 +68,7 @@ pub struct EcuModel {
     pub phasers: bool,
     pub wideband: bool,
     pub locked: bool,
+    pub carburettor: bool,
 }
 
 impl EcuModel {
@@ -75,6 +79,7 @@ impl EcuModel {
         phasers: false,
         wideband: false,
         locked: false,
+        carburettor: false,
     };
     /// The same, with cam switching, phasers and a wideband sensor.
     pub const PROGRAMMABLE: Self = Self {
@@ -104,6 +109,9 @@ pub struct Sensors {
     pub map: f32,
     /// Throttle position (0 closed, 1 wide open).
     pub throttle: f32,
+    /// Air the cylinders draw, each per cycle (kg): what a carburettor's venturis meter
+    /// (no ECU reads it).
+    pub air: f32,
     /// Air temperature in the intake manifold (K).
     pub intake_temperature: f32,
     /// The exhaust's λ where the lambda sensor sits, and whether it's a wideband sensor
@@ -376,11 +384,20 @@ impl Ecu {
         }
     }
 
-    pub fn step(&self, state: &mut EcuState, sensors: &Sensors, dt: f32) -> Actuators {
+    /// One step with the engine as `sensors` read it; with a `carburettor` (and
+    /// distributor) feeding and firing it, the ECU only idles it and limits its revs.
+    pub fn step(
+        &self,
+        state: &mut EcuState,
+        sensors: &Sensors,
+        carburettor: Option<&Carburettor>,
+        dt: f32,
+    ) -> Actuators {
         let Sensors {
             rpm,
             map,
             throttle,
+            air: drawn,
             intake_temperature,
             lambda: exhaust_lambda,
             wideband,
@@ -397,7 +414,8 @@ impl Ecu {
         let above_idle = rpm - self.idle_rpm;
         state.overrun = throttle < 0.01
             && (above_idle > OVERRUN_CUT || state.overrun && above_idle > OVERRUN_RESUME);
-        let cut = limiter || state.overrun;
+        // (A carburettor's idle circuit feeds on the overrun.)
+        let cut = limiter || state.overrun && carburettor.is_none();
 
         // Idle: the valve holds the idle speed with the throttle closed; above idle it
         // closes for engine braking.
@@ -444,7 +462,8 @@ impl Ecu {
         };
         state.sensed += (seen - state.sensed) * (dt / SENSOR_LAG).min(1.0);
         let wideband = wideband && self.model.wideband;
-        let running = rpm > RUNNING_RPM && !cut && throttle < PART_THROTTLE;
+        let running =
+            rpm > RUNNING_RPM && !cut && throttle < PART_THROTTLE && carburettor.is_none();
         let limit = self.trim_limit.max(0.0);
         if running && wideband {
             let lean = state.sensed / target - 1.0;
@@ -468,10 +487,14 @@ impl Ecu {
             state.trim *= (1.0 - dt / TRIM_RELEASE).max(0.0);
         }
         state.trim = state.trim.clamp(-limit, limit);
-        let fuel = if cut {
-            0.0
-        } else {
-            air / (STOICHIOMETRIC * target) * (1.0 + state.trim)
+        let fuel = match carburettor {
+            _ if cut => 0.0,
+            Some(carb) => drawn / (STOICHIOMETRIC * carb.mixture(rpm, map, throttle)),
+            None => air / (STOICHIOMETRIC * target) * (1.0 + state.trim),
+        };
+        let spark = match carburettor {
+            Some(carb) => carb.advance(rpm, map, throttle),
+            None => spark.get(&point),
         };
         let lambda_sensor = if wideband {
             state.sensed
@@ -480,7 +503,7 @@ impl Ecu {
         };
         Actuators {
             fuel,
-            spark: spark.get(&point),
+            spark,
             idle_valve,
             cam_profile,
             intake_phase,
@@ -758,11 +781,12 @@ mod tests {
                 rpm,
                 map,
                 throttle: 1.0,
+                air: 0.0,
                 intake_temperature: 300.0,
                 lambda: 1.0,
                 wideband: false,
             };
-            ecu.step(&mut state, &sensors, 0.01)
+            ecu.step(&mut state, &sensors, None, 0.01)
         };
         // The stock ECU leaves the cams alone.
         let stock = step(&ecu, 6000.0, 90e3);

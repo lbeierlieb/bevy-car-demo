@@ -12,6 +12,7 @@
 //! and friction. What depends on the cylinder's insides comes from maps baked per engine
 //! build (`maps`); the parts between the manifolds and the outside act live.
 
+pub mod carburettor;
 pub mod cycle;
 pub mod damage;
 pub mod ecu;
@@ -245,15 +246,27 @@ impl Engine {
     /// `firing`, the engine only pumps air.
     pub fn step(&mut self, build: &EngineBuild, throttle: f32, rpm: f32, firing: bool, dt: f32) {
         let hardware = &build.hardware;
+        let carburettor = hardware.carburettor.as_ref();
+        // What a carburettor meters: the air the cylinders draw.
+        let air = match carburettor {
+            Some(_) => {
+                let ve = self.ve(build, rpm.abs(), self.intake_pressure);
+                ve * self.intake_pressure / (R_AIR * self.charge_temperature)
+                    * hardware.displacement()
+                    / hardware.cylinders as f32
+            }
+            None => 0.0,
+        };
         let sensors = Sensors {
             rpm,
             map: self.intake_pressure,
             throttle,
+            air,
             intake_temperature: self.charge_temperature,
             lambda: self.exhaust_lambda,
             wideband: hardware.wideband,
         };
-        self.actuators = build.ecu.step(&mut self.ecu, &sensors, dt);
+        self.actuators = build.ecu.step(&mut self.ecu, &sensors, carburettor, dt);
         self.firing = firing && !self.blown(hardware);
 
         // The ducts fill through the filter (or the compressor) and empty through the
@@ -653,6 +666,7 @@ crate::snapshot::snapshot!(Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::physics::engine::carburettor::Carburettor;
 
     /// Torque after settling at a fixed `rpm` and `throttle`.
     fn steady_torque(build: &EngineBuild, rpm: f32, throttle: f32) -> f32 {
@@ -1190,10 +1204,56 @@ mod tests {
         assert!(near(torque.0, 360.0), "{torque:?}");
         assert!((2750.0..=3750.0).contains(&torque.1), "{torque:?}");
         assert!(near(power.0, 135.0), "{power:?}");
-        assert!((4500.0..=5250.0).contains(&power.1), "{power:?}");
+        assert!((4000.0..=5000.0).contains(&power.1), "{power:?}");
         let parts = crate::physics::engine::parts::Parts::factory("F47").unwrap();
         assert_eq!(EngineBuild::of_parts(&parts).ecu.rev_limit, 5800.0);
         assert!(curve.iter().all(|p| p.5 == 0.0), "knocks: {curve:?}");
+    }
+
+    /// The F47's carburettor and distributor: richer than injection at full load and a
+    /// little down on power against a programmable ECU's injection (whose factory tune
+    /// the carburettor's locked one is); bigger jets richer; more advance than the
+    /// factory's knocks; on the overrun it keeps feeding (no fuel cut).
+    #[test]
+    fn the_carburettor_feeds_and_fires_the_classic_v8() {
+        use crate::physics::engine::parts::Parts;
+        let catalogue = crate::catalogue::builtin();
+        let carb = Parts::factory("F47").unwrap();
+        assert!(carb.ecu_model().carburettor && carb.ecu_model().locked);
+        let build = EngineBuild::of_parts(&carb);
+        assert_eq!(build.hardware.carburettor, Some(Carburettor::FACTORY));
+        let (_, carb_power, _) = peaks(&build);
+        let full = run_flat_out(&build, 3000.0, 3.0);
+        let lambda = full.cycle(&build, 3000.0).lambda;
+        assert!((0.84..0.88).contains(&lambda), "λ {lambda}");
+        // Injection in its place: the block's own throttle, the ECU's maps.
+        let mut injected = carb.clone();
+        injected.ecu = (catalogue.ecus.iter())
+            .position(|ecu| ecu.id == "ecu.programmable-10")
+            .unwrap();
+        let hardware = injected.hardware();
+        assert_eq!(hardware.carburettor, None);
+        assert!(hardware.intake.throttle_diameter > build.hardware.intake.throttle_diameter);
+        let efi = EngineBuild::new(hardware, injected.ecu_model());
+        let (_, efi_power, _) = peaks(&efi);
+        println!("carburettor {carb_power:.1} kW, injection {efi_power:.1} kW");
+        assert!(efi_power > 1.01 * carb_power && efi_power < 1.1 * carb_power);
+        // Bigger jets, richer.
+        let mut rich = carb.clone();
+        rich.carburettor.jets = 58.0;
+        let rich = EngineBuild::of_parts(&rich);
+        let richer = run_flat_out(&rich, 3000.0, 3.0).cycle(&rich, 3000.0).lambda;
+        assert!((richer - lambda / 1.1).abs() < 0.01, "λ {richer}");
+        // The distributor turned well past the factory's: it knocks at full load.
+        let mut advanced = carb.clone();
+        advanced.carburettor.initial = 16.0;
+        let advanced = EngineBuild::of_parts(&advanced);
+        let knock = (run_flat_out(&advanced, 3000.0, 2.0)).cycle(&advanced, 3000.0);
+        assert!(knock.knock > 2.0, "knock {}°", knock.knock);
+        // Coasting down with the throttle shut it still gets fuel.
+        let mut engine = full;
+        engine.step(&build, 0.0, 3000.0, true, 0.05);
+        assert!(engine.actuators.fuel > 0.0);
     }
 
     /// The modern pony car's engines against the targets agreed with the user (on 95 RON
@@ -1372,14 +1432,14 @@ mod tests {
                     torque / litres,
                     power / litres,
                 );
-                // Naturally aspirated engines make 75 (a big, lazy pushrod V) to 125 N·m a
-                // litre, turbo engines on their stock boost a good deal more; power peaks
-                // in the upper half.
+                // Naturally aspirated engines make 70 (a sixties pushrod V8 on its carburettor,
+                // net) to 125 N·m a litre, turbo engines on their stock boost a good deal more;
+                // power peaks in the upper half.
                 let per_litre = torque / litres;
                 let expected = if build.hardware.turbo.is_some() {
                     125.0..200.0
                 } else {
-                    75.0..125.0
+                    70.0..125.0
                 };
                 assert!(
                     expected.contains(&per_litre),

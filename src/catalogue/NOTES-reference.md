@@ -58,7 +58,10 @@ the notes'.
 - The D and H families: `the_pony_engines_make_their_numbers`,
   `the_factory_manifolds_are_the_blocks_headers`, `the_programmable_ecus_control_the_cams`,
   `a_factory_turbo_engine_goes_into_the_tree_whole`; ignored printer `pony_engine_curves`.
-- The F series: `the_classic_v8_makes_its_numbers`; ignored printer `classic_engine_curves`.
+- The F series: `the_classic_v8_makes_its_numbers`,
+  `the_carburettor_feeds_and_fires_the_classic_v8`,
+  `a_carburettor_is_jetted_and_advanced_at_the_dyno`, `the_mixture_follows_the_circuits`,
+  `the_distributor_advances_with_revs_and_vacuum`; ignored printer `classic_engine_curves`.
 
 ## Server binary and NixOS options for accounts
 
@@ -160,8 +163,15 @@ held by `the_classic_v8_makes_its_numbers`):
   valves 0.445/0.36 of the bore), 290°/134° cam (abstract like the R80's: a period cam's
   real 270° made far too much torque; only a late intake closing brings the low end and
   top end down), runners 510 mm, flow 0.6, inertia 0.28, `f.manifolds.stock`; redline
-  5800. Makes 356 N·m at 3000–3250 (297 at 1500), 140 kW at 4500 (142 at 4750);
-  targets ~360 N·m at 3200, ~135 kW at 4800.
+  5800. With its carburettor (factory jets and advance): 352 N·m at 3000 (290 at 1500),
+  137 kW at 4250–4500 (spark 11° at 1500, 21° at 3000, 28° from 4000); targets ~360 N·m
+  at 3200, ~135 kW at 4800 (its power peaks ~300 rpm early). Injected (`ecu.efi-8` or
+  any programmable ECU, its factory tune): 356 N·m, 140 kW (+1.8 %).
+  - The hot build from parts (a 60s high-performance V8's place; the plan's ~170 kW):
+    sport cam, uprated springs, tube headers, ported heads and No. 52 jets: 358 N·m,
+    165 kW at 5000, springs good to 7000 (the carburettor's rev limit stays 5800). The
+    race cam is worse (151 kW: 326° on this abstract cam is too long); jets 58 at full
+    load λ 0.78, ~13 % down.
 
 ## The K cars
 
