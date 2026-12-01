@@ -30,7 +30,7 @@ use crate::physics::engine::maps::{self, EngineMaps};
 use crate::physics::engine::parts::Parts;
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
-use crate::workshop::{self, Work};
+use crate::workshop;
 use chart::{Axis, HORSEPOWER, Line, chart};
 use rollers::{Hold, Rollers, STEP, Sample, Stage};
 
@@ -72,7 +72,7 @@ impl Plugin for DynoPlugin {
             .add_systems(
                 Update,
                 (
-                    (run, bake),
+                    (run, wait_for_maps),
                     (animate, look.after(crate::camera::follow)),
                     leave_when_gone,
                 )
@@ -150,10 +150,10 @@ pub struct DynoView {
     runs: Vec<DynoRun>,
     shown: Option<usize>,
     compared: Option<usize>,
-    /// The cam timing and wastegate being set (the parts they go into), and the maps
-    /// baking for them (with the parts and hardware), and what applying did.
+    /// The cam timing and wastegate being set (the parts they go into), the build
+    /// waiting for its maps from the server, and what applying did.
     draft: Option<Parts>,
-    work: Option<(Parts, EngineHardware, Work)>,
+    waiting: Option<Waiting>,
     status: String,
     /// What a hold is set to.
     hold: Hold,
@@ -162,6 +162,16 @@ pub struct DynoView {
     ecu: EcuPanel,
     /// Something to say about the last run (what broke, or that it measured nothing).
     news: String,
+}
+
+/// A build to fit once the server sends its maps (the game never bakes them): asked for
+/// by the next `wait_for_maps`, and how long it has waited (s).
+struct Waiting {
+    parts: Parts,
+    hardware: EngineHardware,
+    print: u64,
+    since: Option<f64>,
+    waited: f64,
 }
 
 /// What the dyno's window shows.
@@ -176,6 +186,25 @@ enum Tab {
 }
 
 impl DynoView {
+    /// The room with `car` on the rollers (no room drawn), for tests.
+    #[cfg(test)]
+    pub(crate) fn with_car(car: Car) -> Self {
+        Self {
+            car: Some(car),
+            ..default()
+        }
+    }
+
+    /// Tries the car on the rollers built of `parts` as "Apply" does (see `try_parts`).
+    pub fn try_parts(&mut self, parts: Parts) {
+        try_parts(self, parts);
+    }
+
+    /// Whether a build waits for its maps from the server, and what applying said.
+    pub fn waiting(&self) -> (bool, &str) {
+        (self.waiting.is_some(), &self.status)
+    }
+
     /// The copy on the rollers, to change (the shot hook's tune changes).
     pub fn car_mut(&mut self) -> Option<&mut Car> {
         self.car.as_mut()
@@ -288,9 +317,7 @@ fn leave(
         car.drivetrain.engine = copy.drivetrain.engine;
         car.fuel = copy.fuel;
     }
-    if let Some((.., work)) = view.work.take() {
-        work.cancel();
-    }
+    view.waiting = None;
     view.draft = None;
     away.0 = false;
     audio.hushed = false;
@@ -1085,8 +1112,9 @@ fn run_list(ui: &mut egui::Ui, view: &mut DynoView) {
 }
 
 /// The cam gears' timing and the wastegate's spring of the car on the rollers, applied
-/// when asked: right away if the engine's maps are at hand, else once they're baked (a
-/// cam's timing changes how the cylinders breathe), with the old engine running meanwhile.
+/// when asked: right away if the engine's maps are at hand, else once the server has sent
+/// them (a cam's timing changes how the cylinders breathe; see `wait_for_maps`), with the
+/// old engine running meanwhile.
 /// The tune stays (it's what's to be retuned); the engine keeps its wear.
 fn cams(ui: &mut egui::Ui, view: &mut DynoView) {
     let running = view.running();
@@ -1229,62 +1257,100 @@ fn apply_draft(ui: &mut egui::Ui, view: &mut DynoView, running: bool) {
     };
     let fitted = &car.setup.engine.parts;
     let changed = draft != fitted;
-    let busy = view.work.is_some() || running;
     let apply = ui
-        .add_enabled_ui(changed && !busy, |ui| {
+        .add_enabled_ui(changed && !running, |ui| {
             kit::button(ui, "Apply (the tune stays)")
         })
         .inner
         .clicked();
     let revert = ui
-        .add_enabled_ui(changed && !busy, |ui| kit::button(ui, "Back to how it is"))
+        .add_enabled_ui(changed && !running, |ui| {
+            kit::button(ui, "Back to how it is")
+        })
         .inner
         .clicked();
     if revert {
         *draft = fitted.clone();
+        view.waiting = None;
     }
-    if let Some((.., work)) = &view.work {
-        kit::progress(ui, "Baking the engine's maps…", work.progress());
+    if let Some(waiting) = &view.waiting {
+        kit::note(
+            ui,
+            &format!("Working out the engine… {:.0} s", waiting.waited),
+        );
     } else if running {
         kit::note(ui, "Not while the dyno runs.");
     } else if !view.status.is_empty() {
         kit::note(ui, &view.status);
     }
-    if !apply {
-        return;
+    if apply {
+        let parts = draft.clone();
+        try_parts(view, parts);
     }
-    let parts = draft.clone();
+}
+
+/// The car on the rollers built of `parts` (only set otherwise): at once if their maps
+/// are at hand (the engine's own, shipped or cached), else once the server sends them.
+fn try_parts(view: &mut DynoView, parts: Parts) {
+    let Some(car) = &view.car else {
+        return;
+    };
     let hardware = parts.hardware();
     let current = &car.setup.engine.build;
-    let at_hand = if maps::fingerprint(&hardware) == maps::fingerprint(&current.hardware) {
+    let print = maps::fingerprint(&hardware);
+    let at_hand = if print == maps::fingerprint(&current.hardware) {
         Some(current.maps.clone())
     } else {
         workshop::at_hand(&hardware)
     };
+    view.status.clear();
+    view.waiting = None;
     match at_hand {
         Some(maps) => fit(view, parts, hardware, maps),
         None => {
-            view.status.clear();
-            view.work = Some((parts, hardware.clone(), Work::start(&hardware)));
+            view.waiting = Some(Waiting {
+                parts,
+                hardware,
+                print,
+                since: None,
+                waited: 0.0,
+            })
         }
     }
 }
 
-/// Moves the baking on, and fits the engine once its maps are done.
-fn bake(mut view: ResMut<DynoView>) {
-    let Some((.., work)) = &mut view.work else {
+/// Asks the server for the maps of the build waiting, and fits it once they come (or
+/// says why they won't).
+pub(crate) fn wait_for_maps(
+    mut view: ResMut<DynoView>,
+    connection: Option<ResMut<crate::net::Connection>>,
+    time: Res<Time<Real>>,
+) {
+    let Some(waiting) = &mut view.waiting else {
         return;
     };
-    let Some(baked) = work.poll() else {
+    let Some(mut connection) = connection else {
+        view.waiting = None;
+        view.status = "There's no server to work the engine out.".to_string();
         return;
     };
-    let (parts, hardware, _) = view.work.take().expect("a job");
-    match baked {
-        Some(maps) => {
-            workshop::keep(&hardware, &maps);
-            fit(&mut view, parts, hardware, maps);
-        }
-        None => view.status = "Baking the maps failed.".to_string(),
+    let now = time.elapsed_secs_f64();
+    let since = *waiting.since.get_or_insert_with(|| {
+        connection.bake_for(&waiting.parts);
+        now
+    });
+    waiting.waited = now - since;
+    let Some((print, answer)) = connection.baked_for.take() else {
+        return;
+    };
+    if print != waiting.print {
+        // An answer to something asked before.
+        return;
+    }
+    let waiting = view.waiting.take().expect("waiting");
+    match answer {
+        Ok(maps) => fit(&mut view, waiting.parts, waiting.hardware, maps),
+        Err(why) => view.status = why,
     }
 }
 

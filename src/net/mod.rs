@@ -883,6 +883,38 @@ mod tests {
         assert_eq!(started.lock().unwrap().len(), 3);
     }
 
+    /// At the dyno, a cam advanced that has no maps here: the game asks the server, waits,
+    /// and fits the maps it sends (keeping them in the cache).
+    #[test]
+    fn the_dyno_fits_a_cam_change_with_the_servers_maps() {
+        use crate::dyno::DynoView;
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let mut anna = player(&listener, "Anna", 0.0);
+        anna.add_systems(Update, crate::dyno::wait_for_maps)
+            .init_resource::<DynoView>();
+        run(&mut [&mut server, &mut anna], 60);
+        let tried = cam_advanced(&mut anna, -3.0);
+        let hardware = tried.hardware();
+        crate::workshop::forget(&hardware);
+        let mut view = DynoView::with_car(car(&mut anna).clone());
+        view.try_parts(tried.clone());
+        assert!(view.waiting().0, "nothing here to fit at once");
+        anna.insert_resource(view);
+        let started = std::time::Instant::now();
+        while anna.world().resource::<DynoView>().waiting().0 {
+            assert!(started.elapsed().as_secs() < 300, "never fitted");
+            std::thread::sleep(Duration::from_millis(20));
+            run(&mut [&mut server, &mut anna], 1);
+        }
+        let view = anna.world().resource::<DynoView>();
+        assert_eq!(view.waiting().1, "Fitted.");
+        let (on, _) = view.on_rollers().expect("the car on the rollers");
+        assert_eq!(on.setup.engine.parts, tried);
+        assert_eq!(on.setup.engine.build.hardware, hardware);
+        assert!(crate::workshop::at_hand(&hardware).is_some(), "cached");
+    }
+
     #[test]
     fn the_server_drives_a_players_car_as_they_do() {
         let listener = LoopbackListener::default();
