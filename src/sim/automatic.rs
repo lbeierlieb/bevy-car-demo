@@ -32,7 +32,7 @@ fn standing(trim: &str, selector: Selector) -> (Car, Terrain) {
 /// Moves the lever to `selector`.
 fn lever(car: &mut Car, selector: Selector) {
     let place = |s: Selector| Selector::ALL.iter().position(|&x| x == s).unwrap() as i8;
-    let steps = place(car.drivetrain.selector()) - place(selector);
+    let steps = place(selector) - place(car.drivetrain.selector());
     let speed = car.forward_speed();
     let engine = car.setup.engine.clone();
     assert!(!car.drivetrain.move_lever(&engine, steps, speed, 0.0));
