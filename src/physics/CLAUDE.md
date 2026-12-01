@@ -227,6 +227,25 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   per g (sideways and lengthwise, against the floor, so slopes count) to cover the
   pickup, sloshing over 0.4 s, lines bridging 0.25 s. Empty, the engine stops and needs
   the ignition once fuel comes back. Cars start full.
+- **The driver** (user's decision): every car carries `car::DRIVER_MASS` (75 kg) at
+  `CarSetup::driver_at` (`car::driver_place`: along the car where the front seats are,
+  across it under the eyes (`Chassis::eye`, left of the centre line), 0.5 m below them),
+  a point load in `Car::load_fuel` like the fuel, so the centre of mass is off the centre
+  line and the inertia includes it. Traffic cars driven carry it too (`TrafficCar::new`).
+  - `sprung_mass` and `inertia` are without it; `mass_with`, `front_weight_with`,
+    `corner_mass` (springs, ride height, pressure spec, brakes' handbrake, `Looks::mass`)
+    with it. Kerb figures (catalogue, brochure, mass tests) use `kerb_mass_with` and
+    `kerb_front_weight_with`.
+  - Springs stay per axle, matched to the axle's average corner, so the car leans
+    ~0.15–0.35° towards the driver standing (`the_driver_weighs_on_the_drivers_side`).
+    `CarSetup::corner_loads` works out each wheel's load standing level: each axle's
+    share, the driver's sideways moment split by the axles' roll stiffness (springs'
+    `AxleSetup::wheel_rate` plus 2 × the bar, in series with the tire); within ~3 kg of
+    the simulated car rolling free (braked, the tires' fore-aft fight squeezes the
+    numbers, most on the Corwin).
+  - Asymmetry shows: an open differential lets the lighter driven wheel flare on a
+    floored launch (traction control drops to its floor), and unsteered cars wander off
+    at the limit, so test bots that go straight steer (`sim::steer_straight`).
 - **Collisions** (`physics/collision.rs`, `obstacles.rs`; the box tests and impulses in
   the reference's "Collisions: details"): a car's body is one box (`CarSetup::hull`);
   houses and tree trunks are `Upright` boxes in `Terrain::obstacles` (built by a startup

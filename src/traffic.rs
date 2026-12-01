@@ -721,6 +721,9 @@ impl TrafficCar {
         seed: u64,
     ) -> Self {
         let mut car = Self::parked(catalogue, chassis, paint);
+        // Someone drives it.
+        let driver = crate::car::driver_place(&catalogue.chassis[chassis]);
+        car.body.load(crate::car::DRIVER_MASS, driver);
         let wheels = car.wheels;
         let mut driver = Driver {
             route: VecDeque::from([leg]),

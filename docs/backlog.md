@@ -32,6 +32,24 @@ for later or a known limitation is left in; delete it when it's done.
   not following geometry; not investigated ("Menus", flicker).
 - Cars: traffic wrecks blocking a lane hold the queue behind them until they despawn
   ("Traffic").
+- Cars, since the driver's mass ("The driver"; not retuned, user's call): the Merrow
+  floored in third round `power_slide`'s left-hand circle spins with traction control
+  too (caught in second); the Harlow on track springs and race tires locks a rear wheel
+  and spins braking hard without ABS (`brakes_without_rear_lock_or_spinning` leaves it
+  out); hands off at 100 km/h the Vireo's wheel swing grows with the base's damper on the
+  middle setting (decay 1.16, was under 1.05; it settles on the most, slower, and the
+  Harlow's without a damper at 0.94 a cycle: `the_wheel_settles_hands_off_with_the_bases_damper`); the
+  factory tire pressures are set for the car alone (up to 0.12 bar under the spec at the
+  rear, `factory_pressures_suit_the_tires`).
+- Cars: traction control with an open differential: floored from standing, the lighter
+  driven wheel flares and traction control drops to its floor, so it launches no quicker
+  than spinning (`traction_control_keeps_a_big_engine_from_spinning_its_wheels`); a TC
+  that brakes the spinning wheel would fix it. Likely why an AI Vireo put 22 m out in the
+  field beside the ring without resets no longer gets back (`passing_and_getting_back_hold_up`
+  fails those two of 53; the regular test puts it 15 m out).
+- Cars: the Corwin dropped onto a slope with all four wheels braked hops on its live
+  axle and creeps (the locked tires' fore-aft fight against the leaf wind-up); put down
+  on the parking brake first it stands (`every_car_stands_on_its_wheels_and_pulls_away`).
 - Bake: the road profile solve doesn't settle on Dresden (all four rounds stop at their
   400 sweeps, Gerach settles in 30–43): networks of bridge ways (the Marienbrücke's
   approaches tied to a parallel road, the interchanges by the Hauptbahnhof) hang almost

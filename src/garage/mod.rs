@@ -219,7 +219,7 @@ fn brochure(ui: &mut egui::Ui, catalogue: &Shared, shown: &Showroom) {
     let (build, parts) = (&setup.build, &setup.engine.parts);
     kit::note(ui, &parts.family().about);
     let gearbox = build.gearbox();
-    let mass = setup.mass_with(0.0);
+    let mass = setup.kerb_mass_with(0.0);
     kit::info(ui, "Engine", &format!("at the {}", build.bay().place));
     kit::info(ui, "Drive", setup.engine.drive.name());
     kit::info(ui, "Gearbox", &gearbox.name.to_lowercase());

@@ -39,6 +39,20 @@ const NO_BRAKE: Brake = Brake {
 const FRONT_SEATS: f32 = 0.05;
 const REAR_BENCH: f32 = 0.85;
 
+/// Every car carries a driver of this mass (kg; user's decision), sitting in the driver's
+/// seat: kerb masses (the catalogue's, the brochure's) are without.
+pub const DRIVER_MASS: f32 = 75.0;
+/// How far below the eyes a seated driver's centre of mass is (m).
+const DRIVER_BELOW_EYES: f32 = 0.5;
+
+/// Where the driver's mass sits in `chassis`' design frame (on the ground midway between
+/// the axles): where the front seats are along the car, under the eyes across it.
+pub fn driver_place(chassis: &Chassis) -> Vec3 {
+    let [eye_x, eye_y, eye_left] = chassis.eye;
+    let z = chassis.body.z(eye_x + FRONT_SEATS, &chassis.wheels());
+    Vec3::new(-eye_left, eye_y - DRIVER_BELOW_EYES, z)
+}
+
 /// The ground effect's downforce can fall to this share of what it is at the design ride
 /// height (the body high, or in the air) and grow to this (lower, it stalls).
 const GROUND_LEAST: f32 = 0.2;
@@ -55,9 +69,13 @@ pub struct CarSetup {
     /// The parts it's built of, as items (`build` and `engine.parts` are what they
     /// resolve to, see `items`).
     pub car: Item,
-    /// Sprung mass without fuel (kg), and its principal moments of inertia (kg·m²).
+    /// Sprung mass without fuel or driver (kg), and its principal moments of inertia
+    /// (kg·m²), about its centre: the chassis frame's origin, on the centre line.
     pub sprung_mass: f32,
     pub inertia: Vec3,
+    /// Where the driver (`DRIVER_MASS`) sits in the chassis frame: off the centre line, so
+    /// the car's centre of mass is too.
+    pub driver_at: Vec3,
     /// The fuel tank, and where its centre is in the chassis frame.
     pub tank: Tank,
     pub tank_at: Vec3,
@@ -209,11 +227,15 @@ impl CarSetup {
 
         let tank = chassis.tank;
         let tank_at = Vec3::new(0.0, tank.height - chassis.cg_height, front_z + tank.at);
-        // Springs, tires and brakes are matched to the car with half a tank.
+        let body_offset = Vec3::new(0.0, -chassis.cg_height, front_z + chassis.wheelbase / 2.0);
+        let driver_at = body_offset + driver_place(chassis);
+        // Springs, tires and brakes are matched to the car with half a tank and its driver.
         let fuel_mass = 0.5 * tank.litres * fuel::DENSITY;
-        let laden = sprung_mass + fuel_mass;
-        let front_share =
-            (sprung_mass * rear_z + fuel_mass * (rear_z - tank_at.z)) / (laden * chassis.wheelbase);
+        let laden = sprung_mass + fuel_mass + DRIVER_MASS;
+        let front_share = (sprung_mass * rear_z
+            + fuel_mass * (rear_z - tank_at.z)
+            + DRIVER_MASS * (rear_z - driver_at.z))
+            / (laden * chassis.wheelbase);
         let (ride, damping) = (build.suspension().ride, build.suspension().damping);
         let share = |i: usize| {
             if i == 0 {
@@ -302,7 +324,6 @@ impl CarSetup {
                 }
             }
         }
-        let body_offset = Vec3::new(0.0, -chassis.cg_height, front_z + chassis.wheelbase / 2.0);
         let [eye_x, eye_y, eye_left] = chassis.eye;
         let wheels = chassis.wheels();
         let mut hull = body_box(chassis, &build.wheels);
@@ -312,6 +333,7 @@ impl CarSetup {
             color: build.color(),
             sprung_mass,
             inertia,
+            driver_at,
             tank,
             tank_at,
             front_z,
@@ -458,35 +480,85 @@ impl CarSetup {
         })
     }
 
-    /// Sprung mass carried by each wheel of the front or the rear axle (kg) with `litres`
-    /// of fuel.
-    fn corner_mass_with(&self, front: bool, litres: f32) -> f32 {
+    /// Sprung mass carried by the front or the rear axle (kg) with `litres` of fuel, and
+    /// with the driver or without.
+    fn axle_mass(&self, front: bool, litres: f32, driver: f32) -> f32 {
         let wheelbase = self.rear_z - self.front_z;
         let fuel = litres * fuel::DENSITY;
-        let (body, tank) = if front {
-            (self.rear_z, self.rear_z - self.tank_at.z)
-        } else {
-            (-self.front_z, self.tank_at.z - self.front_z)
+        // How far each mass is from the other axle.
+        let lever = |z: f32| {
+            if front {
+                self.rear_z - z
+            } else {
+                z - self.front_z
+            }
         };
-        (self.sprung_mass * body + fuel * tank) / wheelbase / 2.0
+        (self.sprung_mass * lever(0.0)
+            + fuel * lever(self.tank_at.z)
+            + driver * lever(self.driver_at.z))
+            / wheelbase
     }
 
-    /// Sprung mass carried by each wheel of the front or the rear axle with half a tank,
-    /// which the springs are matched to (kg).
+    /// Sprung mass carried by each wheel of the front or the rear axle (kg) with `litres`
+    /// of fuel and the driver, on average (the driver's side carries more).
+    fn corner_mass_with(&self, front: bool, litres: f32) -> f32 {
+        self.axle_mass(front, litres, DRIVER_MASS) / 2.0
+    }
+
+    /// Sprung mass carried by each wheel of the front or the rear axle with half a tank
+    /// and the driver, which the springs are matched to (kg).
     pub fn corner_mass(&self, front: bool) -> f32 {
         self.corner_mass_with(front, self.tank.litres / 2.0)
     }
 
-    /// Mass of the whole car with `litres` of fuel (kg).
+    /// Mass of the whole car with `litres` of fuel and its driver (kg).
     pub fn mass_with(&self, litres: f32) -> f32 {
+        self.kerb_mass_with(litres) + DRIVER_MASS
+    }
+
+    /// Share of the car's weight on the front axle with `litres` of fuel and its driver.
+    pub fn front_weight_with(&self, litres: f32) -> f32 {
+        let unsprung = self.front.unsprung_mass;
+        (2.0 * self.corner_mass_with(true, litres) + 2.0 * unsprung) / self.mass_with(litres)
+    }
+
+    /// What each wheel (front left, front right, rear left, rear right) carries standing
+    /// on level ground with `litres` of fuel and the driver (kg): each axle's share, the
+    /// driver's side more. The body leans towards the driver, and each axle takes the
+    /// driver's sideways moment by its share of the roll stiffness (springs and bar, each in
+    /// series with the tire).
+    pub fn corner_loads(&self, litres: f32) -> [f32; 4] {
+        let track = self.build.chassis().track;
+        let roll = [&self.front, &self.rear].map(|axle| {
+            let rate = axle.wheel_rate() + 2.0 * axle.roll_bar;
+            let tire = axle.tire.vertical_stiffness(axle.tire.inflation);
+            rate * tire / (rate + tire)
+        });
+        let roll = [0, 1].map(|i| roll[i] * track[i] * track[i]);
+        // The driver's moment about the centre line, positive to the left (kg·m).
+        let lean = -DRIVER_MASS * self.driver_at.x;
+        let mut loads = [0.0; 4];
+        for (i, front) in [true, false].into_iter().enumerate() {
+            let axle =
+                self.axle_mass(front, litres, DRIVER_MASS) + 2.0 * self.axle(front).unsprung_mass;
+            let across = lean * roll[i] / (roll[0] + roll[1]) / track[i];
+            loads[2 * i] = axle / 2.0 + across;
+            loads[2 * i + 1] = axle / 2.0 - across;
+        }
+        loads
+    }
+
+    /// Mass of the car with `litres` of fuel and nobody in it (kg): the kerb mass, as
+    /// published figures go.
+    pub fn kerb_mass_with(&self, litres: f32) -> f32 {
         let unsprung = 2.0 * (self.front.unsprung_mass + self.rear.unsprung_mass);
         self.sprung_mass + litres * fuel::DENSITY + unsprung
     }
 
-    /// Share of the car's weight on the front axle with `litres` of fuel.
-    pub fn front_weight_with(&self, litres: f32) -> f32 {
-        let unsprung = self.front.unsprung_mass;
-        (2.0 * self.corner_mass_with(true, litres) + 2.0 * unsprung) / self.mass_with(litres)
+    /// Share of the kerb mass with `litres` of fuel on the front axle.
+    pub fn kerb_front_weight_with(&self, litres: f32) -> f32 {
+        let front = self.axle_mass(true, litres, 0.0) + 2.0 * self.front.unsprung_mass;
+        front / self.kerb_mass_with(litres)
     }
 }
 
@@ -634,6 +706,7 @@ impl Car {
         body.mass = self.setup.sprung_mass;
         body.inertia = self.setup.inertia;
         body.center = Vec3::ZERO;
+        body.load(DRIVER_MASS, self.setup.driver_at);
         body.load(self.fuel.mass(), self.setup.tank_at);
         for &(mass, at) in &self.setup.cargo_load {
             body.load(mass, at);
@@ -1758,8 +1831,68 @@ pub mod tests_with_parts {
     }
 
     #[test]
+    fn the_driver_weighs_on_the_drivers_side() {
+        let catalogue = crate::catalogue::builtin();
+        let terrain = Terrain::flat();
+        let run = |car: &mut Car, seconds: f32| {
+            for _ in 0..(seconds / crate::sim::STEP) as usize {
+                crate::sim::step_car(car, &terrain, crate::sim::STEP);
+            }
+        };
+        for name in ["Vireo", "Harlow", "Merrow", "Bothy", "Corwin"] {
+            let setup = CarSetup::factory(catalogue.find_chassis(name).unwrap(), 0);
+            let litres = setup.tank.litres;
+            let (mass, expected) = (setup.mass_with(litres), setup.corner_loads(litres));
+            assert!((setup.kerb_mass_with(litres) + DRIVER_MASS - mass).abs() < 1e-3);
+            assert!((expected.iter().sum::<f32>() - mass).abs() < 0.01, "{name}");
+            // Braked, it stands still: no creeping, no turning.
+            let mut car = settled(setup, 3.0);
+            let (at, facing) = (car.body.position, heading(car.body.rotation));
+            run(&mut car, 2.0);
+            let moved = (car.body.position - at).xz().length();
+            assert!(moved < 0.001, "{name}: crept {moved} m");
+            let turned = (heading(car.body.rotation) - facing).abs();
+            assert!(turned < 1e-4, "{name}: turned {turned} rad");
+            // Weighed rolling free, as cars are (brakes bind the wheels and the springs).
+            (car.controls.brake, car.parking_brake) = (0.0, false);
+            car.drivetrain.neutral();
+            run(&mut car, 2.0);
+            let steps = (1.0 / crate::sim::STEP) as usize;
+            let mut loads = [0.0; 4];
+            for _ in 0..steps {
+                crate::sim::step_car(&mut car, &terrain, crate::sim::STEP);
+                for (load, corner) in loads.iter_mut().zip(&car.corners) {
+                    let now = corner.contact.as_ref().map_or(0.0, |contact| contact.load);
+                    *load += now / 9.81 / steps as f32;
+                }
+            }
+            let lean = (car.body.rotation * Vec3::X).y.asin().to_degrees();
+            println!(
+                "{name}: {mass:.0} kg, measured {loads:.1?}, worked out {expected:.1?}, \
+                 leaning {lean:.2} degrees towards the driver"
+            );
+            // The tires carry the car and its driver, the driver's side (left) more, as
+            // `corner_loads` says.
+            let sum: f32 = loads.iter().sum();
+            assert!(
+                (sum - mass).abs() < 0.005 * mass,
+                "{name}: {sum} kg of {mass}"
+            );
+            let across = loads[0] + loads[2] - loads[1] - loads[3];
+            assert!((20.0..45.0).contains(&across), "{name}: {across} kg");
+            assert!((0.1..1.0).contains(&lean), "{name}: {lean}");
+            for (load, expected) in loads.iter().zip(expected) {
+                assert!(
+                    (load - expected).abs() < 4.0,
+                    "{name}: {loads:?} {expected:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn seats_taken_out_or_lighter_save_weight() {
-        let mass = |setup: &CarSetup| setup.mass_with(0.0);
+        let mass = |setup: &CarSetup| setup.kerb_mass_with(0.0);
         let stock = CarSetup::factory(0, 0);
         let stripped = changed(
             |catalogue, car| fit(catalogue, car, &["Passenger seat", "Rear bench"], None),
@@ -1772,6 +1905,6 @@ pub mod tests_with_parts {
         );
         assert!((mass(&stock) - mass(&bucket) - 10.0).abs() < 0.01);
         // Taking the rear bench out moves the balance forward.
-        assert!(stripped.front_weight_with(0.0) > stock.front_weight_with(0.0));
+        assert!(stripped.kerb_front_weight_with(0.0) > stock.kerb_front_weight_with(0.0));
     }
 }

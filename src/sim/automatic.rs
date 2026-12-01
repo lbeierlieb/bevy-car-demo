@@ -86,8 +86,10 @@ fn flat_out(trim: &str, selector: Selector, to: f32) -> Run {
     };
     let mut time = 0.0;
     let mut gear = car.drivetrain.selected_gear();
+    let ahead = crate::car::heading(car.body.rotation);
     while car.forward_speed() < to / 3.6 && time < 60.0 {
         car.controls.throttle = if time < 0.5 { 0.0 } else { 1.0 };
+        car.controls.steer = crate::sim::steer_straight(&car, ahead);
         let rpm = car.drivetrain.rpm;
         step_car(&mut car, &terrain, DT);
         time += DT;

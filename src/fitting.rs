@@ -1556,7 +1556,7 @@ mod tests {
             let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
             CarSetup::with_car(build, parts, engine, spec.car.clone())
         };
-        let gained = setup(&spec).mass_with(0.0) - setup(&before).mass_with(0.0);
+        let gained = setup(&spec).kerb_mass_with(0.0) - setup(&before).kerb_mass_with(0.0);
         assert!((55.0..80.0).contains(&gained), "{gained} kg");
     }
 
@@ -1667,8 +1667,8 @@ mod tests {
         // The weight moves back; the K20R's long tubes still fit (no maps to bake).
         let (old, new) = (before.setup(), mid.setup());
         assert_eq!(old.engine.parts.hardware(), new.engine.parts.hardware());
-        let front = |setup: &CarSetup| setup.front_weight_with(setup.tank.litres);
-        let full = |setup: &CarSetup| setup.mass_with(setup.tank.litres);
+        let front = |setup: &CarSetup| setup.kerb_front_weight_with(setup.tank.litres);
+        let full = |setup: &CarSetup| setup.kerb_mass_with(setup.tank.litres);
         println!(
             "Tessel 2.0R: {:.0} kg, {:.1} % front; mid-engined {:.0} kg, {:.1} % front",
             full(&old),

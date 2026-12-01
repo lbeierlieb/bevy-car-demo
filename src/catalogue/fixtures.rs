@@ -79,6 +79,7 @@ pub fn fingerprint(setup: &CarSetup) -> String {
         "mass",
         format!("{:?} {:?}", setup.sprung_mass, setup.inertia),
     );
+    line("driver", format!("{:?}", setup.driver_at));
     line("tank", format!("{:?} {:?}", setup.tank, setup.tank_at));
     line("axles", format!("{:?} {:?}", setup.front_z, setup.rear_z));
     line("front", format!("{:?}", setup.front));

@@ -6,6 +6,12 @@ account options, and the details behind the notes' summaries (trading, parts wit
 physics, the body in pieces, accounts and saving, shop screens). Section names match
 the notes'.
 
+Masses here are kerb masses (no driver). The measured times below are from before every
+car carried its driver (75 kg, see "The driver" in `src/physics/CLAUDE.md`); with one the
+bot is 0.3–0.4 s slower to 100 km/h and stops 0.6–2 m later, e.g. Tessel K20 7.7 s,
+Aldine K24 7.9, Bothy K24 8.8 (AWD 8.4), Harlow 5.0 5.6 s and 34.7 m (top speed 310),
+5.0 Automatic D 6.2 s, S 4.8, Corwin 4.7 Automatic 8.4 s and 44.6 m.
+
 ## Tests per area
 
 - Accounts and saving: `db::tests` (all dialects through `on_another_database`, ignored,

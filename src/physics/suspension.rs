@@ -510,6 +510,13 @@ impl AxleSetup {
         self.damping = 2.0 * damping_ratio * (wheel_rate * corner_mass).sqrt() / ratio;
     }
 
+    /// The spring's rate at the wheel (N/m of wheel travel), through the linkage's motion
+    /// ratio at the design ride height.
+    pub fn wheel_rate(&self) -> f32 {
+        let d = Derivatives::at(self, self.geometry.design_angle(), 0.0, 1.0, 0.0);
+        self.spring_rate * (d.length / d.contact.y).powi(2)
+    }
+
     /// Coilover free length that holds the design ride height (less `lowered`) under
     /// `corner_mass` of sprung mass: the spring's generalised force balances the tire load
     /// at that angle.

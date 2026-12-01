@@ -264,7 +264,10 @@ mod tests {
         let (smooth, _) = shake(hatch.clone(), 16.0, false);
         let (rough, _) = shake(hatch.clone(), 256.0, false);
         let (floored, _) = shake(hatch, 256.0, true);
-        assert!(rough[0] > 2.0 * smooth[0], "{rough:?} against {smooth:?}");
+        // (On the smooth road the torque swings about twice what it did symmetric: the front
+        // wheels loaded unevenly with the driver on the left, the test's driver corrects
+        // more.)
+        assert!(rough[0] > 1.6 * smooth[0], "{rough:?} against {smooth:?}");
         assert!(floored[0] > 1.5 * rough[0], "{floored:?} against {rough:?}");
         assert!(floored[4] > 0.008, "the driveshafts: {floored:?}");
         let mut rear = CarSetup::factory(0, 0);

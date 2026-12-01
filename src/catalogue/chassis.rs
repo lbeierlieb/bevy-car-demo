@@ -1637,7 +1637,10 @@ mod tests {
         let merrow = catalogue.find_chassis("Merrow").expect("the roadster");
         let setup = CarSetup::factory(merrow, 0);
         let full = setup.tank.litres;
-        let (mass, front) = (setup.mass_with(full), setup.front_weight_with(full));
+        let (mass, front) = (
+            setup.kerb_mass_with(full),
+            setup.kerb_front_weight_with(full),
+        );
         let hardware = setup.engine.parts.hardware();
         println!(
             "Merrow: {mass:.0} kg full, {:.1} % front, {:.1} kg/kW",
@@ -1818,7 +1821,7 @@ mod tests {
                 [manual, automatic].map(|id| CarSetup::of_trim(&catalogue, id).unwrap());
             assert!(automatic.engine.automatic.is_some() && manual.engine.automatic.is_none());
             assert_eq!(automatic.build.final_drive, 3.15);
-            let heavier = automatic.mass_with(0.0) - manual.mass_with(0.0);
+            let heavier = automatic.kerb_mass_with(0.0) - manual.kerb_mass_with(0.0);
             assert!((heavier - 40.0).abs() < 0.01, "{heavier} kg");
             assert_eq!(automatic.build.wheels, manual.build.wheels);
             assert_eq!(automatic.engine.parts, manual.engine.parts);
@@ -1952,7 +1955,10 @@ mod k_cars {
                 .expect("the engine");
             let setup = CarSetup::factory(c, option);
             let full = setup.tank.litres;
-            let (mass, front) = (setup.mass_with(full), setup.front_weight_with(full));
+            let (mass, front) = (
+                setup.kerb_mass_with(full),
+                setup.kerb_front_weight_with(full),
+            );
             println!(
                 "{} {}: {mass:.0} kg full, {:.1} % front, {}, final drive {}",
                 plan.chassis,
@@ -2031,7 +2037,10 @@ mod harlow {
         for (trim, engine, masses, final_drive, limited_slip, tires) in plans {
             let setup = CarSetup::of_trim(&catalogue, trim).expect("the trim");
             let full = setup.tank.litres;
-            let (mass, front) = (setup.mass_with(full), setup.front_weight_with(full));
+            let (mass, front) = (
+                setup.kerb_mass_with(full),
+                setup.kerb_front_weight_with(full),
+            );
             println!(
                 "{trim}: {mass:.0} kg full, {:.1} % front, {}, final drive {}",
                 100.0 * front,
@@ -2110,7 +2119,10 @@ mod corwin {
         for (trim, gearbox, range, final_drive) in plans {
             let setup = CarSetup::of_trim(&catalogue, trim).expect("the trim");
             let full = setup.tank.litres;
-            let (mass, front) = (setup.mass_with(full), setup.front_weight_with(full));
+            let (mass, front) = (
+                setup.kerb_mass_with(full),
+                setup.kerb_front_weight_with(full),
+            );
             println!(
                 "{trim}: {mass:.0} kg full, {:.1} % front, {}, final drive {}",
                 100.0 * front,
