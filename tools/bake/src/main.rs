@@ -20,6 +20,7 @@ mod fences;
 mod osm;
 mod profile;
 mod roads;
+mod sidewalks;
 mod split;
 mod terrain;
 
@@ -841,6 +842,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut roads = Vec::new();
     // Per road: its way, and whether it's off the ground (a bridge or a tunnel).
     let mut road_ways = Vec::new();
+    // Per road: its sidewalks and cycle tracks (left, right).
+    let mut road_sides = Vec::new();
     let mut off_ground = Vec::new();
     let mut buildings = Vec::new();
     let (mut outlines, mut split_outlines) = (0, 0);
@@ -925,6 +928,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                         roads::roughness(kind, tags.get("smoothness").map(String::as_str));
                     roads.push(road);
                     road_ways.push(id);
+                    road_sides.push(if path {
+                        [sidewalks::Side::default(); 2]
+                    } else {
+                        sidewalks::sides(tags)
+                    });
                     off_ground.push(bridge || tunnel);
                 }
             }
@@ -1054,6 +1062,56 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .filter(|e| e.1 > 0.0)
         .count();
     eprintln!("tapered {tapered} road ends into wider roads");
+
+    // Road heights: smooth profiles along the lidar; the terrain cut and filled to them
+    // (not under bridges: lidar shows the ground there, and the decks span over it).
+    roads::profiles(&mut roads, &pins, |(x, z)| {
+        dgm.sample(frame.east + x, frame.north - z) + delta_at(x, z)
+    });
+    let grid = Grid {
+        cells_x,
+        cells_z,
+        cell: CELL,
+    };
+    let corners = corners::corners(&roads, &outlines);
+    eprintln!("{} curbed corners at junctions", corners.len());
+    // Sidewalks and cycle tracks beside the roads tagged so, on the roads' edges as they
+    // now lie (a road of their own each, with no node and no profile).
+    let (strips, stopped) = sidewalks::strips(&roads, &road_sides, &corners, &outlines);
+    let strip_length: f64 = (strips.iter().flat_map(|s| s.points.windows(2)))
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum();
+    eprintln!(
+        "{} sidewalks and cycle tracks, {:.1} km; {} stopped by houses",
+        strips.len(),
+        strip_length / 1000.0,
+        stopped.len()
+    );
+    markers.extend(stopped.iter().map(|s| Marker {
+        at: s.at,
+        name: "sidewalk".into(),
+        desc: format!(
+            "the sidewalk of road way {} stops at a house (tag sidewalk, or move the way)",
+            road_ways[s.road]
+        ),
+    }));
+    for strip in strips {
+        let mapped: Vec<(i64, Point)> = strip.points.iter().map(|&p| (0, p)).collect();
+        let mut road = Road::new(strip.kind, strip.width, false, &mapped);
+        // Exactly its own points (`new` would smooth them as a spline).
+        road.points = strip.points;
+        road.nodes = vec![None; road.points.len()];
+        road.widths = vec![strip.width; road.points.len()];
+        road.heights = strip.heights;
+        road.path = true;
+        road.raised = true;
+        road.kerbed = strip.kerbed;
+        road.roughness = roads::roughness(strip.kind, None);
+        roads.push(road);
+        road_ways.push(0);
+        off_ground.push(false);
+    }
+
     // Barriers along roads moved off them; those still on one (crossing it without a
     // gate) are listed.
     let mut fence_list = fences::drop_on_bridges(fence_list, &roads);
@@ -1080,18 +1138,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         on_roads.len()
     );
 
-    // Road heights: smooth profiles along the lidar; the terrain cut and filled to them
-    // (not under bridges: lidar shows the ground there, and the decks span over it).
-    roads::profiles(&mut roads, &pins, |(x, z)| {
-        dgm.sample(frame.east + x, frame.north - z) + delta_at(x, z)
-    });
-    let grid = Grid {
-        cells_x,
-        cells_z,
-        cell: CELL,
-    };
-    let corners = corners::corners(&roads, &outlines);
-    eprintln!("{} curbed corners at junctions", corners.len());
     roads::conform(&roads, &corners, &mut heights, &grid);
     roads::carve_under_bridges(&roads, &mut heights, &grid);
     // Bumps and potholes, on the roads their nodes are on (or next to).
@@ -1246,8 +1292,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // one neighbour at the edges, or 0; all low bytes, then all high bytes) and
     // (chunk cells / step)² land use classes u8 (row-major),
     // road count u32, then per road: kind u8 (0 asphalt, 1 gravel, 2 water, 3 cobbles,
-    // 4 dirt), flags u8 (1 a bridge, 2 a path: not a road for cars), width f32, crown f32
-    // (fall per metre to the edges),
+    // 4 dirt, 5 slabs, 6 red asphalt), flags u8 (1 a bridge, 2 a path: not a road for
+    // cars, 4 raised: a sidewalk or cycle track with its road on its left, 8 its left edge
+    // is a kerb), width f32, crown f32 (fall per metre to the edges),
     // roughness f32 (ISO 8608's displacement spectrum at 0.1 cycles/m, in 10⁻⁶ m³),
     // per end (first point, last point) the width there and the length it tapers to the
     // road's width over (0: none) f32,
@@ -1277,7 +1324,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&19u32.to_le_bytes());
+    put(&20u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1330,7 +1377,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     };
     put(&(roads.len() as u32).to_le_bytes());
     for road in &roads {
-        put(&[road.kind as u8, road.bridge as u8 | (road.path as u8) << 1]);
+        let flags = road.bridge as u8
+            | (road.path as u8) << 1
+            | (road.raised as u8) << 2
+            | (road.kerbed as u8) << 3;
+        put(&[road.kind as u8, flags]);
         put(&(road.width as f32).to_le_bytes());
         put(&(road.crown() as f32).to_le_bytes());
         put(&(road.roughness as f32).to_le_bytes());

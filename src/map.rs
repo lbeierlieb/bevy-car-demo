@@ -442,7 +442,7 @@ fn draw(
             // Paths thin and light under everything else, then streams, tracks and paved
             // roads on top.
             for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
-                if road.path && visible(lo, hi) {
+                if road.path && !road.raised && visible(lo, hi) {
                     let points = road.points.iter().map(|p| to_screen(*p)).collect();
                     painter.line(points, Stroke::new(PATH_WIDTH, PATH));
                 }

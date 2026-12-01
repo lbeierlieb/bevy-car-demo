@@ -77,6 +77,8 @@ const VALUES: &[(&str, &[&str])] = &[
         &["grade1", "grade2", "grade3", "grade4", "grade5"],
     ),
     ("bridge", &["yes", "no"]),
+    ("sidewalk", &["both", "left", "right", "no", "separate"]),
+    ("cycleway", &["track", "lane", "no"]),
     ("barrier", &FENCES),
     (
         "fence_type",
@@ -106,6 +108,9 @@ fn suggestions(class: Option<Class>) -> &'static [&'static str] {
             "smoothness",
             "tracktype",
             "lanes",
+            "sidewalk",
+            "sidewalk:width",
+            "cycleway",
             "bridge",
             "layer",
             "name",

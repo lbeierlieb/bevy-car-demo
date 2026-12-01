@@ -32,6 +32,16 @@ const ARC_STEP: f64 = 10.0 * std::f64::consts::PI / 180.0;
 pub struct Corner {
     pub kind: RoadKind,
     pub points: Vec<(f64, f64, f64)>,
+    /// Its curb's arc (sidewalks go round it, `sidewalks.rs`).
+    pub arc: Arc,
+}
+
+/// A corner's curb: a circle's arc from where it touches one road's edge to the other's.
+pub struct Arc {
+    pub centre: Point,
+    pub radius: f64,
+    pub from: Point,
+    pub to: Point,
 }
 
 /// One road leaving a junction node.
@@ -84,7 +94,7 @@ fn rank(kind: RoadKind) -> u8 {
         RoadKind::Cobbles => 3,
         RoadKind::Gravel => 2,
         RoadKind::Dirt => 1,
-        RoadKind::Water => 0,
+        RoadKind::Water | RoadKind::Slabs | RoadKind::Track => 0,
     }
 }
 
@@ -363,6 +373,12 @@ fn corner(roads: &[Road], a: &Arm, b: &Arm, r: f64, outlines: &[&[Point]]) -> Op
     Some(Corner {
         kind,
         points: outline.into_iter().map(|p| (p.0, p.1, height(p))).collect(),
+        arc: Arc {
+            centre: c,
+            radius: r,
+            from: ta,
+            to: tb,
+        },
     })
 }
 

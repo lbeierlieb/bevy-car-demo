@@ -523,6 +523,17 @@ drivers' lines, race routes and the shops' markers keep to the roads
 (`Road::for_cars`). Paths get no curbed corners, don't taper into roads and aren't
 listed where a barrier crosses them. The map (M) draws them thin and light.
 
+Roads tagged `sidewalk` (`both`, `left`, `right`, or `sidewalk:left` and so on) get a
+sidewalk on that side, 1.5 m wide (`sidewalk:width` wins) of concrete slabs, and
+`cycleway=track` (or `cycleway:left|right|both`) a 1.8 m red cycle track beyond it
+(`tools/bake/src/sidewalks.rs`). They stand on a kerb 10 cm over the road's edge, real
+in the physics (bevelled 3 cm at the top, so mounting one at an angle is a bump, and
+two wheels up is fine), and run round the curbed corners where both roads have one.
+Where a road or driveway meets them they stop with a lowered kerb (2 cm, 3 m long, with
+a 1 m ramp), and they're lowered where a footpath crosses. Beside a house they narrow
+to 0.8 m and then stop (listed in the conflicts file); roads aren't moved for them.
+`cycleway=lane` isn't drawn yet.
+
 Buildings come from `building` ways and from multipolygon relations tagged `building`
 (their outer rings, around their courtyards). The game builds every outline as the
 rectangle around it, aligned with its longest edge, so the bake splits outlines that

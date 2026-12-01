@@ -68,6 +68,12 @@ const LEVEL_REACH: f32 = 1.0;
 /// Where a better road covers a lesser one, the lesser one's ribbon is drawn only up to
 /// this far under the better one's edge (m), so no slit opens between them.
 const SEAM_OVERLAP: f32 = 0.03;
+/// A kerb's top edge is bevelled this far across and down (m): the bake raises sidewalks
+/// 10 cm over the road's edge.
+const KERB_BEVEL: f32 = 0.03;
+/// How far a kerb's face reaches down below the sidewalk (m), under the road's edge.
+const KERB_FACE: f32 = 0.2;
+const KERB_COLOR: [f32; 4] = [0.58, 0.57, 0.55, 1.0];
 
 /// Where the cars start: they're placed on the nearest paved road, facing along it in the
 /// direction closest to the heading. Not part of the map: the server says where (alone,
@@ -157,14 +163,20 @@ pub enum RoadKind {
     Water,
     Cobbles,
     Dirt,
+    /// A sidewalk's concrete slabs.
+    Slabs,
+    /// A cycle track's red asphalt.
+    Track,
 }
 
 impl RoadKind {
     /// Bottom to top, as the map draws them.
-    pub const ALL: [RoadKind; 5] = [
+    pub const ALL: [RoadKind; 7] = [
         RoadKind::Water,
         RoadKind::Dirt,
         RoadKind::Gravel,
+        RoadKind::Slabs,
+        RoadKind::Track,
         RoadKind::Cobbles,
         RoadKind::Asphalt,
     ];
@@ -177,6 +189,8 @@ impl RoadKind {
             RoadKind::Water,
             RoadKind::Cobbles,
             RoadKind::Dirt,
+            RoadKind::Slabs,
+            RoadKind::Track,
         ]
         .get(usize::from(byte))
         .copied()
@@ -189,13 +203,17 @@ impl RoadKind {
 
     /// Asphalt or stones.
     pub fn paved(self) -> bool {
-        matches!(self, RoadKind::Asphalt | RoadKind::Cobbles)
+        matches!(
+            self,
+            RoadKind::Asphalt | RoadKind::Cobbles | RoadKind::Slabs | RoadKind::Track
+        )
     }
 
     pub fn surface(self) -> Surface {
         match self {
-            RoadKind::Asphalt => Surface::Asphalt,
-            RoadKind::Cobbles => Surface::Cobbles,
+            RoadKind::Asphalt | RoadKind::Track => Surface::Asphalt,
+            // Slabs grip as stones do.
+            RoadKind::Cobbles | RoadKind::Slabs => Surface::Cobbles,
             RoadKind::Gravel => Surface::Gravel,
             RoadKind::Dirt => Surface::Dirt,
             RoadKind::Water => Surface::Water,
@@ -208,6 +226,7 @@ impl RoadKind {
         match self {
             RoadKind::Asphalt => 0.012,
             RoadKind::Cobbles => 0.009,
+            RoadKind::Slabs | RoadKind::Track => 0.008,
             RoadKind::Gravel => 0.006,
             RoadKind::Dirt => 0.003,
             RoadKind::Water => WATER_LIFT,
@@ -222,6 +241,8 @@ impl RoadKind {
             RoadKind::Gravel => [0.56, 0.49, 0.38, 1.0],
             RoadKind::Dirt => [0.42, 0.33, 0.24, 1.0],
             RoadKind::Water => [0.22, 0.42, 0.58, 1.0],
+            RoadKind::Slabs => [0.50, 0.49, 0.47, 1.0],
+            RoadKind::Track => [0.42, 0.16, 0.13, 1.0],
         }
     }
 }
@@ -236,6 +257,12 @@ pub struct Road {
     /// road's, but not a road for cars (traffic, R, AI drivers and shops keep off it, see
     /// `for_cars`).
     pub path: bool,
+    /// A sidewalk or cycle track (a path): raised by a kerb beside its road, its ground
+    /// is its own wherever it covers a point (see `ground_and_roads`); it always runs
+    /// with its road on its left.
+    pub raised: bool,
+    /// Its left edge is a kerb: bevelled (`KERB_BEVEL`), drawn with a kerb face.
+    pub kerbed: bool,
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one.
     pub ends: [(f32, f32); 2],
@@ -562,7 +589,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 19 {
+        if version != 20 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -637,6 +664,7 @@ impl Terrain {
             let byte = r.u8()?;
             let (kind, flags) = (kind(byte, RoadKind::from_byte(byte))?, r.u8()?);
             let (bridge, path) = (flags & 1 != 0, flags & 2 != 0);
+            let (raised, kerbed) = (flags & 4 != 0, flags & 8 != 0);
             let (width_here, crown, roughness) = (width(&mut r)?, r.f32()?, r.f32()?);
             let ends = [
                 (width(&mut r)?, width(&mut r)?),
@@ -674,6 +702,8 @@ impl Terrain {
                 width: width_here,
                 bridge,
                 path,
+                raised,
+                kerbed,
                 ends,
                 joins: [None; 2],
                 meets: Vec::new(),
@@ -809,7 +839,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [19, cells, cells] {
+        for n in [20, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -867,6 +897,8 @@ impl Terrain {
             width: 6.0,
             bridge: false,
             path: false,
+            raised: false,
+            kerbed: false,
             ends: [(6.0, 0.0); 2],
             joins: [None; 2],
             meets: Vec::new(),
@@ -877,6 +909,31 @@ impl Terrain {
             roughness,
             waves: Waves::new(roughness, 1),
             features: Vec::new(),
+        });
+        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], terrain.half_size());
+        terrain
+    }
+
+    /// `flat_road` (smooth) with a sidewalk 3 m wide along its right edge (x 3 to 6),
+    /// 10 cm over the road's edge, its kerb bevelled as baked ones are: `roads[1]`.
+    #[cfg(test)]
+    pub fn flat_road_with_sidewalk() -> Self {
+        let mut terrain = Self::flat_road(0.0);
+        let road = terrain.roads[0].clone();
+        let edge = road.heights[0] - road.crown * road.width / 2.0;
+        terrain.roads.push(Road {
+            kind: RoadKind::Slabs,
+            width: 3.0,
+            path: true,
+            raised: true,
+            kerbed: true,
+            ends: [(3.0, 0.0); 2],
+            crown: 0.0,
+            heights: vec![edge + 0.1; road.points.len()],
+            points: road.points.iter().map(|p| *p + Vec2::X * 4.5).collect(),
+            roughness: 0.0,
+            waves: Waves::new(0.0, 2),
+            ..road
         });
         terrain.road_grid = RoadGrid::new(&terrain.roads, &[], terrain.half_size());
         terrain
@@ -1026,6 +1083,8 @@ impl Terrain {
         let mut reach: [(usize, f32, usize, f32); 12] = [(usize::MAX, 0.0, 0, 0.0); 12];
         let mut count = 0;
         let mut water = false;
+        // The highest raised strip (sidewalk) covering it: height, slope, kind.
+        let mut raised: Option<(f32, Vec2, RoadKind)> = None;
         let mut corner = None;
         for &(r, i) in self.road_grid.near(p) {
             let (r, i) = (r as usize, i as usize);
@@ -1052,6 +1111,27 @@ impl Terrain {
             }
             if road.kind == RoadKind::Water {
                 water |= margin >= 0.0;
+                continue;
+            }
+            if road.raised {
+                // A sidewalk's own ground where it covers the point (the highest of any),
+                // its kerb bevelled.
+                if margin >= 0.0 {
+                    let rise = (road.heights[i + 1] - road.heights[i]) / length;
+                    let mut height = road.heights[i] + rise * t * length;
+                    let right = (p - a).dot(along.perp());
+                    let mut slope = along * rise;
+                    if road.kerbed && right < 0.0 {
+                        let into = road.width_at(s) / 2.0 + right;
+                        if into < KERB_BEVEL {
+                            height -= KERB_BEVEL - into;
+                            slope += along.perp();
+                        }
+                    }
+                    if raised.is_none_or(|(h, _, _)| height > h) {
+                        raised = Some((height, slope, road.kind));
+                    }
+                }
                 continue;
             }
             match reach[..count].iter_mut().find(|c| c.0 == r) {
@@ -1140,7 +1220,18 @@ impl Terrain {
                 surface: self.roads[main.0].kind.surface(),
             })
         };
-        let roads = blend(Some(false)).filter(|_| on(false));
+        let blended = blend(Some(false)).filter(|_| on(false));
+        let mut roads = blended;
+        // A sidewalk wins where it's above the roads (its lowered kerbs stand 2 cm up).
+        if let Some((height, slope, kind)) = raised
+            && roads.is_none_or(|r| height >= r.height - 0.01)
+        {
+            roads = Some(Ground {
+                height,
+                normal: Vec3::new(-slope.x, 1.0, -slope.y).normalize(),
+                surface: kind.surface(),
+            });
+        }
         let below = roads.or(corner).unwrap_or_else(|| {
             let (height, normal) = self.land(x, z);
             let surface = if water {
@@ -1162,7 +1253,7 @@ impl Terrain {
             Some(deck) if deck.height <= y + LEVEL_REACH && deck.height > below.height => deck,
             _ => below,
         };
-        (ground, roads.map(|r| r.height))
+        (ground, blended.map(|r| r.height))
     }
 
     /// Divides the corners' spokes (`CORNER_LATTICE` apart) and sets their heights to
@@ -1718,6 +1809,30 @@ impl RoadRibbons {
                 }
             }
             let (near, far) = (&rows[0], &rows[fine]);
+            if road.raised {
+                // The kerb's face down from its left edge (and from the ends), facing the
+                // road, so nothing shows through under the sidewalk's edge.
+                let down = Vec3::Y * KERB_FACE;
+                for pair in rows.windows(2) {
+                    let (a, b) = (pair[0][0], pair[1][0]);
+                    let out = -strip.side(i).extend(0.0).xzy();
+                    structure.facing([a, b, b - down], KERB_COLOR, out);
+                    structure.facing([a, b - down, a - down], KERB_COLOR, out);
+                }
+                let n = road.points.len();
+                for (row, first) in [(near, true), (far, false)] {
+                    if (first && i != 0) || (!first && i + 2 != n) {
+                        continue;
+                    }
+                    let ahead = (far[across / 2] - near[across / 2]).with_y(0.0);
+                    let out = if first { -ahead } else { ahead };
+                    for w in row.windows(2) {
+                        let (a, b) = (w[0], w[1]);
+                        structure.facing([a, b, b - down], KERB_COLOR, out);
+                        structure.facing([a, b - down, a - down], KERB_COLOR, out);
+                    }
+                }
+            }
             if road.bridge && road.kind != RoadKind::Water {
                 let edges = |row: &[Vec3], i: usize| {
                     [(row[0], -strip.side(i)), (row[across], strip.side(i))]
@@ -2039,7 +2154,7 @@ fn uncovered(tri: [Vec3; 3], covered: &[Vec<Vec2>], mut emit: impl FnMut([Vec3; 
 /// Sets each road's `meets`:the roads on the ground (not bridges or waterways) it shares
 /// a point with (a junction).
 fn find_meetings(roads: &mut [Road]) {
-    let on_ground = |road: &Road| !road.bridge && road.kind != RoadKind::Water;
+    let on_ground = |road: &Road| !road.bridge && !road.raised && road.kind != RoadKind::Water;
     let mut at: std::collections::HashMap<IVec2, Vec<u32>> = Default::default();
     for (r, road) in roads.iter().enumerate().filter(|(_, road)| on_ground(road)) {
         for &p in &road.points {
@@ -2548,7 +2663,8 @@ mod tests {
             }
         }
         assert!(own as f32 > 0.97 * count as f32, "{own} of {count}");
-        assert_eq!(seen.len(), 4, "{seen:?}");
+        // Asphalt, gravel, dirt, cobbles, and the sidewalks' slabs and cycle tracks.
+        assert_eq!(seen.len(), 6, "{seen:?}");
         // Away from the roads, the land use decides.
         let forest = (0..10_000)
             .map(|i| {

@@ -675,9 +675,16 @@ pub fn forest_cam(
     if let Ok(spec) = std::env::var("EYE") {
         // EYE="x,z,height,tx,tz": from (x, z), `height` m above the ground there, look at
         // (tx, tz) 1.5 m above the ground (a view down a street).
+        // A sixth value `1`: the eye on the road nearest (x, z), in its right-hand lane.
         let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
-        let eye = Vec3::new(v[0], terrain.sample(v[0], v[1]).0 + v[2], v[1]);
+        let mut from = Vec2::new(v[0], v[1]);
         let target = Vec3::new(v[3], terrain.sample(v[3], v[4]).0 + 1.5, v[4]);
+        if v.get(5) == Some(&1.0)
+            && let Some((spot, _)) = terrain.drive_spot(from, target.xz() - from)
+        {
+            from = spot;
+        }
+        let eye = Vec3::new(from.x, terrain.sample(from.x, from.y).0 + v[2], from.y);
         for mut t in &mut cams {
             *t = Transform::from_translation(eye).looking_at(target, Vec3::Y);
         }

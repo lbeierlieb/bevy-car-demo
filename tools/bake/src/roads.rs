@@ -50,6 +50,10 @@ pub enum RoadKind {
     Cobbles = 3,
     /// Earth and grass.
     Dirt = 4,
+    /// A sidewalk's concrete slabs.
+    Slabs = 5,
+    /// A cycle track's red asphalt.
+    Track = 6,
 }
 
 pub struct Road {
@@ -59,6 +63,10 @@ pub struct Road {
     /// A path: not a road for cars (see the game's `Road::for_cars`); no curbed corners,
     /// and it doesn't taper into roads.
     pub path: bool,
+    /// A sidewalk or cycle track beside a road (`sidewalks.rs`), with the road on its
+    /// left; its left edge is the kerb if `kerbed`.
+    pub raised: bool,
+    pub kerbed: bool,
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one (`taper`).
     pub ends: [(f64, f64); 2],
@@ -91,6 +99,7 @@ pub fn roughness(kind: RoadKind, smoothness: Option<&str>) -> f64 {
             RoadKind::Cobbles => 64.0,
             RoadKind::Gravel => 128.0,
             RoadKind::Dirt => 512.0,
+            RoadKind::Slabs | RoadKind::Track => 16.0,
             RoadKind::Water => 0.0,
         },
     }
@@ -152,7 +161,11 @@ impl Feature {
         p: Point,
     ) -> Option<Self> {
         let mut best: Option<(f64, Feature)> = None;
-        for (r, road) in roads.iter().enumerate().filter(|(_, r)| r.drivable()) {
+        for (r, road) in roads
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.drivable() && !r.raised)
+        {
             let mut along = 0.0;
             for pair in road.points.windows(2) {
                 let ((x0, z0), (x1, z1)) = (pair[0], pair[1]);
@@ -219,6 +232,8 @@ impl Road {
             width,
             bridge,
             path: false,
+            raised: false,
+            kerbed: false,
             ends: [(width, 0.0); 2],
             widths,
             points,
@@ -233,7 +248,7 @@ impl Road {
         match self.kind {
             RoadKind::Asphalt | RoadKind::Cobbles => 0.025,
             RoadKind::Gravel | RoadKind::Dirt => 0.03,
-            RoadKind::Water => 0.0,
+            RoadKind::Water | RoadKind::Slabs | RoadKind::Track => 0.0,
         }
     }
 

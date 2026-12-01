@@ -18,7 +18,8 @@ baked file is zlib-compressed, heights predicted from neighbours.
 
 **Surfaces**: `physics/surface.rs`, grip share and rolling resistance factor per
 `Surface`; road kinds from OSM `surface`, untagged tracks by `tracktype` (the user
-checked: OSM's tags are right, keep the rules); else by land use. `Terrain::flat` is
+checked: OSM's tags are right, keep the rules); sidewalks' slabs grip as cobbles, cycle
+tracks as asphalt; else by land use. `Terrain::flat` is
 paved, so driving tests that would leave a road use it (`flat_road` has one road).
 
 **Road condition**: `relief.rs`, OSM `smoothness` to ISO 8608 roughness (waves
@@ -54,6 +55,20 @@ Gotchas to know anyway:
   `road_spawns`, `paved_road_near`, race routes, shot spots) must filter with it. Where
   they overlap a road the road outranks them; no curbed corners, no tapers into roads.
   Their bridges and tunnels lie on the ground (≤ `PATH_BRIDGE`, longer left out).
+- **Sidewalks and cycle tracks** (`tools/bake/src/sidewalks.rs`): from `sidewalk*` and
+  `cycleway*=track` tags (`sidewalk:width`, else 1.5 m; a track 1.8 m beyond the
+  sidewalk), laid after the profiles and corners as roads of their own (`Road::raised`,
+  paths, kinds `Slabs`/`Track`; terrain file v20) on the road's edge + `KERB` (10 cm),
+  always with the road on their left (`kerbed`: the left edge is the kerb). Cut where
+  another road or a curbed corner crosses (lowered to 2 cm over the last 3 m + 1 m ramp:
+  the lowered kerb), lowered 3 m where a path crosses, narrowed to 0.8 m then stopped
+  0.3 m off a house (listed in the conflicts file); where both roads' sidewalks reach a
+  corner's arc (`Corner::arc`) they go round it. Consecutive ways' strips join on the
+  mitre. Game: a raised strip isn't blended with the roads in `ground_and_roads`; where
+  it covers a point it's the ground (the highest one, if not below the roads), its kerb
+  bevelled `KERB_BEVEL` (3 cm); `RoadRibbons::mesh` draws the kerb's face (`KERB_FACE`)
+  down from its left edge and its ends. Not in `meets`, corners or the map. Tests:
+  `sim::kerbs` (numbers in the reference), bake `sidewalks::tests`.
 - `spade` asserts on degenerate input (an outline added twice once split): outlines are
   deduplicated; the web build aborts on a panic (natively a failed chunk stays uncut);
   `every_chunk_is_cut` cuts the whole map.

@@ -2,7 +2,7 @@
 
 Reference for the notes in `src/editor/CLAUDE.md`: how the roads, curbed corners, the
 ground cut under the roads and the ribbon clipping are built, with every rule and the
-tests that hold them. Read it before changing road geometry in the bake
+tests that hold them, and the kerb tests' numbers. Read it before changing road geometry in the bake
 (`tools/bake/src/roads.rs`, `profile.rs`, `corners.rs`) or the game (`src/terrain/`).
 
 ## Roads
@@ -84,3 +84,16 @@ against the better roads' ribbons over it (`Strip::covered`, `outranks`: kind as
 `SEAM_OVERLAP` (3 cm) under their edge against slits. The cut needs no change (the
 ribbons' union is the same); the physics' surface is the best covering road's.
 `where_roads_overlap_only_the_best_is_drawn` checks three chunks by colour.
+
+## Kerbs
+
+`sim::kerbs` on `Terrain::flat_road_with_sidewalk` (a 3 m sidewalk 10 cm over a 6 m
+road's edge, kerb bevelled 3 cm), the default car, measured:
+
+- Walking pace (1.5 m/s in first, at 30°): all four wheels up, never under 1.47 m/s,
+  body up at most 0.31 m/s, a wheel off the ground at most 33 ms.
+- 30 km/h at 20° (third): all four up, body up 0.22 m/s and down 0.31 m/s at most,
+  peak vertical acceleration 4.3 m/s², roll under 2.1°, a wheel off the ground at most
+  42 ms: a bump, not a launch.
+- Two wheels up along the kerb at 30 km/h for 5 s: rolls 0.43°, drifts 0.16 m sideways
+  over 50 m.
