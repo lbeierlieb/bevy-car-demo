@@ -732,7 +732,12 @@ impl TrafficCar {
             rng: Rng(seed | 1),
             path: Path::default(),
             shifter: Shifter::new(
-                Powertrain::factory(catalogue, chassis),
+                // Half the cars of a chassis with automatic trims are automatics (user's
+                // decision), by a bit of the driver's seed.
+                (seed >> 40 & 1 == 1)
+                    .then(|| Powertrain::automatic(catalogue, chassis))
+                    .flatten()
+                    .unwrap_or_else(|| Powertrain::factory(catalogue, chassis)),
                 (keen - KEEN.0) / (KEEN.1 - KEEN.0),
             ),
             pursuit: None,

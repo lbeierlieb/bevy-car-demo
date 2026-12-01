@@ -19,6 +19,9 @@ use std::f32::consts::PI;
 use super::engine::parts::Parts;
 use super::engine::{Engine, EngineBuild};
 
+mod automatic;
+pub use automatic::{BRAKING, Selector, converter};
+
 /// Engine speed to rpm.
 const RPM: f32 = 60.0 / (2.0 * PI);
 /// Below this, a running engine stalls.
@@ -91,7 +94,7 @@ pub fn clutch_engagement(travel: f32) -> f32 {
     }
 }
 /// The most forward gears a gearbox's wear is kept for.
-pub const MAX_GEARS: usize = 8;
+pub const MAX_GEARS: usize = 10;
 /// Energy the clutch takes slipping until it's worn out, per N·m it passes new (J/N·m).
 const CLUTCH_LIFE: f32 = 500e3;
 /// Worn past this the clutch passes less, down to `CLUTCH_WORN` of its torque just before
@@ -226,6 +229,24 @@ impl Drive {
     }
 }
 
+/// What makes a gearbox an automatic: a torque converter between the engine and the
+/// gears, a lock-up clutch across it, and gears that shift without a break in the drive
+/// (clutch to clutch, over the gearbox's `shift_time`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Automatic {
+    /// The converter's capacity factor (rpm per √(N·m)): with the turbine standing, the
+    /// impeller takes (engine rpm / `capacity`)² N·m from the engine. Its stall speed
+    /// follows: where the engine's full-throttle torque meets that.
+    pub capacity: f32,
+    /// The turbine's torque multiplication with it standing (stall), falling straight to
+    /// 1 at the coupling point (turbine over impeller speed), above which it's a plain
+    /// fluid coupling.
+    pub stall_ratio: f32,
+    pub coupling: f32,
+    /// Most torque the lock-up clutch holds (N·m).
+    pub lockup: f32,
+}
+
 /// How much faster than the fronts the rears turn before a centre coupling's preload has
 /// let go (rad/s at the wheels; over 1 it chattered on a meadow, shocking the shafts).
 const PRELOAD_FADE: f32 = 3.0;
@@ -288,9 +309,12 @@ pub struct EngineSetup {
     pub gears: Vec<f32>,
     pub reverse: f32,
     pub final_drive: f32,
-    /// Time the clutch stays open for a gear change, and then takes to close again (s).
+    /// Time the clutch stays open for a gear change, and then takes to close again (s);
+    /// an automatic's shift blends from one ratio to the next over `shift_time`.
     pub shift_time: f32,
     pub engage_time: f32,
+    /// The torque converter and its way of shifting, if the gearbox is an automatic.
+    pub automatic: Option<Automatic>,
     pub drive: Drive,
     /// The differentials in the front and the rear axle (each counts only on a driven
     /// axle), and the centre coupling between the axles with all-wheel drive.
@@ -315,6 +339,7 @@ impl Default for EngineSetup {
             final_drive: 3.7,
             shift_time: 0.25,
             engage_time: 0.15,
+            automatic: None,
             drive: Drive::Rear,
             differentials: [Differential::OPEN; 2],
             centre: Differential::OPEN,
@@ -376,8 +401,9 @@ pub struct Drivetrain {
     pub running: bool,
     /// -1 reverse, 0 neutral, 1 and up forward.
     pub gear: i8,
-    /// Shifts by itself, based on rpm and throttle: only for the test drivers, the player
-    /// shifts by hand (real automatic gearboxes are to come).
+    /// A manual gearbox shifts by itself, based on rpm and throttle, with the robot
+    /// clutch: only for the test drivers and the AI (the player shifts a manual by hand).
+    /// With an automatic gearbox it puts the lever from N into D.
     pub automatic: bool,
     /// Gear being shifted into, and the time left until the clutch closes again.
     shift: Option<(i8, f32)>,
@@ -434,6 +460,27 @@ pub struct Drivetrain {
     /// How worn the front drive shafts, the rear ones and the prop shaft are (0 new, 1
     /// broken: what it carried to its axle doesn't get there any more).
     pub shaft_wear: [f32; SHAFTS],
+    /// An automatic's lever (N with a manual gearbox), and a forward gear held there by
+    /// the game (`shift_to`: the dyno, tests) rather than chosen by the gearbox.
+    selector: Selector,
+    held: bool,
+    /// How far the lock-up clutch across the converter has closed (0..1); locked, it's
+    /// `locked`.
+    lockup: f32,
+    /// The driver's pedals for an automatic's controller, set before each step (the
+    /// throttle before traction control; none: the throttle `step` gets), and braking.
+    pub pedal: Option<f32>,
+    pub braking: bool,
+    /// The driven wheels spinning (set with the pedals, from their slip): the gearbox
+    /// doesn't shift up on their speed.
+    pub spinning: bool,
+    /// The pedal in the last step and how fast it moved (a second, smoothed), and how
+    /// long S still holds its gear after a lift (s).
+    last_pedal: f32,
+    pedal_rate: f32,
+    lift: f32,
+    /// D has kicked down since the pedal last came back from past the kickdown point.
+    kicked: bool,
 }
 
 /// What the drivetrain does to the driven wheels this step (shared by both).
@@ -441,14 +488,19 @@ pub struct WheelDrive {
     pub torque: f32,
     /// Engine inertia as felt at the wheels while the clutch is locked.
     pub inertia: f32,
+    /// How much the torque falls per rad/s the driven wheels turn faster (N·m·s at the
+    /// wheels): a torque converter's, for the wheels' spin to take implicitly.
+    pub damping: f32,
 }
 
 impl Drivetrain {
+    /// A drivetrain for `engine`'s gearbox: a manual in first, an automatic in N.
     pub fn new(engine: &EngineSetup) -> Self {
+        let gear = if engine.automatic.is_some() { 0 } else { 1 };
         Self {
             rpm: engine.idle_rpm(),
             running: true,
-            gear: 1,
+            gear,
             automatic: false,
             shift: None,
             in_gear: AUTO_DWELL,
@@ -470,10 +522,20 @@ impl Drivetrain {
             parked: false,
             clutch_wear: 0.0,
             gear_wear: [0.0; MAX_GEARS],
-            last_gear: 1,
+            last_gear: gear,
             shaft: engine.idle_rpm(),
             grind: 0.0,
             shaft_wear: [0.0; SHAFTS],
+            selector: Selector::Neutral,
+            held: false,
+            lockup: 0.0,
+            pedal: None,
+            braking: false,
+            spinning: false,
+            last_pedal: 0.0,
+            pedal_rate: 0.0,
+            lift: 0.0,
+            kicked: false,
         }
     }
 
@@ -567,6 +629,7 @@ impl Drivetrain {
         gears.contains(&self.gear)
             && gears.contains(&self.selected_gear())
             && self.grinding.is_none_or(|gear| gears.contains(&gear))
+            && (engine.automatic.is_some() || (self.selector == Selector::Neutral && !self.held))
     }
 
     pub fn selected_gear(&self) -> i8 {
@@ -575,8 +638,13 @@ impl Drivetrain {
 
     /// A manual shift `steps` gears up (or down if negative), within R..=top gear.
     /// Reverse only engages when the car is (nearly) stopped (`speed` in m/s), and
-    /// downshifts that would over-rev the engine are refused.
+    /// downshifts that would over-rev the engine are refused. An automatic's lever moves
+    /// instead (`move_lever`).
     pub fn shift_by(&mut self, engine: &EngineSetup, steps: i8, wheel_omega: f32, speed: f32) {
+        if engine.automatic.is_some() {
+            self.move_lever(engine, steps, speed, wheel_omega);
+            return;
+        }
         let gear = self.selected_gear();
         let target = (gear + steps).clamp(-1, engine.top_gear());
         let over_rev = target > 0 && engine.rpm_in(target, wheel_omega) > engine.redline_rpm();
@@ -589,8 +657,12 @@ impl Drivetrain {
     /// clutch pedal, a gear only goes in while the pedal is pressed; otherwise the box stays
     /// in neutral until it is, unless the engine already turns at the gear's speed (the
     /// driven wheels at `wheel_omega`, rad/s averaged). Reverse only goes in when (nearly)
-    /// stopped (`speed` in m/s).
+    /// stopped (`speed` in m/s). An automatic ignores the gates.
     pub fn select_gate(&mut self, engine: &EngineSetup, gate: i8, speed: f32, wheel_omega: f32) {
+        if engine.automatic.is_some() {
+            self.grinding = None;
+            return;
+        }
         // A shifter's gates past the gearbox's top gear give the top gear.
         let gate = gate.min(engine.top_gear());
         // After `neutral`, the lever has to move into a gate before it counts.
@@ -628,8 +700,11 @@ impl Drivetrain {
     }
 
     /// Out of gear at once, whatever the lever or a shift under way says. An H-shifter's
-    /// lever counts again once it moves.
+    /// lever counts again once it moves. An automatic's lever goes to N.
     pub fn neutral(&mut self) {
+        self.selector = Selector::Neutral;
+        self.held = false;
+        self.lockup = 0.0;
         self.parked = true;
         self.gear = 0;
         self.last_gear = 0;
@@ -642,8 +717,12 @@ impl Drivetrain {
     }
 
     /// Starts a gear change; the clutch opens for `shift_time`. With the clutch pedal
-    /// pressed, the gear goes in at once.
+    /// pressed, the gear goes in at once. An automatic holds the gear (see `hold_gear`).
     pub fn shift_to(&mut self, engine: &EngineSetup, gear: i8) {
+        if engine.automatic.is_some() {
+            self.hold_gear(engine, gear);
+            return;
+        }
         let gear = gear.clamp(-1, engine.top_gear());
         if gear == self.selected_gear() {
             return;
@@ -675,6 +754,9 @@ impl Drivetrain {
         grounded: bool,
         dt: f32,
     ) -> WheelDrive {
+        if let Some(converter) = engine.automatic {
+            return self.step_automatic(engine, converter, throttle, wheel_omega, grounded, dt);
+        }
         let clutch = clutch.filter(|_| !self.automatic);
         self.clutch_pedal = clutch;
         let blown = self.engine.blown(&engine.build.hardware);
@@ -815,6 +897,7 @@ impl Drivetrain {
             WheelDrive {
                 torque: engine_torque(self.rpm) * ratio,
                 inertia: engine.build.hardware.inertia * ratio * ratio,
+                damping: 0.0,
             }
         } else {
             // Slipping clutch: it bites from `BITE_ABOVE_IDLE` and passes its full torque
@@ -839,6 +922,7 @@ impl Drivetrain {
             WheelDrive {
                 torque: clutch * ratio,
                 inertia: 0.0,
+                damping: 0.0,
             }
         };
         // Dragged down by the clutch, it stalls (not hunting at idle in neutral).
@@ -916,6 +1000,7 @@ impl Drivetrain {
             WheelDrive {
                 torque: engine_torque(self.rpm) * ratio,
                 inertia: engine.build.hardware.inertia * ratio * ratio,
+                damping: 0.0,
             }
         } else {
             let slip = self.rpm - wheel_rpm;
@@ -938,6 +1023,7 @@ impl Drivetrain {
             WheelDrive {
                 torque: clutch * ratio,
                 inertia: 0.0,
+                damping: 0.0,
             }
         };
         if self.running && self.rpm < STALL_RPM {
@@ -992,6 +1078,16 @@ crate::snapshot::snapshot!(Drivetrain {
     shaft,
     grind,
     shaft_wear,
+    selector,
+    held,
+    lockup,
+    pedal,
+    braking,
+    spinning,
+    last_pedal,
+    pedal_rate,
+    lift,
+    kicked,
 });
 
 #[cfg(test)]

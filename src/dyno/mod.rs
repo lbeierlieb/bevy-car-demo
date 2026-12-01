@@ -708,11 +708,7 @@ fn screen(
         dim,
     );
     let drivetrain = &car.drivetrain;
-    let gear = match drivetrain.selected_gear() {
-        0 => "N".to_string(),
-        -1 => "R".to_string(),
-        g => g.to_string(),
-    };
+    let gear = drivetrain.gear_label(&car.setup.engine);
     let speed = run.map_or(0.0, |run| run.speed() * 3.6);
     let rpm = if drivetrain.running {
         drivetrain.rpm

@@ -11,7 +11,7 @@ use crate::items::{
 };
 use crate::net::wire::{Reader, Wire};
 use crate::physics::brakes::Brake;
-use crate::physics::drivetrain::{Differential, Drive};
+use crate::physics::drivetrain::{Automatic, Differential, Drive, MAX_GEARS};
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Compressor, Cooling, Diverter, EngineHardware,
@@ -158,8 +158,15 @@ fields!(Gearbox {
     clutch_torque,
     torque,
     shift_time,
-    engage_time
+    engage_time,
+    automatic
 } text { name, bellhousing });
+fields!(Automatic {
+    capacity,
+    stall_ratio,
+    coupling,
+    lockup
+});
 fields!(Clutch { torque } text { name });
 fields!(AdapterDef { mass } text { id, name, gearbox, engine });
 fields!(Suspension {
@@ -1076,7 +1083,7 @@ impl Catalogue {
         let assembly = |assembly: &Assembly| {
             assembly.item.fine(self) && assembly.item.def(self).kind != Kind::Chassis
         };
-        let gearbox = |gearbox: &Gearbox| !gearbox.gears.is_empty();
+        let gearbox = |gearbox: &Gearbox| (1..=MAX_GEARS).contains(&gearbox.gears.len());
         self.start < self.chassis.len()
             && !self.clutches.is_empty()
             && !self.suspensions.is_empty()

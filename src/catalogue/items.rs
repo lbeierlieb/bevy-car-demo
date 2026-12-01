@@ -1573,6 +1573,8 @@ struct TrimSpec {
     /// All-wheel drive: the rear subframe with a differential mount (an open
     /// differential), a prop shaft, and the gearbox's stock centre coupling.
     awd: bool,
+    /// The trim's id after the chassis' ("<id>."), where it isn't its name's slug.
+    id: Option<&'static str>,
 }
 
 impl TrimSpec {
@@ -1596,9 +1598,13 @@ impl TrimSpec {
             gearbox: None,
             final_drive: None,
             awd: false,
+            id: None,
         }
     }
 }
+
+/// The Harlow's automatic gearbox, by name (its automatic trims').
+pub const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
 
 /// The trims of `chassis` (none: one per factory engine, as the chassis leaves the
 /// factory).
@@ -1616,6 +1622,7 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
                 gearbox: None,
                 final_drive: None,
                 awd: false,
+                id: None,
             },
             TrimSpec {
                 engine: "B20".into(),
@@ -1628,6 +1635,7 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
                 gearbox: None,
                 final_drive: None,
                 awd: false,
+                id: None,
             },
             TrimSpec {
                 engine: "B16R".into(),
@@ -1640,6 +1648,7 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
                 gearbox: None,
                 final_drive: None,
                 awd: false,
+                id: None,
             },
         ],
         "Merrow" => vec![TrimSpec {
@@ -1656,6 +1665,7 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
             gearbox: None,
             final_drive: None,
             awd: false,
+            id: None,
         }],
         "Tessel" => {
             use super::chassis::wheel;
@@ -1728,34 +1738,46 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
         ],
         // The turbo four on 17s with the taller final drive and an open differential; the
         // V8 with a limited slip, staggered 19s and the large discs.
+        // Each also as an automatic: the 10-speed with the taller 3.15 axle.
         "Harlow" => {
             use super::chassis::wheel;
+            let four = || TrimSpec {
+                final_drive: Some(3.31),
+                ..TrimSpec::new(
+                    "D23T",
+                    "2.3T",
+                    wheel(17, 80, 235, 55, STREET),
+                    "rim.alloy",
+                    ["front-vented", "rear-disc"],
+                )
+            };
+            let eight = || TrimSpec {
+                wheels: [
+                    wheel(19, 90, 255, 40, STREET),
+                    wheel(19, 95, 275, 40, STREET),
+                ],
+                limited_slip: true,
+                final_drive: Some(3.55),
+                ..TrimSpec::new(
+                    "H50",
+                    "5.0",
+                    wheel(19, 90, 255, 40, STREET),
+                    "rim.alloy",
+                    ["front-vented-large", "rear-vented"],
+                )
+            };
+            let automatic = |trim: TrimSpec, id: &'static str| TrimSpec {
+                name: format!("{} Automatic", trim.name),
+                gearbox: Some(HARLOW_AUTOMATIC),
+                final_drive: Some(3.15),
+                id: Some(id),
+                ..trim
+            };
             vec![
-                TrimSpec {
-                    final_drive: Some(3.31),
-                    ..TrimSpec::new(
-                        "D23T",
-                        "2.3T",
-                        wheel(17, 80, 235, 55, STREET),
-                        "rim.alloy",
-                        ["front-vented", "rear-disc"],
-                    )
-                },
-                TrimSpec {
-                    wheels: [
-                        wheel(19, 90, 255, 40, STREET),
-                        wheel(19, 95, 275, 40, STREET),
-                    ],
-                    limited_slip: true,
-                    final_drive: Some(3.55),
-                    ..TrimSpec::new(
-                        "H50",
-                        "5.0",
-                        wheel(19, 90, 255, 40, STREET),
-                        "rim.alloy",
-                        ["front-vented-large", "rear-vented"],
-                    )
-                },
+                four(),
+                eight(),
+                automatic(four(), "2-3t-auto"),
+                automatic(eight(), "5-0-auto"),
             ]
         }
         _ => Vec::new(),
@@ -1787,6 +1809,7 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                     gearbox: None,
                     final_drive: None,
                     awd: false,
+                    id: None,
                 })
                 .collect();
         }
@@ -1910,7 +1933,10 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                 }
             }
             trims.push(Trim {
-                id: format!("{id}.{}", slug(&spec.name)),
+                id: format!(
+                    "{id}.{}",
+                    spec.id.map_or_else(|| slug(&spec.name), String::from)
+                ),
                 name: format!("{} {}", chassis.name, spec.name),
                 car,
             });

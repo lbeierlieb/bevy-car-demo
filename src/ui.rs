@@ -96,11 +96,7 @@ fn panel(mut contexts: EguiContexts, active: Res<ActiveCar>, cars: Query<&Car>) 
                 car.setup.mass_with(car.fuel.litres()),
                 car.setup.front_weight_with(car.fuel.litres()) * 100.0
             ));
-            let gear = match car.drivetrain.selected_gear() {
-                -1 => "R".to_string(),
-                0 => "N".to_string(),
-                g => g.to_string(),
-            };
+            let gear = car.drivetrain.gear_label(&car.setup.engine);
             ui.label(format!("Gear {gear}    {:.0} rpm", car.drivetrain.rpm));
             drivetrain(ui, car);
             engine(ui, car);

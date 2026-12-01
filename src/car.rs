@@ -331,6 +331,7 @@ impl CarSetup {
                 final_drive: build.final_drive,
                 shift_time: gearbox.shift_time,
                 engage_time: gearbox.engage_time,
+                automatic: gearbox.automatic,
                 drive: line.drive,
                 differentials: line.differentials,
                 centre: line.centre,
@@ -1273,21 +1274,27 @@ impl Car {
         let shift = input.shift;
         let shares = setup.engine.drive.shares();
         let wheel_omega = (0..4).map(|i| shares[i] * corners[i].omega).sum();
-        if let Some(gate) = input.shifter {
-            drivetrain.select_gate(&setup.engine, gate, speed, wheel_omega);
-        } else {
+        let refused = if setup.engine.automatic.is_some() {
+            // An automatic's lever: shift up and down move it (an H-shifter's gates do
+            // nothing; its sequential buttons and the paddles are shift up and down).
             drivetrain.grinding = None;
-        }
-        if input.shifter.is_none() && shift != 0 {
-            // Q/E or the paddles shift down/up.
-            drivetrain.shift_by(&setup.engine, shift, wheel_omega, speed);
-        }
-        let wants_reverse = match input.shifter {
-            Some(gate) => gate < 0,
-            None => shift < 0 && gear == 0,
+            shift != 0 && drivetrain.move_lever(&setup.engine, shift, speed, wheel_omega)
+        } else {
+            if let Some(gate) = input.shifter {
+                drivetrain.select_gate(&setup.engine, gate, speed, wheel_omega);
+            } else {
+                drivetrain.grinding = None;
+            }
+            if input.shifter.is_none() && shift != 0 {
+                // Q/E or the paddles shift down/up.
+                drivetrain.shift_by(&setup.engine, shift, wheel_omega, speed);
+            }
+            let wants_reverse = match input.shifter {
+                Some(gate) => gate < 0,
+                None => shift < 0 && gear == 0,
+            };
+            wants_reverse && drivetrain.selected_gear() >= 0 && speed.abs() >= REVERSE_SPEED
         };
-        let refused =
-            wants_reverse && drivetrain.selected_gear() >= 0 && speed.abs() >= REVERSE_SPEED;
         let (go, stop) = (input.throttle, input.brake);
         (c.throttle, c.brake) = if go > 0.0 { (go, stop) } else { (0.0, stop) };
         let pull;

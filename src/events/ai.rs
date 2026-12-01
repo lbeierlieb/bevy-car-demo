@@ -1362,7 +1362,7 @@ impl Brain {
             && car.hold < IN_GEAR_BEFORE
             && self.since_shift >= SHIFT_AGAIN
         {
-            input.shift = 1 - gear.min(0);
+            input.shift = car.drivetrain.presses_to(&car.setup.engine, 1);
             self.since_shift = 0.0;
         }
         if !car.drivetrain.running {
@@ -1668,7 +1668,7 @@ impl Brain {
                         input.brake = 1.0;
                         waited += dt;
                         if speed.abs() < REVERSE_SPEED_SHIFT && self.since_shift >= SHIFT_AGAIN {
-                            input.shift = -1 - gear;
+                            input.shift = car.drivetrain.presses_to(&car.setup.engine, -1);
                             self.since_shift = 0.0;
                         }
                     } else {

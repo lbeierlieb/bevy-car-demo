@@ -853,7 +853,7 @@ fn zero_to_hundred() {
 
 /// A car's time from standing to 100 km/h (s), flat out with traction control and the
 /// automatic gearbox, on warm tires (at most 30).
-fn time_to_hundred(setup: CarSetup) -> f32 {
+pub(super) fn time_to_hundred(setup: CarSetup) -> f32 {
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
     let mut car = Car::spawn_at(0, setup, &terrain, -480.0, -480.0, angle);
@@ -1135,14 +1135,16 @@ fn modified_knuckles_turn_tighter() {
 /// How a held drift went: the body slip angle's mean and spread over its last 4 s
 /// (degrees), and whether it spun (past 75° at any time).
 #[derive(Debug)]
-struct Drift {
-    slip: f32,
+pub(super) struct Drift {
+    pub(super) slip: f32,
     spread: f32,
-    spun: bool,
+    pub(super) spun: bool,
+    /// The lowest and highest gear while holding the drift.
+    pub(super) gears: (i8, i8),
 }
 
 impl Drift {
-    fn held(&self, target: f32) -> bool {
+    pub(super) fn held(&self, target: f32) -> bool {
         !self.spun && (self.slip - target).abs() < 2.0 && self.spread < 2.0
     }
 }
@@ -1154,7 +1156,7 @@ impl Drift {
 /// the turn when it turns too slowly, steered at a human's speed (3 locks a second, as in
 /// `power_slide`), as far as the lock goes. Unlike `power_slide`'s driver, who catches a
 /// slide, this one keeps it going, as drifting does.
-fn drift(setup: CarSetup, target: f32) -> Drift {
+pub(super) fn drift(setup: CarSetup, target: f32) -> Drift {
     const STEER_RATE: f32 = 3.0;
     /// Front wheel angle per rad/s turned too slowly (rad).
     const TURNING: f32 = 0.5;
@@ -1163,7 +1165,14 @@ fn drift(setup: CarSetup, target: f32) -> Drift {
     let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.traction_control = true;
-    car.drivetrain.gear = 2;
+    if car.setup.engine.automatic.is_some() {
+        // An automatic in S, from N.
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_by(&engine, -2, 0.0, 0.0);
+    } else {
+        car.drivetrain.gear = 2;
+    }
+    let mut gears = (i8::MAX, i8::MIN);
     let dt = 1.0 / CHASSIS_HZ as f32;
     let max_steer = car.setup.max_steer;
     let target = target.to_radians();
@@ -1193,6 +1202,8 @@ fn drift(setup: CarSetup, target: f32) -> Drift {
             c.throttle = (integral + 1.5 * short).clamp(0.0, 1.0);
             spun |= -slip > 75f32.to_radians();
             if t > 14.0 {
+                let gear = car.drivetrain.selected_gear();
+                gears = (gears.0.min(gear), gears.1.max(gear));
                 sum += -slip;
                 squares += slip * slip;
                 n += 1.0;
@@ -1215,6 +1226,7 @@ fn drift(setup: CarSetup, target: f32) -> Drift {
             .sqrt()
             .to_degrees(),
         spun,
+        gears,
     }
 }
 

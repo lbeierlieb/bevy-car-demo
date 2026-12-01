@@ -489,6 +489,11 @@ pub struct Corner {
     pub bar_force: f32,
     /// Extra inertia coupled to the wheel by the drivetrain (the engine, through the gears).
     pub drive_inertia: f32,
+    /// How much the drive torque falls per rad/s the wheel turns faster than
+    /// `drive_omega` (N·m·s; a torque converter's, 0 otherwise): the wheel's spin takes it
+    /// implicitly, as the drive is stiff against a spinning wheel's small inertia.
+    pub drive_damping: f32,
+    pub drive_omega: f32,
     pub brake_torque: f32,
     // Outputs of the last substep.
     pub pose: CornerPose,
@@ -514,6 +519,8 @@ impl Corner {
             drive_torque: 0.0,
             bar_force: 0.0,
             drive_inertia: 0.0,
+            drive_damping: 0.0,
+            drive_omega: 0.0,
             brake_torque: 0.0,
             pose: axle.geometry.pose(theta, 0.0, side, axle_z),
             contact: None,
@@ -558,7 +565,20 @@ impl Corner {
 
         // Without ground contact the wheel just spins up under drive torque.
         let inertia = axle.wheel_inertia + self.drive_inertia;
-        let mut omega = self.omega + self.drive_torque / inertia * dt;
+        // A converter's drive, falling as the wheel turns faster, taken implicitly.
+        let (drive, damped) = if self.drive_damping > 0.0 {
+            (
+                self.drive_torque - self.drive_damping * (self.omega - self.drive_omega),
+                dt * self.drive_damping,
+            )
+        } else {
+            (self.drive_torque, 0.0)
+        };
+        let mut omega = if damped > 0.0 {
+            self.omega + drive / (inertia + damped) * dt
+        } else {
+            self.omega + self.drive_torque / inertia * dt
+        };
         let touching = depth.iter().any(|&d| d > 0.0);
         let patch = touching.then(|| {
             let outward = self.contact.map_or(0.0, |c| c.tire.fy) * self.side;
@@ -582,9 +602,15 @@ impl Corner {
             let f0 = force(self.omega);
             let nudged = force(self.omega + 0.01);
             let df_domega = (nudged.fx - f0.fx) / 0.01;
-            omega = self.omega
-                + dt * (self.drive_torque - tire.radius * f0.fx)
-                    / (inertia + dt * tire.radius * df_domega.max(0.0));
+            omega = if damped > 0.0 {
+                self.omega
+                    + dt * (drive - tire.radius * f0.fx)
+                        / (inertia + dt * tire.radius * df_domega.max(0.0) + damped)
+            } else {
+                self.omega
+                    + dt * (self.drive_torque - tire.radius * f0.fx)
+                        / (inertia + dt * tire.radius * df_domega.max(0.0))
+            };
             (patch, n, forward, right, vx, vy, relaxation)
         });
         self.omega = apply_brake(omega, self.brake_torque, inertia, dt);
@@ -720,6 +746,8 @@ crate::snapshot::snapshot!(Corner {
     drive_torque,
     bar_force,
     drive_inertia,
+    drive_damping,
+    drive_omega,
     brake_torque,
     contact,
     travel,

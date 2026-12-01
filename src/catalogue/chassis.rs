@@ -4,6 +4,7 @@ use super::{AdapterDef, Clutch, Paint, Suspension};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
+use crate::physics::drivetrain::Automatic;
 use crate::physics::fuel::Tank;
 use crate::physics::tire::STREET;
 use crate::wheels::{Rim, TireSize, Wheel, WheelRoom};
@@ -105,6 +106,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 200.0,
             shift_time: 0.28,
             engage_time: 0.16,
+            automatic: None,
         },
         Gearbox {
             name: "6-speed close-ratio (transverse)".into(),
@@ -118,6 +120,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 360.0,
             shift_time: 0.22,
             engage_time: 0.15,
+            automatic: None,
         },
         // Behind a big longitudinal engine: long ratios, two overdrives, made for torque.
         Gearbox {
@@ -132,6 +135,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 700.0,
             shift_time: 0.28,
             engage_time: 0.16,
+            automatic: None,
         },
         // The K series': close to the real cars' ratios (the hatch's 5-speed, the saloon's
         // with taller second and fifth, the box's short one, its all-wheel-drive version
@@ -168,6 +172,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             clutch_torque: 300.0,
             shift_time: 0.22,
             engage_time: 0.15,
+            automatic: None,
             ..k_gearbox(
                 "K 6-speed close-ratio (transverse)",
                 &[3.27, 2.13, 1.52, 1.15, 0.92, 0.74],
@@ -190,6 +195,29 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 600.0,
             shift_time: 0.24,
             engage_time: 0.15,
+            automatic: None,
+        },
+        // The same bellhousing's automatic: the real 10-speed's ratios, a torque converter
+        // stalling at about 2600 rpm behind the V8, its lock-up holding more than the
+        // gears take. Heavier with its fluid. Its clutch torque means nothing (no clutch).
+        Gearbox {
+            name: "10-speed automatic (inline, H/D pattern)".into(),
+            kind: GearboxKind::Inline,
+            bellhousing: super::engines::H_D_BELLHOUSING.into(),
+            transfer: false,
+            gears: vec![4.70, 2.99, 2.15, 1.80, 1.52, 1.28, 1.00, 0.85, 0.69, 0.64],
+            reverse: 4.87,
+            mass: 95.0,
+            clutch_torque: 800.0,
+            torque: 800.0,
+            shift_time: 0.25,
+            engage_time: 0.0,
+            automatic: Some(Automatic {
+                capacity: 117.0,
+                stall_ratio: 2.0,
+                coupling: 0.87,
+                lockup: 900.0,
+            }),
         },
     ]
 }
@@ -209,6 +237,7 @@ fn k_gearbox(name: &str, gears: &[f32], mass: f32, torque: f32) -> Gearbox {
         torque,
         shift_time: 0.26,
         engage_time: 0.16,
+        automatic: None,
     }
 }
 
@@ -1425,7 +1454,8 @@ mod tests {
             boxes,
             [
                 "6-speed heavy duty (inline)",
-                "6-speed (inline, H/D pattern)"
+                "6-speed (inline, H/D pattern)",
+                "10-speed automatic (inline, H/D pattern)",
             ]
         );
         // Wider tires at the back, on 17" rims.
@@ -1549,6 +1579,47 @@ mod tests {
 
     /// The D and H series' gearbox: the real car's ratios, inline (on the shell, its
     /// differential at the rear), taking the V8's torque with margin, its clutch too.
+    /// Both Harlows also come as automatics: the 10-speed (the real one's ratios, 95 kg,
+    /// 800 N·m) and the 3.15 axle, 40 kg heavier, nothing else changed; the manual stays
+    /// the stock car of its engine.
+    #[test]
+    fn the_harlows_come_as_automatics() {
+        use crate::car::CarSetup;
+        use crate::chassis::GearboxKind;
+        let catalogue = builtin();
+        let made = (catalogue.gearboxes.iter())
+            .find(|g| g.name == "10-speed automatic (inline, H/D pattern)")
+            .expect("the automatic");
+        assert_eq!(made.kind, GearboxKind::Inline);
+        assert_eq!(made.bellhousing, super::super::engines::H_D_BELLHOUSING);
+        assert_eq!(
+            made.gears,
+            [4.70, 2.99, 2.15, 1.80, 1.52, 1.28, 1.00, 0.85, 0.69, 0.64]
+        );
+        assert_eq!((made.reverse, made.mass, made.torque), (4.87, 95.0, 800.0));
+        assert!(made.automatic.is_some_and(|a| a.lockup > made.torque));
+        for (manual, automatic, name) in [
+            ("harlow.2-3t", "harlow.2-3t-auto", "Harlow 2.3T Automatic"),
+            ("harlow.5-0", "harlow.5-0-auto", "Harlow 5.0 Automatic"),
+        ] {
+            let trim = (catalogue.trims.iter()).find(|t| t.id == automatic);
+            assert_eq!(trim.map(|t| t.name.as_str()), Some(name));
+            let [manual, automatic] =
+                [manual, automatic].map(|id| CarSetup::of_trim(&catalogue, id).unwrap());
+            assert!(automatic.engine.automatic.is_some() && manual.engine.automatic.is_none());
+            assert_eq!(automatic.build.final_drive, 3.15);
+            let heavier = automatic.mass_with(0.0) - manual.mass_with(0.0);
+            assert!((heavier - 40.0).abs() < 0.01, "{heavier} kg");
+            assert_eq!(automatic.build.wheels, manual.build.wheels);
+            assert_eq!(automatic.engine.parts, manual.engine.parts);
+        }
+        let harlow = catalogue.find_chassis("Harlow").unwrap();
+        for option in 0..2 {
+            let stock = crate::items::trim_of(&catalogue, harlow, option).unwrap();
+            assert!(!stock.id.ends_with("-auto"), "{}", stock.id);
+        }
+    }
+
     #[test]
     fn the_pony_gearbox_takes_both_engines() {
         use crate::chassis::GearboxKind;

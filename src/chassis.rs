@@ -87,9 +87,12 @@ pub struct Gearbox {
     pub clutch_torque: f32,
     /// Most torque its gears take for good (N·m at the input shaft): more wears them.
     pub torque: f32,
-    /// Time the clutch stays open for a gear change, and takes to close again (s).
+    /// Time the clutch stays open for a gear change, and takes to close again (s); an
+    /// automatic's shift takes `shift_time`, with nothing to close again.
     pub shift_time: f32,
     pub engage_time: f32,
+    /// An automatic: its torque converter (the clutch's torque then means nothing).
+    pub automatic: Option<crate::physics::drivetrain::Automatic>,
 }
 
 /// Whether a chassis' floor has a tunnel for a prop shaft to the rear axle: from the

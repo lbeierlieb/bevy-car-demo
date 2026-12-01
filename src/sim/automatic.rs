@@ -1,0 +1,311 @@
+//! The automatic gearbox in a car (the Harlow's 10-speed): the converter's stall speed and
+//! creep, how quickly D and S pull against the manual, D's calm shift points, S's
+//! kickdown, P on a slope, the lever's refusals, no hunting, a drift in S.
+
+use bevy::prelude::*;
+
+use super::{CHASSIS_HZ, step_car};
+use crate::car::{Car, CarSetup};
+use crate::physics::drivetrain::Selector;
+use crate::terrain::Terrain;
+
+const DT: f32 = 1.0 / CHASSIS_HZ as f32;
+
+fn setup(trim: &str) -> CarSetup {
+    CarSetup::of_trim(&crate::catalogue::builtin(), trim).expect("the trim")
+}
+
+/// The car on flat ground, standing, warm tires, the parking brake off, the lever in
+/// `selector` (from N, moved back).
+fn standing(trim: &str, selector: Selector) -> (Car, Terrain) {
+    let terrain = Terrain::flat();
+    let angle = -0.75 * std::f32::consts::PI;
+    let mut car = Car::spawn_at(0, setup(trim), &terrain, -480.0, -480.0, angle);
+    car.warm_tires();
+    car.parking_brake = false;
+    car.traction_control = true;
+    car.abs = true;
+    lever(&mut car, selector);
+    (car, terrain)
+}
+
+/// Moves the lever to `selector`.
+fn lever(car: &mut Car, selector: Selector) {
+    let place = |s: Selector| Selector::ALL.iter().position(|&x| x == s).unwrap() as i8;
+    let steps = place(car.drivetrain.selector()) - place(selector);
+    let speed = car.forward_speed();
+    let engine = car.setup.engine.clone();
+    assert!(!car.drivetrain.move_lever(&engine, steps, speed, 0.0));
+    assert_eq!(car.drivetrain.selector(), selector);
+}
+
+/// Moving at `speed` (m/s) on flat ground.
+fn rolling(car: &mut Car, speed: f32) {
+    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+    for corner in car.corners.iter_mut() {
+        corner.omega = speed / car.setup.axle(corner.front).tire.radius;
+    }
+}
+
+/// The converter's stall speed: the engine's speed after 3 s at full throttle in D with
+/// the wheels held (the brakes alone don't hold the V8's rear wheels: they spin).
+fn stall_speed(trim: &str) -> f32 {
+    let (mut car, _) = standing(trim, Selector::Drive);
+    for _ in 0..(3.0 / DT) as usize {
+        car.drivetrain
+            .step(&car.setup.engine, 1.0, None, 0.0, true, DT);
+    }
+    car.drivetrain.rpm
+}
+
+/// The speed it creeps at in D (R: backwards) without the pedals (km/h), and the engine's
+/// speed then.
+fn creep(trim: &str, selector: Selector) -> (f32, f32) {
+    let (mut car, terrain) = standing(trim, selector);
+    for _ in 0..(20.0 / DT) as usize {
+        step_car(&mut car, &terrain, DT);
+    }
+    assert!(car.drivetrain.running);
+    (car.forward_speed() * 3.6, car.drivetrain.rpm)
+}
+
+/// What a run at full throttle from standing does: the time to 100 km/h, the highest
+/// engine speed on the way to `to` km/h, and the shifts (km/h, rpm before, into gear).
+struct Run {
+    hundred: f32,
+    highest: f32,
+    shifts: Vec<(f32, f32, i8)>,
+}
+
+fn flat_out(trim: &str, selector: Selector, to: f32) -> Run {
+    let (mut car, terrain) = standing(trim, selector);
+    let mut run = Run {
+        hundred: f32::NAN,
+        highest: 0.0,
+        shifts: Vec::new(),
+    };
+    let mut time = 0.0;
+    let mut gear = car.drivetrain.selected_gear();
+    while car.forward_speed() < to / 3.6 && time < 60.0 {
+        car.controls.throttle = if time < 0.5 { 0.0 } else { 1.0 };
+        let rpm = car.drivetrain.rpm;
+        step_car(&mut car, &terrain, DT);
+        time += DT;
+        if time > 0.5 {
+            run.highest = run.highest.max(car.drivetrain.rpm);
+        }
+        if car.drivetrain.selected_gear() != gear {
+            gear = car.drivetrain.selected_gear();
+            run.shifts.push((car.forward_speed() * 3.6, rpm, gear));
+        }
+        if run.hundred.is_nan() && car.forward_speed() >= 100.0 / 3.6 {
+            run.hundred = time - 0.5;
+        }
+    }
+    run
+}
+
+/// Prints what the automatic does in both Harlows: stall, creep, 0–100 in D and S against
+/// the manual, D's and S's shift points:
+/// `cargo test --profile release-dev automatic_numbers -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn automatic_numbers() {
+    for (auto, manual) in [
+        ("harlow.2-3t-auto", "harlow.2-3t"),
+        ("harlow.5-0-auto", "harlow.5-0"),
+    ] {
+        let stall = stall_speed(auto);
+        let (creeps, idle) = creep(auto, Selector::Drive);
+        let (back, _) = creep(auto, Selector::Reverse);
+        println!(
+            "{auto}: stall {stall:.0} rpm, creeps {creeps:.1} km/h at {idle:.0} rpm, \
+             backwards {back:.1}"
+        );
+        let manual = super::handling::time_to_hundred(setup(manual));
+        for selector in [Selector::Drive, Selector::Sport] {
+            let run = flat_out(auto, selector, 160.0);
+            println!(
+                "  {selector:?}: 0-100 {:.2} s (manual {manual:.2}), up to {:.0} rpm",
+                run.hundred, run.highest
+            );
+            for (speed, rpm, gear) in run.shifts {
+                println!("    {speed:5.1} km/h {rpm:5.0} rpm -> {gear}");
+            }
+        }
+    }
+}
+
+/// The converter stalls the V8 at about 2600 rpm (the turbo four, off boost, lower), and
+/// in D or R at idle the car creeps at walking pace without the engine stalling.
+#[test]
+fn the_converter_stalls_and_creeps() {
+    let eight = stall_speed("harlow.5-0-auto");
+    let four = stall_speed("harlow.2-3t-auto");
+    assert!((2400.0..2900.0).contains(&eight), "{eight} rpm");
+    assert!((1600.0..2600.0).contains(&four), "{four} rpm");
+    for trim in ["harlow.2-3t-auto", "harlow.5-0-auto"] {
+        let (forward, _) = creep(trim, Selector::Drive);
+        let (back, _) = creep(trim, Selector::Reverse);
+        assert!((5.0..9.0).contains(&forward), "{trim}: {forward} km/h");
+        assert!((-9.0..-5.0).contains(&back), "{trim}: {back} km/h");
+    }
+}
+
+/// Flat out, D stays calm (the engine never much past 3500 rpm) and S runs to near the
+/// redline; S reaches 100 km/h quicker than D, about as quickly as the test bot's manual
+/// or a little quicker (the bot's launches bog), D a little slower.
+#[test]
+fn d_is_calm_and_s_quick() {
+    for (auto, manual) in [
+        ("harlow.2-3t-auto", "harlow.2-3t"),
+        ("harlow.5-0-auto", "harlow.5-0"),
+    ] {
+        let manual = super::handling::time_to_hundred(setup(manual));
+        let redline = setup(auto).engine.redline_rpm();
+        let d = flat_out(auto, Selector::Drive, 160.0);
+        let s = flat_out(auto, Selector::Sport, 160.0);
+        println!(
+            "{auto}: D {:.2} s up to {:.0} rpm, S {:.2} s up to {:.0}, manual {manual:.2}",
+            d.hundred, d.highest, s.hundred, s.highest
+        );
+        assert!(d.highest < 3700.0, "{auto}: D up to {}", d.highest);
+        assert!(s.highest > redline - 600.0, "{auto}: S up to {}", s.highest);
+        assert!(s.hundred < d.hundred, "{auto}");
+        assert!(
+            (manual - 1.2..manual + 0.5).contains(&s.hundred),
+            "{auto}: S {} against {manual}",
+            s.hundred
+        );
+        assert!(
+            (manual - 0.5..manual + 1.2).contains(&d.hundred),
+            "{auto}: D {} against {manual}",
+            d.hundred
+        );
+        // Through the gears one at a time, never back down.
+        for run in [&d, &s] {
+            assert!(
+                run.shifts.windows(2).all(|w| w[1].2 == w[0].2 + 1),
+                "{auto}"
+            );
+        }
+    }
+}
+
+/// The car rolling at 60 km/h on a light pedal for a while in `selector`, then the pedal
+/// pressed further to `pressed` quickly: the gear before and a second after.
+fn press_further(selector: Selector, pressed: f32) -> (i8, i8) {
+    let (mut car, terrain) = standing("harlow.5-0-auto", selector);
+    rolling(&mut car, 60.0 / 3.6);
+    let mut before = 0;
+    for step in 0..(6.0 / DT) as usize {
+        let t = step as f32 * DT;
+        // Holding about 60 km/h, then pressing further.
+        car.controls.throttle = if t < 5.0 {
+            (0.15 + 0.1 * (60.0 / 3.6 - car.forward_speed())).clamp(0.0, 0.3)
+        } else {
+            pressed
+        };
+        if t < 5.0 {
+            before = car.drivetrain.selected_gear();
+        }
+        step_car(&mut car, &terrain, DT);
+    }
+    (before, car.drivetrain.selected_gear())
+}
+
+/// S shifts down when the pedal goes further at 60 km/h; D doesn't at 60 %, only past
+/// the kickdown point, and then not as far as S.
+#[test]
+fn s_shifts_down_for_more_d_kicks_down() {
+    let (d_before, d_after) = press_further(Selector::Drive, 0.6);
+    assert_eq!(d_before, d_after, "D at 60 %");
+    let (s_before, s_after) = press_further(Selector::Sport, 0.6);
+    assert!(s_after < s_before, "S: {s_before} -> {s_after}");
+    let (_, kicked) = press_further(Selector::Drive, 1.0);
+    let (_, sport) = press_further(Selector::Sport, 1.0);
+    println!("D {d_before} -> {kicked} floored, S {s_before} -> {s_after} at 60 %, {sport}");
+    assert!(kicked < d_before && sport < kicked, "D {kicked}, S {sport}");
+}
+
+/// A steady speed on a steady pedal makes no shifts back and forth, in D or S, at any of
+/// a few pedals.
+#[test]
+fn a_steady_pedal_doesnt_hunt() {
+    for selector in [Selector::Drive, Selector::Sport] {
+        for pedal in [0.1, 0.2, 0.3, 0.5] {
+            let (mut car, terrain) = standing("harlow.5-0-auto", selector);
+            car.controls.throttle = pedal;
+            let mut gears = Vec::new();
+            for step in 0..(60.0 / DT) as usize {
+                step_car(&mut car, &terrain, DT);
+                let gear = car.drivetrain.selected_gear();
+                if step as f32 * DT > 30.0 && gears.last() != Some(&gear) {
+                    gears.push(gear);
+                }
+            }
+            assert!(gears.len() <= 2, "{selector:?} at {pedal}: {gears:?}");
+            assert!(
+                gears.windows(2).all(|w| w[1] > w[0]),
+                "{selector:?}: {gears:?}"
+            );
+        }
+    }
+}
+
+/// P holds the car on a 15 % slope without the brakes; P and R are refused rolling, and
+/// the starter only turns the engine in P or N.
+#[test]
+fn park_holds_and_the_lever_refuses() {
+    let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Park);
+    for _ in 0..(1.0 / DT) as usize {
+        step_car(&mut car, &terrain, DT);
+    }
+    let slope = (0.15f32).atan().sin() * 9.81 * car.body.mass;
+    for way in [Vec3::NEG_Z, Vec3::Z] {
+        let start = car.body.position;
+        for _ in 0..(4.0 / DT) as usize {
+            car.body
+                .add_force_at_center(car.body.rotation * way * slope);
+            step_car(&mut car, &terrain, DT);
+        }
+        let moved = (car.body.position - start).length();
+        assert!(moved < 0.05, "rolled {moved} m");
+    }
+    // Rolling forward: N and D go in, R and P not.
+    let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Drive);
+    rolling(&mut car, 5.0);
+    step_car(&mut car, &terrain, DT);
+    let engine = car.setup.engine.clone();
+    assert!(car.drivetrain.move_lever(&engine, 2, 5.0, 0.0));
+    assert_eq!(car.drivetrain.selector(), Selector::Neutral);
+    assert!(car.drivetrain.move_lever(&engine, 1, 5.0, 0.0));
+    assert_eq!(car.drivetrain.selector(), Selector::Neutral);
+    // Backing up quickly, R stays in (as a manual's reverse does), P doesn't.
+    assert!(!car.drivetrain.move_lever(&engine, 1, -3.0, 0.0));
+    assert_eq!(car.drivetrain.selector(), Selector::Reverse);
+    assert!(car.drivetrain.move_lever(&engine, 1, -3.0, 0.0));
+    // Switched off in D, the starter does nothing; in N it starts.
+    let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Drive);
+    car.drivetrain.switch_off();
+    car.drivetrain.starter = true;
+    for _ in 0..(2.0 / DT) as usize {
+        step_car(&mut car, &terrain, DT);
+    }
+    assert!(!car.drivetrain.running && !car.drivetrain.cranking());
+    lever(&mut car, Selector::Neutral);
+    for _ in 0..(3.0 / DT) as usize {
+        step_car(&mut car, &terrain, DT);
+    }
+    assert!(car.drivetrain.running);
+}
+
+/// The V8 automatic in S drifts round the circle as the manual does in second, holding
+/// its gear while the rear wheels spin.
+#[test]
+fn the_v8_automatic_drifts_in_s() {
+    let drift = super::handling::drift(setup("harlow.5-0-auto"), 30.0);
+    println!("{drift:?}");
+    assert!(drift.held(30.0), "{drift:?}");
+    assert_eq!(drift.gears, (2, 2), "{drift:?}");
+}

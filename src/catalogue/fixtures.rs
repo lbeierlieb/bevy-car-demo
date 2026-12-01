@@ -16,7 +16,7 @@ use crate::spec::CarSpec;
 const FINGERPRINT: &str = include_str!("testdata/fingerprint.txt");
 
 /// The saved cars: (name, text).
-const SAVED: [(&str, &str); 16] = [
+const SAVED: [(&str, &str); 18] = [
     ("vireo.1-6", include_str!("testdata/saved/vireo.1-6.car")),
     ("vireo.2-0", include_str!("testdata/saved/vireo.2-0.car")),
     ("vireo.1-6r", include_str!("testdata/saved/vireo.1-6r.car")),
@@ -39,6 +39,14 @@ const SAVED: [(&str, &str); 16] = [
         include_str!("testdata/saved/harlow.2-3t.car"),
     ),
     ("harlow.5-0", include_str!("testdata/saved/harlow.5-0.car")),
+    (
+        "harlow.2-3t-auto",
+        include_str!("testdata/saved/harlow.2-3t-auto.car"),
+    ),
+    (
+        "harlow.5-0-auto",
+        include_str!("testdata/saved/harlow.5-0-auto.car"),
+    ),
     (
         "vireo.1-6.mid-engined",
         include_str!("testdata/saved/vireo.1-6.mid-engined.car"),
@@ -146,6 +154,10 @@ pub fn fingerprint(setup: &CarSetup) -> String {
             engine.shafts
         ),
     );
+    // An automatic's converter (a line only automatics have, so manuals read as before).
+    if let Some(automatic) = engine.automatic {
+        line("automatic", format!("{automatic:?}"));
+    }
     line(
         "cargo",
         format!(
@@ -246,7 +258,12 @@ fn old_cars_get_standard_knuckles() {
     use crate::items::Kind;
     let catalogue = builtin();
     for (name, saved) in SAVED {
-        assert!(!saved.contains("knuckle"), "{name} was saved with knuckles");
+        // (The automatic trims came after the knuckles.)
+        let after = name.ends_with("-auto");
+        assert!(
+            after || !saved.contains("knuckle"),
+            "{name} was saved with knuckles"
+        );
         let (spec, _) = crate::saved::read(&catalogue, saved).expect("a car");
         let knuckles: Vec<&str> = (spec.car.fitted(&catalogue, Kind::Knuckle))
             .map(|knuckle| knuckle.def(&catalogue).id.as_str())

@@ -72,15 +72,27 @@ pub struct Powertrain {
     turbo_limit: f32,
     /// Full-throttle torque (rpm, N·m).
     torque: Vec<(f32, f32)>,
+    /// An automatic: it shifts early, without a break, and pulls away on the converter.
+    automatic: bool,
 }
 
 impl Powertrain {
     /// The factory drivetrain of `catalogue`'s `chassis` with its base engine (worked out
     /// once).
     pub fn factory(catalogue: &Shared, chassis: usize) -> Arc<Self> {
-        type Made = HashMap<(u64, usize), Arc<Powertrain>>;
+        Self::made(catalogue, chassis, false).expect("every chassis has its factory drivetrain")
+    }
+
+    /// The drivetrain of `catalogue`'s `chassis` as its first automatic trim has it, if it
+    /// has one (worked out once).
+    pub fn automatic(catalogue: &Shared, chassis: usize) -> Option<Arc<Self>> {
+        Self::made(catalogue, chassis, true)
+    }
+
+    fn made(catalogue: &Shared, chassis: usize, automatic: bool) -> Option<Arc<Self>> {
+        type Made = HashMap<(u64, usize, bool), Option<Arc<Powertrain>>>;
         static FACTORY: Mutex<Option<Made>> = Mutex::new(None);
-        let key = (catalogue.fingerprint(), chassis);
+        let key = (catalogue.fingerprint(), chassis, automatic);
         if let Some(made) = FACTORY
             .lock()
             .ok()
@@ -88,7 +100,14 @@ impl Powertrain {
         {
             return made;
         }
-        let made = Arc::new(Self::of(&CarSetup::factory_in(catalogue, chassis, 0)));
+        let setup = if automatic {
+            (crate::items::trims_of(catalogue, chassis).into_iter())
+                .filter_map(|trim| CarSetup::of_trim(catalogue, &trim.id))
+                .find(|setup| setup.engine.automatic.is_some())
+        } else {
+            Some(CarSetup::factory_in(catalogue, chassis, 0))
+        };
+        let made = setup.map(|setup| Arc::new(Self::of(&setup)));
         if let Ok(mut all) = FACTORY.lock() {
             all.get_or_insert_default().insert(key, made.clone());
         }
@@ -122,7 +141,12 @@ impl Powertrain {
             radius,
             idle: build.ecu.idle_rpm,
             redline,
-            shift_time: engine.shift_time + engine.engage_time,
+            // An automatic shifts without a break in the drive.
+            shift_time: match engine.automatic {
+                Some(_) => 0.0,
+                None => engine.shift_time + engine.engage_time,
+            },
+            automatic: engine.automatic.is_some(),
             drag_area: setup.drag_area,
             turbo_limit: build.hardware.turbo.map_or(0.0, |turbo| turbo.max_speed()),
             torque,
@@ -190,7 +214,9 @@ impl Shifter {
     /// Where it shifts up with the engine making `demand` of what it could.
     fn up_rpm(&self, demand: f32) -> f32 {
         let p = self.powertrain.clone();
-        let share = SHIFT_UP.0 + (SHIFT_UP.1 - SHIFT_UP.0) * self.eager;
+        // An automatic in D shifts early whoever drives.
+        let eager = if p.automatic { 0.0 } else { self.eager };
+        let share = SHIFT_UP.0 + (SHIFT_UP.1 - SHIFT_UP.0) * eager;
         let band = p.redline - p.idle;
         let hard = p.idle + share * band;
         let easy = self.down_rpm() + 2.0 * SHIFT_MARGIN;
@@ -214,7 +240,12 @@ impl Shifter {
 
     /// The engine's rpm pulling away in first, the clutch slipping.
     fn launch(&self) -> f32 {
-        self.powertrain.idle + LAUNCH.0 + (LAUNCH.1 - LAUNCH.0) * self.eager
+        let eager = if self.powertrain.automatic {
+            0.0
+        } else {
+            self.eager
+        };
+        self.powertrain.idle + LAUNCH.0 + (LAUNCH.1 - LAUNCH.0) * eager
     }
 
     /// The most a car of `mass` going at `speed` (m/s) up a `grade` (the sine of the

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use crate::car::{Car, CarSetup};
 use crate::physics::collision::{self, GROUND, OBSTACLE};
-use crate::physics::drivetrain::Drive;
+use crate::physics::drivetrain::{self, Drive};
 use crate::physics::suspension::{ChassisFrame, Corner};
 use crate::terrain::Terrain;
 
@@ -23,6 +23,11 @@ pub const SUBSTEPS: usize = 10;
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 /// Density of the air (kg/m³).
 const AIR_DENSITY: f32 = 1.2;
+/// An automatic's parking pawl, as a brake on each driven wheel (N·m): it holds whatever
+/// the wheels push with.
+const PAWL: f32 = 20000.0;
+/// An automatic doesn't shift up while a driven wheel slips past this (slip ratio).
+const SPINNING: f32 = 0.2;
 /// Traction control: the slip ratio of a driven wheel it holds (a little past the tires'
 /// best), how fast it closes the throttle per share of that slip it's over and opens it
 /// again per share it's under (shares of the pedal per second), and the least it leaves.
@@ -221,7 +226,9 @@ pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
 fn shaft_torques(setup: &CarSetup, corners: &[Corner; 4], spun: [f32; 4], dt: f32) -> [f32; 3] {
     let through = |i: usize| {
         let corner = &corners[i];
-        corner.drive_torque - corner.drive_inertia * (corner.omega - spun[i]) / dt
+        corner.drive_torque
+            - corner.drive_damping * (corner.omega - corner.drive_omega)
+            - corner.drive_inertia * (corner.omega - spun[i]) / dt
     };
     let [a, b, c, d] = [0, 1, 2, 3].map(through);
     [
@@ -279,7 +286,15 @@ fn apply_controls(car: &mut Car, dt: f32) {
     let omega = [0, 1, 2, 3].map(|i| corners[i].omega);
     let driven_omega = (0..4).map(|i| shares[i] * omega[i]).sum();
     let grounded = (0..4).all(|i| shares[i] == 0.0 || corners[i].contact.is_some());
+    if engine.automatic.is_some() {
+        // An automatic's controller goes by the pedals as the driver works them.
+        drivetrain.pedal = Some(c.throttle);
+        drivetrain.braking = c.brake > drivetrain::BRAKING;
+        drivetrain.spinning = slip > SPINNING;
+    }
     let drive = drivetrain.step(engine, throttle, c.clutch, driven_omega, grounded, dt);
+    // In P the pawl locks the gearbox's output: the driven wheels hold.
+    let pawl = if drivetrain.in_park() { PAWL } else { 0.0 };
     let mut torque = shares.map(|share| share * drive.torque);
     // Limited-slip differentials move torque from the faster side to the slower one, on
     // every driven axle (one driven only through the centre coupling too).
@@ -328,6 +343,8 @@ fn apply_controls(car: &mut Car, dt: f32) {
         });
         corner.drive_torque = torque[i];
         corner.drive_inertia = shares[i] * drive.inertia;
+        corner.drive_damping = shares[i] * drive.damping;
+        corner.drive_omega = corner.omega;
         // The pads, as hot and worn as they are.
         let grip = corner.brake.grip(&setup.brakes[usize::from(!corner.front)]);
         let pads = if corner.front {
@@ -338,7 +355,12 @@ fn apply_controls(car: &mut Car, dt: f32) {
                 + c.handbrake * setup.handbrake_torque
         } * grip;
         corner.brake.torque = pads;
-        corner.brake_torque = rolling + pads;
+        let pawl = if engine.drive.shares()[i] > 0.0 {
+            pawl
+        } else {
+            0.0
+        };
+        corner.brake_torque = rolling + pads + pawl;
     }
 }
 
@@ -868,6 +890,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod automatic;
 #[cfg(test)]
 mod handling;
 #[cfg(test)]

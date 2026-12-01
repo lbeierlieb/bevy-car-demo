@@ -99,6 +99,7 @@ enum Hint {
     PropShaft,
     Stalled,
     Off,
+    StartInGear,
     Neutral,
     Reverse,
     RevLimit,
@@ -110,12 +111,13 @@ enum Hint {
 }
 
 impl Hint {
-    const ALL: [Hint; 15] = [
+    const ALL: [Hint; 16] = [
         Hint::Blown,
         Hint::NoFuel,
         Hint::FrontShafts,
         Hint::RearShafts,
         Hint::PropShaft,
+        Hint::StartInGear,
         Hint::Stalled,
         Hint::Off,
         Hint::Neutral,
@@ -191,6 +193,9 @@ fn hints(
     let running = drivetrain.running;
     let (off, cranking) = (drivetrain.switched_off(), drivetrain.cranking());
     let clutch_in = c.clutch.is_some_and(|travel| travel > 0.5);
+    let automatic = engine.automatic.is_some();
+    // An automatic's starter only turns in P or N.
+    let start_in_gear = drivetrain.starter && !running && !drivetrain.selector().starts();
     let at_limit = drivetrain.rpm >= engine.build.ecu.rev_limit - LIMITER_BAND;
     // The brakes as hot and worn as they are, braking hard at speed.
     let braking = c.brake > 0.5 && car.forward_speed().abs() > 5.0;
@@ -230,11 +235,17 @@ fn hints(
         Hint::NoFuel => gas && no_fuel && !blown,
         Hint::Stalled => gas && !running && !off && !cranking && !blown && !no_fuel,
         Hint::Off => gas && off && !cranking && !blown,
+        Hint::StartInGear => automatic && start_in_gear && !blown,
         Hint::Reverse => reverse,
         Hint::Neutral => gas && running && gear == 0 && standing,
         // Only in first: past it, the driver knows about shifting (asked for by the user).
         Hint::RevLimit => {
-            running && c.throttle > 0.5 && at_limit && gear == 1 && gear < engine.top_gear()
+            running
+                && !automatic
+                && c.throttle > 0.5
+                && at_limit
+                && gear == 1
+                && gear < engine.top_gear()
         }
         Hint::Stuck => {
             gas && standing
@@ -265,7 +276,8 @@ fn hints(
     match (due, hints.shown) {
         (Some(hint), shown) => {
             if shown.is_none_or(|(old, _)| old != hint) {
-                hints.text = text(hint, &config, &wheel, c.clutch.is_some());
+                let lever = automatic.then(|| drivetrain.selector().letter());
+                hints.text = text(hint, &config, &wheel, c.clutch.is_some(), lever);
             }
             hints.shown = Some((hint, hint.linger()));
         }
@@ -278,7 +290,13 @@ fn hints(
 
 /// What a hint says: what's wrong, and what to press and what that does. Keys are in
 /// [brackets], shown highlighted.
-fn text(hint: Hint, config: &WheelConfig, wheel: &WheelInput, pedal: bool) -> (String, String) {
+fn text(
+    hint: Hint,
+    config: &WheelConfig,
+    wheel: &WheelInput,
+    pedal: bool,
+    lever: Option<char>,
+) -> (String, String) {
     // What the profile in use has bound to an action: "[I]", "[E] or [button 4]".
     let key = |_default: &str, action| {
         let names: Vec<String> = (config.profile().labels(action).into_iter())
@@ -339,6 +357,37 @@ fn text(hint: Hint, config: &WheelConfig, wheel: &WheelInput, pedal: bool) -> (S
                 "Hold {} until it fires up: the starter turns it over (or \"Start the \
                  engine\" in the menu, [Esc]).",
                 key("I", Action::Ignition)
+            ),
+        ),
+        Hint::StartInGear => (
+            "Put it in P or N to start".into(),
+            format!(
+                "The starter only turns the engine with the lever in P or N. Press {} to \
+                 move the lever forward (S, D, N, R, P), then hold {}.",
+                key("E", Action::ShiftUp),
+                key("I", Action::Ignition)
+            ),
+        ),
+        Hint::Reverse if lever.is_some() => (
+            "P and R only go in at a standstill".into(),
+            format!(
+                "Brake to a stop with {}, then press {} to move the lever forward from N \
+                 into R (and on into P). {} moves it back: R, N, D, then S.",
+                key("S", Action::Brake),
+                key("E", Action::ShiftUp),
+                key("Q", Action::ShiftDown)
+            ),
+        ),
+        Hint::Neutral if lever.is_some() => (
+            if lever == Some('P') {
+                "The gearbox is in park (P)".into()
+            } else {
+                "The gearbox is in neutral (N)".into()
+            },
+            format!(
+                "The engine turns, but nothing drives the wheels. Press {} to move the \
+                 lever back into D (drive; once more for S, sport).",
+                key("Q", Action::ShiftDown)
             ),
         ),
         Hint::Reverse => (

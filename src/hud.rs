@@ -137,11 +137,7 @@ fn hud(
     let engine = &car.setup.engine;
     let rpm = car.drivetrain.rpm;
     let top = engine.rev_scale();
-    let gear = match car.drivetrain.selected_gear() {
-        -1 => "R".to_string(),
-        0 => "N".to_string(),
-        g => g.to_string(),
-    };
+    let gear = car.drivetrain.gear_label(engine);
 
     egui::Area::new(egui::Id::new("hud"))
         .anchor(Align2::RIGHT_BOTTOM, vec2(-16.0, -16.0))
