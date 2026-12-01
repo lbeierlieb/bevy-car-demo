@@ -92,6 +92,16 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Villages: `cycleway=lane` isn't drawn (no road markings yet to paint it with); steps
+  aren't baked; back gardens (OSM has no parcels here), street furniture (lamp posts,
+  benches, bins, post boxes) and parked cars in villages don't exist ("Map editing").
+- Villages: sidewalks run round curbed corners without a crossing (no lowered kerb at a
+  corner, only where a road, driveway or path cuts them); a path's bridge or tunnel over
+  30 m is left out, shorter ones lie on the ground (`PATH_BRIDGE`).
+- Houses: the old core (half-timbering) is only "within 150 m of a church"; villages
+  without a mapped church have none (`houses::cores`). Ground-floor windows follow the
+  highest corner, so on a slope they float on the low side (`buildings.rs`).
+
 - Injectors: short pulses aren't linear (big injectors idling poorly), no wear or
   clogging; the dyno's injector flow steps 1 cc/min at a time on the arrows (no typing a
   number in). Knock control is one retard for the engine, not per cylinder. Fuel
@@ -206,6 +216,16 @@ for later or a known limitation is left in; delete it when it's done.
   ground), dirt left on the cars, tire marks (`visuals` skill).
 
 ## To check / never tried
+
+- Web: the frame time in a village on Simple houses wasn't measured in a browser (none in
+  the sandbox); natively the densest chunk's houses build in 0.21 ms simple, 0.82 ms with
+  both levels, ~57 triangles a house simple against ~55 before (visuals skill, "Houses").
+- Dresden: with its 11 050 paths the bake takes ~4.4 min (was ~2.5) and the profile
+  solve stops at its 400 sweeps unconverged (max 6.3 m off the lidar); maybe solve paths
+  apart from the roads (`profile.rs`, "Map editing").
+- Villages: front gardens' fences stand 1.8 m off roads without a sidewalk (a verge; the
+  plan said 0.5 m) so AI drivers keep room to pass; see whether it looks right to the
+  user (`gardens.rs` `OFF_ROAD`).
 
 - ECU logs: the `logs` table's blob (`MEDIUMBLOB`, `BYTEA`) through sqlx `Any` on MySQL
   and PostgreSQL, not run yet (`db::tests::logs` is in `on_another_database`, ignored).

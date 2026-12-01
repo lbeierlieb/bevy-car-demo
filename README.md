@@ -609,10 +609,10 @@ cargo build --release
 
 The map was imported with `import 50.0118569 10.8455963 9600x8448 ../../map/gerach.osm`
 and is baked with `../../map/gerach.osm 50.0118569 10.8455963 9600x8448
-../../assets/gerach.terrain` (about 20 seconds; the map editor runs the same with F5).
+../../assets/gerach.terrain` (about 25 seconds; the map editor runs the same with F5).
 Dresden was imported with `import 51.0493 13.742 5760x4512 ../../map/dresden.osm` and is
 baked with `../../map/dresden.osm 51.0493 13.742 5760x4512 ../../assets/dresden.terrain`
-(about 2.5 minutes). The editors read what to bake a map with from its baked file (which
+(about 5 minutes). The editors read what to bake a map with from its baked file (which
 says its centre, zone and size), so a new map is baked by hand once, as above.
 Where the cars start isn't part of the map: the server says it (`--spawn`), and the game's
 own server (playing alone) starts in Gerach (`Spawn::DEFAULT` in `src/terrain.rs`). The
