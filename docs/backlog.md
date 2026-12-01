@@ -73,6 +73,9 @@ for later or a known limitation is left in; delete it when it's done.
 - Car models: the Vireo's fog lamps are lit as head lamps (lamp-tone faces in the front
   half, `Model::lamps`) (`vireo.py`).
 - Car models: the Vireo's tail lamps are on the shell, not the hatch (`vireo.py`).
+- Lamps: traffic's brake lamps come from its driver model (`Shifter::brakes`,
+  `ENGINE_BRAKING` 0.6 m/s² guessed, not measured); traffic never reverses, so its
+  reverse lamps never light (see "Lamps and night lights" in the `visuals` skill).
 - Car models: the Vireo's eye sits 0.15 m further behind the front axle than the Tessel's
   (0.91 m behind its windscreen's foot, like the Aldine's; the view looks right). Moving it
   forward needs a cockpit dash that ends at the windscreen instead of 0.78 m ahead of the

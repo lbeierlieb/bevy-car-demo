@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs). Use when touching any of them.
 ---
 
 # Visuals
@@ -21,7 +21,7 @@ shared online.
 - render resolution: 50/75/100 %
 - post-processing and the time of day (see below)
 - tire smoke and dirt (`particles off|low|high`)
-- buildings (`buildings simple|detailed`, see "Night lights" for the houses)
+- buildings (`buildings simple|detailed`, see "Lamps and night lights" for the houses)
 - natively: vsync and a frame rate limit (a sleep in `Last`)
 - "Show frame rate" (`fps on|off`, off by default): fps and ms averaged over half a
   second top right, orange under 50, red under 30; the gizmos' position goes under it.
@@ -72,15 +72,33 @@ still graded).
   plain day's lights, LDR, no bloom.
 - In a shop's scene (`car::Away`) it's always day. The sun's direction doesn't move.
 
-## Night lights (`src/night.rs`)
+## Lamps and night lights (`src/night.rs`)
 
 Every car's lamps are on at night. `grade::Darkness` (0 day … 1 night, from the sun's
 share) scales the emissive of `night::Glow` (head and tail lens materials, shared) and
 `scenery::WindowGlow`.
-- `Body::lamps` makes per-chassis lens meshes a little proud of the model's lamps (head
-  lamps: lamp-tone faces in the front half, behind them the number plate's; tail lamps
-  the `TailLamp` tone), drawn as children of each car's body (not on ghosts). None until
-  the car's model has come (`visuals` and `night::headlights` draw again then).
+- `Body::lamps` (`body::model::Lamps`) makes per-chassis lens meshes a little proud of
+  the model's lamps (head lamps: lamp-tone faces in the front half, behind them the
+  number plate's; tail lamps the `TailLamp` tone), drawn as children of each car's body
+  (not on ghosts). None until the car's model has come (`visuals` and `night::lights`
+  draw again then).
+- Brake and reverse lamps on every car, day or night (user's decision): the models have
+  no reverse lamp, so `split_tail` cuts each side's tail lamp across the car where the
+  inner part is `REVERSE_SHARE` (a third) of the lamp as seen from behind
+  (`reverse_cuts`; by width, the Tessel's wrap-round lamps left a sliver), triangles over
+  the cut cut in two; the inner part is the reverse lamp (user's decision). Both parts carry a
+  `night::RearLamp` and take one of the shared `Glow` materials per frame
+  (`light_rear_lamps`: reverse white on the inner part in reverse, else brake red
+  braking, else the tail's night glow), so many traffic cars still batch; a ghost's are
+  hidden. The brake and reverse glow blend from a day value (bright enough in the sun,
+  with bloom where post-processing is on) to a night one (`BRAKE_GLOW`,
+  `REVERSE_GLOW`); the brake's at night is ~4× the tail's.
+- What's lit comes from each car's `Motion::lamps` (`looks::Lamps`): our car and the
+  server's (players', AI racers') from `Lamps::of` (the pedal past `BRAKE_LAMP_PEDAL`,
+  not the handbrake; `Drivetrain::reversing`: gear −1 or the lever in R), traffic from
+  its driver (`Shifter::brakes`: slowing harder than `ENGINE_BRAKING`, or standing and
+  not pulling away), sent in `Motion` as a byte. Shop scenes' parked cars use
+  `Motion::parked` (none lit).
 - Houses (`buildings.rs`): walls on each outline's fitted rectangle (`Footprint`), the
   kind by the `building` tag (`BuildingKind`: house, garage, barn, shed, church, plain),
   a tagged `roof:shape` or one by rule (`Shell::of`: flat on split pieces, garages and
@@ -110,7 +128,9 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
     built. Changing the setting rebuilds every chunk (`scenery`). Densest chunk: simple
     2246 triangles in 0.21 ms, both levels 0.82 ms (`densest_chunk`, ignored).
 - Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows), hidden by
-  day; none until its model has come.
+  day, and two weak, wide ones at its reverse lamps aimed back and down
+  (`REVERSE_LIGHT`), shown at night in reverse; none until its model has come. Other
+  cars get no real lights.
 
 ## Sky (`src/sky.rs`)
 

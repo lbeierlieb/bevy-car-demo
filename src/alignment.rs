@@ -241,7 +241,7 @@ fn leave_when_gone(
 /// The car on the lift, standing straight ahead: its looks and its suspension as the
 /// driven car's, the front wheels pointing ahead and nothing turning.
 fn looks_on_lift(car: &Car) -> (Looks, Motion) {
-    let mut motion = Motion::of(car);
+    let mut motion = Motion::parked(car);
     for wheel in &mut motion.wheels {
         (wheel.steer, wheel.spin) = (0.0, 0.0);
     }

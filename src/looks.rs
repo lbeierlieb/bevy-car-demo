@@ -96,6 +96,43 @@ pub struct Motion {
     /// Front left, front right, rear left, rear right.
     pub wheels: [WheelMotion; 4],
     pub engine: EngineRun,
+    /// Which of its rear lamps are lit.
+    pub lamps: Lamps,
+}
+
+/// A car's brake and reverse lamps (see `night`), worked out from how it's driven, not
+/// physics state: lit day or night.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lamps {
+    /// The brake pedal is down (the handbrake doesn't count).
+    pub braking: bool,
+    /// In reverse: a manual's gear −1, an automatic's lever in R.
+    pub reversing: bool,
+}
+
+/// How far the brake pedal goes down before the brake lamps light (of full travel).
+pub const BRAKE_LAMP_PEDAL: f32 = 0.05;
+
+impl Lamps {
+    /// A simulated car's lamps.
+    pub fn of(car: &Car) -> Self {
+        Self {
+            braking: car.controls.brake > BRAKE_LAMP_PEDAL,
+            reversing: car.drivetrain.reversing(),
+        }
+    }
+
+    /// In one byte, for the wire.
+    pub fn bits(self) -> u8 {
+        u8::from(self.braking) | u8::from(self.reversing) << 1
+    }
+
+    pub fn from_bits(bits: u8) -> Self {
+        Self {
+            braking: bits & 1 != 0,
+            reversing: bits & 2 != 0,
+        }
+    }
 }
 
 /// A wheel's suspension, steering and spin.
@@ -118,6 +155,15 @@ impl Motion {
                 spin: corner.spin,
             }),
             engine: EngineRun::of(&car.drivetrain),
+            lamps: Lamps::of(car),
+        }
+    }
+
+    /// As it stands parked in a shop's scene: no lamps lit.
+    pub fn parked(car: &Car) -> Self {
+        Self {
+            lamps: Lamps::default(),
+            ..Self::of(car)
         }
     }
 }
@@ -144,5 +190,80 @@ pub fn show_cars(
                     .insert((Looks::of(&car.setup), Motion::of(car)));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::car::DriverInput;
+    use crate::terrain::Terrain;
+
+    /// A car of `trim` standing on flat ground, the parking brake off.
+    fn standing(trim: &str) -> Car {
+        let setup = CarSetup::of_trim(&crate::catalogue::builtin(), trim).expect("the trim");
+        let mut car = Car::spawn_at(0, setup, &Terrain::flat(), 0.0, 0.0, 0.0);
+        car.parking_brake = false;
+        car
+    }
+
+    /// The lamps after a step driven with `input`.
+    fn after(car: &mut Car, input: DriverInput) -> Lamps {
+        car.drive(&input, 1.0 / 120.0);
+        Motion::of(car).lamps
+    }
+
+    fn brake(brake: f32) -> DriverInput {
+        DriverInput { brake, ..default() }
+    }
+
+    fn shift(shift: i8) -> DriverInput {
+        DriverInput { shift, ..default() }
+    }
+
+    #[test]
+    fn brake_and_reverse_lamps_follow_the_pedal_and_the_gear() {
+        for trim in ["harlow.5-0", "harlow.5-0-auto"] {
+            let mut car = standing(trim);
+            let none = Lamps::default();
+            assert_eq!(after(&mut car, DriverInput::default()), none, "{trim}");
+            // A touch of the pedal isn't braking; pressed it is; the handbrake isn't.
+            assert_eq!(after(&mut car, brake(0.02)), none, "{trim}");
+            let braking = Lamps {
+                braking: true,
+                reversing: false,
+            };
+            assert_eq!(after(&mut car, brake(0.4)), braking, "{trim}");
+            let handbrake = DriverInput {
+                handbrake: Some(1.0),
+                ..default()
+            };
+            assert_eq!(after(&mut car, handbrake), none, "{trim}");
+            // Into reverse: a manual's gear −1, an automatic's lever back to R.
+            let presses = car.drivetrain.presses_to(&car.setup.engine, -1);
+            assert_ne!(presses, 0, "{trim}");
+            let lamps = after(&mut car, shift(presses));
+            assert!(lamps.reversing && !lamps.braking, "{trim}: {lamps:?}");
+            let lamps = after(&mut car, brake(1.0));
+            assert!(lamps.reversing && lamps.braking, "{trim}: {lamps:?}");
+            // Out of reverse again.
+            assert!(
+                !after(&mut car, shift(-presses.signum())).reversing,
+                "{trim}"
+            );
+        }
+    }
+
+    #[test]
+    fn lamps_go_in_a_byte_and_parked_cars_show_none() {
+        for braking in [false, true] {
+            for reversing in [false, true] {
+                let lamps = Lamps { braking, reversing };
+                assert_eq!(Lamps::from_bits(lamps.bits()), lamps);
+            }
+        }
+        let mut car = standing("harlow.5-0");
+        assert!(after(&mut car, brake(1.0)).braking);
+        assert_eq!(Motion::parked(&car).lamps, Lamps::default());
     }
 }

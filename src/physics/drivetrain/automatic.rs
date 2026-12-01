@@ -184,6 +184,11 @@ impl Drivetrain {
         }
     }
 
+    /// In reverse: a manual's gear −1 (or shifting into it), an automatic's lever in R.
+    pub fn reversing(&self) -> bool {
+        self.selected_gear() < 0 || self.selector == Selector::Reverse
+    }
+
     /// In P: the output shaft is locked.
     pub fn in_park(&self) -> bool {
         self.selector == Selector::Park

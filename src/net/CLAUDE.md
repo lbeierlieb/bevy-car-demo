@@ -153,7 +153,8 @@ joins the server the page came from.
 - **What others see and hear** of a car (`Looks`: chassis, paint, wheels, ride height,
   the body's parts, a sound description) the server works out from what the car is built
   of (`Looks::of`), sent again when that changes (by revision). `Motion` (arm angles,
-  steer, spin, engine run) is sent with each state.
+  steer, spin, engine run, the brake and reverse lamps as a byte) is sent with each
+  state.
 - **Every car from the server alike** (user's decision, so players can hide in traffic):
   one counter (`traffic::CarNumbers`, `CarId`) for traffic and players' cars, never tied
   to a `PlayerId` on the wire. `ToClient::Cars` (unreliable, 8 a message), `Looks`

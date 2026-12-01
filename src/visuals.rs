@@ -8,6 +8,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use crate::looks::{Ghost, Looks, Motion};
+use crate::night::RearLamp;
 
 /// Fore-aft spacing of each A-arm's two inner mounts.
 const ARM_SPREAD: f32 = 0.18;
@@ -77,8 +78,8 @@ struct Shared {
     bodies: HashMap<(u64, usize, u64), Handle<Mesh>>,
     /// What's under each body (see `mechanicals`), made once per chassis and tree.
     unders: HashMap<(u64, usize, u64), Handle<Mesh>>,
-    /// Each chassis' lamp lenses, head and tail (lit at night, `night::Glow`).
-    lamps: HashMap<(u64, usize), [Handle<Mesh>; 2]>,
+    /// Each chassis' lamp lenses: head, tail and reverse (lit by `night`).
+    lamps: HashMap<(u64, usize), [Handle<Mesh>; 3]>,
 }
 
 /// Every car's looks count as changed when a body model has come from the server, so the
@@ -208,16 +209,21 @@ fn add_car_meshes(
             .as_ref()
             .filter(|_| !ghost && body.is_some())
             .and_then(|glow| {
-                let [head, tail] = match shared.lamps.get(&key) {
+                let [head, tail, reverse] = match shared.lamps.get(&key) {
                     Some(lamps) => lamps.clone(),
                     None => {
-                        let (head, tail, _) = build.chassis().body.lamps()?;
-                        let lamps = [meshes.add(head), meshes.add(tail)];
+                        let lamps = build.chassis().body.lamps()?;
+                        let lamps = [lamps.head, lamps.tail, lamps.reverse].map(|m| meshes.add(m));
                         shared.lamps.insert(key, lamps.clone());
                         lamps
                     }
                 };
-                Some([(head, glow.head.clone()), (tail, glow.tail.clone())])
+                let rear = |inner| Some(RearLamp { car: entity, inner });
+                Some([
+                    (head, glow.head.clone(), None),
+                    (tail, glow.tail.clone(), rear(false)),
+                    (reverse, glow.tail.clone(), rear(true)),
+                ])
             });
         // A police car's light bar and bands.
         let police = (livery.as_mut())
@@ -239,8 +245,12 @@ fn add_car_meshes(
                     shell.insert(Mesh3d(body));
                 }
                 shell.with_children(|body| {
-                    for (mesh, material) in lamps.into_iter().flatten() {
-                        body.spawn((Mesh3d(mesh), MeshMaterial3d(material), NotShadowCaster));
+                    for (mesh, material, rear) in lamps.into_iter().flatten() {
+                        let mut lamp =
+                            body.spawn((Mesh3d(mesh), MeshMaterial3d(material), NotShadowCaster));
+                        if let Some(rear) = rear {
+                            lamp.insert(rear);
+                        }
                     }
                     for (mesh, material, at) in police {
                         body.spawn((Mesh3d(mesh), MeshMaterial3d(material), at));

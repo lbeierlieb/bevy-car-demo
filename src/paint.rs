@@ -781,7 +781,7 @@ fn spawn_mist(
 /// The car in the booth: its looks and its suspension as the driven car's, the front
 /// wheels straight, nothing turning, the engine off.
 fn looks_in_booth(car: &Car) -> (Looks, Motion) {
-    let mut motion = Motion::of(car);
+    let mut motion = Motion::parked(car);
     for wheel in &mut motion.wheels {
         (wheel.steer, wheel.spin) = (0.0, 0.0);
     }

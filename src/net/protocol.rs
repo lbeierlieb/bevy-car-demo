@@ -30,7 +30,7 @@ use crate::events::Event;
 use crate::events::round::{Action, Round};
 use crate::fitting::Work;
 use crate::heli::HeliPose;
-use crate::looks::{AxleLooks, Looks, Motion, WheelMotion};
+use crate::looks::{AxleLooks, Lamps, Looks, Motion, WheelMotion};
 use crate::owned::{OwnedView, Stash};
 use crate::physics::collision::Obb;
 use crate::physics::engine::families::Layout;
@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 119;
+pub const PROTOCOL: u32 = 120;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -865,11 +865,13 @@ impl Wire for Motion {
     fn put(&self, out: &mut Vec<u8>) {
         self.wheels.put(out);
         self.engine.put(out);
+        self.lamps.bits().put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
             wheels: r.get()?,
             engine: r.get()?,
+            lamps: Lamps::from_bits(r.get()?),
         })
     }
 }

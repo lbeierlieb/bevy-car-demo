@@ -408,9 +408,8 @@ impl Body {
     }
 
     /// The lamps' lenses in the design frame, a little proud of the body's, to draw them
-    /// lit over it at night: the head lamps' mesh, the tail lamps' and the head lamps'
-    /// centres (for their light); none until the game has the model.
-    pub fn lamps(&self) -> Option<(Mesh, Mesh, Vec<Vec3>)> {
+    /// lit over it (see `night`); none until the game has the model.
+    pub fn lamps(&self) -> Option<model::Lamps> {
         Model::get(self.model).map(|model| model.lamps())
     }
 }

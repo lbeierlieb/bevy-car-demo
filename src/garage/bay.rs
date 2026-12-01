@@ -359,7 +359,7 @@ fn leave_when_gone(
 /// ahead and still, the engine off.
 fn looks_on_lift(car: &Car) -> (Looks, Motion) {
     let looks = Looks::of(&car.setup);
-    let mut motion = Motion::of(car);
+    let mut motion = Motion::parked(car);
     for (corner, wheel) in motion.wheels.iter_mut().enumerate() {
         let geometry = &looks.axles[corner / 2].geometry;
         (wheel.theta, wheel.steer, wheel.spin) = (geometry.design_angle() - DROOP, 0.0, 0.0);

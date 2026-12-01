@@ -26,7 +26,7 @@ use bevy::prelude::*;
 use crate::body::Wheels;
 use crate::car::{CarSetup, body_box};
 use crate::catalogue::{Current, Shared};
-use crate::looks::{Looks, Motion, WheelMotion};
+use crate::looks::{Lamps, Looks, Motion, WheelMotion};
 use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
 use crate::terrain::Terrain;
@@ -61,6 +61,8 @@ const FOLLOW_RANGE: f32 = 100.0;
 const ACCELERATION: f32 = 1.4;
 const COMFORT_BRAKING: f32 = 2.0;
 const HARDEST_BRAKING: f32 = 8.0;
+/// Slower than this a driver not pulling away stands on the brake (m/s).
+const STANDING: f32 = 0.3;
 /// How quickly a driver gets back down to the speed that's allowed when over it (s).
 const TRACKING: f32 = 0.3;
 const TIME_GAP: f32 = 1.4;
@@ -300,6 +302,9 @@ struct Driver {
     path: Path,
     /// The gear it's in and what the engine does.
     shifter: Shifter,
+    /// On the brakes (slowing harder than the engine does, or standing still and not
+    /// pulling away): its brake lamps are lit.
+    braking: bool,
     /// A police driver's chase.
     pursuit: Option<Pursuit>,
 }
@@ -734,6 +739,7 @@ impl TrafficCar {
             keen,
             rng: Rng(seed | 1),
             path: Path::default(),
+            braking: false,
             shifter: Shifter::new(
                 // Half the cars of a chassis with automatic trims are automatics (user's
                 // decision), by a bit of the driver's seed.
@@ -837,6 +843,11 @@ impl TrafficCar {
                 || powertrain::idling(&looks.build.catalogue, self.chassis),
                 |d| d.shifter.run(),
             ),
+            // Traffic never reverses.
+            lamps: Lamps {
+                braking: self.driver.as_ref().is_some_and(|d| d.braking),
+                reversing: false,
+            },
         }
     }
 
@@ -1152,6 +1163,11 @@ fn drive(
     let acceleration = acceleration.min(driver.shifter.most_acceleration(mass, v, grade));
     driver.speed = (v + acceleration.max(-HARDEST_BRAKING) * dt).max(0.0);
     let acceleration = (driver.speed - v) / dt.max(1e-6);
+    driver.braking = if driver.speed < STANDING {
+        wanted <= 0.0
+    } else {
+        (driver.shifter).brakes(mass, driver.speed, acceleration, grade)
+    };
     (driver.shifter).step(mass, driver.speed, (acceleration, wanted), grade, dt);
     let (front, direction) = path.point(driver.along);
     let old = (front - driver.rear).normalize_or(direction);
@@ -1246,6 +1262,66 @@ mod tests {
         );
         assert!(around(spawn) >= DEFAULT_CARS && around(far) >= DEFAULT_CARS);
         assert!(cars.len() < 3 * DEFAULT_CARS, "the two near players share");
+    }
+
+    /// A driver coming up to a car standing in its lane brakes (its brake lamps lit, as
+    /// the server sends it) and stands on the brake once stopped; cruising it doesn't.
+    #[test]
+    fn traffic_lights_its_brake_lamps_braking_for_a_car_ahead() {
+        use crate::net::protocol::CarState;
+        use crate::net::wire::{decode, encode};
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+        // A long lane near the spawn point, with room for both.
+        let &(leg, s, _) = (Spawner::new(&network).spots.iter())
+            .filter(|spot| spot.2.distance(center) < 800.0)
+            .find(|&&(leg, s, _)| network.lane(leg).length() > s + 150.0)
+            .expect("a long lane");
+        let world = (&catalogue, &network, &terrain);
+        let mut follower = TrafficCar::new(world, 0, 0, leg, s, 1.0, 7);
+        let mut leader = TrafficCar::new(world, 0, 0, leg, s + 120.0, 1.0, 9);
+        crash(&mut leader);
+        leader.body.velocity = Vec3::ZERO;
+        let looks = FactoryLooks::default().get(&catalogue, 0, 0);
+        let lamps = |car: &TrafficCar| car.motion(&looks).lamps;
+        let dt = 1.0 / 120.0;
+        let (mut braked, mut cruised) = (false, false);
+        for step in 0..30 * 120 {
+            let vehicles: Vec<Vehicle> = [&follower, &leader]
+                .iter()
+                .map(|car| Vehicle::of(&car.body, &car.hull, None))
+                .collect();
+            drive(&mut follower, 0, &vehicles, &network, &terrain, dt);
+            let speed = follower.driver.as_ref().unwrap().speed;
+            if step < 60 && speed > 5.0 {
+                cruised |= !lamps(&follower).braking;
+            }
+            if speed > 1.0 && lamps(&follower).braking {
+                braked = true;
+                // As the server sends it.
+                let state = CarState {
+                    time: 1.0,
+                    position: follower.body.position,
+                    rotation: follower.body.rotation,
+                    velocity: follower.body.velocity,
+                    angular_velocity: Vec3::ZERO,
+                    motion: follower.motion(&looks),
+                    ghost: false,
+                    scripted: false,
+                    heli: None,
+                };
+                let sent: CarState = decode(&encode(&state)).unwrap();
+                assert!(sent.motion.lamps.braking && !sent.motion.lamps.reversing);
+            }
+        }
+        assert!(cruised, "pulled along without braking at first");
+        assert!(braked, "braked coming up to the car ahead");
+        let driver = follower.driver.as_ref().unwrap();
+        assert!(driver.speed < STANDING, "stopped: {} m/s", driver.speed);
+        assert!(lamps(&follower).braking, "stands on the brake");
+        assert!(!lamps(&leader).braking, "a wreck has no driver braking");
     }
 
     /// Drivers on the map's roads for a minute: they keep moving, stay near the limits

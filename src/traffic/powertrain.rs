@@ -177,6 +177,10 @@ impl Powertrain {
     }
 }
 
+/// How hard the engine slows a traffic car off the gas (m/s²): slowing harder takes the
+/// brakes (and lights the brake lamps).
+const ENGINE_BRAKING: f32 = 0.6;
+
 /// A traffic driver's gear and what the engine does.
 pub struct Shifter {
     powertrain: Arc<Powertrain>,
@@ -267,6 +271,13 @@ impl Shifter {
         let full = p.torque_at(rpm) * p.gears[gear] * p.final_drive * EFFICIENCY / p.radius;
         let calm = (self.share() * full - drag) / mass;
         calm.max(LEAST_PULL.min((full - drag) / mass))
+    }
+
+    /// Whether a car of `mass` going at `speed` (m/s), speeding up at `acceleration`
+    /// (m/s²) up a `grade` (the sine of the slope), is on the brakes: slowing more than
+    /// rolling, the air and the engine's drag do (`ENGINE_BRAKING`).
+    pub fn brakes(&self, mass: f32, speed: f32, acceleration: f32, grade: f32) -> bool {
+        self.powertrain.force(mass, speed, acceleration, grade) < -ENGINE_BRAKING * mass
     }
 
     /// One step of a car of `mass` going at `speed` (m/s), speeding up at `acceleration`
