@@ -13,6 +13,7 @@
 //! build (`maps`); the parts between the manifolds and the outside act live.
 
 pub mod carburettor;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod cycle;
 pub mod damage;
 pub mod ecu;
@@ -110,7 +111,8 @@ pub struct EngineBuild {
 
 impl EngineBuild {
     /// The maps for `hardware` (baked now unless it's a factory engine) and a factory tune
-    /// of a `model` ECU for 95 octane.
+    /// of a `model` ECU for 95 octane. Not on the web, which never bakes.
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn new(hardware: EngineHardware, model: ecu::EcuModel) -> Self {
         let octane = PUMP_OCTANE;
         let maps = EngineMaps::for_hardware(&hardware);
@@ -127,6 +129,9 @@ impl EngineBuild {
 impl EngineBuild {
     /// The engine `parts` make, with its ECU's tune: a locked ECU's own, else a factory
     /// tune for the engine.
+    /// Not on the web, which never bakes; the game only ever builds engines on maps it has
+    /// (`on_maps`).
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn of_parts(parts: &parts::Parts) -> Self {
         Self::on_maps(parts, EngineMaps::for_hardware(&parts.hardware()))
     }
@@ -149,6 +154,7 @@ impl EngineBuild {
     }
 }
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
 impl Default for EngineBuild {
     fn default() -> Self {
         Self::new(EngineHardware::default(), ecu::EcuModel::STOCK)

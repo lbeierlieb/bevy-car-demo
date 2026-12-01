@@ -9,22 +9,29 @@ pub mod client;
 pub mod link;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod local;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod logging;
 pub mod map_file;
 pub mod predict;
 pub mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quic;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod server;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod shadow;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod stash;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod trading;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod trials;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 pub mod wire;
 
 pub use client::{ChatLine, ClientPlugin, Connection, GhostPlayers, Status, WantsGhost};
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub use server::{MapPlayers, Presence, Server, ServerPlugin};
 
 use bevy::time::{Fixed, Real, Time};
@@ -69,6 +76,7 @@ pub fn connect(address: &str) -> Box<dyn link::Link> {
 /// The app a server runs, 60 updates a second: the world with its traffic (`cars` around
 /// each player) and `server` taking players. With `log`, it logs (the dedicated server;
 /// in a game the game logs already).
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub fn server_app(
     server: Server,
     terrain: crate::terrain::Terrain,
@@ -97,6 +105,7 @@ pub fn server_app(
 }
 
 /// Runs a server's app on this thread until it exits.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub fn run_server(mut app: bevy::app::App) -> bevy::app::AppExit {
     // One thread for the systems: there's little to do in each, and handing it to the
     // task pool's threads every frame cost more than the work (an idle server: 2.3 % of a
@@ -888,6 +897,7 @@ mod tests {
     #[test]
     fn the_dyno_fits_a_cam_change_with_the_servers_maps() {
         use crate::dyno::DynoView;
+        crate::physics::engine::maps::game_side_here();
         let listener = LoopbackListener::default();
         let mut server = server(&listener);
         let mut anna = player(&listener, "Anna", 0.0);
@@ -913,6 +923,9 @@ mod tests {
         assert_eq!(on.setup.engine.parts, tried);
         assert_eq!(on.setup.engine.build.hardware, hardware);
         assert!(crate::workshop::at_hand(&hardware).is_some(), "cached");
+        // Nothing baked on the game's side (this thread runs the game and the server; the
+        // server bakes on threads of its own).
+        assert_eq!(crate::physics::engine::maps::stray_bakes(), 0);
     }
 
     #[test]

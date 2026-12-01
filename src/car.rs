@@ -408,7 +408,9 @@ impl CarSetup {
     }
 
     /// `catalogue`'s `chassis` as it leaves the factory, with the factory's engine
-    /// `option` for it.
+    /// `option` for it. Bakes if its maps aren't shipped: not on the web (a car only to
+    /// look at is `to_look_at`).
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn factory_in(catalogue: &Shared, chassis: usize, option: usize) -> Self {
         let (build, parts, car) = Self::stock(catalogue, chassis, option);
         let engine = EngineBuild::of_parts(&parts);
@@ -416,10 +418,23 @@ impl CarSetup {
     }
 
     /// `catalogue`'s trim `id` (a stock car) as it leaves the factory, if there's one.
+    /// Bakes if its maps aren't shipped: not on the web (to look at: `looked_at`).
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn of_trim(catalogue: &Shared, id: &str) -> Option<Self> {
         let trim = catalogue.trims.iter().find(|trim| trim.id == id)?;
         let (build, parts) = trim.car.resolve(catalogue).ok()?;
         let engine = EngineBuild::of_parts(&parts);
+        Some(Self::with_car(build, parts, engine, trim.car.clone()))
+    }
+
+    /// `catalogue`'s trim `id` as it leaves the factory, if there's one and its engine's
+    /// maps come with the game (a factory engine's do, see `store`; none on the web):
+    /// never baked, so the server's traffic is built without a bake on any target.
+    pub fn shipped(catalogue: &Shared, id: &str) -> Option<Self> {
+        let trim = catalogue.trims.iter().find(|trim| trim.id == id)?;
+        let (build, parts) = trim.car.resolve(catalogue).ok()?;
+        let maps = crate::physics::engine::maps::EngineMaps::stock(&parts.hardware())?;
+        let engine = EngineBuild::on_maps(&parts, maps);
         Some(Self::with_car(build, parts, engine, trim.car.clone()))
     }
 
@@ -1479,6 +1494,34 @@ pub fn sync_transforms(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The game never bakes: the showroom's, the garage's and the gift scene's cars of a
+    /// build whose maps aren't shipped (`looked_at`, `to_look_at`) are built without a
+    /// bake on the game's thread (the dyno's trial: see
+    /// `the_dyno_fits_a_cam_change_with_the_servers_maps`). A bake there would count.
+    #[test]
+    fn cars_only_looked_at_bake_nothing() {
+        use crate::physics::engine::maps::{Bake, EngineMaps, game_side_here, stray_bakes};
+        game_side_here();
+        let catalogue = crate::catalogue::builtin();
+        let trim = &catalogue.trims[0];
+        let (build, mut parts) = trim.car.resolve(&catalogue).unwrap();
+        parts.intake_timing = 6.0;
+        let hardware = parts.hardware();
+        assert!(
+            EngineMaps::stock(&hardware).is_none(),
+            "maps shipped for it"
+        );
+        let car = crate::items::assemble(&catalogue, Some(&trim.car), &build, &parts).unwrap();
+        let looked = CarSetup::looked_at(&catalogue, &car, &[]).expect("a car");
+        assert_eq!(looked.engine.build.hardware, hardware);
+        let shown = CarSetup::to_look_at(&catalogue, catalogue.start, 0);
+        assert!(shown.hull.half.x > 0.0);
+        assert_eq!(stray_bakes(), 0);
+        // A bake started here is counted (and an error; a panic in debug builds).
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Bake::new(&hardware)));
+        assert_eq!(stray_bakes(), 1);
+    }
 
     #[test]
     fn the_road_spot_is_on_the_nearest_road() {

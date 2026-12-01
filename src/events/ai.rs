@@ -2039,7 +2039,7 @@ const NAMES: [&str; 16] = [
 /// line keeps room for it.
 pub fn widest(catalogue: &crate::catalogue::Shared) -> f32 {
     (catalogue.trims.iter())
-        .filter_map(|trim| CarSetup::of_trim(catalogue, &trim.id))
+        .filter_map(|trim| CarSetup::looked_at(catalogue, &trim.car, &[]))
         .map(|setup| setup.hull.half.x)
         .fold(None, |most: Option<f32>, half| {
             Some(most.map_or(half, |m| m.max(half)))

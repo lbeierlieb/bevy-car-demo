@@ -102,10 +102,11 @@ impl Powertrain {
         }
         let setup = if automatic {
             (crate::items::trims_of(catalogue, chassis).into_iter())
-                .filter_map(|trim| CarSetup::of_trim(catalogue, &trim.id))
+                .filter_map(|trim| CarSetup::shipped(catalogue, &trim.id))
                 .find(|setup| setup.engine.automatic.is_some())
         } else {
-            Some(CarSetup::factory_in(catalogue, chassis, 0))
+            let trim = crate::items::trim_of(catalogue, chassis, 0)?;
+            CarSetup::shipped(catalogue, &trim.id)
         };
         let made = setup.map(|setup| Arc::new(Self::of(&setup)));
         if let Ok(mut all) = FACTORY.lock() {

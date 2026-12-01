@@ -65,12 +65,14 @@ pub fn unpack(bytes: &[u8]) -> Option<String> {
 }
 
 impl EngineMaps {
-    /// The maps for `hardware`: baked with the game for the stock builds, or baked now.
+    /// The maps for `hardware`: baked with the game for the stock builds, or baked now
+    /// (only the server's baking threads may; not on the web, which never bakes).
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn for_hardware(hardware: &EngineHardware) -> Self {
         Self::stock(hardware).unwrap_or_else(|| Self::bake_once(hardware))
     }
 
-    #[cfg(not(test))]
+    #[cfg(all(not(test), not(target_arch = "wasm32")))]
     fn bake_once(hardware: &EngineHardware) -> Self {
         Self::bake(hardware)
     }

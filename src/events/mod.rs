@@ -15,6 +15,7 @@ pub mod lobby;
 pub mod race;
 pub mod racing;
 pub mod round;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod rounds;
 pub mod routes;
 

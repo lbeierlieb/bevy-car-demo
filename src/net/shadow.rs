@@ -853,6 +853,7 @@ pub(super) fn bake(hardware: crate::physics::engine::hardware::EngineHardware) -
     let done = baking.clone();
     std::thread::spawn(move || {
         lowest_priority();
+        crate::physics::engine::maps::bakes_here();
         let maps = EngineMaps::bake(&hardware);
         let packed = crate::physics::engine::store::pack(&maps.to_text(&hardware));
         if let Ok(mut done) = done.lock() {

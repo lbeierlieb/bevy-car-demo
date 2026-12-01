@@ -4,26 +4,82 @@
 //!
 //! Baking takes a few seconds, so maps are kept (see `store`), each with a fingerprint of
 //! the hardware and of the simulation's code.
+//!
+//! Only the server bakes, on threads of its own (`bakes_here`): the game uses maps shipped
+//! with it, cached or sent by the server. The bake isn't built for the web at all
+//! (`wasm32`), and natively a bake on any other thread is an error (`check_baker`).
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
 use super::cycle::{Conditions, Cylinder};
 use super::hardware::EngineHardware;
 use super::table::{self, Table, curve};
+#[cfg(any(test, not(target_arch = "wasm32")))]
 use super::{AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR};
 
 /// Conditions the maps are baked at: intake air and coolant temperatures (K), and the
 /// fuel's octane number. The knock limit's shifts (`knock_limit_shift`) start from them.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 const REFERENCE_CHARGE: f64 = 300.0;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 const REFERENCE_COOLANT: f64 = 363.0;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 const REFERENCE_OCTANE: f64 = 95.0;
 /// Exhaust pressures simulated (Pa): the ratio axis reaches pressures no engine sees.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 const EXHAUST_RANGE: (f64, f64) = (10e3, 800e3);
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
+thread_local! {
+    /// Whether this thread may bake (the server's baking threads; any in tests unless
+    /// one says it's the game's, `game_side_here`), and how many bakes started on it
+    /// where none may.
+    static BAKER: std::cell::Cell<bool> = const { std::cell::Cell::new(cfg!(test)) };
+    static STRAY: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// This thread bakes maps: one of the server's baking threads.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub fn bakes_here() {
+    BAKER.set(true);
+}
+
+/// In a test, this thread is the game's, which never bakes: a bake started on it counts
+/// (`stray_bakes`).
+#[cfg(test)]
+pub fn game_side_here() {
+    BAKER.set(false);
+    STRAY.set(0);
+}
+
+/// How many bakes started on this thread where none may.
+#[cfg(test)]
+pub fn stray_bakes() -> u32 {
+    STRAY.get()
+}
+
+/// The game never bakes (on the web it couldn't: a whole bake in one frame): a bake on a
+/// thread that isn't one of the server's baking threads is a bug. Logged as an error,
+/// counted (for the tests) and, in debug builds, a panic.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+fn check_baker() {
+    if !BAKER.get() {
+        STRAY.set(STRAY.get() + 1);
+        bevy::log::error!("Engine maps baked outside the server's baking threads");
+        debug_assert!(
+            false,
+            "engine maps baked outside the server's baking threads"
+        );
+    }
+}
+
 /// Grid of the baked maps, in rpm.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn rpm_axis() -> Vec<f32> {
     (0..20).map(|i| i as f32 * 500.0).collect()
 }
 
 /// Intake manifold pressure (Pa).
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn pressure_axis() -> Vec<f32> {
     [
         10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 110.0, 130.0, 160.0, 200.0,
@@ -35,6 +91,7 @@ fn pressure_axis() -> Vec<f32> {
 
 /// Exhaust over intake manifold pressure; coarser with cam phasers, whose phase axes
 /// multiply the grid.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn ratio_axis(phasers: bool) -> Vec<f32> {
     if phasers {
         vec![0.5, 0.85, 1.15, 1.6, 3.0, 10.0]
@@ -46,6 +103,7 @@ fn ratio_axis(phasers: bool) -> Vec<f32> {
 }
 
 /// Air per cycle relative to filling the displacement at ambient conditions.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn load_axis() -> Vec<f32> {
     vec![
         0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5, 3.0,
@@ -55,6 +113,7 @@ fn load_axis() -> Vec<f32> {
 /// A cam phaser's positions from 0 to `range` (crank degrees), or just 0 without one.
 /// Three points keep the bake short: with both phasers they make the VE grid 9 times
 /// bigger.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn phase_axis(range: f32) -> Vec<f32> {
     if range > 0.0 {
         vec![0.0, range / 2.0, range]
@@ -147,8 +206,9 @@ impl EngineMaps {
         }
     }
 
-    /// Bakes the maps by simulating cycles all over the grid (on all cores, where there
-    /// are threads).
+    /// Bakes the maps by simulating cycles all over the grid, on all cores (only on the
+    /// server's baking threads, see `check_baker`).
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn bake(hardware: &EngineHardware) -> Self {
         let mut bake = Bake::new(hardware);
         loop {
@@ -267,9 +327,9 @@ impl EngineMaps {
     }
 }
 
-/// Baking the maps a batch of grid points at a time, so it can be spread over frames and
-/// show its progress: first the volumetric efficiency, then the maps by load (which find
-/// their intake pressures in it).
+/// Baking the maps a batch of grid points at a time: first the volumetric efficiency,
+/// then the maps by load (which find their intake pressures in it).
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub struct Bake {
     hardware: EngineHardware,
     /// Grid points of the VE tables (cam profile and point), and their values so far.
@@ -283,8 +343,10 @@ pub struct Bake {
     load_values: Vec<[f32; 6]>,
 }
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
 impl Bake {
     pub fn new(hardware: &EngineHardware) -> Self {
+        check_baker();
         let axes = ve_axes(hardware);
         let ve_points = (0..hardware.cams.len())
             .flat_map(|profile| grid(&axes).into_iter().map(move |point| (profile, point)))
@@ -307,8 +369,7 @@ impl Bake {
         done as f32 / (self.ve_points.len() + self.load_points.len()) as f32
     }
 
-    /// Bakes up to `count` more grid points (on all cores, where there are threads), and
-    /// returns the maps when it has done the last.
+    /// Bakes up to `count` more grid points (on all cores), and returns the maps when it has done the last.
     pub fn advance(&mut self, count: usize) -> Option<EngineMaps> {
         let hardware = &self.hardware;
         let done = self.ve_values.len();
@@ -366,6 +427,7 @@ impl Bake {
     }
 }
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn ve_axes(hardware: &EngineHardware) -> Vec<Vec<f32>> {
     vec![
         rpm_axis(),
@@ -376,11 +438,13 @@ fn ve_axes(hardware: &EngineHardware) -> Vec<Vec<f32>> {
     ]
 }
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn load_axes() -> Vec<Vec<f32>> {
     vec![rpm_axis(), load_axis()]
 }
 
 /// The cycle simulation's conditions at the reference temperatures and fuel.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn conditions(rpm: f32, intake: f64, exhaust: f64) -> Conditions {
     Conditions {
         rpm: f64::from(rpm),
@@ -393,6 +457,7 @@ fn conditions(rpm: f32, intake: f64, exhaust: f64) -> Conditions {
 }
 
 /// Volumetric efficiency on cam profile `profile` at a point of `ve_axes`.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn ve_point(hardware: &EngineHardware, profile: usize, point: &[f32]) -> f32 {
     let cam = &hardware.cams[profile];
     let cylinder = Cylinder::new(hardware, cam, point[3], point[4]);
@@ -405,6 +470,7 @@ fn ve_point(hardware: &EngineHardware, profile: usize, point: &[f32]) -> f32 {
 /// The maps by load at a point of `load_axes` (MBT, efficiency, knock limit, exhaust
 /// temperature, heat to coolant, peak pressure) on cam profile `profile`, unphased, finding
 /// the intake pressure for the load in `ve`, that profile's VE.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn load_point(hardware: &EngineHardware, profile: usize, ve: &Table, point: &[f32]) -> [f32; 6] {
     let (rpm, load) = (point[0], point[1]);
     // The exhaust pressure the engine would about have: a little over ambient, or over
@@ -502,6 +568,7 @@ pub fn fingerprint(hardware: &EngineHardware) -> u64 {
 }
 
 /// Every point of a grid on `axes`, the last axis varying fastest (as in `Table`).
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn grid(axes: &[Vec<f32>]) -> Vec<Vec<f32>> {
     let mut points = vec![Vec::new()];
     for axis in axes {
@@ -519,7 +586,9 @@ fn grid(axes: &[Vec<f32>]) -> Vec<Vec<f32>> {
     points
 }
 
-/// `f` of each item, in order: spread over the cores, or on this thread on the web.
+/// `f` of each item, in order: spread over the cores (on wasm, built only for its tests'
+/// sake, on this thread).
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     #[cfg(not(target_arch = "wasm32"))]
     {

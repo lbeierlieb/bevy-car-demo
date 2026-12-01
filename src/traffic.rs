@@ -915,8 +915,9 @@ fn step(
     (terrain, network, lanes): (Res<Terrain>, Res<Network>, Res<Lanes>),
     mut traffic: Query<(&mut TrafficCar, Option<&Realm>)>,
     visitors: Query<(&Visitor, Option<&Realm>)>,
-    load: Option<ResMut<crate::net::server::Load>>,
+    #[cfg(any(test, not(target_arch = "wasm32")))] load: Option<ResMut<crate::net::server::Load>>,
 ) {
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     let started = std::time::Instant::now();
     let dt = time.delta_secs();
     let vehicles: Vec<Vehicle> = (traffic.iter())
@@ -981,6 +982,7 @@ fn step(
             }
         }
     }
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     if let Some(mut load) = load {
         let (spent, cars) = (started.elapsed(), traffic.iter().count() as u32);
         load.add(|costs| {
