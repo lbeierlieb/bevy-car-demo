@@ -187,11 +187,17 @@ pub fn readings(ui: &mut egui::Ui, car: &Car) {
     } else {
         "λ - (no fuel)".to_string()
     };
+    // With knock control, how far it pulls the spark back.
+    let retard = if build.ecu.model.knock && build.hardware.knock_sensor {
+        format!("  retard {:.1}°", engine.actuators.retard)
+    } else {
+        String::new()
+    };
     kit::info(
         ui,
         &lambda,
         &format!(
-            "spark {:.1}°  knock {:.1}°  wear {:.0} %",
+            "spark {:.1}°  knock {:.1}°{retard}  wear {:.0} %",
             engine.actuators.spark,
             cycle.knock,
             engine.damage.worst(build.hardware.cylinders as usize) * 100.0,
@@ -303,6 +309,101 @@ pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
         ui,
         "Set them to what's on the injectors' box (the shop's window says it): the ECU works \
          every pulse out from them, so a wrong number puts the whole fuel map off.",
+    );
+}
+
+/// The knock sensor and knock control: whether there's a sensor and an ECU that listens,
+/// what it does now; on a programmable ECU, its settings.
+pub fn knock(ui: &mut egui::Ui, car: &mut Car) {
+    use crate::physics::engine::ecu::KnockControl;
+    let def = car.setup.engine.parts.ecu_def().clone();
+    let actuators = car.drivetrain.engine.actuators;
+    let build = &mut car.setup.engine.build;
+    kit::section(ui, "Knock control");
+    let sensor = build.hardware.knock_sensor;
+    kit::info(ui, "Knock sensor", if sensor { "fitted" } else { "none" });
+    if !def.model.knock {
+        kit::note(
+            ui,
+            &format!(
+                "The {} doesn't read a knock sensor: knock goes on until the tune or the \
+                 fuel changes (or something breaks).",
+                def.name
+            ),
+        );
+        return;
+    }
+    if !sensor {
+        kit::note(
+            ui,
+            "Without a sensor the ECU hears no knock (car workshops and tuning shops fit one).",
+        );
+    }
+    let heard = if actuators.heard {
+        "hears knock"
+    } else {
+        "quiet"
+    };
+    kit::info(
+        ui,
+        "Now",
+        &format!("{heard}, spark pulled back {:.1}°", actuators.retard),
+    );
+    let knock = &mut build.ecu.knock;
+    if def.model.locked {
+        kit::note(
+            ui,
+            &format!(
+                "The {} runs the factory's knock control: {:.0}° back at once when it hears \
+                 knock, again while it goes on, at most {:.0}°, given back {:.1}° every half \
+                 second once it's quiet.",
+                def.name,
+                knock.step,
+                knock.most,
+                knock.recovery / 2.0
+            ),
+        );
+        return;
+    }
+    kit::toggle(ui, "Knock control", &mut knock.on);
+    let range = |r: std::ops::RangeInclusive<f32>| *r.start()..=*r.end();
+    kit::slider(
+        ui,
+        "Sensitivity",
+        &mut knock.sensitivity,
+        range(KnockControl::SENSITIVITIES),
+        0.05,
+        |v| format!("{:.0} %", v * 100.0),
+    );
+    kit::slider(
+        ui,
+        "Spark back per knock",
+        &mut knock.step,
+        range(KnockControl::STEPS),
+        0.5,
+        |v| format!("{v:.1}°"),
+    );
+    kit::slider(
+        ui,
+        "Given back",
+        &mut knock.recovery,
+        range(KnockControl::RECOVERIES),
+        0.1,
+        |v| format!("{v:.1}° a second"),
+    );
+    kit::slider(
+        ui,
+        "Most spark back",
+        &mut knock.most,
+        range(KnockControl::MOSTS),
+        0.5,
+        |v| format!("{v:.1}°"),
+    );
+    kit::note(
+        ui,
+        "Sensitivity 100 % is the factory's: it hears 0.5° of knock at 2000 rpm, 2° at 7000. \
+         More hears fainter knock, but high up the engine's own clatter starts to sound \
+         like knock and it pulls spark for nothing; less lets real knock go unheard.",
     );
 }
 

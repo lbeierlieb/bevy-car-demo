@@ -17,8 +17,15 @@ pub const INTERCOOLER: usize = 13;
 pub const DIVERTER: usize = 21;
 /// The injectors' slot (on the intake manifold).
 pub const INJECTORS: usize = 22;
+/// The knock sensor's slot (on the block).
+pub const KNOCK_SENSOR: usize = 23;
 /// How many slots there are.
-pub const SLOTS: usize = 23;
+pub const SLOTS: usize = 24;
+
+/// The factory versions with a knock sensor (their stock ECUs do knock control): the K
+/// family, the D and H families and the B16R. The 8-valve B series, the R80 and the
+/// carburetted F47 have none.
+pub const KNOCK_SENSED: [&str; 6] = ["B16R", "K20", "K20R", "K24", "D23T", "H50"];
 
 /// Every factory version's injectors (`injectors.<code>`), by its code: their flow
 /// (cc/min), each sized so the factory engine flat out holds them open about 80 % of the
@@ -519,6 +526,14 @@ pub fn slots() -> Vec<Slot> {
              is fitted, a programmable one is told in its tune",
             Readout::Injectors,
             injectors(),
+        ),
+        slot(
+            "Knock sensor",
+            "A piezo sensor on the block that hears the engine knock, so an ECU that can \
+             read it pulls the spark back until it stops. It hears only knock louder than \
+             the engine's own clatter, which grows with the revs",
+            Readout::Nothing,
+            vec![part("None", &[]), part("Piezo", &[Effect::KnockSensor])],
         ),
     ];
     debug_assert_eq!(slots.len(), SLOTS);

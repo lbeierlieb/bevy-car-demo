@@ -3,7 +3,9 @@
 
 use std::f32::consts::PI;
 
-use super::parts::{INJECTORS, INTERCOOLER, SLOTS, TURBO, injectors_part};
+use super::parts::{
+    INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, SLOTS, TURBO, injectors_part,
+};
 use super::{Catalogue, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
 use crate::physics::engine::families::{
@@ -190,6 +192,7 @@ fn block(b: Block) -> EngineHardware {
         carburettor: None,
         // (The preset fits its injectors.)
         injectors: None,
+        knock_sensor: false,
     };
     let size = relative_size(&hardware);
     let (intake, exhaust, cooling) = (reference.intake, reference.exhaust, reference.cooling);
@@ -546,6 +549,8 @@ pub fn ecus(catalogue: &mut Catalogue) -> Vec<EcuDef> {
                 wideband: false,
                 locked: true,
                 carburettor,
+                // It listens to the knock sensor its engine comes with.
+                knock: hardware.knock_sensor && !carburettor,
             };
             let maps = EngineMaps::for_hardware(&hardware);
             // (A carburettor's tune is the injected engine's: it keeps only its idle
@@ -632,10 +637,12 @@ fn with_heads(mut family: Family) -> Family {
 }
 
 /// Every version's preset fitting its factory injectors (`FACTORY_INJECTORS`; none for a
-/// carburetted one).
+/// carburetted one) and, on those in `KNOCK_SENSED`, a knock sensor.
 fn with_injectors(mut family: Family) -> Family {
     for version in &mut family.versions {
         version.preset.chosen[INJECTORS] = injectors_part(&version.code);
+        version.preset.chosen[KNOCK_SENSOR] =
+            usize::from(KNOCK_SENSED.contains(&version.code.as_str()));
     }
     family
 }

@@ -171,7 +171,7 @@ enum Tab {
     Runs,
     Ecu,
     Cams,
-    /// The injectors (and the knock sensor).
+    /// The injectors and knock control.
     Fuel,
 }
 
@@ -809,7 +809,7 @@ fn results(
                     Tab::Ecu if carburetted => "Jets and advance",
                     Tab::Ecu => "ECU tune",
                     Tab::Cams => "Cams and boost",
-                    Tab::Fuel => "Injectors",
+                    Tab::Fuel => "Injectors and knock",
                 }
                 .to_string()
             });
@@ -874,6 +874,7 @@ fn results(
                 Tab::Fuel => {
                     if let Some(car) = &mut view.car {
                         ecu_ui::injectors(ui, car);
+                        ecu_ui::knock(ui, car);
                     }
                 }
             }

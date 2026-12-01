@@ -67,6 +67,8 @@ pub enum Effect {
     Vented,
     /// A set of fuel injectors.
     Injectors(Injectors),
+    /// A knock sensor on the block.
+    KnockSensor,
 }
 
 /// A number in the hardware a part can change.
@@ -349,6 +351,7 @@ impl Effect {
                 }
             }
             Effect::Injectors(injectors) => h.injectors = Some(*injectors),
+            Effect::KnockSensor => h.knock_sensor = true,
         }
     }
 }

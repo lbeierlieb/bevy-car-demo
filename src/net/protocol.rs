@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 113;
+pub const PROTOCOL: u32 = 114;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;

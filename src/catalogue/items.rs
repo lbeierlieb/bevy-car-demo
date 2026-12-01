@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::parts::{DIVERTER, INJECTORS};
+use super::parts::{DIVERTER, INJECTORS, KNOCK_SENSOR};
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::items::{
@@ -21,7 +21,7 @@ use crate::wheels::Wheel;
 /// Where the catalogue's engine slots are (by their places in `slots`): in the long block
 /// (its insides; its cylinder head a slot of its own, after them), in the head (porting,
 /// cams, springs, phasers), bolted onto the block (the flywheel, with the clutch on it; a
-/// supercharger), onto the
+/// supercharger; after the gearbox's slot, the knock sensor), onto the
 /// head (the intake manifold, with the throttle body on it and the air filter on that;
 /// the exhaust manifold, a slot of its own, with the lambda sensor and turbos on it), or
 /// in the car (the exhaust from the catalyst back, cooling, the intercooler and the
@@ -804,6 +804,7 @@ fn engine_part_size(name: &str) -> ([f32; 3], f32) {
         "Porting" => ([0.3, 0.2, 0.1], 0.5),
         "Lambda sensor" => ([0.15, 0.05, 0.05], 0.1),
         "Injectors" => ([0.3, 0.15, 0.1], 0.5),
+        "Knock sensor" => ([0.06, 0.04, 0.04], 0.1),
         _ => ([0.3, 0.3, 0.3], 3.0),
     }
 }
@@ -1401,6 +1402,8 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 slot("Gearbox", Kind::Gearbox, false),
                 &bellhousing_mount(&family.bellhousing),
             ));
+            // The knock sensor (after the gearbox: older slots keep their places).
+            slots.push(bolted(KNOCK_SENSOR));
             let def = Def::new(
                 &version.code.to_lowercase(),
                 &format!("{} {} long block", version.code, version.name),

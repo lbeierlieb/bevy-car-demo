@@ -68,13 +68,16 @@ pub enum Channel {
     WheelFrontRight = 25,
     WheelRearLeft = 26,
     WheelRearRight = 27,
+    /// Knock control: the spark pulled back, and whether the sensor heard knock.
+    KnockRetard = 28,
+    KnockHeard = 29,
 }
 
 /// The groups the channels are listed in.
 pub const GROUPS: [&str; 4] = ["Engine", "Fuel", "Spark and cams", "The rest"];
 
 impl Channel {
-    pub const ALL: [Channel; 28] = [
+    pub const ALL: [Channel; 30] = [
         Channel::Rpm,
         Channel::Throttle,
         Channel::IntakePressure,
@@ -103,6 +106,8 @@ impl Channel {
         Channel::WheelFrontRight,
         Channel::WheelRearLeft,
         Channel::WheelRearRight,
+        Channel::KnockRetard,
+        Channel::KnockHeard,
     ];
 
     pub fn from_u8(n: u8) -> Option<Self> {
@@ -139,6 +144,8 @@ impl Channel {
             Channel::WheelFrontRight => "Wheel front right",
             Channel::WheelRearLeft => "Wheel rear left",
             Channel::WheelRearRight => "Wheel rear right",
+            Channel::KnockRetard => "Knock retard",
+            Channel::KnockHeard => "Knock heard",
         }
     }
 
@@ -152,14 +159,22 @@ impl Channel {
             Channel::InjectorPulse => "ms",
             Channel::TargetLambda | Channel::Wideband => "λ",
             Channel::Narrowband => "V",
-            Channel::Spark | Channel::Knock | Channel::IntakeCam | Channel::ExhaustCam => "°",
+            Channel::Spark
+            | Channel::Knock
+            | Channel::KnockRetard
+            | Channel::IntakeCam
+            | Channel::ExhaustCam => "°",
             Channel::TurboSpeed => "krpm",
             Channel::Speed
             | Channel::WheelFrontLeft
             | Channel::WheelFrontRight
             | Channel::WheelRearLeft
             | Channel::WheelRearRight => "km/h",
-            Channel::CamProfile | Channel::RevLimiter | Channel::OverrunCut | Channel::Gear => "",
+            Channel::CamProfile
+            | Channel::RevLimiter
+            | Channel::OverrunCut
+            | Channel::KnockHeard
+            | Channel::Gear => "",
         }
     }
 
@@ -168,7 +183,7 @@ impl Channel {
         match self as u8 {
             0..=5 => 0,
             6..=11 => 1,
-            12..=16 => 2,
+            12..=16 | 28 | 29 => 2,
             _ => 3,
         }
     }
@@ -177,7 +192,11 @@ impl Channel {
     pub fn whole(self) -> bool {
         matches!(
             self,
-            Channel::Gear | Channel::CamProfile | Channel::RevLimiter | Channel::OverrunCut
+            Channel::Gear
+                | Channel::CamProfile
+                | Channel::RevLimiter
+                | Channel::OverrunCut
+                | Channel::KnockHeard
         )
     }
 
@@ -194,10 +213,10 @@ impl Channel {
             Channel::Narrowband => (0.0, 1.5),
             Channel::Trim => (-100.0, 100.0),
             Channel::Spark => (-40.0, 80.0),
-            Channel::Knock => (0.0, 40.0),
+            Channel::Knock | Channel::KnockRetard => (0.0, 40.0),
             Channel::CamProfile => (0.0, 3.0),
             Channel::IntakeCam | Channel::ExhaustCam => (-10.0, 90.0),
-            Channel::RevLimiter | Channel::OverrunCut => (0.0, 1.0),
+            Channel::RevLimiter | Channel::OverrunCut | Channel::KnockHeard => (0.0, 1.0),
             Channel::Boost => (-110.0, 400.0),
             Channel::TurboSpeed => (0.0, 400.0),
             Channel::Gear => (-2.0, 12.0),
@@ -213,7 +232,7 @@ impl Channel {
     pub fn show(self, value: f32) -> String {
         let unit = self.unit();
         match self {
-            Channel::RevLimiter | Channel::OverrunCut => {
+            Channel::RevLimiter | Channel::OverrunCut | Channel::KnockHeard => {
                 if value > 0.5 { "on" } else { "off" }.to_string()
             }
             Channel::CamProfile => format!("{:.0}", value),
@@ -225,7 +244,11 @@ impl Channel {
             Channel::TargetLambda | Channel::Wideband | Channel::Narrowband => {
                 format!("{value:.3} {unit}")
             }
-            Channel::InjectorPulse | Channel::Trim | Channel::Spark | Channel::Knock => {
+            Channel::InjectorPulse
+            | Channel::Trim
+            | Channel::Spark
+            | Channel::Knock
+            | Channel::KnockRetard => {
                 format!("{value:.1} {unit}")
             }
             Channel::Rpm => format!("{value:.0} {unit}"),
@@ -260,6 +283,7 @@ pub fn channels_of(car: &Car) -> Vec<Channel> {
             Channel::ExhaustCam => model.phasers && hardware.exhaust_phasing > 0.0,
             Channel::Boost => hardware.turbo.is_some() || hardware.supercharger.is_some(),
             Channel::TurboSpeed => hardware.turbo.is_some(),
+            Channel::KnockRetard | Channel::KnockHeard => model.knock && hardware.knock_sensor,
             _ => true,
         })
         .collect()
@@ -315,6 +339,8 @@ pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
         Channel::WheelFrontRight => wheel(1),
         Channel::WheelRearLeft => wheel(2),
         Channel::WheelRearRight => wheel(3),
+        Channel::KnockRetard => actuators.retard,
+        Channel::KnockHeard => f32::from(u8::from(actuators.heard)),
     }
 }
 
@@ -804,7 +830,7 @@ mod tests {
             assert_eq!(unpack(channel, pack(channel, f32::INFINITY)), hi);
             assert_eq!(unpack(channel, pack(channel, f32::NAN)), lo);
         }
-        assert_eq!(Channel::ALL.len(), Channel::WheelRearRight as usize + 1);
+        assert_eq!(Channel::ALL.len(), Channel::KnockHeard as usize + 1);
         for (i, channel) in Channel::ALL.into_iter().enumerate() {
             assert_eq!(channel as usize, i);
         }

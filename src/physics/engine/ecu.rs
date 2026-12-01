@@ -60,6 +60,11 @@ pub const UNTOLD_INJECTORS: Injectors = Injectors {
 /// The injectors an ECU can be told of: flow (cc/min) and dead time (s).
 pub const INJECTOR_FLOWS: std::ops::RangeInclusive<f32> = 50.0..=3000.0;
 pub const INJECTOR_DEAD_TIMES: std::ops::RangeInclusive<f32> = 0.0..=3e-3;
+/// Knock control: it pulls again at most this often while it hears knock, and gives back
+/// after this long without (s); the engine's own noise at 7000 rpm, as degrees of knock.
+const KNOCK_REACTION: f32 = 0.1;
+const KNOCK_HOLD: f32 = 0.5;
+const KNOCK_NOISE: f32 = 3.0;
 /// A narrowband sensor's output (V): about 0.1 lean, 0.8 rich, switching at λ = 1.
 fn narrowband_volts(lambda: f32) -> f32 {
     0.45 + 0.4 * ((1.0 - lambda) / 0.01).tanh()
@@ -69,7 +74,8 @@ fn narrowband_volts(lambda: f32) -> f32 {
 /// and drives phasers, reads a wideband lambda sensor, and whether its maps are locked
 /// (a stock ECU's, the factory's for one engine); or whether it's a carburettor and
 /// distributor (the fuel and spark theirs, see `carburettor`; locked too: it keeps only
-/// its idle speed and rev limit). The catalogue names them (`EcuDef`).
+/// its idle speed and rev limit); and whether it reads a knock sensor (knock control).
+/// The catalogue names them (`EcuDef`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EcuModel {
     pub cylinders: u32,
@@ -78,6 +84,7 @@ pub struct EcuModel {
     pub wideband: bool,
     pub locked: bool,
     pub carburettor: bool,
+    pub knock: bool,
 }
 
 impl EcuModel {
@@ -89,12 +96,14 @@ impl EcuModel {
         wideband: false,
         locked: false,
         carburettor: false,
+        knock: false,
     };
-    /// The same, with cam switching, phasers and a wideband sensor.
+    /// The same, with cam switching, phasers, a wideband sensor and knock control.
     pub const PROGRAMMABLE: Self = Self {
         switching: true,
         phasers: true,
         wideband: true,
+        knock: true,
         ..Self::STOCK
     };
 
@@ -127,6 +136,10 @@ pub struct Sensors {
     /// (which reads it; a narrowband one only says rich or lean).
     pub lambda: f32,
     pub wideband: bool,
+    /// The knock in the last step (degrees past the knock limit), and whether a knock
+    /// sensor is there to hear it (`KnockControl::hears`).
+    pub knock: f32,
+    pub knock_sensor: bool,
 }
 
 /// What the ECU commands.
@@ -151,6 +164,67 @@ pub struct Actuators {
     /// loop's fuel trim (share more fuel).
     pub lambda_sensor: f32,
     pub trim: f32,
+    /// Knock control: how far the spark is pulled back from the map (degrees, already
+    /// taken off `spark`), and whether the knock sensor heard knock this step.
+    pub retard: f32,
+    pub heard: bool,
+}
+
+/// Knock control (`EcuModel::knock`, with a knock sensor fitted): the sensor hears knock
+/// louder than the engine's own clatter, which grows with the revs (`hears`); then the
+/// spark comes back by `step` (°) at once, again every `KNOCK_REACTION` while it still
+/// hears it, up to `most`; once it's heard nothing for `KNOCK_HOLD` it gives back
+/// `recovery` (°/s) every `KNOCK_HOLD`. One retard for the whole engine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KnockControl {
+    pub on: bool,
+    /// How loud a knock it takes: 1 the factory's (0.5° past the limit at 2000 rpm, 2° at
+    /// 7000); more hears fainter knock, and from some point the engine's own clatter.
+    pub sensitivity: f32,
+    pub step: f32,
+    pub recovery: f32,
+    pub most: f32,
+}
+
+impl KnockControl {
+    /// The factory's settings.
+    pub const FACTORY: Self = Self {
+        on: true,
+        sensitivity: 1.0,
+        step: 3.0,
+        recovery: 1.0,
+        most: 10.0,
+    };
+
+    /// The settings a tune can hold: sensitivity, step, recovery (°/s), most (°).
+    pub const SENSITIVITIES: std::ops::RangeInclusive<f32> = 0.25..=4.0;
+    pub const STEPS: std::ops::RangeInclusive<f32> = 0.5..=8.0;
+    pub const RECOVERIES: std::ops::RangeInclusive<f32> = 0.1..=10.0;
+    pub const MOSTS: std::ops::RangeInclusive<f32> = 0.0..=20.0;
+
+    /// The settings are all within what a tune can hold.
+    pub fn fine(&self) -> bool {
+        Self::SENSITIVITIES.contains(&self.sensitivity)
+            && Self::STEPS.contains(&self.step)
+            && Self::RECOVERIES.contains(&self.recovery)
+            && Self::MOSTS.contains(&self.most)
+    }
+
+    /// Whether the sensor, as set, hears `knock` (degrees past the limit) at `rpm`: the
+    /// knock's ring and the engine's own mechanical noise together over a threshold, which
+    /// the factory set where the noise alone never reaches it (0.5° of knock at 2000 rpm,
+    /// 2° at 7000). Deterministic: no random noise.
+    pub fn hears(&self, knock: f32, rpm: f32) -> bool {
+        let noise = engine_noise(rpm);
+        let factory = noise + (0.5 + 1.5 * (rpm - 2000.0) / 5000.0).max(0.2);
+        knock + noise > factory / self.sensitivity
+    }
+}
+
+/// The engine's own mechanical noise at the knock sensor, as degrees of knock that would
+/// ring as loud: it grows with the square of the revs.
+fn engine_noise(rpm: f32) -> f32 {
+    KNOCK_NOISE * (rpm / 7000.0).powi(2)
 }
 
 /// An ECU: speed-density fuelling from rpm, manifold pressure and intake air temperature,
@@ -181,6 +255,8 @@ pub struct Ecu {
     /// The injectors the ECU works its pulses out for: a stock ECU's the factory's, a
     /// programmable one's what its tune says (right or not).
     pub injectors: Injectors,
+    /// Knock control, used if the model has it and a knock sensor is fitted.
+    pub knock: KnockControl,
 }
 
 /// The factory's idle speed for `hardware`: wild cams (on the profile it idles on) run too
@@ -232,6 +308,11 @@ pub struct EcuState {
     sensed: f32,
     trim: f32,
     rich: bool,
+    /// Knock control: the spark pulled back (°), the time since it last changed and since
+    /// the sensor last heard knock (s).
+    retard: f32,
+    since: f32,
+    quiet: f32,
 }
 
 impl Default for EcuState {
@@ -244,6 +325,9 @@ impl Default for EcuState {
             sensed: 1.0,
             trim: 0.0,
             rich: false,
+            retard: 0.0,
+            since: 0.0,
+            quiet: 0.0,
         }
     }
 }
@@ -278,6 +362,7 @@ impl Ecu {
             limiter_fuel: 0.04,
             trim_limit: TRIM_LIMIT,
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
+            knock: KnockControl::FACTORY,
             cams: CamControl {
                 switch_rpm: f32::INFINITY,
                 switch_map: f32::INFINITY,
@@ -402,6 +487,7 @@ impl Ecu {
             limiter_fuel: 0.04,
             trim_limit: TRIM_LIMIT,
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
+            knock: KnockControl::FACTORY,
         }
     }
 
@@ -431,6 +517,8 @@ impl Ecu {
             intake_temperature,
             lambda: exhaust_lambda,
             wideband,
+            knock: heard_knock,
+            knock_sensor,
         } = *sensors;
         // Rev limiter: a cut starts at the limit; after it the fuel comes back for a moment
         // even if the revs haven't dropped (in gear they barely do), unless the engine is
@@ -526,9 +614,29 @@ impl Ecu {
             Some(_) => 0.0,
             None => self.injectors.pulse(fuel),
         };
+        // Knock control: pull the spark back when the sensor hears knock, a step at once
+        // and again while it goes on; give it back slowly once it's quiet.
+        let knock = &self.knock;
+        let listening = self.model.knock && knock_sensor && knock.on && carburettor.is_none();
+        let heard = listening && rpm > RUNNING_RPM && knock.hears(heard_knock, rpm);
+        state.since += dt;
+        state.quiet += dt;
+        if !listening {
+            state.retard = 0.0;
+        } else if heard {
+            state.quiet = 0.0;
+            if state.retard == 0.0 || state.since >= KNOCK_REACTION {
+                state.retard = (state.retard + knock.step).min(knock.most.max(0.0));
+                state.since = 0.0;
+            }
+        } else if state.retard > 0.0 && state.quiet >= KNOCK_HOLD && state.since >= KNOCK_HOLD {
+            state.retard = (state.retard - knock.recovery * KNOCK_HOLD).max(0.0);
+            state.since = 0.0;
+        }
+        let retard = state.retard;
         let spark = match carburettor {
             Some(carb) => carb.advance(rpm, map, throttle),
-            None => spark.get(&point),
+            None => spark.get(&point) - retard,
         };
         let lambda_sensor = if wideband {
             state.sensed
@@ -545,6 +653,8 @@ impl Ecu {
             exhaust_phase,
             lambda_sensor,
             trim: state.trim,
+            retard,
+            heard,
         }
     }
 }
@@ -636,6 +746,7 @@ impl Ecu {
         text += &format!("cylinders {}\n", self.cylinders);
         let injectors = &self.injectors;
         text += &format!("injectors {} {:.3}\n", injectors.flow, injectors.dead * 1e3);
+        text += &format!("knock_control {}\n", u8::from(self.knock.on));
         for (key, value) in self.settings() {
             if cams || !key.starts_with("cam_") {
                 text += &format!("{key} {value}\n");
@@ -661,6 +772,7 @@ impl Ecu {
                 "ecu" => origin.ecu = Some(value.to_string()),
                 "cylinders" => self.cylinders = value.parse().unwrap_or(self.cylinders),
                 // Flow (cc/min) and dead time (ms).
+                "knock_control" => self.knock.on = value != "0",
                 "injectors" => {
                     let numbers: Vec<f32> = (value.split_whitespace())
                         .filter_map(|word| word.parse().ok())
@@ -683,6 +795,15 @@ impl Ecu {
             },
             |name, axes, values| tables.push((name.to_string(), axes, values)),
         );
+        // Knock control's settings within what a tune holds.
+        let knock = &mut self.knock;
+        let within = |value: f32, range: std::ops::RangeInclusive<f32>| {
+            value.clamp(*range.start(), *range.end())
+        };
+        knock.sensitivity = within(knock.sensitivity, KnockControl::SENSITIVITIES);
+        knock.step = within(knock.step, KnockControl::STEPS);
+        knock.recovery = within(knock.recovery, KnockControl::RECOVERIES);
+        knock.most = within(knock.most, KnockControl::MOSTS);
         for (name, axes, values) in tables {
             if let (Some(target), Some(table)) =
                 (self.table(&name), Table::from_parts(axes, values))
@@ -693,7 +814,7 @@ impl Ecu {
         origin
     }
 
-    fn settings(&self) -> [(&'static str, f32); 8] {
+    fn settings(&self) -> [(&'static str, f32); 12] {
         [
             ("displacement", self.displacement),
             ("idle_rpm", self.idle_rpm),
@@ -703,6 +824,10 @@ impl Ecu {
             ("trim_limit", self.trim_limit),
             ("cam_switch_rpm", self.cams.switch_rpm),
             ("cam_switch_map", self.cams.switch_map),
+            ("knock_sensitivity", self.knock.sensitivity),
+            ("knock_step", self.knock.step),
+            ("knock_recovery", self.knock.recovery),
+            ("knock_most", self.knock.most),
         ]
     }
 
@@ -716,6 +841,10 @@ impl Ecu {
             "trim_limit" => Some(&mut self.trim_limit),
             "cam_switch_rpm" => Some(&mut self.cams.switch_rpm),
             "cam_switch_map" => Some(&mut self.cams.switch_map),
+            "knock_sensitivity" => Some(&mut self.knock.sensitivity),
+            "knock_step" => Some(&mut self.knock.step),
+            "knock_recovery" => Some(&mut self.knock.recovery),
+            "knock_most" => Some(&mut self.knock.most),
             _ => None,
         }
     }
@@ -755,7 +884,10 @@ crate::snapshot::snapshot!(EcuState {
     high_cam,
     sensed,
     trim,
-    rich
+    rich,
+    retard,
+    since,
+    quiet
 });
 crate::snapshot::snapshot!(Actuators {
     fuel,
@@ -767,6 +899,8 @@ crate::snapshot::snapshot!(Actuators {
     exhaust_phase,
     lambda_sensor,
     trim,
+    retard,
+    heard,
 });
 
 #[cfg(test)]
@@ -837,6 +971,8 @@ mod tests {
                 intake_temperature: 300.0,
                 lambda: 1.0,
                 wideband: false,
+                knock: 0.0,
+                knock_sensor: false,
             };
             ecu.step(&mut state, &sensors, None, 0.01)
         };

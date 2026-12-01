@@ -43,7 +43,9 @@ mod wire;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use chassis::DEFAULT_CHASSIS;
 #[cfg(any(test, not(target_arch = "wasm32")))]
-pub use parts::{DIVERTER, INJECTORS, INTERCOOLER, PISTONS, SUPERCHARGER, TURBO, injectors_part};
+pub use parts::{
+    DIVERTER, INJECTORS, INTERCOOLER, KNOCK_SENSOR, PISTONS, SUPERCHARGER, TURBO, injectors_part,
+};
 
 /// The built-in catalogue's slots for turbos (on the exhaust manifold's mounts) and for a
 /// supercharger, and its superchargers (the game draws them by these names).

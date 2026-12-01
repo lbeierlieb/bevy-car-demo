@@ -189,6 +189,8 @@ pub struct Engine {
     /// `MIXTURE_LAG` by the fuel film on the ports' walls (a tip-in's lean step, the ECU a
     /// step behind the manifold, doesn't knock by itself).
     pub charge_lambda: f32,
+    /// The knock in the last step (degrees past the knock limit), for the knock sensor.
+    pub knock: f32,
     /// Air the turbos' diverter valves let out in the last step, all of them together
     /// (kg/s; none without a turbo), for their sound.
     pub diverted: f32,
@@ -244,6 +246,7 @@ impl Default for Engine {
             fuel_flow: 0.0,
             exhaust_lambda: 1.0,
             charge_lambda: 1.0,
+            knock: 0.0,
             diverted: 0.0,
             throttle: 0.0,
         }
@@ -289,6 +292,8 @@ impl Engine {
             intake_temperature: self.charge_temperature,
             lambda: self.exhaust_lambda,
             wideband: hardware.wideband,
+            knock: self.knock,
+            knock_sensor: hardware.knock_sensor,
         };
         self.actuators = build.ecu.step(&mut self.ecu, &sensors, carburettor, dt);
         self.throttle = throttle;
@@ -341,6 +346,7 @@ impl Engine {
         let cycles = rpm.abs() / 120.0;
         self.fuel_flow = cycle.fuel * cycles;
         self.exhaust_lambda = cycle.lambda;
+        self.knock = cycle.knock;
         // (Without fuel the film stays as it was.)
         if cycle.lambda.is_finite() {
             let lambda = cycle
@@ -730,6 +736,7 @@ crate::snapshot::snapshot!(Engine {
     diverted,
     throttle,
     charge_lambda,
+    knock,
 } unbounded { exhaust_lambda });
 
 #[cfg(test)]
@@ -2324,5 +2331,130 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `build` with its spark maps `degrees` more advanced everywhere.
+    fn advanced(build: &EngineBuild, degrees: f32) -> EngineBuild {
+        let mut build = build.clone();
+        let more = |table: &table::Table| {
+            let values = table.values().iter().map(|v| v + degrees).collect();
+            table::Table::from_parts(table.axes().to_vec(), values).unwrap()
+        };
+        build.ecu.spark = more(&build.ecu.spark);
+        build.ecu.cams.spark = more(&build.ecu.cams.spark);
+        build
+    }
+
+    /// Flat out at `rpm` for `seconds` from a light throttle: (time, knock °, spark pulled
+    /// back °) every step.
+    fn knock_history(build: &EngineBuild, rpm: f32, seconds: f32) -> Vec<(f32, f32, f32)> {
+        let mut engine = run_at(build, rpm, 0.05, 3.0);
+        (0..(seconds * 120.0) as usize)
+            .map(|step| {
+                engine.step(build, 1.0, rpm, true, 1.0 / 120.0);
+                let knock = engine.cycle(build, rpm).knock;
+                (step as f32 / 120.0, knock, engine.actuators.retard)
+            })
+            .collect()
+    }
+
+    /// The K20 (its stock ECU listens to its knock sensor) with its spark 12° past its map:
+    /// it knocks, the sensor hears it, the ECU pulls the spark back until it stops within
+    /// a second, then gives it back slowly (and pulls again when it knocks again). Without
+    /// the sensor it goes on knocking.
+    #[test]
+    fn knock_control_pulls_the_spark_back_until_it_stops() {
+        let k20 = EngineBuild::of_parts(&parts::Parts::factory("K20").unwrap());
+        assert!(k20.hardware.knock_sensor && k20.ecu.model.knock);
+        let rpm = 2000.0;
+        let over = advanced(&k20, 12.0);
+        let history = knock_history(&over, rpm, 6.0);
+        for &(t, knock, retard) in history.iter().step_by(12) {
+            println!("{t:4.2} s: knock {knock:4.2}°, spark back {retard:4.1}°");
+        }
+        let at = |time: f32| history[(time * 120.0) as usize];
+        assert!(at(0.0).1 > 3.0, "{:?}", at(0.0));
+        assert!(at(0.05).2 >= 3.0, "{:?}", at(0.05));
+        let calm = (history.iter())
+            .position(|&(_, knock, _)| knock == 0.0)
+            .map(|step| step as f32 / 120.0);
+        assert!(calm.is_some_and(|t| t < 1.0), "calm at {calm:?}");
+        let most = history.iter().map(|h| h.2).fold(0.0, f32::max);
+        assert!(most <= 10.0);
+        // It creeps back: less pulled back later than at the most, and pulling again.
+        let later = history[3 * 120..]
+            .iter()
+            .map(|h| h.2)
+            .fold(f32::INFINITY, f32::min);
+        assert!(later < most, "{later} against {most}");
+        // Without the sensor it knocks on.
+        let mut deaf = over.clone();
+        deaf.hardware.knock_sensor = false;
+        let deaf = knock_history(&deaf, rpm, 2.0);
+        assert!(deaf.iter().all(|h| h.2 == 0.0));
+        assert!(deaf[deaf.len() - 1].1 > 3.0, "{:?}", deaf[deaf.len() - 1]);
+        // The factory tune knocks only in the tip-in's first moment (the spark a step
+        // behind the manifold), which the sensor hears: a step back, given back within
+        // seconds.
+        let factory = knock_history(&k20, rpm, 5.0);
+        println!("factory: {:?}", &factory[..3]);
+        assert!(factory[12..].iter().all(|h| h.1 == 0.0));
+        assert_eq!(factory[factory.len() - 1].2, 0.0);
+    }
+
+    /// Too sensitive, the sensor takes the engine's own clatter high up for knock and the
+    /// ECU pulls spark it needn't (none lower down); the factory's never does.
+    #[test]
+    fn a_too_sensitive_knock_sensor_pulls_spark_for_nothing() {
+        let k20 = EngineBuild::of_parts(&parts::Parts::factory("K20").unwrap());
+        let mut touchy = k20.clone();
+        touchy.ecu.knock.sensitivity = 2.0;
+        let pulled = |build: &EngineBuild, rpm: f32| {
+            let history = knock_history(build, rpm, 8.0);
+            let knock = history[12..].iter().map(|h| h.1).fold(0.0, f32::max);
+            (knock, history[history.len() - 1].2)
+        };
+        let high = k20.ecu.rev_limit - 500.0;
+        assert_eq!(pulled(&k20, high), (0.0, 0.0));
+        let (knock, back) = pulled(&touchy, high);
+        println!("{high} rpm, too sensitive: spark back {back}° without knock");
+        assert!(knock == 0.0 && back > 0.0, "{knock} {back}");
+        assert_eq!(pulled(&touchy, 2500.0), (0.0, 0.0));
+    }
+
+    /// A Tessel on its K20 over-advanced, saved and loaded in the middle of a knock event,
+    /// drives on to the bit as the saved one: knock control's state is in the snapshot.
+    #[test]
+    fn knock_control_replays_to_the_bit() {
+        use crate::car::{Car, CarSetup};
+        use crate::snapshot::{load, save};
+        let flat = crate::terrain::Terrain::flat();
+        let catalogue = crate::catalogue::builtin();
+        let mut setup = CarSetup::of_trim(&catalogue, "tessel.2-0").unwrap();
+        setup.engine.build = advanced(&setup.engine.build, 8.0);
+        let mut car = Car::spawn_at(0, setup.clone(), &flat, 0.0, 0.0, 0.0);
+        car.parking_brake = false;
+        car.drivetrain.gear = 2;
+        car.controls.throttle = 1.0;
+        let dt = 1.0 / crate::sim::CHASSIS_HZ as f32;
+        let step = |car: &mut Car| crate::sim::step_car(car, &flat, dt);
+        let mut steps = 0;
+        while car.drivetrain.engine.actuators.retard == 0.0 {
+            step(&mut car);
+            steps += 1;
+            assert!(steps < 1200, "never heard knock");
+        }
+        for _ in 0..10 {
+            step(&mut car);
+        }
+        let bytes = save(&car);
+        let mut loaded = Car::spawn_at(0, setup, &flat, 30.0, 0.0, 0.0);
+        assert!(load(&mut loaded, &bytes));
+        loaded.controls = car.controls;
+        for _ in 0..240 {
+            step(&mut car);
+            step(&mut loaded);
+        }
+        assert_eq!(save(&loaded), save(&car));
     }
 }

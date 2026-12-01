@@ -192,6 +192,7 @@ impl Wire for EcuModel {
         self.wideband.put(out);
         self.locked.put(out);
         self.carburettor.put(out);
+        self.knock.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         let model = Self {
@@ -201,6 +202,7 @@ impl Wire for EcuModel {
             wideband: r.get()?,
             locked: r.get()?,
             carburettor: r.get()?,
+            knock: r.get()?,
         };
         let most = crate::physics::engine::damage::MAX_CYLINDERS as u32;
         (1..=most).contains(&model.cylinders).then_some(model)
@@ -228,6 +230,7 @@ impl Wire for Ecu {
         self.cams.lambda.put(out);
         self.cams.spark.put(out);
         self.injectors.put(out);
+        self.knock.put(out);
     }
 
     fn get(r: &mut Reader) -> Option<Self> {
@@ -253,6 +256,7 @@ impl Wire for Ecu {
                 spark: r.get()?,
             },
             injectors: r.get()?,
+            knock: r.get()?,
         };
         // The tables' axes are rpm and pressure, so more than two is nonsense.
         let tables = [
@@ -271,7 +275,8 @@ impl Wire for Ecu {
             && ecu.idle_rpm > 0.0
             && ecu.rev_limit > ecu.idle_rpm
             && INJECTOR_FLOWS.contains(&ecu.injectors.flow)
-            && INJECTOR_DEAD_TIMES.contains(&ecu.injectors.dead);
+            && INJECTOR_DEAD_TIMES.contains(&ecu.injectors.dead)
+            && ecu.knock.fine();
         fine.then_some(ecu)
     }
 }

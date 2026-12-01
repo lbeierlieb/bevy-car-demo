@@ -13,6 +13,7 @@ use crate::net::wire::{Reader, Wire};
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Automatic, Differential, Drive, MAX_GEARS};
 use crate::physics::engine::carburettor::Carburettor;
+use crate::physics::engine::ecu::KnockControl;
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Compressor, Cooling, Diverter, EngineHardware,
@@ -401,9 +402,17 @@ fields!(EngineHardware {
     cooling,
     inertia,
     carburettor,
-    injectors
+    injectors,
+    knock_sensor
 } text { name });
 fields!(Injectors { flow, dead });
+fields!(KnockControl {
+    on,
+    sensitivity,
+    step,
+    recovery,
+    most
+});
 fields!(Carburettor {
     jets,
     initial,
@@ -549,6 +558,7 @@ impl Wire for Effect {
                 8u8.put(out);
                 injectors.put(out);
             }
+            Effect::KnockSensor => 9u8.put(out),
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -570,6 +580,7 @@ impl Wire for Effect {
             6 => Effect::Wideband,
             7 => Effect::Vented,
             8 => Effect::Injectors(r.get()?),
+            9 => Effect::KnockSensor,
             _ => return None,
         })
     }

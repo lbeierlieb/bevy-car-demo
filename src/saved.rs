@@ -24,8 +24,8 @@
 //! (filled with the engine version's factory part where it's in a long block, else its
 //! first part). A definition renamed goes into `RENAMED`; anything else
 //! that changes how a car is saved bumps `VERSION` and reads the older version's text
-//! into the new. (Version 4 came with the injectors' slot: older cars get their engine's
-//! factory set, and a server from before doesn't load a car with injectors.)
+//! into the new. (Version 4 came with the injectors' and knock sensor's slots: older cars get
+//! their engine's factory ones, and a server from before doesn't load a car with them.)
 
 use crate::car::Car;
 use crate::catalogue::{Catalogue, Shared};

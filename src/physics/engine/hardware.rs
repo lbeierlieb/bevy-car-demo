@@ -68,6 +68,8 @@ pub struct EngineHardware {
     /// The fuel injectors, a set for all cylinders (none: a carburettor feeds it, or
     /// nothing does). Live, not in the maps' fingerprint.
     pub injectors: Option<Injectors>,
+    /// A knock sensor on the block, for an ECU that can read it. Live.
+    pub knock_sensor: bool,
 }
 
 /// Density of petrol (kg/l), what injectors' flows are rated in.
@@ -643,6 +645,7 @@ impl Default for EngineHardware {
             inertia: 0.18,
             carburettor: None,
             // Big enough flat out (about 70 % at the most fuel).
+            knock_sensor: false,
             injectors: Some(Injectors {
                 flow: 300.0,
                 dead: 0.9e-3,
