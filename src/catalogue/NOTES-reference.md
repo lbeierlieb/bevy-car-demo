@@ -58,6 +58,7 @@ the notes'.
 - The D and H families: `the_pony_engines_make_their_numbers`,
   `the_factory_manifolds_are_the_blocks_headers`, `the_programmable_ecus_control_the_cams`,
   `a_factory_turbo_engine_goes_into_the_tree_whole`; ignored printer `pony_engine_curves`.
+- The F series: `the_classic_v8_makes_its_numbers`; ignored printer `classic_engine_curves`.
 
 ## Server binary and NixOS options for accounts
 
@@ -76,7 +77,8 @@ B `b.manifold.stock` (700 mm), `b.headers.short`, `b.headers.long-tube`,
 `k.headers.long-tube`, `k.manifold.turbo`, `k.manifold.4-2-1` (850 mm); D
 `d.manifold.turbo` (350 mm, cast, 1 mount: the D23T's), `d.manifold.turbo-tubes` (600 mm,
 1), `d.headers.long-tube` (900 mm); H `h.manifolds.stock` (450 mm, cast pair),
-`h.headers.long-tube` (800 mm), `h.manifolds.turbo` (450 mm, 2).
+`h.headers.long-tube` (800 mm), `h.manifolds.turbo` (450 mm, 2); F `f.manifolds.stock`
+(350 mm, cast pair: the F47's), `f.headers.tube` (760 mm, tubes).
 
 Measured: long tubes make 5–6 % more peak power than the K's cast 4-into-1, the cast
 4-2-1 between; on the 8-valve B16/B20 any header gains under 1 %.
@@ -146,6 +148,20 @@ steps):
   1.27, inertia 0.25, `h.manifolds.stock`; redline 7500. Makes 558 N·m at 4500, 346 kW at
   6750 (345 at 7000); targets 570 at 4600 (−2 %), 343 at 7000 (+1 %). Not knock-limited at
   full load on 95. Long-tube headers (programmable ECU): 565 N·m, 368 kW.
+
+## The F series
+
+Target (the plan's: a 60s small-block's net figures, about 20 % under the period's gross
+ratings) and what the F47 makes on 95 RON with its own ECU (`classic_engine_curves`,
+held by `the_classic_v8_makes_its_numbers`):
+
+- **F47** (`F-series V8`, 215 kg, 0.70 × 0.66 × 0.72 m): 101.6 × 72.9 (4.73 l), 10.0:1,
+  `Head::SMALL_PUSHROD` (one cam in the block, hydraulic flat tappets, 1.6:1 rockers,
+  valves 0.445/0.36 of the bore), 290°/134° cam (abstract like the R80's: a period cam's
+  real 270° made far too much torque; only a late intake closing brings the low end and
+  top end down), runners 510 mm, flow 0.6, inertia 0.28, `f.manifolds.stock`; redline
+  5800. Makes 356 N·m at 3000–3250 (297 at 1500), 140 kW at 4500 (142 at 4750);
+  targets ~360 N·m at 3200, ~135 kW at 4800.
 
 ## The K cars
 

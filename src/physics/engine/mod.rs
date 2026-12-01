@@ -1159,6 +1159,43 @@ mod tests {
         }
     }
 
+    /// The 60s pony car's F47 curve with its own ECU.
+    /// `cargo test --profile release-dev classic_engine_curves -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn classic_engine_curves() {
+        factory_peaks("F47");
+        for (rpm, torque, kw, _, spark, knock) in factory_curve("F47", 250.0) {
+            println!(
+                "  {rpm:5.0} rpm {torque:4.0} N·m {kw:4.0} kW spark {spark:4.1}° knock {knock:3.1}°"
+            );
+        }
+    }
+
+    /// The 60s pony car's F47 against the plan's targets (net, on 95 RON, with its
+    /// factory carburettor): within 5 % of 360 N·m at about 3200 rpm and 135 kW at about
+    /// 4800, its rev limit at the 5800 its springs are made for.
+    #[test]
+    fn the_classic_v8_makes_its_numbers() {
+        let curve = factory_curve("F47", 250.0);
+        let torque = (curve.iter())
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|p| (p.1, p.0))
+            .unwrap();
+        let power = (curve.iter())
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|p| (p.2, p.0))
+            .unwrap();
+        let near = |value: f32, target: f32| (value - target).abs() <= 0.05 * target;
+        assert!(near(torque.0, 360.0), "{torque:?}");
+        assert!((2750.0..=3750.0).contains(&torque.1), "{torque:?}");
+        assert!(near(power.0, 135.0), "{power:?}");
+        assert!((4500.0..=5250.0).contains(&power.1), "{power:?}");
+        let parts = crate::physics::engine::parts::Parts::factory("F47").unwrap();
+        assert_eq!(EngineBuild::of_parts(&parts).ecu.rev_limit, 5800.0);
+        assert!(curve.iter().all(|p| p.5 == 0.0), "knocks: {curve:?}");
+    }
+
     /// The modern pony car's engines against the targets agreed with the user (on 95 RON
     /// with their own ECUs): the H50 within 5 % of 343 kW at 7000 and 570 N·m at 4600.
     /// The D23T makes its power (230 kW, at the top of its revs rather than at 5500) but

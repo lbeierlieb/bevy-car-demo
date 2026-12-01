@@ -495,6 +495,15 @@ only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
   ECUs, the cast manifolds, both gearboxes and the D23T's turbo and intercooler at car
   workshops; `d.*`, `h.*` at tuning shops.
 
+## The F series
+
+`F-series V8` (bellhousing `F-series`, its own): the F47 ("4.7 V8", 4.73 l, 10.0:1,
+pushrods, two valves, hydraulic flat tappets: `Head::SMALL_PUSHROD`), a 60s small block
+for the 60s pony car (see `docs/classic-pony.md`). Its cast log manifolds
+(`f.manifolds.stock`) from the factory, tube headers (`f.headers.tube`) at tuning shops.
+Its cam is abstract like the R80's (290° on a 134° lobe separation: see "Engine model").
+Specs and outputs: the reference.
+
 ## The K cars
 
 Chassis places 2–4, all front-drive with transverse bays sized for a K, its gearbox and

@@ -96,6 +96,19 @@ impl Head {
         lift: 0.095,
         ..Self::BIG_VALVES
     };
+    /// One cam in the block, hydraulic flat tappets and pushrods to 1.6:1 rockers over two
+    /// valves smaller than a modern pushrod head's (a sixties small block's).
+    const SMALL_PUSHROD: Self = Self {
+        layout: ValveLayout {
+            intake_diameter: 0.445,
+            exhaust_diameter: 0.36,
+            ..ValveLayout::PUSHROD
+        },
+        cam_side_mass: 0.25,
+        rollers: false,
+        lift: 0.105,
+        ..Self::PUSHROD
+    };
     /// Two cams over four valves, as on the 2-litre four.
     const TWIN_CAM: Self = Self {
         layout: ValveLayout::FOUR_VALVE,
@@ -433,6 +446,39 @@ fn h_manifolds() -> Vec<ManifoldDef> {
         ),
     ]
 }
+
+/// The F series' cam (duration, lobe separation), intake runners (mm) and head's flow.
+const F_DURATION: f32 = 290.0;
+const F_SEPARATION: f32 = 134.0;
+const F_RUNNER: f32 = 510.0;
+const F_FLOW: f32 = 0.6;
+
+/// The F series' manifolds, a pair (one per bank): the factory's short cast logs, and
+/// tube headers.
+fn f_manifolds() -> Vec<ManifoldDef> {
+    use Made::*;
+    vec![
+        manifold(
+            "f.manifolds.stock",
+            "Stock cast manifolds (pair)",
+            350.0,
+            2,
+            false,
+            Cast,
+        ),
+        manifold(
+            "f.headers.tube",
+            "Tube headers (pair)",
+            760.0,
+            2,
+            false,
+            Tubes,
+        ),
+    ]
+}
+
+/// The F series' bellhousing pattern: its own gearboxes bolt to it, nothing else's.
+pub(super) const F_BELLHOUSING: &str = "F-series";
 
 /// The bellhousing pattern the D and H series share: a gearbox for one bolts to the other.
 pub(super) const H_D_BELLHOUSING: &str = "H/D-series";
@@ -866,6 +912,46 @@ pub fn families() -> Vec<Family> {
             manifolds: h_manifolds(),
             heads: Vec::new(),
             bellhousing: H_D_BELLHOUSING.into(),
+        },
+        Family {
+            name: "F-series V8".into(),
+            about: "A sixties small-block V8: pushrods, two valves and a four-barrel, torque \
+                    from idle and a lazy rumble"
+                .into(),
+            layout: Layout::V8,
+            length: 0.70,
+            width: 0.66,
+            height: 0.72,
+            mass: 215.0,
+            versions: vec![version(
+                "F47",
+                "4.7 V8",
+                || {
+                    // Oversquare and short-stroke, a mild hydraulic cam on flat tappets, a
+                    // small-valve head that runs out of breath early, a dual-plane
+                    // intake's long runners: the torque low down, the power done by 5000.
+                    block(Block {
+                        cylinders: 8,
+                        bore: 101.6,
+                        stroke: 72.9,
+                        compression: 10.0,
+                        duration: F_DURATION,
+                        separation: F_SEPARATION,
+                        high: None,
+                        phaser: 0.0,
+                        exhaust_phaser: 0.0,
+                        redline: 5800.0,
+                        runner: F_RUNNER,
+                        inertia: 0.28,
+                        flow: F_FLOW,
+                        head: Head::SMALL_PUSHROD,
+                    })
+                },
+                none,
+            )],
+            manifolds: f_manifolds(),
+            heads: Vec::new(),
+            bellhousing: F_BELLHOUSING.into(),
         },
     ]
     .into_iter()
