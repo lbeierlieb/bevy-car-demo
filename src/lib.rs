@@ -37,6 +37,7 @@ pub mod icon;
 pub mod input;
 pub mod items;
 pub mod livery;
+pub mod logs;
 pub mod looks;
 pub mod map;
 pub mod mechanicals;
@@ -160,7 +161,7 @@ impl Plugin for CorePlugin {
             cockpit::CockpitPlugin,
             camera::CameraPlugin,
             ui::UiPlugin,
-            hud::HudPlugin,
+            (hud::HudPlugin, logs::view::LogsPlugin),
             map::MapPlugin,
             audio::AudioPlugin,
             (

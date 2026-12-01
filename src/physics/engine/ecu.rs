@@ -232,6 +232,18 @@ impl Default for EcuState {
     }
 }
 
+impl EcuState {
+    /// Whether the rev limiter cuts the fuel at `rpm` (as in `Ecu::step`).
+    pub fn limiting(&self, ecu: &Ecu, rpm: f32) -> bool {
+        self.limiter > ecu.limiter_fuel || rpm > ecu.rev_limit + 200.0
+    }
+
+    /// Whether the fuel is cut on the overrun.
+    pub fn overrun(&self) -> bool {
+        self.overrun
+    }
+}
+
 impl Ecu {
     /// A `model` ECU with nothing in its tables, for an engine only to be looked at (or
     /// heard, by its idle speed and rev limit): it never runs one.

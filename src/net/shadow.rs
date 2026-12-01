@@ -613,9 +613,9 @@ impl Shadow {
     /// Server step `tick`, ending at `time` (the server's clock): drives the copy through
     /// the player's step for it (the rest of the step, after the cars met, is
     /// `finish_step`).
-    pub fn step(&mut self, tick: u32, time: f64, terrain: &Terrain) {
+    pub fn step(&mut self, tick: u32, time: f64, terrain: &Terrain) -> bool {
         let (Some(car), Some(offset)) = (&mut self.car, self.offset) else {
-            return;
+            return false;
         };
         let step = tick.wrapping_add(offset);
         // (Not the step after the last when the offset was set afresh: the car goes on,
@@ -650,6 +650,7 @@ impl Shadow {
         self.done = step;
         self.time = time;
         self.started = Some(started);
+        true
     }
 
     /// The end of the step `step` began, once the cars have met: the rescue flies on, and

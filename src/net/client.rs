@@ -319,6 +319,12 @@ pub struct Connection {
     pub market: Option<crate::trade::Market>,
     /// Our saved tunes, as the server last said.
     pub tunes: Vec<crate::tunes::Tune>,
+    /// Where our ECU logs are, as the server last said, and when that came (s on
+    /// `Time<Real>`).
+    pub logging: crate::logs::LogStatus,
+    pub logging_at: f64,
+    /// The tune last loaded or saved at the dyno, named in the logs recorded since.
+    pub tune_loaded: Option<String>,
     /// Engine maps asked the server for (by fingerprint), and those it hasn't got.
     maps_asked: HashSet<u64>,
     /// The driver's latest inputs by step, the latest last, and the last step sent.
@@ -429,6 +435,9 @@ impl Connection {
             stock: None,
             market: None,
             tunes: Vec::new(),
+            logging: Default::default(),
+            logging_at: 0.0,
+            tune_loaded: None,
             maps_asked: HashSet::new(),
             inputs: VecDeque::new(),
             inputs_sent: None,
@@ -874,6 +883,10 @@ fn receive(
             ToClient::Stock(stock) => connection.stock = Some(*stock),
             ToClient::Market(market) => connection.market = Some(*market),
             ToClient::Tunes(tunes) => connection.tunes = tunes,
+            ToClient::Logging(status) => {
+                connection.logging = status;
+                connection.logging_at = now;
+            }
             ToClient::IntoShop { shop, said } => connection.into_shop = Some((shop, said, now)),
             ToClient::Maps { fingerprint, text } => {
                 let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));

@@ -9,6 +9,7 @@ pub mod client;
 pub mod link;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod local;
+pub mod logging;
 pub mod map_file;
 pub mod predict;
 pub mod protocol;
@@ -378,6 +379,103 @@ mod tests {
             assert_eq!(car(&mut anna).setup.build, *kept);
             assert!(connection(&anna).your_car.is_none());
         }
+    }
+
+    /// The ECU `id` fitted to a player's car at the workshop the test server has.
+    fn fit_ecu(server: &mut App, player: &mut App, id: &str) {
+        let catalogue = car(player).setup.build.catalogue.clone();
+        let tree = car(player).setup.car.clone();
+        let slot = crate::fitting::path_of(&catalogue, &tree, crate::items::Kind::Ecu).unwrap();
+        let def = (catalogue.defs.iter())
+            .position(|def| def.id == id)
+            .unwrap() as u16;
+        player
+            .world_mut()
+            .resource_mut::<Connection>()
+            .work(vec![crate::fitting::Work::Fit {
+                slots: vec![slot],
+                supply: crate::fitting::Supply::Part {
+                    def,
+                    variant: 0,
+                    paint: 0,
+                },
+            }]);
+        run(&mut [server, player], 20);
+        assert_eq!(car(player).setup.engine.parts.ecu_def().id, id);
+    }
+
+    fn ask_log(player: &mut App, ask: crate::logs::LogAsk) {
+        let message = protocol::ToServer::Log(ask);
+        player
+            .world_mut()
+            .resource_mut::<Connection>()
+            .say(&message);
+    }
+
+    /// A log is recorded on the server from its own copy of the car: not with a stock
+    /// ECU; with a programmable one it runs until stopped and waits to be saved; another
+    /// ECU fitted (a change of car) stops it.
+    #[test]
+    fn the_server_records_a_log_of_a_programmable_ecu() {
+        use crate::logs::LogAsk;
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let shop = crate::shops::Shop {
+            kind: crate::shops::ShopKind::Car,
+            name: "Workshop".to_string(),
+            at: Vec2::ZERO,
+            sells: vec!["ecu.*".into()],
+        };
+        let with = server.world_mut().remove_resource::<Server>().unwrap();
+        server.insert_resource(with.with_shops(vec![shop]));
+        let mut anna = driver(&listener, "Anna");
+        run(&mut [&mut server, &mut anna], 60);
+        ask_log(&mut anna, LogAsk::Start { tune: None });
+        run(&mut [&mut server, &mut anna], 10);
+        let logging = &connection(&anna).logging;
+        assert_eq!(logging.said.as_deref(), Some("A programmable ECU logs"));
+        assert_eq!(logging.recording, None);
+
+        fit_ecu(&mut server, &mut anna, "ecu.programmable-4");
+        let tune = Some("Track".to_string());
+        ask_log(&mut anna, LogAsk::Start { tune: tune.clone() });
+        run(&mut [&mut server, &mut anna], 120);
+        let logging = &connection(&anna).logging;
+        assert_eq!((logging.recording, &logging.said), (Some(0.05), &None));
+        let samples = |server: &mut App| {
+            let mut peers = server.world_mut().query::<&super::server::Peer>();
+            let peer = peers.single(server.world()).unwrap();
+            peer.logging.recorder().map(|recorder| recorder.log.len())
+        };
+        // Two seconds at 20 a second (give or take one, by where the steps fell).
+        let recorded = samples(&mut server).unwrap();
+        assert!((40..=42).contains(&recorded), "{recorded} samples");
+        ask_log(&mut anna, LogAsk::Stop);
+        run(&mut [&mut server, &mut anna], 10);
+        let logging = &connection(&anna).logging;
+        assert_eq!(logging.recording, None);
+        let unsaved = logging.unsaved.clone().unwrap();
+        assert!((2.0..2.4).contains(&unsaved.seconds), "{}", unsaved.seconds);
+        assert_eq!(unsaved.tune, tune);
+        assert_eq!(
+            unsaved.ecu,
+            car(&mut anna).setup.engine.parts.ecu_def().name
+        );
+        assert!(unsaved.size > 1000);
+
+        // A change of car stops it.
+        ask_log(&mut anna, LogAsk::Start { tune: None });
+        run(&mut [&mut server, &mut anna], 30);
+        assert!(connection(&anna).logging.recording.is_some());
+        assert_eq!(connection(&anna).logging.unsaved, None, "the last one gone");
+        fit_ecu(&mut server, &mut anna, "ecu.programmable-10");
+        let logging = &connection(&anna).logging;
+        assert_eq!(logging.recording, None);
+        assert_eq!(
+            logging.said.as_deref(),
+            Some("The car changed: the log stopped")
+        );
+        assert!(logging.unsaved.is_some());
     }
 
     #[test]

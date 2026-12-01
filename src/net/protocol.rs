@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 110;
+pub const PROTOCOL: u32 = 111;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -121,6 +121,8 @@ pub enum ToServer {
     MapPiece { index: u32 },
     /// A tune of ours saved or deleted (answered with `Tunes`).
     Tune(crate::tunes::TuneAct),
+    /// About our ECU logs (see `logs`): answered with `Logging`.
+    Log(crate::logs::LogAsk),
 }
 
 /// Server to client.
@@ -253,6 +255,9 @@ pub enum ToClient {
     Market(Box<Market>),
     /// Our saved tunes, all of them (on joining, and after each change).
     Tunes(Vec<crate::tunes::Tune>),
+    /// Where our ECU logs are: recording, the one not saved yet, what's to be said (after
+    /// each change).
+    Logging(crate::logs::LogStatus),
 }
 
 /// A player's car's whole state as the server drives it: after their step `step`, which
@@ -436,6 +441,10 @@ impl Wire for ToServer {
                 18u8.put(out);
                 index.put(out);
             }
+            ToServer::Log(ask) => {
+                19u8.put(out);
+                ask.put(out);
+            }
         }
     }
 
@@ -478,6 +487,7 @@ impl Wire for ToServer {
                 fingerprint: r.get()?,
             },
             18 => ToServer::MapPiece { index: r.get()? },
+            19 => ToServer::Log(r.get()?),
             _ => return None,
         })
     }
@@ -642,6 +652,10 @@ impl Wire for ToClient {
                 index.put(out);
                 bytes.put(out);
             }
+            ToClient::Logging(status) => {
+                32u8.put(out);
+                status.put(out);
+            }
         }
     }
 
@@ -724,6 +738,7 @@ impl Wire for ToClient {
                 index: r.get()?,
                 bytes: r.get()?,
             },
+            32 => ToClient::Logging(r.get()?),
             _ => return None,
         })
     }

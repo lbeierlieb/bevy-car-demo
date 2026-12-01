@@ -77,6 +77,8 @@ pub enum Action {
     LookSide,
     LookUp,
     Map,
+    /// Starts or stops recording an ECU log (see `logs`).
+    Log,
     /// A menu button: opening the central menu, or moving and choosing in menus.
     Menu(Nav),
 }
@@ -130,7 +132,7 @@ impl Nav {
 }
 
 impl Action {
-    pub const ALL: [Action; 31] = [
+    pub const ALL: [Action; 32] = [
         Action::Steer,
         Action::SteerLeft,
         Action::SteerRight,
@@ -155,6 +157,7 @@ impl Action {
         Action::LookSide,
         Action::LookUp,
         Action::Map,
+        Action::Log,
         Action::Menu(Nav::Open),
         Action::Menu(Nav::Up),
         Action::Menu(Nav::Down),
@@ -186,6 +189,7 @@ impl Action {
             Action::LookSide => "look_side".into(),
             Action::LookUp => "look_up".into(),
             Action::Map => "map".into(),
+            Action::Log => "log".into(),
             Action::Menu(nav) => nav.key().into(),
         }
     }
@@ -211,6 +215,7 @@ impl Action {
             Action::LookSide => "Look left/right (stick)".into(),
             Action::LookUp => "Look up/down (stick)".into(),
             Action::Map => "Map".into(),
+            Action::Log => "ECU log start/stop".into(),
             Action::Menu(nav) => nav.label().into(),
         }
     }
@@ -497,6 +502,7 @@ impl Profile {
             (Action::View, KeyC),
             (Action::LookBack, KeyB),
             (Action::Map, KeyM),
+            (Action::Log, KeyL),
         ];
         Self {
             name: "Keyboard".into(),
@@ -972,6 +978,8 @@ pub struct WheelInput {
     /// The ignition button is held (the starter runs while it is).
     pub ignition_held: bool,
     pub map: bool,
+    /// Start or stop an ECU log (see `logs`).
+    pub log: bool,
     /// With an H-shifter bound: the gate the lever is in, or neutral (0) between gates.
     pub shifter: Option<i8>,
     /// Buttons held last frame, to find presses.
@@ -1224,6 +1232,7 @@ fn read_wheel(
         look: Vec2::new(look(Action::LookSide), look(Action::LookUp)),
         ignition_held: down(Action::Ignition),
         map: pressed(Action::Map),
+        log: pressed(Action::Log),
         shifter,
         held,
     };
@@ -1264,6 +1273,7 @@ fn press_from_menus(
             Action::Reset => wheel.reset = true,
             Action::View => wheel.view = true,
             Action::Map => wheel.map = true,
+            Action::Log => wheel.log = true,
             _ => {}
         }
     }

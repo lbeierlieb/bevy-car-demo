@@ -333,6 +333,7 @@ fn saved_tunes(
                     text,
                 })));
                 panel.chosen = Some(name.clone());
+                connection.tune_loaded = Some(name.clone());
                 panel.name = name.clone();
                 format!("Saved \"{name}\".")
             }
@@ -359,6 +360,7 @@ fn saved_tunes(
             let origin = ecu.read_text(&text);
             build.ecu = ecu;
             panel.name = chosen.clone();
+            connection.tune_loaded = Some(chosen.clone());
             let mut status = format!("Loaded \"{chosen}\".");
             if let Some(engine) = origin.engine.filter(|e| *e != build.hardware.name) {
                 status += &format!(" Made for the {engine}: watch λ and knock.");

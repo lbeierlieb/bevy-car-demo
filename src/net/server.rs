@@ -434,6 +434,8 @@ pub struct Peer {
     /// The pieces of the map they asked for (on another map, before they're let in), to
     /// be sent as `send_map` gets to them.
     map_asked: VecDeque<u32>,
+    /// Their ECU logs: recording, and the one not saved yet.
+    pub(super) logging: super::logging::Logging,
 }
 
 /// What a player has been told of a car: its looks' revision and the name it shows, and
@@ -482,6 +484,7 @@ impl Peer {
             market_waiting: 0,
             offering: VecDeque::new(),
             map_asked: VecDeque::new(),
+            logging: Default::default(),
             bot: Some(bot),
         }
     }
@@ -588,6 +591,7 @@ fn accept(
             market_waiting: 0,
             offering: VecDeque::new(),
             map_asked: VecDeque::new(),
+            logging: Default::default(),
             bot: None,
         });
     }
@@ -897,6 +901,7 @@ fn receive(
                     let accounts = server.accounts.as_ref();
                     tune(&mut peer, act, accounts);
                 }
+                ToServer::Log(ask) => super::logging::ask(&mut peer, ask),
                 // (A car they no longer have: on its way still when it was impounded.)
                 ToServer::Inputs { .. } | ToServer::Fill { .. } | ToServer::Put { .. }
                     if peer.carless() => {}
@@ -1516,7 +1521,8 @@ fn step_shadows(
         if peer.shadow.car().is_some() {
             car_steps += 1;
         }
-        peer.shadow.step(tick.0, end, &terrain);
+        let stepped = peer.shadow.step(tick.0, end, &terrain);
+        super::logging::step(&mut peer, stepped);
     }
     let stepped = Instant::now();
     let solid = |peer: &Peer| peer.state.is_some() && !peer.ghost;

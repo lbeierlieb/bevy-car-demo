@@ -182,6 +182,9 @@ pub struct Engine {
     /// Air the turbos' diverter valves let out in the last step, all of them together
     /// (kg/s; none without a turbo), for their sound.
     pub diverted: f32,
+    /// The throttle plate's opening in the last step (0..1): what the ECU's throttle
+    /// position sensor read.
+    pub throttle: f32,
 }
 
 /// One cycle (two revolutions) of all cylinders.
@@ -227,6 +230,7 @@ impl Default for Engine {
             fuel_flow: 0.0,
             exhaust_lambda: 1.0,
             diverted: 0.0,
+            throttle: 0.0,
         }
     }
 }
@@ -235,6 +239,11 @@ impl Engine {
     /// Wrecked: it won't fire again until it's repaired.
     pub fn blown(&self, hardware: &EngineHardware) -> bool {
         self.damage.wrecked(hardware.cylinders as usize)
+    }
+
+    /// What the ECU remembers between steps (to read: the rev limiter, the overrun cut).
+    pub fn ecu_state(&self) -> &EcuState {
+        &self.ecu
     }
 
     /// Cranking with the starter pumps the intake manifold down before the engine fires.
@@ -267,6 +276,7 @@ impl Engine {
             wideband: hardware.wideband,
         };
         self.actuators = build.ecu.step(&mut self.ecu, &sensors, carburettor, dt);
+        self.throttle = throttle;
         self.firing = firing && !self.blown(hardware);
 
         // The ducts fill through the filter (or the compressor) and empty through the
@@ -661,6 +671,7 @@ crate::snapshot::snapshot!(Engine {
     fuel_supply,
     fuel_flow,
     diverted,
+    throttle,
 } unbounded { exhaust_lambda });
 
 #[cfg(test)]
