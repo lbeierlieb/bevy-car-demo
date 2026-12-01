@@ -6,6 +6,7 @@ use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
+use bevy::render::renderer::RenderDevice;
 
 use crate::buildings::{Buildings, HouseMeshes};
 use crate::fences::Fences;
@@ -17,7 +18,8 @@ use crate::trees::Forest;
 /// gone (s), at least one: a chunk in a village with its roads cut out of the ground
 /// takes about 3.5 ms natively, one in the fields a fraction of that.
 const BUILD_BUDGET: f32 = 0.004;
-/// Houses are detailed this near a chunk's middle (m), crossfading to simple over it.
+/// Houses are detailed this near a chunk's middle (m), crossfading to simple over it
+/// (switching in its middle where the crossfade can't be drawn, see `crossfades`).
 const DETAILED_RANGE: std::ops::Range<f32> = 140.0..170.0;
 
 pub struct SceneryPlugin;
@@ -51,6 +53,8 @@ struct Scenery {
     window_material: Handle<StandardMaterial>,
     /// The houses' level of detail the loaded chunks were built with.
     detail: Detail,
+    /// Whether detailed and simple houses crossfade (`crossfades`), else they switch.
+    crossfade: bool,
     /// Entities of each loaded chunk, by chunk index.
     loaded: Vec<Option<Vec<Entity>>>,
 }
@@ -85,8 +89,45 @@ fn setup(
         }),
         window_material: window.clone(),
         detail: Detail::Detailed,
+        crossfade: false,
         loaded: vec![None; terrain.chunk_count()],
     });
+}
+
+/// Whether bevy can draw a `VisibilityRange`'s crossfade on this device. Where storage
+/// buffers are short (WebGL 2) the vertex shader reads the ranges from a uniform array of
+/// 64 `Vec4`s (1024 bytes), but bevy 0.20.1's view layout declares that binding at least
+/// 16 bytes (`mesh_view_bindings.rs`, binding 14), so every pipeline of a crossfading mesh
+/// fails validation and the game quits. Abrupt ranges never read the buffer (the shader
+/// only does under `VISIBILITY_RANGE_DITHER`), so there the houses switch instead.
+/// Six storage buffers: the shader's test (`AVAILABLE_STORAGE_BUFFER_BINDINGS__GE_6`).
+fn crossfades(device: &RenderDevice) -> bool {
+    device.limits().max_storage_buffers_per_shader_stage >= 6
+}
+
+/// The ranges of a chunk's detailed and simple houses: crossfading over `DETAILED_RANGE`,
+/// or switching abruptly in its middle.
+fn house_ranges(crossfade: bool) -> (VisibilityRange, VisibilityRange) {
+    if crossfade {
+        (
+            VisibilityRange {
+                start_margin: 0.0..0.0,
+                end_margin: DETAILED_RANGE,
+                use_aabb: false,
+            },
+            VisibilityRange {
+                start_margin: DETAILED_RANGE,
+                end_margin: f32::MAX..f32::MAX,
+                use_aabb: false,
+            },
+        )
+    } else {
+        let switch = (DETAILED_RANGE.start + DETAILED_RANGE.end) / 2.0;
+        (
+            VisibilityRange::abrupt(0.0, switch),
+            VisibilityRange::abrupt(switch, f32::MAX),
+        )
+    }
 }
 
 fn reload(
@@ -115,6 +156,7 @@ fn stream(
     mut meshes: ResMut<Assets<Mesh>>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
     graphics: Option<Res<Graphics>>,
+    device: Option<Res<RenderDevice>>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
@@ -123,12 +165,14 @@ fn stream(
     // houses are detailed).
     let (load, unload) = (graphics.as_ref().map_or(ViewDistance::Far, |g| g.view)).reach();
     let detail = graphics.map_or(Detail::Detailed, |g| g.buildings);
-    if scenery.detail != detail {
+    let crossfade = device.is_some_and(|device| crossfades(&device));
+    if (scenery.detail, scenery.crossfade) != (detail, crossfade) {
         // Every chunk again with the other houses.
         for entity in scenery.loaded.iter_mut().filter_map(Option::take).flatten() {
             commands.entity(entity).despawn();
         }
         scenery.detail = detail;
+        scenery.crossfade = crossfade;
     }
     let eye = camera.translation().xz();
     let distance = |index: usize| {
@@ -191,20 +235,9 @@ fn build_chunk(
     // Ground and roads don't cast shadows: on gentle real terrain self-shadowing is barely
     // visible, and skipping it keeps the big meshes out of the shadow pass. They still
     // receive shadows from houses, trees and cars. Detailed houses near the camera, simple
-    // ones beyond, crossfading (`DETAILED_RANGE`). The two are placed at the chunk's
-    // middle, as the shader measures a range's distance to the entity's origin.
-    let (near, far) = (
-        VisibilityRange {
-            start_margin: 0.0..0.0,
-            end_margin: DETAILED_RANGE,
-            use_aabb: false,
-        },
-        VisibilityRange {
-            start_margin: DETAILED_RANGE,
-            end_margin: f32::MAX..f32::MAX,
-            use_aabb: false,
-        },
-    );
+    // ones beyond (`house_ranges`). The two are placed at the chunk's middle, as a range
+    // is measured to the entity's origin.
+    let (near, far) = house_ranges(scenery.crossfade);
     let (lo, hi) = terrain.chunk_bounds(index);
     let middle = (lo + hi) / 2.0;
     let origin = Vec3::new(middle.x, terrain.sample(middle.x, middle.y).0, middle.y);
@@ -249,4 +282,33 @@ fn build_chunk(
         entities.push(entity.id());
     }
     entities
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn houses_switch_in_the_middle_of_the_range_without_a_crossfade() {
+        let (near, far) = house_ranges(false);
+        // Abrupt ranges never read the ranges buffer in the shader (WebGL 2).
+        assert!(near.is_abrupt() && far.is_abrupt());
+        let middle = (DETAILED_RANGE.start + DETAILED_RANGE.end) / 2.0;
+        for distance in [0.0, 50.0, DETAILED_RANGE.start, middle - 0.01] {
+            assert!(near.is_visible_at_all(distance) && far.is_culled(distance));
+        }
+        for distance in [middle, DETAILED_RANGE.end, 1000.0, 1e9] {
+            assert!(near.is_culled(distance) && far.is_visible_at_all(distance));
+        }
+    }
+
+    #[test]
+    fn houses_crossfade_over_the_range_where_it_can_be_drawn() {
+        let (near, far) = house_ranges(true);
+        assert!(!near.is_abrupt() && !far.is_abrupt());
+        let middle = (DETAILED_RANGE.start + DETAILED_RANGE.end) / 2.0;
+        assert!(near.is_visible_at_all(middle) && far.is_visible_at_all(middle));
+        assert!(far.is_culled(DETAILED_RANGE.start - 1.0));
+        assert!(near.is_culled(DETAILED_RANGE.end));
+    }
 }

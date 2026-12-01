@@ -7,10 +7,6 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Known problems
 
-- Web: Detailed buildings crash the game at once on WebGL2 (pipeline pbr_opaque_mesh_pipeline:
-  group 0 binding 14, the `VisibilityRange` buffer, min_binding_size 16 vs 1024;
-  `scenery.rs`); the saved setting then crashes every start (way out: in the console
-  localStorage.removeItem("car-sim-settings:graphics")). Queued for tonight.
 - Web: the map download and its IndexedDB cache (`net/map_file.rs`) were never tried in
   a browser; reading a map there holds the page up (natively 1.7 s for Dresden; the
   browser's console logs "The server's map read in …"). If it's too long, read it in
@@ -221,6 +217,8 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
+- Web: Detailed houses (abrupt switch at 155 m, no crossfade on WebGL 2) only tried
+  natively with `WGPU_SETTINGS_PRIO=webgl2`, never in a browser (visuals skill, "Houses").
 - Web: the frame time in a village on Simple houses wasn't measured in a browser (none in
   the sandbox); natively the densest chunk's houses build in 0.21 ms simple, 0.82 ms with
   both levels, ~57 triangles a house simple against ~55 before (visuals skill, "Houses").

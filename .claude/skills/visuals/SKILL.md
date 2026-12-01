@@ -93,8 +93,16 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
     `House::details`: frames, sills, shutters, window boxes, doors, chimneys, dormers,
     beams, gutters, a barn's battens; ~606). On detailed, each chunk has both meshes,
     placed at the chunk's middle with a `VisibilityRange` each (`DETAILED_RANGE`,
-    140–170 m, crossfading): the shader measures the range to the entity's origin, so a
-    mesh at the world's origin was never drawn. On simple the detailed ones are never
+    140–170 m, crossfading): the range is measured to the entity's origin, so a
+    mesh at the world's origin was never drawn. Where the device has fewer than 6
+    storage buffers (WebGL 2) the ranges are abrupt instead, switching at 155 m
+    (`scenery::crossfades`, `house_ranges`): bevy 0.20.1 draws a crossfade there from a
+    1024-byte uniform array that its view layout declares as at least 16 bytes (group 0
+    binding 14), so the first crossfading mesh fails pipeline validation and the game
+    quits; abrupt ranges don't read that buffer. Only use abrupt `VisibilityRange`s on
+    the web. Natively `WGPU_SETTINGS_PRIO=webgl2` gives WebGL 2's limits (reproduces it;
+    keep the view near there, as Vulkan packs vertices into one slab that outgrows
+    WebGL 2's 256 MB buffer limit at far, which WebGL 2 itself doesn't do). On simple the detailed ones are never
     built. Changing the setting rebuilds every chunk (`scenery`). Densest chunk: simple
     2246 triangles in 0.21 ms, both levels 0.82 ms (`densest_chunk`, ignored).
 - Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows), hidden by
