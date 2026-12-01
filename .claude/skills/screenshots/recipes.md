@@ -9,7 +9,8 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 - The driver's view (cockpit) of any stock car: `OFFLINE=1 TRIM="chassis,0"`, 90
   frames, keys `c`; `LOOK="yaw,pitch"` turns the head (degrees, yaw to the left, e.g.
   `LOOK=-40,-12` towards the passenger's side, `0,-25` down at the gauges). Chassis 0
-  Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow.
+  Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow, 6 Corwin. (`TRIM`'s second
+  number is the engine: an automatic trim isn't reachable that way.)
 - Any stock car side on in the village: `OFFLINE=1 TRIM="chassis,option"
   CARCAM="-6,1.3,0"` (`TRIM=1,0` the Merrow).
 - The Vireo's bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
@@ -19,6 +20,8 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
   `CARCAM="-1.0,2.2,2.0,1.6"`).
 - The Harlow side on: `OFFLINE=1 TRIM=5,0` (2.3T; 5,1 the 5.0) `CARCAM="-6,1.3,0"`; in
   the game `CAR=5`.
+- The Corwin: `OFFLINE=1 TRIM=6,0`, `CARCAM="-4.6,1.7,3.6"` (front three-quarter),
+  `"-4.4,1.8,-3.8"` (rear), `"-6,1.3,0"` (side); in the game `CAR=6`.
 - The K cars: `OFFLINE=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
   Bothy) `CARCAM="-6.5,1.3,0"`; the lineup's forest straight hides them.
 - A mid-engined car: `OFFLINE=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a

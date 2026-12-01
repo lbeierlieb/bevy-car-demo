@@ -33,7 +33,7 @@ model follows them. Every built-in chassis has one
   must stay byte for byte the same (`git diff` empty).
 - **Shapes** (user's decision): like a real car of its kind (the Vireo an EG hatch, the
   Tessel an EP hatch, the Merrow a Viper RT/10, the Aldine the seventh-generation Accord
-  saloon, the Bothy an Element, the Harlow the sixth-generation pony car), from public dimensions and photos (which stay out of
+  saloon, the Bothy an Element, the Harlow the sixth-generation pony car, the Corwin the first-generation pony car's 1965–66 fastback), from public dimensions and photos (which stay out of
   the repo), with a nose, tail, lamps, grille and details of its own and made-up names.
   Never trace or shrinkwrap a downloaded model (their modellers own them).
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -43,7 +43,7 @@ model follows them. Every built-in chassis has one
 - `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]` runs Blender
   (5.2, nixpkgs, headless; first run fetches it) and writes
   `src/catalogue/models/<car>.model` (text, millimetres; the Vireo and the Tessel
-  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB, the Aldine ~310 KiB, ~95 KiB, the Bothy ~230 KiB, ~72 KiB, the Harlow ~330 KiB), committed with the script. A
+  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB, the Aldine ~310 KiB, ~95 KiB, the Bothy ~230 KiB, ~72 KiB, the Harlow ~330 KiB, the Corwin ~265 KiB), committed with the script. A
   new model needs a line in `catalogue/models.rs`'s `MODELS` and `models::fingerprint("<car>")` as the chassis'
   `Body::model` (`catalogue/chassis.rs`). A rebuilt model is a new fingerprint, so
   players fetch it again by themselves. The build is deterministic.
@@ -61,7 +61,7 @@ model follows them. Every built-in chassis has one
 - In the game (`screenshots` skill): play alone with a fresh `XDG_CACHE_HOME` (the
   model comes from the game's own server), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car
   is the Vireo; `CAR=2` the Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine, `CAR=4` the
-  Bothy, `CAR=5` the Harlow), 150 frames (170 with `CAR`); the driver's view: keys `c`. `OFFLINE` and
+  Bothy, `CAR=5` the Harlow, `CAR=6` the Corwin), 150 frames (170 with `CAR`); the driver's view: keys `c`. `OFFLINE` and
   `LINEUP` (no server) keep the built-in models themselves (`shot.rs`), so `TRIM` and
   `UNFIT` work too: the bay `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
   CARCAM="-0.9,1.9,1.5,1.5"` (`TRIM="2,0"` the Tessel, `"1,0"` the Merrow, `"3,1"` the
@@ -173,6 +173,15 @@ model follows them. Every built-in chassis has one
   the side's upper points standing out over the rear wheel (`SHOULDER`, `haunch`) with
   the glass's foot stepping in, so the doors are 6 cm in from the full width: the
   chassis needs a plan outline, as `Body::half_width`'s nose and tail taper has no waist.
+- **A sixties fastback** (`corwin.py`, built as `harlow.py` without the waist: flat
+  sides, `body_width` is `half_width`, so no plan outline): an upright face under the
+  bonnet's leading edge (`FACE_SPLIT` the bumper's top, the valance below the
+  bumper's), the mouth, its chrome surround and the round lamps as front-view decals on
+  the shell (keep them inside 0.8 m across, or they land on the wings' sides); chrome
+  bumper blades as decals on the bumpers; no quarter glass (`QUARTER_END` is the door's
+  end): the louvred quarter (`LOUVRES`) is a dark panel with paint slats; the sails are
+  paint over the rear glass's sides (`on_body`, as the Harlow's) in a chrome rim; the
+  side scoop a dark decal ahead of the rear arch.
 - **Decals on a whole piece** (not mirrored, e.g. the Bothy's single rear wiper):
   `car.decal(pieces.whole(name), bvh, …)`; the BVH has only the right halves, so draw it
   on the right (+X).

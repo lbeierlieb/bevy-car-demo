@@ -335,6 +335,10 @@ SIDE, FRONT, REAR, TOP = car.SIDE, car.FRONT, car.REAR, car.TOP
 HATCH_EDGE = 0.66  # across, where the boot lid's sides meet the shell on the tail panel
 
 
+WRAP = car.Wrap(P, lambda: (stations(), [ring(s) for s in stations()]))
+surface, on_body = WRAP.surface, WRAP.paint
+
+
 def circle(cx, cz, r, n=16):
     return [(cx + r * math.cos(2 * math.pi * i / n), cz + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
 
@@ -374,6 +378,9 @@ def decals(pieces):
         paint("Shell", polygon, FRONT, tone, lift, cell)
 
     mouth = [(0.0, 0.705), (-0.50, 0.705)] + [(-0.50 - 0.09 * math.sin(math.pi * i / 8), 0.615 + 0.09 * math.cos(math.pi * i / 8)) for i in range(1, 8)] + [(-0.50, 0.525), (0.0, 0.525)]
+    # A slim chrome surround round the mouth.
+    surround = [(0.0, 0.715), (-0.50, 0.715)] + [(-0.50 - 0.10 * math.sin(math.pi * i / 8), 0.615 + 0.10 * math.cos(math.pi * i / 8)) for i in range(1, 8)] + [(-0.50, 0.515), (0.0, 0.515)]
+    face(surround, "Metal", 0.002)
     face(mouth, "Dark", 0.003)
     for z in (0.56, 0.60, 0.64, 0.68):
         face(strip([(0.0, z), (-0.55, z)], 0.004), "Trim", 0.005, 0.05)
@@ -409,6 +416,22 @@ def decals(pieces):
     paint("FrontBumper", blade, FRONT, "Metal", 0.005, 0.05)
     blade = [(0.0, 0.70), (0.70, 0.70), (0.74, 0.66), (0.70, 0.62), (0.0, 0.62)]
     paint("RearBumper", blade, REAR, "Metal", 0.005, 0.05)
+
+    # The fastback's rear glass between broad sails: the roof's paint over its sides,
+    # widening down to its foot, in a chrome rim.
+    shell = pieces.mesh("Shell")
+    g0, g1 = REAR_GLASS
+    sail = [(g0 + 0.02, ROOF), (g1, ROOF), (g1, ROOF + 2.4), (3.7, ROOF + 1.7), (3.4, ROOF + 1.0), (g0 + 0.06, ROOF + 0.45)]
+    on_body(shell, sail, "Paint", 0.003, (0.05, 0.25))
+    edge = sail[2:] + [(x - 0.015, u + 0.1) for x, u in reversed(sail[2:])]
+    on_body(shell, edge, "Metal", 0.0045, (0.05, 0.25))
+
+    # The scoop ahead of the rear wheel at the end of the side's sculpture: a dark mouth
+    # facing forward under a chrome lip.
+    sx0, sx1 = DOOR[1] + 0.05, ARCH_STARTS[1] - 0.02
+    scoop = [(side_y(sx0), 0.71), (side_y(sx1), 0.755), (side_y(sx1), 0.62), (side_y(sx0 + 0.05), 0.665)]
+    paint("Shell", scoop, SIDE, "Dark", 0.004, 0.04)
+    paint("Shell", strip([(side_y(sx0), 0.712), (side_y(sx1), 0.757)], 0.012), SIDE, "Metal", 0.005, 0.04)
 
     # Door handles: chrome pulls under the belt near the door's rear edge.
     x1 = DOOR[1] - 0.08
