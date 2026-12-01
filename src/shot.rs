@@ -613,7 +613,22 @@ fn dress_up(setup: &mut crate::car::CarSetup) {
     }
     if !ids.is_empty() {
         let (build, parts) = setup.car.resolve(&catalogue).expect("a car");
-        let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
+        // Never baked here (the game never bakes): maps shipped or cached, else blank ones
+        // and a blank tune, a car to look at only.
+        use crate::physics::engine::{EngineBuild, ecu::Ecu, maps::EngineMaps};
+        let hardware = parts.hardware();
+        let engine = match crate::workshop::at_hand(&hardware) {
+            Some(maps) => EngineBuild::on_maps(&parts, maps),
+            None => {
+                warn!("FITIDS: no maps at hand for the engine; it shows but doesn't run");
+                EngineBuild {
+                    ecu: Ecu::blank(&hardware, parts.ecu_model()),
+                    hardware,
+                    maps: EngineMaps::blank(),
+                    octane: crate::physics::fuel::PUMP_OCTANE,
+                }
+            }
+        };
         *setup = crate::car::CarSetup::with_car(build, parts, engine, setup.car.clone());
     }
 }

@@ -128,18 +128,23 @@ impl EngineBuild {
     /// The engine `parts` make, with its ECU's tune: a locked ECU's own, else a factory
     /// tune for the engine.
     pub fn of_parts(parts: &parts::Parts) -> Self {
+        Self::on_maps(parts, EngineMaps::for_hardware(&parts.hardware()))
+    }
+
+    /// The engine `parts` make, running on `maps` (their hardware's, from wherever they
+    /// came), with its ECU's tune: a locked ECU's own, else a factory tune on them.
+    pub fn on_maps(parts: &parts::Parts, maps: EngineMaps) -> Self {
         let def = parts.ecu_def();
-        match &def.tune {
-            Some(tune) if def.model.locked => {
-                let hardware = parts.hardware();
-                Self {
-                    maps: EngineMaps::for_hardware(&hardware),
-                    hardware,
-                    ecu: tune.clone(),
-                    octane: PUMP_OCTANE,
-                }
-            }
-            _ => Self::new(parts.hardware(), def.model),
+        let hardware = parts.hardware();
+        let ecu = match &def.tune {
+            Some(tune) if def.model.locked => tune.clone(),
+            _ => Ecu::calibrated(&hardware, &maps, PUMP_OCTANE, def.model),
+        };
+        Self {
+            hardware,
+            maps,
+            ecu,
+            octane: PUMP_OCTANE,
         }
     }
 }

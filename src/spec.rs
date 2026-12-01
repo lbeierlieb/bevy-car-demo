@@ -70,7 +70,9 @@ impl CarSpec {
         EngineMaps::stock(&self.parts.hardware())
     }
 
-    /// The car's setup, baking its engine's maps if they don't come with the game.
+    /// The car's setup, baking its engine's maps if they don't come with the game: for
+    /// tests (the game never bakes; the server bakes on threads of its own).
+    #[cfg(test)]
     pub fn setup(&self) -> CarSetup {
         self.setup_with(EngineMaps::for_hardware(&self.parts.hardware()))
     }
