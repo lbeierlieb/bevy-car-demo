@@ -3008,7 +3008,15 @@ mod tests {
             // on the meadow and it doesn't get back: the backlog.)
             let beside = Put::Beside(if resets { 22.0 } else { 15.0 });
             for put in [beside, Put::WrongWay, Put::AtAWall] {
-                put_back(&terrain, &course, put, resets, 0.88, 60.0);
+                // (A house nose to the road from 300 m on: before that the front gardens' fences
+                // stand between the houses and the road, and the wall found then is a corner
+                // the bot steers away from.)
+                let from = if matches!(put, Put::AtAWall) {
+                    300.0
+                } else {
+                    60.0
+                };
+                put_back(&terrain, &course, put, resets, 0.88, from);
             }
         }
     }

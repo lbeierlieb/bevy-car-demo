@@ -34,8 +34,23 @@ between houses narrower than the road (want a `width` tag).
 barriers along roads pushed 0.5 m off the edge, those along bridges dropped, the rest on
 roads listed in the conflicts file); the game's `src/fences.rs` draws six kinds in
 pieces ≤ 2.5 m on `Terrain::sample` and puts a solid box per piece in the obstacle grid.
-User's decisions: solid (not breakable), gates open, only what's in the map (no
-generated rails), no trenches.
+User's decisions: solid (not breakable), gates open, no trenches, no generated rails
+along roads; **generated garden fences and hedges are allowed**, solid like the map's
+(user's decision; it replaced "only what's in the map").
+
+**Front gardens** (`tools/bake/src/gardens.rs`, after the mapped barriers are settled):
+for a house (`houses::kind` 0, not a split piece, not tagged `garden=no`) whose side
+facing its road (`houses::fronts`) is 1.5–15 m from a road or sidewalk: a lawn (land
+class 11) with a bush or two and sometimes a small tree (`Terrain::plants`, drawn with
+the forest; a tree's trunk is an obstacle), and along the road a hedge, rails, metal
+fence or low wall whose side is 0.5 m off a sidewalk's edge or `OFF_ROAD` 1.8 m off a
+road's (a verge: nearer, the AI drivers' lines, which keep 1.8 m off obstacles, lost
+the room to pass on the RING), with a gate before the door and gaps 0.6 m round
+driveways, paths and houses and 2.5 m round curbed corners; none within 3 m of a mapped
+barrier. Neighbours under 8 m apart get a hedge or fence down the gap to the rear. A
+farm building within 25 m makes a gravel yard (class 12) instead, no fence. All hashed
+from the houses' ids (deterministic). The fences go into the map's fence list (terrain
+file v22 adds the plants), so the game draws them and makes them solid as any.
 
 ### Roads
 

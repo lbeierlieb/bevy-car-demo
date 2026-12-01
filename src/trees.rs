@@ -60,21 +60,47 @@ impl Tree {
     }
 }
 
-/// Tree positions: a jittered grid over forest and scrub, minus the roads.
+/// Tree positions: a jittered grid over forest and scrub, minus the roads; and the bushes
+/// and small trees of the front gardens (`Terrain::plants`).
 pub struct Forest {
     mask: RoadMask,
+    /// The garden plants by the chunk they stand in.
+    plants: Vec<Vec<usize>>,
 }
 
 impl Forest {
     pub fn new(terrain: &Terrain) -> Self {
+        let mut plants = vec![Vec::new(); terrain.chunk_count()];
+        for (k, plant) in terrain.plants.iter().enumerate() {
+            plants[terrain.chunk_at(plant.at)].push(k);
+        }
         Self {
             mask: RoadMask::new(terrain),
+            plants,
         }
     }
 
     /// The trees and bushes of one chunk.
     pub fn trees(&self, terrain: &Terrain, index: usize) -> impl Iterator<Item = Tree> {
-        self.positions(terrain, index).into_iter().map(|(p, i)| {
+        // A garden's bush is as tall as its size says, a small tree likewise (a forest's
+        // broadleaf of size 1 is 10 m).
+        let gardens = self.plants[index].iter().map(|&k| {
+            let plant = &terrain.plants[k];
+            let p = plant.at;
+            let seed = k as u32 ^ 0x9e37;
+            Tree {
+                ground: Vec3::new(p.x, terrain.sample(p.x, p.y).0, p.y),
+                kind: if plant.tree {
+                    Kind::Broadleaf
+                } else {
+                    Kind::Bush
+                },
+                size: plant.size / if plant.tree { 10.0 } else { 2.0 },
+                pick: (hash(seed) * 3.0) as usize % 3,
+                turn: hash(seed ^ 0x7e3f) * TAU,
+            }
+        });
+        let forest = self.positions(terrain, index).into_iter().map(|(p, i)| {
             let kind = match terrain.land_class(p.x, p.y) {
                 SCRUB => Kind::Bush,
                 _ if hash(i ^ 0x1f4a) < 0.6 => Kind::Spruce,
@@ -87,7 +113,8 @@ impl Forest {
                 pick: (hash(i ^ 0x2c1b) * 3.0) as usize % 3,
                 turn: hash(i ^ 0x7e3f) * TAU,
             }
-        })
+        });
+        forest.chain(gardens.collect::<Vec<_>>())
     }
 
     /// The trees and bushes of one chunk as a mesh.

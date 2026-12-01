@@ -370,6 +370,8 @@ pub struct Terrain {
     pub roads: Vec<Road>,
     /// The insides of turns between roads leaving a junction, curbed.
     pub corners: Vec<Corner>,
+    /// The bushes and small trees of the front gardens.
+    pub plants: Vec<Plant>,
     /// The road segments and corners near each cell, for `surface`.
     road_grid: RoadGrid,
     pub buildings: Vec<Building>,
@@ -507,6 +509,16 @@ pub struct Building {
     pub core: bool,
 }
 
+/// A bush or small tree in a front garden (the bake's `gardens.rs`), drawn with the
+/// forest's (`trees.rs`); a tree's trunk is an obstacle.
+#[derive(Clone)]
+pub struct Plant {
+    pub at: Vec2,
+    pub tree: bool,
+    /// Its height (m).
+    pub size: f32,
+}
+
 pub struct RayHit {
     pub distance: f32,
     pub point: Vec3,
@@ -603,7 +615,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 21 {
+        if version != 22 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -826,6 +838,18 @@ impl Terrain {
                 .collect::<Result<_, String>>()?;
             corners.push(Corner::new(kind, points));
         }
+        // A plant: tree, x, z, height.
+        let count = r.count(1 + 3 * 4)?;
+        let mut plants = Vec::with_capacity(count);
+        for _ in 0..plants.capacity() {
+            let tree = r.u8()? == 1;
+            let at = r.point(half)?;
+            let size = r.f32()?;
+            if !(0.0..=30.0).contains(&size) {
+                return Err(format!("a plant {size} m tall"));
+            }
+            plants.push(Plant { at, tree, size });
+        }
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -838,6 +862,7 @@ impl Terrain {
             road_grid: RoadGrid::new(&roads, &corners, half),
             roads,
             corners,
+            plants,
             buildings,
             fences,
             obstacles: Obstacles::default(),
@@ -867,6 +892,7 @@ impl Terrain {
             frame: None,
             roads: Vec::new(),
             corners: Vec::new(),
+            plants: Vec::new(),
             road_grid: RoadGrid::new(&[], &[], Vec2::splat(cells as f32 * 2.0)),
             buildings: Vec::new(),
             fences: Vec::new(),
@@ -883,7 +909,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [21, cells, cells] {
+        for n in [22, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -912,8 +938,8 @@ impl Terrain {
                 out.extend_from_slice(&(v as u16).to_le_bytes());
             }
         }
-        // No features, buildings, fences or corners.
-        out.extend_from_slice(&[0; 16]);
+        // No features, buildings, fences, corners or plants.
+        out.extend_from_slice(&[0; 20]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 
@@ -2522,6 +2548,9 @@ impl FlatMesh {
 
 /// Land use class of paved areas (see `tools/bake`).
 const PAVED: u8 = 10;
+/// Land use classes of front gardens' lawns and farms' yards (see `tools/bake`).
+const LAWN: u8 = 11;
+const YARD: u8 = 12;
 /// Grass (land use class).
 const MEADOW: u8 = 6;
 
@@ -2532,6 +2561,7 @@ fn land_surface(class: u8) -> Surface {
         7 | 8 => Surface::Forest,
         9 => Surface::Water,
         PAVED => Surface::Asphalt,
+        YARD => Surface::Gravel,
         _ => Surface::Grass,
     }
 }
@@ -2551,9 +2581,11 @@ pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
         8 => Vec3::new(0.17, 0.32, 0.15),     // forest
         9 => Vec3::new(0.22, 0.42, 0.58),     // water
         PAVED => Vec3::new(0.30, 0.30, 0.32), // paved area
+        LAWN => Vec3::new(0.30, 0.56, 0.22),  // a front garden's lawn
+        YARD => Vec3::new(0.55, 0.50, 0.42),  // a farm's gravel yard
         _ => Vec3::new(0.34, 0.53, 0.27),     // unmapped: grass
     };
-    let natural = !matches!(class, 8..=10);
+    let natural = !matches!(class, 8..=10 | YARD);
     let base = if natural && up < 0.85 {
         Vec3::new(0.47, 0.40, 0.33)
     } else {
@@ -2951,11 +2983,11 @@ mod tests {
     }
 
     /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
-    /// bump on the road, a house, a fence and a corner.
+    /// bump on the road, a house, a fence, a corner and a garden's tree.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
-        // No features, buildings, fences or corners.
-        out.truncate(out.len() - 16);
+        // No features, buildings, fences, corners or plants.
+        out.truncate(out.len() - 20);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -2985,6 +3017,10 @@ mod tests {
         out.push(0);
         u32s(&mut out, 3);
         floats(&mut out, &[3.0, 40.0, 0.0, 8.0, 40.0, 0.0, 3.0, 45.0, 0.0]);
+        // A small tree in a garden.
+        u32s(&mut out, 1);
+        out.push(1);
+        floats(&mut out, &[10.0, 10.0, 4.0]);
         out
     }
 

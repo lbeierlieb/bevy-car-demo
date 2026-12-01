@@ -535,6 +535,14 @@ a 1 m ramp), and they're lowered where a footpath crosses. Beside a house they n
 to 0.8 m and then stop (listed in the conflicts file); roads aren't moved for them.
 `cycleway=lane` isn't drawn yet.
 
+Houses get front gardens where their side facing the road is 1.5 to 15 m from it
+(`tools/bake/src/gardens.rs`): a lawn with a bush or two and sometimes a small tree,
+and along the road a hedge, a wooden or metal fence or a low wall, 0.5 m behind a
+sidewalk or behind a 1.8 m verge, with a gate before the door and gaps at driveways
+and paths; neighbours closer than 8 m get a hedge or fence between them. Farms (a barn
+near) get a gravel yard instead. The fences are solid like the map's. Tag a building
+`garden=no` where a garden looks wrong; none is made where the map has a barrier.
+
 Buildings come from `building` ways and from multipolygon relations tagged `building`
 (their outer rings, around their courtyards). The game builds every outline as the
 rectangle around it, aligned with its longest edge, so the bake splits outlines that

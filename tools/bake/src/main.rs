@@ -14,6 +14,7 @@
 mod clearance;
 mod corners;
 mod fences;
+mod gardens;
 mod houses;
 // Shared with the game, which uses some parts the bake doesn't.
 #[allow(dead_code)]
@@ -68,6 +69,9 @@ mod class {
     pub const FOREST: u8 = 8;
     pub const WATER: u8 = 9;
     pub const PAVED: u8 = 10;
+    /// A front garden's lawn, and a farm's gravel yard (`gardens.rs`).
+    pub const LAWN: u8 = 11;
+    pub const YARD: u8 = 12;
 
     /// All field colours rank the same.
     pub fn priority(class: u8) -> u8 {
@@ -462,6 +466,16 @@ struct Building {
     roof: u8,
     roof_colour: Option<[u8; 3]>,
     wall_colour: Option<[u8; 3]>,
+    /// May have a front garden (not tagged `garden=no`).
+    garden: bool,
+}
+
+/// A building's id as the game hashes it: a way's, or a relation's with bit 62 set.
+fn building_id(source: Source) -> u64 {
+    match source {
+        Source::Way(id) => id as u64,
+        Source::Relation(id) => id as u64 | 1 << 62,
+    }
 }
 
 /// Adds a building outline (not closed) around its courtyards, in pieces that each fill
@@ -499,6 +513,7 @@ fn add_building(
             roof: houses::roof_shape(tags),
             roof_colour: houses::colour(tags.get("roof:colour")),
             wall_colour: houses::colour(tags.get("building:colour")),
+            garden: tags.get("garden").is_none_or(|g| g != "no"),
         });
     }
     count
@@ -1160,6 +1175,41 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         on_roads.len()
     );
 
+    // Front gardens (after the mapped barriers are settled: they keep off them), their
+    // lawns and farms' yards on the land use grid.
+    let garden_houses: Vec<gardens::House> = (buildings.iter().zip(&fronts))
+        .map(|(b, front)| gardens::House {
+            id: building_id(b.source),
+            outline: &b.points,
+            kind: b.kind,
+            may: b.garden && !b.piece,
+            front: *front,
+        })
+        .collect();
+    let corner_outlines: Vec<Vec<Point>> = (corners.iter())
+        .map(|c| c.points.iter().map(|p| (p.0, p.1)).collect())
+        .collect();
+    let gardens = gardens::gardens(&garden_houses, &roads, &corner_outlines, &fence_list);
+    for (points, class) in [(&gardens.lawn, class::LAWN), (&gardens.yard, class::YARD)] {
+        for &(x, z) in points {
+            if x.abs() >= half_x || z.abs() >= half_z {
+                continue;
+            }
+            let cell =
+                &mut classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)];
+            if !matches!(*cell, class::PAVED | class::WATER) {
+                *cell = class;
+            }
+        }
+    }
+    eprintln!(
+        "{} front gardens: {} fences and hedges, {} plants",
+        gardens.count,
+        gardens.fences.len(),
+        gardens.plants.len()
+    );
+    fence_list.extend(gardens.fences);
+
     roads::conform(&roads, &corners, &mut heights, &grid);
     roads::carve_under_bridges(&roads, &mut heights, &grid);
     // Bumps and potholes, on the roads their nodes are on (or next to).
@@ -1312,7 +1362,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // (chunk cells / step + 1)² vertex heights u16 in centimetres above the lowest point
     // (row-major, each as the wrapping difference from left + above - above-left, or the
     // one neighbour at the edges, or 0; all low bytes, then all high bytes) and
-    // (chunk cells / step)² land use classes u8 (row-major),
+    // (chunk cells / step)² land use classes u8 (row-major; `class`, 11 a lawn, 12 a yard),
     // road count u32, then per road: kind u8 (0 asphalt, 1 gravel, 2 water, 3 cobbles,
     // 4 dirt, 5 slabs, 6 red asphalt), flags u8 (1 a bridge, 2 a path: not a road for
     // cars, 4 raised: a sidewalk or cycle track with its road on its left, 8 its left edge
@@ -1338,7 +1388,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // u32, points (x, z) f32,
     // corner count u32, then per corner (the inside of a turn between two roads leaving a
     // junction, a fan around its first point): kind u8 (as roads'), point count u32,
-    // points (x, z, height above the lowest point) f32.
+    // points (x, z, height above the lowest point) f32,
+    // plant count u32, then per plant in a front garden: tree u8 (0 a bush, 1 a small
+    // tree), x, z, height f32.
     let base = heights.iter().copied().fold(f64::INFINITY, f64::min);
     let top = heights.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     if top - base > u16::MAX as f64 / 100.0 {
@@ -1351,7 +1403,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&21u32.to_le_bytes());
+    put(&22u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1450,11 +1502,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         put(&(building.levels as f32).to_le_bytes());
         polyline(&mut put, &building.points);
         put(&[building.piece as u8]);
-        let id = match building.source {
-            Source::Way(id) => id as u64,
-            Source::Relation(id) => id as u64 | 1 << 62,
-        };
-        put(&id.to_le_bytes());
+        put(&building_id(building.source).to_le_bytes());
         put(&[building.kind, building.roof]);
         for colour in [building.roof_colour, building.wall_colour] {
             let [r, g, b] = colour.unwrap_or_default();
@@ -1479,6 +1527,13 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             for v in [x, z, h - base] {
                 put(&(v as f32).to_le_bytes());
             }
+        }
+    }
+    put(&(gardens.plants.len() as u32).to_le_bytes());
+    for plant in &gardens.plants {
+        put(&[plant.tree as u8]);
+        for v in [plant.at.0, plant.at.1, plant.size] {
+            put(&(v as f32).to_le_bytes());
         }
     }
     let raw = bytes.len();

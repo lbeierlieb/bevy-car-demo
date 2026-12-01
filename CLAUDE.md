@@ -53,6 +53,7 @@ repo, so everything worth knowing between sessions belongs here.
   workflow"); after changing the icon's drawing (`src/icon.rs`), re-run the ignored
   `write_icon` test.
 - Names of cars, shops, places in events: made up, never a real car, business or brand.
+- No pedestrians, ever (user's decision): sidewalks, paths and front gardens stay empty.
 - Never `pkill -f` anything matching your own command line, and never wait with
   `until ! pgrep -f …` (the pattern matches the loop itself): use `pgrep -x` or a PID.
 

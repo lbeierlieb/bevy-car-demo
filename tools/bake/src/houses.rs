@@ -27,6 +27,11 @@ pub fn kind(tags: &crate::Tags) -> u8 {
     }
 }
 
+/// Whether a kind is a farm building (a plot with one gets a yard, no front garden).
+pub fn farm(kind: u8) -> bool {
+    kind == 2
+}
+
 /// `roof:shape` as the game numbers them (`buildings::RoofShape::from_byte`; 0 untagged or
 /// unknown).
 pub fn roof_shape(tags: &crate::Tags) -> u8 {
