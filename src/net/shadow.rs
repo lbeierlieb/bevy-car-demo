@@ -122,6 +122,11 @@ impl BakedMaps {
         true
     }
 
+    /// Maps baked (with their text packed) for the hardware with `fingerprint`.
+    pub(super) fn insert(&mut self, fingerprint: u64, maps: (EngineMaps, Vec<u8>)) {
+        self.0.insert(fingerprint, maps);
+    }
+
     /// The packed text of the maps with `fingerprint`, if they were baked here.
     pub fn packed(&self, fingerprint: u64) -> Option<Vec<u8>> {
         self.0.get(&fingerprint).map(|(_, packed)| packed.clone())
@@ -840,10 +845,10 @@ fn spec_car(spec: &CarSpec, maps: EngineMaps) -> Car {
 }
 
 /// Maps being baked on a thread of their own, with their text packed: there once done.
-type Baking = Arc<Mutex<Option<(EngineMaps, Vec<u8>)>>>;
+pub(super) type Baking = Arc<Mutex<Option<(EngineMaps, Vec<u8>)>>>;
 
 /// Bakes `hardware`'s maps on a thread of its own, at the lowest priority.
-fn bake(hardware: crate::physics::engine::hardware::EngineHardware) -> Baking {
+pub(super) fn bake(hardware: crate::physics::engine::hardware::EngineHardware) -> Baking {
     let baking = Baking::default();
     let done = baking.clone();
     std::thread::spawn(move || {

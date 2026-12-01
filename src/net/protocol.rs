@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 114;
+pub const PROTOCOL: u32 = 115;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -123,6 +123,11 @@ pub enum ToServer {
     Tune(crate::tunes::TuneAct),
     /// About our ECU logs (see `logs`): answered with `Logging`.
     Log(crate::logs::LogAsk),
+    /// The maps of our car's engine built of `parts` (only set otherwise: the dyno's
+    /// trial), baked if need be (see `trials`): answered with `BakedFor`.
+    BakeFor {
+        parts: crate::physics::engine::parts::Parts,
+    },
 }
 
 /// Server to client.
@@ -265,6 +270,13 @@ pub enum ToClient {
         index: u32,
         size: u32,
         bytes: Blob,
+    },
+    /// The maps asked for by `BakeFor` (as `Maps` sends them), for the hardware with
+    /// `fingerprint`; or none and why the server won't bake them.
+    BakedFor {
+        fingerprint: u64,
+        text: Option<Blob>,
+        why: String,
     },
 }
 
@@ -453,6 +465,10 @@ impl Wire for ToServer {
                 19u8.put(out);
                 ask.put(out);
             }
+            ToServer::BakeFor { parts } => {
+                20u8.put(out);
+                parts.put(out);
+            }
         }
     }
 
@@ -496,6 +512,7 @@ impl Wire for ToServer {
             },
             18 => ToServer::MapPiece { index: r.get()? },
             19 => ToServer::Log(r.get()?),
+            20 => ToServer::BakeFor { parts: r.get()? },
             _ => return None,
         })
     }
@@ -676,6 +693,16 @@ impl Wire for ToClient {
                 size.put(out);
                 bytes.put(out);
             }
+            ToClient::BakedFor {
+                fingerprint,
+                text,
+                why,
+            } => {
+                34u8.put(out);
+                fingerprint.put(out);
+                text.put(out);
+                why.put(out);
+            }
         }
     }
 
@@ -764,6 +791,11 @@ impl Wire for ToClient {
                 index: r.get()?,
                 size: r.get()?,
                 bytes: r.get()?,
+            },
+            34 => ToClient::BakedFor {
+                fingerprint: r.get()?,
+                text: r.get()?,
+                why: r.get()?,
             },
             _ => return None,
         })

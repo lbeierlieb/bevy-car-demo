@@ -102,6 +102,7 @@ impl Plugin for ServerPlugin {
             .init_resource::<Lines>()
             .init_resource::<Traffic>()
             .init_resource::<BakedMaps>()
+            .init_resource::<super::trials::Trials>()
             .init_resource::<Tick>()
             .init_resource::<Contacts>()
             .init_resource::<Load>()
@@ -116,6 +117,7 @@ impl Plugin for ServerPlugin {
                     market,
                     super::logging::answers,
                     run_shadows,
+                    super::trials::run,
                     build_lines,
                     run_rounds,
                     haunt,
@@ -437,6 +439,8 @@ pub struct Peer {
     map_asked: VecDeque<u32>,
     /// Their ECU logs: recording, and the one not saved yet.
     pub(super) logging: super::logging::Logging,
+    /// The dyno's trial build whose maps they wait for (see `trials`).
+    pub(super) trial: Option<super::trials::Wish>,
 }
 
 /// What a player has been told of a car: its looks' revision and the name it shows, and
@@ -486,6 +490,7 @@ impl Peer {
             offering: VecDeque::new(),
             map_asked: VecDeque::new(),
             logging: Default::default(),
+            trial: None,
             bot: Some(bot),
         }
     }
@@ -593,6 +598,7 @@ fn accept(
             offering: VecDeque::new(),
             map_asked: VecDeque::new(),
             logging: Default::default(),
+            trial: None,
             bot: None,
         });
     }
@@ -638,14 +644,11 @@ fn send_map(
 }
 
 /// Reads what every player said, and lets go of the ones who left or fell silent.
+#[allow(clippy::too_many_arguments)]
 fn receive(
     mut commands: Commands,
-    (mut server, terrain, mut baked, tick): (
-        ResMut<Server>,
-        Res<Terrain>,
-        ResMut<BakedMaps>,
-        Res<Tick>,
-    ),
+    (mut server, terrain, tick): (ResMut<Server>, Res<Terrain>, Res<Tick>),
+    (mut baked, mut trials): (ResMut<BakedMaps>, ResMut<super::trials::Trials>),
     (network, catalogue): (Option<Res<Network>>, Res<Current>),
     time: Res<Time<Real>>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
@@ -844,6 +847,9 @@ fn receive(
                 ToServer::Work { id, works } => {
                     let shops = &server.shops;
                     super::stash::work(&mut peer, id, &works, shops, &catalogue.0, &mut baked);
+                }
+                ToServer::BakeFor { parts } => {
+                    super::trials::ask(&mut peer, &parts, &baked, &mut trials);
                 }
                 ToServer::Maps { fingerprint } => {
                     // The stock ones, or those baked here for a player's car.

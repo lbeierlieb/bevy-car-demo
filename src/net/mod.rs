@@ -19,6 +19,7 @@ pub mod server;
 pub mod shadow;
 pub mod stash;
 pub mod trading;
+pub mod trials;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 pub mod wire;
@@ -732,6 +733,154 @@ mod tests {
                 .packed(print)
                 .is_some()
         );
+    }
+
+    /// `app`'s car's engine with the intake cam advanced `degrees` (a trial at the dyno).
+    fn cam_advanced(app: &mut App, degrees: f32) -> crate::physics::engine::parts::Parts {
+        let mut parts = car(app).setup.engine.parts.clone();
+        parts.intake_timing = degrees;
+        parts
+    }
+
+    /// The server's answer to `app`'s `bake_for`, once it came (running `apps`, waiting in
+    /// real time for the bake).
+    fn baked_for(
+        apps: &mut [&mut App],
+        app: usize,
+    ) -> (
+        u64,
+        Result<crate::physics::engine::maps::EngineMaps, String>,
+    ) {
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(answer) = apps[app]
+                .world_mut()
+                .resource_mut::<Connection>()
+                .baked_for
+                .take()
+            {
+                return answer;
+            }
+            assert!(started.elapsed().as_secs() < 300, "never answered");
+            std::thread::sleep(Duration::from_millis(20));
+            run(apps, 1);
+        }
+    }
+
+    /// A build tried at the dyno (`ToServer::BakeFor`): the server bakes its maps once and
+    /// sends them; asked again, by another player too, it sends them at once. Parts that
+    /// aren't the car's engine only set otherwise are refused.
+    #[test]
+    fn the_server_bakes_a_trial_build_once_for_everyone() {
+        use crate::physics::engine::maps::fingerprint;
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let mut anna = player(&listener, "Anna", 0.0);
+        let mut ben = player(&listener, "Ben", 10.0);
+        run(&mut [&mut server, &mut anna, &mut ben], 60);
+        let trials = |server: &App| server.world().resource::<super::trials::Trials>().running();
+        let tried = cam_advanced(&mut anna, 4.0);
+        let print = fingerprint(&tried.hardware());
+        let asked = std::time::Instant::now();
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .bake_for(&tried);
+        run(&mut [&mut server, &mut anna, &mut ben], 3);
+        assert_eq!(trials(&server), 1);
+        let (answered, maps) = baked_for(&mut [&mut server, &mut anna, &mut ben], 1);
+        println!("baked and sent in {:.1} s", asked.elapsed().as_secs_f32());
+        assert_eq!(answered, print);
+        assert!(maps.is_ok());
+        assert_eq!(trials(&server), 0);
+        let baked = server.world().resource::<super::shadow::BakedMaps>();
+        assert!(baked.packed(print).is_some());
+        // Ben tries the same: sent at once, nothing baked again.
+        let same = cam_advanced(&mut ben, 4.0);
+        ben.world_mut().resource_mut::<Connection>().bake_for(&same);
+        run(&mut [&mut server, &mut anna, &mut ben], 3);
+        assert_eq!(trials(&server), 0);
+        let (answered, maps) = (ben.world_mut().resource_mut::<Connection>().baked_for)
+            .take()
+            .expect("sent at once");
+        assert_eq!(answered, print);
+        assert!(maps.is_ok());
+        // A rebored block isn't the dyno's to try: refused, saying why.
+        let mut bored = cam_advanced(&mut anna, 4.0);
+        bored.bore = 2;
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .bake_for(&bored);
+        run(&mut [&mut server, &mut anna, &mut ben], 3);
+        let (_, refused) = (anna.world_mut().resource_mut::<Connection>().baked_for)
+            .take()
+            .expect("refused at once");
+        assert!(refused.is_err_and(|why| !why.is_empty()));
+        assert_eq!(trials(&server), 0);
+    }
+
+    /// Three players try builds at the dyno at once: two bake, the third waits for one of
+    /// them to finish.
+    #[test]
+    fn the_server_bakes_two_trial_builds_at_a_time() {
+        use super::shadow::Baking;
+        use crate::physics::engine::hardware::EngineHardware;
+        use crate::physics::engine::maps::EngineMaps;
+        use std::sync::{Arc, Mutex};
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        // Bakes the test finishes by hand.
+        let started: Arc<Mutex<Vec<(EngineHardware, Baking)>>> = Arc::default();
+        let start = started.clone();
+        server.insert_resource(super::trials::Trials::with_start(Box::new(
+            move |hardware| {
+                let baking = Baking::default();
+                start.lock().unwrap().push((hardware, baking.clone()));
+                baking
+            },
+        )));
+        let mut players: Vec<App> = (0..3)
+            .map(|i| player(&listener, &format!("P{i}"), 10.0 * i as f32))
+            .collect();
+        let mut apps: Vec<&mut App> = std::iter::once(&mut server)
+            .chain(players.iter_mut())
+            .collect();
+        run(&mut apps, 60);
+        let mut prints = Vec::new();
+        for (i, app) in apps.iter_mut().skip(1).enumerate() {
+            let tried = cam_advanced(app, 2.0 + 2.0 * i as f32);
+            prints.push(crate::physics::engine::maps::fingerprint(&tried.hardware()));
+            app.world_mut()
+                .resource_mut::<Connection>()
+                .bake_for(&tried);
+            run(std::slice::from_mut(app), 1);
+        }
+        run(&mut apps, 3);
+        let running = |apps: &[&mut App]| {
+            (apps[0].world())
+                .resource::<super::trials::Trials>()
+                .running()
+        };
+        assert_eq!(running(&apps), 2);
+        assert_eq!(started.lock().unwrap().len(), 2);
+        // One finishes: its player gets the maps, and the third starts.
+        let (hardware, baking) = started.lock().unwrap()[0].clone();
+        let done = crate::physics::engine::maps::fingerprint(&hardware);
+        let maps = EngineMaps::blank();
+        let packed = crate::physics::engine::store::pack(&maps.to_text(&hardware));
+        *baking.lock().unwrap() = Some((maps, packed));
+        run(&mut apps, 3);
+        let answered: Vec<bool> = (apps.iter_mut().skip(1))
+            .map(|app| {
+                (app.world_mut().resource_mut::<Connection>().baked_for)
+                    .take()
+                    .is_some()
+            })
+            .collect();
+        let expected: Vec<bool> = prints.iter().map(|&print| print == done).collect();
+        assert_eq!(answered, expected);
+        assert_eq!(expected.iter().filter(|&&done| done).count(), 1);
+        assert_eq!(running(&apps), 2);
+        assert_eq!(started.lock().unwrap().len(), 3);
     }
 
     #[test]

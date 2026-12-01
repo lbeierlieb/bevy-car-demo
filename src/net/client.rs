@@ -331,6 +331,9 @@ pub struct Connection {
     pub log_fetched: Option<(i64, Result<crate::logs::Log, String>)>,
     /// Engine maps asked the server for (by fingerprint), and those it hasn't got.
     maps_asked: HashSet<u64>,
+    /// The server's answer to `bake_for` (the dyno's trial build): the maps for the
+    /// hardware with that fingerprint, or why it won't bake them.
+    pub baked_for: Option<(u64, Result<EngineMaps, String>)>,
     /// The driver's latest inputs by step, the latest last, and the last step sent.
     inputs: VecDeque<(u32, DriverInput)>,
     inputs_sent: Option<u32>,
@@ -388,11 +391,21 @@ impl Connection {
     }
 
     /// Asks the server for the maps of the engine whose hardware has `fingerprint` (once);
-    /// they're kept with the maps baked here when they come (`workshop::at_hand`).
+    /// they're cached when they come (`workshop::at_hand`).
     pub fn ask_maps(&mut self, fingerprint: u64) {
         if self.maps_asked.insert(fingerprint) {
             self.say(&ToServer::Maps { fingerprint });
         }
+    }
+
+    /// Asks the server for the maps of our car's engine built of `parts` (only set
+    /// otherwise: the dyno's trial), which it bakes if it hasn't got them; the answer
+    /// comes in `baked_for` (and the maps are cached).
+    pub fn bake_for(&mut self, parts: &crate::physics::engine::parts::Parts) {
+        self.baked_for = None;
+        self.say(&ToServer::BakeFor {
+            parts: parts.clone(),
+        });
     }
 
     /// Joins a server over `link` as `name` (a guest, or playing alone), playing on
@@ -445,6 +458,7 @@ impl Connection {
             log_fetch: None,
             log_fetched: None,
             maps_asked: HashSet::new(),
+            baked_for: None,
             inputs: VecDeque::new(),
             inputs_sent: None,
             early: VecDeque::new(),
@@ -902,14 +916,32 @@ fn receive(
             ToClient::IntoShop { shop, said } => connection.into_shop = Some((shop, said, now)),
             ToClient::Maps { fingerprint, text } => {
                 let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
-                // Kept with the maps baked here, if they're what was asked for. (The server
-                // gives only cars whose maps it has.)
+                // Cached, if they're what was asked for. (The server gives only cars whose
+                // maps it has.)
                 match text.filter(|text| EngineMaps::from_text(text, fingerprint).is_some()) {
                     Some(text) => crate::workshop::keep_text(fingerprint, &text),
                     None => {
                         warn!("The server hasn't got the maps of our engine ({fingerprint:016x})")
                     }
                 }
+            }
+            ToClient::BakedFor {
+                fingerprint,
+                text,
+                why,
+            } => {
+                let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
+                let maps = match text {
+                    Some(text) => match EngineMaps::from_text(&text, fingerprint) {
+                        Some(maps) => {
+                            crate::workshop::keep_text(fingerprint, &text);
+                            Ok(maps)
+                        }
+                        None => Err("The server's maps don't fit the engine.".to_string()),
+                    },
+                    None => Err(why),
+                };
+                connection.baked_for = Some((fingerprint, maps));
             }
             ToClient::Model { fingerprint, text } => {
                 let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
