@@ -68,6 +68,24 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Tires: a real bias-ply tire model (the Corwin's "Classic" compound stands in for it:
+  modern radial behaviour with less grip) ("Handling").
+- Brakes: brake fade on the Corwin's drums isn't its own (drums heat like the other
+  brakes, no fade by temperature beyond `fade`) ("Parts with physics").
+- Cars: axle tramp doesn't emerge from the live axle's leaf wind-up in launches (the
+  wind-up's there, `LEAF_WINDUP`; tramp would need the tire's stick-slip or the leaf's
+  geometry coupling more) ("Cars", the physics reference's "The live axle: measured").
+- Cars: a carburettor has no choke or cold start, no accelerator pump (it meters the
+  cylinders' air, a perfect pump), no altitude or temperature richening; the ECU's idle
+  control and rev limiter stand in for an idle screw and the valves' own limit (a hot
+  cam's engine stays limited at the factory's 5800 on a carburettor) ("Engine model").
+- Audio: a carburettor feeds on the overrun (no fuel cut) but there are no overrun pops;
+  no four-barrel intake roar
+  ("Audio").
+- Cars: the Corwin's automatic held in first floored without traction control keeps its
+  narrow tires lit (the test car spins round, `factory_cars_keep_their_shafts`) ("The
+  Corwin").
+
 - Engines: the D23T makes ~375 N·m (real one 475) with its boost in by 3000 rpm (2500):
   knock-limited on 95 RON at 9.5:1, accepted as it is (user's decision; no direct
   injection, ever). A twin-scroll turbo that spools early without hunting is still open
@@ -138,6 +156,15 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
+- Cars: the Corwin's look (renders and shots) not yet reviewed by the user; its
+  cockpit's A pillar looks thick from the driver's seat ("The Corwin",
+  `tools/models/corwin.py`).
+- Cars: the Corwin 0–100 in 7.3 s (4.7) and 8.1 s (Automatic) against the plan's ~8 and
+  ~9 (period road tests on bias-plies) ("The Corwin").
+- Cars: the Corwin's live axle on bumps under one wheel and over kerbs only checked by
+  geometry and a bend, not driven over rough roads; mechanicals draw it as arms
+  (`visuals.rs`' links: the leaf's front half and half the beam) ("Cars").
+
 - Car models: the user's review of the Tessel, Merrow, Aldine and Bothy renders; the
   livery bands, night lamps and mechanicals (seen through openings, not poking through)
   checked on every model ("Car models").
@@ -181,7 +208,10 @@ for later or a known limitation is left in; delete it when it's done.
 - Map: houses on their true outlines (a wall along every edge, a flat roof following
   the outline, collision per edge) instead of fitted boxes, if the bake's split boxes
   look too blocky in Dresden (`tools/bake/src/split.rs`, `buildings.rs`).
-- Cars: a 60s pony car (user's wish), after the Harlow ("The Harlow").
+- Cars: the Corwin's other bodies (a coupé, a convertible), the six and a big-block
+  trim; period options (power steering, a factory air conditioner) ("The Corwin").
+- Cars: the Corwin's name and the F-series V8's are placeholders (Claude's), not chosen
+  by the user ("The Corwin", "The F series").
 - Engines: injectors as parts (user's wish): the stock ones flow only what the factory
   power needs, so more power (boost, cams, displacement) needs bigger injectors (and the
   ECU retuned for them).

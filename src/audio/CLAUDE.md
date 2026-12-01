@@ -56,6 +56,8 @@ Inline engines have one exhaust (no panning). Measured levels to compare: the re
   what keeps a cross-plane V8's half orders (the burble) in the mono sum; it also notches
   500 Hz there (half as deep per ear), where the firing order sits at the redline of the
   H50 (7500, 8 cylinders) and the R80 (6000, 10): measured in the reference.
+- The F47 (the Corwin's pushrod V8 on its carburettor) is the same cross-plane V8 voice,
+  checked clean to its 5800 redline (reference); a 4-barrel's intake roar isn't modelled.
 
 **Other cars** (`hear_others`): any car with `Looks` and `Motion` that isn't a `Car`,
 the nearest `VOICES` (6) within `HEARING` (150 m; heard from 135 m so one at the edge

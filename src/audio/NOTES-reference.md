@@ -16,6 +16,8 @@ headless browser.
   Mono, order 4 ~55 dB to 6000 rpm, 35–43 at 6700–7100 (near 500 Hz: about 9 dB of the
   dip is `RIGHT_DELAY`'s notch, the rest the pipes); orders 1.5 and 2.5 ~50 dB all the
   way (without the delay, 10–20 dB less in mono).
+- F47 (cross-plane V8, pushrods, 5800 rpm), `write_engine_wavs`: clean to its redline,
+  peak 0.83, nothing over 0.9; the pull's RMS 0.23–0.34 (outside).
 - D23T: the whistle's band rises with the shaft over the pull (1.6, 2.3, 2.9 kHz at
   3500, 5000, 6100 rpm), 12–18 dB over the 1.2–6 kHz band's median.
 - D23T diverter valves at full level (`VALVE_FLOW`), against its exhaust idling outside
