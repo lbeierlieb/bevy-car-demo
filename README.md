@@ -340,9 +340,10 @@ like.
 
 The menu's Settings, Graphics: shadows (off, low, high), antialiasing (off, FXAA,
 MSAA 4×), view distance (near, far), the 3D view's render resolution (50, 75 or 100 %
-of the window's pixels; the menus stay sharp) and, natively, vsync and a frame rate
+of the window's pixels; the menus stay sharp), buildings (simple, detailed) and,
+natively, vsync and a frame rate
 limit. The web starts on the quick settings (low shadows, FXAA, near, 75 % on a
-high-density display), native on the nice ones. They're saved to
+high-density display, simple buildings), native on the nice ones. They're saved to
 `~/.config/car-sim/settings/graphics.cfg` (on the web, in the browser's local storage).
 
 ### Steering wheel and pedals
@@ -542,6 +543,17 @@ one of their walls, then pieces are cut at inward corners along a wall until eac
 85 % of its own rectangle, with no piece narrower than 2.5 m or smaller than 12 m². Each
 piece is its own house with a flat roof; untagged pieces all get the storeys the whole
 outline would. On the current map 511 of the 7722 outlines are split.
+
+What a house looks like follows from its tags where they say something and from rules
+hashed from its OSM id where they don't (`src/buildings.rs`), so it looks the same every
+time: its kind by `building` (garages low and flat, barns tall and boarded, sheds
+small, churches with a tower and a spire or an onion dome, schools and shops plainer),
+`roof:shape` (else mostly gabled, hipped on square-ish houses, some half-hipped, a few
+mansards), `roof:colour` and `building:colour` (else clay reds, browns, anthracite;
+whites, creams, pastels, sandstone), `building:levels`. Some houses near a church are
+half-timbered. The bake says which way each house faces (its nearest road), where its
+door goes. The graphics setting "Buildings" draws them simple or, near the camera,
+detailed (window frames, shutters, window boxes, doors, chimneys, dormers, beams).
 
 Fences come from `barrier` ways (`tools/bake/src/fences.rs`, drawn and made solid
 in `src/fences.rs`). `barrier=fence` is wooden posts and rails, or thin metal ones for

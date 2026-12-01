@@ -2,13 +2,14 @@
 //! so memory stays the same however big the map is. Each loaded chunk has three meshes:
 //! ground, road ribbons, and objects (houses, trees and fences).
 
+use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 
-use crate::buildings::Buildings;
+use crate::buildings::{Buildings, HouseMeshes};
 use crate::fences::Fences;
-use crate::graphics::{Graphics, ViewDistance};
+use crate::graphics::{Buildings as Detail, Graphics, ViewDistance};
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
 use crate::trees::Forest;
 
@@ -16,6 +17,8 @@ use crate::trees::Forest;
 /// gone (s), at least one: a chunk in a village with its roads cut out of the ground
 /// takes about 3.5 ms natively, one in the fields a fraction of that.
 const BUILD_BUDGET: f32 = 0.004;
+/// Houses are detailed this near a chunk's middle (m), crossfading to simple over it.
+const DETAILED_RANGE: std::ops::Range<f32> = 140.0..170.0;
 
 pub struct SceneryPlugin;
 
@@ -46,6 +49,8 @@ struct Scenery {
     road_material: Handle<StandardMaterial>,
     object_material: Handle<StandardMaterial>,
     window_material: Handle<StandardMaterial>,
+    /// The houses' level of detail the loaded chunks were built with.
+    detail: Detail,
     /// Entities of each loaded chunk, by chunk index.
     loaded: Vec<Option<Vec<Entity>>>,
 }
@@ -79,6 +84,7 @@ fn setup(
             ..default()
         }),
         window_material: window.clone(),
+        detail: Detail::Detailed,
         loaded: vec![None; terrain.chunk_count()],
     });
 }
@@ -113,8 +119,17 @@ fn stream(
     let Ok(camera) = camera.single() else {
         return;
     };
-    // How far chunks are loaded and kept follows the fog (the editors see far).
-    let (load, unload) = (graphics.map_or(ViewDistance::Far, |g| g.view)).reach();
+    // How far chunks are loaded and kept follows the fog (the editors see far, and their
+    // houses are detailed).
+    let (load, unload) = (graphics.as_ref().map_or(ViewDistance::Far, |g| g.view)).reach();
+    let detail = graphics.map_or(Detail::Detailed, |g| g.buildings);
+    if scenery.detail != detail {
+        // Every chunk again with the other houses.
+        for entity in scenery.loaded.iter_mut().filter_map(Option::take).flatten() {
+            commands.entity(entity).despawn();
+        }
+        scenery.detail = detail;
+    }
     let eye = camera.translation().xz();
     let distance = |index: usize| {
         let (lo, hi) = terrain.chunk_bounds(index);
@@ -156,32 +171,78 @@ fn build_chunk(
     index: usize,
 ) -> Vec<Entity> {
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
+    let (mut simple, mut detailed) = (FlatMesh::default(), FlatMesh::default());
     scenery.roads.ground_mesh(terrain, index, &mut ground);
     scenery.roads.mesh(terrain, index, &mut roads, &mut objects);
-    scenery
-        .buildings
-        .mesh(terrain, index, &mut objects, &mut windows);
+    let detail = scenery.detail == Detail::Detailed;
+    scenery.buildings.mesh(
+        terrain,
+        index,
+        &mut HouseMeshes {
+            glass: &mut objects,
+            lit: &mut windows,
+            simple: &mut simple,
+            detailed: detail.then_some(&mut detailed),
+        },
+    );
     scenery.fences.mesh(terrain, index, &mut objects);
     scenery.forest.mesh(terrain, index, &mut objects);
 
     // Ground and roads don't cast shadows: on gentle real terrain self-shadowing is barely
     // visible, and skipping it keeps the big meshes out of the shadow pass. They still
-    // receive shadows from houses, trees and cars.
-    let layers: [(FlatMesh, &Handle<StandardMaterial>, bool); 4] = [
-        (ground, &scenery.ground_material, false),
-        (roads, &scenery.road_material, false),
-        (objects, &scenery.object_material, true),
-        (windows, &scenery.window_material, false),
+    // receive shadows from houses, trees and cars. Detailed houses near the camera, simple
+    // ones beyond, crossfading (`DETAILED_RANGE`). The two are placed at the chunk's
+    // middle, as the shader measures a range's distance to the entity's origin.
+    let (near, far) = (
+        VisibilityRange {
+            start_margin: 0.0..0.0,
+            end_margin: DETAILED_RANGE,
+            use_aabb: false,
+        },
+        VisibilityRange {
+            start_margin: DETAILED_RANGE,
+            end_margin: f32::MAX..f32::MAX,
+            use_aabb: false,
+        },
+    );
+    let (lo, hi) = terrain.chunk_bounds(index);
+    let middle = (lo + hi) / 2.0;
+    let origin = Vec3::new(middle.x, terrain.sample(middle.x, middle.y).0, middle.y);
+    let layers: [(
+        FlatMesh,
+        &Handle<StandardMaterial>,
+        bool,
+        Option<VisibilityRange>,
+    ); 6] = [
+        (ground, &scenery.ground_material, false, None),
+        (roads, &scenery.road_material, false, None),
+        (objects, &scenery.object_material, true, None),
+        (windows, &scenery.window_material, false, None),
+        (
+            simple,
+            &scenery.object_material,
+            true,
+            detail.then_some(far),
+        ),
+        (detailed, &scenery.object_material, true, Some(near)),
     ];
     let mut entities = Vec::new();
-    for (mesh, material, casts_shadows) in layers {
+    for (mesh, material, casts_shadows, range) in layers {
         if mesh.is_empty() {
             continue;
         }
-        let mut entity = commands.spawn((
-            Mesh3d(meshes.add(mesh.build())),
-            MeshMaterial3d(material.clone()),
-        ));
+        let mut entity = match range {
+            Some(range) => commands.spawn((
+                Mesh3d(meshes.add(mesh.build_around(origin))),
+                MeshMaterial3d(material.clone()),
+                Transform::from_translation(origin),
+                range,
+            )),
+            None => commands.spawn((
+                Mesh3d(meshes.add(mesh.build())),
+                MeshMaterial3d(material.clone()),
+            )),
+        };
         if !casts_shadows {
             entity.insert(NotShadowCaster);
         }

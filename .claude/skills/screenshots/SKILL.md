@@ -87,6 +87,11 @@ the bank `-1294,-869`.
   `FIT="FrontLip,SideSkirt,Diffuser"`, `FITPAINT=0`; `FITIDS="id,…"` puts parts by id
   into the first slot of their kind (manifold first; fills every mount), as a shop does;
   `WING=12` the wing's angle.
+- `EYE="x,z,height,tx,tz[,1]"`: from (x, z), `height` m above the ground, looking at
+  (tx, tz) 1.5 m up; a sixth value `1` moves the eye onto the nearest road's right-hand
+  lane (a view down a street; recipes in `recipes.md`, "Villages").
+- `BUILDINGS="simple|detailed"` sets the houses' level of detail (the graphics setting,
+  which is saved: pass it in every village shot).
 - `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
   m up; `CAM="distance,height"` at the forest edge nearest the spawn (see `src/shot.rs`).
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from

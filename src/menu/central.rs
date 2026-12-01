@@ -17,8 +17,8 @@ use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES};
 use crate::audio::SoundSettings;
 use crate::car::{ActiveCar, Away, Car, DriverAids, Spectating};
 use crate::graphics::{
-    Antialiasing, DAY_LENGTHS, FRAME_CAPS, Graphics, Particles, RESOLUTIONS, Shadows, TimeOfDay,
-    ViewDistance,
+    Antialiasing, Buildings, DAY_LENGTHS, FRAME_CAPS, Graphics, Particles, RESOLUTIONS, Shadows,
+    TimeOfDay, ViewDistance,
 };
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, Gamepads, LEAST_MAX_THROTTLE, MenuPresses, Nav,
@@ -1042,6 +1042,9 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         &Particles::ALL,
         |p| p.name().into(),
     );
+    kit::pick(ui, "Buildings", &mut new.buildings, &Buildings::ALL, |b| {
+        b.name().into()
+    });
     kit::toggle(ui, "Post-processing", &mut new.post);
     if new.post {
         kit::toggle(ui, "Day and night", &mut new.day_night);

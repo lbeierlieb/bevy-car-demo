@@ -14,6 +14,7 @@
 mod clearance;
 mod corners;
 mod fences;
+mod houses;
 // Shared with the game, which uses some parts the bake doesn't.
 #[allow(dead_code)]
 #[path = "../../../src/osm.rs"]
@@ -42,6 +43,10 @@ const STEP_EMPTY: usize = 4;
 const RIM: f64 = 30.0;
 /// A path's bridge or tunnel longer than this (m) is left out; shorter ones lie on the ground.
 const PATH_BRIDGE: f64 = 30.0;
+/// A house faces the nearest road for cars this near its middle (m).
+const HOUSE_FRONT_REACH: f64 = 40.0;
+/// Houses this near a church are in the village's old core (m).
+const OLD_CORE: f64 = 150.0;
 const USER_AGENT: &str = "car-sim-bake/0.3 (Bevy car simulation demo)";
 const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cache");
 /// Public Overpass servers, tried in turn (one is often at capacity).
@@ -452,6 +457,11 @@ struct Building {
     points: Vec<Point>,
     /// A piece of a split outline: the game gives it a flat roof.
     piece: bool,
+    /// What it is (`houses::kind`), its tagged roof shape and colours (sRGB).
+    kind: u8,
+    roof: u8,
+    roof_colour: Option<[u8; 3]>,
+    wall_colour: Option<[u8; 3]>,
 }
 
 /// Adds a building outline (not closed) around its courtyards, in pieces that each fill
@@ -460,10 +470,14 @@ struct Building {
 fn add_building(
     buildings: &mut Vec<Building>,
     source: Source,
-    levels: f64,
+    tags: &Tags,
     outline: &[Point],
     courtyards: &[Vec<Point>],
 ) -> usize {
+    let levels = tags
+        .get("building:levels")
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(0.0);
     let pieces = split::split(outline, courtyards);
     let count = pieces.len();
     let levels = if pieces.len() > 1 && levels <= 0.0 {
@@ -481,6 +495,10 @@ fn add_building(
             levels,
             points,
             piece: count > 1,
+            kind: houses::kind(tags),
+            roof: houses::roof_shape(tags),
+            roof_colour: houses::colour(tags.get("roof:colour")),
+            wall_colour: houses::colour(tags.get("building:colour")),
         });
     }
     count
@@ -831,11 +849,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         })
         .map(|m| m.id)
         .collect();
-    let levels = |tags: &Tags| -> f64 {
-        tags.get("building:levels")
-            .and_then(|l| l.parse().ok())
-            .unwrap_or(0.0)
-    };
 
     // Roads, waterways, buildings and land use areas. Elements are visited in ID order, so
     // the same data always bakes to the same file.
@@ -876,8 +889,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             points.pop();
             // An outline with courtyards is built from its relation.
             if points.len() >= 3 && points.iter().all(on_map) && !with_courtyards.contains(&id) {
-                let count =
-                    add_building(&mut buildings, Source::Way(id), levels(tags), &points, &[]);
+                let count = add_building(&mut buildings, Source::Way(id), tags, &points, &[]);
                 outlines += 1;
                 split_outlines += usize::from(count > 1);
             }
@@ -963,8 +975,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 points.pop();
                 if points.len() >= 3 && points.iter().all(on_map) {
                     let source = Source::Relation(id);
-                    let count =
-                        add_building(&mut buildings, source, levels(tags), &points, &inners);
+                    let count = add_building(&mut buildings, source, tags, &points, &inners);
                     outlines += 1;
                     split_outlines += usize::from(count > 1);
                 }
@@ -1111,6 +1122,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         road_ways.push(0);
         off_ground.push(false);
     }
+
+    // Which way each house faces (its nearest road for cars), and which are in a village's
+    // old core (near its church).
+    let kinds: Vec<u8> = buildings.iter().map(|b| b.kind).collect();
+    let fronts = houses::fronts(&outlines, &roads, HOUSE_FRONT_REACH);
+    let cores = houses::cores(&outlines, &kinds, OLD_CORE);
+    eprintln!(
+        "{} houses facing a road, {} in old cores",
+        fronts.iter().flatten().count(),
+        cores.iter().filter(|c| **c).count()
+    );
 
     // Barriers along roads moved off them; those still on one (crossing it without a
     // gate) are listed.
@@ -1305,7 +1327,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // height (potholes: negative) f32 in metres,
     // building count u32, then per building: levels f32 (0: unknown), point count u32,
     // outline points (x, z) f32, roof u8 (0 as the game picks it, 1 flat: a piece of a
-    // split outline),
+    // split outline), OSM id u64 (a relation's with bit 62 set), kind u8 (0 house, 1
+    // garage, 2 barn, 3 shed, 4 church, 5 plain), `roof:shape` u8 (0 untagged, 1 flat,
+    // 2 gabled, 3 hipped, 4 half-hipped, 5 mansard, 6 skillion, 7 pyramidal), `roof:colour`
+    // and `building:colour` each as tagged u8 (0 or 1) and sRGB u8 × 3, the way to the
+    // nearest road for cars from its middle (x, z) f32 (0, 0: none near), in an old core
+    // u8 (0 or 1),
     // fence count u32, then per fence (barriers: walls, hedges, guard rails too): kind u8
     // (0 rails, 1 metal, 2 panel, 3 wall, 4 hedge, 5 guard rail), height f32, point count
     // u32, points (x, z) f32,
@@ -1324,7 +1351,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&20u32.to_le_bytes());
+    put(&21u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1419,10 +1446,24 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
     }
     put(&(buildings.len() as u32).to_le_bytes());
-    for building in &buildings {
+    for (k, building) in buildings.iter().enumerate() {
         put(&(building.levels as f32).to_le_bytes());
         polyline(&mut put, &building.points);
         put(&[building.piece as u8]);
+        let id = match building.source {
+            Source::Way(id) => id as u64,
+            Source::Relation(id) => id as u64 | 1 << 62,
+        };
+        put(&id.to_le_bytes());
+        put(&[building.kind, building.roof]);
+        for colour in [building.roof_colour, building.wall_colour] {
+            let [r, g, b] = colour.unwrap_or_default();
+            put(&[colour.is_some() as u8, r, g, b]);
+        }
+        let (x, z) = fronts[k].unwrap_or_default();
+        put(&(x as f32).to_le_bytes());
+        put(&(z as f32).to_le_bytes());
+        put(&[cores[k] as u8]);
     }
     put(&(fence_list.len() as u32).to_le_bytes());
     for fence in &fence_list {

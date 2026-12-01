@@ -21,6 +21,7 @@ shared online.
 - render resolution: 50/75/100 %
 - post-processing and the time of day (see below)
 - tire smoke and dirt (`particles off|low|high`)
+- buildings (`buildings simple|detailed`, see "Night lights" for the houses)
 - natively: vsync and a frame rate limit (a sleep in `Last`)
 - "Show frame rate" (`fps on|off`, off by default): fps and ms averaged over half a
   second top right, orange under 50, red under 30; the gizmos' position goes under it.
@@ -30,7 +31,7 @@ in `Graphics` (user's decision).
 
 Defaults: web low/FXAA/near/75 % on a display with scale factor ≥ 1.5 (else 100;
 settled once the window is known), post off, particles low; native high/MSAA/far/100 %,
-post on, particles high.
+post on, particles high; buildings simple on the web, detailed natively.
 
 Render resolution: the 3D camera (`ChaseCamera`) always draws into an image (`View`,
 window size × resolution; `ImageRenderTarget::scale_factor` = window scale × resolution,
@@ -76,11 +77,26 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
   lamps: lamp-tone faces in the front half, behind them the number plate's; tail lamps
   the `TailLamp` tone), drawn as children of each car's body (not on ghosts). None until
   the car's model has come (`visuals` and `night::headlights` draw again then).
-- Houses (`buildings.rs`): a box on each outline's fitted rectangle, a gable roof, or a
-  flat one on sheds and on the pieces the bake split a building into (`Building::flat`);
-  windows 1 × 1.2 m every 3.2 m per storey, 3 cm off the wall;
-  unlit ones dark glass in the objects mesh, 40 % (by hash) in a chunk mesh of their own
-  with the glowing material.
+- Houses (`buildings.rs`): walls on each outline's fitted rectangle (`Footprint`), the
+  kind by the `building` tag (`BuildingKind`: house, garage, barn, shed, church, plain),
+  a tagged `roof:shape` or one by rule (`Shell::of`: flat on split pieces, garages and
+  small sheds; hipped on ~65 % of square-ish houses, half-hipped ~15 %, mansard on a few
+  large ones, else gabled; pitch 35–50°), tagged colours or palettes (`RENDER`, `TILES`,
+  `BOARDS`, `PLAIN`), half-timbering on 15 % of houses in an old core (the bake's
+  `Building::core`: within 150 m of a church), a church's tower with a spire or (30 %) an
+  onion dome. Every choice is hashed from the OSM id (`roll`). Windows 1 × 1.2 m every
+  3.2 m per storey, 3 cm off the wall, the door's place left free on the side facing
+  the road (`Building::front`); unlit glass in the objects mesh, 40 % (by hash) in a
+  chunk mesh of their own with the glowing material, the same on both levels.
+  - Levels (`Graphics::buildings`): simple (`House::shell`: walls, roof, gables, the
+    tower; ~57 triangles a house over Gerach, as before ~55) and detailed (adds
+    `House::details`: frames, sills, shutters, window boxes, doors, chimneys, dormers,
+    beams, gutters, a barn's battens; ~606). On detailed, each chunk has both meshes,
+    placed at the chunk's middle with a `VisibilityRange` each (`DETAILED_RANGE`,
+    140–170 m, crossfading): the shader measures the range to the entity's origin, so a
+    mesh at the world's origin was never drawn. On simple the detailed ones are never
+    built. Changing the setting rebuilds every chunk (`scenery`). Densest chunk: simple
+    2246 triangles in 0.21 ms, both levels 0.82 ms (`densest_chunk`, ignored).
 - Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows), hidden by
   day; none until its model has come.
 

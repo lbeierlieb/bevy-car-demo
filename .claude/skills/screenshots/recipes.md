@@ -155,6 +155,19 @@ opens with the focus on "Leave".
 - Busted: rob it and wait at the bank; the bust comes ~40 s in on the server's real clock
   (frame 340 already shows the hall without a car).
 
+## Villages
+
+Views down a street (`EYE` with the road snap; 90 frames), houses `BUILDINGS=detailed`
+or `simple`:
+- Reckendorf towards its church (spire): `EYE="-1256.4,-944.0,1.8,-1315.1,-901.1,1"`.
+- The village with the onion dome: `EYE="-2872.2,-2219.5,1.8,-2945.0,-2209.8,1"`.
+- A village street east: `EYE="1953.9,769.8,1.8,1959.2,841.0,1"`.
+- Sidewalks both sides, kerbs and a lowered kerb: `EYE="2991,-252.8,1.7,3033.4,-267.7,1"`.
+- A cycleway: `EYE="-2213.4,-2287.5,1.7,-2252.5,-2295.9"`; forest paths:
+  `EYE="3735.9,-3668.65,1.7,3761.5,-3680.0"`, `EYE="-2453.7,2622.5,1.7,-2477.5,2637.2"`.
+- Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
+  centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
+
 ## Dresden in the game
 
 The game plays the file at `assets/gerach.terrain`: `cp assets/dresden.terrain

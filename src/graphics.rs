@@ -157,6 +157,33 @@ impl Particles {
     }
 }
 
+/// How much of the houses is drawn (`buildings`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Buildings {
+    /// Walls, roofs, colours and the kinds' shapes (towers, barns), windows as glass.
+    Simple,
+    /// Within `DETAILED_RANGE` also frames, doors, shutters, chimneys, dormers, beams.
+    Detailed,
+}
+
+impl Buildings {
+    pub const ALL: [Self; 2] = [Self::Simple, Self::Detailed];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Simple => "Simple",
+            Self::Detailed => "Detailed",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Simple => "simple",
+            Self::Detailed => "detailed",
+        }
+    }
+}
+
 /// The lengths of a day in the cycle offered (minutes).
 pub const DAY_LENGTHS: [u32; 5] = [4, 12, 24, 48, 96];
 
@@ -190,6 +217,8 @@ pub struct Graphics {
     pub day_minutes: u32,
     /// Tire smoke, dust and mud.
     pub particles: Particles,
+    /// Houses simple or detailed near the camera.
+    pub buildings: Buildings,
 }
 
 impl Default for Graphics {
@@ -203,6 +232,7 @@ impl Default for Graphics {
                 resolution: None,
                 post: false,
                 particles: Particles::Low,
+                buildings: Buildings::Simple,
                 ..Self::NICEST
             }
         } else {
@@ -226,6 +256,7 @@ impl Graphics {
         time_of_day: TimeOfDay::Cycle,
         day_minutes: 24,
         particles: Particles::High,
+        buildings: Buildings::Detailed,
     };
 
     fn load() -> Self {
@@ -276,6 +307,11 @@ impl Graphics {
                         graphics.particles = p;
                     }
                 }
+                ("buildings", key) => {
+                    if let Some(&b) = Buildings::ALL.iter().find(|b| b.key() == key) {
+                        graphics.buildings = b;
+                    }
+                }
                 ("vsync", "on") => graphics.vsync = true,
                 ("vsync", "off") => graphics.vsync = false,
                 ("fps", "on") => graphics.show_fps = true,
@@ -316,6 +352,7 @@ impl Graphics {
         let day_night = if self.day_night { "on" } else { "off" };
         let day = self.day_minutes;
         let particles = self.particles.key();
+        let buildings = self.buildings.key();
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
         let resolution = self
             .resolution
@@ -323,7 +360,7 @@ impl Graphics {
         format!(
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\n{resolution}\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\nday_night {day_night}\n\
-             time {time}\nday_length {day}\nparticles {particles}\n"
+             time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n"
         )
     }
 }
@@ -656,6 +693,7 @@ mod tests {
             time_of_day: TimeOfDay::Night,
             day_minutes: 48,
             particles: Particles::Low,
+            buildings: Buildings::Simple,
         };
         assert_eq!(Graphics::parse(&graphics.text()), graphics);
         assert_eq!(Graphics::parse(&Graphics::NICEST.text()), Graphics::NICEST);

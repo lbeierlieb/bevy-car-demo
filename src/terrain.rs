@@ -8,6 +8,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
+use crate::buildings::{BuildingKind, RoofShape};
 use crate::fences::{Fence, FenceKind};
 use crate::physics::collision::Obstacles;
 use crate::physics::surface::Surface;
@@ -491,6 +492,19 @@ pub struct Building {
     pub outline: Vec<Vec2>,
     /// A flat roof: a piece of a building the bake split into rectangles.
     pub flat: bool,
+    /// Its OSM id (a way's, or a relation's with bit 62 set): its looks are hashed from it.
+    pub id: u64,
+    pub kind: BuildingKind,
+    /// `roof:shape`, if tagged.
+    pub roof: Option<RoofShape>,
+    /// `roof:colour` and `building:colour`, if tagged (linear).
+    pub roof_colour: Option<[f32; 4]>,
+    pub wall_colour: Option<[f32; 4]>,
+    /// The way to the nearest road for cars from its middle (unit), if one is near: its
+    /// door and front garden face it.
+    pub front: Option<Vec2>,
+    /// In a village's old core (near its church): some there are half-timbered.
+    pub core: bool,
 }
 
 pub struct RayHit {
@@ -589,7 +603,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 20 {
+        if version != 21 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -733,18 +747,48 @@ impl Terrain {
                 height,
             });
         }
-        let count = r.count(4 + 4 + 1)?;
+        // A building: levels, its outline (at least three points), flat, id, kind, roof,
+        // two colours, front, core.
+        let count = r.count(4 + 4 + 3 * 8 + 1 + 8 + 1 + 1 + 2 * 4 + 2 * 4 + 1)?;
         let mut buildings = Vec::with_capacity(count);
         for _ in 0..buildings.capacity() {
             let levels = r.f32()?;
-            let outline = (0..r.count(8)?)
+            let points = r.count(8)?;
+            if points < 3 {
+                return Err(format!("a building of {points} points"));
+            }
+            let outline = (0..points)
                 .map(|_| r.point(half))
                 .collect::<Result<_, _>>()?;
             let flat = r.u8()? == 1;
+            let id = u64::from_le_bytes(r.array()?);
+            let byte = r.u8()?;
+            let kind = BuildingKind::from_byte(byte)
+                .ok_or_else(|| format!("no building is of kind {byte}"))?;
+            let byte = r.u8()?;
+            let roof =
+                RoofShape::from_byte(byte).ok_or_else(|| format!("no roof is of shape {byte}"))?;
+            // A colour: whether tagged, then sRGB.
+            let mut colour = || -> Result<Option<[f32; 4]>, String> {
+                let [tagged, red, green, blue] = r.array()?;
+                let linear = |c: u8| (f32::from(c) / 255.0).powf(2.2);
+                Ok((tagged == 1).then(|| [linear(red), linear(green), linear(blue), 1.0]))
+            };
+            let (roof_colour, wall_colour) = (colour()?, colour()?);
+            let front = Vec2::new(r.f32()?, r.f32()?);
+            let front = (front.length_squared() > 0.5).then(|| front.normalize());
+            let core = r.u8()? == 1;
             buildings.push(Building {
                 levels,
                 outline,
                 flat,
+                id,
+                kind,
+                roof,
+                roof_colour,
+                wall_colour,
+                front,
+                core,
             });
         }
         let count = r.count(1 + 4 + 4)?;
@@ -839,7 +883,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [20, cells, cells] {
+        for n in [21, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -2415,7 +2459,7 @@ fn on_map(p: Vec2, half: Vec2) -> Result<Vec2, String> {
 /// Accumulates flat-shaded, vertex-coloured triangles.
 #[derive(Default)]
 pub struct FlatMesh {
-    positions: Vec<[f32; 3]>,
+    pub(crate) positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
 }
@@ -2439,6 +2483,11 @@ impl FlatMesh {
         }
     }
 
+    /// How many triangles it has.
+    pub fn triangles(&self) -> usize {
+        self.positions.len() / 3
+    }
+
     pub fn is_empty(&self) -> bool {
         self.positions.is_empty()
     }
@@ -2460,6 +2509,14 @@ impl FlatMesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
         .with_inserted_indices(Indices::U32(indices))
+    }
+
+    /// The mesh with its vertices relative to `origin` (for an entity placed there).
+    pub fn build_around(mut self, origin: Vec3) -> Mesh {
+        for p in &mut self.positions {
+            *p = (Vec3::from_array(*p) - origin).to_array();
+        }
+        self.build()
     }
 }
 
@@ -2914,6 +2971,11 @@ mod tests {
         u32s(&mut out, 4);
         floats(&mut out, &[20.0, 20.0, 30.0, 20.0, 30.0, 30.0, 20.0, 30.0]);
         out.push(0);
+        // Its id, a house, gabled, a red roof, untagged walls, facing the road, old.
+        out.extend_from_slice(&77u64.to_le_bytes());
+        out.extend_from_slice(&[0, 2, 1, 170, 50, 40, 0, 0, 0, 0]);
+        floats(&mut out, &[-1.0, 0.0]);
+        out.push(1);
         u32s(&mut out, 1);
         out.push(0);
         floats(&mut out, &[1.2]);
