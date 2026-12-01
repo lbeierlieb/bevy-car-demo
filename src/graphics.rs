@@ -20,6 +20,7 @@ use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap};
 use bevy::prelude::*;
+use bevy::render::error_handler::{ErrorType, RenderError, RenderErrorHandler, RenderErrorPolicy};
 use bevy::render::render_resource::{Extent3d, TextureFormat};
 use bevy::window::PrimaryWindow;
 use bevy_egui::{
@@ -34,6 +35,7 @@ pub struct GraphicsPlugin;
 impl Plugin for GraphicsPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Graphics::load())
+            .insert_resource(RenderErrorHandler(forget_on_render_error))
             // egui goes on the camera `setup` makes, not on the first one there is.
             .insert_resource(EguiGlobalSettings {
                 auto_create_primary_context: false,
@@ -663,6 +665,27 @@ fn frame_rate(
                 });
         });
     Ok(())
+}
+
+/// Quits on a rendering error, as bevy's own handler does, but first forgets the saved
+/// graphics settings, so a setting this GPU can't draw doesn't quit every start again: the
+/// next start is on the defaults. Not on a lost device, which the settings don't cause.
+/// The error's source is logged too: its description alone may be just "Validation Error".
+fn forget_on_render_error(
+    error: &RenderError,
+    main_world: &mut World,
+    _: &mut World,
+) -> RenderErrorPolicy {
+    error!(
+        "Quitting on a {:?} rendering error: {} ({:?})",
+        error.ty, error.description, error.source
+    );
+    if error.ty != ErrorType::DeviceLost {
+        warn!("The graphics settings go back to the defaults at the next start");
+        SETTINGS.delete("graphics");
+    }
+    main_world.write_message(AppExit::error());
+    RenderErrorPolicy::StopRendering
 }
 
 fn save(graphics: Res<Graphics>) {

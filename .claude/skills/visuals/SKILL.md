@@ -26,6 +26,10 @@ shared online.
 - "Show frame rate" (`fps on|off`, off by default): fps and ms averaged over half a
   second top right, orange under 50, red under 30; the gizmos' position goes under it.
 
+A rendering error quits the game (as bevy's default does), but first forgets the saved
+settings (`forget_on_render_error`, not on a lost device), so a setting this GPU can't
+draw can't make every start crash: the next start is on the defaults.
+
 Vsync, the limit and "Show frame rate" are on the central menu's Display screen but kept
 in `Graphics` (user's decision).
 
