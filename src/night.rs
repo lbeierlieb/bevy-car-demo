@@ -21,7 +21,7 @@ const WINDOW_GLOW: LinearRgba = LinearRgba::rgb(2.2, 1.1, 0.35);
 /// day bright enough to be seen in the sun, at night brighter than the tail lamps.
 const BRAKE_GLOW: (LinearRgba, LinearRgba) = (
     LinearRgba::rgb(4.0, 0.03, 0.015),
-    LinearRgba::rgb(7.0, 0.08, 0.04),
+    LinearRgba::rgb(12.0, 0.1, 0.05),
 );
 const REVERSE_GLOW: (LinearRgba, LinearRgba) = (
     LinearRgba::rgb(16.0, 16.0, 15.0),
