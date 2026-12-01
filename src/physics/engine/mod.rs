@@ -81,6 +81,12 @@ const STOCK_SPRING_FORCE: f32 = 370.0;
 const PEAK_PER_DEGREE: f32 = 0.03;
 const PEAK_MOST: f32 = 0.35;
 const KNOCK_PEAK: f32 = 0.03;
+/// The knock limit gains this many degrees per λ richer than 1 and loses as many leaner
+/// (1.5° a tenth), up to this far from 1.
+const MIXTURE_KNOCK: f32 = 15.0;
+const MIXTURE_KNOCK_MOST: f32 = 0.4;
+/// How long the fuel film on the ports' walls takes to follow a change of mixture (s).
+const MIXTURE_LAG: f32 = 0.3;
 /// Time over which the highest cylinder pressure is averaged for the wear (s): a step's
 /// spike (the ECU's spark lagging a sudden change) shouldn't break anything.
 const PEAK_LAG: f32 = 0.1;
@@ -179,6 +185,10 @@ pub struct Engine {
     pub fuel_flow: f32,
     /// The exhaust's λ in the last step (infinite without fuel), for the lambda sensor.
     pub exhaust_lambda: f32,
+    /// The mixture as the knock limit feels it (`mixture_knock_shift`): λ evened out over
+    /// `MIXTURE_LAG` by the fuel film on the ports' walls (a tip-in's lean step, the ECU a
+    /// step behind the manifold, doesn't knock by itself).
+    pub charge_lambda: f32,
     /// Air the turbos' diverter valves let out in the last step, all of them together
     /// (kg/s; none without a turbo), for their sound.
     pub diverted: f32,
@@ -203,8 +213,12 @@ pub struct Cycle {
     /// Gas leaving through the exhaust valves (kg) and its temperature (K).
     pub exhaust: f32,
     pub exhaust_temperature: f32,
-    /// Spark advance past the knock limit (degrees; 0 without knock).
+    /// Spark advance past the knock limit (degrees; 0 without knock), the knock limit
+    /// (the spark advance it knocks from; infinite without burning), and how much of it
+    /// the mixture moved (`mixture_knock_shift`).
     pub knock: f32,
+    pub knock_limit: f32,
+    pub mixture_knock: f32,
     /// Highest cylinder pressure, without the knock's pressure waves (Pa).
     pub peak_pressure: f32,
 }
@@ -229,6 +243,7 @@ impl Default for Engine {
             fuel_supply: 1.0,
             fuel_flow: 0.0,
             exhaust_lambda: 1.0,
+            charge_lambda: 1.0,
             diverted: 0.0,
             throttle: 0.0,
         }
@@ -326,6 +341,13 @@ impl Engine {
         let cycles = rpm.abs() / 120.0;
         self.fuel_flow = cycle.fuel * cycles;
         self.exhaust_lambda = cycle.lambda;
+        // (Without fuel the film stays as it was.)
+        if cycle.lambda.is_finite() {
+            let lambda = cycle
+                .lambda
+                .clamp(1.0 - MIXTURE_KNOCK_MOST, 1.0 + MIXTURE_KNOCK_MOST);
+            self.charge_lambda += (lambda - self.charge_lambda) * (dt / MIXTURE_LAG).min(1.0);
+        }
         let flow = cycle.exhaust * cycles;
         let gas = cycle.exhaust_temperature;
         self.exhaust_pressure = exhaust_pressure(hardware, flow, gas, self.wastegate);
@@ -562,13 +584,18 @@ impl Engine {
             let temperature = firing * burnt + (1.0 - firing) * self.charge_temperature;
             let (charge, coolant) = (self.charge_temperature, self.thermal.coolant);
             let shift = maps::knock_limit_shift(charge, coolant, build.octane);
-            let knock = (a.spark - maps.knock_limit(profile, rpm, load) - shift).max(0.0);
+            let mixture = mixture_knock_shift(self.charge_lambda);
+            let limit = maps.knock_limit(profile, rpm, load);
+            let knock = (a.spark - limit - shift - mixture).max(0.0);
             let rise = PEAK_MOST * (PEAK_PER_DEGREE * offset / PEAK_MOST).tanh();
             let peak = maps.peak_pressure(profile, rpm, load) * (1.0 + rise);
-            (lambda, indicated, temperature, knock, peak.max(motored))
+            let knocking = (knock, limit + shift + mixture, mixture);
+            (lambda, indicated, temperature, knocking, peak.max(motored))
         } else {
-            (f32::INFINITY, 0.0, AMBIENT_TEMPERATURE, 0.0, motored)
+            let knocking = (0.0, f32::INFINITY, 0.0);
+            (f32::INFINITY, 0.0, AMBIENT_TEMPERATURE, knocking, motored)
         };
+        let (knock, knock_limit, mixture_knock) = knock;
         let pumping = (self.exhaust_pressure - p) * displacement;
         let springs = hardware.spring_drag(self.cam(hardware).lift) - STOCK_SPRING_FORCE;
         let friction =
@@ -583,9 +610,18 @@ impl Engine {
             exhaust: air + fuel,
             exhaust_temperature,
             knock,
+            knock_limit,
+            mixture_knock,
             peak_pressure: peak,
         }
     }
+}
+
+/// How far a mixture moves the knock limit (degrees of spark; more advance before it
+/// knocks): the fuel evaporating cools a rich charge, a lean one burns hotter. None at
+/// λ = 1, `MIXTURE_KNOCK` a step of λ either way, flattening out past `MIXTURE_KNOCK_MOST`.
+fn mixture_knock_shift(lambda: f32) -> f32 {
+    MIXTURE_KNOCK * (1.0 - lambda).clamp(-MIXTURE_KNOCK_MOST, MIXTURE_KNOCK_MOST)
 }
 
 /// Fuel (kg) each cylinder gets a cycle at `rpm` from what the ECU commanded: a
@@ -693,6 +729,7 @@ crate::snapshot::snapshot!(Engine {
     fuel_flow,
     diverted,
     throttle,
+    charge_lambda,
 } unbounded { exhaust_lambda });
 
 #[cfg(test)]
@@ -1207,13 +1244,28 @@ mod tests {
         }
     }
 
-    /// The most knock (°) a factory engine with its own ECU shows over its revs at a third,
-    /// two thirds and full throttle (each point held 4 s, the closed loop running; the last
-    /// 2 s count), and its peak torque and power flat out.
-    fn factory_knock_and_peaks(code: &str) -> (f32, f32, f32) {
+    /// How a factory engine with its own ECU knocks over its revs at a third, two thirds
+    /// and full throttle (each point held 4 s, the closed loop running; the last 2 s
+    /// count).
+    struct FactoryKnock {
+        /// The most knock (°), and the most it would be without the mixture's shift.
+        most: f32,
+        without_mixture: f32,
+        /// The least and the most the mixture moved the knock limit by at full throttle (°).
+        mixture: (f32, f32),
+        /// Where it knocks most when the mixture's shift is left out: (rpm, throttle).
+        at: (f32, f32),
+    }
+
+    fn factory_knock(code: &str) -> FactoryKnock {
         let parts = crate::physics::engine::parts::Parts::factory(code).unwrap();
         let build = EngineBuild::of_parts(&parts);
-        let mut most: f32 = 0.0;
+        let mut knock = FactoryKnock {
+            most: 0.0,
+            without_mixture: 0.0,
+            mixture: (f32::INFINITY, f32::NEG_INFINITY),
+            at: (0.0, 0.0),
+        };
         let mut rpm = 1500.0;
         while rpm <= build.ecu.rev_limit - 100.0 {
             for throttle in [0.33, 0.66, 1.0] {
@@ -1221,21 +1273,31 @@ mod tests {
                 for step in 0..480 {
                     engine.step(&build, throttle, rpm, true, 1.0 / 120.0);
                     // (Settled: in a tip-in's first moments the spark catches up.)
-                    if step >= 240 {
-                        most = most.max(engine.cycle(&build, rpm).knock);
+                    if step < 240 {
+                        continue;
+                    }
+                    let cycle = engine.cycle(&build, rpm);
+                    let limit = cycle.knock_limit - cycle.mixture_knock;
+                    let without = (engine.actuators.spark - limit).max(0.0);
+                    knock.most = knock.most.max(cycle.knock);
+                    if without > knock.without_mixture {
+                        knock.without_mixture = without;
+                        knock.at = (rpm, throttle);
+                    }
+                    if throttle == 1.0 {
+                        let (low, high) = knock.mixture;
+                        let shift = cycle.mixture_knock;
+                        knock.mixture = (low.min(shift), high.max(shift));
                     }
                 }
             }
             rpm += 500.0;
         }
-        let curve = factory_curve(code, 250.0);
-        let torque = curve.iter().map(|p| p.1).fold(0.0, f32::max);
-        let power = curve.iter().map(|p| p.2).fold(0.0, f32::max);
-        (torque, power, most)
+        knock
     }
 
-    /// Every factory engine's peaks and the most knock it shows (see
-    /// `factory_knock_and_peaks`), to compare a change by.
+    /// Every factory engine's peaks and how it knocks (see `factory_knock`), to compare a
+    /// change by.
     /// `cargo test --profile release-dev factory_power_and_knock -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -1243,13 +1305,62 @@ mod tests {
         let catalogue = crate::catalogue::builtin();
         for family in &catalogue.families {
             for version in &family.versions {
-                let (torque, power, knock) = factory_knock_and_peaks(&version.code);
+                let curve = factory_curve(&version.code, 250.0);
+                let torque = curve.iter().map(|p| p.1).fold(0.0, f32::max);
+                let power = curve.iter().map(|p| p.2).fold(0.0, f32::max);
+                let knock = factory_knock(&version.code);
                 println!(
-                    "{:5} {torque:7.2} N·m {power:7.2} kW knock {knock:.3}°",
-                    version.code
+                    "{:5} {torque:7.2} N·m {power:7.2} kW knock {:.3}° ({:.3}° without the \
+                     mixture's shift, at {:?}), the mixture {:+.2}° … {:+.2}° flat out",
+                    version.code,
+                    knock.most,
+                    knock.without_mixture,
+                    knock.at,
+                    knock.mixture.0,
+                    knock.mixture.1,
                 );
             }
         }
+    }
+
+    /// Rich resists knock, lean knocks sooner (`mixture_knock_shift`): no factory engine
+    /// knocks more than it would without it, and the D23T on injectors too small for its
+    /// boost (its ECU told of them) runs lean and knocks where on its own it doesn't.
+    #[test]
+    fn rich_resists_knock_and_lean_knocks_sooner() {
+        assert_eq!(mixture_knock_shift(1.0), 0.0);
+        assert!((mixture_knock_shift(0.9) - 1.5).abs() < 1e-4);
+        assert!((mixture_knock_shift(1.1) + 1.5).abs() < 1e-4);
+        let catalogue = crate::catalogue::builtin();
+        for family in &catalogue.families {
+            for version in &family.versions {
+                let knock = factory_knock(&version.code);
+                assert!(
+                    knock.most <= knock.without_mixture + 1e-3,
+                    "{}: {} against {}",
+                    version.code,
+                    knock.most,
+                    knock.without_mixture
+                );
+            }
+        }
+        let own = EngineBuild::of_parts(&parts::Parts::factory("D23T").unwrap());
+        let mut small = own.clone();
+        let injectors = hardware::Injectors {
+            flow: 310.0,
+            dead: 0.95e-3,
+        };
+        small.hardware.injectors = Some(injectors);
+        small.ecu.injectors = injectors;
+        let rpm = 6000.0;
+        let (fed, lean) = (run_flat_out(&own, rpm, 4.0), run_flat_out(&small, rpm, 4.0));
+        let (fed, lean) = (fed.cycle(&own, rpm), lean.cycle(&small, rpm));
+        println!(
+            "D23T at {rpm} rpm: λ {:.2}, knock {:.2}° on its own; λ {:.2}, knock {:.2}° on 310s",
+            fed.lambda, fed.knock, lean.lambda, lean.knock
+        );
+        assert_eq!(fed.knock, 0.0);
+        assert!(lean.lambda > 1.0 && lean.knock > 1.0, "λ {}", lean.lambda);
     }
 
     /// The 60s pony car's F47 curve with its own ECU.
@@ -1329,12 +1440,13 @@ mod tests {
         let rich = EngineBuild::of_parts(&rich);
         let richer = run_flat_out(&rich, 3000.0, 3.0).cycle(&rich, 3000.0).lambda;
         assert!((richer - lambda / 1.1).abs() < 0.01, "λ {richer}");
-        // The distributor turned well past the factory's: it knocks at full load.
+        // The distributor turned well past the factory's: it knocks at full load (less
+        // than it would at λ = 1: the four-barrel's rich mixture holds some off).
         let mut advanced = carb.clone();
         advanced.carburettor.initial = 16.0;
         let advanced = EngineBuild::of_parts(&advanced);
         let knock = (run_flat_out(&advanced, 3000.0, 2.0)).cycle(&advanced, 3000.0);
-        assert!(knock.knock > 2.0, "knock {}°", knock.knock);
+        assert!(knock.knock > 1.0, "knock {}°", knock.knock);
         // Coasting down with the throttle shut it still gets fuel.
         let mut engine = full;
         engine.step(&build, 0.0, 3000.0, true, 0.05);
@@ -2172,5 +2284,45 @@ mod tests {
         let told = lambda(&programmable, rpm, 1.0);
         println!("told of them: λ {told:.3}");
         assert!((told / wide - 1.0).abs() < 0.01, "λ {told} against {wide}");
+    }
+
+    /// Every factory engine's knock in tip-ins (from 0, 10, 30 and 60 % throttle to 40, 70
+    /// and 100 % at 1500 to 5000 rpm, the first second after each), with and without the
+    /// mixture's shift of the knock limit.
+    /// `cargo test --profile release-dev factory_tip_in_knock -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn factory_tip_in_knock() {
+        let catalogue = crate::catalogue::builtin();
+        for family in &catalogue.families {
+            for version in &family.versions {
+                let parts = parts::Parts::factory(&version.code).unwrap();
+                let build = EngineBuild::of_parts(&parts);
+                let (mut all, mut all_without, mut worse) = (0.0, 0.0, 0);
+                for rpm in [1500.0, 2500.0, 3500.0, 5000.0] {
+                    for from in [0.0, 0.1, 0.3, 0.6] {
+                        for to in [0.4, 0.7, 1.0] {
+                            let mut engine = run_at(&build, rpm, from, 3.0);
+                            let (mut knock, mut without) = (0.0, 0.0);
+                            for _ in 0..120 {
+                                engine.step(&build, to, rpm, true, 1.0 / 120.0);
+                                let cycle = engine.cycle(&build, rpm);
+                                let limit = cycle.knock_limit - cycle.mixture_knock;
+                                knock += cycle.knock / 120.0;
+                                without += (engine.actuators.spark - limit).max(0.0) / 120.0;
+                            }
+                            all += knock;
+                            all_without += without;
+                            worse += usize::from(knock > without + 1e-6);
+                        }
+                    }
+                }
+                println!(
+                    "{}: tip-ins knock {all:.4} °·s, {all_without:.4} without the mixture's \
+                     shift; more in {worse} of 48",
+                    version.code
+                );
+            }
+        }
     }
 }
