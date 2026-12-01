@@ -10,6 +10,7 @@
 //! has an implied injector (`implied_injector`), sized so its factory engine flat out
 //! runs it at `FACTORY_DUTY`.
 
+pub mod fetch;
 pub mod view;
 
 use std::collections::HashMap;
@@ -351,17 +352,24 @@ pub fn channels_of(car: &Car) -> Vec<Channel> {
         .collect()
 }
 
-/// What `car` reads on `channel` now (with `injector` for the pulse and duty).
-pub fn read(car: &Car, channel: Channel, injector: &Injector) -> f32 {
+/// What `car` reads on `channel` now (with `injector` for the pulse and duty). On a
+/// dyno's `rollers` (their speed, m/s) the car stands still: its speed is theirs, as are
+/// its driven wheels'.
+pub fn read(car: &Car, channel: Channel, injector: &Injector, rollers: Option<f32>) -> f32 {
     let drivetrain = &car.drivetrain;
     let engine = &drivetrain.engine;
     let build = &car.setup.engine.build;
     let rpm = drivetrain.rpm;
     let actuators = &engine.actuators;
     let map = engine.intake_pressure;
+    let shares = car.setup.engine.drive.shares();
     let wheel = |i: usize| {
         let corner = &car.corners[i];
-        corner.omega * car.setup.axle(corner.front).tire.radius * 3.6
+        match rollers {
+            Some(speed) if shares[i] > 0.0 => speed * 3.6,
+            Some(_) => 0.0,
+            None => corner.omega * car.setup.axle(corner.front).tire.radius * 3.6,
+        }
     };
     match channel {
         Channel::Rpm => rpm,
@@ -389,7 +397,7 @@ pub fn read(car: &Car, channel: Channel, injector: &Injector) -> f32 {
         Channel::Boost => (engine.boost_pressure - AMBIENT_PRESSURE) / 1000.0,
         Channel::TurboSpeed => engine.turbo_speed * 60.0 / std::f32::consts::TAU / 1000.0,
         Channel::Gear => f32::from(drivetrain.gear),
-        Channel::Speed => car.forward_speed() * 3.6,
+        Channel::Speed => rollers.unwrap_or_else(|| car.forward_speed()) * 3.6,
         Channel::WheelFrontLeft => wheel(0),
         Channel::WheelFrontRight => wheel(1),
         Channel::WheelRearLeft => wheel(2),
@@ -553,29 +561,34 @@ impl Recorder {
             injector,
             steps: 0,
         };
-        recorder.sample(car);
+        recorder.sample(car, None);
         Some(recorder)
     }
 
-    fn sample(&mut self, car: &Car) {
+    fn sample(&mut self, car: &Car, rollers: Option<f32>) {
         let injector = self.injector;
         let channels = self.log.channels.clone();
         self.log.push(
             channels
                 .into_iter()
-                .map(|channel| read(car, channel, &injector)),
+                .map(|channel| read(car, channel, &injector, rollers)),
         );
     }
 
     /// The car was driven a step: a sample when one's due. False once the log is full
     /// (`MOST_SECONDS`): it stops there.
     pub fn step(&mut self, car: &Car) -> bool {
+        self.step_on(car, None)
+    }
+
+    /// The same, on a dyno's rollers turning at `rollers` (m/s; see `read`).
+    pub fn step_on(&mut self, car: &Car, rollers: Option<f32>) -> bool {
         if self.full() {
             return false;
         }
         self.steps += 1;
         if self.steps.is_multiple_of(STEPS_PER_SAMPLE) {
-            self.sample(car);
+            self.sample(car, rollers);
         }
         !self.full()
     }
@@ -717,6 +730,29 @@ pub enum LogAsk {
         tune: Option<String>,
     },
     Stop,
+    /// The log not saved yet saved, with a note.
+    Save {
+        note: String,
+    },
+    /// The log not saved yet thrown away.
+    Discard,
+    /// A saved log deleted.
+    Delete {
+        id: i64,
+    },
+    /// Piece `index` of a saved log (answered with `ToClient::LogPiece`).
+    Piece {
+        id: i64,
+        index: u32,
+    },
+    /// Piece `index` of a log the game recorded itself (a dyno run's, the copy on the
+    /// rollers being the game's), in order; with the last it's the log not saved yet.
+    Upload {
+        index: u32,
+        last: bool,
+        bytes: Blob,
+        tune: Option<String>,
+    },
 }
 
 impl Wire for LogAsk {
@@ -727,24 +763,70 @@ impl Wire for LogAsk {
                 tune.put(out);
             }
             LogAsk::Stop => 1u8.put(out),
+            LogAsk::Save { note } => {
+                2u8.put(out);
+                Note(note.clone()).put(out);
+            }
+            LogAsk::Discard => 3u8.put(out),
+            LogAsk::Delete { id } => {
+                4u8.put(out);
+                id.put(out);
+            }
+            LogAsk::Piece { id, index } => {
+                5u8.put(out);
+                id.put(out);
+                index.put(out);
+            }
+            LogAsk::Upload {
+                index,
+                last,
+                bytes,
+                tune,
+            } => {
+                6u8.put(out);
+                index.put(out);
+                last.put(out);
+                bytes.put(out);
+                tune.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(match r.get::<u8>()? {
             0 => LogAsk::Start { tune: r.get()? },
             1 => LogAsk::Stop,
+            2 => LogAsk::Save {
+                note: r.get::<Note>()?.0,
+            },
+            3 => LogAsk::Discard,
+            4 => LogAsk::Delete { id: r.get()? },
+            5 => LogAsk::Piece {
+                id: r.get()?,
+                index: r.get()?,
+            },
+            6 => {
+                let (index, last, bytes): (u32, bool, Blob) = (r.get()?, r.get()?, r.get()?);
+                (bytes.0.len() <= PIECE).then_some(())?;
+                LogAsk::Upload {
+                    index,
+                    last,
+                    bytes,
+                    tune: r.get()?,
+                }
+            }
             _ => return None,
         })
     }
 }
 
-/// Where a player's logs are (`ToClient::Logs`, after each change): recording (for how
-/// long so far, s), the log not saved yet, and what the server said about the last thing
-/// asked, if anything.
+/// Where a player's logs are (`ToClient::Logging`, after each change): recording (for how
+/// long so far, s), the log not saved yet, the saved ones (the oldest first), and what the
+/// server said about the last thing asked, if anything.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct LogStatus {
     pub recording: Option<f32>,
     pub unsaved: Option<LogInfo>,
+    pub saved: Vec<LogInfo>,
     pub said: Option<String>,
 }
 
@@ -752,15 +834,47 @@ impl Wire for LogStatus {
     fn put(&self, out: &mut Vec<u8>) {
         self.recording.put(out);
         self.unsaved.put(out);
+        self.saved.put(out);
         self.said.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
             recording: r.get()?,
             unsaved: r.get()?,
+            saved: r.get()?,
             said: r.get()?,
         })
     }
+}
+
+/// What's asked of the database about an account's ECU logs.
+pub enum LogJob {
+    /// Saved (answered with the list after).
+    Save { info: LogInfo, data: Vec<u8> },
+    /// Deleted (answered with the list after).
+    Delete(i64),
+    /// Its samples, to send.
+    Load(i64),
+}
+
+/// What the database says about an account's ECU logs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LogReply {
+    /// Every saved log, after a save or a delete.
+    List(Result<Vec<LogInfo>, String>),
+    /// A log's samples (none: there's no such log, or it couldn't be read).
+    Data { id: i64, data: Option<Vec<u8>> },
+}
+
+/// Piece `index` of packed `bytes` (empty past the end).
+pub fn piece(bytes: &[u8], index: u32) -> &[u8] {
+    let from = (index as usize).saturating_mul(PIECE).min(bytes.len());
+    &bytes[from..(from + PIECE).min(bytes.len())]
+}
+
+/// How many pieces `size` bytes go in.
+pub fn pieces(size: u32) -> u32 {
+    size.div_ceil(PIECE as u32)
 }
 
 #[cfg(test)]
@@ -833,12 +947,39 @@ mod tests {
         assert_eq!(decode::<LogInfo>(&encode(&info)), Some(info.clone()));
         let back = LogInfo::from_meta(7, info.created, &info.meta(), &info.note);
         assert_eq!(back, info);
-        for ask in [LogAsk::Start { tune: None }, LogAsk::Stop] {
+        for ask in [
+            LogAsk::Start { tune: None },
+            LogAsk::Stop,
+            LogAsk::Save {
+                note: "ö".repeat(NOTE_LENGTH),
+            },
+            LogAsk::Discard,
+            LogAsk::Delete { id: -3 },
+            LogAsk::Piece { id: 9, index: 2 },
+            LogAsk::Upload {
+                index: 1,
+                last: true,
+                bytes: Blob(vec![7; PIECE]),
+                tune: Some("Road".into()),
+            },
+        ] {
             assert_eq!(decode::<LogAsk>(&encode(&ask)), Some(ask));
         }
+        // A piece too big, a note too long: not read.
+        let big = LogAsk::Upload {
+            index: 0,
+            last: true,
+            bytes: Blob(vec![0; PIECE + 1]),
+            tune: None,
+        };
+        assert_eq!(decode::<LogAsk>(&encode(&big)), None);
+        let mut long = vec![2u8];
+        Blob("x".repeat(NOTE_LENGTH + 1).into_bytes()).put(&mut long);
+        assert_eq!(decode::<LogAsk>(&long), None);
         let status = LogStatus {
             recording: Some(12.5),
-            unsaved: Some(info),
+            unsaved: Some(info.clone()),
+            saved: vec![info; MOST_LOGS],
             said: Some("Saved".into()),
         };
         assert_eq!(decode::<LogStatus>(&encode(&status)), Some(status));
@@ -977,7 +1118,7 @@ mod tests {
         let mut recorder = Recorder::start(&car).unwrap();
         // (Nine minutes and fifty-nine seconds and more already.)
         let sample: Vec<f32> = (recorder.log.channels.clone().into_iter())
-            .map(|channel| read(&car, channel, &recorder.injector()))
+            .map(|channel| read(&car, channel, &recorder.injector(), None))
             .collect();
         while recorder.log.len() < MOST_SAMPLES - 2 {
             recorder.log.push(sample.iter().copied());

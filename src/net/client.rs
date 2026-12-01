@@ -325,6 +325,10 @@ pub struct Connection {
     pub logging_at: f64,
     /// The tune last loaded or saved at the dyno, named in the logs recorded since.
     pub tune_loaded: Option<String>,
+    /// A saved log of ours coming from the server, and the last one that came (or why
+    /// it didn't), by its number.
+    pub log_fetch: Option<crate::logs::fetch::Fetch>,
+    pub log_fetched: Option<(i64, Result<crate::logs::Log, String>)>,
     /// Engine maps asked the server for (by fingerprint), and those it hasn't got.
     maps_asked: HashSet<u64>,
     /// The driver's latest inputs by step, the latest last, and the last step sent.
@@ -438,6 +442,8 @@ impl Connection {
             logging: Default::default(),
             logging_at: 0.0,
             tune_loaded: None,
+            log_fetch: None,
+            log_fetched: None,
             maps_asked: HashSet::new(),
             inputs: VecDeque::new(),
             inputs_sent: None,
@@ -883,6 +889,12 @@ fn receive(
             ToClient::Stock(stock) => connection.stock = Some(*stock),
             ToClient::Market(market) => connection.market = Some(*market),
             ToClient::Tunes(tunes) => connection.tunes = tunes,
+            ToClient::LogPiece {
+                id,
+                index,
+                size,
+                bytes,
+            } => crate::logs::fetch::piece(connection, id, index, size, bytes.0),
             ToClient::Logging(status) => {
                 connection.logging = status;
                 connection.logging_at = now;

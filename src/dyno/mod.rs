@@ -20,6 +20,7 @@ use crate::audio::EngineAudio;
 use crate::camera::ChaseCamera;
 use crate::car::{ActiveCar, Away, Car};
 use crate::ecu_ui::{self, EcuPanel};
+use crate::logs::view::{DynoLog, SaveShown, Viewer};
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
 use crate::physics::engine::EngineBuild;
@@ -530,7 +531,7 @@ fn model_at(view: &DynoView, car: &Car, squat: f32, shake: f32) -> Transform {
 }
 
 /// Runs the dyno in real time, and files the run when it's done.
-fn run(time: Res<Time>, mut view: ResMut<DynoView>) {
+fn run(time: Res<Time>, mut view: ResMut<DynoView>, mut log: ResMut<DynoLog>) {
     let view = &mut *view;
     let (Some(car), Some(rollers)) = (&mut view.car, &mut view.rollers) else {
         return;
@@ -539,6 +540,10 @@ fn run(time: Res<Time>, mut view: ResMut<DynoView>) {
     while view.owed >= STEP && rollers.stage != Stage::Done {
         view.owed -= STEP;
         rollers.step(car, STEP);
+        // A log of the run, with the rollers' speed (the copy's wheels don't turn).
+        if let Some(recorder) = &mut log.recorder {
+            recorder.step_on(car, Some(rollers.speed()));
+        }
     }
     if rollers.stage != Stage::Done || view.filed {
         return;
@@ -761,7 +766,12 @@ fn results(
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
     mut connection: Option<ResMut<crate::net::Connection>>,
+    (mut log, mut viewer, saving): (ResMut<DynoLog>, ResMut<Viewer>, Res<SaveShown>),
 ) -> Result {
+    // The logs' viewer or save panel in the room's window's place.
+    if viewer.open || saving.0 {
+        return Ok(());
+    }
     let mut again = false;
     let (mut hold, mut stop) = (false, false);
     let out = back.take();
@@ -848,6 +858,7 @@ fn results(
                 Tab::Ecu if carburetted => carburettor(ui, view),
                 Tab::Ecu => {
                     if let Some(car) = &mut view.car {
+                        crate::logs::view::dyno_rows(ui, &mut log, &mut viewer, car);
                         ecu_ui::tuning(ui, &mut view.ecu, car, connection.as_deref_mut());
                     }
                 }

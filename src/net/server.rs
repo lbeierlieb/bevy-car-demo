@@ -114,6 +114,7 @@ impl Plugin for ServerPlugin {
                     send_map,
                     keep,
                     market,
+                    super::logging::answers,
                     run_shadows,
                     build_lines,
                     run_rounds,
@@ -168,7 +169,7 @@ pub struct Server {
     spawn: Spawn,
     /// Who's let in and what's kept for them (none: everyone by their name, nothing
     /// kept).
-    accounts: Option<Accounts>,
+    pub(super) accounts: Option<Accounts>,
     /// When the players' cars were last saved, and their accounts' locks refreshed (s).
     saved: f64,
     refreshed: f64,
@@ -789,6 +790,7 @@ fn receive(
                                 belongings: Default::default(),
                                 money: crate::trade::START_MONEY,
                                 tunes: Vec::new(),
+                                logs: Vec::new(),
                             };
                             names.insert(admitted.name.to_lowercase());
                             let (network, catalogue) = (network.as_deref(), &catalogue);
@@ -901,7 +903,9 @@ fn receive(
                     let accounts = server.accounts.as_ref();
                     tune(&mut peer, act, accounts);
                 }
-                ToServer::Log(ask) => super::logging::ask(&mut peer, ask),
+                ToServer::Log(ask) => {
+                    super::logging::ask(&mut peer, ask, server.accounts.as_ref());
+                }
                 // (A car they no longer have: on its way still when it was impounded.)
                 ToServer::Inputs { .. } | ToServer::Fill { .. } | ToServer::Put { .. }
                     if peer.carless() => {}
@@ -1072,6 +1076,7 @@ fn admit(
         belongings,
         money,
         tunes,
+        logs,
     } = admitted;
     info!("{name} joined (player {})", peer.id);
     let id = peer.id;
@@ -1104,6 +1109,8 @@ fn admit(
     peer.money = money;
     peer.tunes = tunes.into_iter().collect();
     tell_tunes(peer);
+    peer.logging.saved = logs;
+    super::logging::tell(peer, None);
     // Without a car driven, but cars of their own (in the garage, impounded): busted
     // and gone since, they're back in the garage park's hall without one. A new player
     // (nothing at all) gets the start car.

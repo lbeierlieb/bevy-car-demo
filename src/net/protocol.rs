@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 111;
+pub const PROTOCOL: u32 = 112;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -258,6 +258,14 @@ pub enum ToClient {
     /// Where our ECU logs are: recording, the one not saved yet, what's to be said (after
     /// each change).
     Logging(crate::logs::LogStatus),
+    /// Piece `index` of our saved log `id` (`logs::PIECE` bytes, the last shorter), and
+    /// the whole log's size in bytes (0: there's no such log).
+    LogPiece {
+        id: i64,
+        index: u32,
+        size: u32,
+        bytes: Blob,
+    },
 }
 
 /// A player's car's whole state as the server drives it: after their step `step`, which
@@ -656,6 +664,18 @@ impl Wire for ToClient {
                 32u8.put(out);
                 status.put(out);
             }
+            ToClient::LogPiece {
+                id,
+                index,
+                size,
+                bytes,
+            } => {
+                33u8.put(out);
+                id.put(out);
+                index.put(out);
+                size.put(out);
+                bytes.put(out);
+            }
         }
     }
 
@@ -739,6 +759,12 @@ impl Wire for ToClient {
                 bytes: r.get()?,
             },
             32 => ToClient::Logging(r.get()?),
+            33 => ToClient::LogPiece {
+                id: r.get()?,
+                index: r.get()?,
+                size: r.get()?,
+                bytes: r.get()?,
+            },
             _ => return None,
         })
     }

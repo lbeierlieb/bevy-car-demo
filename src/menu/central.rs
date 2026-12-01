@@ -207,6 +207,7 @@ struct Driving<'w, 's> {
     presses: ResMut<'w, MenuPresses>,
     shops: Option<Res<'w, crate::shops::Shops>>,
     catalogue: Option<Res<'w, crate::catalogue::Current>>,
+    logs: Option<ResMut<'w, crate::logs::view::Viewer>>,
 }
 
 #[derive(SystemParam)]
@@ -459,6 +460,23 @@ fn actions(
     {
         driving.presses.press(Action::View);
         menu.close();
+    }
+    // ECU logs: one of the car (a programmable ECU's), and the saved ones.
+    if let Some(viewer) = &mut driving.logs {
+        let recording = (online.connection.as_ref()).is_some_and(|c| c.logging.recording.is_some());
+        let label = if recording {
+            "Stop the ECU log"
+        } else {
+            "Start an ECU log"
+        };
+        if car.is_some() && kit::button_with(ui, label, &bound(config, Action::Log)).clicked() {
+            driving.presses.press(Action::Log);
+            menu.close();
+        }
+        if kit::button(ui, "ECU logs").clicked() {
+            viewer.show(false);
+            menu.close();
+        }
     }
     // What's in the trunk, to look at anywhere (loading it is at the shops that keep parts).
     let mut go = None;

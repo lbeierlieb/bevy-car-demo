@@ -85,6 +85,8 @@ pub struct Admitted {
     pub money: i64,
     /// Their tunes: (name, text).
     pub tunes: Vec<(String, String)>,
+    /// Their saved ECU logs (without their samples).
+    pub logs: Vec<crate::logs::LogInfo>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -95,7 +97,7 @@ mod native {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::db::{Admission, Answer, Database, Login, MarketJob};
+    use crate::db::{Admission, Answer, Database, LogJob, LogReply, Login, MarketJob};
 
     /// A server's database and who it lets in.
     pub struct Accounts {
@@ -164,6 +166,7 @@ mod native {
                             belongings: account.belongings,
                             money: account.money,
                             tunes: account.tunes,
+                            logs: account.logs,
                         },
                         Login::Guest(name) => Admitted {
                             name,
@@ -171,6 +174,7 @@ mod native {
                             belongings: Belongings::default(),
                             money: crate::trade::START_MONEY,
                             tunes: Vec::new(),
+                            logs: Vec::new(),
                         },
                     });
                     (peer, admitted)
@@ -262,6 +266,26 @@ mod native {
             self.db.save(account, car);
         }
 
+        /// Asks something of `account`'s ECU logs for player `peer`.
+        pub fn log(&self, peer: PlayerId, account: AccountId, job: LogJob) {
+            self.db.log(peer, account, job);
+        }
+
+        /// The database's answers about players' ECU logs since this was last asked.
+        pub fn logs(&mut self) -> Vec<(PlayerId, LogReply)> {
+            self.said.extend(self.db.answers());
+            let mut replies = Vec::new();
+            self.said.retain_mut(|answer| match answer {
+                Answer::Logs { peer, reply } => {
+                    let reply = std::mem::replace(reply, LogReply::List(Ok(Vec::new())));
+                    replies.push((*peer, reply));
+                    false
+                }
+                _ => true,
+            });
+            replies
+        }
+
         /// Saves `account`'s tune `name` as `text`, or deletes it (none).
         pub fn tune(&self, account: AccountId, name: String, text: Option<String>) {
             self.db.tune(account, name, text);
@@ -302,6 +326,10 @@ impl Accounts {
     pub fn save(&self, _: AccountId, _: String) {}
     pub fn save_all(&self, _: AccountId, _: Belongings) {}
     pub fn tune(&self, _: AccountId, _: String, _: Option<String>) {}
+    pub fn log(&self, _: PlayerId, _: AccountId, _: crate::logs::LogJob) {}
+    pub fn logs(&mut self) -> Vec<(PlayerId, crate::logs::LogReply)> {
+        Vec::new()
+    }
     pub fn refresh(&self, _: Vec<AccountId>) {}
     pub fn release(&self, _: AccountId) {}
     pub fn balances(&mut self) -> Vec<Vec<(AccountId, i64)>> {

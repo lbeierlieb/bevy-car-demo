@@ -1,6 +1,9 @@
 //! ECU logs in the game: the log key (or button) starts and stops recording, the HUD
 //! shows "● REC 1:23" over the rev counter while it runs and what the server said about
-//! the log.
+//! the log; once stopped (and the car about stopped) a panel offers to save it with a
+//! note or throw it away; the viewer ("ECU logs", in the central menu and the dyno's ECU
+//! tab) lists the saved logs and opens one. A dyno run's log is recorded here, from the
+//! copy on the rollers (`DynoLog`), and sent up when it stops.
 
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId};
@@ -8,18 +11,25 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::car::{ActiveCar, Car};
 use crate::input::WheelInput;
+use crate::menu::kit::{self, Panel, rank};
+use crate::menu::nav::{MenuInput, MenuSet};
 use crate::net::Connection;
 use crate::net::protocol::ToServer;
+use crate::net::wire::Blob;
 
-use super::LogAsk;
+use super::{Log, LogAsk, LogInfo, MOST_LOGS, PIECE, Recorder};
 
 pub struct LogsPlugin;
 
 impl Plugin for LogsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Said>()
-            .add_systems(Update, toggle)
-            .add_systems(EguiPrimaryContextPass, recording);
+            .init_resource::<DynoLog>()
+            .init_resource::<Viewer>()
+            .init_resource::<Saving>()
+            .init_resource::<SaveShown>()
+            .add_systems(Update, (toggle, end_dyno_log, back.in_set(MenuSet::Top)))
+            .add_systems(EguiPrimaryContextPass, (recording, save_panel, viewer));
     }
 }
 
@@ -29,6 +39,10 @@ const RED: Color32 = Color32::from_rgb(230, 50, 40);
 const TEXT: Color32 = Color32::from_rgb(236, 236, 232);
 /// The HUD's rev counter's height (points), to sit over it.
 const OVER_GAUGE: f32 = 16.0 + 2.0 * (78.0 + 18.0) + 6.0;
+/// The save panel waits until the car is this slow (m/s).
+const SLOW: f32 = 2.0;
+/// The save panel and the viewer outrank a shop's window (the dyno's).
+const RANK: u8 = rank::WINDOW + 5;
 
 /// What the game says about logging itself (it couldn't start one), and when (s on
 /// `Time<Real>`).
@@ -41,10 +55,70 @@ impl Said {
     }
 }
 
+/// A log the game records itself: a dyno run's, of the copy on the rollers (the server
+/// has no copy of that), sent up when it stops (`upload`).
+#[derive(Resource, Default)]
+pub struct DynoLog {
+    pub recorder: Option<Recorder>,
+    /// Stop was chosen: it goes up next frame.
+    pub stop: bool,
+}
+
+/// The save panel: the note typed, and the log it was put off for ("Later": its time).
+#[derive(Resource, Default)]
+pub struct Saving {
+    note: String,
+    later: Option<i64>,
+    /// A saved log chosen once to be deleted (choosing it again deletes it).
+    deleting: Option<i64>,
+}
+
+/// The viewer: open, from the dyno's room (whose ECU grids it can jump to a point), the
+/// log open in it (its info, and the log once it came), and the one chosen once to be
+/// deleted.
+#[derive(Resource, Default)]
+pub struct Viewer {
+    pub open: bool,
+    pub from_dyno: bool,
+    log: Option<(LogInfo, Option<Log>)>,
+    deleting: bool,
+}
+
+impl Viewer {
+    /// Opens the list of saved logs.
+    pub fn show(&mut self, from_dyno: bool) {
+        self.open = true;
+        self.from_dyno = from_dyno;
+        self.log = None;
+        self.deleting = false;
+    }
+}
+
 /// Seconds as m:ss.
 pub fn clock(seconds: f32) -> String {
     let seconds = seconds.max(0.0) as u32;
     format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+/// A time (ms since 1970) as "2026-12-01 14:03 UTC".
+pub fn date(ms: i64) -> String {
+    let seconds = ms.div_euclid(1000);
+    let (days, of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // Days to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year}-{month:02}-{day:02} {:02}:{:02} UTC",
+        of_day / 3600,
+        of_day % 3600 / 60
+    )
 }
 
 /// Starts or stops a log of our car (as the server records it), unless its ECU can't log.
@@ -59,6 +133,21 @@ pub fn start_or_stop(connection: &mut Connection, car: Option<&Car>, said: &mut 
         Some(None) => connection.say(&ToServer::Log(LogAsk::Start {
             tune: connection.tune_loaded.clone(),
         })),
+    }
+}
+
+/// Sends a log the game recorded (a dyno run's) up to the server, in pieces: it's then the
+/// one not saved yet.
+pub fn upload(connection: &mut Connection, log: &Log) {
+    let bytes = log.to_bytes();
+    let pieces = bytes.len().div_ceil(PIECE);
+    for (index, piece) in bytes.chunks(PIECE).enumerate() {
+        connection.say(&ToServer::Log(LogAsk::Upload {
+            index: index as u32,
+            last: index + 1 == pieces,
+            bytes: Blob(piece.to_vec()),
+            tune: connection.tune_loaded.clone(),
+        }));
     }
 }
 
@@ -78,25 +167,58 @@ fn toggle(
     start_or_stop(&mut connection, car, &mut said, time.elapsed_secs_f64());
 }
 
+/// "Back" in the viewer goes from a log to the list, and from the list out; on the save
+/// panel it puts saving off ("Later").
+fn back(
+    mut input: ResMut<MenuInput>,
+    mut viewer: ResMut<Viewer>,
+    mut saving: ResMut<Saving>,
+    connection: Option<Res<Connection>>,
+    shown: Res<SaveShown>,
+) {
+    if viewer.open {
+        if input.take_back() {
+            if viewer.log.is_some() {
+                viewer.log = None;
+                viewer.deleting = false;
+            } else {
+                viewer.open = false;
+            }
+        }
+    } else if shown.0
+        && let Some(unsaved) = connection.and_then(|c| c.logging.unsaved.clone())
+        && input.take_back()
+    {
+        saving.later = Some(unsaved.created);
+    }
+}
+
+/// Whether the save panel was shown last pass (for `back`).
+#[derive(Resource, Default)]
+pub struct SaveShown(pub bool);
+
 /// How long the log running has run, by the server's word and the time since.
 pub fn recorded(connection: &Connection, now: f64) -> Option<f32> {
     let since = (now - connection.logging_at) as f32;
     (connection.logging.recording).map(|seconds| seconds + since.max(0.0))
 }
 
-/// "● REC 1:23" over the rev counter while a log runs, and what was said about logging
-/// lately under it.
+/// "● REC 1:23" over the rev counter while a log runs (the server's, or a dyno run's
+/// here), and what was said about logging lately under it.
 fn recording(
     mut contexts: EguiContexts,
     connection: Option<Res<Connection>>,
     said: Res<Said>,
+    dyno: Res<DynoLog>,
     time: Res<Time<Real>>,
 ) -> Result {
     let Some(connection) = connection else {
         return Ok(());
     };
     let now = time.elapsed_secs_f64();
-    let running = recorded(&connection, now);
+    let running = (dyno.recorder.as_ref())
+        .map(|recorder| recorder.log.seconds())
+        .or_else(|| recorded(&connection, now));
     let server =
         (connection.logging.said.as_ref()).map(|text| (text.clone(), connection.logging_at));
     let said = [server, said.0.clone()]
@@ -152,4 +274,282 @@ fn recording(
                 });
         });
     Ok(())
+}
+
+/// What a log is, in a line: the car, its engine, how long, on the dyno.
+fn what(info: &LogInfo) -> String {
+    let dyno = if info.dyno { ", dyno" } else { "" };
+    format!(
+        "{} · {} · {}{dyno}",
+        info.car,
+        info.engine,
+        clock(info.seconds)
+    )
+}
+
+/// The saved logs to delete one of when they're all taken: each a row, chosen twice.
+fn delete_rows(ui: &mut egui::Ui, connection: &mut Connection, deleting: &mut Option<i64>) {
+    for log in connection.logging.saved.clone().iter().rev() {
+        let label = if *deleting == Some(log.id) {
+            "Choose again to delete it".to_string()
+        } else {
+            format!("Delete: {}", date(log.created))
+        };
+        if kit::button_with(ui, &label, &what(log)).clicked() {
+            if *deleting == Some(log.id) {
+                connection.say(&ToServer::Log(LogAsk::Delete { id: log.id }));
+                *deleting = None;
+            } else {
+                *deleting = Some(log.id);
+            }
+        }
+    }
+}
+
+/// Once a log is stopped (and the car about stopped, or in the dyno's room): save it with
+/// a note, or throw it away; "back" puts it off (the viewer has it still).
+#[allow(clippy::too_many_arguments)]
+fn save_panel(
+    mut contexts: EguiContexts,
+    connection: Option<ResMut<Connection>>,
+    mut saving: ResMut<Saving>,
+    mut shown: ResMut<SaveShown>,
+    viewer: Res<Viewer>,
+    dyno: Option<Res<crate::dyno::DynoView>>,
+    active: Res<ActiveCar>,
+    cars: Query<&Car>,
+) -> Result {
+    shown.0 = false;
+    let Some(mut connection) = connection else {
+        return Ok(());
+    };
+    let Some(unsaved) = connection.logging.unsaved.clone() else {
+        return Ok(());
+    };
+    let in_dyno = dyno.as_deref().and_then(|d| d.on_rollers()).is_some();
+    let slow = (cars.iter().find(|car| car.index == active.0))
+        .is_none_or(|car| car.body.velocity.length() < SLOW);
+    if connection.logging.recording.is_some()
+        || saving.later == Some(unsaved.created)
+        || viewer.open
+        || !(slow || in_dyno)
+    {
+        return Ok(());
+    }
+    shown.0 = true;
+    let saving = &mut *saving;
+    Panel::new("save log", "Save the log")
+        .rank(RANK)
+        .width(480.0)
+        .back(Some("Later"))
+        .show(contexts.ctx_mut()?, |ui| {
+            kit::info(ui, &date(unsaved.created), &what(&unsaved));
+            if let Some(tune) = &unsaved.tune {
+                kit::info(ui, "Tune", tune);
+            }
+            kit::text_field(ui, &mut saving.note, "A note (optional)", 1);
+            let full = connection.logging.saved.len() >= MOST_LOGS;
+            let save = ui.add_enabled_ui(!full, |ui| kit::button(ui, "Save")).inner;
+            if save.clicked() {
+                let note = std::mem::take(&mut saving.note);
+                connection.say(&ToServer::Log(LogAsk::Save { note }));
+            }
+            if kit::button(ui, "Throw it away").clicked() {
+                saving.note.clear();
+                connection.say(&ToServer::Log(LogAsk::Discard));
+            }
+            if full {
+                kit::warning(
+                    ui,
+                    &format!(
+                        "{MOST_LOGS} logs are saved, the most there can be: delete one first."
+                    ),
+                );
+                delete_rows(ui, &mut connection, &mut saving.deleting);
+            }
+        });
+    Ok(())
+}
+
+/// The viewer: the saved logs (and the one not saved yet), and a log opened.
+fn viewer(
+    mut contexts: EguiContexts,
+    connection: Option<ResMut<Connection>>,
+    mut viewer: ResMut<Viewer>,
+    mut saving: ResMut<Saving>,
+) -> Result {
+    if !viewer.open {
+        return Ok(());
+    }
+    let Some(mut connection) = connection else {
+        viewer.open = false;
+        return Ok(());
+    };
+    let viewer = &mut *viewer;
+    // The log asked for, once it's come.
+    if let Some((info, log @ None)) = &mut viewer.log
+        && let Some((id, fetched)) = connection.log_fetched.take()
+    {
+        match fetched {
+            Ok(fetched) if id == info.id => *log = Some(fetched),
+            Ok(_) => {}
+            Err(_) => viewer.log = None,
+        }
+    }
+    let ctx = contexts.ctx_mut()?;
+    match viewer.log.clone() {
+        None => {
+            Panel::new("logs", "ECU logs")
+                .rank(RANK)
+                .width(560.0)
+                .back(Some("Close"))
+                .show(ctx, |ui| {
+                    list(ui, &mut connection, viewer, &mut saving);
+                });
+        }
+        Some((info, log)) => {
+            Panel::new("log", &format!("Log: {}", date(info.created)))
+                .rank(RANK)
+                .width(560.0)
+                .back(Some("Back to the list"))
+                .show(ctx, |ui| {
+                    opened(ui, &mut connection, viewer, &info, log.as_ref());
+                });
+        }
+    }
+    Ok(())
+}
+
+/// The list: the log not saved yet (to save), then the saved ones, the newest first.
+fn list(ui: &mut egui::Ui, connection: &mut Connection, viewer: &mut Viewer, saving: &mut Saving) {
+    let logging = connection.logging.clone();
+    if logging.recording.is_some() {
+        kit::note(ui, "A log is being recorded: stop it to save it.");
+    }
+    if let Some(unsaved) = &logging.unsaved {
+        kit::section(ui, "Not saved yet");
+        if kit::button_with(ui, "Save it…", &what(unsaved)).clicked() {
+            saving.later = None;
+            viewer.open = false;
+        }
+    }
+    kit::section(
+        ui,
+        &format!("Saved ({} of {MOST_LOGS})", logging.saved.len()),
+    );
+    if logging.saved.is_empty() {
+        kit::note(
+            ui,
+            "No logs yet. With a programmable ECU, the log key (L on the keyboard) starts \
+             and stops one; at the dyno, the ECU tab records a run.",
+        );
+    }
+    for log in logging.saved.iter().rev() {
+        let detail = if log.note.is_empty() {
+            what(log)
+        } else {
+            format!("{} · {}", what(log), log.note)
+        };
+        if kit::button_with(ui, &date(log.created), &detail).clicked() {
+            viewer.log = Some((log.clone(), None));
+            viewer.deleting = false;
+            super::fetch::open(connection, log.id);
+        }
+    }
+}
+
+/// A log opened: what it is, and (once it's come) its samples.
+fn opened(
+    ui: &mut egui::Ui,
+    connection: &mut Connection,
+    viewer: &mut Viewer,
+    info: &LogInfo,
+    log: Option<&Log>,
+) {
+    kit::info(ui, &what(info), &info.ecu);
+    if let Some(tune) = &info.tune {
+        kit::info(ui, "Tune", tune);
+    }
+    if !info.note.is_empty() {
+        kit::note(ui, &info.note);
+    }
+    match log {
+        None => {
+            let progress = connection.log_fetch.as_ref().map_or(0.0, |f| f.progress());
+            kit::progress(ui, "Getting the log", progress);
+        }
+        Some(log) => {
+            kit::info(
+                ui,
+                &format!("{} samples", log.len()),
+                &format!("{} channels", log.channels.len()),
+            );
+        }
+    }
+    let label = if viewer.deleting {
+        "Choose again to delete this log"
+    } else {
+        "Delete this log"
+    };
+    if kit::button(ui, label).clicked() {
+        if viewer.deleting {
+            connection.say(&ToServer::Log(LogAsk::Delete { id: info.id }));
+            viewer.log = None;
+        }
+        viewer.deleting = !viewer.deleting;
+    }
+}
+
+/// The dyno's ECU tab's rows: record a log of the runs (or stop it), and the viewer.
+pub fn dyno_rows(ui: &mut egui::Ui, log: &mut DynoLog, viewer: &mut Viewer, car: &Car) {
+    kit::section(ui, "Log");
+    match &log.recorder {
+        Some(recorder) => {
+            let seconds = clock(recorder.log.seconds());
+            if kit::button_with(ui, "Stop the log", &format!("REC {seconds}")).clicked() {
+                log.stop = true;
+            }
+        }
+        None => {
+            let why = super::why_not(car);
+            let start = ui
+                .add_enabled_ui(why.is_none(), |ui| {
+                    kit::button(ui, "Record a log of the runs")
+                })
+                .inner;
+            if start.clicked() {
+                log.recorder = Recorder::start(car);
+                log.stop = false;
+            }
+            if let Some(why) = why {
+                kit::note(ui, why);
+            }
+        }
+    }
+    if kit::button(ui, "ECU logs").clicked() {
+        viewer.show(true);
+    }
+}
+
+/// A dyno run's log goes up to the server when it's stopped, full, or the car left the
+/// room (to be saved like any other).
+fn end_dyno_log(
+    mut log: ResMut<DynoLog>,
+    dyno: Option<Res<crate::dyno::DynoView>>,
+    connection: Option<ResMut<Connection>>,
+) {
+    let Some(recorder) = &log.recorder else {
+        return;
+    };
+    let in_room = dyno.as_deref().and_then(|d| d.on_rollers()).is_some();
+    if !(log.stop || recorder.full() || !in_room) {
+        return;
+    }
+    let recorder = log.recorder.take().expect("recording");
+    log.stop = false;
+    if let Some(mut connection) = connection
+        && recorder.log.len() > 1
+    {
+        upload(&mut connection, &recorder.log);
+    }
 }
