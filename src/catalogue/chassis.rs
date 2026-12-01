@@ -6,7 +6,7 @@ use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
 use crate::physics::drivetrain::Automatic;
 use crate::physics::fuel::Tank;
-use crate::physics::tire::STREET;
+use crate::physics::tire::{CLASSIC, STREET};
 use crate::wheels::{Rim, TireSize, Wheel, WheelRoom};
 
 pub fn clutches() -> Vec<Clutch> {
@@ -219,6 +219,42 @@ pub fn gearboxes() -> Vec<Gearbox> {
                 lockup: 900.0,
             }),
         },
+        // The F series' (the sixties pony car's): a wide-ratio four-speed toploader, and a
+        // three-speed automatic with a loose converter (stalling the F47 at about 2200
+        // rpm) and no lock-up clutch, as they had then; slow, soft shifts.
+        Gearbox {
+            name: "4-speed (inline, F pattern)".into(),
+            kind: GearboxKind::Inline,
+            bellhousing: super::engines::F_BELLHOUSING.into(),
+            transfer: false,
+            gears: vec![2.78, 1.93, 1.36, 1.0],
+            reverse: 2.78,
+            mass: 45.0,
+            clutch_torque: 450.0,
+            torque: 500.0,
+            shift_time: 0.32,
+            engage_time: 0.18,
+            automatic: None,
+        },
+        Gearbox {
+            name: "3-speed automatic (inline, F pattern)".into(),
+            kind: GearboxKind::Inline,
+            bellhousing: super::engines::F_BELLHOUSING.into(),
+            transfer: false,
+            gears: vec![2.46, 1.46, 1.0],
+            reverse: 2.2,
+            mass: 70.0,
+            clutch_torque: 500.0,
+            torque: 500.0,
+            shift_time: 0.45,
+            engage_time: 0.0,
+            automatic: Some(Automatic {
+                capacity: 121.0,
+                stall_ratio: 2.1,
+                coupling: 0.85,
+                lockup: 0.0,
+            }),
+        },
     ]
 }
 
@@ -272,7 +308,15 @@ pub const fn wheel(diameter: u8, rim_width: u8, width: u16, aspect: u8, compound
 pub const DEFAULT_CHASSIS: usize = 0;
 
 pub fn chassis() -> Vec<Chassis> {
-    vec![vireo(), merrow(), tessel(), aldine(), bothy(), harlow()]
+    vec![
+        vireo(),
+        merrow(),
+        tessel(),
+        aldine(),
+        bothy(),
+        harlow(),
+        corwin(),
+    ]
 }
 
 /// The modern 2+2 coupé: a long-bonnet fastback with a turbo four or a V8 along the nose,
@@ -470,6 +514,170 @@ fn harlow() -> Chassis {
                 area([16, 22], [0, 13], 2, 7, None),
                 area([8, 14], [0, 13], 1, 8, Some("Rear bench")),
                 area([0, 7], [8, 13], 0, 8, Some("Passenger seat")),
+            ],
+        },
+    }
+}
+
+/// The sixties pony car: a long-bonnet fastback with the small-block V8 along the nose,
+/// driving the rear wheels through a live axle.
+fn corwin() -> Chassis {
+    Chassis {
+        name: "Corwin".into(),
+        class: "Coupé".into(),
+        about: "A sixties long-bonnet fastback with two seats in front and a small bench \
+                behind: the small-block V8 with its four-barrel along the nose, a four-speed \
+                or a three-speed automatic, the rear wheels driven through a live axle, \
+                drum brakes at the back and narrow tires"
+            .into(),
+        // Without the seats (see `items`).
+        mass: 785.0,
+        mass_at: 1.21,
+        cg_height: 0.52,
+        wheelbase: 2.74,
+        track: [1.43, 1.43],
+        wheels: [wheel(14, 60, 205, 70, CLASSIC); 2],
+        room: [
+            WheelRoom {
+                diameter: 0.67,
+                width: 225,
+                min_rim: 14,
+            },
+            WheelRoom {
+                diameter: 0.68,
+                width: 235,
+                min_rim: 14,
+            },
+        ],
+        // Without the brakes (see `items`); the rear's the live axle's beam and
+        // differential, half each side.
+        hub: [16.0, 32.0],
+        // Soft, and lots of body roll, as a sixties car has; no rear bar.
+        ride: [1.15, 1.25],
+        damping: 0.25,
+        bars: [
+            bars(&[18, 20, 22, 24, 26], 1, 800.0),
+            bars(&[0, 16, 18, 20], 0, 250.0),
+        ],
+        camber: [-0.3, 0.0],
+        pressure: [2.5, 2.2],
+        max_steer: 0.52,
+        // Cd ~0.48 on ~2.0 m², no downforce.
+        drag_area: 0.95,
+        downforce_area: [0.0, 0.0],
+        // The boot's floor, behind the rear axle.
+        tank: Tank {
+            litres: 61.0,
+            at: 3.15,
+            height: 0.45,
+        },
+        // Along the nose, the engine just behind the front axle.
+        bay: EngineBay {
+            place: "front, longitudinal".into(),
+            orientation: Orientation::Longitudinal,
+            length: 0.85,
+            width: 0.95,
+            height: 0.78,
+            engine_at: 0.25,
+            gearbox_at: 0.95,
+            header_room: 0.9,
+        },
+        tunnel: Tunnel::Factory,
+        gearbox: gearbox("4-speed (inline, F pattern)"),
+        final_drive: 3.0,
+        engines: codes(&["F47"]),
+        paint: 12,
+        body: Body {
+            length: 4.61,
+            width: 1.73,
+            front_overhang: 0.97,
+            floor: 0.15,
+            // The body's outlines, as its model (`tools/models/corwin.py`, sampled from its
+            // curves): the bonnet's leading edge over the upright face, the long bonnet
+            // rising gently to the cowl, the level belt along the greenhouse, the short
+            // boot lid with its lip, the tail panel down to the bumper.
+            deck: vec![
+                [0.0, 0.745],
+                [0.008, 0.765],
+                [0.025, 0.778],
+                [0.06, 0.786],
+                [0.15, 0.794],
+                [0.35, 0.806],
+                [0.6, 0.82],
+                [0.9, 0.836],
+                [1.2, 0.852],
+                [1.5, 0.868],
+                [1.86, 0.885],
+                [1.92, 0.875],
+                [2.42, 0.897],
+                [2.92, 0.923],
+                [3.42, 0.966],
+                [3.92, 1.058],
+                [4.05, 1.052],
+                [4.2, 1.03],
+                [4.35, 1.012],
+                [4.45, 1.004],
+                [4.5, 1.003],
+                [4.52, 1.004],
+                [4.528, 0.99],
+                [4.535, 0.96],
+                [4.542, 0.9],
+                [4.55, 0.84],
+                [4.56, 0.78],
+                [4.575, 0.72],
+                [4.59, 0.66],
+                [4.6, 0.6],
+                [4.607, 0.55],
+                [4.61, 0.5],
+            ],
+            // A raked windscreen, a short roof, the long fastback glass running down to
+            // the boot lid.
+            cabin: vec![
+                [1.92, 0.895],
+                [2.02, 0.966],
+                [2.12, 1.031],
+                [2.22, 1.094],
+                [2.32, 1.151],
+                [2.42, 1.199],
+                [2.52, 1.239],
+                [2.62, 1.268],
+                [2.75, 1.29],
+                [2.88, 1.298],
+                [2.97, 1.295],
+                [3.05, 1.287],
+                [3.174, 1.257],
+                [3.299, 1.231],
+                [3.423, 1.203],
+                [3.547, 1.172],
+                [3.671, 1.14],
+                [3.796, 1.108],
+                [3.92, 1.078],
+            ],
+            nose: 0.9,
+            tail: 0.92,
+            plan: vec![],
+            // The roof (0.53 m across at the glass's top) over the cabin's base.
+            tumblehome: 0.72,
+            openings: vec![],
+            bumpers: [0.2, 0.2],
+            bumper_top: 0.53,
+            side_pipes: false,
+            model: super::models::fingerprint("corwin"),
+        },
+        eye: [2.8, 1.04, 0.36],
+        insulation: 0.35,
+        // A classic: rare in traffic.
+        traffic: 0.3,
+        // The boot under its lid behind the rear bench, the bench's place and the
+        // passenger seat's while they're out.
+        hold: Hold {
+            from: 2.5,
+            left: -0.65,
+            base: 0.2,
+            areas: vec![
+                area([15, 20], [0, 13], 3, 7, None),
+                area([8, 13], [0, 13], 1, 7, Some("Rear bench")),
+                area([0, 6], [8, 13], 0, 7, Some("Passenger seat")),
             ],
         },
     }
@@ -1456,6 +1664,8 @@ mod tests {
                 "6-speed heavy duty (inline)",
                 "6-speed (inline, H/D pattern)",
                 "10-speed automatic (inline, H/D pattern)",
+                "4-speed (inline, F pattern)",
+                "3-speed automatic (inline, F pattern)",
             ]
         );
         // Wider tires at the back, on 17" rims.
@@ -1860,5 +2070,87 @@ mod harlow {
             let id = format!("engine.{}", engine.to_lowercase());
             assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
         }
+    }
+}
+
+#[cfg(test)]
+mod corwin {
+    use crate::car::CarSetup;
+    use crate::catalogue::{Bolting, builtin};
+    use crate::chassis::GearboxKind;
+    use crate::physics::drivetrain::{Differential, Drive};
+    use crate::physics::suspension::Linkage;
+    use crate::physics::tire::CLASSIC;
+
+    /// The sixties pony car's trims as planned ("The Corwin"): the F47 with the
+    /// four-speed and with the three-speed automatic, their full masses (kg) and front
+    /// shares near the real car's, final drives, the limited slip, 205/70 R14 on the
+    /// classic compound, front discs and rear drums; rear-wheel drive through a live axle,
+    /// no rear anti-roll bar; the V8 with its tube headers fitting the bay.
+    #[test]
+    fn the_corwin_is_what_the_plan_says() {
+        let catalogue = builtin();
+        let c = catalogue.find_chassis("Corwin").expect("the pony car");
+        let made = &catalogue.chassis[c];
+        let plans = [
+            (
+                "corwin.4-7",
+                "4-speed (inline, F pattern)",
+                1300.0..1370.0,
+                3.0,
+            ),
+            (
+                "corwin.4-7-auto",
+                "3-speed automatic (inline, F pattern)",
+                1325.0..1395.0,
+                2.8,
+            ),
+        ];
+        let mut masses = Vec::new();
+        for (trim, gearbox, range, final_drive) in plans {
+            let setup = CarSetup::of_trim(&catalogue, trim).expect("the trim");
+            let full = setup.tank.litres;
+            let (mass, front) = (setup.mass_with(full), setup.front_weight_with(full));
+            println!(
+                "{trim}: {mass:.0} kg full, {:.1} % front, {}, final drive {}",
+                100.0 * front,
+                setup.build.gearbox().name,
+                setup.build.final_drive
+            );
+            masses.push(mass);
+            assert!(range.contains(&mass), "{trim}: {mass} kg");
+            assert!((0.54..0.58).contains(&front), "{trim}: {front} front");
+            let parts = &setup.engine.parts;
+            assert_eq!(parts.family().versions[parts.version].code, "F47");
+            assert!(parts.ecu_model().carburettor, "{trim}");
+            assert_eq!(setup.build.gearbox().name, gearbox, "{trim}");
+            assert_eq!(setup.build.gearbox().kind, GearboxKind::Inline);
+            assert_eq!(setup.build.final_drive, final_drive, "{trim}");
+            assert_eq!(setup.engine.drive, Drive::Rear, "{trim}");
+            assert_eq!(
+                setup.engine.differentials[1],
+                Differential::LIMITED_SLIP,
+                "{trim}"
+            );
+            let labels = setup.build.wheels.map(|w| w.tire.label());
+            assert_eq!(labels, ["205/70 R14"; 2].map(String::from), "{trim}");
+            assert!(setup.build.wheels.iter().all(|w| w.compound == CLASSIC));
+            assert_eq!(setup.axle(false).geometry.linkage, Linkage::LiveAxle);
+            assert_eq!(setup.axle(false).roll_bar, 0.0, "{trim}");
+            let family = catalogue.find_engine("F47").unwrap().0;
+            assert_eq!(
+                catalogue.bolting(setup.build.gearbox, family),
+                Bolting::Direct
+            );
+            // Its tube headers uncapped (760 mm).
+            let fit = made.fit(&catalogue, family).expect("it fits");
+            assert!(!fit.swap && fit.header_room >= 0.76, "{trim}: {fit:?}");
+            assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.f47"));
+        }
+        // The automatic weighs its gearbox's difference more.
+        assert!((masses[1] - masses[0] - 25.0).abs() < 1.0, "{masses:?}");
+        // The manual is the chassis' stock car.
+        let trim = crate::items::trim_of(&catalogue, c, 0).expect("a trim");
+        assert_eq!(trim.id, "corwin.4-7");
     }
 }

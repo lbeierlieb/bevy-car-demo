@@ -15,7 +15,7 @@ use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::hardware::CamDrive;
 use crate::physics::suspension::Linkage;
-use crate::physics::tire::STREET;
+use crate::physics::tire::{CLASSIC, STREET};
 use crate::wheels::Wheel;
 
 /// Where the catalogue's engine slots are (by their places in `slots`): in the long block
@@ -241,7 +241,7 @@ fn layout(chassis: &str) -> Layout {
             ..hatch
         },
         // A fastback coupé: two doors, a short boot lid behind the rear glass.
-        "Harlow" => Layout {
+        "Harlow" | "Corwin" => Layout {
             lid: "Boot lid",
             spoiler: "Boot spoiler",
             ..hatch
@@ -434,12 +434,13 @@ pub fn bellhousing_mount(pattern: &str) -> String {
 /// The linkages `chassis`' factory subframes have, front and rear (Claude's pick, after the
 /// user's example of a later hatch on MacPherson struts: the Tessel, like the real cars
 /// of its kind; the tall Bothy on trailing arms at the rear; the Harlow on struts in
-/// front, wishbones standing in for its real multi-link rear); the others double
-/// wishbones.
+/// front, wishbones standing in for its real multi-link rear; the Corwin's live rear
+/// axle, the user's); the others double wishbones.
 pub fn linkages(chassis: &str) -> [Linkage; 2] {
     match chassis {
         "Tessel" | "Harlow" => [Linkage::Strut, Linkage::Wishbone],
         "Bothy" => [Linkage::Wishbone, Linkage::Arm],
+        "Corwin" => [Linkage::Wishbone, Linkage::LiveAxle],
         _ => [Linkage::Wishbone; 2],
     }
 }
@@ -623,6 +624,7 @@ fn stock_shafts(chassis: &str) -> [f32; SHAFTS] {
         "Aldine" => [1800.0, 1800.0, 900.0],
         "Bothy" => [2100.0, 2100.0, 1050.0],
         "Harlow" => [0.0, 3200.0, 1800.0],
+        "Corwin" => [0.0, 1700.0, 1100.0],
         _ => [2000.0, 2000.0, 1000.0],
     };
     [front, rear, prop]
@@ -1069,9 +1071,39 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 brake(1100.0, 17, 3800.0, [10.0, 2.4], 680.0, 500.0),
             ),
         ];
+        // The sixties car's: small solid discs in front, drums at the rear, behind 14"
+        // steel wheels; a modern four-piston kit and a rear disc conversion at tuning
+        // shops (15" wheels).
+        let classic_brakes = [
+            (
+                "front-disc",
+                "Front disc brake",
+                9.0,
+                brake(1300.0, 14, 2800.0, [7.0, 1.6], 620.0, 350.0),
+            ),
+            (
+                "front-big",
+                "Big front brake kit, four-piston",
+                13.0,
+                brake(1900.0, 15, 4600.0, [14.0, 3.2], 720.0, 650.0),
+            ),
+            (
+                "rear-drum",
+                "Rear drum brake",
+                8.0,
+                brake(560.0, 14, 3000.0, [5.0, 0.6], 560.0, 300.0),
+            ),
+            (
+                "rear-disc",
+                "Rear disc brake conversion",
+                7.0,
+                brake(650.0, 15, 2400.0, [7.0, 1.4], 640.0, 280.0),
+            ),
+        ];
         let brakes: Vec<_> = match name.as_str() {
             "Merrow" => roadster_brakes.to_vec(),
             "Harlow" => coupe_brakes.to_vec(),
+            "Corwin" => classic_brakes.to_vec(),
             "Vireo" => hatch_brakes.to_vec(),
             // The later, heavier cars': the hatch's kinds made for their weight and
             // wheels (see `scaled_brakes`).
@@ -1620,6 +1652,8 @@ impl TrimSpec {
 
 /// The Harlow's automatic gearbox, by name (its automatic trims').
 pub const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
+/// The Corwin's automatic gearbox, by name.
+pub const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 
 /// The trims of `chassis` (none: one per factory engine, as the chassis leaves the
 /// factory).
@@ -1793,6 +1827,33 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
                 eight(),
                 automatic(four(), "2-3t-auto"),
                 automatic(eight(), "5-0-auto"),
+            ]
+        }
+        // The V8 with the four-speed, a 3.00 axle and a limited slip on 14" steel wheels,
+        // front discs and rear drums; and the same with the three-speed automatic and a
+        // taller 2.80 axle.
+        "Corwin" => {
+            use super::chassis::wheel;
+            let manual = || TrimSpec {
+                limited_slip: true,
+                final_drive: Some(3.0),
+                ..TrimSpec::new(
+                    "F47",
+                    "4.7",
+                    wheel(14, 60, 205, 70, CLASSIC),
+                    "rim.steel",
+                    ["front-disc", "rear-drum"],
+                )
+            };
+            vec![
+                manual(),
+                TrimSpec {
+                    name: "4.7 Automatic".into(),
+                    gearbox: Some(CORWIN_AUTOMATIC),
+                    final_drive: Some(2.8),
+                    id: Some("4-7-auto"),
+                    ..manual()
+                },
             ]
         }
         _ => Vec::new(),

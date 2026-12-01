@@ -195,6 +195,10 @@ impl RollBars {
 
     /// A bar (in `sizes`) by its diameter and stiffness.
     pub fn label(&self, bar: usize) -> String {
+        if self.sizes[bar] == 0 {
+            // (A chassis made without one has "none" among its sizes.)
+            return "None".into();
+        }
         format!("{} mm ({:.0} N·m/°)", self.sizes[bar], self.stiffness(bar))
     }
 

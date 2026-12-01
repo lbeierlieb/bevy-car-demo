@@ -16,7 +16,7 @@ use crate::spec::CarSpec;
 const FINGERPRINT: &str = include_str!("testdata/fingerprint.txt");
 
 /// The saved cars: (name, text).
-const SAVED: [(&str, &str); 18] = [
+const SAVED: [(&str, &str); 20] = [
     ("vireo.1-6", include_str!("testdata/saved/vireo.1-6.car")),
     ("vireo.2-0", include_str!("testdata/saved/vireo.2-0.car")),
     ("vireo.1-6r", include_str!("testdata/saved/vireo.1-6r.car")),
@@ -46,6 +46,12 @@ const SAVED: [(&str, &str); 18] = [
     (
         "harlow.5-0-auto",
         include_str!("testdata/saved/harlow.5-0-auto.car"),
+    ),
+    // Saved in version 3 with their knuckles (the sixties pony car came after them).
+    ("corwin.4-7", include_str!("testdata/saved/corwin.4-7.car")),
+    (
+        "corwin.4-7-auto",
+        include_str!("testdata/saved/corwin.4-7-auto.car"),
     ),
     (
         "vireo.1-6.mid-engined",
@@ -258,8 +264,8 @@ fn old_cars_get_standard_knuckles() {
     use crate::items::Kind;
     let catalogue = builtin();
     for (name, saved) in SAVED {
-        // (The automatic trims came after the knuckles.)
-        let after = name.ends_with("-auto");
+        // (The automatic trims and the sixties pony car came after the knuckles.)
+        let after = name.ends_with("-auto") || name.starts_with("corwin");
         assert!(
             after || !saved.contains("knuckle"),
             "{name} was saved with knuckles"

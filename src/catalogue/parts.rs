@@ -4,7 +4,7 @@ use super::{CENTRIFUGAL, ROOTS, SUPERCHARGER_SLOT, TURBO_SLOT, TireCompound};
 use crate::physics::engine::parts::{
     Change, Effect, Field, Part, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
 };
-use crate::physics::tire::{COMPOUNDS, RACE, SPORT, STREET, TOURING};
+use crate::physics::tire::{CLASSIC, COMPOUNDS, RACE, SPORT, STREET, TOURING};
 
 pub const PISTONS: usize = 0;
 /// The turbos' slot (they go on the exhaust manifold's mounts) and the superchargers'.
@@ -46,6 +46,12 @@ pub fn compounds() -> Vec<TireCompound> {
             "Race",
             "The most grip once hot, little when cold; peaks early and drops off past \
              it, and wears fast",
+        ),
+        compound(
+            CLASSIC,
+            "Classic",
+            "A sixties car's tire in today's sizes: a hard compound with little grip that \
+             lets go early and softly, easy to feel; lasts long",
         ),
     ]
 }

@@ -38,10 +38,18 @@ pub enum Linkage {
     /// along the car from the axle): trailing (the axis across the car), semi-trailing
     /// (swept) or a swing axle (along it). The hub at `lower_ball`, the spring on the arm.
     Arm,
+    /// A live axle: both wheels on one beam. (For now wishbones standing in for it:
+    /// parallel arms of equal length, so the wheels keep their camber to the body.)
+    LiveAxle,
 }
 
 impl Linkage {
-    pub const ALL: [Linkage; 3] = [Linkage::Wishbone, Linkage::Strut, Linkage::Arm];
+    pub const ALL: [Linkage; 4] = [
+        Linkage::Wishbone,
+        Linkage::Strut,
+        Linkage::Arm,
+        Linkage::LiveAxle,
+    ];
 
     /// What it's called, for people.
     pub fn name(self) -> &'static str {
@@ -49,6 +57,7 @@ impl Linkage {
             Linkage::Wishbone => "double wishbone",
             Linkage::Strut => "MacPherson strut",
             Linkage::Arm => "trailing arm",
+            Linkage::LiveAxle => "live axle",
         }
     }
 }
@@ -139,12 +148,27 @@ impl ArmGeometry {
         }
     }
 
+    /// A live axle's stand-in: parallel wishbones of equal length (the wheel keeps its
+    /// camber to the body), the roll centre at the ground.
+    pub fn axle_stand_in() -> Self {
+        Self {
+            linkage: Linkage::LiveAxle,
+            lower_pivot: Vec2::new(0.30, -0.22),
+            lower_ball: Vec2::new(0.78, -0.22),
+            upper_pivot: Vec2::new(0.30, 0.08),
+            upper_ball: Vec2::new(0.78, 0.08),
+            static_camber: 0.0,
+            ..Self::default()
+        }
+    }
+
     /// The stock geometry of a `linkage` (a semi-trailing arm swept `SEMI_TRAILING_SWEEP`).
     pub fn of(linkage: Linkage) -> Self {
         match linkage {
             Linkage::Wishbone => Self::default(),
             Linkage::Strut => Self::strut(),
             Linkage::Arm => Self::semi_trailing(SEMI_TRAILING_SWEEP),
+            Linkage::LiveAxle => Self::axle_stand_in(),
         }
     }
 

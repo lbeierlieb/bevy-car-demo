@@ -150,9 +150,10 @@ pub const TOURING: usize = 0;
 pub const STREET: usize = 1;
 pub const SPORT: usize = 2;
 pub const RACE: usize = 3;
+pub const CLASSIC: usize = 4;
 
 /// The rubber of the built-in catalogue's compounds (named there), by their place.
-pub const COMPOUNDS: [Compound; 4] = [
+pub const COMPOUNDS: [Compound; 5] = [
     Compound {
         grip: 0.9,
         peak_angle: 0.2,
@@ -200,6 +201,20 @@ pub const COMPOUNDS: [Compound; 4] = [
         overheat: 35.0,
         life: 8e6,
         rolling: 1.25,
+    },
+    // A sixties car's: modern sizes standing in for the period's bias-plies, a hard
+    // compound (about 0.85 of street grip), peaking late and letting go softly.
+    Compound {
+        grip: 0.85,
+        peak_angle: 0.22,
+        peak_ratio: 0.14,
+        c_lat: 1.25,
+        c_long: 1.4,
+        best: 60.0,
+        cold: 0.95,
+        overheat: 35.0,
+        life: 80e6,
+        rolling: 0.9,
     },
 ];
 
@@ -791,7 +806,7 @@ mod tests {
 
     #[test]
     fn street_tires_let_go_gently_and_race_tires_drop_off() {
-        let [touring, street, sport, race] = COMPOUNDS;
+        let [touring, street, sport, race, classic] = COMPOUNDS;
         assert!(touring.grip < street.grip && touring.peak_angle > street.peak_angle);
         // Twice the peak slip angle, and sliding at 45°.
         for angle in [2.0, 0.0] {
@@ -808,11 +823,16 @@ mod tests {
         assert!(lateral(street, 0.785) > 0.9 && lateral(race, 0.785) < 0.8);
         // Race tires peak earliest.
         assert!(race.peak_angle < sport.peak_angle && sport.peak_angle < street.peak_angle);
+        // The sixties car's classic tires grip the least, peak latest and let go softest.
+        assert!(classic.grip < touring.grip && classic.peak_angle > touring.peak_angle);
+        assert!(
+            lateral(classic, 2.0 * classic.peak_angle) > lateral(street, 2.0 * street.peak_angle)
+        );
     }
 
     #[test]
     fn grip_by_temperature() {
-        let [touring, street, sport, race] = COMPOUNDS;
+        let [touring, street, sport, race, _] = COMPOUNDS;
         // Touring tires are at their best soonest.
         assert!(touring.best < street.best && touring.cold > street.cold);
         for compound in COMPOUNDS {

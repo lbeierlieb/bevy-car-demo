@@ -69,7 +69,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     (`ArmGeometry::of`, `moved`). Factory: the Tessel's front on struts (a wishbone
     conversion subframe, `tessel.front-subframe.wishbone`, at tuning shops), the
     Bothy's rear on trailing arms swept 6° (`SEMI_TRAILING_SWEEP`: at 20° its inside
-    rear locked braking hard in a turn), the rest wishbones (`catalogue::items::linkages`).
+    rear locked braking hard in a turn), the Corwin's on a live axle (`Linkage::LiveAxle`;
+    for now `ArmGeometry::axle_stand_in`, parallel equal wishbones), the rest wishbones
+    (`catalogue::items::linkages`).
     `ArmGeometry::character` (roll centre, camber gain, from the moving patch) is shown
     for subframes in the shop window. Bump stops at `TRAVEL_LIMIT` 0.12 m of wheel travel
     (`BUMP_STOP` 250 kN/m). Springs stay tuned through each linkage's motion ratio.
@@ -278,7 +280,8 @@ reference).
 - Tire compounds (`tire::COMPOUNDS`): touring (least grip, best at 55 °C, lasts longest,
   rolls easiest), street (grips from cold, best at 65 °C, lets go gently, overheats when
   driven hard), sport, race (needs heat, best at 95 °C, peaks early and drops off, wears
-  fast). Each has grip, peak slip angle/ratio with Magic Formula C (B follows from the
+  fast), classic (the sixties car's: 0.85 of street grip, peaking late at 0.22 rad and
+  letting go softly, best at 60 °C, lasts long; a bias-ply's stand-in). Each has grip, peak slip angle/ratio with Magic Formula C (B follows from the
   peak), a temperature window and a tread life (sliding energy). Cars start on cold
   tires; a car's tire state survives an engine swap. Tests about other things call
   `Car::warm_tires`.

@@ -12,6 +12,7 @@ const MODELS: &[(&str, &str)] = &[
     ("aldine", include_str!("models/aldine.model")),
     ("bothy", include_str!("models/bothy.model")),
     ("harlow", include_str!("models/harlow.model")),
+    ("corwin", include_str!("models/corwin.model")),
 ];
 
 /// The fingerprint of the model called `name` (for `Body::model`).

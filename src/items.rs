@@ -1853,6 +1853,8 @@ mod tests {
                 "harlow.5-0",
                 "harlow.2-3t-auto",
                 "harlow.5-0-auto",
+                "corwin.4-7",
+                "corwin.4-7-auto",
             ]
         );
         let rims = |car: &Item| -> Vec<String> {
@@ -1919,7 +1921,9 @@ mod tests {
             [
                 "gearbox.6-speed-heavy-duty-inline",
                 "gearbox.6-speed-inline-h-d-pattern",
-                "gearbox.10-speed-automatic-inline-h-d-pattern"
+                "gearbox.10-speed-automatic-inline-h-d-pattern",
+                "gearbox.4-speed-inline-f-pattern",
+                "gearbox.3-speed-automatic-inline-f-pattern"
             ]
         );
     }

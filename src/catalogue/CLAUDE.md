@@ -533,7 +533,7 @@ capped):
   by name). Brakes are `scaled_brakes` of the hatch's. They don't power-slide (front
   drive).
 - Traffic weights (`Chassis::traffic`): Vireo 3.0, Aldine 2.0, Bothy 1.6, Harlow 1.0,
-  Tessel 0.8, Merrow 0.15 (~1 in 57).
+  Tessel 0.8, Corwin 0.3, Merrow 0.15 (~1 in 59).
 
 ## The Harlow
 
@@ -566,6 +566,31 @@ spoiler", rear bench, two doors. Specs and measured numbers: the reference.
 - Tests: `the_harlow_is_what_the_plan_says`, `the_harlow_goes_and_stops_in_its_time`,
   `a_power_slide_can_be_caught` (the 5.0 with traction control; without, the bot spins
   it in second).
+
+## The Corwin
+
+Chassis place 6: a sixties long-bonnet fastback 2+2 (shaped like the first-generation
+pony car's 1965–66 fastback), class "Coupé", the F47 along the nose (its carburettor:
+see "ECUs"), rear-wheel drive through the shell's "Gearbox" slot, floor tunnel
+`Tunnel::Factory`, a limited slip in its factory rear subframe. Trims `corwin.4-7` ("4.7":
+"4-speed (inline, F pattern)", 3.00) and `corwin.4-7-auto` ("4.7 Automatic":
+`items::CORWIN_AUTOMATIC`, "3-speed automatic (inline, F pattern)", 2.80, 25 kg heavier),
+both 205/70 R14 on steel rims, the "Classic" compound (`tire::CLASSIC`), "Front disc
+brake" and "Rear drum brake" (`classic_brakes` in `catalogue/items.rs`; a four-piston
+kit and a rear disc conversion at tuning shops, both needing 15" rims). "Boot lid",
+"Boot spoiler", rear bench, two doors. No rear anti-roll bar: its rear bars' sizes start
+with 0 mm, "None" (`RollBars::label`), the factory's. Specs and measured numbers: the
+reference.
+- The F series' gearboxes (their own `F_BELLHOUSING`): the four-speed (2.78 … 1.00,
+  45 kg, 500 N·m, clutch 450) and the three-speed automatic (2.46, 1.46, 1.00, reverse
+  2.20, 70 kg, `Automatic` capacity 121 (stalls the F47 at ~2200 rpm), multiplication
+  2.1, coupling 0.85, no lock-up (`lockup` 0), shift 0.45 s). Inline, so the Merrow's and
+  the Harlow's "Gearbox" slots take them too, but they bolt to nothing else.
+- Its rear: `Linkage::LiveAxle`, for now wishbones standing in (`ArmGeometry::axle_stand_in`:
+  parallel arms of equal length, no camber change against the body, roll centre at the
+  ground); see "Cars".
+- Traffic weight 0.3; half its traffic cars sound like automatics (as the Harlow's).
+- Tests: `the_corwin_is_what_the_plan_says`, `the_corwin_goes_and_stops_in_its_time`.
 
 ## The chassis shop
 

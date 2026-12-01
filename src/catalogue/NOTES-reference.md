@@ -58,6 +58,8 @@ the notes'.
 - The D and H families: `the_pony_engines_make_their_numbers`,
   `the_factory_manifolds_are_the_blocks_headers`, `the_programmable_ecus_control_the_cams`,
   `a_factory_turbo_engine_goes_into_the_tree_whole`; ignored printer `pony_engine_curves`.
+- The Corwin: `the_corwin_is_what_the_plan_says`, `the_corwin_goes_and_stops_in_its_time`,
+  `street_tires_let_go_gently_and_race_tires_drop_off` (the classic compound).
 - The F series: `the_classic_v8_makes_its_numbers`,
   `the_carburettor_feeds_and_fires_the_classic_v8`,
   `a_carburettor_is_jetted_and_advanced_at_the_dyno`, `the_mixture_follows_the_circuits`,
@@ -223,6 +225,32 @@ the bench's and passenger seat's places.
   away in second (the bot), so it shows nothing there.
 - Shafts floored (`shaft_torques_of_the_stock_cars`): rear 2676 N·m, prop 1507 (5.0, no
   traction control).
+
+## The Corwin
+
+Chassis place 6: 4.61 × 1.73 m, 2.74 m wheelbase, track 1.43 / 1.43, 785 kg shell
+(without seats, centre 1.21 m behind the front axle, CG 0.52 m up), 61 L tank in the
+boot's floor (3.15 m behind the nose, 0.45 up), drag area 0.95 (Cd ~0.48 × 2.0 m²), no
+downforce, ride 1.15 / 1.25 Hz, damping 0.25, front bars 18–26 mm (20) at 800 N·m/° per
+20 mm, rear none (sizes 0, 16, 18, 20 at 250), camber −0.3 / 0, pressures 2.5 / 2.2,
+lock 30° (0.52), hubs 16 / 32 kg (the rear the axle's beam and differential), room 225 mm
+(0.67 m) front, 235 (0.68 m) rear, rims from 14". Bay: front, longitudinal,
+0.85 × 0.95 × 0.78 m, engine 0.25 m and gearbox 0.95 m behind the front axle, header room
+0.9 (the tube headers' 760 mm uncapped). Paint "Faded olive". Eye [2.8, 1.04, 0.36].
+Hold: the boot behind the rear bench, the bench's and passenger seat's places.
+
+- Brakes (`classic_brakes`): front disc 1300 N·m (14"), big four-piston kit 1900 (15");
+  rear drum 560, disc conversion 650 (15").
+- Measured (full tank): 4.7 1334 kg, 56.1 % front; Automatic 1359 kg, 56.3 % (targets
+  ~1330 and ~1360, ~56 %).
+- 0–100 (`time_to_hundred`, the bot's automatic and traction control): 4.7 7.2 s,
+  Automatic 8.0 s (the plan's ~8 and ~9: quicker than period road tests on bias-plies).
+  100–0 with ABS, warm tires: 41.9 m and 42.4 m (target ~42). Top speed 212 km/h both
+  (the four-speed is drag-limited short of its 5800 rpm in fourth).
+- Shafts floored (`shaft_torques_of_the_stock_cars`): rear 1390 N·m, prop 927 (4.7, no
+  traction control); clutch dumps 1877 / 1251 (they wear the stock 1700 / 1100 shafts).
+  Held in first without traction control, the automatic's loose converter keeps its
+  tires lit and the unsteered test car spins round.
 
 ## Drive shafts: stock ratings
 

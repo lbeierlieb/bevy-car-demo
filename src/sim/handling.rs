@@ -1001,6 +1001,35 @@ fn the_harlow_goes_and_stops_in_its_time() {
     assert!((280.0..330.0).contains(&eight_top), "{eight_top}");
 }
 
+/// The sixties pony car: the four-speed to 100 km/h in about 8 s, the three-speed
+/// automatic about a second later (period figures); both stop from 100 km/h in about
+/// 42 m on their classic tires and drums; top speeds near 200 km/h.
+#[test]
+fn the_corwin_goes_and_stops_in_its_time() {
+    let catalogue = crate::catalogue::builtin();
+    let measure = |trim: &str| {
+        let setup = || CarSetup::of_trim(&catalogue, trim).unwrap();
+        let hundred = time_to_hundred(setup());
+        let stop = stopping_distance(setup());
+        let top = top_speed(setup());
+        println!("{trim}: 0-100 in {hundred:.1} s, 100-0 in {stop:.1} m, top speed {top:.0} km/h");
+        (hundred, stop, top)
+    };
+    let (manual, manual_stop, manual_top) = measure("corwin.4-7");
+    let (automatic, automatic_stop, automatic_top) = measure("corwin.4-7-auto");
+    assert!((7.0..9.5).contains(&manual), "{manual}");
+    assert!(
+        (manual + 0.3..manual + 2.5).contains(&automatic),
+        "{automatic}"
+    );
+    for stop in [manual_stop, automatic_stop] {
+        assert!((37.0..48.0).contains(&stop), "{stop} m");
+    }
+    for top in [manual_top, automatic_top] {
+        assert!((175.0..225.0).contains(&top), "{top}");
+    }
+}
+
 /// The stock car `trim` with a pair of `knuckle`s (a catalogue id) at the front.
 pub(super) fn with_knuckles(trim: &str, knuckle: &str) -> CarSetup {
     use crate::items::{Item, Kind};
