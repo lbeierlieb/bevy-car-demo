@@ -6,10 +6,11 @@ Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loa
 
 Shops are places on the map to drive to (`src/shops.rs`).
 
-**Scenes never bake engine maps** (the web has none of its own: a bake there is seconds to a
-minute of one frame): a car only drawn or described is built with `CarSetup::to_look_at` or
-`CarSetup::looked_at` (blank maps and ECU), never `of_trim`, `factory_in`, `CarSpec::setup`
-or `EngineBuild::of_parts` (those bake when the maps aren't shipped).
+**Scenes never bake engine maps** (the game never bakes, see "Engine model"; on the web
+the bake isn't even built): a car only drawn or described is built with
+`CarSetup::to_look_at` or `CarSetup::looked_at` (blank maps and ECU); one that runs on
+maps it has with `EngineBuild::on_maps`. `of_trim`, `factory_in`, `CarSpec::setup` and
+`EngineBuild::of_parts` bake when the maps aren't shipped: the server's and the tests'.
 
 **The server says where they are**: its own list, separate from the map (`server --shops
 FILE`, `services.car-sim.shops = FILE`; no shops without one, user's decision). The
@@ -129,8 +130,10 @@ or a wrecked engine (decided with the user).
   the rollers' speed, as the copy's wheels don't turn in the simulation; strapped down
   its parking brake is off). Tabs: Runs (session only), ECU tune
   (`ecu_ui::tuning`; with a carburettor "Jets and advance", `dyno::carburettor`, applied
-  like the cams), Cams and boost (applied to the copy, baking maps if needed, tune
-  and wear kept), Injectors and knock (`ecu_ui::injectors`, `ecu_ui::knock`: what's fitted
+  like the cams), Cams and boost (applied to the copy, tune and wear kept: at once with
+  the maps at hand, else the server's, `dyno::wait_for_maps`: "Working out the engine…
+  N s" while it bakes (see "Trial bakes"), Apply greyed for what's asked, back and the
+  other pages usable, reverting or leaving drops the wait; a refusal's reason shown), Injectors and knock (`ecu_ui::injectors`, `ecu_ui::knock`: what's fitted
   and what the ECU thinks, a programmable ECU's injector flow, dead time and knock control;
   see "Engine model"; the page's changes go with the tune). Hold: up through the gears,
   then the rollers are motored to the speed

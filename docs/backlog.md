@@ -165,7 +165,13 @@ for later or a known limitation is left in; delete it when it's done.
 - Fitting: the bay's rack and engine stand showing what's picked; removing the "None"
   parts from the catalogue; an intercooler needing a bumper opening ("Fitting at shops").
 - Engine shop: bore wear (pistons carry the knock wear); selling internals loose; a lower
-  bake priority on non-Linux; the dyno's own bakes going to the server.
+  bake priority on non-Linux.
+- No bake on the game's side ("Engine model", "Trial bakes"): the ECU's factory
+  calibration (`Ecu::calibrated`: the dyno's factory tune button, `EngineBuild::on_maps`
+  with an unlocked ECU) still runs in the game (a few ms, needs maps, doesn't bake); a
+  trial wish isn't dropped on the server when the player leaves the dyno (it bakes
+  anyway); the scenes' systems aren't run in a test, only the builders they use
+  (`cars_only_looked_at_bake_nothing`).
 - Superchargers: a boost knob at the dyno (pulleys are fixed); an intercooler with a
   supercharger; supercharger wear; retuning after fitting forced induction is by hand at
   a dyno ("Parts with physics").
@@ -200,6 +206,10 @@ for later or a known limitation is left in; delete it when it's done.
   ground), dirt left on the cars, tire marks (`visuals` skill).
 
 ## To check / never tried
+
+- Web: the build's size without the bake (wasm-release, the flake's `web` package) not
+  measured: the fat-LTO build ran the sandbox out of memory alongside cargo; build it
+  alone (`nix build .#web`) before and after `The bake is compiled out of the web build`.
 
 - ECU logs: the `logs` table's blob (`MEDIUMBLOB`, `BYTEA`) through sqlx `Any` on MySQL
   and PostgreSQL, not run yet (`db::tests::logs` is in `on_another_database`, ignored).

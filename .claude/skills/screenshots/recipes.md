@@ -58,6 +58,11 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
   "Buy it and drive it", the trade-in, "Start it".
 - Dyno: the page is the first row (`ArrowRight` steps it: runs, ECU tune, cams and boost, injectors and
   knock), "Hold" the third; a hold needs ~200 frames more to settle.
+- The dyno waiting for the server's maps of a cam change: `STEP=0.05
+  PLACE="-2601,-3784,150" TAPS="Enter@190;ArrowRight@236;ArrowRight@240"
+  LOGS="cams=5@246"`, 249 frames ("Working out the engine… 0 s"; 262 frames: "Fitted.").
+  The bake is ~1 s of real time, and maps once fetched are cached: give the shot an
+  empty `XDG_CACHE_HOME` each time, or it fits at once.
 - Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200"` onto the lift, then
   `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
   `Enter@234` the rebore.

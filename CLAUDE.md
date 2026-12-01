@@ -39,6 +39,10 @@ repo, so everything worth knowing between sessions belongs here.
   Nothing the game does to its car outside the simulation counts: anything gameplay
   changes about a car (moving it, filling it, fitting parts, tunes) is the server's, asked
   for by a message the server checks.
+- The game never bakes engine maps (see "Engine model"): it uses maps shipped with it,
+  cached, or sent by the server (`ToServer::Maps`, the dyno's `ToServer::BakeFor`); a
+  car only looked at is `CarSetup::to_look_at`/`looked_at`. The bake isn't built for the
+  web; natively only the server's baking threads may bake (`maps::bakes_here`).
 - Any new state field in the physics goes into its module's `snapshot!` list, or replays
   and the server drift.
 - Bump `PROTOCOL` (`protocol.rs`) whenever a message's content changes; a physics change

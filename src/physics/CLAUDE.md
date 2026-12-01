@@ -129,8 +129,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **Headers depend on engine and chassis**: the bay's `header_room`, less when the engine
   fills the bay sideways, caps the primaries' length (`Parts::header_room`, set by
   `CarBuild::install`), so a swapped engine can differ on the cylinder side and need its
-  maps baked. Factory offerings must not be capped (a test checks), or the game would
-  bake at startup.
+  maps baked. Factory offerings must not be capped (a test checks), or their maps
+  wouldn't be shipped (the traffic needs them: `CarSetup::shipped`).
 - **Parts are relative** to the engine they go onto (`parts.rs`: a stroker is +7 %
   stroke, turbos sized by displacement), labels worked out from the result. The cylinder
   head (port flow) is a slot: the cycle simulation's valves and ports scale with it.
@@ -382,16 +382,30 @@ cam switching).
   turbine's inlet 0.3), and a cast manifold's merge is a live restriction too
   (`Exhaust::resistance`; see "How a manifold is made"). Header tuning is a small effect
   on mild, low-overlap cams (the 8-valve B16 gains under 1 % from any header). A whole
-  build bakes in seconds (`maps.rs` spreads it over threads, none on wasm; times in the
+  build bakes in seconds (`maps.rs` spreads it over all cores; times in the
   reference). Friction is still a correlation. Calibration knobs are
   the constants at the top of `cycle.rs`. **Any edit to `cycle.rs`/`maps.rs` needs the
   stock maps re-baked** (see "Sandbox workflow").
-- `EngineMaps::for_hardware` takes embedded maps when the fingerprint (cylinder-side
-  hardware plus the bake code) matches, else bakes synchronously. `maps::Bake` bakes a
-  batch of grid points at a time, for the garage. A car built anew bakes if the
-  fingerprint changed and the server hasn't got them (native: a thread; wasm: 12 ms
-  slices per frame) and caches them (`~/.cache/car-sim/engines/<fingerprint>.maps`,
-  local storage on the web).
+- **Only the server bakes** (user's design: the client knows nothing of cars). Maps
+  come shipped with the native game (`store.rs`, the factory engines' and two test
+  engines', found by fingerprint: cylinder-side hardware plus the bake code; none on the
+  web), cached (`workshop::at_hand`, `~/.cache/car-sim/engines/<fingerprint>.maps`, local
+  storage on the web), or from the server: our car's by `ToServer::Maps` (the car waits,
+  `client::take_your_car`), a build tried at the dyno by `ToServer::BakeFor` (see
+  "The server's car"). The server bakes on threads of its own at the lowest priority
+  (`shadow::bake`).
+  - The bake (`cycle.rs`, `maps::Bake`, `EngineMaps::bake`, `EngineMaps::for_hardware`,
+    `EngineBuild::new`/`of_parts`, `CarSetup::factory_in`/`of_trim`) isn't built for
+    `wasm32` (outside tests), nor are the server's modules: anything that would bake
+    doesn't compile on the web. The game builds engines on maps it has
+    (`EngineBuild::on_maps`; `CarSetup::shipped` takes shipped maps only, never baking:
+    the traffic's drivetrains).
+  - Natively the game links the server ("Play alone"), so there it's a rule with a
+    guard: `Bake::new` on a thread that isn't one of the server's baking threads
+    (`maps::bakes_here`) logs an error and counts (a panic in debug builds). Tests may
+    bake on their own threads (`bake_once` shares each build) unless the test says its
+    thread is the game's (`maps::game_side_here`, `stray_bakes`):
+    `cars_only_looked_at_bake_nothing`, `the_dyno_fits_a_cam_change_with_the_servers_maps`.
 - Built: `src/physics/engine/` (hardware, maps, ECU with overrun fuel cut and an intake
   temperature sensor, the runtime model; the drivetrain calls it). Coolant/oil lumps with
   thermostat, radiator and fan (`thermal.rs`); turbo (`turbo.rs`: parametric compressor

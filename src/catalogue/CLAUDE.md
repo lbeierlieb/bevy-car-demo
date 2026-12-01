@@ -38,10 +38,10 @@ catalogue is Rust data in the server.
 - Maps: `ToServer::Maps { fingerprint }` → `ToClient::Maps { fingerprint, text }` (zlib,
   `wire::Blob`; none if the server hasn't got them). The server gives a car only once it
   has its engine's maps (stock, or baked on the server: `BakedMaps`); `take_your_car`
-  waits for them when not in the maps cache (`workshop::keep_text`) and bakes only if
-  the server has none (`Connection::baking`, without blocking). The dyno's runs bake for
-  the copy on its rollers and keep the maps in the cache; cams and tune go to the server
-  as works when it's driven out.
+  waits for them when not in the maps cache (`workshop::keep_text`); the game never
+  bakes. The dyno's trial builds' maps come from the server too (`ToServer::BakeFor`, see
+  "Trial bakes") and are cached; cams and tune go to the server as works when it's
+  driven out.
 - Body models (see "Car models"): `ToServer::Model { fingerprint }` →
   `ToClient::Model`, asked for on `Catalogue`, cached by the client (`body/model.rs`).
 - `CarSetup::to_look_at` (blank maps and ECU, `EngineMaps::blank`, `Ecu::blank`) is for

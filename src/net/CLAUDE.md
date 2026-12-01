@@ -49,6 +49,18 @@ models, parameters, purchases).
   (`YOURS_STEPS`) and at once on a move; `moved` counts the server's starts and moves,
   which the game takes up whatever it had. Logs every 10 s: steps, µs each (~178), how
   many guessed, offset moves, and `Load` (below).
+- **Trial bakes** (`trials.rs`; the game never bakes, see "Engine model"): the dyno asks
+  `ToServer::BakeFor { parts }` for the car's engine only set otherwise (cam timing,
+  boost, a carburettor's knobs); anything else is refused with the reason
+  (`ToClient::BakedFor { fingerprint, text, why }`), the header room is the car's. Maps
+  shipped or in `BakedMaps` answer at once; otherwise the player's `Peer::trial` (one
+  each, a newer replacing it) waits for a bake (`shadow::bake`), at most
+  `trials::MOST_RUNNING` (2) over all players, the rest in the order asked; the maps go
+  into `BakedMaps` for everyone. A wish isn't dropped when the player leaves the dyno.
+  A cam change of the B16 takes ~0.8 s alone (the server's log: "Baking/Baked the maps of
+  a trial build"). The game keeps the answer in `Connection::baked_for` and caches it.
+- The web runs no server: `server`, `shadow`, `stash`, `trading`, `trials`, `logging`,
+  `server_app`/`run_server` and `events::rounds` are built natively (and in tests) only.
 - **Prediction** (`predict.rs`): each step's input and state kept (240); `reconcile`
   (Update after `receive`) takes up a differing state and drives the kept steps after it
   again, meeting the remote cars as of each step (`others_at`, `meet_again`; knocks
