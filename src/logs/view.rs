@@ -17,7 +17,8 @@ use crate::net::Connection;
 use crate::net::protocol::ToServer;
 use crate::net::wire::Blob;
 
-use super::{Log, LogAsk, LogInfo, MOST_LOGS, PIECE, Recorder};
+use super::graph::View;
+use super::{Channel, Log, LogAsk, LogInfo, MOST_LOGS, PIECE, Recorder};
 
 pub struct LogsPlugin;
 
@@ -39,6 +40,8 @@ const RED: Color32 = Color32::from_rgb(230, 50, 40);
 const TEXT: Color32 = Color32::from_rgb(236, 236, 232);
 /// The HUD's rev counter's height (points), to sit over it.
 const OVER_GAUGE: f32 = 16.0 + 2.0 * (78.0 + 18.0) + 6.0;
+/// The most characters of a saved log's line in the list beside its date.
+const LISTED: usize = 56;
 /// The save panel waits until the car is this slow (m/s).
 const SLOW: f32 = 2.0;
 /// The save panel and the viewer outrank a shop's window (the dyno's).
@@ -80,7 +83,10 @@ pub struct Saving {
 pub struct Viewer {
     pub open: bool,
     pub from_dyno: bool,
-    log: Option<(LogInfo, Option<Log>)>,
+    log: Option<Opened>,
+    /// A point of a log (rpm, manifold pressure in Pa, on the second cam profile) the
+    /// dyno's ECU grids are to show.
+    pub jump: Option<(f32, f32, bool)>,
     deleting: bool,
 }
 
@@ -90,6 +96,18 @@ impl Viewer {
         self.open = true;
         self.from_dyno = from_dyno;
         self.log = None;
+        self.deleting = false;
+    }
+
+    /// Opens saved log `info`, fetching it.
+    pub fn open_log(&mut self, connection: &mut Connection, info: LogInfo) {
+        super::fetch::open(connection, info.id);
+        self.log = Some(Opened {
+            info,
+            log: None,
+            view: None,
+            choosing: false,
+        });
         self.deleting = false;
     }
 }
@@ -178,7 +196,9 @@ fn back(
 ) {
     if viewer.open {
         if input.take_back() {
-            if viewer.log.is_some() {
+            if let Some(opened) = viewer.log.as_mut().filter(|o| o.choosing) {
+                opened.choosing = false;
+            } else if viewer.log.is_some() {
                 viewer.log = None;
                 viewer.deleting = false;
             } else {
@@ -245,14 +265,13 @@ fn recording(
                             let dot = if now.fract() < 0.6 {
                                 RED
                             } else {
-                                Color32::TRANSPARENT
+                                RED.gamma_multiply(0.3)
                             };
                             ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new("●")
-                                        .font(FontId::proportional(16.0))
-                                        .color(dot),
-                                );
+                                // (The UI's font has no "●".)
+                                let size = egui::vec2(12.0, 18.0);
+                                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                                ui.painter().circle_filled(rect.center(), 5.5, dot);
                                 ui.label(
                                     egui::RichText::new(format!("REC {}", clock(seconds)))
                                         .font(FontId::new(
@@ -377,6 +396,7 @@ fn viewer(
     connection: Option<ResMut<Connection>>,
     mut viewer: ResMut<Viewer>,
     mut saving: ResMut<Saving>,
+    dyno: Option<Res<crate::dyno::DynoView>>,
 ) -> Result {
     if !viewer.open {
         return Ok(());
@@ -387,34 +407,54 @@ fn viewer(
     };
     let viewer = &mut *viewer;
     // The log asked for, once it's come.
-    if let Some((info, log @ None)) = &mut viewer.log
+    if let Some(opened) = &mut viewer.log
+        && opened.log.is_none()
         && let Some((id, fetched)) = connection.log_fetched.take()
     {
         match fetched {
-            Ok(fetched) if id == info.id => *log = Some(fetched),
+            Ok(log) if id == opened.info.id => {
+                opened.view = Some(View::of(&log));
+                opened.log = Some(log);
+            }
             Ok(_) => {}
             Err(_) => viewer.log = None,
         }
     }
+    // The engine on the rollers, for jumping its ECU's grids to a point of a log of it.
+    let fitted = (viewer.from_dyno)
+        .then(|| dyno.as_deref().and_then(|d| d.on_rollers()))
+        .flatten()
+        .map(|(car, _)| {
+            crate::physics::engine::maps::fingerprint(&car.setup.engine.build.hardware)
+        });
     let ctx = contexts.ctx_mut()?;
-    match viewer.log.clone() {
+    match viewer.log.take() {
         None => {
             Panel::new("logs", "ECU logs")
                 .rank(RANK)
-                .width(560.0)
+                .width(680.0)
                 .back(Some("Close"))
                 .show(ctx, |ui| {
                     list(ui, &mut connection, viewer, &mut saving);
                 });
         }
-        Some((info, log)) => {
-            Panel::new("log", &format!("Log: {}", date(info.created)))
+        Some(mut log) => {
+            let title = format!("{}: {}", date(log.info.created), what(&log.info));
+            let back = if log.choosing {
+                "Back to the graph"
+            } else {
+                "Back to the list"
+            };
+            let keep = Panel::new("log", &title)
                 .rank(RANK)
-                .width(560.0)
-                .back(Some("Back to the list"))
+                .width(1240.0)
+                .back(Some(back))
                 .show(ctx, |ui| {
-                    opened(ui, &mut connection, viewer, &info, log.as_ref());
+                    opened(ui, &mut connection, viewer, &mut log, fitted)
                 });
+            if keep && viewer.log.is_none() {
+                viewer.log = Some(log);
+            }
         }
     }
     Ok(())
@@ -435,7 +475,7 @@ fn list(ui: &mut egui::Ui, connection: &mut Connection, viewer: &mut Viewer, sav
     }
     kit::section(
         ui,
-        &format!("Saved ({} of {MOST_LOGS})", logging.saved.len()),
+        &format!("Saved ({} of {MOST_LOGS}; times UTC)", logging.saved.len()),
     );
     if logging.saved.is_empty() {
         kit::note(
@@ -445,59 +485,150 @@ fn list(ui: &mut egui::Ui, connection: &mut Connection, viewer: &mut Viewer, sav
         );
     }
     for log in logging.saved.iter().rev() {
-        let detail = if log.note.is_empty() {
-            what(log)
-        } else {
-            format!("{} · {}", what(log), log.note)
-        };
-        if kit::button_with(ui, &date(log.created), &detail).clicked() {
-            viewer.log = Some((log.clone(), None));
-            viewer.deleting = false;
-            super::fetch::open(connection, log.id);
+        let dyno = if log.dyno { " · dyno" } else { "" };
+        let mut detail = format!("{} · {}{dyno}", log.car, clock(log.seconds));
+        if !log.note.is_empty() {
+            detail += &format!(" · {}", log.note);
+        }
+        // What fits beside the date.
+        if detail.chars().count() > LISTED {
+            detail = detail.chars().take(LISTED - 1).collect::<String>() + "…";
+        }
+        let when = date(log.created).trim_end_matches(" UTC").to_string();
+        if kit::button_with(ui, &when, &detail).clicked() {
+            viewer.open_log(connection, log.clone());
         }
     }
 }
 
-/// A log opened: what it is, and (once it's come) its samples.
+/// A log open in the viewer: what it is, and once it came its samples and the graph's view.
+pub struct Opened {
+    info: LogInfo,
+    log: Option<Log>,
+    view: Option<View>,
+    /// On the screen choosing the channels.
+    choosing: bool,
+}
+
+/// A log opened: what it is, and (once it's come) the graph, every channel at the cursor,
+/// zoom, the channels to show, jumping the dyno's ECU grids to the cursor's point (a log
+/// of the engine on the rollers), deleting it. False once it's to close (deleted, or the
+/// grids jumped to).
 fn opened(
     ui: &mut egui::Ui,
     connection: &mut Connection,
     viewer: &mut Viewer,
-    info: &LogInfo,
-    log: Option<&Log>,
-) {
-    kit::info(ui, &what(info), &info.ecu);
+    opened: &mut Opened,
+    fitted: Option<u64>,
+) -> bool {
+    let info = &opened.info;
+    let mut keep = true;
+    let mut line = info.ecu.clone();
     if let Some(tune) = &info.tune {
-        kit::info(ui, "Tune", tune);
+        line += &format!(" · tune {tune}");
     }
     if !info.note.is_empty() {
-        kit::note(ui, &info.note);
+        line += &format!(" · {}", info.note);
     }
-    match log {
-        None => {
-            let progress = connection.log_fetch.as_ref().map_or(0.0, |f| f.progress());
-            kit::progress(ui, "Getting the log", progress);
-        }
-        Some(log) => {
-            kit::info(
-                ui,
-                &format!("{} samples", log.len()),
-                &format!("{} channels", log.channels.len()),
-            );
-        }
-    }
-    let label = if viewer.deleting {
-        "Choose again to delete this log"
-    } else {
-        "Delete this log"
+    kit::note(ui, &line);
+    let (Some(log), Some(view)) = (&opened.log, &mut opened.view) else {
+        let progress = connection.log_fetch.as_ref().map_or(0.0, |f| f.progress());
+        kit::progress(ui, "Getting the log", progress);
+        return true;
     };
-    if kit::button(ui, label).clicked() {
-        if viewer.deleting {
-            connection.say(&ToServer::Log(LogAsk::Delete { id: info.id }));
-            viewer.log = None;
-        }
-        viewer.deleting = !viewer.deleting;
+    if opened.choosing {
+        channels(ui, view, log);
+        return true;
     }
+    ui.horizontal_top(|ui| {
+        let width = ui.available_width();
+        ui.vertical(|ui| {
+            ui.set_width(width - 270.0);
+            super::graph::graph(ui, view, log);
+            kit::note(
+                ui,
+                "Left and right move the cursor, choose zooms in; the mouse: click puts the \
+                 cursor there, drag moves along.",
+            );
+            ui.columns(2, |columns| {
+                if kit::button(&mut columns[0], "Zoom out").clicked() {
+                    view.zoom(2.0, log);
+                }
+                if kit::button(&mut columns[1], "The whole log").clicked() {
+                    view.whole(log);
+                }
+            });
+            ui.columns(2, |columns| {
+                if kit::submenu(&mut columns[0], "Channels").clicked() {
+                    opened.choosing = true;
+                }
+                let label = if viewer.deleting {
+                    "Choose again to delete it"
+                } else {
+                    "Delete this log"
+                };
+                if kit::button(&mut columns[1], label).clicked() {
+                    if viewer.deleting {
+                        connection.say(&ToServer::Log(LogAsk::Delete { id: info.id }));
+                        keep = false;
+                    }
+                    viewer.deleting = !viewer.deleting;
+                }
+            });
+            // Jumping the dyno's ECU grids to the cursor's point.
+            if viewer.from_dyno {
+                let same = fitted == Some(info.engine_print);
+                let jump = ui
+                    .add_enabled_ui(same, |ui| {
+                        kit::button(ui, "Show this point in the ECU grids")
+                    })
+                    .inner;
+                if !same {
+                    kit::note(
+                        ui,
+                        "The grids show a point of a log of the engine fitted only.",
+                    );
+                }
+                if jump.clicked() {
+                    let at = |c| log.at(c, view.cursor);
+                    if let (Some(rpm), Some(map)) = (at(Channel::Rpm), at(Channel::IntakePressure))
+                    {
+                        let high = at(Channel::CamProfile).is_some_and(|p| p > 1.5);
+                        viewer.jump = Some((rpm, map * 1000.0, high));
+                        viewer.open = false;
+                        keep = false;
+                    }
+                }
+            }
+        });
+        ui.vertical(|ui| {
+            ui.set_width(250.0);
+            super::graph::readings(ui, view, log);
+        });
+    });
+    keep
+}
+
+/// Choosing the channels the graph shows: a switch each, two columns.
+fn channels(ui: &mut egui::Ui, view: &mut View, log: &Log) {
+    kit::section(ui, "Channels to show");
+    let present: Vec<Channel> = (Channel::ALL.into_iter())
+        .filter(|&c| log.index(c).is_some())
+        .collect();
+    let half = present.len().div_ceil(2);
+    ui.columns(2, |columns| {
+        for (i, channel) in present.iter().enumerate() {
+            let ui = &mut columns[i / half];
+            let mut on = view.chosen.contains(channel);
+            let label = format!("{} ({})", channel.name(), channel.unit()).replace(" ()", "");
+            if kit::toggle(ui, &label, &mut on).changed() {
+                view.chosen.retain(|c| c != channel);
+                if on {
+                    view.chosen.push(*channel);
+                }
+            }
+        }
+    });
 }
 
 /// The dyno's ECU tab's rows: record a log of the runs (or stop it), and the viewer.

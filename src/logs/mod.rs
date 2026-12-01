@@ -11,6 +11,7 @@
 //! runs it at `FACTORY_DUTY`.
 
 pub mod fetch;
+pub mod graph;
 pub mod view;
 
 use std::collections::HashMap;
@@ -1164,14 +1165,37 @@ mod tests {
                 let parts = Parts::of_version(&catalogue, f, v);
                 let started = std::time::Instant::now();
                 let injector = implied_injector(&parts);
+                let took = started.elapsed().as_secs_f64() * 1000.0;
+                let duty = most_duty(&EngineBuild::of_parts(&parts), &injector);
                 println!(
-                    "{}: {:.0} cc/min ({:.2} g/s) in {:.0} ms",
+                    "{}: {:.0} cc/min ({:.2} g/s), flat out {:.0} % at most, in {took:.0} ms",
                     version.code,
                     injector.cc_per_minute(),
                     injector.flow * 1000.0,
-                    started.elapsed().as_secs_f64() * 1000.0
+                    duty * 100.0,
                 );
             }
         }
+        // The 1.6 turbocharged, on a programmable ECU's factory tune, with the 1.6's.
+        let mut parts = Parts::turbo();
+        parts.ecu = (parts.catalogue.ecus.iter())
+            .position(|ecu| ecu.id == "ecu.programmable-4")
+            .unwrap();
+        let injector = implied_injector(&parts);
+        let duty = most_duty(&EngineBuild::of_parts(&parts), &injector);
+        println!("B16 turbo: flat out {:.0} % at most", duty * 100.0);
+    }
+
+    /// The most duty `build` flat out reads with `injector`, run up through its revs.
+    fn most_duty(build: &EngineBuild, injector: &Injector) -> f32 {
+        let (from, to) = (1500.0, build.ecu.rev_limit - 100.0);
+        let mut engine = Engine::default();
+        let mut most = 0.0f32;
+        for step in 0..1440 {
+            let rpm = from + (to - from) * step as f32 / 1440.0;
+            engine.step(build, 1.0, rpm, true, crate::sim::STEP);
+            most = most.max(injector.duty(engine.actuators.fuel, rpm));
+        }
+        most
     }
 }

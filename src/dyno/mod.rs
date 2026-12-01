@@ -772,6 +772,11 @@ fn results(
     if viewer.open || saving.0 {
         return Ok(());
     }
+    // A log's point for the ECU grids to show.
+    if let Some(jump) = viewer.jump.take() {
+        view.ecu.jump = Some(jump);
+        view.tab = Tab::Ecu;
+    }
     let mut again = false;
     let (mut hold, mut stop) = (false, false);
     let out = back.take();

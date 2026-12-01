@@ -16,7 +16,7 @@ impl Plugin for ShotPlugin {
             );
             // Before the car gets its meshes, which would be added to a despawned car.
             app.add_systems(PreUpdate, (pick_car, line_up, place_car, police_looks));
-            app.add_systems(PreUpdate, (start_online, say, topple, drain, look));
+            app.add_systems(PreUpdate, (start_online, say, topple, drain, look, logs));
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             // STEP="seconds": every frame moves the game on by exactly that (lavapipe's few
             // frames a second otherwise make it run on in jumps of up to 0.25 s).
@@ -122,6 +122,94 @@ fn say(mut frame: Local<u32>, connection: Option<ResMut<crate::net::Connection>>
             && at.parse() == Ok(*frame)
         {
             connection.write(text);
+        }
+    }
+}
+
+/// ECU logs (`logs`): `ECU="id@frame"` asks the server to fit that ECU (at a shop that
+/// sells it: `PLACE` the car there); `LOGS="start@F;stop@F;save=note@F;view=N@F;dyno@F;
+/// dynostop@F;up@F;delete=N@F"` starts and stops a log of the car, saves it with a note, opens the N-th
+/// newest saved log in the viewer (`view=dyno-N` as from the dyno's room), starts and
+/// stops a log of the runs in the dyno's room, shifts up, deletes the N-th newest log.
+#[allow(clippy::too_many_arguments)]
+fn logs(
+    mut frame: Local<u32>,
+    connection: Option<ResMut<crate::net::Connection>>,
+    cars: Query<&crate::car::Car>,
+    active: Res<crate::car::ActiveCar>,
+    mut viewer: ResMut<crate::logs::view::Viewer>,
+    mut dyno_log: ResMut<crate::logs::view::DynoLog>,
+    dyno: Res<crate::dyno::DynoView>,
+    mut presses: ResMut<crate::input::MenuPresses>,
+) {
+    use crate::logs::LogAsk;
+    use crate::net::protocol::ToServer;
+    *frame += 1;
+    let Some(mut connection) = connection else {
+        return;
+    };
+    let due = |spec: &str| -> Vec<String> {
+        spec.split(';')
+            .filter_map(|item| item.rsplit_once('@'))
+            .filter(|(_, at)| at.parse() == Ok(*frame))
+            .map(|(what, _)| what.to_string())
+            .collect()
+    };
+    if let Ok(spec) = std::env::var("ECU")
+        && let Some(id) = due(&spec).pop()
+        && let Some(car) = cars.iter().find(|car| car.index == active.0)
+    {
+        let catalogue = &car.setup.build.catalogue;
+        let slot = crate::fitting::path_of(catalogue, &car.setup.car, crate::items::Kind::Ecu)
+            .expect("an ECU slot");
+        let def = (catalogue.defs.iter())
+            .position(|def| def.id == id)
+            .unwrap() as u16;
+        connection.work(vec![crate::fitting::Work::Fit {
+            slots: vec![slot],
+            supply: crate::fitting::Supply::Part {
+                def,
+                variant: 0,
+                paint: 0,
+            },
+        }]);
+    }
+    let Ok(spec) = std::env::var("LOGS") else {
+        return;
+    };
+    for what in due(&spec) {
+        let (what, arg) = what.split_once('=').unwrap_or((&what, ""));
+        match what {
+            "start" => connection.say(&ToServer::Log(LogAsk::Start { tune: None })),
+            "stop" => connection.say(&ToServer::Log(LogAsk::Stop)),
+            "save" => connection.say(&ToServer::Log(LogAsk::Save { note: arg.into() })),
+            "view" => {
+                let (from_dyno, n) = match arg.strip_prefix("dyno-") {
+                    Some(n) => (true, n),
+                    None => (false, arg),
+                };
+                viewer.show(from_dyno);
+                let saved = &connection.logging.saved;
+                let n: usize = n.parse().unwrap();
+                if let Some(log) = saved.iter().rev().nth(n).cloned() {
+                    viewer.open_log(&mut connection, log);
+                }
+            }
+            "dyno" => {
+                if let Some((car, _)) = dyno.on_rollers() {
+                    dyno_log.recorder = crate::logs::Recorder::start(car);
+                }
+            }
+            "dynostop" => dyno_log.stop = true,
+            "up" => presses.press(crate::input::Action::ShiftUp),
+            "delete" => {
+                let n: usize = arg.parse().unwrap();
+                if let Some(log) = connection.logging.saved.iter().rev().nth(n) {
+                    let id = log.id;
+                    connection.say(&ToServer::Log(LogAsk::Delete { id }));
+                }
+            }
+            other => panic!("LOGS: unknown {other}"),
         }
     }
 }
@@ -273,6 +361,7 @@ fn click<const UI: bool>(
 fn key(c: char) -> KeyCode {
     match c {
         'w' => KeyCode::KeyW,
+        'e' => KeyCode::KeyE,
         'a' => KeyCode::KeyA,
         'd' => KeyCode::KeyD,
         's' => KeyCode::KeyS,

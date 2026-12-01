@@ -39,6 +39,10 @@ pub struct EcuPanel {
     chosen: Option<String>,
     deleting: bool,
     status: String,
+    /// A point (rpm, manifold pressure in Pa, on the second cam profile) for the grids to
+    /// show: a log's, from the viewer.
+    pub jump: Option<(f32, f32, bool)>,
+    focus_grid: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -394,6 +398,12 @@ fn saved_tunes(
 /// Map choice, the grid, and the editing tools under it.
 fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
     let model = car.setup.engine.build.ecu.model;
+    if let Some((_, _, high)) = panel.jump {
+        if matches!(panel.map, MapKind::IntakeCam | MapKind::ExhaustCam) {
+            panel.map = MapKind::Fuel;
+        }
+        panel.high_cam = high;
+    }
     if !panel.map.available(model) {
         panel.map = MapKind::Fuel;
     }
@@ -432,6 +442,19 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
     let (low, high) = kind.range();
 
     let operating = [rpm, map];
+    // A point of a log to show: the cell nearest it, selected.
+    if let Some((rpm, map, _)) = panel.jump.take() {
+        let nearest = |axis: &[f32], value: f32| {
+            (0..axis.len())
+                .min_by(|&a, &b| (axis[a] - value).abs().total_cmp(&(axis[b] - value).abs()))
+                .unwrap_or(0)
+        };
+        let cell = (nearest(table.axis(0), rpm), nearest(table.axis(1), map));
+        panel.cursor = cell;
+        panel.selection = Some([cell, cell]);
+        panel.anchor = None;
+        panel.focus_grid = true;
+    }
     if let Some((cell, shift, double)) = grid(ui, panel, table, kind, operating) {
         panel.selection = match panel.selection {
             Some([anchor, _]) if shift => Some([anchor, cell]),
@@ -528,6 +551,11 @@ fn grid(
         CELL.y * (maps.len() + 1) as f32,
     );
     let (rect, response) = crate::menu::kit::allocate(ui, size, Sense::click());
+    // Jumped to a point of a log: the grid in view, with the focus.
+    if std::mem::take(&mut panel.focus_grid) {
+        response.request_focus();
+        response.scroll_to_me(Some(egui::Align::Center));
+    }
     let origin = rect.min + vec2(LABEL_WIDTH, CELL.y);
     // The arrows and choose, while it has the focus.
     let (columns, rows) = (rpms.len(), maps.len());
