@@ -310,7 +310,7 @@ fn pose_parts(cars: Query<(&Looks, &Motion)>, mut parts: Query<(&Part, &ChildOf,
             continue;
         };
         let wheel_motion = &motion.wheels[part.corner];
-        let pose = looks.corner_pose(part.corner, wheel_motion);
+        let pose = looks.corner_pose(part.corner, &motion.wheels);
         let axle = part.corner / 2;
         let radius = looks.axles[axle].radius;
         let wheel_size = &looks.build.wheels[axle];

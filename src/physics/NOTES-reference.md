@@ -167,3 +167,16 @@ R80 "8.0 V10" (the Merrow's), 90°, two valves on pushrods, 101.6 × 98.6, CR 9.
   below 4 m/s (0.01 s along, 0.03 s across) against the **unshortened** lengths (against
   the shortened one it blew up on locked wheels). No slip floor (only the steady `force`
   for tests). `tires_hold_a_parked_car` pushes a parked car 0.15 g sideways and along.
+
+## The live axle: measured
+
+The Corwin (`a_live_axle_keeps_its_wheels_square_to_the_road`,
+`the_leaves_wind_up_under_the_drive`, ignored `axle_tramp`): round a 60 m circle at 0.5 g
+its body rolls 2.1° (5.0°/g with the 20 mm front bar at 550 N·m/°, no rear bar; load
+moved 66 % front on 60 %) while its rear wheels lean only 0.32° against the road, both
+alike (the outside tire squashed more); the Harlow's wishbone rear leans with its body
+(outside −0.24°, inside −2.13° from −1° static). Pulling hard in first a housing winds
+0.060 rad for 739 N·m. Launches (clutch dumps at 4000 and 5500 rpm, floored on the
+automatic clutch, the automatic) show no tramp: the rear loads swing 30–50 N rms at 2–7
+Hz on dumps, ~400–470 N at 3–6 Hz pulling away (the body's pitch), with the leaves' damping
+at 36 or at 8. The geometry: `a_live_axle_tilts_both_wheels_together` (roll centre ~0.29 m).

@@ -231,7 +231,7 @@ the bench's and passenger seat's places.
 Chassis place 6: 4.61 × 1.73 m, 2.74 m wheelbase, track 1.43 / 1.43, 785 kg shell
 (without seats, centre 1.21 m behind the front axle, CG 0.52 m up), 61 L tank in the
 boot's floor (3.15 m behind the nose, 0.45 up), drag area 0.95 (Cd ~0.48 × 2.0 m²), no
-downforce, ride 1.15 / 1.25 Hz, damping 0.25, front bars 18–26 mm (20) at 800 N·m/° per
+downforce, ride 1.15 / 1.25 Hz, damping 0.25, front bars 18–26 mm (20) at 550 N·m/° per
 20 mm, rear none (sizes 0, 16, 18, 20 at 250), camber −0.3 / 0, pressures 2.5 / 2.2,
 lock 30° (0.52), hubs 16 / 32 kg (the rear the axle's beam and differential), room 225 mm
 (0.67 m) front, 235 (0.68 m) rear, rims from 14". Bay: front, longitudinal,
@@ -243,12 +243,12 @@ Hold: the boot behind the rear bench, the bench's and passenger seat's places.
   rear drum 560, disc conversion 650 (15").
 - Measured (full tank): 4.7 1334 kg, 56.1 % front; Automatic 1359 kg, 56.3 % (targets
   ~1330 and ~1360, ~56 %).
-- 0–100 (`time_to_hundred`, the bot's automatic and traction control): 4.7 7.2 s,
-  Automatic 8.0 s (the plan's ~8 and ~9: quicker than period road tests on bias-plies).
-  100–0 with ABS, warm tires: 41.9 m and 42.4 m (target ~42). Top speed 212 km/h both
+- 0–100 (`time_to_hundred`, the bot's automatic and traction control): 4.7 7.3 s,
+  Automatic 8.1 s (the plan's ~8 and ~9: quicker than period road tests on bias-plies).
+  100–0 with ABS, warm tires: 42.1 m and 42.6 m (target ~42). Top speed 212 km/h both
   (the four-speed is drag-limited short of its 5800 rpm in fourth).
-- Shafts floored (`shaft_torques_of_the_stock_cars`): rear 1390 N·m, prop 927 (4.7, no
-  traction control); clutch dumps 1877 / 1251 (they wear the stock 1700 / 1100 shafts).
+- Shafts floored (`shaft_torques_of_the_stock_cars`): rear 1477 N·m, prop 985 (4.7, no
+  traction control); clutch dumps 1877 / 1251 (the stock 1900 / 1250 shafts just hold).
   Held in first without traction control, the automatic's loose converter keeps its
   tires lit and the unsteered test car spins round.
 

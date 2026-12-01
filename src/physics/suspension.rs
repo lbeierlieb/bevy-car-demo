@@ -1,10 +1,16 @@
-//! Independent suspension (double wishbone, MacPherson strut, single-pivot arm: `Linkage`)
-//! as a 1-DOF kinematic linkage.
+//! Suspension (double wishbone, MacPherson strut, single-pivot arm, live axle: `Linkage`)
+//! as a 1-DOF kinematic linkage per corner.
 //!
 //! Seen from the front, chassis, lower arm, upright and upper arm form a four-bar linkage:
 //! the lower arm angle θ fixes everything else. Each corner integrates θ (and the wheel's
 //! spin) at a high rate against a frozen chassis, and reports the force it exerts on the
 //! chassis back to the caller.
+//!
+//! A live axle's two wheels sit on one beam: each corner's θ is its end's travel, and its
+//! pose takes the other end's too (`Partner`): the beam's tilt is both wheels' camber, it
+//! shifts sideways about its location (the roll centre) and yaws as the leaf springs move
+//! its ends fore and aft (roll steer). The forces of the other end's tire and spring that
+//! move this end come into its generalised force.
 
 use bevy::prelude::*;
 
@@ -18,6 +24,12 @@ const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 const TRAVEL_LIMIT: f32 = 0.12;
 /// Bump stop stiffness, in N per metre of wheel travel past the limit.
 const BUMP_STOP: f32 = 250_000.0;
+/// A live axle's leaf winding up under the axle's torque (per side): its stiffness
+/// (N·m/rad), the housing's half's pitch inertia (kg·m²) and the leaf's damping (N·m·s,
+/// ~0.15 of critical): wound and let go it rings at ~16 Hz, the frequency of axle tramp.
+const LEAF_WINDUP: f32 = 12_000.0;
+const HOUSING_INERTIA: f32 = 1.2;
+const LEAF_DAMPING: f32 = 36.0;
 /// How far a trailing arm's pivot axis is swept from across the car (radians, about 6°:
 /// at the classic semi-trailing 20° the Bothy's inside rear wheel unloaded and locked
 /// braking hard while turning, `brakes_without_rear_lock_or_spinning`).
@@ -38,8 +50,10 @@ pub enum Linkage {
     /// along the car from the axle): trailing (the axis across the car), semi-trailing
     /// (swept) or a swing axle (along it). The hub at `lower_ball`, the spring on the arm.
     Arm,
-    /// A live axle: both wheels on one beam. (For now wishbones standing in for it:
-    /// parallel arms of equal length, so the wheels keep their camber to the body.)
+    /// A live axle on leaf springs: both wheels on one beam, θ each end's travel (m). The
+    /// leaf's front eye at `lower_pivot` (`arm_pivot_z` ahead of the axle), its seat on the
+    /// beam at `lower_ball`, the spring's top at `spring_top`; the beam held sideways at
+    /// `upper_pivot`'s height (the roll centre). See `ArmGeometry::axle_pose`.
     LiveAxle,
 }
 
@@ -148,17 +162,24 @@ impl ArmGeometry {
         }
     }
 
-    /// A live axle's stand-in: parallel wishbones of equal length (the wheel keeps its
-    /// camber to the body), the roll centre at the ground.
-    pub fn axle_stand_in() -> Self {
+    /// A live axle on leaf springs (a sixties pony car's): the leaves' seats 0.18 m in
+    /// from the wheels and a little under the beam, their front eyes 0.65 m ahead and 4 cm
+    /// under the axle (each end moves forward as it rises: a little roll understeer), the
+    /// beam held sideways at the seats' height (the roll centre ~0.3 m up).
+    pub fn live_axle() -> Self {
         Self {
             linkage: Linkage::LiveAxle,
-            lower_pivot: Vec2::new(0.30, -0.22),
-            lower_ball: Vec2::new(0.78, -0.22),
-            upper_pivot: Vec2::new(0.30, 0.08),
-            upper_ball: Vec2::new(0.78, 0.08),
+            lower_pivot: Vec2::new(0.66, -0.13),
+            lower_ball: Vec2::new(0.66, -0.15),
+            upper_pivot: Vec2::new(0.0, -0.12),
+            upper_ball: Vec2::new(0.0, -0.12),
+            wheel_center: Vec2::new(0.84, -0.09),
+            spring_top: Vec2::new(0.66, 0.15),
+            spring_arm_fraction: 0.0,
             static_camber: 0.0,
-            ..Self::default()
+            static_toe: 0.0,
+            arm_axis: Vec3::X,
+            arm_pivot_z: -0.65,
         }
     }
 
@@ -168,7 +189,7 @@ impl ArmGeometry {
             Linkage::Wishbone => Self::default(),
             Linkage::Strut => Self::strut(),
             Linkage::Arm => Self::semi_trailing(SEMI_TRAILING_SWEEP),
-            Linkage::LiveAxle => Self::axle_stand_in(),
+            Linkage::LiveAxle => Self::live_axle(),
         }
     }
 
@@ -199,8 +220,11 @@ struct Solved {
 }
 
 impl ArmGeometry {
-    /// Lower arm angle at design ride height.
+    /// Lower arm angle at design ride height (a live axle's end: no travel).
     pub fn design_angle(&self) -> f32 {
+        if self.linkage == Linkage::LiveAxle {
+            return 0.0;
+        }
         (self.lower_ball - self.lower_pivot).to_angle()
     }
 
@@ -295,10 +319,27 @@ pub struct AxleSetup {
 impl ArmGeometry {
     /// The corner's pose with the lower arm at `theta` and the upright steered by `steer`,
     /// on the `side` (+1 right, -1 left) of an axle at `axle_z`.
+    /// (A live axle's other end at the same travel: the beam moving up and down level.)
     pub fn pose(&self, theta: f32, steer: f32, side: f32, axle_z: f32) -> CornerPose {
+        self.pose_with(theta, theta, steer, side, axle_z)
+    }
+
+    /// The corner's pose, a live axle's with its other end at `other` (any other linkage
+    /// ignores it).
+    pub fn pose_with(
+        &self,
+        theta: f32,
+        other: f32,
+        steer: f32,
+        side: f32,
+        axle_z: f32,
+    ) -> CornerPose {
         let g = self;
         if g.linkage == Linkage::Arm {
             return g.arm_pose(theta, steer, side, axle_z);
+        }
+        if g.linkage == Linkage::LiveAxle {
+            return g.axle_pose(theta, other, steer, side, axle_z);
         }
         let l = g.solve(theta);
         let to_3d = |p: Vec2| Vec3::new(side * p.x, p.y, axle_z);
@@ -361,6 +402,55 @@ impl ArmGeometry {
     }
 }
 
+impl ArmGeometry {
+    /// A live axle's end with its own travel `theta` and the other end's `other` (m): the
+    /// beam tilts by their difference over the track (both wheels' camber against the
+    /// body), shifts sideways as it turns about where it's held (`upper_pivot`'s height),
+    /// and yaws as the leaves' front halves swing each end fore and aft (from their eyes,
+    /// `lower_pivot`, `arm_pivot_z` ahead). The leaf's seat (where its spring acts) is on
+    /// the beam, so the other end's travel moves it too.
+    fn axle_pose(&self, theta: f32, other: f32, steer: f32, side: f32, axle_z: f32) -> CornerPose {
+        let g = self;
+        let half = g.wheel_center.x;
+        let track = 2.0 * half;
+        // The beam's tilt (this end up), and how far it moves out sideways for it.
+        let tilt = (theta - other) / track;
+        let out = (g.upper_pivot.y - g.wheel_center.y) * tilt;
+        // Each end goes back by this much as it rises (forward: less than nothing).
+        let swing = (g.lower_pivot.y - g.wheel_center.y) / -g.arm_pivot_z;
+        let (back, other_back) = (swing * theta, swing * other);
+        // The beam's height and its ends' fore and aft at `x` out from the middle.
+        let along = |x: f32| (x + half) / track;
+        let height = |x: f32| g.wheel_center.y + other + (theta - other) * along(x);
+        let behind = |x: f32| other_back + (back - other_back) * along(x);
+        let to_3d = |x: f32, y: f32, z: f32| Vec3::new(side * x, y, axle_z + z);
+        let wheel_center = to_3d(half + out, g.wheel_center.y + theta, back);
+        let seat = g.lower_ball.x;
+        let spring_bottom = to_3d(
+            seat + out,
+            height(seat) + g.lower_ball.y - g.wheel_center.y,
+            behind(seat),
+        );
+        // The ends' fore and aft yaw the beam: this end back turns the wheels away from
+        // its side (positive steer turns left).
+        let yaw = side * (other_back - back) / track;
+        let camber = g.static_camber - tilt;
+        let steer = Quat::from_rotation_y(steer + side * g.static_toe + yaw);
+        let upright = steer * Quat::from_rotation_z(-side * camber);
+        CornerPose {
+            lower_pivot: to_3d(seat, g.lower_pivot.y, g.arm_pivot_z),
+            upper_pivot: to_3d(out, height(0.0), behind(0.0)),
+            lower_ball: spring_bottom,
+            upper_ball: wheel_center,
+            wheel_center,
+            spring_top: to_3d(g.spring_top.x, g.spring_top.y, 0.0),
+            spring_bottom,
+            upright,
+            camber,
+        }
+    }
+}
+
 /// What a corner's linkage does, for people: the roll centre's height over the ground
 /// (m) and how much negative camber it gains in 10 mm of bump (degrees).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -377,7 +467,13 @@ impl ArmGeometry {
         const EPS: f32 = 1e-3;
         let theta = self.design_angle();
         let contact = |pose: &CornerPose| pose.contact_point(radius);
-        let [minus, now, plus] = [-EPS, 0.0, EPS].map(|d| self.pose(theta + d, 0.0, 1.0, 0.0));
+        // (A live axle's in roll: its other end going the other way.)
+        let other = |d: f32| match self.linkage {
+            Linkage::LiveAxle => theta - d,
+            _ => theta + d,
+        };
+        let [minus, now, plus] =
+            [-EPS, 0.0, EPS].map(|d| self.pose_with(theta + d, other(d), 0.0, 1.0, 0.0));
         let (low, high) = (contact(&minus), contact(&plus));
         let moved = high - low;
         let at = contact(&now);
@@ -440,9 +536,11 @@ struct Derivatives {
     length: f32,
 }
 
+/// Step for the central differences of a linkage's points (rad, or a live axle's m).
+const EPS: f32 = 1e-4;
+
 impl Derivatives {
     fn at(axle: &AxleSetup, theta: f32, steer: f32, side: f32, axle_z: f32) -> Self {
-        const EPS: f32 = 1e-4;
         let r = axle.tire.radius;
         let pose = axle.geometry.pose(theta, steer, side, axle_z);
         let plus = axle.geometry.pose(theta + EPS, steer, side, axle_z);
@@ -452,6 +550,76 @@ impl Derivatives {
             contact: (plus.contact_point(r) - minus.contact_point(r)) / (2.0 * EPS),
             length: (plus.spring_length() - minus.spring_length()) / (2.0 * EPS),
             pose,
+        }
+    }
+
+    /// A live axle's end's, its other end held at `other`.
+    fn with(axle: &AxleSetup, theta: f32, other: f32, steer: f32, side: f32, axle_z: f32) -> Self {
+        let r = axle.tire.radius;
+        let pose = |t: f32| axle.geometry.pose_with(t, other, steer, side, axle_z);
+        let (plus, minus) = (pose(theta + EPS), pose(theta - EPS));
+        Self {
+            center: (plus.wheel_center - minus.wheel_center) / (2.0 * EPS),
+            contact: (plus.contact_point(r) - minus.contact_point(r)) / (2.0 * EPS),
+            length: (plus.spring_length() - minus.spring_length()) / (2.0 * EPS),
+            pose: pose(theta),
+        }
+    }
+}
+
+/// The other end of a live axle's beam as it was when the substep began: its travel and
+/// its rate, and its tire's force on the chassis (world frame, from the substep before).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Partner {
+    pub theta: f32,
+    pub theta_dot: f32,
+    pub force: Vec3,
+}
+
+/// How a live axle's two ends move each other: this end's hub with the other end's
+/// travel, the other end's patch and spring with this end's, and that spring's length and
+/// rate.
+struct Coupling {
+    partner: Partner,
+    /// This hub's and this spring's motion per metre of the other end's travel.
+    center: Vec3,
+    own_length: f32,
+    /// The other end's patch and spring length per metre of this end's travel.
+    contact: Vec3,
+    length: f32,
+    /// The other end's spring: how long, and how fast it's getting longer.
+    spring_length: f32,
+    spring_rate: f32,
+}
+
+impl Coupling {
+    #[allow(clippy::too_many_arguments)]
+    fn of(
+        axle: &AxleSetup,
+        theta: f32,
+        theta_dot: f32,
+        partner: Partner,
+        steer: f32,
+        side: f32,
+        axle_z: f32,
+    ) -> Self {
+        let (g, r, other) = (&axle.geometry, axle.tire.radius, partner.theta);
+        let own = |t: f32, o: f32| g.pose_with(t, o, steer, side, axle_z);
+        let theirs = |t: f32, o: f32| g.pose_with(o, t, steer, -side, axle_z);
+        let per = |a: f32, b: f32| (a - b) / (2.0 * EPS);
+        let (up, down) = (own(theta, other + EPS), own(theta, other - EPS));
+        let (lifted, dropped) = (theirs(theta + EPS, other), theirs(theta - EPS, other));
+        let (rising, falling) = (theirs(theta, other + EPS), theirs(theta, other - EPS));
+        let length = per(lifted.spring_length(), dropped.spring_length());
+        let their_own = per(rising.spring_length(), falling.spring_length());
+        Self {
+            partner,
+            center: (up.wheel_center - down.wheel_center) / (2.0 * EPS),
+            own_length: per(up.spring_length(), down.spring_length()),
+            contact: (lifted.contact_point(r) - dropped.contact_point(r)) / (2.0 * EPS),
+            length,
+            spring_length: theirs(theta, other).spring_length(),
+            spring_rate: their_own * partner.theta_dot + length * theta_dot,
         }
     }
 }
@@ -523,6 +691,10 @@ pub struct Corner {
     pub pose: CornerPose,
     pub contact: Option<Contact>,
     pub travel: f32,
+    /// A live axle's housing (this end's half), turned by the axle's torque against its
+    /// leaf (rad, positive turned by the drive) and how fast.
+    pub windup: f32,
+    pub windup_rate: f32,
 }
 
 impl Corner {
@@ -549,11 +721,14 @@ impl Corner {
             pose: axle.geometry.pose(theta, 0.0, side, axle_z),
             contact: None,
             travel: 0.0,
+            windup: 0.0,
+            windup_rate: 0.0,
         }
     }
 
     /// Advances the corner by `dt` against a frozen chassis, adding the force it exerts on the
     /// chassis (and the torque of that force about `chassis.position`) to `force`/`torque`.
+    /// A live axle's end takes the other end (`partner`) as it was when the substep began.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -562,18 +737,30 @@ impl Corner {
         spring_rest_length: f32,
         chassis: &ChassisFrame,
         terrain: &Terrain,
+        partner: Option<Partner>,
         force: &mut Vec3,
         torque: &mut Vec3,
     ) {
         let tire = &axle.tire;
-        let d = Derivatives::at(axle, self.theta, self.steer, self.side, self.axle_z);
+        let (theta, steer, side, z) = (self.theta, self.steer, self.side, self.axle_z);
+        let (d, coupling) = match partner {
+            Some(p) => (
+                Derivatives::with(axle, theta, p.theta, steer, side, z),
+                Some(Coupling::of(axle, theta, self.theta_dot, p, steer, side, z)),
+            ),
+            None => (Derivatives::at(axle, theta, steer, side, z), None),
+        };
         let pose = d.pose;
         let to_world = |p: Vec3| chassis.position + chassis.rotation * p;
 
         let center = to_world(pose.wheel_center);
         let axle_dir = chassis.rotation * (pose.upright * Vec3::X);
-        let hub_velocity =
+        let mut hub_velocity =
             chassis.point_velocity(center) + chassis.rotation * (d.center * self.theta_dot);
+        // A live axle's hub moves with its other end too.
+        if let Some(c) = &coupling {
+            hub_velocity += chassis.rotation * (c.center * c.partner.theta_dot);
+        }
 
         // Each rib's lowest point (perpendicular to the axle, towards the road), and how far
         // it reaches into the ground below it along the road's normal.
@@ -654,7 +841,7 @@ impl Corner {
                 axle,
                 spring_rest_length,
                 chassis,
-                &d,
+                (&d, coupling.as_ref()),
                 None,
                 force,
                 torque,
@@ -694,7 +881,7 @@ impl Corner {
             axle,
             spring_rest_length,
             chassis,
-            &d,
+            (&d, coupling.as_ref()),
             Some(contact),
             force,
             torque,
@@ -710,7 +897,7 @@ impl Corner {
         axle: &AxleSetup,
         spring_rest_length: f32,
         chassis: &ChassisFrame,
-        d: &Derivatives,
+        (d, coupling): (&Derivatives, Option<&Coupling>),
         contact: Option<Contact>,
         force: &mut Vec3,
         torque: &mut Vec3,
@@ -727,12 +914,46 @@ impl Corner {
         let travel = pose.wheel_center.y - axle.geometry.wheel_center.y;
         let bump_stop =
             -BUMP_STOP * (travel - travel.clamp(-TRAVEL_LIMIT, TRAVEL_LIMIT)) * d.center.y;
-        let q = (to_local * tire_force).dot(d.contact)
+        let mut q = (to_local * tire_force).dot(d.contact)
             + (to_local * GRAVITY * axle.unsprung_mass).dot(d.center)
             + spring * d.length
-            - axle.damping * d.length * d.length * self.theta_dot
             + self.bar_force * d.center.y
             + bump_stop;
+        match coupling {
+            None => q -= axle.damping * d.length * d.length * self.theta_dot,
+            // A live axle's end: its damper also moves with the other end, and the other
+            // end's tire, spring and damper push this one through the beam.
+            Some(c) => {
+                let rate = d.length * self.theta_dot + c.own_length * c.partner.theta_dot;
+                let theirs = axle.spring_rate * (spring_rest_length - c.spring_length)
+                    - axle.damping * c.spring_rate;
+                q += -axle.damping * d.length * rate
+                    + theirs * c.length
+                    + (to_local * c.partner.force).dot(c.contact);
+            }
+        }
+        // A live axle's housing takes the axle's torque (the tire's drive or the drums'
+        // hold), winding its leaf up; the wound leaf pushes the axle down and lifts the
+        // body at its front eye. So the torque reaches the body through the leaf, late and
+        // springy: the tire's longitudinal force acts on the body at the hub, not at its
+        // patch, and the leaf's pull at the eye (in steady state the same moment).
+        let mut couple = Vec3::ZERO;
+        if coupling.is_some() {
+            let (fx, forward) = contact.map_or((0.0, Vec3::ZERO), |c| {
+                let axle_dir = chassis.rotation * (pose.upright * Vec3::X);
+                (c.tire.fx, c.normal.cross(axle_dir).normalize_or_zero())
+            });
+            let wound =
+                fx * axle.tire.radius - LEAF_WINDUP * self.windup - LEAF_DAMPING * self.windup_rate;
+            self.windup_rate += wound / HOUSING_INERTIA * dt;
+            self.windup += self.windup_rate * dt;
+            let pull = LEAF_WINDUP * self.windup / -axle.geometry.arm_pivot_z;
+            q -= pull * d.center.y;
+            let patch = contact.map_or(center, |c| c.point);
+            let eye = to_world(pose.lower_pivot);
+            let up = chassis.rotation * Vec3::Y;
+            couple = (eye - center).cross(up * pull) - (patch - center).cross(forward * fx);
+        }
         let inertia = axle.unsprung_mass * d.center.length_squared();
         let theta_ddot = q / inertia;
         self.theta_dot += theta_ddot * dt;
@@ -745,7 +966,8 @@ impl Corner {
         let contact_point = contact.map_or(center, |c| c.point);
         *force += tire_force + hub_force;
         *torque += (contact_point - chassis.position).cross(tire_force)
-            + (center - chassis.position).cross(hub_force);
+            + (center - chassis.position).cross(hub_force)
+            + couple;
 
         self.pose = pose;
         self.travel = travel;
@@ -775,6 +997,8 @@ crate::snapshot::snapshot!(Corner {
     brake_torque,
     contact,
     travel,
+    windup,
+    windup_rate,
 });
 
 crate::snapshot::snapshot!(Contact {
@@ -906,5 +1130,50 @@ mod tests {
         let a = axle();
         let pose = a.geometry.pose(a.geometry.design_angle(), 0.0, 1.0, 0.0);
         assert!(a.spring_rest_length(300.0) > pose.spring_length());
+    }
+
+    /// A live axle (at the Corwin's track and wheels): both wheels on one beam. Up and down
+    /// together they keep their camber; one end up tilts both alike (the other wheel's top
+    /// out, this one's in, their axles in one line), shifts the beam sideways and yaws it a
+    /// little the way that steers the car out of a bend (roll understeer); its roll centre
+    /// sits about at the leaves' seats, near 0.3 m up.
+    #[test]
+    fn a_live_axle_tilts_both_wheels_together() {
+        let radius = 0.3213;
+        let g = ArmGeometry::live_axle().moved(Vec2::new(0.715 - 0.84, radius - 0.52 + 0.09));
+        let half = g.wheel_center.x;
+        let (right, left) = (1.0, -1.0);
+        let level = g.pose(0.05, 0.0, right, 1.0);
+        assert!(level.camber.abs() < 1e-6, "{}", level.camber);
+        assert!((level.wheel_center.y - g.wheel_center.y - 0.05).abs() < 1e-5);
+        // The right end 5 cm up, the left where it was.
+        let bumped = g.pose_with(0.05, 0.0, 0.0, right, 1.0);
+        let other = g.pose_with(0.0, 0.05, 0.0, left, 1.0);
+        let tilt = 0.05 / (2.0 * half);
+        assert!((bumped.camber + tilt).abs() < 1e-5, "{}", bumped.camber);
+        assert!((other.camber - tilt).abs() < 1e-5, "{}", other.camber);
+        let axis = |pose: &CornerPose| pose.upright * Vec3::X;
+        assert!(axis(&bumped).cross(axis(&other)).length() < 1e-4);
+        // The left wheel's centre stays at its height but moves sideways with the beam.
+        assert!((other.wheel_center.y - g.wheel_center.y).abs() < 1e-6);
+        let moved = (other.wheel_center.x - level.wheel_center.x * left).abs();
+        assert!(moved > 1e-4, "{moved}");
+        // Roll understeer: the raised end comes forward, steering both wheels left.
+        let forward = Vec3::Y.cross(axis(&bumped));
+        assert!(bumped.wheel_center.z < g.pose(0.0, 0.0, right, 1.0).wheel_center.z);
+        assert!(forward.x < 0.0, "{forward}");
+        let c = g.character(radius);
+        println!("live axle: roll centre {:.0} mm", c.roll_centre * 1000.0);
+        assert!((0.25..0.35).contains(&c.roll_centre), "{}", c.roll_centre);
+        // The spring on the beam sits in from the wheel: the other end's travel moves it
+        // too, by its share across.
+        let spring =
+            |theta: f32, other: f32| g.pose_with(theta, other, 0.0, right, 1.0).spring_length();
+        let own = (spring(0.0, 0.0) - spring(0.01, 0.0)) / 0.01;
+        let theirs = (spring(0.0, 0.0) - spring(0.0, 0.01)) / 0.01;
+        assert!(
+            (own + theirs - 1.0).abs() < 1e-3 && theirs > 0.05,
+            "{own} {theirs}"
+        );
     }
 }

@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use crate::car::{Car, CarSetup};
 use crate::physics::collision::{self, GROUND, OBSTACLE};
 use crate::physics::drivetrain::{self, Drive};
-use crate::physics::suspension::{ChassisFrame, Corner};
+use crate::physics::suspension::{ChassisFrame, Corner, Linkage, Partner};
 use crate::terrain::Terrain;
 
 pub mod steering;
@@ -157,7 +157,17 @@ pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
             corners[left].bar_force = push;
             corners[right].bar_force = -push;
         }
-        for corner in corners.iter_mut() {
+        // A live axle's ends each take the other as it was when the substep began.
+        let partners: [Option<Partner>; 4] = std::array::from_fn(|i| {
+            let other = &corners[i ^ 1];
+            let live = setup.axle(corners[i].front).geometry.linkage == Linkage::LiveAxle;
+            live.then(|| Partner {
+                theta: other.theta,
+                theta_dot: other.theta_dot,
+                force: other.contact.map_or(Vec3::ZERO, |c| c.force),
+            })
+        });
+        for (corner, partner) in corners.iter_mut().zip(partners) {
             let axle = setup.axle(corner.front);
             let rest_length = rest_length[usize::from(!corner.front)];
             corner.step(
@@ -166,6 +176,7 @@ pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
                 rest_length,
                 &frame,
                 terrain,
+                partner,
                 &mut force,
                 &mut torque,
             );

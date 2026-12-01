@@ -80,12 +80,13 @@ impl Looks {
         }
     }
 
-    /// The pose of `corner` (front left, front right, rear left, rear right) as `wheel`
-    /// says, in the chassis frame.
-    pub fn corner_pose(&self, corner: usize, wheel: &WheelMotion) -> CornerPose {
+    /// The pose of `corner` (front left, front right, rear left, rear right) as `wheels`
+    /// say, in the chassis frame (a live axle's end goes by the other end too).
+    pub fn corner_pose(&self, corner: usize, wheels: &[WheelMotion; 4]) -> CornerPose {
         let axle = &self.axles[corner / 2];
         let side = if corner.is_multiple_of(2) { -1.0 } else { 1.0 };
-        axle.geometry.pose(wheel.theta, wheel.steer, side, axle.z)
+        let (wheel, other) = (&wheels[corner], &wheels[corner ^ 1]);
+        (axle.geometry).pose_with(wheel.theta, other.theta, wheel.steer, side, axle.z)
     }
 }
 

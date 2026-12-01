@@ -1,7 +1,7 @@
 # Notes: Cars, handling and the engine model
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/physics/`; keep it up to date.
-Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, the automatic gearbox's measured numbers, and the details behind the summaries of traffic, collisions, engine damage, lambda control, tire heat and relaxation.
+Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, the automatic gearbox's and the live axle's measured numbers, and the details behind the summaries of traffic, collisions, engine damage, lambda control, tire heat and relaxation.
 
 ## Cars
 
@@ -69,11 +69,28 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     (`ArmGeometry::of`, `moved`). Factory: the Tessel's front on struts (a wishbone
     conversion subframe, `tessel.front-subframe.wishbone`, at tuning shops), the
     Bothy's rear on trailing arms swept 6° (`SEMI_TRAILING_SWEEP`: at 20° its inside
-    rear locked braking hard in a turn), the Corwin's on a live axle (`Linkage::LiveAxle`;
-    for now `ArmGeometry::axle_stand_in`, parallel equal wishbones), the rest wishbones
-    (`catalogue::items::linkages`).
-    `ArmGeometry::character` (roll centre, camber gain, from the moving patch) is shown
-    for subframes in the shop window. Bump stops at `TRAVEL_LIMIT` 0.12 m of wheel travel
+    rear locked braking hard in a turn), the Corwin's on a live axle (see below), the
+    rest wishbones (`catalogue::items::linkages`).
+    `ArmGeometry::character` (roll centre, camber gain, from the moving patch; a live
+    axle's in roll) is shown for subframes in the shop window.
+  - **The live axle** (`Linkage::LiveAxle`, `ArmGeometry::live_axle`, `axle_pose`; user's
+    decision: a real beam, not independent arms): each rear corner's θ is its end's
+    travel (m), its pose takes the other end's (`pose_with`; `pose` is both ends level):
+    the beam's tilt over the track is both wheels' camber against the body (so square to
+    the road whatever the roll), it shifts sideways about its location (`upper_pivot`'s
+    height: the roll centre, ~0.29 m up) and yaws as the leaves' front halves (eyes at
+    `lower_pivot`, `arm_pivot_z` 0.65 m ahead, 4 cm under the axle) swing each end
+    forward as it rises (roll understeer, ~6 % of the roll). The springs sit on the beam
+    at the leaves' seats (0.18 m in from the wheels), so each end's travel moves both.
+    `sim::step_car` gives each end the other as the substep began (`Partner`: travel,
+    rate, its tire's force); `Corner::step` adds the other end's tire, spring and damper
+    through the beam (`Coupling`). The leaf's wind-up: each end's housing turns against
+    `LEAF_WINDUP` (12 kN·m/rad, `HOUSING_INERTIA` 1.2, `LEAF_DAMPING` 36: ~16 Hz) under
+    the tire's force × radius (drive or drums), `Corner::windup` in the snapshot; the
+    wound leaf pushes the axle down and the body up at the eye, and the tire's
+    longitudinal force acts on the body at the hub (the torque goes through the leaf:
+    late and springy). Axle tramp doesn't come of it in the bot's launches (backlog).
+    Other linkages step bit for bit as before. Bump stops at `TRAVEL_LIMIT` 0.12 m of wheel travel
     (`BUMP_STOP` 250 kN/m). Springs stay tuned through each linkage's motion ratio.
 - **Rims and tires** (`wheels.rs`; user's decision: sizes like real ones, every car on a
   matching factory size, upgradable per axle at tire shops): a `Wheel` is a rim (diameter

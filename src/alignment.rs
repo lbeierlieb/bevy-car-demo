@@ -240,7 +240,7 @@ fn model_at(bay: &Bay, looks: &Looks) -> Transform {
 /// A wheel's clamp (in the wheel's plane on its outside, tilting with it) and its head
 /// (hanging level from the clamp's shaft), in the bay.
 fn wheel_rig(looks: &Looks, motion: &Motion, model: &Transform, corner: usize) -> [Transform; 2] {
-    let pose = looks.corner_pose(corner, &motion.wheels[corner]);
+    let pose = looks.corner_pose(corner, &motion.wheels);
     let s = side(corner);
     let width = looks.build.wheels[corner / 2].tire.width_m();
     let clamp = pose.wheel_center + pose.upright * Vec3::new(s * (width / 2.0 + 0.03), 0.0, 0.0);
@@ -745,7 +745,7 @@ fn readings(car: &Car, looks: &Looks, motion: &Motion) -> [[Reading; 3]; 4] {
     let loads = garage::static_loads(&car.setup);
     std::array::from_fn(|corner| {
         let axle = corner / 2;
-        let pose = looks.corner_pose(corner, &motion.wheels[corner]);
+        let pose = looks.corner_pose(corner, &motion.wheels);
         let wheel = &build.wheels[axle];
         let suited = wheel
             .tire

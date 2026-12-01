@@ -586,9 +586,7 @@ reference.
   2.20, 70 kg, `Automatic` capacity 121 (stalls the F47 at ~2200 rpm), multiplication
   2.1, coupling 0.85, no lock-up (`lockup` 0), shift 0.45 s). Inline, so the Merrow's and
   the Harlow's "Gearbox" slots take them too, but they bolt to nothing else.
-- Its rear: `Linkage::LiveAxle`, for now wishbones standing in (`ArmGeometry::axle_stand_in`:
-  parallel arms of equal length, no camber change against the body, roll centre at the
-  ground); see "Cars".
+- Its rear: a live axle on leaf springs (`Linkage::LiveAxle`; see "Cars").
 - Traffic weight 0.3; half its traffic cars sound like automatics (as the Harlow's).
 - Tests: `the_corwin_is_what_the_plan_says`, `the_corwin_goes_and_stops_in_its_time`.
 

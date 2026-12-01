@@ -1030,6 +1030,232 @@ fn the_corwin_goes_and_stops_in_its_time() {
     }
 }
 
+/// Round a 60 m circle at about 0.5 g (as `steady_roll`), the body's roll (°, its right
+/// side down) and the rear wheels' camber against the road (°, each wheel's top out
+/// positive), averaged over the last 3 s.
+fn rear_camber_in_a_turn(setup: CarSetup) -> (f32, [f32; 2]) {
+    let terrain = Terrain::flat();
+    let radius = 60.0;
+    let speed = (0.5f32 * 9.81 * radius).sqrt();
+    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    car.warm_tires();
+    car.drivetrain.gear = 1;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    let (mut roll, mut camber, mut n) = (0.0, [0.0; 2], 0.0);
+    let steps = 12 * CHASSIS_HZ as usize;
+    for step in 0..steps {
+        let forward = car.forward_speed();
+        if car.drivetrain.gear == 1 && forward > 6.0 {
+            car.drivetrain.shift_to(&car.setup.engine, 2);
+        }
+        let (_, yaw) = slip_and_yaw(&car);
+        let wanted = forward.max(1.0) / radius;
+        let c = &mut car.controls;
+        c.steer = (c.steer + 2.0 * (wanted - yaw) * dt).clamp(0.0, 1.0);
+        c.throttle = (0.3 + 0.5 * (speed - forward)).clamp(0.0, 1.0);
+        step_car(&mut car, &terrain, dt);
+        if step >= steps - 3 * CHASSIS_HZ as usize {
+            roll += -(car.body.rotation * Vec3::X).y.asin().to_degrees();
+            for (k, i) in [2, 3].into_iter().enumerate() {
+                let corner = &car.corners[i];
+                let axle = car.body.rotation * (corner.pose.upright * Vec3::X);
+                // Its top out: the axle's outer end down.
+                camber[k] += -corner.side * axle.y.asin().to_degrees();
+            }
+            n += 1.0;
+        }
+    }
+    (roll / n, camber.map(|c| c / n))
+}
+
+/// A live axle keeps both rear wheels square to the road as the body rolls round a bend
+/// (the Corwin's), where independent wishbones lean them with the body (the Harlow's).
+#[test]
+fn a_live_axle_keeps_its_wheels_square_to_the_road() {
+    let catalogue = crate::catalogue::builtin();
+    let measure = |trim: &str| {
+        let (roll, camber) = rear_camber_in_a_turn(CarSetup::of_trim(&catalogue, trim).unwrap());
+        println!("{trim}: roll {roll:.1}°, rear camber to the road {camber:.2?}°");
+        (roll, camber)
+    };
+    let (roll, camber) = measure("corwin.4-7");
+    assert!(roll > 1.5, "{roll}");
+    // (Within what the outside tire, loaded more, gives under it: the beam stays
+    // parallel to the road but for that, both wheels leaning alike.)
+    assert!(camber.iter().all(|c| c.abs() < 0.5), "{camber:?}");
+    assert!((camber[0] + camber[1]).abs() < 0.05, "{camber:?}");
+    let (roll, camber) = measure("harlow.5-0");
+    assert!(roll > 1.0, "{roll}");
+    // Both lean out with the body: the outside one past its static camber (−1°), the
+    // inside one further in.
+    assert!(camber[1] > -0.5 && camber[0] < -1.5, "{camber:?}");
+}
+
+/// The Corwin launched hard without traction control (the clutch dumped at `rpm`, or
+/// floored on the automatic clutch with none): its rear wheels' loads over the first
+/// `seconds`, every substep's chassis step, and the housings' wind-up (rad).
+fn launch_loads(trim: &str, rpm: Option<f32>, seconds: f32) -> Vec<(f32, f32, f32)> {
+    let terrain = Terrain::flat();
+    let catalogue = crate::catalogue::builtin();
+    let setup = CarSetup::of_trim(&catalogue, trim).unwrap();
+    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    car.warm_tires();
+    car.parking_brake = false;
+    car.traction_control = false;
+    car.drivetrain.shift_to(&car.setup.engine, 1);
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    let mut out = Vec::new();
+    let mut held = 0;
+    for _ in 0..((seconds + 1.0) / dt) as usize {
+        car.controls.throttle = 1.0;
+        car.controls.clutch = rpm.map(|rpm| {
+            if held < 30 {
+                if car.drivetrain.rpm > rpm {
+                    held += 1;
+                }
+                1.0
+            } else {
+                0.0
+            }
+        });
+        step_car(&mut car, &terrain, dt);
+        if rpm.is_none() || held >= 30 {
+            let load = |i: usize| car.corners[i].contact.map_or(0.0, |c| c.load);
+            out.push((load(2), load(3), car.corners[2].windup));
+        }
+    }
+    out.truncate((seconds / dt) as usize);
+    out
+}
+
+/// The Corwin's leaves wind up under the axle's torque: pulling hard in first, each
+/// housing turns about as far as its tire's drive times its radius over the leaf's
+/// wind-up stiffness; standing, (nearly) nothing's wound.
+#[test]
+fn the_leaves_wind_up_under_the_drive() {
+    let terrain = Terrain::flat();
+    let catalogue = crate::catalogue::builtin();
+    let setup = CarSetup::of_trim(&catalogue, "corwin.4-7").unwrap();
+    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    car.warm_tires();
+    car.parking_brake = false;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    for _ in 0..CHASSIS_HZ as usize {
+        step_car(&mut car, &terrain, dt);
+    }
+    assert!(
+        car.corners[2].windup.abs() < 5e-3,
+        "{}",
+        car.corners[2].windup
+    );
+    let standing: f32 = [2, 3]
+        .map(|i| car.corners[i].contact.unwrap().load)
+        .iter()
+        .sum();
+    car.traction_control = true;
+    car.drivetrain.automatic = true;
+    car.drivetrain.shift_to(&car.setup.engine, 1);
+    car.controls.throttle = 1.0;
+    for _ in 0..(1.5 * CHASSIS_HZ) as usize {
+        step_car(&mut car, &terrain, dt);
+    }
+    let corner = &car.corners[2];
+    let contact = corner.contact.unwrap();
+    let torque = contact.tire.fx * car.setup.rear.tire.radius;
+    println!(
+        "wound {:.3} rad for {torque:.0} N·m, rear load {:.0} N against {standing:.0}",
+        corner.windup,
+        car.corners[3].contact.unwrap().load + contact.load
+    );
+    assert!(torque > 500.0, "{torque}");
+    let expected = torque / 12_000.0;
+    assert!(
+        (corner.windup / expected - 1.0).abs() < 0.2,
+        "{}",
+        corner.windup
+    );
+}
+
+/// Prints the Corwin's launches: how much its rear wheels' loads swing about their
+/// average (N, after the first 0.1 s) and how often they cross it (Hz): axle tramp.
+/// `cargo test --profile release-dev axle_tramp -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn axle_tramp() {
+    for (trim, rpm) in [
+        ("corwin.4-7", Some(4000.0)),
+        ("corwin.4-7", Some(5500.0)),
+        ("corwin.4-7", None),
+        ("corwin.4-7-auto", None),
+    ] {
+        let loads = launch_loads(trim, rpm, 1.5);
+        let (swing, crossings, windup) = tramp(&loads);
+        println!(
+            "{trim} {rpm:?}: rear load swing {swing:.0} N, {crossings:.0} Hz, wind-up up to \
+             {windup:.3} rad"
+        );
+    }
+}
+
+/// The rear loads' swing about their average over 0.1 s (N, rms, both wheels), how often
+/// the left one crosses it (Hz), and the most wind-up.
+fn tramp(loads: &[(f32, f32, f32)]) -> (f32, f32, f32) {
+    let window = (0.1 * CHASSIS_HZ) as usize;
+    let (mut sum, mut n, mut crossings, mut last) = (0.0, 0.0, 0, 0.0f32);
+    for i in window..loads.len().saturating_sub(window) {
+        let average = |k: usize| {
+            let around = &loads[i - window / 2..i + window / 2];
+            around
+                .iter()
+                .map(|l| if k == 0 { l.0 } else { l.1 })
+                .sum::<f32>()
+                / around.len() as f32
+        };
+        let (a, b) = (loads[i].0 - average(0), loads[i].1 - average(1));
+        sum += a * a + b * b;
+        n += 2.0;
+        if a * last < 0.0 {
+            crossings += 1;
+        }
+        last = a;
+    }
+    let seconds = n / 2.0 / CHASSIS_HZ as f32;
+    let most = loads.iter().map(|l| l.2.abs()).fold(0.0, f32::max);
+    (
+        (sum / n.max(1.0)).sqrt(),
+        crossings as f32 / 2.0 / seconds.max(1e-3),
+        most,
+    )
+}
+
+/// A Corwin on its live axle, saved and loaded mid-bend, drives on to the bit as the
+/// saved one: each end of the beam goes by the other as the snapshot has it.
+#[test]
+fn the_live_axle_replays_to_the_bit() {
+    use crate::snapshot::{load, save};
+    let flat = Terrain::flat();
+    let catalogue = crate::catalogue::builtin();
+    let setup = CarSetup::of_trim(&catalogue, "corwin.4-7").unwrap();
+    let mut car = Car::spawn_at(0, setup.clone(), &flat, 0.0, 0.0, 0.0);
+    car.parking_brake = false;
+    car.drivetrain.gear = 1;
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    car.controls.throttle = 0.6;
+    car.controls.steer = 0.6;
+    for _ in 0..2 * CHASSIS_HZ as usize {
+        step_car(&mut car, &flat, dt);
+    }
+    let bytes = save(&car);
+    let mut loaded = Car::spawn_at(0, setup, &flat, 30.0, 0.0, 0.0);
+    assert!(load(&mut loaded, &bytes));
+    loaded.controls = car.controls;
+    for _ in 0..240 {
+        step_car(&mut car, &flat, dt);
+        step_car(&mut loaded, &flat, dt);
+    }
+    assert_eq!(save(&loaded), save(&car));
+}
+
 /// The stock car `trim` with a pair of `knuckle`s (a catalogue id) at the front.
 pub(super) fn with_knuckles(trim: &str, knuckle: &str) -> CarSetup {
     use crate::items::{Item, Kind};

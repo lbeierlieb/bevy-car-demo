@@ -382,7 +382,7 @@ fn emit(
         let mut track = spray.tracks.get(&entity).copied().unwrap_or_default();
         track.seen = true;
         for (corner, wheel) in motion.wheels.iter().enumerate() {
-            let pose = looks.corner_pose(corner, wheel);
+            let pose = looks.corner_pose(corner, &motion.wheels);
             let radius = looks.axles[corner / 2].radius;
             let center = transform.transform_point(pose.wheel_center);
             let was = track.wheels[corner];
