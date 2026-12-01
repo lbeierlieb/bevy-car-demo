@@ -1575,6 +1575,21 @@ mod tests {
             "{kinds:?}"
         );
     }
+
+    /// The roof lining (`cockpit.rs`) hangs under `Body::roof`: it must be found on every
+    /// closed car and stay well above the driver's eye, or it hides the gauges.
+    #[test]
+    fn roof_linings_hang_above_the_eyes() {
+        for chassis in super::chassis() {
+            let Some(roof) = chassis.body.roof() else {
+                assert!(chassis.body.greenhouse().is_none(), "{}", chassis.name);
+                continue;
+            };
+            assert!(roof.len() >= 2, "{}", chassis.name);
+            let lowest = roof.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+            assert!(lowest - 0.045 > chassis.eye[1] + 0.12, "{}", chassis.name);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -5,9 +5,12 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
+use crate::body::{Body, Wheels};
 use crate::car::Car;
 use crate::input::WheelConfig;
 
@@ -15,6 +18,9 @@ use crate::input::WheelConfig;
 const GAUGE_TILT: f32 = 0.35;
 const GAUGE_RADIUS: f32 = 0.045;
 const SPEEDO_TOP: f32 = 260.0;
+/// How far ahead of the eye the dashboard's rear face is (it's 0.35 m deep); the gauges
+/// and the steering wheel stand nearer.
+pub(crate) const DASH_REACH: f32 = 0.43;
 
 pub struct CockpitPlugin;
 
@@ -53,6 +59,42 @@ fn wheel_mount(eye: Vec3) -> Transform {
         .with_rotation(Quat::from_rotation_x(-GAUGE_TILT) * Quat::from_rotation_x(FRAC_PI_2))
 }
 
+/// How far the roof lining hangs below the roof's outline.
+const LINING_DROP: f32 = 0.045;
+
+/// The roof lining (a strip following the roof's outline just under it, as wide as the
+/// roof) and where the rear-view mirror hangs, in the car's frame (`offset`: the body's);
+/// none on an open car.
+fn lining(body: &Body, wheels: &Wheels, offset: Vec3) -> Option<(Mesh, Vec3)> {
+    let roof = body.roof()?;
+    let at = |p: [f32; 2]| offset + Vec3::new(0.0, p[1] - LINING_DROP, body.z(p[0], wheels));
+    let (mut positions, mut normals) = (Vec::new(), Vec::new());
+    for (i, &point) in roof.iter().enumerate() {
+        let middle = at(point);
+        let along = at(roof[(i + 1).min(roof.len() - 1)]) - at(roof[i.saturating_sub(1)]);
+        let normal = Vec3::new(0.0, -along.z, along.y).normalize();
+        let half = 0.95 * body.tumblehome * body.cabin_half_width(point[0]);
+        for side in [-1.0, 1.0] {
+            positions.push(middle + Vec3::X * side * half);
+            normals.push(normal);
+        }
+    }
+    // Facing down, at the driver.
+    let indices = (0..roof.len() as u32 - 1)
+        .flat_map(|i| {
+            let [l, r] = [2 * i, 2 * i + 1];
+            [l, r, l + 2, r, r + 2, l + 2]
+        })
+        .collect();
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_indices(Indices::U32(indices));
+    Some((mesh, at(roof[0]) + Vec3::new(0.0, -0.05, 0.08)))
+}
 /// Needle angle for a reading from 0 to 1: 270° clockwise from the lower left, like the HUD.
 fn needle_angle(fraction: f32) -> f32 {
     1.25 * PI - 1.5 * PI * fraction.clamp(0.0, 1.0)
@@ -100,6 +142,9 @@ fn add_interior(
     let hub = meshes.add(Cylinder::new(0.03, 0.03).mesh().resolution(10));
 
     for (entity, car) in &cars {
+        let chassis = car.setup.build.chassis();
+        let roof = lining(&chassis.body, &chassis.wheels(), car.setup.body_offset)
+            .map(|(mesh, mirror_at)| (meshes.add(mesh), mirror_at));
         commands.entity(entity).with_children(|parent| {
             let mut fixed = |transform: Transform, mesh: &Handle<Mesh>, material: &Handle<_>| {
                 parent.spawn((
@@ -118,7 +163,7 @@ fn add_interior(
             let width = 2.0 * body.cabin_half_width(chassis.eye[0]);
             fixed(
                 block(
-                    Vec3::new(0.0, eye.y - 0.22, eye.z - 0.605),
+                    Vec3::new(0.0, eye.y - 0.22, eye.z - DASH_REACH - 0.175),
                     Vec3::new(width, 0.1, 0.35),
                 ),
                 &cube,
@@ -132,32 +177,11 @@ fn add_interior(
                 &cube,
                 &plastic,
             );
-            // Under a roof (the cabin's points between the windscreen's top and the rear
-            // window's): its lining, just below the lowest of it, and the rear-view mirror.
-            if let [_, roof @ .., _] = &body.cabin[..]
-                && let [first, .., last] = roof
-            {
-                let lowest = roof.iter().map(|point| point[1]).fold(f32::MAX, f32::min);
-                let lining = car.setup.body_offset.y + lowest - 0.045;
-                let wheels = chassis.wheels();
-                let offset = car.setup.body_offset.z;
-                let (front, rear) = (
-                    offset + body.z(first[0], &wheels),
-                    offset + body.z(last[0], &wheels),
-                );
+            // Under a roof: its lining and the rear-view mirror.
+            if let Some((lining, mirror_at)) = &roof {
+                fixed(Transform::IDENTITY, lining, &headliner);
                 fixed(
-                    block(
-                        Vec3::new(0.0, lining, (front + rear) / 2.0),
-                        Vec3::new(0.95 * width * body.tumblehome, 0.01, rear - front),
-                    ),
-                    &cube,
-                    &headliner,
-                );
-                fixed(
-                    block(
-                        Vec3::new(0.0, lining - 0.05, front + 0.08),
-                        Vec3::new(0.12, 0.035, 0.012),
-                    ),
+                    block(*mirror_at, Vec3::new(0.12, 0.035, 0.012)),
                     &cube,
                     &mirror,
                 );

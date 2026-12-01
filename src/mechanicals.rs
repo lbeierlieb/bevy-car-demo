@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use crate::body::{Body, Builder, CARPET, DARK, METAL, TRIM, Wheels};
 use crate::catalogue::Catalogue;
 use crate::chassis::{Chassis, EngineBay, Orientation};
+use crate::cockpit::DASH_REACH;
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
 use crate::physics::engine::hardware::CamDrive;
 
@@ -764,14 +765,17 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
     let Some((start, _)) = body.cockpit() else {
         return;
     };
+    let [eye, eye_height, left] = chassis.eye;
     let deck = body.deck_height(start + 0.2);
     let width = 2.0 * body.cabin_half_width(start + 0.3);
+    // No nearer the driver than the cockpit's dash (`cockpit.rs`), or it hides the gauges
+    // (the Merrow's eye is close behind the cockpit's start).
+    let depth = (eye - DASH_REACH - start).clamp(0.1, 0.4);
     b.cuboid(
-        frame.at(start + 0.2, deck - 0.1, 0.0),
-        Vec3::new(width, 0.16, 0.4),
+        frame.at(start + depth / 2.0, deck - 0.1, 0.0),
+        Vec3::new(width, 0.16, depth),
         TRIM,
     );
-    let [eye, eye_height, left] = chassis.eye;
     let floor = body.floor + 0.08;
     // The cushions' middle: off the floor, lower for a driver sitting low.
     let cushion = (floor + 0.2).min(eye_height - 0.68);

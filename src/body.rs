@@ -42,6 +42,9 @@ const BAY: f32 = 0.7;
 /// Lengths over which the plan widens from the nose and narrows to the tail.
 const NOSE_TAPER: f32 = 0.9;
 const TAIL_TAPER: f32 = 0.8;
+/// The steepest a stretch of the cabin's outline is to count as roof (rise over run): the
+/// glass slopes are steeper.
+const ROOF_SLOPE: f32 = 0.2;
 /// Width of the cabin's base, relative to the body's.
 const CABIN_WIDTH: f32 = 0.85;
 
@@ -356,6 +359,21 @@ impl Body {
     /// The x of a point `z` in the design frame.
     pub fn x(&self, z: f32, wheels: &Wheels) -> f32 {
         z + self.front_overhang + wheels.wheelbase / 2.0
+    }
+
+    /// The roof: the cabin's points from the windscreen's top to the rear glass's, the
+    /// part of the outline flatter than `ROOF_SLOPE` (the glass slopes are densely
+    /// sampled, so the roof isn't simply all but the first and last point); none on an
+    /// open car.
+    pub fn roof(&self) -> Option<&[[f32; 2]]> {
+        self.greenhouse()?;
+        let flat = |pair: &[[f32; 2]]| {
+            let [a, b] = [pair[0], pair[1]];
+            (b[1] - a[1]).abs() < ROOF_SLOPE * (b[0] - a[0])
+        };
+        let first = self.cabin.windows(2).position(flat)?;
+        let last = self.cabin.windows(2).rposition(flat)? + 1;
+        Some(&self.cabin[first..=last])
     }
 
     /// Where a greenhouse (a closed cabin) starts and ends, if there's one: between them
