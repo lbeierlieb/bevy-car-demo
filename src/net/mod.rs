@@ -1499,6 +1499,142 @@ mod tests {
         assert!(!scripted(&mut ben, None), "driven again");
     }
 
+    /// While the rescue carries our car, it's drawn in one place a frame: the server's
+    /// copy (the remote car of our number) shown, ours hidden and following it, the
+    /// camera placed on where the car's drawn that frame (`car::Placed`), and the car on
+    /// its way, never back and forth. (The camera ran before or after `spectate` as the
+    /// executor had it, a frame's travel behind on some frames and not on others: the car
+    /// seemed to be in two places.) On the game's own (multi-threaded) executor, carried
+    /// from 60 m off a road on Gerach, at frame rates that are, and aren't, a share of the
+    /// steps' (120 Hz).
+    #[test]
+    fn a_carried_car_is_drawn_in_one_place_with_the_camera_on_it() {
+        for rate in [60.0, 144.0, 45.0] {
+            carried_at(rate);
+        }
+    }
+
+    /// The above, the game drawing `rate` frames a second (the server 60).
+    fn carried_at(rate: f64) {
+        use crate::camera::ChaseCamera;
+        use crate::car::Spectating;
+        /// Where our car was when the camera followed it, each frame.
+        #[derive(Resource, Default)]
+        struct Followed(Option<Vec3>);
+        fn note(
+            active: Res<ActiveCar>,
+            cars: Query<(&Car, &Transform)>,
+            mut followed: ResMut<Followed>,
+        ) {
+            followed.0 = (cars.iter())
+                .find(|(car, _)| car.index == active.0)
+                .map(|(_, at)| at.translation);
+        }
+        let terrain = Terrain::baked();
+        let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
+        let at = spawn + 60.0 * Vec2::new(yaw.cos(), -yaw.sin());
+        let listener = LoopbackListener::default();
+        let mut server = app_on(terrain.clone());
+        let mut host = Server::new(listener.clone()).with_spawn(Spawn { at, heading: None });
+        host.trust_placements = true;
+        server.add_plugins(ServerPlugin).insert_resource(host);
+        let mut anna = player_over(listener.connect(), "Anna", at, terrain);
+        anna.add_plugins(crate::camera::CameraPlugin)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+                1.0 / rate,
+            )))
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
+            .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>()
+            .init_resource::<Followed>()
+            .add_systems(Update, note.after(crate::camera::follow));
+        anna.world_mut().spawn((
+            ChaseCamera::default(),
+            Transform::default(),
+            Projection::default(),
+        ));
+        // A frame of hers, and the server's frames up to then.
+        let (mut hers, mut its) = (0.0, 0.0);
+        let mut frame = |server: &mut App, anna: &mut App| {
+            hers += 1.0 / rate;
+            while its < hers {
+                its += FRAME;
+                run(&mut [&mut *server], 1);
+            }
+            anna.update();
+        };
+        for _ in 0..rate as usize {
+            frame(&mut server, &mut anna);
+        }
+        let press = |anna: &mut App, on: bool| {
+            anna.world_mut()
+                .resource_mut::<crate::input::WheelInput>()
+                .reset = on;
+        };
+        press(&mut anna, true);
+        frame(&mut server, &mut anna);
+        press(&mut anna, false);
+        let ours = connection(&anna).car.expect("a car");
+        // Each frame while carried: where the car's drawn, where the camera followed it,
+        // whether ours is hidden.
+        let mut rows: Vec<(Vec3, Vec3, bool)> = Vec::new();
+        for _ in 0..40 * rate as usize {
+            frame(&mut server, &mut anna);
+            if anna.world().resource::<Spectating>().0.is_none() {
+                if rows.is_empty() {
+                    continue;
+                }
+                break;
+            }
+            let world = anna.world_mut();
+            let shown = (world.query::<(&RemoteCar, &Transform, Option<&Visibility>)>())
+                .iter(world)
+                .filter(|(car, ..)| car.id == ours)
+                .filter(|(.., shown)| *shown != Some(&Visibility::Hidden))
+                .map(|(_, at, _)| at.translation)
+                .collect::<Vec<_>>();
+            let hidden = (world.query::<(&Car, Option<&Visibility>)>())
+                .iter(world)
+                .all(|(_, shown)| shown == Some(&Visibility::Hidden));
+            let followed = world.resource::<Followed>().0.expect("followed nothing");
+            if let [drawn] = shown[..] {
+                rows.push((drawn, followed, hidden));
+            }
+        }
+        assert!(
+            rows.len() as f64 > 5.0 * rate,
+            "carried {} frames",
+            rows.len()
+        );
+        let fastest = (rows.windows(2))
+            .map(|w| w[1].0.distance(w[0].0))
+            .fold(0.0, f32::max);
+        println!(
+            "At {rate} Hz: {} frames carried, at most {fastest:.3} m a frame",
+            rows.len()
+        );
+        let mut moved = 0.0;
+        for (i, &(drawn, followed, hidden)) in rows.iter().enumerate() {
+            let lag = followed.distance(drawn);
+            if i > 0 {
+                moved = drawn.distance(rows[i - 1].0);
+            }
+            if lag > 0.01 {
+                println!("{i:4} moved {moved:.3} m, the camera followed {lag:.3} m off");
+            }
+            assert!(hidden, "frame {i}: our own car shown too");
+        }
+        let off = (rows.iter()).filter(|(drawn, followed, _)| followed.distance(*drawn) > 0.01);
+        assert_eq!(off.count(), 0, "frames the camera followed elsewhere");
+        // Drawn on its way, never back and forth.
+        for (i, w) in rows.windows(3).enumerate() {
+            let (a, b) = (w[1].0 - w[0].0, w[2].0 - w[1].0);
+            if a.length() > 0.01 && b.length() > 0.01 {
+                assert!(a.dot(b) > 0.0, "frame {i}: moved {a}, then {b}");
+            }
+        }
+    }
+
     #[test]
     fn everyone_hears_everyones_ping() {
         let listener = LoopbackListener::default();

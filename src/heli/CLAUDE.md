@@ -34,7 +34,11 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
     `car::ServerDriven` on the active car: not driven, simulated, predicted, checked or
     force-fed, hidden, engine hushed, body and `Transform` following the remote car of
     our number (`client::spectate`), drawn and heard like any other (helicopter from
-    `CarState::heli`).
+    `CarState::heli`). `spectate` runs in `car::Placed`, and the camera after it: run
+    before, it followed the car where it was the frame before on some frames (as the
+    executor had it), and the carried car seemed to be in two places a frame's travel
+    apart (`a_carried_car_is_drawn_in_one_place_with_the_camera_on_it`, at 60, 144 and
+    45 Hz).
   - HUD notice (`hud::server_notice`, first line large): only the border's colour
     pulses, not its width (that resized the frame and wrapped the last letter); lines
     never wrap.

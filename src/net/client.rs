@@ -129,6 +129,7 @@ impl Plugin for ClientPlugin {
             )
                 .chain()
                 .after(crate::looks::show_cars)
+                .in_set(crate::car::Placed)
                 .run_if(resource_exists::<Connection>),
         )
         .init_resource::<StepInput>()

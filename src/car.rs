@@ -1026,7 +1026,7 @@ impl Plugin for CarPlugin {
                 FixedUpdate,
                 (take_input, drive).chain().before(crate::sim::simulate),
             )
-            .add_systems(Update, sync_transforms);
+            .add_systems(Update, sync_transforms.in_set(Placed));
     }
 }
 
@@ -1058,6 +1058,14 @@ pub struct Spectating(pub Option<String>);
 /// here, it's shown where the server has it.
 #[derive(Component)]
 pub struct ServerDriven;
+
+/// Where every car is drawn this frame is settled in this set (`Update`): each car's
+/// `Transform` from its body (`sync_transforms`), the server's cars and, while the server
+/// has ours, ours following its copy (`net::ClientPlugin`). What follows a car's
+/// `Transform` goes after it: the camera run before some of it followed the car where it
+/// was the frame before, on some frames and not others, as the executor had it.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Placed;
 
 /// What R does with a player's car (in an event's round, its rules): the server's
 /// business (`net::shadow`).

@@ -165,7 +165,10 @@ joins the server the page came from.
   - Remote cars are dead reckoned (`predict`: the latest state carried on along its turn
     with the acceleration between the last two, stopping rather than reversing, up to
     0.8 s; `Drawn` closes on it with a 0.1 s time constant, snapping past 5 m), drawn as
-    of the last simulation step's end (`net::stamp`). Looks and tags that come before a
+    of the last simulation step's end (`net::stamp`). `ClientPlugin`'s `Update` chain is
+    in `car::Placed` (where every car is drawn this frame, with `sync_transforms`):
+    anything in `Update` that follows a car's `Transform` (the camera) goes after that
+    set, not just after `sync_transforms`. Looks and tags that come before a
     car's first state wait in `Connection::known` (30 s).
 - **Shared traffic**: one traffic world on the server, spawned 260–550 m from the
   nearest player and out of everyone's view, removed past 700 m, density per area; sent

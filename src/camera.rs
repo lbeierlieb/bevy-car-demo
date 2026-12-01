@@ -20,7 +20,7 @@ impl Plugin for CameraPlugin {
             Update,
             (apply_fov, switch_view, orbit, follow)
                 .chain()
-                .after(crate::car::sync_transforms),
+                .after(crate::car::Placed),
         );
     }
 }
