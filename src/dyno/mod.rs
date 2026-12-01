@@ -195,8 +195,10 @@ impl DynoView {
         }
     }
 
-    /// Tries the car on the rollers built of `parts` as "Apply" does (see `try_parts`).
+    /// Tries the car on the rollers built of `parts` as "Apply" does (see `try_parts`),
+    /// the Cams page showing them.
     pub fn try_parts(&mut self, parts: Parts) {
+        self.draft = Some(parts.clone());
         try_parts(self, parts);
     }
 
@@ -1257,8 +1259,10 @@ fn apply_draft(ui: &mut egui::Ui, view: &mut DynoView, running: bool) {
     };
     let fitted = &car.setup.engine.parts;
     let changed = draft != fitted;
+    // (Applying what waits for its maps already would only ask again.)
+    let asked = (view.waiting.as_ref()).is_some_and(|waiting| waiting.parts == *draft);
     let apply = ui
-        .add_enabled_ui(changed && !running, |ui| {
+        .add_enabled_ui(changed && !running && !asked, |ui| {
             kit::button(ui, "Apply (the tune stays)")
         })
         .inner

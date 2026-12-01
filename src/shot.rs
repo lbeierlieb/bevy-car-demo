@@ -129,10 +129,12 @@ fn say(mut frame: Local<u32>, connection: Option<ResMut<crate::net::Connection>>
 /// ECU logs (`logs`): `ECU="id@frame;id@frame"` asks the server to fit those parts (an ECU,
 /// injectors, a knock sensor: each into the first slot of its kind, at a shop that sells
 /// it: `PLACE` the car there); `LOGS="start@F;stop@F;save=note@F;view=N@F;dyno@F;
-/// dynostop@F;up@F;delete=N@F;spark=D@F"` starts and stops a log of the car, saves it with a note, opens the N-th
+/// dynostop@F;up@F;delete=N@F;spark=D@F;cams=D@F"` starts and stops a log of the car, saves it with a note, opens the N-th
 /// newest saved log in the viewer (`view=dyno-N` as from the dyno's room), starts and
 /// stops a log of the runs in the dyno's room, shifts up, deletes the N-th newest log,
-/// advances the spark maps of the dyno's copy D degrees.
+/// advances the spark maps of the dyno's copy D degrees, applies the intake cam advanced
+/// D degrees to the dyno's copy (as the Cams page's "Apply": the egui sliders don't take
+/// arrows in shots).
 #[allow(clippy::too_many_arguments)]
 fn logs(
     mut frame: Local<u32>,
@@ -215,6 +217,14 @@ fn logs(
                         *table =
                             crate::physics::engine::table::Table::from_parts(axes, values).unwrap();
                     }
+                }
+            }
+            "cams" => {
+                let degrees: f32 = arg.parse().unwrap();
+                if let Some((car, _)) = dyno.on_rollers() {
+                    let mut parts = car.setup.engine.parts.clone();
+                    parts.intake_timing = degrees;
+                    dyno.try_parts(parts);
                 }
             }
             "up" => presses.press(crate::input::Action::ShiftUp),
