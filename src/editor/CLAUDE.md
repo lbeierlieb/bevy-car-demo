@@ -47,6 +47,13 @@ a constrained Delaunay triangulation with `spade`) and draws only the best of
 overlapping ribbons (`RoadRibbons::mesh`). How each is built, its rules and the tests
 that hold them: `src/editor/NOTES-reference.md` (read it before changing any of them).
 Gotchas to know anyway:
+- **Paths** (footways, cycleways, paths, bridleways, pedestrian streets; `road_style` in
+  the bake, `Road::path`) are roads in everything that builds the ground (profile, cut,
+  ribbons, clearance, trees keep off), but `Road::for_cars` is false: anything that
+  looks for a road for cars (traffic network, `drive_spot_along`, `road_from`,
+  `road_spawns`, `paved_road_near`, race routes, shot spots) must filter with it. Where
+  they overlap a road the road outranks them; no curbed corners, no tapers into roads.
+  Their bridges and tunnels lie on the ground (≤ `PATH_BRIDGE`, longer left out).
 - `spade` asserts on degenerate input (an outline added twice once split): outlines are
   deduplicated; the web build aborts on a panic (natively a failed chunk stays uncut);
   `every_chunk_is_cut` cuts the whole map.

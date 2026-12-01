@@ -232,6 +232,10 @@ pub struct Road {
     /// The width but at tapered ends (see `ends`, `width_at`).
     pub width: f32,
     pub bridge: bool,
+    /// A path (footway, cycleway, forest path, pedestrian street): a surface like any
+    /// road's, but not a road for cars (traffic, R, AI drivers and shops keep off it, see
+    /// `for_cars`).
+    pub path: bool,
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one.
     pub ends: [(f32, f32); 2],
@@ -273,6 +277,12 @@ impl Road {
         width
     }
 
+    /// A road for cars: not a waterway or a path. Only these carry traffic, AI drivers'
+    /// lines, a car put back on the road (R) and the shops' markers.
+    pub fn for_cars(&self) -> bool {
+        self.kind != RoadKind::Water && !self.path
+    }
+
     /// The widest the road gets.
     pub fn widest(&self) -> f32 {
         self.ends.iter().fold(self.width, |w, e| w.max(e.0))
@@ -301,7 +311,7 @@ impl Road {
 /// Whether road `a` is drawn over road `b` where they overlap (and its surface is the one
 /// under the wheels): the better kind, else the wider one, else the later one.
 fn outranks(roads: &[Road], a: usize, b: usize) -> bool {
-    let key = |r: usize| (roads[r].kind.rank(), roads[r].width, r);
+    let key = |r: usize| (!roads[r].path, roads[r].kind.rank(), roads[r].width, r);
     key(a) > key(b)
 }
 
@@ -552,7 +562,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 18 {
+        if version != 19 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -618,13 +628,15 @@ impl Terrain {
         let kind = |byte: u8, kind: Option<RoadKind>| {
             kind.ok_or_else(|| format!("no road is of kind {byte}"))
         };
-        // A road: kind, bridge, width, crown, roughness, its ends, then its points (at
+        // A road: kind, flags (a bridge, a path), width, crown, roughness, its ends, then its
+        // points (at
         // least two; each step 6 bytes).
         let count = r.count(2 + 3 * 4 + 4 * 4 + 4 + 3 * 4 + 6)?;
         let mut roads: Vec<Road> = Vec::with_capacity(count);
         for _ in 0..count {
             let byte = r.u8()?;
-            let (kind, bridge) = (kind(byte, RoadKind::from_byte(byte))?, r.u8()? != 0);
+            let (kind, flags) = (kind(byte, RoadKind::from_byte(byte))?, r.u8()?);
+            let (bridge, path) = (flags & 1 != 0, flags & 2 != 0);
             let (width_here, crown, roughness) = (width(&mut r)?, r.f32()?, r.f32()?);
             let ends = [
                 (width(&mut r)?, width(&mut r)?),
@@ -661,6 +673,7 @@ impl Terrain {
                 kind,
                 width: width_here,
                 bridge,
+                path,
                 ends,
                 joins: [None; 2],
                 meets: Vec::new(),
@@ -796,7 +809,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [18, cells, cells] {
+        for n in [19, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -853,6 +866,7 @@ impl Terrain {
             kind: RoadKind::Asphalt,
             width: 6.0,
             bridge: false,
+            path: false,
             ends: [(6.0, 0.0); 2],
             joins: [None; 2],
             meets: Vec::new(),
@@ -1220,7 +1234,7 @@ impl Terrain {
                     let keep = self
                         .roads
                         .get(r)
-                        .is_some_and(|road| road.kind != RoadKind::Water && !road.bridge);
+                        .is_some_and(|road| road.for_cars() && !road.bridge);
                     if keep {
                         near.push((r, i));
                     }
@@ -1329,9 +1343,9 @@ impl Terrain {
     /// the others line up behind it.
     pub fn road_spawns(&self, spawn: &Spawn, count: usize, spacing: f32) -> Vec<(Vec2, f32)> {
         // None on a map without roads (the web's placeholder, `empty`).
-        let Some((road, i, start)) =
-            self.closest_on_road(spawn.at, |r| r.kind.paved() && r.width >= 5.0)
-        else {
+        let Some((road, i, start)) = self.closest_on_road(spawn.at, |r| {
+            r.for_cars() && r.kind.paved() && r.width >= 5.0
+        }) else {
             return Vec::new();
         };
         // Face along the spawn heading; without one, so there's more road behind.
@@ -1376,7 +1390,7 @@ impl Terrain {
     /// (towards its last point if positive, its first if negative; the other way if it
     /// ends before, else to its end), so a car stuck on a road isn't put back where it was.
     pub fn drive_spot_along(&self, p: Vec2, heading: Vec2, shift: f32) -> Option<(Vec2, f32)> {
-        let (road, i, point) = self.closest_on_road(p, |r| r.kind != RoadKind::Water)?;
+        let (road, i, point) = self.closest_on_road(p, Road::for_cars)?;
         let (i, point) = match walk_along(&road.points, i, point, shift) {
             // The road ends before: the other way instead.
             Err(_) => walk_along(&road.points, i, point, -shift).unwrap_or_else(|end| end),
@@ -1402,7 +1416,7 @@ impl Terrain {
 
     /// The point on a paved road nearest to `p`, the road's direction there and its width.
     pub fn paved_road_near(&self, p: Vec2) -> Option<(Vec2, Vec2, f32)> {
-        let (road, i, point) = self.closest_on_road(p, |r| r.kind.paved())?;
+        let (road, i, point) = self.closest_on_road(p, |r| r.for_cars() && r.kind.paved())?;
         let along = (road.points[i + 1] - road.points[i]).normalize_or(Vec2::NEG_Y);
         Some((point, along, road.width))
     }
@@ -1426,7 +1440,7 @@ impl Terrain {
         };
         let segments = || {
             (self.roads.iter().enumerate())
-                .filter(|(_, r)| r.kind != RoadKind::Water && r.points.len() >= 2)
+                .filter(|(_, r)| r.for_cars() && r.points.len() >= 2)
                 .flat_map(|(k, r)| (0..r.points.len() - 1).map(move |i| (k, i)))
         };
         let Some(nearest) = segments()
@@ -1480,7 +1494,7 @@ impl Terrain {
             let end = way.last().unwrap().0;
             let came = (end - way[way.len().saturating_sub(2)].0).normalize_or(heading);
             let next = (self.roads.iter().enumerate())
-                .filter(|&(l, r)| l != k && r.kind != RoadKind::Water && r.points.len() >= 2)
+                .filter(|&(l, r)| l != k && r.for_cars() && r.points.len() >= 2)
                 .flat_map(|(l, r)| {
                     let n = r.points.len();
                     [
@@ -2085,7 +2099,8 @@ fn join_ends(roads: &mut [Road]) {
             for &(b, eb) in &meeting[k + 1..] {
                 let (wa, wb) = (roads[a].ends[ea].0, roads[b].ends[eb].0);
                 let alike = meeting.len() == 2 || (wa - wb).abs() < 0.01;
-                if a == b || roads[a].bridge != roads[b].bridge || !alike {
+                let unlike = roads[a].bridge != roads[b].bridge || roads[a].path != roads[b].path;
+                if a == b || unlike || !alike {
                     continue;
                 }
                 let into = |road: usize, end: usize| {

@@ -142,7 +142,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   the problem only: in neutral, stalled, wrecked engine, empty tank, a broken drive
   shaft or prop shaft.
 - R (a press in the step's input, for the server) puts the car, as it is, on the nearest
-  road (`Terrain::drive_spot_along`: the right-hand lane on roads with traffic lanes;
+  road for cars, never a path (`Terrain::drive_spot_along`: the right-hand lane on roads with traffic lanes;
   8–25 m along the road from the nearest point, either way at random
   (`rescue::ALONG_ROAD`, hashed from the step and the car's place), the other way if the
   road ends first, so a car stuck on a road isn't put back into the trap), carried there

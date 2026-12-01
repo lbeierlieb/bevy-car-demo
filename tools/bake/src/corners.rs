@@ -95,7 +95,11 @@ pub fn corners(roads: &[Road], outlines: &[&[Point]]) -> Vec<Corner> {
     // By node, in order: the same map always bakes to the same file.
     let mut arms: BTreeMap<i64, Vec<Arm>> = BTreeMap::new();
     let mut bridged: Vec<i64> = Vec::new();
-    for (r, road) in roads.iter().enumerate().filter(|(_, r)| r.drivable()) {
+    for (r, road) in roads
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.drivable() && !r.path)
+    {
         let p = &road.points;
         let total: f64 = p.windows(2).map(|w| distance(w[0], w[1])).sum();
         let mut gone = 0.0;

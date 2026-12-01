@@ -489,7 +489,7 @@ fn line_up(
     for road in terrain
         .roads
         .iter()
-        .filter(|r| r.kind.paved() && r.width >= 5.0)
+        .filter(|r| r.for_cars() && r.kind.paved() && r.width >= 5.0)
     {
         for pair in road.points.windows(2) {
             let (a, b) = (pair[0], pair[1]);
@@ -672,6 +672,17 @@ pub fn forest_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     cars: Query<&Transform, (With<crate::car::Car>, Without<Camera3d>)>,
 ) {
+    if let Ok(spec) = std::env::var("EYE") {
+        // EYE="x,z,height,tx,tz": from (x, z), `height` m above the ground there, look at
+        // (tx, tz) 1.5 m above the ground (a view down a street).
+        let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+        let eye = Vec3::new(v[0], terrain.sample(v[0], v[1]).0 + v[2], v[1]);
+        let target = Vec3::new(v[3], terrain.sample(v[3], v[4]).0 + 1.5, v[4]);
+        for mut t in &mut cams {
+            *t = Transform::from_translation(eye).looking_at(target, Vec3::Y);
+        }
+        return;
+    }
     if let Ok(spec) = std::env::var("CAMAT") {
         // CAMAT="x,z,back,height": look at (x, z) from `back` m south and `height` m up.
         let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();

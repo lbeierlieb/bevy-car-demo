@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use crate::terrain::{RoadKind, Terrain};
+use crate::terrain::Terrain;
 
 /// Roads narrower than this (service roads, driveways, tracks) get no traffic (m).
 const MIN_WIDTH: f32 = 4.0;
@@ -126,7 +126,7 @@ impl Network {
         let roads: Vec<(f32, bool, bool, Vec<Vec2>)> = terrain
             .roads
             .iter()
-            .filter(|road| road.kind != RoadKind::Water && road.width >= MIN_WIDTH)
+            .filter(|road| road.for_cars() && road.width >= MIN_WIDTH)
             .map(|road| {
                 let mut points = road.points.clone();
                 points.dedup();

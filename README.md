@@ -513,6 +513,16 @@ then move the way or tag a narrower `width`. Each marker says the way and the
 building, how far the road reaches in, the room between the houses where that's
 narrower than the road, and whether it's at a junction (where the road can't move).
 
+Paths are baked like roads but flagged as paths: footways (2 m), cycleways (2.5 m),
+paths and bridleways (1.5 m) and pedestrian streets (6 m; their areas are paved land),
+a `width` tag winning; the surface by tag, untagged paths and bridleways earth (forest
+trails), the rest asphalt. Steps aren't baked. A path's bridge or tunnel lies on the
+ground if it's under 30 m long and is left out if longer. Cars can drive on them like on
+any road, but they aren't roads for anything that looks for one: traffic, R, the AI
+drivers' lines, race routes and the shops' markers keep to the roads
+(`Road::for_cars`). Paths get no curbed corners, don't taper into roads and aren't
+listed where a barrier crosses them. The map (M) draws them thin and light.
+
 Buildings come from `building` ways and from multipolygon relations tagged `building`
 (their outer rings, around their courtyards). The game builds every outline as the
 rectangle around it, aligned with its longest edge, so the bake splits outlines that

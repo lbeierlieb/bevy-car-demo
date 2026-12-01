@@ -40,6 +40,9 @@ const BUILD_BUDGET: Duration = Duration::from_millis(3);
 const BACKGROUND: Color32 = Color32::from_rgb(28, 30, 34);
 const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 12, 16, 190);
 const HOUSE: Color32 = Color32::from_rgb(150, 82, 66);
+/// Paths (footways, cycleways, forest paths): a thin light line (screen points).
+const PATH: Color32 = Color32::from_rgb(214, 204, 178);
+const PATH_WIDTH: f32 = 1.0;
 const TEXT: Color32 = Color32::from_rgb(235, 235, 230);
 
 pub struct MapPlugin;
@@ -436,11 +439,18 @@ fn draw(
                 Color32::WHITE,
             );
 
-            // Streams first, then tracks, then paved roads on top.
+            // Paths thin and light under everything else, then streams, tracks and paved
+            // roads on top.
+            for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
+                if road.path && visible(lo, hi) {
+                    let points = road.points.iter().map(|p| to_screen(*p)).collect();
+                    painter.line(points, Stroke::new(PATH_WIDTH, PATH));
+                }
+            }
             for kind in RoadKind::ALL {
                 let color = color32(kind.color());
                 for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
-                    if road.kind != kind || !visible(lo, hi) {
+                    if road.kind != kind || road.path || !visible(lo, hi) {
                         continue;
                     }
                     let width = (road.width / scale).max(MIN_ROAD_WIDTH);

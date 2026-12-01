@@ -56,6 +56,9 @@ pub struct Road {
     pub kind: RoadKind,
     pub width: f64,
     pub bridge: bool,
+    /// A path: not a road for cars (see the game's `Road::for_cars`); no curbed corners,
+    /// and it doesn't taper into roads.
+    pub path: bool,
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one (`taper`).
     pub ends: [(f64, f64); 2],
@@ -215,6 +218,7 @@ impl Road {
             kind,
             width,
             bridge,
+            path: false,
             ends: [(width, 0.0); 2],
             widths,
             points,
@@ -295,7 +299,7 @@ pub fn taper(roads: &mut [Road]) {
             continue;
         }
         let [(a, ea), (b, eb)] = [meeting[0], meeting[1]];
-        if a == b || roads[a].bridge || roads[b].bridge {
+        if a == b || roads[a].bridge || roads[b].bridge || roads[a].path != roads[b].path {
             continue;
         }
         let (wa, wb) = (roads[a].width, roads[b].width);

@@ -12,7 +12,7 @@ use std::collections::{BinaryHeap, HashMap};
 
 use bevy::prelude::*;
 
-use crate::terrain::{RoadKind, Terrain};
+use crate::terrain::Terrain;
 
 /// A route's point must be this near a road (m).
 const SNAP: f32 = 30.0;
@@ -111,7 +111,7 @@ impl PartialOrd for Queued {
 impl Roads {
     pub fn new(terrain: &Terrain) -> Self {
         let roads: Vec<(&crate::terrain::Road, Vec<Vec2>)> = (terrain.roads.iter())
-            .filter(|road| road.kind != RoadKind::Water)
+            .filter(|road| road.for_cars())
             .map(|road| {
                 let mut points = road.points.clone();
                 points.dedup();

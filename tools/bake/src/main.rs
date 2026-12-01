@@ -39,6 +39,8 @@ const STEP_DETAIL: usize = 1;
 const STEP_EMPTY: usize = 4;
 /// Width of the raised rim at the map edge.
 const RIM: f64 = 30.0;
+/// A path's bridge or tunnel longer than this (m) is left out; shorter ones lie on the ground.
+const PATH_BRIDGE: f64 = 30.0;
 const USER_AGENT: &str = "car-sim-bake/0.3 (Bevy car simulation demo)";
 const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cache");
 /// Public Overpass servers, tried in turn (one is often at capacity).
@@ -343,8 +345,10 @@ impl Dgm1 {
     }
 }
 
-/// Kind and width of a drivable road or a waterway; `None` for anything else.
-fn road_style(tags: &Tags) -> Option<(RoadKind, f64)> {
+/// Kind, width and whether it's a path (not a road for cars: footways, cycleways, paths,
+/// bridleways, pedestrian streets) of a road, a path or a waterway; `None` for anything
+/// else (steps too).
+fn road_style(tags: &Tags) -> Option<(RoadKind, f64, bool)> {
     let tag = |k: &str| tags.get(k).map(String::as_str);
     if let Some(waterway) = tag("waterway") {
         let width = match waterway {
@@ -353,7 +357,28 @@ fn road_style(tags: &Tags) -> Option<(RoadKind, f64)> {
             "drain" | "ditch" => 0.8,
             _ => return None,
         };
-        return Some((RoadKind::Water, width));
+        return Some((RoadKind::Water, width, false));
+    }
+    let number = |k: &str| tag(k).and_then(|v| v.trim_end_matches('m').trim().parse::<f64>().ok());
+    let path_width = match tag("highway")? {
+        "cycleway" => Some(2.5),
+        "footway" => Some(2.0),
+        "path" | "bridleway" => Some(1.5),
+        // Pedestrian streets, not their areas (paved land, `land_class`).
+        "pedestrian" if tag("area") != Some("yes") => Some(6.0),
+        _ => None,
+    };
+    if let Some(default_width) = path_width {
+        let width = number("width").unwrap_or(default_width).clamp(1.0, 15.0);
+        let kind = match surface_kind(tag("surface")) {
+            Some(kind) => kind,
+            // Untagged: forest trails are earth, the rest asphalt.
+            None if tag("highway") == Some("path") || tag("highway") == Some("bridleway") => {
+                RoadKind::Dirt
+            }
+            None => RoadKind::Asphalt,
+        };
+        return Some((kind, width, true));
     }
     let default_width = match (tag("highway")?, tag("service")) {
         ("motorway" | "trunk" | "primary", _) => 7.0,
@@ -368,32 +393,37 @@ fn road_style(tags: &Tags) -> Option<(RoadKind, f64)> {
         _ => return None,
     };
     // Prefer explicit tags: `width` in metres (possibly with a unit), else lanes of 3 m.
-    let number = |k: &str| tag(k).and_then(|v| v.trim_end_matches('m').trim().parse::<f64>().ok());
     let width = number("width")
         .or_else(|| number("lanes").map(|lanes| lanes * 3.0 + 0.5))
         .unwrap_or(default_width)
         .clamp(2.0, 15.0);
-    let kind = match tag("surface").map(|s| s.split(':').next().unwrap_or(s)) {
-        Some("asphalt" | "concrete" | "paved" | "chipseal" | "metal") => RoadKind::Asphalt,
-        Some(
-            "paving_stones" | "sett" | "cobblestone" | "unhewn_cobblestone" | "grass_paver"
-            | "bricks",
-        ) => RoadKind::Cobbles,
-        Some("gravel" | "fine_gravel" | "compacted" | "pebblestone" | "unpaved" | "shells") => {
-            RoadKind::Gravel
-        }
-        Some("ground" | "dirt" | "earth" | "grass" | "mud" | "sand" | "wood" | "woodchips") => {
-            RoadKind::Dirt
-        }
+    let kind = match surface_kind(tag("surface")) {
+        Some(kind) => kind,
         // Untagged (or unknown): tracks by their grade, other roads asphalt.
-        _ if tag("highway") == Some("track") => match tag("tracktype") {
+        None if tag("highway") == Some("track") => match tag("tracktype") {
             Some("grade1") => RoadKind::Asphalt,
             Some("grade4" | "grade5") => RoadKind::Dirt,
             _ => RoadKind::Gravel,
         },
-        _ => RoadKind::Asphalt,
+        None => RoadKind::Asphalt,
     };
-    Some((kind, width))
+    Some((kind, width, false))
+}
+
+/// The road kind OSM's `surface` stands for, if it's one we know.
+fn surface_kind(surface: Option<&str>) -> Option<RoadKind> {
+    Some(match surface.map(|s| s.split(':').next().unwrap_or(s))? {
+        "asphalt" | "concrete" | "paved" | "chipseal" | "metal" => RoadKind::Asphalt,
+        "paving_stones" | "sett" | "cobblestone" | "unhewn_cobblestone" | "grass_paver"
+        | "bricks" => RoadKind::Cobbles,
+        "gravel" | "fine_gravel" | "compacted" | "pebblestone" | "unpaved" | "shells" => {
+            RoadKind::Gravel
+        }
+        "ground" | "dirt" | "earth" | "grass" | "mud" | "sand" | "wood" | "woodchips" => {
+            RoadKind::Dirt
+        }
+        _ => return None,
+    })
 }
 
 /// The OSM element a building comes from: a closed way, or a multipolygon relation.
@@ -853,12 +883,30 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 class,
                 rings: vec![points],
             });
-        } else if let Some((kind, width)) = road_style(tags) {
+        } else if let Some((kind, width, path)) = road_style(tags) {
             // Culverts run under the roads.
             if kind == RoadKind::Water && tags.contains_key("tunnel") {
                 continue;
             }
             let bridge = tags.get("bridge").is_some_and(|b| b != "no");
+            let tunnel = tags.contains_key("tunnel");
+            // Paths' bridges and tunnels lie on the ground (footbridges over brooks, mostly;
+            // their ends often meet steps): short ones only, longer ones are left out.
+            let (bridge, tunnel) = if path {
+                let length: f64 = (refs.windows(2))
+                    .filter_map(|w| Some((osm.nodes.get(&w[0])?, osm.nodes.get(&w[1])?)))
+                    .map(|(a, b)| {
+                        let (a, b) = (frame.to_local(a.lat, a.lon), frame.to_local(b.lat, b.lon));
+                        (a.0 - b.0).hypot(a.1 - b.1)
+                    })
+                    .sum();
+                if (bridge || tunnel) && length > PATH_BRIDGE {
+                    continue;
+                }
+                (false, false)
+            } else {
+                (bridge, tunnel)
+            };
             let mapped: Vec<(i64, Point)> = refs
                 .iter()
                 .filter_map(|r| {
@@ -872,11 +920,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 run.dedup_by(|b, a| a.1 == b.1);
                 if run.len() >= 2 {
                     let mut road = Road::new(kind, width, bridge, &run);
+                    road.path = path;
                     road.roughness =
                         roads::roughness(kind, tags.get("smoothness").map(String::as_str));
                     roads.push(road);
                     road_ways.push(id);
-                    off_ground.push(bridge || tags.contains_key("tunnel"));
+                    off_ground.push(bridge || tunnel);
                 }
             }
         }
@@ -923,6 +972,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     eprintln!(
         "{outlines} building outlines, {split_outlines} of them split: {} houses",
         buildings.len()
+    );
+    let paths: Vec<&Road> = roads.iter().filter(|r| r.path).collect();
+    let path_length: f64 = (paths.iter().flat_map(|r| r.points.windows(2)))
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum();
+    eprintln!(
+        "{} paths, {:.1} km (footways, cycleways, paths, pedestrian streets)",
+        paths.len(),
+        path_length / 1000.0
     );
 
     // Rasterise land use per grid cell (tested at the cell centre).
@@ -1000,7 +1058,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // gate) are listed.
     let mut fence_list = fences::drop_on_bridges(fence_list, &roads);
     let fences_moved = fences::clear_roads(&mut fence_list, &roads, &off_ground);
-    let mut on_roads = fences::on_roads(&fence_list, &roads, &off_ground);
+    // (Paths are often crossed by barriers without a mapped gate: not listed.)
+    let not_listed: Vec<bool> = (off_ground.iter().zip(&roads))
+        .map(|(o, r)| *o || r.path)
+        .collect();
+    let mut on_roads = fences::on_roads(&fence_list, &roads, &not_listed);
     on_roads.sort_by(|a, b| b.length.total_cmp(&a.length));
     markers.extend(on_roads.iter().map(|o| Marker {
         at: o.at,
@@ -1086,10 +1148,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     for point in buildings.iter().flat_map(|b| &b.points) {
         refine(*point, 20.0, STEP_DETAIL);
     }
-    // Wide enough for the embankments.
+    // Wide enough for the embankments (paths have small ones).
     for road in roads.iter().filter(|r| r.kind != RoadKind::Water) {
         for &point in &road.points {
-            refine(point, 14.0, STEP_DETAIL);
+            refine(point, if road.path { 6.0 } else { 14.0 }, STEP_DETAIL);
         }
     }
     for (i, _) in classes
@@ -1184,7 +1246,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // one neighbour at the edges, or 0; all low bytes, then all high bytes) and
     // (chunk cells / step)² land use classes u8 (row-major),
     // road count u32, then per road: kind u8 (0 asphalt, 1 gravel, 2 water, 3 cobbles,
-    // 4 dirt), bridge u8 (0 or 1), width f32, crown f32 (fall per metre to the edges),
+    // 4 dirt), flags u8 (1 a bridge, 2 a path: not a road for cars), width f32, crown f32
+    // (fall per metre to the edges),
     // roughness f32 (ISO 8608's displacement spectrum at 0.1 cycles/m, in 10⁻⁶ m³),
     // per end (first point, last point) the width there and the length it tapers to the
     // road's width over (0: none) f32,
@@ -1214,7 +1277,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&18u32.to_le_bytes());
+    put(&19u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1267,7 +1330,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     };
     put(&(roads.len() as u32).to_le_bytes());
     for road in &roads {
-        put(&[road.kind as u8, road.bridge as u8]);
+        put(&[road.kind as u8, road.bridge as u8 | (road.path as u8) << 1]);
         put(&(road.width as f32).to_le_bytes());
         put(&(road.crown() as f32).to_le_bytes());
         put(&(road.roughness as f32).to_le_bytes());
