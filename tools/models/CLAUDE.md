@@ -105,7 +105,13 @@ model follows them. Every built-in chassis has one
   has none of them; the chassis' `eye` must sit far enough behind the windscreen's base
   that the cockpit's dash (from the eye 0.43–0.78 m forward, 0.17–0.27 m down) stays
   inside. Moving the eye moves the seats' mass (50 kg): keep the car's centre with
-  `mass_at`, moved by -Δeye × 50 / `mass`.
+  `mass_at`, moved by -Δeye × 50 / `mass`. The roof lining follows `Body::roof`: the
+  cabin outline's stretch flatter than `ROOF_SLOPE` (0.2), from the windscreen's top to
+  the rear glass's, so sample both glass slopes steeper than that and the roof flatter
+  (a lining under a glass slope would hang into the view). Nothing of the interior may
+  come nearer the eye than `DASH_REACH` (0.43 m) below its height: the gauges stand
+  0.39 m ahead (`mechanicals.rs`' dash block stops there, for a car whose eye is close
+  behind its cockpit's start, the Merrow's).
 - `models_follow_their_outlines` cuts the triangles at each station, so the model's
   stations don't matter; the outlines are best sampled from the script's curves.
 - **An open car** (`merrow.py`): through the cockpit (`TUB`) the rings' top points run

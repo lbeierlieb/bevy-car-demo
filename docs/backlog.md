@@ -55,8 +55,14 @@ for later or a known limitation is left in; delete it when it's done.
 - Car models: the Vireo's fog lamps are lit as head lamps (lamp-tone faces in the front
   half, `Model::lamps`) (`vireo.py`).
 - Car models: the Vireo's tail lamps are on the shell, not the hatch (`vireo.py`).
-- Car models: the Vireo's eye sits 0.25 m back (for the cockpit's dash behind the
-  windscreen); check the driver's view (`Chassis::eye`, "Car models").
+- Car models: the Vireo's eye sits 0.15 m further behind the front axle than the Tessel's
+  (0.91 m behind its windscreen's foot, like the Aldine's; the view looks right). Moving it
+  forward needs a cockpit dash that ends at the windscreen instead of 0.78 m ahead of the
+  eye (`cockpit.rs`, `Chassis::eye`, "Car models").
+- Cockpit: the Harlow's view shows the bay's insides (sparkling, a red bit) through the
+  gap between the windscreen's foot and the dash; the interior's dash blocks end in gaps
+  at the doors; the steering wheel's lower half is dark on the dark dash (`cockpit.rs`,
+  `mechanicals.rs`' `cabin`, `harlow.py`).
 - Car models: the rear glass shows facets (the script's loft stations across a curved pane)
   (`tools/models/`).
 
