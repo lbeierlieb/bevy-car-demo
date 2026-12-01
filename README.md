@@ -446,10 +446,15 @@ OSM ids; JOSM gives new ones negative ids and keeps deleted ones in the file, ma
 `action='delete'`, so a later import doesn't bring them back. The bake only reads the
 tags it knows (see `road_style` and `land_class` in `tools/bake/src/main.rs`).
 
-`tools/bake` has two commands. `import` adds what OpenStreetMap has in and around a
+`tools/bake` has three commands. `import` adds what OpenStreetMap has in and around a
 map rectangle to the map file (making it if needed), through a single Overpass API
 query, keeping only the tags the bake might use. Whatever is already in the file stays
-as it was edited, so a new area can be added next to an edited one. The bake reads the
+as it was edited, so a new area can be added next to an edited one. `retag` brings back
+tags the first import didn't keep (sidewalks, cycle lanes, who may use a path, roof
+shapes and colours: `RETAG` in `tools/bake/src/main.rs`) from a fresh extract of the
+map's bounds (Overpass, or an OSM file given): it only adds keys an element lacks,
+never changes a value, never touches a deleted element and never adds elements, and
+prints how many tags it added per key. The bake reads the
 map file and the lidar terrain model (DGM1) from the open data server of the region the
 map's centre is in: Bavaria's surveying administration (1 km tiles, UTM zone 32) or
 Saxony's GeoSN (2 km zipped tiles, UTM zone 33). Downloads are cached in
@@ -556,6 +561,7 @@ nix develop
 cd tools/bake
 cargo build --release
 ./target/release/bake import <lat> <lon> <width_m>[x<height_m>] ../../map/<name>.osm
+./target/release/bake retag ../../map/<name>.osm [<extract.osm>]
 ./target/release/bake ../../map/<name>.osm <lat> <lon> <width_m>[x<height_m>] \
     ../../assets/<name>.terrain
 ```

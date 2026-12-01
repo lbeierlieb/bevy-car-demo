@@ -41,7 +41,11 @@ const STEP_EMPTY: usize = 4;
 const RIM: f64 = 30.0;
 const USER_AGENT: &str = "car-sim-bake/0.3 (Bevy car simulation demo)";
 const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cache");
-const OVERPASS: &str = "https://overpass-api.de/api/interpreter";
+/// Public Overpass servers, tried in turn (one is often at capacity).
+const OVERPASS: &[&str] = &[
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+];
 
 type Error = Box<dyn std::error::Error>;
 type Point = (f64, f64);
@@ -544,22 +548,7 @@ fn fetch_osm(center: Point, (half_x, half_z): Point) -> Result<Osm, Error> {
         (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
     });
     let xml = cached(&format!("osm_{bbox}_{:08x}.xml", hash as u32), || {
-        // The public server answers 429, 502 or 504 when it's busy: wait and retry.
-        for attempt in 1.. {
-            eprintln!("POST {OVERPASS} ({bbox})");
-            match ureq::post(OVERPASS)
-                .header("User-Agent", USER_AGENT)
-                .send_form([("data", query.as_str())])
-            {
-                Ok(response) => return read_body(response),
-                Err(ureq::Error::StatusCode(code @ (429 | 502 | 504))) if attempt < 5 => {
-                    eprintln!("  busy ({code}), retrying in a minute");
-                    std::thread::sleep(std::time::Duration::from_secs(60));
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
-        unreachable!()
+        overpass(&query, &bbox)
     })?;
     let mut osm = Osm::parse(&String::from_utf8(xml)?)?;
     osm.strip_tags();
@@ -568,14 +557,101 @@ fn fetch_osm(center: Point, (half_x, half_z): Point) -> Result<Osm, Error> {
     Ok(osm)
 }
 
+/// Posts an Overpass query (about `what`, for the log) and returns the answer. The public
+/// servers answer 429, 502 or 504 when they're busy: each is tried in turn, then again
+/// after a minute, five rounds at most.
+fn overpass(query: &str, what: &str) -> Result<Vec<u8>, Error> {
+    for attempt in 1.. {
+        for server in OVERPASS {
+            eprintln!("POST {server} ({what})");
+            match ureq::post(*server)
+                .header("User-Agent", USER_AGENT)
+                .send_form([("data", query)])
+            {
+                Ok(response) => return read_body(response),
+                Err(ureq::Error::StatusCode(code @ (429 | 502 | 504))) => {
+                    eprintln!("  busy ({code})");
+                }
+                Err(e) => eprintln!("  {e}"),
+            }
+        }
+        if attempt == 5 {
+            break;
+        }
+        eprintln!("  retrying in a minute");
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+    Err("no Overpass server answered".into())
+}
+
+/// The keys `retag` brings back: those added to `osm::KEEP` after the maps were imported
+/// (sidewalks, cycle lanes, paths' use, roofs and colours).
+const RETAG: &[&str] = &[
+    "bicycle",
+    "building:colour",
+    "cycleway",
+    "cycleway:both",
+    "cycleway:left",
+    "cycleway:right",
+    "foot",
+    "footway",
+    "roof:colour",
+    "roof:levels",
+    "roof:shape",
+    "segregated",
+    "sidewalk",
+    "sidewalk:both",
+    "sidewalk:left",
+    "sidewalk:right",
+    "sidewalk:width",
+];
+
+/// Adds the tags in `RETAG` that the map file's roads, paths and buildings lack, from
+/// a fresh extract of the map's bounds (Overpass, or the OSM file `extract`): it only adds,
+/// never changes a value or touches a deleted element, and never adds elements (`import`
+/// does). Prints how many tags it added per key.
+fn retag(map: &str, extract: Option<&str>) -> Result<(), Error> {
+    let mut osm = Osm::parse(&std::fs::read_to_string(map)?)?;
+    let fresh = match extract {
+        Some(path) => Osm::parse(&std::fs::read_to_string(path)?)?,
+        None => {
+            if osm.bounds.is_empty() {
+                return Err(format!("{map} has no bounds").into());
+            }
+            let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+            for [minlat, minlon, maxlat, maxlon] in &osm.bounds {
+                lo = (lo.0.min(*minlat), lo.1.min(*minlon));
+                hi = (hi.0.max(*maxlat), hi.1.max(*maxlon));
+            }
+            let bbox = format!("{:.6},{:.6},{:.6},{:.6}", lo.0, lo.1, hi.0, hi.1);
+            let query = format!(
+                "[out:xml][timeout:600];(way[\"highway\"]({bbox});way[\"building\"]({bbox});\
+                 relation[\"building\"]({bbox}););out tags;"
+            );
+            let xml = cached(&format!("retag_{bbox}.xml"), || overpass(&query, &bbox))?;
+            Osm::parse(&String::from_utf8(xml)?)?
+        }
+    };
+    let added = osm.retag(&fresh, RETAG);
+    std::fs::write(map, osm.write())?;
+    eprintln!("{map}: added {} tags", added.values().sum::<usize>());
+    for (key, count) in &added {
+        eprintln!("  {key}: {count}");
+    }
+    Ok(())
+}
+
 const USAGE: &str = "usage:
   bake import <lat> <lon> <width_m>[x<height_m>] <map.osm>
+  bake retag <map.osm> [<extract.osm>]
   bake <map.osm> <lat> <lon> <width_m>[x<height_m>] <out_file>";
 
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [command, lat, lon, size, map] if command == "import" => import(lat, lon, size, map),
+        [command, map] if command == "retag" => retag(map, None),
+        [command, map, extract] if command == "retag" => retag(map, Some(extract)),
         [map, lat, lon, size, out] => bake(map, lat, lon, size, out),
         _ => Err(USAGE.into()),
     }

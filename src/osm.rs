@@ -23,19 +23,27 @@ fn err(e: impl std::fmt::Display) -> Error {
 
 pub type Tags = BTreeMap<String, String>;
 
-/// Tags kept by `import`; the rest (addresses, sidewalks, sources, …) only bloat the file.
-/// Everything the bake reads must be here.
-const KEEP: &[&str] = &[
+/// Tags kept by `import` and added by `retag`; the rest (addresses, sources, …) only bloat
+/// the file. Everything the bake reads must be here.
+pub const KEEP: &[&str] = &[
     "amenity",
     "area",
     "area:highway",
     "barrier",
+    "bicycle",
+    "bridge",
+    "building",
+    "building:colour",
+    "building:levels",
+    "cycleway",
+    "cycleway:both",
+    "cycleway:left",
+    "cycleway:right",
     "depth",
     "diameter",
     "fence_type",
-    "bridge",
-    "building",
-    "building:levels",
+    "foot",
+    "footway",
     "hazard",
     "height",
     "highway",
@@ -48,7 +56,16 @@ const KEEP: &[&str] = &[
     "natural",
     "oneway",
     "ref",
+    "roof:colour",
+    "roof:levels",
+    "roof:shape",
+    "segregated",
     "service",
+    "sidewalk",
+    "sidewalk:both",
+    "sidewalk:left",
+    "sidewalk:right",
+    "sidewalk:width",
     "smoothness",
     "surface",
     "tracktype",
@@ -232,6 +249,41 @@ impl Osm {
         self.nodes.values_mut().for_each(|n| strip(&mut n.meta));
         self.ways.values_mut().for_each(|w| strip(&mut w.meta));
         self.relations.values_mut().for_each(|r| strip(&mut r.meta));
+    }
+
+    /// Adds to the elements here the tags in `keys` that `fresh` (a newer extract of the
+    /// same area, matched by id) has and they don't. Values already here are never
+    /// changed; deleted elements, and elements only in `fresh`, are left alone. Returns how
+    /// many tags were added per key.
+    pub fn retag(&mut self, fresh: &Osm, keys: &[&str]) -> BTreeMap<String, usize> {
+        let mut added = BTreeMap::new();
+        let mut add = |meta: &mut Meta, from: &Meta| {
+            if meta.deleted() {
+                return;
+            }
+            for (k, v) in &from.tags {
+                if keys.contains(&k.as_str()) && !meta.tags.contains_key(k) {
+                    meta.tags.insert(k.clone(), v.clone());
+                    *added.entry(k.clone()).or_insert(0) += 1;
+                }
+            }
+        };
+        for (id, node) in &fresh.nodes {
+            if let Some(here) = self.nodes.get_mut(id) {
+                add(&mut here.meta, &node.meta);
+            }
+        }
+        for (id, way) in &fresh.ways {
+            if let Some(here) = self.ways.get_mut(id) {
+                add(&mut here.meta, &way.meta);
+            }
+        }
+        for (id, relation) in &fresh.relations {
+            if let Some(here) = self.relations.get_mut(id) {
+                add(&mut here.meta, &relation.meta);
+            }
+        }
+        added
     }
 
     /// Adds the elements of `other` that aren't here yet (also not as deleted ones):
@@ -454,5 +506,31 @@ mod tests {
         let p = dresden.to_local(51.066, 13.70);
         let (lat, lon) = dresden.to_geo(p);
         assert!((lat - 51.066).abs() < 1e-8 && (lon - 13.70).abs() < 1e-8);
+    }
+
+    #[test]
+    fn retag_only_adds_missing_tags() {
+        let here = "<osm version='0.6'>\n\
+            <way id='1' version='1'><nd ref='9' /><tag k='highway' v='residential' />\
+            <tag k='surface' v='sett' /></way>\n\
+            <way id='2' action='delete' version='1'><nd ref='9' /><tag k='highway' v='path' /></way>\n\
+            </osm>\n";
+        let fresh = "<osm version='0.6'>\n\
+            <way id='1' version='4'><tag k='highway' v='tertiary' /><tag k='surface' v='asphalt' />\
+            <tag k='sidewalk' v='both' /><tag k='note' v='x' /></way>\n\
+            <way id='2' version='2'><tag k='sidewalk' v='left' /></way>\n\
+            <way id='3' version='1'><tag k='sidewalk' v='right' /></way>\n\
+            </osm>\n";
+        let mut osm = Osm::parse(here).unwrap();
+        let added = osm.retag(&Osm::parse(fresh).unwrap(), &["sidewalk", "surface"]);
+        assert_eq!(added.get("sidewalk"), Some(&1));
+        assert_eq!(added.len(), 1);
+        let tags = &osm.ways[&1].meta.tags;
+        assert_eq!(tags["highway"], "residential");
+        assert_eq!(tags["surface"], "sett");
+        assert_eq!(tags["sidewalk"], "both");
+        assert!(!tags.contains_key("note"));
+        assert!(!osm.ways[&2].meta.tags.contains_key("sidewalk"));
+        assert!(!osm.ways.contains_key(&3));
     }
 }
