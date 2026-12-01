@@ -1,7 +1,7 @@
 # Notes: Cars, handling and the engine model
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/physics/`; keep it up to date.
-Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, and the details behind the summaries of traffic, collisions, engine damage, lambda control, tire heat and relaxation.
+Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, the automatic gearbox's measured numbers, and the details behind the summaries of traffic, collisions, engine damage, lambda control, tire heat and relaxation.
 
 ## Cars
 
@@ -141,7 +141,46 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   smaller throttle. Held, `Action::FullThrottle` ("Full power", left Shift) lifts it.
 - **A clutch slips** when the engine makes more torque than it passes, so a swapped
   engine may need the sport or race clutch. Gearboxes have no torque limit.
-- **The automatic clutch** (no clutch control bound; with one bound, none of this): up a
+- **Automatic gearboxes** (`drivetrain/automatic.rs`; a gearbox with
+  `Gearbox::automatic`, an `Automatic`: converter capacity, stall multiplication,
+  coupling point, lock-up torque; the only one is the Harlow's 10-speed, see "The
+  Harlow"). `EngineSetup::automatic` sends `Drivetrain::step` to `step_automatic`.
+  - The lever (`Selector` P/R/N/D/S, `Drivetrain::selector`, in the snapshot): shift
+    down moves it back P → R → N → D → S, shift up forward (user's decision);
+    `move_lever` refuses P at |speed| ≥ `REVERSE_SPEED`, R rolling forward that fast
+    (`ReverseRefused`, the same hint message). N by default: `Drivetrain::new` and
+    `neutral` (every teleport) put it there (user's decision). The starter only cranks in
+    P or N. P puts `sim::PAWL` (20 kN·m) as a brake on the driven wheels. An H-shifter's
+    gates do nothing; `shift_by`/`shift_to` work on the lever (`shift_to` of a forward
+    gear holds it in D, `held`: the dyno and tests). `presses_to` gives the shift presses
+    to forward or reverse for either kind of gearbox (the AI uses it); the robot flag
+    `automatic` puts the lever from N into D. `gear_label` (P, R, N, D4, S3) is what the
+    HUD, telemetry and dyno show.
+  - The converter (`converter`): impeller (rpm / capacity)², falling to nothing from the
+    coupling point to equal speeds, the turbine × multiplication (2.0 at stall to 1 at
+    the coupling point); overrun half that. The engine is stepped implicitly against the
+    impeller; the turbine side gives the wheels `WheelDrive::damping` (its torque's fall
+    per rad/s, × ratio²), which `Corner::drive_damping`/`drive_omega` take implicitly
+    (explicit, a spinning wheel chattered and the shocks broke the prop shaft; manuals
+    have 0 and take the old code path, bit-identical). The lock-up passes at most what
+    brings the engine to the turbine within a step and locks there (then like a locked
+    clutch). No stalling, no clutch wear; the gears wear by the impeller's torque over
+    the rating. Shifts blend the ratio over `shift_time` (0.25 s), the torque × 0.6
+    going up, a blip going down; the lever's garage shifts engage over the same time.
+  - The controller (`controller`, by the turbine's rpm in each gear and the pedal,
+    `Drivetrain::pedal`/`braking`/`spinning` set by `apply_controls` before each step):
+    up past a pedal-dependent point only if the gear lands `UP_LANDING` above its own
+    down point (that's what stops hunting); D up from 1400 to 3200 turbine rpm, cruising
+    (pedal < 0.3) as many gears as land, down below 1000–1300; kickdown once per press
+    past 90 % to the lowest gear under 3000. S up from 2500 to 300 under the redline (by
+    the engine's rpm too), down when the pedal plus a quarter of its rate asks more (to
+    the lowest gear under 2500 … redline − 600), holds 3 s after a quick lift and while
+    braking (and shifts down braking, under 60 % of the redline). No upshift while a
+    driven wheel slips past 0.2 (holds second in a drift). Lock-up from 3rd in D (4th in
+    S) above 1200 turbine rpm on a light steady pedal. Numbers: the reference's
+    "Automatic gearbox: measured".
+- **The automatic clutch** (manual gearboxes; no clutch control bound; with one bound,
+  none of this): up a
   gear, the throttle stays shut after the gear goes in until the engine is down to the
   gear's speed (`CUT_RPM`), then fades back in (`CUT_FADE`). Pulling away it bites from
   idle + `BITE_ABOVE_IDLE` (150) to full `BITE_SPAN` (750) higher (pulls away ~1450

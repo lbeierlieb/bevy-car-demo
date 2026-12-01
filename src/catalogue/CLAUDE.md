@@ -486,8 +486,13 @@ only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
   the medium turbo in at 3000 rpm, the small one hunting (backlog). Numbers in the
   reference; `the_pony_engines_make_their_numbers` holds both, `pony_engine_curves`
   prints them. Accepted as it is (user's decision).
+- The automatic for both: "10-speed automatic (inline, H/D pattern)"
+  (`gearbox.10-speed-automatic-inline-h-d-pattern`): 4.70 … 0.64,
+  reverse 4.87, 95 kg with its fluid, 800 N·m, `Automatic` capacity 117 (stalls the H50
+  at ~2580 rpm, the D23T off boost at ~1740), multiplication 2.0, coupling 0.87, lock-up
+  900 N·m, shift 0.25 s. Its clutch torque means nothing.
 - Sold: long blocks and heads at engine shops; `engine.d23t`, `engine.h50`, the stock
-  ECUs, the cast manifolds, the gearbox and the D23T's turbo and intercooler at car
+  ECUs, the cast manifolds, both gearboxes and the D23T's turbo and intercooler at car
   workshops; `d.*`, `h.*` at tuning shops.
 
 ## The K cars
@@ -520,6 +525,13 @@ rear). Its own brakes (`coupe_brakes` in `catalogue/items.rs`, not `scaled_brake
 those are 83 % front, too much for a 52 % front car); the big six-piston kit at tuning
 shops. Struts in front, wishbones at the rear (`linkages`). "Boot lid", "Boot
 spoiler", rear bench, two doors. Specs and measured numbers: the reference.
+- **Automatic trims** `harlow.2-3t-auto` and `harlow.5-0-auto` ("Harlow 2.3T
+  Automatic", "… 5.0 Automatic"; `TrimSpec::id` sets the id where it isn't the name's
+  slug): the manual trims with `items::HARLOW_AUTOMATIC` and a 3.15 final drive, 40 kg
+  heavier by the gearbox. Listed after the manuals, so `trim_of` (a chassis' engine's
+  stock car) stays the manual. Half the traffic Harlows sound like automatics
+  (`traffic::powertrain::Powertrain::automatic`, by a bit of the driver's seed; user's
+  decision). Tests: `sim::automatic` (see "Cars" for the gearbox).
 - Accepted as they are (user's decisions): the 5.0 is ~70 kg lighter than the real one
   (1618 kg; the trims differ only in engine, wheels and brakes, no per-trim mass), and
   the test bot's 0–100 km/h times are ~1 s slower than the real cars'.

@@ -52,7 +52,9 @@ a 2.8 m lane: up to ~0.1 m over).
   backward braking and forward pulling pass with what the bend leaves of the grip
   (friction circle, at least `LEFT_OVER` 30 %), from `Grip::of(setup)` × skill: 78 % of
   the tires' peak sideways, 70 % braking). `Brain::prepare(&mut car)` every step
-  (automatic gearbox; `Car::place` builds the car afresh after a rescue).
+  (the robot clutch; with an automatic gearbox it puts the lever in D; `Car::place`
+  builds the car afresh after a rescue). Shift presses for the start and for backing out
+  come from `Drivetrain::presses_to` (an automatic's lever goes N → R by shifting up).
   `think(car, sense)`: the path's own bend (`FEED_LEAD` 0.1 s ahead) plus pure pursuit at
   `0.5 s × v + 3 m` (farther while the arc is tighter than the lock turns) less the arc
   it would take on the path (pursuit alone cut the inside of bends), yaw damping (0.12;

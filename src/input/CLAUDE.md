@@ -73,9 +73,11 @@ Linux.
   at 55 % with 3 % of the capacity (creeps at idle), rising steeply to the top. On idle
   alone it pulls away held around 45–50 % until rolling; with 10 % throttle even a
   half-second release works (stock coupé, 350 N·m).
-- No automatic gearbox for the player.
-  `Drivetrain::automatic` (rpm-based shifting) is only for the test drivers
-  (consumption, flat-out runs).
+- An automatic gearbox (see "Cars"): shift up and down (keys, the shifter's sequential
+  buttons, the paddles) move its lever (down: P → R → N → D → S); the H-shifter's gates
+  and the clutch pedal do nothing. Keyboard drivers want D (only 0 or 100 % pedal: S
+  just runs every gear to the redline). `Drivetrain::automatic` (the robot clutch's
+  rpm-based shifting on a manual) is only for the test drivers and the AI.
 - H-shifter: with a clutch pedal bound, a gear only goes in with the clutch pressed
   (otherwise neutral, grinding), or when the engine already turns within `SYNC_RPM`
   (150) of the gear's speed (engine off and standing, or rev-matched). Without a pedal,

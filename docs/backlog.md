@@ -120,9 +120,13 @@ for later or a known limitation is left in; delete it when it's done.
 - Shops: dyno runs aren't saved (session only) (`src/dyno/`).
 - Menus: no default driving bindings for gamepads (sticks must be bound); typing on a
   controller ("Menus").
-- Input: an automatic gearbox for the player (`Drivetrain::automatic` is only for test
-  drivers) ("Wheel support"). The user's next step after the Harlow: its 10-speed
-  automatic (details not discussed yet; "The Harlow").
+- Automatic gearbox ("Cars"): no manual mode in S (gears held by the paddles); no
+  high-stall converters as a tuning part (nice for drifting); no transmission
+  temperature; no launch control or line lock; automatics only for the Harlow.
+- Automatic gearbox: one converter for both Harlows stalls the D23T off boost at ~1740
+  rpm (the plan wished ~2400); S beats the test bot's manual to 100 km/h by 0.8–1 s (the
+  bot's launches bog; the plan wished within 0.5 s); not yet tried on the user's wheel
+  ("Cars", the reference's "Automatic gearbox: measured").
 - Audio: nothing tuned by ear yet (constants at the top of `audio.rs`); propagation
   delay and occlusion for other cars ("Audio").
 - Net: checking a client's inputs (rates; ranges are clamped by the encoding); rate

@@ -11,7 +11,8 @@ Section names match the notes'.
 - Every car: `cornering_temperatures` (tires), `roll_stiffness` (roll and load transfer),
   `consumption` (at 100 and 150 km/h), `traffic_shifts_through_the_gears` (traffic's
   powertrains), `power_slides` (with and without traction control),
-  `tire_temperatures` (near the limit on a 40 m circle), `steering_feel` (see "Wheel
+  `tire_temperatures` (near the limit on a 40 m circle), `automatic_numbers` (the
+  Harlow automatics: stall, creep, 0–100, shift points), `steering_feel` (see "Wheel
   support").
 - `trace_power_slide` prints one power slide step by step (`SLIDE_CAR=chassis,engine
   SLIDE_TRACE=1`; also `SLIDE_GEAR`, `SLIDE_TC`).
@@ -35,6 +36,29 @@ Section names match the notes'.
   on street tires.
 - Bakes: ~1 ms per converged operating point; a whole build ~5 s on one core; with an
   intake phaser ~2 s, both phasers 6 s, with the switching cam 13 s on 4 cores.
+
+## Automatic gearbox: measured
+
+The Harlow's 10-speed (`sim::automatic`; the ignored `automatic_numbers` prints all of
+it), on flat ground, warm tires, traction control:
+
+- Stall (full throttle, wheels held): H50 2580 rpm, D23T 1740 (off boost: one converter
+  for both; the plan wished 2600 and 2400). The V8's rear brakes alone don't hold its
+  stall torque (the rears spin with the brake floored), so the test holds the wheels.
+- Creep at idle (850 rpm): 7.3 km/h (2.3T) and 7.5 (5.0) in D, 7.1 / 7.2 backwards in R.
+- 0–100 km/h: 2.3T D 7.6 s, S 5.6, manual (the bot) 6.6; 5.0 D 6.0, S 4.8, manual 5.6.
+  S beats the bot's manual: the converter's multiplication launches better than the
+  bot's clutch, which bogs (the manuals' times are ~1 s slower than the real cars').
+- D flat out: up at ~3300 turbine rpm (engine at most 3390 / 3460 rpm), into 2nd at
+  27 km/h, 3rd 42, 4th 59, 5th 71, 6th 85, 7th 101, 8th 130, 9th 153 (both trims alike).
+- S flat out: up 300 under the redline (6200 / 7200), the 2.3T at 51, 80, 113, 136 km/h,
+  the 5.0 at 58, 91, 132, 160.
+- At 60 km/h on a light pedal: D in 8th; floored it kicks down to 5th; at 60 % it holds.
+  S cruises in 4th, at 60 % goes to 3rd, floored to 2nd.
+- A steady pedal (10–50 %) from standing for a minute: at most one more shift up after
+  30 s, never back down, in D or S.
+- P holds a 15 % slope both ways (moves under 5 cm); the S drift (`handling::drift`, 30°)
+  holds second.
 
 ## The R-series V10
 
