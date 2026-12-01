@@ -6,6 +6,10 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 
 ## Cars
 
+- The driver's view (cockpit) of any stock car: `OFFLINE=1 TRIM="chassis,0"`, 90
+  frames, keys `c`; `LOOK="yaw,pitch"` turns the head (degrees, yaw to the left, e.g.
+  `LOOK=-40,-12` towards the passenger's side, `0,-25` down at the gauges). Chassis 0
+  Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow.
 - Any stock car side on in the village: `OFFLINE=1 TRIM="chassis,option"
   CARCAM="-6,1.3,0"` (`TRIM=1,0` the Merrow).
 - The Vireo's bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`

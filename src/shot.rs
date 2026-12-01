@@ -16,7 +16,7 @@ impl Plugin for ShotPlugin {
             );
             // Before the car gets its meshes, which would be added to a despawned car.
             app.add_systems(PreUpdate, (pick_car, line_up, place_car, police_looks));
-            app.add_systems(PreUpdate, (start_online, say, topple, drain));
+            app.add_systems(PreUpdate, (start_online, say, topple, drain, look));
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             // STEP="seconds": every frame moves the game on by exactly that (lavapipe's few
             // frames a second otherwise make it run on in jumps of up to 0.25 s).
@@ -956,5 +956,17 @@ fn edit_keys(mut frame: Local<u32>, mut keys: ResMut<ButtonInput<KeyCode>>) {
         if *frame == at + 1 {
             names.iter().for_each(|k| keys.release(*k));
         }
+    }
+}
+
+/// LOOK="yaw,pitch": turns the driver's head (degrees; yaw to the left, pitch up) in the
+/// driver's view (keys `c`), every frame.
+fn look(mut cams: Query<&mut crate::camera::ChaseCamera>) {
+    let Ok(spec) = std::env::var("LOOK") else {
+        return;
+    };
+    let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
+    for mut camera in &mut cams {
+        camera.look(v[0].to_radians(), v[1].to_radians());
     }
 }

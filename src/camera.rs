@@ -92,6 +92,12 @@ impl ChaseCamera {
         self.driver
     }
 
+    /// Turns the driver's head (radians: yaw to the left, pitch up), for shots.
+    #[cfg(feature = "shot")]
+    pub fn look(&mut self, yaw: f32, pitch: f32) {
+        (self.look_yaw, self.look_pitch) = (yaw, pitch);
+    }
+
     /// The field of view and near plane for the view it's in.
     pub fn lens(&self) -> (f32, f32) {
         if self.driver {
