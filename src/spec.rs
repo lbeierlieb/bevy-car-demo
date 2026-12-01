@@ -10,7 +10,7 @@ use crate::items::Item;
 use crate::net::wire::{Reader, Wire};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::carburettor::Carburettor;
-use crate::physics::engine::ecu::{CamControl, Ecu, EcuModel};
+use crate::physics::engine::ecu::{CamControl, Ecu, EcuModel, INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::Parts;
 use crate::physics::engine::table::Table;
@@ -227,6 +227,7 @@ impl Wire for Ecu {
         self.cams.ve.put(out);
         self.cams.lambda.put(out);
         self.cams.spark.put(out);
+        self.injectors.put(out);
     }
 
     fn get(r: &mut Reader) -> Option<Self> {
@@ -251,6 +252,7 @@ impl Wire for Ecu {
                 lambda: r.get()?,
                 spark: r.get()?,
             },
+            injectors: r.get()?,
         };
         // The tables' axes are rpm and pressure, so more than two is nonsense.
         let tables = [
@@ -267,7 +269,9 @@ impl Wire for Ecu {
             && ecu.displacement > 0.0
             && (0.0..=0.5).contains(&ecu.trim_limit)
             && ecu.idle_rpm > 0.0
-            && ecu.rev_limit > ecu.idle_rpm;
+            && ecu.rev_limit > ecu.idle_rpm
+            && INJECTOR_FLOWS.contains(&ecu.injectors.flow)
+            && INJECTOR_DEAD_TIMES.contains(&ecu.injectors.dead);
         fine.then_some(ecu)
     }
 }

@@ -110,6 +110,8 @@ mod tests {
             .position(|part| part.name == name)
             .expect("a supercharger");
         parts.chosen[crate::catalogue::SUPERCHARGER] = part;
+        // (The B16's own injectors run out on boost.)
+        parts.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("240 cc/min");
         parts.hardware()
     }
 

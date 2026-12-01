@@ -1,6 +1,7 @@
 //! The built-in catalogue's engine parts and tire compounds.
 
 use super::{CENTRIFUGAL, ROOTS, SUPERCHARGER_SLOT, TURBO_SLOT, TireCompound};
+use crate::physics::engine::hardware::Injectors;
 use crate::physics::engine::parts::{
     Change, Effect, Field, Part, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
 };
@@ -14,8 +15,63 @@ pub const SUPERCHARGER: usize = 12;
 pub const INTERCOOLER: usize = 13;
 /// The diverter valve's slot: it only matters with a turbo.
 pub const DIVERTER: usize = 21;
+/// The injectors' slot (on the intake manifold).
+pub const INJECTORS: usize = 22;
 /// How many slots there are.
-pub const SLOTS: usize = 22;
+pub const SLOTS: usize = 23;
+
+/// Every factory version's injectors (`injectors.<code>`), by its code: their flow
+/// (cc/min), each sized so the factory engine flat out holds them open about 80 % of the
+/// time where it burns the most fuel. The carburetted F47 has none.
+pub const FACTORY_INJECTORS: [(&str, f32); 9] = [
+    ("B16", 138.0),
+    ("B20", 166.0),
+    ("B16R", 261.0),
+    ("R80", 284.0),
+    ("K20", 242.0),
+    ("K20R", 311.0),
+    ("K24", 259.0),
+    ("D23T", 625.0),
+    ("H50", 345.0),
+];
+/// The factory injectors' dead time (s).
+pub const FACTORY_DEAD_TIME: f32 = 0.9e-3;
+/// The sets tuning shops sell: flow (cc/min) and dead time (s), which grows a little
+/// with the size.
+pub const SHOP_INJECTORS: [(f32, f32); 7] = [
+    (240.0, 0.9e-3),
+    (310.0, 0.95e-3),
+    (440.0, 1.0e-3),
+    (550.0, 1.05e-3),
+    (750.0, 1.1e-3),
+    (1000.0, 1.15e-3),
+    (1300.0, 1.2e-3),
+];
+
+/// The injectors' parts: none (stock, standing for none fitted), then each factory set
+/// named by its engine's code, then the shops' named by their flow ("440 cc/min").
+fn injectors() -> Vec<Part> {
+    let set = |name: String, flow, dead| Part {
+        name,
+        effects: vec![Effect::Injectors(Injectors { flow, dead })],
+    };
+    let factory = (FACTORY_INJECTORS.iter())
+        .map(|&(code, flow)| set(code.to_string(), flow, FACTORY_DEAD_TIME));
+    let shops =
+        (SHOP_INJECTORS.iter()).map(|&(flow, dead)| set(format!("{flow:.0} cc/min"), flow, dead));
+    std::iter::once(part("None", &[]))
+        .chain(factory)
+        .chain(shops)
+        .collect()
+}
+
+/// The place in the injectors' slot of the part named `name` (an engine's code for its
+/// factory set, "440 cc/min" for a shop's), or 0 (none) if there's no such part.
+pub fn injectors_part(name: &str) -> usize {
+    (injectors().iter())
+        .position(|part| part.name == name)
+        .unwrap_or(0)
+}
 
 pub fn compounds() -> Vec<TireCompound> {
     let compound = |rubber: usize, name: &str, about: &str| TireCompound {
@@ -454,6 +510,16 @@ pub fn slots() -> Vec<Slot> {
                 ],
             )
         },
+        slot(
+            "Injectors",
+            "The fuel injectors, a set for all cylinders: each flows so much held open \
+             (cc/min) and takes so long to open (dead time). Past a whole cycle open they \
+             can't give more, and the engine runs lean. The ECU works its pulses out from \
+             the injectors it's told of: a stock ECU always thinks its engine's factory set \
+             is fitted, a programmable one is told in its tune",
+            Readout::Injectors,
+            injectors(),
+        ),
     ];
     debug_assert_eq!(slots.len(), SLOTS);
     slots

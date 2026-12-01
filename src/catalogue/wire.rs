@@ -16,8 +16,8 @@ use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::families::{Family, HeadDef, Layout, ManifoldDef, Version};
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Compressor, Cooling, Diverter, EngineHardware,
-    Exhaust, Intake, Intercooler, Made, Manifold, Supercharger, Turbine, Turbo, ValveLayout,
-    ValveTrain, Wastegate,
+    Exhaust, Injectors, Intake, Intercooler, Made, Manifold, Supercharger, Turbine, Turbo,
+    ValveLayout, ValveTrain, Wastegate,
 };
 use crate::physics::engine::parts::{
     Change, Effect, Field, Part, Preset, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
@@ -400,8 +400,10 @@ fields!(EngineHardware {
     wideband,
     cooling,
     inertia,
-    carburettor
+    carburettor,
+    injectors
 } text { name });
+fields!(Injectors { flow, dead });
 fields!(Carburettor {
     jets,
     initial,
@@ -543,6 +545,10 @@ impl Wire for Effect {
             }
             Effect::Wideband => 6u8.put(out),
             Effect::Vented => 7u8.put(out),
+            Effect::Injectors(injectors) => {
+                8u8.put(out);
+                injectors.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -563,6 +569,7 @@ impl Wire for Effect {
             5 => Effect::Supercharger(r.get()?),
             6 => Effect::Wideband,
             7 => Effect::Vented,
+            8 => Effect::Injectors(r.get()?),
             _ => return None,
         })
     }

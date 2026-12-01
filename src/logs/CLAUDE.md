@@ -1,8 +1,8 @@
 # Notes: ECU logs
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/logs/`; keep it up to date.
-Reference in `src/logs/NOTES-reference.md`: the tests, the implied injectors of the
-factory engines; read it when changing the channels, the injectors or the tests. Shots of
+Reference in `src/logs/NOTES-reference.md`: the tests; read it when changing the
+channels or the tests. Shots of
 real logs: the `screenshots` skill's `recipes.md` ("ECU logs").
 
 ## ECU logs
@@ -28,12 +28,10 @@ there by itself, keeping them, and the HUD says so), at most 20 saved per accoun
   km/h). A channel the engine lacks is left out of the log (`channels_of`). Each has a
   fixed range packed into a `u16` (`Channel::range`; whole-number channels round back,
   `Channel::whole`); a log at most ~0.65 MB (`MOST_BYTES`).
-- **Implied injectors** (`implied_injector`, display only: fuel is a mass per cycle):
-  each engine version's factory engine with its own ECU, run flat out up through its
-  revs (`size_injector`, a few ms, kept per fingerprint), holds its injectors open
-  `FACTORY_DUTY` (80 %) where it burns the most fuel; dead time `DEAD_TIME` 0.9 ms. Pulse
-  = fuel ÷ flow + dead time; duty = pulse ÷ two revolutions. A tuned engine can read
-  over 100 %: shown red, it doesn't starve the engine (backlog).
+- **Injectors** (see "Engine model"): the pulse is the one the ECU commanded
+  (`Actuators::pulse`, worked out for the injectors it's told of), the duty that over two
+  revolutions (`hardware::duty`). Over 100 % (shown red) the injectors fitted can't keep
+  up and the engine really runs lean.
 - **Recorded on the server** (`net/logging.rs`, `Peer::logging`): `LogAsk::Start` (with
   the tune last loaded or saved at the dyno, `Connection::tune_loaded`, for the log's
   info) makes a `Recorder` of the server's own car, sampled in `step_shadows` right after

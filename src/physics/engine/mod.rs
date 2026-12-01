@@ -537,7 +537,7 @@ impl Engine {
         let air = ve * p / (R_AIR * self.charge_temperature) * displacement;
         let load = air / (ambient_density() * displacement);
         let fuel = if self.firing {
-            a.fuel * hardware.cylinders as f32 * self.fuel_supply
+            injected(build, a, rpm) * hardware.cylinders as f32 * self.fuel_supply
         } else {
             0.0
         };
@@ -585,6 +585,27 @@ impl Engine {
             knock,
             peak_pressure: peak,
         }
+    }
+}
+
+/// Fuel (kg) each cylinder gets a cycle at `rpm` from what the ECU commanded: a
+/// carburettor's all the ECU worked out; injectors' what they deliver in the pulse, held
+/// open at most the whole cycle (two revolutions); none without either.
+fn injected(build: &EngineBuild, a: &Actuators, rpm: f32) -> f32 {
+    let hardware = &build.hardware;
+    if hardware.carburettor.is_some() {
+        return a.fuel;
+    }
+    let Some(fitted) = hardware.injectors else {
+        return 0.0;
+    };
+    let cycle = 120.0 / rpm.abs().max(1.0);
+    if a.pulse <= cycle && fitted == build.ecu.injectors {
+        // The injectors the ECU worked the pulse out for: what it meant (the same sum
+        // back, without its rounding).
+        a.fuel
+    } else {
+        fitted.delivers(a.pulse.min(cycle))
     }
 }
 
@@ -993,6 +1014,8 @@ mod tests {
             .iter()
             .position(|h| h.id == "b16r.head")
             .unwrap();
+        // (With the B16R's injectors: the B20's run out.)
+        swap.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("B16R");
         let headed = measured("B20 with the B16R head", &swap);
         swap.chosen[8] = 2;
         let short = measured("… and short runners", &swap);
@@ -1184,6 +1207,51 @@ mod tests {
         }
     }
 
+    /// The most knock (°) a factory engine with its own ECU shows over its revs at a third,
+    /// two thirds and full throttle (each point held 4 s, the closed loop running; the last
+    /// 2 s count), and its peak torque and power flat out.
+    fn factory_knock_and_peaks(code: &str) -> (f32, f32, f32) {
+        let parts = crate::physics::engine::parts::Parts::factory(code).unwrap();
+        let build = EngineBuild::of_parts(&parts);
+        let mut most: f32 = 0.0;
+        let mut rpm = 1500.0;
+        while rpm <= build.ecu.rev_limit - 100.0 {
+            for throttle in [0.33, 0.66, 1.0] {
+                let mut engine = Engine::default();
+                for step in 0..480 {
+                    engine.step(&build, throttle, rpm, true, 1.0 / 120.0);
+                    // (Settled: in a tip-in's first moments the spark catches up.)
+                    if step >= 240 {
+                        most = most.max(engine.cycle(&build, rpm).knock);
+                    }
+                }
+            }
+            rpm += 500.0;
+        }
+        let curve = factory_curve(code, 250.0);
+        let torque = curve.iter().map(|p| p.1).fold(0.0, f32::max);
+        let power = curve.iter().map(|p| p.2).fold(0.0, f32::max);
+        (torque, power, most)
+    }
+
+    /// Every factory engine's peaks and the most knock it shows (see
+    /// `factory_knock_and_peaks`), to compare a change by.
+    /// `cargo test --profile release-dev factory_power_and_knock -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn factory_power_and_knock() {
+        let catalogue = crate::catalogue::builtin();
+        for family in &catalogue.families {
+            for version in &family.versions {
+                let (torque, power, knock) = factory_knock_and_peaks(&version.code);
+                println!(
+                    "{:5} {torque:7.2} N·m {power:7.2} kW knock {knock:.3}°",
+                    version.code
+                );
+            }
+        }
+    }
+
     /// The 60s pony car's F47 curve with its own ECU.
     /// `cargo test --profile release-dev classic_engine_curves -- --ignored --nocapture`
     #[test]
@@ -1237,11 +1305,17 @@ mod tests {
         let full = run_flat_out(&build, 3000.0, 3.0);
         let lambda = full.cycle(&build, 3000.0).lambda;
         assert!((0.84..0.88).contains(&lambda), "λ {lambda}");
-        // Injection in its place: the block's own throttle, the ECU's maps.
+        // Injection in its place: the block's own throttle, the ECU's maps, and the
+        // smallest injectors the shops sell (none: it won't run).
         let mut injected = carb.clone();
         injected.ecu = (catalogue.ecus.iter())
             .position(|ecu| ecu.id == "ecu.programmable-10")
             .unwrap();
+        assert!(injected.hardware().injectors.is_none());
+        let none = EngineBuild::new(injected.hardware(), injected.ecu_model());
+        assert!(run_flat_out(&none, 3000.0, 1.0).torque(&none, 3000.0) < 0.0);
+        injected.chosen[crate::catalogue::INJECTORS] =
+            crate::catalogue::injectors_part("240 cc/min");
         let hardware = injected.hardware();
         assert_eq!(hardware.carburettor, None);
         assert!(hardware.intake.throttle_diameter > build.hardware.intake.throttle_diameter);
@@ -1374,6 +1448,8 @@ mod tests {
         swap.head = (family.heads.iter())
             .position(|h| h.id == "k20r.head")
             .unwrap();
+        // (With the K20R's injectors: the K24's run out.)
+        swap.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("K20R");
         let headed = measured("K24 with the K20R head", &swap);
         // The phaser comes with the head.
         assert_eq!(swap.hardware().intake_phasing, 50.0);
@@ -1676,6 +1752,9 @@ mod tests {
             parts.chosen[crate::catalogue::PISTONS] = 1;
             parts.chosen[crate::catalogue::TURBO] = turbo;
             parts.boost = boost;
+            // (The R80's own injectors run out on boost.)
+            parts.chosen[crate::catalogue::INJECTORS] =
+                crate::catalogue::injectors_part("1000 cc/min");
         }
         EngineBuild::new(parts.hardware(), parts.ecu_model())
     }
@@ -1948,5 +2027,150 @@ mod tests {
             engine.cycle(build, rpm).exhaust_temperature
         };
         assert!(temperature(&retarded) > temperature(&stock) + 100.0);
+    }
+
+    /// The engine run at `rpm` and `throttle` for `seconds` (the closed loop running).
+    fn run_at(build: &EngineBuild, rpm: f32, throttle: f32, seconds: f32) -> Engine {
+        let mut engine = Engine::default();
+        for _ in 0..(seconds * 120.0) as usize {
+            engine.step(build, throttle, rpm, true, 1.0 / 120.0);
+        }
+        engine
+    }
+
+    /// `build` with injectors so big they never run out, the ECU told of them.
+    fn unlimited(build: &EngineBuild) -> EngineBuild {
+        let big = hardware::Injectors {
+            flow: 3000.0,
+            dead: 0.9e-3,
+        };
+        let mut build = build.clone();
+        build.hardware.injectors = Some(big);
+        build.ecu.injectors = big;
+        build
+    }
+
+    /// The most duty `build` reads flat out at any of its revs (each held 4 s).
+    fn most_duty(build: &EngineBuild) -> f32 {
+        let mut most = 0.0f32;
+        let mut rpm = 1500.0;
+        while rpm <= build.ecu.rev_limit - 100.0 {
+            let engine = run_flat_out(build, rpm, 4.0);
+            most = most.max(hardware::duty(engine.actuators.pulse, rpm));
+            rpm += 250.0;
+        }
+        most
+    }
+
+    /// Every factory engine on its own injectors makes the power it makes on injectors
+    /// that never run out (within 0.5 %), holding them open at most about 85 % of the time.
+    #[test]
+    fn factory_engines_have_injectors_to_spare() {
+        let catalogue = crate::catalogue::builtin();
+        for family in &catalogue.families {
+            for version in &family.versions {
+                let parts = parts::Parts::factory(&version.code).unwrap();
+                let build = EngineBuild::of_parts(&parts);
+                if build.hardware.carburettor.is_some() {
+                    assert!(build.hardware.injectors.is_none(), "{}", version.code);
+                    continue;
+                }
+                let duty = most_duty(&build);
+                let (_, power, _) = peaks(&build);
+                let (_, free, _) = peaks(&unlimited(&build));
+                println!(
+                    "{}: duty {:.1} %, {power:.2} kW against {free:.2}",
+                    version.code,
+                    duty * 100.0
+                );
+                assert!((0.7..0.86).contains(&duty), "{}: {duty}", version.code);
+                assert!(
+                    (power / free - 1.0).abs() < 0.005,
+                    "{}: {power} kW against {free}",
+                    version.code
+                );
+            }
+        }
+    }
+
+    /// The B16T on the B16's own injectors (its ECU told of them): flat out on boost they
+    /// can't keep up, so it runs lean, makes less and runs hotter than on 310s.
+    #[test]
+    fn small_injectors_run_lean_on_boost() {
+        let mut small = EngineHardware::turbo();
+        small.injectors = Some(hardware::Injectors {
+            flow: 138.0,
+            dead: 0.9e-3,
+        });
+        let small = EngineBuild::new(small, ecu::EcuModel::STOCK);
+        let right = EngineBuild::new(EngineHardware::turbo(), ecu::EcuModel::STOCK);
+        let rpm = 5000.0;
+        let (lean, fed) = (
+            run_flat_out(&small, rpm, 4.0),
+            run_flat_out(&right, rpm, 4.0),
+        );
+        let (lean_cycle, fed_cycle) = (lean.cycle(&small, rpm), fed.cycle(&right, rpm));
+        let duty = hardware::duty(lean.actuators.pulse, rpm);
+        println!(
+            "B16T at {rpm} rpm: on the B16's λ {:.2}, {:.0} N·m, {:.0} °C, duty {:.0} %; on \
+             310s λ {:.2}, {:.0} N·m, {:.0} °C",
+            lean_cycle.lambda,
+            lean.torque(&small, rpm),
+            lean_cycle.exhaust_temperature - 273.15,
+            duty * 100.0,
+            fed_cycle.lambda,
+            fed.torque(&right, rpm),
+            fed_cycle.exhaust_temperature - 273.15,
+        );
+        assert!(duty > 1.0, "duty {duty}");
+        assert!(fed_cycle.lambda < 0.85, "λ {}", fed_cycle.lambda);
+        assert!(
+            lean_cycle.lambda > fed_cycle.lambda + 0.1,
+            "λ {}",
+            lean_cycle.lambda
+        );
+        assert!(lean.torque(&small, rpm) < 0.95 * fed.torque(&right, rpm));
+        assert!(lean_cycle.exhaust_temperature > fed_cycle.exhaust_temperature + 20.0);
+    }
+
+    /// The K20 with injectors `name` (a part of the injectors' slot) on its stock ECU.
+    fn k20_on(name: &str) -> EngineBuild {
+        let mut parts = parts::Parts::factory("K20").unwrap();
+        parts.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part(name);
+        EngineBuild::of_parts(&parts)
+    }
+
+    /// Bigger injectors on a stock ECU (which thinks the factory's are fitted) run rich by
+    /// about the ratio of the flows. At part throttle the closed loop takes off what it
+    /// may: all of it for 310s, its 25 % for 440s, which stay rich. A programmable ECU
+    /// told the right size fuels them as the factory's.
+    #[test]
+    fn bigger_injectors_run_rich_until_the_ecu_knows() {
+        let factory = k20_on("K20");
+        let (big, bigger) = (k20_on("310 cc/min"), k20_on("440 cc/min"));
+        let (rpm, part) = (4000.0, 3000.0);
+        let lambda = |build: &EngineBuild, rpm, throttle| {
+            run_at(build, rpm, throttle, 5.0).cycle(build, rpm).lambda
+        };
+        let wide = lambda(&factory, rpm, 1.0);
+        let rich = lambda(&bigger, rpm, 1.0);
+        println!("K20 flat out at {rpm} rpm: λ {wide:.3} on its own, {rich:.3} on 440s");
+        assert!((rich / wide - 242.0 / 440.0).abs() < 0.05, "λ {rich}");
+        let engine = run_at(&bigger, part, 0.1, 5.0);
+        let (trimmed, trim) = (engine.cycle(&bigger, part).lambda, engine.actuators.trim);
+        println!("part throttle on 440s: λ {trimmed:.3}, trim {trim:+.3}");
+        assert!((trim + 0.25).abs() < 1e-3, "trim {trim}");
+        assert!(trimmed < 0.85, "λ {trimmed}");
+        let near = lambda(&big, part, 0.1);
+        println!("part throttle on 310s: λ {near:.3}");
+        assert!((near - 1.0).abs() < 0.03, "λ {near} on 310s");
+        // A programmable ECU on the K20's tune: rich until it's told of the 440s.
+        let mut programmable = bigger.clone();
+        programmable.ecu.model = ecu::EcuModel::PROGRAMMABLE;
+        assert!(lambda(&programmable, rpm, 1.0) < 0.8 * wide);
+        programmable.ecu.injectors = programmable.hardware.injectors.unwrap();
+        let told = lambda(&programmable, rpm, 1.0);
+        println!("told of them: λ {told:.3}");
+        assert!((told / wide - 1.0).abs() < 0.01, "λ {told} against {wide}");
     }
 }

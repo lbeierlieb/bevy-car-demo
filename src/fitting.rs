@@ -540,6 +540,8 @@ pub struct Bench<'a> {
     pub held: Vec<Item>,
     /// What came off, to go into the trunk or be held.
     off: Vec<Item>,
+    /// The ECU fitted before the works (its place in the catalogue's `ecus`).
+    ecu_before: usize,
 }
 
 /// What came of a bench's works.
@@ -561,6 +563,7 @@ impl<'a> Bench<'a> {
             cargo: spec.cargo.clone(),
             held: held.to_vec(),
             off: Vec::new(),
+            ecu_before: spec.parts.ecu,
         }
     }
 
@@ -952,9 +955,18 @@ impl<'a> Bench<'a> {
             }
         }
         let ecu = parts.ecu_def();
-        let cylinders = parts.hardware().cylinders;
+        let hardware = parts.hardware();
+        let cylinders = hardware.cylinders;
         if cylinders > ecu.model.cylinders {
             return Err(format!("The {} can't fire {cylinders} cylinders", ecu.name));
+        }
+        // An ECU that injects, fitted to an engine with nothing to inject with (taking
+        // the injectors off later is the player's business: it won't start).
+        if parts.ecu != self.ecu_before && !ecu.model.carburettor && hardware.injectors.is_none() {
+            return Err(format!(
+                "The {} needs injectors: fit injectors first (tuning shops sell them)",
+                ecu.name
+            ));
         }
         match &ecu.tune {
             // A locked ECU runs its own maps.
@@ -1883,6 +1895,49 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    /// The sixties V8's carburettor gives way to the fuel injection conversion only once
+    /// it has injectors (it comes without); taking them off later is allowed.
+    #[test]
+    fn injection_needs_injectors_fitted_first() {
+        let catalogue = builtin();
+        let corwin = (catalogue.chassis.iter())
+            .position(|c| c.name == "Corwin")
+            .unwrap();
+        let before = CarSpec::of(&CarSetup::factory(corwin, 0));
+        assert!(before.parts.hardware().injectors.is_none());
+        let tuning = shop(ShopKind::Tuning, &["*"]);
+        let ecu = Work::Fit {
+            slots: vec![vec![slots_of(&catalogue, &before.car, Kind::Ecu)[0]]],
+            supply: new(&catalogue, "ecu.efi-8"),
+        };
+        let at = slots_of(
+            &catalogue,
+            &before.car,
+            Kind::EnginePart(crate::catalogue::INJECTORS),
+        );
+        let fit = |id: &str| Work::Fit {
+            slots: vec![at.clone()],
+            supply: new(&catalogue, id),
+        };
+        let err = run(&catalogue, &tuning, &before, std::slice::from_ref(&ecu)).unwrap_err();
+        assert!(err.contains("fit injectors first"), "{err}");
+        let injected = run(
+            &catalogue,
+            &tuning,
+            &before,
+            &[fit("injectors.240-cc-min"), ecu],
+        )
+        .unwrap()
+        .spec;
+        let hardware = injected.parts.hardware();
+        assert_eq!(hardware.injectors.map(|i| i.flow), Some(240.0));
+        assert!(hardware.carburettor.is_none());
+        // Off again: the ECU stays (the engine won't start).
+        let off = Work::Remove { slot: at.clone() };
+        let bare = run(&catalogue, &tuning, &injected, &[off]).unwrap();
+        assert!(bare.spec.parts.hardware().injectors.is_none());
     }
 
     #[test]

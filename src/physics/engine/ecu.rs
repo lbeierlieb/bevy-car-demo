@@ -3,7 +3,7 @@
 
 use super::carburettor::Carburettor;
 use super::damage::TURBINE_LIMIT;
-use super::hardware::EngineHardware;
+use super::hardware::{EngineHardware, Injectors};
 use super::maps::{self, EngineMaps};
 use super::table::{self, Table};
 use super::turbo;
@@ -51,6 +51,15 @@ const PART_THROTTLE: f32 = 0.8;
 const TRIM_RELEASE: f32 = 0.5;
 /// The most a factory tune lets the closed loop trim the fuel by (share).
 const TRIM_LIMIT: f32 = 0.25;
+/// The injectors an ECU calibrated on an engine without any (a carburettor's) takes to be
+/// fitted: the smallest set tuning shops sell.
+pub const UNTOLD_INJECTORS: Injectors = Injectors {
+    flow: 240.0,
+    dead: 0.9e-3,
+};
+/// The injectors an ECU can be told of: flow (cc/min) and dead time (s).
+pub const INJECTOR_FLOWS: std::ops::RangeInclusive<f32> = 50.0..=3000.0;
+pub const INJECTOR_DEAD_TIMES: std::ops::RangeInclusive<f32> = 0.0..=3e-3;
 /// A narrowband sensor's output (V): about 0.1 lean, 0.8 rich, switching at λ = 1.
 fn narrowband_volts(lambda: f32) -> f32 {
     0.45 + 0.4 * ((1.0 - lambda) / 0.01).tanh()
@@ -123,8 +132,12 @@ pub struct Sensors {
 /// What the ECU commands.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Actuators {
-    /// Fuel injected per cylinder and cycle (kg).
+    /// Fuel per cylinder and cycle the ECU means to inject (kg), and the injector pulse it
+    /// commands for it from the injectors it's told of (s; none with a carburettor or
+    /// without fuel). What the cylinders get is what the injectors fitted deliver in
+    /// that pulse (`Engine::cycle`).
     pub fuel: f32,
+    pub pulse: f32,
     /// Spark advance (degrees before top dead centre).
     pub spark: f32,
     /// Idle air valve opening (0..1).
@@ -165,6 +178,9 @@ pub struct Ecu {
     pub trim_limit: f32,
     /// Cam control, used if the model has it.
     pub cams: CamControl,
+    /// The injectors the ECU works its pulses out for: a stock ECU's the factory's, a
+    /// programmable one's what its tune says (right or not).
+    pub injectors: Injectors,
 }
 
 /// The factory's idle speed for `hardware`: wild cams (on the profile it idles on) run too
@@ -261,6 +277,7 @@ impl Ecu {
             limiter_cut: 0.08,
             limiter_fuel: 0.04,
             trim_limit: TRIM_LIMIT,
+            injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
             cams: CamControl {
                 switch_rpm: f32::INFINITY,
                 switch_map: f32::INFINITY,
@@ -384,6 +401,7 @@ impl Ecu {
             limiter_cut: 0.08,
             limiter_fuel: 0.04,
             trim_limit: TRIM_LIMIT,
+            injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
         }
     }
 
@@ -504,6 +522,10 @@ impl Ecu {
             Some(carb) => drawn / (STOICHIOMETRIC * carb.mixture(rpm, map, throttle)),
             None => air / (STOICHIOMETRIC * target) * (1.0 + state.trim),
         };
+        let pulse = match carburettor {
+            Some(_) => 0.0,
+            None => self.injectors.pulse(fuel),
+        };
         let spark = match carburettor {
             Some(carb) => carb.advance(rpm, map, throttle),
             None => spark.get(&point),
@@ -515,6 +537,7 @@ impl Ecu {
         };
         Actuators {
             fuel,
+            pulse,
             spark,
             idle_valve,
             cam_profile,
@@ -611,6 +634,8 @@ impl Ecu {
             text += &format!("ecu {ecu}\n");
         }
         text += &format!("cylinders {}\n", self.cylinders);
+        let injectors = &self.injectors;
+        text += &format!("injectors {} {:.3}\n", injectors.flow, injectors.dead * 1e3);
         for (key, value) in self.settings() {
             if cams || !key.starts_with("cam_") {
                 text += &format!("{key} {value}\n");
@@ -635,6 +660,20 @@ impl Ecu {
                 "engine" => origin.engine = Some(value.to_string()),
                 "ecu" => origin.ecu = Some(value.to_string()),
                 "cylinders" => self.cylinders = value.parse().unwrap_or(self.cylinders),
+                // Flow (cc/min) and dead time (ms).
+                "injectors" => {
+                    let numbers: Vec<f32> = (value.split_whitespace())
+                        .filter_map(|word| word.parse().ok())
+                        .collect();
+                    // (To 10 µs, so the text's milliseconds come back as they were.)
+                    if let [flow, ms] = numbers[..]
+                        && let dead = (ms * 100.0).round() / 1e5
+                        && INJECTOR_FLOWS.contains(&flow)
+                        && INJECTOR_DEAD_TIMES.contains(&dead)
+                    {
+                        self.injectors = Injectors { flow, dead };
+                    }
+                }
                 _ => {
                     let value = value.parse::<f32>().ok().filter(|v| v.is_finite());
                     if let (Some(field), Some(value)) = (self.setting(key), value) {
@@ -720,6 +759,7 @@ crate::snapshot::snapshot!(EcuState {
 });
 crate::snapshot::snapshot!(Actuators {
     fuel,
+    pulse,
     spark,
     idle_valve,
     cam_profile,

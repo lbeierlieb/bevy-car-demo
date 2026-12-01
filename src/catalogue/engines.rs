@@ -3,7 +3,7 @@
 
 use std::f32::consts::PI;
 
-use super::parts::{INTERCOOLER, SLOTS, TURBO};
+use super::parts::{INJECTORS, INTERCOOLER, SLOTS, TURBO, injectors_part};
 use super::{Catalogue, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
 use crate::physics::engine::families::{
@@ -188,6 +188,8 @@ fn block(b: Block) -> EngineHardware {
         cooling: reference.cooling,
         inertia: b.inertia,
         carburettor: None,
+        // (The preset fits its injectors.)
+        injectors: None,
     };
     let size = relative_size(&hardware);
     let (intake, exhaust, cooling) = (reference.intake, reference.exhaust, reference.cooling);
@@ -629,6 +631,15 @@ fn with_heads(mut family: Family) -> Family {
     family
 }
 
+/// Every version's preset fitting its factory injectors (`FACTORY_INJECTORS`; none for a
+/// carburetted one).
+fn with_injectors(mut family: Family) -> Family {
+    for version in &mut family.versions {
+        version.preset.chosen[INJECTORS] = injectors_part(&version.code);
+    }
+    family
+}
+
 pub fn families() -> Vec<Family> {
     [
         Family {
@@ -982,6 +993,7 @@ pub fn families() -> Vec<Family> {
     .into_iter()
     .map(with_factory_manifolds)
     .map(with_heads)
+    .map(with_injectors)
     .collect()
 }
 

@@ -9,7 +9,8 @@
 use super::carburettor::Carburettor;
 use super::families::{Family, ManifoldDef, Version, relative_size};
 use super::hardware::{
-    CamProfile, Compressor, Diverter, EngineHardware, Intercooler, Turbine, Turbo, Wastegate,
+    CamProfile, Compressor, Diverter, EngineHardware, Injectors, Intercooler, Turbine, Turbo,
+    Wastegate,
 };
 use crate::catalogue::{Catalogue, Shared};
 
@@ -64,6 +65,8 @@ pub enum Effect {
     /// A blow-off valve venting to the open air in place of each turbo's recirculating
     /// diverter valve (nothing without a turbo).
     Vented,
+    /// A set of fuel injectors.
+    Injectors(Injectors),
 }
 
 /// A number in the hardware a part can change.
@@ -345,6 +348,7 @@ impl Effect {
                     diverter.vents = true;
                 }
             }
+            Effect::Injectors(injectors) => h.injectors = Some(*injectors),
         }
     }
 }
@@ -366,10 +370,12 @@ pub enum Readout {
     Pipe,
     Flywheel,
     PortFlow,
+    /// An injector's flow and dead time, as on its box.
+    Injectors,
 }
 
 impl Readout {
-    pub const ALL: [Readout; 14] = [
+    pub const ALL: [Readout; 15] = [
         Readout::Nothing,
         Readout::Compression,
         Readout::Crank,
@@ -384,6 +390,7 @@ impl Readout {
         Readout::Pipe,
         Readout::Flywheel,
         Readout::PortFlow,
+        Readout::Injectors,
     ];
 
     /// E.g. "92 mm, 2.1 l" for a crank.
@@ -427,8 +434,21 @@ impl Readout {
             }
             Readout::Flywheel => format!("{:.2} kg·m²", h.inertia),
             Readout::PortFlow => format!("{:.0} % flow", h.port_flow * 100.0),
+            Readout::Injectors => match h.injectors {
+                Some(injectors) => injectors_label(&injectors),
+                None => "none".to_string(),
+            },
         }
     }
+}
+
+/// What's on an injector's box: "440 cc/min, 1.00 ms dead time".
+pub fn injectors_label(injectors: &Injectors) -> String {
+    format!(
+        "{:.0} cc/min, {:.2} ms dead time",
+        injectors.flow,
+        injectors.dead * 1e3
+    )
 }
 
 /// `value` rounded to a whole number of `step`s (a power of ten), to the nearest f32
@@ -539,7 +559,7 @@ impl Parts {
     }
 
     /// The 1.6 four turbocharged: low compression pistons, the turbo manifold and the
-    /// medium turbo on it.
+    /// medium turbo on it (on the B16's injectors).
     #[cfg(test)]
     pub fn turbo() -> Self {
         let mut parts = Self::stock();
@@ -751,10 +771,16 @@ mod tests {
         let stock = Parts::stock().hardware();
         assert_eq!(stock.name, "B16 1.6 SOHC four");
         let block = &builtin().families[0].versions[0].block;
+        // The block and its factory injectors.
+        let injectors = Injectors {
+            flow: 138.0,
+            dead: 0.9e-3,
+        };
         assert_eq!(
             stock,
             EngineHardware {
                 name: stock.name.clone(),
+                injectors: Some(injectors),
                 ..block.clone()
             }
         );

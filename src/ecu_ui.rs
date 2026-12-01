@@ -231,6 +231,81 @@ pub fn lambda_sensor(car: &Car) -> String {
     format!("{sensor}, trim {:+.0} %", actuators.trim * 100.0)
 }
 
+/// The injectors page: what's fitted, what the ECU thinks is, the pulse and duty now;
+/// on a programmable ECU, telling it the injectors' flow and dead time (what's on their
+/// box).
+pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
+    use crate::physics::engine::ecu::{INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
+    use crate::physics::engine::hardware::duty;
+    use crate::physics::engine::parts::injectors_label;
+    let def = car.setup.engine.parts.ecu_def().clone();
+    let (rpm, actuators) = (car.drivetrain.rpm, car.drivetrain.engine.actuators);
+    let build = &mut car.setup.engine.build;
+    kit::section(ui, "Injectors");
+    let fitted = build.hardware.injectors;
+    match fitted {
+        Some(fitted) => kit::info(ui, "Fitted", &injectors_label(&fitted)),
+        None => kit::warning(ui, "No injectors fitted: an injected engine won't start."),
+    }
+    if build.hardware.carburettor.is_some() {
+        kit::note(
+            ui,
+            "The carburettor feeds this engine: injectors do nothing until a programmable \
+             ECU is fitted in its place.",
+        );
+        return;
+    }
+    kit::info(ui, "The ECU thinks", &injectors_label(&build.ecu.injectors));
+    let duty = duty(actuators.pulse, rpm);
+    let reading = format!(
+        "pulse {:.2} ms, duty {:.0} %",
+        actuators.pulse * 1e3,
+        duty * 100.0
+    );
+    if duty > 1.0 {
+        kit::warning(ui, &format!("{reading}: they can't keep up, it runs lean"));
+    } else {
+        kit::info(ui, "Now", &reading);
+    }
+    if def.model.locked {
+        let engine = def.factory.as_deref().unwrap_or("engine it was made for");
+        kit::note(
+            ui,
+            &format!(
+                "The {} is locked: it always thinks the {engine}'s factory injectors are \
+                 fitted. Bigger ones run it rich (the closed loop takes off up to its trim \
+                 at part throttle); a programmable ECU can be told of them.",
+                def.name
+            ),
+        );
+        return;
+    }
+    let ecu = &mut build.ecu;
+    let (lo, hi) = (*INJECTOR_FLOWS.start(), *INJECTOR_FLOWS.end());
+    kit::slider(
+        ui,
+        "Injector flow",
+        &mut ecu.injectors.flow,
+        lo..=hi,
+        1.0,
+        |v| format!("{v:.0} cc/min"),
+    );
+    let mut dead = ecu.injectors.dead * 1e3;
+    let (lo, hi) = (
+        INJECTOR_DEAD_TIMES.start() * 1e3,
+        INJECTOR_DEAD_TIMES.end() * 1e3,
+    );
+    kit::slider(ui, "Dead time", &mut dead, lo..=hi, 0.01, |v| {
+        format!("{v:.2} ms")
+    });
+    ecu.injectors.dead = (dead * 100.0).round() / 1e5;
+    kit::note(
+        ui,
+        "Set them to what's on the injectors' box (the shop's window says it): the ECU works \
+         every pulse out from them, so a wrong number puts the whole fuel map off.",
+    );
+}
+
 /// Rev limiter, idle speed, and going back to the factory tune.
 fn settings(ui: &mut egui::Ui, car: &mut Car) {
     let build = &mut car.setup.engine.build;
@@ -307,6 +382,15 @@ fn saved_tunes(
     use crate::net::protocol::ToServer;
     use crate::tunes::{Tune, TuneAct};
     let ecu_name = &car.setup.engine.parts.ecu_def().name.clone();
+    // A tune that doesn't say which injectors it's for is for the engine's factory set.
+    let parts = &car.setup.engine.parts;
+    let factory_injectors = crate::physics::engine::parts::Parts::of_version(
+        &parts.catalogue,
+        parts.family,
+        parts.version,
+    )
+    .hardware()
+    .injectors;
     let build = &mut car.setup.engine.build;
     let saved: Vec<String> = connection
         .tunes
@@ -361,6 +445,9 @@ fn saved_tunes(
             // Over this engine's factory tune: anything the text lacks comes from it.
             let model = build.ecu.model;
             let mut ecu = Ecu::calibrated(&build.hardware, &build.maps, 95.0, model);
+            if let Some(factory) = factory_injectors {
+                ecu.injectors = factory;
+            }
             let origin = ecu.read_text(&text);
             build.ecu = ecu;
             panel.name = chosen.clone();

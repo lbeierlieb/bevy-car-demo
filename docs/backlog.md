@@ -86,9 +86,8 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
-- ECU logs: an injector part with a flow that limits fuel (duty over 100 % only shows red
-  now, it doesn't starve the engine); oil pressure, a knock sensor and a fuel pressure
-  sensor as parts; logging on stock ECUs with a plug-in logger part ("ECU logs").
+- ECU logs: oil pressure, a knock sensor and a fuel pressure sensor as parts; logging on
+  stock ECUs with a plug-in logger part ("ECU logs").
 - ECU logs: exporting a log as CSV, two logs over each other, sharing logs with other
   players ("ECU logs").
 - ECU logs: dates show in UTC (no time zone crate); the mouse wheel doesn't zoom the
@@ -248,9 +247,6 @@ for later or a known limitation is left in; delete it when it's done.
   trim; period options (power steering, a factory air conditioner) ("The Corwin").
 - Cars: the Corwin's name and the F-series V8's are placeholders (Claude's), not chosen
   by the user ("The Corwin", "The F series").
-- Engines: injectors as parts (user's wish): the stock ones flow only what the factory
-  power needs, so more power (boost, cams, displacement) needs bigger injectors (and the
-  ECU retuned for them).
 
 - Engine: knock sensor and knock control, boost control, launch control / anti-lag.
 - Audio: misfire sound for dead cylinders.

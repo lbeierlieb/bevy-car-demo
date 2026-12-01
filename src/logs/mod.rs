@@ -6,22 +6,19 @@
 //!
 //! A log is a list of channels (`Channel`, each with a unit and a fixed range) and samples
 //! of all of them at the same moments, every value packed into two bytes (`Log::to_bytes`).
-//! The ECU's fuel is a mass per cycle; for a pulse width and a duty each engine version
-//! has an implied injector (`implied_injector`), sized so its factory engine flat out
-//! runs it at `FACTORY_DUTY`.
+//! The injector pulse is the one the ECU commanded, the duty that over a cycle (over 100 %
+//! the injectors fitted can't keep up, and the engine runs lean).
 
 pub mod fetch;
 pub mod graph;
 pub mod view;
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-
 use crate::car::Car;
 use crate::net::wire::{Blob, Reader, Wire};
 use crate::physics::engine::ecu::EcuModel;
-use crate::physics::engine::parts::Parts;
-use crate::physics::engine::{AMBIENT_PRESSURE, Engine, EngineBuild};
+use crate::physics::engine::hardware::duty;
+
+use crate::physics::engine::AMBIENT_PRESSURE;
 
 /// Samples a second, and the simulation steps between two.
 pub const RATE: u32 = 20;
@@ -37,10 +34,6 @@ pub const NOTE_LENGTH: usize = 200;
 pub const PIECE: usize = 64 * 1024;
 /// The longest a packed log can be (bytes): every channel for `MOST_SECONDS`.
 pub const MOST_BYTES: usize = HEADER + Channel::ALL.len() + 2 * Channel::ALL.len() * MOST_SAMPLES;
-/// The duty the implied injectors run at with their factory engine flat out, and their
-/// dead time (s).
-pub const FACTORY_DUTY: f32 = 0.8;
-pub const DEAD_TIME: f32 = 0.9e-3;
 
 /// What a log records. The numbers are what a packed log stores: never change one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -241,87 +234,6 @@ impl Channel {
     }
 }
 
-/// An injector for display: how much it flows held open (kg/s) and how long it takes to
-/// open (s).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Injector {
-    pub flow: f32,
-    pub dead: f32,
-}
-
-impl Injector {
-    /// The pulse width for `fuel` per cycle (kg; none without fuel), s.
-    pub fn pulse(&self, fuel: f32) -> f32 {
-        if fuel > 0.0 {
-            fuel / self.flow + self.dead
-        } else {
-            0.0
-        }
-    }
-
-    /// The share of a cycle (two revolutions at `rpm`) it's open for `fuel`.
-    pub fn duty(&self, fuel: f32, rpm: f32) -> f32 {
-        if rpm.abs() < 1.0 {
-            return 0.0;
-        }
-        self.pulse(fuel) / (120.0 / rpm.abs())
-    }
-
-    /// Its flow in cc a minute of petrol (0.74 kg/l), as injectors are sold.
-    pub fn cc_per_minute(&self) -> f32 {
-        self.flow / 0.74 * 1000.0 * 60.0
-    }
-}
-
-/// The injectors implied for the engine version `parts` started as: sized so its factory
-/// engine with its own ECU, flat out where it burns the most fuel, holds them open
-/// `FACTORY_DUTY` of the time. Worked out with the engine run up through its revs flat out
-/// (a turbo given longer to spool), once per version (kept by its hardware's fingerprint).
-pub fn implied_injector(parts: &Parts) -> Injector {
-    static KEPT: Mutex<Option<HashMap<u64, Injector>>> = Mutex::new(None);
-    let factory = Parts::of_version(&parts.catalogue, parts.family, parts.version);
-    let hardware = factory.hardware();
-    let print = crate::physics::engine::maps::fingerprint(&hardware);
-    if let Some(kept) = KEPT
-        .lock()
-        .ok()
-        .and_then(|kept| kept.as_ref()?.get(&print).copied())
-    {
-        return kept;
-    }
-    let build = EngineBuild::of_parts(&factory);
-    let injector = size_injector(&build);
-    if let Ok(mut kept) = KEPT.lock() {
-        kept.get_or_insert_default().insert(print, injector);
-    }
-    injector
-}
-
-/// The injector `build` flat out holds open `FACTORY_DUTY` of the time where it burns the
-/// most fuel.
-fn size_injector(build: &EngineBuild) -> Injector {
-    let boosted = build.hardware.turbo.is_some() || build.hardware.supercharger.is_some();
-    let steps = if boosted { 1440 } else { 720 };
-    let (from, to) = (1500.0, (build.ecu.rev_limit - 100.0).max(2000.0));
-    let mut engine = Engine::default();
-    // The most fuel a second each cylinder burns, and the fuel per cycle and rpm then.
-    let mut most = (0.0f32, 0.0f32, from);
-    for step in 0..steps {
-        let rpm = from + (to - from) * step as f32 / steps as f32;
-        engine.step(build, 1.0, rpm, true, crate::sim::STEP);
-        let fuel = engine.actuators.fuel;
-        if fuel * rpm > most.0 {
-            most = (fuel * rpm, fuel, rpm);
-        }
-    }
-    let (_, fuel, rpm) = most;
-    let open = (FACTORY_DUTY * 120.0 / rpm - DEAD_TIME).max(1e-4);
-    Injector {
-        flow: (fuel / open).max(1e-6),
-        dead: DEAD_TIME,
-    }
-}
-
 /// Whether an ECU of `model` can record a log: a programmable one (not locked: no stock
 /// ECU, no carburettor).
 pub fn can_log(model: EcuModel) -> bool {
@@ -353,10 +265,10 @@ pub fn channels_of(car: &Car) -> Vec<Channel> {
         .collect()
 }
 
-/// What `car` reads on `channel` now (with `injector` for the pulse and duty). On a
+/// What `car` reads on `channel` now. On a
 /// dyno's `rollers` (their speed, m/s) the car stands still: its speed is theirs, as are
 /// its driven wheels'.
-pub fn read(car: &Car, channel: Channel, injector: &Injector, rollers: Option<f32>) -> f32 {
+pub fn read(car: &Car, channel: Channel, rollers: Option<f32>) -> f32 {
     let drivetrain = &car.drivetrain;
     let engine = &drivetrain.engine;
     let build = &car.setup.engine.build;
@@ -379,8 +291,8 @@ pub fn read(car: &Car, channel: Channel, injector: &Injector, rollers: Option<f3
         Channel::IntakeTemperature => engine.charge_temperature - 273.15,
         Channel::Coolant => engine.thermal.coolant - 273.15,
         Channel::Oil => engine.thermal.oil - 273.15,
-        Channel::InjectorPulse => injector.pulse(actuators.fuel) * 1000.0,
-        Channel::InjectorDuty => injector.duty(actuators.fuel, rpm) * 100.0,
+        Channel::InjectorPulse => actuators.pulse * 1000.0,
+        Channel::InjectorDuty => duty(actuators.pulse, rpm) * 100.0,
         Channel::TargetLambda => {
             let (_, lambda, _) = build.ecu.maps_on(actuators.cam_profile);
             lambda.get(&[rpm.abs(), map])
@@ -548,7 +460,6 @@ impl Log {
 #[derive(Clone, Debug)]
 pub struct Recorder {
     pub log: Log,
-    injector: Injector,
     steps: u32,
 }
 
@@ -556,10 +467,8 @@ impl Recorder {
     /// Starts recording `car` (taking the first sample now): none if its ECU can't log.
     pub fn start(car: &Car) -> Option<Self> {
         why_not(car).is_none().then_some(())?;
-        let injector = implied_injector(&car.setup.engine.parts);
         let mut recorder = Self {
             log: Log::new(channels_of(car)),
-            injector,
             steps: 0,
         };
         recorder.sample(car, None);
@@ -567,12 +476,11 @@ impl Recorder {
     }
 
     fn sample(&mut self, car: &Car, rollers: Option<f32>) {
-        let injector = self.injector;
         let channels = self.log.channels.clone();
-        self.log.push(
+        (self.log).push(
             channels
                 .into_iter()
-                .map(|channel| read(car, channel, &injector, rollers)),
+                .map(|channel| read(car, channel, rollers)),
         );
     }
 
@@ -596,10 +504,6 @@ impl Recorder {
 
     pub fn full(&self) -> bool {
         self.log.len() >= MOST_SAMPLES
-    }
-
-    pub fn injector(&self) -> Injector {
-        self.injector
     }
 }
 
@@ -995,7 +899,7 @@ mod tests {
         parts.ecu = (parts.catalogue.ecus.iter())
             .position(|ecu| ecu.id == "ecu.programmable-4")
             .unwrap();
-        setup.engine.build = EngineBuild::of_parts(parts);
+        setup.engine.build = crate::physics::engine::EngineBuild::of_parts(parts);
         setup.engine.build.hardware.wideband = wideband;
         setup
     }
@@ -1119,7 +1023,7 @@ mod tests {
         let mut recorder = Recorder::start(&car).unwrap();
         // (Nine minutes and fifty-nine seconds and more already.)
         let sample: Vec<f32> = (recorder.log.channels.clone().into_iter())
-            .map(|channel| read(&car, channel, &recorder.injector(), None))
+            .map(|channel| read(&car, channel, None))
             .collect();
         while recorder.log.len() < MOST_SAMPLES - 2 {
             recorder.log.push(sample.iter().copied());
@@ -1152,50 +1056,5 @@ mod tests {
             crate::snapshot::save(&recorded),
             crate::snapshot::save(&replay)
         );
-    }
-
-    /// The injectors the factory engines imply, and what they read flat out.
-    /// `cargo test --profile release-dev implied_injectors -- --ignored --nocapture`
-    #[test]
-    #[ignore]
-    fn implied_injectors() {
-        let catalogue = crate::catalogue::builtin();
-        for (f, family) in catalogue.families.iter().enumerate() {
-            for (v, version) in family.versions.iter().enumerate() {
-                let parts = Parts::of_version(&catalogue, f, v);
-                let started = std::time::Instant::now();
-                let injector = implied_injector(&parts);
-                let took = started.elapsed().as_secs_f64() * 1000.0;
-                let duty = most_duty(&EngineBuild::of_parts(&parts), &injector);
-                println!(
-                    "{}: {:.0} cc/min ({:.2} g/s), flat out {:.0} % at most, in {took:.0} ms",
-                    version.code,
-                    injector.cc_per_minute(),
-                    injector.flow * 1000.0,
-                    duty * 100.0,
-                );
-            }
-        }
-        // The 1.6 turbocharged, on a programmable ECU's factory tune, with the 1.6's.
-        let mut parts = Parts::turbo();
-        parts.ecu = (parts.catalogue.ecus.iter())
-            .position(|ecu| ecu.id == "ecu.programmable-4")
-            .unwrap();
-        let injector = implied_injector(&parts);
-        let duty = most_duty(&EngineBuild::of_parts(&parts), &injector);
-        println!("B16 turbo: flat out {:.0} % at most", duty * 100.0);
-    }
-
-    /// The most duty `build` flat out reads with `injector`, run up through its revs.
-    fn most_duty(build: &EngineBuild, injector: &Injector) -> f32 {
-        let (from, to) = (1500.0, build.ecu.rev_limit - 100.0);
-        let mut engine = Engine::default();
-        let mut most = 0.0f32;
-        for step in 0..1440 {
-            let rpm = from + (to - from) * step as f32 / 1440.0;
-            engine.step(build, 1.0, rpm, true, crate::sim::STEP);
-            most = most.max(injector.duty(engine.actuators.fuel, rpm));
-        }
-        most
     }
 }

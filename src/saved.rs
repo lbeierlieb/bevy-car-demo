@@ -21,9 +21,11 @@
 //! Catalogue changes a saved car survives by itself: a definition gone (its item and
 //! what's in it are dropped), a knob gone or new, a slot renamed (its part goes into the
 //! first free slot of its kind), a required engine part or steering knuckle slot new
-//! (filled with its first part). A definition renamed goes into `RENAMED`; anything else
+//! (filled with the engine version's factory part where it's in a long block, else its
+//! first part). A definition renamed goes into `RENAMED`; anything else
 //! that changes how a car is saved bumps `VERSION` and reads the older version's text
-//! into the new.
+//! into the new. (Version 4 came with the injectors' slot: older cars get their engine's
+//! factory set, and a server from before doesn't load a car with injectors.)
 
 use crate::car::Car;
 use crate::catalogue::{Catalogue, Shared};
@@ -38,7 +40,7 @@ use crate::spec::CarSpec;
 use crate::wheels::{Rim, TireSize};
 
 /// The format's version.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// Definitions renamed since cars were saved: (old id, new id).
 const RENAMED: [(&str, &str); 2] = [
@@ -604,18 +606,41 @@ fn set_knob(catalogue: &Catalogue, item: &mut Item, name: &str, value: &str) {
 }
 
 /// Every engine part slot and steering knuckle slot of `item`'s tree that must be filled
-/// and isn't (one added since the car was saved) filled with its first part (the stock
-/// one: the standard knuckles, the factory's).
+/// and isn't (one added since the car was saved) filled: an engine part slot inside a
+/// long block with that engine version's factory part (its own injectors), one elsewhere
+/// with its first part (the stock one), a knuckle slot with the standard knuckle.
 fn fill_new_slots(catalogue: &Catalogue, item: &mut Item) {
+    fill_slots_in(catalogue, item, None);
+}
+
+/// `fill_new_slots` in `item`, inside a long block of the engine version `engine`
+/// (family, version) if it's in one.
+fn fill_slots_in(catalogue: &Catalogue, item: &mut Item, engine: Option<(usize, usize)>) {
+    let engine = match catalogue.defs[item.def].does {
+        Does::Block { family, version } => Some((family, version)),
+        _ => engine,
+    };
     let slots = catalogue.defs[item.def].slots.clone();
     for (slot, place) in slots.iter().zip(&mut item.slots) {
         let first = match (place.as_mut(), slot.kind) {
             (Some(child), _) => {
-                fill_new_slots(catalogue, child);
+                fill_slots_in(catalogue, child, engine);
                 continue;
             }
             (None, Kind::EnginePart(s)) if slot.required => {
-                let does = Does::EnginePart { slot: s, part: 0 };
+                let factory = engine.and_then(|(family, version)| {
+                    let preset = &catalogue
+                        .families
+                        .get(family)?
+                        .versions
+                        .get(version)?
+                        .preset;
+                    preset.chosen.get(s).copied()
+                });
+                let does = Does::EnginePart {
+                    slot: s,
+                    part: factory.unwrap_or(0),
+                };
                 catalogue.defs.iter().position(|def| def.does == does)
             }
             (None, Kind::Knuckle) if slot.required => {

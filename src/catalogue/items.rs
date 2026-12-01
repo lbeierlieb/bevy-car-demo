@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::parts::DIVERTER;
+use super::parts::{DIVERTER, INJECTORS};
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::items::{
@@ -803,6 +803,7 @@ fn engine_part_size(name: &str) -> ([f32; 3], f32) {
         "Flywheel" => ([0.3, 0.3, 0.05], 8.0),
         "Porting" => ([0.3, 0.2, 0.1], 0.5),
         "Lambda sensor" => ([0.15, 0.05, 0.05], 0.1),
+        "Injectors" => ([0.3, 0.15, 0.1], 0.5),
         _ => ([0.3, 0.3, 0.3], 3.0),
     }
 }
@@ -1494,9 +1495,16 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             } else {
                 Kind::EnginePart(s)
             };
+            // A set of injectors is named by its engine's code or its flow: "B16 injectors",
+            // "440 cc/min injectors".
+            let name = if s == INJECTORS && part.name != "None" {
+                format!("{} injectors", part.name)
+            } else {
+                format!("{} ({})", part.name, kind.name.to_lowercase())
+            };
             let mut def = Def::new(
                 &format!("{prefix}.{}", slug(&part.name)),
-                &format!("{} ({})", part.name, kind.name.to_lowercase()),
+                &name,
                 slot_kind,
                 Does::EnginePart { slot: s, part: p },
                 size,
@@ -1504,7 +1512,8 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             )
             // The throttle body on the intake manifold, the air filter on the throttle body.
             .slots(match s {
-                INTAKE_MANIFOLD => vec![bolted(THROTTLE_BODY)],
+                // The injectors in the intake manifold's runners.
+                INTAKE_MANIFOLD => vec![bolted(THROTTLE_BODY), bolted(INJECTORS)],
                 THROTTLE_BODY => vec![bolted(AIR_FILTER)],
                 // The clutch on the flywheel: it goes with the engine.
                 FLYWHEEL => vec![slot("Clutch", Kind::Clutch, true)],

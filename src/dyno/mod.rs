@@ -171,6 +171,8 @@ enum Tab {
     Runs,
     Ecu,
     Cams,
+    /// The injectors (and the knock sensor).
+    Fuel,
 }
 
 impl DynoView {
@@ -788,7 +790,7 @@ fn results(
         Tab::Ecu if carburetted => 460.0,
         Tab::Ecu => ecu_ui::WIDTH + 32.0,
         Tab::Runs => 640.0,
-        Tab::Cams => 460.0,
+        Tab::Cams | Tab::Fuel => 460.0,
     };
     if !at.stash.is_empty() {
         // The trunk and parts are up in its place (`trunk`).
@@ -800,13 +802,14 @@ fn results(
         .back(Some("Leave"))
         .show(ctx, |ui| {
             let view = &mut *view;
-            let tabs = [Tab::Runs, Tab::Ecu, Tab::Cams];
+            let tabs = [Tab::Runs, Tab::Ecu, Tab::Cams, Tab::Fuel];
             kit::pick(ui, "Page", &mut view.tab, &tabs, |tab| {
                 match tab {
                     Tab::Runs => "Runs",
                     Tab::Ecu if carburetted => "Jets and advance",
                     Tab::Ecu => "ECU tune",
                     Tab::Cams => "Cams and boost",
+                    Tab::Fuel => "Injectors",
                 }
                 .to_string()
             });
@@ -868,6 +871,11 @@ fn results(
                     }
                 }
                 Tab::Cams => cams(ui, view),
+                Tab::Fuel => {
+                    if let Some(car) = &mut view.car {
+                        ecu_ui::injectors(ui, car);
+                    }
+                }
             }
             crate::shops::scene_rows(ui, &shops, &mut at);
         });

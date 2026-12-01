@@ -65,6 +65,51 @@ pub struct EngineHardware {
     /// A carburettor and distributor feeding and firing it (as set), in place of the
     /// ECU's fuel and spark maps; none with injection. Live, like the throttle.
     pub carburettor: Option<super::carburettor::Carburettor>,
+    /// The fuel injectors, a set for all cylinders (none: a carburettor feeds it, or
+    /// nothing does). Live, not in the maps' fingerprint.
+    pub injectors: Option<Injectors>,
+}
+
+/// Density of petrol (kg/l), what injectors' flows are rated in.
+pub const PETROL_DENSITY: f32 = 0.74;
+
+/// A set of fuel injectors, one per cylinder: how much each flows held open (cc of petrol
+/// a minute, as they're sold; the rail's pressure follows the boost, so it doesn't drop
+/// under boost) and how long each takes to open (s), during which nothing flows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Injectors {
+    pub flow: f32,
+    pub dead: f32,
+}
+
+impl Injectors {
+    /// What one flows held open (kg/s).
+    pub fn mass_flow(&self) -> f32 {
+        self.flow / 60_000.0 * PETROL_DENSITY
+    }
+
+    /// The pulse (s) that injects `fuel` (kg) with these injectors (none without fuel).
+    pub fn pulse(&self, fuel: f32) -> f32 {
+        if fuel > 0.0 {
+            fuel / self.mass_flow() + self.dead
+        } else {
+            0.0
+        }
+    }
+
+    /// The fuel (kg) a pulse of `pulse` (s) injects.
+    pub fn delivers(&self, pulse: f32) -> f32 {
+        self.mass_flow() * (pulse - self.dead).max(0.0)
+    }
+}
+
+/// The share of a cycle (two revolutions at `rpm`) a pulse of `pulse` (s) is: over 1, an
+/// injector can't keep up.
+pub fn duty(pulse: f32, rpm: f32) -> f32 {
+    if rpm.abs() < 1.0 {
+        return 0.0;
+    }
+    pulse / (120.0 / rpm.abs())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -519,11 +564,17 @@ impl EngineHardware {
         PI / 4.0 * self.bore * self.bore * self.stroke * self.cylinders as f32
     }
 
-    /// The 2-litre four with lower compression and a mid-sized turbo, wastegated at about
-    /// 0.7 bar of boost, with an intercooler and a diverter valve.
+    /// The B16T: the 1.6 four (`Parts::turbo`) with lower compression and a mid-sized
+    /// turbo, wastegated at about 0.6 bar of boost, with an intercooler and a diverter
+    /// valve, on 310 cc/min injectors (the B16's run out on boost).
     #[cfg(test)]
     pub fn turbo() -> Self {
-        super::parts::Parts::turbo().hardware()
+        let mut hardware = super::parts::Parts::turbo().hardware();
+        hardware.injectors = Some(Injectors {
+            flow: 310.0,
+            dead: 0.95e-3,
+        });
+        hardware
     }
 }
 
@@ -591,6 +642,11 @@ impl Default for EngineHardware {
             cooling: Cooling::default(),
             inertia: 0.18,
             carburettor: None,
+            // Big enough flat out (about 70 % at the most fuel).
+            injectors: Some(Injectors {
+                flow: 300.0,
+                dead: 0.9e-3,
+            }),
         }
     }
 }
