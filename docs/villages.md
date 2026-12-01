@@ -115,9 +115,23 @@ need to look varied and lived in. Realism from photos isn't needed.
   - shed: small, wooden;
   - church: nave and tower with a spire or onion dome, the village's landmark;
   - school, commercial, industrial: plainer and bigger.
-- **Cost:** meshes merged per chunk as now. Triangles are counted against today's, and
-  the frame time on the web is checked in a village (it must stay smooth there, see the
-  showroom bug).
+- **Two levels of detail:**
+  - **Simple** has the outline, floors, roof shape and colours, wall colour, and the
+    kinds' shapes (a church's tower, a barn's height): about 30–60 triangles a house,
+    near today's.
+  - **Detailed** adds windows, doors, shutters and window boxes, chimneys, dormers,
+    half-timbering beams and gutters: about 400–800 triangles a house, all flat
+    vertex-coloured pieces (no textures, as everything else).
+  - A graphics setting, **"Buildings: Simple / Detailed"**: the web's default is
+    Simple, native's Detailed.
+  - On Detailed, a chunk's houses are detailed within about 150 m of the camera and
+    simple beyond: two meshes per chunk, switched with Bevy's `VisibilityRange`
+    (dithered crossfade, no popping).
+  - On Simple, the detailed meshes are never built, so loading a chunk costs no more
+    than now.
+- **Cost:** meshes merged per chunk as now. Triangles are counted for both levels
+  against today's, and the frame time on the web is checked in a village on Simple
+  (it must stay smooth there, see the showroom bug).
 
 ### 5. Front gardens (bake, `tools/bake/src/fences.rs`)
 
