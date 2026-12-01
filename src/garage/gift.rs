@@ -91,9 +91,9 @@ fn inside(gift: Res<Gift>) -> bool {
 #[derive(Component)]
 struct AtParents;
 
-/// The start car, as the server gives it.
+/// The start car to look at (blank engine maps: the game never bakes in a scene).
 fn start_car(catalogue: &Current) -> CarSetup {
-    CarSetup::factory_in(&catalogue.0, catalogue.start, 0)
+    CarSetup::to_look_at(&catalogue.0, catalogue.start, 0)
 }
 
 /// Into the scene when the hall asks for it, at the garage park we're at.

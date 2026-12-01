@@ -219,7 +219,7 @@ fn brochure(ui: &mut egui::Ui, catalogue: &Shared, shown: &Showroom) {
     kit::note(ui, &chassis.about);
     // The trim: its wheels, brakes and drivetrain as well as its engine.
     let Some(setup) =
-        (shown.trim(catalogue)).and_then(|trim| CarSetup::of_trim(catalogue, &trim.id))
+        (shown.trim(catalogue)).and_then(|trim| CarSetup::looked_at(catalogue, &trim.car, &[]))
     else {
         return;
     };

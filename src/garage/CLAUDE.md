@@ -6,6 +6,11 @@ Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loa
 
 Shops are places on the map to drive to (`src/shops.rs`).
 
+**Scenes never bake engine maps** (the web has none of its own: a bake there is seconds to a
+minute of one frame): a car only drawn or described is built with `CarSetup::to_look_at` or
+`CarSetup::looked_at` (blank maps and ECU), never `of_trim`, `factory_in`, `CarSpec::setup`
+or `EngineBuild::of_parts` (those bake when the maps aren't shipped).
+
 **The server says where they are**: its own list, separate from the map (`server --shops
 FILE`, `services.car-sim.shops = FILE`; no shops without one, user's decision). The
 repo's list is `assets/shops.cfg` (tests read it; alone the game's own server uses it);
