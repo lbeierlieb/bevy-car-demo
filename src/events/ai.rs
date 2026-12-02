@@ -3004,10 +3004,7 @@ mod tests {
         let terrain = with_obstacles();
         let course = ring(&terrain);
         for resets in [true, false] {
-            // (22 m out in the field without resets, the hatch's lighter front wheel spins
-            // on the meadow and it doesn't get back: the backlog.)
-            let beside = Put::Beside(if resets { 22.0 } else { 15.0 });
-            for put in [beside, Put::WrongWay, Put::AtAWall] {
+            for put in [Put::Beside(22.0), Put::WrongWay, Put::AtAWall] {
                 // (A house nose to the road from 300 m on: before that the front gardens' fences
                 // stand between the houses and the road, and the wall found then is a corner
                 // the bot steers away from.)
