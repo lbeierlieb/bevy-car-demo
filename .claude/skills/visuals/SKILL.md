@@ -258,6 +258,18 @@ decision; see "Wading" in the physics notes).
   glint (sparkling: a fine noise scales it), a bright line at the waterline (0.12 m, wider
   far off so it stays a few pixels) and a wet band on the bank (`edge` −0.35…0 m: the
   ground darkened, alpha 0.35).
+- The noise's coordinates (`water.wesl`): never a map point times something that changes
+  from pixel to pixel (a frame turned to the flow, a scale from the reach, a drift from
+  the speed × the time). The map's origin is thousands of metres away, so the least
+  change winds the pattern up into hair-fine lines and grain, patch by patch of the
+  mesh, seen close up. So a waterway's ripples are blended from fixed patterns: the two
+  of `DIRECTIONS` (16) the flow is between, at the two of the sizes (`SIZES` apart: 1,
+  √3, 3) its fineness is between, still water's where it stops flowing, each streaming
+  at `FLOW` whatever the pixel's speed (patterns counting for nothing are skipped: a
+  lake works out one, a straight waterway mostly two); foam's streaks likewise
+  (`FOAM_DRIFT`). And the point is the eye plus the way to the pixel from its place on
+  screen and depth (`noise(base, offset)`), not the interpolated world position, which
+  is only good to millimetres out there.
 - Waterways are clear (user's decision): the bed (sandy brown) seen through blue-green
   water, absorbed by the way through it (down and back up), by the bed's shape from the
   UV (`min(depth, edge × BANK)`, smoother than the ground's triangles), coloured by depth,
