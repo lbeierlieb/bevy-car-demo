@@ -3,12 +3,14 @@
 //! their own (`shaders/water.wesl`, an extension of the standard material, so they're lit,
 //! shaded and fogged like everything else): ripples from a few layers of moving noise
 //! (along a waterway's flow, a breeze on lakes), the sky reflected by Fresnel (much more
-//! at low angles), the sun's glint, the colour from the bed showing through in the
-//! shallows to dark blue-green away from the shore, fading out where it meets the bank.
+//! at low angles; more on waterways, so narrow ones read as water), the sun's glint, a
+//! bright line at the waterline and a wet band on the bank. Lakes are tinted from the bed
+//! in the shallows to dark blue-green away from the shore; waterways are clear, the bed
+//! seen through blue-green water by its depth, their ripples finer the narrower they are.
 //! Works on WebGL 2: no depth prepass, no storage buffers, uniforms in `Vec4`s.
 //!
 //! `Graphics::water`: detailed has every ripple layer and the glint; simple (the web's
-//! default) two layers, no glint, still the Fresnel and the tint.
+//! default) two layers, no glint, still the Fresnel, the tint, the line and the band.
 
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;

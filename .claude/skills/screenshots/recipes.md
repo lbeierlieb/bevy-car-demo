@@ -121,7 +121,7 @@ to shot.
 `OFFLINE=1`, 90 frames; the time of day from the config dir (see "Lamps"), `WATER=simple`
 or `detailed` (the graphics setting, saved: pass it each time).
 - A stream through a village: `EYE="2687,-4030,7,2687,-4055"`; close up along it
-  `EYE="2680,-4042,2.5,2700,-4058"`.
+  `EYE="2680,-4042,2.5,2700,-4058"`; from above `EYE="2687,-4040,25,2687,-4048"`.
 - A pond in the forest: `EYE="-1555,-1860,10,-1555,-1901"`.
 - The biggest gravel lake (0.45 km²): `EYE="3276,1627,12,3181,1722"`.
 - The Main (the biggest water, mapped as an area): `EYE="2497,2675,12,2518,2725"`.

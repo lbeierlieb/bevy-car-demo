@@ -222,6 +222,7 @@ fn build_chunk(
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
     let (mut simple, mut detailed) = (FlatMesh::default(), FlatMesh::default());
     scenery.roads.ground_mesh(terrain, index, &mut ground);
+    terrain.wet_ground(&mut ground);
     scenery.roads.mesh(terrain, index, &mut roads, &mut objects);
     let detail = scenery.detail == Detail::Detailed;
     scenery.buildings.mesh(

@@ -168,23 +168,48 @@ decision; see "Wading" in the physics notes).
 - The surface is a mesh of its own per chunk (`Terrain::water_mesh`, built in
   `scenery::build_chunk`, placed at the chunk's middle so blending sorts it): lakes' cells
   at their baked levels (per vertex, `LakeChunk`), waterways as ribbons square to their
-  way at their baked surface heights, `reach` either side plus `INTO_BANKS` (0.4 m; there
-  never over the land), cut out where a road on the ground covers it (fords stay dry).
-  The old ribbon colour is gone (`RoadRibbons::mesh` skips waterways); the map (M) still
-  draws water blue.
+  way at their baked surface heights, out to `reach` (the waterline: the bed rises to the
+  level there) plus `INTO_BANKS` (0.4 m, the wet band), cut out where a road on the
+  ground covers it (fords stay dry). Where the land is near or over the level the surface
+  is draped `DRAPE` (0.06 m) over it, at most `DRAPE_TOP` (0.12 m) over the level
+  (`draped`): the ground's 2 m triangles, which the surface's own don't follow, would
+  otherwise poke through at the waterline; beyond a waterway's reach where the land falls
+  away it's under the land. The old ribbon colour is gone (`RoadRibbons::mesh` skips
+  waterways); the map (M) still draws water blue.
 - Vertex colour: flow (rg, m/s; `FLOW` 0.35 along a waterway, 0 on lakes), distance from
-  the shore (b, m; lakes baked, waterways `reach` − off), depth (a, m: surface − land
-  under it, per vertex). The bake raises a lake's shore 0.1 m over its level, so the
+  the shore (b, m; lakes baked, waterways `reach` − off, signed: negative on the banks),
+  depth (a, m: level − land, negative on a bank). First UV: a waterway's `reach` and bed
+  `depth` (0 on lakes). The bake raises a lake's shore 0.1 m over its level, so the
   waterline cuts across the 2 m cells instead of stepping along them.
+- The ground under the water is mud (`Terrain::wet_ground`, per vertex, after the chunk's
+  ground is built: from `BED_FROM` 0.05 m under the level, fully at `BED_BELOW` 0.15 m);
+  above the waterline the land keeps its colour, a lake's cells too (`land_color` draws
+  them as grass): grass right down to the water (user's decision). Mud at a vertex just
+  under the level would smear 2 m up the bank. About 0.3–0.5 ms per chunk.
 - `WaterMaterial` = `ExtendedMaterial<StandardMaterial, WaterLook>` (lit, shadowed and
   fogged like the rest), `AlphaMode::Blend`, no prepass, no shadows: ripples from up to
   four layers of value noise with analytic gradients (moving with the flow, a slow
-  breeze on lakes; fine layers fade with distance), the sky by Schlick's Fresnel (6 %
-  straight down) from `sky::ZENITH`/`HAZE` × the dome's tint for the time of day (so dark
-  at night), the sun's glint, the colour from the bed (shallow, near the shore) to dark
-  blue-green (deep, far from it), a lighter band at the shore, alpha fading out over the
-  last few centimetres of depth. Uniforms (`water::Uniforms`) are `Vec4`s at binding 100
-  of group 3; it works under WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`).
+  breeze on lakes; fine layers fade with distance), the sky by Schlick's Fresnel from
+  `sky::ZENITH`/`HAZE` × the dome's tint for the time of day (so dark at night), the sun's
+  glint (sparkling: a fine noise scales it), a bright line at the waterline (0.12 m, wider
+  far off so it stays a few pixels) and a wet band on the bank (`edge` −0.35…0 m: the
+  ground darkened, alpha 0.35). `edge` is the distance from the waterline: a waterway's
+  signed shore, a lake's depth / `BANK`.
+- Waterways are clear (user's decision): the bed (sandy brown) seen through blue-green
+  water, absorbed by the way through it (down and back up), by the bed's shape from the
+  UV (`min(depth, shore × BANK)`, smoother than the ground's triangles), coloured by depth,
+  not by the distance from the shore (user's decision); brown only in the last few
+  centimetres at the edge; alpha 0.92 plus Fresnel, fading over the edge's first
+  centimetres. More sky than physics on them (user's decision): Fresnel at least 0.2
+  straight down (lakes 0.06), so a narrow strip reads as water from above. Ripples by
+  width (user's decision): `7 / reach` times finer (1–3), drawn out along the flow (0.45
+  along, 1.4 across) and turning little from layer to layer, so they stream with it.
+- Lakes keep their tint by the distance from the shore: from the bed (shallow, near the
+  shore) to dark blue-green (deep, far from it), a lighter band at the shore, alpha
+  fading out over the last 0.08 m of depth.
+- Uniforms (`water::Uniforms`) are `Vec4`s at binding 100 of group 3; it works under WebGL
+  2's limits (`WGPU_SETTINGS_PRIO=webgl2`).
 - `Graphics::water` (`water simple|detailed`; menu "Water"): detailed 4 ripple layers and
-  the glint, simple (the web's default) 2 layers, no glint.
+  the glint, simple (the web's default) 2 layers, no glint; the line and the wet band
+  on both.
 - Shots: "Water" in the `screenshots` skill's `recipes.md`.

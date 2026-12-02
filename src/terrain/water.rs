@@ -5,7 +5,7 @@
 
 use bevy::prelude::*;
 
-use super::{RoadKind, Strip, Terrain, uncovered};
+use super::{FlatMesh, RoadKind, Strip, Terrain, uncovered};
 
 /// The deepest any water gets (m), as the bake makes it.
 pub const MAX_DEPTH: f32 = 0.5;
@@ -15,8 +15,22 @@ const LEAST_DEPTH: f32 = 0.25;
 const BANK: f32 = 0.12;
 /// Land use class of lakes (see `tools/bake`).
 pub const WATER: u8 = 9;
-/// How far a waterway's surface is drawn beyond its bed's reach, into the banks (m).
+/// How far a waterway's surface is drawn beyond its bed's reach, into the banks (m): the
+/// wet band on the bank (see `DRAPE`).
 const INTO_BANKS: f32 = 0.4;
+/// Where the land is near or over the water's level (a waterway's banks, a lake's beach),
+/// the surface is draped this far over the land (m), at most `DRAPE_TOP` over the level:
+/// the shader draws the wet band there, and the ground's 2 m triangles, which the
+/// surface's own don't follow, don't poke through at the waterline (beyond, under the
+/// land, it's hidden).
+const DRAPE: f32 = 0.06;
+const DRAPE_TOP: f32 = 0.12;
+/// The bed's colour under the water (mud), from `BED_FROM` under the waterline (m; above
+/// it the land keeps its own: the ground's triangles are 2 m, so mud at a vertex just
+/// under it would smear up the bank) to fully at `BED_BELOW`.
+const BED: Vec3 = Vec3::new(0.30, 0.28, 0.19);
+const BED_FROM: f32 = 0.05;
+const BED_BELOW: f32 = 0.15;
 /// How fast waterways flow (m/s), for the ripples.
 const FLOW: f32 = 0.35;
 /// Waterways' surfaces are drawn with vertices about this far apart across (m).
@@ -89,7 +103,14 @@ impl Terrain {
     /// top).
     pub fn water(&self, x: f32, z: f32) -> Option<Water> {
         let p = Vec2::new(x, z);
-        let level = self.lake_level(x, z).or_else(|| {
+        let level = self.level(p)?;
+        (!self.under_road(p, 0.0)).then_some(Water { level })
+    }
+
+    /// The water's level at `p`, roads or not: a lake's, else the lowest of the waterways
+    /// whose beds reach there.
+    fn level(&self, p: Vec2) -> Option<f32> {
+        self.lake_level(p.x, p.y).or_else(|| {
             let mut level: Option<f32> = None;
             for &(r, i) in self.road_grid.near(p) {
                 let Some(road) = self.roads.get(r as usize) else {
@@ -108,8 +129,25 @@ impl Terrain {
                 }
             }
             level
-        })?;
-        (!self.under_road(p, 0.0)).then_some(Water { level })
+        })
+    }
+
+    /// A chunk's ground (`mesh`) under the water coloured as its bed (`BED`), per
+    /// vertex, blending into the land's own colour at the waterline: grass right down to
+    /// the water, mud only under it.
+    pub fn wet_ground(&self, mesh: &mut FlatMesh) {
+        for (position, color) in mesh.positions.iter().zip(&mut mesh.colors) {
+            let [x, y, z] = *position;
+            let Some(level) = self.level(Vec2::new(x, z)) else {
+                continue;
+            };
+            let under = (level - y - BED_FROM) / (BED_BELOW - BED_FROM);
+            if under > 0.0 {
+                let t = under.min(1.0);
+                let mixed = Vec4::from_array(*color).lerp(BED.extend(1.0), t);
+                *color = mixed.to_array();
+            }
+        }
     }
 
     /// How deep something on the ground at (x, z), at height `ground`, stands in water
@@ -130,11 +168,9 @@ impl Terrain {
             let n = self.chunk_cells;
             let corner = |i: usize, j: usize| {
                 let level = lake.levels[j * (n + 1) + i];
-                Vec3::new(
-                    lo.x + i as f32 * self.cell,
-                    level,
-                    lo.y + j as f32 * self.cell,
-                )
+                let (x, z) = (lo.x + i as f32 * self.cell, lo.y + j as f32 * self.cell);
+                let land = self.land(x, z).0;
+                Vec3::new(x, draped(level, land), z)
             };
             for j in 0..n {
                 for i in 0..n {
@@ -149,10 +185,13 @@ impl Terrain {
                     }
                     for tri in [[a, d, b], [a, c, d]] {
                         uncovered(tri, &covered, |tri| {
-                            mesh.triangle(tri, |v| {
+                            mesh.triangle(tri, [0.0; 2], |v| {
                                 let shore =
                                     self.lake_value(v.x, v.z, |lake| &lake.shore).unwrap_or(0.0);
-                                (shore, Vec2::ZERO)
+                                let level = self
+                                    .lake_value(v.x, v.z, |lake| &lake.levels)
+                                    .unwrap_or(v.y);
+                                (shore, Vec2::ZERO, level - self.land(v.x, v.z).0)
                             });
                         });
                     }
@@ -171,72 +210,91 @@ impl Terrain {
             let reach = reach(road.width);
             let half = reach + INTO_BANKS;
             let strip = Strip::new(self, r, i);
-            let across = 2 * (half / ACROSS).ceil().max(1.0) as usize;
+            // Across: the bed in even steps, then the waterline (`reach`) and the wet band.
+            let inside = 2 * (reach / ACROSS).ceil().max(1.0) as usize;
+            let offsets: Vec<f32> = std::iter::once(-half)
+                .chain((0..=inside).map(|j| (2.0 * j as f32 / inside as f32 - 1.0) * reach))
+                .chain(std::iter::once(half))
+                .collect();
+            let across = offsets.len() - 1;
             let flow = (q - p).normalize_or_zero() * FLOW;
             let row = |k: usize| -> Vec<Vec3> {
                 let (point, level) = (road.points[i + k], road.heights[i + k]);
-                // Square to the way here (mitred where it bends), at the drawn width.
-                let side = strip.side(i + k).normalize_or_zero() * half;
-                (0..=across)
-                    .map(|j| {
-                        let u = 2.0 * j as f32 / across as f32 - 1.0;
-                        let at = point + side * u;
+                // Square to the way here (mitred where it bends).
+                let side = strip.side(i + k).normalize_or_zero();
+                (offsets.iter())
+                    .map(|&off| {
+                        let at = point + side * off;
                         let land = self.land(at.x, at.y).0;
-                        // Beyond the bed, never over the land (it may fall away).
-                        let y = if u.abs() * half <= reach {
-                            level
+                        // Draped over the land where it's over the water (the ground's
+                        // coarse triangles poke through near the waterline), under it
+                        // where it falls away beyond the bed.
+                        let y = if off.abs() < reach - 1e-3 || land > level - 0.01 {
+                            draped(level, land)
                         } else {
-                            level.min(land - 0.03)
+                            land - 0.03
                         };
                         Vec3::new(at.x, y, at.y)
                     })
                     .collect()
             };
             let (near, far) = (row(0), row(1));
-            let shore = |v: Vec3| {
+            // Signed distance from the waterline (negative on the bank) and depth.
+            let look = |v: Vec3| {
                 let (a, b) = (p, q);
                 let length = a.distance(b).max(1e-6);
                 let t = ((v.xz() - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
-                (reach - a.lerp(b, t).distance(v.xz())).max(0.0)
+                let level = road.heights[i] + (road.heights[i + 1] - road.heights[i]) * t;
+                let shore = reach - a.lerp(b, t).distance(v.xz());
+                (shore, flow, level - self.land(v.x, v.z).0)
             };
             for j in 0..across {
                 let (a, b, c, d) = (near[j], near[j + 1], far[j], far[j + 1]);
                 for tri in [[a, b, c], [b, d, c]] {
                     uncovered(tri, &covered, |tri| {
-                        mesh.triangle(tri, |v| (shore(v), flow));
+                        mesh.triangle(tri, [reach, depth(road.width)], look);
                     });
                 }
             }
         }
-        // How deep the water is at each vertex, for the shader (fading out at the shore).
-        for k in mesh.depths_from..mesh.positions.len() {
-            let [x, y, z] = mesh.positions[k];
-            mesh.colors[k][3] = y - self.land(x, z).0;
-        }
-        mesh.depths_from = mesh.positions.len();
     }
 }
 
+/// A vertex of the water's surface over land at `land`: at the water's `level`, or draped
+/// over the land near or over it (see `DRAPE`).
+fn draped(level: f32, land: f32) -> f32 {
+    (land + DRAPE).min(level + DRAPE_TOP).max(level)
+}
+
 /// The water's surface as triangles: per vertex its flow (m/s, x and z), how far from
-/// the shore (m) and how deep (m), in the colour attribute.
+/// the shore (m; a waterway's signed, negative on its banks) and how deep (m; negative
+/// over a bank) in the colour attribute, and a waterway's reach and its bed's depth (m; 0
+/// on lakes) in the first UV (the shader ripples narrow water finer and tints a waterway
+/// by its bed's shape, smoother than the ground's 2 m triangles).
 #[derive(Default)]
 pub struct WaterMesh {
     positions: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
-    depths_from: usize,
+    uvs: Vec<[f32; 2]>,
 }
 
 impl WaterMesh {
-    /// A triangle (wound to face up), `look` giving each corner's distance from the shore
-    /// and flow.
-    fn triangle(&mut self, [a, mut b, mut c]: [Vec3; 3], look: impl Fn(Vec3) -> (f32, Vec2)) {
+    /// A triangle (wound to face up) of a waterway of that reach and bed depth (zero: a
+    /// lake), `look` giving each corner's distance from the shore, flow and depth.
+    fn triangle(
+        &mut self,
+        [a, mut b, mut c]: [Vec3; 3],
+        way: [f32; 2],
+        look: impl Fn(Vec3) -> (f32, Vec2, f32),
+    ) {
         if (b - a).cross(c - a).y < 0.0 {
             (b, c) = (c, b);
         }
         for v in [a, b, c] {
-            let (shore, flow) = look(v);
+            let (shore, flow, depth) = look(v);
             self.positions.push(v.to_array());
-            self.colors.push([flow.x, flow.y, shore, 0.0]);
+            self.colors.push([flow.x, flow.y, shore, depth]);
+            self.uvs.push(way);
         }
     }
 
@@ -263,6 +321,7 @@ impl WaterMesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; count])
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
         .with_inserted_indices(Indices::U32((0..count as u32).collect()))
     }
 }

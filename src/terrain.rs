@@ -2673,16 +2673,11 @@ pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
     (base + Vec3::splat(jitter)).extend(1.0).to_array()
 }
 
-/// The ground's colour as drawn in 3D: as `ground_color` (the map's), but a lake's bed is
-/// mud, not water (the water's surface is drawn over it, `water`).
+/// The ground's colour as drawn in 3D: as `ground_color` (the map's), but a lake is grass
+/// (its bed under the waterline is mud, `Terrain::wet_ground`, and the water's surface is
+/// drawn over it, `water`).
 fn land_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
-    if class == water::WATER {
-        let jitter = (hash(variation as u32) - 0.5) * 0.04;
-        return (Vec3::new(0.30, 0.28, 0.19) + Vec3::splat(jitter))
-            .extend(1.0)
-            .to_array();
-    }
-    ground_color(class, up, variation)
+    ground_color(if class == water::WATER { 0 } else { class }, up, variation)
 }
 
 /// Integer hash to [0, 1).

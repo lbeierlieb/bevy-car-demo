@@ -91,6 +91,9 @@ for later or a known limitation is left in; delete it when it's done.
   overlap there, both blended); waterfalls and weirs are only a step in the surface; no
   reflections of the land, houses or cars (sky only), no lamp reflections at night
   (visuals skill, "Water").
+- Water: a stream's banks still show the ground's 2 m triangles: where the carved bank
+  meets steeper land its triangles turn the slope's dirt colour, and where the land falls
+  away beyond the bed the waterline zigzags along them (visuals skill, "Water").
 - Water: no wheel term in the wading drag (the plan's "some on the wheels' rolling"):
   the body drag and the bed's grip and rolling do it (physics notes, "Wading").
 
