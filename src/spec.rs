@@ -233,6 +233,7 @@ impl Wire for Ecu {
         self.cams.spark.put(out);
         self.injectors.put(out);
         self.knock.put(out);
+        self.intake.put(out);
     }
 
     fn get(r: &mut Reader) -> Option<Self> {
@@ -259,6 +260,7 @@ impl Wire for Ecu {
             },
             injectors: r.get()?,
             knock: r.get()?,
+            intake: r.get()?,
         };
         // The tables' axes are rpm and pressure, so more than two is nonsense.
         let tables = [
@@ -278,7 +280,8 @@ impl Wire for Ecu {
             && ecu.rev_limit > ecu.idle_rpm
             && INJECTOR_FLOWS.contains(&ecu.injectors.flow)
             && INJECTOR_DEAD_TIMES.contains(&ecu.injectors.dead)
-            && ecu.knock.fine();
+            && ecu.knock.fine()
+            && ecu.intake.plenum_volume > 0.0;
         fine.then_some(ecu)
     }
 }

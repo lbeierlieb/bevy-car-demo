@@ -3,11 +3,14 @@
 
 use super::carburettor::Carburettor;
 use super::damage::TURBINE_LIMIT;
-use super::hardware::{EngineHardware, Injectors};
+use super::hardware::{EngineHardware, Injectors, Intake};
 use super::maps::{self, EngineMaps};
 use super::table::{self, Table};
 use super::turbo;
-use super::{AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR, STOICHIOMETRIC};
+use super::{
+    AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR, SLOPE_STEP, STOICHIOMETRIC, SUBSTEPS,
+    intake_area, orifice_flow,
+};
 
 /// Opening of the idle air valve with the engine at its idle speed, and the controller's
 /// gains on the speed error (per rpm, and per rpm·s).
@@ -65,6 +68,8 @@ pub const INJECTOR_DEAD_TIMES: std::ops::RangeInclusive<f32> = 0.0..=3e-3;
 const KNOCK_REACTION: f32 = 0.1;
 const KNOCK_HOLD: f32 = 0.5;
 const KNOCK_NOISE: f32 = 3.0;
+/// The lowest manifold pressure the ECU reckons with (Pa), as the engine's.
+const MAP_LEAST: f32 = 1e3;
 /// A narrowband sensor's output (V): about 0.1 lean, 0.8 rich, switching at λ = 1.
 fn narrowband_volts(lambda: f32) -> f32 {
     0.45 + 0.4 * ((1.0 - lambda) / 0.01).tanh()
@@ -257,6 +262,9 @@ pub struct Ecu {
     pub injectors: Injectors,
     /// Knock control, used if the model has it and a knock sensor is fitted.
     pub knock: KnockControl,
+    /// The intake behind the throttle as the ECU was calibrated for it (throttle and idle
+    /// valve sizes, plenum volume): its model of how the manifold fills (`manifold_ahead`).
+    pub intake: Intake,
 }
 
 /// The factory's idle speed for `hardware`: wild cams (on the profile it idles on) run too
@@ -313,6 +321,11 @@ pub struct EcuState {
     retard: f32,
     since: f32,
     quiet: f32,
+    /// The ducts' and the manifold's pressures in the ECU's own model of the intake (Pa; 0
+    /// until it first runs), which say how far the manifold moves within a step
+    /// (`Ecu::manifold_ahead`).
+    tract: f32,
+    manifold: f32,
 }
 
 impl Default for EcuState {
@@ -328,6 +341,8 @@ impl Default for EcuState {
             retard: 0.0,
             since: 0.0,
             quiet: 0.0,
+            tract: 0.0,
+            manifold: 0.0,
         }
     }
 }
@@ -363,6 +378,7 @@ impl Ecu {
             trim_limit: TRIM_LIMIT,
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
             knock: KnockControl::FACTORY,
+            intake: hardware.intake,
             cams: CamControl {
                 switch_rpm: f32::INFINITY,
                 switch_map: f32::INFINITY,
@@ -488,6 +504,7 @@ impl Ecu {
             trim_limit: TRIM_LIMIT,
             injectors: hardware.injectors.unwrap_or(UNTOLD_INJECTORS),
             knock: KnockControl::FACTORY,
+            intake: hardware.intake,
         }
     }
 
@@ -498,6 +515,62 @@ impl Ecu {
         } else {
             (&self.ve, &self.lambda, &self.spark)
         }
+    }
+
+    /// How far the manifold's pressure moves within the next `dt` as the ECU's model of the
+    /// intake has it (Pa): the ducts filled through the air filter from ambient, the
+    /// manifold from them past the throttle (and idle valve) and drawn off by the cylinders
+    /// as its `ve` table says, stepped as the engine steps its intake. Its pressures run on
+    /// by themselves, never set from the sensor, so a steady engine gets nothing however
+    /// well the model matches it; it knows nothing of a turbo's compressor (no boost comes
+    /// of it: the sensor sees boost build).
+    fn manifold_ahead(
+        &self,
+        state: &mut EcuState,
+        ve: &Table,
+        sensors: &Sensors,
+        idle_valve: f32,
+        dt: f32,
+    ) -> f32 {
+        let (rpm, temperature) = (sensors.rpm.abs(), sensors.intake_temperature);
+        if state.manifold <= 0.0 {
+            (state.tract, state.manifold) = (AMBIENT_PRESSURE, sensors.map);
+        }
+        let before = state.manifold;
+        let intake = &self.intake;
+        let area = intake_area(intake, sensors.throttle, idle_valve);
+        let (tract_fill, manifold_fill) = (
+            R_AIR * temperature / intake.tract_volume,
+            R_AIR * temperature / intake.plenum_volume,
+        );
+        let swept = self.displacement * rpm / 120.0 / (R_AIR * temperature);
+        let filter = |pt: f32| {
+            orifice_flow(
+                intake.filter_area,
+                AMBIENT_PRESSURE,
+                pt,
+                AMBIENT_TEMPERATURE,
+            )
+        };
+        let through = |pt: f32, pm: f32| orifice_flow(area, pt, pm, temperature);
+        let draw = |pm: f32| ve.get(&[rpm, pm]) * pm * swept;
+        let (h, d) = (dt / SUBSTEPS as f32, SLOPE_STEP);
+        for _ in 0..SUBSTEPS {
+            let (pt, pm) = (state.tract, state.manifold);
+            let (fill, pass, drawn) = (filter(pt), through(pt, pm), draw(pm));
+            let fill_slope = (filter(pt + d) - fill) / d;
+            let pass_up = (through(pt + d, pm) - pass) / d;
+            let pass_down = (through(pt, pm + d) - pass) / d;
+            let draw_slope = (draw(pm + d) - drawn) / d;
+            let (ht, hm) = (h * tract_fill, h * manifold_fill);
+            let (a, b) = (1.0 - ht * (fill_slope - pass_up), ht * pass_down);
+            let (c, e) = (-hm * pass_up, 1.0 - hm * (pass_down - draw_slope));
+            let (rt, rm) = (ht * (fill - pass), hm * (pass - drawn));
+            let det = a * e - b * c;
+            state.tract = (pt + (rt * e - b * rm) / det).clamp(MAP_LEAST, 1e6);
+            state.manifold = (pm + (a * rm - c * rt) / det).clamp(MAP_LEAST, 1e6);
+        }
+        state.manifold - before
     }
 
     /// One step with the engine as `sensors` read it; with a `carburettor` (and
@@ -562,8 +635,20 @@ impl Ecu {
         };
         let cam_profile = usize::from(state.high_cam);
 
-        let point = [rpm, map];
         let (ve, lambda, spark) = self.maps_on(cam_profile);
+        // Transient fuelling: the cylinders fill at the end of the step, with the manifold
+        // where the throttle takes it within the step; the sensor read it before. The ECU
+        // fuels and fires for what its own model of the intake says the step adds (the
+        // throttle's movement: in a tip-in the manifold fills within a step), nothing once
+        // the manifold has settled. A carburettor's fuel follows the air by itself.
+        let map = match carburettor {
+            Some(_) => map,
+            None => {
+                let ahead = self.manifold_ahead(state, ve, sensors, idle_valve, dt);
+                (map + ahead).max(MAP_LEAST)
+            }
+        };
+        let point = [rpm, map];
         let air = ve.get(&point) * map * self.displacement
             / (R_AIR * intake_temperature * self.cylinders as f32);
         let target = lambda.get(&point);
@@ -887,7 +972,9 @@ crate::snapshot::snapshot!(EcuState {
     rich,
     retard,
     since,
-    quiet
+    quiet,
+    tract,
+    manifold
 });
 crate::snapshot::snapshot!(Actuators {
     fuel,

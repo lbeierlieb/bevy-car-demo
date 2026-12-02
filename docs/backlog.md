@@ -80,11 +80,9 @@ for later or a known limitation is left in; delete it when it's done.
 - Car models: the rear glass shows facets (the script's loft stations across a curved pane)
   (`tools/models/`).
 
-- Engine: the ECU fuels and fires a step behind the manifold (no tip-in enrichment or MAP
-  rate), so a tip-in's first step runs lean (λ 1.3–3) with the spark still advanced and
-  knocks; since the mixture moves the knock limit, engines without a knock sensor knock
-  ~2 % more in tip-ins (the reference's "Injectors and knock: details"). Tip-in
-  enrichment would fix both (see "Engine model").
+- Engine: the ECU's intake model (transient fuelling, see "Engine model") knows no
+  compressor, so the D23T's tip-ins run up to 15 % rich for a step or two (λ 0.85 of
+  what it means; NA engines within 7 %; the reference's "Injectors and knock: details").
 
 ## Not done yet
 

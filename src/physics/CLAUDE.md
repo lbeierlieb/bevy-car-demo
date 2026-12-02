@@ -516,9 +516,9 @@ cam switching).
 - **Mixture and knock** (`mixture_knock_shift`; the plan's assumption 6, approved): the
   knock limit gains `MIXTURE_KNOCK` (15°) per λ richer than 1 and loses as much leaner,
   within ±`MIXTURE_KNOCK_MOST` (0.4), through `Engine::charge_lambda`: λ evened out over
-  `MIXTURE_LAG` (0.3 s, the fuel film on the ports; in the snapshot). Without the lag the
-  model's tip-in step (the ECU a step behind the manifold: λ 1.3–3 for one step) knocked by
-  itself. `Cycle::knock_limit` and `mixture_knock` say where the limit was. Live; the
+  `MIXTURE_LAG` (0.3 s, the fuel film on the ports; in the snapshot; it evens out a
+  carburettor's lean tip-in step, which an injected ECU no longer has, see "Transient
+  fuelling"). `Cycle::knock_limit` and `mixture_knock` say where the limit was. Live; the
   factory calibration (`Ecu::calibrated`) leaves it out, so factory maps and power are as
   before and flat out they gain 1.7–4.4°. Measured: the reference's "Injectors and knock:
   details".
@@ -531,11 +531,25 @@ cam switching).
   (10°); `KNOCK_HOLD` (0.5 s) quiet, it gives back `recovery` (1°/s) × 0.5 s every 0.5 s.
   One retard for the engine (`Actuators::retard`, `heard`; `EcuState` in the snapshot).
   The engine still knocks until the retard brings it under. Factory engines with a sensor
-  (see "ECUs") hear only the tip-in step's knock: 3° back for a few seconds after a hard
-  tip-in, less knock than before; flat out settled nothing (power unchanged). A
+  (see "ECUs") hear nothing, in tip-ins too (see "Transient fuelling"). A
   programmable ECU's tune: `knock_control`, `knock_sensitivity` (too much: the noise
   counts high up, `a_too_sensitive_knock_sensor_pulls_spark_for_nothing`), `knock_step`,
   `knock_recovery`, `knock_most` (ranges `KnockControl::SENSITIVITIES` …).
+- **Transient fuelling** (`Ecu::manifold_ahead`; every injected ECU, a fixed factory
+  behaviour, nothing to tune): the cylinders fill at the end of a step with the manifold
+  where the throttle took it, but the MAP sensor read it before, and a tip-in fills the
+  manifold within a step or two (the B16 from 5 % to flat out at 2000 rpm: 25 → 96 kPa in
+  the first step). So the ECU runs a model of the intake (`Ecu::intake`, the factory's
+  `Intake`: the ducts through the filter from ambient, the throttle and idle valve, the
+  plenum, its own VE table for the draw; stepped as `Engine::step` steps the real one) and
+  fuels, aims λ and fires (fuel, λ and spark maps) at the sensor's MAP plus the change its
+  model makes in the step. The model's pressures (`EcuState::tract`, `manifold`, in the
+  snapshot) run free, never set from the sensor, so a settled engine gets exactly
+  nothing (peaks, settled knock and consumption unchanged) however far the model's own
+  level is off; it knows no compressor (a turbo's boost comes in through the sensor as
+  before). `Ecu::intake` goes over the wire with the ECU (`spec.rs`), not into tunes. A
+  carburettor has none (its fuel follows the air). Measured: the reference's "Injectors
+  and knock: details".
 
 - Engine parts (fitted at workshops and tuning shops, see "Owning cars and parts";
   `engine/parts.rs`: a slot per kind, each part a list of `Effect`s on the hardware,

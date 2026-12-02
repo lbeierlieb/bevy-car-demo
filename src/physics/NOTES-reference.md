@@ -22,7 +22,8 @@ Section names match the notes'.
   on each of its family's manifolds (`MEASURE=B16,K20R`).
 - Knock: `engine::tests::factory_power_and_knock` (every factory engine's peaks, its knock
   settled at three throttles with and without the mixture's shift, the shift flat out),
-  `factory_tip_in_knock` (knock in tip-ins, with and without it).
+  `factory_tip_in_knock` (knock in tip-ins, with and without it, and λ against what the
+  ECU means), `trace_tip_in` (one tip-in step by step: `TIP_ENGINE`, `TIP_RPM`, …).
 - Checks that hold the cars to their design: `tires_are_sized_for_their_cars` (the cars
   at 70 % grip), `factory_pressures_suit_the_tires`, `tires_hold_a_parked_car` (a parked
   car pushed 0.15 g sideways and along), `abs_keeps_the_wheels_turning`,
@@ -164,18 +165,29 @@ R80 "8.0 V10" (the Merrow's), 90°, two valves on pushrods, 101.6 × 98.6, CR 9.
   knock 1.2° (none on its own 625s, and none without the mixture's shift).
 - **Mixture and knock**, measured (`factory_power_and_knock`, `factory_tip_in_knock`):
   peaks unchanged (B16 66.24 kW … H50 345.73); settled at a third, two thirds and full
-  throttle no factory engine knocks (the D23T 0.48° at 6000 rpm two thirds before, now
-  none); flat out the mixture moves the limit +1.7–1.8° (NA, λ ≈ 0.88), D23T +1.9–4.4°,
-  F47 +2.1–2.3°. In tip-ins (from 0–60 % to 40–100 % at 1500–5000 rpm, the first second)
-  the engines without a knock sensor knock 2–2.5 % more than before (B16 0.649 against
-  0.634 °·s; B20, R80 alike): what's left of the tip-in step's lean λ in the 0.3 s
-  average. Those with one knock less than before (K20 0.867 against 0.871, K20R 1.59
-  against 1.77, H50 2.12 against 2.44, D23T 0.43 against 0.55). The bots' Geracher
-  Dorfrunde race: piston wear B16 0.0137 → 0.0122, R80 0.0082 → 0.0079.
+  throttle no factory engine knocks (the D23T 0.48° at 6000 rpm two thirds without the
+  mixture's shift, none with it); flat out the mixture moves the limit +1.7–1.8° (NA,
+  λ ≈ 0.88), D23T +1.9–4.4°, F47 +2.1–2.3°.
+- **Tip-ins** (`factory_tip_in_knock`: from 0, 10, 30, 60 % to 40, 70, 100 % at 1500,
+  2500, 3500, 5000 rpm, the first second; `trace_tip_in` prints one step by step).
+  Before transient fuelling the ECU fuelled and fired for the manifold of the step
+  before: the B16 from 5 % to flat out at 2000 rpm ran λ 5.0 with the spark 30.5° on a
+  19.3° limit (11° of knock) in the first step, λ 0.935 (0.88 meant) in the second; out
+  of the overrun cut λ up to ~60 × what was meant. Every injected factory engine knocked
+  in its tip-ins (°·s summed over the 48: B16 0.649, B20 0.70, B16R 1.05, R80 0.13, K20
+  0.87, K20R 1.59, K24 1.02, D23T 0.43, H50 2.12; up to 22–31° in one step), 2–2.5 %
+  more with the mixture's shift than without. With it (`Ecu::manifold_ahead`): none
+  knocks at all (0 °·s, 0° in any step), the K20's sensor hears nothing; λ within 0.93–1.02
+  of what the ECU means at the manifold's pressure for the NA engines (B series and R80
+  0.99–1.01, K20 0.93 at 5000 rpm from 30 % flat out), the D23T 0.85–1.08 (its model
+  fills the ducts ahead of the throttle faster than the real compressor side does: two
+  steps a little rich). Peaks (`factory_power_and_knock`) and cruising consumption
+  (`consumption`) unchanged (H50 at 100 km/h 10.5 → 10.4 L/100 km, rounding). The
+  carburettor's F47 is as before (0.026 °·s).
 - **Knock control**, measured (`knock_control_pulls_the_spark_back_until_it_stops`, K20
   stock ECU, spark 12° past its map, 2000 rpm from a light throttle to flat out): knock
-  24° in the tip-in step, 5.6° at 0.1 s (3° back), 2.2° at 0.2 s (6°), none from 0.3 s
-  (9°); given back 0.5° every 0.5 s to 7° at 2.3 s, light knock (0.36°, unheard) until
+  7.6° in the tip-in step, 5.4° at 0.1 s (3° back), 2.1° at 0.2 s (6°), none from 0.3 s
+  (9°); given back 0.5° every 0.5 s to 7° at 2.3 s, light knock (0.37°, unheard) until
   0.9° at 2.8 s pulls it to 9.5°, and so on. Without the sensor 12° knock on. Sensitivity
   200 %: from ~4800 rpm the noise counts (at 6400 rpm 10° back without knock).
 

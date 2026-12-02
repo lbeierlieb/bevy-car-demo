@@ -31,7 +31,7 @@ use std::f32::consts::PI;
 
 use damage::{Damage, Strain};
 use ecu::{Actuators, Ecu, EcuState, Sensors};
-use hardware::EngineHardware;
+use hardware::{EngineHardware, Intake};
 use maps::EngineMaps;
 use thermal::Thermal;
 
@@ -315,10 +315,7 @@ impl Engine {
         // in both pressures for an implicit step.
         let intake = &hardware.intake;
         let temperature = self.charge_temperature;
-        let area = THROTTLE_DISCHARGE
-            * (throttle_area(intake.throttle_diameter, throttle)
-                + intake.idle_valve_area * self.actuators.idle_valve
-                + THROTTLE_LEAK * PI / 4.0 * intake.throttle_diameter.powi(2));
+        let area = intake_area(intake, throttle, self.actuators.idle_valve);
         let tract_fill = R_AIR * temperature / intake.tract_volume;
         let manifold_fill = R_AIR * temperature / intake.plenum_volume;
         let h = dt / SUBSTEPS as f32;
@@ -666,6 +663,15 @@ fn injected(build: &EngineBuild, a: &Actuators, rpm: f32) -> f32 {
 fn throttle_area(diameter: f32, throttle: f32) -> f32 {
     let angle = THROTTLE_CLOSED + throttle.clamp(0.0, 1.0) * (PI / 2.0 - THROTTLE_CLOSED);
     PI / 4.0 * diameter * diameter * (1.0 - angle.cos() / THROTTLE_CLOSED.cos())
+}
+
+/// Effective flow area into the manifold past the throttle (opened to `throttle`), the
+/// idle air valve (to `idle_valve`) and the closed plate's leak.
+fn intake_area(intake: &Intake, throttle: f32, idle_valve: f32) -> f32 {
+    THROTTLE_DISCHARGE
+        * (throttle_area(intake.throttle_diameter, throttle)
+            + intake.idle_valve_area * idle_valve
+            + THROTTLE_LEAK * PI / 4.0 * intake.throttle_diameter.powi(2))
 }
 
 /// Compressible flow (kg/s) through an orifice of effective `area` from `upstream` to
@@ -2304,9 +2310,18 @@ mod tests {
         assert!((told / wide - 1.0).abs() < 0.01, "λ {told} against {wide}");
     }
 
+    /// The λ the ECU means to run at the manifold's pressure as it is now (on the cam
+    /// profile it's on), with the closed loop's trim.
+    fn meant_lambda(build: &EngineBuild, engine: &Engine, rpm: f32) -> f32 {
+        let (_, lambda, _) = build.ecu.maps_on(engine.actuators.cam_profile);
+        lambda.get(&[rpm, engine.intake_pressure]) / (1.0 + engine.actuators.trim)
+    }
+
     /// Every factory engine's knock in tip-ins (from 0, 10, 30 and 60 % throttle to 40, 70
     /// and 100 % at 1500 to 5000 rpm, the first second after each), with and without the
-    /// mixture's shift of the knock limit.
+    /// mixture's shift of the knock limit; the most in one step, and λ against the ECU's
+    /// target at the manifold's pressure (`meant_lambda`; the leanest and richest of all the
+    /// tip-ins' steps, with the case: rpm, from, to).
     /// `cargo test --profile release-dev factory_tip_in_knock -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -2317,6 +2332,8 @@ mod tests {
                 let parts = parts::Parts::factory(&version.code).unwrap();
                 let build = EngineBuild::of_parts(&parts);
                 let (mut all, mut all_without, mut worse) = (0.0, 0.0, 0);
+                let mut peak = (0.0f32, (0.0, 0.0, 0.0));
+                let (mut lean, mut rich) = ((0.0f32, peak.1), (f32::INFINITY, peak.1));
                 for rpm in [1500.0, 2500.0, 3500.0, 5000.0] {
                     for from in [0.0, 0.1, 0.3, 0.6] {
                         for to in [0.4, 0.7, 1.0] {
@@ -2328,6 +2345,16 @@ mod tests {
                                 let limit = cycle.knock_limit - cycle.mixture_knock;
                                 knock += cycle.knock / 120.0;
                                 without += (engine.actuators.spark - limit).max(0.0) / 120.0;
+                                if cycle.knock > peak.0 {
+                                    peak = (cycle.knock, (rpm, from, to));
+                                }
+                                let off = cycle.lambda / meant_lambda(&build, &engine, rpm);
+                                if off.is_finite() && off > lean.0 {
+                                    lean = (off, (rpm, from, to));
+                                }
+                                if off < rich.0 {
+                                    rich = (off, (rpm, from, to));
+                                }
                             }
                             all += knock;
                             all_without += without;
@@ -2337,10 +2364,80 @@ mod tests {
                 }
                 println!(
                     "{}: tip-ins knock {all:.4} °·s, {all_without:.4} without the mixture's \
-                     shift; more in {worse} of 48",
-                    version.code
+                     shift; more in {worse} of 48; at most {:.2}° in a step {:?}; λ {:.3} {:?} \
+                     … {:.3} {:?} of the ECU's target (rpm, from, to)",
+                    version.code, peak.0, peak.1, rich.0, rich.1, lean.0, lean.1,
                 );
             }
+        }
+    }
+
+    /// A hard tip-in is fuelled and fired for the manifold the throttle fills within the
+    /// step (the ECU's model of the intake, `Ecu::manifold_ahead`): λ stays near what the
+    /// ECU means from the first step on (no lean spike, no rich bog; the turbo's a little
+    /// rich while its model fills the ducts ahead of the compressor's boost) and it knocks no
+    /// more than settled, with a knock sensor (which then hears nothing) and without.
+    #[test]
+    fn a_tip_in_neither_runs_lean_nor_knocks() {
+        for (code, near) in [("B16", 0.1), ("K20", 0.1), ("D23T", 0.2)] {
+            let build = EngineBuild::of_parts(&parts::Parts::factory(code).unwrap());
+            for (rpm, from, to) in [(1500.0, 0.0, 1.0), (2000.0, 0.05, 1.0), (5000.0, 0.0, 0.7)] {
+                let settled = run_at(&build, rpm, to, 3.0).cycle(&build, rpm).knock;
+                let mut engine = run_at(&build, rpm, from, 3.0);
+                let (mut lean, mut rich, mut knock) = (0.0f32, f32::INFINITY, 0.0f32);
+                for _ in 0..60 {
+                    engine.step(&build, to, rpm, true, 1.0 / 120.0);
+                    let cycle = engine.cycle(&build, rpm);
+                    let off = cycle.lambda / meant_lambda(&build, &engine, rpm);
+                    (lean, rich) = (lean.max(off), rich.min(off));
+                    knock = knock.max(cycle.knock);
+                    assert_eq!(engine.actuators.retard, 0.0, "{code} at {rpm}: heard knock");
+                }
+                println!(
+                    "{code} at {rpm} rpm from {from} to {to}: λ {rich:.3} … {lean:.3} of the \
+                     ECU's target, knock at most {knock:.2}° (settled {settled:.2}°)"
+                );
+                let case = format!("{code} at {rpm} from {from} to {to}");
+                assert!(
+                    lean < 1.0 + near && rich > 1.0 - near,
+                    "{case}: λ {rich} … {lean}"
+                );
+                assert!(knock <= settled + 1e-3, "{case}: knock {knock}");
+            }
+        }
+    }
+
+    /// One tip-in step by step: the manifold's pressure, λ, the spark, the knock limit and
+    /// the knock (`TIP_ENGINE`, `TIP_RPM`, `TIP_FROM`, `TIP_TO`; the B16 from 5 % to flat
+    /// out at 2000 rpm).
+    /// `cargo test --profile release-dev trace_tip_in -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn trace_tip_in() {
+        let var = |name: &str, default: &str| std::env::var(name).unwrap_or(default.into());
+        let number = |name: &str, default: &str| var(name, default).parse::<f32>().unwrap();
+        let code = var("TIP_ENGINE", "B16");
+        let build = EngineBuild::of_parts(&parts::Parts::factory(&code).unwrap());
+        let (rpm, from, to) = (
+            number("TIP_RPM", "2000"),
+            number("TIP_FROM", "0.05"),
+            number("TIP_TO", "1"),
+        );
+        let mut engine = run_at(&build, rpm, from, 3.0);
+        for step in 0..30 {
+            engine.step(&build, to, rpm, true, 1.0 / 120.0);
+            let cycle = engine.cycle(&build, rpm);
+            println!(
+                "{step:2}: MAP {:5.1} kPa, λ {:5.3} (film {:5.3}), spark {:5.1}° (back {:3.1}), \
+                 limit {:5.1}°, knock {:4.2}°",
+                engine.intake_pressure / 1e3,
+                cycle.lambda,
+                engine.charge_lambda,
+                engine.actuators.spark,
+                engine.actuators.retard,
+                cycle.knock_limit,
+                cycle.knock,
+            );
         }
     }
 
@@ -2404,13 +2501,10 @@ mod tests {
         let deaf = knock_history(&deaf, rpm, 2.0);
         assert!(deaf.iter().all(|h| h.2 == 0.0));
         assert!(deaf[deaf.len() - 1].1 > 3.0, "{:?}", deaf[deaf.len() - 1]);
-        // The factory tune knocks only in the tip-in's first moment (the spark a step
-        // behind the manifold), which the sensor hears: a step back, given back within
-        // seconds.
+        // The factory tune doesn't knock, not even in the tip-in (fuelled and fired for
+        // the manifold the throttle fills): the sensor hears nothing.
         let factory = knock_history(&k20, rpm, 5.0);
-        println!("factory: {:?}", &factory[..3]);
-        assert!(factory[12..].iter().all(|h| h.1 == 0.0));
-        assert_eq!(factory[factory.len() - 1].2, 0.0);
+        assert!(factory.iter().all(|h| h.1 == 0.0 && h.2 == 0.0));
     }
 
     /// Too sensitive, the sensor takes the engine's own clatter high up for knock and the
