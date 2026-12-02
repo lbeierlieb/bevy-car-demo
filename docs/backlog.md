@@ -41,12 +41,16 @@ for later or a known limitation is left in; delete it when it's done.
   Harlow's without a damper at 0.94 a cycle: `the_wheel_settles_hands_off_with_the_bases_damper`); the
   factory tire pressures are set for the car alone (up to 0.12 bar under the spec at the
   rear, `factory_pressures_suit_the_tires`).
-- Cars: traction control with an open differential: floored from standing, the lighter
-  driven wheel flares and traction control drops to its floor, so it launches no quicker
-  than spinning (`traction_control_keeps_a_big_engine_from_spinning_its_wheels`); a TC
-  that brakes the spinning wheel would fix it. Likely why an AI Vireo put 22 m out in the
-  field beside the ring without resets no longer gets back (`passing_and_getting_back_hold_up`
-  fails those two of 53; the regular test puts it 15 m out).
+- AI drivers: `passing_and_getting_back_hold_up` holds 49 of 53: `AtAWall` from 60 m
+  (skill 0.84, with and without resets) and from 1200 m without resets fail (as they did
+  without traction control's brake on a spinning wheel), and on the RING the Aldine
+  (0.88) and Tessel (0.78) getting round a standing Vireo touch a house (one backed into
+  it at (216, 2557); without the brake they get round: the launches differ a little and
+  the backing and filling is chaotic).
+- Cars: the bot's manual (`Drivetrain::auto_shift`) shifts by the throttle after traction
+  control, so a cut can shift up early and kick down again once the gas is back (seen
+  launching the strong hatch of `traction_control_brakes_a_spinning_wheel` while tuning
+  the brake: its 0–50 km/h took 1.3 s longer).
 - Cars: the Corwin dropped onto a slope with all four wheels braked hops on its live
   axle and creeps (the locked tires' fore-aft fight against the leaf wind-up); put down
   on the parking brake first it stands (`every_car_stands_on_its_wheels_and_pulls_away`).

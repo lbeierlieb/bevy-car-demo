@@ -150,6 +150,21 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   - Traction control: eases the throttle to hold the driven wheels at slip ratio 0.12,
     at a rate following the slip smoothly (no chopping; turbos still hunt a little).
     Without it, full throttle on the keyboard just spins anything strong.
+    On an axle with an open differential it also brakes the wheel spinning more than 0.1
+    ahead of the other one (the lighter or low-grip side; `Car::traction_brake`, shares
+    of the pedal, in the snapshot), one wheel at a time, so the diff's torque drives the
+    gripping wheel: in at 4/s per 0.1 over, out at up to 4/s, at most 0.25 standing,
+    fading to none at 15 m/s (`TRACTION_BRAKE_*` in `sim.rs`); only with gas on, the
+    brake pedal off, in gear; not while the other wheel spins past 0.24 too (that's the
+    throttle's). While it brakes a wheel the throttle goes by the other wheel's slip
+    unless the braked one gets 0.4 ahead (`TRACTION_WINDOW`). Limited-slip and locked
+    diffs (and the Bothy's centre coupling) are left to themselves. Floored in first on
+    the road's edge (one side on grass) the Vireo makes 30 km/h in 3.4 s (4.4 without
+    traction control); on asphalt 2.0 (2.2) (`traction_control_brakes_a_spinning_wheel`).
+    The most is set by the shafts: braking a flaring wheel slows the engine's inertia
+    share through its shaft (see "Drive shafts" below), and at 0.4 the Bothy 2.4's and
+    Aldine 2.4's launches came within 15 % of what their front shafts take
+    (`factory_cars_keep_their_shafts`).
   - ABS: per wheel, eases the brake share to hold slip ratio 0.1 the same way (`ABS_*`
     in `sim.rs`), off below 2 m/s. Without it, braking while steering locks the inside
     front of most cars (`abs_keeps_the_wheels_turning`).
@@ -244,7 +259,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     the simulated car rolling free (braked, the tires' fore-aft fight squeezes the
     numbers, most on the Corwin).
   - Asymmetry shows: an open differential lets the lighter driven wheel flare on a
-    floored launch (traction control drops to its floor), and unsteered cars wander off
+    floored launch (traction control brakes it), and unsteered cars wander off
     at the limit, so test bots that go straight steer (`sim::steer_straight`).
 - **Collisions** (`physics/collision.rs`, `obstacles.rs`; the box tests and impulses in
   the reference's "Collisions: details"): a car's body is one box (`CarSetup::hull`);

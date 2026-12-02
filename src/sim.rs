@@ -45,6 +45,20 @@ const TRACTION_SLIP: f32 = 0.12;
 const TRACTION_CUT: f32 = 4.0;
 const TRACTION_OPEN: f32 = 2.0;
 const TRACTION_LEAST: f32 = 0.08;
+/// Traction control's brake on a driven wheel spinning ahead of its partner on an axle
+/// with an open differential: the slip ratio it lets the wheel run ahead by (at least to
+/// `TRACTION_SLIP`), how fast it brakes it per share of that over (shares of the pedal
+/// per second) and lets go per share under (at most, and when it's not called for, at
+/// that rate), the most it brakes standing (shares of the pedal; less with speed, none
+/// from `TRACTION_BRAKE_FADE` m/s), the gas it needs pressed, and how far ahead a braked
+/// wheel may spin before the throttle eases for it too.
+const TRACTION_SPREAD: f32 = 0.1;
+const TRACTION_BRAKE_APPLY: f32 = 4.0;
+const TRACTION_BRAKE_RELEASE: f32 = 4.0;
+const TRACTION_BRAKE_MOST: f32 = 0.25;
+const TRACTION_BRAKE_FADE: f32 = 15.0;
+const TRACTION_PEDAL: f32 = 0.05;
+const TRACTION_WINDOW: f32 = 0.4;
 /// ABS: the slip ratio of a braked wheel it holds (about where the tires grip best), how
 /// fast it eases the wheel's brake per share of that slip it's over and gives it back per
 /// share it's under (shares of the pedal per second), and the speed below which it lets
@@ -274,8 +288,8 @@ fn shaft_torques(setup: &CarSetup, corners: &[Corner; 4], spun: [f32; 4], dt: f3
 }
 
 /// Engine torque to the driven wheels through the differentials (less what traction
-/// control holds back), biased brakes (less what ABS holds back), rear handbrake, and
-/// steering.
+/// control holds back), biased brakes (less what ABS holds back, plus traction control's
+/// on a spinning wheel), rear handbrake, and steering.
 fn apply_controls(car: &mut Car, dt: f32) {
     let speed = car.forward_speed();
     car.drivetrain.engine.airspeed = speed;
@@ -288,6 +302,7 @@ fn apply_controls(car: &mut Car, dt: f32) {
         controls: c,
         traction_control,
         traction,
+        traction_brake,
         abs,
         abs_pressure,
         ..
@@ -297,16 +312,77 @@ fn apply_controls(car: &mut Car, dt: f32) {
     // What still drives the wheels, past broken shafts.
     let driving = drivetrain.drive(engine);
     let shares = driving.map_or([0.0; 4], Drive::shares);
-    // Traction control eases the throttle while a driven wheel (one driven only through the
-    // centre coupling too) spins the way the gear drives it (the slip ratio is positive
-    // spinning forwards, negative backwards).
+    // Each driven wheel's (one driven only through the centre coupling too) slip the way
+    // the gear drives it (the slip ratio is positive spinning forwards, negative
+    // backwards); none for a wheel in the air or not driven.
     let way = if drivetrain.gear < 0 { -1.0 } else { 1.0 };
-    let slip = (0..4)
-        .filter(|&i| driving.is_some_and(|drive| drive.drives(i / 2)))
-        .filter_map(|i| corners[i].contact)
-        .map(|contact| way * contact.tire.slip_ratio)
+    let slips: [Option<f32>; 4] = std::array::from_fn(|i| {
+        let driven = driving.is_some_and(|drive| drive.drives(i / 2));
+        let contact = corners[i].contact.filter(|_| driven);
+        contact.map(|contact| way * contact.tire.slip_ratio)
+    });
+    let slip = slips.into_iter().flatten().fold(0.0, f32::max);
+    // Traction control brakes a driven wheel spinning ahead of the other one on an axle
+    // with an open differential (its light or low-grip side), so the differential's
+    // torque goes across rather than into spin (a limited-slip one does that itself):
+    // only under drive, while the driver isn't braking, and less the faster the car goes
+    // (none from `TRACTION_BRAKE_FADE`). It lets go at a steady rate otherwise.
+    let under_drive = *traction_control
+        && c.throttle > TRACTION_PEDAL
+        && c.brake < drivetrain::BRAKING
+        && drivetrain.gear != 0
+        && !drivetrain.in_park();
+    let most = TRACTION_BRAKE_MOST * (1.0 - speed.abs() / TRACTION_BRAKE_FADE).max(0.0);
+    let braking = [0, 1].map(|axle| {
+        under_drive && most > 0.0 && engine.differentials[axle] == drivetrain::Differential::OPEN
+    });
+    for (axle, (left, right)) in [(0, 1), (2, 3)].into_iter().enumerate() {
+        // One wheel at a time: the faster one's brake comes on only once the slower one's
+        // is off (braking both just holds the car back). Both spinning is the throttle's.
+        let off = match (slips[left], slips[right]) {
+            (Some(l), Some(r)) if braking[axle] => {
+                let (fast, slow) = if l >= r {
+                    ((left, l), (right, r))
+                } else {
+                    ((right, r), (left, l))
+                };
+                let target = (slow.1 + TRACTION_SPREAD).max(TRACTION_SLIP);
+                let off = (fast.1 - target) / TRACTION_SPREAD;
+                if off <= 0.0 {
+                    off
+                } else if slow.1 < 2.0 * TRACTION_SLIP {
+                    let mut more = TRACTION_BRAKE_APPLY * off * dt;
+                    let freed = traction_brake[slow.0].min(more);
+                    traction_brake[slow.0] -= freed;
+                    more -= freed;
+                    traction_brake[fast.0] = (traction_brake[fast.0] + more).min(most);
+                    continue;
+                } else {
+                    -1.0
+                }
+            }
+            _ => -1.0,
+        };
+        for i in [left, right] {
+            let less = TRACTION_BRAKE_RELEASE * (-off).min(1.0) * dt;
+            traction_brake[i] = (traction_brake[i] - less).clamp(0.0, most);
+        }
+    }
+    // And it eases the throttle while a driven wheel spins. Where it brakes a wheel
+    // spinning ahead of its partner, the throttle goes by the partner's slip, unless the
+    // wheel gets more than `TRACTION_WINDOW` ahead of it (the brake not holding it).
+    let throttle_slip = (0..4)
+        .filter_map(|i| {
+            let own = slips[i]?;
+            Some(match slips[i ^ 1] {
+                Some(other) if braking[i / 2] && traction_brake[i] > 0.0 => {
+                    own.min(other.max(own - TRACTION_WINDOW))
+                }
+                _ => own,
+            })
+        })
         .fold(0.0, f32::max);
-    let off = (slip - TRACTION_SLIP) / TRACTION_SLIP;
+    let off = (throttle_slip - TRACTION_SLIP) / TRACTION_SLIP;
     let rate = if off > 0.0 {
         -TRACTION_CUT * off
     } else {
@@ -370,7 +446,7 @@ fn apply_controls(car: &mut Car, dt: f32) {
     }
     let steer = c.steer * setup.max_steer;
     for (i, corner) in corners.iter_mut().enumerate() {
-        let brake = c.brake * abs_pressure[i];
+        let brake = (c.brake * abs_pressure[i] + traction_brake[i]).min(1.0);
         // Rolling resistance holds each wheel back like a light brake.
         let tire = &setup.axle(corner.front).tire;
         let rolling = corner.contact.map_or(0.0, |c| {
@@ -656,11 +732,12 @@ mod tests {
             wheels > 1.3 * spinning,
             "wheels at {wheels} m/s, car at {spinning}"
         );
-        // Two seconds in (the 8-valve B16 is on its limiter in first soon after) it's about
-        // as far: floored from standing, the open differential lets the lighter front wheel
-        // (the driver sits on the left) flare, and traction control takes the throttle
-        // right down before it lets it back up.
-        assert!(speed > spinning - 0.4, "{speed} against {spinning} m/s");
+        // Two seconds in (the 8-valve B16 is on its limiter in first soon after) it's
+        // ahead: floored from standing, the open differential lets the lighter front wheel
+        // (the driver sits on the left) flare, and traction control brakes it rather than
+        // taking the throttle right down.
+        println!("with traction control {speed:.2} m/s, without {spinning:.2}");
+        assert!(speed > spinning + 0.3, "{speed} against {spinning} m/s");
     }
 
     #[test]
@@ -734,6 +811,89 @@ mod tests {
             wheels > 1.5 * spinning,
             "wheels at {wheels} m/s, car at {spinning}"
         );
+    }
+
+    /// `setup` floored from standing along −z at `x` on `terrain` (with traction control
+    /// if `tc`), in first or shifting itself, steered straight: the time (s) to each of
+    /// `speeds` (km/h; infinite if not within 20 s), and the most traction control braked
+    /// a wheel (shares of the pedal).
+    fn launch_times<const N: usize>(
+        setup: &CarSetup,
+        (terrain, x): (&Terrain, f32),
+        (tc, shifting): (bool, bool),
+        speeds: [f32; N],
+    ) -> ([f32; N], f32) {
+        let mut car = Car::spawn_at(0, setup.clone(), terrain, x, 300.0, PI);
+        car.warm_tires();
+        car.parking_brake = false;
+        car.traction_control = tc;
+        car.drivetrain.automatic = shifting;
+        car.drivetrain.shift_to(&car.setup.engine, 1);
+        run(&mut car, terrain, 1.0);
+        let (mut times, mut braked) = ([f32::INFINITY; N], 0.0f32);
+        for i in 0..(20.0 / STEP) as usize {
+            car.controls = Controls {
+                throttle: 1.0,
+                steer: steer_straight(&car, PI),
+                ..default()
+            };
+            step_car(&mut car, terrain, STEP);
+            braked = car.traction_brake.into_iter().fold(braked, f32::max);
+            for (time, kmh) in times.iter_mut().zip(speeds) {
+                if time.is_infinite() && car.forward_speed() * 3.6 >= kmh {
+                    *time = (i + 1) as f32 * STEP;
+                }
+            }
+            if times[N - 1].is_finite() {
+                break;
+            }
+        }
+        (times, braked)
+    }
+
+    /// Floored from standing, an open differential's spinning wheel (the lighter one, or
+    /// the one on grass) is braked, so traction control launches quicker than spinning
+    /// rather than taking the throttle right down: with the road under one side and the
+    /// meadow under the other most of all.
+    #[test]
+    fn traction_control_brakes_a_spinning_wheel() {
+        let catalogue = crate::catalogue::builtin();
+        let strong = strong_hatch(&catalogue);
+        let vireo = CarSetup::factory_in(&catalogue, 0, 0);
+        assert_eq!(
+            vireo.engine.differentials[0],
+            drivetrain::Differential::OPEN
+        );
+        let (flat, meadow) = (Terrain::flat(), Terrain::flat_meadow());
+        for (name, setup) in [("strong hatch", &strong), ("Vireo", &vireo)] {
+            // Astride the road's edge: one side's wheels on the road, the other's on grass.
+            for (place, terrain, x) in [("asphalt", &flat, 0.0), ("split grip", &meadow, 3.0)] {
+                let [(first, braked), (spinning, _)] = [true, false].map(|tc| {
+                    let (first, braked) =
+                        launch_times(setup, (terrain, x), (tc, false), [20.0, 30.0]);
+                    let (shifting, _) =
+                        launch_times(setup, (terrain, x), (tc, true), [50.0, 100.0]);
+                    println!(
+                        "{name} on {place}, traction control {tc}: in first 0–20 km/h \
+                         {:.2} s, 0–30 {:.2} s; shifting 0–50 {:.2} s, 0–100 {:.2} s; \
+                         braked a wheel at most {braked:.2}",
+                        first[0], first[1], shifting[0], shifting[1]
+                    );
+                    (first[1], braked)
+                });
+                assert!(
+                    first < spinning,
+                    "{name} on {place}: {first} s against {spinning}"
+                );
+                if terrain.roads.is_empty() {
+                    continue;
+                }
+                assert!(
+                    first < 0.85 * spinning && braked > 0.1,
+                    "{name} on {place}: {first} s against {spinning}, braked {braked}"
+                );
+            }
+        }
     }
 
     #[test]

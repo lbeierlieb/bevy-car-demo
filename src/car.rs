@@ -647,6 +647,9 @@ pub struct Car {
     /// lets through right now.
     pub traction_control: bool,
     pub traction: f32,
+    /// The share of the brake pedal traction control puts on each wheel right now, to
+    /// hold one spinning ahead of the other on its axle.
+    pub traction_brake: [f32; 4],
     /// ABS: whether it's on, and the share of the brake pedal it lets through to each
     /// wheel right now.
     pub abs: bool,
@@ -704,6 +707,7 @@ impl Car {
             rack: Default::default(),
             traction_control: true,
             traction: 1.0,
+            traction_brake: [0.0; 4],
             abs: true,
             abs_pressure: [1.0; 4],
             fuel,
@@ -900,6 +904,7 @@ impl crate::snapshot::Snapshot for Car {
         self.rack.save(out);
         self.traction_control.save(out);
         self.traction.save(out);
+        self.traction_brake.save(out);
         self.abs.save(out);
         self.abs_pressure.save(out);
         self.fuel.save(out);
@@ -916,6 +921,7 @@ impl crate::snapshot::Snapshot for Car {
         self.rack.load(r)?;
         self.traction_control.load(r)?;
         self.traction.load(r)?;
+        self.traction_brake.load(r)?;
         self.abs.load(r)?;
         self.abs_pressure.load(r)?;
         self.fuel.load(r)?;
