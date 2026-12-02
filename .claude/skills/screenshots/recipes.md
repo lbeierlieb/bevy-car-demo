@@ -116,6 +116,20 @@ to shot.
 - The REC on the HUD: `LOGS="start@170"`, 260 frames; the save panel: `LOGS="start@170;
   stop@230"`, 280 frames.
 
+## Water
+
+`OFFLINE=1`, 90 frames; the time of day from the config dir (see "Lamps"), `WATER=simple`
+or `detailed` (the graphics setting, saved: pass it each time).
+- A stream through a village: `EYE="2687,-4030,7,2687,-4055"`; close up along it
+  `EYE="2680,-4042,2.5,2700,-4058"`.
+- A pond in the forest: `EYE="-1555,-1860,10,-1555,-1901"`.
+- The biggest gravel lake (0.45 km²): `EYE="3276,1627,12,3181,1722"`.
+- The Main (the biggest water, mapped as an area): `EYE="2497,2675,12,2518,2725"`.
+- A car wading in the stream: `STEP=0.03 TAPS="KeyE@22" PLACE_EXACT=1
+  PLACE="2700,-4058,20" CARCAM="-6,1.6,0"`, 70 frames, keys `w`.
+- WebGL 2's limits: `WGPU_SETTINGS_PRIO=webgl2` with `view near` in the config (see the
+  `visuals` skill), e.g. the pond.
+
 ## Lamps
 
 The time of day comes from the shot's config dir: settings/graphics.cfg with `time
