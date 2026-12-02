@@ -79,7 +79,7 @@ impl Bake {
 }
 
 /// A first bake's guess (s): Gerach's 3474 roads (not counting paths) take about 25 s and
-/// the time grows with the square of the roads (Dresden's 8733: about 2.5 min), whatever
+/// the time grows with the square of the roads (8733: about 2.5 min), whatever
 /// the map's area.
 fn estimate(terrain: &Terrain) -> f32 {
     let roads = terrain.roads.iter().filter(|r| !r.path).count() as f32 / 3474.0;
@@ -261,7 +261,7 @@ mod tests {
     }
 
     /// The progress bar expects the last bake's time, else ~25 s for Gerach and ~2.5 min
-    /// for a map with Dresden's count of roads.
+    /// for a map with 8733 roads.
     #[test]
     fn a_bake_is_expected_to_take_as_long_as_the_last() {
         let gerach = Terrain::baked();

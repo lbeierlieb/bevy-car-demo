@@ -1,6 +1,6 @@
 //! The map editor: fly over the map, edit the map file, re-bake (native only; no cars).
-//! `editor [MAP]`: Gerach by default; MAP is a name (`dresden`), a map file
-//! (`map/dresden.osm`) or a baked map (`assets/dresden.terrain`), paired by name.
+//! `editor [MAP]`: Gerach by default; MAP is a name (`harbour`), a map file
+//! (`map/harbour.osm`) or a baked map (`assets/harbour.terrain`), paired by name.
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
@@ -13,7 +13,7 @@ fn main() {
         [map] if !map.starts_with('-') => editor::MapFiles::from_arg(map),
         _ => {
             eprintln!(
-                "Usage: editor [MAP]   (MAP: a map's name, e.g. dresden, its map file \
+                "Usage: editor [MAP]   (MAP: a map's name, e.g. harbour, its map file \
                  map/NAME.osm or its baked map assets/NAME.terrain; Gerach by default)"
             );
             std::process::exit(2);

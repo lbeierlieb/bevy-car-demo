@@ -206,7 +206,7 @@ paved road nearest that map point (x east, z south, in metres, as the gizmos (1)
 map (M) show them), facing as close to the compass heading as the road allows; without
 it, in Gerach (on another map: the paved road nearest its centre).
 
-`--map assets/dresden.terrain` runs another baked map (without it, Gerach). The shops,
+`--map other.terrain` runs another baked map (without it, Gerach). The shops,
 events and spawn are points on that map. A player on another map gets the server's when
 joining ("Downloading the map", about 10–16 MB, sent at up to 4 MiB/s shared by everyone
 downloading) and keeps it for next time: natively in `~/.cache/car-sim/maps/` (on Windows
@@ -216,14 +216,15 @@ or playing alone, needs no download); the web version has no map of its own and 
 plays the server's.
 
 ```sh
-cargo run --bin server -- --map assets/dresden.terrain          # in the repo
+cargo run --bin server -- --map ~/maps/other.terrain            # in the repo
 CAR_SIM_INSECURE=1 cargo run                                    # join 127.0.0.1
 ```
 
-Dresden has its own shops and events (`assets/dresden/shops.cfg`, all on one lot for now,
-and `assets/dresden/events.cfg`: a car hunt and a heist; races are still to be made) and
-a start in front of them: `--map assets/dresden.terrain --shops assets/dresden/shops.cfg
---events assets/dresden/events.cfg --spawn "-1789 922 34"`.
+Gerach is the only map in the repo (user's decision): other maps (Dresden and others)
+are baked and kept outside it, each with its own shops, events and start (`--map
+other.terrain --shops other-shops.cfg --events other-events.cfg --spawn "x z heading"`).
+The repo's tests only check Gerach, and the bake isn't guaranteed to keep baking other
+maps the same way.
 
 It needs a real certificate for browsers to join (WebTransport). Without `--cert` and
 `--key` it makes a throwaway one, which only the native game joins, with
@@ -261,11 +262,12 @@ joins this server):
             # shops = "${car-sim}/assets/shops.cfg";
             # Where the events are (null: none), e.g. the repo's list:
             # events = "${car-sim}/assets/events.cfg";
-            # The map (null: Gerach), e.g. Dresden, with its own shops, events and start:
-            # map = "${car-sim}/assets/dresden.terrain";
-            # shops = "${car-sim}/assets/dresden/shops.cfg";
-            # events = "${car-sim}/assets/dresden/events.cfg";
-            # spawn = { x = -1789; z = 922; heading = 34; };
+            # The map (null: Gerach), e.g. one kept outside the repo, with its own shops,
+            # events and start:
+            # map = /var/lib/maps/other.terrain;
+            # shops = /var/lib/maps/other-shops.cfg;
+            # events = /var/lib/maps/other-events.cfg;
+            # spawn = { x = 0; z = 0; heading = 90; };
             # Where players start (null: in Gerach, or the centre of another map):
             # spawn = { x = -2984.5; z = -2007.2; heading = 180; };
             # A Telegram bot says who joins and leaves (the token file e.g. from sops-nix):
@@ -610,9 +612,8 @@ cargo build --release
 The map was imported with `import 50.0118569 10.8455963 9600x8448 ../../map/gerach.osm`
 and is baked with `../../map/gerach.osm 50.0118569 10.8455963 9600x8448
 ../../assets/gerach.terrain` (about 25 seconds; the map editor runs the same with F5).
-Dresden was imported with `import 51.0493 13.742 5760x4512 ../../map/dresden.osm` and is
-baked with `../../map/dresden.osm 51.0493 13.742 5760x4512 ../../assets/dresden.terrain`
-(about 5 minutes). The editors read what to bake a map with from its baked file (which
+Other maps are kept outside the repo (user's decision); the bake takes Bavaria's or
+Saxony's lidar, by the map's centre, but only Gerach is checked. The editors read what to bake a map with from its baked file (which
 says its centre, zone and size), so a new map is baked by hand once, as above.
 Where the cars start isn't part of the map: the server says it (`--spawn`), and the game's
 own server (playing alone) starts in Gerach (`Spawn::DEFAULT` in `src/terrain.rs`). The
@@ -628,8 +629,8 @@ with the current mix of resolutions).
 `cargo run --bin editor` (in `nix develop`, from the repo) flies over the baked map
 with the map file drawn on top, coloured by kind: roads yellow, waterways blue,
 buildings red, barriers purple, land use green, terrain areas orange. It opens Gerach;
-`cargo run --bin editor -- dresden` opens another map by its name (or give its map file,
-`map/dresden.osm`, or its baked file, `assets/dresden.terrain`: the two are paired by
+`cargo run --bin editor -- NAME` opens another map by its name (or give its map file,
+`map/NAME.osm`, or its baked file, `assets/NAME.terrain`: the two are paired by
 name). It edits the map file (`map/gerach.osm`) directly, written the way JOSM writes it (new elements with negative
 ids, changed ones marked `action='modify'`, deleted ones kept as `action='delete'`),
 so JOSM and `bake import` still work with the file.
@@ -664,7 +665,7 @@ so JOSM and `bake import` still work with the file.
 ## The race editor
 
 `cargo run --bin races -- [MAP] [FILE]` (native only; MAP as for the map editor,
-`dresden` or `assets/dresden.terrain`, Gerach by default) flies over the map like the map editor
+a name or `assets/NAME.terrain`, Gerach by default) flies over the map like the map editor
 (right mouse button held to look, WASD, Q/E, Shift, the wheel for the speed, M for the
 map) and makes one race route: its grid and its checkpoints.
 
@@ -701,7 +702,7 @@ cell (2–8 m), so area edges are stepped, most visibly in coarse chunks.
 - Elevation: Digitales Geländemodell 1 m (DGM1) © Bayerische
   Vermessungsverwaltung, [geodaten.bayern.de](https://geodaten.bayern.de/opengeodata/),
   licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- Elevation of the Dresden map (`assets/dresden.terrain`): Digitales Geländemodell 1 m
+- Elevation of maps baked in Saxony (none in the repo): Digitales Geländemodell 1 m
   (DGM1), Quelle: GeoSN, [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)
   ([geodaten.sachsen.de](https://www.geodaten.sachsen.de/)); the heights were changed
   (filtered, and cut and filled to the roads) by the bake.

@@ -497,14 +497,15 @@ mod tests {
 
     #[test]
     fn frames_take_the_zone_of_their_centre() {
-        // Gerach in zone 32, Dresden in zone 33 (EPSG:25833, as PROJ's cs2cs has it).
+        // Gerach in zone 32, a point farther east (in Saxony) in zone 33 (EPSG:25833, as
+        // PROJ's cs2cs has it).
         assert_eq!(Frame::around(50.0118569, 10.8455963).zone, 32);
-        let dresden = Frame::around(51.0519, 13.7417);
-        assert_eq!(dresden.zone, 33);
+        let saxony = Frame::around(51.0519, 13.7417);
+        assert_eq!(saxony.zone, 33);
         let (east, north) = utm(33, 51.0519, 13.7417);
         assert!((east - 411_805.61).abs() < 0.01 && (north - 5_656_349.62).abs() < 0.01);
-        let p = dresden.to_local(51.066, 13.70);
-        let (lat, lon) = dresden.to_geo(p);
+        let p = saxony.to_local(51.066, 13.70);
+        let (lat, lon) = saxony.to_geo(p);
         assert!((lat - 51.066).abs() < 1e-8 && (lon - 13.70).abs() < 1e-8);
     }
 

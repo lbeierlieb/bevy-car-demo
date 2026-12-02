@@ -199,6 +199,9 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   `sudo sh -c 'echo 2 > /proc/sys/vm/drop_caches'`.
 - Dependency sources (no `~/.cargo/registry`): they're tarballs in the store, e.g.
   `ls -d /nix/store/*cargo-src-egui-0.36*`; unpack into the scratchpad with `tar xzf`.
+- Gerach is the only map in the repo (user's decision): other maps (Dresden and others)
+  are baked and kept outside it; the repo, its tests and `check.sh` only check Gerach,
+  and the bake code isn't guaranteed to keep other maps baking the same way.
 - Terrain bake tool: `cd tools/bake; nix develop /repo -c cargo build --release; ./target/release/bake …`
   (commands in README, "The map and baking it"; a bake takes about 20 s). The native
   apps load `assets/gerach.terrain` at startup, so they see a re-bake at once (tests use

@@ -915,4 +915,119 @@ mod tests {
             markers.push((marker, shop.name));
         }
     }
+
+    /// Every part, assembly and trim of the catalogue is sold new somewhere in Gerach, at
+    /// a shop of each kind whose category it is in. The categories, from the catalogue: a
+    /// showroom's and a used car dealer's every trim; a tire shop's rims and tires; a car
+    /// workshop's every part a workshop fits that a stock car has, the factory's other
+    /// options (`FACTORY_OPTIONS`) and the factory engines; a tuning shop's every other
+    /// part a workshop fits, and the stock ones its work takes (engines and mounts for
+    /// swaps, the plain rear subframe of a chassis that takes an engine subframe, exhaust
+    /// manifolds, the engine's and exhaust's bolt-ons, anti-roll bars, the limited slip,
+    /// the K's close-ratio gearbox); an engine shop's long blocks, heads, what's inside
+    /// them and adapter plates; a chassis shop's what's welded in. A shop may sell less
+    /// than its category (each sells a pick), but a part added to the catalogue goes into
+    /// a shop of each of its kinds.
+    #[test]
+    fn gerach_sells_every_category_whole() {
+        use crate::items::{Item, Kind, PartDef, Trades};
+        const FACTORY_OPTIONS: &[&str] = &[
+            "tessel.rear-subframe.awd",
+            "tessel.prop-shaft",
+            "tessel.rear-drive-shafts",
+            "aldine.rear-subframe.awd",
+            "aldine.prop-shaft",
+            "aldine.rear-drive-shafts",
+            "aldine.brake.front-vented-large",
+            "aldine.brake.rear-drum",
+            "bothy.brake.front-vented-large",
+            "bothy.brake.rear-disc",
+        ];
+        const TUNING_STOCK: &[&str] = &[
+            "differential.limited-slip",
+            "gearbox.k-6-speed-close-ratio-transverse",
+        ];
+        let catalogue = crate::catalogue::builtin();
+        fn walk(catalogue: &crate::catalogue::Catalogue, item: &Item, ids: &mut Vec<String>) {
+            ids.push(catalogue.defs[item.def].id.clone());
+            for child in item.slots.iter().flatten() {
+                walk(catalogue, child, ids);
+            }
+        }
+        let mut stock_ids = Vec::new();
+        for trim in &catalogue.trims {
+            walk(&catalogue, &trim.car, &mut stock_ids);
+        }
+        let fits = |def: &PartDef, trade: Trades| {
+            (catalogue.defs.iter())
+                .any(|holder| (holder.slots.iter()).any(|s| s.takes(def) && s.trades.has(trade)))
+        };
+        let has = |id: &str| catalogue.defs.iter().any(|def| def.id == id);
+        let workshop = |def: &PartDef| fits(def, Trades::WORKSHOP) && def.kind != Kind::LongBlock;
+        let stock = |def: &PartDef| {
+            workshop(def)
+                && (stock_ids.contains(&def.id) || FACTORY_OPTIONS.contains(&def.id.as_str()))
+        };
+        let tuning_stock = |def: &PartDef| {
+            matches!(
+                def.kind,
+                Kind::EngineMounts | Kind::Manifold | Kind::Turbo | Kind::AntiRollBar
+            ) || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, Trades::ENGINE)
+                || def.kind == Kind::RearSubframe && has(&format!("{}.engine", def.id))
+                || TUNING_STOCK.contains(&def.id.as_str())
+        };
+        // Whether a shop of `kind` is to sell `def` (None: it sells no parts).
+        let part = |kind: ShopKind, def: &PartDef| match kind {
+            ShopKind::Car => Some(stock(def)),
+            ShopKind::Tuning => Some(workshop(def) && (!stock(def) || tuning_stock(def))),
+            ShopKind::Tire => Some(matches!(def.kind, Kind::Rim | Kind::Tire)),
+            ShopKind::Engine => Some(
+                matches!(def.kind, Kind::LongBlock | Kind::Head | Kind::Adapter)
+                    || matches!(def.kind, Kind::EnginePart(_)) && !fits(def, Trades::WORKSHOP),
+            ),
+            ShopKind::Chassis => Some(fits(def, Trades::CHASSIS)),
+            ShopKind::Used => Some(true),
+            _ => None,
+        };
+        let list = parse(LIST).unwrap();
+        let sells = |kind: ShopKind, id: &str| {
+            (list.iter()).any(|shop| shop.kind == kind && shop.sells(id))
+        };
+        let mut missing = Vec::new();
+        let mut nowhere = Vec::new();
+        for def in catalogue.defs.iter().filter(|def| !def.absent) {
+            if def.kind == Kind::Chassis {
+                continue;
+            }
+            let mut sold = false;
+            for kind in ShopKind::ALL.into_iter().filter(|&k| k != ShopKind::Used) {
+                if part(kind, def) == Some(true) {
+                    sold = true;
+                    if !sells(kind, &def.id) {
+                        missing.push(format!("{kind:?} {}", def.id));
+                    }
+                }
+            }
+            if !sold {
+                nowhere.push(def.id.as_str());
+            }
+        }
+        for assembly in &catalogue.assemblies {
+            for kind in [ShopKind::Car, ShopKind::Tuning] {
+                if !sells(kind, &assembly.id) {
+                    missing.push(format!("{kind:?} {}", assembly.id));
+                }
+            }
+        }
+        for trim in &catalogue.trims {
+            for kind in [ShopKind::Showroom, ShopKind::UsedCars] {
+                if !sells(kind, &trim.id) {
+                    missing.push(format!("{kind:?} {}", trim.id));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "no Gerach shop sells {missing:#?}");
+        // A wheel is put together from a rim and a tire at the tire shop, never sold whole.
+        assert_eq!(nowhere, ["wheel"]);
+    }
 }

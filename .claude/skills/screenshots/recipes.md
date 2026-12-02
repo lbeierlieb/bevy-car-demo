@@ -179,21 +179,19 @@ or `simple`:
 - Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
   centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
 
-## Dresden in the game
+## Another map in the game
 
-The game plays the file at `assets/gerach.terrain`: `cp assets/dresden.terrain
-assets/gerach.terrain`, shoot, then `git checkout assets/gerach.terrain`. Places (x, z):
-Frauenkirche (−35, −289), Südvorstadt (−980, 1590), Waldschlößchenbrücke (2450, −1635),
-Nossener Brücke (−2240, 1034), Wiener Platz (−630, 920); e.g. `PLACE="2450,-1635,150"
-CAMAT="2450,-1635,160,35"`. Higher than ~100 m the haze hides most of it. Or a server on it:
-`target/sandbox/release-dev/server --map assets/dresden.terrain`, then a shot with
+Other maps live outside the repo (user's decision). The game plays the file at
+`assets/gerach.terrain`: copy the other map's baked file over it, shoot, then `git
+checkout assets/gerach.terrain`. Higher than ~100 m the haze hides most of a map. Or a
+server on it: `target/sandbox/release-dev/server --map <file>.terrain`, then a shot with
 `CAR_SIM_INSECURE=1 JOIN=127.0.0.1 NAME=Anna` (and `XDG_CACHE_HOME=<scratch>/cache`: it
 downloads the map, ~3–8 s under lavapipe, then joins; frame 6 shows the progress bar; a
 later shot with the same cache folder loads it from there).
 
 ## Editors
 
-- Another map: `ARGS=dresden` (passed to the app: `editor dresden`, `races dresden`).
+- Another map: `ARGS=<name>` (passed to the app: `editor <name>`, `races <name>`).
 - Map editor, a village road: `BIN=editor EDITCAM="-2986,-1954,45,0,-70"`, the road at
   (1000, 381).
 - Race editor: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC` in `EDITKEYS`); a road at a village:

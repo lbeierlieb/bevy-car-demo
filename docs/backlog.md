@@ -8,7 +8,7 @@ for later or a known limitation is left in; delete it when it's done.
 ## Known problems
 
 - Web: the map download and its IndexedDB cache (`net/map_file.rs`) were never tried in
-  a browser; reading a map there holds the page up (natively 1.7 s for Dresden; the
+  a browser; reading a map there holds the page up (natively 1.7 s for a 5.8 × 4.5 km map; the
   browser's console logs "The server's map read in …"). If it's too long, read it in
   steps over frames. The page shows an empty green placeholder behind the start menu.
   Also untried there: an unreadable map's message and its removal from IndexedDB
@@ -50,17 +50,6 @@ for later or a known limitation is left in; delete it when it's done.
 - Cars: the Corwin dropped onto a slope with all four wheels braked hops on its live
   axle and creeps (the locked tires' fore-aft fight against the leaf wind-up); put down
   on the parking brake first it stands (`every_car_stands_on_its_wheels_and_pulls_away`).
-- Bake: the road profile solve doesn't settle on Dresden (all four rounds stop at their
-  400 sweeps, Gerach settles in 30–43): networks of bridge ways (the Marienbrücke's
-  approaches tied to a parallel road, the interchanges by the Hauptbahnhof) hang almost
-  free of the lidar and are coupled from road to road only at shared nodes; still moving
-  ~1 mm per sweep at the end (a few cm left, on decks). Preconditioned conjugate
-  gradients with the sweeps as preconditioner didn't settle either; it would want a
-  coarse correction per bridge network, or a direct solve of the bridges
-  (`tools/bake/src/profile.rs`). The bake takes ~2.5 min for it.
-- Dresden: by the Hauptbahnhof one huge gabled box covers the Wiener Platz; saw-tooth
-  dark pieces along the Waldschlößchenbrücke's north end; long dark wall-like strips on
-  the Elbe meadows and by the Nossener Brücke (`docs/dresden.md`, step 5).
 - Map editing: faint shading seams between overlapping road ribbons' facets at junction
   middles ("Roads").
 - Car models: the Bothy's cladding is `Trim` (near-black); a lighter grey tone would
@@ -225,9 +214,6 @@ for later or a known limitation is left in; delete it when it's done.
 - Web: the frame time in a village on Simple houses wasn't measured in a browser (none in
   the sandbox); natively the densest chunk's houses build in 0.21 ms simple, 0.82 ms with
   both levels, ~57 triangles a house simple against ~55 before (visuals skill, "Houses").
-- Dresden: with its 11 050 paths the bake takes ~4.4 min (was ~2.5) and the profile
-  solve stops at its 400 sweeps unconverged (max 6.3 m off the lidar); maybe solve paths
-  apart from the roads (`profile.rs`, "Map editing").
 - Villages: front gardens' fences stand 1.8 m off roads without a sidewalk (a verge; the
   plan said 0.5 m) so AI drivers keep room to pass; see whether it looks right to the
   user (`gardens.rs` `OFF_ROAD`).
@@ -285,7 +271,7 @@ for later or a known limitation is left in; delete it when it's done.
 
 - Map: houses on their true outlines (a wall along every edge, a flat roof following
   the outline, collision per edge) instead of fitted boxes, if the bake's split boxes
-  look too blocky in Dresden (`tools/bake/src/split.rs`, `buildings.rs`).
+  look too blocky (`tools/bake/src/split.rs`, `buildings.rs`).
 - Cars: the Corwin's other bodies (a coupé, a convertible), the six and a big-block
   trim; period options (power steering, a factory air conditioner) ("The Corwin").
 - Cars: the Corwin's name and the F-series V8's are placeholders (Claude's), not chosen

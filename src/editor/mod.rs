@@ -58,9 +58,9 @@ impl MapFiles {
         }
     }
 
-    /// A map as given on the command line: a name (`dresden`), a map file
-    /// (`map/dresden.osm`, paired by name with `assets/dresden.terrain`) or a baked map
-    /// (`assets/dresden.terrain`, paired with `map/dresden.osm`).
+    /// A map as given on the command line: a name (`harbour`), a map file
+    /// (`map/harbour.osm`, paired by name with `assets/harbour.terrain`) or a baked map
+    /// (`assets/harbour.terrain`, paired with `map/harbour.osm`).
     pub fn from_arg(arg: &str) -> Self {
         let path = Path::new(arg);
         let stem = path
@@ -197,18 +197,18 @@ mod tests {
 
     #[test]
     fn maps_are_named_on_the_command_line() {
-        let dresden = MapFiles::from_arg("dresden");
-        assert!(dresden.osm.ends_with("map/dresden.osm"));
-        assert!(dresden.terrain.ends_with("assets/dresden.terrain"));
-        assert!(dresden.conflicts.ends_with("map/dresden.conflicts.gpx"));
-        let file = MapFiles::from_arg("elsewhere/dresden.osm");
-        assert_eq!(file.osm, PathBuf::from("elsewhere/dresden.osm"));
+        let other = MapFiles::from_arg("harbour");
+        assert!(other.osm.ends_with("map/harbour.osm"));
+        assert!(other.terrain.ends_with("assets/harbour.terrain"));
+        assert!(other.conflicts.ends_with("map/harbour.conflicts.gpx"));
+        let file = MapFiles::from_arg("elsewhere/harbour.osm");
+        assert_eq!(file.osm, PathBuf::from("elsewhere/harbour.osm"));
         assert_eq!(
             file.conflicts,
-            PathBuf::from("elsewhere/dresden.conflicts.gpx")
+            PathBuf::from("elsewhere/harbour.conflicts.gpx")
         );
-        assert_eq!(file.terrain, dresden.terrain);
-        assert!(MapFiles::is_map("dresden") && MapFiles::is_map("x/y.terrain"));
+        assert_eq!(file.terrain, other.terrain);
+        assert!(MapFiles::is_map("gerach") && MapFiles::is_map("x/y.terrain"));
         assert!(!MapFiles::is_map("route.txt") && !MapFiles::is_map("nowhere"));
     }
 }

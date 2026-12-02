@@ -225,7 +225,7 @@ joins the server the page came from.
   `MapView::forget_map`, our car despawned (the server gives one), and the game says
   hello again on the new map (the password is kept in the `Connection` until welcomed).
   Anything new built once from `Terrain` on the client must be rebuilt in `switch`. The
-  idle camera is keyed by the map's fingerprint. "Play alone" after a Dresden server is
+  idle camera is keyed by the map's fingerprint. "Play alone" after a server on another map is
   the same path back (the local server sends `MapIs` for Gerach, found built in).
   - Caches (`MapSources`; tests put their own folder in): natively
     `~/.cache/car-sim/maps/<fingerprint>.terrain` (`map_file::cache`: written as `.part`,
@@ -252,9 +252,9 @@ joins the server the page came from.
   - **Map**: `--map FILE` (NixOS `map`), a baked map (default `Terrain::built_in`:
     Gerach), read in `Options::parse` and handed to `server_app` (which inserts it before
     `WorldPlugin`; `TerrainPlugin` then leaves it), its file to `Server::with_map_file`;
-    events resolve and shops snap on it. Dresden tests read `assets/dresden.terrain` from
-    disk (`terrain/dresden.rs`); all others stay on Gerach (`Terrain::baked`) or the flat
-    test ground; the map-sending tests use `Terrain::tiny_file`.
+    events resolve and shops snap on it. Other maps (Dresden and others) live outside the
+    repo (user's decision): tests stay on Gerach (`Terrain::baked`) or the flat test
+    ground; the map-sending tests use `Terrain::tiny_file`.
   - **Spawn**: `--spawn "x z [heading]"` (default `Spawn::for_map`: `Spawn::DEFAULT` in
     Gerach, else the paved road nearest the map's centre), in `Welcome`; players start
     on lane spots around it by player id (`online::join_spot`, the server's choice).

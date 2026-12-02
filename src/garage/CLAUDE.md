@@ -14,12 +14,11 @@ maps it has with `EngineBuild::on_maps`. `of_trim`, `factory_in`, `CarSpec::setu
 
 **The server says where they are**: its own list, separate from the map (`server --shops
 FILE`, `services.car-sim.shops = FILE`; no shops without one, user's decision). The
-repo's list is `assets/shops.cfg` (tests read it; alone the game's own server uses it);
-Dresden's is `assets/dresden/shops.cfg` (a shop's category isn't a catalogue flag:
-`dresden_shops_sell_their_whole_category` says how stock, tuning and factory options are
-told apart). Gerach's shops each sell a pick, but whatever a Dresden shop sells new, a
-Gerach shop of the same kind sells too (`gerach_shops_sell_what_dresdens_do`: a part
-added to Dresden's lists goes into Gerach's). The format:
+repo's list is `assets/shops.cfg` (tests read it; alone the game's own server uses it).
+Gerach's shops each sell a pick, but every part, assembly and trim is sold new at a shop
+of each kind whose category it's in (`gerach_sells_every_category_whole`, which says how
+the categories are told apart: a shop's category isn't a catalogue flag): a part added to
+the catalogue goes into a Gerach shop of each of its kinds. The format:
 lines `kind x z name` (the building's map point) plus `sells` lines; its header
 documents every kind. Names made up, never a real business or brand. Sent as
 `ToClient::Shops` after the welcome. The client puts each marker (glowing disc, 3.5 m,

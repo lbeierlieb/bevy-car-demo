@@ -15,8 +15,6 @@ use crate::physics::surface::Surface;
 use crate::relief::{Feature, Waves};
 
 mod cut;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod dresden;
 
 /// From Gerach (96161, Bavaria) to Rattelsdorf, Ebing and Baunach: 9.6 × 8.4 km. Not in
 /// the web build: it gets the server's map (see `net::map_file`).
@@ -28,9 +26,9 @@ pub const TERRAIN_FILE: &str = "assets/gerach.terrain";
 pub const ABOUT_GERACH: &str = "Map: Gerach to Rattelsdorf and Baunach, Bavaria. Map data © \
      OpenStreetMap contributors (ODbL). Elevation: DGM1 © Bayerische Vermessungsverwaltung \
      (CC BY 4.0).";
-/// The same for a map in Saxony (Dresden): GeoSN's licence asks to say the heights were
-/// changed.
-pub const ABOUT_DRESDEN: &str = "Map: Dresden, Saxony. Map data © OpenStreetMap contributors \
+/// The same for a map baked in Saxony (the bake takes GeoSN's lidar there): GeoSN's licence
+/// asks to say the heights were changed.
+pub const ABOUT_SAXONY: &str = "Map: Saxony. Map data © OpenStreetMap contributors \
      (ODbL). Elevation: DGM1, Quelle: GeoSN, dl-de/by-2-0 (heights changed).";
 /// The built-in map's centre (latitude, longitude), as it was baked.
 pub const GERACH_CENTER: (f64, f64) = (50.0118569, 10.8455963);
@@ -1037,7 +1035,7 @@ impl Terrain {
     /// bake takes Saxony's lidar (UTM zone 33) or Bavaria's (zone 32).
     pub fn about(&self) -> &'static str {
         match self.frame {
-            Some(frame) if frame.zone == 33 => ABOUT_DRESDEN,
+            Some(frame) if frame.zone == 33 => ABOUT_SAXONY,
             _ => ABOUT_GERACH,
         }
     }

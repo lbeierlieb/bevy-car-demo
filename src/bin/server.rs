@@ -19,7 +19,7 @@
 //! shops are from a file (e.g. `assets/shops.cfg`; without one there are none), `--events`
 //! where the events are (e.g. `assets/events.cfg`; likewise). `--ai-cars` is the most AI
 //! drivers racing at once in all race lobbies (0: none; each car costs the server about
-//! 2 % of a core). `--map` is the baked map to run (e.g. `assets/dresden.terrain`; without
+//! 2 % of a core). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
 //! it, Gerach: `assets/gerach.terrain` from the working directory, else the built-in
 //! copy); the shops, events and spawn are on that map, and players on another get it from
 //! the server (and cache it). `--spawn` is where players

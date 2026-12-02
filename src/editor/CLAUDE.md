@@ -120,17 +120,18 @@ cars** (no simulation, traffic, HUD, sound). User's decisions:
   slope corners and pins are `ele` (above sea level; the baked file stores
   `Terrain::base`, the lowest point's height, to convert).
 - **Maps by name** (`MapFiles`): `editor [MAP]` and `races [MAP] [ROUTE]` open Gerach
-  by default, else a name (`dresden`), `map/<name>.osm` or `assets/<name>.terrain`
+  by default, else a name (e.g. `harbour`), `map/<name>.osm` or `assets/<name>.terrain`
   (paired by name; the conflicts file is `<map file>.conflicts.gpx` beside it, as the
   bake writes it). The app reads the baked map and inserts `Terrain`, `MapFiles` and
   `Spawn::for_map` before the plugins (`TerrainPlugin` only loads Gerach when no
   `Terrain` is there yet). The frame and the bake's arguments (centre, `bake_size`) come
   from the baked file, so a new map is baked by hand once (README); there are no
-  per-map constants. `shot.sh` passes `ARGS` to the app.
-- **Re-bake on F5**: save, run the full bake (~25 s for Gerach, ~5 min for Dresden with its paths,
+  per-map constants. Other maps live outside the repo (user's decision): only Gerach is
+  checked, and the bake isn't guaranteed to keep baking them the same way. `shot.sh` passes `ARGS` to the app.
+- **Re-bake on F5**: save, run the full bake (~25 s for Gerach, minutes for a map with thousands of paths,
   progress shown: the bar expects the map's last bake's time, kept in
   `~/.cache/car-sim/bake-times/<name>.seconds`, else a guess from its count of roads (not
-  paths, so a first Dresden bake runs past the bar),
+  paths, so a first bake of a map with many paths runs past the bar),
   `bake::estimate`), reload the map in place. The driving apps load `assets/gerach.terrain` at startup natively (embedded
   copy as fallback; the web has none and gets the server's), so a bake shows up without
   recompiling.
