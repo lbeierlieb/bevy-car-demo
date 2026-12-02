@@ -1050,6 +1050,36 @@ impl Terrain {
         terrain
     }
 
+    /// `flat` under grass, with a waterway `width` wide along x at z = −50 whose surface is
+    /// `depth` over the ground across its whole bed (no banks), for wading.
+    #[cfg(test)]
+    pub fn flat_stream(width: f32, depth: f32) -> Self {
+        let mut terrain = Self::empty();
+        let points: Vec<Vec2> = (0..=400)
+            .map(|i| Vec2::new(i as f32 - 200.0, -50.0))
+            .collect();
+        terrain.roads.push(Road {
+            kind: RoadKind::Water,
+            width,
+            bridge: false,
+            path: false,
+            raised: false,
+            kerbed: false,
+            ends: [(width, 0.0); 2],
+            joins: [None; 2],
+            meets: Vec::new(),
+            crown: 0.0,
+            heights: vec![depth; points.len()],
+            points,
+            along: (0..=400).map(|i| i as f32).collect(),
+            roughness: 0.0,
+            waves: Waves::new(0.0, 1),
+            features: Vec::new(),
+        });
+        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], terrain.half_size());
+        terrain
+    }
+
     /// Half the map's extent along x and z; the map is centred on the origin.
     /// The size in metres as the bake takes it ("9600x8448"): with the frame's centre, what
     /// it was baked with.

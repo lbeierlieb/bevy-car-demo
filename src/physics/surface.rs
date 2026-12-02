@@ -40,7 +40,7 @@ impl Surface {
             Surface::Grass => 0.45,
             Surface::Field => 0.45,
             Surface::Forest => 0.5,
-            Surface::Water => 0.3,
+            Surface::Water => 0.5,
         }
     }
 
@@ -54,7 +54,7 @@ impl Surface {
             Surface::Grass => 6.0,
             Surface::Field => 10.0,
             Surface::Forest => 6.0,
-            Surface::Water => 15.0,
+            Surface::Water => 3.0,
         }
     }
 

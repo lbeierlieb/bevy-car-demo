@@ -23,6 +23,14 @@ pub const SUBSTEPS: usize = 10;
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 /// Density of the air (kg/m³).
 const AIR_DENSITY: f32 = 1.2;
+/// Wading: the water holds the car back with the square of its speed, by how deep its
+/// wheels stand in it on average (the tires slice through it: `WADE_WHEELS` per metre) and
+/// how far that is over the body's underside (`WADE_CLEARANCE`; the body pushes it:
+/// `WADE_BODY` per metre), in N per (m/s)². At 0.5 m a car at 50 km/h slows to a crawl in
+/// a couple of car lengths but pulls through in first; a shallow ditch hardly slows it.
+const WADE_WHEELS: f32 = 60.0;
+const WADE_BODY: f32 = 600.0;
+const WADE_CLEARANCE: f32 = 0.2;
 /// An automatic's parking pawl, as a brake on each driven wheel (N·m): it holds whatever
 /// the wheels push with.
 const PAWL: f32 = 20000.0;
@@ -205,8 +213,24 @@ pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
         force += push * SUBSTEPS as f32;
         torque += (body.rotation * Vec3::new(0.0, 0.0, z)).cross(push) * SUBSTEPS as f32;
     }
+    // The water a car wades through (worked out from where its wheels touch the ground:
+    // no state), never more than would stop it within the step.
+    let depth = corners
+        .iter()
+        .filter_map(|corner| corner.contact.as_ref())
+        .map(|c| terrain.wading(c.point.x, c.point.z, c.point.y))
+        .sum::<f32>()
+        / 4.0;
+    let wade = if depth > 0.0 {
+        let rate = WADE_WHEELS * depth + WADE_BODY * (depth - WADE_CLEARANCE).max(0.0);
+        let speed = body.velocity.length();
+        let stop = body.mass * speed / dt * 0.5;
+        -body.velocity.normalize_or_zero() * (rate * speed * speed).min(stop)
+    } else {
+        Vec3::ZERO
+    };
     body.add_force(force / SUBSTEPS as f32);
-    body.add_force_at_center(GRAVITY * body.mass + drag);
+    body.add_force_at_center(GRAVITY * body.mass + drag + wade);
     body.add_torque(torque / SUBSTEPS as f32);
     let velocity = body.velocity;
     body.integrate_velocity(dt);
@@ -730,6 +754,61 @@ mod tests {
         run(&mut car, &terrain, 0.5);
         let lost = 50.0 - car.body.velocity.length();
         assert!((0.3..0.8).contains(&lost), "lost {lost} m/s");
+    }
+
+    /// A car coasting at `speed` (m/s) in third along −z from z = 0 towards a waterway
+    /// `width` wide and `depth` deep at z = −50: (its speed two car lengths into the
+    /// water, the speed it leaves it at, and whether it got through, floored in first from
+    /// the point it's at a crawl).
+    fn wade(width: f32, depth: f32, speed: f32) -> (f32, f32, bool) {
+        let terrain = Terrain::flat_stream(width, depth);
+        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        car.parking_brake = false;
+        run(&mut car, &terrain, 1.0);
+        car.drivetrain.shift_to(&car.setup.engine, 3);
+        car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+        let radius = car.setup.front.tire.radius;
+        for corner in car.corners.iter_mut() {
+            corner.omega = speed / radius;
+        }
+        let edge = -50.0 + crate::terrain::water::reach(width);
+        let far = -50.0 - crate::terrain::water::reach(width);
+        let dt = 1.0 / CHASSIS_HZ as f32;
+        let (mut inside, mut first) = (None, false);
+        for _ in 0..(30.0 / dt) as usize {
+            let z = car.body.position.z;
+            if inside.is_none() && z < edge - 9.0 {
+                inside = Some(car.forward_speed());
+            }
+            if z < far - 3.0 {
+                return (inside.unwrap_or(0.0), car.forward_speed(), true);
+            }
+            if !first && z < edge && car.forward_speed() < 4.0 {
+                first = true;
+                car.drivetrain.shift_to(&car.setup.engine, 1);
+                car.controls.throttle = 1.0;
+            }
+            car.controls.steer = steer_straight(&car, 0.0);
+            step_car(&mut car, &terrain, dt);
+        }
+        (inside.unwrap_or(0.0), car.forward_speed(), false)
+    }
+
+    #[test]
+    fn wading_slows_hard_but_gets_through_in_first() {
+        // Into a river half a metre deep at 50 km/h: down to a crawl within two car
+        // lengths, then through in first.
+        let (inside, out, through) = wade(6.0, 0.5, 50.0 / 3.6);
+        assert!(inside < 4.0, "{inside} m/s two car lengths in");
+        assert!(through, "stuck, at {out} m/s");
+        // A ditch 15 cm deep hardly slows it: hardly more than dry ground.
+        let (_, dry, _) = wade(0.8, 0.0, 50.0 / 3.6);
+        let (_, out, through) = wade(0.8, 0.15, 50.0 / 3.6);
+        println!("river {inside} m/s two car lengths in; ditch {out} m/s out, dry {dry}");
+        assert!(
+            through && out > 0.9 * dry,
+            "{out} m/s out of the ditch, {dry} dry"
+        );
     }
 
     #[test]

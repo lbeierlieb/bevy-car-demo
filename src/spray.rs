@@ -42,6 +42,10 @@ const JUMP: f32 = 90.0;
 const SLIP_LAG: f32 = 0.08;
 /// Gravity on chunks (m/s²).
 const GRAVITY: f32 = 9.81;
+/// A wheel standing in more water than this (m) splashes it whatever the ground under
+/// it, the more the deeper: each metre of depth adds this many times the spray.
+const WET: f32 = 0.03;
+const WADE_SPRAY: f32 = 8.0;
 
 /// Smoke: from this sliding speed (m/s), full at the second; puffs a second at full.
 const SMOKE_SLIDE: (f32, f32) = (3.0, 12.0);
@@ -409,8 +413,15 @@ fn emit(
             now.slip = was.slip + (slip - was.slip) * (dt / SLIP_LAG).min(1.0);
             let sliding = now.slip.length();
             let speed = velocity.length().max(rolling.abs());
-            let rate = rates(ground.surface, speed, sliding);
-            let bottom = Vec3::new(center.x, ground.height, center.z);
+            // Wading, it throws up water from the surface, more the deeper it stands.
+            let depth = terrain.wading(center.x, center.z, ground.height);
+            let surface = if depth > WET {
+                Surface::Water
+            } else {
+                ground.surface
+            };
+            let rate = rates(surface, speed, sliding).map(|r| r * (1.0 + WADE_SPRAY * depth));
+            let bottom = Vec3::new(center.x, ground.height + depth, center.z);
             for (kind, shape) in [Shape::Puff, Shape::Chunk].into_iter().enumerate() {
                 now.owed[kind] += rate[kind] * scale * dt;
                 while now.owed[kind] >= 1.0 {
@@ -420,15 +431,7 @@ fn emit(
                     }
                     // Spread over the frame along the way the wheel went.
                     let back = moved * dt * spray.random();
-                    let p = particle(
-                        spray,
-                        ground.surface,
-                        shape,
-                        bottom - back,
-                        velocity,
-                        now.slip,
-                        up,
-                    );
+                    let p = particle(spray, surface, shape, bottom - back, velocity, now.slip, up);
                     spray.particles.push(p);
                 }
             }

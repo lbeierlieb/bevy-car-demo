@@ -256,6 +256,19 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   `Car::knocks` (crash sounds, rumble). No body damage or wheel collisions; a crash at
   speed just stops the body (wheel spin left as it was).
 
+- **Wading** (user's decision: water is shallow and drivable, a car slows hard and
+  throws spray but always gets through; nobody gets stuck): the ground in water is its
+  bed (the bake carves it, at most `terrain::water::MAX_DEPTH` 0.5 m under the surface,
+  banks at most 12 %); `Terrain::water`/`wading` say how deep a point stands (none on a
+  road: fords stay dry). `step_car` drags the body against its motion by the wheels'
+  mean depth at their contacts: `WADE_WHEELS` (60) per metre plus `WADE_BODY` (600) per
+  metre over `WADE_CLEARANCE` (0.2 m), × v², capped at what stops it within the step. No
+  state (from position and terrain), nothing in the snapshot; the engine never drowns.
+  The bed's `Surface::Water` grips 0.5 and rolls ×3 (as gravel and mud: at the old 0.3
+  and ×15 cars stuck on any bank). `wading_slows_hard_but_gets_through_in_first`: into
+  0.5 m at 50 km/h, 3.2 m/s two car lengths in, then through in first; a 15 cm ditch
+  costs ~5 % of the speed over dry ground.
+
 - **Traffic** (`traffic.rs`, `traffic/network.rs`; user's decisions: no real physics
   needed, following the roads matters, crashes at junctions are fine, 0–60 cars, default
   20 (the server's `--traffic`)).
