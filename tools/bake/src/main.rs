@@ -1218,7 +1218,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         cells_z,
         cell: CELL,
     };
-    let lakes = water::lakes(&classes, class::WATER, &mut heights, &water_grid);
+    let water_outlines: Vec<Vec<Vec<Point>>> = (areas.iter())
+        .filter(|a| a.class == class::WATER)
+        .map(|a| a.rings.clone())
+        .collect();
+    let lakes = water::lakes(
+        &classes,
+        class::WATER,
+        &water_outlines,
+        &mut heights,
+        &water_grid,
+    );
     let biggest = lakes
         .lakes
         .iter()
@@ -1450,7 +1460,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&23u32.to_le_bytes());
+    put(&24u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());

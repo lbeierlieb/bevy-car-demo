@@ -167,7 +167,8 @@ decision; not a post-processing effect). Shallow and drivable everywhere (user's
 decision; see "Wading" in the physics notes).
 - The surface is a mesh of its own per chunk (`Terrain::water_mesh`, built in
   `scenery::build_chunk`, placed at the chunk's middle so blending sorts it): lakes' cells
-  at their baked levels (per vertex, `LakeChunk`), waterways as ribbons square to their
+  and their ring (the two vertices around them) at their baked levels (per vertex,
+  `LakeChunk`), where wet or nearly, waterways as ribbons square to their
   way at their baked surface heights, out to `reach` (the waterline: the bed rises to the
   level there) plus `INTO_BANKS` (0.4 m, the wet band), cut out where a road on the
   ground covers it (fords stay dry). Where the land is near or over the level the surface
@@ -179,8 +180,11 @@ decision; see "Wading" in the physics notes).
 - Vertex colour: flow (rg, m/s; `FLOW` 0.35 along a waterway, 0 on lakes), distance from
   the shore (b, m; lakes baked, waterways `reach` − off, signed: negative on the banks),
   depth (a, m: level − land, negative on a bank). First UV: a waterway's `reach` and bed
-  `depth` (0 on lakes). The bake raises a lake's shore 0.1 m over its level, so the
-  waterline cuts across the 2 m cells instead of stepping along them.
+  `depth` (0 on lakes). The bake makes a lake's bed from the distance to its mapped
+  outline (`tools/bake/src/water.rs`), so the waterline and the bank's foot follow the
+  outline across the 2 m cells instead of stepping along them; the outline may lie
+  beyond the lake's cells, so its ring has its level too (the physics' level there is the
+  higher of it and a waterway's).
 - The ground under the water is mud (`Terrain::wet_ground`, per vertex, after the chunk's
   ground is built: from `BED_FROM` 0.05 m under the level, fully at `BED_BELOW` 0.15 m);
   above the waterline the land keeps its colour, a lake's cells too (`land_color` draws

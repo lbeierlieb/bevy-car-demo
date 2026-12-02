@@ -10,10 +10,12 @@
 //!   whole lake under cliffs). One more than twice `LEVEL_REACH` across (rivers mapped as
 //!   areas) instead takes the lidar's surface averaged within `SURFACE_REACH` of each
 //!   point, smoothed (only ever lowered), so a long river falls along its length. The land
-//!   inside is the
-//!   bed: `SHORE_RISE` over the level at the shore (never over the land there), falling at
-//!   `BANK` to `MAX_DEPTH` under it, so the waterline cuts across the cells near the shore
-//!   instead of running along their edges.
+//!   in and around it is the bed: at the level on the lake's mapped outline, falling at
+//!   `BANK` to `MAX_DEPTH` inside, rising at `BANK` outside up to `BANK_CUT` from it
+//!   (never over the land there), so the waterline and the bank's foot follow the
+//!   outline, not the cells' staircase. The vertices up to `RING` from a lake's (its
+//!   ring) get its level too: the outline may lie beyond its cells, and the game draws
+//!   the water over them.
 //! - A waterway's surface is the land along its centre line (with the lakes' levels where
 //!   it runs through one), smoothed and never rising along the way (ways run
 //!   downstream); where waterways meet, the lowest. Its bed is `depth` under it across
@@ -31,9 +33,18 @@ pub const MAX_DEPTH: f64 = 0.5;
 const LEAST_DEPTH: f64 = 0.25;
 /// Banks rise this much per metre at most (a car crawling out in first climbs it).
 pub const BANK: f64 = 0.12;
-/// A lake's bed at its shore lies this far over its level (m): the waterline lies a little
-/// inside, where the bed crosses the level, cutting across the cells (no staircase).
-const SHORE_RISE: f64 = 0.1;
+/// A lake's bed (and the shader's tint by the distance from the shore) follows its mapped
+/// outline within this far of it (m; farther, the distance from its cells' edge).
+const OUTLINE_REACH: f64 = 24.0;
+/// The outline lies at most about this far beyond the cells' edge (m: a cell is the
+/// lake's when its middle is inside).
+const OUTLINE_SLACK: f64 = 1.5;
+/// A lake's ring is this many vertices wide around its cells.
+const RING: u8 = 2;
+/// Land up to this far outside a lake's outline (m) is cut down to its bed, rising at
+/// `BANK`, beyond it (in its ring) at `CLIFF`.
+const BANK_CUT: f64 = 3.0;
+const CLIFF: f64 = 0.6;
 /// A lake more than twice this across (m) has a level falling along it (see the module's
 /// notes).
 const LEVEL_REACH: f64 = 150.0;
@@ -139,6 +150,8 @@ impl Grid {
 pub struct Lakes {
     pub levels: Vec<f64>,
     pub shore: Vec<f64>,
+    /// Per grid vertex, whether it's a lake cell's corner (not only in a lake's ring).
+    pub core: Vec<bool>,
     /// Per lake: its area (m²), middle, and lowest and highest level.
     pub lakes: Vec<(f64, Point, f64, f64)>,
 }
@@ -152,8 +165,15 @@ impl Lakes {
 }
 
 /// Finds the lakes in the land use (`water` cells), gives each its level and lowers or
-/// raises the land in it to its bed.
-pub fn lakes(classes: &[u8], water: u8, heights: &mut [f64], grid: &Grid) -> Lakes {
+/// raises the land in and around it to its bed, which follows the lakes' mapped
+/// `outlines` (per area its rings, even-odd).
+pub fn lakes(
+    classes: &[u8],
+    water: u8,
+    outlines: &[Vec<Vec<Point>>],
+    heights: &mut [f64],
+    grid: &Grid,
+) -> Lakes {
     let (cx, cz, n) = (grid.cells_x, grid.cells_z, grid.n());
     let wet_cell = |i: isize, j: isize| {
         i >= 0
@@ -372,16 +392,76 @@ pub fn lakes(classes: &[u8], water: u8, heights: &mut [f64], grid: &Grid) -> Lak
             shore[v] = best;
         }
     }
-    // The bed.
-    for v in 0..grid.vertices() {
-        if lake_of[v] != u32::MAX {
-            let bed = (levels[v] + SHORE_RISE - BANK * shore[v]).max(levels[v] - MAX_DEPTH);
-            heights[v] = if on_shore[v] {
-                bed.min(heights[v])
-            } else {
-                bed
-            };
+    // The ring: the dry vertices up to `RING` steps from a lake's, at its level (per
+    // vertex how many steps; 0 in the lake).
+    let mut ring = vec![0u8; grid.vertices()];
+    for step in 1..=RING {
+        let had = |u: usize, ring: &[u8]| lake_of[u] != u32::MAX || (ring[u] > 0 && ring[u] < step);
+        for j in 0..=cz {
+            for i in 0..=cx {
+                let v = j * n + i;
+                if lake_of[v] != u32::MAX || ring[v] > 0 {
+                    continue;
+                }
+                for (a, b) in [
+                    (1, 0),
+                    (-1, 0),
+                    (0, 1),
+                    (0, -1),
+                    (1, 1),
+                    (-1, -1),
+                    (1, -1),
+                    (-1, 1),
+                ] {
+                    let (x, z) = (i as isize + a, j as isize + b);
+                    if x < 0 || z < 0 || x as usize > cx || z as usize > cz {
+                        continue;
+                    }
+                    let u = z as usize * n + x as usize;
+                    if had(u, &ring) {
+                        levels[v] = levels[u];
+                        ring[v] = step;
+                        break;
+                    }
+                }
+            }
         }
+    }
+    // The bed: by how far inside the mapped outline (near it), else the cells' edge.
+    let core: Vec<bool> = lake_of.iter().map(|&l| l != u32::MAX).collect();
+    let wanted: Vec<bool> = (0..grid.vertices())
+        .map(|v| core[v] || ring[v] > 0)
+        .collect();
+    let outline = outline_distances(outlines, grid, &wanted);
+    for v in 0..grid.vertices() {
+        if !wanted[v] {
+            continue;
+        }
+        let cells = if ring[v] > 0 {
+            -grid.cell * ring[v] as f64
+        } else {
+            shore[v]
+        };
+        let inside = if outline[v].is_nan() {
+            cells
+        } else {
+            outline[v].min(cells.max(0.0) + OUTLINE_SLACK)
+        };
+        // Outside, rising at `BANK` up to `BANK_CUT` from the outline, then at `CLIFF`:
+        // the bank is cut down to it (where the outline is known; else next to the
+        // cells), so its foot follows the outline too.
+        let beyond = (-inside - BANK_CUT).max(0.0);
+        let bed =
+            (levels[v] - BANK * inside.max(-BANK_CUT) + CLIFF * beyond).max(levels[v] - MAX_DEPTH);
+        let cut = !outline[v].is_nan() || ring[v] <= 1;
+        if on_shore[v] || ring[v] > 0 || inside < 0.0 {
+            if cut {
+                heights[v] = bed.min(heights[v]);
+            }
+        } else {
+            heights[v] = bed;
+        }
+        shore[v] = inside.max(0.0);
     }
     let mut summary = vec![(0.0, (0.0, 0.0), f64::INFINITY, f64::NEG_INFINITY); lakes];
     for (c, &lake) in label.iter().enumerate() {
@@ -408,8 +488,83 @@ pub fn lakes(classes: &[u8], water: u8, heights: &mut [f64], grid: &Grid) -> Lak
     Lakes {
         levels,
         shore,
+        core,
         lakes: summary,
     }
+}
+
+/// How far inside the `outlines` (m, negative outside) each `wanted` vertex is, where one
+/// is within `OUTLINE_REACH` (NaN elsewhere).
+fn outline_distances(outlines: &[Vec<Vec<Point>>], grid: &Grid, wanted: &[bool]) -> Vec<f64> {
+    const BUCKET: f64 = 16.0;
+    let key = |(x, z): Point| ((x / BUCKET).floor() as i64, (z / BUCKET).floor() as i64);
+    let mut buckets: std::collections::HashMap<(i64, i64), Vec<(Point, Point)>> =
+        Default::default();
+    let mut bounds = Vec::new();
+    for area in outlines {
+        let mut area_bounds = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+        for ring in area {
+            for (k, &a) in ring.iter().enumerate() {
+                let b = ring[(k + 1) % ring.len()];
+                let (lo, hi) = area_bounds;
+                area_bounds = (
+                    (lo.0.min(a.0), lo.1.min(a.1)),
+                    (hi.0.max(a.0), hi.1.max(a.1)),
+                );
+                let (k0, k1) = (
+                    key((a.0.min(b.0) - OUTLINE_REACH, a.1.min(b.1) - OUTLINE_REACH)),
+                    key((a.0.max(b.0) + OUTLINE_REACH, a.1.max(b.1) + OUTLINE_REACH)),
+                );
+                for bz in k0.1..=k1.1 {
+                    for bx in k0.0..=k1.0 {
+                        buckets.entry((bx, bz)).or_default().push((a, b));
+                    }
+                }
+            }
+        }
+        bounds.push(area_bounds);
+    }
+    let inside = |p: Point| {
+        outlines.iter().zip(&bounds).any(|(area, (lo, hi))| {
+            p.0 >= lo.0
+                && p.1 >= lo.1
+                && p.0 <= hi.0
+                && p.1 <= hi.1
+                && area
+                    .iter()
+                    .filter(|ring| crate::terrain::inside(ring, p))
+                    .count()
+                    % 2
+                    == 1
+        })
+    };
+    let n = grid.n();
+    (0..grid.vertices())
+        .map(|v| {
+            if !wanted[v] {
+                return f64::NAN;
+            }
+            let p = grid.vertex(v % n, v / n);
+            let Some(edges) = buckets.get(&key(p)) else {
+                return f64::NAN;
+            };
+            let d = (edges.iter())
+                .map(|&(a, b)| {
+                    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+                    let len2 = (dx * dx + dz * dz).max(1e-12);
+                    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
+                    (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
+                })
+                .fold(f64::INFINITY, f64::min);
+            if d > OUTLINE_REACH {
+                f64::NAN
+            } else if inside(p) {
+                d
+            } else {
+                -d
+            }
+        })
+        .collect()
 }
 
 /// Sets every waterway's surface heights and carves their beds into `heights`, outside
@@ -500,7 +655,7 @@ pub fn waterways(
             for iz in grid.span(z0.min(z1) - reach, z0.max(z1) + reach, true) {
                 for ix in grid.span(x0.min(x1) - reach, x0.max(x1) + reach, false) {
                     let v = iz * n + ix;
-                    if housed[v] || !lakes.levels[v].is_nan() {
+                    if housed[v] || lakes.core[v] {
                         continue;
                     }
                     let (px, pz) = grid.vertex(ix, iz);
@@ -565,7 +720,14 @@ mod tests {
         }
         let mut heights: Vec<f64> = (0..21 * 21).map(|v| (v % 21) as f64 * 0.02).collect();
         let before = heights.clone();
-        let lakes = lakes(&classes, 9, &mut heights, &grid);
+        // Mapped along the cells' edges.
+        let outline = vec![vec![vec![
+            (-8.0, -8.0),
+            (8.0, -8.0),
+            (8.0, 8.0),
+            (-8.0, 8.0),
+        ]]];
+        let lakes = lakes(&classes, 9, &outline, &mut heights, &grid);
         assert_eq!(lakes.lakes.len(), 1);
         // The shore's lowest vertex is at x index 6.
         let level = 6.0 * 0.02;
@@ -576,15 +738,71 @@ mod tests {
             }
             assert!((lakes.levels[v] - level).abs() < 1e-9);
             let depth = level - heights[v];
-            assert!(
-                depth >= -SHORE_RISE - 1e-9 && depth <= MAX_DEPTH + 1e-9,
-                "{depth}"
-            );
+            if lakes.core[v] {
+                assert!(depth >= -1e-9 && depth <= MAX_DEPTH + 1e-9, "{depth}");
+            } else {
+                // The ring around it: its land as it was here.
+                assert_eq!(heights[v], before[v]);
+            }
         }
         // The middle is 8 m from the shore: the deepest.
         let middle = 10 * 21 + 10;
         assert_eq!(lakes.shore[middle], 8.0);
         assert!((level - heights[middle] - MAX_DEPTH).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_ponds_waterline_follows_its_outline_not_the_cells() {
+        // A round pond of 15 m off the grid's lines, in land 0.5 m over the lidar's water.
+        let grid = Grid {
+            cells_x: 40,
+            cells_z: 40,
+            cell: 2.0,
+        };
+        let (centre, radius) = ((0.7, 0.3), 15.0);
+        let from_centre = |(x, z): Point| (x - centre.0).hypot(z - centre.1);
+        let classes: Vec<u8> = (0..1600)
+            .map(|c| {
+                let (x, z) = grid.vertex(c % 40, c / 40);
+                if from_centre((x + 1.0, z + 1.0)) < radius {
+                    9
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let mut heights: Vec<f64> = (0..41 * 41)
+            .map(|v| {
+                if from_centre(grid.vertex(v % 41, v / 41)) < radius {
+                    1.0
+                } else {
+                    1.5
+                }
+            })
+            .collect();
+        let outline: Vec<Point> = (0..90)
+            .map(|k| {
+                let a = k as f64 / 90.0 * std::f64::consts::TAU;
+                (centre.0 + radius * a.cos(), centre.1 + radius * a.sin())
+            })
+            .collect();
+        let lakes = lakes(&classes, 9, &[vec![outline]], &mut heights, &grid);
+        let mut near = 0;
+        for v in 0..41 * 41 {
+            let inside = radius - from_centre(grid.vertex(v % 41, v / 41));
+            if lakes.levels[v].is_nan() || inside.abs() > 1.4 {
+                continue;
+            }
+            // The bed crosses the level on the outline (a 90-gon: within 1 cm of the
+            // circle).
+            let depth = lakes.levels[v] - heights[v];
+            assert!(
+                (depth - BANK * inside).abs() < 0.12 * 0.02,
+                "{inside} {depth}"
+            );
+            near += 1;
+        }
+        assert!(near > 40, "{near}");
     }
 
     #[test]
@@ -609,7 +827,7 @@ mod tests {
         let before = heights.clone();
         let points: Vec<(i64, Point)> = (0..=60).map(|k| (k, (-30.0 + k as f64, 0.0))).collect();
         let mut roads = vec![Road::new(RoadKind::Water, 1.5, false, &points)];
-        let lakes = lakes(&vec![0; 1600], 9, &mut heights, &grid);
+        let lakes = lakes(&vec![0; 1600], 9, &[], &mut heights, &grid);
         waterways(
             &mut roads,
             &lakes,

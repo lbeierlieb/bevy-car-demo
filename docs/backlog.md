@@ -84,9 +84,8 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
-- Water: lake shores still step along the 2 m cells a little (the bed rising 0.1 m over
-  the level at the shore chamfers the corners); a smooth outline would need the lakes'
-  polygons in the file (visuals skill, "Water"; `tools/bake/src/water.rs`).
+- Water: where another land use area overlaps a lake (a forest polygon over a pond's
+  edge), its bed there still follows the cells' staircase (`tools/bake/src/water.rs`).
 - Water: a waterway ends square where it meets a lake or another waterway (ribbons
   overlap there, both blended); waterfalls and weirs are only a step in the surface; no
   reflections of the land, houses or cars (sky only), no lamp reflections at night
