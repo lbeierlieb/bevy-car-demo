@@ -267,7 +267,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   The bed's `Surface::Water` grips 0.5 and rolls ×3 (as gravel and mud: at the old 0.3
   and ×15 cars stuck on any bank). `wading_slows_hard_but_gets_through_in_first`: into
   0.5 m at 50 km/h, 3.2 m/s two car lengths in, then through in first; a 15 cm ditch
-  costs ~5 % of the speed over dry ground.
+  costs ~5 % of the speed over dry ground. What it looks and sounds like (wake, splashes,
+  wet cars) is local: visuals skill, "Wading: wake, wet cars".
 
 - **Traffic** (`traffic.rs`, `traffic/network.rs`; user's decisions: no real physics
   needed, following the roads matters, crashes at junctions are fine, 0–60 cars, default

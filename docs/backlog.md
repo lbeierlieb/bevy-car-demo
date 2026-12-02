@@ -93,6 +93,12 @@ for later or a known limitation is left in; delete it when it's done.
   mouth is a shapeless flat pool on the lake's ring (visuals skill, "Water").
 - Water: no wheel term in the wading drag (the plan's "some on the wheels' rolling"):
   the body drag and the bed's grip and rolling do it (physics notes, "Wading").
+- Wading: the wake's ribbons and patches lie flat at the level they were left at; they
+  aren't cut at the shore (the bank hides them by depth) nor carried by a stream's flow;
+  a car's own body doesn't push water (only its wheels' bow waves) (visuals skill,
+  "Wading: wake, wet cars").
+- Wading: the wet look is one line per car (the deepest wheel), not per side or per
+  wheel, and the windows and lamps never get wet; no drips while drying.
 
 - Villages: `cycleway=lane` isn't drawn (no road markings yet to paint it with); steps
   aren't baked; back gardens (OSM has no parcels here), street furniture (lamp posts,
@@ -219,8 +225,9 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
-- Water: the water's material only tried natively under `WGPU_SETTINGS_PRIO=webgl2`,
-  never in a browser; its frame cost on the web not measured (visuals skill, "Water").
+- Water: the water's material and the cars' wet one (`wet.wesl`) only tried natively
+  under `WGPU_SETTINGS_PRIO=webgl2`, never in a browser; their frame cost on the web not
+  measured (visuals skill, "Water", "Wading: wake, wet cars").
 - Water: lakes take the lidar's surface inside them as their level; a drained pond in the
   lidar sits low under its banks (`tools/bake/src/water.rs`). Gerach's biggest water
   (the Main and its gravel lakes) looks right; other maps' rivers mapped as areas not

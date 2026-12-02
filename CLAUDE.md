@@ -85,7 +85,8 @@ Screenshot recipes go in the `screenshots` skill's `recipes.md`.
 - `tools/models/CLAUDE.md`: Car models (Blender)
 - `src/audio/CLAUDE.md`: Audio
 - Skills (`.claude/skills/`, loaded on use): `visuals` (graphics settings,
-  post-processing, day/night, lamps and night lights, sky, tire smoke and dirt, the water's surface),
+  post-processing, day/night, lamps and night lights, sky, tire smoke and dirt, the water's surface,
+  wading cars' wake and wet look),
   `screenshots`
   (shot.sh; per-scene recipes in its `recipes.md`), `fake-wheel` (the virtual wheel), `windows-build`.
 - Open items go in `docs/backlog.md`: known bugs and limitations, what's not done yet,

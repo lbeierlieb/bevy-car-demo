@@ -74,6 +74,8 @@ pub mod trunk;
 pub mod tunes;
 pub mod ui;
 pub mod visuals;
+pub mod wading;
+pub mod wake;
 pub mod water;
 pub mod wheel_base;
 pub mod wheels;
@@ -170,6 +172,7 @@ impl Plugin for CorePlugin {
                 graphics::GraphicsPlugin,
                 night::NightPlugin,
                 spray::SprayPlugin,
+                (wading::WadingPlugin, wake::WakePlugin),
                 livery::LiveryPlugin,
             ),
         ))

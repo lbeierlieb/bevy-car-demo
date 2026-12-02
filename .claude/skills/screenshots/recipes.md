@@ -135,6 +135,16 @@ or `detailed` (the graphics setting, saved: pass it each time).
 - The Main (the biggest water, mapped as an area): `EYE="2497,2675,12,2518,2725"`.
 - A car wading in the stream: `STEP=0.03 TAPS="KeyE@22" PLACE_EXACT=1
   PLACE="2700,-4058,20" CARCAM="-6,1.6,0"`, 70 frames, keys `w`.
+- Into that stream at 45 km/h across the road (bow wave, splash, spray): `STEP=0.03
+  TAPS="KeyE@22" PLACE_EXACT=1 PLACE="2702.7,-4049.7,20,23,10" CARCAM="-4.5,1.2,5"`,
+  47 frames (the front wheels just in; out the far side by ~62), keys `w`. Just out, wet
+  (sunlit side): the same with `KEYSHELD="21,64" CARCAM="4.5,1.3,1.5"`, 68 frames; a
+  minute later, dry: `STEP="0.03,0.25@68"`, 308 frames.
+- A wake on the Main, along its shallow shore at 45 km/h: `STEP=0.03 TAPS="KeyE@22"
+  PLACE_EXACT=1 PLACE="2478,2729,20,-62,11" CARCAM="-2,7,-13,-5"`, 110 frames, keys `w`.
+- Depths around a point as a text map (finding a shallow line to drive along): the
+  ignored test `probe_depths` in `wading.rs`, `PROBE="x,z,half,step"` (one digit per
+  10 cm).
 - WebGL 2's limits: `WGPU_SETTINGS_PRIO=webgl2` with `view near` in the config (see the
   `visuals` skill), e.g. the pond.
 

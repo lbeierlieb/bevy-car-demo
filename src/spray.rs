@@ -9,9 +9,9 @@
 //! faster, and sliding much more.
 //!
 //! The particles are camera-facing quads in one mesh, rebuilt every frame back to front
-//! (one draw, blended): soft puffs (smoke, dust, mist) that grow and fade, and small
-//! chunks (mud, stones, turf, drops) that fly and fall until they reach the ground they
-//! left.
+//! (one draw, blended; its entity at the camera, so it's drawn over the water): soft
+//! puffs (smoke, dust, mist) that grow and fade, and small chunks (mud, stones, turf,
+//! drops) that fly and fall until they reach the ground they left.
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -27,6 +27,7 @@ use crate::graphics::{Graphics, Particles};
 use crate::looks::{Looks, Motion};
 use crate::physics::surface::Surface;
 use crate::terrain::Terrain;
+use crate::wading::Wade;
 
 /// Cars farther from the camera (m) throw nothing up.
 const RANGE: f32 = 150.0;
@@ -46,6 +47,9 @@ const GRAVITY: f32 = 9.81;
 /// it, the more the deeper: each metre of depth adds this many times the spray.
 const WET: f32 = 0.03;
 const WADE_SPRAY: f32 = 8.0;
+/// A wheel going into the water at full splash (`Wade`) throws up this many puffs and
+/// drops at once.
+const SPLASH_BURST: [f32; 2] = [30.0, 160.0];
 
 /// Smoke: from this sliding speed (m/s), full at the second; puffs a second at full.
 const SMOKE_SLIDE: (f32, f32) = (3.0, 12.0);
@@ -65,6 +69,7 @@ impl Plugin for SprayPlugin {
                 PostUpdate,
                 (emit, fly, draw)
                     .chain()
+                    .after(crate::wading::Wading)
                     .in_set(crate::name_tags::PlaceTags)
                     .before(bevy::transform::TransformSystems::Propagate),
             );
@@ -179,7 +184,7 @@ fn setup(
 }
 
 /// One quad nobody sees: a mesh without vertices is warned about every frame.
-fn empty_mesh() -> Mesh {
+pub(crate) fn empty_mesh() -> Mesh {
     Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::default(),
@@ -192,7 +197,7 @@ fn empty_mesh() -> Mesh {
 }
 
 /// Value noise on a small lattice, wrapping, for the puff's clumps.
-fn noise(x: f32, y: f32, cells: u32) -> f32 {
+pub(crate) fn noise(x: f32, y: f32, cells: u32) -> f32 {
     let hash = |i: u32, j: u32| {
         let mut h = (i % cells).wrapping_mul(374_761_393) ^ (j % cells).wrapping_mul(668_265_263);
         h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
@@ -351,13 +356,21 @@ fn particle(
 }
 
 /// Every car drawn near the camera throws up what its wheels do.
+#[allow(clippy::type_complexity)]
 fn emit(
     time: Res<Time>,
     graphics: Res<Graphics>,
     terrain: Option<Res<Terrain>>,
     mut spray: ResMut<Spray>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
-    cars: Query<(Entity, &Looks, &Motion, &Transform, &InheritedVisibility)>,
+    cars: Query<(
+        Entity,
+        &Looks,
+        &Motion,
+        &Transform,
+        &InheritedVisibility,
+        Option<&Wade>,
+    )>,
 ) {
     let dt = time.delta_secs();
     let spray = &mut *spray;
@@ -378,7 +391,7 @@ fn emit(
         Particles::High => (MOST[1], 1.0),
     };
     let eye = camera.translation();
-    for (entity, looks, motion, transform, visible) in &cars {
+    for (entity, looks, motion, transform, visible, wade) in &cars {
         if !visible.get() || transform.translation.distance(eye) > RANGE {
             continue;
         }
@@ -421,6 +434,11 @@ fn emit(
                 ground.surface
             };
             let rate = rates(surface, speed, sliding).map(|r| r * (1.0 + WADE_SPRAY * depth));
+            // Going in, a burst.
+            let splash = wade.map_or(0.0, |wade| wade.wheels[corner].splash);
+            for (owed, burst) in now.owed.iter_mut().zip(SPLASH_BURST) {
+                *owed += burst * splash * scale;
+            }
             let bottom = Vec3::new(center.x, ground.height + depth, center.z);
             for (kind, shape) in [Shape::Puff, Shape::Chunk].into_iter().enumerate() {
                 now.owed[kind] += rate[kind] * scale * dt;
@@ -462,11 +480,12 @@ fn fly(time: Res<Time>, mut spray: ResMut<Spray>) {
 fn draw(
     spray: Res<Spray>,
     darkness: Option<Res<crate::grade::Darkness>>,
-    cameras: Query<&Transform, With<Camera3d>>,
-    mut clouds: Query<(&Mesh3d, &mut Visibility), With<Cloud>>,
+    cameras: Query<&Transform, (With<Camera3d>, Without<Cloud>)>,
+    mut clouds: Query<(&Mesh3d, &mut Visibility, &mut Transform), With<Cloud>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let (Ok(eye), Ok((cloud, mut visibility))) = (cameras.single(), clouds.single_mut()) else {
+    let (Ok(eye), Ok((cloud, mut visibility, mut place))) = (cameras.single(), clouds.single_mut())
+    else {
         return;
     };
     let shown = !spray.particles.is_empty();
@@ -481,6 +500,9 @@ fn draw(
     let Some(mut mesh) = meshes.get_mut(&cloud.0) else {
         return;
     };
+    // At the camera, so it's sorted after everything else blended (the water, the
+    // wake): drawn over them.
+    place.translation = eye.translation;
     // Unlit, so dimmed at night by hand.
     let light = 1.0 - 0.85 * darkness.map_or(0.0, |d| d.0);
     let (right, up, back) = (eye.right(), eye.up(), eye.back());
@@ -521,7 +543,7 @@ fn draw(
             (a + b, [0.5, 0.0]),
             (-a + b, [0.0, 0.0]),
         ] {
-            positions.push((p.position + corner).to_array());
+            positions.push((p.position + corner - eye.translation).to_array());
             uvs.push([uv[0] + u, uv[1]]);
             colors.push([
                 p.color[0] * light,

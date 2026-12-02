@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), the water's surface (src/water.rs, src/shaders/water.wesl). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), the water's surface (src/water.rs, src/shaders/water.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl). Use when touching any of them.
 ---
 
 # Visuals
@@ -158,7 +158,46 @@ Knobs at the top of the file. The sun is 59° up, so it's never in the chase vie
 - `Graphics::particles`: web low (600 at 0.4 the rate), native high (2000).
 - Shots: a burnout, in the `screenshots` skill's `recipes.md`.
 - A wheel standing in water (`Terrain::wading` over `WET`, 3 cm) throws up water from the
-  surface whatever the ground, `WADE_SPRAY` (8) times more per metre of depth.
+  surface whatever the ground, `WADE_SPRAY` (8) times more per metre of depth; going in
+  (`Wade`'s splash) a burst (`SPLASH_BURST`).
+- The mesh's entity sits at the camera (vertices relative to it), so blending sorts it
+  after the water's chunks and the wake (drawn over them).
+
+## Wading: wake, wet cars (`src/wading.rs`, `src/wake.rs`, `src/shaders/wet.wesl`)
+
+Looks and sound only, no physics (the drag is "Wading" in the physics notes). Every car
+drawn within `wading::RANGE` (ours, other players', AI; traffic never wades) gets a
+`Wade` (`wading::track`, `PostUpdate` in the `Wading` set, before propagation) from its
+`Looks`, `Motion`, drawn `Transform` and the terrain alone: each wheel's depth (the
+tire's bottom under `Terrain::water`'s level), the speed (smoothed over 0.1 s), a splash
+when a wheel goes in (`splash(speed, depth)`, as deep as it is 0.15 s ahead; once until
+it's out again, not within 0.4 s, not when placed), the wake's strength per wheel
+(`wake`: 0.3–9 m/s × depth / 0.3 m, up to 1.5), how wet the car is and up to where (the
+depth plus up to 0.12 m at speed; soaked within 0.4 s, dry in 60 s standing, 40 at
+36 km/h, 30 at 72). Read by the wake, the cars' materials and `audio::water`.
+- Wake (`WakePlugin`): one blended unlit mesh rebuilt every frame (one draw), at the
+  camera like the spray's (just behind it, so the spray draws over it), generated lace
+  texture (sampler repeats along v): per leading wheel a ribbon (the V's arm: a point
+  every `POINT_EVERY` 0.5 m moving out at 0.35 × speed, at most 4 m/s, slowing; widening
+  to 2.4 m × strength, fading over 4 s), churn patches in the tracks (`PER_METRE`, the
+  wheels behind `TROUGH` of it) and a ring thrown out by a splash (particles), and per
+  wading wheel the bow wave: an arched strip of three rows piled up against the tire's
+  front (`BOW_HEIGHT` 0.3, `BOW_REACH` 0.8 m at a full wake; half behind).
+  `Graphics::particles` sets the patches (off none, low 250 at half the rate, high 700);
+  water simple: ribbon points twice as far apart, half the patches, shorter-lived, a
+  4-segment bow wave (8 detailed). A splash, its spray and a wake at 45 km/h: about 400
+  quads.
+- Wet cars: every car mesh's material is `visuals::CarMaterial` (`StandardMaterial`
+  extended by `WetLook`: wetness and the line, at binding 100); `wet.wesl` darkens (×0.7)
+  and smooths (roughness towards 0.2) below the line in the mesh's own frame
+  (`get_local_from_world(instance_index)`: the body's and under-body's are metres over
+  the ground), wavering, with drops just above; the wheels and suspension (line
+  `ALL_WET`) all over. Shared sets per `visuals::Finish` (ghost, or wetness in 8 steps and
+  the line in 0.1 m steps up to 1 m), made once when first needed; `refinish` swaps a
+  car's children's handles only when its finish changes (a ghost is never wet, and new
+  meshes get theirs the same way), so no material per car per frame and cars still
+  batch. The lamps and the police livery are the body's children with their own
+  materials, untouched.
 
 ## Water (`src/water.rs`, `src/shaders/water.wesl`, `src/terrain/water.rs`)
 

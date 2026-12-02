@@ -1,14 +1,24 @@
 //! The cars' bodies (see `body`), and their wheels and suspension, made from each car's
 //! `Looks` and posed every frame from its `Motion`.
+//!
+//! Every car mesh has a `CarMaterial`: the standard material, wet after wading (darker
+//! and glossier up to the water's line on the body and under it, all over the wheels and
+//! suspension; `shaders/wet.wesl`). The materials are shared: one set per `Finish` (a
+//! ghost's, or how wet up to where, in a few steps), made once when first needed, and a
+//! car's meshes take another set when its finish changes, so cars still batch.
 
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::light::NotShadowCaster;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
 
 use crate::looks::{Ghost, Looks, Motion};
 use crate::night::RearLamp;
+use crate::wading::Wade;
 
 /// Fore-aft spacing of each A-arm's two inner mounts.
 const ARM_SPREAD: f32 = 0.18;
@@ -16,17 +26,48 @@ const ARM_SPREAD: f32 = 0.18;
 const FLANGE: f32 = 0.012;
 /// How opaque a ghost is.
 const GHOST_ALPHA: f32 = 0.35;
+/// How wet a car looks, in steps (of wet through), and its water's line on the body in
+/// steps of this (m), up to `LINE_STEPS` of them.
+const WET_STEPS: f32 = 8.0;
+const LINE_STEP: f32 = 0.1;
+const LINE_STEPS: f32 = 10.0;
+/// The water's line on the wheels and suspension: all of them (m in their own frames).
+const ALL_WET: f32 = 100.0;
+
+/// The material of every car mesh (see the module).
+pub type CarMaterial = ExtendedMaterial<StandardMaterial, WetLook>;
+
+/// How wet a car mesh looks: wetness (x, 0..1) and up to where (y, m in its own frame).
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct WetLook {
+    #[uniform(100)]
+    pub look: Vec4,
+}
+
+impl MaterialExtension for WetLook {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://car_sim/shaders/wet.wesl".into()
+    }
+}
 
 pub struct VisualsPlugin;
 
 impl Plugin for VisualsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Shared>().add_systems(
-            Update,
-            (redraw_when_models_come, add_car_meshes, ghosts, pose_parts)
-                .chain()
-                .after(crate::looks::show_cars),
-        );
+        bevy::asset::embedded_asset!(app, "shaders/wet.wesl");
+        app.add_plugins(MaterialPlugin::<CarMaterial>::default())
+            .init_resource::<Shared>()
+            .add_systems(
+                Update,
+                (
+                    redraw_when_models_come,
+                    add_car_meshes,
+                    refinish,
+                    pose_parts,
+                )
+                    .chain()
+                    .after(crate::looks::show_cars),
+            );
     }
 }
 
@@ -66,12 +107,12 @@ type NewCar = (
     Has<Ghost>,
 );
 
-/// What every car's meshes share: the materials (solid and a ghost's), the wheel and bar
+/// What every car's meshes share: the materials (a set per finish), the wheel and bar
 /// meshes, and each body (made once per chassis and dress), so that many cars (traffic)
 /// cost little and batch.
 #[derive(Resource, Default)]
 struct Shared {
-    materials: Option<[Materials; 2]>,
+    materials: HashMap<Finish, Materials>,
     wheel: Handle<Mesh>,
     bar: Handle<Mesh>,
     /// By catalogue, chassis and `Dress::key` (only once the game has the model).
@@ -95,44 +136,84 @@ fn redraw_when_models_come(mut seen: Local<u32>, mut cars: Query<&mut Looks>) {
 }
 
 impl Shared {
-    fn materials(&mut self, assets: &mut Assets<StandardMaterial>, ghost: bool) -> &Materials {
-        let sets = self
-            .materials
-            .get_or_insert_with(|| [false, true].map(|ghost| Materials::new(assets, ghost)));
-        &sets[usize::from(ghost)]
+    fn materials(&mut self, assets: &mut Assets<CarMaterial>, finish: Finish) -> &Materials {
+        (self.materials)
+            .entry(finish)
+            .or_insert_with(|| Materials::new(assets, finish))
+    }
+}
+
+/// How a car's meshes look: a ghost's (see-through, never wet), or solid and how wet up
+/// to where, in steps (see `WET_STEPS`, `LINE_STEP`).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Finish {
+    ghost: bool,
+    wet: u8,
+    line: u8,
+}
+
+impl Finish {
+    /// A car's: a ghost's, or as wet as `wade` says.
+    fn of(ghost: bool, wade: Option<&Wade>) -> Self {
+        match wade {
+            Some(wade) if !ghost && wade.wet > 0.0 => Self {
+                ghost,
+                wet: (wade.wet * WET_STEPS).ceil() as u8,
+                line: (wade.line / LINE_STEP).ceil().clamp(1.0, LINE_STEPS) as u8,
+            },
+            _ => Self { ghost, ..default() },
+        }
+    }
+
+    /// The shader's wetness and line for the body (and what's under it), and for the
+    /// wheels and suspension.
+    fn looks(self) -> (Vec4, Vec4) {
+        let wet = f32::from(self.wet) / WET_STEPS;
+        let line = f32::from(self.line) * LINE_STEP;
+        (
+            Vec4::new(wet, line, 0.0, 0.0),
+            Vec4::new(wet, ALL_WET, 0.0, 0.0),
+        )
     }
 }
 
 struct Materials {
-    paint: Handle<StandardMaterial>,
-    rubber: Handle<StandardMaterial>,
-    alloy: Handle<StandardMaterial>,
-    dark: Handle<StandardMaterial>,
-    metal: Handle<StandardMaterial>,
-    spring: Handle<StandardMaterial>,
+    paint: Handle<CarMaterial>,
+    rubber: Handle<CarMaterial>,
+    alloy: Handle<CarMaterial>,
+    dark: Handle<CarMaterial>,
+    metal: Handle<CarMaterial>,
+    spring: Handle<CarMaterial>,
 }
 
 impl Materials {
-    fn new(assets: &mut Assets<StandardMaterial>, ghost: bool) -> Self {
-        let mut flat = |color: Color, roughness: f32| {
-            assets.add(StandardMaterial {
-                base_color: if ghost {
-                    color.with_alpha(GHOST_ALPHA)
-                } else {
-                    color
+    fn new(assets: &mut Assets<CarMaterial>, finish: Finish) -> Self {
+        let ghost = finish.ghost;
+        let (body, parts) = finish.looks();
+        let mut material = |color: Color, roughness: f32, look: Vec4| {
+            assets.add(ExtendedMaterial {
+                base: StandardMaterial {
+                    base_color: if ghost {
+                        color.with_alpha(GHOST_ALPHA)
+                    } else {
+                        color
+                    },
+                    perceptual_roughness: roughness,
+                    alpha_mode: if ghost {
+                        AlphaMode::Blend
+                    } else {
+                        AlphaMode::Opaque
+                    },
+                    ..default()
                 },
-                perceptual_roughness: roughness,
-                alpha_mode: if ghost {
-                    AlphaMode::Blend
-                } else {
-                    AlphaMode::Opaque
-                },
-                ..default()
+                extension: WetLook { look },
             })
         };
+        let paint = material(Color::WHITE, 0.45, body);
+        let mut flat = |color: Color, roughness: f32| material(color, roughness, parts);
         Self {
             // The body's colours are in its vertices.
-            paint: flat(Color::WHITE, 0.45),
+            paint,
             rubber: flat(Color::srgb(0.06, 0.06, 0.06), 0.9),
             alloy: flat(Color::srgb(0.62, 0.64, 0.67), 0.4),
             dark: flat(Color::srgb(0.12, 0.12, 0.13), 0.6),
@@ -142,7 +223,7 @@ impl Materials {
     }
 
     /// A part's material (the body's without one).
-    fn of(&self, part: Option<PartKind>) -> &Handle<StandardMaterial> {
+    fn of(&self, part: Option<PartKind>) -> &Handle<CarMaterial> {
         match part {
             None => &self.paint,
             Some(PartKind::Tire) => &self.rubber,
@@ -161,7 +242,7 @@ fn add_car_meshes(
     old: Query<(), CarMeshes>,
     mut shared: ResMut<Shared>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<CarMaterial>>,
     (glow, mut livery): (
         Option<Res<crate::night::Glow>>,
         Option<ResMut<crate::livery::Livery>>,
@@ -231,9 +312,11 @@ fn add_car_meshes(
             .map(|livery| livery.parts(looks, &mut meshes))
             .unwrap_or_default();
         let (wheel, bar) = (shared.wheel.clone(), shared.bar.clone());
-        let m = shared.materials(&mut materials, ghost);
+        let m = shared.materials(&mut materials, Finish::of(ghost, None));
+        // Dressed as it should be by `refinish`.
         commands
             .entity(entity)
+            .remove::<Finish>()
             .insert(Visibility::default())
             .with_children(|parent| {
                 let mut shell = parent.spawn((
@@ -286,30 +369,37 @@ fn add_car_meshes(
     }
 }
 
-/// A car that becomes a ghost, or stops being one, gets the other materials.
-fn ghosts(
-    became: Query<&Children, Added<Ghost>>,
-    mut stopped: RemovedComponents<Ghost>,
-    cars: Query<&Children, Without<Ghost>>,
-    mut meshes: Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&Part>), CarMeshes>,
+/// A car whose finish changes (it becomes a ghost or stops being one, gets wetter or
+/// dries a step) gets that finish's materials, and so does one whose meshes are new.
+#[allow(clippy::type_complexity)]
+fn refinish(
+    mut commands: Commands,
+    cars: Query<
+        (
+            Entity,
+            Has<Ghost>,
+            Option<&Wade>,
+            Option<&Finish>,
+            &Children,
+        ),
+        With<Looks>,
+    >,
+    mut meshes: Query<(&mut MeshMaterial3d<CarMaterial>, Option<&Part>), CarMeshes>,
     mut shared: ResMut<Shared>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<CarMaterial>>,
 ) {
-    let mut dress = |children: &Children, ghost: bool| {
-        let m = shared.materials(&mut materials, ghost);
+    for (entity, ghost, wade, had, children) in &cars {
+        let finish = Finish::of(ghost, wade);
+        if had == Some(&finish) {
+            continue;
+        }
+        let m = shared.materials(&mut materials, finish);
         for &child in children {
             if let Ok((mut material, part)) = meshes.get_mut(child) {
                 material.0 = m.of(part.map(|part| part.kind)).clone();
             }
         }
-    };
-    for children in &became {
-        dress(children, true);
-    }
-    for entity in stopped.read() {
-        if let Ok(children) = cars.get(entity) {
-            dress(children, false);
-        }
+        commands.entity(entity).insert(finish);
     }
 }
 
