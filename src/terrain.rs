@@ -37,8 +37,6 @@ pub const ABOUT_SAXONY: &str = "Map: Saxony. Map data © OpenStreetMap contribut
 pub const GERACH_CENTER: (f64, f64) = (50.0118569, 10.8455963);
 /// Width of the raised rim at the map edge (baked into the heights; roads stop before it).
 const RIM: f32 = 30.0;
-/// How far waterway ribbons float above the terrain, to avoid z-fighting.
-const WATER_LIFT: f32 = 0.05;
 /// Maximum spacing of road ribbon vertices, along and across the road.
 const DRAPE_STEP: f32 = 1.0;
 /// Cell size of the grid of road segments, for looking up the surface (m).
@@ -231,7 +229,8 @@ impl RoadKind {
             RoadKind::Slabs | RoadKind::Track => 0.008,
             RoadKind::Gravel => 0.006,
             RoadKind::Dirt => 0.003,
-            RoadKind::Water => WATER_LIFT,
+            // (Never drawn as a ribbon: see `water_mesh`.)
+            RoadKind::Water => 0.0,
         }
     }
 
@@ -1908,6 +1907,11 @@ impl RoadRibbons {
         Self { by_chunk, corners }
     }
 
+    /// The (road, point) pairs whose segments start in a chunk.
+    pub fn segments(&self, index: usize) -> &[(usize, usize)] {
+        &self.by_chunk[index]
+    }
+
     /// The ribbon quads starting in one chunk, into `mesh`, and the bridges' slabs and
     /// parapets into `structure`. Ribbon vertices are at most `DRAPE_STEP` apart across
     /// the road (with one on the crown), each on the ground at the road's own level (its
@@ -1921,6 +1925,10 @@ impl RoadRibbons {
         structure: &mut FlatMesh,
     ) {
         for &(r, i) in &self.by_chunk[index] {
+            // Waterways are the water's surface (`Terrain::water_mesh`).
+            if terrain.roads[r].kind == RoadKind::Water {
+                continue;
+            }
             let strip = Strip::new(terrain, r, i);
             let (road, fine, across) = (strip.road, strip.fine, strip.across);
             let rows: Vec<Vec<Vec3>> = (0..=fine).map(|k| strip.row(k, 0..=across)).collect();
@@ -2150,11 +2158,7 @@ impl<'a> Strip<'a> {
             // Looked up a little inside the edge, which may lie just outside the
             // segments' cover on a bend (and would drop off a bridge).
             let q = centre + side * u * 0.98;
-            let ground = if road.kind == RoadKind::Water {
-                terrain.land(p.x, p.y).0
-            } else {
-                terrain.ground(q.x, q.y, level).height
-            };
+            let ground = terrain.ground(q.x, q.y, level).height;
             Vec3::new(p.x, ground + road.kind.lift(), p.y)
         })
         .collect()

@@ -4,12 +4,16 @@
 //! it wades). The game's `terrain.rs` works out a waterway's bed from its width the same
 //! way (`depth`, `bottom`, `reach`): keep them alike.
 //!
-//! - A lake (a connected area of water cells) is level: the lowest of its shore's land
-//!   heights, or for one larger than `LEVEL_REACH` across (rivers mapped as areas, the
-//!   Elbe), the lowest within `LEVEL_REACH` of each point, smoothed (only ever lowered),
-//!   so a long river falls along its length, and never more than `MAX_DEPTH` over the
-//!   land in it (the lidar's water surface, where a high bank runs along). The land inside is the bed: `SHORE_DROP`
-//!   under the level at the shore, falling at `BANK` to `MAX_DEPTH`.
+//! - A lake (a connected area of water cells) is level: the lidar's water surface (the
+//!   middle of the heights inside it), at most the low tenth of its shore's heights
+//!   (`LOW_SHORE`: the lowest few are often a ditch or a mapping slip, and pulled the
+//!   whole lake under cliffs). One more than twice `LEVEL_REACH` across (rivers mapped as
+//!   areas) instead takes the lidar's surface averaged within `SURFACE_REACH` of each
+//!   point, smoothed (only ever lowered), so a long river falls along its length. The land
+//!   inside is the
+//!   bed: `SHORE_RISE` over the level at the shore (never over the land there), falling at
+//!   `BANK` to `MAX_DEPTH` under it, so the waterline cuts across the cells near the shore
+//!   instead of running along their edges.
 //! - A waterway's surface is the land along its centre line (with the lakes' levels where
 //!   it runs through one), smoothed and never rising along the way (ways run
 //!   downstream); where waterways meet, the lowest. Its bed is `depth` under it across
@@ -27,11 +31,17 @@ pub const MAX_DEPTH: f64 = 0.5;
 const LEAST_DEPTH: f64 = 0.25;
 /// Banks rise this much per metre at most (a car crawling out in first climbs it).
 pub const BANK: f64 = 0.12;
-/// A lake's bed at its shore lies this far under its level (m), so the surface never
-/// lies on the ground.
-const SHORE_DROP: f64 = 0.02;
-/// A lake wider than this (m) has a level falling along it (see the module's notes).
+/// A lake's bed at its shore lies this far over its level (m): the waterline lies a little
+/// inside, where the bed crosses the level, cutting across the cells (no staircase).
+const SHORE_RISE: f64 = 0.1;
+/// A lake more than twice this across (m) has a level falling along it (see the module's
+/// notes).
 const LEVEL_REACH: f64 = 150.0;
+/// Such a lake's level is the lidar's water surface averaged this far around (m).
+const SURFACE_REACH: f64 = 40.0;
+/// A small lake's level is at most this share of its shore's heights up (the lowest few
+/// are often a ditch or a mapping slip).
+const LOW_SHORE: f64 = 0.1;
 /// A waterway's bed is never carved deeper than this into the land (m).
 const MAX_CARVE: f64 = 1.0;
 /// A waterway's surface is averaged over this many points either side (about 1 m apart).
@@ -211,49 +221,79 @@ pub fn lakes(classes: &[u8], water: u8, heights: &mut [f64], grid: &Grid) -> Lak
     }
     let mut levels = vec![f64::NAN; grid.vertices()];
     let window = (LEVEL_REACH / grid.cell).round() as usize;
+    let surface_window = (SURFACE_REACH / grid.cell).round() as usize;
     for lake in 0..lakes {
         let (i0, j0, i1, j1) = bounds[lake];
-        let lowest = (shores[lake].iter().map(|&v| heights[v])).fold(f64::INFINITY, f64::min);
         let (w, h) = (i1 - i0 + 1, j1 - j0 + 1);
-        if w.max(h) <= 2 * window || !lowest.is_finite() {
+        let ours = |v: usize| lake_of[v] == lake as u32;
+        let median = |mut values: Vec<f64>, share: f64| {
+            values.sort_by(f64::total_cmp);
+            values
+                .get(((values.len() as f64 * share) as usize).min(values.len().max(1) - 1))
+                .copied()
+        };
+        // The lidar's water surface (the inside's middle height), at most a low share of
+        // the shore's heights up.
+        let mut inside = Vec::new();
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let v = j * n + i;
+                if ours(v) && !on_shore[v] {
+                    inside.push(v);
+                }
+            }
+        }
+        let shore = median(
+            shores[lake].iter().map(|&v| heights[v]).collect(),
+            LOW_SHORE,
+        );
+        let middle = median(inside.iter().map(|&v| heights[v]).collect(), 0.5);
+        let level = match (middle, shore) {
+            (Some(m), Some(s)) => m.min(s),
+            (m, s) => m.or(s).unwrap_or(0.0),
+        };
+        if w.max(h) <= 2 * window || inside.is_empty() {
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    if lake_of[j * n + i] == lake as u32 {
-                        levels[j * n + i] = lowest;
+                    if ours(j * n + i) {
+                        levels[j * n + i] = level;
                     }
                 }
             }
             continue;
         }
-        // The lowest shore within the window around each vertex (a square), across then
-        // along.
-        let mut field = vec![f64::INFINITY; w * h];
-        for &v in &shores[lake] {
-            field[(v / n - j0) * w + v % n - i0] = heights[v];
-        }
-        let mut across = vec![f64::INFINITY; w * h];
-        for j in 0..h {
-            for i in 0..w {
-                let (a, b) = (i.saturating_sub(window), (i + window).min(w - 1));
-                across[j * w + i] = field[j * w + a..=j * w + b]
-                    .iter()
-                    .fold(f64::INFINITY, |m, &x| m.min(x));
-            }
+        // A big one (a river): the inside's mean height within `SURFACE_REACH` of each
+        // vertex (summed over the box), the lake's own level where there's none near.
+        let (mut sum, mut count) = (vec![0.0; (w + 1) * (h + 1)], vec![0.0; (w + 1) * (h + 1)]);
+        let mut at = vec![(0.0, 0.0); w * h];
+        for &v in &inside {
+            at[(v / n - j0) * w + v % n - i0] = (heights[v], 1.0);
         }
         for j in 0..h {
             for i in 0..w {
-                let (a, b) = (j.saturating_sub(window), (j + window).min(h - 1));
-                field[j * w + i] = (a..=b).fold(f64::INFINITY, |m, k| m.min(across[k * w + i]));
+                let k = (j + 1) * (w + 1) + i + 1;
+                let (value, one) = at[j * w + i];
+                sum[k] = value + sum[k - 1] + sum[k - w - 1] - sum[k - w - 2];
+                count[k] = one + count[k - 1] + count[k - w - 1] - count[k - w - 2];
             }
         }
+        let boxed = |table: &[f64], i: usize, j: usize| {
+            let (a, b) = (
+                i.saturating_sub(surface_window),
+                (i + surface_window + 1).min(w),
+            );
+            let (c, d) = (
+                j.saturating_sub(surface_window),
+                (j + surface_window + 1).min(h),
+            );
+            table[d * (w + 1) + b] - table[c * (w + 1) + b] - table[d * (w + 1) + a]
+                + table[c * (w + 1) + a]
+        };
         for j in j0..=j1 {
             for i in i0..=i1 {
-                if lake_of[j * n + i] == lake as u32 {
-                    // Never more than `MAX_DEPTH` over the land (where a bank stands
-                    // high over a long stretch, the land in the water is its level).
-                    let level = field[(j - j0) * w + i - i0];
-                    let level = if level.is_finite() { level } else { lowest };
-                    levels[j * n + i] = level.min(heights[j * n + i] + MAX_DEPTH);
+                if ours(j * n + i) {
+                    let (s, k) = (boxed(&sum, i - i0, j - j0), boxed(&count, i - i0, j - j0));
+                    levels[j * n + i] = if k > 0.5 { s / k } else { level };
                 }
             }
         }
@@ -335,7 +375,12 @@ pub fn lakes(classes: &[u8], water: u8, heights: &mut [f64], grid: &Grid) -> Lak
     // The bed.
     for v in 0..grid.vertices() {
         if lake_of[v] != u32::MAX {
-            heights[v] = levels[v] - (SHORE_DROP + BANK * shore[v]).min(MAX_DEPTH);
+            let bed = (levels[v] + SHORE_RISE - BANK * shore[v]).max(levels[v] - MAX_DEPTH);
+            heights[v] = if on_shore[v] {
+                bed.min(heights[v])
+            } else {
+                bed
+            };
         }
     }
     let mut summary = vec![(0.0, (0.0, 0.0), f64::INFINITY, f64::NEG_INFINITY); lakes];
@@ -532,7 +577,7 @@ mod tests {
             assert!((lakes.levels[v] - level).abs() < 1e-9);
             let depth = level - heights[v];
             assert!(
-                depth >= SHORE_DROP - 1e-9 && depth <= MAX_DEPTH + 1e-9,
+                depth >= -SHORE_RISE - 1e-9 && depth <= MAX_DEPTH + 1e-9,
                 "{depth}"
             );
         }

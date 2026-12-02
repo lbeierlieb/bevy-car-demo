@@ -26,7 +26,8 @@ pub struct SceneryPlugin;
 
 impl Plugin for SceneryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Reload>()
+        app.add_plugins(crate::water::WaterPlugin)
+            .add_message::<Reload>()
             .add_systems(Startup, setup)
             .add_systems(PostUpdate, (reload, stream).chain());
     }
@@ -149,6 +150,7 @@ fn reload(
     scenery.loaded = vec![None; terrain.chunk_count()];
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stream(
     mut commands: Commands,
     terrain: Res<Terrain>,
@@ -156,6 +158,7 @@ fn stream(
     mut meshes: ResMut<Assets<Mesh>>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
     graphics: Option<Res<Graphics>>,
+    water: Option<Res<crate::water::Water>>,
     device: Option<Res<RenderDevice>>,
 ) {
     let Ok(camera) = camera.single() else {
@@ -199,7 +202,8 @@ fn stream(
     let first_view = scenery.loaded.iter().all(Option::is_none);
     let start = Instant::now();
     for (index, _) in wanted {
-        let entities = build_chunk(&mut commands, &terrain, &scenery, &mut meshes, index);
+        let water = water.as_ref().map(|w| &w.0);
+        let entities = build_chunk(&mut commands, &terrain, &scenery, &mut meshes, water, index);
         scenery.loaded[index] = Some(entities);
         if !first_view && start.elapsed().as_secs_f32() > BUILD_BUDGET {
             break;
@@ -212,6 +216,7 @@ fn build_chunk(
     terrain: &Terrain,
     scenery: &Scenery,
     meshes: &mut Assets<Mesh>,
+    water: Option<&Handle<crate::water::WaterMaterial>>,
     index: usize,
 ) -> Vec<Entity> {
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
@@ -280,6 +285,20 @@ fn build_chunk(
             entity.insert(NotShadowCaster);
         }
         entities.push(entity.id());
+    }
+    // The water's surface: blended, so it's sorted by its origin (the chunk's middle).
+    if let Some(water) = water {
+        let mut surface = crate::terrain::WaterMesh::default();
+        terrain.water_mesh(index, scenery.roads.segments(index), &mut surface);
+        if !surface.is_empty() {
+            let entity = commands.spawn((
+                Mesh3d(meshes.add(surface.build_around(origin))),
+                MeshMaterial3d(water.clone()),
+                Transform::from_translation(origin),
+                NotShadowCaster,
+            ));
+            entities.push(entity.id());
+        }
     }
     entities
 }

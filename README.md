@@ -544,9 +544,11 @@ out. Waterways (`waterway=river` 6 m wide, `stream` and `canal` 1.5 m, `drain` a
 smoothed and never running uphill along the way (ways are drawn downstream), and a bed
 carved under it: 0.25 m deep for a ditch up to 0.5 m for a river, flat across the
 mapped width, then rising to the land. Lakes and ponds (`natural=water`,
-`landuse=basin|reservoir`) are level at the lowest of their shore's heights (one more
-than 300 m across falls along its length: the lowest shore within 150 m of each point),
-the land in them lowered or raised to a bed falling from the shore to 0.5 m. Roads are
+`landuse=basin|reservoir`) are level at the lidar's water surface in them, but never
+over the low tenth of their shore's heights (one more than 300 m across, a river mapped
+as an area, falls along its length: the lidar's surface averaged within 40 m), the land
+in them lowered or raised to a bed falling from 0.1 m over the level at the shore to
+0.5 m under it. Roads are
 fitted after, so a road crossing a stream without a bridge stays dry on top (a ford).
 
 Houses get front gardens where their side facing the road is 1.5 to 15 m from it

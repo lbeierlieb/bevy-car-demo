@@ -17,7 +17,7 @@ impl Plugin for ShotPlugin {
             // Before the car gets its meshes, which would be added to a despawned car.
             app.add_systems(PreUpdate, (pick_car, line_up, place_car, police_looks));
             app.add_systems(PreUpdate, (start_online, say, topple, drain, look, logs));
-            app.add_systems(PreUpdate, buildings_detail);
+            app.add_systems(PreUpdate, (buildings_detail, water_detail));
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             // STEP="seconds": every frame moves the game on by exactly that (lavapipe's few
             // frames a second otherwise make it run on in jumps of up to 0.25 s).
@@ -1135,5 +1135,19 @@ fn buildings_detail(graphics: Option<ResMut<crate::graphics::Graphics>>) {
     };
     if graphics.buildings != wanted {
         graphics.buildings = wanted;
+    }
+}
+
+/// WATER="simple|detailed": the water's level of detail (the graphics setting).
+fn water_detail(graphics: Option<ResMut<crate::graphics::Graphics>>) {
+    let (Ok(spec), Some(mut graphics)) = (std::env::var("WATER"), graphics) else {
+        return;
+    };
+    let wanted = match spec.as_str() {
+        "simple" => crate::graphics::Buildings::Simple,
+        _ => crate::graphics::Buildings::Detailed,
+    };
+    if graphics.water != wanted {
+        graphics.water = wanted;
     }
 }

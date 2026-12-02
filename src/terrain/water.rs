@@ -248,9 +248,13 @@ impl WaterMesh {
         self.positions.len() / 3
     }
 
-    pub fn build(self) -> Mesh {
+    /// The mesh with its vertices relative to `origin` (for an entity placed there).
+    pub fn build_around(mut self, origin: Vec3) -> Mesh {
         use bevy::asset::RenderAssetUsages;
         use bevy::mesh::{Indices, PrimitiveTopology};
+        for p in &mut self.positions {
+            *p = (Vec3::from_array(*p) - origin).to_array();
+        }
         let count = self.positions.len();
         Mesh::new(
             PrimitiveTopology::TriangleList,

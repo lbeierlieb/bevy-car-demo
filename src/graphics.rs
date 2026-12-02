@@ -221,6 +221,9 @@ pub struct Graphics {
     pub particles: Particles,
     /// Houses simple or detailed near the camera.
     pub buildings: Buildings,
+    /// The water's surface (`water`), at the same two levels: detailed has every ripple
+    /// layer and the sun's glint, simple fewer layers and no glint.
+    pub water: Buildings,
 }
 
 impl Default for Graphics {
@@ -235,6 +238,7 @@ impl Default for Graphics {
                 post: false,
                 particles: Particles::Low,
                 buildings: Buildings::Simple,
+                water: Buildings::Simple,
                 ..Self::NICEST
             }
         } else {
@@ -259,6 +263,7 @@ impl Graphics {
         day_minutes: 24,
         particles: Particles::High,
         buildings: Buildings::Detailed,
+        water: Buildings::Detailed,
     };
 
     fn load() -> Self {
@@ -314,6 +319,11 @@ impl Graphics {
                         graphics.buildings = b;
                     }
                 }
+                ("water", key) => {
+                    if let Some(&w) = Buildings::ALL.iter().find(|w| w.key() == key) {
+                        graphics.water = w;
+                    }
+                }
                 ("vsync", "on") => graphics.vsync = true,
                 ("vsync", "off") => graphics.vsync = false,
                 ("fps", "on") => graphics.show_fps = true,
@@ -355,6 +365,7 @@ impl Graphics {
         let day = self.day_minutes;
         let particles = self.particles.key();
         let buildings = self.buildings.key();
+        let water = self.water.key();
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
         let resolution = self
             .resolution
@@ -362,7 +373,8 @@ impl Graphics {
         format!(
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\n{resolution}\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\nday_night {day_night}\n\
-             time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n"
+             time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n\
+             water {water}\n"
         )
     }
 }
@@ -717,6 +729,7 @@ mod tests {
             day_minutes: 48,
             particles: Particles::Low,
             buildings: Buildings::Simple,
+            water: Buildings::Simple,
         };
         assert_eq!(Graphics::parse(&graphics.text()), graphics);
         assert_eq!(Graphics::parse(&Graphics::NICEST.text()), Graphics::NICEST);

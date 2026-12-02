@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), the water's surface (src/water.rs, src/shaders/water.wesl). Use when touching any of them.
 ---
 
 # Visuals
@@ -22,6 +22,7 @@ shared online.
 - post-processing and the time of day (see below)
 - tire smoke and dirt (`particles off|low|high`)
 - buildings (`buildings simple|detailed`, see "Lamps and night lights" for the houses)
+- water (`water simple|detailed`, see "Water")
 - natively: vsync and a frame rate limit (a sleep in `Last`)
 - "Show frame rate" (`fps on|off`, off by default): fps and ms averaged over half a
   second top right, orange under 50, red under 30; the gizmos' position goes under it.
@@ -35,7 +36,7 @@ in `Graphics` (user's decision).
 
 Defaults: web low/FXAA/near/75 % on a display with scale factor ≥ 1.5 (else 100;
 settled once the window is known), post off, particles low; native high/MSAA/far/100 %,
-post on, particles high; buildings simple on the web, detailed natively.
+post on, particles high; buildings and water simple on the web, detailed natively.
 
 Render resolution: the 3D camera (`ChaseCamera`) always draws into an image (`View`,
 window size × resolution; `ImageRenderTarget::scale_factor` = window scale × resolution,
@@ -156,3 +157,34 @@ Knobs at the top of the file. The sun is 59° up, so it's never in the chase vie
   `grade::Darkness`.
 - `Graphics::particles`: web low (600 at 0.4 the rate), native high (2000).
 - Shots: a burnout, in the `screenshots` skill's `recipes.md`.
+- A wheel standing in water (`Terrain::wading` over `WET`, 3 cm) throws up water from the
+  surface whatever the ground, `WADE_SPRAY` (8) times more per metre of depth.
+
+## Water (`src/water.rs`, `src/shaders/water.wesl`, `src/terrain/water.rs`)
+
+The bed is carved into the ground by the bake and the surface drawn on top (user's
+decision; not a post-processing effect). Shallow and drivable everywhere (user's
+decision; see "Wading" in the physics notes).
+- The surface is a mesh of its own per chunk (`Terrain::water_mesh`, built in
+  `scenery::build_chunk`, placed at the chunk's middle so blending sorts it): lakes' cells
+  at their baked levels (per vertex, `LakeChunk`), waterways as ribbons square to their
+  way at their baked surface heights, `reach` either side plus `INTO_BANKS` (0.4 m; there
+  never over the land), cut out where a road on the ground covers it (fords stay dry).
+  The old ribbon colour is gone (`RoadRibbons::mesh` skips waterways); the map (M) still
+  draws water blue.
+- Vertex colour: flow (rg, m/s; `FLOW` 0.35 along a waterway, 0 on lakes), distance from
+  the shore (b, m; lakes baked, waterways `reach` − off), depth (a, m: surface − land
+  under it, per vertex). The bake raises a lake's shore 0.1 m over its level, so the
+  waterline cuts across the 2 m cells instead of stepping along them.
+- `WaterMaterial` = `ExtendedMaterial<StandardMaterial, WaterLook>` (lit, shadowed and
+  fogged like the rest), `AlphaMode::Blend`, no prepass, no shadows: ripples from up to
+  four layers of value noise with analytic gradients (moving with the flow, a slow
+  breeze on lakes; fine layers fade with distance), the sky by Schlick's Fresnel (6 %
+  straight down) from `sky::ZENITH`/`HAZE` × the dome's tint for the time of day (so dark
+  at night), the sun's glint, the colour from the bed (shallow, near the shore) to dark
+  blue-green (deep, far from it), a lighter band at the shore, alpha fading out over the
+  last few centimetres of depth. Uniforms (`water::Uniforms`) are `Vec4`s at binding 100
+  of group 3; it works under WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`).
+- `Graphics::water` (`water simple|detailed`; menu "Water"): detailed 4 ripple layers and
+  the glint, simple (the web's default) 2 layers, no glint.
+- Shots: "Water" in the `screenshots` skill's `recipes.md`.

@@ -84,6 +84,16 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Water: lake shores still step along the 2 m cells a little (the bed rising 0.1 m over
+  the level at the shore chamfers the corners); a smooth outline would need the lakes'
+  polygons in the file (visuals skill, "Water"; `tools/bake/src/water.rs`).
+- Water: a waterway ends square where it meets a lake or another waterway (ribbons
+  overlap there, both blended); waterfalls and weirs are only a step in the surface; no
+  reflections of the land, houses or cars (sky only), no lamp reflections at night
+  (visuals skill, "Water").
+- Water: no wheel term in the wading drag (the plan's "some on the wheels' rolling"):
+  the body drag and the bed's grip and rolling do it (physics notes, "Wading").
+
 - Villages: `cycleway=lane` isn't drawn (no road markings yet to paint it with); steps
   aren't baked; back gardens (OSM has no parcels here), street furniture (lamp posts,
   benches, bins, post boxes) and parked cars in villages don't exist ("Map editing").
@@ -208,6 +218,13 @@ for later or a known limitation is left in; delete it when it's done.
   ground), dirt left on the cars, tire marks (`visuals` skill).
 
 ## To check / never tried
+
+- Water: the water's material only tried natively under `WGPU_SETTINGS_PRIO=webgl2`,
+  never in a browser; its frame cost on the web not measured (visuals skill, "Water").
+- Water: lakes take the lidar's surface inside them as their level; a drained pond in the
+  lidar sits low under its banks (`tools/bake/src/water.rs`). Gerach's biggest water
+  (the Main and its gravel lakes) looks right; other maps' rivers mapped as areas not
+  seen.
 
 - Web: Detailed houses (abrupt switch at 155 m, no crossfade on WebGL 2) only tried
   natively with `WGPU_SETTINGS_PRIO=webgl2`, never in a browser (visuals skill, "Houses").

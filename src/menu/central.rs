@@ -1045,6 +1045,9 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     kit::pick(ui, "Buildings", &mut new.buildings, &Buildings::ALL, |b| {
         b.name().into()
     });
+    kit::pick(ui, "Water", &mut new.water, &Buildings::ALL, |w| {
+        w.name().into()
+    });
     kit::toggle(ui, "Post-processing", &mut new.post);
     if new.post {
         kit::toggle(ui, "Day and night", &mut new.day_night);

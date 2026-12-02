@@ -18,7 +18,7 @@ pub const SUN: Vec3 = Vec3::new(30.0, 60.0, 20.0);
 /// The haze at the horizon, also the fog's colour.
 pub const HAZE: Color = Color::srgb(0.74, 0.83, 0.92);
 /// Straight up.
-const ZENITH: Color = Color::srgb(0.13, 0.38, 0.84);
+pub const ZENITH: Color = Color::srgb(0.13, 0.38, 0.84);
 /// The sun's glow and its disc.
 const GLOW: Color = Color::srgb(1.0, 0.93, 0.78);
 /// The clouds' sunlit tops and their shaded undersides.
