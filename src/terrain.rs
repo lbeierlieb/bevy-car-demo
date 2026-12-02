@@ -15,6 +15,9 @@ use crate::physics::surface::Surface;
 use crate::relief::{Feature, Waves};
 
 mod cut;
+pub mod water;
+
+pub use water::{Water, WaterMesh};
 
 /// From Gerach (96161, Bavaria) to Rattelsdorf, Ebing and Baunach: 9.6 × 8.4 km. Not in
 /// the web build: it gets the server's map (see `net::map_file`).
@@ -276,7 +279,7 @@ pub struct Road {
     pub crown: f32,
     /// Centreline in the xz plane (x east, z south), about a metre apart.
     pub points: Vec<Vec2>,
-    /// The centreline's height at each point (waterways: zero; they lie on the terrain).
+    /// The centreline's height at each point (waterways: their water's surface).
     pub heights: Vec<f32>,
     /// Distance along the road to each point.
     along: Vec<f32>,
@@ -370,6 +373,8 @@ pub struct Terrain {
     pub corners: Vec<Corner>,
     /// The bushes and small trees of the front gardens.
     pub plants: Vec<Plant>,
+    /// Per chunk, its lake's levels if a lake reaches into it (see `water`).
+    lakes: Vec<Option<Box<water::LakeChunk>>>,
     /// The road segments and corners near each cell, for `surface`.
     road_grid: RoadGrid,
     pub buildings: Vec<Building>,
@@ -613,7 +618,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 22 {
+        if version != 23 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -848,6 +853,26 @@ impl Terrain {
             }
             plants.push(Plant { at, tree, size });
         }
+        // A lake chunk (always at full detail): its index, its vertices' levels (cm above
+        // the base; all low bytes, then all high bytes; `u16::MAX`: none), their distances
+        // from the shore (half metres).
+        let side = (chunk_cells + 1) * (chunk_cells + 1);
+        let mut lakes: Vec<Option<Box<water::LakeChunk>>> = vec![None; chunks.len()];
+        for _ in 0..r.count(4 + 3 * side)? {
+            let c = r.u32()? as usize;
+            if chunks.get(c).is_none_or(|chunk| chunk.step != 1) {
+                return Err(format!("a lake in chunk {c}"));
+            }
+            let (low, high) = (r.take(side)?, r.take(side)?);
+            let levels = (low.iter().zip(high))
+                .map(|(&l, &h)| match u16::from_le_bytes([l, h]) {
+                    u16::MAX => f32::NAN,
+                    cm => f32::from(cm) / 100.0,
+                })
+                .collect();
+            let shore = r.take(side)?.iter().map(|&s| f32::from(s) / 2.0).collect();
+            lakes[c] = Some(Box::new(water::LakeChunk { levels, shore }));
+        }
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -861,6 +886,7 @@ impl Terrain {
             roads,
             corners,
             plants,
+            lakes,
             buildings,
             fences,
             obstacles: Obstacles::default(),
@@ -891,6 +917,7 @@ impl Terrain {
             roads: Vec::new(),
             corners: Vec::new(),
             plants: Vec::new(),
+            lakes: vec![None; chunks],
             road_grid: RoadGrid::new(&[], &[], Vec2::splat(cells as f32 * 2.0)),
             buildings: Vec::new(),
             fences: Vec::new(),
@@ -907,7 +934,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [22, cells, cells] {
+        for n in [23, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -936,8 +963,8 @@ impl Terrain {
                 out.extend_from_slice(&(v as u16).to_le_bytes());
             }
         }
-        // No features, buildings, fences, corners or plants.
-        out.extend_from_slice(&[0; 20]);
+        // No features, buildings, fences, corners, plants or lakes.
+        out.extend_from_slice(&[0; 24]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 
@@ -1775,7 +1802,12 @@ impl RoadGrid {
         let mut cells: Vec<Vec<(u32, u32)>> = vec![Vec::new(); cells_x * cells_z];
         for (r, road) in roads.iter().enumerate() {
             for (i, pair) in road.points.windows(2).enumerate() {
-                let reach = Vec2::splat(road.widest() / 2.0 + JOIN_REACH);
+                // A waterway as far as its bed reaches (`Terrain::water`).
+                let reach = if road.kind == RoadKind::Water {
+                    Vec2::splat(water::reach(road.width).max(road.widest() / 2.0 + JOIN_REACH))
+                } else {
+                    Vec2::splat(road.widest() / 2.0 + JOIN_REACH)
+                };
                 let (lo, hi) = (pair[0].min(pair[1]) - reach, pair[0].max(pair[1]) + reach);
                 let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
                 for cz in z0..=z1 {
@@ -2024,35 +2056,48 @@ impl<'a> Strip<'a> {
     /// cover nothing and are never covered.
     fn covered(&self, r: usize) -> Vec<Vec<Vec2>> {
         let (terrain, road, i) = (self.terrain, self.road, self.i);
-        let level = |road: &Road| !road.bridge && road.kind != RoadKind::Water;
         if !level(road) {
             return Vec::new();
         }
         // Mitred ends are stretched up to 1/0.7.
         let reach = road.widest() / 2.0 / 0.7 + 0.1;
         let (p, q) = (road.points[i], road.points[i + 1]);
-        let (lo, hi) = (p.min(q) - reach, p.max(q) + reach);
-        let grid = &terrain.road_grid;
+        terrain.covered_in(p.min(q) - reach, p.max(q) + reach, |b| {
+            b != r && outranks(&terrain.roads, b, r)
+        })
+    }
+}
+
+/// A road on the ground's level: not a bridge or a waterway.
+fn level(road: &Road) -> bool {
+    !road.bridge && road.kind != RoadKind::Water
+}
+
+impl Terrain {
+    /// What the roads on the ground (not bridges or waterways) that `over` picks cover
+    /// between `lo` and `hi`, as convex pieces (counter-clockwise, `SEAM_OVERLAP` in from
+    /// their edges).
+    fn covered_in(&self, lo: Vec2, hi: Vec2, over: impl Fn(usize) -> bool) -> Vec<Vec<Vec2>> {
+        let grid = &self.road_grid;
         let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
-        let mut over: Vec<(usize, usize)> = Vec::new();
+        let mut found: Vec<(usize, usize)> = Vec::new();
         for cz in z0..=z1 {
             for cx in x0..=x1 {
                 let k = cz * grid.cells_x + cx;
                 for &(b, j) in &grid.entries[grid.starts[k] as usize..grid.starts[k + 1] as usize] {
                     let b = b as usize;
-                    if terrain.roads.get(b).is_some_and(|other| {
-                        b != r && level(other) && outranks(&terrain.roads, b, r)
-                    }) {
-                        over.push((b, j as usize));
+                    if self.roads.get(b).is_some_and(level) && over(b) {
+                        found.push((b, j as usize));
                     }
                 }
             }
         }
-        over.sort_unstable();
-        over.dedup();
-        over.into_iter()
+        found.sort_unstable();
+        found.dedup();
+        found
+            .into_iter()
             .flat_map(|(b, j)| {
-                Strip::new(terrain, b, j)
+                Strip::new(self, b, j)
                     .pieces(SEAM_OVERLAP)
                     .filter(|piece| {
                         let (a, z) = bounds(piece);
@@ -2062,7 +2107,9 @@ impl<'a> Strip<'a> {
             })
             .collect()
     }
+}
 
+impl<'a> Strip<'a> {
     /// Row `k`'s vertices `js` (0 at the left edge, `across` at the right one).
     fn row(&self, k: usize, js: impl Iterator<Item = usize>) -> Vec<Vec3> {
         let (road, terrain) = (self.road, self.terrain);
@@ -2984,8 +3031,8 @@ mod tests {
     /// bump on the road, a house, a fence, a corner and a garden's tree.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
-        // No features, buildings, fences, corners or plants.
-        out.truncate(out.len() - 20);
+        // No features, buildings, fences, corners, plants or lakes.
+        out.truncate(out.len() - 24);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -3019,6 +3066,8 @@ mod tests {
         u32s(&mut out, 1);
         out.push(1);
         floats(&mut out, &[10.0, 10.0, 4.0]);
+        // No lakes (they need a chunk at full detail).
+        u32s(&mut out, 0);
         out
     }
 

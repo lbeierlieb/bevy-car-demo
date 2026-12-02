@@ -537,6 +537,18 @@ a 1 m ramp), and they're lowered where a footpath crosses. Beside a house they n
 to 0.8 m and then stop (listed in the conflicts file); roads aren't moved for them.
 `cycleway=lane` isn't drawn yet.
 
+Water is shallow everywhere a car can reach, at most 0.5 m, with banks no steeper than
+12 % (`tools/bake/src/water.rs`), so a car wading through slows hard but always gets
+out. Waterways (`waterway=river` 6 m wide, `stream` and `canal` 1.5 m, `drain` and
+`ditch` 0.8 m; culverts left out) have a surface along the land on their centre line,
+smoothed and never running uphill along the way (ways are drawn downstream), and a bed
+carved under it: 0.25 m deep for a ditch up to 0.5 m for a river, flat across the
+mapped width, then rising to the land. Lakes and ponds (`natural=water`,
+`landuse=basin|reservoir`) are level at the lowest of their shore's heights (one more
+than 300 m across falls along its length: the lowest shore within 150 m of each point),
+the land in them lowered or raised to a bed falling from the shore to 0.5 m. Roads are
+fitted after, so a road crossing a stream without a bridge stays dry on top (a ford).
+
 Houses get front gardens where their side facing the road is 1.5 to 15 m from it
 (`tools/bake/src/gardens.rs`): a lawn with a bush or two and sometimes a small tree,
 and along the road a hedge, a wooden or metal fence or a low wall, 0.5 m behind a
@@ -611,7 +623,7 @@ cargo build --release
 
 The map was imported with `import 50.0118569 10.8455963 9600x8448 ../../map/gerach.osm`
 and is baked with `../../map/gerach.osm 50.0118569 10.8455963 9600x8448
-../../assets/gerach.terrain` (about 25 seconds; the map editor runs the same with F5).
+../../assets/gerach.terrain` (about 40 seconds; the map editor runs the same with F5).
 Other maps are kept outside the repo (user's decision); the bake takes Bavaria's or
 Saxony's lidar, by the map's centre, but only Gerach is checked. The editors read what to bake a map with from its baked file (which
 says its centre, zone and size), so a new map is baked by hand once, as above.

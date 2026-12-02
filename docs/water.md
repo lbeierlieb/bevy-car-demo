@@ -33,7 +33,7 @@ The user's wish: nicer water on the existing maps. Decisions taken with the user
      (per point) and lake outlines with their level, plus a per-vertex "how far from the
      shore" (or depth for looks) so the shader can tint the middle darker than 0.5 m
      alone would.
-   - Gerach and Dresden both re-baked; bake time kept in check (state the numbers).
+   - Gerach re-baked (Dresden is out of the repo); bake time kept in check (state the numbers).
 2. **Physics: wading.** The ground in water is the bed (cars sink in up to 0.5 m). A
    drag on the body from how deep each wheel stands in water and the speed (quadratic,
    plus some on the wheels' rolling), tuned so at 0.5 m a car slows from 50 km/h to a
@@ -58,7 +58,7 @@ The user's wish: nicer water on the existing maps. Decisions taken with the user
      Simple (the web's default) fewer ripple layers, no glint, still the Fresnel and the
      depth tint. Bloom and the grade as they are.
 4. **Shots and notes.** A "Water" recipe in the screenshots skill: a Gerach stream through
-   a village, a pond, the largest lake, the Elbe in Dresden; day, low sun, night; Simple and
+   a village, a pond, the largest lake; day, low sun, night; Simple and
    Detailed; a car wading. Before/after shots. Notes into the terrain/visuals notes, open
    items into the backlog, this plan deleted.
 

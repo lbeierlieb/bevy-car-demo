@@ -25,6 +25,7 @@ mod roads;
 mod sidewalks;
 mod split;
 mod terrain;
+mod water;
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -1210,6 +1211,37 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     );
     fence_list.extend(gardens.fences);
 
+    // Water: lakes levelled with a bed under them, waterways' surfaces and their beds
+    // (before the roads are cut and filled: where they cross a stream they stay on top).
+    let water_grid = water::Grid {
+        cells_x,
+        cells_z,
+        cell: CELL,
+    };
+    let lakes = water::lakes(&classes, class::WATER, &mut heights, &water_grid);
+    let biggest = lakes
+        .lakes
+        .iter()
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .copied();
+    eprintln!(
+        "{} lakes{}",
+        lakes.lakes.len(),
+        biggest.map_or(String::new(), |(area, (x, z), low, high)| format!(
+            ", the biggest {:.0} m² at ({x:.0}, {z:.0}), level {:.2}..{:.2} m above sea level",
+            area, low, high
+        ))
+    );
+    water::waterways(
+        &mut roads,
+        &lakes,
+        &classes,
+        class::WATER,
+        &outlines,
+        &mut heights,
+        &water_grid,
+    );
+
     roads::conform(&roads, &corners, &mut heights, &grid);
     roads::carve_under_bridges(&roads, &mut heights, &grid);
     // Bumps and potholes, on the roads their nodes are on (or next to).
@@ -1285,6 +1317,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             10.0,
             STEP_DETAIL,
         );
+    }
+    // Lakes and waterways' beds (the game draws a lake's surface per cell).
+    for (v, level) in lakes.levels.iter().enumerate() {
+        if !level.is_nan() {
+            refine((grid_x(v % n), grid_z(v / n)), 4.0, STEP_DETAIL);
+        }
+    }
+    for road in roads.iter().filter(|r| r.kind == RoadKind::Water) {
+        for &point in &road.points {
+            refine(point, water::reach(road.width) + 4.0, STEP_DETAIL);
+        }
     }
 
     // Vertices of coarse chunks average the terrain around them (instead of point-sampling
@@ -1370,8 +1413,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // roughness f32 (ISO 8608's displacement spectrum at 0.1 cycles/m, in 10⁻⁶ m³),
     // per end (first point, last point) the width there and the length it tapers to the
     // road's width over (0: none) f32,
-    // point count u32, points (x, z in cm, height above the lowest point in mm; 0 for
-    // waterways): the first as i32, the others as i16 steps from the one before,
+    // point count u32, points (x, z in cm, height above the lowest point in mm; a
+    // waterway's its water's surface): the first as i32, the others as i16 steps from the one before,
     // feature count u32, then per feature: road u32, kind u8 (0 bump, 1 hump, 2 table,
     // 3 pothole), along the road, right of its centreline, length (potholes: diameter) and
     // height (potholes: negative) f32 in metres,
@@ -1390,7 +1433,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // junction, a fan around its first point): kind u8 (as roads'), point count u32,
     // points (x, z, height above the lowest point) f32,
     // plant count u32, then per plant in a front garden: tree u8 (0 a bush, 1 a small
-    // tree), x, z, height f32.
+    // tree), x, z, height f32,
+    // lake chunk count u32, then per chunk with a lake's vertex in it (always at full
+    // detail): its index u32 (row-major), its (chunk cells + 1)² vertices' lake levels
+    // u16 in centimetres above the lowest point (u16::MAX: no lake; all low bytes, then
+    // all high bytes) and their distances from the shore u8 in half metres (at most 255).
     let base = heights.iter().copied().fold(f64::INFINITY, f64::min);
     let top = heights.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     if top - base > u16::MAX as f64 / 100.0 {
@@ -1403,7 +1450,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&22u32.to_le_bytes());
+    put(&23u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1535,6 +1582,38 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         for v in [plant.at.0, plant.at.1, plant.size] {
             put(&(v as f32).to_le_bytes());
         }
+    }
+    let lake_chunks: Vec<usize> = (0..chunks_x * chunks_z)
+        .filter(|&c| {
+            let (i0, j0) = (c % chunks_x * CHUNK_CELLS, c / chunks_x * CHUNK_CELLS);
+            (j0..=j0 + CHUNK_CELLS)
+                .any(|j| (i0..=i0 + CHUNK_CELLS).any(|i| !lakes.levels[j * n + i].is_nan()))
+        })
+        .collect();
+    put(&(lake_chunks.len() as u32).to_le_bytes());
+    for &c in &lake_chunks {
+        assert_eq!(steps[c], STEP_DETAIL, "a lake in a coarse chunk");
+        put(&(c as u32).to_le_bytes());
+        let (i0, j0) = (c % chunks_x * CHUNK_CELLS, c / chunks_x * CHUNK_CELLS);
+        let vertices = || {
+            (j0..=j0 + CHUNK_CELLS)
+                .flat_map(move |j| (i0..=i0 + CHUNK_CELLS).map(move |i| j * n + i))
+        };
+        let cm: Vec<u16> = vertices()
+            .map(|v| {
+                let level = lakes.levels[v];
+                if level.is_nan() {
+                    u16::MAX
+                } else {
+                    (((level - base) * 100.0).round() as u16).min(u16::MAX - 1)
+                }
+            })
+            .collect();
+        put(&cm.iter().map(|v| *v as u8).collect::<Vec<_>>());
+        put(&cm.iter().map(|v| (*v >> 8) as u8).collect::<Vec<_>>());
+        put(&vertices()
+            .map(|v| (lakes.shore[v] * 2.0).round().min(255.0) as u8)
+            .collect::<Vec<_>>());
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);
