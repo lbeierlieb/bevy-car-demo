@@ -122,7 +122,15 @@ to shot.
 or `detailed` (the graphics setting, saved: pass it each time).
 - A stream through a village: `EYE="2687,-4030,7,2687,-4055"`; close up along it
   `EYE="2680,-4042,2.5,2700,-4058"`; from above `EYE="2687,-4040,25,2687,-4048"`.
-- A pond in the forest: `EYE="-1555,-1860,10,-1555,-1901"`.
+- A pond in the forest: `EYE="-1555,-1860,10,-1555,-1901"`; from above (its shore)
+  `EYE="-1555,-1870,35,-1555,-1885"`.
+- Streams meeting: in the village above, from above `EYE="2687,-4045,20,2687,-4054"`;
+  a ditch falling into another (a weir: foam), from above `EYE="2395,727,25,2395,737"`,
+  low `EYE="2392,746,4,2398,737"`.
+- A stream running into a lake: from above `EYE="652,2982,30,652,2990"`, low
+  `EYE="664,2978,3,650,2992"`; one falling into the Main between steep banks
+  `EYE="4578,1607,8,4578,1617"`.
+- A forest brook (bends, steep banks): `EYE="-2904,-404,18,-2904,-414"`.
 - The biggest gravel lake (0.45 km²): `EYE="3276,1627,12,3181,1722"`.
 - The Main (the biggest water, mapped as an area): `EYE="2497,2675,12,2518,2725"`.
 - A car wading in the stream: `STEP=0.03 TAPS="KeyE@22" PLACE_EXACT=1
