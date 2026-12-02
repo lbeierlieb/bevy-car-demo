@@ -47,10 +47,15 @@ takes about 35 s.
   (several `;` apart, e.g. a heist's bank then its escape point); joined, at frame 150
   or later, or the join moves it (e.g. by a shop, `JOIN=127.0.0.1 NAME=Anna
   PLACE="-1476,-1180,150"`, 220 frames). `PLACE_EXACT=1` puts it exactly at the point
-  (events' markers).
+  (events' markers); a fourth value faces it that way (degrees, 0 north, 90 west, as
+  `car::heading`), a fifth sets it moving ahead at that speed (m/s, brake off), e.g.
+  `PLACE="2478,2729,20,-62,11"`.
 - `STEP="seconds"`: every frame moves the game on by exactly that (e.g. `STEP=0.05`);
   without it lavapipe's few frames a second make the game run on in jumps of up to
   0.25 s. The game's own server runs on real time either way (rescues, races, heists).
+  Later steps from a frame on: `STEP="0.03,0.25@68"` (a minute in 240 frames).
+- `KEYSHELD="from,to"` holds the keys argument over those frames instead (e.g. let go
+  of the throttle before a long wait).
 - **Never name a shot variable `STRIP`** (the dev shell exports it).
 
 ## Shops and events

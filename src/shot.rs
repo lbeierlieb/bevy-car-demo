@@ -19,13 +19,16 @@ impl Plugin for ShotPlugin {
             app.add_systems(PreUpdate, (start_online, say, topple, drain, look, logs));
             app.add_systems(PreUpdate, (buildings_detail, water_detail));
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
-            // STEP="seconds": every frame moves the game on by exactly that (lavapipe's few
-            // frames a second otherwise make it run on in jumps of up to 0.25 s).
+            // STEP="seconds[,seconds@frame…]": every frame moves the game on by exactly that
+            // (lavapipe's few frames a second otherwise make it run on in jumps of up to
+            // 0.25 s), from that frame on by the next (e.g. `0.03,0.25@120`: a long wait).
             if let Ok(step) = std::env::var("STEP") {
-                let step: f64 = step.parse().unwrap();
+                let first = step.split(',').next().unwrap();
+                let step: f64 = first.parse().unwrap();
                 app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
                     std::time::Duration::from_secs_f64(step),
-                ));
+                ))
+                .add_systems(First, steps);
             }
             app.add_systems(
                 PostUpdate,
@@ -307,6 +310,22 @@ fn keep_built_in_models() {
     }
 }
 
+/// The later steps of `STEP`, from their frames on.
+fn steps(mut frame: Local<u32>, mut strategy: ResMut<bevy::time::TimeUpdateStrategy>) {
+    *frame += 1;
+    let Ok(spec) = std::env::var("STEP") else {
+        return;
+    };
+    for one in spec.split(',').skip(1) {
+        let (step, at) = one.split_once('@').unwrap();
+        if at.parse::<u32>().unwrap() == *frame {
+            *strategy = bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_secs_f64(step.parse().unwrap()),
+            );
+        }
+    }
+}
+
 fn shot(
     mut commands: Commands,
     mut frame: Local<u32>,
@@ -319,8 +338,12 @@ fn shot(
         .and_then(|s| s.parse().ok())
         .unwrap_or(120);
     if let Ok(k) = std::env::var("KEYS") {
-        // Released after the shot, so they're held in the frame it shows.
-        let (start, end) = (at / 3, at + 1);
+        // Released after the shot, so they're held in the frame it shows (or held over
+        // `KEYSHELD="from,to"` frames instead).
+        let held: Option<Vec<u32>> = std::env::var("KEYSHELD")
+            .ok()
+            .map(|s| s.split(',').map(|f| f.parse().unwrap()).collect());
+        let (start, end) = held.map_or((at / 3, at + 1), |h| (h[0], h[1]));
         if *frame == start {
             for c in k.chars() {
                 keys.press(key(c));
@@ -860,9 +883,11 @@ fn traffic_cam(
     }
 }
 
-/// PLACE="x,z,frame": put the car being driven on the road nearest map point (x, z) at
-/// that frame (with PLACE_EXACT=1 exactly there, e.g. on an event's marker in a parking
-/// lot); several are `;` apart (e.g. the bank, then a heist's escape point).
+/// PLACE="x,z,frame[,heading[,speed]]": put the car being driven on the road nearest map
+/// point (x, z) at that frame (with PLACE_EXACT=1 exactly there, e.g. on an event's marker
+/// in a parking lot, facing `heading`: degrees, 0 north (−z), 90 west, as
+/// `car::heading`), moving ahead at `speed` (m/s, wheels rolling with it); several are
+/// `;` apart (e.g. the bank, then a heist's escape point).
 fn place_car(
     terrain: Res<crate::terrain::Terrain>,
     active: Res<crate::car::ActiveCar>,
@@ -887,10 +912,19 @@ fn place_car(
     let target = Vec2::new(v[0], v[1]);
     let heading = (car.body.rotation * Vec3::NEG_Z).xz();
     if std::env::var("PLACE_EXACT").is_ok() {
-        let yaw = crate::car::heading(car.body.rotation);
+        let yaw = (v.get(3).map(|d| d.to_radians()))
+            .unwrap_or_else(|| crate::car::heading(car.body.rotation));
         car.place(&terrain, target, yaw);
     } else if let Some((spot, yaw)) = terrain.drive_spot(target, heading) {
         car.place(&terrain, spot, yaw);
+    }
+    if let Some(&speed) = v.get(4) {
+        car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+        car.parking_brake = false;
+        let radii = [true, false].map(|front| car.setup.axle(front).tire.radius);
+        for corner in &mut car.corners {
+            corner.omega = speed / radii[usize::from(!corner.front)];
+        }
     }
     tell_server(&car, connection);
 }
