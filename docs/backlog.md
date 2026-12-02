@@ -89,8 +89,8 @@ for later or a known limitation is left in; delete it when it's done.
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water"). Foam patches show the 1 m cells' straight edges a
   little (foam is per vertex).
-- Water: a stream's banks still show the ground's 2 m triangles: where the carved bank
-  meets steeper land its triangles turn the slope's dirt colour (visuals skill, "Water").
+- Water: where a waterway falls into a lake (e.g. into the Main at 4578, 1617) its
+  mouth is a shapeless flat pool on the lake's ring (visuals skill, "Water").
 - Water: no wheel term in the wading drag (the plan's "some on the wheels' rolling"):
   the body drag and the bed's grip and rolling do it (physics notes, "Wading").
 

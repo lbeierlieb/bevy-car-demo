@@ -206,7 +206,11 @@ decision; see "Wading" in the physics notes).
   ground is built: from `BED_FROM` 0.05 m under the level, fully at `BED_BELOW` 0.15 m);
   above the waterline the land keeps its colour, a lake's cells too (`land_color` draws
   them as grass): grass right down to the water (user's decision). Mud at a vertex just
-  under the level would smear 2 m up the bank. About 0.3–0.5 ms per chunk.
+  under the level would smear 2 m up the bank. About 0.3–0.5 ms per chunk. Banks stay
+  grass however steep (`Terrain::bank_up`: a lake's cells and ring, and `BANKS` 2.5 m
+  beyond a waterway's reach; `land_color` would give steep natural ground bare earth,
+  which showed the ground's 2 m triangles beside streams); wet near the water by the
+  surface's wet band.
 - `WaterMaterial` = `ExtendedMaterial<StandardMaterial, WaterLook>` (lit, shadowed and
   fogged like the rest), `AlphaMode::Blend`, no prepass, no shadows: ripples from up to
   four layers of value noise with analytic gradients (moving with the flow, a slow

@@ -1796,7 +1796,8 @@ impl Terrain {
                 for tri in [[a, d, b], [a, c, d]] {
                     let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
                     let class = chunk.classes[jz * m + jx];
-                    mesh.triangle(tri, land_color(class, normal.y, ix * 31 + iz * 17));
+                    let up = self.bank_up(tri, normal.y);
+                    mesh.triangle(tri, land_color(class, up, ix * 31 + iz * 17));
                 }
             }
         }
@@ -1831,9 +1832,11 @@ impl RoadGrid {
         let mut cells: Vec<Vec<(u32, u32)>> = vec![Vec::new(); cells_x * cells_z];
         for (r, road) in roads.iter().enumerate() {
             for (i, pair) in road.points.windows(2).enumerate() {
-                // A waterway as far as its bed reaches (`Terrain::water`).
+                // A waterway as far as its bed reaches (`Terrain::water`) and its banks
+                // (`Terrain::bank_up`).
                 let reach = if road.kind == RoadKind::Water {
-                    Vec2::splat(water::reach(road.width).max(road.widest() / 2.0 + JOIN_REACH))
+                    let banks = water::reach(road.width) + water::BANKS;
+                    Vec2::splat(banks.max(road.widest() / 2.0 + JOIN_REACH))
                 } else {
                     Vec2::splat(road.widest() / 2.0 + JOIN_REACH)
                 };
@@ -2640,6 +2643,9 @@ fn land_surface(class: u8) -> Surface {
     }
 }
 
+/// Natural ground facing up less than this (its normal's y) is bare earth.
+const STEEP: f32 = 0.85;
+
 /// Ground colour for a land use class (see `tools/bake`), with steep natural slopes
 /// showing bare earth.
 pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
@@ -2660,7 +2666,7 @@ pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
         _ => Vec3::new(0.34, 0.53, 0.27),     // unmapped: grass
     };
     let natural = !matches!(class, 8..=10 | YARD);
-    let base = if natural && up < 0.85 {
+    let base = if natural && up < STEEP {
         Vec3::new(0.47, 0.40, 0.33)
     } else {
         base

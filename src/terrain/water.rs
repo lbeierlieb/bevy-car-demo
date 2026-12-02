@@ -35,6 +35,9 @@ const DRY: f32 = 0.06;
 const BED: Vec3 = Vec3::new(0.30, 0.28, 0.19);
 const BED_FROM: f32 = 0.05;
 const BED_BELOW: f32 = 0.15;
+/// Ground this far beyond a waterway's reach (m) is its bank: never bare earth, however
+/// steep (`Terrain::bank_up`).
+pub(super) const BANKS: f32 = 2.5;
 /// How fast waterways flow (m/s), for the ripples; foaming water up to `FOAM_SPEED`
 /// faster (the shader draws foam by the speed).
 const FLOW: f32 = 0.35;
@@ -229,6 +232,29 @@ impl Terrain {
                 let mixed = Vec4::from_array(*color).lerp(BED.extend(1.0), t);
                 *color = mixed.to_array();
             }
+        }
+    }
+
+    /// How a ground triangle `tri` facing up by `up` (its normal's y) is coloured: as it
+    /// is, but on a bank flat (grass), not steep (`land_color` gives steep natural slopes
+    /// bare earth: where a waterway's carved bank meets steeper land, the ground's 2 m
+    /// triangles would show as earth-coloured patches beside it). A bank is a lake's
+    /// cells and their ring, and `BANKS` beyond a waterway's reach.
+    pub(super) fn bank_up(&self, tri: [Vec3; 3], up: f32) -> f32 {
+        if up >= super::STEEP {
+            return up;
+        }
+        let p = (tri[0] + tri[1] + tri[2]).xz() / 3.0;
+        let near = |p: Vec2| {
+            self.lake_value(p.x, p.y, |lake| &lake.levels).is_some()
+                || (self.road_grid.near(p).iter())
+                    .filter_map(|&(r, i)| self.way(r as usize, i as usize))
+                    .any(|way| way.at(p).0 > -BANKS)
+        };
+        if tri.iter().any(|v| near(v.xz())) || near(p) {
+            1.0
+        } else {
+            up
         }
     }
 
