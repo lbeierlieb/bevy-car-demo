@@ -166,25 +166,42 @@ The bed is carved into the ground by the bake and the surface drawn on top (user
 decision; not a post-processing effect). Shallow and drivable everywhere (user's
 decision; see "Wading" in the physics notes).
 - The surface is a mesh of its own per chunk (`Terrain::water_mesh`, built in
-  `scenery::build_chunk`, placed at the chunk's middle so blending sorts it): lakes' cells
-  and their ring (the two vertices around them) at their baked levels (per vertex,
-  `LakeChunk`), where wet or nearly, waterways as ribbons square to their
-  way at their baked surface heights, out to `reach` (the waterline: the bed rises to the
-  level there) plus `INTO_BANKS` (0.4 m, the wet band), cut out where a road on the
-  ground covers it (fords stay dry). Where the land is near or over the level the surface
-  is draped `DRAPE` (0.06 m) over it, at most `DRAPE_TOP` (0.12 m) over the level
-  (`draped`): the ground's 2 m triangles, which the surface's own don't follow, would
-  otherwise poke through at the waterline; beyond a waterway's reach where the land falls
-  away it's under the land. The old ribbon colour is gone (`RoadRibbons::mesh` skips
-  waterways); the map (M) still draws water blue.
-- Vertex colour: flow (rg, m/s; `FLOW` 0.35 along a waterway, 0 on lakes), distance from
-  the shore (b, m; lakes baked, waterways `reach` − off, signed: negative on the banks),
-  depth (a, m: level − land, negative on a bank). First UV: a waterway's `reach` and bed
-  `depth` (0 on lakes). The bake makes a lake's bed from the distance to its mapped
-  outline (`tools/bake/src/water.rs`), so the waterline and the bank's foot follow the
-  outline across the 2 m cells instead of stepping along them; the outline may lie
-  beyond the lake's cells, so its ring has its level too (the physics' level there is the
-  higher of it and a waterway's).
+  `scenery::build_chunk`, placed at the chunk's middle so blending sorts it), indexed,
+  cut out where a road on the ground covers it (fords stay dry). Per ground cell: a
+  lake's cell, or one of its ring (the two vertices around it) away from waterways, as
+  two triangles at its baked levels (per vertex, `LakeChunk`), where wet or nearly;
+  near a waterway (within `reach` + `INTO_BANKS`, 0.4 m: the wet band) `FINE` × `FINE`
+  cells (1 m), each vertex at the water there (`water_here`, the same as the physics'
+  level: a lake's in its cells, else the lowest waterway reaching there, or the lake's
+  ring if higher), coloured by the distance from the waterline of all the water around
+  (`look`: the farthest any waterway's reach goes past it, or a lake's depth / `BANK`).
+  So waterways join each other and run into lakes without seams, and no spot is drawn
+  twice (alpha blending would darken it). Segments with both ends in a lake's cells
+  don't count (the lake is the water there; physics too).
+- The surface's triangles each lie within one of the ground's (the fine cells split
+  along the same diagonal), so where it's draped over the land it never dips under it:
+  over the water `draped` (`DRAPE` 0.06 m over land near or over the level, at most
+  `DRAPE_TOP` 0.12 m over the level, inside a waterway's reach `STREAM_TOP` 0.35 m, so a
+  stream mapped through a hill stays under it); on the bank (the wet band) `DRAPE` over
+  the land. The waterline is the shader's `edge`, not where the ground meets the level,
+  so a waterway's is smooth; the bake cuts the banks beyond the reach (and around lakes)
+  rising at `BANK`, so the ground meets the level about there too. The old ribbon colour
+  is gone (`RoadRibbons::mesh` skips waterways); the map (M) still draws water blue.
+- Vertex colour: flow (rg, m/s; `FLOW` 0.35 along the nearest waterway, up to
+  `FOAM_SPEED` faster where it foams, 0 on lakes), `edge` (b, m from the waterline,
+  negative on the bank), depth (a, m: level − land). First UV: the nearest waterway's
+  `reach` and bed `depth` (0 on lakes); second: a lake's distance from its shore (m) and
+  how much it's a waterway (1) rather than a lake (0; fading out over the first 0.2 m of
+  a lake's depth), which blends the shader's two looks. The bake makes a lake's bed from
+  the distance to its mapped outline (`tools/bake/src/water.rs`), so the waterline and
+  the bank's foot follow the outline across the 2 m cells instead of stepping along
+  them; the outline may lie beyond the lake's cells, so its ring has its level too.
+- Foam (weirs): where the water's level falls more than `FOAM_DROP` (0.3–0.7 m) from
+  `FOAM_SLOPE` (0.7 m) upstream to `FOAM_BELOW` (0.5 m) downstream along any waterway
+  there, and half as much from `FOAM_ABOVE` (2.5 m) upstream (the foot, also in the river
+  a ditch falls into): encoded as faster flow, drawn white, rougher, in streaks along
+  the flow. Gerach's are mostly where a ditch falls into a lower stream or lake
+  ("Water" recipes). About 1.7 ms per chunk with water (1.3 ms with the old ribbons).
 - The ground under the water is mud (`Terrain::wet_ground`, per vertex, after the chunk's
   ground is built: from `BED_FROM` 0.05 m under the level, fully at `BED_BELOW` 0.15 m);
   above the waterline the land keeps its colour, a lake's cells too (`land_color` draws
@@ -197,11 +214,10 @@ decision; see "Wading" in the physics notes).
   `sky::ZENITH`/`HAZE` × the dome's tint for the time of day (so dark at night), the sun's
   glint (sparkling: a fine noise scales it), a bright line at the waterline (0.12 m, wider
   far off so it stays a few pixels) and a wet band on the bank (`edge` −0.35…0 m: the
-  ground darkened, alpha 0.35). `edge` is the distance from the waterline: a waterway's
-  signed shore, a lake's depth / `BANK`.
+  ground darkened, alpha 0.35).
 - Waterways are clear (user's decision): the bed (sandy brown) seen through blue-green
   water, absorbed by the way through it (down and back up), by the bed's shape from the
-  UV (`min(depth, shore × BANK)`, smoother than the ground's triangles), coloured by depth,
+  UV (`min(depth, edge × BANK)`, smoother than the ground's triangles), coloured by depth,
   not by the distance from the shore (user's decision); brown only in the last few
   centimetres at the edge; alpha 0.92 plus Fresnel, fading over the edge's first
   centimetres. More sky than physics on them (user's decision): Fresnel at least 0.2

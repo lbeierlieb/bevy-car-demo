@@ -5,7 +5,7 @@
 
 use bevy::prelude::*;
 
-use super::{FlatMesh, RoadKind, Strip, Terrain, uncovered};
+use super::{FlatMesh, RoadKind, Terrain, smoothstep, uncovered};
 
 /// The deepest any water gets (m), as the bake makes it.
 pub const MAX_DEPTH: f32 = 0.5;
@@ -15,16 +15,17 @@ const LEAST_DEPTH: f32 = 0.25;
 const BANK: f32 = 0.12;
 /// Land use class of lakes (see `tools/bake`).
 pub const WATER: u8 = 9;
-/// How far a waterway's surface is drawn beyond its bed's reach, into the banks (m): the
-/// wet band on the bank (see `DRAPE`).
+/// How far the surface is drawn beyond the waterline, onto the banks (m): the wet band
+/// (the shader fades it out by 0.35 m).
 const INTO_BANKS: f32 = 0.4;
-/// Where the land is near or over the water's level (a waterway's banks, a lake's beach),
-/// the surface is draped this far over the land (m), at most `DRAPE_TOP` over the level:
-/// the shader draws the wet band there, and the ground's 2 m triangles, which the
-/// surface's own don't follow, don't poke through at the waterline (beyond, under the
-/// land, it's hidden).
+/// Over the water the surface is draped this far over the land where that's near or over
+/// the level (m; a lake's beach, a waterway's banks), at most `DRAPE_TOP` over the level
+/// (a waterway's inside its reach `STREAM_TOP`: a stream mapped through a hill stays
+/// under it); on the banks (the wet band) it lies this far over the land. Every triangle
+/// of the surface lies within one of the ground's (`FINE`), so it never dips under it.
 const DRAPE: f32 = 0.06;
 const DRAPE_TOP: f32 = 0.12;
+const STREAM_TOP: f32 = 0.35;
 /// A lake's cell is drawn where it's at most this far over the level (m; its wet band
 /// fades out by 0.04 m).
 const DRY: f32 = 0.06;
@@ -34,10 +35,22 @@ const DRY: f32 = 0.06;
 const BED: Vec3 = Vec3::new(0.30, 0.28, 0.19);
 const BED_FROM: f32 = 0.05;
 const BED_BELOW: f32 = 0.15;
-/// How fast waterways flow (m/s), for the ripples.
+/// How fast waterways flow (m/s), for the ripples; foaming water up to `FOAM_SPEED`
+/// faster (the shader draws foam by the speed).
 const FLOW: f32 = 0.35;
-/// Waterways' surfaces are drawn with vertices about this far apart across (m).
-const ACROSS: f32 = 1.0;
+const FOAM_SPEED: f32 = 1.6;
+/// Foam where the surface falls this much (m, from none to full) from `FOAM_SLOPE`
+/// upstream to `FOAM_BELOW` downstream (m): on a weir's slope; at its foot, up to
+/// `FOAM_ABOVE` below its top, `FOAM_FOOT` as much.
+const FOAM_DROP: (f32, f32) = (0.3, 0.7);
+const FOAM_SLOPE: f32 = 0.7;
+const FOAM_ABOVE: f32 = 2.5;
+const FOAM_BELOW: f32 = 0.5;
+const FOAM_FOOT: f32 = 0.5;
+/// Near waterways the surface's vertices are this many to a ground cell's side (so a
+/// lake's or waterway's triangles each lie within one of the ground's, which are split
+/// along the same diagonal): 1 m apart.
+const FINE: usize = 2;
 
 /// A waterway's depth from its mapped width (as the bake's `water::depth`).
 pub fn depth(width: f32) -> f32 {
@@ -72,6 +85,36 @@ pub struct Water {
     pub level: f32,
 }
 
+/// A segment of a waterway, as the water sees it.
+#[derive(Clone, Copy)]
+struct Way {
+    a: Vec2,
+    b: Vec2,
+    /// The surface's height at `a` and `b`.
+    levels: [f32; 2],
+    reach: f32,
+    depth: f32,
+}
+
+impl Way {
+    /// How far inside the bed's reach `p` is (m; negative beyond it) and the surface's
+    /// height there.
+    fn at(&self, p: Vec2) -> (f32, f32) {
+        let ab = self.b - self.a;
+        let t = ((p - self.a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+        let shore = self.reach - self.a.lerp(self.b, t).distance(p);
+        (
+            shore,
+            self.levels[0] + (self.levels[1] - self.levels[0]) * t,
+        )
+    }
+
+    /// Downstream (heights never rise along a way).
+    fn along(&self) -> Vec2 {
+        (self.b - self.a).normalize_or_zero()
+    }
+}
+
 impl Terrain {
     /// A lake chunk's value per vertex at (x, z) on the cell's triangle there (as `land`
     /// splits it), from `values`; `None` off the lakes.
@@ -83,15 +126,13 @@ impl Terrain {
         let gx = ((x - lo.x) / self.cell).clamp(0.0, n as f32 - 1e-3);
         let gz = ((z - lo.y) / self.cell).clamp(0.0, n as f32 - 1e-3);
         let (ix, iz) = (gx as usize, gz as usize);
-        let (tx, tz) = (gx.fract(), gz.fract());
-        let values = values(lake);
-        let v = |i: usize, j: usize| values[j * (n + 1) + i];
-        let (a, d) = (v(ix, iz), v(ix + 1, iz + 1));
-        let value = if tx > tz {
-            a + (v(ix + 1, iz) - a) * (tx - tz) + (d - v(ix + 1, iz)) * tz
-        } else {
-            a + (v(ix, iz + 1) - a) * (tz - tx) + (d - v(ix, iz + 1)) * tx
-        };
+        let value = on_cell(
+            values(lake),
+            n + 1,
+            ix,
+            iz,
+            Vec2::new(gx.fract(), gz.fract()),
+        );
         (!value.is_nan()).then_some(value)
     }
 
@@ -103,6 +144,26 @@ impl Terrain {
         self.lake_value(x, z, |lake| &lake.levels)
     }
 
+    /// The waterway's segment `i` of road `r`, unless it's not a waterway or lies in a
+    /// lake (both ends in its cells: there the lake is the water).
+    fn way(&self, r: usize, i: usize) -> Option<Way> {
+        let road = self.roads.get(r)?;
+        if road.kind != RoadKind::Water {
+            return None;
+        }
+        let (a, b) = (road.points[i], road.points[i + 1]);
+        if self.lake_level(a.x, a.y).is_some() && self.lake_level(b.x, b.y).is_some() {
+            return None;
+        }
+        Some(Way {
+            a,
+            b,
+            levels: [road.heights[i], road.heights[i + 1]],
+            reach: reach(road.width),
+            depth: depth(road.width),
+        })
+    }
+
     /// The water over (x, z), if any: a lake's level, else the lowest surface of the
     /// waterways whose beds reach there; none on a road (a ford is dry: the road's on
     /// top).
@@ -112,38 +173,45 @@ impl Terrain {
         (!self.under_road(p, 0.0)).then_some(Water { level })
     }
 
-    /// The water's level at `p`, roads or not: a lake's in its cells, else the lowest of
-    /// the waterways whose beds reach there, or a lake's around its cells (its ring) if
-    /// that's higher.
+    /// The water's level at `p`, roads or not (see `water_here`).
     fn level(&self, p: Vec2) -> Option<f32> {
+        let ways = self.road_grid.near(p).iter();
+        let ways = ways.filter_map(|&(r, i)| self.way(r as usize, i as usize));
+        self.water_here(p, ways).level
+    }
+
+    /// The water at `p` from the lake there and the waterways `ways` (all those whose
+    /// beds may reach there). Its level is a lake's in its cells, else the lowest of the
+    /// waterways whose beds reach there, or a lake's around its cells (its ring) if that's
+    /// higher; the mesh draws the same (`water_mesh`).
+    fn water_here(&self, p: Vec2, ways: impl Iterator<Item = Way>) -> Here {
         let lake = self.lake_value(p.x, p.y, |lake| &lake.levels);
-        if lake.is_some() && self.land_class(p.x, p.y) == WATER {
-            return lake;
-        }
-        let stream = {
-            let mut level: Option<f32> = None;
-            for &(r, i) in self.road_grid.near(p) {
-                let Some(road) = self.roads.get(r as usize) else {
-                    continue;
-                };
-                if road.kind != RoadKind::Water {
-                    continue;
-                }
-                let i = i as usize;
-                let (a, b) = (road.points[i], road.points[i + 1]);
-                let length = a.distance(b).max(1e-6);
-                let t = ((p - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
-                if a.lerp(b, t).distance(p) < reach(road.width) {
-                    let here = road.heights[i] + (road.heights[i + 1] - road.heights[i]) * t;
-                    level = Some(level.map_or(here, |l: f32| l.min(here)));
-                }
-            }
-            level
+        let core = lake.is_some() && self.land_class(p.x, p.y) == WATER;
+        let mut here = Here {
+            level: None,
+            lake,
+            core,
+            nearest: None,
         };
-        match (lake, stream) {
+        if core {
+            here.level = lake;
+            return here;
+        }
+        let mut stream: Option<f32> = None;
+        for way in ways {
+            let (shore, level) = way.at(p);
+            if shore > 0.0 {
+                stream = Some(stream.map_or(level, |l| l.min(level)));
+            }
+            if here.nearest.is_none_or(|(best, _)| shore > best) {
+                here.nearest = Some((shore, way));
+            }
+        }
+        here.level = match (lake, stream) {
             (Some(lake), Some(stream)) => Some(lake.max(stream)),
             (lake, stream) => lake.or(stream),
-        }
+        };
+        here
     }
 
     /// A chunk's ground (`mesh`) under the water coloured as its bed (`BED`), per
@@ -172,163 +240,307 @@ impl Terrain {
         })
     }
 
-    /// The water's surface in one chunk: its lakes' cells at their levels, and the
-    /// waterways whose segments start in it (`segments`, as `RoadRibbons` has them),
-    /// reaching a little into their banks; not where a road covers it.
-    pub fn water_mesh(&self, index: usize, segments: &[(usize, usize)], mesh: &mut WaterMesh) {
+    /// The water's surface in one chunk, not where a road covers it: per ground cell, a
+    /// lake's cell (or one of its ring) at its levels as two triangles; near a waterway
+    /// `FINE` × `FINE` smaller cells, each vertex at the water there (`water_here`, the
+    /// same as the physics'), coloured by how far it is from the waterline of all the
+    /// water around (`look`), so waterways meet each other and lakes without a seam and no
+    /// spot is drawn twice.
+    pub fn water_mesh(&self, index: usize, mesh: &mut WaterMesh) {
         let (lo, hi) = self.chunk_bounds(index);
         let covered = self.covered_in(lo - 8.0, hi + 8.0, |_| true);
-        if let Some(lake) = self.lakes[index].as_deref() {
-            let n = self.chunk_cells;
-            let corner = |i: usize, j: usize| {
-                let level = lake.levels[j * (n + 1) + i];
-                let (x, z) = (lo.x + i as f32 * self.cell, lo.y + j as f32 * self.cell);
-                let land = self.land(x, z).0;
-                Vec3::new(x, draped(level, land), z)
-            };
-            let depth = |i: usize, j: usize| {
-                let (x, z) = (lo.x + i as f32 * self.cell, lo.y + j as f32 * self.cell);
-                lake.levels[j * (n + 1) + i] - self.land(x, z).0
-            };
-            for j in 0..n {
-                for i in 0..n {
-                    let (a, b) = (corner(i, j), corner(i + 1, j));
-                    let (c, d) = (corner(i, j + 1), corner(i + 1, j + 1));
-                    // The lake's cells and its ring, where it's wet or nearly (the wet band).
-                    let corners = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
-                    let wet = corners.iter().any(|&(i, j)| depth(i, j) > -DRY);
-                    if [a, b, c, d].iter().any(|v| v.y.is_nan()) || !wet {
-                        continue;
-                    }
-                    // The level and shore within this cell (its corners' values on its
-                    // triangles, as `lake_value`).
-                    let at = |values: &[f32], v: Vec3| {
-                        let t = ((v.xz() - a.xz()) / self.cell).clamp(Vec2::ZERO, Vec2::ONE);
-                        let value = |di: usize, dj: usize| values[(j + dj) * (n + 1) + i + di];
-                        let (va, vd) = (value(0, 0), value(1, 1));
-                        if t.x > t.y {
-                            va + (value(1, 0) - va) * (t.x - t.y) + (vd - value(1, 0)) * t.y
-                        } else {
-                            va + (value(0, 1) - va) * (t.y - t.x) + (vd - value(0, 1)) * t.x
-                        }
-                    };
-                    for tri in [[a, d, b], [a, c, d]] {
-                        uncovered(tri, &covered, |tri| {
-                            mesh.triangle(tri, [0.0; 2], |v| {
-                                let (level, shore) = (at(&lake.levels, v), at(&lake.shore, v));
-                                (shore, Vec2::ZERO, level - self.land(v.x, v.z).0)
-                            });
-                        });
-                    }
+        let lake = self.lakes[index].as_deref();
+        let n = self.chunk_cells;
+        // The waterways whose surface (or foam lookups) may reach into the chunk.
+        let margin = Vec2::splat(self.cell + INTO_BANKS + FOAM_ABOVE);
+        let ways: Vec<Way> = {
+            let grid = &self.road_grid;
+            let ((x0, z0), (x1, z1)) = (grid.cell(lo - margin), grid.cell(hi + margin));
+            let mut found: Vec<(u32, u32)> = Vec::new();
+            for cz in z0..=z1 {
+                for cx in x0..=x1 {
+                    let k = cz * grid.cells_x + cx;
+                    found.extend(
+                        &grid.entries[grid.starts[k] as usize..grid.starts[k + 1] as usize],
+                    );
                 }
             }
-        }
-        for &(r, i) in segments {
-            let road = &self.roads[r];
-            if road.kind != RoadKind::Water {
-                continue;
-            }
-            let (p, q) = (road.points[i], road.points[i + 1]);
-            if self.lake_level(p.x, p.y).is_some() && self.lake_level(q.x, q.y).is_some() {
-                continue;
-            }
-            let reach = reach(road.width);
-            let half = reach + INTO_BANKS;
-            let strip = Strip::new(self, r, i);
-            // Across: the bed in even steps, then the waterline (`reach`) and the wet band.
-            let inside = 2 * (reach / ACROSS).ceil().max(1.0) as usize;
-            let offsets: Vec<f32> = std::iter::once(-half)
-                .chain((0..=inside).map(|j| (2.0 * j as f32 / inside as f32 - 1.0) * reach))
-                .chain(std::iter::once(half))
-                .collect();
-            let across = offsets.len() - 1;
-            let flow = (q - p).normalize_or_zero() * FLOW;
-            let row = |k: usize| -> Vec<Vec3> {
-                let (point, level) = (road.points[i + k], road.heights[i + k]);
-                // Square to the way here (mitred where it bends).
-                let side = strip.side(i + k).normalize_or_zero();
-                (offsets.iter())
-                    .map(|&off| {
-                        let at = point + side * off;
-                        let land = self.land(at.x, at.y).0;
-                        // Draped over the land where it's over the water (the ground's
-                        // coarse triangles poke through near the waterline), under it
-                        // where it falls away beyond the bed.
-                        let y = if off.abs() < reach - 1e-3 || land > level - 0.01 {
-                            draped(level, land)
-                        } else {
-                            land - 0.03
-                        };
-                        Vec3::new(at.x, y, at.y)
+            found.sort_unstable();
+            found.dedup();
+            (found.into_iter())
+                .filter_map(|(r, i)| self.way(r as usize, i as usize))
+                .filter(|way| {
+                    let (a, b) = (way.a.min(way.b), way.a.max(way.b));
+                    let reach = Vec2::splat(way.reach) + margin;
+                    a.x - reach.x < hi.x
+                        && a.y - reach.y < hi.y
+                        && b.x + reach.x > lo.x
+                        && b.y + reach.y > lo.y
+                })
+                .collect()
+        };
+        for j in 0..n {
+            for i in 0..n {
+                let corner = lo + Vec2::new(i as f32, j as f32) * self.cell;
+                let middle = corner + self.cell / 2.0;
+                // The waterways near enough for this cell (and its foam).
+                let near: Vec<Way> = (ways.iter())
+                    .filter(|way| way.at(middle).0 > -(INTO_BANKS + self.cell * 0.71 + FOAM_ABOVE))
+                    .copied()
+                    .collect();
+                let levels = lake.and_then(|lake| {
+                    let v = |di: usize, dj: usize| lake.levels[(j + dj) * (n + 1) + i + di];
+                    let levels = [v(0, 0), v(1, 0), v(0, 1), v(1, 1)];
+                    levels.iter().all(|l| !l.is_nan()).then_some(levels)
+                });
+                let core = levels.is_some() && self.land_class(middle.x, middle.y) == WATER;
+                let reached = near
+                    .iter()
+                    .any(|way| way.at(middle).0 > -(INTO_BANKS + self.cell * 0.71));
+                if core || !reached {
+                    if let (Some(levels), Some(lake)) = (levels, lake) {
+                        self.lake_cell(lake, (i, j), corner, levels, &covered, mesh);
+                    }
+                    continue;
+                }
+                // Finer, each vertex at the water there; foam only where the levels
+                // around differ enough.
+                let (low, high) = (near.iter().flat_map(|way| way.levels))
+                    .chain(levels.into_iter().flatten())
+                    .fold((f32::MAX, f32::MIN), |(lo, hi), l| (lo.min(l), hi.max(l)));
+                let falls = high - low > FOAM_DROP.0;
+                let step = self.cell / FINE as f32;
+                let side = FINE + 1;
+                let looks: Vec<Option<Vertex>> = (0..side * side)
+                    .map(|k| {
+                        let p = corner + Vec2::new((k % side) as f32, (k / side) as f32) * step;
+                        self.look(p, &near, falls)
                     })
-                    .collect()
-            };
-            let (near, far) = (row(0), row(1));
-            // Signed distance from the waterline (negative on the bank) and depth.
-            let look = |v: Vec3| {
-                let (a, b) = (p, q);
-                let length = a.distance(b).max(1e-6);
-                let t = ((v.xz() - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
-                let level = road.heights[i] + (road.heights[i + 1] - road.heights[i]) * t;
-                let shore = reach - a.lerp(b, t).distance(v.xz());
-                (shore, flow, level - self.land(v.x, v.z).0)
-            };
-            for j in 0..across {
-                let (a, b, c, d) = (near[j], near[j + 1], far[j], far[j + 1]);
-                for tri in [[a, b, c], [b, d, c]] {
-                    uncovered(tri, &covered, |tri| {
-                        mesh.triangle(tri, [reach, depth(road.width)], look);
-                    });
+                    .collect();
+                for fj in 0..FINE {
+                    for fi in 0..FINE {
+                        let v = |di: usize, dj: usize| looks[(fj + dj) * side + fi + di];
+                        let (Some(a), Some(b), Some(c), Some(d)) =
+                            (v(0, 0), v(1, 0), v(0, 1), v(1, 1))
+                        else {
+                            continue;
+                        };
+                        if [a, b, c, d].iter().all(|v| v.color[2] < -INTO_BANKS) {
+                            continue;
+                        }
+                        mesh.quad([a, b, c, d], &covered);
+                    }
                 }
             }
         }
     }
+
+    /// A cell of a lake (or its ring, away from waterways) at its corners' levels: two
+    /// triangles, if it's wet or nearly.
+    fn lake_cell(
+        &self,
+        lake: &LakeChunk,
+        (i, j): (usize, usize),
+        corner: Vec2,
+        levels: [f32; 4],
+        covered: &[Vec<Vec2>],
+        mesh: &mut WaterMesh,
+    ) {
+        let n = self.chunk_cells;
+        let shore = |di: usize, dj: usize| lake.shore[(j + dj) * (n + 1) + i + di];
+        let offsets = [(0, 0), (1, 0), (0, 1), (1, 1)];
+        let vertices = offsets.map(|(di, dj)| {
+            let p = corner + Vec2::new(di as f32, dj as f32) * self.cell;
+            let level = levels[dj * 2 + di];
+            let land = self.land(p.x, p.y).0;
+            let depth = level - land;
+            Vertex {
+                position: Vec3::new(p.x, draped(level, land, DRAPE_TOP), p.y),
+                color: [0.0, 0.0, depth / BANK, depth],
+                uv: [0.0; 2],
+                uv_b: [shore(di, dj), 0.0],
+            }
+        });
+        if vertices.iter().all(|v| v.color[3] < -DRY) {
+            return;
+        }
+        mesh.quad(vertices, covered);
+    }
+
+    /// The surface's vertex at `p` near the waterways `near` (see `water_here`; none if
+    /// no water is there or near), with foam if the water `falls` around there.
+    fn look(&self, p: Vec2, near: &[Way], falls: bool) -> Option<Vertex> {
+        let here = self.water_here(p, near.iter().copied());
+        let nearest = here.nearest.filter(|_| !here.core);
+        // Beyond every reach: the nearest waterway's level, for the wet band.
+        let level = here.level.or(nearest.map(|(_, way)| way.at(p).1))?;
+        let land = self.land(p.x, p.y).0;
+        let depth = level - land;
+        // How far from the waterline (m; negative on the bank): a waterway's from its
+        // reach, a lake's from its depth; the wetter of the two.
+        let lake_edge = here.lake.map(|_| depth / BANK);
+        let stream_edge = nearest.map(|(shore, _)| shore);
+        let edge = match (lake_edge, stream_edge) {
+            (Some(a), Some(b)) => a.max(b),
+            (a, b) => a.or(b)?,
+        };
+        // How much it's a waterway (clear, flowing) rather than a lake: fading out into a
+        // lake as it gets deeper.
+        let stream = match (nearest, here.lake) {
+            (None, _) => 0.0,
+            (Some(_), None) => 1.0,
+            (Some((shore, _)), Some(_)) => {
+                smoothstep((shore + 0.5) / 1.0) * (1.0 - smoothstep(depth / 0.2))
+            }
+        };
+        let y = if edge < 0.0 {
+            land + DRAPE
+        } else {
+            let top = if stream_edge.is_some_and(|s| s >= 0.0) {
+                STREAM_TOP
+            } else {
+                DRAPE_TOP
+            };
+            draped(level, land, top)
+        };
+        let shore = here
+            .lake
+            .and_then(|_| self.lake_value(p.x, p.y, |lake| &lake.shore));
+        let (flow, way) = match nearest {
+            Some((_, way)) => {
+                // Foam where the surface falls steeply along any waterway here: on the
+                // slope and at its foot (where a ditch falls into a river, in the river).
+                let at = |q: Vec2| self.water_here(q, near.iter().copied()).level;
+                let foam = (near.iter())
+                    .filter(|other| falls && other.at(p).0 > -INTO_BANKS)
+                    .map(|other| {
+                        let along = other.along();
+                        let Some(below) = at(p + along * FOAM_BELOW) else {
+                            return 0.0;
+                        };
+                        let foam = |above: Option<f32>| {
+                            above.map_or(0.0, |above| {
+                                let drop = above - below - FOAM_DROP.0;
+                                smoothstep(drop / (FOAM_DROP.1 - FOAM_DROP.0))
+                            })
+                        };
+                        let slope = foam(at(p - along * FOAM_SLOPE));
+                        slope.max(FOAM_FOOT * foam(at(p - along * FOAM_ABOVE)))
+                    })
+                    .fold(0.0, f32::max);
+                let flow = way.along() * (FLOW + FOAM_SPEED * foam) * stream;
+                (flow, [way.reach, way.depth])
+            }
+            None => (Vec2::ZERO, [0.0; 2]),
+        };
+        Some(Vertex {
+            position: Vec3::new(p.x, y, p.y),
+            color: [flow.x, flow.y, edge, depth],
+            uv: way,
+            uv_b: [shore.unwrap_or(0.0), stream],
+        })
+    }
+}
+
+/// The water at a point (`Terrain::water_here`).
+struct Here {
+    level: Option<f32>,
+    /// A lake's level there (its cells or its ring), and whether it's one of its cells.
+    lake: Option<f32>,
+    core: bool,
+    /// The waterway reaching farthest past the point (how far, negative if none reaches).
+    nearest: Option<(f32, Way)>,
+}
+
+/// A value per vertex of a grid `stride` vertices across, on the cell (`i`, `j`)'s
+/// triangle at `t` (0..1 across the cell; split along its low-to-high diagonal, as the
+/// ground's).
+fn on_cell(values: &[f32], stride: usize, i: usize, j: usize, t: Vec2) -> f32 {
+    let v = |i: usize, j: usize| values[j * stride + i];
+    let (a, d) = (v(i, j), v(i + 1, j + 1));
+    if t.x > t.y {
+        a + (v(i + 1, j) - a) * (t.x - t.y) + (d - v(i + 1, j)) * t.y
+    } else {
+        a + (v(i, j + 1) - a) * (t.y - t.x) + (d - v(i, j + 1)) * t.x
+    }
 }
 
 /// A vertex of the water's surface over land at `land`: at the water's `level`, or draped
-/// over the land near or over it (see `DRAPE`).
-fn draped(level: f32, land: f32) -> f32 {
-    (land + DRAPE).min(level + DRAPE_TOP).max(level)
+/// over the land near or over it, at most `top` over the level (see `DRAPE`).
+fn draped(level: f32, land: f32, top: f32) -> f32 {
+    (land + DRAPE).min(level + top).max(level)
 }
 
-/// The water's surface as triangles: per vertex its flow (m/s, x and z), how far from
-/// the shore (m; a waterway's signed, negative on its banks) and how deep (m; negative
-/// over a bank) in the colour attribute, and a waterway's reach and its bed's depth (m; 0
-/// on lakes) in the first UV (the shader ripples narrow water finer and tints a waterway
-/// by its bed's shape, smoother than the ground's 2 m triangles).
+/// A vertex of the water's surface (see `WaterMesh`).
+#[derive(Clone, Copy)]
+struct Vertex {
+    position: Vec3,
+    color: [f32; 4],
+    uv: [f32; 2],
+    uv_b: [f32; 2],
+}
+
+/// The water's surface as triangles. Per vertex: in the colour attribute its flow (m/s,
+/// x and z; faster where it foams), how far from the waterline (m, negative on the bank)
+/// and how deep (m; negative over a bank); in the first UV the nearest waterway's reach
+/// and its bed's depth (m; 0 on lakes: the shader ripples narrow water finer and tints a
+/// waterway by its bed's shape, smoother than the ground's 2 m triangles); in the second
+/// a lake's distance from its shore (m) and how much it's a waterway (1) rather than a
+/// lake (0).
 #[derive(Default)]
 pub struct WaterMesh {
     positions: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
     uvs: Vec<[f32; 2]>,
+    uvs_b: Vec<[f32; 2]>,
+    indices: Vec<u32>,
 }
 
 impl WaterMesh {
-    /// A triangle (wound to face up) of a waterway of that reach and bed depth (zero: a
-    /// lake), `look` giving each corner's distance from the shore, flow and depth.
-    fn triangle(
-        &mut self,
-        [a, mut b, mut c]: [Vec3; 3],
-        way: [f32; 2],
-        look: impl Fn(Vec3) -> (f32, Vec2, f32),
-    ) {
-        if (b - a).cross(c - a).y < 0.0 {
-            (b, c) = (c, b);
+    fn push(&mut self, v: Vertex) -> u32 {
+        self.positions.push(v.position.to_array());
+        self.colors.push(v.color);
+        self.uvs.push(v.uv);
+        self.uvs_b.push(v.uv_b);
+        self.positions.len() as u32 - 1
+    }
+
+    /// A cell from its corners (low x low z, high x low z, low x high z, high x high z) as
+    /// two triangles split as the ground's, facing up, but for what roads cover.
+    fn quad(&mut self, [a, b, c, d]: [Vertex; 4], covered: &[Vec<Vec2>]) {
+        let flat = [a, b, c, d].map(|v| v.position.xz());
+        let (lo, hi) = (flat[0].min(flat[3]), flat[0].max(flat[3]));
+        let touched = covered.iter().any(|q| {
+            let (qa, qb) = super::bounds(q);
+            qa.x < hi.x && qa.y < hi.y && qb.x > lo.x && qb.y > lo.y
+        });
+        if !touched {
+            let k = [a, b, c, d].map(|v| self.push(v));
+            self.indices.extend([k[0], k[3], k[1], k[0], k[2], k[3]]);
+            return;
         }
-        for v in [a, b, c] {
-            let (shore, flow, depth) = look(v);
-            self.positions.push(v.to_array());
-            self.colors.push([flow.x, flow.y, shore, depth]);
-            self.uvs.push(way);
+        for tri in [[a, d, b], [a, c, d]] {
+            let positions = tri.map(|v| v.position);
+            uncovered(positions, covered, |[p, mut q, mut r]| {
+                if (q - p).cross(r - p).y < 0.0 {
+                    (q, r) = (r, q);
+                }
+                let k = [p, q, r].map(|p| self.push(interpolated(&tri, p)));
+                self.indices.extend(k);
+            });
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.positions.is_empty()
+        self.indices.is_empty()
     }
 
     pub fn triangles(&self) -> usize {
-        self.positions.len() / 3
+        self.indices.len() / 3
+    }
+
+    pub fn vertices(&self) -> usize {
+        self.positions.len()
     }
 
     /// The mesh with its vertices relative to `origin` (for an entity placed there).
@@ -347,6 +559,88 @@ impl WaterMesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; count])
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
-        .with_inserted_indices(Indices::U32((0..count as u32).collect()))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.uvs_b)
+        .with_inserted_indices(Indices::U32(self.indices))
+    }
+}
+
+/// The vertex at `p` (on the triangle's plane) with the triangle's attributes there.
+fn interpolated(tri: &[Vertex; 3], p: Vec3) -> Vertex {
+    let [a, b, c] = tri.map(|v| v.position.xz());
+    let det = (b - a).perp_dot(c - a);
+    let q = p.xz() - a;
+    let (u, v) = if det.abs() < 1e-12 {
+        (0.0, 0.0)
+    } else {
+        (q.perp_dot(c - a) / det, (b - a).perp_dot(q) / det)
+    };
+    let mut out = tri[0];
+    let mix = |x: f32, y: f32, z: f32| x + (y - x) * u + (z - x) * v;
+    out.position = p;
+    for k in 0..4 {
+        out.color[k] = mix(tri[0].color[k], tri[1].color[k], tri[2].color[k]);
+    }
+    for k in 0..2 {
+        out.uv[k] = mix(tri[0].uv[k], tri[1].uv[k], tri[2].uv[k]);
+        out.uv_b[k] = mix(tri[0].uv_b[k], tri[1].uv_b[k], tri[2].uv_b[k]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_waterways_meet_each_spot_is_drawn_once_at_the_waters_level() {
+        // Two streams meeting in a village of Gerach.
+        let terrain = Terrain::baked();
+        let junction = Vec2::new(2687.0, -4055.0);
+        let mut chunks: Vec<usize> = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+            .map(|(x, z)| terrain.chunk_at(junction + Vec2::new(x, z) * 10.0))
+            .to_vec();
+        chunks.sort_unstable();
+        chunks.dedup();
+        let mut triangles: Vec<[Vec3; 3]> = Vec::new();
+        for index in chunks {
+            let mut mesh = WaterMesh::default();
+            terrain.water_mesh(index, &mut mesh);
+            triangles.extend(
+                (mesh.indices.chunks(3))
+                    .map(|k| [0, 1, 2].map(|n| Vec3::from_array(mesh.positions[k[n] as usize]))),
+            );
+        }
+        let mut wet = 0;
+        for j in 0..80 {
+            for i in 0..80 {
+                // Off the cells' lines and diagonals.
+                let off = Vec2::new(0.0123, 0.0571);
+                let p = junction + Vec2::new(i as f32, j as f32) * 0.25 - 10.0 + off;
+                let over: Vec<&[Vec3; 3]> = (triangles.iter())
+                    .filter(|[a, b, c]| {
+                        let side = |u: Vec3, v: Vec3| (v.xz() - u.xz()).perp_dot(p - u.xz());
+                        let s = [side(*a, *b), side(*b, *c), side(*c, *a)];
+                        s.iter().all(|&s| s > 0.0) || s.iter().all(|&s| s < 0.0)
+                    })
+                    .collect();
+                assert!(over.len() <= 1, "{p} is drawn {} times", over.len());
+                // In the water (not at its edge, nor by a road: a ford's is cut along the
+                // road's drawn outline), the surface is at the physics' level.
+                let Some(water) = terrain.water(p.x, p.y) else {
+                    continue;
+                };
+                if water.level - terrain.land(p.x, p.y).0 < 0.2 || terrain.under_road(p, -1.0) {
+                    continue;
+                }
+                let [a, b, c] = **over.first().expect("water drawn");
+                let (e1, e2, q) = (b.xz() - a.xz(), c.xz() - a.xz(), p - a.xz());
+                let det = e1.perp_dot(e2);
+                let (u, v) = (q.perp_dot(e2) / det, e1.perp_dot(q) / det);
+                let y = a.y + (b.y - a.y) * u + (c.y - a.y) * v;
+                assert!((y - water.level).abs() < DRAPE, "{p}: {y} {}", water.level);
+                wet += 1;
+            }
+        }
+        assert!(wet > 200, "{wet}");
     }
 }

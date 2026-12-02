@@ -290,7 +290,7 @@ fn build_chunk(
     // The water's surface: blended, so it's sorted by its origin (the chunk's middle).
     if let Some(water) = water {
         let mut surface = crate::terrain::WaterMesh::default();
-        terrain.water_mesh(index, scenery.roads.segments(index), &mut surface);
+        terrain.water_mesh(index, &mut surface);
         if !surface.is_empty() {
             let entity = commands.spawn((
                 Mesh3d(meshes.add(surface.build_around(origin))),

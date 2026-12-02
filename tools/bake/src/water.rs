@@ -19,7 +19,8 @@
 //! - A waterway's surface is the land along its centre line (with the lakes' levels where
 //!   it runs through one), smoothed and never rising along the way (ways run
 //!   downstream); where waterways meet, the lowest. Its bed is `depth` under it across
-//!   its `bottom`, rising at `BANK` to the land at `reach` from the centre line; never
+//!   its `bottom`, rising at `BANK` to its surface at `reach` from the centre line and on
+//!   beyond as a lake's bank (`BANK_CUT`, `CLIFF`) to the land; never
 //!   more than `MAX_CARVE` below the land as it was (a stream mapped through a hill stays
 //!   out of sight there), never inside a building or a lake. Roads are cut and filled
 //!   afterwards, so where they cross without a bridge they stay on top (fords).
@@ -41,10 +42,13 @@ const OUTLINE_REACH: f64 = 24.0;
 const OUTLINE_SLACK: f64 = 1.5;
 /// A lake's ring is this many vertices wide around its cells.
 const RING: u8 = 2;
-/// Land up to this far outside a lake's outline (m) is cut down to its bed, rising at
-/// `BANK`, beyond it (in its ring) at `CLIFF`.
+/// Land up to this far outside a lake's outline or a waterway's reach (m) is cut down to
+/// its bed, rising at `BANK`, beyond it (in a lake's ring, a waterway's `CLIFF_REACH`) at
+/// `CLIFF`: the bank's foot, where the water meets it, follows the water's outline, not
+/// the 2 m cells.
 const BANK_CUT: f64 = 3.0;
 const CLIFF: f64 = 0.6;
+const CLIFF_REACH: f64 = 2.0;
 /// A lake more than twice this across (m) has a level falling along it (see the module's
 /// notes).
 const LEVEL_REACH: f64 = 150.0;
@@ -652,8 +656,9 @@ pub fn waterways(
             }
             let (dx, dz) = (x1 - x0, z1 - z0);
             let len2 = (dx * dx + dz * dz).max(1e-9);
-            for iz in grid.span(z0.min(z1) - reach, z0.max(z1) + reach, true) {
-                for ix in grid.span(x0.min(x1) - reach, x0.max(x1) + reach, false) {
+            let outer = reach + BANK_CUT + CLIFF_REACH;
+            for iz in grid.span(z0.min(z1) - outer, z0.max(z1) + outer, true) {
+                for ix in grid.span(x0.min(x1) - outer, x0.max(x1) + outer, false) {
                     let v = iz * n + ix;
                     if housed[v] || lakes.core[v] {
                         continue;
@@ -661,12 +666,15 @@ pub fn waterways(
                     let (px, pz) = grid.vertex(ix, iz);
                     let t = (((px - x0) * dx + (pz - z0) * dz) / len2).clamp(0.0, 1.0);
                     let off = (px - x0 - dx * t).hypot(pz - z0 - dz * t);
-                    if off >= reach {
+                    if off >= outer {
                         continue;
                     }
                     let surface = road.heights[i] * (1.0 - t) + road.heights[i + 1] * t;
                     let rise = ((off - bottom) / (reach - bottom)).clamp(0.0, 1.0);
-                    let here = surface - depth * (1.0 - rise);
+                    // Beyond the reach, the bank rising at `BANK`, then at `CLIFF`.
+                    let out = (off - reach).max(0.0);
+                    let bank = BANK * out.min(BANK_CUT) + CLIFF * (out - BANK_CUT).max(0.0);
+                    let here = surface - depth * (1.0 - rise) + bank;
                     if here < bed[v].0 {
                         bed[v] = (here, surface - depth);
                     }

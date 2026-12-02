@@ -1907,11 +1907,6 @@ impl RoadRibbons {
         Self { by_chunk, corners }
     }
 
-    /// The (road, point) pairs whose segments start in a chunk.
-    pub fn segments(&self, index: usize) -> &[(usize, usize)] {
-        &self.by_chunk[index]
-    }
-
     /// The ribbon quads starting in one chunk, into `mesh`, and the bridges' slabs and
     /// parapets into `structure`. Ribbon vertices are at most `DRAPE_STEP` apart across
     /// the road (with one on the crown), each on the ground at the road's own level (its
