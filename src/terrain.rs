@@ -1796,7 +1796,7 @@ impl Terrain {
                 for tri in [[a, d, b], [a, c, d]] {
                     let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
                     let class = chunk.classes[jz * m + jx];
-                    mesh.triangle(tri, ground_color(class, normal.y, ix * 31 + iz * 17));
+                    mesh.triangle(tri, land_color(class, normal.y, ix * 31 + iz * 17));
                 }
             }
         }
@@ -2671,6 +2671,18 @@ pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
         base
     };
     (base + Vec3::splat(jitter)).extend(1.0).to_array()
+}
+
+/// The ground's colour as drawn in 3D: as `ground_color` (the map's), but a lake's bed is
+/// mud, not water (the water's surface is drawn over it, `water`).
+fn land_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
+    if class == water::WATER {
+        let jitter = (hash(variation as u32) - 0.5) * 0.04;
+        return (Vec3::new(0.30, 0.28, 0.19) + Vec3::splat(jitter))
+            .extend(1.0)
+            .to_array();
+    }
+    ground_color(class, up, variation)
 }
 
 /// Integer hash to [0, 1).
