@@ -79,7 +79,8 @@ car's own voice: `Targets::siren` (`SIREN` × the engine's distance volume),
 Test `a_siren_wails_in_two_tones`.
 
 **Sound effects** (`audio/effects.rs`, a second synth with the same sound setting), all
-for the driven car only (`Motion` has no slip, so no other cars' squeal or crashes):
+but the water's for the driven car only (`Motion` has no slip, so no other cars' squeal
+or crashes):
 - tire squeal per wheel (noise band ~780 Hz, two overtones, wobble and flutter, pitch
   rising past the peak) from combined slip relative to the peak (from 0.55, full at
   1.4), tread sliding speed, load, surface (asphalt; cobbles half, unpaved none); half
@@ -92,8 +93,23 @@ for the driven car only (`Motion` has no slip, so no other cars' squeal or crash
   ground; taken every frame by `effects::cue`): 1 m/s in a frame is a crash, 15 the
   hardest, glass from 0.45; knocks kept up while moving scrape
 - the starter while cranking (motor geared 12:1; spins down over ~0.5 s when let go)
+- water (`audio/water.rs`, mixed in before the cabin): unlike the rest, every wading car
+  heard (from `wading::Wade`, so other players' and AI too; nothing sent), within
+  `HEARD` 80 m, as loud as ours within 6 m, falling with 1/distance, panned. A splash per
+  wheel going in (`Wade`'s splash × the distance's volume; six at once, the quietest
+  replaced): a noise band falling 2.4 kHz → 450 Hz over 0.22 s, dying over 0.05–0.25 s,
+  a plunge (sine 150 → 55 Hz), then 3–12 bubbles (sines rising half their pitch while
+  they ring 12–45 ms; lower for big splashes) and drops over 0.6 s. The rush of the
+  nearest three wading cars (`rush`: the wheels' mean `wake`^0.7): a swash band at
+  380 Hz and a hiss rising 1.4 → 3.2 kHz with the speed, surging (2.5 Hz random walk,
+  ±55 %), gurgling bubbles. Levels (`write_water_wav`, outside): full splash RMS 0.13
+  over 0.6 s, peak 0.69; rush 0.01 (2 m/s, 15 cm) to 0.10 (16 m/s, 50 cm); a pulling
+  engine is 0.23–0.34. Tests `a_splash_sounds_once_harder_the_stronger_and_dies`,
+  `the_water_rushes_louder_the_faster_and_deeper`.
 
-`write_effects_wav` (ignored) renders them all (see the reference).
+`write_effects_wav` (ignored) renders them all (see the reference); `write_water_wav`
+(ignored, `WATER_WAV=path`) the water's: splashes from a roll-in at 2 m/s to a plunge at
+16, wading at four speeds and depths, and a stream crossed at 36 km/h.
 
 **Inside and outside** (`audio/paths.rs`): outside, the road's reflection of the exhaust
 (`ground_delay` from car and camera places, ~0.6 ms behind our car), scaled so the lows

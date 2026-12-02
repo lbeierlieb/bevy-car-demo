@@ -46,6 +46,7 @@ use crate::physics::engine::hardware::EngineHardware;
 
 pub mod effects;
 mod paths;
+mod water;
 
 const SAMPLE_RATE: u32 = 44_100;
 /// A cross-plane V8's firing order 1-8-4-3-6-5-7-2, 90° of crank apart, with the odd

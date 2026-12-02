@@ -99,6 +99,8 @@ for later or a known limitation is left in; delete it when it's done.
   "Wading: wake, wet cars").
 - Wading: the wet look is one line per car (the deepest wheel), not per side or per
   wheel, and the windows and lamps never get wet; no drips while drying.
+- Wading: the water's sounds aren't tuned by ear yet, and nothing sounds from the water
+  standing still (no lapping) (`audio/water.rs`).
 
 - Villages: `cycleway=lane` isn't drawn (no road markings yet to paint it with); steps
   aren't baked; back gardens (OSM has no parcels here), street furniture (lamp posts,

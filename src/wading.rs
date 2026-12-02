@@ -168,6 +168,19 @@ impl Wade {
         }
     }
 
+    /// A car wading at `speed` (m/s, along x), every wheel `depth` deep (m).
+    #[cfg(test)]
+    pub(crate) fn wading_at(speed: f32, depth: f32) -> Self {
+        let mut wade = Self {
+            velocity: Vec3::X * speed,
+            ..default()
+        };
+        for wheel in &mut wade.wheels {
+            wheel.depth = depth;
+        }
+        wade
+    }
+
     /// Dries by `dt` (s) out of sight (nothing else looked at).
     fn dry(&mut self, dt: f32) {
         self.last = None;

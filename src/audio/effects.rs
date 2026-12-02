@@ -20,6 +20,8 @@
 //!   swells (brass gets brighter the louder it plays), a lip that scoops up into the
 //!   pitch and a vibrato that sets in late. Two players a few cents apart per note.
 //!
+//! - **Water**: splashes and the rush of wading, ours and the cars around (`water`).
+//!
 //! As with the engine, the game only publishes targets (`Cues`), and the synth glides
 //! towards them every sample.
 
@@ -213,6 +215,8 @@ struct Cues {
     volume: AtomicU32,
     /// Where it's heard from (shared with the engines).
     listener: Arc<super::paths::Listener>,
+    /// The water's splashes and rush.
+    water: super::water::Cues,
 }
 
 impl Cues {
@@ -266,6 +270,10 @@ impl Effects {
     pub fn call(&self, call: Call) {
         self.cues.ask(call);
     }
+
+    pub(super) fn water(&self) -> &super::water::Cues {
+        &self.cues.water
+    }
 }
 
 #[derive(Asset, TypePath, Clone)]
@@ -286,7 +294,7 @@ pub(super) fn build(app: &mut App) {
         .add_systems(Startup, start)
         .add_systems(
             PostUpdate,
-            cue.after(bevy::transform::TransformSystems::Propagate),
+            (cue, super::water::cue).after(bevy::transform::TransformSystems::Propagate),
         );
 }
 
@@ -634,6 +642,7 @@ struct EffectsVoice {
     scrape_gains: [f32; 3],
     rough: f32,
     starter: Starter,
+    water: super::water::WaterVoice,
     seed: u32,
     right: Option<f32>,
 }
@@ -744,6 +753,7 @@ impl EffectsVoice {
             scrape_gains[i] = 1.0 / band / SCRAPE_BANDS.len() as f32;
         }
         Self {
+            water: super::water::WaterVoice::new(&cues.water),
             cues,
             cabin: super::paths::Cabin::new(),
             volume: 0.0,
@@ -1046,6 +1056,10 @@ impl EffectsVoice {
                 brass += TRUMPET * player.next();
             }
         }
+
+        let (water_left, water_right) = self.water.frame(&self.cues.water);
+        left += water_left;
+        right += water_right;
 
         // The car's own sounds through the cabin from the driver's seat; the trumpet is
         // the race's, heard as it is.
