@@ -21,6 +21,11 @@ for later or a known limitation is left in; delete it when it's done.
   under a datagram (`a_whole_state_comes_through_in_a_datagram`); a car with more state
   goes by the reliable stream, behind everything else. Splitting it or sending less
   would fix it. Six watched cars are 70 kB/s to a player.
+- Net: the game knows the server's clock only from other cars' states: a player who
+  never saw one (alone without traffic) has none, and a round's time counts on the
+  game's own clock from when it saw the round start (`EventState::started`, about a
+  round trip late). `Yours::time` could set the clock too (never tried: it's the step's
+  stamp, check it against `Cars`' stamps first).
 - Net: dead reckoning carries a car in the air straight on, without gravity
   (`Kinematics::ahead`): 2 cm low after 50 ms, 35 cm after 267 ms of a jump.
 - Web: the map download and its IndexedDB cache (`net/map_file.rs`) were never tried in

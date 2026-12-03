@@ -68,8 +68,10 @@ pub struct EventState {
     stood: Option<Vec2>,
     /// The server's moves of our car taken up when `stood` was (a move isn't driving off).
     stood_moves: u32,
-    /// When the round under way started on our clock (s, `Time<Real>`), should the
-    /// server's clock not be known yet.
+    /// When the round under way started on our clock (s, `Time<Real>`): what `elapsed`
+    /// counts from while the server's clock isn't known. It's only known from other
+    /// cars' states (`ToClient::Cars`), so not to a player who never saw another car: a
+    /// drag race or a heist alone on a server without traffic.
     started: f64,
     /// The race event whose marker we stopped on, asked whether to race or drive a time
     /// trial.
@@ -121,7 +123,8 @@ pub(super) fn you(connection: &Connection) -> Option<u32> {
     }
 }
 
-/// How long the round has been under way (s).
+/// How long the round has been under way (s): by the server's clock, or by ours since
+/// we saw it start if the server's isn't known (see `EventState::started`).
 pub(super) fn elapsed(connection: &Connection, state: &EventState, start: f64, now: f64) -> f64 {
     (connection.server_time(now)).map_or(now - state.started, |server| server - start)
 }

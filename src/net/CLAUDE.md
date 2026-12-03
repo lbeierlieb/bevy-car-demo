@@ -192,7 +192,10 @@ joins the server the page came from.
   What a player was told of a car (`server::Told`) is forgotten when it leaves range.
   - Every state is stamped on the server's clock; the game has one clock
     (`Connection::clock`, `ClockOffset`: the least our-clock-minus-theirs seen, rising at
-    most 5 ms a second).
+    most 5 ms a second). It's known from the first `Cars` state on, so never to a
+    player who saw no other car (alone without traffic): `Connection::server_time` is
+    none then, and a round's elapsed time counts on our clock
+    (`events::lobby::elapsed`, `EventState::started`).
   - Remote cars are dead reckoned (`predict`: the latest state carried on along its turn
     with the acceleration between the last two, stopping rather than reversing, up to
     0.8 s; `Drawn` closes on it with a 0.1 s time constant, snapping past 5 m), drawn as

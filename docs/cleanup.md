@@ -43,12 +43,12 @@ Line numbers are the audit's and have moved since: find things by name.
 5. No offline screenshots: `PARKED`, `TRAFFIC`, the trusted `ToServer::PutSpec`;
    `LINEUP` cars are only drawn; `ActiveCar` and `Car::index` are gone (one car,
    `cars.single()`).
-6. (Running when this was written; check `git log`.) Shops send their settings as
-   explicit `Work`s instead of the spec diff (`Connection::ask_changes`,
-   `fitting::only_settings`, `fitting::changes` go); fuel pumping no longer edits the
-   predicted car; the first car appears where the server puts it (`Welcome::spawn`
-   goes); `EventState::started` goes. Read its commits before starting chunk 7: if a
-   part was left open, it is the first thing to finish.
+6. Shops ask for settings as explicit `Work`s (`shops::set`, `Connection::set`; the
+   spec diff is gone); the server alone fills a car (the pump asks and shows what's
+   owed); the first car is built in the server's first state of it (`Prediction::start`;
+   `Welcome::spawn` is gone); reconciling stays off while away (dyno runs, shop
+   previews) and `EventState::started` stays (a player who saw no other car has no
+   server clock: see the backlog).
 
 ## Chunk 7: test time
 
