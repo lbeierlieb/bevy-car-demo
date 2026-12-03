@@ -12,20 +12,18 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy_egui::egui::Color32;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::audio::{EngineAudio, EngineRun};
-use crate::camera::ChaseCamera;
-use crate::car::{Away, Car, CarSetup};
+use crate::car::{Car, CarSetup};
 use crate::catalogue::Current;
 use crate::fitting::Path;
-use crate::looks::{Looks, Motion};
+use crate::looks::Looks;
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
+use crate::scene::{self, Builder, InScene, Orbit, Room, Scene, Stage, Swing, Walls};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 
@@ -62,28 +60,31 @@ impl Plugin for PaintPlugin {
             .add_systems(
                 Update,
                 (
-                    leave_when_gone,
-                    (spray, dress, mist, look.after(crate::camera::follow)).run_if(in_booth),
+                    scene::leave_when_gone::<Booth>,
+                    (
+                        spray,
+                        dress,
+                        mist,
+                        scene::look::<Booth>.after(crate::camera::follow),
+                    )
+                        .run_if(scene::inside::<Booth>),
                 )
                     .chain(),
             )
-            .add_systems(EguiPrimaryContextPass, (shop, window.run_if(in_booth)));
+            .add_systems(
+                EguiPrimaryContextPass,
+                (shop, window.run_if(scene::inside::<Booth>)),
+            );
     }
 }
 
-/// The booth, while the car is in it: where it is, its size, the camera's swing and zoom,
-/// the paint picked and the coat being sprayed.
+/// The booth, while the car is in it: where it is and the camera, its size, the paint
+/// picked and the coat being sprayed.
 #[derive(Resource, Default)]
 struct Booth {
-    inside: bool,
-    origin: Vec3,
+    scene: Scene,
     /// Half the width, the height and half the length inside (m).
     room: Vec3,
-    /// Where the camera looks (in the booth's frame), its swing and zoom.
-    target: Vec3,
-    swing: f32,
-    zoom: f32,
-    eye: Option<Vec3>,
     /// The paint picked in the window (in the catalogue's `paints`), and what to paint
     /// (a body part, by where it's fitted; none: the whole car).
     picked: usize,
@@ -104,13 +105,15 @@ struct Spray {
     time: f32,
 }
 
-fn in_booth(booth: Res<Booth>) -> bool {
-    booth.inside
+impl Room for Booth {
+    const PART: InScene = InScene::Paint;
+    fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
 }
-
-/// Everything in the booth, which goes when the car leaves it.
-#[derive(Component)]
-struct InBooth;
 
 /// The car in the booth, drawn from the driven car's `Looks`.
 #[derive(Component)]
@@ -205,28 +208,22 @@ fn paint_of(car: &Car, path: Option<&[u8]>) -> usize {
 /// The paint shop's window (before the booth): the paint now, and into the booth.
 #[allow(clippy::too_many_arguments)]
 fn shop(
-    mut commands: Commands,
+    mut stage: Stage,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     cars: Query<&Car>,
     mut booth: ResMut<Booth>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<&mut Projection, With<ChaseCamera>>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    if booth.inside {
+    if booth.scene.inside {
         return Ok(());
     }
     let Ok(car) = cars.single() else {
         return Ok(());
     };
-    let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    // Straight in, on coming into the shop.
-    let enter = at.door(&shops, ShopKind::Paint);
-    let Some(marker) = marker.filter(|_| enter) else {
+    let Some(marker) = scene::door(&mut at, &shops, &[ShopKind::Paint]) else {
         return Ok(());
     };
-    let ground = terrain.sample(marker.x, marker.y).0;
     let looks = Looks::of(&car.setup);
     let hull = hull_in_booth(&looks);
     let room = Vec3::new(
@@ -234,12 +231,19 @@ fn shop(
         HEIGHT,
         (hull.half.z + ROOM_AROUND.y).max(LEAST.y / 2.0),
     );
+    // The camera round the car, inside the walls.
+    let inside = room - Vec3::splat(WALL_GAP);
+    let walls = Walls::Box(
+        Vec3::new(-inside.x, 0.3, -inside.z),
+        Vec3::new(inside.x, inside.y, inside.z),
+    );
+    let orbit = Orbit::new(Vec3::new(0.0, LOOK_UP, hull.center.z), EYE)
+        .swing(Swing::Round)
+        .zoom(ZOOM, 1.0)
+        .walls(walls);
     *booth = Booth {
-        inside: true,
-        origin: Vec3::new(marker.x, ground - DEPTH, marker.y),
+        scene: Scene::at(scene::over(&terrain, marker, -DEPTH), orbit),
         room,
-        target: Vec3::new(0.0, LOOK_UP, hull.center.z),
-        zoom: 1.0,
         // The paint now, if it's one of the shop's (not a dull factory one).
         picked: if car.setup.build.paint().shop {
             car.setup.build.paint
@@ -254,14 +258,14 @@ fn shop(
         },
         ..default()
     };
-    for mut projection in &mut cameras {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = (0.9, 0.05);
-        }
-    }
-    away.0 = true;
-    audio.hushed = true;
-    build_booth(&mut commands, &booth, car, &mut meshes, &mut materials);
+    stage.enter(0.9);
+    build_booth(
+        &mut stage.commands,
+        &booth,
+        car,
+        &mut meshes,
+        &mut materials,
+    );
     Ok(())
 }
 
@@ -271,76 +275,6 @@ fn hull_in_booth(looks: &Looks) -> crate::physics::collision::Obb {
     let mut hull = looks.hull;
     hull.center -= looks.body_offset;
     hull
-}
-
-/// Out of the booth and back to the driven car, parked at the shop (painted already, if
-/// the mist was thick by then).
-fn leave(
-    commands: &mut Commands,
-    booth: &mut Booth,
-    things: &Query<Entity, With<InBooth>>,
-    (away, audio): (&mut Away, &mut EngineAudio),
-    cameras: &mut Query<(&ChaseCamera, &mut Projection)>,
-) {
-    for entity in things {
-        commands.entity(entity).despawn();
-    }
-    for (camera, mut projection) in cameras.iter_mut() {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = camera.lens();
-        }
-    }
-    (booth.inside, booth.spray) = (false, None);
-    away.0 = false;
-    audio.hushed = false;
-}
-
-/// The car left the shop (or the server, and with it the shop) while in the booth: out.
-fn leave_when_gone(
-    mut commands: Commands,
-    at: Res<AtShop>,
-    mut booth: ResMut<Booth>,
-    things: Query<Entity, With<InBooth>>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<(&ChaseCamera, &mut Projection)>,
-) {
-    if booth.inside && at.shop.is_none() {
-        let parts = (&mut *away, &mut *audio);
-        leave(&mut commands, &mut booth, &things, parts, &mut cameras);
-    }
-}
-
-/// Spawns the booth's boxes, cylinders and the like.
-struct Builder<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    origin: Vec3,
-    cube: Handle<Mesh>,
-}
-
-impl Builder<'_, '_, '_> {
-    /// A box of `size` with its middle at `at` (in the booth's frame).
-    fn block(&mut self, at: Vec3, size: Vec3, material: &Handle<StandardMaterial>) -> Entity {
-        let transform = Transform::from_translation(at).with_scale(size);
-        self.put(&self.cube.clone(), material, transform)
-    }
-
-    /// `mesh` where `transform` (in the booth's frame) puts it.
-    fn put(
-        &mut self,
-        mesh: &Handle<Mesh>,
-        material: &Handle<StandardMaterial>,
-        mut transform: Transform,
-    ) -> Entity {
-        transform.translation += self.origin;
-        (self.commands)
-            .spawn((
-                InBooth,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                transform,
-            ))
-            .id()
-    }
 }
 
 /// The booth round the car: floor with grates along both sides, white walls with panel
@@ -418,12 +352,8 @@ fn build_booth(
         shells: shells.clone(),
         droplets: droplets.clone(),
     });
-    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let mut b = Builder {
-        commands,
-        origin: booth.origin,
-        cube,
-    };
+    let origin = booth.scene.origin;
+    let mut b = Builder::new(commands, InScene::Paint, origin, meshes);
     let looks = Looks::of(&car.setup);
     let hull = hull_in_booth(&looks);
     let Vec3 { x: w, y: h, z: l } = booth.room;
@@ -537,13 +467,13 @@ fn build_booth(
         }
         for z in [-l * 0.6, 0.0, l * 0.6] {
             b.commands.spawn((
-                InBooth,
+                InScene::Paint,
                 PointLight {
                     intensity: 380_000.0,
                     range: 20.0,
                     ..default()
                 },
-                Transform::from_translation(booth.origin + Vec3::new(x * 0.7, h - 0.7, z)),
+                Transform::from_translation(origin + Vec3::new(x * 0.7, h - 0.7, z)),
             ));
         }
     }
@@ -719,12 +649,13 @@ fn build_booth(
     );
 
     // The car in the middle, the engine off.
-    let (looks, motion) = looks_in_booth(car);
-    let model = Transform::from_translation(booth.origin - looks.body_offset);
-    b.commands.spawn((InBooth, CarModel, looks, motion, model));
+    let (looks, motion) = scene::still(car);
+    let model = Transform::from_translation(origin - looks.body_offset);
+    b.commands
+        .spawn((InScene::Paint, CarModel, looks, motion, model));
 
     // The mist: shells round the car's body, one in another, and droplets in them.
-    let middle = booth.origin + hull.center.with_y(hull.center.y.max(0.6));
+    let middle = origin + hull.center.with_y(hull.center.y.max(0.6));
     let shell = meshes.add(Sphere::new(1.0).mesh().uv(48, 24));
     for k in 0..SHELLS {
         let gap = SHELL_GAP.start()
@@ -737,7 +668,7 @@ fn build_booth(
     let droplet = meshes.add(Sphere::new(0.022).mesh().ico(1).expect("a small sphere"));
     for k in 0..DROPLETS {
         let mist = Mist::Droplet {
-            middle: middle.with_y(booth.origin.y),
+            middle: middle.with_y(origin.y),
             radius: hull.half.xz() * (1.05 + 0.6 * scatter(k, 1)) + Vec2::splat(0.2),
             height: DROP_SPAN * scatter(k, 2),
             angle: TAU * scatter(k, 3),
@@ -765,7 +696,7 @@ fn spawn_mist(
     mist: Mist,
 ) {
     b.commands.spawn((
-        InBooth,
+        InScene::Paint,
         mist,
         Mesh3d(mesh.clone()),
         MeshMaterial3d(material.clone()),
@@ -773,17 +704,6 @@ fn spawn_mist(
         Transform::default(),
         Visibility::Hidden,
     ));
-}
-
-/// The car in the booth: its looks and its suspension as the driven car's, the front
-/// wheels straight, nothing turning, the engine off.
-fn looks_in_booth(car: &Car) -> (Looks, Motion) {
-    let mut motion = Motion::parked(car);
-    for wheel in &mut motion.wheels {
-        (wheel.steer, wheel.spin) = (0.0, 0.0);
-    }
-    motion.engine = EngineRun::default();
-    (Looks::of(&car.setup), motion)
 }
 
 /// The coat goes onto the driven car when the mist is thickest: shown at once, and asked
@@ -834,7 +754,7 @@ fn dress(
         } else {
             Vec3::ZERO
         };
-        let at = booth.origin + tin.at + out;
+        let at = booth.scene.origin + tin.at + out;
         if transform.translation != at {
             transform.translation = at;
         }
@@ -900,52 +820,17 @@ fn mist(
     }
 }
 
-/// The camera round the car, inside the walls; dragging swings it round, the mouse wheel
-/// takes it nearer or farther.
-fn look(
-    time: Res<Time>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
-    mut booth: ResMut<Booth>,
-    mut cameras: Query<&mut Transform, With<ChaseCamera>>,
-) {
-    if buttons.pressed(MouseButton::Left) {
-        booth.swing = (booth.swing - motion.delta.x * 0.005).rem_euclid(TAU);
-    }
-    let zoom = booth.zoom * (1.0 - 0.1 * scroll.delta.y.clamp(-3.0, 3.0));
-    booth.zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
-    let target = booth.target;
-    let inside = booth.room - Vec3::new(WALL_GAP, WALL_GAP, WALL_GAP);
-    let eye = target + Quat::from_rotation_y(booth.swing) * EYE * booth.zoom;
-    let eye = eye.clamp(
-        Vec3::new(-inside.x, 0.3, -inside.z),
-        Vec3::new(inside.x, inside.y, inside.z),
-    );
-    let (eye, target) = (booth.origin + eye, booth.origin + target);
-    let ease = 1.0 - (-6.0 * time.delta_secs()).exp();
-    // Eased in the booth's frame along a circle would cut corners; a straight ease is
-    // fine inside a box.
-    let now = booth.eye.map_or(eye, |was| was.lerp(eye, ease));
-    booth.eye = Some(now);
-    for mut transform in &mut cameras {
-        *transform = Transform::from_translation(now).looking_at(target, Vec3::Y);
-    }
-}
-
 /// The booth's window, on the right: the colour (a picker screen of swatches), spraying
 /// the picked one, the wallet, the trunk and parts, and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
-    mut commands: Commands,
+    mut stage: Stage,
     mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut booth: ResMut<Booth>,
-    things: Query<Entity, With<InBooth>>,
     cars: Query<&Car>,
     (connection, time): (Option<Res<Connection>>, Res<Time<Real>>),
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
+    mut back: ResMut<SceneBack>,
 ) -> Result {
     let Ok(car) = cars.single() else {
         return Ok(());
@@ -1080,13 +965,7 @@ fn window(
             crate::shops::scene_rows(ui, &shops, &mut at);
         });
     if out {
-        leave(
-            &mut commands,
-            &mut booth,
-            &things,
-            (&mut away, &mut audio),
-            &mut cameras,
-        );
+        scene::leave(&mut stage, &mut *booth);
     }
     Ok(())
 }
