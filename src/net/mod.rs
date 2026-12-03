@@ -1636,23 +1636,22 @@ mod tests {
         )
     }
 
-    /// Anna's tank down to 10 L on the server, her game asks for 30 L of the first grade
-    /// (at a gas station's marker if `at_gas`): how much is in it afterwards, in her game
-    /// and on the server.
-    fn anna_fills_up(at_gas: bool) -> (f32, f32) {
+    /// Anna pumps at the game's pump with 10 L in her car's tank on the server (stopped at
+    /// a gas station's marker if `at_gas`), for five seconds and what it takes for the
+    /// answers: how much the pump says it let through, what's in the tank as the pump
+    /// shows it, in her game's car and on the server. Her game fills nothing itself, and
+    /// the tank the pump shows goes up with the pump, without a jump when a fill lands.
+    fn anna_fills_up(at_gas: bool) -> [f32; 3] {
+        use crate::gas::Station;
         let listener = LoopbackListener::default();
         let mut server = server(&listener);
         if at_gas {
-            let shop = crate::shops::Shop {
-                kind: crate::shops::ShopKind::Gas,
-                name: "Pump".to_string(),
-                at: Vec2::ZERO,
-                sells: Vec::new(),
-            };
-            let with = server.world_mut().remove_resource::<Server>().unwrap();
-            server.insert_resource(with.with_shops(vec![shop]));
+            with_shop(&mut server, crate::shops::ShopKind::Gas);
         }
-        let mut anna = driver(&listener, "Anna");
+        // Three frames from the server each way.
+        let mut anna = driver_over(Slow::new(listener.connect(), 3), "Anna", Vec2::ZERO);
+        anna.init_resource::<Station>()
+            .add_systems(Update, (crate::gas::fill, crate::gas::tell_server).chain());
         run(&mut [&mut server, &mut anna], 120);
         let mut peers = server.world_mut().query::<&mut super::server::Peer>();
         let mut peer = peers.single_mut(server.world_mut()).unwrap();
@@ -1660,29 +1659,45 @@ mod tests {
         theirs.fuel = crate::physics::fuel::Fuel::new(10.0);
         theirs.load_fuel();
         run(&mut [&mut server, &mut anna], 60);
-        (anna.world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::Fill {
-            grade: 0,
-            litres: 30.0,
-        });
-        run(&mut [&mut server, &mut anna], 60);
+        anna.world_mut().resource_mut::<crate::car::Away>().0 = true;
+        run(&mut [&mut server, &mut anna], 30);
+        let in_tank = car(&mut anna).fuel.litres();
+        assert!((in_tank - 10.0).abs() < 0.05, "{in_tank} L");
+        anna.insert_resource(Station::pumping_at(in_tank));
+        let mut shown = in_tank;
+        for frame in 0..420 {
+            if frame == 300 {
+                let pumping = anna.world().resource::<Station>().state().0;
+                assert_eq!(pumping, at_gas, "pumping after 5 s");
+                *anna.world_mut().resource_mut::<Station>() = Station::default();
+            }
+            run(&mut [&mut server, &mut anna], 1);
+            if frame < 300 {
+                let (_, _, now) = anna.world().resource::<Station>().state();
+                let rose = now - shown;
+                let smooth = (-1e-3..0.02).contains(&rose);
+                assert!(smooth || !at_gas, "{rose} L in frame {frame}");
+                shown = now;
+            }
+        }
         let mut peers = server.world_mut().query::<&super::server::Peer>();
         let on_server = (peers.single(server.world()).ok())
             .and_then(|peer| Some(peer.shadow.car()?.fuel.litres()))
             .unwrap();
-        (car(&mut anna).fuel.litres(), on_server)
+        [shown, car(&mut anna).fuel.litres(), on_server]
     }
 
     #[test]
-    fn a_car_is_only_filled_up_at_a_gas_station() {
-        let (ours, theirs) = anna_fills_up(false);
+    fn a_car_is_only_filled_up_at_a_gas_station_by_the_server() {
+        let [shown, ours, theirs] = anna_fills_up(false);
         assert!(
-            ours < 10.5 && theirs < 10.5,
-            "filled to {ours} L, {theirs} L on the server"
+            shown < 10.5 && ours < 10.5 && theirs < 10.5,
+            "filled to {ours} L, {theirs} L on the server, {shown} L shown"
         );
-        let (ours, theirs) = anna_fills_up(true);
+        let [shown, ours, theirs] = anna_fills_up(true);
         assert!(
-            ours > 39.0 && theirs > 39.0,
-            "filled to {ours} L, {theirs} L on the server"
+            (shown - 15.0).abs() < 0.1 && (ours - 15.0).abs() < 0.1 && (theirs - 15.0).abs() < 0.1,
+            "filled to {ours} L, {theirs} L on the server, {shown} L shown"
         );
     }
 

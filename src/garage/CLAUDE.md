@@ -83,6 +83,12 @@ or a wrecked engine (decided with the user).
   in perspective, point by point) shows grade, litres of this fill and the tank. Window:
   the grade, "Pump" (`FLOW` 1 L/s until stopped or full; while it pumps the focus is
   locked on it, now "Stop", and back does nothing), the tank.
+  - The server fills the car, the game never (`pump_fuel`): what the pump lets through
+    is asked every `ASK` (0.5 L) and when it stops (`ToServer::Fill`), and comes back
+    in the car's state, a move. The tank shown is the car's plus what's owed it
+    (`Station::shown`, `owed`: reduced by what the tank rose), so it ticks with the pump
+    and doesn't jump when a fill lands. Asked and not there within `NO_ANSWER` (2 s; the
+    server fills only a car stopped at a gas station): the pump stops and takes it back.
 - **Alignment shop** (`alignment.rs`): camber, pressures, toe and brake torque/balance
   (into `CarBuild`). Bay 220 m under the marker, a four-post lift, the car with steer
   and spin zeroed, a head clamped on each wheel, the console's screen (egui-painted)

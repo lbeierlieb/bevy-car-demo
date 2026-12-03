@@ -67,9 +67,11 @@ models, parameters, purchases).
   (Update after `receive`) takes up a differing state and drives the kept steps after it
   again, meeting the remote cars as of each step (`others_at`, `meet_again`; knocks
   restored). A move is taken up whatever step it's for (every kept step after it is
-  driven again) and isn't counted as a correction. Not while `away` (in a shop's scene
-  the game pumps fuel, told when done; on a dyno the server's car runs while ours
-  stands), unless moved. `car::Correction`: a corrected car
+  driven again) and isn't counted as a correction. Not while `away` (in a shop's scene),
+  unless moved: on a dyno the server's states are the car's on the rollers, not driven
+  on the road (ours stands), and a shop's preview (`shops::set`) is a car set otherwise
+  than the server's until it's built so; all a server does to a car in a shop comes as
+  a move. `car::Correction`: a corrected car
   is drawn where it was and glides to where it is (0.1 s; past 4 m at once); the camera
   follows the drawn car.
 - **The server alone changes a car** outside the simulation: it starts it, moves it
@@ -77,7 +79,8 @@ models, parameters, purchases).
   restart, `events::marker_spot` when it's over), holds it (`Car::hold`, in the
   snapshot, set where it's put: the release is predicted exactly), rescues it (see
   "Helicopters"), fills it (`ToServer::Fill { grade, litres }`, taken only while
-  `Shadow::refuel`: stopped at a gas station's marker), runs it on a dyno
+  `Shadow::refuel`: stopped at a gas station's marker; a move. The game's pump asks as
+  it lets fuel through and fills nothing itself), runs it on a dyno
   (`ToServer::Dyno`, taken only while `Shadow::at_dyno`; the car is stepped on the
   rollers instead of the road and comes off as a move; see "Dyno" in Shops), lends and
   gives back cars

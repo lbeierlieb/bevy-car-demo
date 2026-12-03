@@ -1,7 +1,8 @@
 //! The gas stations: the car at a pump under the station's canopy, the filler flap open
 //! and the nozzle in, the hose from the pump. The window on the right picks the grade and
-//! how much, and pumps it into the driven car at a pump's pace; the pump's display shows
-//! the litres ticking up.
+//! how much, and pumps at a pump's pace; the pump's display shows the litres ticking up.
+//! The server fills the car (see "Server authority" in the notes): the game asks for
+//! what the pump lets through and shows the server's tank with what's on its way.
 //!
 //! The forecourt is high up over the shop (on a meadow of its own, as far as the eye
 //! goes); the driven car stays parked on the shop's marker meanwhile (a ghost, its input
@@ -30,6 +31,10 @@ pub const GRADES: [(&str, f32, [f32; 3]); 3] = [
 
 /// How fast a pump fills (L/s): a little quicker than a real one (about 0.7).
 const FLOW: f32 = 1.0;
+/// How much the pump lets through before the server is asked for it (L), and how long
+/// what was asked may stay out of the server's tank before the pump gives up (s).
+const ASK: f32 = 0.5;
+const NO_ANSWER: f32 = 2.0;
 /// How far over the ground at the shop the forecourt is (m).
 const ABOVE: f32 = 600.0;
 /// The pump island: its width, height and length (m), and the gap between it and the car.
@@ -80,7 +85,7 @@ impl Plugin for GasPlugin {
 /// The forecourt, while the car is at the pump: where it is, the camera's swing and zoom,
 /// the display, and the pump as set.
 #[derive(Resource, Default)]
-struct Station {
+pub(crate) struct Station {
     inside: bool,
     origin: Vec3,
     /// Where the camera looks (in the forecourt's frame), and its swing and zoom.
@@ -92,13 +97,46 @@ struct Station {
     display: [Vec3; 3],
     /// The grade (in `GRADES`), as last set (kept between visits).
     grade: usize,
-    /// Pumping (until stopped or full), and how much went in this fill (L).
+    /// Pumping (until stopped or full), and how much the pump let through this fill (L).
     pumping: bool,
     pumped: f32,
-    /// Pumped and not yet told the server (L), of which grade: the server fills its car
-    /// once we stop (or switch grades).
-    untold: f32,
-    untold_grade: usize,
+    /// Of that, what the server hasn't been asked for yet (L): it fills the car
+    /// (`ToServer::Fill`), every `ASK` litres and when the pump stops.
+    unasked: f32,
+    /// What the pump let through that isn't in the server's car yet, as far as we were
+    /// told (L; with `unasked`), the car's tank as last seen (L), and for how long what
+    /// was asked has been missing from it (s).
+    owed: f32,
+    seen: f32,
+    overdue: f32,
+    /// What the pump shows in the tank (L): the server's car's with what's owed it.
+    shown: f32,
+}
+
+impl Station {
+    /// The pump switched on at a car with `in_tank` litres (the first grade).
+    #[cfg(test)]
+    pub(crate) fn pumping_at(in_tank: f32) -> Self {
+        Self {
+            pumping: true,
+            ..Self::default().at_tank(in_tank)
+        }
+    }
+
+    /// Whether it pumps, how much it let through this fill and the tank it shows (L).
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> (bool, f32, f32) {
+        (self.pumping, self.pumped, self.shown)
+    }
+
+    /// The pump at a car with `in_tank` litres, as on driving up to it.
+    fn at_tank(self, in_tank: f32) -> Self {
+        Self {
+            seen: in_tank,
+            shown: in_tank,
+            ..self
+        }
+    }
 }
 
 fn at_pump(station: Res<Station>) -> bool {
@@ -183,7 +221,8 @@ fn shop(
         display: [display, Vec3::NEG_Z, Vec3::Y],
         grade: station.grade,
         ..default()
-    };
+    }
+    .at_tank(car.fuel.litres());
     for mut projection in &mut cameras {
         if let Projection::Perspective(perspective) = &mut *projection {
             (perspective.fov, perspective.near) = (0.8, 0.05);
@@ -652,42 +691,67 @@ fn looks_at_pump(car: &Car) -> (Looks, Motion) {
     (Looks::of(&car.setup), motion)
 }
 
-/// Pumps into the driven car while it's on, until this fill's litres are in or the tank
-/// is full.
-fn pump_fuel(station: &mut Station, car: &mut Car, dt: f32) {
-    if !station.pumping {
-        return;
+/// The pump for `dt`, at a car whose tank (of `tank` litres) the server last said had
+/// `in_tank`. The game fills nothing itself: the pump lets fuel through while it's on,
+/// until the tank as shown is full, and that is asked of the server (`tell_server`),
+/// whose fill comes back with the car's state. What came (the tank rose) is no longer
+/// owed, so the tank shown (`Station::shown`) goes up with the pump, not with the answers.
+/// (Shown as of here, not worked out where it's drawn: the car's tank may rise later in
+/// the frame.)
+/// What was asked and didn't come within `NO_ANSWER` (the server fills only a car
+/// stopped at a gas station) never went in: the pump stops and shows so.
+fn pump_fuel(station: &mut Station, in_tank: f32, tank: f32, dt: f32) {
+    let came = in_tank - station.seen;
+    station.seen = in_tank;
+    if came > 0.0 {
+        station.owed = (station.owed - came).max(station.unasked);
+        station.overdue = 0.0;
     }
-    let tank = car.setup.tank;
-    let room = (tank.litres - car.fuel.litres()).max(0.0);
-    let step = (FLOW * dt).min(room).max(0.0);
-    car.fuel.fill(&tank, step, GRADES[station.grade].1);
-    station.pumped += step;
-    station.untold += step;
-    station.untold_grade = station.grade;
-    if room - step < 1e-3 {
+    if station.owed - station.unasked > 1e-3 {
+        station.overdue += dt;
+    } else {
+        station.overdue = 0.0;
+    }
+    if station.overdue > NO_ANSWER {
+        station.pumped = (station.pumped - station.owed).max(0.0);
+        (station.owed, station.unasked, station.overdue) = (0.0, 0.0, 0.0);
         station.pumping = false;
     }
+    if station.pumping {
+        let room = (tank - in_tank - station.owed).max(0.0);
+        let step = (FLOW * dt).min(room).max(0.0);
+        station.pumped += step;
+        station.unasked += step;
+        station.owed += step;
+        if room - step < 1e-3 {
+            station.pumping = false;
+        }
+    }
+    station.shown = in_tank + station.owed;
 }
 
-fn fill(time: Res<Time>, mut station: ResMut<Station>, mut cars: Query<&mut Car>) {
-    if let Ok(mut car) = cars.single_mut() {
-        pump_fuel(&mut station, &mut car, time.delta_secs());
+pub(crate) fn fill(time: Res<Time>, mut station: ResMut<Station>, cars: Query<&Car>) {
+    if let Ok(car) = cars.single() {
+        let (in_tank, tank) = (car.fuel.litres(), car.setup.tank.litres);
+        pump_fuel(&mut station, in_tank, tank, time.delta_secs());
     }
 }
 
-/// What was pumped, told the server once the pump stops or the grade changes (it fills its
-/// car alike: `ToServer::Fill`).
-fn tell_server(mut station: ResMut<Station>, mut connection: ResMut<crate::net::Connection>) {
-    let done = !station.pumping || station.grade != station.untold_grade;
-    if station.untold <= 0.0 || !done {
+/// Asks the server for what the pump let through (it fills its car, ours by its word:
+/// `ToServer::Fill`): every `ASK` litres, and the rest once the pump has stopped.
+pub(crate) fn tell_server(
+    mut station: ResMut<Station>,
+    mut connection: ResMut<crate::net::Connection>,
+) {
+    let due = station.unasked >= ASK || !station.pumping;
+    if station.unasked <= 0.0 || !due {
         return;
     }
     connection.say(&crate::net::protocol::ToServer::Fill {
-        grade: station.untold_grade as u8,
-        litres: station.untold,
+        grade: station.grade as u8,
+        litres: station.unasked,
     });
-    station.untold = 0.0;
+    station.unasked = 0.0;
 }
 
 /// The materials that show the grade: per grade, the nozzle's grip, and its button unlit
@@ -846,7 +910,7 @@ fn display(
         LCD_INK,
     );
     text(0.82, 0.42, 0.12, Align2::LEFT_TOP, "L", dim);
-    let (litres, tank) = (car.fuel.litres(), car.setup.tank.litres);
+    let (litres, tank) = (station.shown, car.setup.tank.litres);
     let state = if station.pumping {
         "PUMPING"
     } else if tank - litres < 0.05 {
@@ -912,7 +976,7 @@ fn window(
     let Ok(car) = cars.single() else {
         return Ok(());
     };
-    let (litres, tank) = (car.fuel.litres(), car.setup.tank.litres);
+    let (litres, tank) = (station.shown, car.setup.tank.litres);
     let octane = car.fuel.octane();
     let room = (tank - litres).max(0.0);
     let mut out = back.take();
@@ -991,36 +1055,61 @@ fn window(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::physics::fuel::Fuel;
 
+    /// The pump lets fuel through at its pace and stops when the tank shown is full; the
+    /// tank shown goes up with the pump whenever the server's fills land, and what the
+    /// server never filled is taken back.
     #[test]
     fn the_pump_fills_at_its_pace_and_stops() {
-        let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
-        let tank = car.setup.tank.litres;
-        car.fuel = Fuel::new(10.0);
-        let mut station = Station {
-            grade: 2,
-            pumping: true,
-            ..default()
-        };
-        for _ in 0..5 {
-            pump_fuel(&mut station, &mut car, 1.0);
-        }
-        assert!((car.fuel.litres() - (10.0 + 5.0 * FLOW)).abs() < 1e-4);
-        let octane = (10.0 * 95.0 + 5.0 * FLOW * 102.0) / (10.0 + 5.0 * FLOW);
-        assert!((car.fuel.octane() - octane).abs() < 1e-3);
-        // Stopped, it pumps no more.
-        station.pumping = false;
-        pump_fuel(&mut station, &mut car, 1.0);
-        assert!((car.fuel.litres() - (10.0 + 5.0 * FLOW)).abs() < 1e-4);
-        // It stops by itself when it's full.
+        let tank = 45.0;
+        // The server's tank, which takes what's asked a while later (or never).
+        let mut in_tank = 10.0;
+        let mut station = Station::default().at_tank(in_tank);
         station.pumping = true;
-        for _ in 0..100 {
-            pump_fuel(&mut station, &mut car, 1.0);
+        let dt = 0.1;
+        let mut asked = 0.0;
+        for frame in 0..50 {
+            let before = station.shown;
+            // Asked every litre, landing three frames later.
+            if frame % 10 == 0 {
+                asked = std::mem::take(&mut station.unasked);
+            }
+            if frame % 10 == 3 {
+                in_tank += std::mem::take(&mut asked);
+            }
+            pump_fuel(&mut station, in_tank, tank, dt);
+            assert!(
+                (station.shown - before - FLOW * dt).abs() < 1e-4,
+                "frame {frame}"
+            );
+        }
+        assert!((station.pumped - 5.0 * FLOW).abs() < 1e-3);
+        assert!((station.shown - (10.0 + 5.0 * FLOW)).abs() < 1e-3);
+        // Stopped, it pumps no more; the rest is asked and lands.
+        station.pumping = false;
+        in_tank += std::mem::take(&mut station.unasked);
+        pump_fuel(&mut station, in_tank, tank, dt);
+        assert!((station.shown - (10.0 + 5.0 * FLOW)).abs() < 1e-3);
+        assert!(station.owed < 1e-3 && (in_tank - station.shown).abs() < 1e-3);
+        // It stops by itself when the tank shown is full.
+        station.pumping = true;
+        for _ in 0..1000 {
+            pump_fuel(&mut station, in_tank, tank, dt);
+            in_tank += std::mem::take(&mut station.unasked);
         }
         assert!(!station.pumping);
-        assert!((car.fuel.litres() - tank).abs() < 1e-3);
+        assert!((in_tank - tank).abs() < 1e-2, "{in_tank} L");
+        // What's asked and never comes didn't go in (the engine idles on meanwhile).
+        let mut in_tank = 10.0;
+        let mut station = Station::default().at_tank(in_tank);
+        station.pumping = true;
+        for _ in 0..40 {
+            pump_fuel(&mut station, in_tank, tank, dt);
+            station.unasked = 0.0;
+            in_tank -= 1e-5;
+        }
+        assert!(!station.pumping && station.pumped < 1e-3);
+        assert!((station.shown - in_tank).abs() < 1e-4);
     }
 
     #[test]

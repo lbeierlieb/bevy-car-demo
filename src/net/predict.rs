@@ -105,10 +105,14 @@ pub fn note_step(
 }
 
 /// Takes up the server's latest state of our car if it differs from ours for its step,
-/// driving the steps since again. Not while nobody's at the wheel (in a shop's scene our
-/// game may change the car, pumping fuel, which it tells the server once done; on a dyno
-/// the server's car runs while ours stands), unless the server moved it. While the server has the
-/// car, only notes that (and what it says about it).
+/// driving the steps since again. Not while nobody's at the wheel (in a shop's scene),
+/// unless the server moved it: there the server's states aren't ones our game can drive
+/// on from. On a dyno they're the car's on the rollers, which isn't stepped on the road
+/// (ours stands; the run's end comes as a move); and a shop shows settings on our car
+/// that the server's car hasn't got yet (`shops::set`: its states would be loaded into a
+/// car set otherwise, until it starts the car built so, a move). Everything the server
+/// does to a car in a shop comes as a move. While the server has the car, only notes
+/// that (and what it says about it).
 pub fn reconcile(
     mut prediction: ResMut<Prediction>,
     connection: Res<Connection>,
