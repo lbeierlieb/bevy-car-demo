@@ -50,7 +50,7 @@ The Harlow's 10-speed (`sim::automatic`; the ignored `automatic_numbers` prints 
 it), on flat ground, warm tires, traction control:
 
 - Stall (full throttle, wheels held): H50 2580 rpm, D23T 1740 (off boost: one converter
-  for both; the plan wished 2600 and 2400). The V8's rear brakes alone don't hold its
+  for both; the targets were 2600 and 2400). The V8's rear brakes alone don't hold its
   stall torque (the rears spin with the brake floored), so the test holds the wheels.
 - Creep at idle (850 rpm): 7.3 km/h (2.3T) and 7.5 (5.0) in D, 7.1 / 7.2 backwards in R.
 - 0–100 km/h: 2.3T D 7.6 s, S 5.6, manual (the bot) 6.6; 5.0 D 6.0, S 4.8, manual 5.6.

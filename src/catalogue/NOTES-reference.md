@@ -163,7 +163,7 @@ steps):
 
 ## The F series
 
-Target (the plan's: a 60s small-block's net figures, about 20 % under the period's gross
+Target (a 60s small-block's net figures, about 20 % under the period's gross
 ratings) and what the F47 makes on 95 RON with its own ECU (`classic_engine_curves`,
 held by `the_classic_v8_makes_its_numbers`):
 
@@ -176,7 +176,7 @@ held by `the_classic_v8_makes_its_numbers`):
   137 kW at 4250–4500 (spark 11° at 1500, 21° at 3000, 28° from 4000); targets ~360 N·m
   at 3200, ~135 kW at 4800 (its power peaks ~300 rpm early). Injected (`ecu.efi-8` or
   any programmable ECU, its factory tune): 356 N·m, 140 kW (+1.8 %).
-  - The hot build from parts (a 60s high-performance V8's place; the plan's ~170 kW):
+  - The hot build from parts (a 60s high-performance V8's place; target ~170 kW):
     sport cam, uprated springs, tube headers, ported heads and No. 52 jets: 358 N·m,
     165 kW at 5000, springs good to 7000 (the carburettor's rev limit stays 5800). The
     race cam is worse (151 kW: 326° on this abstract cam is too long); jets 58 at full
@@ -251,7 +251,7 @@ Hold: the boot behind the rear bench, the bench's and passenger seat's places.
 - Measured (full tank): 4.7 1334 kg, 56.1 % front; Automatic 1359 kg, 56.3 % (targets
   ~1330 and ~1360, ~56 %).
 - 0–100 (`time_to_hundred`, the bot's automatic and traction control): 4.7 7.3 s,
-  Automatic 8.1 s (the plan's ~8 and ~9: quicker than period road tests on bias-plies).
+  Automatic 8.1 s (targets ~8 and ~9: quicker than period road tests on bias-plies).
   100–0 with ABS, warm tires: 42.1 m and 42.6 m (target ~42). Top speed 212 km/h both
   (the four-speed is drag-limited short of its 5800 rpm in fourth).
 - Shafts floored (`shaft_torques_of_the_stock_cars`): rear 1477 N·m, prop 985 (4.7, no
@@ -326,7 +326,7 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
 - **Brakes** (`physics/brakes.rs`): `Does::Brake(Brake)` (torque per wheel floored,
   smallest rim, heat capacity, cooling, fade temperature, pad life in MJ); `BrakeState`
   per corner (temperature, pad wear, the pads' torque) in the `Corner` snapshot, heated by
-  torque × ω, `grip` fades over `fade` (to `FADED` 200 K over) and falls with worn pads
+  torque × ω, `grip` fades over `fade` (to `FADED` 0.45 of it, `FADE_SPAN` 200 K over) and falls with worn pads
   (past `WEARING` 0.8, `THROUGH` worn through). A "Big front brake kit" needs bigger rims
   (`fitting::finish` checks each corner). Brake parts aren't kept apart front/rear.
 - **Clutch and gearbox** (`drivetrain.rs`): `clutch_wear` (by slipping work,

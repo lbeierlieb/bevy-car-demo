@@ -37,15 +37,16 @@ circle, the hand correcting ±22° once a second; knock = fastest change of the 
 
 Vireo 1.6 hands off, strength 0.5, damper off / middle / max (decay per cycle; ~1.5 Hz):
 
-- before (road feel 2.5, 0.03 s, the 0.5 smoothing): 1.59 / 1.12 / 0.80 (settles 5 s)
-- without the smoothing: 1.29 / 0.91 / 0.65
-- now (road feel 1.5, 0.08 s, no smoothing): 1.41 / 0.96 / 0.67 (settles 3 s at max)
+- the defaults (road feel 1.5, the split at 0.08 s, no smoothing): 1.41 / 0.96 / 0.67
+  (settles 3 s at max)
+- road feel 2.5, the split at 0.03 s, the force smoothed by 0.5: 1.59 / 1.12 / 0.80
+  (settles 5 s); the same without the smoothing: 1.29 / 0.91 / 0.65
 - road feel 1.5 at 0.03 s: 2.84 / 1.58 / 1.09; at 0.02 s (split up) with road feel 2.5:
   2.02 / 1.32 / 0.96. Road feel 1: grows even at max damper (1.43).
-- The Harlow 5.0 settles better (now 0.75 / 0.66 / 0.41); at strength 1.0 both settle
+- The Harlow 5.0 settles better (0.75 / 0.66 / 0.41); at strength 1.0 both settle
   in under 1 s with any damper (the swing is quicker, ~3 Hz, away from the car's own).
-- At 60 frames a second (two steps a frame), now: 1.92 / 1.23 / 0.79; before 2.32 /
-  1.38 / 0.97.
+- At 60 frames a second (two steps a frame): 1.92 / 1.23 / 0.79 (2.32 / 1.38 / 0.97
+  with road feel 2.5, 0.03 s and the smoothing).
 
 Harlow drift knocks, damper off / middle / max (standard; modified knuckles):
 

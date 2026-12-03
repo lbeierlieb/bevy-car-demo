@@ -108,6 +108,9 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
   gives (its catalogue's start: the Vireo hot hatch, B16, the 8-valve 1.6), gizmos,
   telemetry, the central menu (Esc), shops. Playing alone is joining a server of the
   game's own (see "Multiplayer").
+- the **server** (`src/bin/server.rs`, native only, no window): `net::server_app` (`WorldPlugin`, traffic, `net::ServerPlugin`: players,
+  accounts, the catalogue, shops and events), also what a game playing alone runs on a
+  thread of its own (see "Multiplayer").
 - the map editor (`src/bin/editor.rs`) and the race editor (`src/bin/races.rs`), both
   native only, have no `CorePlugin` (no cars): `editor::EditorPlugin` and
   `race_editor::RaceEditorPlugin` add the terrain, scenery, sky and map plugins
@@ -169,7 +172,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 - Tests don't touch the game's own folders (settings, caches): under `cfg(test)` a
   `storage::Folder` is in this run's folder under the system's temporary one
   (`Folder::dir`), as are the folders tests make themselves.
-- Test run time (2026-11-29: 75 → ~45 s on the idle VM, 775 → 435 CPU-s): tests share
+- Test run time (~45 s on the idle VM, 435 CPU-s): tests share
   what's expensive within the one test process, behind `#[cfg(test)]`: `Terrain::baked`
   parses once and clones (1.2 s → 0.12 s), `EngineMaps::for_hardware` bakes each build
   once (`store::bake_once`), `ai.rs`'s `with_obstacles` builds once; `net/mod.rs`'s test

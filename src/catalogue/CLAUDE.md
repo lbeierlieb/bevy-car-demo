@@ -59,7 +59,8 @@ The game is about tuning every aspect of a car.
   parts. Catalogue entries are never meant to be removed (if one is, its items go,
   smoothly).
 - **Money**: a wallet per account; catalogue prices are all 0 € for now (shops' new parts
-  and cars are free), so money moves only at the dealers, marketplace and impound lot.
+  and cars are free), so money is spent only at the dealers, marketplace and impound
+  lot, and earned by selling there and by a heist's loot (see "Heists").
   Special parts are to come only from multiplayer events.
 - **Persistence**: SQLite playing alone, MySQL for a single server, PostgreSQL for several
   instances sharing it (a player active on one at a time: a lock row). With several
@@ -348,8 +349,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   (`knuckle.modified`, lock 1.5, 3.5 kg; tuning shops). `CarSetup::max_steer` = the
   chassis' × `items::knuckle_lock` (the left one); the standard one's mass is in the hub
   (`items::HUB_KNUCKLE`), so a knuckle adds only its difference (`knuckle_mass`, front
-  unsprung) and stock cars drive to the bit as before (the fixtures' fingerprint is
-  unchanged: keep it so). A mixed pair doesn't make a car (`items::knuckle_misfit`, in
+  unsprung) and the standard pair adds nothing: stock cars drive to the bit as without
+  knuckle parts (the fixtures' fingerprint doesn't know them: keep it so). A mixed pair doesn't make a car (`items::knuckle_misfit`, in
   `resolve`); the fitting window fits them only as a pair ("Fit the pair",
   `fit::knuckle_pair`) and shows the lock they give, the modified one's note saying it's
   made for steering wheels. Saved cars without the slots get standard ones on loading

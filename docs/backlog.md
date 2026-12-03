@@ -53,7 +53,7 @@ for later or a known limitation is left in; delete it when it's done.
   too (caught in second); the Harlow on track springs and race tires locks a rear wheel
   and spins braking hard without ABS (`brakes_without_rear_lock_or_spinning` leaves it
   out); hands off at 100 km/h the Vireo's wheel swing grows with the base's damper on the
-  middle setting (decay 1.16, was under 1.05; it settles on the most, slower, and the
+  middle setting (decay 1.16; it settles on the most, slower, and the
   Harlow's without a damper at 0.94 a cycle: `the_wheel_settles_hands_off_with_the_bases_damper`); the
   factory tire pressures are set for the car alone (up to 0.12 bar under the spec at the
   rear, `factory_pressures_suit_the_tires`).
@@ -135,7 +135,7 @@ for later or a known limitation is left in; delete it when it's done.
   little (foam is per vertex).
 - Water: where a waterway falls into a lake (e.g. into the Main at 4578, 1617) its
   mouth is a shapeless flat pool on the lake's ring (visuals skill, "Water").
-- Water: no wheel term in the wading drag (the plan's "some on the wheels' rolling"):
+- Water: no wheel term in the wading drag (nothing on the wheels' rolling):
   the body drag and the bed's grip and rolling do it (physics notes, "Wading").
 - Wading: the wake's ribbons and patches lie flat at the level they were left at; they
   aren't cut at the shore (the bank hides them by depth) nor carried by a stream's flow;
@@ -215,15 +215,16 @@ for later or a known limitation is left in; delete it when it's done.
   double-ball-joint one ("The Harlow").
 - Widebody fenders and rear flares have no model pieces: the fenders draw as the stock
   ones, the flares not at all (Blender models, see "Car models"; "The chassis shop").
-- Car tree, left out of the plan (see "Owning cars and parts"): ports for drive and
+- Car tree, not built (see "Owning cars and parts"): ports for drive and
   exhaust (`items::driveline` still walks known places), arms as a slot of their own,
   unsprung masses from subframes and arms (still `Chassis::hub`), rim offset in the arch
   check, factory gearbox and engines only in the trims (`Chassis::gearbox`/`engines`).
 - Catalogue: a catalogue file for the server (`--catalogue FILE`); it's Rust data now
   ("Server catalogue").
 - Catalogue: the race editor uses the built-in catalogue (for the biggest car box).
-- Money: earning money (prices are all 0 € for now); prices at the other shops; special
-  parts only from multiplayer events ("Owning cars and parts").
+- Money: prices for new parts and cars at shops (all 0 € for now); earning it other than
+  by a heist's loot and selling (e.g. race prizes); special parts only from multiplayer
+  events ("Owning cars and parts").
 - Dealers: scenes for the dealers (window-only now); shipping straight to the
   marketplace ("Trading").
 - Fitting: the bay's rack and engine stand showing what's picked; removing the "None"
@@ -243,11 +244,11 @@ for later or a known limitation is left in; delete it when it's done.
   its pistons in 20 s; the Harlow's V8 with either knocks 1–3° and wears slowly
   (`supercharged_cars_through_the_gears`). Past the redline with floating valves a Roots
   blower piles the intake up to the model's 10 bar limit.
-- Drive shafts: a clutch dump wears them a third of what it did before the pedal clutch
-  was put right (it passes its capacity only while the wheels spin up; the turbo hatch
-  with the race clutch breaks its stock front shafts in 14 dumps, the AWD Bothy in 24);
-  `SHAFT_WEAR` wasn't retuned ("Cars", "Drive shafts").
-- Pedal clutch: never driven with a real clutch pedal since it was put right (only test
+- Drive shafts: `SHAFT_WEAR` isn't tuned to the pedal clutch, which passes its capacity
+  only while the wheels spin up, so a clutch dump wears them little (the turbo hatch
+  with the race clutch breaks its stock front shafts in 14 dumps, the AWD Bothy in 24)
+  ("Cars", "Drive shafts").
+- Pedal clutch: never driven with a real clutch pedal (only test
   drivers: `sim::blown`, `sim::shifting`, the drag races' AI); a locked clutch still
   drags the engine down to a stall when spinning wheels catch grip while traction
   control has the gas shut (the test driver's launch of the Tessel 2.0R) ("Cars").
@@ -267,10 +268,11 @@ for later or a known limitation is left in; delete it when it's done.
   controller ("Menus").
 - Automatic gearbox ("Cars"): no manual mode in S (gears held by the paddles); no
   high-stall converters as a tuning part (nice for drifting); no transmission
-  temperature; no launch control or line lock; automatics only for the Harlow.
+  temperature; no launch control or line lock; automatics only for the Harlow and the
+  Corwin.
 - Automatic gearbox: one converter for both Harlows stalls the D23T off boost at ~1740
-  rpm (the plan wished ~2400); S beats the test bot's manual to 100 km/h by 0.8–1 s (the
-  bot's launches bog; the plan wished within 0.5 s); not yet tried on the user's wheel
+  rpm (wished: ~2400); S beats the test bot's manual to 100 km/h by 0.8–1 s (the
+  bot's launches bog; wished: within 0.5 s); not yet tried on the user's wheel
   ("Cars", the reference's "Automatic gearbox: measured").
 - Audio: nothing tuned by ear yet (constants at the top of `audio.rs`); propagation
   delay and occlusion for other cars ("Audio").
@@ -314,7 +316,7 @@ for later or a known limitation is left in; delete it when it's done.
 - Cars: the Corwin's look (renders and shots) not yet reviewed by the user; its
   cockpit's A pillar looks thick from the driver's seat ("The Corwin",
   `tools/models/corwin.py`).
-- Cars: the Corwin 0–100 in 7.3 s (4.7) and 8.1 s (Automatic) against the plan's ~8 and
+- Cars: the Corwin 0–100 in 7.3 s (4.7) and 8.1 s (Automatic) against targets of ~8 and
   ~9 (period road tests on bias-plies) ("The Corwin").
 - Cars: the Corwin's live axle on bumps under one wheel and over kerbs only checked by
   geometry and a bend, not driven over rough roads; mechanicals draw it as arms
@@ -330,7 +332,7 @@ for later or a known limitation is left in; delete it when it's done.
   cycle at 500) ("Cars").
 - Wheel: "Test: push left" (Controls, Force feedback): turn on "Reverse direction" if it
   pushes right (hid-fanatecff's sign convention unverified without hardware).
-- Wheel: try the new defaults (road feel 1.5, the split at 0.08 s, no extra smoothing)
+- Wheel: try the defaults (road feel 1.5, the split at 0.08 s, no extra smoothing)
   with the base's damper (NDP) up: hands off at 100 km/h the test wheel settles in ~3 s
   at the most damper, still swings without it at strength 50 % (not at 100 %); see
   "Wheel support" and the numbers in `src/input/NOTES-reference.md`.
@@ -368,7 +370,8 @@ for later or a known limitation is left in; delete it when it's done.
 - Cars: the Corwin's name and the F-series V8's are placeholders (Claude's), not chosen
   by the user ("The Corwin", "The F series").
 
-- Engine: boost control, launch control / anti-lag.
+- Engine: electronic boost control (the wastegate's spring is set at the dyno), launch
+  control / anti-lag.
 - Audio: misfire sound for dead cylinders.
 - Audio and engine: no diverter valve at all (compressor surge, the flutter on lifting);
   only the recirculating and vented valves exist ("Parts with physics", "Audio").

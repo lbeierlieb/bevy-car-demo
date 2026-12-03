@@ -91,7 +91,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     wound leaf pushes the axle down and the body up at the eye, and the tire's
     longitudinal force acts on the body at the hub (the torque goes through the leaf:
     late and springy). Axle tramp doesn't come of it in the bot's launches (backlog).
-    Other linkages step bit for bit as before. Bump stops at `TRAVEL_LIMIT` 0.12 m of wheel travel
+    Other linkages have no windup and don't go through it. Bump stops at `TRAVEL_LIMIT` 0.12 m of wheel travel
     (`BUMP_STOP` 250 kN/m). Springs stay tuned through each linkage's motion ratio.
 - **Rims and tires** (`wheels.rs`; user's decision: sizes like real ones, every car on a
   matching factory size, upgradable per axle at tire shops): a `Wheel` is a rim (diameter
@@ -177,8 +177,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **A clutch slips** when the engine makes more torque than it passes, so a swapped or
   supercharged engine may need the sport or race clutch (the Harlow 5.0 with the Roots
   blower makes ~655 N·m on its 620 N·m clutch: floored from third up the revs run away
-  from the wheels, and it's no quicker than stock until 150 km/h). Gearboxes have no
-  torque limit.
+  from the wheels, and it's no quicker than stock until 150 km/h). A gearbox doesn't
+  slip or cut torque: `Gearbox::torque` is a rating, above which its gears wear.
   - **The pedal clutch** (`Drivetrain::step_pedal`; a clutch control bound) passes what
     keeps or brings the two sides together within the step, up to its capacity, with
     both sides moving: the engine under its torque, the gearbox's side (the driven
@@ -194,8 +194,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     `a_weak_clutch_slips_one_way_under_the_drivers_foot`, `sim::blown`.
 - **Automatic gearboxes** (`drivetrain/automatic.rs`; a gearbox with
   `Gearbox::automatic`, an `Automatic`: converter capacity, stall multiplication,
-  coupling point, lock-up torque; the only one is the Harlow's 10-speed, see "The
-  Harlow"). `EngineSetup::automatic` sends `Drivetrain::step` to `step_automatic`.
+  coupling point, lock-up torque; the Harlow's 10-speed and the Corwin's 3-speed, see
+  "The Harlow" and "The Corwin"). `EngineSetup::automatic` sends `Drivetrain::step` to `step_automatic`.
   - The lever (`Selector` P/R/N/D/S, `Drivetrain::selector`, in the snapshot): shift
     up moves it P → R → N → D → S, shift down back towards P (user's decision);
     `move_lever` refuses P at |speed| ≥ `REVERSE_SPEED`, R rolling forward that fast
@@ -213,7 +213,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     impeller; the turbine side gives the wheels `WheelDrive::damping` (its torque's fall
     per rad/s, × ratio²), which `Corner::drive_damping`/`drive_omega` take implicitly
     (explicit, a spinning wheel chattered and the shocks broke the prop shaft; manuals
-    have 0 and take the old code path, bit-identical). The lock-up passes at most what
+    have 0 and take the explicit path, bit-identical to having no damping). The lock-up passes at most what
     brings the engine to the turbine within a step and locks there (then like a locked
     clutch). No stalling, no clutch wear; the gears wear by the impeller's torque over
     the rating. Shifts blend the ratio over `shift_time` (0.25 s), the torque × 0.6
@@ -527,12 +527,12 @@ cam switching).
   at most a cycle (two revolutions): bigger injectors than the ECU thinks run rich, too
   small ones run lean past 100 % duty (`hardware::duty`). With the fitted set the one the
   ECU thinks and the pulse within a cycle, the cylinders get exactly `Actuators::fuel`
-  (`injected`: factory engines drive to the bit as before). The rail follows the boost (no
+  (`injected`: to the bit, so factory engines' numbers don't depend on their injectors). The rail follows the boost (no
   drop under boost); no injectors and no carburettor: no fuel.
   - Factory sets run at most ~80 % flat out (`factory_engines_have_injectors_to_spare`);
     the test engines: the W20 300 cc/min, the B16T (`EngineHardware::turbo`) 310 (the
     B16's run out on boost: `small_injectors_run_lean_on_boost`).
-- **Mixture and knock** (`mixture_knock_shift`; the plan's assumption 6, approved): the
+- **Mixture and knock** (`mixture_knock_shift`; approved by the user): the
   knock limit gains `MIXTURE_KNOCK` (15°) per λ richer than 1 and loses as much leaner,
   within ±`MIXTURE_KNOCK_MOST` (0.4), through `Engine::charge_lambda`: λ evened out over
   `MIXTURE_LAG` (0.3 s, the fuel film on the ports; in the snapshot; it evens out a

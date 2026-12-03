@@ -12,7 +12,7 @@ stock ECUs and the carburettor can't, the menus say "A programmable ECU logs") r
 a log: every sensor and output 20 times a second (`RATE`, every `STEPS_PER_SAMPLE` = 6
 simulation steps), each value in two bytes, at most 10 minutes (`MOST_SECONDS`; it stops
 there by itself, keeping them, and the HUD says so), at most 20 saved per account
-(`MOST_LOGS`). Limits are the user's (approved with the plan).
+(`MOST_LOGS`). The limits are the user's decision.
 
 - **The recorder only reads the car** (`Recorder`, `read`): nothing of it is in the
   physics or a `snapshot!` list; `recording_doesnt_change_a_replay` checks a recorded

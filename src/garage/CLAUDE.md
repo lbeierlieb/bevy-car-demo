@@ -27,7 +27,7 @@ names (`float_label`, the events' too) float up the beam within 500 m, 6 m plus 
 of their distance high (`label_height`), so they sit above the road ahead, not across it
 (user's complaint); kept below the window's top edge (from the chase camera most end up
 in a row along it), the nearest painted on top. New parts and cars at shops are free (catalogue prices are 0);
-only the dealers, marketplace and impound lot move money (see "Owning cars and parts").
+where money moves is in "Owning cars and parts" ("Money").
 On the map (M) with a legend (`map::MapLegend`), names only
 when zoomed in (under 1.6 m per screen point, `MapMark::label_below`).
 
