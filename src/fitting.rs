@@ -34,7 +34,7 @@
 
 use crate::catalogue::{Catalogue, Shared};
 use crate::items::{Does, Item, Kind, SlotDef, Trades};
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{Reader, Wire, tagged};
 use crate::owned::{SHOP_HOLD, name};
 use crate::physics::engine::ecu::Ecu;
 use crate::shops::{Shop, ShopKind};
@@ -1140,80 +1140,28 @@ fn read_supply(r: &mut Reader, depth: usize) -> Option<Supply> {
     })
 }
 
-impl Wire for Work {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Work::Fit { slots, supply } => {
-                0u8.put(out);
-                slots.put(out);
-                supply.put(out);
-            }
-            Work::Remove { slot } => {
-                1u8.put(out);
-                slot.put(out);
-            }
-            Work::Knob { at, knob, value } => {
-                2u8.put(out);
-                at.put(out);
-                knob.put(out);
-                value.put(out);
-            }
-            Work::Paint { at, paint } => {
-                3u8.put(out);
-                at.put(out);
-                paint.put(out);
-            }
-            Work::Tune(ecu) => {
-                4u8.put(out);
-                ecu.put(out);
-            }
-            Work::MakeWheel(supply) => {
-                5u8.put(out);
-                supply.put(out);
-            }
-            Work::Split { item } => (6u8, *item).put(out),
-            Work::Rebore { at, size } => {
-                7u8.put(out);
-                at.put(out);
-                size.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let path = |r: &mut Reader| -> Option<Path> {
-            let path: Path = r.get()?;
-            (path.len() <= LONGEST_PATH).then_some(path)
-        };
-        Some(match r.get::<u8>()? {
-            0 => {
-                let n: u16 = r.get()?;
-                (usize::from(n) <= MOST_SLOTS).then_some(())?;
-                let slots = (0..n).map(|_| path(r)).collect::<Option<_>>()?;
-                Work::Fit {
-                    slots,
-                    supply: r.get()?,
-                }
-            }
-            1 => Work::Remove { slot: path(r)? },
-            2 => Work::Knob {
-                at: path(r)?,
-                knob: r.get()?,
-                value: r.get()?,
-            },
-            3 => Work::Paint {
-                at: path(r)?,
-                paint: r.get()?,
-            },
-            4 => Work::Tune(Box::new(r.get()?)),
-            5 => Work::MakeWheel(r.get()?),
-            6 => Work::Split { item: r.get()? },
-            7 => Work::Rebore {
-                at: path(r)?,
-                size: r.get()?,
-            },
-            _ => return None,
-        })
-    }
+tagged!(Work {
+    0 => Fit { slots: read_slots, supply },
+    1 => Remove { slot: read_path },
+    2 => Knob { at: read_path, knob, value },
+    3 => Paint { at: read_path, paint },
+    4 => Tune(ecu),
+    5 => MakeWheel(supply),
+    6 => Split { item },
+    7 => Rebore { at: read_path, size },
+});
+
+/// A path at most `LONGEST_PATH` deep.
+fn read_path(r: &mut Reader) -> Option<Path> {
+    let path: Path = r.get()?;
+    (path.len() <= LONGEST_PATH).then_some(path)
+}
+
+/// The slots a part is fitted to: at most `MOST_SLOTS`.
+fn read_slots(r: &mut Reader) -> Option<Vec<Path>> {
+    let n: u16 = r.get()?;
+    (usize::from(n) <= MOST_SLOTS).then_some(())?;
+    (0..n).map(|_| read_path(r)).collect()
 }
 
 /// A request's works, at most `MOST_WORKS`.
