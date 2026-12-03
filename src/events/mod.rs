@@ -28,7 +28,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 use crate::camera::ChaseCamera;
 use crate::map::{MapLegend, MapMark, MapMarks};
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{Reader, Wire, listed};
 use crate::net::{Connection, Status};
 use crate::shops::{float_label, spawn_marker};
 use crate::terrain::Terrain;
@@ -374,10 +374,12 @@ pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(
     Ok(())
 }
 
+listed!(EventKind, EventKind::ALL);
+
+/// Its start as two options (a place, a heading).
 impl Wire for Event {
     fn put(&self, out: &mut Vec<u8>) {
-        let kind = EventKind::ALL.iter().position(|&k| k == self.kind);
-        (kind.unwrap_or(0) as u8).put(out);
+        self.kind.put(out);
         self.name.put(out);
         self.at.put(out);
         self.routes.put(out);
@@ -388,7 +390,7 @@ impl Wire for Event {
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
-            kind: *EventKind::ALL.get(usize::from(r.get::<u8>()?))?,
+            kind: r.get()?,
             name: r.get()?,
             at: r.get()?,
             routes: r.get()?,

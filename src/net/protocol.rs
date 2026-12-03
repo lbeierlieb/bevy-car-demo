@@ -32,7 +32,6 @@ use crate::heli::HeliPose;
 use crate::looks::{AxleLooks, Lamps, Looks, Motion, WheelMotion};
 use crate::owned::{OwnedView, Stash};
 use crate::physics::collision::Obb;
-use crate::physics::engine::families::Layout;
 use crate::physics::suspension::ArmGeometry;
 use crate::shops::Shop;
 use crate::spec::CarSpec;
@@ -705,8 +704,7 @@ fn unit(r: &mut Reader) -> Option<Vec3> {
 
 impl Wire for EngineCharacter {
     fn put(&self, out: &mut Vec<u8>) {
-        let layout = Layout::ALL.iter().position(|&l| l == self.layout);
-        layout.unwrap_or(0).put(out);
+        self.layout.put(out);
         self.exhaust.muffle.put(out);
         self.exhaust.bore.put(out);
         self.exhaust.header.put(out);
@@ -718,7 +716,7 @@ impl Wire for EngineCharacter {
         self.whine.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
-        let layout = *Layout::ALL.get(r.get::<usize>()?)?;
+        let layout = r.get()?;
         let exhaust = ExhaustSound {
             muffle: r.get::<f32>()?.clamp(0.0, 1.0),
             bore: r.get::<f32>()?.clamp(0.3, 3.0),
