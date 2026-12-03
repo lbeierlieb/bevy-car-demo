@@ -115,6 +115,10 @@ const SYNCHRO_LIFE: f32 = 3e6;
 /// `SYNCHRO_REACH` (rpm) down to `SYNC_RPM` worn out (only rev-matched, then).
 const SYNCHRO_WEARING: f32 = 0.5;
 const SYNCHRO_REACH: f32 = 3000.0;
+/// How far off its speed a dog box's gear goes in without harm (rpm at the input shaft:
+/// more than an upshift drops at a K's redline); further, its dogs wear by the work of
+/// bringing the engine (the clutch is shut) the rest of the way, as a synchro by its own.
+const DOG_REACH: f32 = 3000.0;
 /// A gear passing more than the gearbox takes wears this much a second per share over.
 const OVERLOAD_WEAR: f32 = 1.0 / 600.0;
 /// The drive shafts and the prop shaft (`Drivetrain::shaft_wear`, `EngineSetup::shafts`):
@@ -318,6 +322,8 @@ pub struct EngineSetup {
     /// an automatic's shift blends from one ratio to the next over `shift_time`.
     pub shift_time: f32,
     pub engage_time: f32,
+    /// A dog box (`Gearbox::dogs`): no synchros, shifts without the clutch.
+    pub dogs: bool,
     /// The torque converter and its way of shifting, if the gearbox is an automatic.
     pub automatic: Option<Automatic>,
     pub drive: Drive,
@@ -347,6 +353,7 @@ impl Default for EngineSetup {
             final_drive: 3.7,
             shift_time: 0.25,
             engage_time: 0.15,
+            dogs: false,
             automatic: None,
             drive: Drive::Rear,
             differentials: [Differential::OPEN; 2],
@@ -423,6 +430,9 @@ pub struct Drivetrain {
     /// Share of the driver's throttle let through after an upshift with the automatic
     /// clutch (0 cut until the engine has come down to the gear's speed, 1 all).
     cut: f32,
+    /// A dog box's upshift: the ECU cuts the ignition while the gear changes and after,
+    /// until the engine is down to the new gear's speed (the driver's throttle stays).
+    spark_cut: bool,
     /// How far the automatic clutch has closed pulling away by time on the gas (0..1; 1
     /// once locked), as a driver's foot coming up.
     feed: f32,
@@ -523,6 +533,7 @@ impl Drivetrain {
             in_gear: AUTO_DWELL,
             engaged: 1.0,
             cut: 1.0,
+            spark_cut: false,
             feed: 0.0,
             locked: false,
             engine: Engine::default(),
@@ -603,11 +614,19 @@ impl Drivetrain {
     /// Whether the synchro of forward `gear` brings it in at the driven wheels'
     /// `wheel_omega`: the input shaft is that far off the gear's speed. It wears by the
     /// work it does.
+    /// A dog box has none: the gear always goes in, its dogs wearing by how far past
+    /// `DOG_REACH` it was off.
     fn synchro(&mut self, engine: &EngineSetup, gear: i8, wheel_omega: f32) -> bool {
         let Some(wear) = self.gear_wear.get_mut(gear as usize - 1) else {
             return true;
         };
         let off = (self.shaft - engine.rpm_in(gear, wheel_omega)).abs();
+        if engine.dogs {
+            let spun = (off - DOG_REACH).max(0.0) / RPM;
+            let inertia = engine.build.hardware.inertia;
+            *wear = (*wear + 0.5 * inertia * spun * spun / SYNCHRO_LIFE).min(1.0);
+            return true;
+        }
         if off > synchro_reach(*wear) {
             return false;
         }
@@ -704,7 +723,9 @@ impl Drivetrain {
         if gate != self.selected_gear() {
             let clutch_in = self.clutch_pedal.is_some_and(|travel| travel > CLUTCH_IN);
             let synced = (self.rpm - engine.rpm_in(gate, wheel_omega)).abs() < SYNC_RPM;
-            if self.clutch_pedal.is_none() || clutch_in {
+            // A dog box shifts from gear to gear without the clutch.
+            let dogs = engine.dogs && self.gear >= 1 && gate >= 1;
+            if self.clutch_pedal.is_none() || clutch_in || dogs {
                 self.shift_to(engine, gate);
             } else if gate == 0 || synced {
                 // The driver's hand takes the gear out, clutch up or not: out at once,
@@ -716,6 +737,7 @@ impl Drivetrain {
                 self.in_gear = 0.0;
                 self.engaged = 1.0;
                 self.cut = 1.0;
+                self.spark_cut = false;
                 self.locked = false;
             } else {
                 self.shift_to(engine, 0);
@@ -737,12 +759,16 @@ impl Drivetrain {
         self.in_gear = 0.0;
         self.engaged = 1.0;
         self.cut = 1.0;
+        self.spark_cut = false;
         self.locked = false;
         self.grinding = None;
     }
 
     /// Starts a gear change; the clutch opens for `shift_time`. With the clutch pedal
     /// pressed, the gear goes in at once. An automatic holds the gear (see `hold_gear`).
+    /// A dog box from gear to gear keeps the clutch shut: up a gear the ECU cuts the
+    /// ignition (`spark_cut`) with the driver's throttle left open, down a gear it blips;
+    /// the clutch then brings the engine to the gear's speed.
     pub fn shift_to(&mut self, engine: &EngineSetup, gear: i8) {
         if engine.automatic.is_some() {
             self.hold_gear(engine, gear);
@@ -753,14 +779,20 @@ impl Drivetrain {
             return;
         }
         self.cut = 1.0;
+        self.spark_cut = false;
         if self.clutch_pedal.is_some_and(|travel| travel > CLUTCH_IN) {
             self.gear = gear;
             self.shift = None;
             self.in_gear = 0.0;
             self.engaged = 1.0;
         } else {
+            let dogs = engine.dogs && self.gear >= 1 && gear >= 1;
             self.shift = Some((gear, engine.shift_time));
-            self.engaged = 0.0;
+            if dogs {
+                self.spark_cut = gear > self.gear;
+            } else {
+                self.engaged = 0.0;
+            }
         }
         self.locked = false;
     }
@@ -806,7 +838,7 @@ impl Drivetrain {
         if let Some((gear, left)) = &mut self.shift {
             *left -= dt;
             if *left <= 0.0 {
-                if clutch.is_none() && self.gear >= 1 && *gear > self.gear {
+                if clutch.is_none() && !engine.dogs && self.gear >= 1 && *gear > self.gear {
                     self.cut = 0.0;
                 }
                 self.gear = *gear;
@@ -842,9 +874,16 @@ impl Drivetrain {
             _ => 0.0,
         };
         let (ratio, throttle) = if self.shift.is_some() {
-            (0.0, blip)
+            // (A dog box's upshift leaves the throttle as it is: the ignition is cut.)
+            (0.0, if self.spark_cut { throttle } else { blip })
         } else {
             self.engaged = (self.engaged + dt / engine.engage_time).min(1.0);
+            if self.spark_cut {
+                let matched = self.rpm <= engine.rpm_in(self.gear, wheel_omega) + CUT_RPM;
+                if matched || self.locked || self.in_gear > CUT_MOST {
+                    self.spark_cut = false;
+                }
+            }
             // Up a gear, the engine comes down to the gear's speed before the throttle
             // opens again: on the gas while the clutch still slips it would flare.
             if self.cut < 1.0 {
@@ -865,7 +904,7 @@ impl Drivetrain {
         // It fires on while shifting, the throttle shut: the ECU's overrun cut stops the
         // firing above idle, and the engine idles on while a gear goes in or out near
         // idle (a hard cut for the shift's time stalled it there).
-        let firing = self.running || (cranking && synced && !blown);
+        let firing = (self.running && !self.spark_cut) || (cranking && synced && !blown);
         self.engine
             .step(build, throttle_plate(throttle), self.rpm, firing, dt);
         let cycle = self.engine.cycle(build, self.rpm);
@@ -991,7 +1030,8 @@ impl Drivetrain {
         let pressed = self.clutch_pedal.is_some_and(|travel| travel > CLUTCH_IN);
         if self.shift.is_none() && self.gear != 0 {
             self.shaft = engine.rpm_in(self.gear, wheel_omega);
-        } else if self.shift.is_none() && !pressed {
+        } else if !pressed && (self.shift.is_none() || (engine.dogs && self.engaged >= 1.0)) {
+            // (A dog box's clutch stays shut through a shift: the engine turns the shaft.)
             self.shaft = self.rpm;
         }
     }
@@ -1112,6 +1152,7 @@ crate::snapshot::snapshot!(Drivetrain {
     in_gear,
     engaged,
     cut,
+    spark_cut,
     feed,
     locked,
     engine,

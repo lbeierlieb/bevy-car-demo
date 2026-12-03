@@ -356,6 +356,7 @@ impl CarSetup {
                 final_drive: build.final_drive,
                 shift_time: gearbox.shift_time,
                 engage_time: gearbox.engage_time,
+                dogs: gearbox.dogs,
                 automatic: gearbox.automatic,
                 drive: line.drive,
                 differentials: line.differentials,

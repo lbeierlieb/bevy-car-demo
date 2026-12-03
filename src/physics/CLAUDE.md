@@ -245,6 +245,18 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   near idle), so a gear going in from idle doesn't stall it: standing at idle, first
   goes in without the revs moving (`sim/shifting.rs`, which drives through `Car::drive`).
   No automatic restart: ignition (I), with a hint.
+- **Dog boxes** (`Gearbox::dogs`, `EngineSetup::dogs`; the "K 6-speed dog (transaxle)"):
+  from gear to gear the clutch stays shut (`engaged` stays 1), with a pedal bound too,
+  pedal up (an H-shifter's gate goes in as well). Up a gear the driver's throttle stays
+  and the ECU cuts the ignition (`Drivetrain::spark_cut`, in the snapshot) for the
+  shift's time and on until the engine is down to the gear's speed (`CUT_RPM`, at most
+  `CUT_MOST`), the clutch pulling it down; down a gear the usual blip. No synchros: a
+  gear always goes in (no grinding, no synchro hint), its dogs wearing only past
+  `DOG_REACH` (3000 rpm off) by the engine's inertia's work. Pulling away is the clutch's
+  as with any manual. Flat out the Skerry 2.0 goes 100–200 km/h in 8.3 s against the
+  sequential's 9.1 (automatic clutch; `the_dog_box_shifts_flat_out_in_the_formula_car`,
+  `a_dog_gear_forced_in_far_off_its_speed_wears`,
+  `the_game_predicts_dog_box_shifts_as_the_server_drives_them`).
 - Gotchas: engines much bigger than 2 litres on light flywheels hunt at idle (the big
   engines' flywheels are heavier than realistic for that); wild cams idle faster (ECU
   idle speed follows the cam). Unsteered test runs leave the road within seconds in the

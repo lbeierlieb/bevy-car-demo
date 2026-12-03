@@ -106,6 +106,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 200.0,
             shift_time: 0.28,
             engage_time: 0.16,
+            dogs: false,
             automatic: None,
         },
         Gearbox {
@@ -120,6 +121,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 360.0,
             shift_time: 0.22,
             engage_time: 0.15,
+            dogs: false,
             automatic: None,
         },
         // Behind a big longitudinal engine: long ratios, two overdrives, made for torque.
@@ -135,6 +137,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 700.0,
             shift_time: 0.28,
             engage_time: 0.16,
+            dogs: false,
             automatic: None,
         },
         // The K series': close to the real cars' ratios (the hatch's 5-speed, the saloon's
@@ -195,6 +198,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 600.0,
             shift_time: 0.24,
             engage_time: 0.15,
+            dogs: false,
             automatic: None,
         },
         // The same bellhousing's automatic: the real 10-speed's ratios, a torque converter
@@ -212,6 +216,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 800.0,
             shift_time: 0.25,
             engage_time: 0.0,
+            dogs: false,
             automatic: Some(Automatic {
                 capacity: 117.0,
                 stall_ratio: 2.0,
@@ -234,6 +239,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 500.0,
             shift_time: 0.32,
             engage_time: 0.18,
+            dogs: false,
             automatic: None,
         },
         Gearbox {
@@ -248,6 +254,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 500.0,
             shift_time: 0.45,
             engage_time: 0.0,
+            dogs: false,
             automatic: Some(Automatic {
                 capacity: 121.0,
                 stall_ratio: 2.1,
@@ -269,6 +276,26 @@ pub fn gearboxes() -> Vec<Gearbox> {
             torque: 320.0,
             shift_time: 0.08,
             engage_time: 0.06,
+            dogs: false,
+            automatic: None,
+        },
+        // The supercharged formula car's (the K20S's 286 N·m with the sequential's
+        // margin): its ratios on straight-cut dogs without synchros, up a gear flat out on
+        // an ignition cut and down blipped without the clutch, a multi-plate clutch only
+        // for pulling away. Sold at shops, so the 2.0 takes it too.
+        Gearbox {
+            name: "K 6-speed dog (transaxle)".into(),
+            kind: GearboxKind::Transaxle,
+            bellhousing: "K-series".into(),
+            transfer: false,
+            gears: vec![2.69, 1.92, 1.55, 1.31, 1.13, 1.0],
+            reverse: 2.9,
+            mass: 38.0,
+            clutch_torque: 420.0,
+            torque: 400.0,
+            shift_time: 0.05,
+            engage_time: 0.06,
+            dogs: true,
             automatic: None,
         },
     ]
@@ -289,6 +316,7 @@ fn k_gearbox(name: &str, gears: &[f32], mass: f32, torque: f32) -> Gearbox {
         torque,
         shift_time: 0.26,
         engage_time: 0.16,
+        dogs: false,
         automatic: None,
     }
 }

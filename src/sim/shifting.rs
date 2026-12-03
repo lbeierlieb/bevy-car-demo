@@ -277,3 +277,223 @@ fn first_goes_in_at_idle_without_pulling_the_revs_down() {
         }
     }
 }
+
+/// The dog box (`Gearbox::dogs`) fitted at a shop in place of `trim`'s gearbox.
+fn with_dogs(trim: &str) -> CarSetup {
+    let catalogue = crate::catalogue::builtin();
+    let kind = crate::items::Kind::Gearbox;
+    let spec = crate::fitting::with_part(&catalogue, trim, kind, "gearbox.k-6-speed-dog-transaxle");
+    spec.setup()
+}
+
+/// What a run flat out through the gears did.
+#[derive(Debug)]
+struct Flat {
+    /// Seconds from 100 to 200 km/h, and km/h at the end.
+    hundred_to_two: f32,
+    speed: f32,
+    /// The least throttle plate the engine ran with from second gear on, and the top gear
+    /// reached.
+    least_plate: f32,
+    gear: i8,
+    /// The most any gear and the clutch wore.
+    gears: f32,
+    clutch: f32,
+}
+
+/// Flat out from standing for `seconds`, up a gear by a press near the redline without
+/// lifting or touching the clutch (from 1.5 s on); with a clutch `pedal` bound, it's let
+/// up over the first second to pull away and stays up after.
+fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Flat {
+    let terrain = Terrain::flat();
+    let mut car = Car::standing(setup, &terrain);
+    let engine = car.setup.engine.clone();
+    let shift_at = engine.redline_rpm() - 300.0;
+    let (mut time, mut since) = (0.0f32, 0.0f32);
+    let mut marks = [f32::INFINITY; 2];
+    let mut least_plate = 1.0f32;
+    let gear_wear = |car: &Car| car.drivetrain.gear_wear.iter().copied().fold(0.0, f32::max);
+    let worn = gear_wear(&car);
+    while time < seconds {
+        let mut input = DriverInput {
+            steer: Some(crate::sim::steer_straight(&car, crate::car::STANDING_YAW)),
+            throttle: 1.0,
+            clutch: pedal.then_some(((1.0 - time) / 0.8).clamp(0.0, 1.0)),
+            traction_control: true,
+            abs: true,
+            ..default()
+        };
+        let gear = car.drivetrain.gear;
+        // (Not before the clutch is up after pulling away.)
+        let up = time > 1.5 && since > 0.5 && car.drivetrain.rpm > shift_at;
+        if up && gear >= 1 && gear < engine.top_gear() {
+            input.shift = 1;
+            since = 0.0;
+        }
+        car.drive(&input, DT);
+        step_car(&mut car, &terrain, DT);
+        time += DT;
+        since += DT;
+        if car.drivetrain.gear >= 2 {
+            least_plate = least_plate.min(car.drivetrain.engine.throttle);
+        }
+        let speed = car.forward_speed() * 3.6;
+        for (mark, at) in marks.iter_mut().zip([100.0, 200.0]) {
+            if speed >= at && !mark.is_finite() {
+                *mark = time;
+            }
+        }
+    }
+    Flat {
+        hundred_to_two: marks[1] - marks[0],
+        speed: car.forward_speed() * 3.6,
+        least_plate,
+        gear: car.drivetrain.gear,
+        gears: gear_wear(&car) - worn,
+        clutch: car.drivetrain.clutch_wear,
+    }
+}
+
+/// The dog box goes into the formula car's 2.0 at a shop in place of its synchro
+/// sequential and drives: flat out through the gears (with the automatic clutch, and with
+/// a clutch pedal bound but up after pulling away) every shift goes in, the throttle never
+/// closes (traction control eases it a little in second), it's quicker from 100 to 200
+/// km/h (by most against the automatic clutch's wait for the revs; a driver's clutch
+/// coming straight back up doesn't wait), and the gears wear a fraction of what the
+/// synchros do (the clutch pulling the engine down passes a little more than they're
+/// rated for), the clutch next to nothing besides pulling away.
+#[test]
+fn the_dog_box_shifts_flat_out_in_the_formula_car() {
+    let trim = "skerry.2-0";
+    let dogs = with_dogs(trim);
+    assert!(dogs.engine.dogs && dogs.engine.gears.len() == 6);
+    let stock = CarSetup::of_trim(&crate::catalogue::builtin(), trim).unwrap();
+    assert!(!stock.engine.dogs);
+    for pedal in [false, true] {
+        let synchro = flat_out_through_the_gears(stock.clone(), pedal, 14.0);
+        let dog = flat_out_through_the_gears(dogs.clone(), pedal, 14.0);
+        println!("pedal {pedal}: synchro {synchro:?}\n            dog {dog:?}");
+        assert!(dog.gear >= 5 && dog.speed > synchro.speed, "{dog:?}");
+        assert!(
+            dog.least_plate > 0.8 && synchro.least_plate < 0.1,
+            "{dog:?}"
+        );
+        let quicker = if pedal { 0.0 } else { 0.5 };
+        assert!(
+            dog.hundred_to_two < synchro.hundred_to_two - quicker,
+            "{dog:?}"
+        );
+        assert!(
+            dog.gears < 0.1 * synchro.gears && dog.clutch < 5e-4,
+            "{dog:?}"
+        );
+    }
+}
+
+/// Rolling in sixth at 3000 rpm, the H-shifter's lever into the gate of `gate` without
+/// the clutch (a pedal bound, up): how much the gear wore and the gear the box is in after.
+fn forced_down(setup: CarSetup, gate: i8) -> (f32, i8) {
+    let terrain = Terrain::flat();
+    let mut car = Car::standing(setup, &terrain);
+    let engine = car.setup.engine.clone();
+    let speed = 3000.0 / engine.rpm_in(6, 1.0) * car.setup.axle(true).tire.radius;
+    let lever = |gate: i8, clutch: f32| DriverInput {
+        shifter: Some(gate),
+        clutch: Some(clutch),
+        traction_control: true,
+        abs: true,
+        ..default()
+    };
+    step(&mut car, &terrain, lever(0, 1.0));
+    for _ in 0..90 {
+        car.rolling(speed);
+        step(&mut car, &terrain, lever(6, 1.0));
+    }
+    for _ in 0..120 {
+        car.rolling(speed);
+        step(&mut car, &terrain, lever(6, 0.0));
+    }
+    assert_eq!(car.drivetrain.gear, 6);
+    let before = car.drivetrain.gear_wear[gate as usize - 1];
+    for _ in 0..60 {
+        step(&mut car, &terrain, lever(gate, 0.0));
+    }
+    let worn = car.drivetrain.gear_wear[gate as usize - 1] - before;
+    (worn, car.drivetrain.gear)
+}
+
+/// Without synchros a gear always goes in, the clutch up: a step down goes in barely
+/// touching the dogs, first slammed in from sixth wears them. The synchro box refuses
+/// both without the clutch.
+#[test]
+fn a_dog_gear_forced_in_far_off_its_speed_wears() {
+    let trim = "skerry.2-0";
+    let (near, in_fifth) = forced_down(with_dogs(trim), 5);
+    let (far, in_first) = forced_down(with_dogs(trim), 1);
+    println!("into fifth: {near:e} ({in_fifth}), into first: {far:e} ({in_first})");
+    assert_eq!((in_fifth, in_first), (5, 1));
+    assert!(near == 0.0 && far > 5e-5, "{near} {far}");
+    let stock = CarSetup::of_trim(&crate::catalogue::builtin(), trim).unwrap();
+    assert_eq!(forced_down(stock, 5).1, 0);
+}
+
+/// The game drives the dog box exactly as the server does: the spec read from the wire,
+/// built on the K20R's maps that come with the game, flat out through the gears, and a
+/// car built anew taking up the server's word in the middle of an upshift's ignition cut.
+#[test]
+fn the_game_predicts_dog_box_shifts_as_the_server_drives_them() {
+    use crate::net::wire::{decode_with, encode};
+    let catalogue = crate::catalogue::builtin();
+    let kind = crate::items::Kind::Gearbox;
+    let id = "gearbox.k-6-speed-dog-transaxle";
+    let spec = crate::fitting::with_part(&catalogue, "skerry.2-0", kind, id);
+    let read: crate::spec::CarSpec =
+        decode_with(&encode(&spec), Some(&catalogue)).expect("reads back");
+    let maps = read
+        .stock_maps()
+        .expect("the K20R's maps come with the game");
+    let terrain = Terrain::flat();
+    let spawn = |setup: CarSetup| {
+        let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, 0.0);
+        car.parking_brake = false;
+        car
+    };
+    let mut server = spawn(spec.setup());
+    let built = read.setup_with(maps);
+    let mut game = spawn(built.clone());
+    let mut shifts = 0;
+    for i in 0..(10.0 / DT) as usize {
+        let input = DriverInput {
+            steer: Some(crate::sim::steer_straight(&server, 0.0)),
+            throttle: 1.0,
+            clutch: Some(((120.0 - i as f32) / 96.0).clamp(0.0, 1.0)),
+            shift: (i > 180 && i % 150 == 0) as i8,
+            traction_control: true,
+            abs: true,
+            ..default()
+        };
+        shifts += input.shift as usize;
+        for car in [&mut server, &mut game] {
+            car.drive(&input, DT);
+            step_car(car, &terrain, DT);
+        }
+        // Two steps into a shift: a car the game builds anew takes up the server's.
+        if i > 180 && i % 150 == 2 {
+            game = spawn(built.clone());
+            assert!(crate::snapshot::load(
+                &mut game,
+                &crate::snapshot::save(&server)
+            ));
+        }
+        if i % 120 == 119 {
+            assert_eq!(
+                crate::snapshot::save(&server),
+                crate::snapshot::save(&game),
+                "after {} s",
+                (i + 1) / 120
+            );
+        }
+    }
+    println!("{shifts} shifts, gear {}", server.drivetrain.gear);
+    assert!(server.drivetrain.gear >= 5);
+}

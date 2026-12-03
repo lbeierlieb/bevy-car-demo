@@ -113,6 +113,7 @@ fields!(Gearbox {
     torque,
     shift_time,
     engage_time,
+    dogs,
     automatic,
 });
 fields!(Automatic {

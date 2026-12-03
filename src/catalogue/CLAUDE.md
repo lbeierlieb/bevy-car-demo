@@ -642,6 +642,10 @@ its own brakes (`formula_brakes`). Never in traffic, no hold (nothing carried).
   both wings are `Aero::wing` with the angle knob, a "Low-drag rear wing" at tuning
   shops, the diffuser carries the floor's ground effect. Only the stock springs, with
   a "Ride height" knob (−20..+30 mm).
+- **The dog box** "K 6-speed dog (transaxle)" (`gearbox.k-6-speed-dog-transaxle`; see
+  "Cars", dog boxes): the sequential's ratios, 400 N·m, clutch 420, 0.05 s shifts, at car
+  workshops and tuning shops (user's decision), so the 2.0 takes it too (only the
+  Skerry's bay takes a transaxle).
 - **The transaxle** (`GearboxKind::Transaxle`): its differential in it, the factory
   rear subframe has only a "Rear drive shafts" slot (`rear_defs`), rear shafts made
   without a tunnel (`shaft_defs`); `items::driveline` needs them ("Nothing drives the

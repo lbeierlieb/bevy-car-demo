@@ -91,6 +91,9 @@ pub struct Gearbox {
     /// automatic's shift takes `shift_time`, with nothing to close again.
     pub shift_time: f32,
     pub engage_time: f32,
+    /// Straight-cut dogs and no synchros: up a gear flat out on an ignition cut, down
+    /// blipped, the clutch staying shut (see `Drivetrain::shift_to`).
+    pub dogs: bool,
     /// An automatic: its torque converter (the clutch's torque then means nothing).
     pub automatic: Option<crate::physics::drivetrain::Automatic>,
 }

@@ -1226,6 +1226,30 @@ pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&
     bench.finish().unwrap().spec
 }
 
+/// `trim`'s stock car with the new part `id` fitted in its slot of `kind` at a tuning shop
+/// selling everything (for tests elsewhere).
+#[cfg(test)]
+pub fn with_part(catalogue: &Shared, trim: &str, kind: Kind, id: &str) -> CarSpec {
+    let setup = crate::car::CarSetup::of_trim(catalogue, trim).expect("a trim");
+    let before = CarSpec::of(&setup);
+    let shop = Shop {
+        kind: ShopKind::Tuning,
+        name: "Tuning".into(),
+        at: Default::default(),
+        sells: vec!["*".into()],
+    };
+    let def = crate::items::by_id(catalogue, id).unwrap_or_else(|| panic!("no part {id}"));
+    let supply = Supply::Part {
+        def: def as u16,
+        variant: 0,
+        paint: 0,
+    };
+    let slots = vec![path_of(catalogue, &before.car, kind).expect("the slot")];
+    let mut bench = Bench::new(catalogue, &shop, &before, &[]);
+    bench.work(&Work::Fit { slots, supply }).unwrap();
+    bench.finish().unwrap().spec
+}
+
 /// `trim`'s stock car with its engine moved to the rear: the chassis' engine subframe
 /// fitted at a tuning shop (for tests elsewhere).
 #[cfg(test)]
