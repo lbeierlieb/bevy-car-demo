@@ -224,8 +224,10 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   back down (`FEED_BACK`; otherwise traction control cutting the gas stalled every
   launch). Off the gas at a crawl it opens (braking to a stop in gear never stalls). It
   stalls only with a gear in, and while shifting the ECU's overrun cut does the firing
-  cut, so a gear going in from idle doesn't stall it. No automatic restart: ignition (I),
-  with a hint.
+  cut (with a clutch pedal bound too: a hard cut for the shift's time stalled an engine
+  near idle), so a gear going in from idle doesn't stall it: standing at idle, first
+  goes in without the revs moving (`sim/shifting.rs`, which drives through `Car::drive`).
+  No automatic restart: ignition (I), with a hint.
 - Gotchas: engines much bigger than 2 litres on light flywheels hunt at idle (the big
   engines' flywheels are heavier than realistic for that); wild cams idle faster (ECU
   idle speed follows the cam). Unsteered test runs leave the road within seconds in the

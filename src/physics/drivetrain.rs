@@ -683,14 +683,18 @@ impl Drivetrain {
         if gate != self.selected_gear() {
             let clutch_in = self.clutch_pedal.is_some_and(|travel| travel > CLUTCH_IN);
             let synced = (self.rpm - engine.rpm_in(gate, wheel_omega)).abs() < SYNC_RPM;
-            if gate == 0 || self.clutch_pedal.is_none() || clutch_in {
+            if self.clutch_pedal.is_none() || clutch_in {
                 self.shift_to(engine, gate);
-            } else if synced {
-                // Slides in with the clutch up: no break in the drive.
+            } else if gate == 0 || synced {
+                // The driver's hand takes the gear out, clutch up or not: out at once,
+                // the engine free and on the driver's throttle (no shift of the automatic
+                // clutch's, which shuts the throttle while it lasts). Or it slides in with
+                // the clutch up: no break in the drive.
                 self.gear = gate;
                 self.shift = None;
                 self.in_gear = 0.0;
                 self.engaged = 1.0;
+                self.cut = 1.0;
                 self.locked = false;
             } else {
                 self.shift_to(engine, 0);
@@ -837,10 +841,10 @@ impl Drivetrain {
             (ratio, throttle * self.cut)
         };
         let build = &engine.build;
-        // While shifting it doesn't fire (with the automatic clutch the ECU's overrun cut
-        // does that above idle, so the engine idles on while a gear goes in from a stop).
-        let firing = (self.running || (cranking && synced && !blown))
-            && (self.shift.is_none() || blip > 0.0 || clutch.is_none());
+        // It fires on while shifting, the throttle shut: the ECU's overrun cut stops the
+        // firing above idle, and the engine idles on while a gear goes in or out near
+        // idle (a hard cut for the shift's time stalled it there).
+        let firing = self.running || (cranking && synced && !blown);
         self.engine
             .step(build, throttle_plate(throttle), self.rpm, firing, dt);
         let cycle = self.engine.cycle(build, self.rpm);
@@ -1520,9 +1524,10 @@ mod tests {
         drivetrain.select_gate(&engine, 3, 10.0, 30.0);
         assert_eq!(drivetrain.gear, 3);
         assert_eq!(drivetrain.grinding, None);
-        // Out of gear needs no clutch; reverse is refused while rolling.
+        // Out of gear needs no clutch, and is out at once; reverse is refused while rolling.
         drivetrain.step(&engine, 0.0, Some(0.0), 30.0, true, dt);
         drivetrain.select_gate(&engine, 0, 10.0, 30.0);
+        assert_eq!((drivetrain.gear, drivetrain.selected_gear()), (0, 0));
         drivetrain.step(&engine, 0.0, Some(1.0), 30.0, true, dt);
         drivetrain.select_gate(&engine, -1, 10.0, 30.0);
         assert_eq!(drivetrain.selected_gear(), 0);

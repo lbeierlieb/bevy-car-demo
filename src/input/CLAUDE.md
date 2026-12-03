@@ -83,6 +83,11 @@ Linux.
   (150) of the gear's speed (engine off and standing, or rev-matched). Without a pedal,
   the automatic clutch shifts, blipping up to the lower gear's speed on a downshift
   (`BLIP_RPM`). Paddles shift with the automatic clutch even when a pedal is bound.
+  Out of gear never needs the clutch: with a pedal bound the gear is out in the step the
+  lever leaves its gate (`select_gate`: no shift, so the throttle stays the driver's for
+  a blip before the next gear), and the engine runs on from wherever the wheels had
+  dragged it above the stall speed (`sim/shifting.rs`). No shift cuts the firing hard:
+  the throttle is shut and the ECU's overrun cut does it, so near idle it idles on.
 - Each H gate is a button held while the lever is in it; neutral is "no gate held".
   Put in neutral by the game (`Drivetrain::neutral`: a reset, the rescue, a round's
   start or end, a car built anew), the gate the lever is still in counts as neutral
