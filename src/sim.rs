@@ -23,7 +23,7 @@ pub const STEP: f32 = (1.0 / CHASSIS_HZ) as f32;
 pub const SUBSTEPS: usize = 10;
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 /// Density of the air (kg/m³).
-const AIR_DENSITY: f32 = 1.2;
+pub(crate) const AIR_DENSITY: f32 = 1.2;
 /// Wading: the water holds the car back with the square of its speed, by how deep its
 /// wheels stand in it on average (the tires slice through it: `WADE_WHEELS` per metre) and
 /// how far that is over the body's underside (`WADE_CLEARANCE`; the body pushes it:

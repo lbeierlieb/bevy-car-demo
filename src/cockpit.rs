@@ -156,12 +156,19 @@ fn add_interior(
             };
             let block =
                 |center: Vec3, size: Vec3| Transform::from_translation(center).with_scale(size);
-            // Dashboard across the cabin, with the instrument binnacle on top.
+            // Dashboard across the cabin, with the instrument binnacle on top (a formula
+            // car's tub is its dash: only the gauges and the wheel).
             let eye = car.setup.eye;
             let chassis = car.setup.build.chassis();
             let body = &chassis.body;
             let width = 2.0 * body.cabin_half_width(chassis.eye[0]);
-            fixed(
+            let mut fixed_dash =
+                |transform: Transform, mesh: &Handle<Mesh>, material: &Handle<_>| {
+                    if !body.open_wheels {
+                        fixed(transform, mesh, material);
+                    }
+                };
+            fixed_dash(
                 block(
                     Vec3::new(0.0, eye.y - 0.22, eye.z - DASH_REACH - 0.175),
                     Vec3::new(width, 0.1, 0.35),
@@ -169,7 +176,7 @@ fn add_interior(
                 &cube,
                 &plastic,
             );
-            fixed(
+            fixed_dash(
                 block(
                     eye + Vec3::new(0.0, -0.155, -0.46),
                     Vec3::new(0.24, 0.07, 0.08),

@@ -165,24 +165,40 @@ pub fn engine(ui: &mut egui::Ui, car: &Car) {
     ));
 }
 
-/// How worn the clutch, the gears and the shafts (front, rear, prop) are, and the air's
-/// downforce now.
+/// How worn the clutch, the gears and the shafts (front, rear, prop) are; what the air
+/// does now: downforce front and rear (and as a share of the car's weight, and its
+/// balance) and drag.
 fn drivetrain(ui: &mut egui::Ui, car: &Car) {
     let drivetrain = &car.drivetrain;
     let gears = car.setup.engine.gears.len().min(drivetrain.gear_wear.len());
     let gears: Vec<String> = (drivetrain.gear_wear[..gears].iter())
         .map(|wear| format!("{:.0}", wear * 100.0))
         .collect();
-    let lowered = [0, 2].map(|i| (car.corners[i].travel + car.corners[i + 1].travel) / 2.0);
-    let pressure = 0.6 * car.body.velocity.length_squared();
-    let [front, rear] = car.setup.downforce(lowered).map(|area| area * pressure);
     let [shafts_front, shafts_rear, prop] = drivetrain.shaft_wear.map(|wear| wear * 100.0);
     ui.label(format!(
         "clutch wear {:.1} %    gears' wear {} %    shafts' wear {shafts_front:.0} {shafts_rear:.0} \
-         {prop:.0} %    downforce {front:.0} / {rear:.0} N",
+         {prop:.0} %",
         drivetrain.clutch_wear * 100.0,
         gears.join(" "),
     ));
+    ui.label(air(car));
+}
+
+/// What the air does to `car` now: "downforce 2410 / 3390 N (90 % of its weight, 42 %
+/// front)    drag 2010 N".
+fn air(car: &Car) -> String {
+    let ([front, rear], drag) = car.air();
+    let weight = car.setup.mass_with(car.fuel.litres()) * 9.81;
+    let total = front + rear;
+    let balance = if total > 1.0 {
+        format!(", {:.0} % front", 100.0 * front / total)
+    } else {
+        String::new()
+    };
+    format!(
+        "downforce {front:.0} / {rear:.0} N ({:.0} % of its weight{balance})    drag {drag:.0} N",
+        100.0 * total / weight
+    )
 }
 
 /// What's in the tank, what the engine burns, and how far it goes on what's left.

@@ -852,22 +852,28 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
     let width = 2.0 * body.cabin_half_width(start + 0.3);
     // No nearer the driver than the cockpit's dash (`cockpit.rs`), or it hides the gauges
     // (the Merrow's eye is close behind the cockpit's start).
+    // (A formula car's tub is its dash and its floor: the model's.)
+    let open = body.open_wheels;
     let depth = (eye - DASH_REACH - start).clamp(0.1, 0.4);
-    b.cuboid(
-        frame.at(start + depth / 2.0, deck - 0.1, 0.0),
-        Vec3::new(width, 0.16, depth),
-        TRIM,
-    );
+    if !open {
+        b.cuboid(
+            frame.at(start + depth / 2.0, deck - 0.1, 0.0),
+            Vec3::new(width, 0.16, depth),
+            TRIM,
+        );
+    }
     let floor = body.floor + 0.08;
     // The cushions' middle: off the floor, lower for a driver sitting low.
     let cushion = (floor + 0.2).min(eye_height - 0.68);
     // Carpet over the floor pan, between the wells.
     let rear = body.front_overhang + chassis.wheelbase - 0.4;
-    b.cuboid(
-        frame.at((start + rear) / 2.0, floor - 0.04, 0.0),
-        Vec3::new(width, 0.02, rear - start),
-        CARPET,
-    );
+    if !open {
+        b.cuboid(
+            frame.at((start + rear) / 2.0, floor - 0.04, 0.0),
+            Vec3::new(width, 0.02, rear - start),
+            CARPET,
+        );
+    }
     let mut fronts = 0;
     let slots = &car.def(catalogue).slots;
     for (slot, item) in slots.iter().zip(&car.slots) {
@@ -890,6 +896,15 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
                 Vec3::new(0.48, 0.12, 0.5),
                 CLOTH,
             );
+            // A formula car's driver lies back in a moulded seat, the head against the
+            // airbox: no upright back or headrest.
+            if open {
+                let lean = Quat::from_rotation_x(-0.75);
+                let axes = [lean * Vec3::X, lean * Vec3::Y, lean * Vec3::Z];
+                let back = frame.at(x + 0.24, cushion + 0.2, across);
+                b.oriented_box(back, axes, Vec3::new(0.42, 0.45, 0.08), CLOTH);
+                continue;
+            }
             let lean = Quat::from_rotation_x(-0.25);
             let axes = [lean * Vec3::X, lean * Vec3::Y, lean * Vec3::Z];
             let back = frame.at(x + 0.3, cushion + 0.35, across);

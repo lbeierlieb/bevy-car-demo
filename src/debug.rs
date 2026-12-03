@@ -1,5 +1,6 @@
 //! Debug gizmos: suspension linkage, each wheel's contact point, tire forces, roll centres,
-//! and the collision boxes of the cars and the obstacles near them.
+//! the air's downforce over each axle and its drag, and the collision boxes of the cars
+//! and the obstacles near them.
 
 use bevy::color::palettes::css;
 use bevy::prelude::*;
@@ -11,7 +12,7 @@ use crate::graphics::{FPS_HEIGHT, FPS_OFFSET, Graphics};
 use crate::physics::suspension::Corner;
 use crate::terrain::Terrain;
 
-/// Metres of arrow per newton of tire force.
+/// Metres of arrow per newton of tire force (and of the air's).
 const FORCE_SCALE: f32 = 1.0 / 4_000.0;
 /// Obstacles within this distance of a car get their boxes drawn (m).
 const OBSTACLE_RANGE: f32 = 30.0;
@@ -117,6 +118,23 @@ fn draw(
                     gizmos.line(center, center + down * radius, css::GRAY);
                 }
             }
+        }
+        // The air: downforce pressing down onto the body over each axle, drag pulling back
+        // from its tail.
+        let ([front, rear], drag) = car.air();
+        let top = car.setup.hull.center.y + car.setup.hull.half.y;
+        for (force, z) in [(front, car.setup.front_z), (rear, car.setup.rear_z)] {
+            if force > 10.0 {
+                let to = to_world(Vec3::new(0.0, top + 0.05, z));
+                let from = to_world(Vec3::new(0.0, top + 0.05 + force * FORCE_SCALE, z));
+                gizmos.arrow(from, to, css::VIOLET);
+            }
+        }
+        if drag > 10.0 {
+            let tail = car.setup.hull.center.z + car.setup.hull.half.z;
+            let from = to_world(Vec3::new(0.0, car.setup.hull.center.y, tail));
+            let back = -car.body.velocity.normalize_or_zero() * drag * FORCE_SCALE;
+            gizmos.arrow(from, from + back, css::GOLD);
         }
         for axle in [&car.corners[0..2], &car.corners[2..4]] {
             if let Some(rc) = roll_centre(

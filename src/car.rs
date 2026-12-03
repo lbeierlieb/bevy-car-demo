@@ -872,6 +872,16 @@ impl Car {
         }
     }
 
+    /// What the air does to the car now (N): the downforce over the front and the rear
+    /// axle (the body as low as its wheels are up, as `sim` has it) and the drag.
+    pub fn air(&self) -> ([f32; 2], f32) {
+        let pressure = 0.5 * crate::sim::AIR_DENSITY * self.body.velocity.length_squared();
+        let corners = &self.corners;
+        let lowered = [0, 2].map(|i| (corners[i].travel + corners[i + 1].travel) / 2.0);
+        let downforce = self.setup.downforce(lowered).map(|area| area * pressure);
+        (downforce, self.setup.drag_area * pressure)
+    }
+
     pub fn forward_speed(&self) -> f32 {
         self.body.velocity.dot(self.body.rotation * Vec3::NEG_Z)
     }

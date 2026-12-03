@@ -370,6 +370,10 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   (`vireo.bonnet.cut-out`) and by no bonnet at all (user's decision). The cut-out's frame
   sits on the bonnet's highest point (`Body::deck_height`), a dark opening when there's no
   blower.
+- The air (`Car::air`: downforce per axle as low as the wheels are up, drag): the
+  gizmos (1) draw it as violet arrows down onto the body over each axle and a gold one
+  back from the tail (`debug.rs`, `FORCE_SCALE` as the tires'); telemetry (2) prints it,
+  with the downforce's share of the car's weight and its balance (`ui::air`).
 - Telemetry (2) shows clutch and gear wear, downforce, boost, brake temperatures and
   pads; hints for fading brakes, worn pads, a slipping clutch and a grinding synchro.
 
