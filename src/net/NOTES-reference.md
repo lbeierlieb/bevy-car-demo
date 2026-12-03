@@ -40,6 +40,31 @@ more players driving: kept. The idle server takes 0.6 % of a core.
   way (267 ms past) ±1 cm flat, −2.4..+4.6 cm on Gerach (along the road's slope: their
   clearance is the true car's to 2 cm). Pitch and roll are up to 1.3° (local) and 3.5°
   (100 ms each way) behind: the body's lean comes late, it doesn't overshoot.
+- Other cars driven on here (`remote`): `a_car_driven_on_here_moves_as_the_servers_does`,
+  `cars_are_driven_on_here_only_if_asked_and_named`, the maps asked of the server at the
+  end of `the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs`, AI drivers'
+  cars in `ai_drivers_race_from_the_grid_to_the_results`,
+  `a_whole_state_comes_through_in_a_datagram`; the table above prints both ways. Measured
+  (driven on here / dead reckoned; pitch is drawn minus true, place the farthest along
+  the ground):
+
+  | drive, link | pitch | tires | place |
+  |---|---|---|---|
+  | launch and braking, local | −0.19..+0.13° / −0.96..+1.29° | ±0.3 / ±0.4 cm | 0.4 / 1.8 cm |
+  | braking from 30 m/s, local | −0.02..+0.41° / −0.91..+0.97° | ±0.3 / ±0.4 cm | 2.2 / 2.0 cm |
+  | slalom, local (roll) | ±0.85° / ±1.18° | ±0.3 / ±0.4 cm | 3.2 / 0.6 cm |
+  | Gerach, local | −0.17..+0.07° / −1.04..+0.87° | −0.8..+1.3 / ±2.4 cm | 2.7 / 0.7 cm |
+  | launch and braking, 100 ms each way | −0.94..+2.61° / −2.27..+3.06° | ±1 / ±1 cm | 28 / 38 cm |
+  | braking from 30 m/s, 100 ms each way | −0.02..+2.17° / −1.62..+2.27° | ±0.8 / ±0.8 cm | 45 / 31 cm |
+  | slalom, 100 ms each way (roll) | ±3.2° / ±3.5° | ±0.9 / ±1 cm | 32 / 18 cm |
+  | Gerach, 100 ms each way | −0.88..+0.33° / −1.12..+1.03° | −1.4..+4.7 / −2.4..+4.6 cm | 13 / 10 cm |
+
+  A copy's step: 51 µs on flat ground, 162–192 µs on Gerach (as the server's car step);
+  125 steps a second a car alone, 150 at 50 ms each way, 175–205 at 100 ms (each whole
+  state loaded drives the steps since again: 14–20 of 70–80 were loaded, the rest agreed).
+  So a car costs 2–3.5 % of a core on Gerach, six 12–20 % (2–3.3 ms of a 60 Hz frame),
+  natively; the web build wasn't measured. A whole state is ~1.16 kB packed, ten a
+  second a car: 12 kB/s, six cars 70 kB/s to one player.
 - Checking a deployed server from outside: `CAR_SIM_SERVER=host cargo test --profile
   release-dev join_a_real_server -- --ignored --nocapture`.
 

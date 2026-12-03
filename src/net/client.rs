@@ -26,8 +26,9 @@ use super::ClockOffset;
 use super::link::Link;
 use super::predict::Prediction;
 use super::protocol::{
-    CarId, CarState, MapPlayer, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
+    CarId, CarState, MapPlayer, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, Whole, clean_chat,
 };
+use super::remote::{self, DrivenHere, Sim};
 use super::wire::{decode_with, encode};
 use crate::car::{ActiveCar, Car, DriverInput, ServerDriven, Spectating, StepInput, heading};
 use crate::catalogue::{Current, Shared};
@@ -140,6 +141,7 @@ impl Plugin for ClientPlugin {
             Update,
             (
                 receive,
+                watch,
                 super::map_file::fetch_map,
                 take_your_car,
                 super::predict::reconcile,
@@ -158,6 +160,8 @@ impl Plugin for ClientPlugin {
         .init_resource::<Prediction>()
         .init_resource::<WantsGhost>()
         .init_resource::<GhostPlayers>()
+        .init_resource::<DrivenHere>()
+        .init_resource::<remote::Cost>()
         .add_systems(Update, haunt.before(send))
         .add_systems(PreUpdate, forget_cars)
         .add_systems(
@@ -354,6 +358,11 @@ pub struct Connection {
     pub log_fetched: Option<(i64, Result<crate::logs::Log, String>)>,
     /// Engine maps asked the server for (by fingerprint), and those it hasn't got.
     maps_asked: HashSet<u64>,
+    /// What the cars we watch are built of (`ToClient::Built`), the cars we last asked
+    /// the server to send whole (`ToServer::Watch`, see `remote`), and when (s).
+    built: HashMap<CarId, CarSpec>,
+    watching: Vec<CarId>,
+    watched_at: f64,
     /// The server's answer to `bake_for` (the dyno's trial build): the maps for the
     /// hardware with that fingerprint, or why it won't bake them.
     pub baked_for: Option<(u64, Result<EngineMaps, String>)>,
@@ -383,6 +392,9 @@ struct Report {
     /// The farthest a new state of a car near us (sent 10 times a second or more) was from
     /// its prediction (m), and whose.
     jump: (f32, CarId),
+    /// The same for the cars driven on here (`remote`): how far the copy was from a new
+    /// state at its time.
+    driven_jump: (f32, CarId),
     /// The latest a state came, past the quickest (s).
     late: f64,
     /// States more than `LATE` past the quickest.
@@ -481,6 +493,9 @@ impl Connection {
             log_fetch: None,
             log_fetched: None,
             maps_asked: HashSet::new(),
+            built: HashMap::new(),
+            watching: Vec::new(),
+            watched_at: 0.0,
             baked_for: None,
             inputs: VecDeque::new(),
             inputs_sent: None,
@@ -621,6 +636,10 @@ pub struct RemoteCar {
     drawn: Drawn,
     /// How its latest state (of that time) stands on the ground (see `stance`).
     stance: Option<(f64, Option<[f32; 4]>)>,
+    /// Its copy driven on here, while it's one of those (see `remote`), and the latest
+    /// whole state the copy hasn't taken up yet.
+    sim: Option<Box<Sim>>,
+    whole: Option<Whole>,
 }
 
 /// A push our car gave a remote car (as our game worked it out) at `time` on the server's
@@ -696,6 +715,31 @@ impl RemoteCar {
     ) -> Option<RigidBody> {
         let time = connection.meet_time(step, heard, self.id, self.states.back()?);
         Some(body_of(&self.at(time).0, looks))
+    }
+
+    /// Where its copy driven on here is at `time` (the server's clock), if it has one
+    /// that's good for it (see `remote`): none unless `watched`, while the server has
+    /// the car, before a whole state came or long after the last.
+    fn driven_to(
+        &mut self,
+        time: f64,
+        watched: bool,
+        terrain: &Terrain,
+        cost: &mut remote::Cost,
+    ) -> Option<remote::Driven> {
+        if !watched || self.states.back().is_none_or(|latest| latest.scripted) {
+            (self.sim, self.whole) = (None, None);
+            return None;
+        }
+        let sim = self.sim.as_mut()?;
+        if let Some(whole) = self.whole.take() {
+            let state = (self.states.iter()).find(|state| (state.time - whole.time).abs() < 1e-4);
+            if !sim.take(&whole, state, cost) {
+                self.sim = None;
+                return None;
+            }
+        }
+        sim.drive_to(time, terrain, cost)
     }
 
     /// Where it is at `time` (the server's clock), the state that's from and how long after
@@ -843,6 +887,16 @@ fn receive(
                                 if jump > report.jump.0 {
                                     report.jump = (jump, id);
                                 }
+                                let driven = car.sim.as_ref().and_then(|sim| sim.was(state.time));
+                                if let Some((was, _)) = driven {
+                                    let jump = was.distance(state.position);
+                                    if jump > report.driven_jump.0 {
+                                        report.driven_jump = (jump, id);
+                                    }
+                                }
+                            }
+                            if let Some(sim) = &mut car.sim {
+                                sim.correct(&state);
                             }
                             car.states.push_back(state);
                             if car.states.len() > KEPT {
@@ -871,6 +925,38 @@ fn receive(
                 }
                 // A state still on its way mustn't bring it back with its looks.
                 connection.known.remove(&car);
+                connection.built.remove(&car);
+            }
+            ToClient::Built { car, spec } => {
+                // (A copy built otherwise is built anew with its next whole state.)
+                for (_, mut remote, ..) in &mut cars {
+                    if remote.id == car {
+                        remote.sim = None;
+                    }
+                }
+                connection.built.insert(car, *spec);
+            }
+            ToClient::Whole(whole) => {
+                let found = cars.iter_mut().find(|(_, car, ..)| car.id == whole.car);
+                if let Some((_, mut car, ..)) = found {
+                    // Its copy, once its engine's maps are here (asked of the server
+                    // otherwise: never baked here).
+                    if car.sim.is_none()
+                        && let Some(spec) = connection.built.get(&whole.car)
+                    {
+                        let hardware = spec.parts.hardware();
+                        match crate::workshop::at_hand(&hardware) {
+                            Some(maps) => car.sim = Some(Box::new(Sim::new(spec, maps))),
+                            None => {
+                                let print = crate::physics::engine::maps::fingerprint(&hardware);
+                                connection.ask_maps(print);
+                            }
+                        }
+                    }
+                    if car.whole.as_ref().is_none_or(|last| whole.time > last.time) {
+                        car.whole = Some(whole);
+                    }
+                }
             }
             ToClient::Map(players) => {
                 for player in players {
@@ -1024,10 +1110,13 @@ fn receive(
         if report.states > 0 {
             info!(
                 "Last {REPORT} s: {} car states, of a car near the farthest {:.2} m from its \
-                 prediction (car {}); {} came over {:.0} ms later than the quickest, the latest {:.0} ms",
+                 prediction (car {}), of one driven on here {:.2} m (car {}); {} came over \
+                 {:.0} ms later than the quickest, the latest {:.0} ms",
                 report.states,
                 report.jump.0,
                 report.jump.1,
+                report.driven_jump.0,
+                report.driven_jump.1,
                 report.late_count,
                 LATE * 1000.0,
                 report.late * 1000.0
@@ -1063,6 +1152,8 @@ fn receive(
                 kicks: Vec::new(),
                 drawn: Drawn::default(),
                 stance: None,
+                sim: None,
+                whole: None,
             },
             Transform::from_translation(state.position).with_rotation(state.rotation),
             state.motion,
@@ -1269,10 +1360,12 @@ fn move_cars(
     (ghost_players, terrain, active): (Res<GhostPlayers>, Res<Terrain>, Res<ActiveCar>),
     mut drawn_at: Local<Option<f64>>,
     mut commands: Commands,
-    mut cars: Query<RemoteParts>,
-    own: Query<&Car>,
+    (mut cars, own): (Query<RemoteParts>, Query<&Car>),
+    mut cost: ResMut<remote::Cost>,
 ) {
     let own = (own.iter().find(|car| car.index == active.0)).map(|car| car.body.position);
+    remote::log(&mut cost, now(&time), REPORT);
+    let mut driven_here = 0;
     let at = super::stamp(&time, &fixed);
     let Some(their) = connection.clock.their(at) else {
         return;
@@ -1290,6 +1383,26 @@ fn move_cars(
         let latest = latest.time;
         car.kicks.retain(|kick| kick.time > latest);
         let (by_now, from, ahead) = car.at(time);
+        // One of the cars driven on here: as its copy has it (what our car runs into
+        // stays where dead reckoning has it).
+        let watched = connection.watching.contains(&car.id);
+        if let Some(driven) = car.driven_to(time, watched, &terrain, &mut cost) {
+            driven_here += 1;
+            let at = Kinematics {
+                position: driven.position,
+                rotation: driven.rotation,
+                velocity: driven.velocity,
+                angular_velocity: driven.angular_velocity,
+                turning: driven.angular_velocity,
+            };
+            let pose = car.drawn.follow(&at, dt);
+            *motion = driven.motion;
+            let pose = (car.drawn).ride(&terrain, looks, pose, &driven, &mut motion.wheels, dt);
+            (transform.translation, transform.rotation) = pose;
+            car.body = looks.map(|looks| body_of(&by_now, looks));
+            car.met = time;
+            continue;
+        }
         let pose = car.drawn.follow(&by_now, dt);
         // In a race without contact, a car with a name (in a round, a player's) is one.
         let ghostly = car.states.back().unwrap().ghost || (ghost_players.0 && tagged);
@@ -1330,6 +1443,42 @@ fn move_cars(
         (transform.translation, transform.rotation) = pose;
         car.body = looks.map(|looks| body_of(&by_now, looks));
         car.met = time;
+    }
+    cost.cars = cost.cars.max(driven_here);
+}
+
+/// Asks the server for the whole states of the cars to drive on here (see `remote`): the
+/// nearest `DrivenHere` within `remote::RANGE` of ours that show a name, whenever they
+/// change (at most twice a second); none with the setting off.
+fn watch(
+    time: Res<Time<Real>>,
+    mut connection: ResMut<Connection>,
+    (driven, active): (Res<DrivenHere>, Res<ActiveCar>),
+    own: Query<&Car>,
+    cars: Query<(&RemoteCar, Has<Tag>)>,
+) {
+    let now = now(&time);
+    if !matches!(connection.status, Status::Joined { .. }) || now - connection.watched_at < 0.5 {
+        return;
+    }
+    let own = (own.iter().find(|car| car.index == active.0)).map(|car| car.body.position);
+    let mut near: Vec<(f32, CarId)> = (cars.iter())
+        .filter(|(_, tagged)| *tagged && driven.0 > 0)
+        .filter_map(|(car, _)| {
+            let state = car.latest().filter(|state| !state.scripted)?;
+            let distance = state.position.distance(own?);
+            let kept = connection.watching.contains(&car.id);
+            (distance < remote::RANGE)
+                .then_some((distance * if kept { remote::KEEPS } else { 1.0 }, car.id))
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut wanted: Vec<CarId> = near.iter().take(driven.0).map(|&(_, id)| id).collect();
+    wanted.sort_unstable();
+    if wanted != connection.watching {
+        connection.watched_at = now;
+        connection.watching.clone_from(&wanted);
+        connection.say(&ToServer::Watch { cars: wanted });
     }
 }
 
@@ -1564,6 +1713,8 @@ struct Drawn {
     arms: Option<[f32; 4]>,
     /// How far over the ground its tires are drawn, while it stands on its wheels.
     stance: Option<[f32; 4]>,
+    /// Driven on here (`ride`): its copy's wheels' travel and tires' clearances last time.
+    rode: Option<([f32; 4], Option<[f32; 4]>)>,
 }
 
 impl Drawn {
@@ -1581,7 +1732,7 @@ impl Drawn {
             }
             _ => {
                 // (Somewhere else: as it is there.)
-                (self.arms, self.stance) = (None, None);
+                (self.arms, self.stance, self.rode) = (None, None, None);
                 (at.position, at.rotation)
             }
         };
@@ -1602,6 +1753,7 @@ impl Drawn {
         stance: Option<(&Looks, [f32; 4])>,
         dt: f32,
     ) -> (Vec3, Quat) {
+        self.rode = None;
         let closing = 1.0 - (-dt / STANCE_SMOOTHING).exp();
         let arms = self
             .arms
@@ -1622,6 +1774,49 @@ impl Drawn {
         for (drawn, stance) in drawn.iter_mut().zip(stance) {
             *drawn += (stance - *drawn) * closing;
         }
+        let pose = seat(terrain, looks, pose, wheels, drawn).unwrap_or(pose);
+        self.pose = Some(pose);
+        pose
+    }
+}
+
+impl Drawn {
+    /// `pose` (from `follow`) of a car driven on here (`remote`), `dt` after last time:
+    /// its `wheels`' travel and its tires' clearances over the ground move as the copy's
+    /// do, and where a whole state loaded made those jump (or the copy took over from
+    /// dead reckoning) close on them as the pose does; the car is seated so (`seat`). So
+    /// the tires are drawn on the ground as the copy's are, whatever is being smoothed.
+    fn ride(
+        &mut self,
+        terrain: &Terrain,
+        looks: Option<&Looks>,
+        pose: (Vec3, Quat),
+        driven: &remote::Driven,
+        wheels: &mut [WheelMotion; 4],
+        dt: f32,
+    ) -> (Vec3, Quat) {
+        let arms = wheels.each_ref().map(|wheel| wheel.theta);
+        let at = (driven.position, driven.rotation);
+        let stance = looks.map(|looks| clearances(terrain, looks, at, wheels).0);
+        let rode = self.rode.replace((arms, stance)).filter(|_| !driven.jumped);
+        let closing = 1.0 - (-dt / SMOOTHING).exp();
+        let follow = |drawn: &mut [f32; 4], to: &[f32; 4], was: Option<[f32; 4]>| {
+            for i in 0..4 {
+                drawn[i] += was.map_or(0.0, |was| to[i] - was[i]);
+                drawn[i] += (to[i] - drawn[i]) * closing;
+            }
+        };
+        let drawn = self.arms.get_or_insert(arms);
+        follow(drawn, &arms, rode.map(|(arms, _)| arms));
+        for (wheel, arm) in wheels.iter_mut().zip(*drawn) {
+            wheel.theta = arm;
+        }
+        let Some((looks, stance)) = looks.zip(stance) else {
+            self.stance = None;
+            return pose;
+        };
+        let drawn = self.stance.get_or_insert(stance);
+        follow(drawn, &stance, rode.and_then(|(_, stance)| stance));
         let pose = seat(terrain, looks, pose, wheels, drawn).unwrap_or(pose);
         self.pose = Some(pose);
         pose
@@ -1963,6 +2158,8 @@ mod tests {
             kicks: Vec::new(),
             drawn: Drawn::default(),
             stance: None,
+            sim: None,
+            whole: None,
         };
         let latest = car.states.back().unwrap().time;
         let mut worst: f32 = 0.0;

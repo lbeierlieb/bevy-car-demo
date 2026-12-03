@@ -42,7 +42,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 123;
+pub const PROTOCOL: u32 = 124;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -128,7 +128,16 @@ pub enum ToServer {
     BakeFor {
         parts: crate::physics::engine::parts::Parts,
     },
+    /// The cars near us whose whole states we'd like from now on (`ToClient::Whole`), to
+    /// drive them on ourselves between their states (the "Other cars" graphics setting;
+    /// see `net::remote`): at most `MOST_WATCHED`, the server's choice which it sends.
+    Watch { cars: Vec<CarId> },
 }
+
+/// The most bytes a car's whole state unpacks to (one is about 1.2 kB).
+const MOST_WHOLE: usize = 16 << 10;
+/// The most cars a player is sent whole states of.
+pub const MOST_WATCHED: usize = 8;
 
 /// Server to client.
 #[derive(Clone, Debug, PartialEq)]
@@ -278,6 +287,14 @@ pub enum ToClient {
         text: Option<Blob>,
         why: String,
     },
+    /// What a car we watch (`ToServer::Watch`) is built of, before its first whole state
+    /// and whenever it changes.
+    Built {
+        car: CarId,
+        spec: Box<CarSpec>,
+    },
+    /// A watched car's whole state, a few times a second.
+    Whole(Whole),
 }
 
 /// A player's car's whole state as the server drives it: after their step `step`, which
@@ -318,8 +335,21 @@ impl ToClient {
                 | ToClient::PoliceHeli(_)
                 | ToClient::Pace { .. }
                 | ToClient::Yours(_)
+                | ToClient::Whole(_)
         )
     }
+}
+
+/// A watched car's whole state (`ToServer::Watch`): the simulation's (`snapshot`) as of
+/// `time` on the server's clock (that of the car's `CarState` of the same frame), and the
+/// input it was last driven with. Loaded into a car built as `ToClient::Built` said, a
+/// game drives it on from there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Whole {
+    pub car: CarId,
+    pub time: f64,
+    pub input: crate::car::DriverInput,
+    pub state: Vec<u8>,
 }
 
 /// Where a car is and how it moves, at `time` on its sender's clock (s): the driver's
@@ -469,6 +499,10 @@ impl Wire for ToServer {
                 20u8.put(out);
                 parts.put(out);
             }
+            ToServer::Watch { cars } => {
+                21u8.put(out);
+                cars.put(out);
+            }
         }
     }
 
@@ -513,6 +547,7 @@ impl Wire for ToServer {
             18 => ToServer::MapPiece { index: r.get()? },
             19 => ToServer::Log(r.get()?),
             20 => ToServer::BakeFor { parts: r.get()? },
+            21 => ToServer::Watch { cars: r.get()? },
             _ => return None,
         })
     }
@@ -703,6 +738,19 @@ impl Wire for ToClient {
                 text.put(out);
                 why.put(out);
             }
+            ToClient::Built { car, spec } => {
+                35u8.put(out);
+                car.put(out);
+                spec.put(out);
+            }
+            ToClient::Whole(whole) => {
+                36u8.put(out);
+                whole.car.put(out);
+                whole.time.put(out);
+                whole.input.put(out);
+                // (Packed: a third of the size, and so in one datagram with room to spare.)
+                miniz_oxide::deflate::compress_to_vec_zlib(&whole.state, 6).put(out);
+            }
         }
     }
 
@@ -797,6 +845,20 @@ impl Wire for ToClient {
                 text: r.get()?,
                 why: r.get()?,
             },
+            35 => ToClient::Built {
+                car: r.get()?,
+                spec: Box::new(r.get()?),
+            },
+            36 => ToClient::Whole(Whole {
+                car: r.get()?,
+                time: r.get()?,
+                input: r.get()?,
+                state: miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
+                    &r.get::<Vec<u8>>()?,
+                    MOST_WHOLE,
+                )
+                .ok()?,
+            }),
             _ => return None,
         })
     }
@@ -1201,6 +1263,53 @@ mod tests {
         for message in [ToClient::Heli(heli), ToClient::PoliceHeli(heli)] {
             assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
         }
+    }
+
+    /// A watched car's whole state comes through as it was saved, in one datagram (see
+    /// `quic::MAX_DATAGRAM`: a bigger one would go by the stream, behind everything else).
+    #[test]
+    fn a_whole_state_comes_through_in_a_datagram() {
+        // A car driving (nothing in its state is at rest).
+        let terrain = crate::terrain::Terrain::flat();
+        let mut car = crate::car::Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_to(&engine, 1);
+        car.parking_brake = false;
+        (car.controls.throttle, car.controls.steer) = (0.7, 0.2);
+        for _ in 0..360 {
+            crate::sim::step_car(&mut car, &terrain, crate::sim::STEP);
+        }
+        assert!(car.forward_speed() > 3.0, "{} m/s", car.forward_speed());
+        let whole = Whole {
+            car: 7,
+            time: 12.5,
+            input: crate::car::DriverInput {
+                throttle: 1.0,
+                abs: true,
+                ..default()
+            },
+            state: crate::snapshot::save(&car),
+        };
+        let message = ToClient::Whole(whole.clone());
+        assert!(!message.reliable());
+        let bytes = encode(&message);
+        println!(
+            "a whole state is {} bytes ({} of them the car's)",
+            bytes.len(),
+            whole.state.len()
+        );
+        assert!(bytes.len() <= 1200, "{} bytes", bytes.len());
+        assert_eq!(decode::<ToClient>(&bytes), Some(message));
+        let watch = ToServer::Watch { cars: vec![3, 9] };
+        assert_eq!(decode::<ToServer>(&encode(&watch)), Some(watch));
+        let built = ToClient::Built {
+            car: 7,
+            spec: Box::new(CarSpec::of(&CarSetup::default())),
+        };
+        assert!(built.reliable());
+        let bytes = encode(&built);
+        println!("what a car is built of is {} bytes", bytes.len());
+        assert_eq!(decode::<ToClient>(&bytes), Some(built));
     }
 
     #[test]

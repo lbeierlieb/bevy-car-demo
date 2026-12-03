@@ -27,12 +27,12 @@ use bevy::prelude::*;
 use super::accounts::{AccountId, Accounts, Admitted};
 use super::link::{Link, Listener};
 use super::protocol::{
-    CarId, CarState, MapPlayer, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
+    CarId, CarState, MapPlayer, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, Whole, clean_chat,
 };
 use super::shadow::{BakedMaps, Shadow, Spot, Tick};
 use super::wire::{decode_with, encode};
 use super::{NEAR, RATES, SEND_RATE};
-use crate::car::{CarSetup, ResetRule};
+use crate::car::{CarSetup, DriverInput, ResetRule};
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
 use crate::events::ai::{Other, SEE, Sense};
@@ -57,6 +57,10 @@ const TIMEOUT: f64 = 30.0;
 const CELL: f32 = 128.0;
 /// The most states in one message (a datagram holds about 1200 bytes).
 const STATES_PER_MESSAGE: usize = 8;
+/// How often a watched car's whole state is sent (per second), and within how far of
+/// the player watching (m).
+const WHOLE_RATE: f64 = 10.0;
+const WHOLE_RANGE: f32 = 150.0;
 const MAP_PER_MESSAGE: usize = 32;
 /// How often the other players' places on the map are sent (per second).
 const MAP_RATE: f64 = 1.0;
@@ -441,6 +445,8 @@ pub struct Peer {
     pub(super) logging: super::logging::Logging,
     /// The dyno's trial build whose maps they wait for (see `trials`).
     pub(super) trial: Option<super::trials::Wish>,
+    /// The cars they asked the whole states of (`ToServer::Watch`).
+    watching: Vec<CarId>,
 }
 
 /// What a player has been told of a car: its looks' revision and the name it shows, and
@@ -449,6 +455,10 @@ struct Told {
     revision: u32,
     tag: Option<String>,
     due: f64,
+    /// Watched (`Peer::watching`): the looks' revision as of which they were told what
+    /// it's built of (`ToClient::Built`), and when its next whole state is due (s).
+    built: u32,
+    whole_due: f64,
 }
 
 impl Peer {
@@ -491,6 +501,7 @@ impl Peer {
             map_asked: VecDeque::new(),
             logging: Default::default(),
             trial: None,
+            watching: Vec::new(),
             bot: Some(bot),
         }
     }
@@ -599,6 +610,7 @@ fn accept(
             map_asked: VecDeque::new(),
             logging: Default::default(),
             trial: None,
+            watching: Vec::new(),
             bot: None,
         });
     }
@@ -905,6 +917,10 @@ fn receive(
                     }
                 }
                 ToServer::Here => {}
+                ToServer::Watch { mut cars } => {
+                    cars.truncate(super::protocol::MOST_WATCHED);
+                    peer.watching = cars;
+                }
                 ToServer::Tune(act) => {
                     let accounts = server.accounts.as_ref();
                     tune(&mut peer, act, accounts);
@@ -1766,6 +1782,23 @@ fn send(
         }
     });
     let cars: Vec<Car> = players.chain(traffic).collect();
+    // The whole states of the cars somebody watches: only of players' and AI drivers' cars
+    // that show their name (which tells they're no traffic anyway: nothing else must,
+    // see "Every car from the server alike"), driving, built as their looks say.
+    let watched: HashSet<CarId> = (peers.iter())
+        .flat_map(|(peer, _)| peer.watching.iter().copied())
+        .collect();
+    let wholes: HashMap<CarId, (CarSpec, DriverInput, Vec<u8>)> = (peers.iter())
+        .filter(|(peer, _)| watched.contains(&peer.car) && now - peer.heard <= FROZEN)
+        .filter(|(peer, _)| !peer.shadow.taken())
+        .filter_map(|(peer, _)| {
+            let spec = peer.looks_of.as_ref()?;
+            let car = (peer.shadow.latest()).filter(|_| peer.shadow.driven() == Some(spec))?;
+            let input = peer.shadow.driven_with()?;
+            Some((peer.car, (spec.clone(), input, crate::snapshot::save(car))))
+        })
+        .filter(|(id, _)| cars.iter().any(|car| car.id == *id && car.tag.is_some()))
+        .collect();
     let cell = |p: Vec3| ((p.x / CELL).floor() as i32, (p.z / CELL).floor() as i32);
     let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
     for (i, car) in cars.iter().enumerate() {
@@ -1801,6 +1834,7 @@ fn send(
         let (cx, cz) = cell(own_position);
         let mut states = Vec::new();
         let mut messages = Vec::new();
+        let mut wholes_due = Vec::new();
         let mut near = HashSet::new();
         for x in cx - reach..=cx + reach {
             for z in cz - reach..=cz + reach {
@@ -1816,6 +1850,8 @@ fn send(
                         revision: 0,
                         tag: None,
                         due: 0.0,
+                        built: 0,
+                        whole_due: 0.0,
                     });
                     if told.revision != car.revision {
                         told.revision = car.revision;
@@ -1836,6 +1872,29 @@ fn send(
                         states.push((car.id, car.state));
                         told.due = due_after(distance);
                     }
+                    // A car they watch, near them: what it's built of, and its whole
+                    // state now and then (as of its state's time).
+                    let whole = (wholes.get(&car.id))
+                        .filter(|_| !ours && distance <= WHOLE_RANGE)
+                        .filter(|_| peer.watching.contains(&car.id));
+                    if let Some((spec, input, state)) = whole {
+                        if told.built != car.revision {
+                            told.built = car.revision;
+                            messages.push(ToClient::Built {
+                                car: car.id,
+                                spec: Box::new(spec.clone()),
+                            });
+                        }
+                        if now >= told.whole_due {
+                            told.whole_due = now + 1.0 / WHOLE_RATE - 0.5 / SEND_RATE;
+                            wholes_due.push(ToClient::Whole(Whole {
+                                car: car.id,
+                                time: car.state.time,
+                                input: *input,
+                                state: state.clone(),
+                            }));
+                        }
+                    }
                 }
             }
         }
@@ -1852,6 +1911,9 @@ fn send(
         }
         for chunk in states.chunks(STATES_PER_MESSAGE) {
             peer.tell(&ToClient::Cars(chunk.to_vec()));
+        }
+        for message in &wholes_due {
+            peer.tell(message);
         }
 
         if map_due {

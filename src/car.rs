@@ -1126,6 +1126,18 @@ pub struct DriverInput {
 }
 
 impl DriverInput {
+    /// The same held on for another step: nothing pressed anew (presses count once).
+    pub fn held(self) -> Self {
+        Self {
+            handbrake_toggle: false,
+            shift: 0,
+            ignition: false,
+            reset: false,
+            park: false,
+            ..self
+        }
+    }
+
     /// Takes this step's input: the wheel as it is now, and the presses gathered since the
     /// last step (which are then cleared, so each counts once however many steps a frame
     /// runs, and none is lost when a frame runs none). As precise as it goes over the

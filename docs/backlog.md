@@ -12,6 +12,17 @@ for later or a known limitation is left in; delete it when it's done.
   to ~700, the Corwin to ~545 of 875): the idle valve is shut above idle and only opens
   with the speed error (`ecu.rs`'s `IDLE_P`, `IDLE_I`; the integral not winding down
   above idle gains only ~40 rpm). Never stalls; `sim/shifting.rs` allows for it.
+- Net: a remote car drawn on the ground (`client::seat`) lifts its body a little early
+  (1–3 cm, under 1°, for the time it's drawn past its state) where one tire is over a
+  kerb or road edge its wheel hasn't met yet in the state; seen on Gerach in
+  `how_far_off_a_watched_car_is_drawn`. Taking the plane through the other three tires
+  was tried and was worse along road edges.
+- Net: other cars driven on here (`remote`): a whole state is ~1.16 kB packed, 40 bytes
+  under a datagram (`a_whole_state_comes_through_in_a_datagram`); a car with more state
+  goes by the reliable stream, behind everything else. Splitting it or sending less
+  would fix it. Six watched cars are 70 kB/s to a player.
+- Net: dead reckoning carries a car in the air straight on, without gravity
+  (`Kinematics::ahead`): 2 cm low after 50 ms, 35 cm after 267 ms of a jump.
 - Web: the map download and its IndexedDB cache (`net/map_file.rs`) were never tried in
   a browser; reading a map there holds the page up (natively 1.7 s for a 5.8 × 4.5 km map; the
   browser's console logs "The server's map read in …"). If it's too long, read it in
@@ -242,6 +253,15 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
+- Other cars driven on here ("Other cars' motion: Simulated", `net/remote.rs`) and the
+  seated dead reckoning were only measured in tests (drawn against the server's car),
+  never looked at: no screenshot or video, not in the browser. The web build's cost per
+  car wasn't measured (natively 2–3.5 % of a core). With the user's eyes: is the body's
+  lean coming late (dead reckoned) visible, is simulated worth its cost.
+- Other cars driven on here: the server sends the input ten times a second with the
+  whole state; sending it with every state (30 a second, to watchers only) might close
+  the gap to dead reckoning in where the car is when its driver changes what they do
+  (slalom alone: 3.2 cm off against 0.6 cm). Never tried.
 - Water: the water's material and the cars' wet one (`wet.wesl`) only tried natively
   under `WGPU_SETTINGS_PRIO=webgl2`, never in a browser; their frame cost on the web not
   measured (visuals skill, "Water", "Wading: wake, wet cars").

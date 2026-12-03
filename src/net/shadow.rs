@@ -448,6 +448,16 @@ impl Shadow {
         self.pending.as_ref().or(self.spec.as_ref())
     }
 
+    /// The input the car was last driven with (nobody at the wheel while the server has
+    /// it), for games that drive it on between its states (`protocol::Whole`).
+    pub fn driven_with(&self) -> Option<DriverInput> {
+        let input = *self.inputs.get(&self.done)?;
+        Some(DriverInput {
+            away: input.away || self.rescue.has_car(),
+            ..input
+        })
+    }
+
     /// What the car driving is built of (what the player's game is to build).
     pub fn driven(&self) -> Option<&CarSpec> {
         self.spec.as_ref()
@@ -818,14 +828,7 @@ fn guess(inputs: &BTreeMap<u32, DriverInput>, latest: Option<u32>, step: u32) ->
     let silent = latest.is_none_or(|latest| after(step, latest) > HOLD as i32);
     let before = inputs.range(..step).next_back().map(|(_, &input)| input);
     match before {
-        Some(input) if !silent => DriverInput {
-            handbrake_toggle: false,
-            shift: 0,
-            ignition: false,
-            reset: false,
-            park: false,
-            ..input
-        },
+        Some(input) if !silent => input.held(),
         Some(input) => DriverInput {
             away: true,
             traction_control: input.traction_control,
