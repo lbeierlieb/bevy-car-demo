@@ -166,7 +166,21 @@ joins the server the page came from.
   - Remote cars are dead reckoned (`predict`: the latest state carried on along its turn
     with the acceleration between the last two, stopping rather than reversing, up to
     0.8 s; `Drawn` closes on it with a 0.1 s time constant, snapping past 5 m), drawn as
-    of the last simulation step's end (`net::stamp`). `ClientPlugin`'s `Update` chain is
+    of the last simulation step's end (`net::stamp`).
+  - Only the way a car goes is carried on, never how its body moves on its springs
+    (`client::turning`: the turn about its own upright axis; pitch and roll rates only
+    past `SPRINGS`..`TUMBLING`, a car tumbling). Carried on, a squat or dive went on
+    through the road and the velocity turned down with it (a car braking from 30 m/s
+    267 ms past its state was drawn 29 cm into the road). What's drawn stands on the
+    ground as the latest state did (`Drawn::stand`, `seat`: each tire's clearance over
+    the ground under it in that state, `stance`, kept where the car is drawn, by a lift
+    and a tilt, 2 µs; the wheels' travel and the clearances close on the state's with
+    `STANCE_SMOOTHING`), within `SEAT_RANGE` of our car and while it stands on its wheels
+    (`STANDING`, `UPRIGHT`: not in the air, on its roof, hanging from the helicopter).
+    So the body leans, squats and dives late (by how far past the state it's drawn, 50 ms
+    alone, plus the smoothing) but the tires stay on the road. `RemoteCar::body` (what
+    our car runs into) isn't seated. A tire over a kerb its wheel hasn't met yet where
+    the state is from lifts the body a little early (see the comment in `seat`). `ClientPlugin`'s `Update` chain is
     in `car::Placed` (where every car is drawn this frame, with `sync_transforms`):
     anything in `Update` that follows a car's `Transform` (the camera) goes after that
     set, not just after `sync_transforms`. Looks and tags that come before a

@@ -247,7 +247,17 @@ mod tests {
 
     /// The same, over `link`.
     fn player_over(link: impl link::Link + 'static, name: &str, at: Vec2, terrain: Terrain) -> App {
-        let car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, at.x, at.y, 0.0);
+        player_facing(link, name, (at, 0.0), terrain)
+    }
+
+    /// The same, at a spot (map x and z, yaw).
+    fn player_facing(
+        link: impl link::Link + 'static,
+        name: &str,
+        (at, yaw): (Vec2, f32),
+        terrain: Terrain,
+    ) -> App {
+        let car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, at.x, at.y, yaw);
         let connection = Connection::new(link, name, &terrain);
         let mut app = app_on(terrain);
         app.add_systems(Update, (crate::looks::show_cars, put_car))
@@ -5053,5 +5063,311 @@ mod tests {
         assert!(steps > 3000, "{steps} steps");
         assert!(guessed * 100 < steps, "{guessed} of {steps} steps guessed");
         assert!(moved <= 3, "the offset moved {moved} times");
+    }
+
+    /// How far what a watcher's game draws of another car is from the server's car at the
+    /// time it's drawn as of: the body's height (m), pitch and roll (degrees), the height
+    /// of the lowest point of each tire (m), each the least and the most of drawn minus
+    /// true; and the least and most the tires are drawn over the ground (pressed into it:
+    /// negative), and the true car's are.
+    #[derive(Clone, Copy, Debug, Default)]
+    struct Bounce {
+        height: (f32, f32),
+        pitch: (f32, f32),
+        roll: (f32, f32),
+        tires: (f32, f32),
+        over: (f32, f32),
+        truly_over: (f32, f32),
+        frames: usize,
+        /// How long past the car's latest state it was drawn, on average (s).
+        ahead: f64,
+    }
+
+    impl Bounce {
+        fn print(&self, name: &str) {
+            let b = self;
+            println!(
+                "{name} ({} frames, {:.0} ms past the latest state): height {:+.3}..{:+.3} m, pitch {:+.2}..{:+.2}°, roll \
+                 {:+.2}..{:+.2}°, tires {:+.3}..{:+.3} m, over the ground {:+.3}..{:+.3} m \
+                 (truly {:+.3}..{:+.3})",
+                b.frames,
+                b.ahead * 1000.0,
+                b.height.0,
+                b.height.1,
+                b.pitch.0,
+                b.pitch.1,
+                b.roll.0,
+                b.roll.1,
+                b.tires.0,
+                b.tires.1,
+                b.over.0,
+                b.over.1,
+                b.truly_over.0,
+                b.truly_over.1
+            );
+        }
+    }
+
+    /// A car's pose as drawn or as the server has it: when, the chassis frame, the wheels.
+    type Posed = (f64, Vec3, Quat, Motion);
+
+    fn pitch_roll(rotation: Quat) -> (f32, f32) {
+        let pitch = (rotation * Vec3::NEG_Z).y.asin().to_degrees();
+        let roll = (rotation * Vec3::X).y.asin().to_degrees();
+        (pitch, roll)
+    }
+
+    /// The lowest points of the four tires.
+    fn tires(looks: &Looks, (_, position, rotation, motion): &Posed) -> [Vec3; 4] {
+        std::array::from_fn(|corner| {
+            let pose = looks.corner_pose(corner, &motion.wheels);
+            let contact = pose.contact_point(looks.axles[corner / 2].radius);
+            *position + *rotation * contact
+        })
+    }
+
+    /// Where Ben drives while Anna watches.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Drive {
+        /// On flat ground: a launch at full throttle, then braking as hard as it goes.
+        Straight,
+        /// On flat ground: from 30 m/s, braking as hard as it goes.
+        Fast,
+        /// On flat ground: swerving at part throttle.
+        Slalom,
+        /// Along a road of Gerach (hills, bends, crowned roads), on and off the pedals.
+        Gerach,
+    }
+
+    /// Ben drives (`drive`) while Anna's game, over a link made by `link`, watches: how
+    /// far off it draws his car (see `Bounce`).
+    fn watched<L: link::Link + 'static>(
+        drive: Drive,
+        link: impl FnOnce(link::Loopback) -> L,
+    ) -> Bounce {
+        let listener = LoopbackListener::default();
+        let terrain = match drive {
+            Drive::Gerach => Terrain::baked(),
+            _ => Terrain::flat(),
+        };
+        let (start, yaw) = match drive {
+            Drive::Gerach => terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0],
+            _ => (Vec2::ZERO, 0.0),
+        };
+        let mut server = app_on(terrain.clone());
+        let mut with = Server::new(listener.clone());
+        with.trust_placements = true;
+        server.add_plugins(ServerPlugin).insert_resource(with);
+        // Anna stands 12 m to the side.
+        let side = start + Vec2::new(yaw.cos(), -yaw.sin()) * 12.0;
+        let mut anna = player_facing(
+            link(listener.connect()),
+            "Anna",
+            (side, yaw),
+            terrain.clone(),
+        );
+        let mut ben = player_facing(listener.connect(), "Ben", (start, yaw), terrain.clone());
+        let engine = car(&mut ben).setup.engine.clone();
+        teleport(&mut ben, |car| car.drivetrain.shift_to(&engine, 1));
+        run(&mut [&mut server, &mut anna, &mut ben], 240);
+        if drive == Drive::Fast {
+            teleport(&mut ben, |car| {
+                car.drivetrain.shift_to(&engine, 4);
+                car.body.velocity = car.body.rotation * Vec3::NEG_Z * 30.0;
+            });
+        }
+        let trace = std::env::var("BOUNCE_TRACE").is_ok();
+        let mut truth: Vec<Posed> = Vec::new();
+        let mut drawn: Vec<(usize, Posed)> = Vec::new();
+        let mut looks = None;
+        let mut bounce = Bounce::default();
+        let frames = match drive {
+            Drive::Straight => 270,
+            Drive::Fast => 330,
+            Drive::Slalom => 420,
+            Drive::Gerach => 480,
+        };
+        let (mut braking, mut aim) = (false, start);
+        for frame in 0..frames {
+            let t = frame as f32 * FRAME as f32;
+            let (throttle, brake, steer) = match drive {
+                Drive::Straight if frame < 150 => (1.0, 0.0, 0.0),
+                Drive::Straight => (0.0, 1.0, 0.0),
+                Drive::Fast if frame < 90 => (0.5, 0.0, 0.0),
+                Drive::Fast => (0.0, 1.0, 0.0),
+                Drive::Slalom => (0.6, 0.0, if t < 2.0 { 0.0 } else { 0.25 * (t * 3.0).sin() }),
+                Drive::Gerach => {
+                    // Flat out to 20 m/s, hard on the brake down to 9, and again; aiming
+                    // at the road 12 m ahead.
+                    let car = car(&mut ben);
+                    let speed = car.forward_speed();
+                    braking = if braking { speed > 9.0 } else { speed > 20.0 };
+                    let forward = (car.body.rotation * Vec3::NEG_Z).xz().normalize_or_zero();
+                    let at = car.body.position.xz();
+                    if frame % 6 == 0 {
+                        let ahead = at + 12.0 * forward;
+                        aim = (terrain.drive_spot(ahead, forward)).map_or(ahead, |(spot, _)| spot);
+                    }
+                    let to = (aim - at).normalize_or_zero();
+                    let steer = -(2.0 * forward.perp_dot(to)).clamp(-1.0, 1.0);
+                    if braking {
+                        (0.0, 0.8, steer)
+                    } else {
+                        (1.0, 0.0, steer)
+                    }
+                }
+            };
+            let mut wheel = ben.world_mut().resource_mut::<crate::input::WheelInput>();
+            (wheel.throttle, wheel.brake, wheel.steer) = (Some(throttle), Some(brake), Some(steer));
+            server.update();
+            let mut peers = server.world_mut().query::<&super::server::Peer>();
+            let state = (peers.iter(server.world()))
+                .find(|peer| peer.name.as_deref() == Some("Ben"))
+                .and_then(|peer| peer.state)
+                .expect("Ben's car on the server");
+            truth.push((state.time, state.position, state.rotation, state.motion));
+            anna.update();
+            ben.update();
+            let mut remote = anna
+                .world_mut()
+                .query::<(&RemoteCar, &Tag, &Transform, &Motion, &Looks)>();
+            if let Some((car, _, at, motion, its)) =
+                (remote.iter(anna.world())).find(|(_, tag, ..)| tag.0 == "Ben")
+            {
+                looks = Some(its.clone());
+                bounce.ahead += car.shown_at() - car.latest().unwrap().time;
+                drawn.push((
+                    frame,
+                    (car.shown_at(), at.translation, at.rotation, *motion),
+                ));
+            }
+        }
+        let looks = looks.expect("Ben's car in Anna's game");
+        bounce.ahead /= drawn.len() as f64;
+        let wider = |range: &mut (f32, f32), value: f32| {
+            *range = (range.0.min(value), range.1.max(value));
+        };
+        let over = |p: Vec3| p.y - terrain.ground(p.x, p.z, p.y + 0.3).height;
+        for (frame, shown) in &drawn {
+            let Some(w) = (truth.windows(2)).find(|w| w[0].0 <= shown.0 && shown.0 <= w[1].0)
+            else {
+                continue;
+            };
+            let u = ((shown.0 - w[0].0) / (w[1].0 - w[0].0)) as f32;
+            let mut motion = w[0].3;
+            for (wheel, to) in motion.wheels.iter_mut().zip(&w[1].3.wheels) {
+                wheel.theta += (to.theta - wheel.theta) * u;
+                wheel.steer += (to.steer - wheel.steer) * u;
+            }
+            let real: Posed = (
+                shown.0,
+                w[0].1.lerp(w[1].1, u),
+                w[0].2.slerp(w[1].2, u),
+                motion,
+            );
+            let (ours, theirs) = (pitch_roll(shown.2), pitch_roll(real.2));
+            let height = shown.1.y - real.1.y;
+            wider(&mut bounce.height, height);
+            wider(&mut bounce.pitch, ours.0 - theirs.0);
+            wider(&mut bounce.roll, ours.1 - theirs.1);
+            let mut lowest = (0.0f32, 0.0f32);
+            for (ours, theirs) in tires(&looks, shown).iter().zip(tires(&looks, &real)) {
+                wider(&mut bounce.tires, ours.y - theirs.y);
+                wider(&mut bounce.over, over(*ours));
+                wider(&mut bounce.truly_over, over(theirs));
+                wider(&mut lowest, over(*ours));
+            }
+            bounce.frames += 1;
+            if trace {
+                println!(
+                    "{frame} {:.3} y {:+.4} pitch {:+.3} (true {:+.3}) roll {:+.3} (true {:+.3}) \
+                     over {:+.4} {:+.4} speed {:.1}",
+                    shown.0,
+                    height,
+                    ours.0 - theirs.0,
+                    theirs.0,
+                    ours.1 - theirs.1,
+                    theirs.1,
+                    lowest.0,
+                    lowest.1,
+                    (w[1].1 - w[0].1).length() / (w[1].0 - w[0].0) as f32,
+                );
+            }
+        }
+        bounce
+    }
+
+    /// A car someone else drives is drawn on the ground through a hard launch, hard
+    /// braking and a slalom, its body neither hopping nor diving into the road (carried on
+    /// as it pitched, it dove 10 cm and its tires 17 cm when braking, 100 ms from the
+    /// server; found by the user watching AI drivers).
+    #[test]
+    fn a_watched_car_doesnt_bounce() {
+        for (name, drive, most) in [
+            ("a launch and braking", Drive::Straight, 0.015),
+            ("braking from 30 m/s", Drive::Fast, 0.015),
+            ("a slalom", Drive::Slalom, 0.015),
+        ] {
+            let bounce = watched(drive, |link| Slow::new(link, 6));
+            bounce.print(&format!("{name}, 100 ms each way"));
+            assert!(
+                bounce.frames > 200,
+                "{name}: {} frames compared",
+                bounce.frames
+            );
+            for (what, (least, highest)) in [
+                ("height", bounce.height),
+                ("tires", bounce.tires),
+                (
+                    "clearance",
+                    (
+                        bounce.over.0 - bounce.truly_over.0,
+                        bounce.over.1 - bounce.truly_over.1,
+                    ),
+                ),
+            ] {
+                assert!(
+                    least > -most && highest < most,
+                    "{name}: {what} {least:+.3}..{highest:+.3} m off"
+                );
+            }
+        }
+    }
+
+    /// The same along a road of Gerach: over hills and crowned roads, the tires are drawn
+    /// on the ground as the server's car's are.
+    #[test]
+    fn a_watched_car_is_drawn_on_the_ground_it_drives_over() {
+        let bounce = watched(Drive::Gerach, |link| Slow::new(link, 6));
+        bounce.print("Gerach, 100 ms each way");
+        assert!(bounce.frames > 300, "{} frames compared", bounce.frames);
+        let (over, truly) = (bounce.over, bounce.truly_over);
+        assert!(
+            over.0 > truly.0 - 0.03 && over.1 < truly.1 + 0.03,
+            "tires {:+.3}..{:+.3} m over the ground, truly {:+.3}..{:+.3}",
+            over.0,
+            over.1,
+            truly.0,
+            truly.1
+        );
+    }
+
+    /// Prints how far off a watched car is drawn (see `Bounce`) for each drive over each
+    /// kind of link: `cargo test how_far_off_a_watched_car_is_drawn -- --ignored
+    /// --nocapture` (`BOUNCE_TRACE=1` for every frame).
+    #[test]
+    #[ignore]
+    fn how_far_off_a_watched_car_is_drawn() {
+        for (name, drive) in [
+            ("a launch and braking", Drive::Straight),
+            ("braking from 30 m/s", Drive::Fast),
+            ("a slalom", Drive::Slalom),
+            ("Gerach", Drive::Gerach),
+        ] {
+            watched(drive, |link| link).print(&format!("{name}, local"));
+            watched(drive, |link| Slow::new(link, 3)).print(&format!("{name}, 50 ms each way"));
+            watched(drive, |link| Slow::new(link, 6)).print(&format!("{name}, 100 ms each way"));
+            watched(drive, Flaky::new).print(&format!("{name}, bad wifi"));
+        }
     }
 }

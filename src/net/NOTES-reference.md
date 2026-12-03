@@ -29,6 +29,17 @@ more players driving: kept. The idle server takes 0.6 % of a core.
 - Remote cars on our timeline, over a 6-frame link (`Slow`):
   `other_cars_are_met_where_the_server_has_them_as_it_drives_our_step`,
   `a_car_rear_ended_is_met_in_the_same_step_here_and_on_the_server`.
+- How a watched car is drawn against the server's (`watched`, `Bounce`: height, pitch,
+  roll, the tires' height and clearance over the ground, drawn minus true at the time
+  it's drawn as of): `a_watched_car_doesnt_bounce` (flat, 100 ms each way),
+  `a_watched_car_is_drawn_on_the_ground_it_drives_over` (a road of Gerach), and the
+  whole table (launch and braking, braking from 30 m/s, slalom, Gerach; local, 50 and
+  100 ms each way, bad wifi) with `cargo test how_far_off_a_watched_car_is_drawn --
+  --ignored --nocapture` (`BOUNCE_TRACE=1` prints every frame). Measured, tires drawn
+  minus true: local (50 ms past the state) ±0.4 cm flat, ±2.4 cm on Gerach; 100 ms each
+  way (267 ms past) ±1 cm flat, −2.4..+4.6 cm on Gerach (along the road's slope: their
+  clearance is the true car's to 2 cm). Pitch and roll are up to 1.3° (local) and 3.5°
+  (100 ms each way) behind: the body's lean comes late, it doesn't overshoot.
 - Checking a deployed server from outside: `CAR_SIM_SERVER=host cargo test --profile
   release-dev join_a_real_server -- --ignored --nocapture`.
 

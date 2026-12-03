@@ -5,7 +5,8 @@
 //! (`Tag`), where they are by now: carried on from their latest state (dead reckoning),
 //! turning as they turned and speeding up or slowing down as they did between their last
 //! two states (`predict`). What's drawn closes on that smoothly (`Drawn`), so a new state
-//! that disagrees doesn't make a car jump. A car only pushes itself off a remote car; the
+//! that disagrees doesn't make a car jump, and stands on the ground as the latest state
+//! did (`seat`): the body's motion on its springs isn't carried on (`turning`). A car only pushes itself off a remote car; the
 //! other player's game (or the server, for traffic) does the same on their side. On a
 //! server there's no traffic of our own: the server's comes as remote cars.
 //!
@@ -33,7 +34,7 @@ use crate::catalogue::{Current, Shared};
 use crate::events::Event;
 use crate::events::round::{Action, Round};
 use crate::heli::HeliPose;
-use crate::looks::{Ghost, Looks, Motion};
+use crate::looks::{Ghost, Looks, Motion, WheelMotion};
 use crate::owned::OwnedView;
 use crate::physics::collision::Obb;
 use crate::physics::collision::{self, OBSTACLE};
@@ -64,6 +65,27 @@ const STEP: f32 = 1.0 / 120.0;
 /// The most acceleration believed from two states (m/s²): more is a crash, which doesn't
 /// go on.
 const MOST_ACCELERATION: f32 = 15.0;
+/// A car pitching and rolling slower than `SPRINGS` (rad/s) is taken to be moving on its
+/// springs, which isn't carried on (see `turning`); faster than `TUMBLING`, to be
+/// tumbling, which is; in between, some of each. (Braking hard, a body dives at up to
+/// 0.4 rad/s.)
+const SPRINGS: f32 = 1.0;
+const TUMBLING: f32 = 2.5;
+/// How quickly a car's stance as drawn (its wheels' travel, its tires' height over the
+/// ground) closes on its latest state's (s, the time constant): states come 30 times a
+/// second at best.
+const STANCE_SMOOTHING: f32 = 0.05;
+/// A car stands on its wheels (and is drawn standing on the ground, see `seat`) while the
+/// lowest point of each tire is within this of the ground (m; a loaded tire is pressed
+/// 1–2 cm into it), and its roof is up (the y of its upright axis at least `UPRIGHT`).
+const STANDING: f32 = 0.1;
+const UPRIGHT: f32 = 0.7;
+/// Seating a car on the ground moves it at most this far and turns it at most this much
+/// (m, rad): past that the ground isn't what it stood on (the edge of a bridge).
+const MOST_SEAT: (f32, f32) = (0.5, 0.3);
+/// Cars within this of ours are seated on the ground (m): further off nobody sees their
+/// wheels.
+const SEAT_RANGE: f32 = 250.0;
 /// A car not heard of for this long is gone (should the server's word be lost) (s).
 const GONE: f64 = 2.0;
 /// What we've been told of a car (its looks and name) is kept this long after it was
@@ -597,6 +619,8 @@ pub struct RemoteCar {
     /// How our car pushed it, which the server's word doesn't show yet.
     kicks: Vec<Kick>,
     drawn: Drawn,
+    /// How its latest state (of that time) stands on the ground (see `stance`).
+    stance: Option<(f64, Option<[f32; 4]>)>,
 }
 
 /// A push our car gave a remote car (as our game worked it out) at `time` on the server's
@@ -1038,6 +1062,7 @@ fn receive(
                 met: 0.0,
                 kicks: Vec::new(),
                 drawn: Drawn::default(),
+                stance: None,
             },
             Transform::from_translation(state.position).with_rotation(state.rotation),
             state.motion,
@@ -1239,14 +1264,15 @@ type RemoteParts = (
 /// drawn at now instead, a car keeping pace with ours would shake by its speed times the
 /// step's overstep, which changes from frame to frame.
 fn move_cars(
-    time: Res<Time<Real>>,
-    fixed: Res<Time<Fixed>>,
+    (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     connection: Res<Connection>,
-    ghost_players: Res<GhostPlayers>,
+    (ghost_players, terrain, active): (Res<GhostPlayers>, Res<Terrain>, Res<ActiveCar>),
     mut drawn_at: Local<Option<f64>>,
     mut commands: Commands,
     mut cars: Query<RemoteParts>,
+    own: Query<&Car>,
 ) {
+    let own = (own.iter().find(|car| car.index == active.0)).map(|car| car.body.position);
     let at = super::stamp(&time, &fixed);
     let Some(their) = connection.clock.their(at) else {
         return;
@@ -1264,7 +1290,7 @@ fn move_cars(
         let latest = latest.time;
         car.kicks.retain(|kick| kick.time > latest);
         let (by_now, from, ahead) = car.at(time);
-        (transform.translation, transform.rotation) = car.drawn.follow(&by_now, dt);
+        let pose = car.drawn.follow(&by_now, dt);
         // In a race without contact, a car with a name (in a round, a player's) is one.
         let ghostly = car.states.back().unwrap().ghost || (ghost_players.0 && tagged);
         if ghostly && !ghost {
@@ -1286,6 +1312,22 @@ fn move_cars(
                 }
             }
         }
+        // Standing on its wheels (a scripted car hangs from its helicopter), near enough
+        // to see them: on the ground as its latest state stood on it.
+        let state = &car.states[from];
+        let near = own.is_none_or(|own| own.distance(pose.0) < SEAT_RANGE);
+        let stance = looks.filter(|_| near && !state.scripted).and_then(|looks| {
+            let stance = match car.stance {
+                Some((time, stance)) if time == state.time => stance,
+                _ => stance(&terrain, looks, state),
+            };
+            car.stance = Some((state.time, stance));
+            Some((looks, stance?))
+        });
+        let pose = car
+            .drawn
+            .stand(&terrain, pose, &mut motion.wheels, stance, dt);
+        (transform.translation, transform.rotation) = pose;
         car.body = looks.map(|looks| body_of(&by_now, looks));
         car.met = time;
     }
@@ -1320,11 +1362,28 @@ struct Kinematics {
     rotation: Quat,
     velocity: Vec3,
     angular_velocity: Vec3,
+    /// How it's taken to go on turning (see `turning`).
+    turning: Vec3,
+}
+
+/// How a car turning at `angular_velocity` is taken to go on turning: about its own
+/// upright axis as it does, and pitching and rolling only if it tumbles. A body pitching
+/// or rolling slower than `SPRINGS` is moving on its springs (squatting, diving, leaning
+/// into a bend), which ends within a fraction of a second where the car's stance settles:
+/// carried on, a car braking would dive on through the road and, its velocity turning
+/// with it, drive down into it (and hop into the air when it pulls away).
+fn turning(rotation: Quat, angular_velocity: Vec3) -> Vec3 {
+    let up = rotation * Vec3::Y;
+    let yaw = up * angular_velocity.dot(up);
+    let tilt = angular_velocity - yaw;
+    let rate = tilt.length();
+    let tumbling = ((rate - SPRINGS) / (TUMBLING - SPRINGS)).clamp(0.0, 1.0);
+    yaw + tilt * tumbling
 }
 
 impl Kinematics {
-    /// Carried on `dt` seconds: turning as it turns, its velocity turning with it and
-    /// changing by `acceleration` (in the car's frame) until it stops.
+    /// Carried on `dt` seconds: turning as it's taken to (`turning`), its velocity turning
+    /// with it and changing by `acceleration` (in the car's frame) until it stops.
     fn ahead(mut self, mut acceleration: Vec3, dt: f32) -> Self {
         let mut local = self.rotation.inverse() * self.velocity;
         let steps = (dt / STEP).ceil().max(1.0);
@@ -1336,11 +1395,11 @@ impl Kinematics {
                 local = Vec3::ZERO;
                 acceleration = Vec3::ZERO;
                 self.angular_velocity = Vec3::ZERO;
+                self.turning = Vec3::ZERO;
             } else {
                 local = next;
             }
-            self.rotation =
-                (Quat::from_scaled_axis(self.angular_velocity * h) * self.rotation).normalize();
+            self.rotation = (Quat::from_scaled_axis(self.turning * h) * self.rotation).normalize();
             self.position += self.rotation * local * h;
         }
         self.velocity = self.rotation * local;
@@ -1355,6 +1414,7 @@ impl CarState {
             rotation: self.rotation,
             velocity: self.velocity,
             angular_velocity: self.angular_velocity,
+            turning: turning(self.rotation, self.angular_velocity),
         }
     }
 }
@@ -1395,11 +1455,14 @@ fn interpolate(states: &VecDeque<CarState>, time: f64) -> (Kinematics, usize, f3
             let u = since / h;
             let (position, velocity) =
                 hermite(a.position, a.velocity, b.position, b.velocity, h, u);
+            // (Between its states it turns as it did, whatever way.)
+            let angular_velocity = a.angular_velocity.lerp(b.angular_velocity, u);
             let at = Kinematics {
                 position,
                 rotation: a.rotation.slerp(b.rotation, u).normalize(),
                 velocity,
-                angular_velocity: a.angular_velocity.lerp(b.angular_velocity, u),
+                angular_velocity,
+                turning: angular_velocity,
             };
             (at, after - 1, since)
         }
@@ -1423,27 +1486,144 @@ fn hermite(a: Vec3, va: Vec3, b: Vec3, vb: Vec3, h: f32, u: f32) -> (Vec3, Vec3)
     (position, velocity)
 }
 
+/// How far over the ground the lowest point of each of a car's tires is (m; pressed into
+/// it: negative), the car's chassis frame at `position`, turned `rotation`, its wheels as
+/// `wheels` say; and where those points are.
+fn clearances(
+    terrain: &Terrain,
+    looks: &Looks,
+    (position, rotation): (Vec3, Quat),
+    wheels: &[WheelMotion; 4],
+) -> ([f32; 4], [Vec3; 4]) {
+    let points: [Vec3; 4] = std::array::from_fn(|corner| {
+        let pose = looks.corner_pose(corner, wheels);
+        position + rotation * pose.contact_point(looks.axles[corner / 2].radius)
+    });
+    let over = points.map(|p| p.y - terrain.ground(p.x, p.z, p.y + STANDING).height);
+    (over, points)
+}
+
+/// How a car in `state` stands on the ground (each tire's clearance, see `clearances`),
+/// if it stands on its wheels.
+fn stance(terrain: &Terrain, looks: &Looks, state: &CarState) -> Option<[f32; 4]> {
+    if (state.rotation * Vec3::Y).y < UPRIGHT {
+        return None;
+    }
+    let at = (state.position, state.rotation);
+    let (over, _) = clearances(terrain, looks, at, &state.motion.wheels);
+    over.iter()
+        .all(|over| over.abs() <= STANDING)
+        .then_some(over)
+}
+
+/// `pose` (of a car with `looks`, its wheels as `wheels` say) lifted and tilted so that
+/// its tires are `stance` over the ground under them (as nearly as a rigid car's four
+/// can be): where it's drawn, a car stands on the ground as it did where the server had
+/// it, whatever the way there and the body's springs did to its height, pitch and roll
+/// as it was carried on. `None` where that's far from `pose` (not the ground it stood on).
+fn seat(
+    terrain: &Terrain,
+    looks: &Looks,
+    pose: (Vec3, Quat),
+    wheels: &[WheelMotion; 4],
+    stance: &[f32; 4],
+) -> Option<(Vec3, Quat)> {
+    let (over, points) = clearances(terrain, looks, pose, wheels);
+    // The plane (a lift and a slope along x and z) nearest what each tire is to rise by.
+    // (A tire over a step its wheel hasn't met yet where the state is from, a kerb, so
+    // lifts the body a little early; the plane through the other three that moves the
+    // car least was tried, and left tires deep in road edges the car drives along.)
+    let (mut sums, mut moments) = (Mat3::ZERO, Vec3::ZERO);
+    for ((over, point), stance) in over.iter().zip(points).zip(stance) {
+        let arm = Vec3::new(1.0, point.x - pose.0.x, point.z - pose.0.z);
+        sums += Mat3::from_cols(arm * arm.x, arm * arm.y, arm * arm.z);
+        moments += arm * (stance - over);
+    }
+    if sums.determinant().abs() < 1e-6 {
+        return None;
+    }
+    let fit = sums.inverse() * moments;
+    // (A point `d` from the centre rises by (tilt × d).y = tilt.z d.x − tilt.x d.z.)
+    let tilt = Vec3::new(-fit.z, 0.0, fit.y);
+    let fits = fit.is_finite() && fit.x.abs() <= MOST_SEAT.0 && tilt.length() <= MOST_SEAT.1;
+    fits.then(|| {
+        (
+            pose.0 + Vec3::Y * fit.x,
+            (Quat::from_scaled_axis(tilt) * pose.1).normalize(),
+        )
+    })
+}
+
 /// Where a car is drawn: moving as it's predicted to and closing on where that is, so a
-/// new state that disagrees with the last doesn't make it jump.
+/// new state that disagrees with the last doesn't make it jump; standing on the ground
+/// (`seat`) the way its latest state did.
 #[derive(Default)]
-struct Drawn(Option<(Vec3, Quat)>);
+struct Drawn {
+    pose: Option<(Vec3, Quat)>,
+    /// Its wheels' travel as drawn (each lower arm's angle).
+    arms: Option<[f32; 4]>,
+    /// How far over the ground its tires are drawn, while it stands on its wheels.
+    stance: Option<[f32; 4]>,
+}
 
 impl Drawn {
     /// Where to draw it now, `dt` after last time, with it predicted to be `at`.
     fn follow(&mut self, at: &Kinematics, dt: f32) -> (Vec3, Quat) {
-        let pose = match self.0 {
+        let pose = match self.pose {
             Some((position, rotation)) if position.distance(at.position) < SNAP => {
                 let position = position + at.velocity * dt;
-                let rotation = Quat::from_scaled_axis(at.angular_velocity * dt) * rotation;
+                let rotation = Quat::from_scaled_axis(at.turning * dt) * rotation;
                 let closing = 1.0 - (-dt / SMOOTHING).exp();
                 (
                     position.lerp(at.position, closing),
                     rotation.slerp(at.rotation, closing).normalize(),
                 )
             }
-            _ => (at.position, at.rotation),
+            _ => {
+                // (Somewhere else: as it is there.)
+                (self.arms, self.stance) = (None, None);
+                (at.position, at.rotation)
+            }
         };
-        self.0 = Some(pose);
+        self.pose = Some(pose);
+        pose
+    }
+
+    /// `pose` (from `follow`) with the car standing on the ground, `dt` after last time:
+    /// its `wheels`' travel closes on what they are (the latest state's, which come in
+    /// steps), and with `stance` (its looks, and how that state stands on the ground:
+    /// none in the air, on its roof, too far off to tell) it's seated so that its tires'
+    /// clearances close on that stance's.
+    fn stand(
+        &mut self,
+        terrain: &Terrain,
+        pose: (Vec3, Quat),
+        wheels: &mut [WheelMotion; 4],
+        stance: Option<(&Looks, [f32; 4])>,
+        dt: f32,
+    ) -> (Vec3, Quat) {
+        let closing = 1.0 - (-dt / STANCE_SMOOTHING).exp();
+        let arms = self
+            .arms
+            .get_or_insert(wheels.each_ref().map(|wheel| wheel.theta));
+        for (arm, wheel) in arms.iter_mut().zip(wheels.iter_mut()) {
+            *arm += (wheel.theta - *arm) * closing;
+            wheel.theta = *arm;
+        }
+        let Some((looks, stance)) = stance else {
+            self.stance = None;
+            return pose;
+        };
+        // (Coming down on its wheels: from how it's drawn now.)
+        let drawn = self.stance.get_or_insert_with(|| {
+            let (over, _) = clearances(terrain, looks, pose, wheels);
+            over.map(|over| over.clamp(-STANDING, 2.0 * STANDING))
+        });
+        for (drawn, stance) in drawn.iter_mut().zip(stance) {
+            *drawn += (stance - *drawn) * closing;
+        }
+        let pose = seat(terrain, looks, pose, wheels, drawn).unwrap_or(pose);
+        self.pose = Some(pose);
         pose
     }
 }
@@ -1667,6 +1847,104 @@ mod tests {
         }
     }
 
+    /// A car braking hard at 30 m/s, its nose diving at 0.4 rad/s: carried on, it neither
+    /// dives on nor drives down into the road; one tumbling does go on tumbling.
+    #[test]
+    fn a_body_moving_on_its_springs_isnt_carried_on_as_if_it_tumbled() {
+        let state = |pitching: f32| CarState {
+            time: 0.0,
+            position: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            velocity: Vec3::new(0.0, 0.0, -30.0),
+            angular_velocity: Vec3::new(-pitching, 0.3, 0.0),
+            motion: Motion::default(),
+            ghost: false,
+            scripted: false,
+            heli: None,
+        };
+        let pitch = |at: &Kinematics| (at.rotation * Vec3::NEG_Z).y.asin();
+        let (diving, _) = predict(&VecDeque::from([state(0.4)]), 0.27);
+        assert!(diving.position.y.abs() < 1e-4, "{}", diving.position.y);
+        assert!(pitch(&diving).abs() < 1e-4, "{}", pitch(&diving));
+        // It still turns as it did, and is run into as it moves.
+        let turned = (diving.rotation * Vec3::NEG_Z).x;
+        assert!((turned + (0.3f32 * 0.27).sin()).abs() < 1e-3, "{turned}");
+        assert_eq!(diving.angular_velocity, state(0.4).angular_velocity);
+        let (tumbling, _) = predict(&VecDeque::from([state(4.0)]), 0.27);
+        assert!(pitch(&tumbling) < -0.9, "{}", pitch(&tumbling));
+    }
+
+    /// The start car standing at `at` (it's dropped there and comes to rest).
+    fn standing(terrain: &Terrain, at: Vec2, yaw: f32) -> Car {
+        use crate::car::CarSetup;
+        let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), terrain, at.x, at.y, yaw);
+        for _ in 0..240 {
+            sim::step_car(&mut car, terrain, sim::STEP);
+        }
+        car
+    }
+
+    /// A car drawn 5 cm too high, nose up and leaning, is seated so that its tires are
+    /// over the ground as its state's were; on Gerach's hills too, there for the time it
+    /// takes.
+    #[test]
+    fn a_car_is_seated_on_the_ground_as_its_state_stood_on_it() {
+        for (name, terrain) in [("flat", Terrain::flat()), ("Gerach", Terrain::baked())] {
+            let (at, yaw) = match terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0).first() {
+                Some(&spot) if name == "Gerach" => spot,
+                _ => (Vec2::ZERO, 0.0),
+            };
+            let car = standing(&terrain, at, yaw);
+            let looks = Looks::of(&car.setup);
+            let wheels = Motion::of(&car).wheels;
+            let pose = (car.body.position, car.body.rotation);
+            let (stood, _) = clearances(&terrain, &looks, pose, &wheels);
+            assert!(stood.iter().all(|over| over.abs() < 0.05), "{stood:?}");
+            let off = (
+                pose.0 + Vec3::Y * 0.05,
+                Quat::from_scaled_axis(pose.1 * Vec3::new(0.03, 0.0, 0.02)) * pose.1,
+            );
+            let clock = std::time::Instant::now();
+            let mut seated = off;
+            for _ in 0..1000 {
+                seated = seat(&terrain, &looks, off, &wheels, &stood).expect("seated");
+            }
+            let each = clock.elapsed().as_secs_f64() * 1e6 / 1000.0;
+            let (over, _) = clearances(&terrain, &looks, seated, &wheels);
+            let worst = (over.iter().zip(stood))
+                .map(|(over, stood)| (over - stood).abs())
+                .fold(0.0, f32::max);
+            println!("{name}: seated to {:.2} mm in {each:.1} µs", worst * 1000.0);
+            assert!(worst < 0.002, "{name}: {worst} m off");
+            // It isn't moved along the ground or turned about its upright axis.
+            assert!(seated.0.xz().distance(pose.0.xz()) < 1e-5);
+            let heading = |rotation: Quat| (rotation * Vec3::NEG_Z).xz().normalize();
+            assert!(heading(seated.1).distance(heading(pose.1)) < 2e-3);
+        }
+        // Far from the ground it stood on, it's left as it is.
+        let terrain = Terrain::flat();
+        let car = standing(&terrain, Vec2::ZERO, 0.0);
+        let (looks, wheels) = (Looks::of(&car.setup), Motion::of(&car).wheels);
+        let high = (car.body.position + Vec3::Y * 2.0, car.body.rotation);
+        assert!(seat(&terrain, &looks, high, &wheels, &[0.0; 4]).is_none());
+        let state = |lift: f32, rotation: Quat| CarState {
+            time: 0.0,
+            position: car.body.position + Vec3::Y * lift,
+            rotation,
+            velocity: Vec3::ZERO,
+            angular_velocity: Vec3::ZERO,
+            motion: Motion::of(&car),
+            ghost: false,
+            scripted: false,
+            heli: None,
+        };
+        // In the air or on its roof, a car doesn't stand on its wheels.
+        assert!(stance(&terrain, &looks, &state(0.0, car.body.rotation)).is_some());
+        assert!(stance(&terrain, &looks, &state(0.3, car.body.rotation)).is_none());
+        let rolled = car.body.rotation * Quat::from_rotation_z(2.0);
+        assert!(stance(&terrain, &looks, &state(0.0, rolled)).is_none());
+    }
+
     #[test]
     fn a_scripted_car_is_shown_on_its_way_between_its_states() {
         // Braking hard in a tight bend, states 30 a second: what dead reckoning overshoots.
@@ -1684,6 +1962,7 @@ mod tests {
             met: 0.0,
             kicks: Vec::new(),
             drawn: Drawn::default(),
+            stance: None,
         };
         let latest = car.states.back().unwrap().time;
         let mut worst: f32 = 0.0;
@@ -1769,6 +2048,7 @@ mod tests {
             rotation: Quat::IDENTITY,
             velocity: Vec3::new(0.0, 0.0, -10.0),
             angular_velocity: Vec3::ZERO,
+            turning: Vec3::ZERO,
         };
         let dt = 1.0 / 60.0;
         drawn.follow(&at, dt);
