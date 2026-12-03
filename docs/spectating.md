@@ -45,6 +45,37 @@ Assumptions (mine; say if wrong):
    (the server holding our car during a rescue) and `ToServer::Watch` (the cars driven
    on here) are taken.
 
+## The watcher's timeline: shown late, never predicted
+
+Driving, remote cars are carried to our car's timeline, a round trip plus the margin
+ahead of the latest state (`meet_time`, `step_time`), dead reckoned up to 0.8 s: that's
+where the corrections and snaps come from. Watching, nothing is predicted: **every car
+is shown as it was a little before the latest state that can have come**
+(`heard − delay`, between two states on the cubic `interpolate` already has, as scripted
+cars are at `SCRIPTED_DELAY`). Then what's drawn is what the server simulated, never
+corrected, and everything near the watched car is on the one timeline, so contacts look
+as they were.
+
+- The delay isn't a round trip: the way here is already behind us (`heard` is the
+  server's clock as states come). It only has to cover the time between two states plus
+  their arrival jitter: cars within 150 m of the watched one come at 30 Hz, so ~0.1 s
+  plus the jitter seen (adaptive: the spread of recent states' lateness against the
+  clock, between 0.1 and 0.3 s; bursty wifi wants the high end).
+- Farther cars come at 10 and 3 Hz (`RATES`, now centred on the watched car): they're
+  shown at the same time and carried on past their latest state for the little that's
+  missing (at that distance it doesn't show). Same time for all, so nothing slides
+  against anything.
+- What's around is delayed alike (traffic, others, the helicopter, the map's cars): all
+  of it goes through `meet_time`. The real body is shown, rotation and all, from the
+  states (no `seat`, no driving it on here: `remote::Sim` stays off while watching), the
+  wheels and steering from `Motion`, interpolated too.
+- **Our own car** stays predicted for the server (its inputs go on), but isn't shown
+  from the prediction: drawn like the others, from the server's states of it
+  (`ToClient::Yours`, 10 Hz, enough at that delay), so the watched car passing it or
+  hitting it looks right.
+- Going back to our car: the camera cuts to it, which is predicted and drawn as ever
+  from then on.
+
 ## Steps
 
 1. **Protocol** (`protocol.rs`, bump `PROTOCOL`, `wire_bytes` samples):
