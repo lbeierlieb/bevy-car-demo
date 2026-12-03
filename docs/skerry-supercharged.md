@@ -7,11 +7,12 @@ clutch. Same chassis and aero; more top end, boost climbing with the revs, flat 
 ## Assumptions (to confirm)
 
 1. "The race car" is the Skerry, the only race car.
-2. "Variant" means a factory trim sold at the car dealer, `skerry.2-0s` ("2.0S";
-   placeholder). Fitting a supercharger at a tuning shop keeps working on any car.
+2. "Variant" means a factory trim sold at the car dealer, `skerry.2-0s` ("2.0S",
+   user's decision). Fitting a supercharger at a tuning shop keeps working on any car.
 3. No factory car has a supercharger yet, so letting a supercharger take an intercooler
    changes only cars that had one fitted at a shop (user's decision: in).
-4. Its engine is a version of its own in the K family, placeholder code "K20S" (made up):
+4. Its engine is a version of its own in the K family, code "K20S" (made up;
+   user's decision):
    the K20R's block, head, cams and 8600 rpm redline, with lower compression for boost on
    95 RON (about 10.0–10.5:1, settled in step 2), the supercharger and the large
    intercooler fitted from the factory, bigger injectors, a knock sensor, and its locked
@@ -21,8 +22,8 @@ clutch. Same chassis and aero; more top end, boost climbing with the revs, flat 
 5. The supercharger is the catalogue's existing `CENTRIFUGAL` kit, unchanged: fixed
    pulleys, so roughly 0.5–0.6 bar at 8600 rpm (boost goes with rpm²). No boost knob
    (still in the backlog).
-6. The gearbox is a new transaxle (user's decision), placeholder name "K 6-speed dog
-   (transaxle)":
+6. The gearbox is a new transaxle (user's decision), "K 6-speed dog (transaxle)" (the
+   name is the user's decision):
    - the 2.0's ratios;
    - straight-cut dog engagement, no synchros;
    - upshifts without lifting: the throttle stays open and the ECU cuts the ignition for
@@ -81,8 +82,10 @@ drive tops out at about 268 km/h.
    - **Pulling away:** the clutch (pedal or automatic) works as it does now.
    The ignition cut's timer goes into the `snapshot!` list. Add the gearbox
    (`catalogue/chassis.rs`): the 2.0's ratios, the rating, the clutch and the shift time
-   from step 2, lighter or about as heavy (38 kg now). Sold where gearboxes are sold;
-   only the Skerry's bay takes it. Bump `PROTOCOL`. Tests (in `sim/shifting.rs`):
+   from step 2, lighter or about as heavy (38 kg now). Sold at shops where gearboxes
+   are sold (user's decision), so the 2.0 can take it too; only the Skerry's bay takes
+   it. Bump `PROTOCOL`. Tests (in `sim/shifting.rs`):
+   - swapped into the 2.0 at a shop, it fits and drives;
    - flat out through the gears the throttle never closes, and each upshift loses less
      speed than on the synchro transaxle;
    - a shift with a clutch pedal bound but not pressed goes in;
@@ -128,9 +131,3 @@ drive tops out at about 268 km/h.
      engagement to the drivetrain's notes in `src/physics/CLAUDE.md`.
    - Move what's left open into the backlog (dogs jumping out when worn, a boost knob,
      maybe the cut's sound) and delete this plan.
-
-## Questions for the user
-
-- Names: are "2.0S", "K20S" and "K 6-speed dog (transaxle)" all right?
-- Should the dogbox be sold separately at shops (for the 2.0 Skerry, which has the same
-  bay), or come only with the 2.0S?
