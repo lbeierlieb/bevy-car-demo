@@ -7,6 +7,11 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Known problems
 
+- Idle: revs falling back to idle with the throttle shut (a blip in neutral, a gear
+  taken out) undershoot it by 150–330 rpm for about a second before settling (the Vireo
+  to ~700, the Corwin to ~545 of 875): the idle valve is shut above idle and only opens
+  with the speed error (`ecu.rs`'s `IDLE_P`, `IDLE_I`; the integral not winding down
+  above idle gains only ~40 rpm). Never stalls; `sim/shifting.rs` allows for it.
 - Web: the map download and its IndexedDB cache (`net/map_file.rs`) were never tried in
   a browser; reading a map there holds the page up (natively 1.7 s for a 5.8 × 4.5 km map; the
   browser's console logs "The server's map read in …"). If it's too long, read it in
