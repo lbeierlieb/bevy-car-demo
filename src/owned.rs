@@ -7,7 +7,7 @@
 
 use crate::catalogue::Catalogue;
 use crate::items::{Item, Kind};
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{Reader, fields, listed, tagged};
 use crate::saved::Condition;
 use crate::spec::CarSpec;
 
@@ -162,56 +162,16 @@ pub enum Stash {
     FreeCar,
 }
 
-impl Wire for Source {
-    fn put(&self, out: &mut Vec<u8>) {
-        (*self == Source::Here).put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(if r.get::<bool>()? {
-            Source::Here
-        } else {
-            Source::Trunk
-        })
-    }
-}
+listed!(Source, [Source::Trunk, Source::Here]);
 
-impl Wire for Stash {
-    fn put(&self, out: &mut Vec<u8>) {
-        match *self {
-            Stash::Unload { item } => (0u8, item).put(out),
-            Stash::Load { item } => (1u8, item).put(out),
-            Stash::ShipHome { from, item } => {
-                2u8.put(out);
-                from.put(out);
-                item.put(out);
-            }
-            Stash::Ship { item, shop } => {
-                3u8.put(out);
-                item.put(out);
-                shop.put(out);
-            }
-            Stash::Drive { car } => (4u8, car).put(out),
-            Stash::FreeCar => 5u8.put(out),
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Stash::Unload { item: r.get()? },
-            1 => Stash::Load { item: r.get()? },
-            2 => Stash::ShipHome {
-                from: r.get()?,
-                item: r.get()?,
-            },
-            3 => Stash::Ship {
-                item: r.get()?,
-                shop: r.get()?,
-            },
-            4 => Stash::Drive { car: r.get()? },
-            5 => Stash::FreeCar,
-            _ => return None,
-        })
-    }
-}
+tagged!(Stash {
+    0 => Unload { item },
+    1 => Load { item },
+    2 => ShipHome { from, item },
+    3 => Ship { item, shop },
+    4 => Drive { car },
+    5 => FreeCar,
+});
 
 /// Loose parts (never a car).
 fn loose(r: &mut Reader) -> Option<Vec<Item>> {
@@ -222,51 +182,29 @@ fn loose(r: &mut Reader) -> Option<Vec<Item>> {
         .then_some(items)
 }
 
-impl Wire for ParkedView {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.car.put(out);
-        self.cargo.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let car: Item = r.get()?;
-        let catalogue: &Catalogue = r.catalogue()?;
-        (car.def(catalogue).kind == Kind::Chassis).then_some(())?;
-        Some(Self {
-            car,
-            cargo: loose(r)?,
-        })
-    }
+fields!(ParkedView {
+    car: a_car,
+    cargo: loose
+});
+
+/// A car (its chassis).
+fn a_car(r: &mut Reader) -> Option<Item> {
+    let car: Item = r.get()?;
+    (car.def(r.catalogue()?).kind == Kind::Chassis).then_some(car)
 }
 
-impl Wire for OwnedView {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.money.put(out);
-        self.cars.put(out);
-        self.parts.put(out);
-        self.impounded.put(out);
-        (self.held.len() as u16).put(out);
-        for (shop, items) in &self.held {
-            shop.put(out);
-            items.put(out);
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let money = r.get()?;
-        let cars = r.get()?;
-        let parts = loose(r)?;
-        let impounded = r.get()?;
-        let n: u16 = r.get()?;
-        let held = (0..n)
-            .map(|_| Some((r.get()?, loose(r)?)))
-            .collect::<Option<_>>()?;
-        Some(Self {
-            money,
-            cars,
-            parts,
-            impounded,
-            held,
-        })
-    }
+fields!(OwnedView {
+    money,
+    cars,
+    parts: loose,
+    impounded,
+    held: held
+});
+
+/// The parts shops hold, by shop.
+fn held(r: &mut Reader) -> Option<Vec<(u16, Vec<Item>)>> {
+    let n: u16 = r.get()?;
+    (0..n).map(|_| Some((r.get()?, loose(r)?))).collect()
 }
 
 /// What a part is called, for people.

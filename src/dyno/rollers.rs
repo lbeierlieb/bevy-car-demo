@@ -19,7 +19,7 @@
 use std::f32::consts::TAU;
 
 use crate::car::Car;
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{fields, tagged};
 use crate::physics::drivetrain::Drive;
 
 /// One horsepower (W).
@@ -129,15 +129,7 @@ impl Hold {
     }
 }
 
-impl Wire for Hold {
-    fn put(&self, out: &mut Vec<u8>) {
-        (self.rpm, self.throttle).put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let (rpm, throttle) = r.get()?;
-        Some(Self { rpm, throttle })
-    }
-}
+fields!(Hold { rpm, throttle });
 
 /// What a player's game asks of the dyno its car is at (`ToServer::Dyno`).
 #[derive(Clone, Debug, PartialEq)]
@@ -161,39 +153,16 @@ pub enum DynoSaid {
     Refused(String),
 }
 
-impl Wire for DynoAsk {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            DynoAsk::Run { hold } => (0u8, *hold).put(out),
-            DynoAsk::Hold(hold) => (1u8, *hold).put(out),
-            DynoAsk::Stop => 2u8.put(out),
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => DynoAsk::Run { hold: r.get()? },
-            1 => DynoAsk::Hold(r.get()?),
-            2 => DynoAsk::Stop,
-            _ => return None,
-        })
-    }
-}
+tagged!(DynoAsk {
+    0 => Run { hold },
+    1 => Hold(hold),
+    2 => Stop,
+});
 
-impl Wire for DynoSaid {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            DynoSaid::Started { state } => (0u8, state.clone()).put(out),
-            DynoSaid::Refused(why) => (1u8, why.clone()).put(out),
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => DynoSaid::Started { state: r.get()? },
-            1 => DynoSaid::Refused(r.get()?),
-            _ => return None,
-        })
-    }
-}
+tagged!(DynoSaid {
+    0 => Started { state },
+    1 => Refused(why),
+});
 
 /// Why `car` can't have a run, if it can't.
 pub fn cannot_run(car: &Car) -> Option<&'static str> {

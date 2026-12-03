@@ -24,7 +24,7 @@
 
 use crate::catalogue::Catalogue;
 use crate::items::{Item, Kind, Panel, Wear};
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{Reader, fields, listed, tagged};
 use crate::owned::{ParkedView, Source};
 use crate::shops::Shop;
 
@@ -604,208 +604,64 @@ pub fn nearest_step(price: i64) -> usize {
         .unwrap_or(0)
 }
 
-impl Wire for Ware {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.id.put(out);
-        self.item.put(out);
-        self.price.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            id: r.get()?,
-            item: r.get()?,
-            price: r.get()?,
-        })
-    }
+fields!(Ware { id, item, price });
+
+fields!(CarWare {
+    id,
+    trim,
+    car,
+    km,
+    price,
+} check |ware, r| r.catalogue().is_some_and(|catalogue| {
+    usize::from(ware.trim) < catalogue.trims.len()
+        && ware.car.def(catalogue).kind == Kind::Chassis
+}));
+
+fields!(Stock {
+    shop,
+    parts,
+    cars,
+    impounded
+});
+
+fields!(Impounded { car, fine });
+
+tagged!(Trade {
+    0 => Look,
+    1 => BuyPart { ware },
+    2 => Sell { from, item },
+    3 => BuyCar { ware, trade_in },
+    4 => Offer { what, price },
+    5 => Withdraw { offer },
+    6 => BuyOffer { offer, price },
+    7 => Release { car },
+});
+
+tagged!(Offering {
+    0 => Part { from, item },
+    1 => Car { car },
+});
+listed!(Origin, [Origin::Trunk, Origin::Here, Origin::Garage]);
+
+fields!(OfferView {
+    id,
+    seller,
+    mine,
+    price,
+    what
+});
+tagged!(Offered {
+    0 => Part(item: loose_part),
+    1 => Car(parked),
+});
+
+/// A part offered: never a car.
+fn loose_part(r: &mut Reader) -> Option<Item> {
+    let item: Item = r.get()?;
+    (item.def(r.catalogue()?).kind != Kind::Chassis).then_some(item)
 }
 
-impl Wire for CarWare {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.id.put(out);
-        self.trim.put(out);
-        self.car.put(out);
-        self.km.put(out);
-        self.price.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let ware = Self {
-            id: r.get()?,
-            trim: r.get()?,
-            car: r.get()?,
-            km: r.get()?,
-            price: r.get()?,
-        };
-        let catalogue = r.catalogue()?;
-        (usize::from(ware.trim) < catalogue.trims.len()
-            && ware.car.def(catalogue).kind == Kind::Chassis)
-            .then_some(ware)
-    }
-}
-
-impl Wire for Stock {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.shop.put(out);
-        self.parts.put(out);
-        self.cars.put(out);
-        self.impounded.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            shop: r.get()?,
-            parts: r.get()?,
-            cars: r.get()?,
-            impounded: r.get()?,
-        })
-    }
-}
-
-impl Wire for Impounded {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.car.put(out);
-        self.fine.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            car: r.get()?,
-            fine: r.get()?,
-        })
-    }
-}
-
-impl Wire for Trade {
-    fn put(&self, out: &mut Vec<u8>) {
-        match *self {
-            Trade::Look => 0u8.put(out),
-            Trade::BuyPart { ware } => (1u8, ware).put(out),
-            Trade::Sell { from, item } => {
-                2u8.put(out);
-                from.put(out);
-                item.put(out);
-            }
-            Trade::BuyCar { ware, trade_in } => {
-                3u8.put(out);
-                ware.put(out);
-                trade_in.put(out);
-            }
-            Trade::Offer { what, price } => {
-                4u8.put(out);
-                what.put(out);
-                price.put(out);
-            }
-            Trade::Withdraw { offer } => (5u8, offer).put(out),
-            Trade::BuyOffer { offer, price } => {
-                6u8.put(out);
-                offer.put(out);
-                price.put(out);
-            }
-            Trade::Release { car } => (7u8, car).put(out),
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Trade::Look,
-            1 => Trade::BuyPart { ware: r.get()? },
-            2 => Trade::Sell {
-                from: r.get()?,
-                item: r.get()?,
-            },
-            3 => Trade::BuyCar {
-                ware: r.get()?,
-                trade_in: r.get()?,
-            },
-            4 => Trade::Offer {
-                what: r.get()?,
-                price: r.get()?,
-            },
-            5 => Trade::Withdraw { offer: r.get()? },
-            6 => Trade::BuyOffer {
-                offer: r.get()?,
-                price: r.get()?,
-            },
-            7 => Trade::Release { car: r.get()? },
-            _ => return None,
-        })
-    }
-}
-
-impl Wire for Offering {
-    fn put(&self, out: &mut Vec<u8>) {
-        match *self {
-            Offering::Part { from, item } => {
-                let from = match from {
-                    Origin::Trunk => 0u8,
-                    Origin::Here => 1,
-                    Origin::Garage => 2,
-                };
-                (0u8, from).put(out);
-                item.put(out);
-            }
-            Offering::Car { car } => (1u8, car).put(out),
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Offering::Part {
-                from: match r.get::<u8>()? {
-                    0 => Origin::Trunk,
-                    1 => Origin::Here,
-                    2 => Origin::Garage,
-                    _ => return None,
-                },
-                item: r.get()?,
-            },
-            1 => Offering::Car { car: r.get()? },
-            _ => return None,
-        })
-    }
-}
-
-impl Wire for OfferView {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.id.put(out);
-        self.seller.put(out);
-        self.mine.put(out);
-        self.price.put(out);
-        match &self.what {
-            Offered::Part(item) => {
-                0u8.put(out);
-                item.put(out);
-            }
-            Offered::Car(parked) => {
-                1u8.put(out);
-                parked.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let (id, seller, mine, price) = (r.get()?, r.get()?, r.get()?, r.get()?);
-        let what = match r.get::<u8>()? {
-            0 => {
-                let item: Item = r.get()?;
-                (item.def(r.catalogue()?).kind != Kind::Chassis).then_some(())?;
-                Offered::Part(item)
-            }
-            1 => Offered::Car(r.get()?),
-            _ => return None,
-        };
-        Some(Self {
-            id,
-            seller,
-            mine,
-            price,
-            what,
-        })
-    }
-}
-
-impl Wire for Market {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.offers.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self { offers: r.get()? })
-    }
-}
+fields!(Market { offers });
 
 #[cfg(test)]
 mod tests {

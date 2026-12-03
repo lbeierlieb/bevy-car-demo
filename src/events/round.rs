@@ -5,7 +5,7 @@
 use super::{drag, heist, hunt, race};
 use crate::car::ResetRule;
 use crate::net::protocol::PlayerId;
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{fields, tagged};
 
 /// What's played in a round, with its settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -303,193 +303,49 @@ pub enum Action {
     Restart,
 }
 
-impl Wire for Game {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Self::Hunt(settings) => {
-                0u8.put(out);
-                settings.put(out);
-            }
-            Self::Race(settings) => {
-                1u8.put(out);
-                settings.put(out);
-            }
-            Self::Trial(settings) => {
-                2u8.put(out);
-                settings.put(out);
-            }
-            Self::Heist(settings) => {
-                3u8.put(out);
-                settings.put(out);
-            }
-            Self::Drag(settings) => {
-                4u8.put(out);
-                settings.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Self::Hunt(r.get()?),
-            1 => Self::Race(r.get()?),
-            2 => Self::Trial(r.get()?),
-            3 => Self::Heist(r.get()?),
-            4 => Self::Drag(r.get()?),
-            _ => return None,
-        })
-    }
-}
+tagged!(Game {
+    0 => Hunt(settings),
+    1 => Race(settings),
+    2 => Trial(settings),
+    3 => Heist(settings),
+    4 => Drag(settings),
+});
 
-impl Wire for Play {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Self::Hunt { slow } => {
-                0u8.put(out);
-                slow.put(out);
-            }
-            Self::Race(standing) => {
-                1u8.put(out);
-                standing.put(out);
-            }
-            Self::Heist {
-                escape,
-                escorted,
-                cornered,
-            } => {
-                2u8.put(out);
-                escape.put(out);
-                escorted.put(out);
-                cornered.put(out);
-            }
-            Self::Drag(run) => {
-                3u8.put(out);
-                run.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Self::Hunt { slow: r.get()? },
-            1 => Self::Race(r.get()?),
-            2 => Self::Heist {
-                escape: r.get()?,
-                escorted: r.get()?,
-                cornered: r.get()?,
-            },
-            3 => Self::Drag(r.get()?),
-            _ => return None,
-        })
-    }
-}
+tagged!(Play {
+    0 => Hunt { slow },
+    1 => Race(standing),
+    2 => Heist { escape, escorted, cornered },
+    3 => Drag(run),
+});
 
-impl Wire for Outcome {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Self::Hunt(outcome) => {
-                0u8.put(out);
-                outcome.put(out);
-            }
-            Self::Race(results) => {
-                1u8.put(out);
-                results.put(out);
-            }
-            Self::Heist(outcome) => {
-                2u8.put(out);
-                outcome.put(out);
-            }
-            Self::Drag(slip) => {
-                3u8.put(out);
-                slip.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Self::Hunt(r.get()?),
-            1 => Self::Race(r.get()?),
-            2 => Self::Heist(r.get()?),
-            3 => Self::Drag(r.get()?),
-            _ => return None,
-        })
-    }
-}
+tagged!(Outcome {
+    0 => Hunt(outcome),
+    1 => Race(results),
+    2 => Heist(outcome),
+    3 => Drag(slip),
+});
 
-impl Wire for Round {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.event.put(out);
-        self.players.put(out);
-        self.host.put(out);
-        self.game.put(out);
-        match &self.phase {
-            Phase::Lobby { last } => {
-                0u8.put(out);
-                last.put(out);
-            }
-            Phase::Running { start, play } => {
-                1u8.put(out);
-                start.put(out);
-                play.put(out);
-            }
-        }
-        self.best.put(out);
-        self.ai_room.put(out);
-        self.preparing.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            event: r.get()?,
-            players: r.get()?,
-            host: r.get()?,
-            game: r.get()?,
-            phase: match r.get::<u8>()? {
-                0 => Phase::Lobby { last: r.get()? },
-                1 => Phase::Running {
-                    start: r.get()?,
-                    play: r.get()?,
-                },
-                _ => return None,
-            },
-            best: r.get()?,
-            ai_room: r.get()?,
-            preparing: r.get()?,
-        })
-    }
-}
+fields!(Round {
+    event,
+    players,
+    host,
+    game,
+    phase,
+    best,
+    ai_room,
+    preparing
+});
+tagged!(Phase {
+    0 => Lobby { last },
+    1 => Running { start, play },
+});
 
-impl Wire for Action {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Action::Enter(event) => {
-                0u8.put(out);
-                event.put(out);
-            }
-            Action::Leave => 1u8.put(out),
-            Action::Game(game) => {
-                2u8.put(out);
-                game.put(out);
-            }
-            Action::Host(player) => {
-                3u8.put(out);
-                player.put(out);
-            }
-            Action::Start => 4u8.put(out),
-            Action::Trial(event) => {
-                6u8.put(out);
-                event.put(out);
-            }
-            Action::Restart => 7u8.put(out),
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Action::Enter(r.get()?),
-            1 => Action::Leave,
-            2 => Action::Game(r.get()?),
-            3 => Action::Host(r.get()?),
-            4 => Action::Start,
-            6 => Action::Trial(r.get()?),
-            7 => Action::Restart,
-            _ => return None,
-        })
-    }
-}
+tagged!(Action {
+    0 => Enter(event),
+    1 => Leave,
+    2 => Game(game),
+    3 => Host(player),
+    4 => Start,
+    6 => Trial(event),
+    7 => Restart,
+});

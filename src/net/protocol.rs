@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use super::wire::{Blob, Reader, Wire};
+use super::wire::{Blob, Reader, Wire, fields};
 use crate::audio::{EngineCharacter, EngineRun, ExhaustSound};
 use crate::car::DriverInput;
 use crate::catalogue::Shared;
@@ -877,154 +877,98 @@ impl Wire for ToClient {
     }
 }
 
-impl Wire for CarState {
+fields!(CarState {
+    time,
+    position,
+    rotation,
+    velocity,
+    angular_velocity,
+    motion,
+    ghost,
+    scripted,
+    heli,
+});
+
+fields!(HeliPose {
+    time,
+    position,
+    velocity,
+    rotation,
+    cable,
+    hooked,
+} check |pose| pose.cable >= 0.0 && pose.cable < 100.0);
+
+fields!(Motion {
+    wheels,
+    engine,
+    lamps
+});
+
+/// The lamps as a byte.
+impl Wire for Lamps {
     fn put(&self, out: &mut Vec<u8>) {
-        self.time.put(out);
-        self.position.put(out);
-        self.rotation.put(out);
-        self.velocity.put(out);
-        self.angular_velocity.put(out);
-        self.motion.put(out);
-        self.ghost.put(out);
-        self.scripted.put(out);
-        self.heli.put(out);
+        self.bits().put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            time: r.get()?,
-            position: r.get()?,
-            rotation: r.get()?,
-            velocity: r.get()?,
-            angular_velocity: r.get()?,
-            motion: r.get()?,
-            ghost: r.get()?,
-            scripted: r.get()?,
-            heli: r.get()?,
+        Some(Lamps::from_bits(r.get()?))
+    }
+}
+
+fields!(WheelMotion { theta, steer, spin });
+
+fields!(EngineRun {
+    running,
+    rpm,
+    fill: fill,
+    turbo_speed,
+    diverted: diverted
+});
+
+/// How full the cylinders get: up to 4.
+fn fill(r: &mut Reader) -> Option<f32> {
+    Some(r.get::<f32>()?.clamp(0.0, 4.0))
+}
+
+/// Air let out: up to 10 kg/s.
+fn diverted(r: &mut Reader) -> Option<f32> {
+    Some(r.get::<f32>()?.clamp(0.0, 10.0))
+}
+
+// Looks are checked when read: catalogue indices in range and sizes that make sense,
+// since they're turned into meshes and sound.
+fields!(Looks {
+    build,
+    car,
+    body_offset,
+    axles,
+    engine,
+    hull,
+    mass,
+    inertia,
+    police,
+} check |looks| {
+    let sane = |x: f32, low: f32, high: f32| (low..=high).contains(&x);
+    sane(looks.body_offset.length(), 0.0, 5.0)
+        && looks.axles.iter().all(|a| {
+            sane(a.z.abs(), 0.0, 5.0)
+                && sane(a.radius, 0.1, 1.0)
+                && [
+                    a.geometry.lower_pivot,
+                    a.geometry.lower_ball,
+                    a.geometry.upper_pivot,
+                    a.geometry.upper_ball,
+                    a.geometry.wheel_center,
+                    a.geometry.spring_top,
+                ]
+                .iter()
+                .all(|p| sane(p.length(), 0.0, 3.0))
         })
-    }
-}
-
-impl Wire for HeliPose {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.time.put(out);
-        self.position.put(out);
-        self.velocity.put(out);
-        self.rotation.put(out);
-        self.cable.put(out);
-        self.hooked.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let pose = Self {
-            time: r.get()?,
-            position: r.get()?,
-            velocity: r.get()?,
-            rotation: r.get()?,
-            cable: r.get()?,
-            hooked: r.get()?,
-        };
-        (pose.cable >= 0.0 && pose.cable < 100.0).then_some(pose)
-    }
-}
-
-impl Wire for Motion {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.wheels.put(out);
-        self.engine.put(out);
-        self.lamps.bits().put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            wheels: r.get()?,
-            engine: r.get()?,
-            lamps: Lamps::from_bits(r.get()?),
-        })
-    }
-}
-
-impl Wire for WheelMotion {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.theta.put(out);
-        self.steer.put(out);
-        self.spin.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            theta: r.get()?,
-            steer: r.get()?,
-            spin: r.get()?,
-        })
-    }
-}
-
-impl Wire for EngineRun {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.running.put(out);
-        self.rpm.put(out);
-        self.fill.put(out);
-        self.turbo_speed.put(out);
-        self.diverted.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            running: r.get()?,
-            rpm: r.get()?,
-            fill: r.get::<f32>()?.clamp(0.0, 4.0),
-            turbo_speed: r.get()?,
-            diverted: r.get::<f32>()?.clamp(0.0, 10.0),
-        })
-    }
-}
-
-/// Looks are checked when read: catalogue indices in range and sizes that make sense,
-/// since they're turned into meshes and sound.
-impl Wire for Looks {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.build.put(out);
-        self.car.put(out);
-        self.body_offset.put(out);
-        self.axles.put(out);
-        self.engine.put(out);
-        self.hull.put(out);
-        self.mass.put(out);
-        self.inertia.put(out);
-        self.police.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let looks = Self {
-            build: r.get()?,
-            car: r.get()?,
-            body_offset: r.get()?,
-            axles: r.get()?,
-            engine: r.get()?,
-            hull: r.get()?,
-            mass: r.get()?,
-            inertia: r.get()?,
-            police: r.get()?,
-        };
-        let sane = |x: f32, low: f32, high: f32| (low..=high).contains(&x);
-        let fine = sane(looks.body_offset.length(), 0.0, 5.0)
-            && looks.axles.iter().all(|a| {
-                sane(a.z.abs(), 0.0, 5.0)
-                    && sane(a.radius, 0.1, 1.0)
-                    && [
-                        a.geometry.lower_pivot,
-                        a.geometry.lower_ball,
-                        a.geometry.upper_pivot,
-                        a.geometry.upper_ball,
-                        a.geometry.wheel_center,
-                        a.geometry.spring_top,
-                    ]
-                    .iter()
-                    .all(|p| sane(p.length(), 0.0, 3.0))
-            })
-            && sane(looks.hull.half.max_element(), 0.1, 10.0)
-            && sane(looks.mass, 100.0, 10_000.0)
-            && sane(looks.inertia.min_element(), 1.0, 100_000.0)
-            && sane(looks.engine.turbo_limit, 0.0, 1e5)
-            && sane(looks.engine.displacement, 1e-4, 0.02);
-        fine.then_some(looks)
-    }
-}
+        && sane(looks.hull.half.max_element(), 0.1, 10.0)
+        && sane(looks.mass, 100.0, 10_000.0)
+        && sane(looks.inertia.min_element(), 1.0, 100_000.0)
+        && sane(looks.engine.turbo_limit, 0.0, 1e5)
+        && sane(looks.engine.displacement, 1e-4, 0.02)
+});
 
 impl Wire for CarBuild {
     fn put(&self, out: &mut Vec<u8>) {
@@ -1084,77 +1028,38 @@ impl Wire for CarBuild {
     }
 }
 
-impl Wire for Wheel {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.rim.diameter.put(out);
-        self.rim.width.put(out);
-        self.tire.width.put(out);
-        self.tire.aspect.put(out);
-        self.tire.rim.put(out);
-        self.compound.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            rim: Rim {
-                diameter: r.get()?,
-                width: r.get()?,
-            },
-            tire: TireSize {
-                width: r.get()?,
-                aspect: r.get()?,
-                rim: r.get()?,
-            },
-            compound: r.get()?,
-        })
-    }
-}
+fields!(Wheel {
+    rim,
+    tire,
+    compound
+});
+fields!(Rim { diameter, width });
+fields!(TireSize { width, aspect, rim });
 
-impl Wire for AxleLooks {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.geometry.put(out);
-        self.z.put(out);
-        self.radius.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            geometry: r.get()?,
-            z: r.get()?,
-            radius: r.get()?,
-        })
-    }
-}
+fields!(AxleLooks {
+    geometry,
+    z,
+    radius
+});
 
-impl Wire for ArmGeometry {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.lower_pivot.put(out);
-        self.lower_ball.put(out);
-        self.upper_pivot.put(out);
-        self.upper_ball.put(out);
-        self.wheel_center.put(out);
-        self.spring_top.put(out);
-        self.spring_arm_fraction.put(out);
-        self.static_camber.put(out);
-        self.static_toe.put(out);
-        self.linkage.put(out);
-        self.arm_axis.put(out);
-        self.arm_pivot_z.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            lower_pivot: r.get()?,
-            lower_ball: r.get()?,
-            upper_pivot: r.get()?,
-            upper_ball: r.get()?,
-            wheel_center: r.get()?,
-            spring_top: r.get()?,
-            spring_arm_fraction: r.get()?,
-            static_camber: r.get()?,
-            static_toe: r.get()?,
-            linkage: r.get()?,
-            arm_axis: r.get::<Vec3>()?.try_normalize()?,
-            arm_pivot_z: r.get()?,
-        })
-    }
+fields!(ArmGeometry {
+    lower_pivot,
+    lower_ball,
+    upper_pivot,
+    upper_ball,
+    wheel_center,
+    spring_top,
+    spring_arm_fraction,
+    static_camber,
+    static_toe,
+    linkage,
+    arm_axis: unit,
+    arm_pivot_z,
+});
+
+/// A direction, made a unit vector (a zero one is refused).
+fn unit(r: &mut Reader) -> Option<Vec3> {
+    r.get::<Vec3>()?.try_normalize()
 }
 
 impl Wire for EngineCharacter {
@@ -1191,20 +1096,7 @@ impl Wire for EngineCharacter {
     }
 }
 
-impl Wire for Obb {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.center.put(out);
-        self.axes.put(out);
-        self.half.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            center: r.get()?,
-            axes: r.get()?,
-            half: r.get()?,
-        })
-    }
-}
+fields!(Obb { center, axes, half });
 
 #[cfg(test)]
 mod tests {

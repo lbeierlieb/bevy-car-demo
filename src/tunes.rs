@@ -2,7 +2,7 @@
 //! database; a guest's for the session). The game asks to save or delete one
 //! (`ToServer::Tune`) and is told them all (`ToClient::Tunes`).
 
-use crate::net::wire::{Blob, Reader, Wire};
+use crate::net::wire::{Blob, Reader, Wire, fields, tagged};
 
 /// Longest tune name.
 const NAME_LENGTH: usize = 40;
@@ -46,18 +46,7 @@ pub struct Tune {
     pub text: String,
 }
 
-impl Wire for Tune {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.name.put(out);
-        Text(self.text.clone()).put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            name: r.get()?,
-            text: r.get::<Text>()?.0,
-        })
-    }
-}
+fields!(Tune { name, text as Text });
 
 /// What a player asks of their tunes.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,28 +58,10 @@ pub enum TuneAct {
     },
 }
 
-impl Wire for TuneAct {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            TuneAct::Save(tune) => {
-                0u8.put(out);
-                tune.put(out);
-            }
-            TuneAct::Delete { name } => {
-                1u8.put(out);
-                name.put(out);
-            }
-        }
-    }
-
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => TuneAct::Save(r.get()?),
-            1 => TuneAct::Delete { name: r.get()? },
-            _ => return None,
-        })
-    }
-}
+tagged!(TuneAct {
+    0 => Save(tune),
+    1 => Delete { name },
+});
 
 #[cfg(test)]
 mod tests {

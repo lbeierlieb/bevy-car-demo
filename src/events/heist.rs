@@ -12,7 +12,7 @@
 
 use bevy::math::Vec2;
 
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{fields, tagged};
 
 /// A player may rob a bank once in this long (s, the server's clock; for the session).
 pub const COOLDOWN: f64 = 600.0;
@@ -234,53 +234,17 @@ impl Outcome {
     }
 }
 
-impl Wire for Settings {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.loot.put(out);
-        self.ready.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            loot: r.get()?,
-            ready: r.get()?,
-        })
-    }
-}
+fields!(Settings { loot, ready });
 
-impl Wire for Outcome {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.robber.put(out);
-        self.loot.put(out);
-        match self.ending {
-            Ending::Escaped(after) => {
-                0u8.put(out);
-                after.put(out);
-            }
-            Ending::Busted { after, gave_up } => {
-                1u8.put(out);
-                after.put(out);
-                gave_up.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let robber = r.get()?;
-        let loot = r.get()?;
-        let ending = match r.get::<u8>()? {
-            0 => Ending::Escaped(r.get()?),
-            1 => Ending::Busted {
-                after: r.get()?,
-                gave_up: r.get()?,
-            },
-            _ => return None,
-        };
-        Some(Self {
-            robber,
-            loot,
-            ending,
-        })
-    }
-}
+fields!(Outcome {
+    robber,
+    loot,
+    ending
+});
+tagged!(Ending {
+    0 => Escaped(after),
+    1 => Busted { after, gave_up },
+});
 
 #[cfg(test)]
 mod tests {

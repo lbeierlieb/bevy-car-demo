@@ -20,7 +20,7 @@ use std::cmp::Ordering;
 use bevy::prelude::*;
 
 use crate::net::protocol::PlayerId;
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{fields, tagged};
 
 /// The most racers in a round (and grid spots on a route).
 pub const MAX_RACERS: usize = 16;
@@ -554,186 +554,65 @@ pub struct Best {
     pub time: f32,
 }
 
-impl Wire for GridSpot {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.at.put(out);
-        self.heading.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            at: r.get()?,
-            heading: r.get()?,
-        })
-    }
-}
+fields!(GridSpot { at, heading });
 
-impl Wire for Route {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.name.put(out);
-        self.looped.put(out);
-        self.grid.put(out);
-        self.checkpoints.put(out);
-        self.line.put(out);
-        self.widths.put(out);
-        self.marks.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let route = Self {
-            name: r.get()?,
-            looped: r.get()?,
-            grid: r.get()?,
-            checkpoints: r.get()?,
-            line: r.get()?,
-            widths: r.get()?,
-            marks: r.get()?,
-        };
-        let n = route.line.len();
-        let marks_fit = (route.marks.iter()).all(|&m| usize::from(m) < n)
-            && route.marks.windows(2).all(|w| w[0] <= w[1]);
-        (route.line.len() == route.widths.len()
-            && (n == 0 || n >= 2)
-            && marks_fit
-            && route.grid.len() <= MAX_RACERS)
-            .then_some(route)
-    }
-}
+fields!(Route {
+    name,
+    looped,
+    grid,
+    checkpoints,
+    line,
+    widths,
+    marks,
+} check |route| {
+    let n = route.line.len();
+    let marks_fit = (route.marks.iter()).all(|&m| usize::from(m) < n)
+        && route.marks.windows(2).all(|w| w[0] <= w[1]);
+    route.widths.len() == n && (n == 0 || n >= 2) && marks_fit && route.grid.len() <= MAX_RACERS
+});
 
-impl Wire for Settings {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.route.put(out);
-        self.laps.put(out);
-        self.traffic.put(out);
-        self.collisions.put(out);
-        self.resets.put(out);
-        self.cars.put(out);
-        self.ai.put(out);
-        self.ai_skill.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let settings = Self {
-            route: r.get()?,
-            laps: r.get()?,
-            traffic: r.get()?,
-            collisions: r.get()?,
-            resets: r.get()?,
-            cars: r.get()?,
-            ai: r.get()?,
-            ai_skill: r.get()?,
-        };
-        (settings.ai.len() < MAX_RACERS).then_some(settings)
-    }
-}
+fields!(Settings {
+    route,
+    laps,
+    traffic,
+    collisions,
+    resets,
+    cars,
+    ai,
+    ai_skill,
+} check |settings| settings.ai.len() < MAX_RACERS);
 
-impl Wire for Cars {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Self::Own => 0u8.put(out),
-            Self::Trim(trim) => {
-                1u8.put(out);
-                trim.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        match r.get::<u8>()? {
-            0 => Some(Self::Own),
-            1 => Some(Self::Trim(r.get()?)),
-            _ => None,
-        }
-    }
-}
+tagged!(Cars {
+    0 => Own,
+    1 => Trim(trim),
+});
 
-impl Wire for AiDriver {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.trim.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self { trim: r.get()? })
-    }
-}
+fields!(AiDriver { trim });
 
-impl Wire for Racer {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.player.put(out);
-        self.name.put(out);
-        self.gates.put(out);
-        self.at.put(out);
-        self.laps.put(out);
-        self.finished.put(out);
-        self.left.put(out);
-        self.ai.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            player: r.get()?,
-            name: r.get()?,
-            gates: r.get()?,
-            at: r.get()?,
-            laps: r.get()?,
-            finished: r.get()?,
-            left: r.get()?,
-            ai: r.get()?,
-        })
-    }
-}
+fields!(Racer {
+    player,
+    name,
+    gates,
+    at,
+    laps,
+    finished,
+    left,
+    ai
+});
 
-impl Wire for Standing {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.racers.put(out);
-        self.closes.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            racers: r.get()?,
-            closes: r.get()?,
-        })
-    }
-}
+fields!(Standing { racers, closes });
 
-impl Wire for Entry {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.name.put(out);
-        self.time.put(out);
-        self.best_lap.put(out);
-        self.left.put(out);
-        self.ai.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            name: r.get()?,
-            time: r.get()?,
-            best_lap: r.get()?,
-            left: r.get()?,
-            ai: r.get()?,
-        })
-    }
-}
+fields!(Entry {
+    name,
+    time,
+    best_lap,
+    left,
+    ai
+});
 
-impl Wire for Results {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.route.put(out);
-        self.entries.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            route: r.get()?,
-            entries: r.get()?,
-        })
-    }
-}
+fields!(Results { route, entries });
 
-impl Wire for Best {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.name.put(out);
-        self.time.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            name: r.get()?,
-            time: r.get()?,
-        })
-    }
-}
+fields!(Best { name, time });
 
 #[cfg(test)]
 mod tests {

@@ -21,7 +21,7 @@ use crate::map::{MapLegend, MapMark, MapMarks, MapView};
 use crate::menu::ACCENT;
 use crate::menu::kit::{self, Panel, Place};
 use crate::menu::nav::{Device, MenuFocus, MenuInput, MenuSet};
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{fields, listed};
 use crate::net::{Connection, Status, WantsGhost};
 use crate::terrain::Terrain;
 
@@ -257,23 +257,13 @@ pub fn parse(text: &str) -> Result<Vec<Shop>, String> {
     Ok(shops)
 }
 
-impl Wire for Shop {
-    fn put(&self, out: &mut Vec<u8>) {
-        let kind = ShopKind::ALL.iter().position(|&k| k == self.kind);
-        (kind.unwrap_or(0) as u8).put(out);
-        self.name.put(out);
-        self.at.put(out);
-        self.sells.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            kind: *ShopKind::ALL.get(usize::from(r.get::<u8>()?))?,
-            name: r.get()?,
-            at: r.get()?,
-            sells: r.get()?,
-        })
-    }
-}
+fields!(Shop {
+    kind,
+    name,
+    at,
+    sells
+});
+listed!(ShopKind, ShopKind::ALL);
 
 /// A shop where the client put it.
 pub struct Placed {

@@ -14,7 +14,7 @@ pub mod graph;
 pub mod view;
 
 use crate::car::Car;
-use crate::net::wire::{Blob, Reader, Wire};
+use crate::net::wire::{Blob, Reader, Wire, fields, tagged};
 use crate::physics::engine::ecu::EcuModel;
 use crate::physics::engine::hardware::duty;
 
@@ -622,36 +622,19 @@ impl Wire for Note {
     }
 }
 
-impl Wire for LogInfo {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.id.put(out);
-        self.created.put(out);
-        self.car.put(out);
-        self.engine.put(out);
-        self.engine_print.put(out);
-        self.ecu.put(out);
-        self.tune.put(out);
-        self.seconds.put(out);
-        Note(self.note.clone()).put(out);
-        self.dyno.put(out);
-        self.size.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            id: r.get()?,
-            created: r.get()?,
-            car: r.get()?,
-            engine: r.get()?,
-            engine_print: r.get()?,
-            ecu: r.get()?,
-            tune: r.get()?,
-            seconds: r.get()?,
-            note: r.get::<Note>()?.0,
-            dyno: r.get()?,
-            size: r.get()?,
-        })
-    }
-}
+fields!(LogInfo {
+    id,
+    created,
+    car,
+    engine,
+    engine_print,
+    ecu,
+    tune,
+    seconds,
+    note as Note,
+    dyno,
+    size,
+});
 
 /// What a player asks of their logs (`ToServer::Log`).
 #[derive(Clone, Debug, PartialEq)]
@@ -686,68 +669,20 @@ pub enum LogAsk {
     },
 }
 
-impl Wire for LogAsk {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            LogAsk::Start { tune } => {
-                0u8.put(out);
-                tune.put(out);
-            }
-            LogAsk::Stop => 1u8.put(out),
-            LogAsk::Save { note } => {
-                2u8.put(out);
-                Note(note.clone()).put(out);
-            }
-            LogAsk::Discard => 3u8.put(out),
-            LogAsk::Delete { id } => {
-                4u8.put(out);
-                id.put(out);
-            }
-            LogAsk::Piece { id, index } => {
-                5u8.put(out);
-                id.put(out);
-                index.put(out);
-            }
-            LogAsk::Upload {
-                index,
-                last,
-                bytes,
-                tune,
-            } => {
-                6u8.put(out);
-                index.put(out);
-                last.put(out);
-                bytes.put(out);
-                tune.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => LogAsk::Start { tune: r.get()? },
-            1 => LogAsk::Stop,
-            2 => LogAsk::Save {
-                note: r.get::<Note>()?.0,
-            },
-            3 => LogAsk::Discard,
-            4 => LogAsk::Delete { id: r.get()? },
-            5 => LogAsk::Piece {
-                id: r.get()?,
-                index: r.get()?,
-            },
-            6 => {
-                let (index, last, bytes): (u32, bool, Blob) = (r.get()?, r.get()?, r.get()?);
-                (bytes.0.len() <= PIECE).then_some(())?;
-                LogAsk::Upload {
-                    index,
-                    last,
-                    bytes,
-                    tune: r.get()?,
-                }
-            }
-            _ => return None,
-        })
-    }
+tagged!(LogAsk {
+    0 => Start { tune },
+    1 => Stop,
+    2 => Save { note as Note },
+    3 => Discard,
+    4 => Delete { id },
+    5 => Piece { id, index },
+    6 => Upload { index, last, bytes: upload_piece, tune },
+});
+
+/// A piece of a log uploaded: at most `PIECE` bytes.
+fn upload_piece(r: &mut Reader) -> Option<Blob> {
+    let bytes: Blob = r.get()?;
+    (bytes.0.len() <= PIECE).then_some(bytes)
 }
 
 /// Where a player's logs are (`ToClient::Logging`, after each change): recording (for how
@@ -761,22 +696,12 @@ pub struct LogStatus {
     pub said: Option<String>,
 }
 
-impl Wire for LogStatus {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.recording.put(out);
-        self.unsaved.put(out);
-        self.saved.put(out);
-        self.said.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            recording: r.get()?,
-            unsaved: r.get()?,
-            saved: r.get()?,
-            said: r.get()?,
-        })
-    }
-}
+fields!(LogStatus {
+    recording,
+    unsaved,
+    saved,
+    said
+});
 
 /// What's asked of the database about an account's ECU logs.
 pub enum LogJob {

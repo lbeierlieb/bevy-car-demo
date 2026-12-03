@@ -7,7 +7,7 @@
 use crate::car::CarSetup;
 use crate::chassis::{BRAKE_BALANCES, BRAKE_FORCES, CarBuild, PRESSURES, TOES};
 use crate::items::Item;
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{Reader, Wire, fields};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::carburettor::Carburettor;
 use crate::physics::engine::ecu::{CamControl, Ecu, EcuModel, INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
@@ -186,105 +186,66 @@ impl Wire for Parts {
     }
 }
 
-impl Wire for EcuModel {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.cylinders.put(out);
-        self.switching.put(out);
-        self.phasers.put(out);
-        self.wideband.put(out);
-        self.locked.put(out);
-        self.carburettor.put(out);
-        self.knock.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let model = Self {
-            cylinders: r.get()?,
-            switching: r.get()?,
-            phasers: r.get()?,
-            wideband: r.get()?,
-            locked: r.get()?,
-            carburettor: r.get()?,
-            knock: r.get()?,
-        };
-        let most = crate::physics::engine::damage::MAX_CYLINDERS as u32;
-        (1..=most).contains(&model.cylinders).then_some(model)
-    }
-}
+fields!(EcuModel {
+    cylinders,
+    switching,
+    phasers,
+    wideband,
+    locked,
+    carburettor,
+    knock,
+} check |model| {
+    let most = crate::physics::engine::damage::MAX_CYLINDERS as u32;
+    (1..=most).contains(&model.cylinders)
+});
 
-impl Wire for Ecu {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.model.put(out);
-        self.displacement.put(out);
-        self.cylinders.put(out);
-        self.ve.put(out);
-        self.lambda.put(out);
-        self.spark.put(out);
-        self.idle_rpm.put(out);
-        self.rev_limit.put(out);
-        self.limiter_cut.put(out);
-        self.limiter_fuel.put(out);
-        self.trim_limit.put(out);
-        self.cams.switch_rpm.put(out);
-        self.cams.switch_map.put(out);
-        self.cams.intake_phase.put(out);
-        self.cams.exhaust_phase.put(out);
-        self.cams.ve.put(out);
-        self.cams.lambda.put(out);
-        self.cams.spark.put(out);
-        self.injectors.put(out);
-        self.knock.put(out);
-        self.intake.put(out);
-    }
-
-    fn get(r: &mut Reader) -> Option<Self> {
-        let ecu = Self {
-            model: r.get()?,
-            displacement: r.get()?,
-            cylinders: r.get()?,
-            ve: r.get()?,
-            lambda: r.get()?,
-            spark: r.get()?,
-            idle_rpm: r.get()?,
-            rev_limit: r.get()?,
-            limiter_cut: r.get()?,
-            limiter_fuel: r.get()?,
-            trim_limit: r.get()?,
-            cams: CamControl {
-                switch_rpm: r.get()?,
-                switch_map: r.get()?,
-                intake_phase: r.get()?,
-                exhaust_phase: r.get()?,
-                ve: r.get()?,
-                lambda: r.get()?,
-                spark: r.get()?,
-            },
-            injectors: r.get()?,
-            knock: r.get()?,
-            intake: r.get()?,
-        };
-        // The tables' axes are rpm and pressure, so more than two is nonsense.
-        let tables = [
-            &ecu.ve,
-            &ecu.lambda,
-            &ecu.spark,
-            &ecu.cams.intake_phase,
-            &ecu.cams.exhaust_phase,
-            &ecu.cams.ve,
-            &ecu.cams.lambda,
-            &ecu.cams.spark,
-        ];
-        let fine = tables.iter().all(|table| table.axes().len() <= 2)
-            && ecu.displacement > 0.0
-            && (0.0..=0.5).contains(&ecu.trim_limit)
-            && ecu.idle_rpm > 0.0
-            && ecu.rev_limit > ecu.idle_rpm
-            && INJECTOR_FLOWS.contains(&ecu.injectors.flow)
-            && INJECTOR_DEAD_TIMES.contains(&ecu.injectors.dead)
-            && ecu.knock.fine()
-            && ecu.intake.plenum_volume > 0.0;
-        fine.then_some(ecu)
-    }
-}
+fields!(Ecu {
+    model,
+    displacement,
+    cylinders,
+    ve,
+    lambda,
+    spark,
+    idle_rpm,
+    rev_limit,
+    limiter_cut,
+    limiter_fuel,
+    trim_limit,
+    cams,
+    injectors,
+    knock,
+    intake,
+} check |ecu| {
+    // The tables' axes are rpm and pressure, so more than two is nonsense.
+    let tables = [
+        &ecu.ve,
+        &ecu.lambda,
+        &ecu.spark,
+        &ecu.cams.intake_phase,
+        &ecu.cams.exhaust_phase,
+        &ecu.cams.ve,
+        &ecu.cams.lambda,
+        &ecu.cams.spark,
+    ];
+    tables.iter().all(|table| table.axes().len() <= 2)
+        && ecu.displacement > 0.0
+        && (0.0..=0.5).contains(&ecu.trim_limit)
+        && ecu.idle_rpm > 0.0
+        && ecu.rev_limit > ecu.idle_rpm
+        && INJECTOR_FLOWS.contains(&ecu.injectors.flow)
+        && INJECTOR_DEAD_TIMES.contains(&ecu.injectors.dead)
+        && ecu.knock.fine()
+        && ecu.intake.plenum_volume > 0.0
+});
+fields!(CamControl {
+    switch_rpm,
+    switch_map,
+    intake_phase,
+    exhaust_phase,
+    ve,
+    lambda,
+    spark,
+});
 
 impl Wire for Table {
     fn put(&self, out: &mut Vec<u8>) {

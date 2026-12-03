@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use super::race::{AiDriver, Cars, DIFFICULTIES};
 use crate::car::Car;
 use crate::net::protocol::PlayerId;
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{Reader, fields, tagged};
 use crate::sim::STEP;
 use crate::terrain::Terrain;
 
@@ -536,72 +536,26 @@ impl Timeslip {
     }
 }
 
-impl Wire for Strip {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.line.put(out);
-        self.width.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let strip = Self {
-            line: r.get()?,
-            width: r.get()?,
-        };
-        // (A line to walk, a width to halve: whatever a server sends.)
-        let sane = strip.line.len() >= 2
-            && strip.line.windows(2).all(|p| p[0].distance(p[1]) > 1e-3)
-            && (1.0..100.0).contains(&strip.width);
-        sane.then_some(strip)
-    }
-}
+// (A line to walk, a width to halve: whatever a server sends.)
+fields!(Strip { line, width } check |strip| strip.line.len() >= 2
+    && strip.line.windows(2).all(|p| p[0].distance(p[1]) > 1e-3)
+    && (1.0..100.0).contains(&strip.width));
 
-impl Wire for Settings {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.cars.put(out);
-        self.ai.put(out);
-        self.ai_skill.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            cars: r.get()?,
-            ai: r.get()?,
-            ai_skill: r.get()?,
-        })
-    }
-}
+fields!(Settings { cars, ai, ai_skill });
 
-impl Wire for Slip {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.reaction.put(out);
-        self.marks.put(out);
-        self.speeds.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            reaction: r.get()?,
-            marks: r.get()?,
-            speeds: r.get()?,
-        })
-    }
-}
+fields!(Slip {
+    reaction,
+    marks,
+    speeds
+});
 
-impl Wire for Lane {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.player.put(out);
-        self.name.put(out);
-        self.ai.put(out);
-        self.left.put(out);
-        self.slip.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            player: r.get()?,
-            name: r.get()?,
-            ai: r.get()?,
-            left: r.get()?,
-            slip: r.get()?,
-        })
-    }
-}
+fields!(Lane {
+    player,
+    name,
+    ai,
+    left,
+    slip
+});
 
 /// The lanes of a run or a slip, as read: two at most.
 fn get_lanes(r: &mut Reader) -> Option<Vec<Lane>> {
@@ -609,63 +563,27 @@ fn get_lanes(r: &mut Reader) -> Option<Vec<Lane>> {
     (lanes.len() <= LANES).then_some(lanes)
 }
 
-impl Wire for Run {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.green.put(out);
-        self.lanes.put(out);
-        self.closes.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            green: r.get()?,
-            lanes: get_lanes(r)?,
-            closes: r.get()?,
-        })
-    }
-}
+fields!(Run {
+    green,
+    lanes: get_lanes,
+    closes
+});
 
-impl Wire for Verdict {
-    fn put(&self, out: &mut Vec<u8>) {
-        let byte: u8 = match self {
-            Self::Solo => 0,
-            Self::First => 1,
-            Self::RedLight => 2,
-            Self::BothRed => 3,
-            Self::Alone => 4,
-            Self::Nobody => 5,
-        };
-        byte.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Self::Solo,
-            1 => Self::First,
-            2 => Self::RedLight,
-            3 => Self::BothRed,
-            4 => Self::Alone,
-            5 => Self::Nobody,
-            _ => return None,
-        })
-    }
-}
+tagged!(Verdict {
+    0 => Solo,
+    1 => First,
+    2 => RedLight,
+    3 => BothRed,
+    4 => Alone,
+    5 => Nobody,
+});
 
-impl Wire for Timeslip {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.lanes.put(out);
-        self.winner.put(out);
-        self.verdict.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let slip = Self {
-            lanes: get_lanes(r)?,
-            winner: r.get()?,
-            verdict: r.get()?,
-        };
-        (slip.winner)
-            .is_none_or(|lane| usize::from(lane) < slip.lanes.len() && slip.lanes.len() == 2)
-            .then_some(slip)
-    }
-}
+fields!(Timeslip {
+    lanes: get_lanes,
+    winner,
+    verdict,
+} check |slip| (slip.winner)
+    .is_none_or(|lane| usize::from(lane) < slip.lanes.len() && slip.lanes.len() == 2));
 
 #[cfg(test)]
 pub(crate) mod tests {

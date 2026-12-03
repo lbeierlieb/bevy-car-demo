@@ -9,7 +9,7 @@
 //! hunter's car touches it, the hunted when the time is up. If the hunted leaves, or every hunter, it ends. Then everyone is back at the marker,
 //! in its lobby.
 
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{fields, listed, tagged};
 
 /// The hunted is caught slower than this for this long (m/s, s).
 pub const CAUGHT_SPEED: f32 = 10.0 / 3.6;
@@ -154,76 +154,24 @@ impl Outcome {
     }
 }
 
-impl Wire for Cars {
-    fn put(&self, out: &mut Vec<u8>) {
-        (*self as u8).put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Self::ALL.get(usize::from(r.get::<u8>()?)).copied()
-    }
-}
+listed!(Cars, Cars::ALL);
 
-impl Wire for Catch {
-    fn put(&self, out: &mut Vec<u8>) {
-        (*self as u8).put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Self::ALL.get(usize::from(r.get::<u8>()?)).copied()
-    }
-}
+listed!(Catch, Catch::ALL);
 
-impl Wire for Settings {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.head_start.put(out);
-        self.duration.put(out);
-        self.traffic.put(out);
-        self.hunters_reset.put(out);
-        self.cars.put(out);
-        self.catch.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            head_start: r.get()?,
-            duration: r.get()?,
-            traffic: r.get()?,
-            hunters_reset: r.get()?,
-            cars: r.get()?,
-            catch: r.get()?,
-        })
-    }
-}
+fields!(Settings {
+    head_start,
+    duration,
+    traffic,
+    hunters_reset,
+    cars,
+    catch
+});
 
-impl Wire for Outcome {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.hunted.put(out);
-        match &self.ending {
-            Ending::Caught(after) => {
-                0u8.put(out);
-                after.put(out);
-            }
-            Ending::Escaped => 1u8.put(out),
-            Ending::HuntedLeft => 2u8.put(out),
-            Ending::NoHunters => 3u8.put(out),
-            Ending::Tagged { by, after } => {
-                4u8.put(out);
-                by.put(out);
-                after.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let hunted = r.get()?;
-        let ending = match r.get::<u8>()? {
-            0 => Ending::Caught(r.get()?),
-            1 => Ending::Escaped,
-            2 => Ending::HuntedLeft,
-            3 => Ending::NoHunters,
-            4 => Ending::Tagged {
-                by: r.get()?,
-                after: r.get()?,
-            },
-            _ => return None,
-        };
-        Some(Self { hunted, ending })
-    }
-}
+fields!(Outcome { hunted, ending });
+tagged!(Ending {
+    0 => Caught(after),
+    1 => Escaped,
+    2 => HuntedLeft,
+    3 => NoHunters,
+    4 => Tagged { by, after },
+});
