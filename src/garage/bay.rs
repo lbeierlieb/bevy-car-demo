@@ -11,21 +11,19 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6};
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::Garage;
 use super::fit::{self, Fitter};
-use crate::audio::{EngineAudio, EngineRun};
-use crate::camera::ChaseCamera;
-use crate::car::{Away, Car};
+use crate::car::Car;
 use crate::catalogue::Current;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::physics::engine::families::Layout;
 use crate::physics::engine::parts::Parts;
+use crate::scene::{self, InScene, Orbit, Room, Scene, Stage, Swing, Walls};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::wheels::Wheel;
@@ -70,31 +68,28 @@ impl Plugin for BayPlugin {
             .add_systems(
                 Update,
                 (
-                    leave_when_gone,
-                    (show, refit, look.after(crate::camera::follow)).run_if(in_bay),
+                    scene::leave_when_gone::<Bay>,
+                    (show, refit, scene::look::<Bay>.after(crate::camera::follow))
+                        .run_if(scene::inside::<Bay>),
                 )
                     .chain()
                     .run_if(resource_exists::<Garage>),
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                (shop, window.run_if(in_bay))
+                (shop, window.run_if(scene::inside::<Bay>))
                     .chain()
                     .run_if(resource_exists::<Garage>),
             );
     }
 }
 
-/// The workshop, while the car is in it: where it is, the camera's swing and zoom, and
-/// what the lift, the stand and the rack were made for.
+/// The workshop, while the car is in it: where it is and the camera, its kit, and what
+/// the lift, the stand and the rack were made for.
 #[derive(Resource, Default)]
 struct Bay {
-    inside: bool,
-    origin: Vec3,
-    swing: f32,
-    zoom: f32,
-    eye: Option<Vec3>,
-    aside: f32,
+    scene: Scene,
+    kit: Option<Kit>,
     lift_for: Option<usize>,
     engine_for: Option<Parts>,
     tires_for: Option<[Wheel; 2]>,
@@ -102,13 +97,15 @@ struct Bay {
     fitter: Fitter,
 }
 
-fn in_bay(bay: Res<Bay>) -> bool {
-    bay.inside
+impl Room for Bay {
+    const PART: InScene = InScene::Workshop;
+    fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
 }
-
-/// Everything in the workshop, which goes when the car leaves it.
-#[derive(Component)]
-struct InBay;
 
 /// What's made afresh when the car's chassis, the engine picked or the tires picked
 /// change.
@@ -124,7 +121,7 @@ enum Remade {
 struct CarModel;
 
 /// The workshop's materials and the meshes used often, for what's made afresh.
-#[derive(Resource, Clone)]
+#[derive(Clone)]
 struct Kit {
     cube: Handle<Mesh>,
     cylinder: Handle<Mesh>,
@@ -191,26 +188,34 @@ impl Kit {
     }
 }
 
-/// Spawns pieces of the workshop: boxes and cylinders by their transform, in the bay.
+/// Spawns pieces of the workshop (the scene's `Builder` with the kit's meshes): boxes and
+/// cylinders by their transform, in the bay, marked when they're `remade`.
 struct Builder<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
+    scene: scene::Builder<'a, 'w, 's>,
     kit: &'a Kit,
-    origin: Vec3,
     remade: Option<Remade>,
 }
 
-impl Builder<'_, '_, '_> {
+impl<'a, 'w, 's> Builder<'a, 'w, 's> {
+    fn new(
+        commands: &'a mut Commands<'w, 's>,
+        kit: &'a Kit,
+        origin: Vec3,
+        remade: Option<Remade>,
+    ) -> Self {
+        let scene = scene::Builder {
+            commands,
+            part: InScene::Workshop,
+            origin,
+            cube: kit.cube.clone(),
+        };
+        Self { scene, kit, remade }
+    }
+
     fn spawn(&mut self, mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, t: Transform) {
-        let mut t = t;
-        t.translation += self.origin;
-        let mut entity = self.commands.spawn((
-            InBay,
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(material.clone()),
-            t,
-        ));
+        let entity = self.scene.put(mesh, material, t);
         if let Some(remade) = self.remade {
-            entity.insert(remade);
+            self.scene.commands.entity(entity).insert(remade);
         }
     }
 
@@ -268,102 +273,54 @@ impl Builder<'_, '_, '_> {
 /// The parts shop's window (before the workshop): onto the lift.
 #[allow(clippy::too_many_arguments)]
 fn shop(
-    mut commands: Commands,
+    mut stage: Stage,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     cars: Query<&Car>,
     mut bay: ResMut<Bay>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<&mut Projection, With<ChaseCamera>>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    if bay.inside {
+    if bay.scene.inside {
         return Ok(());
     }
     let Ok(car) = cars.single() else {
         return Ok(());
     };
-    let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    // Straight in, on coming into the shop.
-    let enter = [
+    let kinds = [
         ShopKind::Car,
         ShopKind::Tuning,
         ShopKind::Tire,
         ShopKind::Engine,
         ShopKind::Chassis,
-    ]
-    .into_iter()
-    .any(|kind| at.door(&shops, kind));
-    let Some(marker) = marker.filter(|_| enter) else {
+    ];
+    let Some(marker) = scene::door(&mut at, &shops, &kinds) else {
         return Ok(());
     };
-    let ground = terrain.sample(marker.x, marker.y).0;
+    // The camera keeps inside the walls.
+    let room = Vec3::new(HALF_WIDTH - WALL_GAP, HEIGHT, HALF_LENGTH - WALL_GAP);
+    let orbit = Orbit::new(TARGET, EYE - TARGET)
+        .swing(Swing::Within(VIEW_SWING))
+        .zoom(ZOOM, 1.0)
+        .walls(Walls::Box(-room, room))
+        .aside(ASIDE);
+    let kit = Kit::new(&mut meshes, &mut materials);
     *bay = Bay {
-        inside: true,
-        origin: Vec3::new(marker.x, ground - DEPTH, marker.y),
-        zoom: 1.0,
+        scene: Scene::at(scene::over(&terrain, marker, -DEPTH), orbit),
         ..default()
     };
-    for mut projection in &mut cameras {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = (0.9, 0.05);
-        }
-    }
-    away.0 = true;
-    audio.hushed = true;
-    let kit = Kit::new(&mut meshes, &mut materials);
-    build_bay(&mut commands, &bay, &kit, car);
-    commands.insert_resource(kit);
+    stage.enter(0.9);
+    build_bay(&mut stage.commands, &bay, &kit, car);
+    bay.kit = Some(kit);
     Ok(())
-}
-
-/// Off the lift and back to the driven car, parked at the shop.
-fn leave(
-    commands: &mut Commands,
-    bay: &mut Bay,
-    things: &Query<Entity, With<InBay>>,
-    (away, audio): (&mut Away, &mut EngineAudio),
-    cameras: &mut Query<(&ChaseCamera, &mut Projection)>,
-) {
-    for entity in things {
-        commands.entity(entity).despawn();
-    }
-    for (camera, mut projection) in cameras.iter_mut() {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = camera.lens();
-        }
-    }
-    *bay = Bay::default();
-    commands.remove_resource::<Kit>();
-    away.0 = false;
-    audio.hushed = false;
-}
-
-/// The car left the shop (or the server, and with it the shop) while in the workshop: out.
-fn leave_when_gone(
-    mut commands: Commands,
-    at: Res<AtShop>,
-    mut bay: ResMut<Bay>,
-    things: Query<Entity, With<InBay>>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<(&ChaseCamera, &mut Projection)>,
-) {
-    if bay.inside && at.shop.is_none() {
-        let parts = (&mut *away, &mut *audio);
-        leave(&mut commands, &mut bay, &things, parts, &mut cameras);
-    }
 }
 
 /// The car up on the lift: its looks, the wheels hanging at full droop, pointing straight
 /// ahead and still, the engine off.
 fn looks_on_lift(car: &Car) -> (Looks, Motion) {
-    let looks = Looks::of(&car.setup);
-    let mut motion = Motion::parked(car);
+    let (looks, mut motion) = scene::still(car);
     for (corner, wheel) in motion.wheels.iter_mut().enumerate() {
-        let geometry = &looks.axles[corner / 2].geometry;
-        (wheel.theta, wheel.steer, wheel.spin) = (geometry.design_angle() - DROOP, 0.0, 0.0);
+        wheel.theta = looks.axles[corner / 2].geometry.design_angle() - DROOP;
     }
-    motion.engine = EngineRun::default();
     (looks, motion)
 }
 
@@ -371,7 +328,7 @@ fn looks_on_lift(car: &Car) -> (Looks, Motion) {
 /// design frame (on the ground midway between the axles) `RAISE` over the bay's middle,
 /// facing -z.
 fn model_at(bay: &Bay, looks: &Looks) -> Transform {
-    Transform::from_translation(bay.origin + Vec3::Y * RAISE - looks.body_offset)
+    Transform::from_translation(bay.scene.origin + Vec3::Y * RAISE - looks.body_offset)
 }
 
 /// The workshop: floor, walls and lights, the workbench, the tool chest, shelves, the
@@ -379,13 +336,8 @@ fn model_at(bay: &Bay, looks: &Looks) -> Transform {
 fn build_bay(commands: &mut Commands, bay: &Bay, kit: &Kit, car: &Car) {
     let (looks, motion) = looks_on_lift(car);
     let model = model_at(bay, &looks);
-    commands.spawn((InBay, CarModel, looks, motion, model));
-    let mut b = Builder {
-        commands,
-        kit,
-        origin: bay.origin,
-        remade: None,
-    };
+    commands.spawn((InScene::Workshop, CarModel, looks, motion, model));
+    let mut b = Builder::new(commands, kit, bay.scene.origin, None);
     let (w, l, h) = (HALF_WIDTH, HALF_LENGTH, HEIGHT);
     // The floor, walls (a grey band along their foot) and ceiling.
     b.block(
@@ -498,14 +450,14 @@ fn build_bay(commands: &mut Commands, bay: &Bay, kit: &Kit, car: &Car) {
     }
     for x in [-2.8, 2.8] {
         for z in [-5.0, -1.7, 1.7, 5.0] {
-            b.commands.spawn((
-                InBay,
+            b.scene.commands.spawn((
+                InScene::Workshop,
                 PointLight {
                     intensity: 380_000.0,
                     range: 22.0,
                     ..default()
                 },
-                Transform::from_translation(bay.origin + Vec3::new(x, h - 0.5, z)),
+                Transform::from_translation(bay.scene.origin + Vec3::new(x, h - 0.5, z)),
             ));
         }
     }
@@ -1046,12 +998,11 @@ fn show(
 fn refit(
     mut commands: Commands,
     mut bay: ResMut<Bay>,
-    kit: Option<Res<Kit>>,
     cars: Query<&Car>,
     models: Query<&Looks, With<CarModel>>,
     remade: Query<(Entity, &Remade)>,
 ) {
-    let (Some(kit), Ok(looks)) = (kit, models.single()) else {
+    let (Some(kit), Ok(looks)) = (bay.kit.clone(), models.single()) else {
         return;
     };
     let Ok(car) = cars.single() else {
@@ -1079,12 +1030,7 @@ fn refit(
         }
     }
     for what in redo {
-        let mut b = Builder {
-            commands: &mut commands,
-            kit: &kit,
-            origin: bay.origin,
-            remade: Some(what),
-        };
+        let mut b = Builder::new(&mut commands, &kit, bay.scene.origin, Some(what));
         match what {
             Remade::Lift => build_lift(&mut b, looks),
             Remade::Engine => build_engine(&mut b, parts),
@@ -1093,49 +1039,17 @@ fn refit(
     }
 }
 
-/// The camera on the car from in front and to its left; dragging swings it round, the
-/// mouse wheel takes it nearer or farther. It keeps inside the walls.
-fn look(
-    time: Res<Time>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
-    mut bay: ResMut<Bay>,
-    mut cameras: Query<&mut Transform, With<ChaseCamera>>,
-) {
-    if buttons.pressed(MouseButton::Left) {
-        bay.swing = (bay.swing - motion.delta.x * 0.005).clamp(-VIEW_SWING, VIEW_SWING);
-    }
-    let zoom = bay.zoom * (1.0 - 0.1 * scroll.delta.y.clamp(-3.0, 3.0));
-    bay.zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
-    let target = bay.origin + TARGET;
-    let offset = Quat::from_rotation_y(bay.swing) * (EYE - TARGET) * bay.zoom;
-    let room = Vec3::new(HALF_WIDTH - WALL_GAP, HEIGHT, HALF_LENGTH - WALL_GAP);
-    let eye = bay.origin + (TARGET + offset).clamp(-room, room);
-    let ease = 1.0 - (-6.0 * time.delta_secs()).exp();
-    let now = bay.eye.map_or(eye, |was| was.lerp(eye, ease));
-    bay.eye = Some(now);
-    bay.aside += (1.0 - bay.aside) * ease * 0.5;
-    let right = (target - now).cross(Vec3::Y).normalize();
-    let looked_at = target + right * ASIDE * bay.aside * bay.zoom;
-    for mut transform in &mut cameras {
-        *transform = Transform::from_translation(now).looking_at(looked_at, Vec3::Y);
-    }
-}
-
 /// The fitting window, on the right; the wallet, the trunk and parts; and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
-    mut commands: Commands,
+    mut stage: Stage,
     mut contexts: EguiContexts,
     mut bay: ResMut<Bay>,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     (connection, catalogue): (Option<ResMut<Connection>>, Option<Res<Current>>),
-    things: Query<Entity, With<InBay>>,
     cars: Query<&Car>,
     time: Res<Time<Real>>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
+    mut back: ResMut<SceneBack>,
 ) -> Result {
     let Ok(car) = cars.single() else {
         return Ok(());
@@ -1184,13 +1098,7 @@ fn window(
             }
         });
     if out {
-        leave(
-            &mut commands,
-            &mut bay,
-            &things,
-            (&mut away, &mut audio),
-            &mut cameras,
-        );
+        scene::leave(&mut stage, &mut *bay);
     }
     Ok(())
 }
