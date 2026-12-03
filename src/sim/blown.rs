@@ -300,3 +300,65 @@ fn supercharged_cars_through_the_gears() {
         }
     }
 }
+
+/// The Skerry's K20R with the centrifugal kit and the large intercooler, on 440 cc/min
+/// injectors, at its own compression and lower: boost, torque, power, knock and the knock
+/// control's retard flat out across the revs, and the wear after 20 s at 85 % and 100 %
+/// of the redline. For choosing the factory supercharged version's compression.
+#[test]
+#[ignore]
+fn a_supercharged_k20r_by_compression() {
+    use crate::catalogue::{INJECTORS, INTERCOOLER, SUPERCHARGER, injectors_part};
+    use crate::physics::engine::parts::Parts;
+    use crate::physics::engine::{AMBIENT_PRESSURE, Engine, EngineBuild};
+    let catalogue = crate::catalogue::builtin();
+    let mut parts = Parts::factory_in(&catalogue, "K20R").expect("the K20R");
+    let slot = &catalogue.slots[SUPERCHARGER];
+    let charger = (slot.parts.iter())
+        .position(|part| part.name == "Centrifugal supercharger")
+        .expect("the centrifugal supercharger");
+    parts.chosen[SUPERCHARGER] = charger;
+    parts.chosen[INTERCOOLER] = 1;
+    parts.chosen[INJECTORS] = injectors_part("440 cc/min");
+    let model = parts.ecu_model();
+    for compression in [11.5, 10.5, 10.0] {
+        let mut hardware = parts.hardware();
+        hardware.compression_ratio = compression;
+        let redline = hardware.redline();
+        let build = EngineBuild::new(hardware, model);
+        let run = |rpm: f32, seconds: f32| {
+            let mut engine = Engine::default();
+            engine.airspeed = 40.0;
+            for _ in 0..(seconds / DT) as usize {
+                engine.step(&build, 1.0, rpm, true, DT);
+            }
+            engine
+        };
+        println!("{compression:.1}:1, redline {redline:.0} rpm");
+        let mut peak = (0.0, 0.0f32);
+        for rpm in (3000..=8500).step_by(500).map(|rpm| rpm as f32) {
+            let engine = run(rpm, 3.0);
+            let torque = engine.torque(&build, rpm);
+            let cycle = engine.cycle(&build, rpm);
+            if torque > peak.1 {
+                peak = (rpm, torque);
+            }
+            println!(
+                "  {rpm:5.0} rpm: {:.2} bar, {:3.0} °C, {torque:3.0} N·m, {:3.0} kW, knock \
+                 {:.1}°, retard {:.1}°, λ {:.2}",
+                (engine.boost_pressure - AMBIENT_PRESSURE) / 1e5,
+                engine.charge_temperature - 273.15,
+                torque * rpm * std::f32::consts::TAU / 60.0 / 1e3,
+                cycle.knock,
+                engine.actuators.retard,
+                cycle.lambda,
+            );
+        }
+        println!("  peak {:.0} N·m at {:.0} rpm", peak.1, peak.0);
+        for share in [0.85, 1.0] {
+            let engine = run(share * redline, 20.0);
+            let wear = engine.damage.worst(4);
+            println!("  20 s at {:.0} rpm: wear {wear:.4}", share * redline);
+        }
+    }
+}

@@ -14,7 +14,7 @@ clutch. Same chassis and aero; more top end, boost climbing with the revs, flat 
 4. Its engine is a version of its own in the K family, code "K20S" (made up;
    user's decision):
    the K20R's block, head, cams and 8600 rpm redline, with lower compression for boost on
-   95 RON (about 10.0–10.5:1, settled in step 2), the supercharger and the large
+   95 RON (10.5:1, measured in step 2), the supercharger and the large
    intercooler fitted from the factory, bigger injectors, a knock sensor, and its locked
    ECU with a factory tune for boost. The D23T is the model for this: it's a factory
    turbo by a preset choosing the parts. A new compression ratio is in the fingerprint,
@@ -34,8 +34,8 @@ clutch. Same chassis and aero; more top end, boost climbing with the revs, flat 
    - a higher torque rating than the 2.0's transaxle (320 N·m), and its own stronger
      (multi-plate) clutch, above the 2.0's 330 N·m. Sport and Race clutches still
      multiply that, as for every gearbox.
-   Placeholder numbers, to be set from the K20S's measured torque with headroom: about
-   400 N·m rating, 450 N·m clutch, 0.05 s shifts.
+   From the measured 286 N·m with the 2.0's headroom (its transaxle 1.4×, its clutch
+   1.47× its torque): 400 N·m rating, 420 N·m clutch, 0.05 s shifts.
 7. Without synchros a gear always goes in, even far off its speed. What that costs is
    wear on the dogs, which goes with the speed difference as the gear goes in. The
    ignition cut and the blip keep that difference small. Dogs that jump out of gear when
@@ -46,7 +46,14 @@ clutch. Same chassis and aero; more top end, boost climbing with the revs, flat 
    field are both on the wire, and the ignition cut on a shift is new drivetrain state,
    which goes into the `snapshot!` list.
 
-Rough targets (estimates, to be measured): ~300–330 N·m and ~215–230 kW net of the belt
+Measured in step 2 (`a_supercharged_k20r_by_compression`, the kit, the large
+intercooler and 440 cc/min injectors on the K20R, flat out, its knock-controlled factory
+tune): 0.11 bar at 3000 rpm, 0.34 at 6500, 0.57 at 8500; the charge 27–35 °C; peak
+286 N·m at 6500 rpm, 232 kW at 8500 at 10.5:1 (283 N·m at 11.5:1, 287 at 10.0:1); no
+knock, no retard and no wear in 20 s at 85 % and 100 % of the redline at any of them.
+10.5:1: nearly all of 10.0's torque, more margin than 11.5 on worse fuel.
+
+Rough targets (estimates before measuring): ~300–330 N·m and ~215–230 kW net of the belt
 (the 2.0: 225 N·m, 160 kW). About 20 kg heavier with the supercharger, the intercooler
 and its pipes. 0–100 about as fast, because traction limits it (3.3 s now). Top speed
 ~250–255 km/h at the factory wing angle (234 now). At 8600 rpm, sixth on the 3.6 final
@@ -65,7 +72,7 @@ drive tops out at about 268 km/h.
    the engine fingerprint, re-bake the stock maps. Tests: a supercharged engine's charge
    is cooler and knocks less with the large intercooler. A turbo engine's numbers don't
    change (D23T, B16T). Take "an intercooler with a supercharger" out of the backlog.
-2. **Measure before choosing.** In a test, fit the kit and the large intercooler to
+2. **Measure before choosing** (done). In a test, fit the kit and the large intercooler to
    `skerry.2-0` (`fitting::supercharged`, extended to fit the intercooler), on the
    11.5:1 K20R and on the block at 10.0 and 10.5:1. Print boost, torque, power, knock
    retard and wear flat out at 85 % and 100 % of the redline (as
