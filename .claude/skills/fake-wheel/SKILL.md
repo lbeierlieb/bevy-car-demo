@@ -17,7 +17,9 @@ XDG_CONFIG_HOME=/repo/tools/dev/wheel-config WHEELLOG=1 bash tools/dev/shot.sh /
 sudo pkill -x fakewheel
 ```
 
-`tools/dev/wheel-config` holds bindings for the fake wheel (note: the game saves
+`tools/dev/wheel-config` holds the settings for it: one profile, "Fake wheel", in use, with
+the keyboard's keys and the fake wheel's axes and gate 1, all curves linear
+(`the_fake_wheels_settings_are_read` checks the game reads it; note: the game saves
 changed settings back there). Gotchas found with it:
 
 - The game runs at a few frames per second under lavapipe; the script runs in wall time.

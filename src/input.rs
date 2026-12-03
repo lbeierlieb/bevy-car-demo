@@ -1480,6 +1480,34 @@ mod tests {
         assert_eq!(WheelConfig::from_text(&config.to_text()), config);
     }
 
+    /// The virtual wheel's settings (the `fake-wheel` skill) are in the format read here:
+    /// its profile in use has the wheel, the pedals and a gate, and the keyboard.
+    #[test]
+    fn the_fake_wheels_settings_are_read() {
+        let text = include_str!("../tools/dev/wheel-config/car-sim/wheel.cfg");
+        let config = WheelConfig::from_text(text);
+        let profile = config.profile();
+        for action in [
+            Action::Steer,
+            Action::Throttle,
+            Action::Brake,
+            Action::Clutch,
+            Action::Gate(1),
+        ] {
+            assert!(
+                profile
+                    .bindings_of(action)
+                    .any(|b| b.device == "Fake Wheel"),
+                "{action:?}"
+            );
+        }
+        let keys = Profile::keyboard();
+        for (action, key) in &keys.bindings {
+            assert!(profile.bindings_of(*action).any(|b| b == key), "{action:?}");
+        }
+        assert_eq!(profile.curves, Curves::linear());
+    }
+
     #[test]
     fn a_control_takes_two_inputs_and_an_input_one_control() {
         let mut profile = Profile::default();
