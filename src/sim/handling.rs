@@ -408,10 +408,7 @@ fn drive_into(obstacle: crate::physics::collision::Upright, speed: f32, seconds:
     for _ in 0..60 {
         step_car(&mut car, &terrain, dt);
     }
-    car.body.velocity = car.body.rotation * Vec3::new(0.0, 0.0, -speed);
-    for corner in &mut car.corners {
-        corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-    }
+    car.rolling(speed);
     for _ in 0..(seconds / dt) as usize {
         step_car(&mut car, &terrain, dt);
     }
@@ -852,17 +849,14 @@ fn zero_to_hundred() {
 /// automatic gearbox, on warm tires (at most 30).
 pub(super) fn time_to_hundred(setup: CarSetup) -> f32 {
     let terrain = Terrain::flat();
-    let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
-    car.warm_tires();
+    let mut car = Car::standing(setup, &terrain);
     car.drivetrain.automatic = true;
     car.traction_control = true;
-    car.parking_brake = false;
     let dt = 1.0 / CHASSIS_HZ as f32;
     let mut time = 0.0;
     while car.forward_speed() < 100.0 / 3.6 && time < 30.5 {
         car.controls.throttle = if time < 0.5 { 0.0 } else { 1.0 };
-        car.controls.steer = crate::sim::steer_straight(&car, angle);
+        car.controls.steer = crate::sim::steer_straight(&car, crate::car::STANDING_YAW);
         step_car(&mut car, &terrain, dt);
         time += dt;
     }
@@ -917,19 +911,12 @@ fn the_k_cars_reach_a_hundred_in_their_time() {
 fn top_speed(setup: CarSetup) -> f32 {
     const STEP: u32 = 8;
     let terrain = Terrain::flat();
-    let angle = -0.75 * std::f32::consts::PI;
     let dt = 1.0 / CHASSIS_HZ as f32;
     // Whether it still gains speed (over a second, after a second) from `speed` m/s.
     let gains = |gear: i8, speed: u32| {
-        let speed = speed as f32;
-        let mut car = Car::spawn_at(setup.clone(), &terrain, -480.0, -480.0, angle);
-        car.warm_tires();
-        car.parking_brake = false;
+        let mut car = Car::standing(setup.clone(), &terrain);
         car.drivetrain.shift_to(&car.setup.engine, gear);
-        car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
-        for corner in car.corners.iter_mut() {
-            corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-        }
+        car.rolling(speed as f32);
         car.controls.throttle = 1.0;
         for _ in 0..(1.0 / dt) as usize {
             step_car(&mut car, &terrain, dt);
@@ -983,10 +970,7 @@ fn stopping_distance(setup: CarSetup) -> f32 {
         step_car(&mut car, &terrain, dt);
     }
     let speed = 100.0 / 3.6;
-    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
-    for corner in car.corners.iter_mut() {
-        corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-    }
+    car.rolling(speed);
     car.controls.brake = 1.0;
     let start = car.body.position;
     while car.body.velocity.length() > 0.05 {
@@ -1252,11 +1236,10 @@ fn tramp(loads: &[(f32, f32, f32)]) -> (f32, f32, f32) {
 /// saved one: each end of the beam goes by the other as the snapshot has it.
 #[test]
 fn the_live_axle_replays_to_the_bit() {
-    use crate::snapshot::{load, save};
     let flat = Terrain::flat();
     let catalogue = crate::catalogue::builtin();
     let setup = CarSetup::of_trim(&catalogue, "corwin.4-7").unwrap();
-    let mut car = Car::spawn_at(setup.clone(), &flat, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &flat, 0.0, 0.0, 0.0);
     car.parking_brake = false;
     car.drivetrain.gear = 1;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -1265,15 +1248,7 @@ fn the_live_axle_replays_to_the_bit() {
     for _ in 0..2 * CHASSIS_HZ as usize {
         step_car(&mut car, &flat, dt);
     }
-    let bytes = save(&car);
-    let mut loaded = Car::spawn_at(setup, &flat, 30.0, 0.0, 0.0);
-    assert!(load(&mut loaded, &bytes));
-    loaded.controls = car.controls;
-    for _ in 0..240 {
-        step_car(&mut car, &flat, dt);
-        step_car(&mut loaded, &flat, dt);
-    }
-    assert_eq!(save(&loaded), save(&car));
+    crate::snapshot::assert_drives_on(&car, &flat);
 }
 
 /// The stock car `trim` with a pair of `knuckle`s (a catalogue id) at the front.
@@ -1689,10 +1664,9 @@ fn keys_and_pads_with_knuckles() {
 /// the saved one: the lock comes from the parts on both sides, nothing to snapshot.
 #[test]
 fn modified_knuckles_replay_to_the_bit() {
-    use crate::snapshot::{load, save};
     let flat = Terrain::flat();
     let setup = with_knuckles("harlow.5-0", "knuckle.modified");
-    let mut car = Car::spawn_at(setup.clone(), &flat, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &flat, 0.0, 0.0, 0.0);
     car.parking_brake = false;
     car.drivetrain.gear = 1;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -1701,13 +1675,5 @@ fn modified_knuckles_replay_to_the_bit() {
     for _ in 0..2 * CHASSIS_HZ as usize {
         step_car(&mut car, &flat, dt);
     }
-    let bytes = save(&car);
-    let mut loaded = Car::spawn_at(setup, &flat, 30.0, 0.0, 0.0);
-    assert!(load(&mut loaded, &bytes));
-    loaded.controls = car.controls;
-    for _ in 0..240 {
-        step_car(&mut car, &flat, dt);
-        step_car(&mut loaded, &flat, dt);
-    }
-    assert_eq!(save(&loaded), save(&car));
+    crate::snapshot::assert_drives_on(&car, &flat);
 }

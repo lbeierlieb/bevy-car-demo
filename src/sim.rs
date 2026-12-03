@@ -922,10 +922,7 @@ mod tests {
             car.parking_brake = false;
             car.drivetrain.shift_to(&car.setup.engine, 0);
             run(&mut car, &terrain, 1.0);
-            car.body.velocity = car.body.rotation * Vec3::NEG_Z * 15.0;
-            for corner in car.corners.iter_mut() {
-                corner.omega = 15.0 / car.setup.axle(corner.front).tire.radius;
-            }
+            car.rolling(15.0);
             let dt = 1.0 / CHASSIS_HZ as f32;
             let (mut sum, mut steps, mut last) = (0.0, 0, car.body.velocity.y);
             for _ in 0..(4.0 / dt) as usize {
@@ -980,10 +977,7 @@ mod tests {
         car.abs = abs;
         car.drivetrain.shift_to(&car.setup.engine, 4);
         run(&mut car, &terrain, 1.0);
-        car.body.velocity = car.body.rotation * Vec3::NEG_Z * 25.0;
-        for corner in car.corners.iter_mut() {
-            corner.omega = 25.0 / car.setup.axle(corner.front).tire.radius;
-        }
+        car.rolling(25.0);
         car.controls = Controls {
             brake: 1.0,
             steer,
@@ -1065,10 +1059,7 @@ mod tests {
             car.drivetrain.shift_to(&car.setup.engine, 4);
             run(&mut car, &terrain, 1.0);
             // Full brakes from 90 km/h, with a touch of steering to upset the car.
-            car.body.velocity = car.body.rotation * Vec3::NEG_Z * 25.0;
-            for corner in car.corners.iter_mut() {
-                corner.omega = 25.0 / car.setup.axle(corner.front).tire.radius;
-            }
+            car.rolling(25.0);
             car.controls = Controls {
                 brake: 1.0,
                 steer: 0.05,
@@ -1542,24 +1533,10 @@ mod shafts {
     /// saved one.
     #[test]
     fn broken_shafts_are_in_the_snapshot() {
-        use crate::snapshot::{load, save};
         let flat = Terrain::flat();
         let setup = CarSetup::of_trim(&crate::catalogue::builtin(), "bothy.2-4-awd").unwrap();
-        let (mut car, _) = launch(
-            setup.clone(),
-            (&flat, 0.0),
-            (false, None),
-            [1.0, 0.4, 0.0],
-            2.0,
-        );
-        let bytes = save(&car);
-        let mut loaded = Car::spawn_at(setup, &flat, 30.0, 0.0, 0.0);
-        assert!(load(&mut loaded, &bytes));
-        assert_eq!(loaded.drivetrain.shaft_wear, [1.0, 0.4, 0.0]);
-        for _ in 0..240 {
-            step_car(&mut car, &flat, STEP);
-            step_car(&mut loaded, &flat, STEP);
-        }
-        assert_eq!(save(&loaded), save(&car));
+        let (car, _) = launch(setup, (&flat, 0.0), (false, None), [1.0, 0.4, 0.0], 2.0);
+        assert_eq!(car.drivetrain.shaft_wear, [1.0, 0.4, 0.0]);
+        crate::snapshot::assert_drives_on(&car, &flat);
     }
 }

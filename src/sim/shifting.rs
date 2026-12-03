@@ -16,19 +16,7 @@ const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 fn standing(trim: &str) -> (Car, Terrain) {
     let setup = CarSetup::of_trim(&crate::catalogue::builtin(), trim).expect("the trim");
     let terrain = Terrain::flat();
-    let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
-    car.warm_tires();
-    car.parking_brake = false;
-    (car, terrain)
-}
-
-/// Moving at `speed` (m/s) on flat ground.
-fn rolling(car: &mut Car, speed: f32) {
-    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
-    for corner in car.corners.iter_mut() {
-        corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-    }
+    (Car::standing(setup, &terrain), terrain)
 }
 
 /// A step driven by `input`, as the game and the server do it.
@@ -94,7 +82,7 @@ fn out_of_gear(
     // Into the gear: with the lever through neutral, by presses from the first it's built in.
     step(&mut car, &terrain, pressed);
     for i in 0..90 {
-        rolling(&mut car, speed);
+        car.rolling(speed);
         let shift = (how == Out::Press && i == 0) as i8 * (gear - 1);
         step(
             &mut car,
@@ -108,7 +96,7 @@ fn out_of_gear(
     }
     // The clutch comes up, the wheels bring the engine to their speed.
     for _ in 0..120 {
-        rolling(&mut car, speed);
+        car.rolling(speed);
         step(&mut car, &terrain, in_gear);
     }
     assert_eq!(car.drivetrain.gear, gear, "{trim} into {gear}");

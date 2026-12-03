@@ -162,3 +162,19 @@ pub fn load<T: Snapshot>(value: &mut T, bytes: &[u8]) -> bool {
     debug_assert!(restored, "a state saved couldn't be loaded back");
     false
 }
+
+/// `car` saved and loaded into a car of its build elsewhere drives on as it does, to the
+/// bit, for 240 steps on `terrain` (both holding its controls).
+#[cfg(test)]
+pub fn assert_drives_on(car: &crate::car::Car, terrain: &crate::terrain::Terrain) {
+    use crate::sim::{STEP, step_car};
+    let mut car = car.clone();
+    let mut loaded = crate::car::Car::spawn_at(car.setup.clone(), terrain, 30.0, 0.0, 0.0);
+    assert!(load(&mut loaded, &save(&car)));
+    loaded.controls = car.controls;
+    for _ in 0..240 {
+        step_car(&mut car, terrain, STEP);
+        step_car(&mut loaded, terrain, STEP);
+    }
+    assert_eq!(save(&loaded), save(&car));
+}

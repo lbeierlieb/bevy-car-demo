@@ -55,10 +55,7 @@ const LAUNCH: f32 = 2.0;
 /// presses alone (the automatic clutch).
 fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) -> Run {
     let terrain = Terrain::flat();
-    let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
-    car.warm_tires();
-    car.parking_brake = false;
+    let mut car = Car::standing(setup, &terrain);
     let engine = car.setup.engine.clone();
     let shift_at = engine.redline_rpm() - 400.0;
     let mut run = Run {
@@ -79,7 +76,7 @@ fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) 
     while time < seconds {
         let gear = car.drivetrain.gear;
         let mut input = DriverInput {
-            steer: Some(crate::sim::steer_straight(&car, angle)),
+            steer: Some(crate::sim::steer_straight(&car, crate::car::STANDING_YAW)),
             throttle,
             clutch: pedal.then_some(0.0),
             traction_control: true,

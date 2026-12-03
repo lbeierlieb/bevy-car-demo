@@ -639,6 +639,10 @@ pub struct Controls {
     pub handbrake: f32,
 }
 
+/// Which way `Car::standing` faces (yaw, rad).
+#[cfg(test)]
+pub const STANDING_YAW: f32 = -0.75 * std::f32::consts::PI;
+
 #[derive(Component, Clone)]
 pub struct Car {
     pub setup: CarSetup,
@@ -856,6 +860,26 @@ impl Car {
             corner
                 .tread
                 .warm(self.setup.axle(corner.front).tire.compound.best);
+        }
+    }
+
+    /// A car built as `setup` standing on `terrain` (the tests' flat ground) at (-480,
+    /// -480) facing `STANDING_YAW` (the longest run across it), warm tires, the parking
+    /// brake off.
+    #[cfg(test)]
+    pub fn standing(setup: CarSetup, terrain: &Terrain) -> Self {
+        let mut car = Self::spawn_at(setup, terrain, -480.0, -480.0, STANDING_YAW);
+        car.warm_tires();
+        car.parking_brake = false;
+        car
+    }
+
+    /// Moving straight ahead at `speed` (m/s), the wheels rolling with it.
+    #[cfg(test)]
+    pub fn rolling(&mut self, speed: f32) {
+        self.body.velocity = self.body.rotation * Vec3::NEG_Z * speed;
+        for corner in &mut self.corners {
+            corner.omega = speed / self.setup.axle(corner.front).tire.radius;
         }
     }
 
@@ -1779,10 +1803,7 @@ pub mod tests_with_parts {
             car.drivetrain.neutral();
             car.parking_brake = false;
             let speed = 50.0;
-            car.body.velocity = car.body.rotation * Vec3::new(0.0, 0.0, -speed);
-            for corner in &mut car.corners {
-                corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-            }
+            car.rolling(speed);
             for _ in 0..120 {
                 crate::sim::step_car(&mut car, &terrain, crate::sim::STEP);
             }
@@ -1822,11 +1843,7 @@ pub mod tests_with_parts {
         let mut stops = Vec::new();
         for _ in 0..12 {
             car.body.position = Vec3::new(0.0, car.body.position.y, 300.0);
-            let forward = car.body.rotation * Vec3::NEG_Z;
-            car.body.velocity = forward * 30.0;
-            for corner in &mut car.corners {
-                corner.omega = 30.0 / car.setup.axle(corner.front).tire.radius;
-            }
+            car.rolling(30.0);
             car.controls.brake = 1.0;
             let start = car.body.position;
             while car.forward_speed() > 10.0 {

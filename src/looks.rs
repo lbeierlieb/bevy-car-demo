@@ -202,9 +202,7 @@ mod tests {
     /// A car of `trim` standing on flat ground, the parking brake off.
     fn standing(trim: &str) -> Car {
         let setup = CarSetup::of_trim(&crate::catalogue::builtin(), trim).expect("the trim");
-        let mut car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
-        car.parking_brake = false;
-        car
+        Car::standing(setup, &Terrain::flat())
     }
 
     /// The lamps after a step driven with `input`.

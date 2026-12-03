@@ -36,10 +36,7 @@ fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds: f32) -> Ru
     for _ in 0..(0.5 / dt) as usize {
         step_car(&mut car, &terrain, dt);
     }
-    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
-    for corner in car.corners.iter_mut() {
-        corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-    }
+    car.rolling(speed);
     let mut run = Run {
         rise: 0.0,
         fall: 0.0,
@@ -129,10 +126,7 @@ fn two_wheels_up_on_a_kerb_run_straight() {
         step_car(&mut car, &terrain, dt);
     }
     let speed = 30.0 / 3.6;
-    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
-    for corner in car.corners.iter_mut() {
-        corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-    }
+    car.rolling(speed);
     let (mut roll, start) = (0.0f32, car.body.position);
     for _ in 0..(5.0 / dt) as usize {
         car.controls = Controls {

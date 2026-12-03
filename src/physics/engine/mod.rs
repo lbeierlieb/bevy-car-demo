@@ -2532,12 +2532,11 @@ mod tests {
     #[test]
     fn knock_control_replays_to_the_bit() {
         use crate::car::{Car, CarSetup};
-        use crate::snapshot::{load, save};
         let flat = crate::terrain::Terrain::flat();
         let catalogue = crate::catalogue::builtin();
         let mut setup = CarSetup::of_trim(&catalogue, "tessel.2-0").unwrap();
         setup.engine.build = advanced(&setup.engine.build, 8.0);
-        let mut car = Car::spawn_at(setup.clone(), &flat, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(setup, &flat, 0.0, 0.0, 0.0);
         car.parking_brake = false;
         car.drivetrain.gear = 2;
         car.controls.throttle = 1.0;
@@ -2552,14 +2551,6 @@ mod tests {
         for _ in 0..10 {
             step(&mut car);
         }
-        let bytes = save(&car);
-        let mut loaded = Car::spawn_at(setup, &flat, 30.0, 0.0, 0.0);
-        assert!(load(&mut loaded, &bytes));
-        loaded.controls = car.controls;
-        for _ in 0..240 {
-            step(&mut car);
-            step(&mut loaded);
-        }
-        assert_eq!(save(&loaded), save(&car));
+        crate::snapshot::assert_drives_on(&car, &flat);
     }
 }

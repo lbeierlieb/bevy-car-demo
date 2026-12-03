@@ -19,10 +19,7 @@ fn setup(trim: &str) -> CarSetup {
 /// `selector` (from N, moved back).
 fn standing(trim: &str, selector: Selector) -> (Car, Terrain) {
     let terrain = Terrain::flat();
-    let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(setup(trim), &terrain, -480.0, -480.0, angle);
-    car.warm_tires();
-    car.parking_brake = false;
+    let mut car = Car::standing(setup(trim), &terrain);
     car.traction_control = true;
     car.abs = true;
     lever(&mut car, selector);
@@ -37,14 +34,6 @@ fn lever(car: &mut Car, selector: Selector) {
     let engine = car.setup.engine.clone();
     assert!(!car.drivetrain.move_lever(&engine, steps, speed, 0.0));
     assert_eq!(car.drivetrain.selector(), selector);
-}
-
-/// Moving at `speed` (m/s) on flat ground.
-fn rolling(car: &mut Car, speed: f32) {
-    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
-    for corner in car.corners.iter_mut() {
-        corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-    }
 }
 
 /// The converter's stall speed: the engine's speed after 3 s at full throttle in D with
@@ -198,7 +187,7 @@ fn d_is_calm_and_s_quick() {
 /// pressed further to `pressed` quickly: the gear before and a second after.
 fn press_further(selector: Selector, pressed: f32) -> (i8, i8) {
     let (mut car, terrain) = standing("harlow.5-0-auto", selector);
-    rolling(&mut car, 60.0 / 3.6);
+    car.rolling(60.0 / 3.6);
     let mut before = 0;
     for step in 0..(6.0 / DT) as usize {
         let t = step as f32 * DT;
@@ -276,7 +265,7 @@ fn park_holds_and_the_lever_refuses() {
     }
     // Rolling forward: N and D go in, R and P not.
     let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Drive);
-    rolling(&mut car, 5.0);
+    car.rolling(5.0);
     step_car(&mut car, &terrain, DT);
     let engine = car.setup.engine.clone();
     assert!(car.drivetrain.move_lever(&engine, -2, 5.0, 0.0));
