@@ -238,7 +238,11 @@ for later or a known limitation is left in; delete it when it's done.
   (`cars_only_looked_at_bake_nothing`).
 - Superchargers: a boost knob at the dyno (pulleys are fixed); an intercooler with a
   supercharger; supercharger wear; retuning after fitting forced induction is by hand at
-  a dyno ("Parts with physics").
+  a dyno ("Parts with physics"). Until retuned, a stock ECU's maps end at 110 kPa: the
+  Roots blower on the Merrow's V10 (0.8 bar, hot) knocks 11–20° flat out and half wears
+  its pistons in 20 s; the Harlow's V8 with either knocks 1–3° and wears slowly
+  (`supercharged_cars_through_the_gears`). Past the redline with floating valves a Roots
+  blower piles the intake up to the model's 10 bar limit.
 - Drive shafts: a clutch dump wears them a third of what it did before the pedal clutch
   was put right (it passes its capacity only while the wheels spin up; the turbo hatch
   with the race clutch breaks its stock front shafts in 14 dumps, the AWD Bothy in 24);

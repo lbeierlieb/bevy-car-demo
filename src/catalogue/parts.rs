@@ -394,7 +394,7 @@ pub fn slots() -> Vec<Slot> {
                         displacement: 0.0,
                         leak: 0.0,
                         impeller: 0.05,
-                        ratio: 19.0,
+                        ratio: 17.0,
                         drag: [1.5, 0.4],
                     })],
                 ),

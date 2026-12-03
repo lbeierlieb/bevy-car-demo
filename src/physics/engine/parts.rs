@@ -296,7 +296,15 @@ impl SuperchargerKit {
             displacement: self.displacement * size,
             leak: self.leak * size,
             compressor: super::supercharger::impeller(self.impeller * size.sqrt()),
-            ratio: self.ratio,
+            // A centrifugal one's boost goes with its impeller's tip speed: a bigger
+            // engine's bigger impeller is geared down to the same tip speed, or it would
+            // make as many times the boost as the engine is bigger. A Roots blower's
+            // rotors just carry more air a turn.
+            ratio: if self.roots {
+                self.ratio
+            } else {
+                self.ratio / size.sqrt()
+            },
             drag: self.drag.map(|drag| drag * size),
             bypass: Diverter {
                 area: 6e-4 * size,

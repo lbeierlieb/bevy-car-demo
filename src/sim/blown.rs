@@ -235,6 +235,32 @@ fn the_game_predicts_a_supercharged_car_as_the_server_drives_it() {
     assert!(server.forward_speed() > 20.0);
 }
 
+/// A centrifugal supercharger is geared for the engine it goes on: the 1.6, the 5-litre
+/// V8 and the 8-litre V10 all get a few tenths of a bar near the redline (the same
+/// gearing on every engine gave the big ones a multiple: their bigger impellers' tips
+/// ran that much faster), and on their own ECUs' tunes a while flat out there wears
+/// next to nothing.
+#[test]
+fn a_centrifugal_supercharger_suits_small_and_big_engines() {
+    use crate::physics::engine::{AMBIENT_PRESSURE, Engine};
+    let catalogue = crate::catalogue::builtin();
+    for trim in ["vireo.1-6", "harlow.5-0", "merrow.r80"] {
+        let setup = blown(&catalogue, trim, CENTRIFUGAL);
+        let build = &setup.engine.build;
+        let rpm = 0.85 * setup.engine.redline_rpm();
+        let mut engine = Engine::default();
+        engine.airspeed = 40.0;
+        for _ in 0..(20.0 / DT) as usize {
+            engine.step(build, 1.0, rpm, true, DT);
+        }
+        let boost = (engine.boost_pressure - AMBIENT_PRESSURE) / 1e5;
+        let wear = engine.damage.worst(build.hardware.cylinders as usize);
+        println!("{trim} at {rpm:.0} rpm: {boost:.2} bar, wear {wear:.4}");
+        assert!((0.2..0.7).contains(&boost), "{trim}: {boost} bar");
+        assert!(wear < 0.02, "{trim}: wear {wear}");
+    }
+}
+
 /// Every manual trim, stock and with each supercharger on its own ECU and clutch (a
 /// factory turbo taken off), through the gears with a clutch pedal and with the
 /// automatic clutch, flat out and at 70 %.
