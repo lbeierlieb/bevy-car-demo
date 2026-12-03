@@ -122,7 +122,12 @@ fn hud(
     dyno: Option<Res<DynoView>>,
     time: Res<Time>,
     mut needles: Local<Needles>,
+    connection: Option<Res<crate::net::Connection>>,
 ) -> Result {
+    // None while we watch another player (ours stands parked meanwhile).
+    if connection.is_some_and(|c| c.following.is_some()) {
+        return Ok(());
+    }
     // In the dyno's room, the copy running on the rollers (at their speed), not the car
     // parked at the shop.
     let on_rollers = dyno.as_deref().and_then(DynoView::on_rollers);

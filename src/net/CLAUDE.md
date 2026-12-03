@@ -135,7 +135,8 @@ models, parameters, purchases).
   while following, placed between two states (`RemoteCar::at` interpolates whenever
   the time is before the latest state); `Following::delay` (0.1–0.3 s) covers the
   watched car's state gap and the lateness seen (up 0.2 s/s, down 0.02 s/s). No cars
-  driven on here meanwhile (`watch` asks for none); every car seated. Tests:
+  driven on here meanwhile (`watch` asks for none); every car seated; our gauges hidden
+  (`hud`, user's decision). Tests:
   `net/tests/watching.rs` (shown ~0.107 s behind at a 0.1 s delay, smooth to 1 mm).
 - **`Peer::state`** is the server's own car (filled in `run_shadows` each frame, stamped
   on the server's clock): what the events, the traffic (`Visitor`, `Transform`), the map

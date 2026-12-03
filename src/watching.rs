@@ -1,6 +1,6 @@
 //! Watching another player (chosen in the central menu's Online screen): the camera
-//! follows their car (`camera::Watched`), a bar at the top says whom we watch and how
-//! fast they go, left/right goes to the previous/next player and back returns to our
+//! follows their car (`camera::Watched`), our car's gauges are hidden (`hud`), a bar at
+//! the top says whom we watch and how fast they go, left/right goes to the previous/next player and back returns to our
 //! car. The server holds our car meanwhile and sends the cars around theirs (see
 //! `net::follow`); everything is shown a little late and never predicted (see
 //! `net::following`). Also the notices about it: refused, over, someone watching us.
