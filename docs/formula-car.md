@@ -42,6 +42,9 @@ made-up name will do).
 
 ## Steps (one commit or a few each)
 
+Done: 1–5 (the car, its model, the aero tests: "The Skerry"). Left: 6 and 7 (showing
+it; it's already sold at the showrooms and used car dealers), 8.
+
 1. **Driveline: the transaxle.** A built-in transaxle gearbox on the K-series
    bellhousing; a chassis bay "middle, longitudinal" (mass placement `sim.rs`'s
    "middle", `Chassis::fit`, `mechanicals` drawing the engine and gearbox lengthwise

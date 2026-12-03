@@ -649,6 +649,10 @@ its own brakes (`formula_brakes`). Never in traffic, no hold (nothing carried).
 - `Body::floor` 0.1: lower, the collision box (out to the wheels) met the road as the
   car rolled and pumped energy into it (5 cm bounced it off the ground).
 - No head lamps: no head lights at night.
+- The rear wing's angle is `CarBuild::wing` (`assemble` sets the knob from it), so the
+  trim sets it to the knob's default; the front wing's lives only in the tree.
+- Tests: `sim::aero` (its weight on the air, more grip the faster, wings against top
+  speed, braking from 200, the floor clear at top speed); numbers in the reference.
 
 ## The chassis shop
 

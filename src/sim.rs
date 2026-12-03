@@ -1121,6 +1121,8 @@ mod tests {
 }
 
 #[cfg(test)]
+mod aero;
+#[cfg(test)]
 mod automatic;
 #[cfg(test)]
 mod blown;

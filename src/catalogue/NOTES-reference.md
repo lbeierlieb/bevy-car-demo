@@ -259,9 +259,24 @@ Hold: the boot behind the rear bench, the bench's and passenger seat's places.
   Held in first without traction control, the automatic's loose converter keeps its
   tires lit and the unsteered test car spins round.
 
+## The Skerry
+
+Chassis place 7: 658 kg with the driver and a full 40 L tank (40 % front), 2.75 m
+wheelbase, 4.2 × 0.92 m body (track 1.56 / 1.50), 235/40 R13 on 8.5" and 295/45 R13 on
+10.5" on the race compound, K20R, "K 6-speed sequential (transaxle)" (2.69 … 1.00, 38
+kg, 320 N·m, shifts 0.08 s), final drive 3.6, ride 3.2 / 3.6 Hz, damping 0.5.
+- Aero at the factory wing angle (6°): downforce area 1.17 front / 1.65 rear m² (42 %
+  front; the diffuser 0.28 / 0.58 with 4 %/cm ground effect), drag area 0.90 m²; its
+  downforce equals its weight at ~222 km/h.
+- Measured (`sim::aero`, `formula_car_numbers` prints them): holds 1.8 g at 60 km/h,
+  2.2 at 100, 2.6 at 140, 2.85 at 180; 0–100 in 3.3 s; 100–0 in 19 m, 200–0 in 65 m;
+  top speed 241 km/h with the wings flat (0°, 2.5 g at 180), 234 at 6°, 209 at 16°
+  (3.1 g); 4.3 cm lower at 225 km/h, the floor clear.
+- Roll 0.56 °/g (`factory_cars_roll_like_real_ones` gives open wheels 0.3–1.5).
+
 ## Drive shafts: stock ratings
 
-`stock_shafts`: Vireo 1400, Merrow rear 2600 / prop 1700, Tessel 1850, Aldine 1800,
+`stock_shafts`: Vireo 1400, Merrow rear 2600 / prop 1700, Skerry 2000 (the fallback), Tessel 1850, Aldine 1800,
 Bothy 2100 (rear as the front, prop half), Harlow rear 3200 / prop 1800, each ~1.2× the
 most a factory car of the chassis passes floored.
 

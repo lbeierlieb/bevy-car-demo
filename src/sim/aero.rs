@@ -1,0 +1,222 @@
+//! The formula car's aerodynamics (see "The Skerry"): downforce growing with the square of
+//! the speed, so it holds more in a fast bend than a slow one, its wings' angle trading
+//! grip for top speed, and ride height feeding the floor.
+
+use super::handling::{slip_and_yaw, stopping_distance_from, time_to_hundred, top_speed};
+use super::{AIR_DENSITY, CHASSIS_HZ, step_car};
+use crate::car::{Car, CarSetup};
+use crate::catalogue::builtin;
+use crate::items::{Kind, Panel};
+use crate::terrain::Terrain;
+
+/// The formula car as it leaves the factory.
+fn skerry() -> CarSetup {
+    CarSetup::of_trim(&builtin(), "skerry.2-0").expect("the formula car")
+}
+
+/// The formula car with its wings at `angle` (degrees), front and rear.
+fn with_wings(angle: f32) -> CarSetup {
+    let factory = skerry();
+    let mut car = factory.car.clone();
+    let catalogue = &factory.build.catalogue;
+    for panel in [Panel::FrontLip, Panel::RearSpoiler] {
+        let wing = crate::items::find_mut(catalogue, &mut car, Kind::Body(panel)).expect("a wing");
+        wing.knobs[0] = angle;
+    }
+    let (build, parts) = car.resolve(catalogue).expect("a car");
+    CarSetup::with_car(build, parts, factory.engine.build.clone(), car)
+}
+
+/// The speed (km/h) at which the car's downforce at its design ride height equals its
+/// weight with the driver and a full tank.
+fn speed_of_its_own_weight(setup: &CarSetup) -> f32 {
+    let [front, rear] = setup.downforce([0.0, 0.0]);
+    let weight = setup.mass_with(setup.tank.litres) * 9.81;
+    (weight / (0.5 * AIR_DENSITY * (front + rear))).sqrt() * 3.6
+}
+
+/// The lateral acceleration (g) the car turns at, going round a left-hand circle on warm
+/// tires from `kmh`, the circle as tight as `asked` g would need: steering for the circle,
+/// the throttle for the speed, averaged over the last of three seconds; and its speed then
+/// against `kmh`. Short of `asked`, it ran wide.
+fn held(setup: CarSetup, kmh: f32, asked: f32) -> (f32, f32) {
+    let terrain = Terrain::flat();
+    let speed = kmh / 3.6;
+    let radius = speed * speed / (asked * 9.81);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
+    car.warm_tires();
+    car.drivetrain.automatic = true;
+    car.drivetrain
+        .shift_to(&car.setup.engine, gear_for(&car.setup, speed));
+    car.rolling(speed);
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    let steps = 3 * CHASSIS_HZ as usize;
+    let (mut felt, mut pace, mut count) = (0.0, 0.0, 0.0);
+    for step in 0..steps {
+        let forward = car.forward_speed();
+        let (_, yaw) = slip_and_yaw(&car);
+        let wanted = forward.max(1.0) / radius;
+        let c = &mut car.controls;
+        c.steer = (c.steer + 4.0 * (wanted - yaw) * dt).clamp(-1.0, 1.0);
+        c.throttle = (0.4 + 0.6 * (speed - forward)).clamp(0.0, 1.0);
+        step_car(&mut car, &terrain, dt);
+        if step >= steps - CHASSIS_HZ as usize {
+            felt += car.forward_speed() * slip_and_yaw(&car).1 / 9.81;
+            pace += car.forward_speed() / speed;
+            count += 1.0;
+        }
+    }
+    (felt / count, pace / count)
+}
+
+/// The lowest gear that turns the engine below 85 % of its redline at `speed` (m/s).
+fn gear_for(setup: &CarSetup, speed: f32) -> i8 {
+    let engine = &setup.engine;
+    let redline = engine.build.hardware.redline();
+    let wheel = speed / setup.rear.tire.radius;
+    let fits = |ratio: f32| {
+        wheel * ratio * engine.final_drive * 60.0 / std::f32::consts::TAU < 0.85 * redline
+    };
+    let gear = engine.gears.iter().position(|&ratio| fits(ratio));
+    gear.map_or(engine.gears.len(), |g| g + 1) as i8
+}
+
+/// The most lateral acceleration (g) the car holds at `kmh` (to 0.05 g).
+fn grip_at(setup: &CarSetup, kmh: f32) -> f32 {
+    let (mut good, mut bad) = (0.5, 4.0);
+    while bad - good > 0.05 {
+        let asked = (good + bad) / 2.0;
+        let (felt, pace) = held(setup.clone(), kmh, asked);
+        if felt > 0.95 * asked && pace > 0.9 {
+            good = asked;
+        } else {
+            bad = asked;
+        }
+    }
+    good
+}
+
+/// Prints what the formula car's aero does: `cargo test --profile release-dev
+/// formula_car_numbers -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn formula_car_numbers() {
+    let setup = skerry();
+    let [front, rear] = setup.downforce([0.0, 0.0]);
+    println!(
+        "{:.0} kg with the driver and a full tank, {:.0} % front; downforce area {front:.2} / \
+         {rear:.2} m² ({:.0} % front), drag area {:.2} m²; its own weight at {:.0} km/h",
+        setup.mass_with(setup.tank.litres),
+        100.0 * setup.front_weight_with(setup.tank.litres),
+        100.0 * front / (front + rear),
+        setup.drag_area,
+        speed_of_its_own_weight(&setup),
+    );
+    for kmh in [60.0, 100.0, 140.0, 180.0, 220.0] {
+        println!("{kmh:.0} km/h: holds {:.2} g", grip_at(&setup, kmh));
+    }
+    println!(
+        "0-100 in {:.1} s, 100-0 in {:.1} m, 200-0 in {:.1} m",
+        time_to_hundred(skerry()),
+        stopping_distance_from(skerry(), 100.0),
+        stopping_distance_from(skerry(), 200.0),
+    );
+    for angle in [0.0, 6.0, 16.0] {
+        let setup = with_wings(angle);
+        println!(
+            "wings at {angle:.0}°: top speed {:.0} km/h, holds {:.2} g at 180 km/h",
+            top_speed(setup.clone()),
+            grip_at(&setup, 180.0)
+        );
+    }
+}
+
+/// Its downforce equals its weight a little past 200 km/h: the wings and floor are the
+/// size of a junior formula car's.
+#[test]
+fn the_formula_car_carries_its_weight_on_the_air_at_speed() {
+    let setup = skerry();
+    let speed = speed_of_its_own_weight(&setup);
+    assert!((190.0..240.0).contains(&speed), "{speed} km/h");
+    // The balance near its weight's: it neither pushes nor spins as the air takes over.
+    let [front, rear] = setup.downforce([0.0, 0.0]);
+    let balance = front / (front + rear);
+    let weight = setup.front_weight_with(setup.tank.litres);
+    assert!(
+        (balance - weight).abs() < 0.05,
+        "{balance} against {weight}"
+    );
+}
+
+/// It holds far more in a fast bend than in a slow one: the downforce grows with the
+/// square of the speed while its weight stays the same.
+#[test]
+fn the_formula_car_holds_more_the_faster_it_goes() {
+    let setup = skerry();
+    let slow = grip_at(&setup, 60.0);
+    let fast = grip_at(&setup, 180.0);
+    println!("holds {slow:.2} g at 60 km/h, {fast:.2} g at 180");
+    assert!((1.4..2.1).contains(&slow), "{slow} g at 60 km/h");
+    assert!(fast > slow + 0.7, "{fast} g at 180 km/h");
+}
+
+/// Its wings' angle trades grip in fast bends for top speed.
+#[test]
+fn the_wings_angle_trades_grip_for_top_speed() {
+    let (flat, steep) = (with_wings(0.0), with_wings(16.0));
+    let (flat_top, steep_top) = (top_speed(flat.clone()), top_speed(steep.clone()));
+    let (flat_grip, steep_grip) = (grip_at(&flat, 180.0), grip_at(&steep, 180.0));
+    println!(
+        "wings flat: {flat_top:.0} km/h, {flat_grip:.2} g at 180; steep: {steep_top:.0} km/h, \
+         {steep_grip:.2} g"
+    );
+    assert!(
+        flat_top > steep_top + 20.0,
+        "{flat_top} against {steep_top}"
+    );
+    assert!(
+        steep_grip > flat_grip + 0.3,
+        "{steep_grip} against {flat_grip}"
+    );
+}
+
+/// Braking from 200 km/h takes well under four times the distance from 100 (as it would
+/// on grip alone): the first, fast part stops harder.
+#[test]
+fn the_formula_car_brakes_hardest_at_speed() {
+    let hundred = stopping_distance_from(skerry(), 100.0);
+    let two_hundred = stopping_distance_from(skerry(), 200.0);
+    println!("100-0 in {hundred:.1} m, 200-0 in {two_hundred:.1} m");
+    assert!(
+        two_hundred < 3.6 * hundred,
+        "{two_hundred} against {hundred} m"
+    );
+}
+
+/// Flat out on a smooth road the springs hold the floor off it under all that downforce,
+/// lower than standing.
+#[test]
+fn the_floor_stays_off_the_road_at_top_speed() {
+    let terrain = Terrain::flat();
+    let mut car = Car::spawn_at(skerry(), &terrain, 0.0, 0.0, 0.0);
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    for _ in 0..CHASSIS_HZ as usize {
+        step_car(&mut car, &terrain, dt);
+    }
+    let standing = car.body.position.y;
+    let top = 225.0 / 3.6;
+    car.drivetrain
+        .shift_to(&car.setup.engine, gear_for(&car.setup, top));
+    car.rolling(top);
+    car.knocks = 0.0;
+    car.controls.throttle = 1.0;
+    for _ in 0..3 * CHASSIS_HZ as usize {
+        step_car(&mut car, &terrain, dt);
+    }
+    let lower = standing - car.body.position.y;
+    let travel = car.corners.iter().map(|c| c.travel).fold(0.0, f32::max);
+    println!("{lower:.3} m lower, wheels up {travel:.3} m");
+    assert!(car.forward_speed() > 0.95 * top, "{}", car.forward_speed());
+    assert!((0.005..0.05).contains(&lower), "{lower} m lower");
+    assert_eq!(car.knocks, 0.0, "the floor touched");
+}

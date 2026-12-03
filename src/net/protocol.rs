@@ -777,7 +777,10 @@ mod tests {
     #[test]
     fn every_factory_car_looks_the_same_after_the_trip() {
         for chassis in 0..crate::catalogue::builtin().chassis.len() {
-            let looks = Looks::of(&CarSetup::factory(chassis, 0));
+            let mut looks = Looks::of(&CarSetup::factory(chassis, 0));
+            // Not sent (the formula car leaves the factory with its wing at 6°): the
+            // wing's knob in the tree is what's drawn.
+            looks.build.wing = 0.0;
             let reply = ToClient::Looks {
                 car: 3,
                 looks: Box::new(looks),

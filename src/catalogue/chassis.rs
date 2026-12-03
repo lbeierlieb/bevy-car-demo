@@ -1601,7 +1601,8 @@ fn skerry() -> Chassis {
         },
         tunnel: Tunnel::Never,
         gearbox: gearbox("K 6-speed sequential (transaxle)"),
-        final_drive: 3.9,
+        // The K20R's limit in sixth past where the drag stops it.
+        final_drive: 3.6,
         engines: codes(&["K20R"]),
         paint: 13,
         body: Body {

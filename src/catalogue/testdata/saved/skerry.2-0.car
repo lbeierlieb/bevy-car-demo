@@ -7,7 +7,7 @@ part	2	Front wing	skerry.front-lip	Primer grey	0	Wing angle=6
 part	1	Engine cover	skerry.bonnet	Primer grey	0
 part	1	Left mirror	skerry.mirror	Primer grey	0
 part	1	Right mirror	skerry.mirror	Primer grey	0
-part	1	Rear wing	skerry.rear-spoiler	Primer grey	0	Wing angle=0
+part	1	Rear wing	skerry.rear-spoiler	Primer grey	0	Wing angle=6
 part	1	Diffuser	skerry.diffuser	Primer grey	0
 part	1	Driver's seat	seat.stock	-	0
 part	1	Wheel, front left	wheel	-	0
@@ -39,7 +39,7 @@ part	1	Damper, rear right	skerry.damper.stock	-	0	Camber=-1.5	Toe=0.25
 part	1	Front anti-roll bar	skerry.anti-roll-bar.front	-	2
 part	1	Rear anti-roll bar	skerry.anti-roll-bar.rear	-	2
 part	1	Gearbox	gearbox.k-6-speed-sequential-transaxle	-	0
-part	2	Final drive	final-drive	-	0	Ratio=3.9
+part	2	Final drive	final-drive	-	0	Ratio=3.6
 part	2	Differential	differential.limited-slip	-	0
 part	1	Front subframe	skerry.front-subframe	-	0
 part	2	Engine mounts	skerry.engine-mounts.k-series	-	0

@@ -2227,6 +2227,11 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                     .unwrap_or_else(|| panic!("no gearbox {name}"));
             }
             build.final_drive = spec.final_drive.unwrap_or(build.final_drive);
+            // A formula car's rear wing at its knob's factory angle (`assemble` sets it
+            // from the build).
+            if formula {
+                build.wing = wing_knobs()[0].default;
+            }
             let option = (chassis.engines.iter())
                 .position(|code| *code == spec.engine)
                 .expect("a factory engine");

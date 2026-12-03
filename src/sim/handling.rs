@@ -914,7 +914,7 @@ fn the_k_cars_reach_a_hundred_in_their_time() {
 /// A car's top speed (km/h): the fastest whole m/s from 40 up to the first it no longer
 /// gains speed at, at full throttle on flat asphalt in any of its top three gears, below
 /// its redline. Found in steps of `STEP` m/s, then by halving between the last two.
-fn top_speed(setup: CarSetup) -> f32 {
+pub(super) fn top_speed(setup: CarSetup) -> f32 {
     const STEP: u32 = 8;
     let terrain = Terrain::flat();
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -965,6 +965,11 @@ fn top_speed(setup: CarSetup) -> f32 {
 
 /// A car's stopping distance from 100 km/h (m) on full brakes with ABS, on warm tires.
 fn stopping_distance(setup: CarSetup) -> f32 {
+    stopping_distance_from(setup, 100.0)
+}
+
+/// A car's stopping distance from `kmh` (m) on full brakes with ABS, on warm tires.
+pub(super) fn stopping_distance_from(setup: CarSetup, kmh: f32) -> f32 {
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
     let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
@@ -975,7 +980,7 @@ fn stopping_distance(setup: CarSetup) -> f32 {
     for _ in 0..CHASSIS_HZ as usize {
         step_car(&mut car, &terrain, dt);
     }
-    let speed = 100.0 / 3.6;
+    let speed = kmh / 3.6;
     car.rolling(speed);
     car.controls.brake = 1.0;
     let start = car.body.position;
