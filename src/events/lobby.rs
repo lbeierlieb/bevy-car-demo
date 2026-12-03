@@ -222,6 +222,7 @@ fn arrive(
                         EventKind::Race => "race or drive a time trial here",
                         EventKind::Hunt => "join the car hunt here",
                         EventKind::Heist => "rob the bank",
+                        EventKind::Drag => "race the quarter mile here",
                     };
                     offer.event = Some(what.into());
                 }
@@ -280,6 +281,8 @@ pub(super) fn follow(
                 held.0 = !hunted && elapsed < f64::from(settings.head_start);
             }
             Game::Heist(_) => {}
+            // (Only while the cars settle on the line: nothing holds them at the tree.)
+            Game::Drag(_) => held.0 = elapsed < super::drag::SETTLE,
             Game::Race(settings) | Game::Trial(settings) => {
                 let settings = settings.clone();
                 let trial = matches!(round.game, Game::Trial(_));

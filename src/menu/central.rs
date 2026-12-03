@@ -347,6 +347,7 @@ fn main(
             Game::Race(_) => "Leave the race",
             Game::Hunt(_) => "Leave the hunt",
             Game::Heist(_) => "Give up the heist",
+            Game::Drag(_) => "Leave the drag race",
         };
         if !round.escorted() && kit::button(ui, leave).clicked() {
             crate::events::lobby::leave(connection, state);

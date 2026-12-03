@@ -438,6 +438,9 @@ pub struct Peer {
     pub(super) offering: VecDeque<super::trading::Pending>,
     /// An AI driver's brain (the player is one): no connection, nothing saved or told.
     pub bot: Option<crate::events::ai::Bot>,
+    /// Their car's clock down a drag strip, while they're in a drag race under way
+    /// (`events::rounds` sets it, `step_shadows` steps it).
+    pub timed: Option<crate::events::drag::Timed>,
     /// The pieces of the map they asked for (on another map, before they're let in), to
     /// be sent as `send_map` gets to them.
     map_asked: VecDeque<u32>,
@@ -503,6 +506,7 @@ impl Peer {
             trial: None,
             watching: Vec::new(),
             bot: Some(bot),
+            timed: None,
         }
     }
 
@@ -612,6 +616,7 @@ fn accept(
             trial: None,
             watching: Vec::new(),
             bot: None,
+            timed: None,
         });
     }
 }
@@ -1393,6 +1398,7 @@ fn tell_tunes(peer: &mut Peer) {
 /// traffic.)
 fn think(
     tick: Res<Tick>,
+    (time, fixed, terrain): (Res<Time<Real>>, Res<Time<Fixed>>, Res<Terrain>),
     rounds: Res<Rounds>,
     mut peers: Query<(&mut Peer, Option<&Realm>)>,
     mut cars: Local<Vec<(Realm, PlayerId, Other)>>,
@@ -1444,10 +1450,13 @@ fn think(
                     })
                     .map(|(.., other)| *other),
             );
+            // (The coming step ends a step after this stamp: `step_shadows`.)
             let sense = Sense {
                 others: &near,
                 resets,
                 taken,
+                now: super::stamp(&time, &fixed),
+                terrain: Some(&terrain),
             };
             let input = bot.drive(car, &sense);
             peer.shadow.drive_now(tick.0.wrapping_add(1), input);
@@ -1552,6 +1561,11 @@ fn step_shadows(
         }
         let stepped = peer.shadow.step(tick.0, end, &terrain);
         super::logging::step(&mut peer, stepped);
+        // A drag racer's car is timed at every step.
+        let peer = &mut *peer;
+        if let (true, Some(timed), Some(car)) = (stepped, &mut peer.timed, peer.shadow.latest()) {
+            timed.step(car, end);
+        }
     }
     let stepped = Instant::now();
     let solid = |peer: &Peer| peer.state.is_some() && !peer.ghost;

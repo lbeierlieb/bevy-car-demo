@@ -599,6 +599,13 @@ impl Shadow {
         given.flatten()
     }
 
+    /// How far before its middle the car's front axle is (a `CarSetup`'s `front_z`): the
+    /// car driving, or the one built and about to start.
+    pub fn front_z(&self) -> Option<f32> {
+        let car = self.car.as_ref().or(self.built.as_ref())?;
+        Some(car.setup.front_z)
+    }
+
     /// The player's step the car was last driven through.
     #[cfg(test)]
     pub fn done(&self) -> u32 {

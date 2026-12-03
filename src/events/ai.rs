@@ -1002,12 +1002,16 @@ impl Other {
 /// What an AI driver knows each step besides its own car: the cars near it that it has
 /// to mind (the server's: the other racers in its world, if cars collide), whether R
 /// puts it back on the course (the race's resets), and whether the rescue helicopter has
-/// its car.
-#[derive(Clone, Copy, Debug, Default)]
+/// its car; and when the coming step ends (s, the server's clock: a drag race's tree is
+/// on it).
+#[derive(Clone, Copy, Default)]
 pub struct Sense<'a> {
     pub others: &'a [Other],
     pub resets: bool,
     pub taken: bool,
+    pub now: f64,
+    /// The map (the server's): a drag race's driver tries its launch on it.
+    pub terrain: Option<&'a Terrain>,
 }
 
 /// The others it minds are within this far of it (m): the server's filter.
@@ -2082,18 +2086,23 @@ pub fn skill(level: u8, round: u64, slot: usize) -> (f32, f32) {
     )
 }
 
-/// An AI driver on the server: the round's path, how good it is, and its brain once its
-/// car is there (made for that car).
-pub struct Bot {
-    path: Arc<Path>,
-    skill: f32,
-    reaction: f32,
-    brain: Option<Brain>,
+/// An AI driver on the server.
+pub enum Bot {
+    /// A race's: the round's path, how good it is, and its brain once its car is there
+    /// (made for that car).
+    Racer {
+        path: Arc<Path>,
+        skill: f32,
+        reaction: f32,
+        brain: Option<Box<Brain>>,
+    },
+    /// A drag race's opponent.
+    Dragster(Box<super::dragster::Driver>),
 }
 
 impl Bot {
     pub fn new(path: Arc<Path>, skill: f32, reaction: f32) -> Self {
-        Self {
+        Self::Racer {
             path,
             skill,
             reaction,
@@ -2101,20 +2110,46 @@ impl Bot {
         }
     }
 
-    /// Where its car is along the path (m), once it's driving.
-    pub fn along(&self) -> Option<f32> {
-        self.brain.as_ref().and_then(Brain::along)
+    /// A drag race's AI opponent (see `dragster::Driver::new`).
+    pub fn dragster(
+        strip: Arc<super::drag::Strip>,
+        lane: usize,
+        green: f64,
+        level: u8,
+        seed: u64,
+    ) -> Self {
+        let driver = super::dragster::Driver::new(strip, lane, green, level, seed);
+        Self::Dragster(Box::new(driver))
     }
 
-    /// The input for `car`'s next step. The first time, the brain is made for the car; the
-    /// car is set up the AI's way (`Brain::prepare`).
+    /// Where its car is along the path (m), once it's driving (a race's).
+    pub fn along(&self) -> Option<f32> {
+        match self {
+            Self::Racer { brain, .. } => brain.as_deref().and_then(Brain::along),
+            Self::Dragster(_) => None,
+        }
+    }
+
+    /// The input for `car`'s next step. The first time, a racer's brain is made for the
+    /// car; the car is set up the AI's way (`Brain::prepare`).
     pub fn drive(&mut self, car: &mut Car, sense: &Sense) -> DriverInput {
-        // (Every step: a car set down by the helicopter is made afresh.)
-        Brain::prepare(car);
-        let brain = self.brain.get_or_insert_with(|| {
-            Brain::new(self.path.clone(), &car.setup, self.skill, self.reaction)
-        });
-        brain.think(car, sense)
+        match self {
+            Self::Racer {
+                path,
+                skill,
+                reaction,
+                brain,
+            } => {
+                // (Every step: a car set down by the helicopter is made afresh.)
+                Brain::prepare(car);
+                let brain = brain.get_or_insert_with(|| {
+                    Box::new(Brain::new(path.clone(), &car.setup, *skill, *reaction))
+                });
+                brain.think(car, sense)
+            }
+            // (It shifts and works the clutch itself.)
+            Self::Dragster(driver) => driver.drive(car, sense.now, sense.terrain),
+        }
     }
 }
 
@@ -2693,6 +2728,8 @@ mod tests {
                     others: &others,
                     resets,
                     taken: racer.rescue.has_car(),
+                    now: 0.0,
+                    terrain: None,
                 };
                 let thinking = std::time::Instant::now();
                 inputs.push(racer.brain.think(&racer.car, &sense));
@@ -3289,6 +3326,8 @@ mod tests {
             others: &others,
             resets: true,
             taken: false,
+            now: 0.0,
+            terrain: None,
         };
         // Off the line once the reaction time is over.
         for _ in 0..120 {

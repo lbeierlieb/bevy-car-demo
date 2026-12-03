@@ -8,6 +8,8 @@
 
 pub mod ai;
 pub mod bank;
+pub mod drag;
+pub mod dragster;
 pub mod getaway;
 pub mod heist;
 pub mod hunt;
@@ -46,10 +48,12 @@ pub enum EventKind {
     Race,
     /// A bank to rob, alone, getting away to one of its escape points.
     Heist,
+    /// A drag strip: a quarter mile, one against one (or alone).
+    Drag,
 }
 
 impl EventKind {
-    pub const ALL: [EventKind; 3] = [Self::Hunt, Self::Race, Self::Heist];
+    pub const ALL: [EventKind; 4] = [Self::Hunt, Self::Race, Self::Heist, Self::Drag];
 
     /// Its word in a list of events.
     pub fn word(self) -> &'static str {
@@ -57,6 +61,7 @@ impl EventKind {
             Self::Hunt => "hunt",
             Self::Race => "race",
             Self::Heist => "heist",
+            Self::Drag => "drag",
         }
     }
 
@@ -66,6 +71,7 @@ impl EventKind {
             Self::Hunt => "Car hunt",
             Self::Race => "Races",
             Self::Heist => "Bank",
+            Self::Drag => "Drag strip",
         }
     }
 
@@ -74,6 +80,7 @@ impl EventKind {
             Self::Hunt => [255, 50, 50],
             Self::Race => [60, 200, 255],
             Self::Heist => [255, 190, 30],
+            Self::Drag => [200, 110, 255],
         }
     }
 }
@@ -90,6 +97,11 @@ pub struct Event {
     pub routes: Vec<race::Route>,
     /// A heist's escape points (map x and z; none for other kinds).
     pub escapes: Vec<Vec2>,
+    /// A drag strip's start line as listed (its middle, map x and z, and the compass
+    /// heading down the strip): the server's, not sent.
+    pub start: Option<(Vec2, f32)>,
+    /// A drag strip's road from the start line on, once found (`resolve`).
+    pub strip: Option<drag::Strip>,
 }
 
 /// Reads a list of events: one per line, its kind, x, z and name, with `#` comments and
@@ -165,6 +177,15 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             event.escapes.push(Vec2::new(v[0], v[1]));
             continue;
         }
+        if word == "strip" {
+            let what = "a strip is its start line's x, z (m) and heading (compass degrees)";
+            let v = numbers(words, 3, what)?;
+            let event = (events.last_mut())
+                .filter(|event| event.kind == EventKind::Drag && event.start.is_none())
+                .ok_or_else(|| wrong("a strip, but no drag strip without one above it"))?;
+            event.start = Some((Vec2::new(v[0], v[1]), v[2].rem_euclid(360.0)));
+            continue;
+        }
         if word == "route" {
             let looped = match words.next() {
                 Some("loop") => true,
@@ -186,6 +207,8 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                     at: Vec2::ZERO,
                     routes: Vec::new(),
                     escapes: Vec::new(),
+                    start: None,
+                    strip: None,
                 });
             }
             let event = (events.last_mut())
@@ -228,6 +251,8 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             at,
             routes: Vec::new(),
             escapes: Vec::new(),
+            start: None,
+            strip: None,
         });
     }
     if events.len() > usize::from(u16::MAX) {
@@ -239,6 +264,9 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
         }
         if event.kind == EventKind::Heist && event.escapes.is_empty() {
             return Err(format!("{}: a heist needs an escape point", event.name));
+        }
+        if event.kind == EventKind::Drag && event.start.is_none() {
+            return Err(format!("{}: a drag strip needs its strip", event.name));
         }
         for route in &mut event.routes {
             let wrong = |what: &str| format!("{}, {}: {what}", event.name, route.name);
@@ -261,6 +289,9 @@ const ESCAPE_OFF_ROAD: f32 = 30.0;
 /// Finds the races' routes along the roads (`routes`), or says what's wrong with one (or
 /// with a heist's escape point away from the roads or cut off from its bank's).
 pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
+    for event in events.iter_mut() {
+        resolve_strip(event, terrain)?;
+    }
     for event in events.iter() {
         for (i, &escape) in event.escapes.iter().enumerate() {
             let off = (terrain.paved_road_near(escape)).map(|(on, ..)| on.distance(escape));
@@ -304,6 +335,17 @@ pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
     Ok(())
 }
 
+/// Finds a drag strip's road from its start line on (nothing for other kinds), or says
+/// what's wrong with it.
+pub fn resolve_strip(event: &mut Event, terrain: &Terrain) -> Result<(), String> {
+    if let Some((at, heading)) = event.start {
+        let strip = drag::Strip::resolve(terrain, at, heading)
+            .map_err(|e| format!("{}: {e}", event.name))?;
+        event.strip = Some(strip);
+    }
+    Ok(())
+}
+
 /// Finds a route along the roads (its line, widths and marks), or says what's wrong
 /// with it (also for the race editor, as the server will).
 pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(), String> {
@@ -338,6 +380,7 @@ impl Wire for Event {
         self.at.put(out);
         self.routes.put(out);
         self.escapes.put(out);
+        self.strip.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
@@ -346,6 +389,8 @@ impl Wire for Event {
             at: r.get()?,
             routes: r.get()?,
             escapes: r.get()?,
+            start: None,
+            strip: r.get()?,
         })
     }
 }
@@ -510,6 +555,8 @@ pub fn start_spot(
             Some(marker_spot(terrain, network, at, slot))
         }
         round::Game::Race(_) | round::Game::Trial(_) => course.map(|course| course.grid(slot)),
+        // (Staged by the server, which knows the car: `rounds`.)
+        round::Game::Drag(_) => None,
     }
 }
 

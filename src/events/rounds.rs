@@ -14,6 +14,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use super::ai::{self, Bot, Path};
+use super::drag::{self, LANES, Strip, Timed, Timeslip};
 use super::heist::{
     self, BUST_RANGE, BUST_SPEED, BUST_TIME, ESCAPE_RANGE, ESCAPE_SPEED, pick_escape,
 };
@@ -209,8 +210,11 @@ struct Live {
     escort: Option<Escort>,
     /// Lines for everyone's chat (in every world): how a heist ended.
     news: Vec<String>,
-    /// A race's AI drivers while it runs (players of their own, after the others).
+    /// A race's AI drivers while it runs (players of their own, after the others); a drag
+    /// race's AI opponent.
     bots: Vec<PlayerId>,
+    /// A drag race's strip while it runs.
+    strip: Option<Arc<Strip>>,
 }
 
 /// Where a heist's escort takes the robber's car (map x, z, and the yaw it's set down
@@ -252,6 +256,7 @@ impl Live {
             escort: None,
             news: Vec::new(),
             bots: Vec::new(),
+            strip: None,
         }
     }
 
@@ -302,6 +307,10 @@ pub fn run_rounds(
                 ),
             ))
         })
+        .collect();
+    // The drag racers' slips, as the cars' steps timed them.
+    let slips: HashMap<PlayerId, drag::Slip> = (peers.iter())
+        .filter_map(|(_, peer, _)| Some((peer.id, peer.timed.as_ref()?.clock.slip)))
         .collect();
     let name = |player: PlayerId| {
         present
@@ -377,13 +386,22 @@ pub fn run_rounds(
                     continue;
                 }
                 let ready = ready(&rounds.robbed, &name(player));
-                let lobby = (rounds.list.iter_mut())
-                    .find(|live| live.round.event == event && !live.round.running() && live.open());
+                // (A drag strip's lobby is for two: the next ones in get another.)
+                let lobby = (rounds.list.iter_mut()).find(|live| {
+                    live.round.event == event
+                        && !live.round.running()
+                        && live.open()
+                        && (kind != EventKind::Drag || live.round.players.len() < LANES)
+                });
                 match lobby {
                     Some(live)
                         if kind == EventKind::Hunt || live.round.players.len() < room(live) =>
                     {
                         live.round.players.push(player);
+                        // A second player takes a drag race's AI opponent's place.
+                        if let Game::Drag(settings) = &mut live.round.game {
+                            settings.ai = None;
+                        }
                         live.changed = true;
                     }
                     Some(_) => {}
@@ -392,6 +410,7 @@ pub fn run_rounds(
                             EventKind::Hunt => Game::Hunt(default()),
                             EventKind::Race => Game::Race(default()),
                             EventKind::Heist => Game::Heist(heist::Settings { ready, ..default() }),
+                            EventKind::Drag => Game::Drag(default()),
                         };
                         rounds
                             .list
@@ -452,6 +471,13 @@ pub fn run_rounds(
                             cars: race::Cars::Own,
                             ..settings.clamped(routes)
                         }),
+                        // An AI opponent only while the host is alone, if the server
+                        // takes one.
+                        Game::Drag(settings) => Game::Drag(settings.clamped(
+                            catalogue.trims.len(),
+                            start_trim,
+                            humans == 1 && ai_cars > elsewhere,
+                        )),
                         // (When they may rob again is the server's.)
                         Game::Heist(settings) => Game::Heist(heist::Settings {
                             ready: live.round.heist().map_or(0, |s| s.ready),
@@ -477,15 +503,16 @@ pub fn run_rounds(
                 let Some(live) = mine.map(|i| &mut rounds.list[i]) else {
                     continue;
                 };
-                let fewest = if matches!(live.round.game, Game::Trial(_) | Game::Heist(_)) {
-                    1
-                } else {
-                    2
+                // (A drag race can be run alone.)
+                let fewest = match live.round.game {
+                    Game::Trial(_) | Game::Heist(_) | Game::Drag(_) => 1,
+                    Game::Hunt(_) | Game::Race(_) => 2,
                 };
                 // A race's AI drivers count, within the server's limit; the cars (theirs
                 // and any lent to the players) must be ready.
                 let ai = match &live.round.game {
                     Game::Race(settings) => settings.ai.len(),
+                    Game::Drag(settings) => usize::from(settings.ai.is_some()),
                     _ => 0,
                 };
                 if live.round.host != player
@@ -519,6 +546,61 @@ pub fn run_rounds(
                             escorted: false,
                             cornered: None,
                         }
+                    }
+                    Game::Drag(settings) => {
+                        let Some(strip) = event.and_then(|event| event.strip.clone()) else {
+                            continue;
+                        };
+                        if live.round.players.len() + ai > LANES {
+                            continue;
+                        }
+                        let strip = Arc::new(strip);
+                        let green = drag::green(now);
+                        // The AI opponent, a player of its own in the other lane, in its
+                        // trim's stock car.
+                        let mut bots = Vec::new();
+                        if let Some(driver) = settings.ai
+                            && let Some((spec, ..)) =
+                                trim_car(&mut rounds.trims, &catalogue.0, driver.trim)
+                        {
+                            let mut shadow = Shadow::direct();
+                            shadow.set_spec(spec.clone(), &mut baked);
+                            let lane = live.round.players.len();
+                            let seed = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
+                            let bot =
+                                Bot::dragster(strip.clone(), lane, green, settings.ai_skill, seed);
+                            let id = server.next_player();
+                            let name = ai::name(0);
+                            commands.spawn(Peer::bot(
+                                id,
+                                numbers.take(),
+                                name.clone(),
+                                shadow,
+                                bot,
+                            ));
+                            bots.push((id, name));
+                        }
+                        live.round.players.extend(bots.iter().map(|(id, _)| *id));
+                        live.bots = bots.iter().map(|(id, _)| *id).collect();
+                        live.strip = Some(strip);
+                        let lanes = (live.round.players.iter())
+                            .map(|&player| {
+                                let bot = bots.iter().find(|(id, _)| *id == player);
+                                drag::Lane {
+                                    player,
+                                    name: bot
+                                        .map_or_else(|| name(player), |(_, name)| name.clone()),
+                                    ai: bot.is_some(),
+                                    left: false,
+                                    slip: default(),
+                                }
+                            })
+                            .collect();
+                        Play::Drag(drag::Run {
+                            green,
+                            lanes,
+                            closes: green + drag::LONGEST,
+                        })
                     }
                     Game::Race(settings) | Game::Trial(settings) => {
                         let Some(route) =
@@ -580,6 +662,8 @@ pub fn run_rounds(
                     Game::Hunt(settings) => settings.traffic,
                     Game::Race(settings) | Game::Trial(settings) => settings.traffic,
                     Game::Heist(_) => true,
+                    // (Nothing else on the strip.)
+                    Game::Drag(_) => false,
                 };
                 let cars = if traffic_on { traffic.cars } else { 0 };
                 traffic.realms.insert(live.realm, cars);
@@ -838,6 +922,38 @@ pub fn run_rounds(
             end_race(live, events);
         }
     }
+    // The drag races under way: each lane's slip as its car's steps timed it; over once
+    // everyone has braked past the line (or when it closes).
+    for live in &mut rounds.list {
+        let Phase::Running {
+            play: Play::Drag(run),
+            ..
+        } = &mut live.round.phase
+        else {
+            continue;
+        };
+        for lane in &mut run.lanes {
+            if let Some(&slip) = slips.get(&lane.player).filter(|slip| **slip != lane.slip) {
+                lane.slip = slip;
+                live.changed = true;
+            }
+        }
+        let racing = || run.lanes.iter().filter(|lane| !lane.left);
+        let closes = if racing().all(|lane| lane.slip.elapsed().is_some()) {
+            now + drag::SHUTDOWN_TIME
+        } else if racing().any(|lane| lane.slip.elapsed().is_some()) {
+            now + drag::FINISH_GRACE
+        } else {
+            run.closes
+        };
+        if closes < run.closes {
+            run.closes = closes;
+            live.changed = true;
+        }
+        if now >= run.closes {
+            end_drag(live);
+        }
+    }
     // The AI drivers of races over go.
     for live in &mut rounds.list {
         if live.round.running() || live.bots.is_empty() {
@@ -864,20 +980,38 @@ pub fn run_rounds(
         let spots = (live.round.game.race())
             .and_then(|settings| route_of(events, live.round.event, settings))
             .map_or(0, race::Route::spots);
-        let running = live.round.running();
-        let (Game::Race(settings), false) = (&mut live.round.game, running) else {
+        if live.round.running() {
             continue;
-        };
-        if settings.ai.len() + humans > spots {
-            settings.ai.truncate(spots.saturating_sub(humans));
-            live.changed = true;
         }
+        // The trims its AI drivers drive, and the one lent to its players.
+        let (drivers, cars): (Vec<u16>, race::Cars) = match &mut live.round.game {
+            Game::Race(settings) => {
+                if settings.ai.len() + humans > spots {
+                    settings.ai.truncate(spots.saturating_sub(humans));
+                    live.changed = true;
+                }
+                (
+                    settings.ai.iter().map(|driver| driver.trim).collect(),
+                    settings.cars,
+                )
+            }
+            Game::Drag(settings) => {
+                if humans > 1 && settings.ai.take().is_some() {
+                    live.changed = true;
+                }
+                (
+                    settings.ai.iter().map(|driver| driver.trim).collect(),
+                    settings.cars,
+                )
+            }
+            _ => continue,
+        };
         let mut preparing = false;
-        let lent = match settings.cars {
+        let lent = match cars {
             race::Cars::Trim(trim) => Some(trim),
             race::Cars::Own => None,
         };
-        for trim in settings.ai.iter().map(|driver| driver.trim).chain(lent) {
+        for trim in drivers.into_iter().chain(lent) {
             let Some((_, hardware, print)) = trim_car(&mut rounds.trims, &catalogue.0, trim) else {
                 continue;
             };
@@ -986,6 +1120,7 @@ pub fn run_rounds(
             traffic.police.remove(&live.realm);
             live.realm = Realm::NORMAL;
             live.course = None;
+            live.strip = None;
         }
     }
     // Players of a round just over join the lobby already waiting at its marker, if any
@@ -1003,6 +1138,9 @@ pub fn run_rounds(
             j != i
                 && live.open()
                 && other.open()
+                // (A drag strip's lobbies are for two.)
+                && (live.round.game.drag().is_none()
+                    || round.players.len() + other.round.players.len() <= LANES)
                 && other.round.event == event
                 && !other.round.running()
                 && !round.running()
@@ -1111,7 +1249,18 @@ pub fn run_rounds(
                 {
                     rounds.started.insert(peer.id, key);
                     let course = live.course.as_ref();
-                    let spot = (at(event)).and_then(|at| {
+                    let slot = live.round.slot(peer.id);
+                    // A drag race's cars are staged in their lanes, each by its own length,
+                    // and timed from then on.
+                    let stage = |shadow: &Shadow| {
+                        let strip = live.strip.as_ref()?;
+                        Some(strip.stage(slot.min(LANES - 1), shadow.front_z()?))
+                    };
+                    if let (Some(strip), Some(run)) = (&live.strip, live.round.run()) {
+                        peer.timed = Some(Timed::new(strip.clone(), run.green));
+                    }
+                    let spot = stage(&peer.shadow).or_else(|| {
+                        let at = at(event)?;
                         start_spot(&live.round, course, &terrain, network, at, peer.id)
                     });
                     if let Some((at, yaw)) = spot {
@@ -1127,8 +1276,11 @@ pub fn run_rounds(
                         // A hunt's factory cars, or a race's trim for the players (not the
                         // AI drivers, who drive theirs).
                         let lent = match &live.round.game {
-                            Game::Race(settings) if !live.bots.contains(&peer.id) => {
-                                match settings.cars {
+                            Game::Race(race::Settings { cars, .. })
+                            | Game::Drag(drag::Settings { cars, .. })
+                                if !live.bots.contains(&peer.id) =>
+                            {
+                                match *cars {
                                     race::Cars::Trim(trim) => {
                                         trim_car(&mut rounds.trims, &catalogue.0, trim)
                                             .map(|(spec, ..)| spec.clone())
@@ -1144,6 +1296,10 @@ pub fn run_rounds(
                             Some(spec) => {
                                 if let Some(lent) = peer.shadow.lend(spec, &baked, &terrain, spot) {
                                     peer.tell(&ToClient::YourCar(Box::new(lent)));
+                                    // (Staged by the lent car's length.)
+                                    if let Some((at, yaw)) = stage(&peer.shadow) {
+                                        peer.shadow.put(&terrain, Spot { at, yaw, ..spot });
+                                    }
                                 }
                             }
                             None => peer.shadow.put(&terrain, spot),
@@ -1152,6 +1308,7 @@ pub fn run_rounds(
                 }
             }
             None => {
+                peer.timed = None;
                 if let Some((event, _, slot)) = rounds.started.remove(&peer.id) {
                     let lobby = (rounds.list.iter()).find(|live| live.has(peer.id));
                     let (event, slot) = lobby.map_or((event, slot), |live| {
@@ -1293,6 +1450,18 @@ fn leave(
                     end_race(live, events);
                 }
             }
+            Phase::Running {
+                play: Play::Drag(run),
+                ..
+            } => {
+                if let Some(lane) = run.lanes.iter_mut().find(|lane| lane.player == player) {
+                    lane.left = true;
+                }
+                // (Nobody left racing but an AI: over.)
+                if (live.round.players.iter()).all(|p| live.bots.contains(p)) {
+                    end_drag(live);
+                }
+            }
             &mut Phase::Running { start, .. } if heist => {
                 let after = (now - start) as f32;
                 end_heist(
@@ -1372,5 +1541,16 @@ fn end_race(live: &mut Live, events: &[Event]) {
     live.round.phase = Phase::Lobby {
         last: Some(results),
     };
+    live.changed = true;
+}
+
+/// The drag race is over: back to its lobby with the timeslip.
+fn end_drag(live: &mut Live) {
+    let Some(run) = live.round.run() else {
+        return;
+    };
+    let slip = Outcome::Drag(Timeslip::of(run));
+    info!("A drag race ended: {}", slip.text());
+    live.round.phase = Phase::Lobby { last: Some(slip) };
     live.changed = true;
 }

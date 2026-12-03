@@ -2,7 +2,7 @@
 //! how it stands (a lobby at the marker, then under way in a realm of its own, then back
 //! in the lobby with how it ended), and what players ask of it.
 
-use super::{heist, hunt, race};
+use super::{drag, heist, hunt, race};
 use crate::car::ResetRule;
 use crate::net::protocol::PlayerId;
 use crate::net::wire::{Reader, Wire};
@@ -17,6 +17,8 @@ pub enum Game {
     Trial(race::Settings),
     /// A bank robbed: a round of one, private.
     Heist(heist::Settings),
+    /// A drag race: one against one, or alone.
+    Drag(drag::Settings),
 }
 
 impl Game {
@@ -24,7 +26,15 @@ impl Game {
     pub fn race(&self) -> Option<&race::Settings> {
         match self {
             Self::Race(settings) | Self::Trial(settings) => Some(settings),
-            Self::Hunt(_) | Self::Heist(_) => None,
+            Self::Hunt(_) | Self::Heist(_) | Self::Drag(_) => None,
+        }
+    }
+
+    /// A drag race's settings.
+    pub fn drag(&self) -> Option<&drag::Settings> {
+        match self {
+            Self::Drag(settings) => Some(settings),
+            _ => None,
         }
     }
 
@@ -36,6 +46,7 @@ impl Game {
             (Self::Race(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Race(s.clone())),
             (Self::Trial(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Trial(s.clone())),
             (Self::Heist(_), Self::Heist(s)) => Some(Self::Heist(*s)),
+            (Self::Drag(_), Self::Drag(s)) => Some(Self::Drag(*s)),
             _ => None,
         }
     }
@@ -47,6 +58,7 @@ impl Game {
             Self::Race(_) => "Race",
             Self::Trial(_) => "Time trial",
             Self::Heist(_) => "Heist",
+            Self::Drag(_) => "Drag race",
         }
     }
 }
@@ -67,6 +79,8 @@ pub enum Play {
         escorted: bool,
         cornered: Option<f64>,
     },
+    /// A drag race's run.
+    Drag(drag::Run),
 }
 
 /// How a round ended, per game.
@@ -75,6 +89,7 @@ pub enum Outcome {
     Hunt(hunt::Outcome),
     Race(race::Results),
     Heist(heist::Outcome),
+    Drag(drag::Timeslip),
 }
 
 impl Outcome {
@@ -84,6 +99,7 @@ impl Outcome {
             Self::Hunt(outcome) => outcome.text(),
             Self::Race(results) => results.text(),
             Self::Heist(outcome) => outcome.text(),
+            Self::Drag(slip) => slip.text(),
         }
     }
 }
@@ -205,7 +221,8 @@ impl Round {
             Game::Hunt(settings) if settings.hunters_reset && self.host != player => {
                 ResetRule::Road
             }
-            Game::Hunt(_) | Game::Trial(_) | Game::Heist(_) => ResetRule::Never,
+            // (A drag run is over in seconds: a car off the strip waits for its end.)
+            Game::Hunt(_) | Game::Trial(_) | Game::Heist(_) | Game::Drag(_) => ResetRule::Never,
             Game::Race(settings) => match course {
                 Some(course) if settings.resets => {
                     let passed = (self.standing())
@@ -226,6 +243,8 @@ impl Round {
             Game::Hunt(settings) if self.host != player => f32::from(settings.head_start),
             Game::Hunt(_) | Game::Heist(_) => 0.0,
             Game::Race(_) | Game::Trial(_) => race::COUNTDOWN as f32,
+            // (Only to settle on the line: nothing holds a car at the tree.)
+            Game::Drag(_) => drag::SETTLE as f32,
         }
     }
 
@@ -238,6 +257,17 @@ impl Round {
     ) -> Option<usize> {
         match &self.game {
             Game::Hunt(settings) if settings.cars == hunt::Cars::Factory => Some(catalogue.start),
+            _ => None,
+        }
+    }
+
+    /// How a drag race under way stands.
+    pub fn run(&self) -> Option<&drag::Run> {
+        match &self.phase {
+            Phase::Running {
+                play: Play::Drag(run),
+                ..
+            } => Some(run),
             _ => None,
         }
     }
@@ -292,6 +322,10 @@ impl Wire for Game {
                 3u8.put(out);
                 settings.put(out);
             }
+            Self::Drag(settings) => {
+                4u8.put(out);
+                settings.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -300,6 +334,7 @@ impl Wire for Game {
             1 => Self::Race(r.get()?),
             2 => Self::Trial(r.get()?),
             3 => Self::Heist(r.get()?),
+            4 => Self::Drag(r.get()?),
             _ => return None,
         })
     }
@@ -326,6 +361,10 @@ impl Wire for Play {
                 escorted.put(out);
                 cornered.put(out);
             }
+            Self::Drag(run) => {
+                3u8.put(out);
+                run.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -337,6 +376,7 @@ impl Wire for Play {
                 escorted: r.get()?,
                 cornered: r.get()?,
             },
+            3 => Self::Drag(r.get()?),
             _ => return None,
         })
     }
@@ -357,6 +397,10 @@ impl Wire for Outcome {
                 2u8.put(out);
                 outcome.put(out);
             }
+            Self::Drag(slip) => {
+                3u8.put(out);
+                slip.put(out);
+            }
         }
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -364,6 +408,7 @@ impl Wire for Outcome {
             0 => Self::Hunt(r.get()?),
             1 => Self::Race(r.get()?),
             2 => Self::Heist(r.get()?),
+            3 => Self::Drag(r.get()?),
             _ => return None,
         })
     }
