@@ -407,6 +407,13 @@ for later or a known limitation is left in; delete it when it's done.
   trim; period options (power steering, a factory air conditioner) ("The Corwin").
 - Cars: the Corwin's name and the F-series V8's are placeholders (Claude's), not chosen
   by the user ("The Corwin", "The F series").
+- Cars: a top-class formula car (a high-revving V10/V8 family of its own, 600+ kW) after
+  the F3-sized Skerry (user's decision: later; `docs/formula-car.md`).
+- Aero: slipstream and dirty air (less drag and downforce behind another car); needs the
+  other cars' places in each step, which the game's prediction hasn't (user's decision:
+  later; `docs/formula-car.md`).
+- AI drivers: count on downforce (`events::ai::Grip` is the same at every speed, so a bot
+  takes fast bends in a winged car too slowly; user's decision: later).
 
 - Engine: electronic boost control (the wastegate's spring is set at the dyno), launch
   control / anti-lag.

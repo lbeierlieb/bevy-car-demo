@@ -7,7 +7,8 @@ made-up name will do).
 
 ## Assumptions (to confirm)
 
-1. **Kind of car: a small formula car, Formula 3 sized, not a top-class one.** It uses an
+1. **Kind of car: a small formula car, Formula 3 sized, not a top-class one** (user's
+   decision; a top-class car later, in the backlog). It uses an
    engine the catalogue already has, the **K20R** (2.0, 8600 rpm, ~165 kW): its maps are
    baked and shipped, no new engine family, no new bake. A top-class car (V10/V8 at
    15 000+ rpm, 600+ kW) would need a new family with its own heads, cams, manifolds and
@@ -75,31 +76,23 @@ made-up name will do).
    - braking from 250 km/h: the first part much harder than the last.
    The springs and bump stops must keep the floor off the road at top speed on a smooth
    road (5 kN on ~4 Hz springs: check the travel against `TRAVEL_LIMIT`).
-6. **AI drivers count on downforce.** `events::ai::Grip` is speed-independent; a bot in
-   this car would take fast bends far too slowly. `Profile::new` takes the grip at each
-   point's speed (`μ(mg + q·CLA)`, solved per point), braking and accel likewise. Also
-   good for the cars with a wing already.
-7. **Showing it** (the "demonstrate" part):
+6. **Showing it** (the "demonstrate" part):
    - gizmos (1): arrows at each axle for its downforce and one for drag, scaled to the
      car's weight, through `menu::scene_text` for any labels;
    - telemetry (2) already shows downforce front/rear; add drag, downforce as a share of
      the weight and the aero balance;
    - hint the first time in the car: "grip grows with speed: the faster the bend, the
      more it holds".
-8. **Selling it** at a dealer, price; the start menu / showroom shows it.
-9. **Notes**: a section "The Skerry" in `src/catalogue/CLAUDE.md` (specs and measured
+7. **Selling it** at a dealer, price; the start menu / showroom shows it.
+8. **Notes**: a section "The Skerry" in `src/catalogue/CLAUDE.md` (specs and measured
    numbers in its `NOTES-reference.md`), the model's notes, the backlog for what's left;
    this plan deleted.
 
-## Later, not in this plan (ask first)
+## Later (in the backlog, user's decision)
 
-- Slipstream and dirty air: less drag and less downforce behind another car. Needs the
-  other cars' places in each step (the server has them; the game's prediction doesn't),
-  so it's a net change as much as a physics one.
-- A wing flap on a button (drag reduction), active or failing wings.
+- AI drivers counting on downforce (`events::ai::Grip` is speed-independent).
+- Slipstream and dirty air.
 - A top-class formula car with a new high-revving engine family.
-- A circuit on Gerach (map editor) or a separate track map (Gerach is the only map in
-  the repo, user's decision).
 
 ## Risks
 
