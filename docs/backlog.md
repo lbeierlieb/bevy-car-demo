@@ -112,6 +112,10 @@ for later or a known limitation is left in; delete it when it's done.
 - Engine: the ECU's intake model (transient fuelling, see "Engine model") knows no
   compressor, so the D23T's tip-ins run up to 15 % rich for a step or two (λ 0.85 of
   what it means; NA engines within 7 %; the reference's "Injectors and knock: details").
+- Scenery: a far move (a race's start, `PLACE`) unloads every chunk, so `scenery::stream`
+  builds the whole new view in one frame ("first view": 108–112 chunks, 0.47–0.55 s in
+  the sandbox, ~0.3 s at startup): a hitch at every race start. Building nearest first
+  over a few frames (a bigger budget while the view is empty) would spread it.
 
 ## Not done yet
 
