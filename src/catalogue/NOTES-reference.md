@@ -276,6 +276,16 @@ kg, 320 N·m, shifts 0.08 s), final drive 3.6, ride 3.2 / 3.6 Hz, damping 0.5.
   2.2 at 100, 2.6 at 140, 2.85 at 180; 0–100 in 3.3 s; 100–0 in 19 m, 200–0 in 65 m;
   top speed 241 km/h with the wings flat (0°, 2.5 g at 180), 234 at 6°, 209 at 16°
   (3.1 g); 4.3 cm lower at 225 km/h, the floor clear.
+- The 2.0S (`skerry.2-0s`: K20S, "K 6-speed dog (transaxle)": 2.69 … 1.00, 38 kg,
+  400 N·m, clutch 420, shifts 0.05 s): 674 kg; 0–100 in 2.7 s; top speed 266 km/h at 6°
+  (about where sixth runs out at the redline, at its peak power: the 3.6 suits it), 281
+  flat, 238 at 16°; 2.8 g at 180, 3.2 at 220; 100–0 in 19 m, 200–0 in 66 m
+  (`the_supercharged_formula_car_is_faster_on_top`). A minute flat out through the gears
+  and on at top speed: no knock, no wear, the clutch and gears next to nothing
+  (`the_supercharged_formula_car_holds_flat_out`). Through the gears
+  (`supercharged_cars_through_the_gears`): 100/150/200 km/h in 2.7/4.6/7.8 s with the
+  automatic clutch, 256 km/h after 25 s; the 2.0 with the centrifugal fitted at a shop
+  (11.5:1, no intercooler, its own ECU) 3.0/5.1/9.5 s, its engine 0.006 worn in 25 s.
 - Roll 0.56 °/g (`factory_cars_roll_like_real_ones` gives open wheels 0.3–1.5).
 
 ## Drive shafts: stock ratings

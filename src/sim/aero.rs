@@ -11,12 +11,21 @@ use crate::terrain::Terrain;
 
 /// The formula car as it leaves the factory.
 fn skerry() -> CarSetup {
-    CarSetup::of_trim(&builtin(), "skerry.2-0").expect("the formula car")
+    formula("skerry.2-0")
+}
+
+/// The formula car's trim `trim` as it leaves the factory.
+fn formula(trim: &str) -> CarSetup {
+    CarSetup::of_trim(&builtin(), trim).expect("the formula car")
 }
 
 /// The formula car with its wings at `angle` (degrees), front and rear.
 fn with_wings(angle: f32) -> CarSetup {
-    let factory = skerry();
+    wings_of(skerry(), angle)
+}
+
+/// `factory` with its wings at `angle` (degrees), front and rear.
+fn wings_of(factory: CarSetup, angle: f32) -> CarSetup {
     let mut car = factory.car.clone();
     let catalogue = &factory.build.catalogue;
     for panel in [Panel::FrontLip, Panel::RearSpoiler] {
@@ -101,7 +110,14 @@ fn grip_at(setup: &CarSetup, kmh: f32) -> f32 {
 #[test]
 #[ignore]
 fn formula_car_numbers() {
-    let setup = skerry();
+    for trim in ["skerry.2-0", "skerry.2-0s"] {
+        println!("{trim}:");
+        trim_numbers(trim);
+    }
+}
+
+fn trim_numbers(trim: &str) {
+    let setup = formula(trim);
     let [front, rear] = setup.downforce([0.0, 0.0]);
     println!(
         "{:.0} kg with the driver and a full tank, {:.0} % front; downforce area {front:.2} / \
@@ -117,18 +133,45 @@ fn formula_car_numbers() {
     }
     println!(
         "0-100 in {:.1} s, 100-0 in {:.1} m, 200-0 in {:.1} m",
-        time_to_hundred(skerry()),
-        stopping_distance_from(skerry(), 100.0),
-        stopping_distance_from(skerry(), 200.0),
+        time_to_hundred(formula(trim)),
+        stopping_distance_from(formula(trim), 100.0),
+        stopping_distance_from(formula(trim), 200.0),
     );
     for angle in [0.0, 6.0, 16.0] {
-        let setup = with_wings(angle);
+        let setup = wings_of(formula(trim), angle);
         println!(
             "wings at {angle:.0}°: top speed {:.0} km/h, holds {:.2} g at 180 km/h",
             top_speed(setup.clone()),
             grip_at(&setup, 180.0)
         );
     }
+}
+
+/// The supercharged 2.0S on the same body: quicker off the line and much faster on top
+/// at the factory's wing angle, its top speed about where sixth runs out at the redline
+/// (its peak power there; the 3.6 final drive suits it), its grip at 180 km/h a little
+/// less for its 16 kg more.
+#[test]
+fn the_supercharged_formula_car_is_faster_on_top() {
+    let (plain, blown) = (skerry(), formula("skerry.2-0s"));
+    let (plain_top, blown_top) = (top_speed(plain.clone()), top_speed(blown.clone()));
+    let (plain_go, blown_go) = (
+        time_to_hundred(plain.clone()),
+        time_to_hundred(blown.clone()),
+    );
+    println!(
+        "2.0: 0-100 {plain_go:.1} s, {plain_top:.0} km/h; 2.0S: 0-100 {blown_go:.1} s, \
+         {blown_top:.0} km/h"
+    );
+    assert!(blown_go < plain_go - 0.3, "{blown_go} against {plain_go} s");
+    assert!((255.0..275.0).contains(&blown_top), "{blown_top} km/h");
+    assert!(
+        blown_top > plain_top + 20.0,
+        "{blown_top} against {plain_top}"
+    );
+    let mass = blown.mass_with(0.0) - plain.mass_with(0.0);
+    assert!((10.0..25.0).contains(&mass), "{mass} kg heavier");
+    assert!(grip_at(&blown, 180.0) > grip_at(&plain, 180.0) - 0.15);
 }
 
 /// Its downforce equals its weight a little past 200 km/h: the wings and floor are the

@@ -296,9 +296,12 @@ struct Flat {
     /// reached.
     least_plate: f32,
     gear: i8,
-    /// The most any gear and the clutch wore.
+    /// The most any gear and the clutch wore, the engine's worst part, and the most it
+    /// knocked (degrees past the limit).
     gears: f32,
     clutch: f32,
+    engine: f32,
+    knock: f32,
 }
 
 /// Flat out from standing for `seconds`, up a gear by a press near the redline without
@@ -311,7 +314,7 @@ fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Fla
     let shift_at = engine.redline_rpm() - 300.0;
     let (mut time, mut since) = (0.0f32, 0.0f32);
     let mut marks = [f32::INFINITY; 2];
-    let mut least_plate = 1.0f32;
+    let (mut least_plate, mut knock) = (1.0f32, 0.0f32);
     let gear_wear = |car: &Car| car.drivetrain.gear_wear.iter().copied().fold(0.0, f32::max);
     let worn = gear_wear(&car);
     while time < seconds {
@@ -334,6 +337,7 @@ fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Fla
         step_car(&mut car, &terrain, DT);
         time += DT;
         since += DT;
+        knock = knock.max(car.drivetrain.engine.knock);
         if car.drivetrain.gear >= 2 {
             least_plate = least_plate.min(car.drivetrain.engine.throttle);
         }
@@ -351,6 +355,8 @@ fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Fla
         gear: car.drivetrain.gear,
         gears: gear_wear(&car) - worn,
         clutch: car.drivetrain.clutch_wear,
+        engine: car.drivetrain.engine.damage.worst(8),
+        knock,
     }
 }
 
@@ -496,4 +502,21 @@ fn the_game_predicts_dog_box_shifts_as_the_server_drives_them() {
     }
     println!("{shifts} shifts, gear {}", server.drivetrain.gear);
     assert!(server.drivetrain.gear >= 5);
+}
+
+/// The supercharged 2.0S as it comes: flat out through the gears and on at its top speed
+/// for a minute, its factory tune never knocks and wears the engine next to nothing, the
+/// dog box shifts without lifting, and neither the clutch (beyond pulling away) nor the
+/// gears wear to speak of.
+#[test]
+fn the_supercharged_formula_car_holds_flat_out() {
+    let setup = CarSetup::of_trim(&crate::catalogue::builtin(), "skerry.2-0s").unwrap();
+    assert!(setup.engine.dogs && setup.engine.build.hardware.supercharger.is_some());
+    let run = flat_out_through_the_gears(setup, false, 60.0);
+    println!("{run:?}");
+    assert!(run.gear == 6 && run.speed > 250.0, "{run:?}");
+    assert!(run.knock == 0.0 && run.engine < 0.01, "{run:?}");
+    // (Traction control eases the throttle in second, more than on the 2.0.)
+    assert!(run.least_plate > 0.7, "{run:?}");
+    assert!(run.gears < 1e-4 && run.clutch < 1e-4, "{run:?}");
 }

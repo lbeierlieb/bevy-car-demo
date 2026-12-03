@@ -259,7 +259,7 @@ fn a_centrifugal_supercharger_suits_small_and_big_engines() {
 }
 
 /// Every manual trim, stock and with each supercharger on its own ECU and clutch (a
-/// factory turbo taken off), through the gears with a clutch pedal and with the
+/// factory turbo taken off; a factory supercharger replaced), through the gears with a clutch pedal and with the
 /// automatic clutch, flat out and at 70 %.
 #[test]
 #[ignore]
@@ -270,7 +270,13 @@ fn supercharged_cars_through_the_gears() {
         if stock.engine.automatic.is_some() || stock.engine.build.hardware.carburettor.is_some() {
             continue;
         }
+        // (The Roots blower only where the chassis has a bonnet with a cut-out for it.)
+        let chassis = trim.split('.').next().unwrap_or_default();
+        let cut_out = crate::items::by_id(&catalogue, &format!("{chassis}.bonnet.cut-out"));
         for charger in [None, Some(ROOTS), Some(CENTRIFUGAL)] {
+            if charger == Some(ROOTS) && cut_out.is_none() {
+                continue;
+            }
             let setup = || match charger {
                 Some(charger) => blown(&catalogue, trim, charger),
                 None => stock.clone(),
