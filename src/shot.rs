@@ -15,7 +15,10 @@ impl Plugin for ShotPlugin {
                 forest_cam.before(bevy::transform::TransformSystems::Propagate),
             );
             // Before the car gets its meshes, which would be added to a despawned car.
-            app.add_systems(PreUpdate, (pick_car, line_up, place_car, police_looks));
+            app.add_systems(
+                PreUpdate,
+                (pick_car, dress, park, line_up, place_car, police_looks).chain(),
+            );
             app.add_systems(PreUpdate, (start_online, say, topple, drain, look, logs));
             app.add_systems(PreUpdate, (buildings_detail, water_detail));
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
@@ -248,10 +251,8 @@ fn logs(
 
 /// The controls screen is closed unless INTRO=1, the start menu unless MENU=1;
 /// JOIN="address" joins that server as NAME (or "Shot", with PASSWORD if it's an
-/// account) at once, else the shot plays
-/// alone (on the game's own server), unless OFFLINE=1 or LINEUP (no server at all: a
-/// join would move the car; OFFLINE drives the built-in catalogue's first car, as no
-/// server gives one).
+/// account) at once, else the shot plays alone (on the game's own server, which gives
+/// the car), unless LINEUP (no server at all).
 fn start_online(
     mut commands: Commands,
     mut done: Local<bool>,
@@ -280,29 +281,19 @@ fn start_online(
         let connection = crate::net::Connection::login(link, &name, &password, &terrain);
         commands.insert_resource(connection);
         menu.open = false;
-    } else if std::env::var("OFFLINE").is_ok() {
-        keep_built_in_models();
-        let (p, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
-        // TRIM=1 is the hatch's 1.8, TRIM="chassis,option" any stock car.
-        let mut setup = match std::env::var("TRIM") {
-            Ok(trim) => match trim.split_once(',') {
-                Some((c, o)) => {
-                    crate::car::CarSetup::factory(c.parse().unwrap(), o.parse().unwrap())
-                }
-                None => crate::car::CarSetup::factory(0, 1),
-            },
-            Err(_) => crate::car::CarSetup::default(),
-        };
-        dress_up(&mut setup);
-        let car = crate::car::Car::spawn_at(0, setup, &terrain, p.x, p.y, yaw);
-        commands.spawn((Transform::from_translation(car.body.position), car));
     } else if std::env::var("MENU").is_err() && std::env::var("LINEUP").is_err() {
-        crate::online::play_alone(&mut commands, &mut menu, &terrain);
+        // TRAFFIC="cars": that many cars of traffic (none with PARKED, unless given).
+        let usual = match std::env::var("PARKED") {
+            Ok(_) => 0,
+            Err(_) => crate::net::local::TRAFFIC,
+        };
+        let traffic = std::env::var("TRAFFIC").map_or(usual, |n| n.parse().unwrap());
+        crate::online::play_alone_with(&mut commands, &mut menu, &terrain, traffic);
     }
 }
 
-/// OFFLINE and LINEUP have no server to send the bodies' models: the built-in
-/// catalogue's are kept as if it had.
+/// LINEUP has no server to send the bodies' models: the built-in catalogue's are kept as
+/// if it had.
 fn keep_built_in_models() {
     for (name, text) in crate::catalogue::models::all() {
         if let Err(e) = crate::body::Model::keep(crate::body::model::fingerprint(text), text) {
@@ -437,14 +428,11 @@ fn key(c: char) -> KeyCode {
 }
 
 /// CAR="chassis[,engine]": start in that car of the catalogue (its place in it, and the
-/// factory's engine option for it): from the server's showroom, or offline the built-in
-/// catalogue's. CARAT=frame buys it at that frame, not at once (the car given first then
-/// goes into the garage).
+/// factory's engine option for it), bought from the server's showroom. CARAT=frame buys
+/// it at that frame, not at once (the car given first then goes into the garage).
 fn pick_car(
-    mut commands: Commands,
-    terrain: Res<crate::terrain::Terrain>,
     connection: Option<ResMut<crate::net::Connection>>,
-    cars: Query<(Entity, &crate::car::Car)>,
+    cars: Query<&crate::car::Car>,
     mut done: Local<bool>,
     mut frame: Local<u32>,
 ) {
@@ -456,37 +444,22 @@ fn pick_car(
     if *frame < at {
         return;
     }
-    let Ok((entity, car)) = cars.single() else {
+    let (Some(mut connection), Ok(car)) = (connection, cars.single()) else {
         return;
     };
     if std::mem::replace(&mut *done, true) {
         return;
     }
     let v: Vec<usize> = spec.split(',').map(|s| s.parse().unwrap()).collect();
-    if let Some(mut connection) = connection {
-        // The trim of that chassis and factory engine.
-        let catalogue = car.setup.build.catalogue.clone();
-        let trim = crate::items::trim_of(&catalogue, v[0], *v.get(1).unwrap_or(&0))
-            .and_then(|trim| catalogue.trims.iter().position(|t| t.id == trim.id))
-            .expect("a trim");
-        connection.say(&crate::net::protocol::ToServer::Buy {
-            trim: trim as u16,
-            trade_in: false,
-        });
-        return;
-    }
-    let setup = crate::car::CarSetup::factory(v[0], *v.get(1).unwrap_or(&0));
-    let p = car.body.position;
-    let new = crate::car::Car::spawn_at(
-        0,
-        setup,
-        &terrain,
-        p.x,
-        p.z,
-        crate::car::heading(car.body.rotation),
-    );
-    commands.entity(entity).despawn();
-    commands.spawn((Transform::from_translation(new.body.position), new));
+    // The trim of that chassis and factory engine.
+    let catalogue = &car.setup.build.catalogue;
+    let trim = crate::items::trim_of(catalogue, v[0], *v.get(1).unwrap_or(&0))
+        .and_then(|trim| catalogue.trims.iter().position(|t| t.id == trim.id))
+        .expect("a trim");
+    connection.say(&crate::net::protocol::ToServer::Buy {
+        trim: trim as u16,
+        trade_in: false,
+    });
 }
 
 /// LINEUP="first,count": instead of the one car, `count` stock cars of the catalogue
@@ -557,7 +530,12 @@ fn line_up(
             .collect();
         let (chassis, option) = stock[(v[0] + i) % stock.len()];
         let mut setup = crate::car::CarSetup::factory(chassis, option);
-        dress_up(&mut setup);
+        // (Dressed: a car only to look at, as no maps are baked here.)
+        let mut tree = setup.car.clone();
+        dress_up(&catalogue, &mut tree);
+        if tree != setup.car {
+            setup = crate::car::CarSetup::looked_at(&catalogue, &tree, &[]).expect("a car");
+        }
         let car = crate::car::Car::spawn_at(i, setup, &terrain, p.x, p.y, yaw);
         commands.spawn((Transform::from_translation(car.body.position), car));
     }
@@ -575,17 +553,73 @@ fn police_looks(mut cars: Query<&mut crate::looks::Looks, With<crate::car::Car>>
     }
 }
 
-/// UNFIT="Bonnet,Door": the lined-up cars (or OFFLINE's, the 1.8 with TRIM set) without those body parts; FIT="FrontLip,SideSkirt"
-/// with those (in paint FITPAINT, a place in the catalogue's paints, else the car's);
-/// FITIDS by the parts' ids (see below).
-fn dress_up(setup: &mut crate::car::CarSetup) {
+/// TRIM="chassis,option": the driven car is that stock car of the server's catalogue
+/// (`TRIM=1` the first chassis' second engine), dressed as below. UNFIT="Bonnet,Door":
+/// without those body parts; FIT="FrontLip,SideSkirt" with those (in paint FITPAINT, a
+/// place in the catalogue's paints, else the car's); FITIDS by the parts' ids (see
+/// `dress_up`). Once the server gave a car, the wanted one is put in its place
+/// (`ToServer::PutSpec`, which only a server trusting placements takes: `shot.sh`'s), so
+/// it may be one no shop would build.
+fn dress(
+    connection: Option<ResMut<crate::net::Connection>>,
+    cars: Query<&crate::car::Car>,
+    mut done: Local<bool>,
+) {
+    let wanted = ["TRIM", "UNFIT", "FIT", "FITIDS"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok());
+    let (true, false, Some(mut connection), Ok(car)) = (wanted, *done, connection, cars.single())
+    else {
+        return;
+    };
+    *done = true;
+    let catalogue = car.setup.build.catalogue.clone();
+    let mut tree = match std::env::var("TRIM") {
+        Ok(trim) => {
+            let (chassis, option) = match trim.split_once(',') {
+                Some((c, o)) => (c.parse().unwrap(), o.parse().unwrap()),
+                None => (0, 1),
+            };
+            let trim = crate::items::trim_of(&catalogue, chassis, option).expect("TRIM: a trim");
+            trim.car.clone()
+        }
+        Err(_) => car.setup.car.clone(),
+    };
+    dress_up(&catalogue, &mut tree);
+    let (build, parts) = tree.resolve(&catalogue).expect("a car");
+    // The tune: a factory one on the engine's maps if they're at hand (the game never
+    // bakes), else the car's as far as it goes, as a shop leaves it.
+    use crate::physics::engine::{EngineBuild, ecu::Ecu};
+    let (def, hardware) = (parts.ecu_def(), parts.hardware());
+    let before = &car.setup.engine.build.ecu;
+    let ecu = match (crate::workshop::at_hand(&hardware), &def.tune) {
+        (Some(maps), _) => EngineBuild::on_maps(&parts, maps).ecu,
+        (None, Some(tune)) if def.model.locked => tune.clone(),
+        (None, _) if before.cylinders == hardware.cylinders => Ecu {
+            model: def.model,
+            ..before.clone()
+        },
+        (None, _) => Ecu::blank(&hardware, def.model),
+    };
+    let spec = Box::new(crate::spec::CarSpec {
+        car: tree,
+        build,
+        parts,
+        ecu,
+        cargo: Vec::new(),
+    });
+    connection.say(&crate::net::protocol::ToServer::PutSpec { spec });
+}
+
+/// Dresses a car's tree `car` as UNFIT, FIT, FITPAINT, FITIDS and WING say (see `dress`).
+fn dress_up(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item) {
     use crate::items::{Item, Kind};
     let list = |name: &str| std::env::var(name).unwrap_or_default();
     let (strip, fit) = (list("UNFIT"), list("FIT"));
-    let catalogue = setup.build.catalogue.clone();
-    let paint = std::env::var("FITPAINT").map_or(setup.build.paint, |p| p.parse().unwrap());
-    let slots = setup.car.def(&catalogue).slots.clone();
-    for (slot, item) in slots.iter().zip(&mut setup.car.slots) {
+    let stock = car.resolve(catalogue).map_or(0, |(build, _)| build.paint);
+    let paint = std::env::var("FITPAINT").map_or(stock, |p| p.parse().unwrap());
+    let slots = car.def(catalogue).slots.clone();
+    for (slot, item) in slots.iter().zip(&mut car.slots) {
         let Kind::Body(panel) = slot.kind else {
             continue;
         };
@@ -597,7 +631,7 @@ fn dress_up(setup: &mut crate::car::CarSetup) {
             let def = (catalogue.defs.iter())
                 .position(|d| d.kind == slot.kind)
                 .unwrap();
-            *item = Some(Item::new(&catalogue, def, paint));
+            *item = Some(Item::new(catalogue, def, paint));
         }
     }
     // FITIDS="vireo.wing,turbocharger.roots-blower": parts by id, each into the first slot
@@ -632,40 +666,20 @@ fn dress_up(setup: &mut crate::car::CarSetup) {
         let def = (catalogue.defs.iter())
             .position(|d| d.id == id)
             .unwrap_or_else(|| panic!("no part {id}"));
-        let mut part = Item::new(&catalogue, def, paint);
+        let mut part = Item::new(catalogue, def, paint);
         if let (Ok(angle), Some(knob)) = (std::env::var("WING"), part.knobs.first_mut()) {
             *knob = angle.parse().unwrap();
         }
         // A rear subframe as a shop fits it (an engine subframe takes the engine along).
-        let top = setup.car.def(&catalogue).slots.iter().position(|slot| {
-            slot.kind == Kind::RearSubframe && part.def(&catalogue).kind == Kind::RearSubframe
+        let top = car.def(catalogue).slots.iter().position(|slot| {
+            slot.kind == Kind::RearSubframe && part.def(catalogue).kind == Kind::RearSubframe
         });
         if let Some(at) = top {
-            crate::fitting::convert(&catalogue, &mut setup.car, at, &mut part);
-            setup.car.slots[at] = Some(part);
+            crate::fitting::convert(catalogue, car, at, &mut part);
+            car.slots[at] = Some(part);
             continue;
         }
-        assert!(put(&catalogue, &mut setup.car, &part), "no slot for {id}");
-    }
-    if !ids.is_empty() {
-        let (build, parts) = setup.car.resolve(&catalogue).expect("a car");
-        // Never baked here (the game never bakes): maps shipped or cached, else blank ones
-        // and a blank tune, a car to look at only.
-        use crate::physics::engine::{EngineBuild, ecu::Ecu, maps::EngineMaps};
-        let hardware = parts.hardware();
-        let engine = match crate::workshop::at_hand(&hardware) {
-            Some(maps) => EngineBuild::on_maps(&parts, maps),
-            None => {
-                warn!("FITIDS: no maps at hand for the engine; it shows but doesn't run");
-                EngineBuild {
-                    ecu: Ecu::blank(&hardware, parts.ecu_model()),
-                    hardware,
-                    maps: EngineMaps::blank(),
-                    octane: crate::physics::fuel::PUMP_OCTANE,
-                }
-            }
-        };
-        *setup = crate::car::CarSetup::with_car(build, parts, engine, setup.car.clone());
+        assert!(put(catalogue, car, &part), "no slot for {id}");
     }
 }
 
@@ -928,6 +942,32 @@ fn place_car(
         }
     }
     tell_server(&car, connection);
+}
+
+/// PARKED=1: the driven car stands on the spawn point in the middle of the road (its
+/// left side sunlit by day), with no traffic unless `TRAFFIC` says otherwise: a car to
+/// be looked at. Put there (as `PLACE` does) whenever the server gave another car (the
+/// first, the one `dress` or `CAR` asked for).
+fn park(
+    terrain: Res<crate::terrain::Terrain>,
+    mut cars: Query<(Entity, &mut crate::car::Car)>,
+    connection: Option<ResMut<crate::net::Connection>>,
+    mut parked: Local<Option<(Entity, crate::items::Item)>>,
+) {
+    if std::env::var("PARKED").is_err() {
+        return;
+    }
+    let (Ok((entity, mut car)), Some(connection)) = (cars.single_mut(), connection) else {
+        return;
+    };
+    let now = (entity, car.setup.car.clone());
+    if parked.as_ref() == Some(&now) {
+        return;
+    }
+    *parked = Some(now);
+    let (p, yaw) = terrain.road_spawns(&connection.spawn, 1, 0.0)[0];
+    car.place(&terrain, p, yaw);
+    tell_server(&car, Some(connection));
 }
 
 /// The car as a shot changed it, put on the server's (`CAR_SIM_TRUST_PLACEMENTS`, which

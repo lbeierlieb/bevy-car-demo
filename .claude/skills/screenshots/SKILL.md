@@ -32,12 +32,17 @@ takes about 35 s.
 
 ## Where the shot plays
 
-- Shots play alone (on the game's own server, with the repo's shops and events) unless
-  `JOIN`, `MENU=1`, `OFFLINE=1` (no server, no traffic; the shot spawns the built-in
-  catalogue's first car itself, as no server gives one) or `LINEUP` (likewise, as a join
-  would move the car). Both keep the built-in catalogue's body models themselves, as no
-  server sends them. `JOIN=127.0.0.1 NAME=Anna` joins a server at once (`PASSWORD` for
-  an account).
+- Shots play alone (on the game's own server, with the repo's shops and events, which
+  gives the car) unless `JOIN`, `MENU=1` or `LINEUP` (no server; it keeps the built-in
+  catalogue's body models itself, as no server sends them). `JOIN=127.0.0.1 NAME=Anna`
+  joins a server at once (`PASSWORD` for an account). There's no shot without a server
+  for the driven car.
+- `TRAFFIC=n`: the game's own server runs that many traffic cars (default 20).
+- `PARKED=1`: a car to be looked at: no traffic (unless `TRAFFIC`), and the car stands
+  on the spawn point in the middle of the village street, its left side sunlit (put
+  there as `PLACE` does, again whenever the server gives another car: `TRIM`, `CAR`).
+  The car is the server's as ever: in neutral with the parking brake on, the shops'
+  names float at the picture's edge.
 - The start menu is closed in shots unless `MENU=1`, the quick start before it unless
   `INTRO=1`.
 - Give a shot its own config dir (`XDG_CONFIG_HOME=<scratch>/cfg`) for fresh settings.
@@ -57,8 +62,7 @@ takes about 35 s.
   Later steps from a frame on: `STEP="0.03,0.25@68"` (a minute in 240 frames).
 - `KEYSHELD="from,to"` holds the keys argument over those frames instead (e.g. let go
   of the throttle before a long wait).
-- `GHOST=1`: the driven car is a ghost (as stopped at a shop: half transparent), not
-  with `OFFLINE`.
+- `GHOST=1`: the driven car is a ghost (as stopped at a shop: half transparent).
 - **Never name a shot variable `STRIP`** (the dev shell exports it).
 
 ## Shops and events
@@ -82,8 +86,9 @@ the strip; recipes in `recipes.md`, "Drag races").
 ## Cars and cameras
 
 - `CAR="chassis[,engine]"` starts in that car (its place in the catalogue; bought from
-  the server's showroom, `Buy`); `CARAT=frame` buys it then. `TRIM="chassis,option"`
-  any stock car (`TRIM=1,0` the Merrow).
+  the server's showroom, `Buy`: the car given first goes into the garage); `CARAT=frame`
+  buys it then. `TRIM="chassis,option"` makes the driven car
+  any stock car (`TRIM=1,0` the Merrow), nothing going into the garage.
 - `LINEUP="first,count"` parks that many cars one behind the other on an open, flat
   straight (in a forest; the spawn is in a village, where walls and slopes block the
   view); `LINEUP` counts stock cars (each chassis × factory engine).
@@ -92,10 +97,12 @@ the strip; recipes in `recipes.md`, "Drag races").
   Side views of five: `LINEUP=0,5 CARCAM="-21,2,0" bash tools/dev/shot.sh out.png 60 2`;
   one car close up: `LINEUP=3,1 CARCAM="-3.6,1.9,4.6"`; from the driver's seat: keys
   `2c`.
-- Dressing a car (the lined-up or `OFFLINE` car): `UNFIT="Bonnet,Door"`,
+- Dressing a car (the driven car, the lined-up cars): `UNFIT="Bonnet,Door"`,
   `FIT="FrontLip,SideSkirt,Diffuser"`, `FITPAINT=0`; `FITIDS="id,…"` puts parts by id
   into the first slot of their kind (manifold first; fills every mount), as a shop does;
-  `WING=12` the wing's angle.
+  `WING=12` the wing's angle. `TRIM` and the dressing go to the server as a whole car
+  (`ToServer::PutSpec`, which only a server trusting placements takes, as `Put`): it
+  builds the car, also one no shop would, and gives it like any car.
 - `EYE="x,z,height,tx,tz[,1]"`: from (x, z), `height` m above the ground, looking at
   (tx, tz) 1.5 m up; a sixth value `1` moves the eye onto the nearest road's right-hand
   lane (a view down a street; recipes in `recipes.md`, "Villages").

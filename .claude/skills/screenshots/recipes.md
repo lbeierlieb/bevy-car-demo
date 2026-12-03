@@ -6,42 +6,46 @@ at lavapipe's pace; the game's own server runs on real time, so anything it does
 
 ## Cars
 
-- The driver's view (cockpit) of any stock car: `OFFLINE=1 TRIM="chassis,0"`, 90
+`PARKED=1` (see `SKILL.md`): the car stands on the spawn point with no traffic; the car
+`TRIM` and the dressing ask for is there by frame ~30 (one with an engine the server
+must bake maps for a few seconds later).
+
+- The driver's view (cockpit) of any stock car: `PARKED=1 TRIM="chassis,0"`, 90
   frames, keys `c`; `LOOK="yaw,pitch"` turns the head (degrees, yaw to the left, e.g.
   `LOOK=-40,-12` towards the passenger's side, `0,-25` down at the gauges). Chassis 0
   Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow, 6 Corwin. (`TRIM`'s second
   number is the engine: an automatic trim isn't reachable that way.)
-- Any stock car side on in the village: `OFFLINE=1 TRIM="chassis,option"
+- Any stock car side on in the village: `PARKED=1 TRIM="chassis,option"
   CARCAM="-6,1.3,0"` (`TRIM=1,0` the Merrow).
-- The Vireo's bay: `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
+- The Vireo's bay: `PARKED=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
   (`TRIM` 0,0 the B16, 0,1 the B20, 0,2 the B16R; 2,0 the Tessel; 1,0 the Merrow; 3,1
   the Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`; 4,0 the Bothy with
   `CARCAM="-1.0,2.4,1.9,1.6"`; 5,0 the Harlow 2.3T, 5,1 the 5.0, with
   `CARCAM="-1.0,2.2,2.0,1.6"`).
-- The Harlow side on: `OFFLINE=1 TRIM=5,0` (2.3T; 5,1 the 5.0) `CARCAM="-6,1.3,0"`; in
+- The Harlow side on: `PARKED=1 TRIM=5,0` (2.3T; 5,1 the 5.0) `CARCAM="-6,1.3,0"`; in
   the game `CAR=5`.
-- The Corwin: `OFFLINE=1 TRIM=6,0`, `CARCAM="-4.6,1.7,3.6"` (front three-quarter),
+- The Corwin: `PARKED=1 TRIM=6,0`, `CARCAM="-4.6,1.7,3.6"` (front three-quarter),
   `"-4.4,1.8,-3.8"` (rear), `"-6,1.3,0"` (side); in the game `CAR=6`.
-- The K cars: `OFFLINE=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
+- The K cars: `PARKED=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
   Bothy) `CARCAM="-6.5,1.3,0"`; the lineup's forest straight hides them.
-- A mid-engined car: `OFFLINE=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a
+- A mid-engined car: `PARKED=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a
   shop does, the engine moving along); into the bay `UNFIT=Hatch
   CARCAM="-1.4,2.5,-3.4,-1.0"`.
 - Supercharger, cut-out bonnet and wing: `FITIDS="vireo.bonnet.cut-out,turbocharger.roots-blower,vireo.wing"
-  WING=12` with `OFFLINE=1 TRIM=1 FITPAINT=0 CARCAM="-2.4,2.3,3.2"`.
-- Manifolds: the R80 bay from behind (`OFFLINE=1 TRIM=1,0 UNFIT=Bonnet
+  WING=12` with `PARKED=1 TRIM=1 FITPAINT=0 CARCAM="-2.4,2.3,3.2"`.
+- Manifolds: the R80 bay from behind (`PARKED=1 TRIM=1,0 UNFIT=Bonnet
   FITIDS="r.manifolds.turbo,turbocharger.medium" CARCAM="0.4,2.6,-1.6,1.0"`), from the
   side (`UNFIT=Bonnet,Fender CARCAM="-1.6,0.8,-0.5,1.0"`), the Vireo's from above
   (`TRIM=0,0 UNFIT=Bonnet FITIDS="b.manifold.turbo,turbocharger.medium"
   CARCAM="0.5,2.5,0.1,1.3"`).
-- Steering lock from above (the wheels turned by holding `a`): `OFFLINE=1 TRIM=5,1
+- Steering lock from above (the wheels turned by holding `a`): `PARKED=1 TRIM=5,1
   FITIDS=knuckle.modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,
   90 frames, keys `a` (FITIDS puts a knuckle into both front corners).
-- The police livery on the driven car: `OFFLINE=1 POLICELOOKS=1 CARCAM="-4.2,2.2,3.0"`,
+- The police livery on the driven car: `PARKED=1 POLICELOOKS=1 CARCAM="-4.2,2.2,3.0"`,
   60 frames.
 - A burnout (tire smoke): the Merrow with traction control off in the shot's config
-  (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 OFFLINE=1
-  TAPS="KeyE@20"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
+  (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 PARKED=1
+  TAPS="KeyE@30"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
   floored from the spawn without `STEP` runs onto a meadow by frame 150.
 
 ## Shops
@@ -119,7 +123,7 @@ to shot.
 
 ## Water
 
-`OFFLINE=1`, 90 frames; the time of day from the config dir (see "Lamps"), `WATER=simple`
+`PARKED=1`, 90 frames; the time of day from the config dir (see "Lamps"), `WATER=simple`
 or `detailed` (the graphics setting, saved: pass it each time).
 - A stream through a village: `EYE="2687,-4030,7,2687,-4055"`; close up along it
   `EYE="2680,-4042,2.5,2700,-4058"`; from above `EYE="2687,-4040,25,2687,-4048"`.
@@ -145,7 +149,7 @@ or `detailed` (the graphics setting, saved: pass it each time).
   PLACE_EXACT=1 PLACE="2478,2729,20,-62,11" CARCAM="-2,7,-13,-5"`, 110 frames, keys `w`.
 - A ghost car in the Main with the water behind it (blended things over water):
   `GHOST=1 PLACE_EXACT=1 PLACE="2478,2729,150,-62" CARCAM="8,3,0"` (from the lake) or
-  `"0,3,9"`, 230 frames, not offline. A name tag over it: two players (the `screenshots`
+  `"0,3,9"`, 230 frames. A name tag over it: two players (the `screenshots`
   skill), Anna with that `PLACE`, Ben with `PLACE="2462,2700,150"` (the server only
   sends cars nearby) and `PROXYCAM="9,3,62"`, 420 frames (Anna 750).
 - Depths around a point as a text map (finding a shallow line to drive along): the
@@ -158,23 +162,23 @@ or `detailed` (the graphics setting, saved: pass it each time).
 
 The time of day comes from the shot's config dir: settings/graphics.cfg with `time
 night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
-- Braking from behind: `OFFLINE=1 CARCAM="0,1.6,-7"`, 60 frames, keys `s`.
-- Reversing: `TAPS="KeyQ@12;KeyQ@20"` (the stock cars start in first: Q twice is R);
-  each chassis from behind `OFFLINE=1 TRIM="c,0" CARCAM="0,1.5,-5.5"`, 60 frames; at
+- Braking from behind: `PARKED=1 CARCAM="0,1.6,-7"`, 60 frames, keys `s`.
+- Reversing: `TAPS="KeyQ@40"` (the car stands in neutral: Q is R; after `TRIM`'s car
+  is there, by frame ~30);
+  each chassis from behind `PARKED=1 TRIM="c,0" CARCAM="0,1.5,-5.5"`, 60 frames; at
   night with `CARCAM="-3,2.2,-7"` the ground behind shows lit.
 - Traffic braking: `BRAKING=1 TRAFFICCAM="9,2.6,0"`, 240 frames (follows the nearest
   traffic car with its brake lamps lit).
 - A car drawn while a ghost (bought on the dealer's marker), then driven off it:
   `CAR=5 CARAT=185 PLACE="-1476,-1213,150;-1476,-1180,240" CARCAM="0,1.6,-7"`, 320
-  frames, keys `s` or `TAPS="KeyQ@290;KeyQ@300"` (not `OFFLINE`: no ghosts there).
+  frames, keys `s` or `TAPS="KeyQ@290;KeyQ@300"`.
 
 ## Rescue helicopter
 
 The rescue runs on the game's own server in real time (not `STEP`), so tap R and shoot
 soon after: `TAPS="KeyR@30" HELICAM="-40,12,-30" bash tools/dev/shot.sh out.png 44` (the
 server has the car from frame ~30 to ~54). `TOPPLE="side,frame"` (car onto its roof off
-the road) is sent as a `Put`, which the game's own server takes in shots; `OFFLINE=1`
-has no rescue.
+the road) is sent as a `Put`, which the game's own server takes in shots.
 
 ## Races
 

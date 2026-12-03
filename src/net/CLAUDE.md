@@ -91,6 +91,10 @@ models, parameters, purchases).
 - `ToServer::Put { state }`: a whole state put on the car, only taken by a server with
   `Server::trust_placements` (`CAR_SIM_TRUST_PLACEMENTS=1`, set by `tools/dev/shot.sh`;
   the tests' server). Before the car started, it starts so. Screenshots and tests only.
+- `ToServer::PutSpec { spec }`: the car built anew of a whole `CarSpec`, whatever a shop
+  would say to it (`stash::drive`: built, baked and given like a bought car, the old one
+  gone), under the same switch as `Put`. A dev tool for the screenshots (`TRIM`, `UNFIT`,
+  `FITIDS`: the `screenshots` skill), never sent by the game itself.
 - **Remote cars on our car's timeline** (rear-ending traffic otherwise looked wrong): our
   car runs a round trip plus the margin ahead of the server's states, so remote cars are
   carried to the server's time of our step (`Connection::step_time`, `meet_time`), not to
@@ -112,7 +116,7 @@ models, parameters, purchases).
   stands.
 - **Without a car**: a player let in whose `Shadow` has no spec (`Peer::carless`) has no
   car anywhere: `Shadow::take_car` via `Peer::lose_car`, nothing simulated, sent, mapped
-  or collided; their `Inputs`, `Fill`, `Put` are ignored; `Peer::home` is the garage park
+  or collided; their `Inputs`, `Fill`, `Put`, `PutSpec` are ignored; `Peer::home` is the garage park
   they're at. The game drops its car, sends `Here` every second, and stays in the garage
   park's hall (see "Without a car" in Shops). `Stash::Drive` takes the garage's car out at
   `home`'s spot; `Stash::FreeCar` gives the start car when there's none at all. Joining
@@ -151,7 +155,8 @@ joins the server the page came from.
 
 - **Alone is joining a server of the game's own** (user's decision: one way to play):
   `net::local::start` runs `net::server_app` on a thread, joined over `Loopback`, with
-  the repo's `assets/shops.cfg` and `events.cfg` (embedded), traffic 20, chat off, one
+  the repo's `assets/shops.cfg` and `events.cfg` (embedded), traffic 20 (`local::TRAFFIC`;
+  a screenshot may ask for another number), chat off, one
   player, SQLite at `storage::data_dir()/alone.db` as the default user; the `LocalLink`
   stops it when dropped (waiting up to 4 s for saves). `online::Menu::alone` says it's
   the game's own (the central menu then offers "Join a server" instead of the players).

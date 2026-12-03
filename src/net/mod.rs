@@ -331,6 +331,38 @@ mod tests {
         app.world().resource::<Connection>()
     }
 
+    /// A whole car put on a player's (`ToServer::PutSpec`, how the screenshots dress a
+    /// car): a server that trusts placements builds it, even one no shop would (no
+    /// bonnet); any other server ignores it.
+    #[test]
+    fn only_a_trusting_server_builds_a_car_put_whole() {
+        use crate::items::{Kind, Panel};
+        use crate::spec::CarSpec;
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let mut anna = player(&listener, "Anna", 0.0);
+        run(&mut [&mut server, &mut anna], 60);
+        let put = |anna: &mut App, spec: &CarSpec| {
+            let spec = Box::new(spec.clone());
+            (anna.world_mut().resource_mut::<Connection>())
+                .say(&protocol::ToServer::PutSpec { spec });
+        };
+        let catalogue = crate::catalogue::builtin();
+        let mut wanted = CarSpec::of(&CarSetup::factory(0, 1));
+        let bonnet = (wanted.car.def(&catalogue).slots.iter())
+            .position(|slot| slot.kind == Kind::Body(Panel::Bonnet))
+            .unwrap();
+        wanted.car.slots[bonnet] = None;
+        (wanted.build, wanted.parts) = wanted.car.resolve(&catalogue).unwrap();
+        put(&mut anna, &wanted);
+        run(&mut [&mut server, &mut anna], 60);
+        assert_eq!(CarSpec::of(&car(&mut anna).setup), wanted);
+        server.world_mut().resource_mut::<Server>().trust_placements = false;
+        put(&mut anna, &CarSpec::of(&CarSetup::factory(0, 0)));
+        run(&mut [&mut server, &mut anna], 60);
+        assert_eq!(CarSpec::of(&car(&mut anna).setup), wanted);
+    }
+
     #[test]
     fn addresses_become_urls() {
         assert_eq!(url("cars.example.org"), "https://cars.example.org:4433");

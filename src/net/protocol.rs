@@ -43,7 +43,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 128;
+pub const PROTOCOL: u32 = 129;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -107,6 +107,10 @@ pub enum ToServer {
     /// Our car put somewhere: its whole state (`snapshot`). Only for screenshots: taken
     /// only by a server that trusts placements (`shadow::trusts_placements`).
     Put { state: Vec<u8> },
+    /// Our car built anew of `spec`, whatever a shop would say to it. Only for screenshots
+    /// and tests (a dev tool, never the game): taken only by a server that trusts placements
+    /// (`shadow::trusts_placements`), as `Put`.
+    PutSpec { spec: Box<CarSpec> },
     /// Something done with what we own: a part loaded or unloaded, shipped, another car
     /// driven (see `owned`).
     Stash(Stash),
@@ -461,6 +465,10 @@ impl Wire for ToServer {
                 grade.put(out);
                 litres.put(out);
             }
+            ToServer::PutSpec { spec } => {
+                23u8.put(out);
+                spec.put(out);
+            }
             ToServer::Put { state } => {
                 8u8.put(out);
                 state.put(out);
@@ -538,6 +546,9 @@ impl Wire for ToServer {
                 litres: r.get()?,
             },
             8 => ToServer::Put { state: r.get()? },
+            23 => ToServer::PutSpec {
+                spec: Box::new(r.get()?),
+            },
             9 => ToServer::Buy {
                 trim: r.get()?,
                 trade_in: r.get()?,

@@ -188,7 +188,8 @@ pub struct Server {
     sent: f64,
     map_sent: f64,
     pings_sent: f64,
-    /// Whether a player's game may put its car anywhere (`ToServer::Put`): for the
+    /// Whether a player's game may put its car anywhere (`ToServer::Put`) and build it of
+    /// anything (`ToServer::PutSpec`): for the
     /// screenshots (see `shadow::trusts_placements`) and tests.
     pub trust_placements: bool,
     /// The most AI drivers racing at once, in all rounds (0: none).
@@ -938,6 +939,7 @@ fn receive(
                 ToServer::Inputs { .. }
                 | ToServer::Fill { .. }
                 | ToServer::Put { .. }
+                | ToServer::PutSpec { .. }
                 | ToServer::Dyno(_)
                     if peer.carless() => {}
                 ToServer::Dyno(ask) => peer.shadow.dyno(ask),
@@ -954,6 +956,11 @@ fn receive(
                 ToServer::Put { state } => {
                     if server.trust_placements {
                         peer.shadow.put_state(&state);
+                    }
+                }
+                ToServer::PutSpec { spec } => {
+                    if server.trust_placements {
+                        super::stash::drive(&mut peer, *spec, &mut baked);
                     }
                 }
             }

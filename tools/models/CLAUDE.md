@@ -24,7 +24,7 @@ model follows them. Every built-in chassis has one
   the lamps and head lights come with the model); when one comes, `visuals` draws every
   car again (`Model::came`, `redraw_when_models_come`). Never build a model into the
   game. Tests take the built-in models directly (`Model::cached` under `cfg(test)`); the
-  shot hook's `OFFLINE`/`LINEUP` keep them (`Model::keep`, native only).
+  shot hook's `LINEUP` keeps them (`Model::keep`, native only).
 - **Scripts only** (user's decision: the user doesn't open Blender, they review
   renders). `tools/models/<car>.py` builds the model in Python (`bpy`) and is its only
   source; `car.py` holds what all share (tones, piece names, the writer, renders, the
@@ -61,9 +61,9 @@ model follows them. Every built-in chassis has one
 - In the game (`screenshots` skill): play alone with a fresh `XDG_CACHE_HOME` (the
   model comes from the game's own server), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car
   is the Vireo; `CAR=2` the Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine, `CAR=4` the
-  Bothy, `CAR=5` the Harlow, `CAR=6` the Corwin), 150 frames (170 with `CAR`); the driver's view: keys `c`. `OFFLINE` and
-  `LINEUP` (no server) keep the built-in models themselves (`shot.rs`), so `TRIM` and
-  `UNFIT` work too: the bay `OFFLINE=1 TRIM="0,2" UNFIT="Bonnet"
+  Bothy, `CAR=5` the Harlow, `CAR=6` the Corwin), 150 frames (170 with `CAR`); the driver's view: keys `c`. `TRIM` and
+  `UNFIT` dress the car the server gives (`PARKED=1`: standing, no traffic):
+  the bay `PARKED=1 TRIM="0,2" UNFIT="Bonnet"
   CARCAM="-0.9,1.9,1.5,1.5"` (`TRIM="2,0"` the Tessel, `"1,0"` the Merrow, `"3,1"` the
   Aldine with `CARCAM="-1.0,2.0,1.9,1.7"`, `"4,0"` the Bothy with
   `CARCAM="-1.0,2.4,1.9,1.6"`, `"5,0"`/`"5,1"` the Harlow 2.3T/5.0 with

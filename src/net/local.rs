@@ -22,8 +22,8 @@ use crate::terrain::Terrain;
 /// The shops and events of the game's own server.
 const SHOPS: &str = include_str!("../../assets/shops.cfg");
 const EVENTS: &str = include_str!("../../assets/events.cfg");
-/// Traffic cars around the player.
-const TRAFFIC: usize = crate::traffic::DEFAULT_CARS;
+/// Traffic cars around the player, unless told otherwise (`start`).
+pub const TRAFFIC: usize = crate::traffic::DEFAULT_CARS;
 /// How long quitting waits for the server to save the player's car (s).
 const LAST_SAVE: f32 = 4.0;
 
@@ -41,8 +41,9 @@ fn database() -> Option<String> {
 }
 
 /// Starts the game's own server and joins it: the link is there at once (the server
-/// answers once it's up).
-pub fn start() -> LocalLink {
+/// answers once it's up), with `traffic` cars of traffic around the player (`TRAFFIC`; a
+/// screenshot may want none).
+pub fn start(traffic: usize) -> LocalLink {
     let listener = LoopbackListener::default();
     let link = listener.connect();
     let stop = Arc::new(AtomicBool::new(false));
@@ -54,7 +55,7 @@ pub fn start() -> LocalLink {
             let file = Terrain::built_in();
             let terrain = Terrain::parse(&file).expect("the built-in map is broken");
             let server = Server::new(listener).with_map_file(file);
-            let mut app = server_app(server, terrain, TRAFFIC, false);
+            let mut app = server_app(server, terrain, traffic, false);
             let server = app.world_mut().remove_resource::<Server>().unwrap();
             let server = server
                 .with_map(MapPlayers::Everyone)
@@ -177,7 +178,7 @@ mod tests {
     /// once its link goes.
     #[test]
     fn the_games_own_server_says_welcome() {
-        let mut link = start();
+        let mut link = start(TRAFFIC);
         let terrain = Terrain::load();
         link.send(
             true,

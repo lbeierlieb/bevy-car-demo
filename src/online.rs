@@ -66,10 +66,21 @@ impl Menu {
 /// Plays alone: starts the game's own server and joins it.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn play_alone(commands: &mut Commands, menu: &mut Menu, terrain: &Terrain) {
+    play_alone_with(commands, menu, terrain, net::local::TRAFFIC);
+}
+
+/// The same with `traffic` cars of traffic (the screenshots' `TRAFFIC`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn play_alone_with(
+    commands: &mut Commands,
+    menu: &mut Menu,
+    terrain: &Terrain,
+    traffic: usize,
+) {
     let name = menu.settings.name.trim();
     // The name given without one.
     let name = if name.is_empty() { "Driver" } else { name };
-    commands.insert_resource(Connection::new(net::local::start(), name, terrain));
+    commands.insert_resource(Connection::new(net::local::start(traffic), name, terrain));
     menu.open = false;
     menu.alone = true;
 }
