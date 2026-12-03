@@ -30,7 +30,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::audio::EngineAudio;
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car};
+use crate::car::{Away, Car};
 use crate::ecu_ui::{self, EcuPanel};
 use crate::logs::view::{DynoLog, SaveShown, Viewer};
 use crate::looks::{Looks, Motion};
@@ -283,7 +283,6 @@ fn shop(
     mut commands: Commands,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut view: ResMut<DynoView>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
@@ -293,7 +292,7 @@ fn shop(
     if view.car.is_some() {
         return Ok(());
     }
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
@@ -343,7 +342,6 @@ fn leave(
     view: &mut DynoView,
     things: &Query<Entity, With<InDyno>>,
     cars: &mut Query<&mut Car>,
-    active: &ActiveCar,
     away: &mut Away,
     audio: &mut EngineAudio,
     cameras: &mut Query<(&ChaseCamera, &mut Projection)>,
@@ -358,7 +356,7 @@ fn leave(
     }
     view.rollers = None;
     if let Some(copy) = view.car.take()
-        && let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0)
+        && let Ok(mut car) = cars.single_mut()
     {
         set_as(&mut car, &copy);
     }
@@ -387,7 +385,6 @@ fn set_as(car: &mut Car, copy: &Car) {
 pub(crate) fn start(
     mut view: ResMut<DynoView>,
     connection: Option<ResMut<crate::net::Connection>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
 ) {
     let Some(mut connection) = connection else {
@@ -408,7 +405,7 @@ pub(crate) fn start(
     let (Some(state), Some(hold)) = (view.from.take(), view.asked.take()) else {
         return;
     };
-    let driven = cars.iter().find(|car| car.index == active.0);
+    let driven = cars.single().ok();
     let (Some(copy), Some(driven)) = (&mut view.car, driven) else {
         return;
     };
@@ -437,7 +434,6 @@ fn leave_when_gone(
     mut view: ResMut<DynoView>,
     things: Query<Entity, With<InDyno>>,
     mut cars: Query<&mut Car>,
-    active: Res<ActiveCar>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     mut cameras: Query<(&ChaseCamera, &mut Projection)>,
 ) {
@@ -447,7 +443,6 @@ fn leave_when_gone(
             &mut view,
             &things,
             &mut cars,
-            &active,
             &mut away,
             &mut audio,
             &mut cameras,
@@ -902,7 +897,6 @@ fn results(
     mut view: ResMut<DynoView>,
     things: Query<Entity, With<InDyno>>,
     mut cars: Query<&mut Car>,
-    active: Res<ActiveCar>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
     mut connection: Option<ResMut<crate::net::Connection>>,
@@ -1046,7 +1040,7 @@ fn results(
         }
     }
     if again || hold {
-        let driven = cars.iter_mut().find(|car| car.index == active.0);
+        let driven = cars.single_mut().ok();
         match (driven, connection.as_deref_mut()) {
             (Some(mut car), Some(connection)) => view.ask_run(&mut car, connection, hold),
             _ => view.refused = "There's no server to run the car.".to_string(),
@@ -1061,7 +1055,6 @@ fn results(
             view,
             &things,
             &mut cars,
-            &active,
             &mut away,
             &mut audio,
             &mut cameras,

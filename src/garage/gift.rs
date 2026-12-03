@@ -15,7 +15,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::body::Body;
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Car, CarSetup};
+use crate::car::{Car, CarSetup};
 use crate::catalogue::Current;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
@@ -146,10 +146,9 @@ fn done(
     mut gift: ResMut<Gift>,
     things: Query<Entity, With<AtParents>>,
     at: Res<AtShop>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
 ) {
-    let came = gift.asked && cars.iter().any(|car| car.index == active.0);
+    let came = gift.asked && cars.single().is_ok();
     if came || at.shop.is_none() {
         close(&mut commands, &mut gift, &things);
         gift.out = came;

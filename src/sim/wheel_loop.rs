@@ -246,7 +246,7 @@ fn swing(samples: &[Sample]) -> Swing {
 /// following 8 s.
 fn hands_off(setup: CarSetup, kmh: f32, config: &WheelConfig, base: Base) -> Swing {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 400.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 400.0, 0.0);
     car.warm_tires();
     car.parking_brake = false;
     car.drivetrain.automatic = true;
@@ -291,7 +291,7 @@ fn wheel_drift(setup: CarSetup, config: &WheelConfig, base: Base) -> WheelDrift 
     const RADIUS: f32 = 15.0;
     const CORRECTION: f32 = 0.08;
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.traction_control = true;
     car.drivetrain.gear = 2;
@@ -356,7 +356,7 @@ fn wheel_drift(setup: CarSetup, config: &WheelConfig, base: Base) -> WheelDrift 
 /// (as `steering::tests::shake`), the hand keeping the car on the road.
 fn bumps(setup: CarSetup, config: &WheelConfig, base: Base) -> (f32, f32) {
     let terrain = Terrain::flat_road(256.0);
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 400.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 400.0, 0.0);
     car.warm_tires();
     car.parking_brake = false;
     car.drivetrain.automatic = true;

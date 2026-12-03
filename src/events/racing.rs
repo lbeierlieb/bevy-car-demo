@@ -14,7 +14,7 @@ use super::race::{self, COUNTDOWN, Course, DIFFICULTIES, LAPS, Results, clock};
 use super::round::{Action, Game, Outcome, Phase, Round};
 use super::{EventKind, Events};
 use crate::audio::effects::{Call, Effects};
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::map::{MapLine, MapLines, MapMark, MapMarks};
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
@@ -332,12 +332,11 @@ fn countdown(
 fn wrong_way(
     connection: Res<Connection>,
     mut state: ResMut<EventState>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     time: Res<Time<Real>>,
 ) {
     let now = time.elapsed_secs_f64();
-    let car = cars.iter().find(|car| car.index == active.0);
+    let car = cars.single().ok();
     let against = ours(&connection, &mut state)
         .zip(car)
         .and_then(|((_, passed, course), car)| {
@@ -447,7 +446,6 @@ fn window(
     connection: Option<ResMut<Connection>>,
     mut state: ResMut<EventState>,
     time: Res<Time<Real>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     catalogue: Option<Res<crate::catalogue::Current>>,
 ) -> Result {
@@ -580,7 +578,7 @@ fn window(
         }
         Phase::Running { start, .. } => {
             let elapsed = elapsed(&connection, &state, *start, now);
-            let car = cars.iter().find(|car| car.index == active.0).cloned();
+            let car = cars.single().ok().cloned();
             let lines = race_lines(&connection, &mut state, &round, elapsed, now, car.as_ref());
             let mut action = None;
             let mut leaving = false;

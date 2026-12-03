@@ -30,7 +30,7 @@ use super::protocol::{
 };
 use super::remote::{self, DrivenHere, Sim};
 use super::wire::{decode_with, encode};
-use crate::car::{ActiveCar, Car, DriverInput, ServerDriven, Spectating, StepInput, heading};
+use crate::car::{Car, DriverInput, ServerDriven, Spectating, StepInput, heading};
 use crate::catalogue::{Current, Shared};
 use crate::events::Event;
 use crate::events::round::{Action, Round};
@@ -192,22 +192,19 @@ fn take_your_car(
     mut connection: ResMut<Connection>,
     mut prediction: ResMut<Prediction>,
     terrain: Res<Terrain>,
-    active: Res<ActiveCar>,
     mut cars: Query<(Entity, &mut Car)>,
 ) {
     if connection.carless.is_some() {
-        for (entity, car) in &cars {
-            if car.index == active.0 {
-                commands.entity(entity).despawn();
-                prediction.forget();
-            }
+        if let Ok((entity, _)) = cars.single() {
+            commands.entity(entity).despawn();
+            prediction.forget();
         }
         return;
     }
     let Some(spec) = connection.your_car.take() else {
         return;
     };
-    let ours = cars.iter_mut().find(|(_, car)| car.index == active.0);
+    let ours = cars.single().ok();
     if ours.is_some_and(|(_, car)| CarSpec::of(&car.setup) == spec) {
         return;
     }
@@ -224,27 +221,27 @@ fn take_your_car(
     };
     let setup = spec.setup_with(maps);
     prediction.forget();
-    match cars.iter_mut().find(|(_, car)| car.index == active.0) {
-        Some((_, mut car)) if car.setup.build == setup.build => {
+    match cars.single_mut() {
+        Ok((_, mut car)) if car.setup.build == setup.build => {
             let rebuilt = car.rebuilt(setup);
             *car = rebuilt;
         }
-        Some((entity, car)) => {
+        Ok((entity, car)) => {
             // The body and wheels are the old entity's children: a new car takes its place.
             let (at, yaw) = (car.body.position, heading(car.body.rotation));
-            let mut new = Car::spawn_at(car.index, setup, &terrain, at.x, at.z, yaw);
+            let mut new = Car::spawn_at(setup, &terrain, at.x, at.z, yaw);
             new.keep_settings(&car);
             new.drivetrain.neutral();
             commands.entity(entity).despawn();
             commands.spawn((Transform::from_translation(new.body.position), new));
         }
-        None => {
+        Err(_) => {
             let home = (connection.home.take())
                 .and_then(|i| connection.shops.get(usize::from(i)))
                 .map(|shop| crate::shops::kerb(&terrain, shop.at));
             let (p, yaw) =
                 home.unwrap_or_else(|| terrain.road_spawns(&connection.spawn, 1, 0.0)[0]);
-            let mut car = Car::spawn_at(active.0, setup, &terrain, p.x, p.y, yaw);
+            let mut car = Car::spawn_at(setup, &terrain, p.x, p.y, yaw);
             car.drivetrain.neutral();
             commands.spawn((Transform::from_translation(car.body.position), car));
         }
@@ -1266,12 +1263,7 @@ fn record_input(mut connection: ResMut<Connection>, input: Res<StepInput>) {
 
 /// What's asked of the shops when our car's settings change here, the driver's input in
 /// every step (the server drives our car from them), and that we're still here.
-fn send(
-    mut connection: ResMut<Connection>,
-    time: Res<Time<Real>>,
-    active: Res<ActiveCar>,
-    cars: Query<&Car>,
-) {
+fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>, cars: Query<&Car>) {
     let now = now(&time);
     // Still here (the inputs say so too, while there's a car). Also while getting the
     // server's map: reading it can take longer than the server waits for a silent player.
@@ -1283,7 +1275,7 @@ fn send(
     if !joined || connection.carless.is_some() {
         return;
     }
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return;
     };
     connection.ask_changes(car);
@@ -1310,7 +1302,6 @@ fn spectate(
     mut commands: Commands,
     connection: Res<Connection>,
     spectating: Option<Res<Spectating>>,
-    active: Res<ActiveCar>,
     mut cars: Query<(Entity, &mut Car, &mut Transform, Has<ServerDriven>)>,
     remote: Query<(Entity, &RemoteCar, &Transform, Option<&Visibility>), Without<Car>>,
 ) {
@@ -1331,10 +1322,7 @@ fn spectate(
         let velocity = car.latest().map_or(Vec3::ZERO, |state| state.velocity);
         seen = Some((*transform, velocity));
     }
-    for (entity, mut car, mut transform, driven) in &mut cars {
-        if car.index != active.0 {
-            continue;
-        }
+    if let Ok((entity, mut car, mut transform, driven)) = cars.single_mut() {
         if on && !driven {
             commands
                 .entity(entity)
@@ -1374,13 +1362,13 @@ type RemoteParts = (
 fn move_cars(
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     connection: Res<Connection>,
-    (ghost_players, terrain, active): (Res<GhostPlayers>, Res<Terrain>, Res<ActiveCar>),
+    (ghost_players, terrain): (Res<GhostPlayers>, Res<Terrain>),
     mut drawn_at: Local<Option<f64>>,
     mut commands: Commands,
     (mut cars, own): (Query<RemoteParts>, Query<&Car>),
     mut cost: ResMut<remote::Cost>,
 ) {
-    let own = (own.iter().find(|car| car.index == active.0)).map(|car| car.body.position);
+    let own = (own.single().ok()).map(|car| car.body.position);
     remote::log(&mut cost, now(&time), REPORT);
     let mut driven_here = 0;
     let at = super::stamp(&time, &fixed);
@@ -1470,7 +1458,7 @@ fn move_cars(
 fn watch(
     time: Res<Time<Real>>,
     mut connection: ResMut<Connection>,
-    (driven, active): (Res<DrivenHere>, Res<ActiveCar>),
+    driven: Res<DrivenHere>,
     own: Query<&Car>,
     cars: Query<(&RemoteCar, Has<Tag>)>,
 ) {
@@ -1478,7 +1466,7 @@ fn watch(
     if !matches!(connection.status, Status::Joined { .. }) || now - connection.watched_at < 0.5 {
         return;
     }
-    let own = (own.iter().find(|car| car.index == active.0)).map(|car| car.body.position);
+    let own = (own.single().ok()).map(|car| car.body.position);
     let mut near: Vec<(f32, CarId)> = (cars.iter())
         .filter(|(_, tagged)| *tagged && driven.0 > 0)
         .filter_map(|(car, _)| {
@@ -1876,18 +1864,14 @@ pub struct WantsGhost(pub bool);
 #[derive(Resource, Default)]
 pub struct GhostPlayers(pub bool);
 
-/// Makes our car a ghost, or not, as `WantsGhost` and the cars around it say (only once
-/// joined).
+/// Makes our car a ghost, or not, as `WantsGhost` and the cars around it say.
 fn haunt(
     mut commands: Commands,
-    connection: Option<Res<Connection>>,
     (wants, spectating): (Res<WantsGhost>, Option<Res<Spectating>>),
-    active: Res<ActiveCar>,
     cars: Query<(Entity, &Car, Has<Ghost>)>,
     remote: Query<(&RemoteCar, &Looks)>,
 ) {
-    let joined = connection.is_some_and(|c| matches!(c.status, Status::Joined { .. }));
-    for (entity, car, ghost) in &cars {
+    if let Ok((entity, car, ghost)) = cars.single() {
         let overlapping = || {
             let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
             (remote.iter()).any(|(other, looks)| {
@@ -1899,11 +1883,9 @@ fn haunt(
                 })
             })
         };
-        let wanted = joined
-            && car.index == active.0
-            && (wants.0
-                || spectating.as_ref().is_some_and(|s| s.0.is_some())
-                || (ghost && overlapping()));
+        let wanted = wants.0
+            || spectating.as_ref().is_some_and(|s| s.0.is_some())
+            || (ghost && overlapping());
         if wanted && !ghost {
             commands.entity(entity).insert(Ghost);
         } else if !wanted && ghost {
@@ -1916,7 +1898,7 @@ fn haunt(
 pub(super) type SolidCars<'w, 's> =
     Query<'w, 's, (&'static RemoteCar, &'static Looks), Without<Ghost>>;
 
-/// Our cars push themselves off the remote cars they run into. Those aren't moved for
+/// Our car pushes itself off the remote cars it runs into. Those aren't moved for
 /// good (the other player's game pushes theirs off ours, the server its traffic), but are
 /// taken to move as pushed until the server's word shows how they did (`Kick`). Ghosts,
 /// ours or theirs, run into nothing.
@@ -1929,7 +1911,7 @@ fn push_off_remote_cars(
     let others: Vec<(CarId, RigidBody, Obb)> = (remote.iter())
         .filter_map(|(car, looks)| Some((car.id, car.body.clone()?, looks.hull)))
         .collect();
-    for mut car in &mut cars {
+    if let Ok(mut car) = cars.single_mut() {
         for touch in push_off(&mut car, &others, dt) {
             car.knocks += touch.impulse / car.body.mass;
             let Some((mut other, _)) = remote.iter_mut().find(|(other, _)| other.id == touch.id)
@@ -2089,7 +2071,7 @@ mod tests {
     /// The start car standing at `at` (it's dropped there and comes to rest).
     fn standing(terrain: &Terrain, at: Vec2, yaw: f32) -> Car {
         use crate::car::CarSetup;
-        let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), terrain, at.x, at.y, yaw);
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), terrain, at.x, at.y, yaw);
         for _ in 0..240 {
             sim::step_car(&mut car, terrain, sim::STEP);
         }

@@ -38,7 +38,7 @@ use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
 
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::looks::{Looks, Motion};
 use crate::physics::drivetrain::{Drivetrain, EngineSetup, firing_load};
 use crate::physics::engine::families::{Layout, relative_size};
@@ -1396,15 +1396,13 @@ fn inside(chase: &Query<&ChaseCamera>) -> bool {
 
 fn update_engine(
     sound: Res<SoundSettings>,
-    active: Res<ActiveCar>,
     cars: Query<(&Car, &Looks, &Motion, &GlobalTransform)>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     chase: Query<&ChaseCamera>,
     (engine, spectating): (Res<EngineAudio>, Option<Res<crate::car::Spectating>>),
     listening: Res<Listening>,
 ) {
-    let Some((_, looks, motion, transform)) = cars.iter().find(|(car, ..)| car.index == active.0)
-    else {
+    let Some((_, looks, motion, transform)) = cars.single().ok() else {
         // No car to drive (yet): silence.
         let (rpm, load, _) = engine.targets.get();
         engine.targets.set(rpm, load, 0.0);

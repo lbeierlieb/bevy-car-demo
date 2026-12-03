@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::input::{Action, WheelConfig, WheelInput};
 use crate::sim::steering;
 
@@ -30,7 +30,7 @@ const DRIVER_DIR: &str = "/sys/module/hid_fanatec/drivers/hid:fanatec";
 /// (`sim::wheel_loop`).
 const DETAIL: f32 = 0.08;
 /// Seconds for the force to ramp up after the wheel connects, the window gets focus or
-/// the car changes, so the wheel never jerks.
+/// a car comes, so the wheel never jerks.
 const FADE_IN: f32 = 1.0;
 /// Fastest the force may change (full scale per second): kerbs, landings and crashes spike
 /// the tire forces, and a direct-drive base would pass that on as a hard jolt.
@@ -174,7 +174,6 @@ pub struct ForceFeedback {
     feel: Feel,
     /// Time until looking for a device again.
     retry: f32,
-    car: usize,
 }
 
 impl ForceFeedback {
@@ -251,7 +250,6 @@ pub(crate) fn soft_lock(angle: f32, range: f32) -> f32 {
 fn force_feedback(
     config: Res<WheelConfig>,
     wheel: Res<WheelInput>,
-    active: Res<ActiveCar>,
     cars: Query<&Car, Without<crate::car::ServerDriven>>,
     windows: Query<&Window>,
     time: Res<Time>,
@@ -288,10 +286,9 @@ fn force_feedback(
         }
     }
     let focused = windows.iter().any(|window| window.focused);
-    let car = cars.iter().find(|car| car.index == active.0);
-    if !focused || car.is_none_or(|car| car.index != ffb.car) {
+    let car = cars.single().ok();
+    if !focused || car.is_none() {
         ffb.fade = 0.0;
-        ffb.car = active.0;
     } else {
         ffb.fade = (ffb.fade + dt / FADE_IN).min(1.0);
     }

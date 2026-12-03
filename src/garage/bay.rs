@@ -19,7 +19,7 @@ use super::Garage;
 use super::fit::{self, Fitter};
 use crate::audio::{EngineAudio, EngineRun};
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car};
+use crate::car::{Away, Car};
 use crate::catalogue::Current;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
@@ -271,7 +271,6 @@ fn shop(
     mut commands: Commands,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut bay: ResMut<Bay>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
@@ -281,7 +280,7 @@ fn shop(
     if bay.inside {
         return Ok(());
     }
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
@@ -1028,11 +1027,10 @@ fn build_tires(b: &mut Builder, wheels: &[Wheel; 2]) {
 /// The car on the lift as the driven car is now.
 fn show(
     bay: Res<Bay>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut models: Query<(&mut Looks, &mut Motion, &mut Transform), With<CarModel>>,
 ) {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return;
     };
     let (looks, motion) = looks_on_lift(car);
@@ -1049,7 +1047,6 @@ fn refit(
     mut commands: Commands,
     mut bay: ResMut<Bay>,
     kit: Option<Res<Kit>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     models: Query<&Looks, With<CarModel>>,
     remade: Query<(Entity, &Remade)>,
@@ -1057,7 +1054,7 @@ fn refit(
     let (Some(kit), Ok(looks)) = (kit, models.single()) else {
         return;
     };
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return;
     };
     let (build, parts) = (&car.setup.build, &car.setup.engine.parts);
@@ -1135,13 +1132,12 @@ fn window(
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     (connection, catalogue): (Option<ResMut<Connection>>, Option<Res<Current>>),
     things: Query<Entity, With<InBay>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     time: Res<Time<Real>>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
 ) -> Result {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let Some(shop) = at.shop.and_then(|i| Some((i, &shops.list.get(i)?.shop))) else {

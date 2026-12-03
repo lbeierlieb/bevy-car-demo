@@ -1669,7 +1669,7 @@ mod tests {
             let (build, parts) = spec.car.resolve(&catalogue).unwrap();
             let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
             let setup = CarSetup::with_car(build, parts, engine, spec.car.clone());
-            let mut car = crate::car::Car::spawn_at(0, setup, &terrain, 50.0, 300.0, 0.0);
+            let mut car = crate::car::Car::spawn_at(setup, &terrain, 50.0, 300.0, 0.0);
             car.warm_tires();
             car.parking_brake = false;
             car.drivetrain.automatic = true;

@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, text::LayoutJob};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::car::{ActiveCar, Car, ReverseRefused};
+use crate::car::{Car, ReverseRefused};
 use crate::input::{Action, WheelConfig, WheelInput};
 use crate::menu::kit::{self, Panel, rank};
 use crate::menu::nav::{MenuInput, MenuSet};
@@ -170,7 +170,6 @@ const LIMITER_BAND: f32 = 250.0;
 /// Watches the active car for situations a beginner may not understand.
 fn hints(
     time: Res<Time>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     config: Res<WheelConfig>,
     wheel: Res<WheelInput>,
@@ -179,7 +178,7 @@ fn hints(
 ) {
     let dt = time.delta_secs();
     let reverse = refused.read().count() > 0;
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return;
     };
     let engine = &car.setup.engine;

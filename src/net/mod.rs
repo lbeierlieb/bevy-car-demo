@@ -181,7 +181,7 @@ mod tests {
     use super::client::{RemoteCar, Tag};
     use super::link::LoopbackListener;
     use super::*;
-    use crate::car::{ActiveCar, Car, CarSetup};
+    use crate::car::{Car, CarSetup};
     use crate::looks::{Looks, Motion};
     use crate::terrain::{Spawn, Terrain};
 
@@ -258,12 +258,11 @@ mod tests {
         (at, yaw): (Vec2, f32),
         terrain: Terrain,
     ) -> App {
-        let car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, at.x, at.y, yaw);
+        let car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, at.x, at.y, yaw);
         let connection = Connection::new(link, name, &terrain);
         let mut app = app_on(terrain);
         app.add_systems(Update, (crate::looks::show_cars, put_car))
             .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
-            .init_resource::<ActiveCar>()
             .init_resource::<crate::input::WheelInput>()
             .insert_resource(PutCar(Some(crate::snapshot::save(&car))))
             .insert_resource(connection);
@@ -1782,14 +1781,8 @@ mod tests {
         /// Where our car was when the camera followed it, each frame.
         #[derive(Resource, Default)]
         struct Followed(Option<Vec3>);
-        fn note(
-            active: Res<ActiveCar>,
-            cars: Query<(&Car, &Transform)>,
-            mut followed: ResMut<Followed>,
-        ) {
-            followed.0 = (cars.iter())
-                .find(|(car, _)| car.index == active.0)
-                .map(|(_, at)| at.translation);
+        fn note(cars: Query<(&Car, &Transform)>, mut followed: ResMut<Followed>) {
+            followed.0 = cars.single().ok().map(|(_, at)| at.translation);
         }
         let terrain = Terrain::baked();
         let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
@@ -2320,12 +2313,11 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn account_driver(listener: &LoopbackListener, name: &str, password: &str) -> App {
         let terrain = Terrain::flat();
-        let car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
         let connection = Connection::login(listener.connect(), name, password, &terrain);
         let mut app = app_on(terrain);
         app.add_systems(Update, (crate::looks::show_cars, put_car))
             .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
-            .init_resource::<ActiveCar>()
             .init_resource::<crate::input::WheelInput>()
             .insert_resource(PutCar(None))
             .insert_resource(connection);
@@ -4149,7 +4141,6 @@ mod tests {
             // Parked by the marker, off the course.
             teleport(player, |car| {
                 *car = Car::spawn_at(
-                    0,
                     car.setup.clone(),
                     &Terrain::baked(),
                     marker.x,
@@ -5097,10 +5088,9 @@ mod tests {
         };
         let mut ben = app();
         let terrain = Terrain::flat();
-        let car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 30.0, 0.0, 0.0);
+        let car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 30.0, 0.0, 0.0);
         ben.add_systems(Update, (crate::looks::show_cars, put_car))
             .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
-            .init_resource::<ActiveCar>()
             .init_resource::<crate::input::WheelInput>()
             .insert_resource(PutCar(Some(crate::snapshot::save(&car))))
             .insert_resource(Connection::new(link, "Ben", &terrain));

@@ -1294,7 +1294,7 @@ mod tests {
     fn a_whole_state_comes_through_in_a_datagram() {
         // A car driving (nothing in its state is at rest).
         let terrain = crate::terrain::Terrain::flat();
-        let mut car = crate::car::Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        let mut car = crate::car::Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
         let engine = car.setup.engine.clone();
         car.drivetrain.shift_to(&engine, 1);
         car.parking_brake = false;

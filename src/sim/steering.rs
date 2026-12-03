@@ -171,7 +171,7 @@ mod tests {
         let radius = 60.0;
         let speed = (lateral * 9.81 * radius).sqrt();
         let scale = full_scale(&setup);
-        let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
         car.warm_tires();
         car.parking_brake = false;
         car.drivetrain.gear = 2;
@@ -208,7 +208,7 @@ mod tests {
     fn shake(setup: CarSetup, roughness: f32, floored: bool) -> ([f32; 5], f32) {
         let terrain = Terrain::flat_road(roughness);
         let scale = full_scale(&setup);
-        let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 400.0, 0.0);
+        let mut car = Car::spawn_at(setup, &terrain, 0.0, 400.0, 0.0);
         car.warm_tires();
         car.parking_brake = false;
         car.drivetrain.automatic = true;

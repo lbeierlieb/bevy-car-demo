@@ -55,7 +55,7 @@ impl Slide {
 /// easing the throttle.
 fn power_slide(setup: CarSetup, traction_control: bool, gear: i8) -> Slide {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     // Getting up to speed with traction control, so the strong ones don't do a burnout.
     car.traction_control = true;
@@ -253,7 +253,7 @@ fn trace_power_slide() {
 /// every simulated second.
 fn circle(setup: CarSetup, speed: f32, seconds: usize, mut each: impl FnMut(usize, &Car)) {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.drivetrain.gear = 2;
     let dt = 1.0 / CHASSIS_HZ as f32;
     for second in 1..=seconds {
@@ -318,7 +318,6 @@ fn cruising_consumption(setup: CarSetup, speed: f32) -> f32 {
     let terrain = Terrain::flat();
     // From one corner of the flat square along its diagonal.
     let mut car = Car::spawn_at(
-        0,
         setup,
         &terrain,
         -480.0,
@@ -375,7 +374,7 @@ fn consumption() {
 /// fuel the engine got.
 fn starved(litres: f32) -> f32 {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
     car.refuel(litres / car.setup.tank.litres);
     car.drivetrain.gear = 2;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -403,7 +402,7 @@ fn drive_into(obstacle: crate::physics::collision::Upright, speed: f32, seconds:
     use crate::physics::collision::Obstacles;
     let mut terrain = Terrain::flat();
     terrain.obstacles = Obstacles::new(vec![obstacle], 8.0);
-    let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
     let dt = 1.0 / CHASSIS_HZ as f32;
     // Let it settle on its springs, then send it off.
     for _ in 0..60 {
@@ -472,7 +471,7 @@ fn a_car_stops_at_a_fence_and_a_guard_rail() {
 #[test]
 fn a_car_on_its_roof_rests_on_it() {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
     car.body.position.y += 2.0;
     car.body.rotation = Quat::from_rotation_z(std::f32::consts::PI);
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -490,8 +489,8 @@ fn a_car_on_its_roof_rests_on_it() {
 #[test]
 fn two_cars_collide() {
     let terrain = Terrain::flat();
-    let mut a = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
-    let mut b = Car::spawn_at(1, CarSetup::factory(0, 0), &terrain, 0.0, -12.0, 0.0);
+    let mut a = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut b = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, -12.0, 0.0);
     let dt = 1.0 / CHASSIS_HZ as f32;
     a.body.velocity = Vec3::new(0.0, 0.0, -15.0);
     for _ in 0..(2.0 / dt) as usize {
@@ -522,7 +521,7 @@ fn grip_at_rest(setup: &CarSetup) -> f32 {
 fn cornering_heat(setup: CarSetup, radius: f32, share: f32, seconds: f32) -> [f32; 2] {
     let terrain = Terrain::flat();
     let speed = (share * grip_at_rest(&setup) * 9.81 * radius).sqrt();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.drivetrain.gear = 2;
     let dt = 1.0 / CHASSIS_HZ as f32;
     let mut t = 0.0;
@@ -625,7 +624,7 @@ fn factory_pressures_suit_the_tires() {
 #[test]
 fn tires_hold_a_parked_car() {
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
     let dt = 1.0 / CHASSIS_HZ as f32;
     for _ in 0..(2.0 / dt) as usize {
         step_car(&mut car, &terrain, dt);
@@ -662,7 +661,7 @@ fn steady_roll(setup: CarSetup, lateral: f32) -> (f32, f32) {
     let terrain = Terrain::flat();
     let radius = 60.0;
     let speed = (lateral * 9.81 * radius).sqrt();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     // Pulling away in first (the heavy coupé's turbo four, off boost, stalls pulling away
     // in second), then round the circle in second.
@@ -785,7 +784,7 @@ fn step_cost() {
     let mut terrain = Terrain::baked();
     terrain.obstacles = crate::obstacles::build(&terrain);
     let (p, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
-    let mut start = Car::spawn_at(0, CarSetup::default(), &terrain, p.x, p.y, yaw);
+    let mut start = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
     start.drivetrain.automatic = true;
     let dt = 1.0 / CHASSIS_HZ as f32;
     let seconds = number("STEP_SECONDS", 30.0);
@@ -854,7 +853,7 @@ fn zero_to_hundred() {
 pub(super) fn time_to_hundred(setup: CarSetup) -> f32 {
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(0, setup, &terrain, -480.0, -480.0, angle);
+    let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
     car.warm_tires();
     car.drivetrain.automatic = true;
     car.traction_control = true;
@@ -923,7 +922,7 @@ fn top_speed(setup: CarSetup) -> f32 {
     for gear in top - 2..=top {
         let mut speed = 40.0;
         while speed < 100.0 {
-            let mut car = Car::spawn_at(0, setup.clone(), &terrain, -480.0, -480.0, angle);
+            let mut car = Car::spawn_at(setup.clone(), &terrain, -480.0, -480.0, angle);
             car.warm_tires();
             car.parking_brake = false;
             car.drivetrain.shift_to(&car.setup.engine, gear);
@@ -953,7 +952,7 @@ fn top_speed(setup: CarSetup) -> f32 {
 fn stopping_distance(setup: CarSetup) -> f32 {
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(0, setup, &terrain, -480.0, -480.0, angle);
+    let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
     car.warm_tires();
     car.abs = true;
     car.drivetrain.shift_to(&car.setup.engine, 0);
@@ -1036,7 +1035,7 @@ fn rear_camber_in_a_turn(setup: CarSetup) -> (f32, [f32; 2]) {
     let terrain = Terrain::flat();
     let radius = 60.0;
     let speed = (0.5f32 * 9.81 * radius).sqrt();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.drivetrain.gear = 1;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -1097,7 +1096,7 @@ fn launch_loads(trim: &str, rpm: Option<f32>, seconds: f32) -> Vec<(f32, f32, f3
     let terrain = Terrain::flat();
     let catalogue = crate::catalogue::builtin();
     let setup = CarSetup::of_trim(&catalogue, trim).unwrap();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.parking_brake = false;
     car.traction_control = false;
@@ -1135,7 +1134,7 @@ fn the_leaves_wind_up_under_the_drive() {
     let terrain = Terrain::flat();
     let catalogue = crate::catalogue::builtin();
     let setup = CarSetup::of_trim(&catalogue, "corwin.4-7").unwrap();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.parking_brake = false;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -1235,7 +1234,7 @@ fn the_live_axle_replays_to_the_bit() {
     let flat = Terrain::flat();
     let catalogue = crate::catalogue::builtin();
     let setup = CarSetup::of_trim(&catalogue, "corwin.4-7").unwrap();
-    let mut car = Car::spawn_at(0, setup.clone(), &flat, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup.clone(), &flat, 0.0, 0.0, 0.0);
     car.parking_brake = false;
     car.drivetrain.gear = 1;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -1245,7 +1244,7 @@ fn the_live_axle_replays_to_the_bit() {
         step_car(&mut car, &flat, dt);
     }
     let bytes = save(&car);
-    let mut loaded = Car::spawn_at(0, setup, &flat, 30.0, 0.0, 0.0);
+    let mut loaded = Car::spawn_at(setup, &flat, 30.0, 0.0, 0.0);
     assert!(load(&mut loaded, &bytes));
     loaded.controls = car.controls;
     for _ in 0..240 {
@@ -1301,7 +1300,7 @@ struct FullLock {
 fn full_lock(setup: CarSetup, left: bool) -> FullLock {
     let terrain = Terrain::flat();
     let scale = super::steering::full_scale(&setup);
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.parking_brake = false;
     car.drivetrain.gear = 1;
@@ -1416,7 +1415,7 @@ pub(super) fn drift(setup: CarSetup, target: f32) -> Drift {
     const TURNING: f32 = 0.5;
     const RADIUS: f32 = 15.0;
     let terrain = Terrain::flat();
-    let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();
     car.traction_control = true;
     if car.setup.engine.automatic.is_some() {
@@ -1549,7 +1548,6 @@ fn lane_change(setup: CarSetup, steer: impl Fn(f32) -> (f32, Option<f32>)) -> La
     use crate::car::DriverInput;
     let terrain = Terrain::flat();
     let mut car = Car::spawn_at(
-        0,
         setup,
         &terrain,
         -480.0,
@@ -1672,7 +1670,7 @@ fn modified_knuckles_replay_to_the_bit() {
     use crate::snapshot::{load, save};
     let flat = Terrain::flat();
     let setup = with_knuckles("harlow.5-0", "knuckle.modified");
-    let mut car = Car::spawn_at(0, setup.clone(), &flat, 0.0, 0.0, 0.0);
+    let mut car = Car::spawn_at(setup.clone(), &flat, 0.0, 0.0, 0.0);
     car.parking_brake = false;
     car.drivetrain.gear = 1;
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -1682,7 +1680,7 @@ fn modified_knuckles_replay_to_the_bit() {
         step_car(&mut car, &flat, dt);
     }
     let bytes = save(&car);
-    let mut loaded = Car::spawn_at(0, setup, &flat, 30.0, 0.0, 0.0);
+    let mut loaded = Car::spawn_at(setup, &flat, 30.0, 0.0, 0.0);
     assert!(load(&mut loaded, &bytes));
     loaded.controls = car.controls;
     for _ in 0..240 {

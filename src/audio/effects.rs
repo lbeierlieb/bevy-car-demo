@@ -35,7 +35,7 @@ use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
 
 use super::{EngineAudio, Resonator, SAMPLE_RATE, pan, read, store};
-use crate::car::{ActiveCar, Car, ReverseRefused, Spectating};
+use crate::car::{Car, ReverseRefused, Spectating};
 use crate::physics::surface::Surface;
 
 /// The squeal's pitch (Hz) at the peak slip, its overtones (times the pitch, gain) and
@@ -389,7 +389,6 @@ fn cue(
     effects: Res<Effects>,
     engine: Res<EngineAudio>,
     sound: Res<super::SoundSettings>,
-    active: Res<ActiveCar>,
     spectating: Res<Spectating>,
     mut cars: Query<(&mut Car, &GlobalTransform)>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
@@ -404,15 +403,9 @@ fn cue(
     if refused.read().count() > 0 {
         *burst = GRIND_BURST;
     }
-    // Every car's knocks are taken, heard or not.
-    let mut knock = 0.0;
-    for (mut car, _) in &mut cars {
-        if car.index == active.0 {
-            knock = car.knocks;
-        }
-        car.knocks = 0.0;
-    }
-    let car = cars.iter().find(|(car, _)| car.index == active.0);
+    // The car's knocks are taken, heard or not.
+    let knock = (cars.single_mut()).map_or(0.0, |(mut car, _)| std::mem::take(&mut car.knocks));
+    let car = cars.single().ok();
     let (Some((car, transform)), false, false) = (car, quiet, spectating.0.is_some()) else {
         for wheel in 0..4 {
             cues.set_squeal(wheel, 0.0, 1.0, 0.0);

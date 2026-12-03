@@ -21,7 +21,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use super::{Garage, Showroom, brochure};
 use crate::audio::{EngineAudio, EngineRun};
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car, CarSetup};
+use crate::car::{Away, Car, CarSetup};
 use crate::catalogue::Current;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
@@ -179,7 +179,6 @@ fn shop(
     mut commands: Commands,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     (mut hall, mut garage): (ResMut<Hall>, ResMut<Garage>),
     mut factory: ResMut<FactoryLooks>,
@@ -190,7 +189,7 @@ fn shop(
     if hall.inside {
         return Ok(());
     }
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
@@ -736,7 +735,6 @@ fn show(
     (time, catalogue): (Res<Time>, Res<Current>),
     mut hall: ResMut<Hall>,
     garage: Res<Garage>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut shown: Query<(
         Entity,
@@ -759,10 +757,7 @@ fn show(
         Some(Looks::of(&setup))
     });
     hall.turn = (hall.turn + SPIN * time.delta_secs()) % (2.0 * PI);
-    let outside = cars
-        .iter()
-        .find(|car| car.index == active.0)
-        .map(|car| Looks::of(&car.setup));
+    let outside = cars.single().ok().map(|car| Looks::of(&car.setup));
     let engine = EngineRun {
         running: hall.running,
         rpm: hall.rpm,
@@ -951,12 +946,11 @@ fn window(
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     (mut hall, mut garage): (ResMut<Hall>, ResMut<Garage>),
     things: Query<Entity, With<InHall>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
 ) -> Result {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let catalogue = car.setup.build.catalogue.clone();

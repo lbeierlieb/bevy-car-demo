@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy_egui::input::EguiWantsInput;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPreUpdateSet, EguiPrimaryContextPass, egui};
 
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::debug::DebugView;
 use crate::physics::engine::AMBIENT_PRESSURE;
 use crate::physics::fuel;
@@ -81,8 +81,8 @@ impl Plugin for PanelPlugin {
     }
 }
 
-fn panel(mut contexts: EguiContexts, active: Res<ActiveCar>, cars: Query<&Car>) -> Result {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+fn panel(mut contexts: EguiContexts, cars: Query<&Car>) -> Result {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     egui::Window::new(&car.setup.name)

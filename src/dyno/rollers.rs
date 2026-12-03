@@ -507,7 +507,7 @@ mod tests {
 
     fn on_rollers(setup: CarSetup) -> (Car, Rollers) {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
         let rollers = Rollers::new(&mut car);
         (car, rollers)
     }

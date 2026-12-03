@@ -22,7 +22,7 @@ use bevy::prelude::*;
 use super::Connection;
 use super::client::{SolidCars, Status, meet_again, others_at};
 use super::protocol::Yours;
-use crate::car::{ActiveCar, Car, Correction, DriverInput, Spectating, StepInput};
+use crate::car::{Car, Correction, DriverInput, Spectating, StepInput};
 use crate::looks::Ghost;
 use crate::sim::{STEP, step_car};
 use crate::snapshot;
@@ -83,25 +83,17 @@ impl Prediction {
     }
 }
 
-/// The active car.
-fn active<'a>(
-    cars: impl Iterator<Item = Mut<'a, Car>>,
-    active: &ActiveCar,
-) -> Option<Mut<'a, Car>> {
-    cars.into_iter().find(|car| car.index == active.0)
-}
-
 /// At the end of a step: our car's state kept with the step's input.
 pub fn note_step(
     mut prediction: ResMut<Prediction>,
-    (step, chosen): (Res<StepInput>, Res<ActiveCar>),
+    step: Res<StepInput>,
     spectating: Option<Res<Spectating>>,
     mut cars: Query<&mut Car>,
 ) {
     if spectating.is_some_and(|s| s.0.is_some()) {
         return;
     }
-    let Some(car) = active(cars.iter_mut(), &chosen) else {
+    let Ok(car) = cars.single_mut() else {
         return;
     };
     let state = snapshot::save(&*car);
@@ -120,7 +112,7 @@ pub fn note_step(
 pub fn reconcile(
     mut prediction: ResMut<Prediction>,
     connection: Res<Connection>,
-    (step, chosen, mut spectating): (Res<StepInput>, Res<ActiveCar>, Option<ResMut<Spectating>>),
+    (step, mut spectating): (Res<StepInput>, Option<ResMut<Spectating>>),
     (terrain, time, fixed): (Res<Terrain>, Res<Time<Real>>, Res<Time<Fixed>>),
     mut correction: Option<ResMut<Correction>>,
     (mut cars, remote): (Query<(&mut Car, Has<Ghost>)>, SolidCars),
@@ -160,7 +152,7 @@ pub fn reconcile(
         prediction.report.unkept += 1;
         return;
     }
-    let Some((mut car, ghost)) = (cars.iter_mut()).find(|(car, _)| car.index == chosen.0) else {
+    let Ok((mut car, ghost)) = cars.single_mut() else {
         return;
     };
     let (was, turned) = (car.body.position, car.body.rotation);

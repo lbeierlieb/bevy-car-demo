@@ -78,18 +78,14 @@ impl Plugin for SimPlugin {
     }
 }
 
+/// A step of the game's car (the only one it simulates: what it runs into of other cars
+/// is the server's word, see `net::client`).
 pub fn simulate(
     terrain: Res<Terrain>,
     mut cars: Query<&mut Car, Without<crate::car::ServerDriven>>,
 ) {
-    let dt = STEP;
-    for mut car in &mut cars {
-        step_car(&mut car, &terrain, dt);
-    }
-    // Cars against each other, each pair whose spheres touch.
-    let mut pairs = cars.iter_combinations_mut();
-    while let Some([mut a, mut b]) = pairs.fetch_next() {
-        collide_cars(&mut a, &mut b, dt);
+    if let Ok(mut car) = cars.single_mut() {
+        step_car(&mut car, &terrain, STEP);
     }
 }
 
@@ -470,7 +466,7 @@ mod tests {
     /// A car on the road at the first spawn point, pointing along the road.
     fn test_car(terrain: &Terrain) -> Car {
         let (p, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
-        Car::spawn_at(0, CarSetup::default(), terrain, p.x, p.y, yaw)
+        Car::spawn_at(CarSetup::default(), terrain, p.x, p.y, yaw)
     }
 
     #[test]
@@ -515,7 +511,7 @@ mod tests {
                     "{name}: {front} on the front axle"
                 );
                 let mass = setup.kerb_mass_with(setup.tank.litres);
-                let mut car = Car::spawn_at(0, setup, &terrain, p.x, p.y, yaw);
+                let mut car = Car::spawn_at(setup, &terrain, p.x, p.y, yaw);
                 // Put down on its parking brake, then held on the brakes too (dropped with all
                 // four wheels locked, the Corwin's live axle hops on a slope: the backlog).
                 run(&mut car, &terrain, 1.0);
@@ -648,7 +644,6 @@ mod tests {
         // The strong hatch, floored in first.
         let launch = |traction_control: bool| {
             let mut car = Car::spawn_at(
-                0,
                 strong_hatch(&crate::catalogue::builtin()),
                 &terrain,
                 p.x,
@@ -696,7 +691,7 @@ mod tests {
         // The V10 floored in first from standing.
         let launch = |traction_control: bool| {
             let setup = CarSetup::factory(merrow, 0);
-            let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 400.0, 0.0);
+            let mut car = Car::spawn_at(setup, &terrain, 0.0, 400.0, 0.0);
             car.warm_tires();
             car.parking_brake = false;
             car.traction_control = traction_control;
@@ -734,7 +729,7 @@ mod tests {
         let mut rear = strong_hatch(&crate::catalogue::builtin());
         rear.engine.drive = Drive::Rear;
         let launch = |traction_control: bool| {
-            let mut car = Car::spawn_at(0, rear.clone(), &terrain, 0.0, 400.0, 0.0);
+            let mut car = Car::spawn_at(rear.clone(), &terrain, 0.0, 400.0, 0.0);
             car.warm_tires();
             car.traction_control = traction_control;
             car.drivetrain.shift_to(&car.setup.engine, -1);
@@ -770,7 +765,7 @@ mod tests {
         (tc, shifting): (bool, bool),
         speeds: [f32; N],
     ) -> ([f32; N], f32) {
-        let mut car = Car::spawn_at(0, setup.clone(), terrain, x, 300.0, PI);
+        let mut car = Car::spawn_at(setup.clone(), terrain, x, 300.0, PI);
         car.warm_tires();
         car.parking_brake = false;
         car.traction_control = tc;
@@ -847,7 +842,7 @@ mod tests {
     fn the_air_limits_the_top_speed() {
         // On flat asphalt: at this speed a real road's first bend comes too soon.
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 400.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 400.0, 0.0);
         car.parking_brake = false;
         run(&mut car, &terrain, 1.0);
         // Coasting in neutral from 180 km/h: drag and the tires slow the car by about
@@ -869,7 +864,7 @@ mod tests {
     /// the point it's at a crawl).
     fn wade(width: f32, depth: f32, speed: f32) -> (f32, f32, bool) {
         let terrain = Terrain::flat_stream(width, depth);
-        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
         car.parking_brake = false;
         run(&mut car, &terrain, 1.0);
         car.drivetrain.shift_to(&car.setup.engine, 3);
@@ -923,7 +918,7 @@ mod tests {
         // Coasting at 54 km/h along a straight road: how much the body moves up and down.
         let shaking = |roughness: f32| {
             let terrain = Terrain::flat_road(roughness);
-            let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 400.0, 0.0);
+            let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 400.0, 0.0);
             car.parking_brake = false;
             car.drivetrain.shift_to(&car.setup.engine, 0);
             run(&mut car, &terrain, 1.0);
@@ -952,7 +947,7 @@ mod tests {
     #[test]
     fn automatic_shifts_up_without_hunting() {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 400.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 400.0, 0.0);
         car.drivetrain.automatic = true;
         car.parking_brake = false;
         run(&mut car, &terrain, 1.0);
@@ -981,7 +976,7 @@ mod tests {
     /// far steering turned the car on the way (rad).
     fn emergency_stop(chassis: usize, abs: bool, steer: f32) -> (f32, f32, f32) {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, CarSetup::factory(chassis, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::factory(chassis, 0), &terrain, 0.0, 0.0, 0.0);
         car.abs = abs;
         car.drivetrain.shift_to(&car.setup.engine, 4);
         run(&mut car, &terrain, 1.0);
@@ -1062,7 +1057,7 @@ mod tests {
             if name == "Harlow (Track)" {
                 continue;
             }
-            let mut car = Car::spawn_at(0, setup, &terrain, p.x, p.y, yaw);
+            let mut car = Car::spawn_at(setup, &terrain, p.x, p.y, yaw);
             car.warm_tires();
             // The brakes' balance on its own.
             car.abs = false;
@@ -1153,7 +1148,7 @@ mod all_wheel_drive {
         seconds: f32,
         early: f32,
     ) -> (Car, f32, f32) {
-        let mut car = Car::spawn_at(0, setup, terrain, x, 300.0, std::f32::consts::PI);
+        let mut car = Car::spawn_at(setup, terrain, x, 300.0, std::f32::consts::PI);
         car.warm_tires();
         car.parking_brake = false;
         car.traction_control = tc;
@@ -1213,7 +1208,7 @@ mod all_wheel_drive {
     /// front and the rear tires' mean pull (N), from 2 s after flooring it for 3 s.
     fn against_a_wall(setup: &CarSetup, mut terrain: Terrain, x: f32, tc: bool) -> [f32; 4] {
         use crate::physics::collision::{Obstacles, Upright};
-        let mut car = Car::spawn_at(0, setup.clone(), &terrain, x, 300.0, std::f32::consts::PI);
+        let mut car = Car::spawn_at(setup.clone(), &terrain, x, 300.0, std::f32::consts::PI);
         let forward = (car.body.rotation * Vec3::NEG_Z).xz();
         let wall = Upright {
             center: car.body.position.xz() + forward * 3.5,
@@ -1307,7 +1302,7 @@ mod shafts {
         wear: [f32; SHAFTS],
         seconds: f32,
     ) -> (Car, [f32; SHAFTS]) {
-        let mut car = Car::spawn_at(0, setup, terrain, x, 300.0, std::f32::consts::PI);
+        let mut car = Car::spawn_at(setup, terrain, x, 300.0, std::f32::consts::PI);
         car.drivetrain.shaft_wear = wear;
         car.warm_tires();
         car.parking_brake = false;
@@ -1558,7 +1553,7 @@ mod shafts {
             2.0,
         );
         let bytes = save(&car);
-        let mut loaded = Car::spawn_at(0, setup, &flat, 30.0, 0.0, 0.0);
+        let mut loaded = Car::spawn_at(setup, &flat, 30.0, 0.0, 0.0);
         assert!(load(&mut loaded, &bytes));
         assert_eq!(loaded.drivetrain.shaft_wear, [1.0, 0.4, 0.0]);
         for _ in 0..240 {

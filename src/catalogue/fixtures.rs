@@ -271,7 +271,7 @@ fn write_saved_cars() {
         println!("wrote {name}");
         let setup = setup_of(&spec);
         let mut car =
-            crate::car::Car::new(0, setup, bevy::math::Vec3::ZERO, bevy::math::Quat::IDENTITY);
+            crate::car::Car::new(setup, bevy::math::Vec3::ZERO, bevy::math::Quat::IDENTITY);
         car.fuel = crate::physics::fuel::Fuel::with(21.5, 95.0);
         let condition = crate::saved::Condition::of(&car);
         let text = crate::saved::write(&catalogue, &spec, &condition);

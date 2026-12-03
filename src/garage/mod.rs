@@ -7,7 +7,7 @@
 use bevy::prelude::*;
 use bevy_egui::egui;
 
-use crate::car::{ActiveCar, Car, CarSetup};
+use crate::car::{Car, CarSetup};
 use crate::catalogue::Shared;
 use crate::chassis::{BRAKE_BALANCES, BRAKE_FORCES, CarBuild, PRESSURES, TOES};
 use crate::items::{Kind, Panel};
@@ -78,13 +78,8 @@ impl Garage {
 
 /// The shops open once there's a car (the server's first, in its catalogue): again when
 /// the catalogue changes (another server).
-fn open(
-    mut commands: Commands,
-    garage: Option<Res<Garage>>,
-    active: Res<ActiveCar>,
-    cars: Query<&Car>,
-) {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+fn open(mut commands: Commands, garage: Option<Res<Garage>>, cars: Query<&Car>) {
+    let Ok(car) = cars.single() else {
         return;
     };
     if garage.is_none_or(|garage| garage.catalogue != car.setup.build.catalogue.fingerprint()) {

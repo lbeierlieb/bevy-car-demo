@@ -105,7 +105,7 @@ impl Sim {
     /// A copy of a car built as `spec`, with its engine's `maps`.
     pub fn new(spec: &CarSpec, maps: EngineMaps) -> Self {
         Self {
-            car: Car::new(0, spec.setup_with(maps), Vec3::ZERO, Quat::IDENTITY),
+            car: Car::new(spec.setup_with(maps), Vec3::ZERO, Quat::IDENTITY),
             time: None,
             heard: f64::NEG_INFINITY,
             loaded: f64::NEG_INFINITY,

@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::input::WheelInput;
 use crate::menu::kit::{self, Panel, rank};
 use crate::menu::nav::{MenuInput, MenuSet};
@@ -173,7 +173,6 @@ pub fn upload(connection: &mut Connection, log: &Log) {
 fn toggle(
     wheel: Res<WheelInput>,
     connection: Option<ResMut<Connection>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     time: Res<Time<Real>>,
     mut said: ResMut<Said>,
@@ -181,7 +180,7 @@ fn toggle(
     let Some(mut connection) = connection.filter(|_| wheel.log) else {
         return;
     };
-    let car = cars.iter().find(|car| car.index == active.0);
+    let car = cars.single().ok();
     start_or_stop(&mut connection, car, &mut said, time.elapsed_secs_f64());
 }
 
@@ -335,7 +334,6 @@ fn save_panel(
     mut shown: ResMut<SaveShown>,
     viewer: Res<Viewer>,
     dyno: Option<Res<crate::dyno::DynoView>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
 ) -> Result {
     shown.0 = false;
@@ -346,8 +344,7 @@ fn save_panel(
         return Ok(());
     };
     let in_dyno = dyno.as_deref().and_then(|d| d.on_rollers()).is_some();
-    let slow = (cars.iter().find(|car| car.index == active.0))
-        .is_none_or(|car| car.body.velocity.length() < SLOW);
+    let slow = (cars.single().ok()).is_none_or(|car| car.body.velocity.length() < SLOW);
     if connection.logging.recording.is_some()
         || saving.later == Some(unsaved.created)
         || viewer.open

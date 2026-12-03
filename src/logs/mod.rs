@@ -956,7 +956,7 @@ mod tests {
     /// brake off.
     fn ready(setup: crate::car::CarSetup) -> Car {
         let terrain = crate::terrain::Terrain::flat();
-        let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
         let engine = car.setup.engine.clone();
         car.drivetrain.automatic = false;
         car.drivetrain.shift_to(&engine, 1);
@@ -1026,17 +1026,10 @@ mod tests {
     #[test]
     fn a_stock_ecu_cant_log() {
         let terrain = crate::terrain::Terrain::flat();
-        let stock = Car::spawn_at(
-            0,
-            crate::car::CarSetup::factory(0, 0),
-            &terrain,
-            0.0,
-            0.0,
-            0.0,
-        );
+        let stock = Car::spawn_at(crate::car::CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
         assert!(Recorder::start(&stock).is_none());
         assert_eq!(why_not(&stock), Some("A programmable ECU logs"));
-        let programmable = Car::spawn_at(0, programmable(false), &terrain, 0.0, 0.0, 0.0);
+        let programmable = Car::spawn_at(programmable(false), &terrain, 0.0, 0.0, 0.0);
         let recorder = Recorder::start(&programmable).unwrap();
         assert!(recorder.log.index(Channel::Narrowband).is_some());
         assert!(recorder.log.index(Channel::Wideband).is_none());
@@ -1045,7 +1038,7 @@ mod tests {
     #[test]
     fn ten_minutes_stop_a_log() {
         let terrain = crate::terrain::Terrain::flat();
-        let car = Car::spawn_at(0, programmable(false), &terrain, 0.0, 0.0, 0.0);
+        let car = Car::spawn_at(programmable(false), &terrain, 0.0, 0.0, 0.0);
         let mut recorder = Recorder::start(&car).unwrap();
         // (Nine minutes and fifty-nine seconds and more already.)
         let sample: Vec<f32> = (recorder.log.channels.clone().into_iter())

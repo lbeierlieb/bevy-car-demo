@@ -2189,7 +2189,7 @@ mod tests {
     /// server has it, judged at the gates as the server does.
     fn race(terrain: &Terrain, course: &Course, setup: CarSetup, skill: f32, most: f32) -> Run {
         let (at, yaw) = course.grid(0);
-        let mut car = Car::spawn_at(0, setup, terrain, at.x, at.y, yaw);
+        let mut car = Car::spawn_at(setup, terrain, at.x, at.y, yaw);
         car.drivetrain.neutral();
         car.parking_brake = false;
         car.hold = COUNTDOWN as f32;
@@ -2641,7 +2641,7 @@ mod tests {
             skill: f32,
         ) -> Self {
             let (at, yaw) = course.grid(slot);
-            let mut car = Car::spawn_at(slot, setup, terrain, at.x, at.y, yaw);
+            let mut car = Car::spawn_at(setup, terrain, at.x, at.y, yaw);
             car.drivetrain.neutral();
             car.parking_brake = false;
             car.hold = COUNTDOWN as f32;
@@ -2891,7 +2891,7 @@ mod tests {
                         })
                     }))
                     .find(|&(at, yaw)| {
-                        let car = Car::spawn_at(0, setup.clone(), terrain, at.x, at.y, yaw);
+                        let car = Car::spawn_at(setup.clone(), terrain, at.x, at.y, yaw);
                         let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
                         (terrain.obstacles.near(at, 6.0)).all(|o| hull.contact(&o.obb()).is_none())
                     })
@@ -3005,7 +3005,7 @@ mod tests {
         let (s, ..) = course.nearest(at, 0.0, course.length()).unwrap();
         racer.passed = course.gates.iter().take_while(|g| g.s < s + 20.0).count();
         let goal = racer.passed + 2;
-        let mut car = Car::spawn_at(0, racer.car.setup.clone(), terrain, at.x, at.y, yaw);
+        let mut car = Car::spawn_at(racer.car.setup.clone(), terrain, at.x, at.y, yaw);
         Brain::prepare(&mut car);
         racer.car = car;
         let start = racer.brain.stuck;

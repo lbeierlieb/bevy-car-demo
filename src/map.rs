@@ -15,7 +15,7 @@ use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, 
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::buildings::Footprint;
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::input::WheelInput;
 use crate::menu::nav::{Device, MenuInput};
 use crate::terrain::{self, RoadKind, Terrain};
@@ -273,7 +273,6 @@ fn toggle(
     keys: Res<ButtonInput<KeyCode>>,
     mut menu_input: Option<ResMut<crate::menu::nav::MenuInput>>,
     wheel: Option<Res<WheelInput>>,
-    active: Option<Res<ActiveCar>>,
     cars: Query<&Car>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
     mut view: ResMut<MapView>,
@@ -296,8 +295,7 @@ fn toggle(
     if !view.open || view.scale <= 0.0 {
         return;
     }
-    let active = active.map_or(usize::MAX, |a| a.0);
-    if let Some(car) = cars.iter().find(|car| car.index == active) {
+    if let Ok(car) = cars.single() {
         view.center = car.body.position.xz();
     } else if let Ok(camera) = camera.single() {
         view.center = camera.translation().xz();
@@ -347,14 +345,12 @@ fn prepare(mut contexts: EguiContexts, terrain: Res<Terrain>, mut view: ResMut<M
 fn draw(
     mut contexts: EguiContexts,
     terrain: Res<Terrain>,
-    active: Option<Res<ActiveCar>>,
     cars: Query<&Car>,
     (marks, lines, legend, others): (Res<MapMarks>, Res<MapLines>, Res<MapLegend>, Res<MapCars>),
     (mut view, mut clicks): (ResMut<MapView>, MessageWriter<MapClicked>),
     (time, nav): (Res<Time<Real>>, Option<Res<MenuInput>>),
 ) -> Result {
     let view = &mut *view;
-    let active = active.map_or(usize::MAX, |a| a.0);
     let ctx = contexts.ctx_mut()?;
     let screen = ctx.content_rect();
     let half = terrain.half_size();
@@ -507,20 +503,12 @@ fn draw(
                     &other.label,
                 );
             }
-            let mut cars: Vec<&Car> = cars.iter().collect();
-            cars.sort_by_key(|car| car.index == active);
-            for car in cars {
-                let driven = car.index == active;
+            if let Ok(car) = cars.single() {
                 let forward = (car.body.rotation * Vec3::NEG_Z)
                     .xz()
                     .normalize_or(Vec2::NEG_Y);
-                let (size, outline) = if driven {
-                    (11.0, Color32::WHITE)
-                } else {
-                    (8.0, Color32::BLACK)
-                };
                 let at = to_screen(car.body.position.xz());
-                arrow(&painter, at, forward, size, car.setup.color, outline);
+                arrow(&painter, at, forward, 11.0, car.setup.color, Color32::WHITE);
             }
 
             // The legend, top left: a dot and what it means per line.

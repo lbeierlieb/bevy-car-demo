@@ -513,7 +513,7 @@ mod tests {
         let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
         let side = Vec2::new(yaw.cos(), -yaw.sin());
         let p = spawn + off * side;
-        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, p.x, p.y, yaw);
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
         car.body.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(3.0);
         let (to, facing) = terrain
             .drive_spot(spawn, Vec2::new(-yaw.sin(), -yaw.cos()))
@@ -551,7 +551,7 @@ mod tests {
     fn a_rescued_car_is_set_down_a_way_along_the_road() {
         let terrain = Terrain::baked();
         let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
-        let car = Car::spawn_at(0, CarSetup::default(), &terrain, spawn.x, spawn.y, yaw);
+        let car = Car::spawn_at(CarSetup::default(), &terrain, spawn.x, spawn.y, yaw);
         let facing = Vec2::new(-yaw.sin(), -yaw.cos());
         let nearest = terrain.drive_spot(spawn, facing).unwrap().0;
         let mut spots = Vec::new();
@@ -577,7 +577,7 @@ mod tests {
     #[test]
     fn an_escort_carries_the_car_a_long_way() {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
         let to = Vec2::new(4000.0, -3000.0);
         let mut rescue = Rescue::default();
         let above = car.body.position + Vec3::Y * 50.0;

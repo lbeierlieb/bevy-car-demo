@@ -15,7 +15,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::audio::{EngineAudio, EngineRun};
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car, CarSetup};
+use crate::car::{Away, Car, CarSetup};
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
@@ -151,7 +151,6 @@ fn shop(
     mut commands: Commands,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut station: ResMut<Station>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
@@ -161,7 +160,7 @@ fn shop(
     if station.inside {
         return Ok(());
     }
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
@@ -671,13 +670,8 @@ fn pump_fuel(station: &mut Station, car: &mut Car, dt: f32) {
     }
 }
 
-fn fill(
-    time: Res<Time>,
-    mut station: ResMut<Station>,
-    active: Res<ActiveCar>,
-    mut cars: Query<&mut Car>,
-) {
-    if let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) {
+fn fill(time: Res<Time>, mut station: ResMut<Station>, mut cars: Query<&mut Car>) {
+    if let Ok(mut car) = cars.single_mut() {
         pump_fuel(&mut station, &mut car, time.delta_secs());
     }
 }
@@ -775,14 +769,13 @@ fn look(
 fn display(
     mut contexts: EguiContexts,
     station: Res<Station>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     cameras: Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
 ) -> Result {
     let Ok((camera, eye)) = cameras.single() else {
         return Ok(());
     };
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let [middle, right, up] = station.display;
@@ -914,12 +907,11 @@ fn window(
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut station: ResMut<Station>,
     things: Query<Entity, With<OnForecourt>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
 ) -> Result {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let (litres, tank) = (car.fuel.litres(), car.setup.tank.litres);
@@ -1006,7 +998,7 @@ mod tests {
     #[test]
     fn the_pump_fills_at_its_pace_and_stops() {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
         let tank = car.setup.tank.litres;
         car.fuel = Fuel::new(10.0);
         let mut station = Station {

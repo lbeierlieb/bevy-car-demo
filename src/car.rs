@@ -641,8 +641,6 @@ pub struct Controls {
 
 #[derive(Component, Clone)]
 pub struct Car {
-    /// Which car it is (see `ActiveCar`).
-    pub index: usize,
     pub setup: CarSetup,
     pub body: RigidBody,
     pub corners: [Corner; 4],
@@ -682,22 +680,15 @@ pub struct Car {
 
 impl Car {
     /// A car at rest, slightly above the ground at (x, z), facing along `yaw`.
-    pub fn spawn_at(
-        index: usize,
-        setup: CarSetup,
-        terrain: &Terrain,
-        x: f32,
-        z: f32,
-        yaw: f32,
-    ) -> Self {
+    pub fn spawn_at(setup: CarSetup, terrain: &Terrain, x: f32, z: f32, yaw: f32) -> Self {
         let height = setup.build.chassis().cg_height + 0.15;
         // On top of whatever is there (a bridge's deck).
         let position = Vec3::new(x, terrain.ground(x, z, f32::INFINITY).height + height, z);
-        Self::new(index, setup, position, Quat::from_rotation_y(yaw))
+        Self::new(setup, position, Quat::from_rotation_y(yaw))
     }
 
     /// A car at rest at `position`, turned by `rotation`.
-    pub fn new(index: usize, setup: CarSetup, position: Vec3, rotation: Quat) -> Self {
+    pub fn new(setup: CarSetup, position: Vec3, rotation: Quat) -> Self {
         let body = RigidBody::new(position, rotation, setup.sprung_mass, setup.inertia);
         let fuel = Fuel::new(setup.tank.litres);
         let corners =
@@ -706,7 +697,6 @@ impl Car {
                 Corner::new(setup.axle(front), side, z, front)
             });
         Self {
-            index,
             drivetrain: Drivetrain::new(&setup.engine),
             setup,
             body,
@@ -766,7 +756,7 @@ impl Car {
     /// setup, fuel, tires and engine wear, and the driver's settings. In neutral with the
     /// parking brake on (in gear, a clutch pedal let up would stall it at once).
     pub fn place(&mut self, terrain: &Terrain, p: Vec2, yaw: f32) {
-        let mut placed = Self::spawn_at(self.index, self.setup.clone(), terrain, p.x, p.y, yaw);
+        let mut placed = Self::spawn_at(self.setup.clone(), terrain, p.x, p.y, yaw);
         placed.drivetrain.neutral();
         placed.parking_brake = true;
         placed.keep_settings(self);
@@ -792,7 +782,7 @@ impl Car {
     /// state and wear if it's still the same engine.
     pub fn rebuilt(&self, setup: CarSetup) -> Self {
         let same_engine = setup.engine.parts == self.setup.engine.parts;
-        let mut car = Self::new(self.index, setup, self.body.position, self.body.rotation);
+        let mut car = Self::new(setup, self.body.position, self.body.rotation);
         car.body.velocity = self.body.velocity;
         car.body.angular_velocity = self.body.angular_velocity;
         car.controls = self.controls;
@@ -943,10 +933,6 @@ pub fn heading(rotation: Quat) -> f32 {
     (-forward.x).atan2(-forward.z)
 }
 
-/// The car currently driven (and followed by the camera).
-#[derive(Resource, Default)]
-pub struct ActiveCar(pub usize);
-
 /// Settings kept between runs (`~/.config/car-sim/settings/*.cfg`).
 pub(crate) const SETTINGS: Folder = Folder {
     cache: false,
@@ -1011,14 +997,13 @@ impl DriverAids {
     }
 }
 
-/// Driving the active car, and its entity following the simulation. Which cars there are
-/// is up to the app.
+/// Driving the car, and its entity following the simulation. Whether there is one is
+/// up to the server.
 pub struct CarPlugin;
 
 impl Plugin for CarPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ActiveCar>()
-            .insert_resource(DriverAids::load())
+        app.insert_resource(DriverAids::load())
             .add_message::<ReverseRefused>()
             .init_resource::<Away>()
             .init_resource::<Held>()
@@ -1314,27 +1299,16 @@ pub fn take_input(
     input.input = taken;
 }
 
-/// The step's input drives the active car; any other car holds all brakes. (R is for
-/// the server: it does nothing here.)
+/// The step's input drives the car. (R is for the server: it does nothing here.)
 pub fn drive(
     input: Res<StepInput>,
-    active: Res<ActiveCar>,
     mut cars: Query<&mut Car, Without<ServerDriven>>,
     mut refused: MessageWriter<ReverseRefused>,
 ) {
-    let idle = DriverInput {
-        away: true,
-        ..input.input
-    };
-    for mut car in &mut cars {
-        let input = if car.index == active.0 {
-            &input.input
-        } else {
-            &idle
-        };
-        if car.drive(input, crate::sim::STEP) {
-            refused.write(ReverseRefused);
-        }
+    if let Ok(mut car) = cars.single_mut()
+        && car.drive(&input.input, crate::sim::STEP)
+    {
+        refused.write(ReverseRefused);
     }
 }
 
@@ -1496,23 +1470,18 @@ impl Correction {
     }
 }
 
-/// Each car's entity where the car is (the active car where it's drawn, see `Correction`).
+/// The car's entity where the car is drawn (see `Correction`).
 pub fn sync_transforms(
     time: Res<Time>,
-    active: Res<ActiveCar>,
     mut correction: ResMut<Correction>,
     mut cars: Query<(&Car, &mut Transform)>,
 ) {
     let fade = (-time.delta_secs() / CORRECTION_TIME).exp();
     correction.offset *= fade;
     correction.turn = Quat::IDENTITY.slerp(correction.turn, fade);
-    for (car, mut transform) in &mut cars {
-        transform.translation = car.body.position;
-        transform.rotation = car.body.rotation;
-        if car.index == active.0 {
-            transform.translation += correction.offset;
-            transform.rotation = correction.turn * car.body.rotation;
-        }
+    if let Ok((car, mut transform)) = cars.single_mut() {
+        transform.translation = car.body.position + correction.offset;
+        transform.rotation = correction.turn * car.body.rotation;
     }
 }
 
@@ -1579,12 +1548,12 @@ mod tests {
         let terrain = Terrain::baked();
         let (p, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
         let setup = CarSetup::factory(0, 0);
-        let mut car = Car::spawn_at(0, setup.clone(), &terrain, p.x, p.y, yaw);
+        let mut car = Car::spawn_at(setup.clone(), &terrain, p.x, p.y, yaw);
         car.drivetrain.shift_to(&car.setup.engine, 1);
         drive_about(&mut car, &terrain, 0.0, 4.0);
         let bytes = save(&car);
         // A car of the same setup somewhere else, fresh from the factory.
-        let mut loaded = Car::spawn_at(0, setup, &terrain, p.x + 50.0, p.y, 0.0);
+        let mut loaded = Car::spawn_at(setup, &terrain, p.x + 50.0, p.y, 0.0);
         assert!(load(&mut loaded, &bytes));
         assert_eq!(save(&loaded), bytes);
         drive_about(&mut car, &terrain, 4.0, 6.0);
@@ -1599,8 +1568,8 @@ mod tests {
         use crate::snapshot::{load, save};
         let terrain = Terrain::flat();
         // Top gear loads; a gear past it (another gearbox's) doesn't, nor a cut-off state.
-        let mut other = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
-        let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
         let top = car.setup.engine.top_gear();
         other.drivetrain.gear = top;
         assert!(load(&mut car, &save(&other)));
@@ -1620,9 +1589,9 @@ mod tests {
     fn a_car_coasting_on_the_fuel_cut_loads() {
         use crate::snapshot::{load, save};
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
         car.drivetrain.engine.exhaust_lambda = f32::INFINITY;
-        let mut other = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
         assert!(load(&mut other, &save(&car)));
         assert_eq!(other.drivetrain.engine.exhaust_lambda, f32::INFINITY);
         assert_eq!(save(&other), save(&car));
@@ -1748,7 +1717,7 @@ pub mod tests_with_parts {
     /// A car on flat ground at rest after `seconds` with the brakes on.
     pub fn settled(setup: CarSetup, seconds: f32) -> Car {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
         car.controls.brake = 1.0;
         for _ in 0..(seconds / crate::sim::STEP) as usize {
             crate::sim::step_car(&mut car, &terrain, crate::sim::STEP);
@@ -1806,7 +1775,7 @@ pub mod tests_with_parts {
                 |catalogue, car| fit(catalogue, car, &["Roof spoiler"], Some("vireo.wing")),
                 |build| build.wing = angle,
             );
-            let mut car = Car::spawn_at(0, setup, &terrain, 0.0, 400.0, 0.0);
+            let mut car = Car::spawn_at(setup, &terrain, 0.0, 400.0, 0.0);
             car.drivetrain.neutral();
             car.parking_brake = false;
             let speed = 50.0;
@@ -1846,7 +1815,7 @@ pub mod tests_with_parts {
     #[test]
     fn brakes_fade_under_repeated_stops_and_their_pads_wear() {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
         car.drivetrain.neutral();
         car.parking_brake = false;
         // Stops from 30 m/s to 10 m/s, one after another: how far each takes.

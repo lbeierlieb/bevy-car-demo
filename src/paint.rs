@@ -20,7 +20,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::audio::{EngineAudio, EngineRun};
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car};
+use crate::car::{Away, Car};
 use crate::catalogue::Current;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
@@ -210,7 +210,6 @@ fn shop(
     mut commands: Commands,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut booth: ResMut<Booth>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
@@ -220,7 +219,7 @@ fn shop(
     if booth.inside {
         return Ok(());
     }
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
@@ -789,13 +788,8 @@ fn looks_in_booth(car: &Car) -> (Looks, Motion) {
     (Looks::of(&car.setup), motion)
 }
 
-fn spray(
-    time: Res<Time>,
-    mut booth: ResMut<Booth>,
-    active: Res<ActiveCar>,
-    mut cars: Query<&mut Car>,
-) {
-    if let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) {
+fn spray(time: Res<Time>, mut booth: ResMut<Booth>, mut cars: Query<&mut Car>) {
+    if let Ok(mut car) = cars.single_mut() {
         spray_coat(&mut booth.spray, &mut car, time.delta_secs());
     }
 }
@@ -806,13 +800,12 @@ fn spray(
 fn dress(
     (catalogue, booth): (Res<Current>, Res<Booth>),
     paints: Option<Res<BoothPaints>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut models: Query<&mut Looks, With<CarModel>>,
     mut tins: Query<(&Tin, &mut Transform)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    if let Some(car) = cars.iter().find(|car| car.index == active.0) {
+    if let Ok(car) = cars.single() {
         for mut looks in &mut models {
             // Each part's paint is in the tree.
             if looks.car != car.setup.car {
@@ -940,12 +933,11 @@ fn window(
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut booth: ResMut<Booth>,
     things: Query<Entity, With<InBooth>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
 ) -> Result {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let catalogue = car.setup.build.catalogue.clone();
@@ -1093,7 +1085,7 @@ mod tests {
     #[test]
     fn a_coat_goes_on_when_the_mist_is_thickest() {
         let terrain = Terrain::flat();
-        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
         let paint = (car.setup.build.paint + 1) % car.setup.build.catalogue.shop_paints().len();
         let mut spray = Some(Spray {
             paint,

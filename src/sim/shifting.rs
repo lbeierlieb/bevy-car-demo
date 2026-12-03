@@ -17,7 +17,7 @@ fn standing(trim: &str) -> (Car, Terrain) {
     let setup = CarSetup::of_trim(&crate::catalogue::builtin(), trim).expect("the trim");
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(0, setup, &terrain, -480.0, -480.0, angle);
+    let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
     car.warm_tires();
     car.parking_brake = false;
     (car, terrain)

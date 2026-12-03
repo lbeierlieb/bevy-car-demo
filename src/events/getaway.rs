@@ -13,7 +13,7 @@ use super::heist::{BUST_TIME, ESCAPE_RANGE, HOTTEST, LOOT, Settings, heat};
 use super::lobby::{EventState, elapsed, leave, you};
 use super::racing::Line;
 use super::round::{Action, Game, Phase};
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::looks::Looks;
 use crate::map::{MapLegend, MapMark, MapMarks};
 use crate::menu::kit::{self, Panel, Place};
@@ -145,7 +145,6 @@ fn window(
     connection: Option<ResMut<Connection>>,
     mut state: ResMut<EventState>,
     time: Res<Time<Real>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
 ) -> Result {
     let Some(mut connection) = connection else {
@@ -244,7 +243,7 @@ fn window(
                 ),
                 Line::new(heat_text(heat), heat_color(heat), 16.0),
             ];
-            let car = cars.iter().find(|car| car.index == active.0);
+            let car = cars.single().ok();
             if let (Some(car), Some(escape)) = (car, round.escape(&connection.events)) {
                 let p = car.body.position.xz();
                 let to = escape - p;

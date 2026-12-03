@@ -855,7 +855,7 @@ pub(crate) mod tests {
         let setup = crate::car::CarSetup::factory(crate::catalogue::builtin().start, 0);
         for lane in 0..LANES {
             let (at, yaw) = strip.stage(lane, setup.front_z);
-            let car = Car::spawn_at(0, setup.clone(), &terrain, at.x, at.y, yaw);
+            let car = Car::spawn_at(setup.clone(), &terrain, at.x, at.y, yaw);
             assert!(
                 (strip.front(&car) + ROLLOUT).abs() < 0.02,
                 "{}",

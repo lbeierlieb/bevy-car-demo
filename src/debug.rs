@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::graphics::{FPS_HEIGHT, FPS_OFFSET, Graphics};
 use crate::physics::suspension::Corner;
 use crate::terrain::Terrain;
@@ -56,7 +56,6 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<DebugView>) {
 
 fn draw(
     cars: Query<&Car>,
-    active: Res<ActiveCar>,
     cameras: Query<&ChaseCamera>,
     terrain: Res<Terrain>,
     mut gizmos: Gizmos,
@@ -73,7 +72,8 @@ fn draw(
             }
         }
     }
-    for car in cars.iter().filter(|car| !(seated && car.index == active.0)) {
+    // (The driven car is the only one with a `Car`.)
+    for car in cars.iter().filter(|_| !seated) {
         let to_world = |p: Vec3| car.body.position + car.body.rotation * p;
         let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
         for [from, to] in hull.edges() {
@@ -135,10 +135,9 @@ fn draw(
 fn position(
     mut contexts: EguiContexts,
     cars: Query<&Car>,
-    active: Res<ActiveCar>,
     graphics: Option<Res<Graphics>>,
 ) -> Result {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let p = car.body.position;

@@ -23,7 +23,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::audio::EngineAudio;
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car, CarSetup};
+use crate::car::{Away, Car, CarSetup};
 use crate::catalogue::{Catalogue, Current};
 use crate::items::{Does, Item};
 use crate::looks::{Looks, Motion};
@@ -208,7 +208,6 @@ fn rebuild(
     things: Query<Entity, With<InHall>>,
     connection: Option<Res<Connection>>,
     catalogue: Option<Res<Current>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) {
@@ -216,7 +215,7 @@ fn rebuild(
         return;
     };
     // (None without a car: only the garage's in the bays.)
-    let car = cars.iter().find(|car| car.index == active.0);
+    let car = cars.single().ok();
     if car.is_none() && connection.carless.is_none() {
         return;
     }
@@ -486,7 +485,6 @@ fn window(
     things: Query<Entity, With<InHall>>,
     mut at: ResMut<AtShop>,
     (connection, catalogue): (Option<ResMut<Connection>>, Option<Res<Current>>),
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
@@ -510,7 +508,7 @@ fn window(
         return Ok(());
     };
     // Without a car (busted), only the garage's, and no way out but in one of them.
-    let car = cars.iter().find(|car| car.index == active.0);
+    let car = cars.single().ok();
     let carless = connection.carless.is_some();
     if car.is_none() && !carless {
         return Ok(());

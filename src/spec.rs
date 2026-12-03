@@ -330,7 +330,7 @@ mod tests {
                 let again = again.expect("a factory engine's maps come with the game");
                 // Driven alike, they stay alike to the bit.
                 let mut cars = [setup, again]
-                    .map(|setup| crate::car::Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0));
+                    .map(|setup| crate::car::Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0));
                 for car in &mut cars {
                     car.drivetrain.automatic = true;
                     for _ in 0..240 {
@@ -403,8 +403,8 @@ mod tests {
         spec.cargo = vec![wheel];
         let laden = spec.setup_with(setup.engine.build.maps.clone());
         let terrain = Terrain::flat();
-        let [empty, laden] = [setup, laden]
-            .map(|setup| crate::car::Car::spawn_at(0, setup, &terrain, 0.0, 0.0, 0.0));
+        let [empty, laden] =
+            [setup, laden].map(|setup| crate::car::Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0));
         assert!((laden.body.mass - empty.body.mass - 18.0).abs() < 1e-3);
         // In the trunk, behind the centre of mass.
         assert!(laden.body.center.z > empty.body.center.z);

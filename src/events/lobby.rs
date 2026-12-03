@@ -17,7 +17,7 @@ use super::hunt::{CAUGHT_TIME, Cars, Catch};
 use super::race::{COUNTDOWN, Course};
 use super::round::{Action, Game, Phase, Play, Round};
 use super::{EventKind, Events};
-use crate::car::{ActiveCar, Car, Held};
+use crate::car::{Car, Held};
 use crate::menu::kit::{self, Panel, Place};
 use crate::menu::nav::MenuInput;
 use crate::net::protocol::PlayerId;
@@ -156,7 +156,6 @@ fn arrive(
     events: Res<Events>,
     (mut state, mut offer): (ResMut<EventState>, ResMut<crate::shops::Offer>),
     mut ghost: ResMut<WantsGhost>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut input: Option<ResMut<MenuInput>>,
     choice: crate::shops::DiscChoice,
@@ -181,7 +180,7 @@ fn arrive(
     if you(&connection).is_none() {
         return;
     }
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return;
     };
     let now = time.elapsed_secs_f64();
@@ -307,7 +306,6 @@ fn window(
     connection: Option<ResMut<Connection>>,
     mut state: ResMut<EventState>,
     time: Res<Time<Real>>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
 ) -> Result {
     let Some(mut connection) = connection else {
@@ -417,8 +415,7 @@ fn window(
                 let left = left.max(0.0) as u32;
                 lines.push((format!("{}:{:02} left", left / 60, left % 60), white));
             }
-            if we_are_hunted
-                && let Some(distance) = nearest_hunter(&connection, &round, &active, &cars, now)
+            if we_are_hunted && let Some(distance) = nearest_hunter(&connection, &round, &cars, now)
             {
                 // Rounded: the map's positions are a second old, carried on.
                 let step = if distance < 100.0 { 5.0 } else { 10.0 };
@@ -471,16 +468,10 @@ fn window(
 fn nearest_hunter(
     connection: &Connection,
     round: &Round,
-    active: &ActiveCar,
     cars: &Query<&Car>,
     now: f64,
 ) -> Option<f32> {
-    let ours = cars
-        .iter()
-        .find(|car| car.index == active.0)?
-        .body
-        .position
-        .xz();
+    let ours = cars.single().ok()?.body.position.xz();
     (connection.on_map(now))
         .filter(|player| player.id != round.host && round.players.contains(&player.id))
         .map(|player| player.position.distance(ours))

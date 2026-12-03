@@ -629,7 +629,7 @@ mod tests {
     fn car(chassis: usize, option: usize) -> (CarSpec, Car) {
         let setup = CarSetup::factory(chassis, option);
         let spec = CarSpec::of(&setup);
-        let car = Car::spawn_at(0, setup, &Terrain::flat(), 0.0, 0.0, 0.0);
+        let car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
         (spec, car)
     }
 
@@ -688,7 +688,7 @@ mod tests {
             .unwrap();
         let setup = CarSetup::of_trim(&catalogue, &bothy.id).unwrap();
         let spec = CarSpec::of(&setup);
-        let mut car = Car::spawn_at(0, setup, &Terrain::flat(), 0.0, 0.0, 0.0);
+        let mut car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
         car.drivetrain.shaft_wear = [1.0, 0.25, 0.5];
         let text = write(&catalogue, &spec, &Condition::of(&car));
         // Read with the wear on the parts.
@@ -812,7 +812,7 @@ mod tests {
             .unwrap();
         let setup = CarSetup::of_trim(&catalogue, &trim.id).unwrap();
         let spec = CarSpec::of(&setup);
-        let car = Car::spawn_at(0, setup, &Terrain::flat(), 0.0, 0.0, 0.0);
+        let car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
         let text = write(&catalogue, &spec, &Condition::of(&car));
         let new = ["\tknuckle.standard\t", "\tInjectors\t", "\tKnock sensor\t"];
         let before: Vec<&str> = (text.lines())

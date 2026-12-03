@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Shape, Stroke, pos2, vec2};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::car::{ActiveCar, Car, Spectating};
+use crate::car::{Car, Spectating};
 use crate::dyno::DynoView;
 use crate::menu::MEDIUM;
 use crate::physics::engine::damage::COOLANT_LIMIT;
@@ -114,7 +114,6 @@ fn server_notice(
 
 fn hud(
     mut contexts: EguiContexts,
-    active: Res<ActiveCar>,
     cars: Query<(Entity, &Car)>,
     dyno: Option<Res<DynoView>>,
     time: Res<Time>,
@@ -125,11 +124,7 @@ fn hud(
     let on_rollers = dyno.as_deref().and_then(DynoView::on_rollers);
     let Some((entity, car, rollers)) = on_rollers
         .map(|(car, speed)| (Entity::PLACEHOLDER, car, Some(speed)))
-        .or_else(|| {
-            (cars.iter())
-                .find(|(_, car)| car.index == active.0)
-                .map(|(entity, car)| (entity, car, None))
-        })
+        .or_else(|| (cars.single().ok()).map(|(entity, car)| (entity, car, None)))
     else {
         return Ok(());
     };

@@ -375,7 +375,7 @@ pub(crate) mod tests {
         let terrain = Terrain::baked();
         let strip = Arc::new(strip());
         let (at, yaw) = strip.stage(1, setup.front_z);
-        let mut car = Car::spawn_at(0, setup, &terrain, at.x, at.y, yaw);
+        let mut car = Car::spawn_at(setup, &terrain, at.x, at.y, yaw);
         car.drivetrain.neutral();
         car.parking_brake = true;
         car.hold = crate::events::drag::SETTLE as f32;

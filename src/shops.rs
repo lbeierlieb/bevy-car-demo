@@ -15,7 +15,7 @@ use bevy_egui::egui::{self, Align2, Color32, FontId};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car, Spectating};
+use crate::car::{Away, Car, Spectating};
 use crate::chassis::CarBuild;
 use crate::input::{Action, Nav, WheelConfig};
 use crate::map::{MapLegend, MapMark, MapMarks, MapView};
@@ -388,7 +388,6 @@ pub fn arrive(
     shops: Res<Shops>,
     (mut at, mut offer): (ResMut<AtShop>, ResMut<Offer>),
     mut ghost: ResMut<WantsGhost>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     (mut input, choice): (ResMut<MenuInput>, DiscChoice),
     away: Res<Away>,
@@ -416,7 +415,7 @@ pub fn arrive(
         return;
     }
     ghost.0 = false;
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         // Without a car (busted: impounded), in the garage park's hall (`park`) until
         // one's driven out.
         if let Some(mut connection) = connection

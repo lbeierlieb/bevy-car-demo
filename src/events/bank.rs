@@ -22,7 +22,7 @@ use super::lobby::you;
 use super::round::{Game, Phase};
 use crate::audio::EngineAudio;
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car};
+use crate::car::{Away, Car};
 use crate::net::Connection;
 use crate::terrain::Terrain;
 
@@ -142,13 +142,12 @@ fn enter_and_leave(
     mut bank: ResMut<Bank>,
     things: Query<Entity, With<InBank>>,
     terrain: Res<Terrain>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     mut cameras: Query<(&ChaseCamera, &mut Projection)>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) {
-    let driving = cars.iter().any(|car| car.index == active.0);
+    let driving = cars.single().is_ok();
     let wanted = waiting(&connection).filter(|_| driving);
     match (wanted, bank.inside) {
         (Some((event, _)), false) => {

@@ -29,7 +29,7 @@ fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds: f32) -> Ru
     let kerb = terrain.roads[1].points[0].x - terrain.roads[1].width / 2.0;
     // The road runs along -z; turned by -angle it heads towards +x.
     let yaw = -angle;
-    let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, kerb - off, 300.0, yaw);
+    let mut car = Car::spawn_at(CarSetup::default(), &terrain, kerb - off, 300.0, yaw);
     car.parking_brake = false;
     car.drivetrain.shift_to(&car.setup.engine, gear);
     let dt = 1.0 / CHASSIS_HZ as f32;
@@ -121,7 +121,7 @@ fn a_kerb_at_30_is_a_bump_not_a_launch() {
 fn two_wheels_up_on_a_kerb_run_straight() {
     let terrain = Terrain::flat_road_with_sidewalk();
     let kerb = terrain.roads[1].points[0].x - terrain.roads[1].width / 2.0;
-    let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, kerb, 300.0, 0.0);
+    let mut car = Car::spawn_at(CarSetup::default(), &terrain, kerb, 300.0, 0.0);
     car.parking_brake = false;
     car.drivetrain.shift_to(&car.setup.engine, 2);
     let dt = 1.0 / CHASSIS_HZ as f32;

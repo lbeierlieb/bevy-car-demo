@@ -20,7 +20,7 @@ fn setup(trim: &str) -> CarSetup {
 fn standing(trim: &str, selector: Selector) -> (Car, Terrain) {
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(0, setup(trim), &terrain, -480.0, -480.0, angle);
+    let mut car = Car::spawn_at(setup(trim), &terrain, -480.0, -480.0, angle);
     car.warm_tires();
     car.parking_brake = false;
     car.traction_control = true;

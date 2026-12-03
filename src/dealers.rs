@@ -10,7 +10,7 @@
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::car::{ActiveCar, Car};
+use crate::car::Car;
 use crate::catalogue::{Catalogue, Current};
 use crate::items::Item;
 use crate::menu::kit::{self, Panel, Place};
@@ -429,7 +429,7 @@ fn screens(
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     connection: Option<ResMut<Connection>>,
     catalogue: Option<Res<Current>>,
-    (active, cars): (Res<ActiveCar>, Query<&Car>),
+    cars: Query<&Car>,
     time: Res<Time<Real>>,
     mut deals: ResMut<Deals>,
 ) -> Result {
@@ -444,7 +444,7 @@ fn screens(
         at.stash.clear();
         return Ok(());
     };
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let catalogue = &catalogue.0;

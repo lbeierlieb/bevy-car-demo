@@ -20,7 +20,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::audio::EngineAudio;
 use crate::camera::ChaseCamera;
-use crate::car::{ActiveCar, Away, Car};
+use crate::car::{Away, Car};
 use crate::chassis::FACTORY_TOE;
 use crate::garage;
 use crate::looks::{Looks, Motion};
@@ -157,7 +157,6 @@ fn shop(
     mut commands: Commands,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut bay: ResMut<Bay>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
@@ -167,7 +166,7 @@ fn shop(
     if bay.inside {
         return Ok(());
     }
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
@@ -697,11 +696,10 @@ fn beam(a: Vec3, b: Vec3) -> Transform {
 /// The car on the lift as the driven car is now (its alignment set in the window).
 fn show(
     bay: Res<Bay>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     mut models: Query<(&mut Looks, &mut Motion, &mut Transform), With<CarModel>>,
 ) {
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return;
     };
     let (looks, motion) = looks_on_lift(car);
@@ -832,7 +830,6 @@ fn readings(car: &Car, looks: &Looks, motion: &Motion) -> [[Reading; 3]; 4] {
 fn screen(
     mut contexts: EguiContexts,
     bay: Res<Bay>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     models: Query<(&Looks, &Motion), With<CarModel>>,
     cameras: Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
@@ -840,7 +837,7 @@ fn screen(
     let (Ok((camera, eye)), Ok((looks, motion))) = (cameras.single(), models.single()) else {
         return Ok(());
     };
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let ctx = contexts.ctx_mut()?;
@@ -959,14 +956,13 @@ fn on_window(
 fn scales(
     mut contexts: EguiContexts,
     bay: Res<Bay>,
-    active: Res<ActiveCar>,
     cars: Query<&Car>,
     cameras: Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
 ) -> Result {
     let Ok((camera, eye)) = cameras.single() else {
         return Ok(());
     };
-    let Some(car) = cars.iter().find(|car| car.index == active.0) else {
+    let Ok(car) = cars.single() else {
         return Ok(());
     };
     let ctx = contexts.ctx_mut()?;
@@ -1093,12 +1089,11 @@ fn window(
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut bay: ResMut<Bay>,
     things: Query<Entity, With<InBay>>,
-    active: Res<ActiveCar>,
     mut cars: Query<&mut Car>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
 ) -> Result {
-    let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) else {
+    let Ok(mut car) = cars.single_mut() else {
         return Ok(());
     };
     let out = back.take();

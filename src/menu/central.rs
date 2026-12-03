@@ -15,7 +15,7 @@ use super::kit::{self, Panel, rank};
 use super::nav::{MenuInput, MenuSet};
 use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES};
 use crate::audio::SoundSettings;
-use crate::car::{ActiveCar, Away, Car, DriverAids, Spectating};
+use crate::car::{Away, Car, DriverAids, Spectating};
 use crate::graphics::{
     Antialiasing, Buildings, DAY_LENGTHS, FRAME_CAPS, Graphics, OtherCars, Particles, RESOLUTIONS,
     Shadows, TimeOfDay, ViewDistance,
@@ -200,7 +200,6 @@ fn follow_guide(mut menu: ResMut<CentralMenu>, mut capture: ResMut<Capture>) {
 /// The driving's state the main screen shows and acts on.
 #[derive(SystemParam)]
 struct Driving<'w, 's> {
-    active: Res<'w, ActiveCar>,
     cars: Query<'w, 's, &'static Car>,
     spectating: Option<Res<'w, Spectating>>,
     away: Res<'w, Away>,
@@ -427,10 +426,7 @@ fn actions(
     config: &WheelConfig,
     online: &mut Online,
 ) -> Option<Screen> {
-    let car = driving
-        .cars
-        .iter()
-        .find(|car| car.index == driving.active.0);
+    let car = driving.cars.single().ok();
     // (Whether R does anything here is the server's call: the event's rules.)
     let can_reset = car.is_some()
         && !driving.away.0
@@ -535,7 +531,7 @@ fn actions(
 
 /// What's in the trunk of the car driven (`trunk::look_inside`).
 fn trunk(ui: &mut egui::Ui, driving: &Driving) {
-    let car = (driving.cars.iter()).find(|car| car.index == driving.active.0);
+    let car = driving.cars.single().ok();
     match (car, &driving.catalogue) {
         (Some(car), Some(catalogue)) => {
             crate::trunk::look_inside(ui, &catalogue.0, &car.setup.cargo);

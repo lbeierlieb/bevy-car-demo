@@ -817,8 +817,8 @@ impl Shadow {
         }
         if !snapshot::load(car, &self.sound) {
             // (Never checked: poisoned as it started. A new car of its build, there.)
-            let (index, setup) = (car.index, car.setup.clone());
-            *car = Car::spawn_at(index, setup, terrain, 0.0, 0.0, 0.0);
+            let setup = car.setup.clone();
+            *car = Car::spawn_at(setup, terrain, 0.0, 0.0, 0.0);
         }
         if let Some((_, strapped)) = self.run.take() {
             strapped.undo(car);
@@ -1012,7 +1012,7 @@ fn guess(inputs: &BTreeMap<u32, DriverInput>, latest: Option<u32>, step: u32) ->
 
 /// A car of `spec` with `maps`, anywhere (`start` puts it somewhere).
 fn spec_car(spec: &CarSpec, maps: EngineMaps) -> Car {
-    Car::new(0, spec.setup_with(maps), Vec3::ZERO, Quat::IDENTITY)
+    Car::new(spec.setup_with(maps), Vec3::ZERO, Quat::IDENTITY)
 }
 
 /// Maps being baked on a thread of their own, with their text packed: there once done.

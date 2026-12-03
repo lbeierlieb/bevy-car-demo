@@ -56,7 +56,7 @@ const LAUNCH: f32 = 2.0;
 fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) -> Run {
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
-    let mut car = Car::spawn_at(0, setup, &terrain, -480.0, -480.0, angle);
+    let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, angle);
     car.warm_tires();
     car.parking_brake = false;
     let engine = car.setup.engine.clone();
@@ -201,7 +201,7 @@ fn the_game_predicts_a_supercharged_car_as_the_server_drives_it() {
         .expect("the H50's maps come with the game");
     let terrain = Terrain::flat();
     let spawn = |setup: CarSetup| {
-        let mut car = Car::spawn_at(0, setup, &terrain, -480.0, -480.0, 0.0);
+        let mut car = Car::spawn_at(setup, &terrain, -480.0, -480.0, 0.0);
         car.parking_brake = false;
         car
     };

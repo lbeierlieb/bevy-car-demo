@@ -8,7 +8,7 @@
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 
-use crate::car::{ActiveCar, Car, heading};
+use crate::car::{Car, heading};
 use crate::input::WheelInput;
 use crate::terrain::Terrain;
 
@@ -186,14 +186,13 @@ fn orbit(
 
 pub fn follow(
     time: Res<Time>,
-    active: Res<ActiveCar>,
     (terrain, spawn): (Res<Terrain>, Option<Res<crate::terrain::Spawn>>),
     cars: Query<(&Car, &Transform), Without<ChaseCamera>>,
     mut cameras: Query<(&mut ChaseCamera, &mut Transform)>,
     mut idle: Local<Option<(u64, Transform)>>,
 ) {
     // Where the car is drawn (see `car::Correction`).
-    let Some((car, drawn)) = cars.iter().find(|(car, _)| car.index == active.0) else {
+    let Ok((car, drawn)) = cars.single() else {
         // No car yet (the server gives it): down the road where players start (worked out
         // again when the map changes, joining a server on another).
         if idle.is_some_and(|(map, _)| map != terrain.fingerprint) {

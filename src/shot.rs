@@ -149,7 +149,6 @@ fn logs(
     mut frame: Local<u32>,
     connection: Option<ResMut<crate::net::Connection>>,
     cars: Query<&crate::car::Car>,
-    active: Res<crate::car::ActiveCar>,
     mut viewer: ResMut<crate::logs::view::Viewer>,
     mut dyno_log: ResMut<crate::logs::view::DynoLog>,
     mut dyno: ResMut<crate::dyno::DynoView>,
@@ -169,7 +168,7 @@ fn logs(
             .collect()
     };
     if let Ok(spec) = std::env::var("ECU")
-        && let Some(car) = cars.iter().find(|car| car.index == active.0)
+        && let Some(car) = cars.single().ok()
     {
         for id in due(&spec) {
             let catalogue = &car.setup.build.catalogue;
@@ -825,7 +824,7 @@ fn wheel_log(
         return;
     }
     *last = t;
-    let car = cars.iter().find(|c| c.index == 0).unwrap();
+    let car = cars.single().unwrap();
     eprintln!(
         "WHEEL t {t:6.1} steer {:?} thr {:?} clutch {:?} shifter {:?} | gear {} rpm {:5.0} running {} speed {:5.2} | torque {:7.1} ffb {:.3} {:?}",
         wheel.steer,
@@ -933,7 +932,6 @@ fn traffic_cam(
 /// `;` apart (e.g. the bank, then a heist's escape point).
 fn place_car(
     terrain: Res<crate::terrain::Terrain>,
-    active: Res<crate::car::ActiveCar>,
     mut cars: Query<&mut crate::car::Car>,
     mut frame: Local<u32>,
     connection: Option<ResMut<crate::net::Connection>>,
@@ -949,7 +947,7 @@ fn place_car(
     let Some(v) = now else {
         return;
     };
-    let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) else {
+    let Ok(mut car) = cars.single_mut() else {
         return;
     };
     let target = Vec2::new(v[0], v[1]);
@@ -1010,7 +1008,6 @@ fn tell_server(car: &crate::car::Car, connection: Option<ResMut<crate::net::Conn
 /// FUEL="litres": the driven car has that much in its tank from frame 160 on (after a
 /// join and `PLACE`; for the gas station's pump).
 fn drain(
-    active: Res<crate::car::ActiveCar>,
     mut cars: Query<&mut crate::car::Car>,
     mut frame: Local<u32>,
     connection: Option<ResMut<crate::net::Connection>>,
@@ -1022,7 +1019,7 @@ fn drain(
     if *frame != 160 {
         return;
     }
-    if let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) {
+    if let Ok(mut car) = cars.single_mut() {
         car.fuel = crate::physics::fuel::Fuel::new(spec.parse().unwrap());
         car.load_fuel();
         tell_server(&car, connection);
@@ -1033,7 +1030,6 @@ fn drain(
 /// left) and lays it on its roof (for the rescue helicopter, R).
 fn topple(
     terrain: Res<crate::terrain::Terrain>,
-    active: Res<crate::car::ActiveCar>,
     mut cars: Query<&mut crate::car::Car>,
     mut frame: Local<u32>,
     connection: Option<ResMut<crate::net::Connection>>,
@@ -1046,7 +1042,7 @@ fn topple(
     if *frame != v[1] as u32 {
         return;
     }
-    let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0) else {
+    let Ok(mut car) = cars.single_mut() else {
         return;
     };
     let yaw = crate::car::heading(car.body.rotation);
