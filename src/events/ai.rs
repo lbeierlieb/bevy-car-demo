@@ -1292,11 +1292,6 @@ impl Brain {
         self.s
     }
 
-    /// Whether it's getting out of being stuck (R pressed, or backing out).
-    pub fn recovering(&self) -> bool {
-        self.recovery.is_some()
-    }
-
     /// The input for the car's next step, from its state now and what it knows of the
     /// rest (`sense`).
     pub fn think(&mut self, car: &Car, sense: &Sense) -> DriverInput {

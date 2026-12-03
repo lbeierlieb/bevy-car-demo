@@ -1361,56 +1361,6 @@ mod tests {
         assert!((250..=900).contains(&detailed), "detailed {detailed}");
     }
 
-    /// Triangles a house over all of Gerach: as the houses were before they had levels of
-    /// detail (a box, a gable or flat roof, glass every 3.2 m a storey), simple and
-    /// detailed. `cargo test --profile release-dev gerach_triangles -- --ignored
-    /// --nocapture`.
-    #[test]
-    #[ignore]
-    fn gerach_triangles() {
-        let terrain = Terrain::baked();
-        let (mut before, mut simple, mut detailed, mut count) = (0, 0, 0, 0);
-        for b in &terrain.buildings {
-            let Some(house) = House::of(&terrain, b) else {
-                continue;
-            };
-            let f = &house.shell.footprint;
-            let storeys = if b.levels > 0.0 {
-                b.levels
-            } else if f.area() > 60.0 {
-                2.0
-            } else {
-                1.0
-            };
-            let flat = b.flat || f.area() < SHED_AREA;
-            let mut old = 8 + if flat { 2 } else { 6 };
-            if f.area() >= SHED_AREA {
-                for side in [f.length, f.width, f.length, f.width] {
-                    let n = ((side - 1.0) / WINDOW_SPACING).floor().max(0.0) as usize;
-                    old += 2 * n * storeys as usize;
-                }
-            }
-            let (mut glass, mut lit, mut s, mut d) = Default::default();
-            house.glass(&mut glass, &mut lit);
-            house.shell(&mut s);
-            house.shell(&mut d);
-            house.details(&mut d);
-            let windows = FlatMesh::triangles(&glass) + FlatMesh::triangles(&lit);
-            let finite = |m: &FlatMesh| m.positions.iter().flatten().all(|v| v.is_finite());
-            assert!(finite(&s) && finite(&d) && finite(&glass), "{:?}", b.kind);
-            before += old;
-            simple += s.triangles() + windows;
-            detailed += d.triangles() + windows;
-            count += 1;
-        }
-        println!(
-            "{count} houses, triangles a house: before {:.0}, simple {:.0}, detailed {:.0}",
-            before as f32 / count as f32,
-            simple as f32 / count as f32,
-            detailed as f32 / count as f32
-        );
-    }
-
     /// The densest chunk of Gerach: how long its houses take to build and how many
     /// triangles they are, simple and detailed. `cargo test --profile release-dev
     /// densest_chunk -- --ignored --nocapture`.

@@ -240,11 +240,6 @@ impl Wheel {
     pub fn inertia(&self) -> f32 {
         self.rim.inertia() + self.tire.inertia()
     }
-
-    /// The same rims and tires in `compound`.
-    pub fn with_compound(self, compound: usize) -> Self {
-        Self { compound, ..self }
-    }
 }
 
 /// The room in a wheel well: the largest tire (outside diameter, m, and width, mm), and the

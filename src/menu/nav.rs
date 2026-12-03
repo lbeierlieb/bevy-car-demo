@@ -118,10 +118,6 @@ impl MenuInput {
         self.pressed[0]
     }
 
-    pub fn down(&self) -> bool {
-        self.pressed[1]
-    }
-
     pub fn left(&self) -> bool {
         self.pressed[2]
     }

@@ -391,16 +391,6 @@ impl Body {
         (self.greenhouse()).or_else(|| self.openings.first().map(|o| (o[0], o[1])))
     }
 
-    /// Half the width of the cockpit's opening at `x`: the greenhouse's base, or an open
-    /// car's cockpit.
-    pub fn cockpit_half_width(&self, x: f32) -> f32 {
-        let width = self.cabin_half_width(x);
-        match (self.greenhouse(), self.openings.first()) {
-            (None, Some(opening)) => opening[2].min(width),
-            _ => width,
-        }
-    }
-
     /// The body as a mesh in the design frame, with the pieces `dress` has: its model's,
     /// none until the game has it.
     pub fn mesh(&self, dress: &Dress) -> Option<Mesh> {

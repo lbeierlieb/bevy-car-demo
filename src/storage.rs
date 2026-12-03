@@ -73,11 +73,6 @@ impl Folder {
         Some(game_dir(kind)?.join(self.name))
     }
 
-    pub fn list(&self) -> Vec<String> {
-        self.dir()
-            .map_or_else(Vec::new, |dir| list_in(&dir, self.extension))
-    }
-
     pub fn load(&self, name: &str) -> Option<String> {
         load_in(&self.dir()?, name, self.extension)
     }
@@ -97,19 +92,6 @@ impl Folder {
 #[cfg(not(target_arch = "wasm32"))]
 mod files {
     use std::path::Path;
-
-    pub fn list_in(dir: &Path, extension: &str) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|e| e == extension))
-            .filter_map(|path| Some(path.file_stem()?.to_str()?.to_string()))
-            .collect();
-        names.sort();
-        names
-    }
 
     pub fn load_in(dir: &Path, name: &str, extension: &str) -> Option<String> {
         std::fs::read_to_string(dir.join(name).with_extension(extension)).ok()
@@ -134,19 +116,6 @@ use files::*;
 impl Folder {
     fn storage() -> Option<web_sys::Storage> {
         web_sys::window()?.local_storage().ok()?
-    }
-
-    pub fn list(&self) -> Vec<String> {
-        let Some(storage) = Self::storage() else {
-            return Vec::new();
-        };
-        let count = storage.length().unwrap_or(0);
-        let mut names: Vec<String> = (0..count)
-            .filter_map(|i| storage.key(i).ok()?)
-            .filter_map(|key| Some(key.strip_prefix(self.web_prefix)?.to_string()))
-            .collect();
-        names.sort();
-        names
     }
 
     pub fn load(&self, name: &str) -> Option<String> {
@@ -175,18 +144,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saves_lists_loads_and_deletes() {
+    fn saves_loads_and_deletes() {
         let dir = std::env::temp_dir().join(format!("car-sim-storage-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(list_in(&dir, "tune").is_empty());
+        assert_eq!(load_in(&dir, "a tune", "tune"), None);
         save_in(&dir, "b tune", "tune", "two").unwrap();
         save_in(&dir, "a tune", "tune", "one").unwrap();
-        std::fs::write(dir.join("notes.txt"), "not a tune").unwrap();
-        assert_eq!(list_in(&dir, "tune"), ["a tune", "b tune"]);
+        assert_eq!(load_in(&dir, "a tune", "tune").as_deref(), Some("one"));
         assert_eq!(load_in(&dir, "b tune", "tune").as_deref(), Some("two"));
         delete_in(&dir, "a tune", "tune");
-        assert_eq!(list_in(&dir, "tune"), ["b tune"]);
         assert_eq!(load_in(&dir, "a tune", "tune"), None);
+        assert_eq!(load_in(&dir, "b tune", "tune").as_deref(), Some("two"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -3123,26 +3123,3 @@ mod tests {
         );
     }
 }
-#[cfg(test)]
-mod debug_tmp {
-    #[test]
-    fn debug_tmp() {
-        let catalogue = crate::catalogue::builtin();
-        let car = &catalogue.trims[0].car;
-        let p = super::path_of(&catalogue, car, crate::items::Kind::LongBlock);
-        eprintln!(
-            "{p:?} {:?}",
-            p.as_ref()
-                .and_then(|p| super::slot_at(&catalogue, car, p))
-                .map(|s| (&s.name, s.kind, &s.mount))
-        );
-        eprintln!(
-            "{:?}",
-            catalogue
-                .assemblies
-                .iter()
-                .map(|a| a.id.clone())
-                .collect::<Vec<_>>()
-        );
-    }
-}

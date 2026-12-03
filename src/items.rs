@@ -370,14 +370,6 @@ impl Wear {
 /// sizes (`Item::variant`), which must match.
 pub const OVERSIZES: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 
-/// What an oversize is called: "stock bore", "+0.50 mm".
-pub fn oversize_label(step: usize) -> String {
-    match OVERSIZES.get(step) {
-        Some(&mm) if mm > 0.0 => format!("+{mm:.2} mm"),
-        _ => "stock bore".into(),
-    }
-}
-
 /// The most wear values an item carries (a cylinder's each, or a tire's ribs).
 pub const MOST_WEAR: usize = 12;
 

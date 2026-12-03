@@ -100,14 +100,6 @@ pub fn on_ground(terrain: &Terrain, p: Vec2) -> Vec3 {
     Vec3::new(p.x, terrain.ground(p.x, p.y, f32::INFINITY).height, p.y)
 }
 
-/// Where a target is on the map.
-pub fn target_at(plan: &Plan, target: Target) -> Option<Vec2> {
-    match target {
-        Target::Spot(i) => plan.grid.get(i).map(|spot| spot.at),
-        Target::Check(i) => plan.checkpoints.get(i).copied(),
-    }
-}
-
 fn aim(
     mut aim: ResMut<AimAt>,
     terrain: Res<Terrain>,

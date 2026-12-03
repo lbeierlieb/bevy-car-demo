@@ -521,12 +521,6 @@ pub struct Plant {
     pub size: f32,
 }
 
-pub struct RayHit {
-    pub distance: f32,
-    pub point: Vec3,
-    pub normal: Vec3,
-}
-
 impl Terrain {
     /// The map the apps start with: on native, the baked file in `assets/` as it is on disk
     /// (so a fresh bake shows up without recompiling), else the copy built into the game.
@@ -1513,43 +1507,6 @@ impl Terrain {
     pub fn inside(&self, x: f32, z: f32) -> bool {
         let inner = self.half_size() - RIM;
         x.abs() < inner.x && z.abs() < inner.y
-    }
-
-    /// Marches along the ray and refines the surface crossing by bisection.
-    pub fn raycast(&self, origin: Vec3, dir: Vec3, max_distance: f32) -> Option<RayHit> {
-        let above = |t: f32| {
-            let p = origin + dir * t;
-            p.y - self.sample(p.x, p.z).0
-        };
-        if above(0.0) < 0.0 {
-            // Origin is already underground: report contact at the origin.
-            return self.hit(origin, dir, 0.0);
-        }
-        let step = 0.1;
-        let mut t0 = 0.0;
-        while t0 < max_distance {
-            let t1 = (t0 + step).min(max_distance);
-            if above(t1) < 0.0 {
-                let (mut lo, mut hi) = (t0, t1);
-                for _ in 0..10 {
-                    let mid = 0.5 * (lo + hi);
-                    if above(mid) < 0.0 { hi = mid } else { lo = mid }
-                }
-                return self.hit(origin, dir, 0.5 * (lo + hi));
-            }
-            t0 = t1;
-        }
-        None
-    }
-
-    fn hit(&self, origin: Vec3, dir: Vec3, distance: f32) -> Option<RayHit> {
-        let point = origin + dir * distance;
-        let (_, normal) = self.sample(point.x, point.z);
-        Some(RayHit {
-            distance,
-            point,
-            normal,
-        })
     }
 
     /// `count` spots on the paved road nearest the spawn point, `spacing` metres apart, as
@@ -2726,18 +2683,6 @@ fn walk_along(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn raycast_matches_sampled_height() {
-        let terrain = Terrain::baked();
-        for &(x, z) in &[(0.0, 0.0), (90.3, -41.7), (-150.2, 133.9)] {
-            let (h, _) = terrain.sample(x, z);
-            let hit = terrain
-                .raycast(Vec3::new(x, h + 1.0, z), Vec3::NEG_Y, 2.0)
-                .unwrap();
-            assert!((hit.distance - 1.0).abs() < 1e-3);
-        }
-    }
 
     #[test]
     fn the_baked_map_says_where_it_is() {

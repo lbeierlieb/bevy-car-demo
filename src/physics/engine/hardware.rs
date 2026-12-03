@@ -369,13 +369,6 @@ impl Collector {
     pub const ALL: [Collector; 2] = [Collector::Tuned, Collector::Turbine];
 }
 
-impl Manifold {
-    /// Cylinders on each branch, of an engine of `cylinders`.
-    pub fn per_branch(&self, cylinders: u32) -> f32 {
-        cylinders as f32 / self.branches.max(1) as f32
-    }
-}
-
 /// How an exhaust manifold gathers the cylinders' exhaust: primaries of a length (m) into
 /// `branches` collectors, each taking as many cylinders (a V engine's pair of manifolds:
 /// two, one per bank; a 10-into-1: one).
@@ -496,12 +489,6 @@ impl EngineHardware {
         } else {
             0.0
         }
-    }
-
-    /// It has parts only an ECU with cam control can use: a second cam profile, or
-    /// phasers.
-    pub fn has_cam_control(&self) -> bool {
-        self.cams.len() > 1 || self.intake_phasing > 0.0 || self.exhaust_phasing > 0.0
     }
 
     /// The valve spring force the cams work against per cylinder, as on four valves with
