@@ -136,7 +136,7 @@ pub fn tuning(
     ui: &mut egui::Ui,
     panel: &mut EcuPanel,
     car: &mut Car,
-    connection: Option<&mut crate::net::Connection>,
+    connection: &mut crate::net::Connection,
 ) {
     readings(ui, car);
     let ecu = car.setup.engine.parts.ecu_def();
@@ -154,9 +154,7 @@ pub fn tuning(
     }
     map_editor(ui, panel, car);
     settings(ui, car);
-    if let Some(connection) = connection {
-        saved_tunes(ui, panel, car, connection);
-    }
+    saved_tunes(ui, panel, car, connection);
 }
 
 /// How wide `tuning` is (points).

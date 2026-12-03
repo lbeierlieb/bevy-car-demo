@@ -1402,7 +1402,7 @@ fn update_engine(
     (engine, spectating): (Res<EngineAudio>, Option<Res<crate::car::Spectating>>),
     listening: Res<Listening>,
 ) {
-    let Some((_, looks, motion, transform)) = cars.single().ok() else {
+    let Ok((_, looks, motion, transform)) = cars.single() else {
         // No car to drive (yet): silence.
         let (rpm, load, _) = engine.targets.get();
         engine.targets.set(rpm, load, 0.0);

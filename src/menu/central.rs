@@ -490,10 +490,7 @@ fn actions(
     }
     // The special rescue: a car that can't drive on, to the nearest gas station or car
     // workshop (whether it goes is the server's call too).
-    let Some(connection) = online.connection.as_deref_mut() else {
-        return go;
-    };
-    let Some(car) = car else {
+    let (Some(car), Some(connection)) = (car, online.connection.as_deref_mut()) else {
         return go;
     };
     kit::section(ui, "Special rescue");

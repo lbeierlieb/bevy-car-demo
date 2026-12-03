@@ -66,7 +66,7 @@ impl Plugin for GasPlugin {
                 (
                     leave_when_gone,
                     (fill, dress, look.after(crate::camera::follow)).run_if(at_pump),
-                    tell_server,
+                    tell_server.run_if(resource_exists::<crate::net::Connection>),
                 )
                     .chain(),
             )
@@ -678,17 +678,15 @@ fn fill(time: Res<Time>, mut station: ResMut<Station>, mut cars: Query<&mut Car>
 
 /// What was pumped, told the server once the pump stops or the grade changes (it fills its
 /// car alike: `ToServer::Fill`).
-fn tell_server(mut station: ResMut<Station>, connection: Option<ResMut<crate::net::Connection>>) {
+fn tell_server(mut station: ResMut<Station>, mut connection: ResMut<crate::net::Connection>) {
     let done = !station.pumping || station.grade != station.untold_grade;
     if station.untold <= 0.0 || !done {
         return;
     }
-    if let Some(mut connection) = connection {
-        connection.say(&crate::net::protocol::ToServer::Fill {
-            grade: station.untold_grade as u8,
-            litres: station.untold,
-        });
-    }
+    connection.say(&crate::net::protocol::ToServer::Fill {
+        grade: station.untold_grade as u8,
+        litres: station.untold,
+    });
     station.untold = 0.0;
 }
 

@@ -85,7 +85,11 @@ impl Plugin for ShowroomPlugin {
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                (shop, (sign, window).run_if(in_hall)).run_if(resource_exists::<Garage>),
+                (
+                    shop,
+                    (sign, window.run_if(resource_exists::<Connection>)).run_if(in_hall),
+                )
+                    .run_if(resource_exists::<Garage>),
             );
     }
 }
@@ -942,7 +946,7 @@ fn sign(
 fn window(
     mut commands: Commands,
     mut contexts: EguiContexts,
-    connection: Option<ResMut<Connection>>,
+    mut connection: ResMut<Connection>,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     (mut hall, mut garage): (ResMut<Hall>, ResMut<Garage>),
     things: Query<Entity, With<InHall>>,
@@ -968,7 +972,7 @@ fn window(
     let trunk = car.setup.cargo.len();
     // A refusal ends the wait.
     if hall.buying.is_some()
-        && let Some((why, _)) = connection.as_ref().and_then(|c| c.refused.clone())
+        && let Some((why, _)) = connection.refused.clone()
     {
         hall.buying = None;
         garage.status = why;
@@ -1029,7 +1033,6 @@ fn window(
             crate::shops::scene_rows(ui, &shops, &mut at);
         });
     if drive
-        && let Some(mut connection) = connection
         && let Some(trim) = sold(&shown)
         && let Some(place) = catalogue.trims.iter().position(|t| t.id == trim.id)
     {

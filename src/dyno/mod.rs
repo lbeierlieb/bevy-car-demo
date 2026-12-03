@@ -83,7 +83,7 @@ impl Plugin for DynoPlugin {
             .add_systems(
                 Update,
                 (
-                    (start, run, wait_for_maps),
+                    (start, run, wait_for_maps).run_if(resource_exists::<crate::net::Connection>),
                     (animate, look.after(crate::camera::follow)),
                     leave_when_gone,
                 )
@@ -92,7 +92,12 @@ impl Plugin for DynoPlugin {
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                (shop, (screen, results).run_if(in_room)),
+                (
+                    shop,
+                    (screen, results)
+                        .run_if(in_room)
+                        .run_if(resource_exists::<crate::net::Connection>),
+                ),
             );
     }
 }
@@ -384,12 +389,9 @@ fn set_as(car: &mut Car, copy: &Car) {
 /// otherwise than the server's car (works refused) is the driven car again first.
 pub(crate) fn start(
     mut view: ResMut<DynoView>,
-    connection: Option<ResMut<crate::net::Connection>>,
+    mut connection: ResMut<crate::net::Connection>,
     cars: Query<&Car>,
 ) {
-    let Some(mut connection) = connection else {
-        return;
-    };
     let view = &mut *view;
     match connection.dyno.take() {
         Some(DynoSaid::Started { state }) if view.asked.is_some() => view.from = Some(state),
@@ -899,7 +901,7 @@ fn results(
     mut cars: Query<&mut Car>,
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
-    mut connection: Option<ResMut<crate::net::Connection>>,
+    mut connection: ResMut<crate::net::Connection>,
     (mut log, mut viewer, saving): (ResMut<DynoLog>, ResMut<Viewer>, Res<SaveShown>),
 ) -> Result {
     // The logs' viewer or save panel in the room's window's place.
@@ -1003,7 +1005,7 @@ fn results(
                 Tab::Ecu => {
                     if let Some(car) = &mut view.car {
                         crate::logs::view::dyno_rows(ui, &mut log, &mut viewer, car);
-                        ecu_ui::tuning(ui, &mut view.ecu, car, connection.as_deref_mut());
+                        ecu_ui::tuning(ui, &mut view.ecu, car, &mut connection);
                     }
                 }
                 Tab::Cams => cams(ui, view),
@@ -1026,7 +1028,7 @@ fn results(
         run.hold_at(car, view.hold);
         if run.hold != view.held {
             view.held = run.hold;
-            if let (Some(connection), Some(hold)) = (connection.as_deref_mut(), run.hold) {
+            if let Some(hold) = run.hold {
                 connection.say(&crate::net::protocol::ToServer::Dyno(DynoAsk::Hold(hold)));
             }
         }
@@ -1035,15 +1037,11 @@ fn results(
         && stop
     {
         run.stop(car);
-        if let Some(connection) = connection.as_deref_mut() {
-            connection.say(&crate::net::protocol::ToServer::Dyno(DynoAsk::Stop));
-        }
+        connection.say(&crate::net::protocol::ToServer::Dyno(DynoAsk::Stop));
     }
     if again || hold {
-        let driven = cars.single_mut().ok();
-        match (driven, connection.as_deref_mut()) {
-            (Some(mut car), Some(connection)) => view.ask_run(&mut car, connection, hold),
-            _ => view.refused = "There's no server to run the car.".to_string(),
+        if let Ok(mut car) = cars.single_mut() {
+            view.ask_run(&mut car, &mut connection, hold);
         }
         if again {
             view.tab = Tab::Runs;
@@ -1424,15 +1422,10 @@ fn try_parts(view: &mut DynoView, parts: Parts) {
 /// says why they won't).
 pub(crate) fn wait_for_maps(
     mut view: ResMut<DynoView>,
-    connection: Option<ResMut<crate::net::Connection>>,
+    mut connection: ResMut<crate::net::Connection>,
     time: Res<Time<Real>>,
 ) {
     let Some(waiting) = &mut view.waiting else {
-        return;
-    };
-    let Some(mut connection) = connection else {
-        view.waiting = None;
-        view.status = "There's no server to work the engine out.".to_string();
         return;
     };
     let now = time.elapsed_secs_f64();

@@ -168,7 +168,7 @@ fn logs(
             .collect()
     };
     if let Ok(spec) = std::env::var("ECU")
-        && let Some(car) = cars.single().ok()
+        && let Ok(car) = cars.single()
     {
         for id in due(&spec) {
             let catalogue = &car.setup.build.catalogue;
