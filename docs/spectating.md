@@ -4,70 +4,77 @@ From the central menu's Online screen, pick a player and watch them drive: the c
 follows their car wherever and in whatever world (realm) they are, until you go back to
 your own car.
 
-## Assumptions (to confirm)
+## Decisions
 
-1. **Online only, not alone**: the entry is on the Online screen (Players), which only a
-   real server has; alone there's nobody to watch.
-2. **Your car stays where it is**: watching is like being in a shop's room. Your car is
-   left standing (parking brake on, `park`), `away` (a ghost to others, unrecognisable as
-   ever), and you can only start watching while (nearly) stopped, not in an event's
-   round or lobby, not in a shop. Going back puts you in your car as you left it; nothing
-   moves it.
-3. **The server says what you see**: you ask `ToServer::Watch`-like `Spectate { player }`;
-   the server checks it (player there, not you, not a bot, rule below) and from then on
-   sends you the cars around **their** car in **their** realm (interest management and
-   realm filter centred on the watched car instead of yours), and tells you which car
-   is theirs. Nothing about any car changes.
-4. **Car hunts**: a hunt is about hiding in traffic, so a player in a hunt can't be
-   watched (refused, the row disabled with the reason), and watching ends when the
-   watched player enters one. Other rounds (races, drag runs, heists) can be watched,
-   their realm and all.
-5. **What you see**: the chase camera on their car (the mouse/stick look-around as ever;
-   no driver's view in v1), their engine heard as a remote car's, a small bar at the top
-   "Watching NAME — speed — ←/→ other player, back: your car". No event bars/timeslips of
-   their round in v1 (only what the world shows: a drag tree lights for its own round
-   only, so it stays dark: backlog).
-6. **Switching and ending**: left/right goes to the previous/next watchable player;
-   back (Esc/pad East/wheel's back) ends it (the menu's prompt rules: six buttons). The
-   central menu while watching has "Stop watching" at the top. It ends by itself when
-   the watched player leaves, loses their car or becomes unwatchable (a short notice).
-7. **Name**: "Watch" in the UI (`Spectating` is already taken in code: `car::Spectating`
-   is the server holding our car during a rescue); in code `Watching`/`ToServer::Follow`,
-   to keep apart from `ToServer::Watch` (the "other cars driven on here" list).
+User's decisions:
+- **Only from the normal world**: whoever is in a round (any realm but `Realm::NORMAL`)
+  can't watch; they play their game. Going into a round ends watching.
+- **Any time, driving or not**: no need to stop first.
+- **Your car isn't a ghost**: it stays in the normal world like any parked car, seen and
+  run into as ever.
+- **Players only** (no AI drivers), chosen from the Online menu.
+- **The watched player is told**: a notice "NAME is watching you" (and when they stop).
+
+Assumptions (mine; say if wrong):
+1. **Real servers only**: the Online screen (Players) only exists there; alone there's
+   nobody to watch.
+2. **Anyone can be watched in any world**: a player in a race, drag run, heist or hunt
+   can be watched, their realm and all (only the watcher must be in the normal world).
+3. **Hands off while watching**: the game sends a hands-off input for your car: no gas,
+   the clutch down (no stall), full brake, `park` (the parking brake goes on once it's
+   slow, as at a marker). So a car watched from at speed brakes to a stop in its lane,
+   and stays there. Not `away` (that makes a ghost). Going back you drive off as you
+   left it; nothing moves it. Its prediction goes on as ever (`ToClient::Yours` comes
+   whatever's sent around).
+4. **The server says what you see**: you ask, the server checks (player there, not you,
+   not a bot, has a car, you're in the normal world) and from then on sends you the cars
+   around **their** car in **their** realm (interest management and realm filter centred
+   on the watched car), and tells you which car is theirs. Nothing about any car
+   changes. Your own car's neighbours then aren't sent (one centre): something running
+   into a parked car far from the camera is resolved by the server, and your prediction
+   just takes it up.
+5. **What you see**: the chase camera on their car (look-around as ever; no driver's view
+   for now), their engine heard as a remote car's, a bar at the top "Watching NAME —
+   speed — ←/→ other player, back: your car". No event bars or timeslips of their round
+   for now (a drag tree stays dark: it lights for our round only).
+6. **Switching and ending**: left/right goes to the previous/next player; back
+   (Esc/pad East/wheel's back) ends it (six-button rule). The central menu while
+   watching has "Stop watching" at the top. It ends by itself (with a short notice) when
+   the watched player leaves or loses their car, or we go into a round.
+7. **Names**: "Watch" in the UI; in code `Follow`/`Following`, since `car::Spectating`
+   (the server holding our car during a rescue) and `ToServer::Watch` (the cars driven
+   on here) are taken.
 
 ## Steps
 
 1. **Protocol** (`protocol.rs`, bump `PROTOCOL`, `wire_bytes` samples):
    `ToServer::Follow { player: Option<PlayerId> }`;
    `ToClient::Following { player: Option<PlayerId>, car: Option<CarId>, why: Option<String> }`
-   (accepted with their car's id, refused/ended with the reason).
+   (accepted with their car's id, refused/ended with the reason);
+   `ToClient::Watched { by: PlayerId, on: bool }` for the notice.
 2. **Server** (`server.rs`): `Peer::following: Option<PlayerId>`, checked on receipt and
-   each frame (gone, carless, hunt → ended, told). In `send`, the centre and realm a peer
-   is sent for: the followed peer's state and realm when following, else its own (map
-   `--map-players near` around the same centre). The follower's own car: `away` from
-   the game's input as in a shop, so `haunt` makes it a ghost, `predict` leaves it. The
-   followed car's whole state may be watched (`Peer::watching`) like any tagged car.
-3. **Game, state** (`net/client.rs` or a new `src/follow.rs`, `FollowPlugin` in the
-   sandbox): `Following { player, car }` resource from `ToClient::Following`; the input
-   sends `away` + `park` while it's on; remote cars' `RANGE`/`SEAT_RANGE`/scenery and
-   name tag ranges measured from the camera's target rather than our car where they
-   use our car (check `remote::NEAREST`, `name_tags`, scenery streaming, sound's
-   listener, `Drawn::stand`'s range).
+   each frame (followed gone or carless, we left the normal world → ended, told; the
+   followed told on start and end). In `send`, the centre and realm a peer is sent
+   for: the followed peer's state and realm when following, else its own (the map's
+   `near` around the same centre). The followed car is a tagged car (in a round, or name
+   tags on); with name tags off in the normal world its id still goes only to the
+   follower (it chose that player by name).
+3. **Game, state** (new `src/follow.rs`, `FollowPlugin` in the sandbox): the
+   `Following { player, car }` resource from `ToClient::Following`; the hands-off input
+   while it's on (where the driver's input is built, before `DriverInput::take`);
+   whatever is measured from our car for what's around (`remote::NEAREST`/`RANGE`,
+   `Drawn::stand`'s `SEAT_RANGE`, name tags' range, scenery streaming, the sound's
+   listener) measured from the camera's target instead.
 4. **Camera** (`camera.rs`): target = the followed `RemoteCar`'s drawn transform (after
    `car::Placed`) while following, chase mode; back to our car after.
-5. **Menu** (`menu/central.rs`): Online screen: each other player's row becomes a
-   button (disabled with the reason when unwatchable); choosing sends `Follow` and
+5. **Menu** (`menu/central.rs`): Online screen: each other player's row becomes a button
+   (disabled with the reason while we're in a round); choosing sends `Follow` and
    closes the menu. Main screen while following: "Stop watching" first.
-6. **Bar and keys**: the top bar (no `claim`, like the race bar), left/right/back read
-   through `MenuInput` while following (driving keys do nothing: the car is away).
-7. **Tests** (`net/tests/`): following gets the far player's cars and realm, refuses a
-   hunter/hunted, ends when the followed player leaves; the follower's car stays put
-   and is a ghost. Screenshot of a follow (two-player session, `screenshots` skill).
-8. Notes: Multiplayer (server side), Menus (the entry), this plan deleted.
-
-## Open questions
-
-- Should watching be allowed while driving (car keeps rolling and stops on its own), or
-  only stopped as assumed?
-- Watch AI drivers too (a race's bots), or only players?
-- Should the watched player be told (a notice "NAME is watching you"), or see nothing?
+6. **Bar, keys, notice**: the top bar (no `claim`, like the race bar); left/right/back
+   through `MenuInput` while following. "NAME is watching you" / "… stopped watching"
+   as a short notice for the watched player.
+7. **Tests** (`net/tests/`): following gets the far player's cars and their realm;
+   refused from a round; ends going into one and when the followed player leaves; the
+   followed is told; the follower's car brakes to a stop, parks, and isn't a ghost.
+   Screenshot of a follow (two-player session, `screenshots` skill).
+8. Notes: Multiplayer (server side), Menus (the entry); this plan deleted.
