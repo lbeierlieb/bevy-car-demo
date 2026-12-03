@@ -368,10 +368,23 @@ impl Ord for Open {
     }
 }
 
-/// The chassis police drive (the saloon, else the first) and their paint (the whitest).
+/// The chassis police drive (the four-door most common in traffic, else the first) and
+/// their paint (the whitest).
 pub(super) fn livery(catalogue: &Shared) -> (usize, usize) {
-    let chassis = (catalogue.chassis.iter())
-        .position(|c| c.name == "Aldine")
+    use crate::items::{Does, Kind, Panel};
+    let four_door = |chassis: usize| {
+        (catalogue.defs.iter()).any(|def| {
+            def.does == Does::Chassis(chassis)
+                && (def.slots.iter()).any(|slot| slot.kind == Kind::Body(Panel::RearDoor))
+        })
+    };
+    let chassis = (0..catalogue.chassis.len())
+        .filter(|&c| four_door(c))
+        .max_by(|&a, &b| {
+            catalogue.chassis[a]
+                .traffic
+                .total_cmp(&catalogue.chassis[b].traffic)
+        })
         .unwrap_or(0);
     let paint = (0..catalogue.paints.len())
         .max_by(|&a, &b| {
@@ -1074,6 +1087,16 @@ pub(super) fn block_spot(
 mod tests {
     use super::*;
     use crate::terrain::Spawn;
+
+    /// The built-in catalogue's police drive the saloon (the commonest four-door), in white.
+    #[test]
+    fn police_drive_the_saloon() {
+        let catalogue = crate::catalogue::builtin();
+        let (chassis, paint) = livery(&catalogue);
+        assert_eq!(catalogue.chassis[chassis].name, "Aldine");
+        let white = catalogue.paints[paint].color;
+        assert!(white.iter().all(|&c| c > 0.8), "{white:?}");
+    }
 
     /// A step of the police car alone, chasing `target`.
     fn chase(car: &mut TrafficCar, target: Target, world: (&Network, &Lanes, &Terrain), dt: f32) {

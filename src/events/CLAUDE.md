@@ -343,7 +343,8 @@ nearest traffic lane (within 1 km) can't be driven to from the bank's,
   `Pursuit::post`), the police helicopter from heat 4 (`Live::police_heli`, a `Chase`
   over the robber, `ToClient::PoliceHeli`, see "Helicopters"). Drawn by `src/livery.rs`
   (`LiveryPlugin` in `CorePlugin`, `Looks::police`): a flashing light bar and a band
-  with "POLICE".
+  with "POLICE", on the four-door most common in traffic in the whitest paint
+  (`police::livery`, by data: the Aldine in the built-in catalogue).
 
 - **Busted**: the robber's car (the server's) slower than `BUST_SPEED` (10 km/h) with a
   police car of the realm within `BUST_RANGE` (12 m; not one knocked out:
