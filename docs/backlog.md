@@ -69,6 +69,11 @@ for later or a known limitation is left in; delete it when it's done.
 - Lamps: traffic's brake lamps come from its driver model (`Shifter::brakes`,
   `ENGINE_BRAKING` 0.6 m/s² guessed, not measured); traffic never reverses, so its
   reverse lamps never light (see "Lamps and night lights" in the `visuals` skill).
+- Lamps: cars have no indicators (no turn signals or hazard lights; nothing in
+  `looks::Lamps` for them).
+- Lamps: a police livery (light bar, bands) is left out, not hidden, if the car is a
+  ghost when it's drawn (`visuals::add_car_meshes`): harmless while only traffic wears
+  it, wrong as soon as a car that can be a ghost does.
 - Car models: the Vireo's eye sits 0.15 m further behind the front axle than the Tessel's
   (0.91 m behind its windscreen's foot, like the Aldine's; the view looks right). Moving it
   forward needs a cockpit dash that ends at the windscreen instead of 0.78 m ahead of the
