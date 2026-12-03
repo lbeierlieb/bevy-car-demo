@@ -31,8 +31,9 @@ Section names match the notes'.
   at 70 % grip), `factory_pressures_suit_the_tires`, `tires_hold_a_parked_car` (a parked
   car pushed 0.15 g sideways and along), `abs_keeps_the_wheels_turning`,
   `drivers_follow_the_roads` (30 traffic cars for a minute), `sim::all_wheel_drive`,
-  `the_pushrod_v10_pulls_low_and_broad`, `every_factory_engine_idles_and_pulls` (its NA
-  torque range starts at 75 N·m/l for the V10).
+  `the_pushrod_v10_pulls_low_and_broad`, `every_factory_engine_pulls` (its NA
+  torque range starts at 70 N·m/l for the sixties V8), `every_factory_engine_starts_on_the_starter`
+  (and idles within 100 rpm of its ECU's idle).
 
 ## Measured
 

@@ -1635,8 +1635,10 @@ mod tests {
         assert_eq!(run_flat_out(&build, 6000.0, 2.0).actuators.cam_profile, 0);
     }
 
+    /// Every factory engine has its maps baked and makes the torque a litre its kind does,
+    /// its power peaking in the upper half. (Its idle: `every_factory_engine_starts_on_the_starter`.)
     #[test]
-    fn every_factory_engine_idles_and_pulls() {
+    fn every_factory_engine_pulls() {
         let catalogue = crate::catalogue::builtin();
         for (f, family) in catalogue.families.iter().enumerate() {
             for (v, version) in family.versions.iter().enumerate() {
@@ -1672,20 +1674,6 @@ mod tests {
                 assert!(
                     at >= 0.6 * build.hardware.redline(),
                     "{}: {at} rpm",
-                    version.code
-                );
-                // It idles with the throttle closed.
-                let mut engine = Engine::default();
-                let mut rpm = 1200.0;
-                for _ in 0..(6.0 * 120.0) as usize {
-                    engine.step(&build, 0.0, rpm, true, 1.0 / 120.0);
-                    let torque = engine.torque(&build, rpm);
-                    rpm += torque / build.hardware.inertia / 120.0 * 60.0 / (2.0 * PI);
-                }
-                let idle = build.ecu.idle_rpm;
-                assert!(
-                    (rpm - idle).abs() < 60.0,
-                    "{}: idles at {rpm}",
                     version.code
                 );
             }
