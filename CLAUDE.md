@@ -166,6 +166,9 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev <name>'`. All tests are in the library: the apps have `test = false` and the
   library `doctest = false`, so the crate is built once, with the tests (17 s for a full
   rebuild of it; a small change about 10 s).
+- Tests don't touch the game's own folders (settings, caches): under `cfg(test)` a
+  `storage::Folder` is in this run's folder under the system's temporary one
+  (`Folder::dir`), as are the folders tests make themselves.
 - Test run time (2026-11-29: 75 → ~45 s on the idle VM, 775 → 435 CPU-s): tests share
   what's expensive within the one test process, behind `#[cfg(test)]`: `Terrain::baked`
   parses once and clones (1.2 s → 0.12 s), `EngineMaps::for_hardware` bakes each build

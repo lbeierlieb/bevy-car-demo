@@ -60,6 +60,15 @@ pub fn data_dir() -> Option<std::path::PathBuf> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Folder {
+    /// Tests keep away from the game's own folders: theirs are this run's, under the
+    /// system's temporary folder.
+    #[cfg(test)]
+    fn dir(&self) -> Option<std::path::PathBuf> {
+        let run = format!("car-sim-test-{}", std::process::id());
+        Some(std::env::temp_dir().join(run).join(self.name))
+    }
+
+    #[cfg(not(test))]
     fn dir(&self) -> Option<std::path::PathBuf> {
         let kind = if self.cache {
             Kind::Cache
