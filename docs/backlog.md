@@ -116,6 +116,9 @@ for later or a known limitation is left in; delete it when it's done.
   builds the whole new view in one frame ("first view": 108–112 chunks, 0.47–0.55 s in
   the sandbox, ~0.3 s at startup): a hitch at every race start. Building nearest first
   over a few frames (a bigger budget while the view is empty) would spread it.
+- Looks: the Skerry's air filter box (`mechanicals.rs`, placed at a third of the body's
+  width beside the engine as in a road car's bay) pokes out of its left sidepod, on the
+  2.0 and the 2.0S alike ("The Skerry").
 
 ## Not done yet
 
@@ -315,6 +318,10 @@ for later or a known limitation is left in; delete it when it's done.
 - Net tests place cars by `ToServer::Put` (trusted placements, `net/tests/mod.rs`'s
   `teleport`); moving them from the server side would test the production path (the
   user's call).
+- Dog boxes ("Cars", dog boxes): worn dogs never jump out of gear; the ignition cut's
+  crack in the exhaust isn't heard (the firings only drop out for the cut, as `fill`
+  goes to 0); while the clutch pulls the engine down after an upshift it passes a
+  little more than the gears' rating, a trace of overload wear each shift.
 
 ## To check / never tried
 
