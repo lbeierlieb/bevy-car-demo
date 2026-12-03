@@ -57,29 +57,8 @@ Line numbers are the audit's and have moved since: find things by name.
    resolved hardware against the stock), the factory's driveline parts come from the
    chassis' first trim, the police car is the commonest four-door, `Layout::ALL` is
    the one list, `EngineBuild::blank`.
-
-## Chunk 9: wire macros
-
-Notes to read: `src/net/CLAUDE.md`, `src/catalogue/CLAUDE.md` (the catalogue's wire).
-
-`src/catalogue/wire.rs` has `fields!` (a struct as its fields in order) and `listed!`,
-private to it. About 60 other `Wire` impls write `put` and `get` field by field, the
-two mirrored by hand: `src/net/protocol.rs` (`CarState`, `HeliPose`, `Motion`,
-`WheelMotion`, `EngineRun`; `ToServer`, `ToClient`: about 450 lines), `src/events/`
-(`race.rs`, `drag.rs`, `hunt.rs`, `round.rs`), `src/trade.rs`, `src/owned.rs`,
-`src/spec.rs`, `src/tunes.rs`, `src/dyno/rollers.rs`.
-
-- Move `fields!` and `listed!` to `src/net/wire.rs`; add a check on reading where an
-  impl validates (`HeliPose`, `Route`, `race::Settings`), and a macro for tagged enums
-  (`tag => Variant { fields }`). Hand-written stay: `ToClient::Whole`'s packing, impls
-  that clamp (`EngineCharacter`), anything with a custom encoding.
-- `Layout` is encoded by place by hand in `protocol.rs` though `listed!` gives it.
-- **The bytes must not change** (no `PROTOCOL` bump). Prove it before touching
-  anything: a test that encodes one value of every message variant and wire type and
-  compares with bytes recorded from the old code (a file under a `testdata` folder,
-  written by an ignored test as `write_saved_cars` does). Keep that test afterwards.
-- Convert in a few commits (the small structs; `ToServer`; `ToClient`), the check
-  passing at each.
+9. Wire macros: `fields!`, `listed!`, `tagged!` in `net/wire.rs` write the messages; the
+   bytes held to a recording (`net/wire_bytes.rs`, no `PROTOCOL` bump).
 
 ## Chunk 10: one shop scene
 
