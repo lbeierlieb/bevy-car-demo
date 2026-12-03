@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use super::wire::{Blob, Reader, Wire, fields};
+use super::wire::{Blob, Reader, Wire, fields, tagged};
 use crate::audio::{EngineCharacter, EngineRun, ExhaustSound};
 use crate::car::DriverInput;
 use crate::catalogue::Shared;
@@ -424,152 +424,29 @@ impl Wire for MapPlayer {
     }
 }
 
-impl Wire for ToServer {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            ToServer::Hello {
-                protocol,
-                map,
-                name,
-                password,
-            } => {
-                0u8.put(out);
-                protocol.put(out);
-                map.put(out);
-                name.put(out);
-                password.put(out);
-            }
-            ToServer::Chat(text) => {
-                3u8.put(out);
-                text.put(out);
-            }
-            ToServer::Event(action) => {
-                4u8.put(out);
-                action.put(out);
-            }
-            ToServer::Work { id, works } => {
-                13u8.put(out);
-                id.put(out);
-                works.put(out);
-            }
-            ToServer::Inputs { last, inputs } => {
-                6u8.put(out);
-                last.put(out);
-                inputs.put(out);
-            }
-            ToServer::Fill { grade, litres } => {
-                7u8.put(out);
-                grade.put(out);
-                litres.put(out);
-            }
-            ToServer::PutSpec { spec } => {
-                23u8.put(out);
-                spec.put(out);
-            }
-            ToServer::Put { state } => {
-                8u8.put(out);
-                state.put(out);
-            }
-            ToServer::Buy { trim, trade_in } => {
-                9u8.put(out);
-                trim.put(out);
-                trade_in.put(out);
-            }
-            ToServer::Maps { fingerprint } => {
-                10u8.put(out);
-                fingerprint.put(out);
-            }
-            ToServer::Stash(stash) => {
-                11u8.put(out);
-                stash.put(out);
-            }
-            ToServer::Rescue { to } => {
-                12u8.put(out);
-                to.put(out);
-            }
-            ToServer::Trade(trade) => {
-                14u8.put(out);
-                trade.put(out);
-            }
-            ToServer::Here => 15u8.put(out),
-            ToServer::Tune(act) => {
-                16u8.put(out);
-                act.put(out);
-            }
-            ToServer::Model { fingerprint } => {
-                17u8.put(out);
-                fingerprint.put(out);
-            }
-            ToServer::MapPiece { index } => {
-                18u8.put(out);
-                index.put(out);
-            }
-            ToServer::Log(ask) => {
-                19u8.put(out);
-                ask.put(out);
-            }
-            ToServer::BakeFor { parts } => {
-                20u8.put(out);
-                parts.put(out);
-            }
-            ToServer::Watch { cars } => {
-                21u8.put(out);
-                cars.put(out);
-            }
-            ToServer::Dyno(ask) => (22u8, ask.clone()).put(out),
-        }
-    }
-
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => ToServer::Hello {
-                protocol: r.get()?,
-                map: r.get()?,
-                name: r.get()?,
-                password: r.get()?,
-            },
-            3 => ToServer::Chat(r.get()?),
-            4 => ToServer::Event(r.get()?),
-            13 => ToServer::Work {
-                id: r.get()?,
-                works: crate::fitting::read_works(r)?,
-            },
-            6 => ToServer::Inputs {
-                last: r.get()?,
-                inputs: r.get()?,
-            },
-            7 => ToServer::Fill {
-                grade: r.get()?,
-                litres: r.get()?,
-            },
-            8 => ToServer::Put { state: r.get()? },
-            23 => ToServer::PutSpec {
-                spec: Box::new(r.get()?),
-            },
-            9 => ToServer::Buy {
-                trim: r.get()?,
-                trade_in: r.get()?,
-            },
-            10 => ToServer::Maps {
-                fingerprint: r.get()?,
-            },
-            11 => ToServer::Stash(r.get()?),
-            12 => ToServer::Rescue { to: r.get()? },
-            14 => ToServer::Trade(r.get()?),
-            15 => ToServer::Here,
-            16 => ToServer::Tune(r.get()?),
-            17 => ToServer::Model {
-                fingerprint: r.get()?,
-            },
-            18 => ToServer::MapPiece { index: r.get()? },
-            19 => ToServer::Log(r.get()?),
-            20 => ToServer::BakeFor { parts: r.get()? },
-            21 => ToServer::Watch { cars: r.get()? },
-            22 => ToServer::Dyno(r.get()?),
-            _ => return None,
-        })
-    }
-}
+tagged!(ToServer {
+    0 => Hello { protocol, map, name, password },
+    3 => Chat(text),
+    4 => Event(action),
+    6 => Inputs { last, inputs },
+    7 => Fill { grade, litres },
+    8 => Put { state },
+    9 => Buy { trim, trade_in },
+    10 => Maps { fingerprint },
+    11 => Stash(stash),
+    12 => Rescue { to },
+    13 => Work { id, works: crate::fitting::read_works },
+    14 => Trade(trade),
+    15 => Here,
+    16 => Tune(act),
+    17 => Model { fingerprint },
+    18 => MapPiece { index },
+    19 => Log(ask),
+    20 => BakeFor { parts },
+    21 => Watch { cars },
+    22 => Dyno(ask),
+    23 => PutSpec { spec },
+});
 
 impl Wire for ToClient {
     fn put(&self, out: &mut Vec<u8>) {
