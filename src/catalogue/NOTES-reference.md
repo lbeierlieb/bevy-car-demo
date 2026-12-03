@@ -370,7 +370,8 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
 ## Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 
 - `db.rs` (native only): sqlx `Any` over SQLite (bundled), MySQL/MariaDB, PostgreSQL by
-  the URL's scheme (a plain path is an SQLite file made if missing); migrations per
+  the URL's scheme (a plain path is an SQLite file made if missing); the schema (version
+  6, `BASE`) and the steps after it per
   dialect in `MIGRATIONS`, `schema_version`; `?` placeholders numbered for PostgreSQL by
   `Store::sql`. Tables: `accounts` (name, `folded` lowercase unique, argon2 PHC hash,
   empty = no password (the default user's), `money`), `active` (the instance lock:

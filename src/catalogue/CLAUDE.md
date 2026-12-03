@@ -211,7 +211,12 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 ### Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
 
 - `db.rs` (native only): sqlx `Any` over SQLite, MySQL/MariaDB and PostgreSQL by the
-  URL's scheme; migrations per dialect in `MIGRATIONS` (`schema_version`); `?`
+  URL's scheme; `MIGRATIONS` per dialect (`schema_version`): its first entry is the whole
+  schema as of version `BASE` (6) for an empty database, a schema change a new entry
+  after it (never an edit: the three dialects must end up alike, and MySQL/PostgreSQL
+  only run in the ignored `on_another_database`); a database older than `BASE` is
+  refused on opening with its version, as one of a newer game is (user's decision: no
+  bringing older ones up to date); `?`
   placeholders numbered for PostgreSQL by `Store::sql`. `Database` runs a `Store` on a
   thread of its own, jobs in order (`flush` waits). Tables `accounts`, `active` (the
   instance lock), `cars`, `items`, `offers`, `tunes`, `logs` (ECU logs, see "ECU logs").
