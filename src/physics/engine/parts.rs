@@ -596,6 +596,7 @@ impl Parts {
     }
 
     /// The first of the family's manifolds with turbo mounts, if it has one.
+    #[cfg(test)]
     pub fn turbo_manifold(&self) -> Option<usize> {
         (self.family().manifolds.iter()).position(|manifold| manifold.mounts)
     }
@@ -720,6 +721,7 @@ impl Parts {
 
     /// What the family's manifold `manifold` comes to on this engine, e.g. "Long-tube
     /// 4-2-1 headers (960 mm)".
+    #[cfg(test)]
     pub fn manifold_label(&self, manifold: usize) -> String {
         let mut fitted = self.clone();
         fitted.manifold = manifold;

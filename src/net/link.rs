@@ -120,6 +120,7 @@ impl LoopbackListener {
     }
 
     /// A connection the server takes for one from a web page.
+    #[cfg(test)]
     pub fn connect_from_browser(&self) -> Loopback {
         let player = self.connect();
         self.pending.lock().unwrap().last_mut().unwrap().browser = true;

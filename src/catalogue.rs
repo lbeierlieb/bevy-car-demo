@@ -241,6 +241,7 @@ impl Catalogue {
     }
 
     /// The chassis called `name`.
+    #[cfg(test)]
     pub fn find_chassis(&self, name: &str) -> Option<usize> {
         self.chassis.iter().position(|chassis| chassis.name == name)
     }
@@ -251,6 +252,7 @@ impl Catalogue {
     }
 
     /// The gearboxes that suit `chassis`' layout (in `gearboxes`).
+    #[cfg(test)]
     pub fn gearboxes_for(&self, chassis: &Chassis) -> impl Iterator<Item = usize> {
         let kind = self.gearboxes[chassis.gearbox].kind;
         (0..self.gearboxes.len()).filter(move |&gearbox| self.gearboxes[gearbox].kind == kind)

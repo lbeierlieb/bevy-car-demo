@@ -351,6 +351,7 @@ impl Tread {
     }
 
     /// The tread's average surface temperature (°C).
+    #[cfg(test)]
     pub fn surface_temperature(&self) -> f32 {
         self.surface.iter().sum::<f32>() / RIBS as f32
     }
@@ -361,6 +362,7 @@ impl Tread {
     }
 
     /// Wears every rib to `wear`.
+    #[cfg(test)]
     pub fn set_wear(&mut self, wear: f32) {
         self.wear = [wear; RIBS];
     }
@@ -506,6 +508,7 @@ impl TireParams {
 
     /// An evenly loaded patch under `fz` (N) with `condition` of its best grip on every rib,
     /// upright, at the design pressure.
+    #[cfg(test)]
     pub fn even_patch(&self, fz: f32, condition: f32) -> Patch {
         let load = fz / RIBS as f32;
         let grip = condition * self.friction(fz) * load;

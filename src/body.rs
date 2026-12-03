@@ -157,6 +157,7 @@ impl Dress {
     }
 
     /// Without `panel` (on every side).
+    #[cfg(test)]
     pub fn without(mut self, panel: Panel) -> Self {
         self.pieces.retain(|piece| piece.0 != panel);
         self

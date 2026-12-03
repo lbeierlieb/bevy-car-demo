@@ -578,6 +578,7 @@ impl CarSetup {
     }
 
     /// Share of the kerb mass with `litres` of fuel on the front axle.
+    #[cfg(test)]
     pub fn kerb_front_weight_with(&self, litres: f32) -> f32 {
         let front = self.axle_mass(true, litres, 0.0) + 2.0 * self.front.unsprung_mass;
         front / self.kerb_mass_with(litres)
@@ -755,6 +756,7 @@ impl Car {
     }
 
     /// Fills (or drains) the tank to `fill` (a share of it).
+    #[cfg(test)]
     pub fn refuel(&mut self, fill: f32) {
         self.fuel = Fuel::new(fill.clamp(0.0, 1.0) * self.setup.tank.litres);
         self.load_fuel();

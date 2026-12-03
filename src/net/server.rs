@@ -312,6 +312,7 @@ impl Server {
     }
 
     /// Puts other events on the map (for players joining from now on).
+    #[cfg(test)]
     pub fn set_events(&mut self, events: Vec<Event>) {
         self.events = events;
         self.events_version += 1;

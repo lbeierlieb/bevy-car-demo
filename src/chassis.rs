@@ -386,12 +386,14 @@ impl CarBuild {
 
     /// Fits the suspension kit `kit` (in the catalogue's `suspensions`), aligned as it
     /// comes.
+    #[cfg(test)]
     pub fn set_suspension(&mut self, kit: usize) {
         self.suspension = kit;
         self.camber = [0, 1].map(|axle| self.kit_camber(axle));
     }
 
     /// The same car on the suspension kit `kit`.
+    #[cfg(test)]
     pub fn with_suspension(mut self, kit: usize) -> Self {
         self.set_suspension(kit);
         self
@@ -418,6 +420,7 @@ impl CarBuild {
     }
 
     /// The same car on tires of `compound` (in the catalogue's `compounds`) all round.
+    #[cfg(test)]
     pub fn on_compound(mut self, compound: usize) -> Self {
         for wheel in &mut self.wheels {
             wheel.compound = compound;
