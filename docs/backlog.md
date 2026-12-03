@@ -297,6 +297,10 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
+- Tests: the full run is CPU-bound (~505 CPU-s on 16 cores, ~41 s); the longest, the
+  `events::ai` laps, take 3–5 times as long as alone beside the engine bakes that use
+  every core (`store::bake_once`). Baking on fewer threads under `cfg(test)` never tried
+  ("Sandbox workflow").
 - Other cars driven on here ("Other cars' motion: Simulated", `net/remote.rs`) and the
   seated dead reckoning were only measured in tests (drawn against the server's car),
   never looked at: no screenshot or video, not in the browser. The web build's cost per

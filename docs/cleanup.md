@@ -49,75 +49,10 @@ Line numbers are the audit's and have moved since: find things by name.
    `Welcome::spawn` is gone); reconciling stays off while away (dyno runs, shop
    previews) and `EventState::started` stays (a player who saw no other car has no
    server clock: see the backlog).
-
-## Chunk 7: test time
-
-Notes to read: "Sandbox workflow" (test run time, shared fixtures),
-`src/events/NOTES-reference.md`, `src/net/NOTES-reference.md`.
-
-Measure first and last: per-test times with
-`RUSTC_BOOTSTRAP=1 <test binary> -Z unstable-options --report-time --format json`
-(the binary is the newest `target/sandbox/release-dev/deps/car_sim-*` executable), wall
-time from `check.sh`. Put the before/after of the ten longest tests and the wall time in
-the report, and the current numbers into the root note's test-time bullet.
-
-1. `ai_drivers_race_from_the_grid_to_the_results` (`src/net/mod.rs`): a server, a
-   client and two bots drive a whole RING lap, then the 60 s `FINISH_GRACE` runs out
-   because the player never finishes; it asserts the grid, names, realm, the result
-   order, a time band and the bots being gone, none of which need the RING. Run it on a
-   short route (the hillclimb in `events::LIST`, or a cut-down course) and adjust the
-   band. Driving quality on the RING stays covered in `src/events/ai.rs`.
-2. `src/events/ai.rs`: the RING is lapped in full by `an_ai_driver_laps_the_ring`,
-   `an_ai_driver_laps_the_ring_in_the_roadster` and
-   `a_fast_bot_passes_a_slow_one_without_touching_it`, the first two through the older
-   single-car harness (`race`/`Run`/`laps`), everything else through
-   `race_field`/`drive_route`. Drop the solo roadster lap and assert its pace and
-   `touched == 0`, `off_road == 0` for the Merrow inside the passing test; port `laps`
-   and the ignored `every_car_laps_the_ring` to `drive_route`; delete the old harness.
-   Lost: the Merrow at skill 1.0 (the pass runs 0.96) and the `widest` measure; say so
-   in the reference note.
-3. `top_speed` (`src/sim/handling.rs`): a linear search in 1 m/s steps of 2 s runs,
-   four uses in the Harlow's and the Corwin's tests, against bands 45 km/h wide. Coarse
-   steps then bisection, the same result within the bands.
-4. Three net tests each run a real engine bake outside the shared cache
-   (`the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs`,
-   `the_server_bakes_a_trial_build_once_for_everyone`,
-   `the_dyno_fits_a_cam_change_with_the_servers_maps`): `shadow::bake` calls
-   `EngineMaps::bake`, not `store::bake_once`. Route the server's bake through the
-   test cache under `cfg(test)`, or give two of them the same build, or stub as
-   `the_server_bakes_two_trial_builds_at_a_time` does (`Trials::with_start`). One real
-   end-to-end bake stays.
-5. Long single-threaded tests that are several runs in a row run in parallel when
-   split: `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race` (six runs),
-   `a_steady_pedal_doesnt_hunt` (2 selectors × 4 pedals × 60 s). Split by a shared
-   helper and thin per-case tests, as the per-car wrappers elsewhere do. Only if the
-   timing shows they set the wall time.
-6. Fixtures built again per test: `Network::new(&Terrain::baked())` with `Lanes`
-   (traffic, police, `events::resolve` when an event has escapes) and the RING's course
-   and racing line (`Path::new`) in about seven `ai.rs` tests. Share them behind
-   `cfg(test)` like `with_obstacles`, only where the timing shows a gain.
-7. Helpers written several times:
-   - `rolling(car, speed)` (`sim/automatic.rs`, `sim/shifting.rs`, inlined in `sim.rs`,
-     `sim/handling.rs`, `sim/kerbs.rs`, `car.rs`) and `standing(trim)` (four places):
-     one `cfg(test)` helper each beside `Car::warm_tires`.
-   - Four "saved, loaded, drives on to the bit" tests
-     (`the_live_axle_replays_to_the_bit`, `modified_knuckles_replay_to_the_bit`,
-     `knock_control_replays_to_the_bit`, `broken_shafts_are_in_the_snapshot`) share 15
-     lines each: one `assert_drives_on(&car, &terrain)`.
-8. Names that say history: `the_b_series_turbo_is_as_before`,
-   `the_manifolds_are_the_old_headers`: rename to what they check; drop the second if
-   it only restates the catalogue's constants.
-9. Small overlaps, only if cheap: the idle is checked per factory engine in both
-   `every_factory_engine_idles_and_pulls` and `every_factory_engine_starts_on_the_starter`
-   (one loop is enough); the two-player join/leave/chat/ping net tests share one setup.
-10. Measure what `Shadow::recover` costs a step (it saves and loads the car's snapshot
-    twice a step): `a_full_grid_costs` (ignored, `src/net/mod.rs`) before and after
-    commenting the calls out, or a timing loop. Over about 5 % of a car's step (~180 µs):
-    check once a step, or check the few floats that matter first and only then the
-    snapshot. Put the number into `src/net/NOTES-reference.md`.
-
-Not in this chunk: moving tests off the test-only W20 and B16T engines (see "Not
-planned").
+7. Test time: the AI drivers' race on a short sprint (`CLIMB`), the RING laps through
+   `drive_route`, `top_speed` by halving, two of three server bakes by hand, the
+   put-back test split, shared `Car::rolling`/`standing`/`assert_drives_on`; the
+   blow-up guard measured (under 2 %, kept).
 
 ## Chunk 8: drawing and lookups from data
 
