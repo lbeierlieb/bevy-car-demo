@@ -911,41 +911,63 @@ fn the_k_cars_reach_a_hundred_in_their_time() {
     assert!((7.5..10.5).contains(&lazy) && lazy > saloon, "{lazy}");
 }
 
-/// A car's top speed (km/h): the fastest it still gains speed at full throttle on flat
-/// asphalt in any of its top three gears, below its redline.
+/// A car's top speed (km/h): the fastest whole m/s from 40 up to the first it no longer
+/// gains speed at, at full throttle on flat asphalt in any of its top three gears, below
+/// its redline. Found in steps of `STEP` m/s, then by halving between the last two.
 fn top_speed(setup: CarSetup) -> f32 {
+    const STEP: u32 = 8;
     let terrain = Terrain::flat();
     let angle = -0.75 * std::f32::consts::PI;
     let dt = 1.0 / CHASSIS_HZ as f32;
+    // Whether it still gains speed (over a second, after a second) from `speed` m/s.
+    let gains = |gear: i8, speed: u32| {
+        let speed = speed as f32;
+        let mut car = Car::spawn_at(setup.clone(), &terrain, -480.0, -480.0, angle);
+        car.warm_tires();
+        car.parking_brake = false;
+        car.drivetrain.shift_to(&car.setup.engine, gear);
+        car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+        for corner in car.corners.iter_mut() {
+            corner.omega = speed / car.setup.axle(corner.front).tire.radius;
+        }
+        car.controls.throttle = 1.0;
+        for _ in 0..(1.0 / dt) as usize {
+            step_car(&mut car, &terrain, dt);
+        }
+        let before = car.forward_speed();
+        for _ in 0..(1.0 / dt) as usize {
+            step_car(&mut car, &terrain, dt);
+        }
+        car.forward_speed() > before && car.drivetrain.running
+    };
     let top = setup.engine.gears.len() as i8;
-    let mut fastest: f32 = 0.0;
+    let mut fastest = 0;
     for gear in top - 2..=top {
-        let mut speed = 40.0;
-        while speed < 100.0 {
-            let mut car = Car::spawn_at(setup.clone(), &terrain, -480.0, -480.0, angle);
-            car.warm_tires();
-            car.parking_brake = false;
-            car.drivetrain.shift_to(&car.setup.engine, gear);
-            car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
-            for corner in car.corners.iter_mut() {
-                corner.omega = speed / car.setup.axle(corner.front).tire.radius;
-            }
-            car.controls.throttle = 1.0;
-            for _ in 0..(1.0 / dt) as usize {
-                step_car(&mut car, &terrain, dt);
-            }
-            let before = car.forward_speed();
-            for _ in 0..(1.0 / dt) as usize {
-                step_car(&mut car, &terrain, dt);
-            }
-            if car.forward_speed() <= before || !car.drivetrain.running {
+        // The last speed it gained at (39: none) and the first it didn't (100: none
+        // below it).
+        let (mut good, mut bad) = (39, 100);
+        let mut speed = 40;
+        while speed < 100 {
+            if !gains(gear, speed) {
+                bad = speed;
                 break;
             }
-            fastest = fastest.max(speed);
-            speed += 1.0;
+            good = speed;
+            speed += STEP;
+        }
+        while bad - good > 1 {
+            let middle = (good + bad) / 2;
+            if gains(gear, middle) {
+                good = middle;
+            } else {
+                bad = middle;
+            }
+        }
+        if good >= 40 {
+            fastest = fastest.max(good);
         }
     }
-    fastest * 3.6
+    fastest as f32 * 3.6
 }
 
 /// A car's stopping distance from 100 km/h (m) on full brakes with ABS, on warm tires.
