@@ -20,10 +20,12 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::audio::{EngineAudio, EngineRun};
 use crate::camera::ChaseCamera;
-use crate::car::{Away, Car};
+use crate::car::{Away, Car, CarSetup};
 use crate::catalogue::Current;
+use crate::fitting::Path;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
+use crate::net::Connection;
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 
@@ -160,25 +162,22 @@ fn thickness(time: f32) -> f32 {
     }
 }
 
-/// Sprays on for `dt`: the paint goes onto `car` when the mist is thickest; the coat is
-/// done when it has cleared.
-fn spray_coat(spray: &mut Option<Spray>, car: &mut Car, dt: f32) {
-    let Some(coat) = spray else {
-        return;
-    };
+/// Sprays on for `dt`: the coat (what's painted, in which paint) goes on when the mist
+/// is thickest, and is done when it has cleared.
+fn spray_coat(spray: &mut Option<Spray>, dt: f32) -> Option<(Option<Path>, usize)> {
+    let coat = spray.as_mut()?;
     let was = coat.time;
     coat.time += dt;
-    if was < THICKEST && coat.time >= THICKEST {
-        let part = coat.part.clone();
-        paint_part(car, part.as_deref(), coat.paint);
-    }
+    let on = (was < THICKEST && coat.time >= THICKEST).then(|| (coat.part.clone(), coat.paint));
     if coat.time >= SPRAY {
         *spray = None;
     }
+    on
 }
 
-/// `car` with the part fitted at `path` in `paint` (none: every painted part).
-fn paint_part(car: &mut Car, path: Option<&[u8]>, paint: usize) {
+/// `car`'s setup with the part fitted at `path` in `paint` (none: every painted part), if
+/// there's something painted there.
+fn painted(car: &Car, path: Option<&[u8]>, paint: usize) -> Option<CarSetup> {
     let mut setup = car.setup.clone();
     let mut build = car.setup.build.clone();
     match path {
@@ -188,12 +187,11 @@ fn paint_part(car: &mut Car, path: Option<&[u8]>, paint: usize) {
         }
         Some(path) => match crate::fitting::item_mut(&mut setup.car, path) {
             Some(item) if item.paint.is_some() => item.paint = Some(paint),
-            _ => return,
+            _ => return None,
         },
     }
     let engine = &car.setup.engine;
-    let setup = setup.changed(build, engine.parts.clone(), engine.build.clone());
-    *car = car.rebuilt(setup);
+    Some(setup.changed(build, engine.parts.clone(), engine.build.clone()))
 }
 
 /// The paint of what's at `path` on `car` (none: its shell's).
@@ -788,9 +786,20 @@ fn looks_in_booth(car: &Car) -> (Looks, Motion) {
     (Looks::of(&car.setup), motion)
 }
 
-fn spray(time: Res<Time>, mut booth: ResMut<Booth>, mut cars: Query<&mut Car>) {
-    if let Ok(mut car) = cars.single_mut() {
-        spray_coat(&mut booth.spray, &mut car, time.delta_secs());
+/// The coat goes onto the driven car when the mist is thickest: shown at once, and asked
+/// of the server (`shops::set`).
+fn spray(
+    time: Res<Time>,
+    mut booth: ResMut<Booth>,
+    mut cars: Query<&mut Car>,
+    connection: Option<ResMut<Connection>>,
+) {
+    if let Some((part, paint)) = spray_coat(&mut booth.spray, time.delta_secs())
+        && let Some(mut connection) = connection
+        && let Ok(mut car) = cars.single_mut()
+        && let Some(setup) = painted(&car, part.as_deref(), paint)
+    {
+        crate::shops::set(&mut car, setup, &mut connection);
     }
 }
 
@@ -934,12 +943,14 @@ fn window(
     mut booth: ResMut<Booth>,
     things: Query<Entity, With<InBooth>>,
     cars: Query<&Car>,
+    (connection, time): (Option<Res<Connection>>, Res<Time<Real>>),
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
 ) -> Result {
     let Ok(car) = cars.single() else {
         return Ok(());
     };
+    let refused = (connection.as_deref()).and_then(|c| c.refusal(time.elapsed_secs_f64()));
     let catalogue = car.setup.build.catalogue.clone();
     let paints = &catalogue.paints;
     let shop = catalogue.shop_paints();
@@ -990,6 +1001,9 @@ fn window(
                     }
                 }
                 return;
+            }
+            if let Some(why) = refused {
+                kit::warning(ui, why);
             }
             let spraying = booth.spray.clone();
             // What to paint: the whole car, or a body part fitted to it.
@@ -1096,7 +1110,10 @@ mod tests {
         let mut steps = 0;
         while let Some(coat) = &spray {
             let before = coat.time;
-            spray_coat(&mut spray, &mut car, dt);
+            if let Some((part, paint)) = spray_coat(&mut spray, dt) {
+                let setup = painted(&car, part.as_deref(), paint).unwrap();
+                car = car.rebuilt(setup);
+            }
             let painted = car.setup.build.paint == paint;
             assert_eq!(painted, before + dt >= THICKEST, "at {before} s");
             steps += 1;
@@ -1108,7 +1125,8 @@ mod tests {
             .position(|slot| slot.name == "Bonnet")
             .unwrap() as u8;
         let other = car.setup.build.catalogue.shop_paints()[0];
-        paint_part(&mut car, Some(&[bonnet]), other);
+        let setup = painted(&car, Some(&[bonnet]), other).unwrap();
+        car = car.rebuilt(setup);
         assert_eq!(paint_of(&car, Some(&[bonnet])), other);
         assert_eq!(car.setup.build.paint, paint);
         // The mist is thickest then, and gone at either end.

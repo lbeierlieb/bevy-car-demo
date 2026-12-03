@@ -305,9 +305,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   bolt-ons).
 - Protocol: `ToServer::Work { id, works }` → `YourCar`, `Owned { why }`, `Done { id }`; the
   game builds the server's car once all its requests are answered (`Connection::work`,
-  `waiting`, `server_spec`); settings changed in the game (alignment, paint, the dyno's
-  cams and tune) go as works (`fitting::changes`, `only_settings`); any other local
-  difference falls back to the server's car. `Buy { trim, trade_in }` only at a car dealer
+  `waiting`, `server_spec`); settings a shop shows on the car (alignment, paint, the
+  dyno's cams and tune) are asked as works too (`shops::set`, see "Shops"). `Buy { trim, trade_in }` only at a car dealer
   selling the trim (the `CAR_SIM_TRUST_PLACEMENTS` server anywhere); trading in drops the
   old car, trunk and all.
 - Game (`garage/fit.rs`, in the workshop scene): the car's slots by group, a slot's and a

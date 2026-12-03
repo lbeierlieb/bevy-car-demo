@@ -25,6 +25,7 @@ use crate::chassis::FACTORY_TOE;
 use crate::garage;
 use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
+use crate::net::Connection;
 use crate::shops::{self, AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 
@@ -1090,10 +1091,11 @@ fn window(
     mut bay: ResMut<Bay>,
     things: Query<Entity, With<InBay>>,
     mut cars: Query<&mut Car>,
+    (connection, time): (Option<ResMut<Connection>>, Res<Time<Real>>),
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
 ) -> Result {
-    let Ok(mut car) = cars.single_mut() else {
+    let (Ok(mut car), Some(mut connection)) = (cars.single_mut(), connection) else {
         return Ok(());
     };
     let out = back.take();
@@ -1112,9 +1114,18 @@ fn window(
             let total: f32 = kg.iter().sum();
             let front = (kg[0] + kg[1]) / total * 100.0;
             kit::info(ui, "Weight", &format!("{total:.0} kg, {front:.0} % front"));
+            if let Some(why) = connection.refusal(time.elapsed_secs_f64()) {
+                kit::warning(ui, why);
+            }
             let mut build = car.setup.build.clone();
             garage::alignment(ui, &mut build, &car.setup);
-            shops::rebuild(&mut car, build);
+            if build != car.setup.build {
+                let engine = &car.setup.engine;
+                let setup = car
+                    .setup
+                    .changed(build, engine.parts.clone(), engine.build.clone());
+                shops::set(&mut car, setup, &mut connection);
+            }
             kit::note(
                 ui,
                 "The screen shows each wheel against the spec: green within it. The scales \

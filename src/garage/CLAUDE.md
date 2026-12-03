@@ -43,6 +43,14 @@ central menu. The events' markers share the prompt (`shops::Offer`, see "Events"
   and parts (`shops::scene_rows`; the trunk's screens take the window's place, back
   goes back a screen: `scene_back`). Gas, alignment, paint, dyno and the car dealers
   have no trunk and parts.
+- **A shop changes nothing about the car itself** (see "Server authority"): settings
+  (alignment, paint, the dyno's tune and engine knobs) go through `shops::set`: the car
+  is shown so at once, a preview, and the server asked for the knobs, paints and tune
+  that differ as works (`fitting::settings`, `Connection::set`: one request under way at
+  a time, the next with each setting as last asked, so a dragged slider doesn't flood).
+  The preview ends in one place, `client::receive`'s `Done`: once nothing is unanswered
+  the car is the server's, taken or not; the window shows `Connection::refusal`. Parts
+  are asked for without a preview (`Connection::work`).
 - Only the dealers (used parts, used cars, marketplace, impound lot) have no scene and
   keep their window (`shops::shop_window`, also used by other modules).
 - No scene's window has a "Back to the car" or "Leave" row (user's decision): back (Esc,
@@ -80,7 +88,7 @@ or a wrecked engine (decided with the user).
   and spin zeroed, a head clamped on each wheel, the console's screen (egui-painted)
   with each wheel's camber (measured from the pose, so the car's weight shows), toe and
   pressure against the spec (kit camber ±0.5°, `FACTORY_TOE` ±0.1°, suited pressure
-  ±0.15 bar), green or red. Window: `garage::alignment`, applied live to the parked car;
+  ±0.15 bar), green or red. Window: `garage::alignment`, shown live on the parked car (`shops::set`);
   drag swings, the wheel zooms. Rows: camber, toe, pressure per axle.
   - **Corner-weight scales**: a pad under each tire (`PAD`, 4 cm: the car sits that much
     higher; they replaced the turn and slip plates), a readout box on a stand in front
@@ -101,7 +109,7 @@ or a wrecked engine (decided with the user).
   "Colour" (a picker screen of swatches: the arrows pick, the booth shows it, choose
   keeps, back restores), "Spray it X" (`SPRAY` 6 s: a mist of 12 nested unlit ellipsoid
   shells, `cull_mode` none, plus 600 droplets, thickens; the paint goes onto the parked
-  car at `THICKEST` 3 s via `shops::rebuild`, then it clears).
+  car at `THICKEST` 3 s via `shops::set`, then it clears).
 - **Showroom** (`garage/showroom.rs`): a glass hall 600 m **over** the marker, the
   driven car waiting outside. Every chassis stands in its factory paint at its own
   `place` (`traffic::FactoryLooks`); the picked one turns on a turntable (its floor place
@@ -141,8 +149,8 @@ or a wrecked engine (decided with the user).
     the driven car (`leave` hands over settings only). Don't give the copy state of its
     own between runs.
   - What's tried on the copy (tune, cams, boost, carburettor) becomes the driven car's
-    when a run is asked and on leaving (`set_as`), asked of the server as works
-    (`Connection::ask_changes`, what `client::send` does) ahead of the run request, so
+    when a run is asked and on leaving (`shops::set`), asked of the server as works
+    ahead of the run request (`Connection::ask_run` sends what `set` still holds first), so
     the server's car is built so before it runs (a run asked waits for the car being
     built or baked, `Shadow::wanted`). A car built anew starts at running temperature,
     so a changed tune's run starts there. Works refused: the copy becomes the driven

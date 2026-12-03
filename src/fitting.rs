@@ -1055,11 +1055,11 @@ pub fn needs_missing(catalogue: &Catalogue, car: &Item) -> Option<String> {
     None
 }
 
-/// The works that make `old` (a car's tree and tune) into `new`, as far as works can:
-/// knobs and paint of the same parts, and the tune. Parts changed can't be (they're asked
-/// for as fits).
-pub fn changes(old: &CarSpec, new: &CarSpec) -> Vec<Work> {
-    let mut works = Vec::new();
+/// The works that set `old`'s parts as `new`'s are set: each knob and paint that differs.
+/// For a shop that showed a setting on the car and asks the server for it: `new` is `old`
+/// set otherwise, of the same parts (a part that isn't the same, and what's on it, is
+/// left out: parts are fitted by `Work::Fit`).
+pub fn settings(old: &Item, new: &Item) -> Vec<Work> {
     fn walk(old: &Item, new: &Item, path: &mut Path, works: &mut Vec<Work>) {
         if old.def != new.def || old.variant != new.variant {
             return;
@@ -1089,26 +1089,9 @@ pub fn changes(old: &CarSpec, new: &CarSpec) -> Vec<Work> {
             }
         }
     }
-    walk(&old.car, &new.car, &mut Vec::new(), &mut works);
-    if old.ecu != new.ecu {
-        works.push(Work::Tune(Box::new(new.ecu.clone())));
-    }
+    let mut works = Vec::new();
+    walk(old, new, &mut Vec::new(), &mut works);
     works
-}
-
-/// Whether `changes` covers everything `old` and `new` differ in.
-pub fn only_settings(old: &CarSpec, new: &CarSpec) -> bool {
-    fn same_parts(a: &Item, b: &Item) -> bool {
-        a.def == b.def
-            && a.variant == b.variant
-            && a.slots.len() == b.slots.len()
-            && (a.slots.iter().zip(&b.slots)).all(|(a, b)| match (a, b) {
-                (Some(a), Some(b)) => same_parts(a, b),
-                (None, None) => true,
-                _ => false,
-            })
-    }
-    same_parts(&old.car, &new.car) && old.cargo == new.cargo
 }
 
 impl Wire for Supply {
@@ -2942,8 +2925,7 @@ mod tests {
             parts.clone(),
             setup.engine.build.clone(),
         ));
-        assert!(only_settings(&carb, &after));
-        let works = changes(&carb, &after);
+        let works = settings(&carb.car, &after.car);
         assert_eq!(works.len(), 2, "{works:?}");
         let aligner = shop(ShopKind::Alignment, &[]);
         assert!(run(&catalogue, &aligner, &carb, &works).is_err());
@@ -2991,7 +2973,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_changed_in_the_game_become_works() {
+    fn settings_shown_in_the_game_become_works() {
         let catalogue = builtin();
         let before = spec(0);
         let setup = CarSetup::factory(0, 0);
@@ -3003,8 +2985,7 @@ mod tests {
             setup.engine.parts.clone(),
             setup.engine.build.clone(),
         ));
-        assert!(only_settings(&before, &after));
-        let works = changes(&before, &after);
+        let works = settings(&before.car, &after.car);
         let aligner = shop(ShopKind::Alignment, &[]);
         let knobs: Vec<Work> = (works.iter())
             .filter(|w| matches!(w, Work::Knob { .. }))

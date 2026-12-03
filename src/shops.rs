@@ -15,8 +15,7 @@ use bevy_egui::egui::{self, Align2, Color32, FontId};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::camera::ChaseCamera;
-use crate::car::{Away, Car, Spectating};
-use crate::chassis::CarBuild;
+use crate::car::{Away, Car, CarSetup, Spectating};
 use crate::input::{Action, Nav, WheelConfig};
 use crate::map::{MapLegend, MapMark, MapMarks, MapView};
 use crate::menu::ACCENT;
@@ -609,15 +608,22 @@ fn scene_back(
     back.0 = away.0 && at.shop.is_some() && input.take_back() && at.stash.pop().is_none();
 }
 
-/// `car` rebuilt as `build`, where it is (if that changed anything).
-pub fn rebuild(car: &mut Car, build: CarBuild) {
-    if build != car.setup.build {
-        let engine = &car.setup.engine;
-        let setup = car
-            .setup
-            .changed(build, engine.parts.clone(), engine.build.clone());
-        *car = car.rebuilt(setup);
+/// A shop sets our car (`car`) as `setup` has it, the same parts set otherwise (knobs,
+/// paint, the ECU's tune): shown on the car at once, a preview, and asked of the server
+/// (`Connection::set`), whose car it is once that's answered, taken or not (a refusal's
+/// reason is `Connection::refusal`). Nothing happens if no setting differs.
+pub fn set(car: &mut Car, setup: CarSetup, connection: &mut Connection) {
+    let mut works = crate::fitting::settings(&car.setup.car, &setup.car);
+    let ecu = &setup.engine.build.ecu;
+    if *ecu != car.setup.engine.build.ecu {
+        works.push(crate::fitting::Work::Tune(Box::new(ecu.clone())));
     }
+    if works.is_empty() {
+        return;
+    }
+    *car = car.rebuilt(setup);
+    connection.refused = None;
+    connection.set(works);
 }
 
 /// Where a car stops for the building at `p`: on the nearest paved road, at the edge on the

@@ -115,6 +115,8 @@ const LATE: f64 = 0.03;
 /// `MOST_INPUTS` (a slow frame runs many steps; a datagram holds about 80).
 const INPUTS_AGAIN: u32 = 12;
 const MOST_INPUTS: usize = 64;
+/// How long what the server said to a request not done is shown (s).
+const REFUSAL_SHOWN: f64 = 8.0;
 /// How early (in steps, at the least) we keep our inputs coming to the server: our clock
 /// runs a little faster or slower until they do (see `pace`).
 const EARLY: f32 = 2.0;
@@ -321,12 +323,12 @@ pub struct Connection {
     map: HashMap<PlayerId, (MapPlayer, f64)>,
     /// When we last said we're still here (`Here`) (s).
     sent: f64,
-    /// What our car was built of when last told the server (or as the server built it).
-    sent_spec: Option<CarSpec>,
     /// Our requests the server hasn't answered yet (`ToClient::Done`), the latest last, and
     /// the next one's number.
     unanswered: VecDeque<u32>,
     next_request: u32,
+    /// Settings to ask once what's unanswered is answered (`set`).
+    settings: Vec<crate::fitting::Work>,
     /// Our car as the server last said (built once our requests are all answered).
     server_spec: Option<CarSpec>,
     /// What cars and parts there are, as the server told us (none before it has).
@@ -410,18 +412,66 @@ impl Connection {
     }
 
     /// Asks the server for `works` on our car at the shop it's at (see `fitting`): the
-    /// car comes back as the server has it then.
+    /// car comes back as the server has it then. What `set` still holds goes first.
     pub fn work(&mut self, works: Vec<crate::fitting::Work>) {
         if works.is_empty() {
             return;
         }
+        self.ask_settings();
         let id = self.request();
         self.say(&ToServer::Work { id, works });
     }
 
-    /// Whether requests of ours are still unanswered.
+    /// Asks the server for settings of our car (`works`: knobs, paint, the tune) that a
+    /// shop shows on it already, as a preview: at once if nothing's unanswered, else when
+    /// the answer comes, each setting as last asked by then (a slider dragged asks every
+    /// frame; the server builds the car anew for each request). The preview stays until
+    /// everything is answered (`waiting`); then the car is the server's (`take_your_car`),
+    /// whatever it took.
+    pub fn set(&mut self, works: Vec<crate::fitting::Work>) {
+        use crate::fitting::Work;
+        for work in works {
+            self.settings.retain(|asked| match (asked, &work) {
+                (Work::Knob { at, knob, .. }, Work::Knob { at: a, knob: k, .. }) => {
+                    (at, knob) != (a, k)
+                }
+                (Work::Paint { at, .. }, Work::Paint { at: a, .. }) => at != a,
+                (Work::Tune(_), Work::Tune(_)) => false,
+                _ => true,
+            });
+            self.settings.push(work);
+        }
+        if self.unanswered.is_empty() {
+            self.ask_settings();
+        }
+    }
+
+    /// Sends the settings `set` holds, if any.
+    fn ask_settings(&mut self) {
+        let works = std::mem::take(&mut self.settings);
+        if !works.is_empty() {
+            let id = self.request();
+            self.say(&ToServer::Work { id, works });
+        }
+    }
+
+    /// How many requests were sent so far.
+    #[cfg(test)]
+    pub(super) fn requests(&self) -> u32 {
+        self.next_request
+    }
+
+    /// Whether requests of ours are still unanswered (or settings still to ask).
     pub fn waiting(&self) -> bool {
-        !self.unanswered.is_empty()
+        !self.unanswered.is_empty() || !self.settings.is_empty()
+    }
+
+    /// Why the server didn't do what we last asked (or what it said about it), for
+    /// `REFUSAL_SHOWN` seconds after it came (`now`: s on `Time<Real>`).
+    pub fn refusal(&self, now: f64) -> Option<&str> {
+        (self.refused.as_ref())
+            .filter(|(_, at)| now - at < REFUSAL_SHOWN)
+            .map(|(why, _)| why.as_str())
     }
 
     /// Asks the server for the maps of the engine whose hardware has `fingerprint` (once);
@@ -442,28 +492,11 @@ impl Connection {
         });
     }
 
-    /// Asks the server for the settings changed on `car` (ours) here since it was last
-    /// told what it's built of (the alignment, paint, the dyno's tune), as works. Parts
-    /// are only ever changed by asking (`work`): anything else goes back to the server's
-    /// car.
-    pub fn ask_changes(&mut self, car: &Car) {
-        let spec = CarSpec::of(&car.setup);
-        let Some(sent) = self.sent_spec.clone().filter(|sent| *sent != spec) else {
-            return;
-        };
-        if crate::fitting::only_settings(&sent, &spec) {
-            self.work(crate::fitting::changes(&sent, &spec));
-            self.sent_spec = Some(spec);
-        } else if !self.waiting() {
-            self.your_car = self.server_spec.clone();
-        }
-    }
-
-    /// Asks the dyno our car is at for a run (the pull, or holding at `hold`) of `car`
-    /// (ours) as it's set here: the settings changed go first, so the server runs the car
-    /// so built. Its answer comes in `dyno`.
-    pub fn ask_run(&mut self, car: &Car, hold: Option<crate::dyno::rollers::Hold>) {
-        self.ask_changes(car);
+    /// Asks the dyno our car is at for a run (the pull, or holding at `hold`). Works
+    /// asked before it are done first, so the server runs the car so built. Its answer
+    /// comes in `dyno`.
+    pub fn ask_run(&mut self, hold: Option<crate::dyno::rollers::Hold>) {
+        self.ask_settings();
         self.dyno = None;
         self.say(&ToServer::Dyno(crate::dyno::rollers::DynoAsk::Run { hold }));
     }
@@ -501,9 +534,9 @@ impl Connection {
             known: HashMap::new(),
             map: HashMap::new(),
             sent: f64::NEG_INFINITY,
-            sent_spec: None,
             unanswered: VecDeque::new(),
             next_request: 0,
+            settings: Vec::new(),
             server_spec: None,
             catalogue: None,
             your_car: None,
@@ -1007,17 +1040,18 @@ fn receive(
                 connection.into_shop = Some((garage, said, now));
                 connection.your_car = None;
                 connection.server_spec = None;
-                connection.sent_spec = None;
+                connection.settings.clear();
                 connection.inputs.clear();
                 connection.inputs_sent = None;
             }
             ToClient::YourCar(spec) => {
                 connection.carless = None;
-                // Built as told once our requests are answered (a change of ours the
-                // server hasn't heard yet stays till then).
-                connection.server_spec = Some((*spec).clone());
-                if connection.unanswered.is_empty() {
-                    connection.sent_spec = Some((*spec).clone());
+                // Built as told once our requests are answered (a setting a shop shows
+                // on our car that the server hasn't answered yet stays till then).
+                if connection.waiting() {
+                    connection.server_spec = Some(*spec);
+                } else {
+                    connection.server_spec = Some((*spec).clone());
                     connection.your_car = Some(*spec);
                 }
             }
@@ -1025,11 +1059,15 @@ fn receive(
                 connection
                     .unanswered
                     .retain(|&request| (request.wrapping_sub(id) as i32) > 0);
-                if connection.unanswered.is_empty()
+                if connection.unanswered.is_empty() {
+                    connection.ask_settings();
+                }
+                if !connection.waiting()
                     && let Some(spec) = connection.server_spec.clone()
                 {
-                    // Nothing to do if it's what we have (`take_your_car`).
-                    connection.sent_spec = Some(spec.clone());
+                    // The one place a shop's preview on our car ends: it's the server's
+                    // car now, whether it took what was asked or not (nothing to do if
+                    // it's what we have: `take_your_car`).
                     connection.your_car = Some(spec);
                 }
             }
@@ -1261,8 +1299,8 @@ fn record_input(mut connection: ResMut<Connection>, input: Res<StepInput>) {
     }
 }
 
-/// What's asked of the shops when our car's settings change here, the driver's input in
-/// every step (the server drives our car from them), and that we're still here.
+/// The driver's input in every step (the server drives our car from them), and that
+/// we're still here.
 fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>, cars: Query<&Car>) {
     let now = now(&time);
     // Still here (the inputs say so too, while there's a car). Also while getting the
@@ -1275,10 +1313,9 @@ fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>, cars: Query<&
     if !joined || connection.carless.is_some() {
         return;
     }
-    let Ok(car) = cars.single() else {
+    if cars.is_empty() {
         return;
-    };
-    connection.ask_changes(car);
+    }
     if let Some(&(last, _)) = connection.inputs.back()
         && connection.inputs_sent != Some(last)
     {

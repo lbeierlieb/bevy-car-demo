@@ -16,8 +16,8 @@
 //!
 //! The copy is also where the engine's settings are tried (the ECU's tune, cam timing,
 //! boost, a carburettor's knobs). They become the driven car's when a run is asked for
-//! and on leaving, asked of the server as works like any shop's (`Connection::
-//! ask_changes`), ahead of the run, so the server runs the pull with the build shown.
+//! and on leaving, asked of the server as works like any shop's settings (`shops::set`),
+//! ahead of the run, so the server runs the pull with the build shown.
 //! What's changed while a run is under way shows on the copy only until the next run.
 
 mod chart;
@@ -254,9 +254,9 @@ impl DynoView {
         let Some(copy) = &self.car else {
             return;
         };
-        set_as(car, copy);
+        crate::shops::set(car, copy.setup.clone(), connection);
         let hold = hold.then_some(self.hold);
-        connection.ask_run(car, hold);
+        connection.ask_run(hold);
         self.asked = Some(hold);
         self.from = None;
         self.refused.clear();
@@ -338,7 +338,7 @@ fn shop(
 }
 
 /// Out of the room and back to the driven car, parked at the shop: it's set as the copy
-/// was (the tune, cam timing, wastegate; asked of the server as works, `client::send`).
+/// was (the tune, cam timing, wastegate; asked of the server as works, `shops::set`).
 /// What the runs did to the engine and the fuel is the server's word, not the copy's; a
 /// run still under way ends there with the driver back at the wheel.
 #[allow(clippy::too_many_arguments)]
@@ -346,7 +346,7 @@ fn leave(
     commands: &mut Commands,
     view: &mut DynoView,
     things: &Query<Entity, With<InDyno>>,
-    cars: &mut Query<&mut Car>,
+    (cars, connection): (&mut Query<&mut Car>, Option<&mut crate::net::Connection>),
     away: &mut Away,
     audio: &mut EngineAudio,
     cameras: &mut Query<(&ChaseCamera, &mut Projection)>,
@@ -362,25 +362,15 @@ fn leave(
     view.rollers = None;
     if let Some(copy) = view.car.take()
         && let Ok(mut car) = cars.single_mut()
+        && let Some(connection) = connection
     {
-        set_as(&mut car, &copy);
+        crate::shops::set(&mut car, copy.setup, connection);
     }
     (view.asked, view.from, view.held) = (None, None, None);
     view.waiting = None;
     view.draft = None;
     away.0 = false;
     audio.hushed = false;
-}
-
-/// The driven car set as `copy` is (the tune, cam timing, wastegate, a carburettor's
-/// knobs): its settings only, for the server to be asked for.
-fn set_as(car: &mut Car, copy: &Car) {
-    if car.setup.engine.parts != copy.setup.engine.parts {
-        let rebuilt = car.rebuilt(copy.setup.clone());
-        *car = rebuilt;
-    } else if car.setup.engine.build.ecu != copy.setup.engine.build.ecu {
-        car.setup.engine.build.ecu = copy.setup.engine.build.ecu.clone();
-    }
 }
 
 /// The server's answer to a run asked for: refused, its reason is shown; started, the
@@ -435,7 +425,7 @@ fn leave_when_gone(
     at: Res<AtShop>,
     mut view: ResMut<DynoView>,
     things: Query<Entity, With<InDyno>>,
-    mut cars: Query<&mut Car>,
+    (mut cars, mut connection): (Query<&mut Car>, Option<ResMut<crate::net::Connection>>),
     (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
     mut cameras: Query<(&ChaseCamera, &mut Projection)>,
 ) {
@@ -444,7 +434,7 @@ fn leave_when_gone(
             &mut commands,
             &mut view,
             &things,
-            &mut cars,
+            (&mut cars, connection.as_deref_mut()),
             &mut away,
             &mut audio,
             &mut cameras,
@@ -1052,7 +1042,7 @@ fn results(
             &mut commands,
             view,
             &things,
-            &mut cars,
+            (&mut cars, Some(&mut connection)),
             &mut away,
             &mut audio,
             &mut cameras,
