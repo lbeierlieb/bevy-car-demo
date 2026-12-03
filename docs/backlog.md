@@ -297,6 +297,17 @@ for later or a known limitation is left in; delete it when it's done.
   bridges and waterways ("Roads").
 - Tire smoke and dirt: tuning by playing, soft particles (puffs cut hard into the
   ground), dirt left on the cars, tire marks (`visuals` skill).
+- Tests on engines no car has (the user's call): `EngineSetup::default()`,
+  `EngineBuild::new`, the W20 and the B16T (`#[cfg(test)]` hardware, but their maps are
+  in `store::BAKED` and ship) carry about 70 test uses; moving them to factory engines
+  means re-pinning many numbers.
+- Events: `run_rounds` (`events/rounds.rs`) as a dispatcher over a per-game state enum
+  (`Live` holds every game's fields flat); medium risk in server logic (the user's call).
+- `src/terrain.rs` split into the file format, the test fixtures and the road ribbons
+  (the user's call).
+- Net tests place cars by `ToServer::Put` (trusted placements, `net/tests/mod.rs`'s
+  `teleport`); moving them from the server side would test the production path (the
+  user's call).
 
 ## To check / never tried
 
