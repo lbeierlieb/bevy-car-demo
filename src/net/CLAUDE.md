@@ -120,6 +120,11 @@ models, parameters, purchases).
   0 none) caps those racing at once. Racing lines are built when the events come on the
   map (`events::rounds::Lines`, `build_lines` in `ServerPlugin` before `run_rounds`), not
   at a race's start.
+- **Drag races' clocks** (see "Drag races" in `src/events/CLAUDE.md`): `Peer::timed`, set
+  by `run_rounds` while the player is in a drag race under way, is stepped in
+  `step_shadows` right after the car's step with the step's end stamp: the timing is the
+  simulation steps', not the server's frames'. A drag race's AI opponent is a
+  `Bot::Dragster` peer; `think` hands every bot the coming step's end time and the map.
 - **Load**: `server::Load` logs every 10 s what the steps cost (cars, collisions, AI
   thinking, traffic). A car step is ~180 µs (2.2 % of the thread); nothing scales badly
   yet, so no spatial cuts (measurements and `a_full_grid_costs` in the reference).

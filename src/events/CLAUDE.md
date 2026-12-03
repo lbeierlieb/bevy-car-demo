@@ -200,7 +200,7 @@ road and may use both lanes.
 
 ### Drag races
 
-A `drag` event (purple marker, "Drag strip") has `strip x z heading` under it: the start
+A `drag` event (yellow-green marker, "Drag strip") has `strip x z heading` under it: the start
 line's middle on a road and the compass heading down it. The repo's: "Drag Strip
 Baunach", marker (−222.8, 2086.7), start line (−229.5, 2062.5) heading 350° on the road
 north out of Baunach towards Reckenneusig (user's wish: where the roadside fences and

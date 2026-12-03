@@ -76,7 +76,8 @@ tire shop `-2502,-1763`, engine shop `120,2700`, dyno `-2601,-3784`, garage park
 Events' markers need `PLACE_EXACT=1` and `Enter` too (the same prompt): the car hunt's
 `PLACE="-87,2286,150"`, the race marker `-73,2290` (`TAPS="Enter@200"` opens the window,
 whose first row is "Time trial", the second "Race", e.g. `Enter@200;ArrowDown@210;Enter@214`),
-the bank `-1294,-869`.
+the bank `-1294,-869`, the drag strip `-222.8,2086.7` (a fourth value `10` faces it down
+the strip; recipes in `recipes.md`, "Drag races").
 
 ## Cars and cameras
 

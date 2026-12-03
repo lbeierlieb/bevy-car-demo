@@ -107,6 +107,24 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Drag races: never driven with a real wheel, clutch pedal and H-shifter (the design
+  leaves the car free at the tree so a clutch launch works; the AI launches through the
+  same clutch input; only the keys' way is tested end to end), nor by two real games at
+  once (two test games are; the opponent seen in shots is the AI's car, dead reckoned),
+  nor with "Other cars' motion" set to simulated, nor in a browser ("Drag races").
+- Drag races: the tree between the lanes is only drawn (cars pass through it); a car
+  off the road or in the other lane is still timed (no foul for crossing the middle);
+  no best times list; R does nothing during a run (a car stuck waits for the run to
+  close, 60 s after the green at the latest) ("Drag races").
+- Drag races: the road's crown pulls an unsteered car out of its lane and onto the
+  verge within about 80 m (seen in shots driven by keys alone): the driver has to hold
+  it, as on any road here. From the chase camera the bar at the top (with its copy of
+  the tree) covers the tree in the world at the start line; the driver's view sees it.
+  The bar's "Go!" is blank for its first frame (a new text size in egui's atlas, as the
+  races' "Go!") ("Drag races").
+- Drag races: an automatic's AI driver differs by difficulty only in its reaction (it
+  holds the brake and floors it; no stall launch) (`dragster.rs`).
+
 - Water: where another land use area overlaps a lake (a forest polygon over a pond's
   edge), its bed there still follows the cells' staircase (`tools/bake/src/water.rs`).
 - Water: blended things under the surface (a ghost car's wheels) aren't tinted by it,

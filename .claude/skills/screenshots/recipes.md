@@ -192,6 +192,19 @@ opens with the focus on "Leave".
   266 frames: two AI drivers at hard on the grid behind the player;
   `CARCAM="-5,6,-12,2"`, 360 frames: one goes by the player's car on pole.
 
+## Drag races
+
+`PLACE_EXACT=1 PLACE="-222.8,2086.7,150,10"` puts the car on the marker facing down the
+strip (the start line and the tree ahead). `TAPS="Enter@200"` opens the lobby (focus on
+"Run alone"); `AI="Enter@200;ArrowDown@206;ArrowDown@208;ArrowRight@210;ArrowUp@214;ArrowUp@216"`
+turns the AI opponent on and goes back to the start row, `TAPS="$AI;Enter@220"` starts.
+The run is on the server's real time, about 3 frames a second: staged a few frames
+after the start, the green 14–20 frames after it; keys `ew` with `KEYSHELD="238,700"`
+put first in and floor it about at the green (earlier: a red light), nothing steers or
+shifts up (the hint about the rev limiter shows). The timeslip in the lobby: 520
+frames with `KEYSHELD="262,330"` (the AI finishes, the round closes 20 s later). At
+night: a config dir whose `graphics.cfg` (in its car-sim/settings folder) says `time night` and `post on`.
+
 ## Heists
 
 - The bank scene: `PLACE_EXACT=1 PLACE="-1294,-869,150"`, 240 frames (`Enter@190` opens
