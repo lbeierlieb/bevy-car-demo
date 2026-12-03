@@ -44,7 +44,7 @@ use crate::physics::rigid_body::RigidBody;
 use crate::shops::Shop;
 use crate::sim;
 use crate::spec::CarSpec;
-use crate::terrain::{Spawn, Terrain};
+use crate::terrain::Terrain;
 
 /// How long a car is carried on past its latest state; then it's held there (s). More
 /// than the time between states far away (3 a second), and a lost one, plus a round trip
@@ -185,10 +185,12 @@ impl Plugin for ClientPlugin {
     }
 }
 
-/// Builds the car the server said ours is now: in place of the active car (where it is,
-/// keeping the driver's settings), or the first one, by the spawn (at the garage park, if
-/// we were there without one). The server starts its copy where it's to go and says so
-/// (`Yours::moved`). Without a car (`Connection::carless`), ours goes.
+/// Builds the car the server said ours is now: in place of the car we have (where it is,
+/// keeping the driver's settings; the server starts its copy where it's to go and says
+/// so, `Yours::moved`), or, with none, once the server has started it and said where
+/// (`Prediction::start`): the game never puts a car anywhere itself, so till then there's
+/// none (as for a player without one; our inputs go to the server meanwhile, which starts
+/// the car when they come). Without a car (`Connection::carless`), ours goes.
 fn take_your_car(
     mut commands: Commands,
     mut connection: ResMut<Connection>,
@@ -221,6 +223,10 @@ fn take_your_car(
             return;
         }
     };
+    if ours.is_none() && !prediction.told() {
+        connection.your_car = Some(spec);
+        return;
+    }
     let setup = spec.setup_with(maps);
     prediction.forget();
     match cars.single_mut() {
@@ -237,16 +243,13 @@ fn take_your_car(
             commands.entity(entity).despawn();
             commands.spawn((Transform::from_translation(new.body.position), new));
         }
-        Err(_) => {
-            let home = (connection.home.take())
-                .and_then(|i| connection.shops.get(usize::from(i)))
-                .map(|shop| crate::shops::kerb(&terrain, shop.at));
-            let (p, yaw) =
-                home.unwrap_or_else(|| terrain.road_spawns(&connection.spawn, 1, 0.0)[0]);
-            let mut car = Car::spawn_at(setup, &terrain, p.x, p.y, yaw);
-            car.drivetrain.neutral();
-            commands.spawn((Transform::from_translation(car.body.position), car));
-        }
+        Err(_) => match prediction.start(setup, connection.inputs.iter().copied(), &terrain) {
+            Some(car) => {
+                commands.spawn((Transform::from_translation(car.body.position), car));
+            }
+            // (A state of another car, one we had before: the next is this one's.)
+            None => connection.your_car = Some(spec),
+        },
     }
 }
 
@@ -289,8 +292,6 @@ pub struct Connection {
     pub chat: VecDeque<ChatLine>,
     /// The shops on the map, as the server told.
     pub shops: Vec<Shop>,
-    /// Where players start, as the server told.
-    pub spawn: Spawn,
     /// Our car's number, as the server told.
     pub car: Option<CarId>,
     /// The events on the map, likewise.
@@ -308,10 +309,8 @@ pub struct Connection {
     /// `shops`, what to say there, and when that came, s on `Time<Real>`), until taken.
     pub into_shop: Option<(u16, String, f64)>,
     /// We have no car (busted: impounded), and are in the hall of this garage park (its
-    /// place in `shops`) until a car comes; and the garage park a car that comes then is
-    /// put at (`take_your_car`).
+    /// place in `shops`) until a car comes.
     pub carless: Option<u16>,
-    home: Option<u16>,
     /// The server's clock against ours (every state comes on it).
     clock: ClockOffset,
     /// Our latest step the server's word came for, and when the server drove it (its
@@ -518,7 +517,6 @@ impl Connection {
             name: name.to_string(),
             chat_on: false,
             shops: Vec::new(),
-            spawn: Spawn::DEFAULT,
             car: None,
             events: Vec::new(),
             round: None,
@@ -527,7 +525,6 @@ impl Connection {
             police_heli: None,
             into_shop: None,
             carless: None,
-            home: None,
             chat: VecDeque::new(),
             clock: ClockOffset::default(),
             timeline: None,
@@ -864,18 +861,12 @@ fn receive(
             continue;
         };
         match message {
-            ToClient::Welcome {
-                you,
-                car,
-                chat,
-                spawn,
-            } => {
+            ToClient::Welcome { you, car, chat } => {
                 info!("Joined the server as player {you}");
                 connection.status = Status::Joined { you };
                 connection.password.clear();
                 connection.car = Some(car);
                 connection.chat_on = chat;
-                connection.spawn = spawn;
             }
             ToClient::Refused(why) => {
                 warn!("The server refused: {why}");
@@ -1036,7 +1027,6 @@ fn receive(
             ToClient::Carless { garage, said } => {
                 // Our car is gone (`take_your_car` drops it): into the garage park's hall.
                 connection.carless = Some(garage);
-                connection.home = Some(garage);
                 connection.into_shop = Some((garage, said, now));
                 connection.your_car = None;
                 connection.server_spec = None;
@@ -1301,9 +1291,9 @@ fn record_input(mut connection: ResMut<Connection>, input: Res<StepInput>) {
 
 /// The driver's input in every step (the server drives our car from them), and that
 /// we're still here.
-fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>, cars: Query<&Car>) {
+fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>) {
     let now = now(&time);
-    // Still here (the inputs say so too, while there's a car). Also while getting the
+    // Still here (the inputs say so too, unless we have no car). Also while getting the
     // server's map: reading it can take longer than the server waits for a silent player.
     let joined = matches!(connection.status, Status::Joined { .. });
     if (joined || connection.fetch.is_some()) && now - connection.sent >= 1.0 {
@@ -1311,9 +1301,6 @@ fn send(mut connection: ResMut<Connection>, time: Res<Time<Real>>, cars: Query<&
         connection.say(&ToServer::Here);
     }
     if !joined || connection.carless.is_some() {
-        return;
-    }
-    if cars.is_empty() {
         return;
     }
     if let Some(&(last, _)) = connection.inputs.back()
@@ -2031,6 +2018,7 @@ pub(super) fn meet_again(car: &mut Car, others: &[(CarId, RigidBody, Obb)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terrain::Spawn;
 
     /// A state of a car on a circle of `radius` around the origin at `speed`, braking at
     /// `braking`, `time` into it (and its speed then).

@@ -1134,7 +1134,6 @@ fn admit(
         you: id,
         car: car_id,
         chat: server.chat,
-        spawn: server.spawn,
     });
     // What there is, and the car they start in: theirs as saved, else the start car.
     peer.tell(&ToClient::Catalogue(catalogue.0.clone()));

@@ -227,12 +227,22 @@ mod tests {
         }
     }
 
-    /// Changes a player's car by hand (`change`), here and on the server.
+    /// Changes a player's car by hand (`change`), here and on the server. Before the
+    /// server started it (the game has none then), the state it's to start in.
     fn teleport(app: &mut App, change: impl FnOnce(&mut Car)) {
-        let state = {
-            let mut car = car(app);
-            change(&mut car);
-            crate::snapshot::save(&*car)
+        let mut cars = app.world_mut().query::<&mut Car>();
+        let state = match cars.single_mut(app.world_mut()) {
+            Ok(mut car) => {
+                change(&mut car);
+                crate::snapshot::save(&*car)
+            }
+            Err(_) => {
+                let start = app.world().resource::<PutCar>().0.clone();
+                let mut car = Car::new(CarSetup::factory(0, 0), Vec3::ZERO, Quat::IDENTITY);
+                assert!(crate::snapshot::load(&mut car, &start.expect("a start")));
+                change(&mut car);
+                crate::snapshot::save(&car)
+            }
         };
         app.world_mut().resource_mut::<PutCar>().0 = Some(state);
     }
@@ -266,12 +276,6 @@ mod tests {
             .init_resource::<crate::input::WheelInput>()
             .insert_resource(PutCar(Some(crate::snapshot::save(&car))))
             .insert_resource(connection);
-        app.world_mut().spawn((
-            Transform::default(),
-            Looks::of(&car.setup),
-            Motion::of(&car),
-            car,
-        ));
         app
     }
 
@@ -1245,9 +1249,13 @@ mod tests {
 
     /// The same, over `link`.
     fn driver_over(link: impl link::Link + 'static, name: &str, at: Vec2) -> App {
-        let mut app = player_over(link, name, at, Terrain::flat());
-        let engine = car(&mut app).setup.engine.clone();
-        teleport(&mut app, |car| car.drivetrain.shift_to(&engine, 1));
+        // In first gear from the start.
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, at.x, at.y, 0.0);
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_to(&engine, 1);
+        let mut app = player_over(link, name, at, terrain);
+        app.world_mut().resource_mut::<PutCar>().0 = Some(crate::snapshot::save(&car));
         app
     }
 
@@ -3113,7 +3121,7 @@ mod tests {
     }
 
     #[test]
-    fn a_joining_player_is_told_the_shops_events_and_spawn() {
+    fn a_joining_player_is_told_the_shops_and_events() {
         let listener = LoopbackListener::default();
         let spawn = Spawn::parse("100 -200 90").unwrap();
         let shops = crate::shops::parse("gas 10 20 Pumps\ndyno -5 7 Rollers").unwrap();
@@ -3126,11 +3134,9 @@ mod tests {
                 .with_spawn(spawn),
         );
         let mut anna = player(&listener, "Anna", 0.0);
-        assert_eq!(connection(&anna).spawn, Spawn::DEFAULT);
         run(&mut [&mut server, &mut anna], 10);
         assert_eq!(connection(&anna).shops, shops);
         assert_eq!(connection(&anna).events, events);
-        assert_eq!(connection(&anna).spawn, spawn);
     }
 
     #[test]
@@ -3628,9 +3634,10 @@ mod tests {
         let mut anna = hunter(&listener, "Anna", 0.0);
         let mut ben = hunter(&listener, "Ben", 3.0);
         teleport(&mut anna, |car| car.refuel(0.5));
-        let annas_fuel = car(&mut anna).fuel.litres();
         let mut all = [&mut server, &mut anna, &mut ben];
-        run(&mut all, 90);
+        run(&mut all, 30);
+        let annas_fuel = car(all[1]).fuel.litres();
+        run(&mut all, 60);
         let lobby = round(all[1]).expect("in the lobby by stopping on the marker");
         assert_eq!(lobby.players.len(), 2);
         // Whoever came in first is hunted.
@@ -5525,11 +5532,14 @@ mod tests {
             anna.insert_resource(remote::DrivenHere(remote::NEAREST));
         }
         let mut ben = player_facing(listener.connect(), "Ben", (start, yaw), terrain.clone());
-        let engine = car(&mut ben).setup.engine.clone();
-        teleport(&mut ben, |car| car.drivetrain.shift_to(&engine, 1));
+        teleport(&mut ben, |car| {
+            let engine = car.setup.engine.clone();
+            car.drivetrain.shift_to(&engine, 1)
+        });
         run(&mut [&mut server, &mut anna, &mut ben], 240);
         if drive == Drive::Fast {
             teleport(&mut ben, |car| {
+                let engine = car.setup.engine.clone();
                 car.drivetrain.shift_to(&engine, 4);
                 car.body.velocity = car.body.rotation * Vec3::NEG_Z * 30.0;
             });

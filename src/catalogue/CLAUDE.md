@@ -32,9 +32,10 @@ catalogue is Rust data in the server.
   `CarSpec`) only read with a catalogue.
 - After `Welcome` the server sends `Catalogue` and `YourCar(spec)` (the start car); lent
   cars and the own car given back come as `YourCar` too. The client
-  (`client::take_your_car`) builds what it's told; there's no car before joining (the
-  camera looks down the spawn's road under the start menu); shops open once there's a
-  car (`garage::open`).
+  (`client::take_your_car`) builds what it's told, a first car only once the server has
+  started it and said where (see "The server's car" in "Server authority"); there's no
+  car before that (the camera looks down the spawn's road, under the start menu too);
+  shops open once there's a car (`garage::open`).
 - Maps: `ToServer::Maps { fingerprint }` → `ToClient::Maps { fingerprint, text }` (zlib,
   `wire::Blob`; none if the server hasn't got them). The server gives a car only once it
   has its engine's maps (stock, or baked on the server: `BakedMaps`); `take_your_car`

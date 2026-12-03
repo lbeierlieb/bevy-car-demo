@@ -38,12 +38,11 @@ use crate::physics::engine::families::Layout;
 use crate::physics::suspension::ArmGeometry;
 use crate::shops::Shop;
 use crate::spec::CarSpec;
-use crate::terrain::Spawn;
 use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 129;
+pub const PROTOCOL: u32 = 130;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -158,8 +157,6 @@ pub enum ToClient {
         car: CarId,
         /// Whether the server has chat on.
         chat: bool,
-        /// Where players start.
-        spawn: Spawn,
     },
     Refused(String),
     /// The server's map, as the answer to a hello on another: its fingerprint (the baked
@@ -577,17 +574,11 @@ impl Wire for ToServer {
 impl Wire for ToClient {
     fn put(&self, out: &mut Vec<u8>) {
         match self {
-            ToClient::Welcome {
-                you,
-                car,
-                chat,
-                spawn,
-            } => {
+            ToClient::Welcome { you, car, chat } => {
                 0u8.put(out);
                 you.put(out);
                 car.put(out);
                 chat.put(out);
-                spawn.put(out);
             }
             ToClient::Refused(why) => {
                 1u8.put(out);
@@ -782,7 +773,6 @@ impl Wire for ToClient {
                 you: r.get()?,
                 car: r.get()?,
                 chat: r.get()?,
-                spawn: r.get()?,
             },
             1 => ToClient::Refused(r.get()?),
             2 => ToClient::Joined {

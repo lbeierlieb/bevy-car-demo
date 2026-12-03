@@ -47,6 +47,11 @@ models, parameters, purchases).
   inputs reaching the step due, and somewhere to go (`anchor`: the join spot, where the
   car it replaces was, a garage's kerb). `start` puts it there at rest, in its waiting
   `Condition` (a saved car's, one changed at a shop), and tells the player as a move.
+  The game has no car until then (joining, out of the garage park without one): its
+  inputs go up from the welcome on (the server starts the car when they come), and
+  `take_your_car` builds the car in the server's first state of it
+  (`Prediction::start`, driven on with the inputs since, like any move), never
+  somewhere of its own choosing. A car replacing one we have is built where that was.
   `ToClient::Yours { step, time, moved, notice, state }` every 12th step
   (`YOURS_STEPS`) and at once on a move; `moved` counts the server's starts and moves,
   which the game takes up whatever it had. Logs every 10 s: steps, µs each (~178), how
@@ -171,8 +176,9 @@ joins the server the page came from.
   the sandbox's; the traffic's paths are cached for it). It links all of Bevy, so it
   needs the render and audio libraries at runtime.
 - Tests in `net/mod.rs` step time by hand (`TimeUpdateStrategy::ManualDuration`);
-  every test player is a full game (sim, inputs), started where the test puts it by a
-  `Put`, moved by hand with `teleport`. `CarState` is ~120 B on the wire; `wire.rs`
+  every test player is a full game (sim, inputs) whose car the server gives like any
+  (none for the first frames: `car(app)` needs a few `run` first), started where the
+  test puts it by a `Put`, moved by hand with `teleport`. `CarState` is ~120 B on the wire; `wire.rs`
   checks everything on reading (finite floats, catalogue indices, sane sizes).
 - **What others see and hear** of a car (`Looks`: chassis, paint, wheels, ride height,
   the body's parts, a sound description) the server works out from what the car is built
@@ -327,7 +333,8 @@ joins the server the page came from.
     repo (user's decision): tests stay on Gerach (`Terrain::baked`) or the flat test
     ground; the map-sending tests use `Terrain::tiny_file`.
   - **Spawn**: `--spawn "x z [heading]"` (default `Spawn::for_map`: `Spawn::DEFAULT` in
-    Gerach, else the paved road nearest the map's centre), in `Welcome`; players start
+    Gerach, else the paved road nearest the map's centre), the server's alone (the game isn't
+    told: its camera without a car looks down its own `Spawn::for_map`); players start
     on lane spots around it by player id (`online::join_spot`, the server's choice).
   - **Chat** (`--chat on|off`, default on): `chat.rs` shows the last 8 bottom left, T
     writes; "Not so fast" past 5 lines in 10 s.

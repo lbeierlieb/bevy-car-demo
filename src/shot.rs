@@ -991,7 +991,8 @@ fn park(
         return;
     }
     *parked = Some(now);
-    let (p, yaw) = terrain.road_spawns(&connection.spawn, 1, 0.0)[0];
+    let spawn = crate::terrain::Spawn::for_map(&terrain);
+    let (p, yaw) = terrain.road_spawns(&spawn, 1, 0.0)[0];
     car.place(&terrain, p, yaw);
     tell_server(&car, Some(connection));
 }

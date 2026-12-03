@@ -11,7 +11,8 @@
 //! neither drive nor predict it: it's shown as the server sends it (`client::spectate`),
 //! until the server gives it back as a move. Where the server starts or moves our car (a
 //! car built anew, on joining, to an event's spots and back, filled up, run on a dyno), it
-//! says so with the state (`Yours::moved`), which is then taken up whatever we had.
+//! says so with the state (`Yours::moved`), which is then taken up whatever we had. Our
+//! first car is built from that state (`Prediction::start`): before it, we have none.
 //! Nothing our game does to the car outside the simulation counts: the server's next
 //! state undoes it.
 
@@ -67,6 +68,39 @@ impl Prediction {
     /// Forgets the steps kept: they were another car's (ours was built anew).
     pub fn forget(&mut self) {
         self.history.clear();
+    }
+
+    /// Whether the server's state of our car is here to be taken up.
+    pub(super) fn told(&self) -> bool {
+        self.yours.is_some()
+    }
+
+    /// Our car built as `setup` where and as the server's latest state has it, when we
+    /// have none yet: the server started it and said so. Driven on from that state's step
+    /// with our `inputs` since (by step, as sent), like any move taken up, so it's where
+    /// the server will have it for our step now. None if the state isn't such a car's.
+    pub(super) fn start(
+        &mut self,
+        setup: crate::car::CarSetup,
+        inputs: impl Iterator<Item = (u32, DriverInput)>,
+        terrain: &Terrain,
+    ) -> Option<Car> {
+        let yours = self.yours.take()?;
+        let mut car = Car::new(setup, Vec3::ZERO, Quat::IDENTITY);
+        if !snapshot::load(&mut car, &yours.state) {
+            return None;
+        }
+        self.moved = yours.moved;
+        self.history.clear();
+        for (step, input) in inputs {
+            if (step.wrapping_sub(yours.step) as i32) > 0 {
+                car.drive(&input, STEP);
+                step_car(&mut car, terrain, STEP);
+                self.history.push_back((step, input, snapshot::save(&car)));
+            }
+        }
+        car.knocks = default();
+        Some(car)
     }
 
     /// How many of the server's starts and moves of our car we took up.
