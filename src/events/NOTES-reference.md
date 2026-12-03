@@ -20,7 +20,8 @@ notes'.
   over 45 km/h on the flying lap), `every_car_laps_the_ring` (ignored, ~3.5 min: every
   factory car at three skills, the same checks; the only run of the Merrow at skill 1
   round the RING), `the_racing_line_cuts_the_corners_within_the_road`,
-  `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race`,
+  `a_bot_put_off_the_road_gets_back_into_the_race_by_r` (`…_by_itself`, and the same
+  facing the wrong way and nose to a wall: six tests over `put_back_on_the_ring`),
   `a_fast_bot_passes_a_slow_one_without_touching_it` (also the Merrow's two laps at
   0.96: its pace, no touches, never off the road; how far a car strays from the racing
   line and its top speed aren't measured any more),

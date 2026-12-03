@@ -2893,23 +2893,49 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race() {
+    /// `put_back` on the RING at skill 0.88, from 60 m past the first gate (nose to a wall:
+    /// from 300 m on, as before that the front gardens' fences stand between the houses and
+    /// the road, and the wall found then is a corner the bot steers away from). A test
+    /// each: they run side by side.
+    fn put_back_on_the_ring(put: Put, resets: bool) {
         let terrain = with_obstacles();
         let course = ring(&terrain);
-        for resets in [true, false] {
-            for put in [Put::Beside(22.0), Put::WrongWay, Put::AtAWall] {
-                // (A house nose to the road from 300 m on: before that the front gardens' fences
-                // stand between the houses and the road, and the wall found then is a corner
-                // the bot steers away from.)
-                let from = if matches!(put, Put::AtAWall) {
-                    300.0
-                } else {
-                    60.0
-                };
-                put_back(&terrain, &course, put, resets, 0.88, from);
-            }
-        }
+        let from = if matches!(put, Put::AtAWall) {
+            300.0
+        } else {
+            60.0
+        };
+        put_back(&terrain, &course, put, resets, 0.88, from);
+    }
+
+    #[test]
+    fn a_bot_put_off_the_road_gets_back_into_the_race_by_r() {
+        put_back_on_the_ring(Put::Beside(22.0), true);
+    }
+
+    #[test]
+    fn a_bot_put_off_the_road_gets_back_into_the_race_by_itself() {
+        put_back_on_the_ring(Put::Beside(22.0), false);
+    }
+
+    #[test]
+    fn a_bot_facing_the_wrong_way_gets_back_into_the_race_by_r() {
+        put_back_on_the_ring(Put::WrongWay, true);
+    }
+
+    #[test]
+    fn a_bot_facing_the_wrong_way_gets_back_into_the_race_by_itself() {
+        put_back_on_the_ring(Put::WrongWay, false);
+    }
+
+    #[test]
+    fn a_bot_nose_to_a_wall_gets_back_into_the_race_by_r() {
+        put_back_on_the_ring(Put::AtAWall, true);
+    }
+
+    #[test]
+    fn a_bot_nose_to_a_wall_gets_back_into_the_race_by_itself() {
+        put_back_on_the_ring(Put::AtAWall, false);
     }
 
     /// A fast bot (the roadster at `fast`) behind a slow one (the hatch at `slow`) passes it
