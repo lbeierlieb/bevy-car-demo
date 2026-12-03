@@ -22,11 +22,10 @@ use crate::menu::kit::{self, Panel, Place};
 use crate::menu::nav::MenuInput;
 use crate::net::protocol::PlayerId;
 use crate::net::{Connection, GhostPlayers, Status, WantsGhost};
-use crate::shops::MARKER_RADIUS;
+use crate::shops::{MARKER_RADIUS, MARKER_STOPPED};
 
-/// A car slower than this on a marker goes in (m/s); in a lobby, driving this far from
-/// where the car stood leaves it (m).
-const STOPPED: f32 = 1.5;
+/// In a lobby (or asked what to do at a race's marker), driving this far from where the
+/// car stood leaves it (m).
 const LEAVE: f32 = 8.0;
 /// Asking to go in again after this long without an answer (s).
 const ASK_AGAIN: f64 = 1.0;
@@ -188,7 +187,7 @@ fn arrive(
     };
     let now = time.elapsed_secs_f64();
     let p = car.body.position.xz();
-    let stopped = car.body.velocity.length() < STOPPED;
+    let stopped = car.body.velocity.length() < MARKER_STOPPED;
     match connection.round.as_ref().map(Round::running) {
         None => {
             if state.choosing.is_some() {

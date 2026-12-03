@@ -1280,9 +1280,8 @@ fn market(mut server: ResMut<Server>, mut peers: Query<&mut Peer>, catalogue: Re
 /// A marker on the map, and the shop's place in the list if it's a shop's.
 type Marker = (Vec2, Option<usize>);
 
-/// A car stopped on a shop's or event's marker (within `MARKER_RADIUS`, slower than this,
-/// m/s) is a ghost until this far from it (m): a little farther than the game lets go.
-const MARKER_STOPPED: f32 = 1.5;
+/// A car stopped on a shop's or event's marker (`shops::MARKER_STOPPED`) is a ghost until
+/// this far from it (m): a little farther than the game lets go.
 const MARKER_LEAVE: f32 = 9.0;
 
 /// Which players' cars are ghosts, which nothing collides with, by the server's word: a
@@ -1332,7 +1331,10 @@ fn haunt(
         {
             peer.at_marker = None;
         }
-        if car.body.velocity.length() < MARKER_STOPPED && peer.at_marker.is_none() && !in_round {
+        if car.body.velocity.length() < crate::shops::MARKER_STOPPED
+            && peer.at_marker.is_none()
+            && !in_round
+        {
             peer.at_marker = (markers.iter())
                 .find(|(m, _)| m.distance(p) < crate::shops::MARKER_RADIUS)
                 .copied();

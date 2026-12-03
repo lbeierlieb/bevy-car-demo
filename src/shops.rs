@@ -29,11 +29,13 @@ use crate::terrain::Terrain;
 #[cfg(test)]
 pub const LIST: &str = include_str!("../assets/shops.cfg");
 
-/// A car within this distance of a marker's middle is on it (m).
+/// A car within this distance of a marker's middle is on it (m), and stopped on it going
+/// slower than this (m/s): a shop's or event's marker, in the game and on the server.
+/// Each lets go of it farther off, by its own measure.
 pub const MARKER_RADIUS: f32 = 3.5;
-/// A car going slower than this (m/s) on a marker goes in; once in, it has left when this
-/// far from the marker's middle (m).
-const STOPPED: f32 = 1.5;
+pub const MARKER_STOPPED: f32 = 1.5;
+/// A car stopped on a shop's marker goes in; once in, it has left when this far from the
+/// marker's middle (m).
 const LEAVE: f32 = 6.0;
 /// How long a shop the server put our car at waits to be gone into (s): until the car's
 /// stopped on its marker (`ToClient::IntoShop`).
@@ -437,7 +439,7 @@ pub fn arrive(
     } else if at.shop.is_some() && (!near(at.shop) || input.take_back()) {
         at.leave();
     }
-    let stopped = car.body.velocity.length() < STOPPED;
+    let stopped = car.body.velocity.length() < MARKER_STOPPED;
     let on = (shops.list.iter()).position(|placed| placed.marker.distance(p) < MARKER_RADIUS);
     // The server put us at a shop (a heist's escort set us down at the garage park): in,
     // once we're ours again and stopped on its marker.
