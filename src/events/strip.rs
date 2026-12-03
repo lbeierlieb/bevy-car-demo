@@ -42,15 +42,15 @@ const BEFORE: f32 = 12.0;
 const TREE_AHEAD: f32 = 12.0;
 /// Its lamps, top down: each one's height (m) and radius (m); the columns are this far
 /// either side of the post (m).
-const STAGE_LAMPS: [f32; 2] = [2.62, 2.46];
-const AMBER_LAMPS: [f32; AMBERS] = [2.22, 1.98, 1.74];
-const GREEN_LAMP: f32 = 1.5;
-const RED_LAMP: f32 = 1.26;
-const LAMP: f32 = 0.095;
-const SMALL_LAMP: f32 = 0.055;
-const COLUMN: f32 = 0.17;
+const STAGE_LAMPS: [f32; 2] = [3.3, 3.08];
+const AMBER_LAMPS: [f32; AMBERS] = [2.76, 2.42, 2.08];
+const GREEN_LAMP: f32 = 1.74;
+const RED_LAMP: f32 = 1.4;
+const LAMP: f32 = 0.14;
+const SMALL_LAMP: f32 = 0.075;
+const COLUMN: f32 = 0.22;
 /// The strip on the map (M).
-const MAP_COLOR: [u8; 3] = [200, 110, 255];
+const MAP_COLOR: [u8; 3] = [205, 255, 50];
 /// A beep is only played this soon after its lamp came on (s).
 const BEEP_LATE: f64 = 0.3;
 
@@ -205,7 +205,7 @@ fn decor(
         meshes.add(Sphere::new(SMALL_LAMP)),
     );
     let post = meshes.add(Cylinder::new(0.05, RED_LAMP));
-    let head = meshes.add(Cuboid::new(0.62, STAGE_LAMPS[0] - RED_LAMP + 0.3, 0.1));
+    let head = meshes.add(Cuboid::new(0.84, STAGE_LAMPS[0] - RED_LAMP + 0.4, 0.1));
     for (event, strip) in &wanted.1 {
         // The paint: the start line, the finish line, a line at half way, and the dashes
         // between the lanes.
@@ -308,8 +308,8 @@ fn decor(
                         ));
                     };
                     for y in STAGE_LAMPS {
-                        add(LampKind::Stage, x - 0.06, y, &small);
-                        add(LampKind::Stage, x + 0.06, y, &small);
+                        add(LampKind::Stage, x - 0.09, y, &small);
+                        add(LampKind::Stage, x + 0.09, y, &small);
                     }
                     for (i, y) in AMBER_LAMPS.into_iter().enumerate() {
                         add(LampKind::Amber(i as u8), x, y, &lamp);
@@ -774,8 +774,8 @@ fn run_lines(lanes: &[Lane], ours: Option<usize>, since: Option<f64>, settling: 
             40.0,
         )),
         Some(reaction) if reaction < 0.0 => {
-            let text = format!("Red light! {:.3} s too soon", -reaction);
-            lines.push(Line::new(text, Color32::from_rgb(255, 80, 60), 28.0));
+            let text = format!("Red light: {:.3} s early", -reaction);
+            lines.push(Line::new(text, Color32::from_rgb(255, 80, 60), 24.0));
         }
         Some(reaction) => {
             lines.push(Line::new(format!("Reaction {reaction:.3} s"), white, 18.0));
@@ -900,7 +900,7 @@ mod tests {
         assert_eq!(
             text(run_lines(&lanes, Some(1), Some(3.0), false)),
             [
-                "Red light! 0.031 s too soon",
+                "Red light: 0.031 s early",
                 "60 ft 2.700 s",
                 "3.0 s",
                 "You lose: you left early"

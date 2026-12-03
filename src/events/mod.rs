@@ -81,7 +81,7 @@ impl EventKind {
             Self::Hunt => [255, 50, 50],
             Self::Race => [60, 200, 255],
             Self::Heist => [255, 190, 30],
-            Self::Drag => [200, 110, 255],
+            Self::Drag => [205, 255, 50],
         }
     }
 }
