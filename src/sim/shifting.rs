@@ -221,3 +221,71 @@ fn a_turbo_runs_on_out_of_gear_without_the_clutch() {
 fn a_v8_runs_on_out_of_gear_without_the_clutch() {
     runs_on_out_of_gear("corwin.4-7");
 }
+
+/// Standing, idling in neutral with no clutch pedal, first goes in by a shift press and
+/// by an H-shifter's gate: the automatic clutch stays open, so the engine idles on as in
+/// neutral (within 3 rpm in these four) and the car stands.
+#[test]
+fn first_goes_in_at_idle_without_pulling_the_revs_down() {
+    for trim in ["vireo.1-6", "corwin.4-7", "harlow.2-3t", "merrow.r80"] {
+        for gate in [false, true] {
+            let (mut car, terrain) = standing(trim);
+            let idle = car.setup.engine.idle_rpm();
+            let neutral = DriverInput {
+                shifter: gate.then_some(0),
+                traction_control: true,
+                abs: true,
+                ..default()
+            };
+            let press = |shift: i8| if gate { 0 } else { shift };
+            step(
+                &mut car,
+                &terrain,
+                DriverInput {
+                    shift: press(-1),
+                    ..neutral
+                },
+            );
+            let mut band = (f32::MAX, 0.0f32);
+            for i in 0..600 {
+                step(&mut car, &terrain, neutral);
+                if i >= 300 {
+                    band = (
+                        band.0.min(car.drivetrain.rpm),
+                        band.1.max(car.drivetrain.rpm),
+                    );
+                }
+            }
+            assert_eq!(car.drivetrain.gear, 0);
+            let first = DriverInput {
+                shifter: gate.then_some(1),
+                ..neutral
+            };
+            step(
+                &mut car,
+                &terrain,
+                DriverInput {
+                    shift: press(1),
+                    ..first
+                },
+            );
+            let mut lowest = f32::MAX;
+            for _ in 0..360 {
+                step(&mut car, &terrain, first);
+                lowest = lowest.min(car.drivetrain.rpm);
+            }
+            let (rpm, speed) = (car.drivetrain.rpm, car.forward_speed());
+            let case = format!(
+                "{trim} gate {gate}: idle {idle}, in neutral {band:?}, lowest {lowest} into first, then {rpm}, {speed} m/s"
+            );
+            println!("{case}");
+            assert!(car.drivetrain.running && car.drivetrain.gear == 1, "{case}");
+            assert!(band.0 > idle - 20.0 && band.1 < idle + 20.0, "{case}");
+            assert!(
+                lowest > band.0 - 10.0 && (rpm - idle).abs() < 10.0,
+                "{case}"
+            );
+            assert!(speed.abs() < 0.05, "{case}");
+        }
+    }
+}
