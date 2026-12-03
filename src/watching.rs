@@ -121,8 +121,8 @@ fn bar(
         .map(|state| state.velocity.length() * 3.6);
     let ctx = contexts.ctx_mut()?;
     let (sides, back) = match kit::device(ctx) {
-        Device::Keyboard | Device::Mouse => ("← →", "Esc"),
-        Device::Pad => ("D-pad ← →", "B"),
+        Device::Keyboard | Device::Mouse => ("Left / right", "Esc"),
+        Device::Pad => ("D-pad left / right", "B"),
         Device::Wheel => ("Left / right button", "Back button"),
     };
     let mut leaving = false;
