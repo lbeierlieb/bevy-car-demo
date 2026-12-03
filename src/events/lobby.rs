@@ -246,7 +246,6 @@ fn arrive(
 /// Follows the round: when it starts (or a time trial starts again), the clocks start;
 /// hunters are held for the head start, racers for the countdown; R follows the round's
 /// rules; in a race without contact the others are ghosts. (The server moves the car.)
-#[allow(clippy::too_many_arguments)]
 pub(super) fn follow(
     connection: Res<Connection>,
     mut state: ResMut<EventState>,

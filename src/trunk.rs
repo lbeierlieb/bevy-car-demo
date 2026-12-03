@@ -106,7 +106,6 @@ pub fn look_inside(ui: &mut egui::Ui, catalogue: &Catalogue, cargo: &[Item]) {
 }
 
 /// The screens, while one is open at a shop.
-#[allow(clippy::too_many_arguments)]
 fn window(
     mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),

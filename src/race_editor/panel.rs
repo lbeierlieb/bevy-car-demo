@@ -39,7 +39,6 @@ enum Dialog {
 const RED: egui::Color32 = egui::Color32::from_rgb(255, 110, 100);
 const GREEN: egui::Color32 = egui::Color32::from_rgb(120, 230, 120);
 
-#[allow(clippy::too_many_arguments)]
 fn panel(
     mut contexts: EguiContexts,
     mut draft: ResMut<Draft>,

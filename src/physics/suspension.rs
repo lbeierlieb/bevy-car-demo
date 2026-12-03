@@ -600,7 +600,6 @@ struct Coupling {
 }
 
 impl Coupling {
-    #[allow(clippy::too_many_arguments)]
     fn of(
         axle: &AxleSetup,
         theta: f32,

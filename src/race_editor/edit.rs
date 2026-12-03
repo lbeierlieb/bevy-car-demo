@@ -116,7 +116,6 @@ fn aim(
 }
 
 /// Finds where the pointer is on the ground and what's under it.
-#[allow(clippy::too_many_arguments)]
 fn point(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &GlobalTransform), With<FlyCamera>>,

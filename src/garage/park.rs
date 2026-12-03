@@ -105,7 +105,6 @@ fn bay_x(bay: usize) -> f32 {
 
 /// The garage park's window: the cars in the garage, into the garage, and the trunk and
 /// parts as at every shop.
-#[allow(clippy::too_many_arguments)]
 fn shop(
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,

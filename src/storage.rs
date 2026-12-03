@@ -6,13 +6,9 @@
 /// one prefix.
 pub struct Folder {
     /// Kept in the cache directory (can be deleted), rather than with the settings.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub cache: bool,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub name: &'static str,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub extension: &'static str,
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub web_prefix: &'static str,
 }
 
