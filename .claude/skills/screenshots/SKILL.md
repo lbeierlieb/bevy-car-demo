@@ -23,7 +23,8 @@ takes about 35 s.
   must come after that (`T` presses the key T, `E` Enter). The keys argument only
   presses `ButtonInput`.
 - `TAPS="ArrowDown*3@100;Enter@110;Escape@120"` sends window key events, which egui
-  takes (menus, shop windows).
+  takes (menus, shop windows). Leave it unset rather than empty (`TAPS=""` panics, and
+  the shot is never saved).
 - `CLICK="x,y,frame;x,y,frame…"` clicks into the 1280×720 window, e.g. on the map.
   Egui headers can't be clicked open in shots (change `default_open` for a shot).
 - Under Xvfb the window never has focus: the menu kit shows the focus anyway
