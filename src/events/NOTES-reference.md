@@ -22,7 +22,8 @@ notes'.
   `a_fast_bot_passes_a_slow_one_without_touching_it`,
   `bots_get_round_a_car_standing_on_the_rings_pole` and `…_hillclimbs_pole`, the ignored
   `passing_and_getting_back_hold_up` (~3 min: passes, recoveries, standing cars on the
-  RING and every user route, all must hold), `thinking_costs_little_with_a_full_grid_around`;
+  RING and every user route, all must hold) and
+  `thinking_costs_little_with_a_full_grid_around` (a wall-clock bound, for an idle machine);
   the user's routes: `ai_drivers_climb_the_wasserhaeusle_hillclimb`,
   `…_lap_the_grubenholz_schleife`, `…_lap_the_geracher_dorfrunde` (`drive_route` prints
   laps, edge distance, off-road steps, touches, stuck/rescues, contacts) and the ignored

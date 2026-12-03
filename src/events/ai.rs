@@ -3292,8 +3292,10 @@ mod tests {
     }
 
     /// What thinking costs with a full grid around (the 15 other racers within 60 m, all
-    /// of them for the server's filter): printed, and a few µs at most.
+    /// of them for the server's filter): printed, and a few µs at most. `cargo test --profile
+    /// release-dev thinking_costs_little -- --ignored --nocapture`.
     #[test]
+    #[ignore = "a wall-clock bound: run alone, on an idle machine"]
     fn thinking_costs_little_with_a_full_grid_around() {
         let terrain = with_obstacles();
         let course = ring(&terrain);
