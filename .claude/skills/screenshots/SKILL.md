@@ -33,12 +33,11 @@ takes about 35 s.
 ## Where the shot plays
 
 - Shots play alone (on the game's own server, with the repo's shops and events, which
-  gives the car) unless `JOIN`, `MENU=1` or `LINEUP` (no server; it keeps the built-in
-  catalogue's body models itself, as no server sends them). `JOIN=127.0.0.1 NAME=Anna`
-  joins a server at once (`PASSWORD` for an account). There's no shot without a server
-  for the driven car.
+  gives the car) unless `JOIN` or `MENU=1`. `JOIN=127.0.0.1 NAME=Anna` joins a server
+  at once (`PASSWORD` for an account). There's no shot without a server: every driven
+  car is a server's.
 - `TRAFFIC=n`: the game's own server runs that many traffic cars (default 20).
-- `PARKED=1`: a car to be looked at: no traffic (unless `TRAFFIC`), and the car stands
+- `PARKED=1`: a car to be looked at: no traffic (unless `TRAFFIC`; `LINEUP` likewise), and the car stands
   on the spawn point in the middle of the village street, its left side sunlit (put
   there as `PLACE` does, again whenever the server gives another car: `TRIM`, `CAR`).
   The car is the server's as ever: in neutral with the parking brake on, the shops'
@@ -89,14 +88,16 @@ the strip; recipes in `recipes.md`, "Drag races").
   the server's showroom, `Buy`: the car given first goes into the garage); `CARAT=frame`
   buys it then. `TRIM="chassis,option"` makes the driven car
   any stock car (`TRIM=1,0` the Merrow), nothing going into the garage.
-- `LINEUP="first,count"` parks that many cars one behind the other on an open, flat
-  straight (in a forest; the spawn is in a village, where walls and slopes block the
-  view); `LINEUP` counts stock cars (each chassis × factory engine).
-- `CARCAM="side,height,along[,ahead]"` looks at the car(s) from that far to their right
-  (negative: left, the sunlit side), up, and ahead (or `ahead` m ahead of their middle).
-  Side views of five: `LINEUP=0,5 CARCAM="-21,2,0" bash tools/dev/shot.sh out.png 60 2`;
-  one car close up: `LINEUP=3,1 CARCAM="-3.6,1.9,4.6"`; from the driver's seat: keys
-  `2c`.
+- `LINEUP="first,count"` parks that many cars one behind the other on a flat straight
+  in open fields (the spawn is in a village, where walls and slopes block the view);
+  `LINEUP` counts the server's stock cars (each chassis × factory engine). They're only
+  drawn (as a showroom's cars: nothing to drive or sit in; the driven car stays at the
+  spawn, its HUD in the picture).
+- `CARCAM="side,height,along[,ahead]"` looks at the driven car (with `LINEUP` at the
+  row) from that far to its right (negative: left, the sunlit side), up, and ahead (or
+  `ahead` m ahead of its middle). Side views of five: `LINEUP=0,5 CARCAM="-21,2,0" bash
+  tools/dev/shot.sh out.png 60`; one car close up: `LINEUP=3,1 CARCAM="-3.6,1.9,4.6"`.
+  From a driver's seat: the cockpit recipe (`recipes.md`, "Cars").
 - Dressing a car (the driven car, the lined-up cars): `UNFIT="Bonnet,Door"`,
   `FIT="FrontLip,SideSkirt,Diffuser"`, `FITPAINT=0`; `FITIDS="id,…"` puts parts by id
   into the first slot of their kind (manifold first; fills every mount), as a shop does;

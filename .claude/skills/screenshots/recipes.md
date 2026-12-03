@@ -27,7 +27,7 @@ must bake maps for a few seconds later).
 - The Corwin: `PARKED=1 TRIM=6,0`, `CARCAM="-4.6,1.7,3.6"` (front three-quarter),
   `"-4.4,1.8,-3.8"` (rear), `"-6,1.3,0"` (side); in the game `CAR=6`.
 - The K cars: `PARKED=1 TRIM=2,0` (Tessel 2.0; 2,1 the 2.0R; 3,x the Aldine; 4,0 the
-  Bothy) `CARCAM="-6.5,1.3,0"`; the lineup's forest straight hides them.
+  Bothy) `CARCAM="-6.5,1.3,0"`.
 - A mid-engined car: `PARKED=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a
   shop does, the engine moving along); into the bay `UNFIT=Hatch
   CARCAM="-1.4,2.5,-3.4,-1.0"`.

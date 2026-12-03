@@ -23,8 +23,7 @@ model follows them. Every built-in chassis has one
   models are small and come quickly; the wheels and mechanicals are drawn meanwhile,
   the lamps and head lights come with the model); when one comes, `visuals` draws every
   car again (`Model::came`, `redraw_when_models_come`). Never build a model into the
-  game. Tests take the built-in models directly (`Model::cached` under `cfg(test)`); the
-  shot hook's `LINEUP` keeps them (`Model::keep`, native only).
+  game. Tests take the built-in models directly (`Model::cached` under `cfg(test)`).
 - **Scripts only** (user's decision: the user doesn't open Blender, they review
   renders). `tools/models/<car>.py` builds the model in Python (`bpy`) and is its only
   source; `car.py` holds what all share (tones, piece names, the writer, renders, the

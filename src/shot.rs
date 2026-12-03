@@ -252,7 +252,7 @@ fn logs(
 /// The controls screen is closed unless INTRO=1, the start menu unless MENU=1;
 /// JOIN="address" joins that server as NAME (or "Shot", with PASSWORD if it's an
 /// account) at once, else the shot plays alone (on the game's own server, which gives
-/// the car), unless LINEUP (no server at all).
+/// the car).
 fn start_online(
     mut commands: Commands,
     mut done: Local<bool>,
@@ -281,24 +281,15 @@ fn start_online(
         let connection = crate::net::Connection::login(link, &name, &password, &terrain);
         commands.insert_resource(connection);
         menu.open = false;
-    } else if std::env::var("MENU").is_err() && std::env::var("LINEUP").is_err() {
-        // TRAFFIC="cars": that many cars of traffic (none with PARKED, unless given).
-        let usual = match std::env::var("PARKED") {
+    } else if std::env::var("MENU").is_err() {
+        // TRAFFIC="cars": that many cars of traffic (none with PARKED or LINEUP, unless
+        // given).
+        let usual = match std::env::var("PARKED").or(std::env::var("LINEUP")) {
             Ok(_) => 0,
             Err(_) => crate::net::local::TRAFFIC,
         };
         let traffic = std::env::var("TRAFFIC").map_or(usual, |n| n.parse().unwrap());
         crate::online::play_alone_with(&mut commands, &mut menu, &terrain, traffic);
-    }
-}
-
-/// LINEUP has no server to send the bodies' models: the built-in catalogue's are kept as
-/// if it had.
-fn keep_built_in_models() {
-    for (name, text) in crate::catalogue::models::all() {
-        if let Err(e) = crate::body::Model::keep(crate::body::model::fingerprint(text), text) {
-            panic!("model {name}: {e}");
-        }
     }
 }
 
@@ -462,26 +453,28 @@ fn pick_car(
     });
 }
 
-/// LINEUP="first,count": instead of the one car, `count` stock cars of the catalogue
-/// (each chassis with each factory engine) from the `first`, parked one behind the other (6 m apart) on the flattest, most open straight
-/// of paved road there is, so they can be looked at from the side.
+/// A car of `line_up`'s row: drawn, not driven.
+#[derive(Component)]
+struct LinedUp;
+
+/// LINEUP="first,count": `count` stock cars of the server's catalogue (each chassis with
+/// each factory engine) from the `first`, parked one behind the other (6 m apart) on the
+/// flattest straight of paved road in open land there is, so they can be looked at from the
+/// side. They're only drawn (`Looks`, as a showroom's cars), dressed as `dress_up` says;
+/// the driven car stays where the server put it, and `CARCAM` looks at the row.
 fn line_up(
     mut commands: Commands,
     terrain: Res<crate::terrain::Terrain>,
-    cars: Query<Entity, With<crate::car::Car>>,
+    catalogue: Option<Res<crate::catalogue::Current>>,
     mut done: Local<bool>,
 ) {
-    let Ok(spec) = std::env::var("LINEUP") else {
+    let (Ok(spec), Some(catalogue)) = (std::env::var("LINEUP"), catalogue) else {
         return;
     };
     if std::mem::replace(&mut *done, true) {
         return;
     }
-    keep_built_in_models();
     let v: Vec<usize> = spec.split(',').map(|s| s.parse().unwrap()).collect();
-    for entity in &cars {
-        commands.entity(entity).despawn();
-    }
     let length = 6.0 * v[1] as f32 + 6.0;
     let height = |p: Vec2| terrain.sample(p.x, p.y).0;
     let mut best = (f32::MAX, Vec2::ZERO, Vec2::X);
@@ -490,19 +483,33 @@ fn line_up(
         .iter()
         .filter(|r| r.for_cars() && r.kind.paved() && r.width >= 5.0)
     {
-        for pair in road.points.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            if a.distance(b) < length || !terrain.inside(a.x, a.y) || !terrain.inside(b.x, b.y) {
+        for (i, &a) in road.points.iter().enumerate() {
+            // The stretch from this point that's long enough, if it's straight.
+            let Some(reach) = road.points[i..]
+                .iter()
+                .position(|b| a.distance(*b) >= length)
+            else {
+                continue;
+            };
+            let b = road.points[i + reach];
+            let chord = (b - a).normalize();
+            let bent =
+                (road.points[i..i + reach].iter()).any(|p| (*p - a).perp_dot(chord).abs() > 0.3);
+            if bent || !terrain.inside(a.x, a.y) || !terrain.inside(b.x, b.y) {
                 continue;
             }
             let along = (b - a).normalize();
             let side = along.perp();
-            // Level along and across, and no buildings near.
+            // Level along and across, no forest or water there or to either side, and no
+            // buildings near.
             let mut score = (height(b) - height(a)).abs() / a.distance(b) * 40.0;
+            let mut blocked = false;
             for k in 0..4 {
                 let p = a + along * (length * k as f32 / 3.0);
-                for d in [-30.0, -20.0, -10.0, 10.0, 20.0, 30.0] {
+                for d in [-30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0] {
                     score = score.max((height(p + side * d) - height(p)).abs());
+                    let q = p + side * d;
+                    blocked |= matches!(terrain.land_class(q.x, q.y), 8 | 9);
                 }
             }
             let middle = a + along * length / 2.0;
@@ -510,7 +517,7 @@ fn line_up(
                 .buildings
                 .iter()
                 .any(|building| building.outline.iter().any(|q| q.distance(middle) < 80.0));
-            if near || terrain.land_class(middle.x + side.x * 15.0, middle.y + side.y * 15.0) == 8 {
+            if near || blocked {
                 continue;
             }
             if score < best.0 {
@@ -518,31 +525,46 @@ fn line_up(
             }
         }
     }
-    let (_, start, along) = best;
+    let (score, start, along) = best;
+    assert!(
+        score < f32::MAX,
+        "LINEUP: no open straight for {} cars",
+        v[1]
+    );
+    // The catalogue's trims, each chassis with each of its factory engines.
+    let stock: Vec<(usize, usize)> = (catalogue.chassis.iter().enumerate())
+        .flat_map(|(c, chassis)| (0..chassis.engines.len()).map(move |o| (c, o)))
+        .collect();
     for i in 0..v[1] {
-        // The first car in front; cars face along -z of their heading.
+        // The first car in front; cars face along -z of their heading, standing on the
+        // road as it slopes along them.
         let p = start + along * (length - 6.0 - 6.0 * i as f32);
         let yaw = (-along.x).atan2(-along.y);
-        // The catalogue's trims, each chassis with each of its factory engines.
-        let catalogue = crate::catalogue::builtin();
-        let stock: Vec<(usize, usize)> = (catalogue.chassis.iter().enumerate())
-            .flat_map(|(c, chassis)| (0..chassis.engines.len()).map(move |o| (c, o)))
-            .collect();
+        let pitch = ((height(p + along * 1.3) - height(p - along * 1.3)) / 2.6).atan();
+        let turn = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
         let (chassis, option) = stock[(v[0] + i) % stock.len()];
-        let mut setup = crate::car::CarSetup::factory(chassis, option);
-        // (Dressed: a car only to look at, as no maps are baked here.)
-        let mut tree = setup.car.clone();
+        let trim = crate::items::trim_of(&catalogue, chassis, option).expect("a stock car");
+        let mut tree = trim.car.clone();
         dress_up(&catalogue, &mut tree);
-        if tree != setup.car {
-            setup = crate::car::CarSetup::looked_at(&catalogue, &tree, &[]).expect("a car");
+        let setup = crate::car::CarSetup::looked_at(&catalogue, &tree, &[]).expect("a car");
+        let looks = crate::looks::Looks::of(&setup);
+        // Standing still: the wheels at their design height, the engine off.
+        let mut motion = crate::looks::Motion::default();
+        for (corner, wheel) in motion.wheels.iter_mut().enumerate() {
+            wheel.theta = looks.axles[corner / 2].geometry.design_angle();
         }
-        let car = crate::car::Car::spawn_at(i, setup, &terrain, p.x, p.y, yaw);
-        commands.spawn((Transform::from_translation(car.body.position), car));
+        // (`Looks` are drawn from the centre of mass; the body's frame is on the ground.)
+        let at = Vec3::new(p.x, height(p), p.y) - turn * looks.body_offset;
+        let place = Transform::from_translation(at).with_rotation(turn);
+        commands.spawn((LinedUp, place, motion, looks));
     }
 }
 
-/// POLICELOOKS=1: the cars driven or lined up look like police cars (`livery`).
-fn police_looks(mut cars: Query<&mut crate::looks::Looks, With<crate::car::Car>>) {
+/// POLICELOOKS=1: the driven car and the lined-up cars look like police cars (`livery`).
+#[allow(clippy::type_complexity)]
+fn police_looks(
+    mut cars: Query<&mut crate::looks::Looks, Or<(With<crate::car::Car>, With<LinedUp>)>>,
+) {
     if std::env::var("POLICELOOKS").is_err() {
         return;
     }
@@ -683,21 +705,27 @@ fn dress_up(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item) 
     }
 }
 
-/// CARCAM="side,height,along[,ahead]": look at the middle of the cars (or `ahead` m ahead
-/// of it, e.g. 1.2 at the engine bay) from `side` m to their right (negative: left),
-/// `height` m up and `along` m ahead of them.
+/// CARCAM="side,height,along[,ahead]": look at the driven car (with LINEUP at the middle
+/// of the row; or `ahead` m ahead of it, e.g. 1.2 at the engine bay) from `side` m to
+/// its right (negative: left), `height` m up and `along` m ahead of it.
+#[allow(clippy::type_complexity)]
 fn car_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
-    cars: Query<&Transform, (With<crate::car::Car>, Without<Camera3d>)>,
+    car: Query<&Transform, (With<crate::car::Car>, Without<Camera3d>)>,
+    row: Query<&Transform, (With<LinedUp>, Without<Camera3d>)>,
 ) {
     let Ok(spec) = std::env::var("CARCAM") else {
         return;
     };
     let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
-    let Some(first) = cars.iter().next() else {
+    let cars: Vec<&Transform> = match std::env::var("LINEUP") {
+        Ok(_) => row.iter().collect(),
+        Err(_) => car.iter().collect(),
+    };
+    let Some(first) = cars.first() else {
         return;
     };
-    let middle = cars.iter().map(|t| t.translation).sum::<Vec3>() / cars.iter().count() as f32;
+    let middle = cars.iter().map(|t| t.translation).sum::<Vec3>() / cars.len() as f32;
     let ahead = first.rotation * Vec3::new(0.0, 0.0, -v.get(3).copied().unwrap_or(0.0));
     let middle = middle + ahead;
     let eye = middle + first.rotation * Vec3::new(v[0], 0.0, -v[2]) + Vec3::Y * v[1];
