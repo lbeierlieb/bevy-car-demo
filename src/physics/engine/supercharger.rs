@@ -16,7 +16,7 @@
 //! Both have a bypass valve that opens when the throttle shuts on them (vacuum in the
 //! manifold), so at part throttle they idle round with little to push.
 
-use super::hardware::{Compressor, Supercharger};
+use super::hardware::{Compressor, Intercooler, Supercharger};
 use super::turbo::{self, CompressorPoint};
 use super::{AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR, orifice_flow};
 
@@ -72,16 +72,18 @@ pub fn point(
     }
 }
 
-/// Charge temperature (K) expected at `boost` pressure (absolute, Pa): for tuning.
-pub fn expected_charge(s: &Supercharger, boost: f32) -> f32 {
+/// Charge temperature (K) expected at `boost` pressure (absolute, Pa), through
+/// `intercooler`: for tuning.
+pub fn expected_charge(s: &Supercharger, intercooler: Option<&Intercooler>, boost: f32) -> f32 {
     let ratio = (boost / AMBIENT_PRESSURE).max(1.0);
     let t = AMBIENT_TEMPERATURE;
-    if s.roots {
+    let outlet = if s.roots {
         // Pushed against the outlet's pressure: Δp over ρ·c_p.
         t + AIR_EXPONENT * t * (ratio - 1.0) * (1.0 + ROOTS_REHEAT)
     } else {
         t + t * (ratio.powf(AIR_EXPONENT) - 1.0) / s.compressor.efficiency
-    }
+    };
+    Intercooler::cooled(intercooler, outlet)
 }
 
 /// A compressor for a centrifugal supercharger's impeller of `diameter` (m).
@@ -104,6 +106,10 @@ mod tests {
 
     /// The stock 1.6 with the catalogue's supercharger `name` in its slot.
     pub fn charged(name: &str) -> EngineHardware {
+        charged_parts(name).hardware()
+    }
+
+    fn charged_parts(name: &str) -> Parts {
         let mut parts = Parts::stock();
         let slot = &parts.catalogue.slots[crate::catalogue::SUPERCHARGER];
         let part = (slot.parts.iter())
@@ -112,7 +118,56 @@ mod tests {
         parts.chosen[crate::catalogue::SUPERCHARGER] = part;
         // (The B16's own injectors run out on boost.)
         parts.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("240 cc/min");
-        parts.hardware()
+        parts
+    }
+
+    #[test]
+    fn an_intercooler_cools_a_superchargers_charge() {
+        let parts = charged_parts("Centrifugal supercharger");
+        let with = |cooler: usize| {
+            let mut parts = parts.clone();
+            parts.chosen[crate::catalogue::INTERCOOLER] = cooler;
+            parts.hardware()
+        };
+        // A supercharger comes without one; "None" leaves it without.
+        let (bare, large) = (with(0), with(1));
+        assert!(bare.intercooler.is_none() && with(2) == bare);
+        let cooler = large.intercooler.expect("the large intercooler");
+        assert_eq!(cooler.effectiveness, 0.8);
+        let bare = EngineBuild::new(bare, EcuModel::STOCK);
+        let large = EngineBuild::new(large, EcuModel::STOCK);
+        let rpm = 6500.0;
+        let (hot, cool) = (flat_out(&bare, rpm, 10.0), flat_out(&large, rpm, 10.0));
+        let (hot_cycle, cool_cycle) = (hot.cycle(&bare, rpm), cool.cycle(&large, rpm));
+        let celsius = |engine: &Engine| engine.charge_temperature - 273.15;
+        println!(
+            "without: {:.0} °C, {:.2} bar, knock limit {:.1}°, {:.0} N·m; \
+             large: {:.0} °C, {:.2} bar, knock limit {:.1}°, {:.0} N·m",
+            celsius(&hot),
+            boost(&hot),
+            hot_cycle.knock_limit,
+            hot.torque(&bare, rpm),
+            celsius(&cool),
+            boost(&cool),
+            cool_cycle.knock_limit,
+            cool.torque(&large, rpm),
+        );
+        // Cooler, a little less boost for the cooler's drop, and more torque from the
+        // denser charge. The cooler charge knocks degrees later at the same load (the
+        // knock limit itself moves less: the denser charge is more load).
+        assert!(celsius(&cool) < celsius(&hot) - 40.0);
+        assert!(boost(&cool) < boost(&hot) && boost(&cool) > boost(&hot) - 0.1);
+        let shift = |engine: &Engine| {
+            let coolant = engine.thermal.coolant;
+            crate::physics::engine::maps::knock_limit_shift(
+                engine.charge_temperature,
+                coolant,
+                95.0,
+            )
+        };
+        assert!(shift(&cool) > shift(&hot) + 3.0);
+        assert!(cool_cycle.knock_limit > hot_cycle.knock_limit - 4.0);
+        assert!(cool.torque(&large, rpm) > 1.1 * hot.torque(&bare, rpm));
     }
 
     #[test]
@@ -128,7 +183,7 @@ mod tests {
         let low = point(&s, 4000.0, 1e5, 1.2e5, 298.0);
         let high = point(&s, 4000.0, 1e5, 1.6e5, 298.0);
         assert!(high.torque > low.torque && high.temperature > low.temperature + 20.0);
-        assert!((330.0..420.0).contains(&expected_charge(&s, 1.6e5)));
+        assert!((330.0..420.0).contains(&expected_charge(&s, None, 1.6e5)));
     }
 
     /// The engine after `seconds` flat out at `rpm`, tuned for what it is.

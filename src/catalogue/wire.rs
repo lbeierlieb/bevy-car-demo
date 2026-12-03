@@ -21,7 +21,7 @@ use crate::physics::engine::hardware::{
     ValveLayout, ValveTrain, Wastegate,
 };
 use crate::physics::engine::parts::{
-    Change, Effect, Field, Part, Preset, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
+    Change, Effect, Field, Needs, Part, Preset, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
 };
 use crate::physics::fuel::Tank;
 use crate::physics::tire::Compound;
@@ -56,6 +56,7 @@ listed!(
 );
 listed!(Field, Field::ALL);
 listed!(Readout, Readout::ALL);
+listed!(Needs, Needs::ALL);
 listed!(Layout, Layout::ALL);
 listed!(CamDrive, CamDrive::ALL);
 listed!(Collector, Collector::ALL);
@@ -261,7 +262,6 @@ fields!(Turbo {
     turbine,
     inertia,
     wastegate,
-    intercooler,
     diverter
 });
 fields!(Supercharger {
@@ -311,6 +311,7 @@ fields!(EngineHardware {
     turbo,
     turbos,
     supercharger,
+    intercooler,
     exhaust,
     wideband,
     cooling,
@@ -434,10 +435,11 @@ tagged!(Effect {
     7 => Vented,
     8 => Injectors(injectors),
     9 => KnockSensor,
+    10 => Intercooler(cooler),
 });
 
 fields!(Part { name as LongText, effects });
-fields!(Slot { name as LongText, about as LongText, parts, readout, needs_turbo, mounted });
+fields!(Slot { name as LongText, about as LongText, parts, readout, needs, mounted });
 
 listed!(Panel, Panel::ALL);
 listed!(Seat, Seat::ALL);

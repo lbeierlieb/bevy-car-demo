@@ -2,7 +2,7 @@
 //! with a blade-speed efficiency, the wastegate actuator, and the intercooled charge.
 //! The maps are parametric for now; measured maps can replace these functions later.
 
-use super::hardware::{Compressor, Turbine, Turbo, Wastegate};
+use super::hardware::{Compressor, Intercooler, Turbine, Turbo, Wastegate};
 use super::{AMBIENT_PRESSURE, AMBIENT_TEMPERATURE, R_AIR, orifice_flow};
 
 /// Specific heats (J/(kg·K)) of air and exhaust gas, and their isentropic exponents
@@ -79,18 +79,12 @@ pub fn wastegate_opening(w: &Wastegate, boost: f32) -> f32 {
     ((boost - w.spring) / w.span).clamp(0.0, 1.0)
 }
 
-/// Charge temperature after the compressor and intercooler (K), from the compressor's
-/// outlet temperature.
-pub fn intercooled(turbo: &Turbo, outlet: f32) -> f32 {
-    AMBIENT_TEMPERATURE + (outlet - AMBIENT_TEMPERATURE) * (1.0 - turbo.intercooler.effectiveness)
-}
-
 /// Charge temperature (K) expected at `boost` pressure (absolute, Pa), with the
-/// compressor near its best efficiency: for tuning.
-pub fn expected_charge(turbo: &Turbo, boost: f32) -> f32 {
+/// compressor near its best efficiency and through `intercooler`: for tuning.
+pub fn expected_charge(turbo: &Turbo, intercooler: Option<&Intercooler>, boost: f32) -> f32 {
     let ratio = (boost / AMBIENT_PRESSURE).max(1.0);
     let rise = AMBIENT_TEMPERATURE * (ratio.powf(AIR_EXPONENT) - 1.0) / turbo.compressor.efficiency;
-    intercooled(turbo, AMBIENT_TEMPERATURE + rise)
+    Intercooler::cooled(intercooler, AMBIENT_TEMPERATURE + rise)
 }
 
 #[cfg(test)]

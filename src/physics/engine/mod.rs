@@ -31,7 +31,7 @@ use std::f32::consts::PI;
 
 use damage::{Damage, Strain};
 use ecu::{Actuators, Ecu, EcuState, Sensors};
-use hardware::{EngineHardware, Intake};
+use hardware::{EngineHardware, Intake, Intercooler};
 use maps::EngineMaps;
 use thermal::Thermal;
 
@@ -381,18 +381,19 @@ impl Engine {
             self.step_turbo(turbo, hardware, flow, gas, dt);
         }
         if let Some(charger) = &hardware.supercharger {
-            // The charge follows what the supercharger heats it to (no intercooler).
-            let inlet = self.filtered(hardware);
-            let blown = supercharger::point(
-                charger,
-                rpm.abs(),
-                inlet,
-                self.boost_pressure,
-                AMBIENT_TEMPERATURE,
-            );
-            let rate = (blown.flow / INTERCOOLER_FLOW).min(1.0) * dt / CHARGE_LAG;
-            self.charge_temperature +=
-                (blown.temperature - self.charge_temperature) * rate.min(1.0);
+            // The charge follows what the supercharger heats it to, through the
+            // intercooler with its heat soak if it has one.
+            let (inlet, outlet) = self.compressor_pressures(hardware, self.boost_pressure);
+            let blown = supercharger::point(charger, rpm.abs(), inlet, outlet, AMBIENT_TEMPERATURE);
+            let cooler = hardware.intercooler.as_ref();
+            let cooled = Intercooler::cooled(cooler, blown.temperature);
+            let lag = if cooler.is_some() {
+                INTERCOOLER_LAG
+            } else {
+                CHARGE_LAG
+            };
+            let rate = (blown.flow / INTERCOOLER_FLOW).min(1.0) * dt / lag;
+            self.charge_temperature += (cooled - self.charge_temperature) * rate.min(1.0);
         }
 
         // The cylinder walls heat the coolant; friction heats the coolant (mostly through
@@ -433,9 +434,9 @@ impl Engine {
     fn tract_inflow(&self, hardware: &EngineHardware, pressure: f32, rpm: f32) -> (f32, f32) {
         let filter = hardware.intake.filter_area;
         if let Some(charger) = &hardware.supercharger {
-            let inlet = self.filtered(hardware);
+            let (inlet, outlet) = self.compressor_pressures(hardware, pressure);
             let temperature = AMBIENT_TEMPERATURE;
-            let flow = supercharger::point(charger, rpm.abs(), inlet, pressure, temperature).flow;
+            let flow = supercharger::point(charger, rpm.abs(), inlet, outlet, temperature).flow;
             let valve = charger.bypass;
             let open = (pressure - self.intake_pressure - valve.opens) / valve.span;
             let area = valve.area * open.clamp(0.0, 1.0);
@@ -448,7 +449,7 @@ impl Engine {
         };
         // Every turbo (each with its diverter valve) alike, sharing the ducts.
         let turbos = hardware.turbo_count();
-        let (inlet, outlet) = self.compressor_pressures(hardware, turbo, pressure);
+        let (inlet, outlet) = self.compressor_pressures(hardware, pressure);
         let speed = self.turbo_speed;
         let compressor = &turbo.compressor;
         let flow = turbo::compressor(compressor, speed, inlet, outlet, AMBIENT_TEMPERATURE).flow;
@@ -463,33 +464,23 @@ impl Engine {
         (flow * turbos, vented * turbos)
     }
 
-    /// Pressure after the air filter, with the air through it as it was (Pa).
-    fn filtered(&self, hardware: &EngineHardware) -> f32 {
-        let area = hardware.intake.filter_area;
-        AMBIENT_PRESSURE - self.compressor_flow.powi(2) / (2.0 * ambient_density() * area * area)
-    }
-
     /// What driving the supercharger takes at the crank at `rpm` (N·m; none without one).
     fn blower_torque(&self, hardware: &EngineHardware, rpm: f32) -> f32 {
         hardware.supercharger.map_or(0.0, |charger| {
-            let inlet = self.filtered(hardware);
-            let (outlet, temperature) = (self.boost_pressure, AMBIENT_TEMPERATURE);
+            let (inlet, outlet) = self.compressor_pressures(hardware, self.boost_pressure);
+            let temperature = AMBIENT_TEMPERATURE;
             supercharger::point(&charger, rpm.abs(), inlet, outlet, temperature).torque
         })
     }
 
     /// Pressures at the compressor's inlet and outlet with the ducts at `pressure`: less
-    /// the filter's drop ahead of it, plus the intercooler's after it.
-    fn compressor_pressures(
-        &self,
-        hardware: &EngineHardware,
-        turbo: &hardware::Turbo,
-        pressure: f32,
-    ) -> (f32, f32) {
+    /// the filter's drop ahead of it, plus the intercooler's after it (if there's one).
+    fn compressor_pressures(&self, hardware: &EngineHardware, pressure: f32) -> (f32, f32) {
         let drop =
             |area: f32| self.compressor_flow.powi(2) / (2.0 * ambient_density() * area * area);
         let inlet = AMBIENT_PRESSURE - drop(hardware.intake.filter_area);
-        (inlet, pressure + drop(turbo.intercooler.area))
+        let cooler = hardware.intercooler.map_or(0.0, |cooler| drop(cooler.area));
+        (inlet, pressure + cooler)
     }
 
     /// The turbo shaft between turbine and compressor, the wastegate following the boost,
@@ -504,7 +495,7 @@ impl Engine {
         gas: f32,
         dt: f32,
     ) {
-        let (inlet, outlet) = self.compressor_pressures(hardware, turbo, self.boost_pressure);
+        let (inlet, outlet) = self.compressor_pressures(hardware, self.boost_pressure);
         let speed = self.turbo_speed;
         let compressor =
             turbo::compressor(&turbo.compressor, speed, inlet, outlet, AMBIENT_TEMPERATURE);
@@ -521,7 +512,7 @@ impl Engine {
         let target =
             turbo::wastegate_opening(&turbo.wastegate, self.boost_pressure - AMBIENT_PRESSURE);
         self.wastegate += (target - self.wastegate) * (dt / WASTEGATE_LAG).min(1.0);
-        let cooled = turbo::intercooled(turbo, compressor.temperature);
+        let cooled = Intercooler::cooled(hardware.intercooler.as_ref(), compressor.temperature);
         let flow = compressor.flow * hardware.turbo_count();
         let rate = (flow / INTERCOOLER_FLOW).min(1.0) * dt / INTERCOOLER_LAG;
         self.charge_temperature += (cooled - self.charge_temperature) * rate.min(1.0);

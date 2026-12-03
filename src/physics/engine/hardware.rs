@@ -2,6 +2,8 @@
 
 use std::f32::consts::PI;
 
+use super::AMBIENT_TEMPERATURE;
+
 /// Compressor wheel tip speed it's made for (m/s).
 const TIP_SPEED_LIMIT: f32 = 520.0;
 /// Share of the rods' strength their pull at the redline stays below.
@@ -48,13 +50,15 @@ pub struct EngineHardware {
     pub port_flow: f32,
     pub intake: Intake,
     /// Turbochargers between the air filter and the throttle, and in the exhaust: `turbos`
-    /// alike (one on each of the manifold's branches; 0 without), each as `turbo` says,
-    /// sharing the intercooler.
+    /// alike (one on each of the manifold's branches; 0 without), each as `turbo` says.
     pub turbo: Option<Turbo>,
     pub turbos: u32,
     /// A supercharger between the air filter and the throttle, driven by the crank (see
     /// `supercharger`).
     pub supercharger: Option<Supercharger>,
+    /// The intercooler after the compressors (the turbos' or the supercharger's): none
+    /// without one.
+    pub intercooler: Option<Intercooler>,
     pub exhaust: Exhaust,
     /// The lambda sensor in the exhaust reads λ (wideband) rather than only rich or lean
     /// (narrowband).
@@ -268,7 +272,6 @@ pub struct Turbo {
     /// Inertia of the shaft with both wheels (kg·m²).
     pub inertia: f32,
     pub wastegate: Wastegate,
-    pub intercooler: Intercooler,
     /// A valve venting the boost when the throttle shuts on it, so the compressor doesn't
     /// surge against it.
     pub diverter: Option<Diverter>,
@@ -354,6 +357,15 @@ pub struct Intercooler {
     pub effectiveness: f32,
     /// Effective flow area (m²), for its pressure drop.
     pub area: f32,
+}
+
+impl Intercooler {
+    /// Charge temperature (K) after `intercooler` (if there's one) from the compressor's
+    /// outlet temperature.
+    pub fn cooled(intercooler: Option<&Self>, outlet: f32) -> f32 {
+        let effectiveness = intercooler.map_or(0.0, |cooler| cooler.effectiveness);
+        AMBIENT_TEMPERATURE + (outlet - AMBIENT_TEMPERATURE) * (1.0 - effectiveness)
+    }
 }
 
 /// What an exhaust manifold's primaries end in.
@@ -616,6 +628,7 @@ impl Default for EngineHardware {
             turbo: None,
             turbos: 0,
             supercharger: None,
+            intercooler: None,
             exhaust: Exhaust {
                 manifold: Manifold {
                     primary_length: 0.8,

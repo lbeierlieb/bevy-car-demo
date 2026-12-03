@@ -185,6 +185,7 @@ fn block(b: Block) -> EngineHardware {
         turbo: None,
         turbos: 0,
         supercharger: None,
+        intercooler: None,
         exhaust: reference.exhaust,
         wideband: false,
         cooling: reference.cooling,

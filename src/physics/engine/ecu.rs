@@ -419,9 +419,10 @@ impl Ecu {
         };
         // On the dyno: the charge as warm as the intercooler leaves it, the exhaust
         // pressure whatever the turbo and exhaust make with the wastegate on its spring.
+        let cooler = hardware.intercooler.as_ref();
         let charge = |map| match (&hardware.turbo, &hardware.supercharger) {
-            (Some(turbo), _) => turbo::expected_charge(turbo, map),
-            (None, Some(charger)) => super::supercharger::expected_charge(charger, map),
+            (Some(turbo), _) => turbo::expected_charge(turbo, cooler, map),
+            (None, Some(charger)) => super::supercharger::expected_charge(charger, cooler, map),
             (None, None) => AMBIENT_TEMPERATURE,
         };
         let wastegate = |map: f32| {

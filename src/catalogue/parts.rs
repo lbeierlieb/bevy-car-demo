@@ -1,9 +1,9 @@
 //! The built-in catalogue's engine parts and tire compounds.
 
 use super::{CENTRIFUGAL, ROOTS, SUPERCHARGER_SLOT, TURBO_SLOT, TireCompound};
-use crate::physics::engine::hardware::Injectors;
+use crate::physics::engine::hardware::{Injectors, Intercooler};
 use crate::physics::engine::parts::{
-    Change, Effect, Field, Part, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
+    Change, Effect, Field, Needs, Part, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
 };
 use crate::physics::tire::{CLASSIC, COMPOUNDS, RACE, SPORT, STREET, TOURING};
 
@@ -11,7 +11,7 @@ pub const PISTONS: usize = 0;
 /// The turbos' slot (they go on the exhaust manifold's mounts) and the superchargers'.
 pub const TURBO: usize = 11;
 pub const SUPERCHARGER: usize = 12;
-/// The intercooler's slot: it only matters with a turbo.
+/// The intercooler's slot: it only matters with a turbo or a supercharger.
 pub const INTERCOOLER: usize = 13;
 /// The diverter valve's slot: it only matters with a turbo.
 pub const DIVERTER: usize = 21;
@@ -136,7 +136,7 @@ fn slot(name: &str, about: &str, readout: Readout, parts: Vec<Part>) -> Slot {
         about: about.into(),
         parts,
         readout,
-        needs_turbo: false,
+        needs: Needs::Nothing,
         mounted: false,
     }
 }
@@ -401,27 +401,22 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         Slot {
-            needs_turbo: true,
+            needs: Needs::Compressor,
             ..slot(
                 "Intercooler",
-                "Cools the charge after the compressor (only with a turbo)",
+                "Cools the charge after the compressor (only with a turbo or a \
+                 supercharger; a turbo kit comes with one, a supercharger without)",
                 Readout::Nothing,
                 vec![
                     stock(),
                     part(
                         "Large",
-                        &[
-                            set(IntercoolerEffectiveness, 0.8),
-                            times(IntercoolerArea, 1.5, 0.0),
-                        ],
+                        &[Effect::Intercooler(Intercooler {
+                            effectiveness: 0.8,
+                            area: 4.5e-3,
+                        })],
                     ),
-                    part(
-                        "None",
-                        &[
-                            set(IntercoolerEffectiveness, 0.0),
-                            set(IntercoolerArea, 1.0),
-                        ],
-                    ),
+                    part("None", &[Effect::Remove(IntercoolerArea)]),
                 ],
             )
         },
@@ -504,7 +499,7 @@ pub fn slots() -> Vec<Slot> {
             ],
         ),
         Slot {
-            needs_turbo: true,
+            needs: Needs::Turbo,
             ..slot(
                 "Diverter valve",
                 "Lets the boost out when the throttle shuts on it (only with a turbo): a \

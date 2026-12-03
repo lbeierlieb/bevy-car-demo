@@ -25,8 +25,9 @@ catalogue is Rust data in the server.
   entries by place, so the simulation, looks and shops never read a global. Engine parts
   are data: `Part { name, effects }`, `Effect` = change a hardware `Field` (times, over,
   plus, to, at least, rounded to a step), remove the cat/silencer, regrind cams,
-  switching cams, a `TurboKit`, a `SuperchargerKit`, `Wideband`; a slot has a `Readout`
-  and `needs_turbo`. Traffic's chassis weights are `Chassis::traffic`.
+  switching cams, a `TurboKit`, a `SuperchargerKit`, an `Intercooler` (in place of the
+  compressors' own, scaled to the displacement), `Wideband`; a slot has a `Readout` and
+  `needs` (`Needs`: nothing, a turbo, a compressor). Traffic's chassis weights are `Chassis::traffic`.
 - Wire (`catalogue/wire.rs`): the whole catalogue, checked to hold together on reading.
   `Reader::with(bytes, catalogue)`/`decode_with`: cars (`CarBuild`, `Parts`, `Looks`,
   `CarSpec`) only read with a catalogue.
@@ -341,7 +342,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   same parts); the supercharger slot is `catalogue::SUPERCHARGER_SLOT` (ids stay
   `turbocharger.*`), not in the fingerprint (no bake).
 - **Diverter valve** (slot `catalogue::DIVERTER`, in the car
-  beside the intercooler, `needs_turbo`): "Recirculating" (stock, every turbo's,
+  beside the intercooler, `Needs::Turbo`): "Recirculating" (stock, every turbo's,
   `diverter-valve.recirculating`, car workshops) or "Vented blow-off"
   (`diverter-valve.vented-blow-off`, tuning shops; `Effect::Vented` sets each turbo's
   `Diverter::vents`). Venting lets the air out to the open air instead of the
@@ -409,7 +410,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   only where the factory fits a turbo (the D23T's).
 - Physics: `EngineHardware::turbos` (`turbo_count`), each turbine and wastegate passing
   its share (`exhaust_pressure`), compressors and diverters × turbos (`tract_inflow`), one
-  shaft state, one shared intercooler; `TurboKit::fit` sizes a turbo for the displacement
+  shaft state, one intercooler for all (`EngineHardware::intercooler`, a supercharger's
+  too); `TurboKit::fit` sizes a turbo for the displacement
   behind its branch (efficiency +2 % per doubling, `TURBO_SCALE_EFFICIENCY`; twins spool
   quicker by lighter shafts). The fingerprint has the primaries, the collector and `made`,
   not the branches. The oil→coolant exchange grows with the engine (`thermal.rs`).

@@ -22,11 +22,25 @@ pub struct Slot {
     pub parts: Vec<Part>,
     /// What the slot's part comes to on an engine, e.g. "92 mm, 2.1 l" for a crank.
     pub readout: Readout,
-    /// Its parts only do something with a turbo (an intercooler).
-    pub needs_turbo: bool,
+    /// What its parts need to do anything (an intercooler a compressor).
+    pub needs: Needs,
     /// Its parts go on the exhaust manifold's turbo mounts, one on each (turbos), not into
     /// a slot of the engine's; the first stands for none.
     pub mounted: bool,
+}
+
+/// What a slot's parts need on the engine to do anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Needs {
+    Nothing,
+    /// A turbo (a diverter valve).
+    Turbo,
+    /// A turbo or a supercharger (an intercooler).
+    Compressor,
+}
+
+impl Needs {
+    pub const ALL: [Needs; 3] = [Needs::Nothing, Needs::Turbo, Needs::Compressor];
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +74,10 @@ pub enum Effect {
     Turbo(TurboKit),
     /// A supercharger kit (see `SuperchargerKit`).
     Supercharger(SuperchargerKit),
+    /// This intercooler in place of the compressors' own (or none), its flow area for a
+    /// 2-litre engine, scaled to the engine's displacement; nothing without a turbo or a
+    /// supercharger.
+    Intercooler(Intercooler),
     /// A wideband lambda sensor in place of the narrowband one.
     Wideband,
     /// A blow-off valve venting to the open air in place of each turbo's recirculating
@@ -159,8 +177,8 @@ impl Field {
             Field::PipeArea => &mut h.exhaust.pipe_area,
             Field::CatArea => h.exhaust.cat_area.as_mut()?,
             Field::SilencerArea => h.exhaust.silencer_area.as_mut()?,
-            Field::IntercoolerEffectiveness => &mut h.turbo.as_mut()?.intercooler.effectiveness,
-            Field::IntercoolerArea => &mut h.turbo.as_mut()?.intercooler.area,
+            Field::IntercoolerEffectiveness => &mut h.intercooler.as_mut()?.effectiveness,
+            Field::IntercoolerArea => &mut h.intercooler.as_mut()?.area,
             Field::RadiatorArea => &mut h.cooling.radiator_area,
             Field::RadiatorEffectiveness => &mut h.cooling.radiator_effectiveness,
             Field::Inertia => &mut h.inertia,
@@ -217,7 +235,7 @@ const TURBO_SCALE_EFFICIENCY: f32 = 0.02;
 /// A turbo kit: the turbo with compressor and turbine wheels of these diameters (m), the
 /// turbine's flow area (m²), the shaft's inertia (kg·m²) and the wastegate's flow area
 /// (m²; a small turbine needs a big one to let the excess exhaust past), a diverter valve,
-/// an intercooler, and the piping to it (more volume ahead of the throttle). The numbers
+/// an intercooler (`Effect::Intercooler` changes it), and the piping to it (more volume ahead of the throttle). The numbers
 /// are for a 2-litre engine: a turbo goes on each of the exhaust manifold's branches, and
 /// is scaled to the displacement behind it (flow areas with it, so wheel diameters with
 /// its root); the intercooler, shared, to the whole engine's.
@@ -241,6 +259,10 @@ impl TurboKit {
         let scale = (TURBO_SCALE_EFFICIENCY * size.log2()).clamp(-0.05, 0.05);
         hardware.intake.tract_volume *= 3.0;
         hardware.turbos = turbos;
+        hardware.intercooler = Some(Intercooler {
+            effectiveness: 0.7,
+            area: 3e-3 * whole,
+        });
         hardware.turbo = Some(Turbo {
             compressor: Compressor {
                 diameter: self.compressor * wheel,
@@ -259,10 +281,6 @@ impl TurboKit {
                 spring: 0.6e5,
                 span: 0.12e5,
             },
-            intercooler: Intercooler {
-                effectiveness: 0.7,
-                area: 3e-3 * whole,
-            },
             diverter: Some(Diverter {
                 area: 5e-4 * size,
                 opens: 0.3e5,
@@ -277,6 +295,7 @@ impl TurboKit {
 /// turbo kit: a Roots blower's volume per turn of its rotors (m³) and its leak area (m²),
 /// or a centrifugal one's impeller diameter (m); the pulleys' (and step-up gear's) ratio;
 /// the belt's drag (N·m, and per 1000 rpm). The piping adds volume ahead of the throttle.
+/// No intercooler comes with it (`Effect::Intercooler` adds one).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SuperchargerKit {
     pub roots: bool,
@@ -336,6 +355,7 @@ impl Effect {
             Effect::Remove(field) => match field {
                 Field::CatArea => h.exhaust.cat_area = None,
                 Field::SilencerArea => h.exhaust.silencer_area = None,
+                Field::IntercoolerArea | Field::IntercoolerEffectiveness => h.intercooler = None,
                 _ => {}
             },
             Effect::Regrind(regrind) => {
@@ -352,6 +372,14 @@ impl Effect {
             }
             Effect::Turbo(kit) => kit.fit(h),
             Effect::Supercharger(kit) => kit.fit(h),
+            Effect::Intercooler(cooler) => {
+                if h.turbo.is_some() || h.supercharger.is_some() {
+                    h.intercooler = Some(Intercooler {
+                        area: cooler.area * relative_size(h),
+                        ..*cooler
+                    });
+                }
+            }
             Effect::Wideband => h.wideband = true,
             Effect::Vented => {
                 if let Some(diverter) = h.turbo.as_mut().and_then(|t| t.diverter.as_mut()) {
@@ -622,6 +650,12 @@ impl Parts {
     pub fn fitted(&self) -> impl Iterator<Item = &Part> {
         let slots = &self.catalogue.slots;
         (slots.iter().zip(&self.chosen)).map(|(slot, &chosen)| &slot.parts[chosen])
+    }
+
+    /// It has a turbo or a supercharger.
+    pub fn has_compressor(&self) -> bool {
+        let charger = |effect: &Effect| matches!(effect, Effect::Supercharger(_));
+        self.has_turbo() || self.fitted().any(|part| part.effects.iter().any(charger))
     }
 
     pub fn has_turbo(&self) -> bool {
@@ -898,8 +932,10 @@ mod tests {
                         assert!(hardware.redline() >= 5000.0, "{what}");
                         assert!(!parts.label(i, j).is_empty());
                         // Every part changes something, except an intercooler without
-                        // a turbo to cool.
-                        let idle = i == INTERCOOLER && !parts.has_turbo();
+                        // a compressor to cool, or none in place of none (a
+                        // supercharger comes without).
+                        let idle = i == INTERCOOLER
+                            && (!parts.has_compressor() || hardware.intercooler.is_none());
                         if parts != factory && !idle {
                             assert_ne!(hardware, stock, "{what}");
                             assert!(hardware.name.ends_with(", modified"), "{what}");

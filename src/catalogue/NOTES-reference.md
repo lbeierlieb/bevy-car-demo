@@ -361,7 +361,11 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   speed, so about the same boost, on any engine, 0.35–0.45 bar at 85 % of the redline
   on the 1.6, the 5-litre V8 and the V10; never the same gearing for every size, the V8
   got 1.7 bar and holed its pistons in a second). The charge follows the blower's outlet
-  temperature (`CHARGE_LAG`); `Engine::torque` takes the drive torque off
+  temperature (`CHARGE_LAG`), or through an intercooler (`EngineHardware::intercooler`,
+  the "Intercooler" slot, `Needs::Compressor`: a kit comes without one, the large one
+  takes ~60 K off the centrifugal's charge on the B16 at 6500 rpm for ~0.07 bar of drop,
+  +18 % torque, `an_intercooler_cools_a_superchargers_charge`) its effectiveness with
+  the turbo's heat soak (`INTERCOOLER_LAG`) and its drop on the blower's outlet; `Engine::torque` takes the drive torque off
   (`blower_torque`). Not in the fingerprint (no bake); `Ecu::calibrated` reaches 300 kPa
   with any forced induction (`expected_charge`). Whine in the engine sound
   (`EngineCharacter::whine`, `WHINE*`).

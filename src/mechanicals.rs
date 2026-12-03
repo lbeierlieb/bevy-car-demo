@@ -304,7 +304,7 @@ fn engine_bay(
     // The exhaust manifold, and the turbos on its mounts; an intercooler that cools.
     let manifold = block.find(catalogue, Kind::Manifold);
     let turbo = manifold.is_some_and(|m| m.fitted(catalogue, Kind::Turbo).next().is_some());
-    let cooled = (hardware.turbo).is_some_and(|turbo| turbo.intercooler.effectiveness > 0.0);
+    let cooled = (hardware.intercooler).is_some_and(|cooler| cooler.effectiveness > 0.0);
     if turbo && cooled && !body.open_wheels {
         let y = body.floor + 0.12;
         b.cuboid(

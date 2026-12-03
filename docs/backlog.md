@@ -253,8 +253,7 @@ for later or a known limitation is left in; delete it when it's done.
   trial wish isn't dropped on the server when the player leaves the dyno (it bakes
   anyway); the scenes' systems aren't run in a test, only the builders they use
   (`cars_only_looked_at_bake_nothing`).
-- Superchargers: a boost knob at the dyno (pulleys are fixed); an intercooler with a
-  supercharger; supercharger wear; retuning after fitting forced induction is by hand at
+- Superchargers: a boost knob at the dyno (pulleys are fixed); supercharger wear; retuning after fitting forced induction is by hand at
   a dyno ("Parts with physics"). Until retuned, a stock ECU's maps end at 110 kPa: the
   Roots blower on the Merrow's V10 (0.8 bar, hot) knocks 11–20° flat out and half wears
   its pistons in 20 s; the Harlow's V8 with either knocks 1–3° and wears slowly
