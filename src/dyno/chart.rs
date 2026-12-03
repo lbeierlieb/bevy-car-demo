@@ -2,9 +2,6 @@
 
 use bevy_egui::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, pos2};
 
-/// Watts in a (mechanical) horsepower.
-pub const HORSEPOWER: f32 = 745.7;
-
 /// Which scale a line on a chart is read against: torque on the left, power on the right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Axis {

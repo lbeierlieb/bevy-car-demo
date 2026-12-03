@@ -25,6 +25,11 @@ more players driving: kept. The idle server takes 0.6 % of a core.
 - Trial bakes: `the_server_bakes_a_trial_build_once_for_everyone` (prints the time),
   `the_server_bakes_two_trial_builds_at_a_time` (bakes finished by hand,
   `Trials::with_start`), `the_dyno_fits_a_cam_change_with_the_servers_maps`.
+- The dyno: `a_dyno_run_is_the_servers` (refused away from a dyno; a run with a tune
+  changed in the room; wear and fuel on the server's car, the copy's and the driven
+  car's the same; a hold ended by leaving).
+- A simulation blown up: `the_server_puts_a_car_whose_simulation_blew_up_back`,
+  `a_car_whose_simulation_blew_up_is_put_back_on_the_road`.
 - Snapshots: `a_loaded_car_drives_on_as_the_saved_one`.
 - Remote cars on our timeline, over a 6-frame link (`Slow`):
   `other_cars_are_met_where_the_server_has_them_as_it_drives_our_step`,

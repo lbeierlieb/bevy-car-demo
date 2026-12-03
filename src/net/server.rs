@@ -935,8 +935,12 @@ fn receive(
                     super::logging::ask(&mut peer, ask, server.accounts.as_ref());
                 }
                 // (A car they no longer have: on its way still when it was impounded.)
-                ToServer::Inputs { .. } | ToServer::Fill { .. } | ToServer::Put { .. }
+                ToServer::Inputs { .. }
+                | ToServer::Fill { .. }
+                | ToServer::Put { .. }
+                | ToServer::Dyno(_)
                     if peer.carless() => {}
+                ToServer::Dyno(ask) => peer.shadow.dyno(ask),
                 ToServer::Inputs { last, inputs } => {
                     if !inputs.is_empty() {
                         peer.shadow.take_inputs(last, &inputs, tick.0);
@@ -1348,6 +1352,7 @@ fn haunt(
         peer.ghost = ghost;
         let shop = peer.at_shop().and_then(|i| server.shops.get(i));
         peer.shadow.refuel = shop.is_some_and(|shop| shop.kind == ShopKind::Gas);
+        peer.shadow.at_dyno = shop.is_some_and(|shop| shop.kind == ShopKind::Dyno);
     }
 }
 
@@ -1696,6 +1701,9 @@ fn run_shadows(
         }
         if let Some(yours) = peer.shadow.take_yours() {
             peer.tell(&ToClient::Yours(yours));
+        }
+        for said in peer.shadow.take_said() {
+            peer.tell(&ToClient::Dyno(said));
         }
         if pace && let Some(early) = peer.shadow.take_early() {
             let early = early.clamp(i16::MIN.into(), i16::MAX.into()) as i16;

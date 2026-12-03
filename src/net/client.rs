@@ -366,6 +366,8 @@ pub struct Connection {
     /// The server's answer to `bake_for` (the dyno's trial build): the maps for the
     /// hardware with that fingerprint, or why it won't bake them.
     pub baked_for: Option<(u64, Result<EngineMaps, String>)>,
+    /// The server's answer to a run asked of the dyno (`ask_run`), until taken.
+    pub dyno: Option<crate::dyno::rollers::DynoSaid>,
     /// The driver's latest inputs by step, the latest last, and the last step sent.
     inputs: VecDeque<(u32, DriverInput)>,
     inputs_sent: Option<u32>,
@@ -443,6 +445,32 @@ impl Connection {
         });
     }
 
+    /// Asks the server for the settings changed on `car` (ours) here since it was last
+    /// told what it's built of (the alignment, paint, the dyno's tune), as works. Parts
+    /// are only ever changed by asking (`work`): anything else goes back to the server's
+    /// car.
+    pub fn ask_changes(&mut self, car: &Car) {
+        let spec = CarSpec::of(&car.setup);
+        let Some(sent) = self.sent_spec.clone().filter(|sent| *sent != spec) else {
+            return;
+        };
+        if crate::fitting::only_settings(&sent, &spec) {
+            self.work(crate::fitting::changes(&sent, &spec));
+            self.sent_spec = Some(spec);
+        } else if !self.waiting() {
+            self.your_car = self.server_spec.clone();
+        }
+    }
+
+    /// Asks the dyno our car is at for a run (the pull, or holding at `hold`) of `car`
+    /// (ours) as it's set here: the settings changed go first, so the server runs the car
+    /// so built. Its answer comes in `dyno`.
+    pub fn ask_run(&mut self, car: &Car, hold: Option<crate::dyno::rollers::Hold>) {
+        self.ask_changes(car);
+        self.dyno = None;
+        self.say(&ToServer::Dyno(crate::dyno::rollers::DynoAsk::Run { hold }));
+    }
+
     /// Joins a server over `link` as `name` (a guest, or playing alone), playing on
     /// `terrain`'s map.
     pub fn new(link: impl Link, name: &str, terrain: &Terrain) -> Self {
@@ -497,6 +525,7 @@ impl Connection {
             watching: Vec::new(),
             watched_at: 0.0,
             baked_for: None,
+            dyno: None,
             inputs: VecDeque::new(),
             inputs_sent: None,
             early: VecDeque::new(),
@@ -1054,6 +1083,7 @@ fn receive(
                 };
                 connection.baked_for = Some((fingerprint, maps));
             }
+            ToClient::Dyno(said) => connection.dyno = Some(said),
             ToClient::Model { fingerprint, text } => {
                 let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
                 let kept = text.ok_or_else(|| "the server hasn't got it".to_string());
@@ -1256,20 +1286,7 @@ fn send(
     let Some(car) = cars.iter().find(|car| car.index == active.0) else {
         return;
     };
-    let spec = CarSpec::of(&car.setup);
-    if let Some(sent) = connection.sent_spec.clone()
-        && sent != spec
-    {
-        // Settings changed here (the alignment, paint, the dyno's tune) are asked for as
-        // works. Parts are only ever changed by asking (`Connection::work`): anything else
-        // goes back to the server's car.
-        if crate::fitting::only_settings(&sent, &spec) {
-            connection.work(crate::fitting::changes(&sent, &spec));
-            connection.sent_spec = Some(spec);
-        } else if !connection.waiting() {
-            connection.your_car = connection.server_spec.clone();
-        }
-    }
+    connection.ask_changes(car);
     if let Some(&(last, _)) = connection.inputs.back()
         && connection.inputs_sent != Some(last)
     {

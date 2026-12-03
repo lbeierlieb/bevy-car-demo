@@ -26,6 +26,7 @@ use crate::audio::{EngineCharacter, EngineRun, ExhaustSound};
 use crate::car::DriverInput;
 use crate::catalogue::Shared;
 use crate::chassis::{CarBuild, FACTORY_TOE};
+use crate::dyno::rollers::{DynoAsk, DynoSaid};
 use crate::events::Event;
 use crate::events::round::{Action, Round};
 use crate::fitting::Work;
@@ -42,7 +43,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 127;
+pub const PROTOCOL: u32 = 128;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -132,6 +133,10 @@ pub enum ToServer {
     /// drive them on ourselves between their states (the "Other cars" graphics setting;
     /// see `net::remote`): at most `MOST_WATCHED`, the server's choice which it sends.
     Watch { cars: Vec<CarId> },
+    /// A run of our car on the dyno it's stopped at, with us in its room, or something
+    /// about the run under way (see `dyno::rollers`): the server runs its car on the
+    /// rollers and answers a run asked for with `ToClient::Dyno`.
+    Dyno(DynoAsk),
 }
 
 /// The most bytes a car's whole state unpacks to (one is about 1.2 kB).
@@ -295,6 +300,9 @@ pub enum ToClient {
     },
     /// A watched car's whole state, a few times a second.
     Whole(Whole),
+    /// The answer to a run asked of the dyno (`ToServer::Dyno`): started, from which state
+    /// of our car, or why not.
+    Dyno(DynoSaid),
 }
 
 /// A player's car's whole state as the server drives it: after their step `step`, which
@@ -503,6 +511,7 @@ impl Wire for ToServer {
                 21u8.put(out);
                 cars.put(out);
             }
+            ToServer::Dyno(ask) => (22u8, ask.clone()).put(out),
         }
     }
 
@@ -548,6 +557,7 @@ impl Wire for ToServer {
             19 => ToServer::Log(r.get()?),
             20 => ToServer::BakeFor { parts: r.get()? },
             21 => ToServer::Watch { cars: r.get()? },
+            22 => ToServer::Dyno(r.get()?),
             _ => return None,
         })
     }
@@ -743,6 +753,7 @@ impl Wire for ToClient {
                 car.put(out);
                 spec.put(out);
             }
+            ToClient::Dyno(said) => (37u8, said.clone()).put(out),
             ToClient::Whole(whole) => {
                 36u8.put(out);
                 whole.car.put(out);
@@ -859,6 +870,7 @@ impl Wire for ToClient {
                 )
                 .ok()?,
             }),
+            37 => ToClient::Dyno(r.get()?),
             _ => return None,
         })
     }

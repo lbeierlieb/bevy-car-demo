@@ -4,12 +4,24 @@
 //! then a window shows the power and torque at the wheels and at the crank, and the runs
 //! of this visit, each with a name and notes to give it.
 //!
-//! The car on the rollers is a copy of the driven car, which stays parked on the shop's
-//! marker (so other players see it there, a ghost): what the runs do to the engine and
-//! the fuel goes back to the driven car when it leaves the room.
+//! The server runs the car on the rollers (see "Server authority" in the notes): the
+//! driven car stays parked on the shop's marker (so other players see it there, a ghost),
+//! and a run is asked of the server (`Connection::ask_run`), which runs its car where it
+//! stands (`net::shadow`): what the run wears and burns is the server's car's, which
+//! comes back as a move when the run is over. The car in the room is a copy that shows
+//! the run: started from the state the server's run started from (`DynoSaid::Started`)
+//! and run by the same code (`rollers`), it goes the same way, so the screen, the chart,
+//! the sound and the HUD need no word from the server meanwhile. Nothing of the copy's
+//! state goes back to the driven car.
+//!
+//! The copy is also where the engine's settings are tried (the ECU's tune, cam timing,
+//! boost, a carburettor's knobs). They become the driven car's when a run is asked for
+//! and on leaving, asked of the server as works like any shop's (`Connection::
+//! ask_changes`), ahead of the run, so the server runs the pull with the build shown.
+//! What's changed while a run is under way shows on the copy only until the next run.
 
 mod chart;
-mod rollers;
+pub mod rollers;
 
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
@@ -31,11 +43,10 @@ use crate::physics::engine::parts::Parts;
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::workshop;
-use chart::{Axis, HORSEPOWER, Line, chart};
-use rollers::{Hold, Rollers, STEP, Sample, Stage};
-
-/// A run needs this much fuel in the tank (L).
-const RUN_FUEL: f32 = 1.0;
+use chart::{Axis, Line, chart};
+use rollers::{
+    DynoAsk, DynoSaid, HOLD_FROM, HORSEPOWER, Hold, Rollers, STEP, Sample, Stage, cannot_run,
+};
 /// How far under the ground at the shop the room is (m).
 const DEPTH: f32 = 200.0;
 /// The room's half width (across the car) and half length, and its height (m).
@@ -72,7 +83,7 @@ impl Plugin for DynoPlugin {
             .add_systems(
                 Update,
                 (
-                    (run, wait_for_maps),
+                    (start, run, wait_for_maps),
                     (animate, look.after(crate::camera::follow)),
                     leave_when_gone,
                 )
@@ -139,6 +150,13 @@ pub struct DynoView {
     /// The copy of the driven car on the rollers, while the car is in the room.
     car: Option<Car>,
     rollers: Option<Rollers>,
+    /// A run asked of the server and not answered yet (the pull, or a hold), the state
+    /// its run started from once it said so (`start`), why it refused the last one, and
+    /// what the server was last told the hold under way holds.
+    asked: Option<Option<Hold>>,
+    from: Option<Vec<u8>>,
+    refused: String,
+    held: Option<Hold>,
     /// Time not yet stepped (s), and whether the finished run is filed.
     owed: f32,
     filed: bool,
@@ -219,10 +237,39 @@ impl DynoView {
         Some((self.car.as_ref()?, speed))
     }
 
+    /// Asks the server for a run (the pull, or a hold at what's set): the driven car `car`
+    /// is set as the copy is first and the server asked for that, so it runs the car so
+    /// built; the copy runs once the server says from where (`start`).
+    pub(crate) fn ask_run(
+        &mut self,
+        car: &mut Car,
+        connection: &mut crate::net::Connection,
+        hold: bool,
+    ) {
+        let Some(copy) = &self.car else {
+            return;
+        };
+        set_as(car, copy);
+        let hold = hold.then_some(self.hold);
+        connection.ask_run(car, hold);
+        self.asked = Some(hold);
+        self.from = None;
+        self.refused.clear();
+        self.news.clear();
+    }
+
+    /// Why the server refused the last run asked for (or what it said about it), and the
+    /// stage of the run on the rollers.
+    #[cfg(test)]
+    pub(crate) fn run_state(&self) -> (&str, Option<Stage>) {
+        let stage = self.rollers.as_ref().map(|rollers| rollers.stage);
+        (&self.refused, stage)
+    }
+
+    /// Whether a run is under way, or asked for.
     fn running(&self) -> bool {
-        self.rollers
-            .as_ref()
-            .is_some_and(|rollers| rollers.stage != Stage::Done)
+        self.asked.is_some()
+            || (self.rollers.as_ref()).is_some_and(|rollers| rollers.stage != Stage::Done)
     }
 }
 
@@ -259,6 +306,8 @@ fn shop(
     view.origin = Vec3::new(marker.x, ground - DEPTH, marker.y);
     view.car = Some(car.clone());
     view.rollers = None;
+    (view.asked, view.from, view.held) = (None, None, None);
+    view.refused.clear();
     view.owed = 0.0;
     view.filed = false;
     view.swing = 0.0;
@@ -284,8 +333,10 @@ fn shop(
     Ok(())
 }
 
-/// Off the rollers and back to the driven car, parked at the shop: what the runs did to
-/// the engine (wear, heat) and the fuel goes with it, and the tune.
+/// Out of the room and back to the driven car, parked at the shop: it's set as the copy
+/// was (the tune, cam timing, wastegate; asked of the server as works, `client::send`).
+/// What the runs did to the engine and the fuel is the server's word, not the copy's; a
+/// run still under way ends there with the driver back at the wheel.
 #[allow(clippy::too_many_arguments)]
 fn leave(
     commands: &mut Commands,
@@ -309,20 +360,73 @@ fn leave(
     if let Some(copy) = view.car.take()
         && let Some(mut car) = cars.iter_mut().find(|car| car.index == active.0)
     {
-        // The car as the room left it (the tune, cam timing, wastegate), as it ran.
-        if car.setup.engine.parts != copy.setup.engine.parts {
-            let rebuilt = car.rebuilt(copy.setup.clone());
-            *car = rebuilt;
-        } else {
-            car.setup.engine.build.ecu = copy.setup.engine.build.ecu.clone();
-        }
-        car.drivetrain.engine = copy.drivetrain.engine;
-        car.fuel = copy.fuel;
+        set_as(&mut car, &copy);
     }
+    (view.asked, view.from, view.held) = (None, None, None);
     view.waiting = None;
     view.draft = None;
     away.0 = false;
     audio.hushed = false;
+}
+
+/// The driven car set as `copy` is (the tune, cam timing, wastegate, a carburettor's
+/// knobs): its settings only, for the server to be asked for.
+fn set_as(car: &mut Car, copy: &Car) {
+    if car.setup.engine.parts != copy.setup.engine.parts {
+        let rebuilt = car.rebuilt(copy.setup.clone());
+        *car = rebuilt;
+    } else if car.setup.engine.build.ecu != copy.setup.engine.build.ecu {
+        car.setup.engine.build.ecu = copy.setup.engine.build.ecu.clone();
+    }
+}
+
+/// The server's answer to a run asked for: refused, its reason is shown; started, the
+/// copy runs on from the state the server's car started from, once the driven car is
+/// built as the server has it (the works asked ahead of the run answered). A copy set
+/// otherwise than the server's car (works refused) is the driven car again first.
+pub(crate) fn start(
+    mut view: ResMut<DynoView>,
+    connection: Option<ResMut<crate::net::Connection>>,
+    active: Res<ActiveCar>,
+    cars: Query<&Car>,
+) {
+    let Some(mut connection) = connection else {
+        return;
+    };
+    let view = &mut *view;
+    match connection.dyno.take() {
+        Some(DynoSaid::Started { state }) if view.asked.is_some() => view.from = Some(state),
+        Some(DynoSaid::Refused(why)) if view.asked.is_some() => {
+            view.asked = None;
+            view.refused = why;
+        }
+        _ => {}
+    }
+    if view.from.is_none() || connection.waiting() || connection.your_car.is_some() {
+        return;
+    }
+    let (Some(state), Some(hold)) = (view.from.take(), view.asked.take()) else {
+        return;
+    };
+    let driven = cars.iter().find(|car| car.index == active.0);
+    let (Some(copy), Some(driven)) = (&mut view.car, driven) else {
+        return;
+    };
+    let (ours, theirs) = (&copy.setup.engine, &driven.setup.engine);
+    if ours.parts != theirs.parts || ours.build.ecu != theirs.build.ecu {
+        *copy = driven.clone();
+        view.draft = None;
+        view.refused = "The car runs as it was: the changes weren't taken.".to_string();
+    }
+    if !crate::snapshot::load(copy, &state) {
+        view.refused = "The server's car isn't the one on the rollers.".to_string();
+        return;
+    }
+    let (rollers, _) = Rollers::start(copy, hold);
+    view.held = rollers.hold;
+    view.rollers = Some(rollers);
+    view.owed = 0.0;
+    view.filed = false;
 }
 
 /// The car changed (or left the server, and with it the shop) while in the room: out.
@@ -567,7 +671,7 @@ fn model_at(view: &DynoView, car: &Car, squat: f32, shake: f32) -> Transform {
 }
 
 /// Runs the dyno in real time, and files the run when it's done.
-fn run(time: Res<Time>, mut view: ResMut<DynoView>, mut log: ResMut<DynoLog>) {
+pub(crate) fn run(time: Res<Time>, mut view: ResMut<DynoView>, mut log: ResMut<DynoLog>) {
     let view = &mut *view;
     let (Some(car), Some(rollers)) = (&mut view.car, &mut view.rollers) else {
         return;
@@ -851,7 +955,9 @@ fn results(
             let holding = view.rollers.as_ref().and_then(|run| run.hold).is_some() && running;
             let why_not = view.car.as_ref().and_then(cannot_run);
             let can = !running && why_not.is_none();
-            let label = if view.rollers.is_some() {
+            let label = if view.asked.is_some() {
+                "Starting the run…"
+            } else if view.rollers.is_some() {
                 "Run it again: through the gears, a pull in fourth"
             } else {
                 "Run it: through the gears, a pull in fourth"
@@ -877,7 +983,7 @@ fn results(
                 ui,
                 "Hold at",
                 &mut view.hold.rpm,
-                1000.0..=limit,
+                HOLD_FROM..=limit,
                 100.0,
                 |v| format!("{v:.0} rpm"),
             );
@@ -888,6 +994,8 @@ fn results(
             view.hold.throttle = percent / 100.0;
             if let Some(why) = why_not {
                 kit::warning(ui, why);
+            } else if !view.refused.is_empty() {
+                kit::warning(ui, &view.refused);
             }
             match view.tab {
                 Tab::Runs => {
@@ -915,23 +1023,34 @@ fn results(
             crate::shops::scene_rows(ui, &shops, &mut at);
         });
     let view = &mut *view;
-    if let Some(run) = view.rollers.as_mut().filter(|run| run.hold.is_some()) {
-        run.hold = Some(view.hold);
+    // The hold under way follows the sliders, here and (told when they move) on the
+    // server.
+    if let (Some(car), Some(run)) = (&view.car, &mut view.rollers)
+        && run.hold.is_some()
+        && run.stage != Stage::Done
+    {
+        run.hold_at(car, view.hold);
+        if run.hold != view.held {
+            view.held = run.hold;
+            if let (Some(connection), Some(hold)) = (connection.as_deref_mut(), run.hold) {
+                connection.say(&crate::net::protocol::ToServer::Dyno(DynoAsk::Hold(hold)));
+            }
+        }
     }
     if let (Some(car), Some(run)) = (&mut view.car, &mut view.rollers)
         && stop
     {
         run.stop(car);
+        if let Some(connection) = connection.as_deref_mut() {
+            connection.say(&crate::net::protocol::ToServer::Dyno(DynoAsk::Stop));
+        }
     }
-    if (again || hold)
-        && let Some(car) = &mut view.car
-    {
-        let mut run = Rollers::new(car);
-        run.hold = hold.then_some(view.hold);
-        view.rollers = Some(run);
-        view.owed = 0.0;
-        view.filed = false;
-        view.news.clear();
+    if again || hold {
+        let driven = cars.iter_mut().find(|car| car.index == active.0);
+        match (driven, connection.as_deref_mut()) {
+            (Some(mut car), Some(connection)) => view.ask_run(&mut car, connection, hold),
+            _ => view.refused = "There's no server to run the car.".to_string(),
+        }
         if again {
             view.tab = Tab::Runs;
         }
@@ -949,21 +1068,6 @@ fn results(
         );
     }
     Ok(())
-}
-
-/// Why `car` can't have a run, if it can't.
-fn cannot_run(car: &Car) -> Option<&'static str> {
-    if car
-        .drivetrain
-        .engine
-        .blown(&car.setup.engine.build.hardware)
-    {
-        Some("The engine won't run: it needs a repair at a parts shop.")
-    } else if car.fuel.litres() < RUN_FUEL {
-        Some("There isn't enough fuel in the tank for a run.")
-    } else {
-        None
-    }
 }
 
 /// The shown run: power and torque at the wheels (solid) and at the crank (dashed), the

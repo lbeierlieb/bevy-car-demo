@@ -264,6 +264,13 @@ for later or a known limitation is left in; delete it when it's done.
 - AI drivers: the grip shares (78 % sideways, 70 % braking) not retuned (`ai.rs`).
 - Police: traffic pulling over for police; police tuned by playing ("Heists").
 - Shops: dyno runs aren't saved (session only) (`src/dyno/`).
+- Dyno: what's changed on the copy while a run is under way (the ECU's cells during a
+  hold, to tune them there) shows on the copy only: the server's car runs the tune the
+  run started with until the next run or leaving, so wear from a tune made worse
+  mid-hold isn't the car's (`dyno::start`, `Shadow::roll`).
+- Dyno: a run's ECU log is still recorded by the game from its copy and uploaded
+  (`LogAsk::Upload`); the server could record its own car on the rollers instead
+  (`logging::step` stops when the driver is away, and at every change of tune).
 - Menus: no default driving bindings for gamepads (sticks must be bound); typing on a
   controller ("Menus").
 - Automatic gearbox ("Cars"): no manual mode in S (gears held by the paddles); no

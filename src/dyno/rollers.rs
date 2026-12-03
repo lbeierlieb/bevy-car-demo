@@ -10,13 +10,22 @@
 //! break it. The power at the crank is the engine's own; the wheels get it less the
 //! gearbox and differentials' losses and the tires' rolling on the rollers, and some goes
 //! to spinning up the engine and the wheels.
+//!
+//! This is physics, with nothing of the room or its window in it: the server runs a
+//! player's car on the rollers with it (`net::shadow`, asked by `DynoAsk`, answered with
+//! `DynoSaid`), and the game runs its copy of the car the same way, from the state the
+//! server started with, to show the run.
 
 use std::f32::consts::TAU;
 
-use super::chart::HORSEPOWER;
 use crate::car::Car;
+use crate::net::wire::{Reader, Wire};
 use crate::physics::drivetrain::Drive;
 
+/// One horsepower (W).
+pub const HORSEPOWER: f32 = 745.7;
+/// A run needs this much fuel in the tank (L).
+pub const RUN_FUEL: f32 = 1.0;
 /// The dyno's step (s).
 pub const STEP: f32 = 1.0 / 120.0;
 /// How long the engine idles before the run (s).
@@ -106,6 +115,101 @@ pub struct Hold {
     pub throttle: f32,
 }
 
+/// The lowest engine speed a hold holds (rpm).
+pub const HOLD_FROM: f32 = 1000.0;
+
+impl Hold {
+    /// The hold as `car` can be held: up to its rev limiter.
+    fn within(self, car: &Car) -> Self {
+        let limit = car.setup.engine.build.ecu.rev_limit.max(HOLD_FROM);
+        Self {
+            rpm: self.rpm.clamp(HOLD_FROM, limit),
+            throttle: self.throttle.clamp(0.0, 1.0),
+        }
+    }
+}
+
+impl Wire for Hold {
+    fn put(&self, out: &mut Vec<u8>) {
+        (self.rpm, self.throttle).put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        let (rpm, throttle) = r.get()?;
+        Some(Self { rpm, throttle })
+    }
+}
+
+/// What a player's game asks of the dyno its car is at (`ToServer::Dyno`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum DynoAsk {
+    /// A run of our car, as the server has it: the pull, or holding at `hold`. Answered
+    /// with `DynoSaid`.
+    Run { hold: Option<Hold> },
+    /// What the hold under way holds from now on.
+    Hold(Hold),
+    /// The hold under way ends (a pull can't be stopped).
+    Stop,
+}
+
+/// The server's answer to `DynoAsk::Run` (`ToClient::Dyno`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum DynoSaid {
+    /// The run starts, from this state of our car (a `snapshot`, before it's strapped
+    /// down): the game's copy runs on from it alike.
+    Started { state: Vec<u8> },
+    /// No run, and why.
+    Refused(String),
+}
+
+impl Wire for DynoAsk {
+    fn put(&self, out: &mut Vec<u8>) {
+        match self {
+            DynoAsk::Run { hold } => (0u8, *hold).put(out),
+            DynoAsk::Hold(hold) => (1u8, *hold).put(out),
+            DynoAsk::Stop => 2u8.put(out),
+        }
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some(match r.get::<u8>()? {
+            0 => DynoAsk::Run { hold: r.get()? },
+            1 => DynoAsk::Hold(r.get()?),
+            2 => DynoAsk::Stop,
+            _ => return None,
+        })
+    }
+}
+
+impl Wire for DynoSaid {
+    fn put(&self, out: &mut Vec<u8>) {
+        match self {
+            DynoSaid::Started { state } => (0u8, state.clone()).put(out),
+            DynoSaid::Refused(why) => (1u8, why.clone()).put(out),
+        }
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some(match r.get::<u8>()? {
+            0 => DynoSaid::Started { state: r.get()? },
+            1 => DynoSaid::Refused(r.get()?),
+            _ => return None,
+        })
+    }
+}
+
+/// Why `car` can't have a run, if it can't.
+pub fn cannot_run(car: &Car) -> Option<&'static str> {
+    if car
+        .drivetrain
+        .engine
+        .blown(&car.setup.engine.build.hardware)
+    {
+        Some("The engine won't run: it needs a repair at a parts shop.")
+    } else if car.fuel.litres() < RUN_FUEL {
+        Some("There isn't enough fuel in the tank for a run.")
+    } else {
+        None
+    }
+}
+
 impl Default for Hold {
     fn default() -> Self {
         Self {
@@ -149,7 +253,44 @@ pub struct Rollers {
     pub hold: Option<Hold>,
 }
 
+/// What strapping a car down changes about it, to give back (`Strapped::undo`).
+#[derive(Clone, Copy, Debug)]
+pub struct Strapped {
+    automatic: bool,
+    parking_brake: bool,
+}
+
+impl Strapped {
+    /// Off the rollers: `car` out of gear at once, with nobody at its controls, shifting
+    /// and braked as before the run.
+    pub fn undo(self, car: &mut Car) {
+        car.drivetrain.neutral();
+        car.drivetrain.automatic = self.automatic;
+        car.parking_brake = self.parking_brake;
+        car.controls = Default::default();
+    }
+}
+
 impl Rollers {
+    /// Straps `car` onto the rollers for a run (the pull, or holding at `hold`), and what
+    /// that changed about it.
+    pub fn start(car: &mut Car, hold: Option<Hold>) -> (Self, Strapped) {
+        let strapped = Strapped {
+            automatic: car.drivetrain.automatic,
+            parking_brake: car.parking_brake,
+        };
+        let mut rollers = Self::new(car);
+        rollers.hold = hold.map(|hold| hold.within(car));
+        (rollers, strapped)
+    }
+
+    /// What the hold under way holds from now on (nothing during a pull).
+    pub fn hold_at(&mut self, car: &Car, hold: Hold) {
+        if self.hold.is_some() {
+            self.hold = Some(hold.within(car));
+        }
+    }
+
     /// Straps `car` onto the rollers: in neutral, idling, with the gears worked by the
     /// dyno (not the automatic).
     pub fn new(car: &mut Car) -> Self {

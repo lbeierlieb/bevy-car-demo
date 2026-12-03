@@ -22,6 +22,12 @@
 //! (`ToClient::Yours::moved`). Nothing else the player's game does to its car counts.
 //! A car whose simulation blew up is the server's to put right too (`recover`).
 //!
+//! At a dyno the player's game asks for runs (`dyno`), and the car, where it stands, is
+//! stepped on the rollers instead of on the road (`roll`; see `dyno::rollers`): what a run
+//! wears and burns is the server's car's. It tells the game the state the run started
+//! from, which runs its copy on from it alike to show it, and the car after the run as a
+//! move.
+//!
 //! A car built of an engine whose maps don't come with the game, nor were baked before,
 //! is baked on a thread of its own at the lowest priority (seconds, the physics going
 //! first: a small server has one slow core). Meanwhile a car that's already driving goes
@@ -36,6 +42,7 @@ use bevy::prelude::*;
 
 use super::protocol::Yours;
 use crate::car::{Car, DriverInput, ResetRule, heading};
+use crate::dyno::rollers::{self, DynoAsk, DynoSaid, Hold, Rollers, Stage, Strapped};
 use crate::heli::HeliPose;
 use crate::heli::rescue::{Rescue, fly};
 use crate::physics::engine::maps::{EngineMaps, fingerprint};
@@ -202,6 +209,14 @@ pub struct Shadow {
     taken: bool,
     /// Whether the car may be refuelled (stopped at a gas station).
     pub refuel: bool,
+    /// Whether the car may run on a dyno (stopped at one).
+    pub at_dyno: bool,
+    /// A run asked for (the pull, or a hold) that starts with the next step the car is
+    /// there for (works asked just before may be building it anew); the run under way,
+    /// with what strapping the car down changed; and what's to be said to the player.
+    wanted: Option<Option<Hold>>,
+    run: Option<(Rollers, Strapped)>,
+    said: Vec<DynoSaid>,
     /// The condition the car built is to be in once it's started (a saved car's, one
     /// changed at a shop).
     condition: Option<Condition>,
@@ -306,6 +321,7 @@ impl Shadow {
         self.built = None;
         self.baking = None;
         self.car = None;
+        self.run = None;
         match maps {
             Some(maps) => self.built = Some(spec_car(&spec, maps)),
             None => {
@@ -446,6 +462,96 @@ impl Shadow {
         self.yours.take()
     }
 
+    /// What the player's game asks of the dyno: a run is taken only stopped at a dyno, of
+    /// their own car, one at a time (refused otherwise), and starts with the car's next
+    /// step (`roll`).
+    pub fn dyno(&mut self, ask: DynoAsk) {
+        match ask {
+            DynoAsk::Run { hold } => {
+                let why = if !self.at_dyno {
+                    Some("Stop at a dyno for a run.")
+                } else if self.own.is_some() {
+                    Some("Not with a lent car.")
+                } else if self.run.is_some() || self.wanted.is_some() {
+                    Some("The dyno is running.")
+                } else {
+                    None
+                };
+                match why {
+                    Some(why) => self.said.push(DynoSaid::Refused(why.to_string())),
+                    None => self.wanted = Some(hold),
+                }
+            }
+            DynoAsk::Hold(hold) => {
+                if let (Some(car), Some((rollers, _))) = (&self.car, &mut self.run) {
+                    rollers.hold_at(car, hold);
+                }
+            }
+            DynoAsk::Stop => {
+                if let (Some(car), Some((rollers, _))) = (&mut self.car, &mut self.run)
+                    && rollers.hold.is_some()
+                {
+                    rollers.stop(car);
+                }
+            }
+        }
+    }
+
+    /// What's to be said to the player about the dyno since this was last asked.
+    pub fn take_said(&mut self) -> Vec<DynoSaid> {
+        std::mem::take(&mut self.said)
+    }
+
+    /// Whether the car is on a dyno's rollers, and how fast they turn (m/s).
+    pub fn on_rollers(&self) -> Option<f32> {
+        self.run.as_ref().map(|(rollers, _)| rollers.speed())
+    }
+
+    /// The car's step on the dyno, with its driver away from the wheel or not: a run
+    /// asked for starts once the car is there as it's to be (not away, without fuel or
+    /// with a dead engine: refused), and the run under way goes a step on; whether it
+    /// did (the car isn't stepped on the road then). The run over, or the driver back at
+    /// the wheel, the car is off the rollers as the run left it, as a move.
+    fn roll(&mut self, away: bool) -> bool {
+        let built = self.pending.is_none() && self.baking.is_none() && self.built.is_none();
+        if let (Some(car), true, Some(hold)) = (&mut self.car, built, self.wanted) {
+            self.wanted = None;
+            let why = if !away || self.rescue.busy() {
+                Some("Nobody may sit in the car on the rollers.")
+            } else {
+                rollers::cannot_run(car)
+            };
+            self.said.push(match why {
+                Some(why) => DynoSaid::Refused(why.to_string()),
+                None => {
+                    let state = snapshot::save(car);
+                    self.run = Some(Rollers::start(car, hold));
+                    DynoSaid::Started { state }
+                }
+            });
+        }
+        let (Some(car), Some((rollers, _))) = (&mut self.car, &mut self.run) else {
+            return false;
+        };
+        if away {
+            rollers.step(car, STEP);
+        }
+        if !away || rollers.stage == Stage::Done {
+            self.unstrap();
+            self.moved = self.moved.wrapping_add(1);
+            self.tell(self.done);
+        }
+        away
+    }
+
+    /// Off the rollers, if the car is on them: as it is, but for what strapping it down
+    /// changed.
+    fn unstrap(&mut self) {
+        if let (Some(car), Some((_, strapped))) = (&mut self.car, self.run.take()) {
+            strapped.undo(car);
+        }
+    }
+
     /// What the car is built of, as the server has it: as it's to be, if a change waits
     /// for its engine's maps (what's changed further builds on).
     pub fn spec(&self) -> Option<&CarSpec> {
@@ -472,6 +578,9 @@ impl Shadow {
     pub fn put(&mut self, terrain: &Terrain, spot: Spot) {
         match &mut self.car {
             Some(car) => {
+                if let Some((_, strapped)) = self.run.take() {
+                    strapped.undo(car);
+                }
                 spot.put(car, terrain);
                 // (Maybe another car, lent or given back: the state checked was the old one's.)
                 self.sound.clear();
@@ -510,6 +619,7 @@ impl Shadow {
     /// of and the car as it is (none if it never had a state). Afterwards there's no car,
     /// as before the first; a car built anew later goes where `put` says.
     pub fn take_car(&mut self) -> Option<(CarSpec, Car)> {
+        self.unstrap();
         let kept = match self.own.take() {
             Some((spec, car)) => spec.map(|spec| (spec, car)),
             None => (self.spec.take()).zip(self.car.take().or(self.built.take())),
@@ -575,6 +685,8 @@ impl Shadow {
         spot: Spot,
     ) -> Option<CarSpec> {
         let maps = (spec.stock_maps()).or_else(|| baked.maps(fingerprint(&spec.parts.hardware())));
+        self.unstrap();
+        self.wanted = None;
         let (Some(maps), Some(own), None) = (maps, self.car.take(), &self.own) else {
             self.put(terrain, spot);
             return None;
@@ -642,7 +754,7 @@ impl Shadow {
     /// the player's step for it (the rest of the step, after the cars met, is
     /// `finish_step`).
     pub fn step(&mut self, tick: u32, time: f64, terrain: &Terrain) -> bool {
-        let (Some(car), Some(offset)) = (&mut self.car, self.offset) else {
+        let (Some(_), Some(offset)) = (&self.car, self.offset) else {
             return false;
         };
         let step = tick.wrapping_add(offset);
@@ -662,6 +774,18 @@ impl Shadow {
         // What was pressed in steps that had to be guessed.
         let mut input = input;
         press_later(&mut input, &std::mem::take(&mut self.late));
+        self.done = step;
+        self.time = time;
+        self.started = Some(started);
+        // On a dyno's rollers, the car isn't driven on the road.
+        if self.roll(input.away) {
+            self.rescue.driver_away();
+            self.recover(terrain);
+            return true;
+        }
+        let Some(car) = &mut self.car else {
+            return false;
+        };
         // R calls the rescue (as the rules say); nobody at the wheel lets it go.
         if input.away {
             self.rescue.driver_away();
@@ -675,9 +799,6 @@ impl Shadow {
         };
         car.drive(&input, STEP);
         step_car(car, terrain, STEP);
-        self.done = step;
-        self.time = time;
-        self.started = Some(started);
         self.recover(terrain);
         true
     }
@@ -698,6 +819,9 @@ impl Shadow {
             // (Never checked: poisoned as it started. A new car of its build, there.)
             let (index, setup) = (car.index, car.setup.clone());
             *car = Car::spawn_at(index, setup, terrain, 0.0, 0.0, 0.0);
+        }
+        if let Some((_, strapped)) = self.run.take() {
+            strapped.undo(car);
         }
         let (was, yaw) = (car.body.position.xz(), heading(car.body.rotation));
         warn!("A car's simulation blew up at {was}: put back on the road");

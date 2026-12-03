@@ -58,8 +58,8 @@ impl Said {
     }
 }
 
-/// A log the game records itself: a dyno run's, of the copy on the rollers (the server
-/// has no copy of that), sent up when it stops (`upload`).
+/// A log the game records itself: a dyno run's, of the copy on the rollers (which shows
+/// the run the server's car makes), sent up when it stops (`upload`).
 #[derive(Resource, Default)]
 pub struct DynoLog {
     pub recorder: Option<Recorder>,

@@ -1,6 +1,7 @@
 //! ECU logs on the server (see `crate::logs`): each player's recorder samples the server's
 //! own copy of their car, so the log is the real one and nothing big comes up from the
-//! game (but a dyno run's: the copy on the rollers is the game's, see `LogAsk::Upload`).
+//! game (but a dyno run's, taken from the game's copy on the rollers that shows the
+//! server's run: see `LogAsk::Upload`).
 //! One log not saved yet is held per player until it's saved, thrown away or a new one
 //! starts. Saved ones are an account's in the database (`logs` table; the list is read on
 //! logging in, the samples when asked for) or, a guest's, here for the session. A log is
@@ -227,8 +228,8 @@ pub fn ask(peer: &mut Peer, ask: LogAsk, accounts: Option<&super::accounts::Acco
     }
 }
 
-/// Piece `index` of a dyno run's log (recorded by the game, whose copy of the car is the
-/// one on the rollers): with the last, it's the log not saved yet, if it reads and the car
+/// Piece `index` of a dyno run's log (recorded by the game, from its copy of the car on
+/// the rollers): with the last, it's the log not saved yet, if it reads and the car
 /// (as the server has it) can log.
 fn upload(peer: &mut Peer, index: u32, last: bool, Blob(bytes): Blob, tune: Option<String>) {
     let logging = &mut peer.logging;

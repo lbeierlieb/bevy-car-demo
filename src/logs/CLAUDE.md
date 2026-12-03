@@ -41,8 +41,9 @@ there by itself, keeping them, and the HUD says so), at most 20 saved per accoun
   nobody at the wheel) or has no car; a rescue or a round starting doesn't. One log not
   saved yet per player (a new one replaces it). `ToClient::Logging(LogStatus)` after
   every change: recording (seconds so far), the unsaved one, the saved ones, what's said.
-- **A dyno run's log is the game's** (user-facing exception to the server recording:
-  the copy on the rollers is the game's own, see "Shops"): the ECU tab's "Record a log
+- **A dyno run's log is the game's** (the exception to the server recording: taken from
+  the game's copy on the rollers, which shows the server's run, see "Dyno" in Shops;
+  the server's recorder stops when the driver is away): the ECU tab's "Record a log
   of the runs" (`view::dyno_rows`, `DynoLog`) samples the copy in `dyno::run` only while
   the rollers run, with the rollers' speed as the car's and the driven wheels' speed;
   stopped, full or out of the room, it goes up in pieces (`view::upload`,

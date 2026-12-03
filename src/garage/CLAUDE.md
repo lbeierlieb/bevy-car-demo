@@ -122,12 +122,40 @@ or a wrecked engine (decided with the user).
   - Rear-engine conversions: only tuning shops fit or remove an engine subframe
     (`fitting::convert` moves engine, gearbox and front drive shafts with it); the
     fitting window then lists the rear bay's slots "(in the rear bay)".
-- **Dyno** (`dyno/`: `mod.rs`, `rollers.rs`, `chart.rs`): a copy of the car runs in the
-  room 200 m under the marker; the driven car stays parked, a ghost (`car::Away` holds
-  its input and R, `EngineAudio::hushed`); the engine (tune, cam timing, wastegate, wear)
-  and the fuel go back to it on leaving. The HUD shows the copy (`DynoView::on_rollers`:
-  the rollers' speed, as the copy's wheels don't turn in the simulation; strapped down
-  its parking brake is off). Tabs: Runs (session only), ECU tune
+- **Dyno** (`dyno/`: `mod.rs`, `rollers.rs`, `chart.rs`): **the server runs the car**
+  (user's decision: runs wear the engine and burn fuel, and that's the server's). The
+  driven car stays parked on the marker, a ghost (`car::Away` holds its input and R,
+  `EngineAudio::hushed`); a run is asked for (`Connection::ask_run`,
+  `ToServer::Dyno(DynoAsk::Run { hold })`) and the server steps its car on the rollers
+  where it stands, one roller step a server step, instead of on the road
+  (`Shadow::roll`; `rollers.rs` is physics only, shared). It takes a run only stopped at
+  a dyno (`Shadow::at_dyno`), the driver away, own car, fuel for it (`RUN_FUEL`), engine
+  alive, none running; `ToClient::Dyno` says `Refused(why)` (shown in the window) or
+  `Started { state }`. The run over (or the driver back at the wheel: leaving ends it at
+  once), the car is off the rollers as the run left it, told as a move, which the driven
+  car takes up while away.
+  - The car in the room 200 m under the marker is a copy, a view: `dyno::start` loads
+    the server's start state into it and runs the same `Rollers` script, so screen,
+    chart, sound and HUD match the server's run with no word from it meanwhile (the
+    copy starts a round trip after the click). Nothing of the copy's state goes back to
+    the driven car (`leave` hands over settings only). Don't give the copy state of its
+    own between runs.
+  - What's tried on the copy (tune, cams, boost, carburettor) becomes the driven car's
+    when a run is asked and on leaving (`set_as`), asked of the server as works
+    (`Connection::ask_changes`, what `client::send` does) ahead of the run request, so
+    the server's car is built so before it runs (a run asked waits for the car being
+    built or baked, `Shadow::wanted`). A car built anew starts at running temperature,
+    so a changed tune's run starts there. Works refused: the copy becomes the driven
+    car again and the window says so. Compare the copy and the driven car by engine
+    parts and ECU, never whole `CarSpec`s (the server's carry the parts' wear).
+  - A hold's sliders go up as they move (`DynoAsk::Hold`), "Stop holding" as
+    `DynoAsk::Stop` (only a hold can be stopped). What's changed on the copy while a
+    run is under way (the ECU's cells during a hold) isn't the server's until the next
+    run or leaving (see the backlog).
+  - The HUD shows the copy (`DynoView::on_rollers`: the rollers' speed, as the copy's
+    wheels don't turn in the simulation; strapped down its parking brake is off).
+
+  Tabs: Runs (session only), ECU tune
   (`ecu_ui::tuning`; with a carburettor "Jets and advance", `dyno::carburettor`, applied
   like the cams), Cams and boost (applied to the copy, tune and wear kept: at once with
   the maps at hand, else the server's, `dyno::wait_for_maps`: "Working out the engine…

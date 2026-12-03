@@ -68,7 +68,8 @@ models, parameters, purchases).
   again, meeting the remote cars as of each step (`others_at`, `meet_again`; knocks
   restored). A move is taken up whatever step it's for (every kept step after it is
   driven again) and isn't counted as a correction. Not while `away` (in a shop's scene
-  the game pumps fuel, told when done), unless moved. `car::Correction`: a corrected car
+  the game pumps fuel, told when done; on a dyno the server's car runs while ours
+  stands), unless moved. `car::Correction`: a corrected car
   is drawn where it was and glides to where it is (0.1 s; past 4 m at once); the camera
   follows the drawn car.
 - **The server alone changes a car** outside the simulation: it starts it, moves it
@@ -76,7 +77,10 @@ models, parameters, purchases).
   restart, `events::marker_spot` when it's over), holds it (`Car::hold`, in the
   snapshot, set where it's put: the release is predicted exactly), rescues it (see
   "Helicopters"), fills it (`ToServer::Fill { grade, litres }`, taken only while
-  `Shadow::refuel`: stopped at a gas station's marker), lends and gives back cars
+  `Shadow::refuel`: stopped at a gas station's marker), runs it on a dyno
+  (`ToServer::Dyno`, taken only while `Shadow::at_dyno`; the car is stepped on the
+  rollers instead of the road and comes off as a move; see "Dyno" in Shops), lends and
+  gives back cars
   (`Shadow::lend`, `give_back`, `ToClient::YourCar`), builds what shops did (see "Owning
   cars and parts"), puts one whose simulation blew up back (`Shadow::recover`: a state
   that no longer loads, `snapshot::sound`, checked after each car's step and after the
@@ -135,7 +139,8 @@ models, parameters, purchases).
 - A client's inputs aren't checked beyond what the encoding clamps.
 - **ECU logs** (see "ECU logs"): the server records them from its own car
   (`logging::step` in `step_shadows`, after the car's step), never the game; only a dyno
-  run's log (the copy on the rollers is the game's) comes up from the game
+  run's log (recorded from the game's copy on the rollers, which shows the server's
+  run) comes up from the game
   (`LogAsk::Upload`, checked on reading). Saved logs come down in pieces like the map.
 
 ## Multiplayer

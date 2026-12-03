@@ -10,9 +10,10 @@
 //! While the server has our car (the rescue helicopter carrying it: `Yours::notice`), we
 //! neither drive nor predict it: it's shown as the server sends it (`client::spectate`),
 //! until the server gives it back as a move. Where the server starts or moves our car (a
-//! car built anew, on joining, to an event's spots and back, filled up), it says so with
-//! the state (`Yours::moved`), which is then taken up whatever we had. Nothing our game
-//! does to the car outside the simulation counts: the server's next state undoes it.
+//! car built anew, on joining, to an event's spots and back, filled up, run on a dyno), it
+//! says so with the state (`Yours::moved`), which is then taken up whatever we had.
+//! Nothing our game does to the car outside the simulation counts: the server's next
+//! state undoes it.
 
 use std::collections::VecDeque;
 
@@ -113,8 +114,8 @@ pub fn note_step(
 
 /// Takes up the server's latest state of our car if it differs from ours for its step,
 /// driving the steps since again. Not while nobody's at the wheel (in a shop's scene our
-/// game may change the car, pumping fuel, which it tells the server once done), unless the
-/// server moved it. While the server has the
+/// game may change the car, pumping fuel, which it tells the server once done; on a dyno
+/// the server's car runs while ours stands), unless the server moved it. While the server has the
 /// car, only notes that (and what it says about it).
 pub fn reconcile(
     mut prediction: ResMut<Prediction>,

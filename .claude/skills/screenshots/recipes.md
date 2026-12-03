@@ -96,7 +96,8 @@ to shot.
   inputs come too slowly, the server drives its car on guesses and the log is nonsense):
   `LOGS="start@158;up@166;up@174;up@186;up@204;stop@330;save=…@335"`, 480 frames, keys
   `we`.
-- A dyno pull (the copy on the rollers is the game's: `STEP` is fine): `STEP=0.05
+- A dyno pull (the server runs its car in real time; the copy on the rollers that's
+  shown and logged is the game's, on the game's time: `STEP` is fine): `STEP=0.05
   PLACE="-2601,-3784,150" TAPS="Enter@190;ArrowDown@236;Enter@240"
   LOGS="dyno@230;dynostop@860;save=…@880"`, 900 frames.
 - Injectors and knock: a Tessel K20 (`CAR=2`, its knock sensor from the factory) at the
