@@ -5,8 +5,8 @@ description: Graphics settings and render resolution (src/graphics.rs), post-pro
 
 # Visuals
 
-All of this is local and cosmetic: nothing is sent to the server, the clock isn't
-shared online.
+All of this is local and cosmetic: nothing is sent to the server (but for "other cars'
+motion" asking it for more, below), the clock isn't shared online.
 
 ## Graphics settings (`src/graphics.rs`)
 
@@ -23,6 +23,13 @@ shared online.
 - tire smoke and dirt (`particles off|low|high`)
 - buildings (`buildings simple|detailed`, see "Lamps and night lights" for the houses)
 - water (`water simple|detailed`, see "Water")
+- other cars' motion (`other_cars reckoned|simulated`, `OtherCars`; menu "Other cars'
+  motion": "Carried on" / "Simulated (the nearest)"; default carried on everywhere):
+  simulated, the game drives the nearest 6 named cars (players', AI drivers') on itself
+  between the server's states instead of dead reckoning them, 2–3.5 % of a core each.
+  The one setting here that talks to the server (it asks for those cars' whole states);
+  still only a view. `graphics::drive_others` sets `net::remote::DrivenHere`; see "Other
+  cars driven on here" in `src/net/CLAUDE.md`.
 - natively: vsync and a frame rate limit (a sleep in `Last`)
 - "Show frame rate" (`fps on|off`, off by default): fps and ms averaged over half a
   second top right, orange under 50, red under 30; the gizmos' position goes under it.

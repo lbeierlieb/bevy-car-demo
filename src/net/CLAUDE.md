@@ -11,8 +11,9 @@ step, and requests; the server simulates every car once, forwards, never rewindi
 client predicts its own car ahead and, when the server's state for a step disagrees,
 takes it and drives its stored inputs since again (physics snaps; the drawn car and the
 force feedback smooth). Normal driving must never feel delayed; in collisions drift and
-snaps are fine. Only our own car is predicted; other cars are dead reckoned (or the
-nearest driven on by the game as a view only: see "Other cars driven on here"). Small
+snaps are fine. Only our own car is predicted; other cars are dead reckoned (or, as a
+graphics setting, the nearest driven on by the game as a view only: see "Other cars
+driven on here"). Small
 differences (native vs wasm, libm by CPU) are tolerated, not eliminated; the `libm` crate
 is the fallback if normal driving diverges. Cosmetics (FFB, sound, camera, smoke, lamps)
 stay local. Goal: the client knows nothing of cars but generic code (the server sends
@@ -186,7 +187,8 @@ joins the server the page came from.
     anything in `Update` that follows a car's `Transform` (the camera) goes after that
     set, not just after `sync_transforms`. Looks and tags that come before a
     car's first state wait in `Connection::known` (30 s).
-- **Other cars driven on here** (`remote.rs`; `remote::DrivenHere`, 0 by default: none): the game
+- **Other cars driven on here** (`remote.rs`; the graphics setting "Other cars'
+  motion", `Graphics::other_cars`, default carried on: `remote::DrivenHere` 0): the game
   simulates the nearest `remote::NEAREST` (6) cars within `RANGE` (120 m) that show a
   name itself. `client::watch` asks for them (`ToServer::Watch`, at most twice a second,
   `MOST_WATCHED` 8 taken); the server (`send`) answers per watched car within

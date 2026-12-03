@@ -48,7 +48,7 @@ impl Plugin for GraphicsPlugin {
                 frame_rate.run_if(|graphics: Res<Graphics>| graphics.show_fps),
             )
             .add_systems(Update, (settle_resolution, size_view).chain())
-            .add_systems(PostUpdate, (apply, save));
+            .add_systems(PostUpdate, (apply, save, drive_others));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(PostUpdate, present)
             .add_systems(Last, limit_frame_rate);
@@ -186,6 +186,43 @@ impl Buildings {
     }
 }
 
+/// How the other cars (players', AI drivers') move between the server's states of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OtherCars {
+    /// Carried on from their latest state (dead reckoning, `net::client::predict`).
+    Reckoned,
+    /// The nearest few simulated here, as our own car is (`net::remote`): their bodies
+    /// and wheels move as the server's do between states, for a few percent of a core
+    /// each.
+    Simulated,
+}
+
+impl OtherCars {
+    pub const ALL: [Self; 2] = [Self::Reckoned, Self::Simulated];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Reckoned => "Carried on",
+            Self::Simulated => "Simulated (the nearest)",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Reckoned => "reckoned",
+            Self::Simulated => "simulated",
+        }
+    }
+
+    /// How many of the nearest cars the game drives on itself.
+    pub fn driven_here(self) -> usize {
+        match self {
+            Self::Reckoned => 0,
+            Self::Simulated => crate::net::remote::NEAREST,
+        }
+    }
+}
+
 /// The lengths of a day in the cycle offered (minutes).
 pub const DAY_LENGTHS: [u32; 5] = [4, 12, 24, 48, 96];
 
@@ -224,6 +261,8 @@ pub struct Graphics {
     /// The water's surface (`water`), at the same two levels: detailed has every ripple
     /// layer and the sun's glint, simple fewer layers and no glint.
     pub water: Buildings,
+    /// How other cars move between the server's states (`OtherCars`).
+    pub other_cars: OtherCars,
 }
 
 impl Default for Graphics {
@@ -264,6 +303,7 @@ impl Graphics {
         particles: Particles::High,
         buildings: Buildings::Detailed,
         water: Buildings::Detailed,
+        other_cars: OtherCars::Reckoned,
     };
 
     fn load() -> Self {
@@ -324,6 +364,11 @@ impl Graphics {
                         graphics.water = w;
                     }
                 }
+                ("other_cars", key) => {
+                    if let Some(&o) = OtherCars::ALL.iter().find(|o| o.key() == key) {
+                        graphics.other_cars = o;
+                    }
+                }
                 ("vsync", "on") => graphics.vsync = true,
                 ("vsync", "off") => graphics.vsync = false,
                 ("fps", "on") => graphics.show_fps = true,
@@ -366,6 +411,7 @@ impl Graphics {
         let particles = self.particles.key();
         let buildings = self.buildings.key();
         let water = self.water.key();
+        let others = self.other_cars.key();
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
         let resolution = self
             .resolution
@@ -374,7 +420,7 @@ impl Graphics {
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\n{resolution}\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\nday_night {day_night}\n\
              time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n\
-             water {water}\n"
+             water {water}\nother_cars {others}\n"
         )
     }
 }
@@ -576,6 +622,17 @@ fn apply(
     }
 }
 
+/// Tells the game's side of the server how many of the other cars to simulate here
+/// (`OtherCars`).
+fn drive_others(graphics: Res<Graphics>, driven: Option<ResMut<crate::net::remote::DrivenHere>>) {
+    let wanted = crate::net::remote::DrivenHere(graphics.other_cars.driven_here());
+    if let Some(mut driven) = driven
+        && *driven != wanted
+    {
+        *driven = wanted;
+    }
+}
+
 /// Vsync on the window, when it changes.
 #[cfg(not(target_arch = "wasm32"))]
 fn present(
@@ -713,6 +770,23 @@ fn save(graphics: Res<Graphics>) {
 mod tests {
     use super::*;
 
+    /// The "Other cars' motion" setting tells the game's side of the server how many
+    /// cars to drive on itself; carried on (none) unless it's chosen.
+    #[test]
+    fn the_other_cars_setting_reaches_the_net() {
+        use crate::net::remote::{DrivenHere, NEAREST};
+        assert_eq!(Graphics::default().other_cars, OtherCars::Reckoned);
+        let mut app = App::new();
+        app.insert_resource(Graphics::NICEST)
+            .insert_resource(DrivenHere(3))
+            .add_systems(Update, drive_others);
+        app.update();
+        assert_eq!(*app.world().resource::<DrivenHere>(), DrivenHere(0));
+        app.world_mut().resource_mut::<Graphics>().other_cars = OtherCars::Simulated;
+        app.update();
+        assert_eq!(*app.world().resource::<DrivenHere>(), DrivenHere(NEAREST));
+    }
+
     #[test]
     fn settings_read_back_what_was_written() {
         let graphics = Graphics {
@@ -730,6 +804,7 @@ mod tests {
             particles: Particles::Low,
             buildings: Buildings::Simple,
             water: Buildings::Simple,
+            other_cars: OtherCars::Simulated,
         };
         assert_eq!(Graphics::parse(&graphics.text()), graphics);
         assert_eq!(Graphics::parse(&Graphics::NICEST.text()), Graphics::NICEST);
