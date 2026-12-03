@@ -1872,6 +1872,52 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
     }
 }
 
+/// The rear subframe `chassis` leaves the factory with (`<chassis>.rear-subframe`), with
+/// what goes into its mount if it has one (`differential`, else an open one, and the
+/// drive shafts), and the factory's prop shaft to it if it has a mount.
+fn factory_rear(
+    catalogue: &Catalogue,
+    chassis: usize,
+    differential: Option<Item>,
+) -> Option<(Item, Option<Item>)> {
+    let id = catalogue.chassis.get(chassis)?.name.to_lowercase();
+    let subframe = rear_subframe(catalogue, &format!("{id}.rear-subframe"), differential)?;
+    let mounted = matches!(
+        subframe.def(catalogue).does,
+        Does::RearSubframe { mount: true, .. }
+    );
+    let prop = mounted
+        .then(|| crate::items::by_id(catalogue, &format!("{id}.prop-shaft")))
+        .flatten()
+        .map(|def| Item::new(catalogue, def, 0));
+    Some((subframe, prop))
+}
+
+/// A new rear subframe of definition `id`, its mount (if it has one) filled with
+/// `differential` (else an open one) and the chassis' drive shafts.
+fn rear_subframe(catalogue: &Catalogue, id: &str, differential: Option<Item>) -> Option<Item> {
+    let def = crate::items::by_id(catalogue, id)?;
+    let mut subframe = Item::new(catalogue, def, 0);
+    let chassis = id.split('.').next().unwrap_or_default();
+    let slots = catalogue.defs[def].slots.clone();
+    let mut differential = differential;
+    for (slot, place) in slots.iter().zip(&mut subframe.slots) {
+        *place = match slot.kind {
+            Kind::Differential => Some(differential.take().or_else(|| {
+                crate::items::by_id(catalogue, "differential.open")
+                    .map(|d| Item::new(catalogue, d, 0))
+            })?),
+            Kind::DriveShafts => Some(Item::new(
+                catalogue,
+                crate::items::by_id(catalogue, &format!("{chassis}.rear-drive-shafts"))?,
+                0,
+            )),
+            _ => None,
+        };
+    }
+    Some(subframe)
+}
+
 /// The stock cars of every chassis (see `trim_specs`).
 fn trims(catalogue: &Shared) -> Vec<Trim> {
     let def = |id: &str| {
@@ -1955,16 +2001,12 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
             });
             let inline = catalogue.gearboxes[chassis.gearbox].kind == GearboxKind::Inline;
             let (subframe, prop) = if spec.awd {
-                let subframe = crate::items::rear_subframe(
-                    catalogue,
-                    &format!("{id}.rear-subframe.awd"),
-                    None,
-                )
-                .expect("an AWD rear subframe");
+                let subframe = rear_subframe(catalogue, &format!("{id}.rear-subframe.awd"), None)
+                    .expect("an AWD rear subframe");
                 (subframe, Some(made(&format!("{id}.prop-shaft"))))
             } else {
                 let rear = inline.then(|| differential.clone());
-                crate::items::factory_rear(catalogue, c, rear).expect("a rear subframe")
+                factory_rear(catalogue, c, rear).expect("a rear subframe")
             };
             for (slot, item) in slots.iter().zip(&mut car.slots) {
                 match slot.kind {

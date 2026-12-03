@@ -1068,49 +1068,26 @@ pub fn shafts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [Option<&'a Item>;
     ]
 }
 
-/// The rear subframe `chassis` leaves the factory with (`<chassis>.rear-subframe`), with
-/// what goes into its mount if it has one (`differential`, else an open one, and the
-/// drive shafts), and the factory's prop shaft to it if it has a mount.
-pub fn factory_rear(
-    catalogue: &Catalogue,
-    chassis: usize,
-    differential: Option<Item>,
-) -> Option<(Item, Option<Item>)> {
-    let id = catalogue.chassis.get(chassis)?.name.to_lowercase();
-    let subframe = rear_subframe(catalogue, &format!("{id}.rear-subframe"), differential)?;
-    let mounted = matches!(
-        subframe.def(catalogue).does,
-        Does::RearSubframe { mount: true, .. }
-    );
-    let prop = mounted
-        .then(|| by_id(catalogue, &format!("{id}.prop-shaft")))
-        .flatten()
-        .map(|def| Item::new(catalogue, def, 0));
-    Some((subframe, prop))
+/// The tree `chassis` leaves the factory with: its first trim's.
+pub fn factory_car(catalogue: &Catalogue, chassis: usize) -> Option<&Item> {
+    trims_of(catalogue, chassis).first().map(|trim| &trim.car)
 }
 
-/// A new rear subframe of definition `id`, its mount (if it has one) filled with
-/// `differential` (else an open one) and the chassis' drive shafts.
-pub fn rear_subframe(catalogue: &Catalogue, id: &str, differential: Option<Item>) -> Option<Item> {
-    let def = by_id(catalogue, id)?;
-    let mut subframe = Item::new(catalogue, def, 0);
-    let chassis = id.split('.').next().unwrap_or_default();
-    let slots = catalogue.defs[def].slots.clone();
-    let mut differential = differential;
+/// The rear subframe `chassis` leaves the factory with (its first trim's) as its mass
+/// counts in the chassis', with the catalogue's first differential (an open one) in its
+/// mount if it has one, and the factory's prop shaft to it.
+pub fn factory_rear(catalogue: &Catalogue, chassis: usize) -> Option<(Item, Option<Item>)> {
+    let car = factory_car(catalogue, chassis)?;
+    let mut subframe = car.fitted(catalogue, Kind::RearSubframe).next()?.clone();
+    let open = (catalogue.defs.iter()).position(|def| def.kind == Kind::Differential);
+    let slots = subframe.def(catalogue).slots.clone();
     for (slot, place) in slots.iter().zip(&mut subframe.slots) {
-        *place = match slot.kind {
-            Kind::Differential => Some(differential.take().or_else(|| {
-                by_id(catalogue, "differential.open").map(|d| Item::new(catalogue, d, 0))
-            })?),
-            Kind::DriveShafts => Some(Item::new(
-                catalogue,
-                by_id(catalogue, &format!("{chassis}.rear-drive-shafts"))?,
-                0,
-            )),
-            _ => None,
-        };
+        if slot.kind == Kind::Differential {
+            *place = open.map(|def| Item::new(catalogue, def, 0));
+        }
     }
-    Some(subframe)
+    let prop = car.fitted(catalogue, Kind::PropShaft).next().cloned();
+    Some((subframe, prop))
 }
 
 /// The first part of `kind` in `item`'s tree below it (depth first), to change.
@@ -1205,14 +1182,8 @@ pub fn linkages(catalogue: &Catalogue, car: &Item) -> [crate::physics::suspensio
         let Does::Chassis(c) = car.def(catalogue).does else {
             return None;
         };
-        let id = format!(
-            "{}.rear-subframe",
-            catalogue.chassis.get(c)?.name.to_lowercase()
-        );
-        match catalogue.defs.get(by_id(catalogue, &id)?)?.does {
-            Does::RearSubframe { linkage, .. } => Some(linkage),
-            _ => None,
-        }
+        let factory = factory_car(catalogue, c)?;
+        of(factory.fitted(catalogue, Kind::RearSubframe).next())
     });
     [
         front.unwrap_or(Linkage::Wishbone),

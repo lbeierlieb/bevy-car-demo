@@ -143,7 +143,7 @@ fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<
     }
     let tree = |item: &Item| tree(catalogue, item);
     let fitted = |kind: Kind| -> f32 { car.fitted(catalogue, kind).map(tree).sum() };
-    let (subframe, prop) = crate::items::factory_rear(catalogue, chassis, None)
+    let (subframe, prop) = crate::items::factory_rear(catalogue, chassis)
         .map(|(subframe, prop)| (tree(&subframe), prop.as_ref().map_or(0.0, tree)))
         .unwrap_or_default();
     let centre: f32 = (crate::items::powertrain(catalogue, car).find(catalogue, Kind::Gearbox))
@@ -152,14 +152,11 @@ fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<
         .map(tree)
         .sum();
     let middle = fitted(Kind::PropShaft) + fitted(Kind::Tunnel) - prop;
-    // The factory's front drive shafts (in the chassis' mass), where it has a slot for them.
-    let slots = &car.def(catalogue).slots;
-    let front_shafts = if slots.iter().any(|slot| slot.kind == Kind::DriveShafts) {
-        let id = format!("{}.drive-shafts", made.name.to_lowercase());
-        crate::items::by_id(catalogue, &id).map_or(0.0, |def| catalogue.defs[def].mass)
-    } else {
-        0.0
-    };
+    // The factory's front drive shafts (in the chassis' mass), where it has them.
+    let front_shafts: f32 = (crate::items::factory_car(catalogue, chassis).into_iter())
+        .flat_map(|factory| factory.fitted(catalogue, Kind::DriveShafts))
+        .map(|shafts| shafts.def(catalogue).mass)
+        .sum();
     [
         (fitted(Kind::RearSubframe) - subframe, made.wheelbase),
         (fitted(Kind::DriveShafts) - front_shafts, 0.0),

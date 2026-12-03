@@ -659,7 +659,10 @@ subframe.
   the prop shaft, and back by taking it off first; a new AWD gearbox comes without a
   coupling.
 - Masses: the factory rear parts' are in the chassis' mass; fitted ones count their
-  difference (`car::driveline_masses`), so stock cars drive to the bit the same.
+  difference (`car::driveline_masses`), so stock cars drive to the bit the same. The
+  factory's are found in the chassis' first trim's tree by kind (`items::factory_car`,
+  `factory_rear`: its rear subframe with the catalogue's first differential, the open
+  one), never by id.
 - Shops: car workshops sell every chassis' rear parts, `centre.reactive`;
   tuning shops `centre.open`, `centre.viscous`, `differential.limited-slip`. Showrooms
   list a chassis' trims (`items::trims_of`).
