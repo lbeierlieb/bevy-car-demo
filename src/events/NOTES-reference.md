@@ -32,7 +32,7 @@ notes'.
   the user's routes: `ai_drivers_climb_the_wasserhaeusle_hillclimb`,
   `…_lap_the_grubenholz_schleife`, `…_lap_the_geracher_dorfrunde` (`drive_route` prints
   laps, edge distance, off-road steps, touches, stuck/rescues, contacts) and the ignored
-  `every_car_drives_the_users_routes` (~4.5 min, all clean); in `net/mod.rs`
+  `every_car_drives_the_users_routes` (~4.5 min, all clean); in `net/tests/race.rs`
   `ai_drivers_race_from_the_grid_to_the_results` (a short sprint, `CLIMB`),
   `a_race_has_ai_drivers_or_traffic`,
   `ai_drivers_are_limited_by_the_grid_and_the_server`, `a_full_grid_costs`;
@@ -44,7 +44,7 @@ notes'.
   (`the_ai_runs_the_quarter_mile_in_its_lane` prints each difficulty's slip,
   `only_hard_red_lights_and_rarely`, the ignored `every_car_runs_the_quarter_mile`,
   ~35 s: every trim at three difficulties), `strip::tests` (lamps, slip rows, the bar's
-  lines); in `net/mod.rs` `a_drag_race_alone_runs_from_the_tree_to_the_timeslip` (the
+  lines); in `net/tests/drag.rs` `a_drag_race_alone_runs_from_the_tree_to_the_timeslip` (the
   player's own game drives it; then a red light), `a_drag_race_against_the_ai_runs_from_the_lobby_to_the_timeslip`,
   `a_second_player_takes_the_ai_opponents_place`,
   `leaving_a_drag_race_mid_run_gives_it_to_the_other` (about 1.6 s together; the test

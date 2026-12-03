@@ -1,0 +1,591 @@
+//! Accounts: cars and parts kept, garages, used shops, the impound lot, trading.
+
+use super::*;
+
+/// A player logs in to their account; their car, changed and worn, is kept when they
+/// leave and is theirs again, as it was, when they come back. Wrong passwords and
+/// guests (where there are none) are refused.
+#[test]
+fn a_players_car_is_kept_between_sessions() {
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, false);
+    with_shop(&mut server, crate::shops::ShopKind::Paint);
+    let mut wrong = account_driver(&listener, "Anna", "guess");
+    assert!(matches!(
+        log_in(&mut server, &mut wrong),
+        Status::Refused(_)
+    ));
+    let mut guest = account_driver(&listener, "Ben", "");
+    assert!(matches!(
+        log_in(&mut server, &mut guest),
+        Status::Refused(_)
+    ));
+
+    let mut anna = account_driver(&listener, "anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut anna),
+        Status::Joined { .. }
+    ));
+    assert_eq!(
+        connection(&anna).owned.money,
+        crate::trade::START_MONEY,
+        "a new account's wallet"
+    );
+    // Repainted in a shop, the engine worn.
+    run(&mut [&mut server, &mut anna], 30);
+    let build = repaint(&mut anna);
+    run(&mut [&mut server, &mut anna], 30);
+    teleport(&mut anna, |car| {
+        car.drivetrain.engine.damage.head_gasket = 0.25
+    });
+    run(&mut [&mut server, &mut anna], 30);
+    // A tune saved.
+    let tune = crate::tunes::Tune {
+        name: "Track".into(),
+        text: "# car-sim ECU tune\nrev_limit 7100\n".into(),
+    };
+    let act = protocol::ToServer::Tune(crate::tunes::TuneAct::Save(tune.clone()));
+    anna.world_mut().resource_mut::<Connection>().say(&act);
+    run(&mut [&mut server, &mut anna], 10);
+    assert_eq!(connection(&anna).tunes, std::slice::from_ref(&tune));
+    // Twice at once is once too many.
+    let mut again = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut again),
+        Status::Refused(_)
+    ));
+    anna.world_mut().resource_mut::<Connection>().close();
+    run(&mut [&mut server], 5);
+
+    let mut back = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut back),
+        Status::Joined { .. }
+    ));
+    run(&mut [&mut server, &mut back], 60);
+    let car = car(&mut back);
+    assert_eq!(car.setup.build.paint, build.paint, "the paint");
+    assert_eq!(car.drivetrain.engine.damage.head_gasket, 0.25, "the wear");
+    assert_eq!(connection(&back).tunes, [tune], "the tune");
+    let _ = std::fs::remove_file(file);
+}
+
+/// A player at the garage park: a part a shop took off goes into the trunk, is
+/// unloaded into the garage and loaded again, left at a shop; a new car puts the old one
+/// in the garage, and the old one is driven again. All of it is kept when they leave.
+#[test]
+fn a_player_keeps_cars_and_parts_in_their_garage() {
+    use crate::owned::{Source, Stash};
+    use crate::shops::{Shop, ShopKind};
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, false);
+    let shops = vec![
+        Shop {
+            kind: ShopKind::Garage,
+            name: "Garages".into(),
+            at: Vec2::ZERO,
+            sells: Vec::new(),
+        },
+        Shop {
+            kind: ShopKind::Car,
+            name: "Parts".into(),
+            at: Vec2::new(0.0, 500.0),
+            sells: Vec::new(),
+        },
+    ];
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(shops.clone()));
+    let mut anna = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut anna),
+        Status::Joined { .. }
+    ));
+    let catalogue = car(&mut anna).setup.build.catalogue.clone();
+    let ids = |items: &[crate::items::Item]| -> Vec<String> {
+        (items.iter())
+            .map(|item| item.def(&catalogue).id.clone())
+            .collect()
+    };
+    let trunk = |anna: &mut App| ids(&car(anna).setup.cargo);
+    let ask = |anna: &mut App, stash: Stash| {
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .say(&protocol::ToServer::Stash(stash));
+    };
+    let set_shops = |server: &mut App, shops: Vec<Shop>| {
+        let with = server.world_mut().remove_resource::<Server>().unwrap();
+        server.insert_resource(with.with_shops(shops));
+    };
+    // A sport clutch fitted (where the garage was, a tuning shop for a moment): the
+    // stock one goes into the trunk. A garage fits nothing.
+    let clutch = |anna: &mut App| {
+        let car = &car(anna).setup.car;
+        let slot = crate::fitting::path_of(&catalogue, car, crate::items::Kind::Clutch).unwrap();
+        let def = catalogue.defs.iter().position(|d| d.id == "clutch.sport");
+        let work = crate::fitting::Work::Fit {
+            slots: vec![slot],
+            supply: crate::fitting::Supply::Part {
+                def: def.unwrap() as u16,
+                variant: 0,
+                paint: 0,
+            },
+        };
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .work(vec![work]);
+    };
+    clutch(&mut anna);
+    run(&mut [&mut server, &mut anna], 30);
+    assert!(trunk(&mut anna).is_empty());
+    assert!(connection(&anna).refused.is_some());
+    let mut tuning = shops.clone();
+    tuning[0].kind = ShopKind::Tuning;
+    tuning[0].sells = vec!["clutch.*".into()];
+    set_shops(&mut server, tuning);
+    clutch(&mut anna);
+    run(&mut [&mut server, &mut anna], 60);
+    assert_eq!(trunk(&mut anna), ["clutch.stock"]);
+    assert_eq!(car(&mut anna).setup.build.clutch, 1);
+    set_shops(&mut server, shops.clone());
+    // Into the garage, and back.
+    ask(&mut anna, Stash::Unload { item: 0 });
+    run(&mut [&mut server, &mut anna], 30);
+    assert!(trunk(&mut anna).is_empty());
+    assert_eq!(ids(&connection(&anna).owned.parts), ["clutch.stock"]);
+    ask(&mut anna, Stash::Load { item: 0 });
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(trunk(&mut anna), ["clutch.stock"]);
+    assert!(connection(&anna).owned.parts.is_empty());
+    // Unloaded again and shipped to the parts shop, which holds it.
+    ask(&mut anna, Stash::Unload { item: 0 });
+    ask(&mut anna, Stash::Ship { item: 0, shop: 1 });
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(ids(connection(&anna).owned.held_at(1)), ["clutch.stock"]);
+    // Shipping from here to here isn't a thing.
+    ask(
+        &mut anna,
+        Stash::ShipHome {
+            from: Source::Here,
+            item: 0,
+        },
+    );
+    run(&mut [&mut server, &mut anna], 10);
+    assert!(connection(&anna).refused.is_some());
+    // A new car (where the garage was, a car dealer for a moment): the sport clutch
+    // one goes into the garage.
+    let mut dealer = shops.clone();
+    dealer[0].kind = ShopKind::Showroom;
+    dealer[0].sells = vec!["vireo.*".into()];
+    set_shops(&mut server, dealer);
+    let buy = |anna: &mut App, trade_in| {
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .say(&protocol::ToServer::Buy { trim: 1, trade_in });
+    };
+    buy(&mut anna, false);
+    run(&mut [&mut server, &mut anna], 60);
+    assert_eq!(connection(&anna).owned.cars.len(), 1);
+    // Another, the first traded in: the garage holds as many as before.
+    buy(&mut anna, true);
+    run(&mut [&mut server, &mut anna], 60);
+    assert_eq!(connection(&anna).owned.cars.len(), 1);
+    set_shops(&mut server, shops.clone());
+    // Driven nearly dry.
+    let tank = car(&mut anna).setup.tank.litres;
+    teleport(&mut anna, |car| car.refuel(5.0 / tank));
+    run(&mut [&mut server, &mut anna], 60);
+    assert_eq!(
+        car(&mut anna).setup.engine.differentials[0],
+        crate::physics::drivetrain::Differential::LIMITED_SLIP,
+        "the 1.8"
+    );
+    // The old one again, as it was (its tank full); the 1.8 goes into the garage.
+    ask(&mut anna, Stash::Drive { car: 0 });
+    run(&mut [&mut server, &mut anna], 60);
+    assert_eq!(car(&mut anna).setup.build.clutch, 1);
+    assert!(car(&mut anna).fuel.litres() > 40.0);
+    let garage = &connection(&anna).owned.cars;
+    assert_eq!(garage.len(), 1);
+    // Kept when she leaves.
+    anna.world_mut().resource_mut::<Connection>().close();
+    run(&mut [&mut server], 5);
+    let mut back = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut back),
+        Status::Joined { .. }
+    ));
+    run(&mut [&mut server, &mut back], 30);
+    assert_eq!(car(&mut back).setup.build.clutch, 1);
+    let owned = &connection(&back).owned;
+    assert_eq!(owned.cars.len(), 1);
+    assert_eq!(ids(owned.held_at(1)), ["clutch.stock"]);
+    let _ = std::fs::remove_file(file);
+}
+
+/// A player at a used parts shop: what it has, a part bought (paid for, into the
+/// trunk) and sold back (for less, gone); one that's gone or too dear isn't sold. Her
+/// wallet is as it was left when she comes back.
+#[test]
+fn a_used_parts_shop_sells_and_buys_parts() {
+    use crate::shops::{Shop, ShopKind};
+    use crate::trade::{START_MONEY, Trade, buying_price};
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, false);
+    let shop = Shop {
+        kind: ShopKind::Used,
+        name: "Altteile".into(),
+        at: Vec2::ZERO,
+        sells: vec!["tire.*".into()],
+    };
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(vec![shop]));
+    let mut anna = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut anna),
+        Status::Joined { .. }
+    ));
+    let ask = |anna: &mut App, trade: Trade| {
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .say(&protocol::ToServer::Trade(trade));
+    };
+    ask(&mut anna, Trade::Look);
+    run(&mut [&mut server, &mut anna], 30);
+    let stock = connection(&anna).stock.clone().expect("what the shop has");
+    assert!(!stock.parts.is_empty());
+    let ware = stock.parts[0].clone();
+    assert!(ware.price > 0 && ware.price < START_MONEY);
+    // Bought: paid for, in the trunk, gone from the shop.
+    ask(&mut anna, Trade::BuyPart { ware: ware.id });
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(connection(&anna).owned.money, START_MONEY - ware.price);
+    assert_eq!(car(&mut anna).setup.cargo, std::slice::from_ref(&ware.item));
+    let stock = connection(&anna).stock.clone().unwrap();
+    assert!(stock.parts.iter().all(|w| w.id != ware.id));
+    // Not twice.
+    ask(&mut anna, Trade::BuyPart { ware: ware.id });
+    run(&mut [&mut server, &mut anna], 30);
+    assert!(connection(&anna).refused.is_some());
+    assert_eq!(connection(&anna).owned.money, START_MONEY - ware.price);
+    // Sold back, for less.
+    let catalogue = car(&mut anna).setup.build.catalogue.clone();
+    let paid = buying_price(&catalogue, &ware.item);
+    assert!(paid < ware.price);
+    ask(
+        &mut anna,
+        Trade::Sell {
+            from: crate::owned::Source::Trunk,
+            item: 0,
+        },
+    );
+    run(&mut [&mut server, &mut anna], 30);
+    assert!(car(&mut anna).setup.cargo.is_empty());
+    let money = START_MONEY - ware.price + paid;
+    assert_eq!(connection(&anna).owned.money, money);
+    // Kept as it is.
+    anna.world_mut().resource_mut::<Connection>().close();
+    run(&mut [&mut server], 5);
+    let mut back = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut back),
+        Status::Joined { .. }
+    ));
+    assert_eq!(connection(&back).owned.money, money);
+    assert!(car(&mut back).setup.cargo.is_empty());
+    let _ = std::fs::remove_file(file);
+}
+
+/// A player at a used car dealer: a worn car bought with the new one traded in (worth
+/// something there; driven, worn as it was sold; nothing parked), then another without
+/// (the old one into the garage), if there's money enough, else not.
+#[test]
+fn a_used_car_dealer_sells_worn_cars() {
+    use crate::shops::{Shop, ShopKind};
+    use crate::trade::{START_MONEY, Trade, trade_in_price};
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, false);
+    let shop = Shop {
+        kind: ShopKind::UsedCars,
+        name: "Gebrauchte".into(),
+        at: Vec2::ZERO,
+        sells: vec!["vireo.*".into()],
+    };
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(vec![shop]));
+    let mut anna = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut anna),
+        Status::Joined { .. }
+    ));
+    let ask = |anna: &mut App, trade: Trade| {
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .say(&protocol::ToServer::Trade(trade));
+    };
+    ask(&mut anna, Trade::Look);
+    run(&mut [&mut server, &mut anna], 30);
+    let mut cars = connection(&anna).stock.clone().expect("the cars").cars;
+    assert_eq!(cars.len(), crate::trade::USED_CARS);
+    cars.sort_by_key(|w| w.price);
+    let (first, second) = (cars[0].clone(), cars[1].clone());
+    assert!(first.price <= START_MONEY);
+    // The new car traded in.
+    let catalogue = car(&mut anna).setup.build.catalogue.clone();
+    let credit = trade_in_price(&catalogue, &car(&mut anna).setup.car, &[]);
+    assert!(credit > 0);
+    ask(
+        &mut anna,
+        Trade::BuyCar {
+            ware: first.id,
+            trade_in: true,
+        },
+    );
+    run(&mut [&mut server, &mut anna], 60);
+    let money = START_MONEY - first.price + credit;
+    assert_eq!(connection(&anna).owned.money, money);
+    assert!(connection(&anna).owned.cars.is_empty(), "traded in");
+    assert_eq!(car(&mut anna).setup.car.paint, first.car.paint);
+    let worn = car(&mut anna).corners[0].tread.wear[2];
+    assert!(worn > 0.05, "worn tires: {worn}");
+    // Another, the first parked (if there's money enough).
+    ask(
+        &mut anna,
+        Trade::BuyCar {
+            ware: second.id,
+            trade_in: false,
+        },
+    );
+    run(&mut [&mut server, &mut anna], 60);
+    if money >= second.price {
+        assert_eq!(connection(&anna).owned.money, money - second.price);
+        assert_eq!(connection(&anna).owned.cars.len(), 1, "the old one parked");
+        assert_eq!(car(&mut anna).setup.car.paint, second.car.paint);
+    } else {
+        assert!(connection(&anna).refused.is_some());
+        assert_eq!(connection(&anna).owned.money, money);
+        assert!(connection(&anna).owned.cars.is_empty());
+    }
+    // Gone from the dealer's (what was bought).
+    let cars = connection(&anna).stock.clone().unwrap().cars;
+    assert!(cars.iter().all(|w| w.id != first.id));
+    let _ = std::fs::remove_file(file);
+}
+
+/// The impound lot gives a player's impounded cars back, each for its fine: the wallet
+/// debited, the car into the garage; refused without the money.
+#[test]
+fn the_impound_lot_gives_a_car_back_for_its_fine() {
+    use crate::net::server::Peer;
+    use crate::owned::Parked;
+    use crate::saved::Condition;
+    use crate::shops::{Shop, ShopKind};
+    use crate::trade::{LEAST_FINE, START_MONEY, Trade};
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, false);
+    let shop = Shop {
+        kind: ShopKind::Impound,
+        name: "Verwahrplatz".into(),
+        at: Vec2::ZERO,
+        sells: Vec::new(),
+    };
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(vec![shop]));
+    let mut anna = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut anna),
+        Status::Joined { .. }
+    ));
+    // Two cars of hers impounded (as a bust leaves them: copies of the one she drives).
+    let mut peers = server.world_mut().query::<&mut Peer>();
+    for mut peer in peers.iter_mut(server.world_mut()) {
+        let (spec, car) = peer.shadow.kept().expect("her car");
+        let parked = Parked {
+            spec: spec.clone(),
+            condition: Condition::of(car),
+        };
+        peer.owned.impounded = vec![parked.clone(), parked];
+        peer.owned.touch();
+    }
+    let ask = |anna: &mut App, trade: Trade| {
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .say(&protocol::ToServer::Trade(trade));
+    };
+    ask(&mut anna, Trade::Look);
+    run(&mut [&mut server, &mut anna], 30);
+    let impounded = connection(&anna).stock.clone().expect("the lot").impounded;
+    assert_eq!(impounded.len(), 2);
+    let fine = impounded[0].fine;
+    assert!((LEAST_FINE..=START_MONEY).contains(&fine), "{fine}");
+    assert!(connection(&anna).owned.cars.is_empty());
+    ask(&mut anna, Trade::Release { car: 0 });
+    run(&mut [&mut server, &mut anna], 30);
+    let owned = connection(&anna).owned.clone();
+    assert_eq!(owned.money, START_MONEY - fine);
+    assert_eq!(owned.cars.len(), 1, "into the garage");
+    assert_eq!(owned.impounded, 1);
+    assert_eq!(connection(&anna).stock.clone().unwrap().impounded.len(), 1);
+    // Broke: the other stays.
+    for mut peer in peers.iter_mut(server.world_mut()) {
+        peer.money = 0;
+    }
+    ask(&mut anna, Trade::Release { car: 0 });
+    run(&mut [&mut server, &mut anna], 30);
+    assert!(connection(&anna).refused.is_some());
+    assert_eq!(connection(&anna).owned.impounded, 1);
+    assert_eq!(connection(&anna).owned.cars.len(), 1);
+    let _ = std::fs::remove_file(file);
+}
+
+/// Runs a while with the database answering on its thread.
+fn settle(apps: &mut [&mut App]) {
+    for _ in 0..40 {
+        run(apps, 1);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    run(apps, 20);
+}
+
+/// Two players at the marketplace: Anna offers a part from her garage (locked there,
+/// gone from what she owns), Ben sees it and buys it (not at another price, and only
+/// once): the money goes to her, the part to his garage. She takes another offer back
+/// (into her garage; it can't be bought then), and is paid for a third while she's
+/// away. A guest can buy but not offer.
+#[test]
+fn players_trade_at_the_marketplace() {
+    use crate::net::server::Peer;
+    use crate::shops::{Shop, ShopKind};
+    use crate::trade::{Offering, Origin, START_MONEY, Trade};
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, true);
+    let shop = Shop {
+        kind: ShopKind::Market,
+        name: "Markt".into(),
+        at: Vec2::ZERO,
+        sells: Vec::new(),
+    };
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(vec![shop]));
+    let mut anna = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut anna),
+        Status::Joined { .. }
+    ));
+    let mut ben = account_driver(&listener, "Ben", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut ben),
+        Status::Joined { .. }
+    ));
+    let catalogue = car(&mut anna).setup.build.catalogue.clone();
+    // Three parts in Anna's garage, there for the test.
+    let clutch = |id: &str| {
+        let def = catalogue.defs.iter().position(|d| d.id == id).unwrap();
+        crate::items::Item::new(&catalogue, def, 0)
+    };
+    let parts = [
+        clutch("clutch.sport"),
+        clutch("clutch.race"),
+        clutch("clutch.stock"),
+    ];
+    let mut peers = server.world_mut().query::<&mut Peer>();
+    for mut peer in peers.iter_mut(server.world_mut()) {
+        if peer.name.as_deref() == Some("Anna") {
+            peer.owned.parts = parts.to_vec();
+            peer.owned.touch();
+        }
+    }
+    let ask = |player: &mut App, trade: Trade| {
+        player
+            .world_mut()
+            .resource_mut::<Connection>()
+            .say(&protocol::ToServer::Trade(trade));
+    };
+    let offer = |anna: &mut App, price| {
+        let what = Offering::Part {
+            from: Origin::Garage,
+            item: 0,
+        };
+        ask(anna, Trade::Offer { what, price });
+    };
+    offer(&mut anna, 12_000);
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    assert_eq!(connection(&anna).owned.parts, parts[1..], "locked there");
+    let market = connection(&anna).market.clone().expect("the offers");
+    assert_eq!(market.offers.len(), 1);
+    assert!(market.offers[0].mine);
+    // Ben looks and buys.
+    ask(&mut ben, Trade::Look);
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    let offers = connection(&ben).market.clone().expect("the offers").offers;
+    assert_eq!(offers.len(), 1);
+    let first = offers[0].clone();
+    assert!(!first.mine);
+    assert_eq!(first.seller, "Anna");
+    assert_eq!(first.what, crate::trade::Offered::Part(parts[0].clone()));
+    let buy = |ben: &mut App, offer: u64, price| ask(ben, Trade::BuyOffer { offer, price });
+    buy(&mut ben, first.id, 9_000);
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    assert!(connection(&ben).refused.is_some(), "another price");
+    assert!(connection(&ben).owned.parts.is_empty());
+    buy(&mut ben, first.id, 12_000);
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    assert_eq!(connection(&ben).owned.parts, [parts[0].clone()]);
+    assert_eq!(connection(&ben).owned.money, START_MONEY - 12_000);
+    assert_eq!(connection(&anna).owned.money, START_MONEY + 12_000);
+    assert!(connection(&ben).market.as_ref().unwrap().offers.is_empty());
+    buy(&mut ben, first.id, 12_000);
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    assert!(connection(&ben).refused.is_some(), "sold already");
+    assert_eq!(connection(&ben).owned.money, START_MONEY - 12_000);
+    // Offered and taken back.
+    offer(&mut anna, 5_000);
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    assert_eq!(connection(&anna).owned.parts, parts[2..]);
+    let second = connection(&anna).market.clone().unwrap().offers[0].clone();
+    ask(&mut anna, Trade::Withdraw { offer: second.id });
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    assert_eq!(connection(&anna).owned.parts.len(), 2);
+    assert!(connection(&anna).owned.parts.contains(&parts[1]));
+    buy(&mut ben, second.id, 5_000);
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    assert!(connection(&ben).refused.is_some(), "taken back");
+    // Offered, and bought while she's away: paid all the same.
+    offer(&mut anna, 2_500);
+    settle(&mut [&mut server, &mut anna, &mut ben]);
+    let third = connection(&anna).market.clone().unwrap().offers[0].clone();
+    anna.world_mut().resource_mut::<Connection>().close();
+    run(&mut [&mut server, &mut ben], 5);
+    buy(&mut ben, third.id, 2_500);
+    settle(&mut [&mut server, &mut ben]);
+    assert_eq!(connection(&ben).owned.parts.len(), 2);
+    let mut back = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut back),
+        Status::Joined { .. }
+    ));
+    assert_eq!(connection(&back).owned.money, START_MONEY + 12_000 + 2_500);
+    assert_eq!(connection(&back).owned.parts.len(), 1);
+    // A guest buys, but can't offer.
+    let mut cleo = account_driver(&listener, "Cleo", "");
+    assert!(matches!(
+        log_in(&mut server, &mut cleo),
+        Status::Joined { .. }
+    ));
+    offer(&mut back, 3_000);
+    settle(&mut [&mut server, &mut back, &mut cleo]);
+    let fourth = connection(&back).market.clone().unwrap().offers[0].clone();
+    buy(&mut cleo, fourth.id, 3_000);
+    settle(&mut [&mut server, &mut back, &mut cleo]);
+    assert_eq!(connection(&cleo).owned.parts.len(), 1);
+    assert_eq!(connection(&cleo).owned.money, START_MONEY - 3_000);
+    assert_eq!(connection(&back).owned.money, START_MONEY + 17_500);
+    let what = Offering::Part {
+        from: Origin::Garage,
+        item: 0,
+    };
+    ask(&mut cleo, Trade::Offer { what, price: 100 });
+    settle(&mut [&mut server, &mut cleo]);
+    assert!(connection(&cleo).refused.is_some());
+    assert_eq!(connection(&cleo).owned.parts.len(), 1);
+    let _ = std::fs::remove_file(file);
+}

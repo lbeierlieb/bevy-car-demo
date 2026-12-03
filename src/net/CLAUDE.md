@@ -175,7 +175,7 @@ joins the server the page came from.
   single-threaded) runs on the user's VPS (cores slightly faster than
   the sandbox's; the traffic's paths are cached for it). It links all of Bevy, so it
   needs the render and audio libraries at runtime.
-- Tests in `net/mod.rs` step time by hand (`TimeUpdateStrategy::ManualDuration`);
+- Tests in `net/tests/` (the harness in its `mod.rs`, the tests by area beside it) step time by hand (`TimeUpdateStrategy::ManualDuration`);
   every test player is a full game (sim, inputs) whose car the server gives like any
   (none for the first frames: `car(app)` needs a few `run` first), started where the
   test puts it by a `Put`, moved by hand with `teleport`. `CarState` is ~120 B on the wire; `wire.rs`

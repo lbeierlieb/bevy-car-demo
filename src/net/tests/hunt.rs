@@ -1,0 +1,303 @@
+//! The car hunt.
+
+use super::*;
+
+/// A car hunt: into the lobby on the marker, the hunted's part handed over, the
+/// settings, the start; the round in a realm of its own; the hunted caught standing
+/// still; everyone back in the lobby, told how it ended.
+#[test]
+fn a_car_hunt_runs_in_a_realm_of_its_own() {
+    use crate::events::hunt::{Ending, Settings};
+    use crate::events::round::{Action, Game, Outcome, Phase};
+    let listener = LoopbackListener::default();
+    let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+    let mut server = server(&listener);
+    (server.world_mut().resource_mut::<Server>()).set_events(events);
+    let mut anna = player(&listener, "Anna", 0.0);
+    let mut ben = player(&listener, "Ben", 6.0);
+    let mut cleo = player(&listener, "Cleo", 40.0);
+    let mut all = [&mut server, &mut anna, &mut ben, &mut cleo];
+    run(&mut all, 20);
+    let id = |app: &App| match connection(app).status {
+        Status::Joined { you } => you,
+        _ => panic!("not joined"),
+    };
+    let (anna_id, ben_id) = (id(all[1]), id(all[2]));
+    // Too far from the marker: nothing.
+    act(all[3], Action::Enter(0));
+    act(all[1], Action::Enter(0));
+    run(&mut all, 5);
+    act(all[2], Action::Enter(0));
+    run(&mut all, 5);
+    assert_eq!(round(all[3]), None, "Cleo is too far away");
+    let lobby = round(all[2]).expect("Ben is in the lobby");
+    assert_eq!(lobby.players, [anna_id, ben_id]);
+    assert_eq!(lobby.host, anna_id, "the first in is hunted");
+    assert_eq!(connection(all[3]).busy.len(), 2, "Cleo sees who's in it");
+    // Only the hunted sets things and starts.
+    act(all[2], Action::Start);
+    run(&mut all, 5);
+    act(all[1], Action::Host(ben_id));
+    let settings = Settings {
+        head_start: 2,
+        traffic: false,
+        ..Settings::default()
+    };
+    run(&mut all, 5);
+    act(all[1], Action::Game(Game::Hunt(settings)));
+    run(&mut all, 5);
+    let lobby = round(all[1]).unwrap();
+    assert_eq!(lobby.host, ben_id);
+    assert!(!lobby.running());
+    assert_eq!(
+        lobby.game,
+        Game::Hunt(Settings::default()),
+        "Anna isn't hunted any more"
+    );
+    act(all[2], Action::Game(Game::Hunt(settings)));
+    act(all[2], Action::Start);
+    run(&mut all, 30);
+    let running = round(all[1]).unwrap();
+    assert!(running.running());
+    assert_eq!(running.game, Game::Hunt(settings));
+    // In a realm of their own: Cleo, 40 m away, sees neither; they see each other
+    // (named, and on each other's map).
+    let tags = |app: &mut App| -> Vec<Option<String>> {
+        remote(app).into_iter().map(|(.., tag)| tag).collect()
+    };
+    assert_eq!(tags(all[3]), []);
+    assert_eq!(tags(all[1]), [Some("Ben".to_string())]);
+    // (Cleo, from before, fades from the map after 3 s.)
+    run(&mut all, 60 * 4);
+    let now = all[1].world().resource::<Time<Real>>().elapsed_secs_f64();
+    assert_eq!(connection(all[1]).on_map(now).count(), 1);
+    // A helicopter holds over the hunted, sent to everyone in the round alone.
+    let ben_at = all[2]
+        .world_mut()
+        .query::<&Car>()
+        .single(all[2].world())
+        .unwrap();
+    let ben_at = ben_at.body.position;
+    for i in [1, 2] {
+        let (heli, heard) = connection(all[i]).hunt_heli.expect("no helicopter");
+        assert!(now - heard < 0.2, "not sent lately");
+        let above = heli.position - ben_at;
+        assert!(above.xz().length() < 10.0, "{above}");
+        assert!((above.y - crate::heli::CHASE_HEIGHT).abs() < 5.0, "{above}");
+    }
+    assert!(connection(all[3]).hunt_heli.is_none());
+    // Ben stands still: caught 10 s after the head start.
+    run(&mut all, 60 * 5);
+    assert!(round(all[2]).unwrap().running(), "not yet");
+    run(&mut all, 60 * 4);
+    let after = round(all[2]).unwrap();
+    let Phase::Lobby {
+        last: Some(Outcome::Hunt(outcome)),
+    } = &after.phase
+    else {
+        panic!("still {:?}", after.phase);
+    };
+    assert_eq!(outcome.hunted, "Ben");
+    let Ending::Caught(time) = outcome.ending else {
+        panic!("{outcome:?}");
+    };
+    assert!((9.5..11.0).contains(&time), "{time}");
+    assert_eq!(after.players, [anna_id, ben_id], "both in the lobby");
+    run(&mut all, 60);
+    assert_eq!(tags(all[3]).len(), 2, "back in Cleo's world");
+    // The hunted leaving ends a round under way.
+    act(all[2], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running());
+    act(all[2], Action::Leave);
+    run(&mut all, 10);
+    assert_eq!(round(all[2]), None);
+    // Anna back by the marker (the server puts her there), in its lobby once stopped.
+    run(&mut all, 90);
+    let after = round(all[1]).unwrap();
+    assert_eq!(after.players, [anna_id]);
+    assert_eq!(after.host, anna_id);
+    let Phase::Lobby {
+        last: Some(Outcome::Hunt(outcome)),
+    } = &after.phase
+    else {
+        panic!("still {:?}", after.phase);
+    };
+    assert_eq!(outcome.ending, Ending::HuntedLeft);
+    assert_eq!(connection(all[3]).busy.len(), 1);
+}
+
+/// A server with a car hunt at the origin.
+fn hunt_server(listener: &LoopbackListener) -> App {
+    let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+    let mut server = server(listener);
+    (server.world_mut().resource_mut::<Server>()).set_events(events);
+    server
+}
+
+/// A player's game with the events' lobby, the car hunt at the origin on its map.
+fn hunter(listener: &LoopbackListener, name: &str, x: f32) -> App {
+    use crate::car::Held;
+    use crate::events::{Events, Placed, lobby::LobbyPlugin};
+    let event = crate::events::parse("hunt 0 0 Hunt").unwrap().remove(0);
+    let mut app = player(listener, name, x);
+    app.add_plugins(LobbyPlugin)
+        .init_resource::<Held>()
+        .insert_resource(choosing())
+        .insert_resource(Events {
+            list: vec![Placed {
+                event,
+                marker: Vec2::ZERO,
+            }],
+        });
+    app
+}
+
+/// Tagging: a hunter's car touching the hunted's ends the round at once.
+#[test]
+fn a_hunter_tags_the_hunted() {
+    use crate::events::hunt::{Catch, Ending, Settings};
+    use crate::events::round::{Action, Game, Outcome, Phase};
+    let listener = LoopbackListener::default();
+    let mut server = hunt_server(&listener);
+    let mut anna = hunter(&listener, "Anna", 0.0);
+    let mut ben = hunter(&listener, "Ben", 3.0);
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 90);
+    let lobby = round(all[1]).expect("in the lobby by stopping on the marker");
+    let you = |app: &App| match connection(app).status {
+        Status::Joined { you } => you,
+        _ => panic!("not joined"),
+    };
+    let (h, k) = if you(all[1]) == lobby.host {
+        (1, 2)
+    } else {
+        (2, 1)
+    };
+    let settings = Settings {
+        head_start: 0,
+        traffic: false,
+        catch: Catch::Tag,
+        ..Settings::default()
+    };
+    act(all[h], Action::Game(Game::Hunt(settings)));
+    act(all[h], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[k]).unwrap().running());
+    // Apart first (they waited as ghosts, which the shops' plugin, not here, would stop
+    // wanting), then the hunter's car into the hunted's.
+    for i in [h, k] {
+        all[i].world_mut().resource_mut::<WantsGhost>().0 = false;
+    }
+    teleport(all[k], |car| car.body.position.x += 30.0);
+    run(&mut all, 30);
+    assert!(round(all[k]).unwrap().running(), "nobody touched yet");
+    let at = car(all[h]).body.position;
+    teleport(all[k], |car| car.body.position = at + Vec3::X * 1.5);
+    run(&mut all, 20);
+    let after = round(all[h]).unwrap();
+    let Phase::Lobby {
+        last: Some(Outcome::Hunt(outcome)),
+    } = &after.phase
+    else {
+        panic!("still {:?}", after.phase);
+    };
+    let hunter_name = if k == 1 { "Anna" } else { "Ben" };
+    let Ending::Tagged { by, after } = &outcome.ending else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(by, hunter_name);
+    assert!(*after < 2.0, "{after}");
+}
+
+/// A player's game in a car hunt: stopping on the marker goes in, the round lends
+/// the cars it says, holds the hunters for the head start and sets what R does; at
+/// the end everyone has their own car back, as it was.
+#[test]
+fn a_hunt_lends_cars_and_gives_them_back() {
+    use crate::car::{Held, ResetRule};
+    use crate::events::hunt::{Cars, Settings};
+    use crate::events::round::{Action, Game};
+    let listener = LoopbackListener::default();
+    let mut server = hunt_server(&listener);
+    let mut anna = hunter(&listener, "Anna", 0.0);
+    let mut ben = hunter(&listener, "Ben", 3.0);
+    teleport(&mut anna, |car| car.refuel(0.5));
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 30);
+    let annas_fuel = car(all[1]).fuel.litres();
+    run(&mut all, 60);
+    let lobby = round(all[1]).expect("in the lobby by stopping on the marker");
+    assert_eq!(lobby.players.len(), 2);
+    // Whoever came in first is hunted.
+    let you = |app: &App| match connection(app).status {
+        Status::Joined { you } => you,
+        _ => panic!("not joined"),
+    };
+    let (h, k) = if you(all[1]) == lobby.host {
+        (1, 2)
+    } else {
+        (2, 1)
+    };
+    let settings = Settings {
+        head_start: 2,
+        hunters_reset: false,
+        cars: Cars::Factory,
+        traffic: false,
+        ..Settings::default()
+    };
+    act(all[h], Action::Game(Game::Hunt(settings)));
+    act(all[h], Action::Start);
+    run(&mut all, 10);
+    // Lent cars come full.
+    let full = car(all[1]).setup.tank.litres;
+    let fuel = |app: &mut App| car(app).fuel.litres();
+    assert!((fuel(all[1]) - full).abs() < 0.01, "Anna's lent car");
+    // The server lends the same.
+    let on_server = |server: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        let mut litres: Vec<f32> = (peers.iter(server.world()))
+            .filter_map(|peer| Some(peer.shadow.car()?.fuel.litres()))
+            .collect();
+        litres.sort_by(f32::total_cmp);
+        litres
+    };
+    assert!(on_server(all[0]).iter().all(|&l| (l - full).abs() < 0.01));
+    assert!(
+        all[k].world().resource::<Held>().0,
+        "held for the head start"
+    );
+    assert!(!all[h].world().resource::<Held>().0);
+    assert_eq!(rule(all[0], all[h]), ResetRule::Never);
+    assert_eq!(
+        rule(all[0], all[k]),
+        ResetRule::Never,
+        "hunters can't reset"
+    );
+    // A lent car can't be changed: a paint job the hunter's game asks for is refused,
+    // and its car is the server's again.
+    let lent = car(all[k]).setup.clone();
+    let painted = repaint(all[k]);
+    assert_ne!(painted, lent.build);
+    run(&mut all, 10);
+    assert_eq!(
+        car(all[k]).setup.build,
+        lent.build,
+        "the lent car as it was"
+    );
+    run(&mut all, 140);
+    assert!(!all[k].world().resource::<Held>().0, "off they go");
+    // The hunted stands still and is caught; both have their own cars back.
+    run(&mut all, 60 * 11);
+    assert!(!round(all[h]).unwrap().running());
+    assert!(
+        on_server(all[0])
+            .iter()
+            .any(|&l| (l - annas_fuel).abs() < 0.01)
+    );
+    assert!(
+        (car(all[1]).fuel.litres() - annas_fuel).abs() < 0.01,
+        "Anna's own"
+    );
+    assert_eq!(rule(all[0], all[h]), ResetRule::Road);
+}

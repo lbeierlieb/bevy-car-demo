@@ -12,7 +12,7 @@ for later or a known limitation is left in; delete it when it's done.
   to ~700, the Corwin to ~545 of 875): the idle valve is shut above idle and only opens
   with the speed error (`ecu.rs`'s `IDLE_P`, `IDLE_I`; the integral not winding down
   above idle gains only ~40 rpm). Never stalls; `sim/shifting.rs` allows for it.
-- Tests: `a_map_downloads_at_the_servers_rate_at_a_few_frames_a_second` (`net/mod.rs`)
+- Tests: `a_map_downloads_at_the_servers_rate_at_a_few_frames_a_second` (`net/tests/map_download.rs`)
   sometimes fails "took too long" in a full `check.sh` run (the machine busy with the
   other tests); it passes alone and on a re-run.
 - Net: a remote car drawn on the ground (`client::seat`) lifts its body a little early

@@ -10,7 +10,7 @@ Reference for `src/logs/CLAUDE.md` ("ECU logs"): the tests.
   `a_stock_ecu_cant_log`, `ten_minutes_stop_a_log`, `recording_doesnt_change_a_replay`.
 - `logs::graph::tests::the_view_zooms_around_the_cursor_and_follows_it`.
 - `db::tests::logs_are_kept_with_their_samples` (also on the other dialects, ignored).
-- `net::tests`: `the_server_records_a_log_of_a_programmable_ecu` (refused on the stock
+- `net::tests::logs`: `the_server_records_a_log_of_a_programmable_ecu` (refused on the stock
   ECU, two seconds are 41 samples, a change of ECU stops it),
   `a_guest_saves_logs_fetches_and_deletes_them` (a dyno log sent up in pieces, 20 at
   most, a deleted one gone), `an_accounts_logs_are_kept_between_sessions`.

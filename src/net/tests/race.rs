@@ -1,0 +1,962 @@
+//! Races, AI drivers and time trials.
+
+use super::*;
+
+/// A race event at the origin, with a square loop 400 m a side around it: its
+/// checkpoints in the middle of each side (the first on the north side, going east),
+/// two grid spots just before the first.
+fn race_event() -> crate::events::Event {
+    use crate::events::race::{GridSpot, Route};
+    let line = vec![
+        Vec2::new(0.0, -200.0),
+        Vec2::new(200.0, -200.0),
+        Vec2::new(200.0, 0.0),
+        Vec2::new(200.0, 200.0),
+        Vec2::new(0.0, 200.0),
+        Vec2::new(-200.0, 200.0),
+        Vec2::new(-200.0, 0.0),
+        Vec2::new(-200.0, -200.0),
+        Vec2::new(0.0, -200.0),
+    ];
+    let spot = |x: f32, z: f32| GridSpot {
+        at: Vec2::new(x, z),
+        heading: 90.0,
+    };
+    crate::events::Event {
+        kind: crate::events::EventKind::Race,
+        name: "Races".into(),
+        at: Vec2::ZERO,
+        routes: vec![Route {
+            name: "Square".into(),
+            looped: true,
+            grid: vec![spot(-10.0, -198.5), spot(-16.0, -201.5)],
+            checkpoints: vec![line[0], line[2], line[4], line[6]],
+            widths: vec![6.0; line.len()],
+            marks: vec![0, 2, 4, 6, 8],
+            line,
+        }],
+        escapes: Vec::new(),
+        start: None,
+        strip: None,
+    }
+}
+
+fn race_server(listener: &LoopbackListener) -> App {
+    let mut server = server(listener);
+    (server.world_mut().resource_mut::<Server>()).set_events(vec![race_event()]);
+    server
+}
+
+/// A player's game with the events' lobby and the race at the origin.
+fn racer(listener: &LoopbackListener, name: &str, x: f32) -> App {
+    use crate::car::Held;
+    use crate::events::{Events, Placed, lobby::LobbyPlugin};
+    let mut app = player(listener, name, x);
+    app.add_plugins(LobbyPlugin)
+        .init_resource::<Held>()
+        .insert_resource(choosing())
+        .insert_resource(Events {
+            list: vec![Placed {
+                event: race_event(),
+                marker: Vec2::ZERO,
+            }],
+        });
+    app
+}
+
+/// Drives a player's car (by hand) along the course from `from` to `to` metres, a few
+/// frames every 8 m, everyone's games running.
+fn drive_along(
+    all: &mut [&mut App],
+    who: usize,
+    course: &crate::events::race::Course,
+    from: f32,
+    to: f32,
+) {
+    let mut s = from;
+    while s < to {
+        s = (s + 8.0).min(to);
+        let (p, forward, _) = course.point(s % course.length());
+        teleport(all[who], |car| {
+            car.body.position = Vec3::new(p.x, car.body.position.y, p.y);
+            car.body.velocity = Vec3::new(forward.x, 0.0, forward.y) * 20.0;
+        });
+        run(all, 3);
+    }
+}
+
+/// A race: into the lobby, the host's settings and start; everyone on the grid, held
+/// for the countdown, the others ghosts without contact, R to the last gate; the gates
+/// in order (one cut doesn't count), the finish; the results once the last racer is
+/// through or gone.
+#[test]
+fn a_race_runs_from_the_grid_to_the_results() {
+    use crate::car::{Held, ResetRule};
+    use crate::events::race::{COUNTDOWN, Course, Settings};
+    use crate::events::round::{Action, Game, Outcome, Phase};
+    let listener = LoopbackListener::default();
+    let mut server = race_server(&listener);
+    let mut anna = racer(&listener, "Anna", 0.0);
+    let mut ben = racer(&listener, "Ben", 3.0);
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 20);
+    // Stopped on the marker, asked what to do: race.
+    assert!(
+        all[1]
+            .world()
+            .resource::<crate::events::lobby::EventState>()
+            .choosing
+            .is_some()
+    );
+    act(all[1], Action::Enter(0));
+    run(&mut all, 5);
+    act(all[2], Action::Enter(0));
+    run(&mut all, 5);
+    let lobby = round(all[2]).expect("Ben is in the lobby");
+    assert_eq!(lobby.players.len(), 2);
+    assert!(matches!(lobby.game, Game::Race(_)));
+    let settings = Settings {
+        laps: 1,
+        collisions: false,
+        ..Settings::default()
+    };
+    act(all[2], Action::Start);
+    act(all[1], Action::Game(Game::Race(settings.clone())));
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    let running = round(all[2]).unwrap();
+    assert!(running.running(), "Anna, the host, started it");
+    assert_eq!(running.game, Game::Race(settings));
+    // On the grid, held, the others ghosts, R to the grid.
+    let course = Course::new(&race_event().routes[0], 1);
+    for (i, slot) in [(1, 0), (2, 1)] {
+        let p = car(all[i]).body.position.xz();
+        let (spot, _) = course.grid(slot);
+        assert!(p.distance(spot) < 0.5, "{p} isn't at {spot}");
+        assert!(
+            all[i].world().resource::<Held>().0,
+            "held for the countdown"
+        );
+        assert!(!car(all[i]).parking_brake, "free to go at the green light");
+        assert!(all[i].world().resource::<GhostPlayers>().0);
+        assert!(matches!(rule(all[0], all[i]), ResetRule::Spot(..)));
+    }
+    run(&mut all, (COUNTDOWN / FRAME) as usize + 10);
+    assert!(!all[1].world().resource::<Held>().0, "go");
+    // Anna drives through the first gates, then cuts across past the next one: it
+    // doesn't count until she goes back through it.
+    let gates = &course.gates;
+    drive_along(&mut all, 1, &course, 20.0, gates[1].s + 5.0);
+    let passed = |app: &App| round(app).unwrap().standing().unwrap().racers[0].gates;
+    assert_eq!(passed(all[2]), 2);
+    drive_along(&mut all, 1, &course, gates[2].s + 20.0, gates[3].s + 5.0);
+    assert_eq!(passed(all[2]), 2, "gate 3 was skipped");
+    drive_along(
+        &mut all,
+        1,
+        &course,
+        gates[2].s - 10.0,
+        course.length() + 5.0,
+    );
+    let standing = round(all[2]).unwrap().standing().unwrap().clone();
+    let anna = &standing.racers[0];
+    assert_eq!(usize::from(anna.gates), gates.len());
+    assert!(anna.finished.is_some(), "through");
+    assert_eq!(anna.laps.len(), 1);
+    assert!(standing.closes.is_some(), "the others have a minute");
+    // Ben leaves: the race is over, Anna first.
+    act(all[2], Action::Leave);
+    run(&mut all, 10);
+    assert_eq!(round(all[2]), None);
+    // Anna back by the marker (the server puts her there), in its lobby once stopped.
+    run(&mut all, 90);
+    let after = round(all[1]).unwrap();
+    let Phase::Lobby {
+        last: Some(Outcome::Race(results)),
+    } = &after.phase
+    else {
+        panic!("still {:?}", after.phase);
+    };
+    assert_eq!(results.entries[0].name, "Anna");
+    assert!(results.entries[0].time.is_some());
+    assert_eq!(results.entries[1].name, "Ben");
+    assert!(results.entries[1].left);
+    assert!(
+        after.best.is_empty(),
+        "races don't make the time trials' list"
+    );
+    assert_eq!(rule(all[0], all[1]), ResetRule::Road);
+    assert!(!all[1].world().resource::<GhostPlayers>().0);
+}
+
+/// The trim with `id` in the built-in catalogue, by its place.
+fn trim(id: &str) -> u16 {
+    (crate::catalogue::builtin().trims.iter())
+        .position(|trim| trim.id == id)
+        .unwrap() as u16
+}
+
+/// The race's settings in the lobby a player is in.
+fn race_settings(app: &App) -> crate::events::race::Settings {
+    round(app).unwrap().game.race().unwrap().clone()
+}
+
+/// A race with AI drivers on the `RING` test route through Baunach: Anna alone in the
+/// lobby adds two in different cars (more than the grid has room for are refused), and
+/// starts; they're players of the server's own, on the grid behind her, held for the
+/// countdown, in her round's world, and drive round; the race is over a minute after
+/// the first one's through, with their times in the results (marked as AI), and they're
+/// gone.
+/// The start of the Wasserhäusle Hillclimb (`events::LIST`, its first seven
+/// checkpoints) as a sprint with three grid spots: a race's run needs no longer route.
+const CLIMB: &str = "race -62 2280 Races\nroute sprint Short climb\n  \
+    grid -2476.7 -2406.7 89\n  grid -2482.6 -2409.6 86\n  grid -2487.9 -2405.8 80\n  \
+    -2465.9 -2414.3\n  -2469.2 -2501.4\n  -2516.5 -2572.0\n  -2578.9 -2523.4\n  \
+    -2653.4 -2500.0\n  -2760.2 -2493.1\n  -2843.8 -2520.4\n";
+
+#[test]
+fn ai_drivers_race_from_the_grid_to_the_results() {
+    use crate::events::race::{AiDriver, COUNTDOWN, Course, FINISH_GRACE, Settings};
+    use crate::events::round::{Action, Game, Outcome, Phase};
+    use crate::events::{Events, Placed, lobby::LobbyPlugin};
+    let terrain = Terrain::baked();
+    let mut events = crate::events::parse(CLIMB).unwrap();
+    crate::events::resolve(&mut events, &terrain).unwrap();
+    let marker = events[0].at;
+    let listener = LoopbackListener::default();
+    let mut server = app_on(Terrain::baked());
+    let mut with = Server::new(listener.clone()).with_spawn(Spawn {
+        at: marker,
+        heading: None,
+    });
+    with.trust_placements = true;
+    with.set_events(events.clone());
+    server.add_plugins(ServerPlugin).insert_resource(with);
+    let mut anna = player_on(&listener, "Anna", marker, terrain);
+    anna.add_plugins(LobbyPlugin)
+        .init_resource::<crate::car::Held>()
+        .insert_resource(choosing())
+        .insert_resource(Events {
+            list: vec![Placed {
+                event: events[0].clone(),
+                marker,
+            }],
+        });
+    let mut all = [&mut server, &mut anna];
+    run(&mut all, 20);
+    // The route's racing line was built as the events came on the map.
+    let lines = all[0].world().resource::<crate::events::rounds::Lines>();
+    assert!(lines.get(0, 0).is_some(), "the racing line built");
+    act(all[1], Action::Enter(0));
+    run(&mut all, 5);
+    // Three AI drivers asked for: the grid has room for two besides Anna.
+    let (vireo, merrow) = (trim("vireo.1-6"), trim("merrow.r80"));
+    let settings = Settings {
+        laps: 1,
+        collisions: false,
+        ai: vec![
+            AiDriver { trim: merrow },
+            AiDriver { trim: vireo },
+            AiDriver { trim: vireo },
+        ],
+        ai_skill: 2,
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Race(settings)));
+    run(&mut all, 5);
+    let lobby = race_settings(all[1]);
+    assert_eq!(
+        lobby.ai,
+        [AiDriver { trim: merrow }, AiDriver { trim: vireo }]
+    );
+    assert!(
+        !round(all[1]).unwrap().preparing,
+        "stock engines' maps are there"
+    );
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    let running = round(all[1]).unwrap();
+    assert!(running.running(), "one player and AI drivers race");
+    let ids = bots(all[0]);
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        &running.players[1..],
+        &ids[..],
+        "the AI drivers after the players"
+    );
+    let standing = running.standing().unwrap();
+    let names: Vec<(&str, bool)> = (standing.racers.iter())
+        .map(|r| (r.name.as_str(), r.ai))
+        .collect();
+    let (first, second) = (crate::events::ai::name(0), crate::events::ai::name(1));
+    assert_eq!(names, [("Anna", false), (&*first, true), (&*second, true)]);
+    // Not among the players anyone's told of.
+    assert!(
+        ids.iter()
+            .all(|id| !connection(all[1]).players.contains_key(id))
+    );
+    // Their cars show their names, marked.
+    let mut tags: Vec<String> = remote(all[1]).into_iter().filter_map(|c| c.3).collect();
+    tags.sort();
+    assert_eq!(tags, [format!("{first} (AI)"), format!("{second} (AI)")]);
+    // On the grid behind her, held, in her round's world.
+    let course = Course::new(&events[0].routes[0], 1);
+    let anna_realm = {
+        let world = all[0].world_mut();
+        (world.query::<(&server::Peer, Option<&crate::traffic::Realm>)>())
+            .iter(world)
+            .map(|(peer, realm)| (peer.id, realm.copied()))
+            .collect::<std::collections::HashMap<_, _>>()
+    };
+    let anna_id = running.players[0];
+    assert!(anna_realm[&anna_id].is_some());
+    for (slot, id) in ids.iter().enumerate() {
+        assert_eq!(anna_realm[id], anna_realm[&anna_id]);
+        let world = all[0].world_mut();
+        let mut peers = world.query::<&server::Peer>();
+        let peer = peers.iter(world).find(|p| p.id == *id).unwrap();
+        let car = peer.shadow.latest().expect("its car is there");
+        let (spot, _) = course.grid(slot + 1);
+        let p = car.body.position.xz();
+        assert!(p.distance(spot) < 0.5, "{p} isn't at {spot}");
+        assert!(car.hold > 0.0, "held for the countdown");
+    }
+    // Round they go (Anna stays on the grid); the results a minute after the first
+    // one's through.
+    let most = ((COUNTDOWN + 60.0 + FINISH_GRACE) / FRAME) as usize;
+    // Off the grid, Anna's game drives the AI drivers' cars on itself (`remote`): the
+    // server sends them whole like any car that shows a name.
+    all[1].insert_resource(remote::DrivenHere(remote::NEAREST));
+    let mut frames = (COUNTDOWN / FRAME) as usize + 120;
+    run(&mut all, frames);
+    let cost = all[1].world().resource::<remote::Cost>();
+    let (steps, time, loaded, agreed) = cost.all;
+    println!(
+        "Two AI drivers' cars driven on here: {steps} steps at {:.0} µs, {loaded} whole \
+         states loaded, {agreed} agreed with",
+        time.as_secs_f64() * 1e6 / steps.max(1) as f64
+    );
+    assert!(steps > 2 * 120 * 2, "{steps} steps");
+    assert!(loaded > 0 && agreed > 0, "{loaded} loaded, {agreed} agreed");
+    all[1].insert_resource(remote::DrivenHere(0));
+    let results = loop {
+        run(&mut all, 60);
+        frames += 60;
+        if let Some(Phase::Lobby {
+            last: Some(Outcome::Race(results)),
+        }) = round(all[1]).map(|r| r.phase)
+        {
+            break results;
+        }
+        assert!(frames < most, "not over in {most} frames");
+    };
+    println!("{results:?}");
+    let entries: Vec<(&str, bool, bool)> = (results.entries.iter())
+        .map(|e| (e.name.as_str(), e.ai, e.time.is_some()))
+        .collect();
+    // The roadster first.
+    assert_eq!(
+        entries,
+        [
+            (&*first, true, true),
+            (&*second, true, true),
+            ("Anna", false, false)
+        ]
+    );
+    for entry in &results.entries[..2] {
+        let time = entry.time.unwrap();
+        assert!((25.0..60.0).contains(&time), "{entry:?}");
+    }
+    run(&mut all, 5);
+    assert!(bots(all[0]).is_empty(), "gone with the race");
+    assert_eq!(round(all[1]).unwrap().players, [anna_id]);
+}
+
+/// The `RING` test route through Baunach with a full grid of `spots` (pole where
+/// the route's is, the rest in single file behind it every 7.5 m: the road is 5 m
+/// wide there): each on the road, facing along it, apart from the others.
+fn ring_with_grid(terrain: &Terrain, spots: usize) -> crate::events::Event {
+    use crate::events::race::{Course, GridSpot, order_grid};
+    let mut events = crate::events::parse(crate::events::tests::RING).unwrap();
+    crate::events::resolve(&mut events, terrain).unwrap();
+    let mut event = events.remove(0);
+    let route = &mut event.routes[0];
+    let course = Course::new(route, 1);
+    let length = course.length();
+    let (pole, ..) = course.nearest(route.grid[0].at, 0.0, length).unwrap();
+    route.grid = (0..spots)
+        .map(|i| {
+            let (at, forward, _) = course.point((pole - 7.5 * i as f32).rem_euclid(length));
+            GridSpot {
+                at,
+                heading: GridSpot::heading_of(forward),
+            }
+        })
+        .collect();
+    order_grid(&mut route.grid, route.checkpoints[0]);
+    for (i, spot) in route.grid.iter().enumerate() {
+        let (on, along, width) = terrain.paved_road_near(spot.at).unwrap();
+        assert!(
+            on.distance(spot.at) < width / 2.0 - 1.0,
+            "{spot:?} in {width} m"
+        );
+        assert!(
+            along.dot(spot.forward()).abs() > 0.99,
+            "{spot:?} along {along}"
+        );
+        for other in &route.grid[..i] {
+            assert!(other.at.distance(spot.at) > 3.5, "{spot:?} by {other:?}");
+        }
+    }
+    event
+}
+
+/// What a server step costs with full grids racing: `lobbies` races on the `RING`
+/// test route (the map's houses and trees there, cars colliding, traffic as asked:
+/// only without AI drivers), each with `humans` players (parked by the marker) and `ai`
+/// AI drivers in a mix of the catalogue's trims, measured over `seconds` from the green
+/// light: µs a step for the cars' steps, their collisions, the AI drivers' thinking and
+/// the traffic, and for the whole server frame (sending, the rounds, the traffic coming
+/// and going too).
+fn grid_cost(lobbies: usize, humans: usize, ai: usize, traffic: bool, seconds: f64) -> String {
+    use crate::events::race::{AiDriver, COUNTDOWN, Settings};
+    use crate::events::round::{Action, Game};
+    use crate::events::{Events, Placed, lobby::LobbyPlugin};
+    let mut terrain = Terrain::baked();
+    terrain.obstacles = crate::obstacles::build(&terrain);
+    let ring = ring_with_grid(&terrain, 16);
+    let marker = ring.at;
+    let events: Vec<_> = (0..lobbies)
+        .map(|i| crate::events::Event {
+            name: format!("Ring {i}"),
+            ..ring.clone()
+        })
+        .collect();
+    let listener = LoopbackListener::default();
+    let mut server = app_on(terrain);
+    let mut with = Server::new(listener.clone()).with_spawn(Spawn {
+        at: marker,
+        heading: None,
+    });
+    with.trust_placements = true;
+    with.set_events(events.clone());
+    server.add_plugins(ServerPlugin).insert_resource(with);
+    if traffic {
+        server.add_plugins(crate::traffic::TrafficPlugin);
+    }
+    let mut players: Vec<App> = (0..lobbies * humans)
+        .map(|i| {
+            let name = format!("P{}-{}", i / humans, i % humans);
+            let mut app = player_on(&listener, &name, marker, Terrain::baked());
+            app.add_plugins(LobbyPlugin)
+                .init_resource::<crate::car::Held>()
+                .insert_resource(choosing())
+                .insert_resource(Events {
+                    list: (events.iter())
+                        .map(|event| Placed {
+                            event: event.clone(),
+                            marker,
+                        })
+                        .collect(),
+                });
+            app
+        })
+        .collect();
+    let trims = crate::catalogue::builtin().trims.len();
+    let settings = Settings {
+        laps: 3,
+        traffic,
+        collisions: true,
+        ai: (0..ai)
+            .map(|i| AiDriver {
+                trim: (i % trims) as u16,
+            })
+            .collect(),
+        ai_skill: 1,
+        ..Settings::default()
+    };
+    let mut all: Vec<&mut App> = std::iter::once(&mut server)
+        .chain(players.iter_mut())
+        .collect();
+    run(&mut all, 20);
+    // The hosts first, then the others.
+    for first in [true, false] {
+        for (i, player) in all[1..].iter_mut().enumerate() {
+            if (i % humans == 0) == first {
+                act(player, Action::Enter((i / humans) as u16));
+            }
+        }
+        run(&mut all, 5);
+    }
+    // (Only the hosts' settings and starts are taken.)
+    for player in &mut all[1..] {
+        act(player, Action::Game(Game::Race(settings.clone())));
+    }
+    run(&mut all, 5);
+    let mut waited = 0;
+    while all[1..].iter().any(|p| round(p).unwrap().preparing) {
+        run(&mut all, 10);
+        waited += 10;
+        assert!(waited < 3000, "the cars weren't prepared");
+    }
+    for player in &mut all[1..] {
+        assert_eq!(race_settings(player).ai.len(), ai);
+        assert_eq!(race_settings(player).traffic, traffic);
+        act(player, Action::Start);
+    }
+    run(&mut all, 10);
+    for player in &mut all[1..] {
+        assert!(round(player).unwrap().running());
+        // Parked by the marker, off the course.
+        teleport(player, |car| {
+            *car = Car::spawn_at(
+                car.setup.clone(),
+                &Terrain::baked(),
+                marker.x,
+                marker.y,
+                0.0,
+            )
+        });
+    }
+    assert_eq!(bots(all[0]).len(), lobbies * ai);
+    run(&mut all, (COUNTDOWN / FRAME) as usize);
+    all[0].world_mut().resource_mut::<server::Load>().all = Default::default();
+    let mut frame = Duration::ZERO;
+    for _ in 0..(seconds / FRAME) as usize {
+        let started = std::time::Instant::now();
+        all[0].update();
+        frame += started.elapsed();
+        for player in &mut all[1..] {
+            player.update();
+        }
+    }
+    let load = all[0].world().resource::<server::Load>().all.clone();
+    let steps = f64::from(load.steps.max(1));
+    let whole = frame.as_secs_f64() * 1e6 / steps;
+    format!(
+        "{lobbies} × ({humans} + {ai:2} AI) {:<11} | {:5.0} ({:4.1} cars) | {:4.0} | {:4.0} | \
+         {:4.0} ({:3.0} cars) | {:5.0} | {whole:5.0} ({:2.0} %)",
+        if traffic { "traffic" } else { "no traffic" },
+        load.per_step(load.cars),
+        f64::from(load.car_steps) / steps,
+        load.per_step(load.collisions),
+        load.per_step(load.think),
+        load.per_step(load.traffic),
+        f64::from(load.traffic_steps) / steps,
+        load.total(),
+        whole * 1e-6 * crate::sim::CHASSIS_HZ * 100.0,
+    )
+}
+
+/// What a server step costs with full grids racing (printed; `GRID_SECONDS` each, 60
+/// by default): one player and 15 AI drivers on a race, the server's default limit of
+/// AI drivers (24) over two races, and traffic in a race of two players (a race with AI
+/// drivers has none).
+#[test]
+#[ignore]
+fn a_full_grid_costs() {
+    let seconds = (std::env::var("GRID_SECONDS").ok())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(60.0);
+    let lines = [
+        grid_cost(1, 1, 15, false, seconds),
+        grid_cost(2, 1, 12, false, seconds),
+        grid_cost(1, 2, 0, true, seconds),
+    ];
+    println!(
+        "µs a server step:\nraces                         | car steps        | \
+         collisions | think | traffic      | sum   | whole frame (of the thread)"
+    );
+    for line in lines {
+        println!("{line}");
+    }
+}
+
+/// AI drivers in race lobbies: no more than the grid has spots for besides the players,
+/// nor than the server takes for all races (`--ai-cars`), counting only those racing (a
+/// lobby's are taken up at its start, which is refused while other races have them);
+/// a player joining a full lobby takes the last one's spot; only players count as
+/// host; a race of AI drivers alone ends.
+#[test]
+fn ai_drivers_are_limited_by_the_grid_and_the_server() {
+    use crate::events::race::{AiDriver, Settings};
+    use crate::events::round::{Action, Game};
+    use crate::events::{Events, Placed, lobby::LobbyPlugin};
+    // Two races: the square with four spots, another one far off.
+    let mut square = race_event();
+    let spot = |x: f32, z: f32| crate::events::race::GridSpot {
+        at: Vec2::new(x, z),
+        heading: 90.0,
+    };
+    square.routes[0]
+        .grid
+        .extend([spot(-22.0, -198.5), spot(-28.0, -201.5)]);
+    let mut far = square.clone();
+    far.at = Vec2::new(1000.0, 0.0);
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    let events = vec![square.clone(), far.clone()];
+    server.insert_resource(with.with_events(events.clone()).with_ai_cars(3));
+    let racer = |name: &str, x: f32| {
+        let mut app = player(&listener, name, x);
+        app.add_plugins(LobbyPlugin)
+            .init_resource::<crate::car::Held>()
+            .insert_resource(choosing())
+            .insert_resource(Events {
+                list: (events.iter())
+                    .map(|event| Placed {
+                        event: event.clone(),
+                        marker: event.at,
+                    })
+                    .collect(),
+            });
+        app
+    };
+    let mut anna = racer("Anna", 0.0);
+    let mut ben = racer("Ben", 3.0);
+    let mut cleo = racer("Cleo", 1000.0);
+    let mut all = [&mut server, &mut anna, &mut ben, &mut cleo];
+    run(&mut all, 20);
+    act(all[1], Action::Enter(0));
+    act(all[3], Action::Enter(1));
+    run(&mut all, 5);
+    let five = Settings {
+        ai: vec![AiDriver { trim: 0 }; 5],
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Race(five.clone())));
+    run(&mut all, 5);
+    assert_eq!(race_settings(all[1]).ai.len(), 3, "four spots, one player");
+    let lobby = round(all[1]).unwrap();
+    assert_eq!(lobby.ai_room, 3, "the server takes three");
+    // Cleo's lobby gets three as well: Anna's aren't racing.
+    act(all[3], Action::Game(Game::Race(five.clone())));
+    run(&mut all, 5);
+    assert_eq!(race_settings(all[3]).ai.len(), 3);
+    assert_eq!(round(all[3]).unwrap().ai_room, 3);
+    // Ben joins Anna's full lobby: he takes the last AI driver's spot.
+    act(all[2], Action::Enter(0));
+    run(&mut all, 5);
+    assert_eq!(round(all[2]).unwrap().players.len(), 2);
+    assert_eq!(race_settings(all[1]).ai.len(), 2);
+    // A trim the catalogue hasn't got is the start car.
+    let mut odd = race_settings(all[1]);
+    odd.ai[1].trim = 999;
+    act(all[1], Action::Game(Game::Race(odd)));
+    run(&mut all, 5);
+    let start = crate::events::ai::start_trim(&crate::catalogue::builtin());
+    assert_eq!(race_settings(all[1]).ai[1].trim, start);
+    // Anna starts: two AI drivers spawned, nobody told of them as players.
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    let running = round(all[2]).unwrap();
+    assert!(running.running());
+    assert_eq!(running.players.len(), 4);
+    assert_eq!(bots(all[0]).len(), 2);
+    assert_eq!(connection(all[2]).players.len(), 2, "Anna and Cleo");
+    // Cleo's three are more than the server takes now: she's told (the window shows
+    // why), and her start is refused.
+    let lobby = round(all[3]).unwrap();
+    assert_eq!(lobby.ai_room, 1, "two of three racing");
+    assert!(lobby.game.race().unwrap().ai.len() > usize::from(lobby.ai_room));
+    act(all[3], Action::Start);
+    run(&mut all, 10);
+    assert!(!round(all[3]).unwrap().running(), "refused");
+    assert_eq!(bots(all[0]).len(), 2);
+    // Anna leaves: Ben hosts, not an AI driver; Ben leaves: AI drivers alone, it's
+    // over, and they're gone.
+    act(all[1], Action::Leave);
+    run(&mut all, 5);
+    let running = round(all[2]).unwrap();
+    assert!(running.running());
+    assert_eq!(running.host, running.players[0]);
+    act(all[2], Action::Leave);
+    run(&mut all, 5);
+    assert!(bots(all[0]).is_empty());
+    let rounds = all[0].world().resource::<crate::events::rounds::Rounds>();
+    assert_eq!(rounds.iter().count(), 1, "only Cleo's lobby is left");
+    // Now Cleo's three can race.
+    assert_eq!(round(all[3]).unwrap().ai_room, 3);
+    act(all[3], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[3]).unwrap().running());
+    assert_eq!(bots(all[0]).len(), 3);
+}
+
+/// AI drivers and traffic are either-or in a race: settings with both lose the traffic
+/// (the AI drivers stay); without AI drivers traffic can be on again; a lobby with AI
+/// drivers starts with no traffic in its world.
+#[test]
+fn a_race_has_ai_drivers_or_traffic() {
+    use crate::events::race::{AiDriver, Settings};
+    use crate::events::round::{Action, Game};
+    use crate::traffic::{Realm, Traffic};
+    let listener = LoopbackListener::default();
+    let mut server = race_server(&listener);
+    let mut anna = racer(&listener, "Anna", 0.0);
+    let mut all = [&mut server, &mut anna];
+    run(&mut all, 20);
+    act(all[1], Action::Enter(0));
+    run(&mut all, 5);
+    let both = Settings {
+        laps: 1,
+        traffic: true,
+        ai: vec![AiDriver { trim: 0 }],
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Race(both.clone())));
+    run(&mut all, 5);
+    let lobby = race_settings(all[1]);
+    assert!(!lobby.traffic, "the AI drivers win");
+    assert_eq!(lobby.ai.len(), 1);
+    // The last AI driver removed: traffic can be on.
+    let traffic = Settings {
+        ai: Vec::new(),
+        ..both.clone()
+    };
+    act(all[1], Action::Game(Game::Race(traffic)));
+    run(&mut all, 5);
+    let lobby = race_settings(all[1]);
+    assert!(lobby.traffic && lobby.ai.is_empty());
+    // An AI driver again, traffic still asked for: off, and so it starts.
+    act(all[1], Action::Game(Game::Race(both)));
+    run(&mut all, 5);
+    assert!(!race_settings(all[1]).traffic);
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running());
+    let anna_id = round(all[1]).unwrap().players[0];
+    let realm = {
+        let world = all[0].world_mut();
+        (world.query::<(&server::Peer, Option<&Realm>)>())
+            .iter(world)
+            .find(|(peer, _)| peer.id == anna_id)
+            .map(|(_, realm)| Realm::of(realm))
+            .unwrap()
+    };
+    assert_ne!(realm, Realm::NORMAL);
+    let traffic = all[0].world().resource::<Traffic>();
+    assert_eq!(
+        traffic.realms.get(&realm),
+        Some(&0),
+        "no traffic in its world"
+    );
+}
+
+/// A race on one trim for everyone: the players are lent a stock car of it at the
+/// start (full, the server's the same; the AI driver keeps its own trim), and each has
+/// their own car back as it was once it's over for them: Ben leaving mid-race, Anna
+/// when the race ends.
+#[test]
+fn a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back() {
+    use crate::events::race::{AiDriver, Cars, Course, Settings};
+    use crate::events::round::{Action, Game, Outcome, Phase};
+    use crate::events::{Events, Placed, lobby::LobbyPlugin};
+    use crate::spec::CarSpec;
+    let mut square = race_event();
+    square.routes[0].grid.push(crate::events::race::GridSpot {
+        at: Vec2::new(-22.0, -198.5),
+        heading: 90.0,
+    });
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    (server.world_mut().resource_mut::<Server>()).set_events(vec![square.clone()]);
+    let racer = |name: &str, x: f32| {
+        let mut app = player(&listener, name, x);
+        app.add_plugins(LobbyPlugin)
+            .init_resource::<crate::car::Held>()
+            .insert_resource(choosing())
+            .insert_resource(Events {
+                list: vec![Placed {
+                    event: square.clone(),
+                    marker: Vec2::ZERO,
+                }],
+            });
+        app
+    };
+    let mut anna = racer("Anna", 0.0);
+    let mut ben = racer("Ben", 3.0);
+    teleport(&mut anna, |car| car.refuel(0.5));
+    teleport(&mut ben, |car| car.refuel(0.3));
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 20);
+    act(all[1], Action::Enter(0));
+    run(&mut all, 5);
+    act(all[2], Action::Enter(0));
+    run(&mut all, 5);
+    // Their own cars as they are.
+    let own = |app: &mut App| {
+        let car = car(app);
+        (CarSpec::of(&car.setup), car.fuel.litres())
+    };
+    let (annas, bens) = (own(all[1]), own(all[2]));
+    let catalogue = crate::catalogue::builtin();
+    let (vireo, merrow) = (trim("vireo.1-6"), trim("merrow.r80"));
+    let lent = CarSpec::of(&CarSetup::of_trim(&catalogue, "merrow.r80").unwrap());
+    assert_ne!(annas.0, lent);
+    let settings = Settings {
+        laps: 1,
+        collisions: false,
+        cars: Cars::Trim(merrow),
+        ai: vec![AiDriver { trim: vireo }],
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Race(settings.clone())));
+    run(&mut all, 5);
+    assert_eq!(race_settings(all[2]), settings, "Ben sees it");
+    assert!(!round(all[1]).unwrap().preparing);
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running());
+    // Both lent the roadster, full; the AI driver in its Vireo.
+    for i in [1, 2] {
+        let car = car(all[i]);
+        assert_eq!(CarSpec::of(&car.setup), lent, "lent");
+        assert!(
+            (car.fuel.litres() - car.setup.tank.litres).abs() < 0.01,
+            "full"
+        );
+    }
+    let on_server = |server: &mut App| {
+        let world = server.world_mut();
+        let mut peers = world.query::<&server::Peer>();
+        (peers.iter(world))
+            .map(|peer| {
+                let car = peer.shadow.latest().map(|car| car.fuel.litres());
+                (peer.bot.is_some(), peer.shadow.spec().cloned(), car)
+            })
+            .collect::<Vec<_>>()
+    };
+    // A player's car on the server: what it's built of, and its fuel.
+    let servers = |server: &mut App, name: &str| {
+        let world = server.world_mut();
+        let mut peers = world.query::<&server::Peer>();
+        let peer = (peers.iter(world))
+            .find(|peer| peer.name.as_deref() == Some(name))
+            .unwrap();
+        let car = peer.shadow.latest().unwrap();
+        (peer.shadow.spec().unwrap().clone(), car.fuel.litres())
+    };
+    let vireos = CarSpec::of(&CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap());
+    let full = car(all[1]).setup.tank.litres;
+    for (bot, spec, litres) in on_server(all[0]) {
+        let want = if bot { &vireos } else { &lent };
+        assert_eq!(spec.as_ref(), Some(want), "bot {bot}");
+        if !bot {
+            assert!((litres.unwrap() - full).abs() < 0.01, "lent full");
+        }
+    }
+    // Off they go; Ben leaves mid-race: his own car back as it was.
+    run(
+        &mut all,
+        (crate::events::race::COUNTDOWN / FRAME) as usize + 10,
+    );
+    let course = Course::new(&square.routes[0], 1);
+    drive_along(&mut all, 2, &course, 20.0, 200.0);
+    act(all[2], Action::Leave);
+    run(&mut all, 10);
+    assert_eq!(round(all[2]), None);
+    assert!(round(all[1]).unwrap().running(), "Anna races on");
+    let back = own(all[2]);
+    assert_eq!(back.0, bens.0, "Ben's own car");
+    assert!((back.1 - bens.1).abs() < 0.01, "as it was");
+    let (spec, litres) = servers(all[0], "Ben");
+    assert_eq!(spec, bens.0, "the server's the same");
+    assert!((litres - bens.1).abs() < 0.01);
+    assert!(CarSpec::of(&car(all[1]).setup) == lent, "Anna still lent");
+    // Anna through the finish; the race over a minute later at the most (the AI
+    // driver may finish first): her own car back as it was.
+    drive_along(&mut all, 1, &course, 20.0, course.length() + 5.0);
+    let mut frames = 0;
+    loop {
+        run(&mut all, 60);
+        frames += 60;
+        if let Some(Phase::Lobby {
+            last: Some(Outcome::Race(_)),
+        }) = round(all[1]).map(|r| r.phase)
+        {
+            break;
+        }
+        assert!(frames < 70 * 60, "not over");
+    }
+    run(&mut all, 10);
+    let back = own(all[1]);
+    assert_eq!(back.0, annas.0, "Anna's own car");
+    assert!((back.1 - annas.1).abs() < 0.01, "as it was");
+    assert_eq!(on_server(all[0]).len(), 2, "the AI driver's gone");
+    let (spec, litres) = servers(all[0], "Anna");
+    assert_eq!(spec, annas.0, "the server's the same");
+    assert!((litres - annas.1).abs() < 0.01);
+}
+
+/// A time trial: a round of one nobody else joins; started again, then a lap that
+/// goes on the best times.
+#[test]
+fn a_time_trial_puts_its_lap_on_the_best_times() {
+    use crate::car::{Held, ResetRule};
+    use crate::events::race::{COUNTDOWN, Course, Settings};
+    use crate::events::round::{Action, Game, Outcome, Phase};
+    let listener = LoopbackListener::default();
+    let mut server = race_server(&listener);
+    let mut anna = racer(&listener, "Anna", 0.0);
+    let mut ben = racer(&listener, "Ben", 3.0);
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 20);
+    act(all[1], Action::Trial(0));
+    run(&mut all, 5);
+    act(all[2], Action::Enter(0));
+    run(&mut all, 5);
+    assert_eq!(
+        round(all[1]).unwrap().players.len(),
+        1,
+        "a trial is private"
+    );
+    assert_eq!(
+        round(all[2]).unwrap().players.len(),
+        1,
+        "Ben opened a race lobby"
+    );
+    let settings = Settings {
+        laps: 1,
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Race(settings.clone())));
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    let trial = round(all[1]).unwrap();
+    assert!(trial.running(), "alone");
+    assert_eq!(trial.game, Game::Trial(settings), "still a trial");
+    assert_eq!(rule(all[0], all[1]), ResetRule::Never);
+    run(&mut all, (COUNTDOWN / FRAME) as usize + 10);
+    let course = Course::new(&race_event().routes[0], 1);
+    drive_along(&mut all, 1, &course, 20.0, course.gates[2].s + 5.0);
+    // Start again: back on the grid, held, nothing passed.
+    act(all[1], Action::Restart);
+    run(&mut all, 10);
+    let p = car(all[1]).body.position.xz();
+    assert!(p.distance(course.grid(0).0) < 0.5);
+    assert!(all[1].world().resource::<Held>().0);
+    assert_eq!(
+        round(all[1]).unwrap().standing().unwrap().racers[0].gates,
+        0
+    );
+    run(&mut all, (COUNTDOWN / FRAME) as usize + 10);
+    // (To just past the finish: moving the car after the trial ends would leave its
+    // lobby.)
+    drive_along(&mut all, 1, &course, 20.0, course.length() + 3.0);
+    run(&mut all, 5);
+    let after = round(all[1]).unwrap();
+    let Phase::Lobby {
+        last: Some(Outcome::Race(results)),
+    } = &after.phase
+    else {
+        panic!("still {:?}", after.phase);
+    };
+    let time = results.entries[0].time.unwrap();
+    assert_eq!(after.best.len(), 1);
+    assert_eq!(after.best[0].name, "Anna");
+    assert!((after.best[0].time - time).abs() < 0.01);
+    // Ben's lobby, on the same route, sees it too.
+    assert_eq!(round(all[2]).unwrap().best, after.best);
+}

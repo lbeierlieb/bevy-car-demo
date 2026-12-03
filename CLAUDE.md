@@ -177,7 +177,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 - Test run time (~41 s on the idle VM, ~505 CPU-s): tests share
   what's expensive within the one test process, behind `#[cfg(test)]`: `Terrain::baked`
   parses once and clones (1.2 s → 0.12 s), `EngineMaps::for_hardware` bakes each build
-  once (`store::bake_once`), `ai.rs`'s `with_obstacles` builds once; `net/mod.rs`'s test
+  once (`store::bake_once`), `ai.rs`'s `with_obstacles` builds once; `net/tests/mod.rs`'s test
   apps run single-threaded (`single_threaded`, as `run_server`). Keep new fixtures that
   way; a test of several long runs is better split into a test each (they run side by
   side). Per-test times: `RUSTC_BOOTSTRAP=1 <test binary> -Z unstable-options --report-time
