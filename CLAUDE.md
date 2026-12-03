@@ -172,16 +172,20 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 - Tests don't touch the game's own folders (settings, caches): under `cfg(test)` a
   `storage::Folder` is in this run's folder under the system's temporary one
   (`Folder::dir`), as are the folders tests make themselves.
-- Test run time (~45 s on the idle VM, 435 CPU-s): tests share
+- Test run time (~41 s on the idle VM, ~505 CPU-s): tests share
   what's expensive within the one test process, behind `#[cfg(test)]`: `Terrain::baked`
   parses once and clones (1.2 s → 0.12 s), `EngineMaps::for_hardware` bakes each build
   once (`store::bake_once`), `ai.rs`'s `with_obstacles` builds once; `net/mod.rs`'s test
   apps run single-threaded (`single_threaded`, as `run_server`). Keep new fixtures that
-  way. Per-test times: `RUSTC_BOOTSTRAP=1 <test binary> -Z unstable-options --report-time
-  --format json`. The end is set by the longest tests (`ai_drivers_race_from_the_grid_to_the_results`,
-  the `events::ai` laps: 60 % of their time is `Terrain::ground_and_roads` and
-  `relief::Waves::at`). cargo-nextest was tried: 9 min, every test a process redoing the
-  shared work, oversubscribing the cores.
+  way; a test of several long runs is better split into a test each (they run side by
+  side). Per-test times: `RUSTC_BOOTSTRAP=1 <test binary> -Z unstable-options --report-time
+  --format json` (the binary is the newest
+  `target/sandbox/release-dev/build/car-sim/*/out/car_sim-*`). The end is set by the
+  longest tests, the `events::ai` laps (in the full run, 3–5 times as long as alone:
+  `a_fast_bot_passes_a_slow_one_without_touching_it` ~36 s, `…_lap_the_geracher_dorfrunde`
+  ~35 s; 60 % of their time is `Terrain::ground_and_roads` and `relief::Waves::at`), with
+  the engine bakes on every core beside them. cargo-nextest was tried: 9 min, every test
+  a process redoing the shared work, oversubscribing the cores.
 - `cargo run` in the dev shell is a wrapper for `--profile release-dev`; build that
   profile, not `dev`, before screenshots.
 - No python/perl installed: `nix shell nixpkgs#python3 -c python3 -I`.
