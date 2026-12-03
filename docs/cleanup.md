@@ -59,32 +59,8 @@ Line numbers are the audit's and have moved since: find things by name.
    the one list, `EngineBuild::blank`.
 9. Wire macros: `fields!`, `listed!`, `tagged!` in `net/wire.rs` write the messages; the
    bytes held to a recording (`net/wire_bytes.rs`, no `PROTOCOL` bump).
-
-## Chunk 10: one shop scene
-
-Notes to read: `src/garage/CLAUDE.md` (scenes, `Away`, ghosts, `scene_back`), the
-`screenshots` skill's recipes for every shop.
-
-Nine scenes repeat the same scaffolding: `src/gas.rs`, `src/alignment.rs`,
-`src/paint.rs`, `src/garage/bay.rs`, `showroom.rs`, `park.rs`, `gift.rs`,
-`src/dyno/mod.rs`, `src/events/bank.rs`.
-
-- Going in: the same signature, the door (`at.door(&shops, ShopKind::…)`), the ground
-  at the marker, the lens (`fov`, `near`), `away.0 = true`, `audio.hushed = true`.
-- `leave` and `leave_when_gone`: despawn the scene's entities, restore the camera's
-  lens, clear `inside`, `away`, `hushed`; identical but for the marker component.
-- `struct Builder { commands, origin, cube }` with `block`/`put`, six times.
-- `look`: the orbit camera (the pointer's swing, the scroll's zoom, the same ease),
-  differing in limits (clamp or wrap, walls, the two-point "aside" one).
-- `looks_on_lift`, `looks_at_pump`, `looks_in_booth`.
-
-Build a `scene` module: what a scene is (origin, inside, the orbit and its limits), one
-marker component, `enter`, one `leave`/`leave_when_gone` pair for all, one `Builder`,
-one orbit update. Each shop keeps its room and its window. A plugin of its own; no mode
-flags. Convert one scene first (the gas station), take its screenshot before and after,
-then the rest, a commit per scene or two. Every scene's screenshot must match before
-and after (camera, room, car, window); the ones that differ on purpose are named in the
-report.
+10. One scene module: `src/scene.rs` (`Scene`, `Orbit`, `InScene`, `Stage`, `Builder`,
+   `look`, `leave_when_gone`) under all nine scenes.
 
 ## Chunk 11: smaller dedupes
 
