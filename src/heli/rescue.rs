@@ -552,7 +552,8 @@ mod tests {
         let terrain = Terrain::baked();
         let (spawn, yaw) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
         let car = Car::spawn_at(0, CarSetup::default(), &terrain, spawn.x, spawn.y, yaw);
-        let nearest = car.road_spot(&terrain).0;
+        let facing = Vec2::new(-yaw.sin(), -yaw.cos());
+        let nearest = terrain.drive_spot(spawn, facing).unwrap().0;
         let mut spots = Vec::new();
         for seed in 0..6 {
             let mut rescue = Rescue::default();

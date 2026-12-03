@@ -20,6 +20,7 @@
 //! after a round); it fills it up at a gas station when the player asks (`fill`). Each time
 //! it tells the player's game, which takes the state up whatever it had
 //! (`ToClient::Yours::moved`). Nothing else the player's game does to its car counts.
+//! A car whose simulation blew up is the server's to put right too (`recover`).
 //!
 //! A car built of an engine whose maps don't come with the game, nor were baked before,
 //! is baked on a thread of its own at the lowest priority (seconds, the physics going
@@ -175,6 +176,9 @@ pub struct Shadow {
     late: DriverInput,
     /// When the step under way began (between `step` and `finish_step`).
     started: Option<Instant>,
+    /// The car's state when it was last checked (`recover`), and a buffer for the check.
+    sound: Vec<u8>,
+    checked: Vec<u8>,
     /// How early their inputs came lately: the least, in steps (for `ToClient::Pace`).
     early: Option<i32>,
     /// The server step the window for moving the offset began at, and how early the
@@ -469,6 +473,8 @@ impl Shadow {
         match &mut self.car {
             Some(car) => {
                 spot.put(car, terrain);
+                // (Maybe another car, lent or given back: the state checked was the old one's.)
+                self.sound.clear();
                 self.rescue.let_go();
                 self.moved = self.moved.wrapping_add(1);
                 self.tell(self.done);
@@ -672,7 +678,36 @@ impl Shadow {
         self.done = step;
         self.time = time;
         self.started = Some(started);
+        self.recover(terrain);
         true
+    }
+
+    /// The guard against a simulation that blew up (a number in the car's state no longer
+    /// finite; such a state can't be sent, and never comes right by itself): the car is as
+    /// it was when last checked, but at rest on the nearest road from there, as a move.
+    /// Checked after the car's step and again once the cars have met.
+    fn recover(&mut self, terrain: &Terrain) {
+        let Some(car) = self.car.as_mut() else {
+            return;
+        };
+        if snapshot::sound(car, &mut self.checked) {
+            std::mem::swap(&mut self.sound, &mut self.checked);
+            return;
+        }
+        if !snapshot::load(car, &self.sound) {
+            // (Never checked: poisoned as it started. A new car of its build, there.)
+            let (index, setup) = (car.index, car.setup.clone());
+            *car = Car::spawn_at(index, setup, terrain, 0.0, 0.0, 0.0);
+        }
+        let (was, yaw) = (car.body.position.xz(), heading(car.body.rotation));
+        warn!("A car's simulation blew up at {was}: put back on the road");
+        let facing = Vec2::new(-yaw.sin(), -yaw.cos());
+        let (at, yaw) = terrain.drive_spot(was, facing).unwrap_or((was, yaw));
+        car.place(terrain, at, yaw);
+        car.hold = 0.0;
+        self.rescue.let_go();
+        self.moved = self.moved.wrapping_add(1);
+        self.tell(self.done);
     }
 
     /// The end of the step `step` began, once the cars have met: the rescue flies on, and
@@ -683,6 +718,7 @@ impl Shadow {
         };
         let step = self.done;
         fly(&mut self.rescue, car, terrain, STEP);
+        self.recover(terrain);
         // The server takes the car, or gives it back (set down: a move), and says so at
         // once.
         let taken = self.rescue.has_car();
@@ -742,6 +778,7 @@ impl Shadow {
             snapshot::load(&mut car, &state);
         }
         self.car = Some(car);
+        self.sound.clear();
         self.done = done;
         self.time = time;
         self.moved = self.moved.wrapping_add(1);
@@ -924,5 +961,47 @@ mod tests {
         shadow.step(3, 0.0, &terrain);
         shadow.finish_step(&terrain);
         assert!(shadow.taken(), "R was lost");
+    }
+
+    #[test]
+    fn a_car_whose_simulation_blew_up_is_put_back_on_the_road() {
+        let terrain = Terrain::baked();
+        let (spawn, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
+        // 40 m off the road to the side.
+        let off = spawn + 40.0 * Vec2::new(yaw.cos(), -yaw.sin());
+        let spec = CarSpec::of(&CarSetup::default());
+        let mut car = spec_car(&spec, spec.stock_maps().unwrap());
+        car.place(&terrain, off, yaw);
+        car.fuel = crate::physics::fuel::Fuel::new(7.0);
+        car.load_fuel();
+        // An AI driver's car is guarded like a player's.
+        for direct in [false, true] {
+            let mut shadow = Shadow {
+                car: Some(car.clone()),
+                offset: Some(0),
+                direct,
+                ..default()
+            };
+            shadow.take_inputs(1, &[DriverInput::default()], 0);
+            shadow.step(1, 0.0, &terrain);
+            shadow.finish_step(&terrain);
+            assert_eq!(shadow.moved, 0);
+            shadow.car.as_mut().unwrap().body.velocity.x = f32::NAN;
+            shadow.car.as_mut().unwrap().drivetrain.rpm = f32::INFINITY;
+            shadow.step(2, 0.0, &terrain);
+            shadow.finish_step(&terrain);
+            let car = shadow.car.as_mut().unwrap();
+            assert!(snapshot::sound(car, &mut Vec::new()), "still blown up");
+            assert_eq!(shadow.moved, 1, "a move");
+            // In the lane for the way it faces, at rest, as it was otherwise.
+            let p = car.body.position.xz();
+            let facing = (car.body.rotation * Vec3::NEG_Z).xz();
+            let (lane, _) = terrain.drive_spot(p, facing).unwrap();
+            assert!(p.distance(lane) < 0.1, "{p} isn't in the lane");
+            assert!(p.distance(off) < 40.0, "{p} isn't the nearest road");
+            assert!(car.body.velocity.length() < 0.5 && car.parking_brake);
+            assert!((car.fuel.litres() - 7.0).abs() < 0.1);
+            assert_eq!(shadow.yours.is_some(), !direct, "the player told at once");
+        }
     }
 }

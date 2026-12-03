@@ -762,16 +762,6 @@ impl Car {
         self.load_fuel();
     }
 
-    /// Where on the road nearest to it the car goes back to (xz, and the yaw it faces
-    /// there): in its lane, facing the way along it nearest to where the car faced; where
-    /// it is if there's no road.
-    pub fn road_spot(&self, terrain: &Terrain) -> (Vec2, f32) {
-        let p = self.body.position.xz();
-        let yaw = heading(self.body.rotation);
-        let facing = Vec2::new(-yaw.sin(), -yaw.cos());
-        terrain.drive_spot(p, facing).unwrap_or((p, yaw))
-    }
-
     /// Puts the car at rest at (x, z) in the xz plane, facing along `yaw`, as it was: its
     /// setup, fuel, tires and engine wear, and the driver's settings. In neutral with the
     /// parking brake on (in gear, a clutch pedal let up would stall it at once).
@@ -1556,31 +1546,6 @@ mod tests {
         // A bake started here is counted (and an error; a panic in debug builds).
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Bake::new(&hardware)));
         assert_eq!(stray_bakes(), 1);
-    }
-
-    #[test]
-    fn the_road_spot_is_on_the_nearest_road() {
-        let terrain = Terrain::baked();
-        let (spawn, yaw) = terrain.road_spawns(&crate::terrain::Spawn::DEFAULT, 1, 0.0)[0];
-        // 40 m off the road to the side, lying on its roof.
-        let side = Vec2::new(yaw.cos(), -yaw.sin());
-        let off = spawn + 40.0 * side;
-        let mut car = Car::spawn_at(0, CarSetup::default(), &terrain, off.x, off.y, yaw);
-        car.body.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(3.0);
-        let (p, yaw) = car.road_spot(&terrain);
-        car.place(&terrain, p, yaw);
-        let p = car.body.position.xz();
-        // In the lane for the way it faces.
-        let facing = (car.body.rotation * Vec3::NEG_Z).xz();
-        let (lane, _) = terrain.drive_spot(p, facing).unwrap();
-        assert!(
-            p.distance(lane) < 0.1,
-            "{p} is {} m off the lane",
-            p.distance(lane)
-        );
-        assert!(p.distance(off) < 40.0, "{p} isn't the nearest road");
-        assert!((car.body.rotation * Vec3::Y).y > 0.99, "not upright");
-        assert!(car.parking_brake);
     }
 
     /// Drives `car` for `seconds` (from `from`) on `terrain` with the controls changing all

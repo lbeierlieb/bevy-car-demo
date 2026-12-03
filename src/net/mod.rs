@@ -1306,6 +1306,50 @@ mod tests {
         assert_eq!(again, corrected, "the hold predicted");
     }
 
+    #[test]
+    fn the_server_puts_a_car_whose_simulation_blew_up_back() {
+        let listener = LoopbackListener::default();
+        let mut server = server(&listener);
+        let mut anna = driver(&listener, "Anna");
+        anna.world_mut()
+            .resource_mut::<crate::input::WheelInput>()
+            .throttle = Some(0.4);
+        run(&mut [&mut server, &mut anna], 240);
+        let was = on_server(&mut server, "Anna").expect("Anna's car on the server");
+        let moves = (anna.world().resource::<super::predict::Prediction>()).moves();
+        // The server's car blows up.
+        let mut peers = server.world_mut().query::<&mut super::server::Peer>();
+        let mut peer = peers.single_mut(server.world_mut()).unwrap();
+        let theirs = peer.shadow.car_mut().expect("the server's car");
+        theirs.body.velocity = Vec3::NAN;
+        theirs.body.position.y = f32::NAN;
+        run(&mut [&mut server, &mut anna], 2);
+        let mut peers = server.world_mut().query::<&mut super::server::Peer>();
+        let mut peer = peers.single_mut(server.world_mut()).unwrap();
+        let theirs = peer.shadow.car_mut().expect("the server's car");
+        assert!(
+            crate::snapshot::sound(theirs, &mut Vec::new()),
+            "still blown up"
+        );
+        let there = theirs.body.position;
+        assert!(there.distance(was) < 1.0, "put at {there}, it was at {was}");
+        // Her game takes the move up and drives on with the server.
+        run(&mut [&mut server, &mut anna], 30);
+        let prediction = anna.world().resource::<super::predict::Prediction>();
+        assert_eq!(prediction.moves(), moves + 1, "the move taken up");
+        let (ours, theirs) = (
+            car(&mut anna).body.position,
+            on_server(&mut server, "Anna").unwrap(),
+        );
+        assert!(ours.distance(theirs) < 1.0, "at {ours}, {theirs} there");
+        // Her game's own car blowing up is put right by the server's next state.
+        car(&mut anna).body.velocity = Vec3::NAN;
+        run(&mut [&mut server, &mut anna], 30);
+        let ours = car(&mut anna).body.position;
+        let theirs = on_server(&mut server, "Anna").unwrap();
+        assert!(ours.distance(theirs) < 1.0, "at {ours}, {theirs} there");
+    }
+
     /// Anna stands with the parking brake on (at a shop, if `at_shop`); Ben comes from
     /// behind, flat out: how far Anna's car was pushed on the server, how far in her game,
     /// and how far Ben got past where she stood (m).

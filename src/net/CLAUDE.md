@@ -78,7 +78,11 @@ models, parameters, purchases).
   "Helicopters"), fills it (`ToServer::Fill { grade, litres }`, taken only while
   `Shadow::refuel`: stopped at a gas station's marker), lends and gives back cars
   (`Shadow::lend`, `give_back`, `ToClient::YourCar`), builds what shops did (see "Owning
-  cars and parts"). The game never moves its car itself; the lobby
+  cars and parts"), puts one whose simulation blew up back (`Shadow::recover`: a state
+  that no longer loads, `snapshot::sound`, checked after each car's step and after the
+  collisions, AI drivers' too; the car is as it was at the last check, at rest on the
+  nearest road, a move. The game has no such guard: its own copy blown up takes the
+  server's next state, which differs). The game never moves its car itself; the lobby
   (`events::lobby::arrive`) doesn't take a server move as driving off.
 - `ToServer::Put { state }`: a whole state put on the car, only taken by a server with
   `Server::trust_placements` (`CAR_SIM_TRUST_PLACEMENTS=1`, set by `tools/dev/shot.sh`;

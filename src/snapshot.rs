@@ -138,6 +138,16 @@ pub fn load_unbounded(x: &mut f32, r: &mut Reader) -> Option<()> {
     (!read.is_nan()).then(|| *x = read)
 }
 
+/// `value`'s state saved into `out` (what was in it is dropped); whether it loads again
+/// (into `value` itself, which changes nothing): no number in it has blown up, so a game
+/// it's sent to can take it up.
+pub fn sound<T: Snapshot>(value: &mut T, out: &mut Vec<u8>) -> bool {
+    out.clear();
+    value.save(out);
+    let mut r = Reader::new(out);
+    value.load(&mut r).is_some() && r.done()
+}
+
 /// Loads all of `bytes` into `value`; false (and `value` as it was) if they're malformed
 /// or there are bytes left over.
 pub fn load<T: Snapshot>(value: &mut T, bytes: &[u8]) -> bool {
