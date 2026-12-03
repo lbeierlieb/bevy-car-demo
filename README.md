@@ -6,7 +6,7 @@ shops, events and heists. What it's built from:
 
 - **Rigid-body chassis**: a hand-written rigid body (force/torque accumulation,
   semi-implicit Euler, gyroscopic term) integrated at 120 Hz. No physics engine.
-- **Double A-arm suspension, simulated per corner at 1.2 kHz.** Each corner is a
+- **Suspension linkages, simulated per corner at 1.2 kHz.** A double A-arm corner is a
   four-bar linkage (chassis, lower arm, upright, upper arm) with one degree of
   freedom, the lower arm angle θ. The upper ball joint comes from a circle
   intersection, so camber gain, track change and roll centre come out of the arm
@@ -14,25 +14,32 @@ shops, events and heists. What it's built from:
   with a generalised force from virtual work (tire force at the contact patch,
   coilover spring and damper, anti-roll bar, bump stops). Each chassis step, every
   corner runs 10 substeps against the chassis extrapolated at constant velocity, and
-  the average force is applied to the chassis.
+  the average force is applied to the chassis. MacPherson struts, trailing arms and a
+  live axle on leaf springs (one beam for both wheels) are stepped the same way, each
+  with its own geometry.
 - **Tires**: five ribs across each tread, each sampling the ground under it and gripping
   by its own load, temperature and wear, summed on one Magic Formula curve; relaxation
   lengths, camber thrust, pressure from the carcass' heat, surface and core temperatures
-  per rib, compounds (touring, street, sport, race) and sizes like real ones.
+  per rib, compounds (classic, touring, street, sport, race) and sizes like real ones.
 - **Engines**: a mean-value engine model running live, with maps baked per build by a
   one-cylinder cycle simulation (valves, runners and headers as acoustic delay lines,
   Wiebe burn, Woschni heat transfer, a knock integral); an ECU that only sees sensors and
   drives actuators (speed-density fuelling, spark, cam switching and phasing, closed-loop
-  λ, rev limiter, idle), tunable at a dyno; turbos and superchargers; coolant and oil
+  λ, rev limiter, idle), tunable at a dyno, or a carburettor with jets and a distributor
+  on the sixties V8; turbos, Roots and centrifugal superchargers; coolant and oil
   temperatures; knock, valve float, rod and turbo damage per cylinder; fuel with
   starvation in long corners.
 - **Drivetrains made of parts**: clutches that slip and wear, gearboxes with synchros
-  that wear and torque limits, open, limited-slip and viscous differentials, a reactive
+  that wear and gears that wear past their torque rating, automatics with a torque
+  converter, open, limited-slip and viscous differentials, a reactive
   all-wheel-drive coupling, drive and prop shafts that break, an automatic clutch without a
   clutch pedal, traction control and ABS as driver aids.
-- **Five cars, three engine families**: the Vireo hatch (B16, B20, B16R), the Merrow V10
-  roadster (R80), the Tessel hatch (K20, K20R), the Aldine saloon (K20, K24) and the Bothy
-  box (K24, all-wheel drive), each a chassis with a procedurally built low-poly body in
+- **Seven cars, six engine families**: the Vireo hatch (B16, B20, B16R), the Merrow V10
+  roadster (R80), the Tessel hatch (K20, K20R), the Aldine saloon (K20, K24), the Bothy
+  box (K24, all-wheel drive), the Harlow coupé (D23T turbo four or H50 V8, manual or
+  ten-speed automatic) and the Corwin, a sixties fastback (F47 pushrod V8 on a
+  carburettor, four-speed or three-speed automatic, a live rear axle), each a chassis
+  with a low-poly body in
   pieces. A car is a tree of parts the server owns: car dealers sell trims, workshops,
   tuning shops and tire shops fit parts (body panels, aero, suspension, brakes, wheels,
   the engine's bolt-ons, gearboxes, subframes, even the engine behind the seats), engine
@@ -69,7 +76,7 @@ nix develop               # toolchain + native libraries
 cargo run                 # the sandbox: optimised build (release-dev profile) with fast rebuilds
 cargo run --bin editor    # the map editor (native only)
 cargo run --bin races     # the race editor (native only): a race's grid and checkpoints
-cargo test                # physics unit tests and headless driving tests
+cargo test --profile release-dev   # physics unit tests and headless driving tests (they need the optimisation)
 ```
 
 The apps are built from the same library: the **game** (`src/main.rs`, with the developer
@@ -113,8 +120,8 @@ on a server (`assets/shops.cfg`, `assets/events.cfg`), with nobody else there. Y
 in it next time; your ECU tunes are kept with your account too. The server simulates every
 car from its players' inputs; your game drives yours at once and takes up the server's
 word where it differs (force feedback, sound and the camera stay on your machine). You see
-the others near you (within 600 m), with their names over the cars; the list of players
-(top left) has **Leave the server**.
+the others near you (within 600 m), with their names over the cars; the menu (Esc), under
+the players online, has **Leave the server**.
 
 The server puts **shops** on the map (M shows them): stop on a marker and press Enter (a pad's A, the wheel's choose button) to go straight in (back, Esc, comes out again). Gas
 stations take the car up to a pump under their canopy, with 95, 98 and 102 octane
@@ -129,7 +136,8 @@ what's inside long blocks, rebore blocks, and swap in an engine they keep for yo
 in a room under the shop, for power runs, holding it at an rpm and throttle, ECU tuning,
 cam timing and the wastegate. A car at a shop is a ghost: other cars drive through it.
 
-It can also put **events** on the map. The first is the **car hunt** (red markers): stop
+It can also put **events** on the map: car hunts, races and time trials, drag races and
+heists. The **car hunt** (red markers): stop
 on its marker and press Enter to join the lobby there. The first player in is hunted, everyone after
 that hunts. The hunted can hand that part to another player, sets the head start
 (10 s), the time to get away (10 min), traffic (on), whether the hunters can reset
@@ -163,12 +171,35 @@ The results show in the lobby afterwards, with the best laps (a sprint's whole w
 the time trials since the server started. A time trial can't reset but can be started
 again.
 
+The host can add **AI drivers** to a race (so a race starts with one player and one of
+them): each in a car the host picks, at one difficulty for the lobby (easy, medium or
+hard; no rubber banding), up to the route's grid spots and as many as the server allows
+(`--ai-cars`). They drive the same physics as the players, with made-up names marked
+"(AI)", and follow the race's settings. A race has AI drivers or traffic, not both.
+
+A **drag strip** (yellow-green markers) is a quarter mile on a straight road, for two:
+the host takes the left lane, alone as a solo run or against an AI opponent, until a
+second player joins. Both cars are staged just before the start beam; nothing holds them
+at the tree (three ambers half a second apart, then green), so a jump start is a red
+light and loses. The server times each run: the reaction, 60 ft, 330 ft, the eighth
+mile, 1000 ft and the quarter mile, with the speeds at the eighth and the finish, shown
+as a timeslip afterwards. The first over the line wins.
+
+A **heist** (gold markers, a bank) is for one player at a time: choose how much to take
+(2 000 to 250 000 €; the more, the more police and the farther the way) and rob the bank.
+The server picks an escape point; drive there through the traffic with the police after
+you (more cars the more you took, then roadblocks and a helicopter of their own) and
+stop on it: a helicopter carries the car to the nearest garage park and the loot goes
+into your wallet. Slower than 10 km/h for 5 s with
+a police car beside you, you're busted: the car is impounded, and nothing is paid. Giving
+up pays nothing either. One heist every 10 minutes.
+
 A server is a program of its own, run headless:
 
 ```sh
 cargo run --bin server -- --cert fullchain.pem --key key.pem   # options: --port, --traffic, --max-players,
                                                                # --map-players, --map-near, --chat, --name-tags, --shops, --events,
-                                                               # --map, --spawn, --telegram-token-file with --telegram-chat-file,
+                                                               # --ai-cars, --map, --spawn, --telegram-token-file with --telegram-chat-file,
                                                                # --database (or --database-file), --guests
 ```
 
@@ -193,7 +224,9 @@ Without `--database` everyone plays by the name they give, and nothing is kept.
 Who a player sees of the others on their map (M) is the server's choice:
 `--map-players self` (nobody), `near` (within `--map-near` metres, 200 by default; the
 default) or `all` (everyone, wherever they are). `--chat off` switches the chat off,
-`--name-tags off` the names over the players' cars. `--shops shops.cfg` says where the
+`--name-tags off` the names over the players' cars, `--ai-cars 24` is the most AI
+drivers racing at once in all races (0: none; each costs the server about 2 % of a
+core). `--shops shops.cfg` says where the
 shops are (lines of kind, x, z and name; `assets/shops.cfg`, the repo's list, explains
 them); without it there are none. `--events events.cfg` likewise says where the events
 are (`assets/events.cfg`), and a race's routes, pasted under the race from the race
@@ -201,7 +234,9 @@ editor's export: `route loop NAME` or `route sprint NAME`, then the grid spots (
 z heading`, compass degrees) and the checkpoints (`x z`), a line each. The server finds
 the way along the roads between the checkpoints when it starts and refuses a checkpoint
 more than 30 m from a road, a route turning back at one, or a lap under 500 m, saying
-which. `--spawn "x z [heading]"` says where players start: the
+which. A bank has its escape points under it (`escape x z`), a drag strip its start
+line (`strip x z heading`: a point on a road and the compass heading down it).
+`--spawn "x z [heading]"` says where players start: the
 paved road nearest that map point (x east, z south, in metres, as the gizmos (1) and the
 map (M) show them), facing as close to the compass heading as the road allows; without
 it, in Gerach (on another map: the paved road nearest its centre).
@@ -256,6 +291,7 @@ joins this server):
             # port = 4433; traffic = 20; maxPlayers = 32;
             # mapPlayers = "near"; mapNear = 200;  # others on the map: "self", "near" or "all"
             # chat = true; nameTags = true;
+            # aiCars = 24;  # the most AI drivers racing at once (0: none)
             # Accounts and saved cars (null: none, everyone by name), and guests:
             # database = "sqlite:///var/lib/car-sim/car-sim.db"; guests = false;
             # Where the shops are (null: none), e.g. the repo's list:
@@ -400,42 +436,45 @@ power, straightens the wheel as the body rolls, and pulls a little to one side b
 a transverse engine, whose shafts differ in length. Full force is about what the
 car's front tires reach near the limit, so a light car's wheel is as alive as a heavy
 one's. **Road feel** sets how strongly the quick part (bumps, tugs) comes through
-against the steady pull (1: as the tires make it; 2.5 to start with). The force
+against the steady pull (1: as the tires make it; 1.5 to start with). The force
 starts at half strength, ramps in over a second, and drops
 to zero while the window is in the background. It's rate-limited (full force takes
-a fifth of a second), so kerbs and crashes don't jolt a direct-drive wheel. Click
+a fifteenth of a second), so kerbs and crashes don't jolt a direct-drive wheel. Click
 **Test: push left** once: if the wheel turns right, tick **Reverse direction**.
 Damping and friction come from the wheel base's own tuning menu (on Fanatec bases:
 NDP, NFR, INT).
 
-Gizmo colours: yellow for A-arm links, white for uprights, red for coilovers,
-green for the raycast and contact point, blue for tire normal force, magenta for
-tire grip force, cyan for roll centres.
+Gizmo colours: yellow for the arms, white for uprights, red for coilovers,
+green for the line from each wheel's centre to its contact point, blue for tire normal
+force, magenta for tire grip force, cyan for roll centres.
 
 ## Code map
 
 | File | Contents |
 | --- | --- |
 | `src/lib.rs`, `src/main.rs` | The shared `WorldPlugin` and `CorePlugin`; the game app |
-| `src/physics/` | Rigid body, A-arm suspension, tires, drivetrain, brakes, fuel, collisions, the engine model (`engine/`: hardware, cycle simulation and baked maps, ECU, turbos, superchargers, damage) |
-| `src/sim.rs`, `src/sim/` | Multi-rate loop, controls to wheel torques, driving tests; handling tests with a bot driver |
-| `src/car.rs`, `src/chassis.rs`, `src/wheels.rs` | A car's setup from what it's built of, the driver's input; chassis, gearboxes and what fits; rims and tires |
+| `src/physics/` | Rigid body, suspension linkages, tires, drivetrain, brakes, fuel, collisions, the engine model (`engine/`: hardware, cycle simulation and baked maps, ECU, turbos, superchargers, damage) |
+| `src/sim.rs`, `src/sim/`, `src/snapshot.rs` | Multi-rate loop, controls to wheel torques, driving tests; handling tests with a bot driver; a car's state between steps as bytes |
+| `src/car.rs`, `src/chassis.rs`, `src/wheels.rs`, `src/spec.rs` | A car's setup from what it's built of, the driver's input; chassis, gearboxes and what fits; rims and tires; what a car is built of, as it goes to the server |
 | `src/catalogue.rs`, `src/catalogue/` | The cars and parts there are (the server's catalogue): chassis, engine families, parts, trims, on the wire |
 | `src/items.rs`, `src/fitting.rs`, `src/cargo.rs`, `src/owned.rs` | A car as a tree of parts; what shops may do to it (the server's rules); trunks; what a player owns |
 | `src/net/`, `src/online.rs`, `src/bin/server.rs` | Multiplayer: protocol, server (cars driven from inputs, `shadow.rs`), prediction, WebTransport, accounts, the garage and marketplace; the start menu; the server app |
 | `src/db.rs`, `src/saved.rs`, `src/tunes.rs`, `src/trade.rs` | The server's database (accounts, cars, parts, tunes, offers); a saved car as text; tunes; money and prices |
 | `src/shops.rs`, `src/garage/`, `src/gas.rs`, `src/paint.rs`, `src/alignment.rs`, `src/dyno/`, `src/ecu_ui.rs`, `src/dealers.rs`, `src/trunk.rs` | Shops on the map and their scenes: showroom, workshops, garage park, gas station, paint booth, alignment lift, dyno and ECU tuning, used dealers, trunk and parts |
-| `src/events/` | Events on the map: car hunts, races and time trials, heists; lobbies and rounds |
+| `src/events/` | Events on the map: car hunts, races and time trials, drag races, heists; lobbies and rounds; AI drivers |
 | `src/traffic.rs`, `src/traffic/` | Traffic on the road network, its engines and gears, the police |
 | `src/heli/` | The rescue helicopter, the hunt's and the heist's helicopters |
-| `src/workshop.rs` | Baking engine maps in the background, and their cache |
-| `src/input.rs`, `src/input/`, `src/wheel_base.rs` | Keys, wheels, pedals, shifters and pads; bindings and curves; force feedback (Linux) |
+| `src/workshop.rs`, `src/storage.rs` | The game's cache of engine maps the server sent; text files kept between runs (settings, caches) |
+| `src/logs/` | Data logs of programmable ECUs: recorded by the server, saved, and their viewer |
+| `src/chat.rs`, `src/name_tags.rs` | The chat; the names over other players' cars |
+| `src/input.rs`, `src/input/`, `src/wheel_base.rs`, `src/rumble.rs` | Keys, wheels, pedals, shifters and pads; bindings and curves; force feedback (Linux); gamepad rumble on crashes |
 | `src/audio.rs`, `src/audio/` | Synthesised engine sound, effects, sirens |
-| `src/terrain.rs`, `src/terrain/`, `src/scenery.rs`, `src/buildings.rs`, `src/trees.rs`, `src/obstacles.rs`, `src/osm.rs` | Baked map, meshes, raycasts, spawns; streaming chunks; houses, trees and their collision boxes; the map file |
-| `src/body.rs`, `src/mechanicals.rs`, `src/looks.rs`, `src/visuals.rs`, `src/livery.rs` | Procedural car bodies in pieces, what's under them, what others see of a car, drawing it |
-| `src/graphics.rs`, `src/grade.rs`, `src/night.rs`, `src/sky.rs`, `src/spray.rs` | Graphics settings, colour grade and day cycle, lamps, sky, tire smoke |
+| `src/terrain.rs`, `src/terrain/`, `src/scenery.rs`, `src/buildings.rs`, `src/trees.rs`, `src/fences.rs`, `src/obstacles.rs`, `src/relief.rs`, `src/osm.rs` | Baked map, meshes, ground queries, spawns; streaming chunks; houses, trees, fences and their collision boxes; bumps in the roads; the map file |
+| `src/body.rs`, `src/body/`, `src/mechanicals.rs`, `src/looks.rs`, `src/visuals.rs`, `src/livery.rs`, `src/blended.rs` | Car bodies in pieces (models made in Blender, `tools/models/`, sent by the server), what's under them, what's seen and heard of a car, drawing it, the police livery; half transparent meshes in the right order |
+| `src/graphics.rs`, `src/grade.rs`, `src/night.rs`, `src/sky.rs`, `src/spray.rs`, `src/water.rs`, `src/wading.rs`, `src/wake.rs`, `src/shaders/` | Graphics settings, colour grade and day cycle, lamps, sky, tire smoke, the water's surface, wading cars' splashes, wet look and wake; the shaders (grade, water, wet) |
 | `src/camera.rs`, `src/cockpit.rs`, `src/hud.rs`, `src/map.rs`, `src/help.rs`, `src/menu/`, `src/ui.rs`, `src/debug.rs` | Cameras, the driver's view, HUD, map, quick start and hints, menus, telemetry, gizmos |
-| `src/editor/`, `src/race_editor/` | The map editor and the race editor |
+| `src/editor/`, `src/race_editor/`, `src/bin/` | The map editor and the race editor; the apps besides the game (server, editors) |
+| `src/shot.rs`, `src/icon.rs` | Headless screenshots for `tools/dev/shot.sh` (the `shot` feature); the game's icon |
 | `tools/bake` | Separate crate that bakes `assets/*.terrain` from online data |
 
 ## The map and baking it

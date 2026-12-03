@@ -182,7 +182,8 @@ in
       example = lib.literalExpression ''"''${car-sim}/assets/events.cfg"'';
       description = ''
         A file saying where the events on the map are (lines of kind, x, z and name, as in
-        the repo's assets/events.cfg: a car hunt, races with their routes under them; their
+        the repo's assets/events.cfg: a car hunt, races with their routes under them, a
+        bank for heists with its escape points, a drag strip with its start line; their
         markers go exactly there). Null: no events. The server checks the races' routes
         against the map when it starts, and won't start if one is wrong.
       '';
