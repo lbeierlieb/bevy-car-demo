@@ -167,10 +167,15 @@ enum Shows {
 
 /// Where the filler is, on the car's right (in the forecourt's frame, the car's body frame
 /// at its origin, facing -z): over the rear wheel, or over the front one when the tank is
-/// up front.
+/// up front; on a formula car's tub over its tank, behind the cockpit.
 fn filler(setup: &CarSetup) -> Vec3 {
     let chassis = setup.build.chassis();
     let (body, wheels) = (&chassis.body, chassis.wheels());
+    if body.open_wheels {
+        let x = body.front_overhang + chassis.tank.at;
+        let top = body.deck_height(x);
+        return Vec3::new(body.half_width(x), top - 0.05, body.z(x, &wheels));
+    }
     let front = setup.tank_at.z < (setup.front_z + setup.rear_z) / 2.0;
     let half = wheels.wheelbase / 2.0;
     let z = if front { -half } else { half - 0.05 };
@@ -1004,7 +1009,13 @@ mod tests {
                 setup.name
             );
             assert!(at.y > 0.4 && at.y < 1.4, "{}: {at}", setup.name);
-            assert!(at.x > 0.4 && at.x < 1.1, "{}: {at}", setup.name);
+            // On the body's side (a formula car's narrow tub between the wheels).
+            let side = if setup.build.chassis().body.open_wheels {
+                0.2
+            } else {
+                0.4
+            };
+            assert!(at.x > side && at.x < 1.1, "{}: {at}", setup.name);
         }
     }
 }

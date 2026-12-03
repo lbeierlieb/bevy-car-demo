@@ -520,10 +520,13 @@ mod tests {
                 let name = format!("{} {}", chassis.name, chassis.engines[option]);
                 // The engine's place shows in the balance.
                 let front = setup.kerb_front_weight_with(setup.tank.litres);
-                let expected = match chassis.bay.place.as_str() {
-                    "middle" => 0.38..0.47,
-                    "rear" => 0.34..0.42,
-                    _ => 0.46..0.66,
+                let place = chassis.bay.place.as_str();
+                let expected = if place.starts_with("middle") {
+                    0.38..0.47
+                } else if place == "rear" {
+                    0.34..0.42
+                } else {
+                    0.46..0.66
                 };
                 assert!(
                     expected.contains(&front),
@@ -1058,10 +1061,14 @@ mod tests {
         // Every car as it leaves the factory, and on the track suspension and tires.
         let factory = (0..crate::catalogue::builtin().chassis.len())
             .map(|chassis| CarSetup::factory(chassis, 0));
-        let track = (0..crate::catalogue::builtin().chassis.len()).map(|chassis| {
+        // (A formula car has only its own race springs.)
+        let track = (0..crate::catalogue::builtin().chassis.len()).filter_map(|chassis| {
             let stock = CarSetup::factory(chassis, 0);
+            if stock.build.chassis().body.open_wheels {
+                return None;
+            }
             let build = stock.build.clone().with_suspension(2).on_compound(RACE);
-            CarSetup::new(build, stock.engine.parts, stock.engine.build)
+            Some(CarSetup::new(build, stock.engine.parts, stock.engine.build))
         });
         for setup in factory.chain(track) {
             let name = format!("{} ({})", setup.name, setup.build.suspension().name);

@@ -97,6 +97,7 @@ fields!(Body {
     bumpers,
     bumper_top,
     side_pipes,
+    open_wheels,
     model,
 });
 fields!(Gearbox {

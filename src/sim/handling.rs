@@ -693,7 +693,7 @@ fn steady_roll(setup: CarSetup, lateral: f32) -> (f32, f32) {
 }
 
 /// Every car as it leaves the factory rolls like a real one at 0.5 g (1.2–5.5° per g, the
-/// vans most), and the front-engined rear-wheel-drive ones move more of the load across
+/// vans most; a formula car 0.3–1.5), and the front-engined rear-wheel-drive ones move more of the load across
 /// the front than the front carries, so they push a little rather than step out.
 #[test]
 fn factory_cars_roll_like_real_ones() {
@@ -703,7 +703,13 @@ fn factory_cars_roll_like_real_ones() {
         let weight = front_weight(&setup);
         let rear = setup.engine.drive == Drive::Rear;
         let (roll, moved) = steady_roll(setup, 0.5);
-        assert!((1.2..5.5).contains(&roll), "{}: {roll}°/g", made.name);
+        // A formula car's stiff race springs hold it nearly flat.
+        let real = if made.body.open_wheels {
+            0.3..1.5
+        } else {
+            1.2..5.5
+        };
+        assert!(real.contains(&roll), "{}: {roll}°/g", made.name);
         if rear && weight > 0.5 {
             assert!(moved > weight, "{}: {moved} against {weight}", made.name);
         }

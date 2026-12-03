@@ -76,7 +76,7 @@ Screenshot recipes go in the `screenshots` skill's `recipes.md`.
   Merrow"), Exhaust manifolds (with "How a manifold is made"), Cylinder heads, ECUs, The
   Vireo's lineup, The K family, The D and H families, The F series, The K cars, The
   Harlow, The
-  Corwin, The chassis shop,
+  Corwin, The Skerry, The chassis shop,
   Drivetrains made of parts, Drive shafts, The rear-engine subframe
 - `src/input/CLAUDE.md`: Wheel support
 - `src/physics/CLAUDE.md`: Cars (with "Traffic"), Handling, Engine model

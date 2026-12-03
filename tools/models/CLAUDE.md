@@ -60,7 +60,7 @@ model follows them. Every built-in chassis has one
 - In the game (`screenshots` skill): play alone with a fresh `XDG_CACHE_HOME` (the
   model comes from the game's own server), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car
   is the Vireo; `CAR=2` the Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine, `CAR=4` the
-  Bothy, `CAR=5` the Harlow, `CAR=6` the Corwin), 150 frames (170 with `CAR`); the driver's view: keys `c`. `TRIM` and
+  Bothy, `CAR=5` the Harlow, `CAR=6` the Corwin, `CAR=7` the Skerry), 150 frames (170 with `CAR`); the driver's view: keys `c`. `TRIM` and
   `UNFIT` dress the car the server gives (`PARKED=1`: standing, no traffic):
   the bay `PARKED=1 TRIM="0,2" UNFIT="Bonnet"
   CARCAM="-0.9,1.9,1.5,1.5"` (`TRIM="2,0"` the Tessel, `"1,0"` the Merrow, `"3,1"` the
@@ -181,6 +181,17 @@ model follows them. Every built-in chassis has one
   end): the louvred quarter (`LOUVRES`) is a dark panel with paint slats; the sails are
   paint over the rear glass's sides (`on_body`, as the Harlow's) in a chrome rim; the
   side scoop a dark decal ahead of the rear arch.
+- **A formula car** (`skerry.py`, open wheels): no one loft but one per part: the nose
+  cone (`FrontBumper`, an oval to a blunt tip), the tub (closed to the cockpit, then
+  `cockpit`'s rings over the rim and down the trimmed inner wall), the sidepods (boxes
+  on the tub, the shell's), the engine cover with the airbox (`Bonnet`, `cover_ring`:
+  a shoulder, then a narrow fin as tall as the deck), the floor (a slab), the gearbox's
+  fairing; wings (`FrontLip`, `RearWing`), mirrors and diffuser are solids. `loft`
+  turns each face away from a centre, or as `classify.out` says (inner walls). Pieces
+  it hasn't got (fenders, doors, lid, skirts, rear bumper, the spoiler lip) are left
+  out (`the_built_in_models_read_and_have_every_piece` knows); a host it hasn't got
+  doesn't hide what's on it (`Part::paint`). No head lamps; the rain light is the tail
+  lamps.
 - **Decals on a whole piece** (not mirrored, e.g. the Bothy's single rear wiper):
   `car.decal(pieces.whole(name), bvh, …)`; the BVH has only the right halves, so draw it
   on the right (+X).

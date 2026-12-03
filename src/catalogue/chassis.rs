@@ -6,7 +6,7 @@ use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
 use crate::physics::drivetrain::Automatic;
 use crate::physics::fuel::Tank;
-use crate::physics::tire::{CLASSIC, STREET};
+use crate::physics::tire::{CLASSIC, RACE, STREET};
 use crate::wheels::{Rim, TireSize, Wheel, WheelRoom};
 
 pub fn clutches() -> Vec<Clutch> {
@@ -255,6 +255,22 @@ pub fn gearboxes() -> Vec<Gearbox> {
                 lockup: 0.0,
             }),
         },
+        // The formula car's: behind the engine at the rear axle, the differential in it,
+        // close ratios for a K revving to the limit, quick sequential shifts.
+        Gearbox {
+            name: "K 6-speed sequential (transaxle)".into(),
+            kind: GearboxKind::Transaxle,
+            bellhousing: "K-series".into(),
+            transfer: false,
+            gears: vec![2.69, 1.92, 1.55, 1.31, 1.13, 1.0],
+            reverse: 2.9,
+            mass: 38.0,
+            clutch_torque: 330.0,
+            torque: 320.0,
+            shift_time: 0.08,
+            engage_time: 0.06,
+            automatic: None,
+        },
     ]
 }
 
@@ -316,6 +332,7 @@ pub fn chassis() -> Vec<Chassis> {
         bothy(),
         harlow(),
         corwin(),
+        skerry(),
     ]
 }
 
@@ -499,6 +516,7 @@ fn harlow() -> Chassis {
             bumpers: [0.3, 0.32],
             bumper_top: 0.6,
             side_pipes: false,
+            open_wheels: false,
             model: super::models::fingerprint("harlow"),
         },
         eye: [2.75, 1.07, 0.37],
@@ -662,6 +680,7 @@ fn corwin() -> Chassis {
             bumpers: [0.2, 0.2],
             bumper_top: 0.53,
             side_pipes: false,
+            open_wheels: false,
             model: super::models::fingerprint("corwin"),
         },
         eye: [2.8, 1.04, 0.36],
@@ -837,6 +856,7 @@ fn bothy() -> Chassis {
             bumpers: [0.36, 0.3],
             bumper_top: 0.6,
             side_pipes: false,
+            open_wheels: false,
             model: super::models::fingerprint("bothy"),
         },
         eye: [2.05, 1.42, 0.4],
@@ -1009,6 +1029,7 @@ fn aldine() -> Chassis {
             bumpers: [0.32, 0.35],
             bumper_top: 0.62,
             side_pipes: false,
+            open_wheels: false,
             model: super::models::fingerprint("aldine"),
         },
         eye: [2.3, 1.12, 0.38],
@@ -1188,6 +1209,7 @@ fn tessel() -> Chassis {
             bumpers: [0.32, 0.28],
             bumper_top: 0.62,
             side_pipes: false,
+            open_wheels: false,
             model: super::models::fingerprint("tessel"),
         },
         eye: [2.12, 1.14, 0.37],
@@ -1349,6 +1371,7 @@ fn vireo() -> Chassis {
             bumpers: [0.3, 0.3],
             bumper_top: 0.53,
             side_pipes: false,
+            open_wheels: false,
             model: super::models::fingerprint("vireo"),
         },
         eye: [2.25, 1.08, 0.36],
@@ -1492,6 +1515,7 @@ fn merrow() -> Chassis {
             bumpers: [0.36, 0.3],
             bumper_top: 0.42,
             side_pipes: true,
+            open_wheels: false,
             model: super::models::fingerprint("merrow"),
         },
         eye: [2.68, 0.98, 0.36],
@@ -1508,6 +1532,150 @@ fn merrow() -> Chassis {
                 area([10, 19], [1, 11], 2, 6, None),
                 area([0, 7], [7, 12], 0, 6, Some("Passenger seat")),
             ],
+        },
+    }
+}
+
+/// The formula car: a single seater of the early nineties the size of the junior series,
+/// a K20R behind the driver and a transaxle at the rear axle, wings at both ends and a
+/// shaped floor: grip that grows with the square of the speed.
+fn skerry() -> Chassis {
+    Chassis {
+        name: "Skerry".into(),
+        class: "Formula".into(),
+        about: "A single-seat formula car of the early nineties, the size of the junior \
+                series: a two-litre four behind the driver, open wheels, wings at both ends \
+                and a shaped floor that press it onto the road harder the faster it goes"
+            .into(),
+        // Without the seat (see `items`): the tub, wings, floor, radiators and bodywork.
+        mass: 250.0,
+        mass_at: 1.5,
+        cg_height: 0.3,
+        wheelbase: 2.75,
+        track: [1.56, 1.5],
+        wheels: [wheel(13, 85, 235, 40, RACE), wheel(13, 105, 295, 45, RACE)],
+        // Open wheels: only the suspension and the bodywork beside them limit their size.
+        room: [
+            WheelRoom {
+                diameter: 0.6,
+                width: 285,
+                min_rim: 13,
+            },
+            WheelRoom {
+                diameter: 0.66,
+                width: 345,
+                min_rim: 13,
+            },
+        ],
+        // Without the brakes (see `items`).
+        hub: [9.0, 11.0],
+        ride: [3.2, 3.6],
+        damping: 0.5,
+        bars: [
+            bars(&[14, 16, 18, 20, 22], 2, 900.0),
+            bars(&[10, 12, 14, 16, 18], 2, 700.0),
+        ],
+        camber: [-2.5, -1.5],
+        pressure: [1.4, 1.4],
+        max_steer: 0.38,
+        // The tub, the open wheels and the driver's head in the air; the wings' drag is
+        // theirs (`items`).
+        drag_area: 0.62,
+        downforce_area: [0.0, 0.0],
+        tank: Tank {
+            litres: 40.0,
+            at: 1.62,
+            height: 0.25,
+        },
+        bay: EngineBay {
+            place: "middle, longitudinal".into(),
+            orientation: Orientation::Longitudinal,
+            length: 0.8,
+            // The primaries run back beside the engine over the floor: the K20R's long
+            // tubes fit.
+            width: 0.92,
+            height: 0.72,
+            engine_at: 1.95,
+            gearbox_at: 2.6,
+            header_room: 1.0,
+        },
+        tunnel: Tunnel::Never,
+        gearbox: gearbox("K 6-speed sequential (transaxle)"),
+        final_drive: 3.9,
+        engines: codes(&["K20R"]),
+        paint: 13,
+        body: Body {
+            length: 4.2,
+            width: 0.92,
+            front_overhang: 0.9,
+            // Lower, the collision box (out to the wheels) meets the road as it rolls.
+            floor: 0.1,
+            // As its model (`tools/models/skerry.py`): the nose rising from its tip to
+            // the scuttle, the cockpit's rim, the airbox over the roll hoop behind the
+            // driver's head and the engine cover falling to the gearbox.
+            deck: vec![
+                [0.0, 0.24],
+                [0.05, 0.29],
+                [0.2, 0.33],
+                [0.5, 0.39],
+                [0.9, 0.45],
+                [1.3, 0.52],
+                [1.55, 0.6],
+                [1.62, 0.64],
+                [2.0, 0.62],
+                [2.45, 0.62],
+                [2.5, 0.8],
+                [2.6, 0.98],
+                [2.75, 1.0],
+                [3.0, 0.93],
+                [3.3, 0.8],
+                [3.6, 0.64],
+                [3.9, 0.52],
+                [4.05, 0.46],
+                [4.2, 0.4],
+            ],
+            // No windscreen.
+            cabin: vec![],
+            nose: 0.2,
+            tail: 0.35,
+            // The narrow nose, the tub at the cockpit, the sidepods (the shell's) and the
+            // engine cover tapering to the gearbox (no wings).
+            plan: vec![
+                [0.0, 0.1],
+                [0.3, 0.13],
+                [0.9, 0.18],
+                [1.3, 0.24],
+                [1.6, 0.3],
+                [1.85, 0.3],
+                [1.95, 0.44],
+                [2.2, 0.46],
+                [2.9, 0.46],
+                [3.1, 0.4],
+                [3.25, 0.31],
+                [3.5, 0.26],
+                [3.8, 0.2],
+                [4.2, 0.16],
+            ],
+            tumblehome: 0.9,
+            // The cockpit.
+            openings: vec![[1.62, 2.48, 0.24]],
+            bumpers: [0.9, 0.25],
+            bumper_top: 0.45,
+            side_pipes: false,
+            open_wheels: true,
+            model: super::models::fingerprint("skerry"),
+        },
+        // The driver lies back in the middle, the head over the cockpit's rim.
+        eye: [2.33, 0.86, 0.0],
+        insulation: 0.0,
+        // Never in traffic.
+        traffic: 0.0,
+        // Nowhere to carry anything.
+        hold: Hold {
+            from: 0.0,
+            left: 0.0,
+            base: 0.0,
+            areas: vec![],
         },
     }
 }
@@ -2009,12 +2177,13 @@ mod harlow {
         let catalogue = builtin();
         let c = catalogue.find_chassis("Harlow").expect("the coupé");
         let made = &catalogue.chassis[c];
-        // Its sides have a waist: the only body with a plan outline of its own.
+        // Its sides have a waist: the only road car's body with a plan outline of its own
+        // (the formula car's narrow tub and sidepods have one too).
         let planned: Vec<&str> = (catalogue.chassis.iter())
             .filter(|c| !c.body.plan.is_empty())
             .map(|c| c.name.as_str())
             .collect();
-        assert_eq!(planned, ["Harlow"]);
+        assert_eq!(planned, ["Harlow", "Skerry"]);
         assert!(made.body.half_width(2.4) < made.body.half_width(3.6) - 0.05);
         let plans = [
             (

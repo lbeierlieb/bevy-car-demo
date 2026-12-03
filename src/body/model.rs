@@ -97,8 +97,9 @@ impl Part {
     /// The colour of this part's paint as `dress` has it, if it's there: a body part
     /// fitted, with what it's mounted on (a mirror on its door, the lip on the front
     /// bumper, the spoiler, as the dress's kind, on the hatch, the diffuser on the rear
-    /// bumper).
-    fn paint(self, dress: &Dress) -> Option<[f32; 3]> {
+    /// bumper) where the model `has` that (a formula car's mirrors, wing and diffuser
+    /// are on the shell).
+    fn paint(self, dress: &Dress, has: impl Fn(Panel) -> bool) -> Option<[f32; 3]> {
         let Part::Panel(panel, side, wing) = self else {
             return Some(dress.shell);
         };
@@ -112,7 +113,7 @@ impl Part {
         if panel == Panel::RearSpoiler && wing != dress.wing {
             return None;
         }
-        if on.is_some_and(|(panel, side)| dress.get(panel, side).is_none()) {
+        if on.is_some_and(|(panel, side)| has(panel) && dress.get(panel, side).is_none()) {
             return None;
         }
         dress.get(panel, side)
@@ -234,7 +235,11 @@ impl Model {
 
     /// The pieces `dress` has, with their paint.
     fn dressed<'a>(&'a self, dress: &'a Dress) -> impl Iterator<Item = (&'a Piece, [f32; 3])> {
-        (self.pieces.iter()).filter_map(|piece| piece.part.paint(dress).map(|paint| (piece, paint)))
+        let has = |panel: Panel| {
+            (self.pieces.iter()).any(|p| matches!(p.part, Part::Panel(q, _, _) if q == panel))
+        };
+        (self.pieces.iter())
+            .filter_map(move |piece| piece.part.paint(dress, has).map(|paint| (piece, paint)))
     }
 
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
@@ -432,9 +437,23 @@ mod tests {
             let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             let has = |part: Part| model.pieces.iter().any(|p| p.part == part);
             assert!(has(Part::Shell), "{name}");
+            // A formula car's: no doors, fenders, lid, skirts or bumper at the back, the
+            // rear spoiler only as a wing.
+            let open = (crate::catalogue::builtin().chassis.iter())
+                .any(|c| c.body.open_wheels && c.body.model == fingerprint(text));
             for panel in Panel::ALL {
                 let sides: &[Side] = match panel {
                     Panel::RearDoor => &[],
+                    Panel::Fender
+                    | Panel::Door
+                    | Panel::Hatch
+                    | Panel::RearBumper
+                    | Panel::SideSkirt
+                        if open =>
+                    {
+                        &[]
+                    }
+                    Panel::RearSpoiler if open => &[],
                     Panel::Fender | Panel::Door | Panel::Mirror | Panel::SideSkirt => {
                         &[Side::Left, Side::Right]
                     }

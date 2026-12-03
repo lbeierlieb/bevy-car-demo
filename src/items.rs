@@ -1047,9 +1047,16 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
                 ));
             }
         }
+        // At the rear axle, its differential turning the rear subframe's drive shafts.
         (GearboxKind::Transaxle, _) => {
             line.drive = Drive::Rear;
             line.differentials[1] = own;
+            if rear_shafts.is_none() && line.problem.is_none() {
+                line.problem = Some(format!(
+                    "Nothing drives the wheels: the {} needs drive shafts to the rear wheels",
+                    made.name
+                ));
+            }
         }
     }
     line
@@ -1818,6 +1825,7 @@ mod tests {
                 "harlow.5-0-auto",
                 "corwin.4-7",
                 "corwin.4-7-auto",
+                "skerry.2-0",
             ]
         );
         let rims = |car: &Item| -> Vec<String> {

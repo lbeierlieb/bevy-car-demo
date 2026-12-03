@@ -274,7 +274,12 @@ mod tests {
                     (front - setup.front_weight_with(litres)).abs() < 1e-4,
                     "{name}"
                 );
-                assert!(fl > fr && rl > rr, "{name}: {:?}", [fl, fr, rl, rr]);
+                // The driver on the left (a single seater's in the middle).
+                if setup.build.chassis().eye[2] == 0.0 {
+                    assert!((fl - fr).abs() < 0.5 && (rl - rr).abs() < 0.5, "{name}");
+                } else {
+                    assert!(fl > fr && rl > rr, "{name}: {:?}", [fl, fr, rl, rr]);
+                }
             }
             let empty = corner_weights(&setup, 0.0).iter().sum::<f32>();
             let full = corner_weights(&setup, setup.tank.litres)

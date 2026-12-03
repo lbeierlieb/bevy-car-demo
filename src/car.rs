@@ -214,8 +214,14 @@ impl CarSetup {
         let sprung_mass: f32 = masses.iter().map(|(mass, _)| mass).sum();
         let centre = masses.iter().map(|(mass, at)| mass * at).sum::<f32>() / sprung_mass;
         let (front_z, rear_z) = (-centre, chassis.wheelbase - centre);
-        // The body as a box, and each mass's distance from the common centre.
-        let size = Vec3::new(0.9 * body.width, 0.7, 0.95 * body.length);
+        // The body as a box (a formula car's out to the wheels: its wings, suspension
+        // and sidepods), and each mass's distance from the common centre.
+        let width = if body.open_wheels {
+            (chassis.track[0] + chassis.track[1]) / 2.0
+        } else {
+            body.width
+        };
+        let size = Vec3::new(0.9 * width, 0.7, 0.95 * body.length);
         let spread: f32 = masses
             .iter()
             .map(|(mass, at)| mass * (at - centre).powi(2))

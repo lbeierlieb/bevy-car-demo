@@ -564,7 +564,7 @@ capped):
   by name). Brakes are `scaled_brakes` of the hatch's. They don't power-slide (front
   drive).
 - Traffic weights (`Chassis::traffic`): Vireo 3.0, Aldine 2.0, Bothy 1.6, Harlow 1.0,
-  Tessel 0.8, Corwin 0.3, Merrow 0.15 (~1 in 59).
+  Tessel 0.8, Corwin 0.3, Merrow 0.15 (~1 in 59), Skerry 0.
 
 ## The Harlow
 
@@ -620,6 +620,35 @@ reference.
 - Its rear: a live axle on leaf springs (`Linkage::LiveAxle`; see "Cars").
 - Traffic weight 0.3; half its traffic cars sound like automatics (as the Harlow's).
 - Tests: `the_corwin_is_what_the_plan_says`, `the_corwin_goes_and_stops_in_its_time`.
+
+## The Skerry
+
+Chassis place 7: a single-seat formula car (F3-sized, user's decision; made up, no real
+car), class "Formula", to show aerodynamics (plan: `docs/formula-car.md`). Trim
+`skerry.2-0`: the K20R behind the driver (bay "middle, longitudinal", width 0.92 so
+the long tubes fit: no bake), "K 6-speed sequential (transaxle)" on the shell's
+"Gearbox" slot with a limited slip in it, 235/40 R13 / 295/45 R13 on the race compound,
+its own brakes (`formula_brakes`). Never in traffic, no hold (nothing carried).
+- **Layout** (`Layout::formula`): body slots Nose (front bumper's panel) with the
+  Front wing on it (the lip's), Engine cover (bonnet's), Left/Right mirror, Rear wing
+  (rear spoiler's) and Diffuser on the shell; the sidepods are the shell's; one seat;
+  no fenders, doors, lid, skirts, rear bumper, flares or kits. Parts in `formula_body`:
+  both wings are `Aero::wing` with the angle knob, a "Low-drag rear wing" at tuning
+  shops, the diffuser carries the floor's ground effect. Only the stock springs, with
+  a "Ride height" knob (−20..+30 mm).
+- **The transaxle** (`GearboxKind::Transaxle`): its differential in it, the factory
+  rear subframe has only a "Rear drive shafts" slot (`rear_defs`), rear shafts made
+  without a tunnel (`shaft_defs`); `items::driveline` needs them ("Nothing drives the
+  wheels").
+- **Open wheels** (`Body::open_wheels`, on the wire): the tests that want the body
+  over the wheels, doors, a lid or a driver on the left take it into account; the
+  filler is on the tub over the tank (`gas::filler`), the radiators and battery in the
+  sidepods, the exhaust over the floor to the gearbox's end, the transaxle's shafts
+  drawn (`mechanicals.rs`). Its body's roll inertia is a box as wide as the track
+  (`CarSetup::new`): as wide as the tub it shook itself up standing still.
+- `Body::floor` 0.1: lower, the collision box (out to the wheels) met the road as the
+  car rolled and pumped energy into it (5 cm bounced it off the ground).
+- No head lamps: no head lights at night.
 
 ## The chassis shop
 

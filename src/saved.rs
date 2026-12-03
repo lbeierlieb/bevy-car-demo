@@ -660,11 +660,13 @@ mod tests {
                     spec.ecu.rev_limit -= 123.5;
                     spec.ecu.spark.set_cell(&[3, 4], 17.25);
                 }
-                // And a silencer in the trunk.
+                // And a silencer in the trunk (a formula car has none).
                 let silencer = (catalogue.defs.iter())
                     .position(|def| def.id == "silencer.sport")
                     .unwrap();
-                spec.cargo = vec![Item::new(&catalogue, silencer, 0)];
+                if !made.hold.areas.is_empty() {
+                    spec.cargo = vec![Item::new(&catalogue, silencer, 0)];
+                }
                 car.fuel = Fuel::with(17.3, 97.5);
                 car.corners[2].tread.wear = [0.1, 0.2, 0.3, 0.2, 0.15];
                 car.drivetrain.engine.damage.cylinders[1].piston = 0.4;

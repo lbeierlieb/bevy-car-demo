@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use crate::body::{Body, Builder, CARPET, DARK, METAL, TRIM, Wheels};
 use crate::catalogue::{Catalogue, Shared};
-use crate::chassis::{Chassis, EngineBay, Orientation};
+use crate::chassis::{Chassis, EngineBay, GearboxKind, Orientation};
 use crate::cockpit::DASH_REACH;
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
 use crate::physics::engine::hardware::{CamDrive, EngineHardware};
@@ -222,10 +222,28 @@ fn engine_bay(
         _ => None,
     });
     // The radiator behind the front bumper (bright with a bigger core than stock), an
-    // intercooler low in front of it.
+    // intercooler low in front of it; a formula car's in its sidepods, and its battery
+    // in the left one.
     let nose = body.bumpers[0] + 0.03;
     let width = 2.0 * 0.75 * body.half_width(nose);
-    {
+    let pods = body.front_overhang + chassis.bay.engine_at - 0.45;
+    if body.open_wheels {
+        let bigger = (engine.as_ref()).is_some_and(|e| e.ratio(|h| h.cooling.radiator_area) > 1.0);
+        let core = if bigger { ALLOY } else { CORE };
+        let across = body.half_width(pods) - 0.1;
+        for side in [-1.0, 1.0] {
+            b.cuboid(
+                frame.at(pods, body.floor + 0.2, side * across),
+                Vec3::new(0.06, 0.28, 0.4),
+                core,
+            );
+        }
+        b.cuboid(
+            frame.at(pods + 0.3, body.floor + 0.12, -across),
+            Vec3::new(0.14, 0.15, 0.17),
+            BLACK,
+        );
+    } else {
         let bigger = (engine.as_ref()).is_some_and(|e| e.ratio(|h| h.cooling.radiator_area) > 1.0);
         let core = if bigger { ALLOY } else { CORE };
         let y = body.floor + 0.3;
@@ -239,14 +257,16 @@ fn engine_bay(
         );
     }
     // A battery in the bay's front left corner, its terminals under the bonnet.
-    let y = (body.floor + 0.42).min(body.deck_height(nose + 0.2) - 0.14);
-    let battery = frame.at(nose + 0.2, y, -0.36 * body.width);
-    b.cuboid(battery, Vec3::new(0.18, 0.17, 0.14), BLACK);
-    b.cuboid(
-        battery + Vec3::new(0.05, 0.09, 0.0),
-        Vec3::splat(0.025),
-        RED,
-    );
+    if !body.open_wheels {
+        let y = (body.floor + 0.42).min(body.deck_height(nose + 0.2) - 0.14);
+        let battery = frame.at(nose + 0.2, y, -0.36 * body.width);
+        b.cuboid(battery, Vec3::new(0.18, 0.17, 0.14), BLACK);
+        b.cuboid(
+            battery + Vec3::new(0.05, 0.09, 0.0),
+            Vec3::splat(0.025),
+            RED,
+        );
+    }
 
     // An engine subframe's firewall behind the front seats, across the cabin from the
     // floor to the belt.
@@ -285,7 +305,7 @@ fn engine_bay(
     let manifold = block.find(catalogue, Kind::Manifold);
     let turbo = manifold.is_some_and(|m| m.fitted(catalogue, Kind::Turbo).next().is_some());
     let cooled = (hardware.turbo).is_some_and(|turbo| turbo.intercooler.effectiveness > 0.0);
-    if turbo && cooled {
+    if turbo && cooled && !body.open_wheels {
         let y = body.floor + 0.12;
         b.cuboid(
             frame.at(nose - 0.08, y, 0.0),
@@ -605,6 +625,32 @@ fn engine_bay(
             .next()
             .is_some()
     });
+    // A transaxle's differential in its case at the rear axle, a shaft out to each wheel.
+    let transaxle = (holder.find(catalogue, Kind::Gearbox)).is_some_and(|gearbox| {
+        matches!(gearbox.def(catalogue).does,
+            Does::Gearbox(g) if catalogue.gearboxes[g].kind == GearboxKind::Transaxle)
+    });
+    let shafts = (car.fitted(catalogue, Kind::RearSubframe)).any(|subframe| {
+        subframe
+            .fitted(catalogue, Kind::DriveShafts)
+            .next()
+            .is_some()
+    });
+    if transaxle && shafts {
+        let wheels = &frame.wheels;
+        let axle = body.front_overhang + wheels.wheelbase;
+        let hub = wheels.radius[1];
+        let y = prop_from.map_or(hub, |(_, y)| y);
+        let reach = wheels.track[1] / 2.0 - wheels.width[1] / 2.0 - 0.04;
+        for side in [-1.0, 1.0] {
+            b.bar(
+                frame.at(axle, y, side * 0.12),
+                frame.at(axle, hub, side * reach),
+                0.05,
+                DARK,
+            );
+        }
+    }
     if car.fitted(catalogue, Kind::PropShaft).next().is_some() && rear_axle {
         let (end, y) =
             prop_from.unwrap_or((body.front_overhang + bay.gearbox_at + 0.1, bottom + 0.1));
@@ -880,12 +926,23 @@ fn underneath(
     let floor = body.floor;
     let tank = body.front_overhang + chassis.tank.at;
     let litres = chassis.tank.litres / 1000.0;
-    let depth = 0.18;
+    // A formula car's stands tall in the middle, behind the seat.
+    let depth = if body.open_wheels { 0.35 } else { 0.18 };
     let (length, width) = (
         0.8 * (litres / depth).sqrt(),
         1.25 * (litres / depth).sqrt(),
     );
-    let tank_at = frame.at(tank, floor + 0.04, -0.4 * width + 0.05);
+    let across = if body.open_wheels {
+        0.0
+    } else {
+        -0.4 * width + 0.05
+    };
+    let bottom = if body.open_wheels {
+        floor + depth / 2.0 + 0.02
+    } else {
+        floor + 0.04
+    };
+    let tank_at = frame.at(tank, bottom, across);
     b.cuboid(tank_at, Vec3::new(width, depth, length), DARK);
 
     let Some((starts, engine)) = from.filter(|(starts, _)| !starts.is_empty()) else {
@@ -899,6 +956,37 @@ fn underneath(
     let silencer = (exhaust.silencer_area).map(|_| engine.wider(|h| h.exhaust.silencer_area));
     let low = floor - HANG;
     let pipe = |b: &mut Builder, a: Vec3, c: Vec3| b.bar(a, c, 2.0 * radius, HOT);
+    if body.open_wheels {
+        // A formula car's: over the floor beside the gearbox, catalyst and silencer in
+        // line, out over the gearbox's end under the rear wing.
+        let tail = body.length;
+        let y = floor + 0.16;
+        let start = body.x(starts[0].z, &frame.wheels);
+        let gather = frame.at(start + 0.3, y, 0.2);
+        for &from in &starts {
+            pipe(b, from, gather);
+        }
+        let cat_out = frame.at(start + 0.65, y, 0.2);
+        match cat {
+            Some(size) => {
+                let middle = (gather + cat_out) / 2.0;
+                b.cuboid(middle, Vec3::new(size, size, cat_out.z - gather.z), METAL);
+            }
+            None => pipe(b, gather, cat_out),
+        }
+        let tip = frame.at(tail - 0.05, floor + 0.3, 0.1);
+        let can_end = frame.at(tail - 0.3, floor + 0.26, 0.15);
+        match silencer {
+            Some(wider) => {
+                let can_in = frame.at(start + 0.9, y + 0.04, 0.18);
+                pipe(b, cat_out, can_in);
+                b.cylinder(can_in, can_end, 0.05 * wider, 10, METAL);
+            }
+            None => pipe(b, cat_out, can_end),
+        }
+        b.cylinder(can_end, tip, 1.3 * radius, 8, DARK);
+        return;
+    }
     let catalyst = |b: &mut Builder, from: Vec3, to: Vec3| match cat {
         None => pipe(b, from, to),
         Some(size) => {
@@ -1035,6 +1123,16 @@ mod tests {
         mesh.count_vertices() / 3
     }
 
+    /// How far out from the middle what's drawn may reach: the body's sides, side pipes
+    /// past them, a formula car's drive shafts out to its wheels.
+    fn outside(chassis: &Chassis) -> f32 {
+        let body = &chassis.body;
+        if body.open_wheels {
+            return chassis.track[0].max(chassis.track[1]) / 2.0;
+        }
+        body.width / 2.0 + if body.side_pipes { 0.12 } else { 0.0 }
+    }
+
     #[test]
     fn what_is_fitted_is_drawn() {
         let catalogue = crate::catalogue::builtin();
@@ -1052,9 +1150,10 @@ mod tests {
             else {
                 panic!("no positions");
             };
-            // Side pipes stand out of the body.
+            // Side pipes stand out of the body, a formula car's drive shafts out to its
+            // open wheels.
             let body = &chassis.body;
-            let wide = body.width / 2.0 + if body.side_pipes { 0.12 } else { 0.0 };
+            let wide = outside(chassis);
             for p in positions {
                 let p = Vec3::from_array(*p);
                 assert!(p.y > 0.0 && p.y < body.height(), "{p}");
@@ -1227,7 +1326,7 @@ mod tests {
                 else {
                     panic!("no positions");
                 };
-                let wide = body.width / 2.0 + if body.side_pipes { 0.12 } else { 0.0 };
+                let wide = outside(chassis);
                 for p in positions {
                     let p = Vec3::from_array(*p);
                     assert!(p.y > 0.0 && p.y < body.height(), "{}: {p}", made.id);

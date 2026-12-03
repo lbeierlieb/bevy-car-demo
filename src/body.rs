@@ -80,6 +80,9 @@ pub struct Body {
     /// The exhaust leaves at the sides, ahead of the rear wheels (else under the rear
     /// bumper).
     pub side_pipes: bool,
+    /// The wheels stand free outside the body (a formula car's): no arches, the body
+    /// narrower than the track.
+    pub open_wheels: bool,
     /// The fingerprint of the model it's drawn as (`model.rs`, built around the factory's
     /// wheels; the server sends it); until the game has it (or 0), nothing is drawn.
     pub model: u64,
@@ -480,10 +483,16 @@ mod tests {
             );
             // Mirrored about the centreline.
             assert!((sum.x / positions.len() as f32).abs() < 1e-3);
-            // The body covers the wheels.
+            // The body covers the wheels, or they stand free outside it.
             let outside = wheels.track[0] / 2.0 + wheels.width[0] / 2.0;
+            let inside = wheels.track[0] / 2.0 - wheels.width[0] / 2.0;
+            let half = body.half_width(body.front_overhang);
             assert!(
-                body.half_width(body.front_overhang) >= outside - 0.02,
+                if body.open_wheels {
+                    half < inside - 0.1
+                } else {
+                    half >= outside - 0.02
+                },
                 "{}",
                 chassis.name
             );
@@ -544,16 +553,30 @@ mod tests {
                         .is_some_and(|c| catalogue.chassis[c].name == chassis.name)
             });
             let red = [0.8, 0.1, 0.1];
-            let full = Dress::stock([0.5; 3])
+            let mut full = Dress::stock([0.5; 3])
                 .with(Panel::FrontLip, red)
                 .with(Panel::SideSkirt, red)
                 .with(Panel::RearSpoiler, red)
                 .with(Panel::Diffuser, red);
+            // A formula car's rear spoiler is only ever a wing.
+            full.wing = chassis.body.open_wheels;
             let count = |dress: &Dress| positions(&mesh(chassis, dress)).len() / 3;
             let all = count(&full);
+            // A formula car has no doors, fenders, lid, skirts or rear bumper.
+            let absent = |panel| {
+                chassis.body.open_wheels
+                    && matches!(
+                        panel,
+                        Panel::Fender
+                            | Panel::Door
+                            | Panel::Hatch
+                            | Panel::RearBumper
+                            | Panel::SideSkirt
+                    )
+            };
             for panel in Panel::ALL {
                 let fewer = count(&full.clone().without(panel));
-                if panel == Panel::RearDoor && !four_door {
+                if (panel == Panel::RearDoor && !four_door) || absent(panel) {
                     assert_eq!(fewer, all, "{}", chassis.name);
                 } else {
                     assert!(fewer < all, "{} {panel:?}: {fewer} of {all}", chassis.name);
@@ -573,10 +596,15 @@ mod tests {
     #[test]
     fn the_shell_is_open_where_a_piece_is_missing() {
         // Without the bonnet, a ray straight down onto the bay hits the inside (the
-        // floor's carpet side or a well) under the deck instead of the bonnet.
+        // floor's carpet side or a well) under the deck instead of the bonnet (a formula
+        // car's engine cover, over the engine behind the driver).
         for chassis in &crate::catalogue::builtin().chassis {
             let (body, wheels) = (&chassis.body, chassis.wheels());
-            let x = body.front_overhang - 0.2;
+            let x = if body.open_wheels {
+                body.front_overhang + chassis.bay.engine_at
+            } else {
+                body.front_overhang - 0.2
+            };
             let highest =
                 |dress: &Dress| highest(&positions(&mesh(chassis, dress)), 0.0, body.z(x, &wheels));
             let stock = Dress::stock([0.5; 3]);

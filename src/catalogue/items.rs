@@ -15,7 +15,7 @@ use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::hardware::CamDrive;
 use crate::physics::suspension::Linkage;
-use crate::physics::tire::{CLASSIC, STREET};
+use crate::physics::tire::{CLASSIC, RACE, STREET};
 use crate::wheels::Wheel;
 
 /// Where the catalogue's engine slots are (by their places in `slots`): in the long block
@@ -210,6 +210,11 @@ struct Layout {
     spoiler: &'static str,
     rear_bench: bool,
     rear_doors: bool,
+    /// A single-seat formula car: no doors, fenders, lid, bumpers or skirts (its sidepods
+    /// are the shell's), one seat; its body a nose (the front bumper's place) with the
+    /// front wing on it (the lip's), an engine cover (the bonnet's), mirrors, the rear wing
+    /// and the diffuser on the shell.
+    formula: bool,
 }
 
 fn layout(chassis: &str) -> Layout {
@@ -218,6 +223,7 @@ fn layout(chassis: &str) -> Layout {
         spoiler: "Roof spoiler",
         rear_bench: true,
         rear_doors: false,
+        formula: false,
     };
     match chassis {
         // An open two-seater.
@@ -246,6 +252,13 @@ fn layout(chassis: &str) -> Layout {
             spoiler: "Boot spoiler",
             ..hatch
         },
+        "Skerry" => Layout {
+            lid: "Engine cover",
+            spoiler: "Rear wing",
+            rear_bench: false,
+            formula: true,
+            ..hatch
+        },
         _ => hatch,
     }
 }
@@ -261,6 +274,25 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
         on(slot(name, kind, required), &format!("{id}.{part}"))
     };
     let body = |name: &str, panel, part: &str| own(name, Kind::Body(panel), false, part);
+    let mut slots = if layout.formula {
+        vec![
+            body("Nose", Panel::FrontBumper, "front-bumper"),
+            body("Engine cover", Panel::Bonnet, "bonnet"),
+            body("Left mirror", Panel::Mirror, "mirror"),
+            body("Right mirror", Panel::Mirror, "mirror"),
+            body("Rear wing", Panel::RearSpoiler, "rear-spoiler"),
+            body("Diffuser", Panel::Diffuser, "diffuser"),
+            slot("Driver's seat", Kind::Seat(Seat::Front), true),
+        ]
+    } else {
+        formed_body(&layout, body)
+    };
+    slots.extend(running_gear(catalogue, made, &layout, own));
+    slots
+}
+
+/// A road car's body slots and seats (see `chassis_slots`).
+fn formed_body(layout: &Layout, body: impl Fn(&str, Panel, &str) -> SlotDef) -> Vec<SlotDef> {
     let mut slots = vec![
         body("Front bumper", Panel::FrontBumper, "front-bumper"),
         body("Bonnet", Panel::Bonnet, "bonnet"),
@@ -286,6 +318,18 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
     if layout.rear_bench {
         slots.push(slot("Rear bench", Kind::Seat(Seat::RearBench), false));
     }
+    slots
+}
+
+/// A chassis' slots below the body and seats: the corners, bars, drivetrain, subframes,
+/// welded parts and the car's engine parts and ECU (see `chassis_slots`).
+fn running_gear(
+    catalogue: &Catalogue,
+    made: &Chassis,
+    layout: &Layout,
+    own: impl Fn(&str, Kind, bool, &str) -> SlotDef,
+) -> Vec<SlotDef> {
+    let mut slots = Vec::new();
     for corner in crate::items::CORNERS {
         slots.push(by(
             slot(&format!("Wheel, {corner}"), Kind::Wheel, true),
@@ -367,11 +411,13 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
             Trades::CHASSIS,
         ));
     }
-    // Flares welded onto the rear quarters (wider rear arches).
-    slots.push(by(
-        own("Rear flares", Kind::Flares, false, "flares.rear"),
-        Trades::CHASSIS,
-    ));
+    // Flares welded onto the rear quarters (wider rear arches; open wheels have none).
+    if !layout.formula {
+        slots.push(by(
+            own("Rear flares", Kind::Flares, false, "flares.rear"),
+            Trades::CHASSIS,
+        ));
+    }
     if made.tunnel != Tunnel::Never {
         slots.push(own("Prop shaft", Kind::PropShaft, false, "prop-shaft"));
     }
@@ -515,6 +561,8 @@ fn panel_slots(chassis: &str, panel: Panel) -> Vec<SlotDef> {
     let id = chassis.to_lowercase();
     let layout = layout(chassis);
     let (name, kind, part) = match panel {
+        Panel::FrontBumper if layout.formula => ("Front wing", Panel::FrontLip, "front-lip"),
+        _ if layout.formula => return Vec::new(),
         Panel::FrontBumper => ("Front lip", Panel::FrontLip, "front-lip"),
         Panel::Door => ("Mirror", Panel::Mirror, "mirror"),
         Panel::Hatch => (layout.spoiler, Panel::RearSpoiler, "rear-spoiler"),
@@ -632,13 +680,14 @@ fn stock_shafts(chassis: &str) -> [f32; SHAFTS] {
 
 /// `chassis`' drive shafts and prop shafts, stock, uprated and race (`SHAFT_GRADES`; prop
 /// shafts stock and uprated): front ones where its gearbox sits across it (`<id>.drive-
-/// shafts…`), rear ones and prop shafts where its floor has or can take a tunnel
-/// (`<id>.rear-drive-shafts…`, `<id>.prop-shaft…`).
+/// shafts…`), rear ones where its floor has or can take a tunnel or behind a transaxle
+/// (`<id>.rear-drive-shafts…`), prop shafts with a tunnel (`<id>.prop-shaft…`).
 fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     let name = &chassis.name;
     let id = name.to_lowercase();
     let stock = stock_shafts(name);
     let front = gearboxes[chassis.gearbox].kind == GearboxKind::Transverse;
+    let transaxle = gearboxes[chassis.gearbox].kind == GearboxKind::Transaxle;
     let rear = chassis.tunnel != Tunnel::Never;
     // "Front drive shafts", "Uprated front drive shafts".
     let title = |grade: &str, what: &str| {
@@ -663,7 +712,7 @@ fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def
             .on(&format!("{id}.drive-shafts"))
             .wears(Wear::Shaft));
         }
-        if rear {
+        if rear || transaxle {
             add(Def::new(
                 &format!("{id}.rear-drive-shafts{ending}"),
                 &title(grade, "rear drive shafts"),
@@ -696,7 +745,8 @@ fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def
 }
 
 /// `chassis`' rear driveline parts: its factory rear subframe (`<id>.rear-subframe`: with a
-/// mount for a differential if its factory gearbox (in `gearboxes`) is inline, else plain),
+/// mount for a differential if its factory gearbox (in `gearboxes`) is inline, with only
+/// the rear drive shafts behind a transaxle, else plain),
 /// and where its floor has or can take a tunnel a prop shaft, rear drive shafts, a rear
 /// subframe with a mount (`<id>.rear-subframe.awd`, made for its pickup points, unless the
 /// factory one has a mount), and a floor tunnel to weld in where it takes one.
@@ -704,6 +754,7 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
     let name = &chassis.name;
     let id = name.to_lowercase();
     let mounted = gearboxes[chassis.gearbox].kind == GearboxKind::Inline;
+    let transaxle = gearboxes[chassis.gearbox].kind == GearboxKind::Transaxle;
     let subframe = |part: String, title: &str, mount: bool| {
         let mut def = Def::new(
             &part,
@@ -721,14 +772,18 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
             },
         )
         .on(&format!("{id}.rear-subframe"));
+        let shafts = on(
+            slot("Rear drive shafts", Kind::DriveShafts, false),
+            &format!("{id}.rear-drive-shafts"),
+        );
         if mount {
             def = def.slots(vec![
                 slot("Rear differential", Kind::Differential, false),
-                on(
-                    slot("Rear drive shafts", Kind::DriveShafts, false),
-                    &format!("{id}.rear-drive-shafts"),
-                ),
+                shafts,
             ]);
+        } else if transaxle {
+            // The transaxle's differential drives the rear wheels through these.
+            def = def.slots(vec![shafts]);
         }
         def
     };
@@ -829,6 +884,100 @@ fn body_aero(part: &str) -> Aero {
     }
 }
 
+/// A formula car's body parts (see `Layout::formula`): the nose with the front wing on it,
+/// the engine cover, mirrors, rear wings (high downforce and low drag) and the diffuser
+/// (the shaped floor's), their numbers at the wings' `WING_REFERENCE` angle: about 2.8 m²
+/// of downforce area at the factory angle, 40 % of it at the front, against ~0.9 m² of
+/// drag area with the chassis'. The floor's share grows nearer the ground (`ground`).
+fn formula_body(id: &str, chassis: &str, add: &mut impl FnMut(Def)) {
+    let aero = |drag, downforce, ground, wing| Aero {
+        drag,
+        downforce,
+        ground,
+        wing,
+    };
+    let parts = [
+        (
+            "front-bumper",
+            "Nose",
+            Panel::FrontBumper,
+            [1.0, 0.4, 0.35],
+            6.0,
+            Aero::default(),
+        ),
+        (
+            "front-lip",
+            "Front wing",
+            Panel::FrontLip,
+            [1.4, 0.5, 0.25],
+            6.0,
+            aero(0.12, [1.25, 0.0], 0.0, true),
+        ),
+        (
+            "bonnet",
+            "Engine cover",
+            Panel::Bonnet,
+            [1.6, 0.8, 0.5],
+            8.0,
+            Aero::default(),
+        ),
+        (
+            "mirror",
+            "Mirror",
+            Panel::Mirror,
+            [0.2, 0.1, 0.1],
+            0.5,
+            Aero::default(),
+        ),
+        (
+            "rear-spoiler",
+            "Rear wing",
+            Panel::RearSpoiler,
+            [1.0, 0.5, 0.6],
+            7.0,
+            aero(0.3, [0.0, 1.5], 0.0, true),
+        ),
+        (
+            "diffuser",
+            "Diffuser",
+            Panel::Diffuser,
+            [1.0, 0.9, 0.2],
+            5.0,
+            aero(-0.02, [0.28, 0.58], 0.04, false),
+        ),
+    ];
+    for (part, title, panel, size, mass, aero) in parts {
+        let mut def = Def::new(
+            &format!("{id}.{part}"),
+            title,
+            Kind::Body(panel),
+            Does::Body(aero),
+            size,
+            mass,
+        )
+        .on(&format!("{id}.{part}"))
+        .slots(panel_slots(chassis, panel))
+        .painted();
+        if aero.wing {
+            def = def.knobs(wing_knobs());
+        }
+        add(def);
+    }
+    // A flatter, smaller rear wing for fast roads: half the drag, not much over half the
+    // downforce.
+    add(Def::new(
+        &format!("{id}.rear-spoiler.low-drag"),
+        "Low-drag rear wing",
+        Kind::Body(Panel::RearSpoiler),
+        Does::Body(aero(0.15, [0.0, 0.85], 0.0, true)),
+        [1.0, 0.4, 0.5],
+        5.0,
+    )
+    .on(&format!("{id}.rear-spoiler"))
+    .painted()
+    .knobs(wing_knobs()));
+}
+
 fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
     let mut defs = Vec::new();
     let mut add = |def: Def| defs.push(def.done());
@@ -912,76 +1061,80 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 3.0,
             ),
         ];
-        for (part, title, panel, size, mass) in panels {
-            if panel == Panel::RearDoor && !layout.rear_doors {
-                continue;
+        if layout.formula {
+            formula_body(&id, name, &mut add);
+        } else {
+            for (part, title, panel, size, mass) in panels {
+                if panel == Panel::RearDoor && !layout.rear_doors {
+                    continue;
+                }
+                let def = Def::new(
+                    &format!("{id}.{part}"),
+                    title,
+                    Kind::Body(panel),
+                    Does::Body(body_aero(part)),
+                    size,
+                    mass,
+                );
+                add(def
+                    .on(&format!("{id}.{part}"))
+                    .slots(panel_slots(name, panel))
+                    .painted());
             }
-            let def = Def::new(
-                &format!("{id}.{part}"),
-                title,
-                Kind::Body(panel),
-                Does::Body(body_aero(part)),
-                size,
-                mass,
-            );
-            add(def
-                .on(&format!("{id}.{part}"))
-                .slots(panel_slots(name, panel))
-                .painted());
+            // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider.
+            add(Def::new(
+                &format!("{id}.fender.wide"),
+                "Widebody fender",
+                Kind::Body(Panel::Fender),
+                Does::Arch { wider: ARCH_WIDER },
+                [1.1, 0.4, 0.75],
+                5.0,
+            )
+            .on(&format!("{id}.fender"))
+            .painted());
+            add(Def::new(
+                &format!("{id}.flares.rear"),
+                "Rear flares",
+                Kind::Flares,
+                Does::Arch { wider: ARCH_WIDER },
+                [1.0, 0.5, 0.6],
+                6.0,
+            )
+            .on(&format!("{id}.flares.rear"))
+            .painted());
+            // A bonnet with a cut-out for a Roots blower to stick through.
+            add(Def::new(
+                &format!("{id}.bonnet.cut-out"),
+                "Bonnet with a blower cut-out",
+                Kind::Body(Panel::Bonnet),
+                Does::Body(Aero {
+                    drag: 0.01,
+                    ..Aero::default()
+                }),
+                [1.2, 1.4, 0.12],
+                11.0,
+            )
+            .on(&format!("{id}.bonnet"))
+            .painted()
+            .provides(BONNET_CUT_OUT));
+            // A tall rear wing on the hatch, its angle set at alignment shops.
+            add(Def::new(
+                &format!("{id}.wing"),
+                "Rear wing",
+                Kind::Body(Panel::RearSpoiler),
+                Does::Body(Aero {
+                    drag: 0.05,
+                    downforce: [0.0, 0.32],
+                    ground: 0.0,
+                    wing: true,
+                }),
+                [1.4, 0.45, 0.35],
+                6.0,
+            )
+            .on(&format!("{id}.rear-spoiler"))
+            .painted()
+            .knobs(wing_knobs()));
         }
-        // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider.
-        add(Def::new(
-            &format!("{id}.fender.wide"),
-            "Widebody fender",
-            Kind::Body(Panel::Fender),
-            Does::Arch { wider: ARCH_WIDER },
-            [1.1, 0.4, 0.75],
-            5.0,
-        )
-        .on(&format!("{id}.fender"))
-        .painted());
-        add(Def::new(
-            &format!("{id}.flares.rear"),
-            "Rear flares",
-            Kind::Flares,
-            Does::Arch { wider: ARCH_WIDER },
-            [1.0, 0.5, 0.6],
-            6.0,
-        )
-        .on(&format!("{id}.flares.rear"))
-        .painted());
-        // A bonnet with a cut-out for a Roots blower to stick through.
-        add(Def::new(
-            &format!("{id}.bonnet.cut-out"),
-            "Bonnet with a blower cut-out",
-            Kind::Body(Panel::Bonnet),
-            Does::Body(Aero {
-                drag: 0.01,
-                ..Aero::default()
-            }),
-            [1.2, 1.4, 0.12],
-            11.0,
-        )
-        .on(&format!("{id}.bonnet"))
-        .painted()
-        .provides(BONNET_CUT_OUT));
-        // A tall rear wing on the hatch, its angle set at alignment shops.
-        add(Def::new(
-            &format!("{id}.wing"),
-            "Rear wing",
-            Kind::Body(Panel::RearSpoiler),
-            Does::Body(Aero {
-                drag: 0.05,
-                downforce: [0.0, 0.32],
-                ground: 0.0,
-                wing: true,
-            }),
-            [1.4, 0.45, 0.35],
-            6.0,
-        )
-        .on(&format!("{id}.rear-spoiler"))
-        .painted()
-        .knobs(wing_knobs()));
         // Torque (N·m), smallest rim, heat capacity (J/K), cooling standing and per m/s
         // (W/K), fade temperature (K), the pads' life (MJ).
         let brake = |torque, min_rim, heat, cooling, fade, life| Brake {
@@ -1102,11 +1255,28 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 brake(650.0, 15, 2400.0, [7.0, 1.4], 640.0, 280.0),
             ),
         ];
+        // The formula car's: vented discs all round behind 13" wheels, light and
+        // strong, made for the grip the wings give at speed.
+        let formula_brakes = [
+            (
+                "front-vented",
+                "Vented front disc brake, four-piston",
+                5.0,
+                brake(1250.0, 13, 3200.0, [14.0, 3.6], 760.0, 500.0),
+            ),
+            (
+                "rear-vented",
+                "Vented rear disc brake",
+                4.0,
+                brake(800.0, 13, 2600.0, [12.0, 3.0], 740.0, 400.0),
+            ),
+        ];
         let brakes: Vec<_> = match name.as_str() {
             "Merrow" => roadster_brakes.to_vec(),
             "Harlow" => coupe_brakes.to_vec(),
             "Corwin" => classic_brakes.to_vec(),
             "Vireo" => hatch_brakes.to_vec(),
+            "Skerry" => formula_brakes.to_vec(),
             // The later, heavier cars': the hatch's kinds made for their weight and
             // wheels (see `scaled_brakes`).
             other => {
@@ -1141,10 +1311,16 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             .on(&format!("{id}.anti-roll-bar.{end}")));
         }
         for (kit, suspension) in catalogue.suspensions.iter().enumerate() {
+            // A formula car leaves the factory on race springs: no kits to fit, but its
+            // ride height is set (the floor's downforce against it scraping).
+            if layout.formula && kit > 0 {
+                continue;
+            }
             let s = slug(&suspension.name);
             // Stock springs sit where they sit; the sport kit's perches lower the body,
             // the track kit's coilovers more.
             let knobs = match kit {
+                0 if layout.formula => spring_knobs(-20.0, 30.0, 0.0),
                 0 => Vec::new(),
                 1 => spring_knobs(-40.0, 0.0, -25.0),
                 _ => spring_knobs(-70.0, 10.0, -40.0),
@@ -1671,6 +1847,22 @@ pub const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 /// factory).
 fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
     match chassis {
+        // Slicks' size on the race compound, its own brakes, a limited slip in the
+        // transaxle; the wings come with its body (`trims`).
+        "Skerry" => vec![TrimSpec {
+            wheels: [
+                super::chassis::wheel(13, 85, 235, 40, RACE),
+                super::chassis::wheel(13, 105, 295, 45, RACE),
+            ],
+            limited_slip: true,
+            ..TrimSpec::new(
+                "K20R",
+                "2.0",
+                super::chassis::wheel(13, 85, 235, 40, RACE),
+                "rim.alloy",
+                ["front-vented", "rear-vented"],
+            )
+        }],
         "Vireo" => vec![
             TrimSpec {
                 engine: "B16".into(),
@@ -1951,8 +2143,16 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
             let mut car = Item::new(catalogue, def(&id), chassis.paint);
             let made = |part: &str| Item::new(catalogue, def(part), chassis.paint);
             let slots = catalogue.defs[car.def].slots.clone();
+            let formula = layout(&chassis.name).formula;
             for (slot, item) in slots.iter().zip(&mut car.slots) {
                 let part = match slot.kind {
+                    // A formula car's nose with its front wing.
+                    Kind::Body(Panel::FrontBumper) if formula => {
+                        let mut nose = made(&format!("{id}.front-bumper"));
+                        nose.slots[0] = Some(made(&format!("{id}.front-lip")));
+                        *item = Some(nose);
+                        continue;
+                    }
                     Kind::Body(Panel::FrontBumper) => format!("{id}.front-bumper"),
                     Kind::Body(Panel::Bonnet) => format!("{id}.bonnet"),
                     Kind::Body(Panel::Fender) => format!("{id}.fender"),
@@ -1972,6 +2172,10 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                         continue;
                     }
                     Kind::Body(Panel::RearBumper) => format!("{id}.rear-bumper"),
+                    // On a formula car's shell (a road car's skirts are add-ons).
+                    Kind::Body(Panel::Mirror) if formula => format!("{id}.mirror"),
+                    Kind::Body(Panel::RearSpoiler) if formula => format!("{id}.rear-spoiler"),
+                    Kind::Body(Panel::Diffuser) if formula => format!("{id}.diffuser"),
                     Kind::Seat(Seat::Front) => "seat.stock".into(),
                     Kind::Seat(Seat::RearBench) => "rear-bench.stock".into(),
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
