@@ -88,6 +88,9 @@ for later or a known limitation is left in; delete it when it's done.
 
 - Water: where another land use area overlaps a lake (a forest polygon over a pond's
   edge), its bed there still follows the cells' staircase (`tools/bake/src/water.rs`).
+- Water: blended things under the surface (a ghost car's wheels) aren't tinted by it,
+  and the wake and the spray are drawn in the order of their quads' middles, not always
+  the spray last (visuals skill, "Blended things").
 - Water: no reflections of the land, houses or cars (sky only), no lamp reflections at
   night (visuals skill, "Water"). Foam patches show the 1 m cells' straight edges a
   little (foam is per vertex).

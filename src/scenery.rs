@@ -287,7 +287,8 @@ fn build_chunk(
         }
         entities.push(entity.id());
     }
-    // The water's surface: blended, so it's sorted by its origin (the chunk's middle).
+    // The water's surface: blended, drawn before everything else that is
+    // (`water::DRAWN_FIRST`).
     if let Some(water) = water {
         let mut surface = crate::terrain::WaterMesh::default();
         terrain.water_mesh(index, &mut surface);

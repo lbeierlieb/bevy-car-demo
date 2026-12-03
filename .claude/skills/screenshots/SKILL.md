@@ -56,6 +56,8 @@ takes about 35 s.
   Later steps from a frame on: `STEP="0.03,0.25@68"` (a minute in 240 frames).
 - `KEYSHELD="from,to"` holds the keys argument over those frames instead (e.g. let go
   of the throttle before a long wait).
+- `GHOST=1`: the driven car is a ghost (as stopped at a shop: half transparent), not
+  with `OFFLINE`.
 - **Never name a shot variable `STRIP`** (the dev shell exports it).
 
 ## Shops and events

@@ -142,6 +142,11 @@ or `detailed` (the graphics setting, saved: pass it each time).
   minute later, dry: `STEP="0.03,0.25@68"`, 308 frames.
 - A wake on the Main, along its shallow shore at 45 km/h: `STEP=0.03 TAPS="KeyE@22"
   PLACE_EXACT=1 PLACE="2478,2729,20,-62,11" CARCAM="-2,7,-13,-5"`, 110 frames, keys `w`.
+- A ghost car in the Main with the water behind it (blended things over water):
+  `GHOST=1 PLACE_EXACT=1 PLACE="2478,2729,150,-62" CARCAM="8,3,0"` (from the lake) or
+  `"0,3,9"`, 230 frames, not offline. A name tag over it: two players (the `screenshots`
+  skill), Anna with that `PLACE`, Ben with `PLACE="2462,2700,150"` (the server only
+  sends cars nearby) and `PROXYCAM="9,3,62"`, 420 frames (Anna 750).
 - Depths around a point as a text map (finding a shallow line to drive along): the
   ignored test `probe_depths` in `wading.rs`, `PROBE="x,z,half,step"` (one digit per
   10 cm).

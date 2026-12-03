@@ -9,7 +9,8 @@
 //! faster, and sliding much more.
 //!
 //! The particles are camera-facing quads in one mesh, rebuilt every frame back to front
-//! (one draw, blended; its entity at the camera, so it's drawn over the water): soft
+//! (one draw, blended; its entity at the camera; drawn over the water as everything blended
+//! is, `water::DRAWN_FIRST`): soft
 //! puffs (smoke, dust, mist) that grow and fade, and small chunks (mud, stones, turf,
 //! drops) that fly and fall until they reach the ground they left.
 

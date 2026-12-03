@@ -19,6 +19,7 @@ impl Plugin for ShotPlugin {
             app.add_systems(PreUpdate, (start_online, say, topple, drain, look, logs));
             app.add_systems(PreUpdate, (buildings_detail, water_detail));
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
+            app.add_systems(Update, ghost.after(crate::shops::arrive));
             // STEP="seconds[,seconds@frame…]": every frame moves the game on by exactly that
             // (lavapipe's few frames a second otherwise make it run on in jumps of up to
             // 0.25 s), from that frame on by the next (e.g. `0.03,0.25@120`: a long wait).
@@ -1169,6 +1170,13 @@ fn buildings_detail(graphics: Option<ResMut<crate::graphics::Graphics>>) {
     };
     if graphics.buildings != wanted {
         graphics.buildings = wanted;
+    }
+}
+
+/// GHOST=1: our car is a ghost (as stopped at a shop: half transparent, to the others too).
+fn ghost(wants: Option<ResMut<crate::net::WantsGhost>>) {
+    if let (Ok(_), Some(mut wants)) = (std::env::var("GHOST"), wants) {
+        wants.0 = true;
     }
 }
 

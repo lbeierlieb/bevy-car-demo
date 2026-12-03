@@ -12,8 +12,8 @@
 //! - per wading wheel a small arched strip, the bow wave.
 //!
 //! The simple water setting leaves the ribbons' points twice as far apart and fewer
-//! patches. The mesh's entity sits at the camera so it's sorted after the water's chunks
-//! (drawn over them), and just before the spray's.
+//! patches. The mesh's entity sits at the camera; it's drawn over the water as everything
+//! blended is (`water::DRAWN_FIRST`).
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};

@@ -12,14 +12,28 @@
 //! `Graphics::water`: detailed has every ripple layer and the glint; simple (the web's
 //! default) two layers, no glint, still the Fresnel, the tint, the line and the band.
 
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
 use crate::graphics::{Buildings as Detail, Graphics};
 
 pub type WaterMaterial = ExtendedMaterial<StandardMaterial, WaterLook>;
+
+/// The water is drawn before everything else that's blended, as if this much (m) farther
+/// from the camera than it is: more than the far plane's 1000 m. Blended things are drawn
+/// in the order of their meshes' middles, farthest first, and don't write depth: a
+/// chunk's water, its middle nearer the camera than a name tag, a ghost car or a marker
+/// standing in front of the far part of it, was drawn after them, over them. The water
+/// lies on the ground and the camera is never under it, so whatever else is blended and
+/// isn't hidden by something solid is in front of it.
+pub const DRAWN_FIRST: f32 = -4096.0;
 
 pub struct WaterPlugin;
 
@@ -67,6 +81,21 @@ impl MaterialExtension for WaterLook {
     fn enable_shadows() -> bool {
         false
     }
+
+    /// The material's `depth_bias` is only for the drawing order (`DRAWN_FIRST`): the
+    /// standard material also makes it the pipeline's depth bias, which would put the
+    /// water behind the ground.
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(depth_stencil) = descriptor.depth_stencil.as_mut() {
+            depth_stencil.bias.constant = 0;
+        }
+        Ok(())
+    }
 }
 
 fn setup(mut commands: Commands, mut materials: ResMut<Assets<WaterMaterial>>) {
@@ -76,6 +105,7 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<WaterMaterial>>) {
             perceptual_roughness: 0.35,
             reflectance: 0.0,
             alpha_mode: AlphaMode::Blend,
+            depth_bias: DRAWN_FIRST,
             ..default()
         },
         extension: WaterLook::default(),

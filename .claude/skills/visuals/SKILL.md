@@ -142,6 +142,32 @@ sun's glow and disc towards `SUN` (also where the directional light sits), and a
 value-noise fbm cloud layer seen in perspective (octaves finer than a texel dropped).
 Knobs at the top of the file. The sun is 59° up, so it's never in the chase view.
 
+## Blended things (`src/blended.rs`, `water::DRAWN_FIRST`)
+
+Blended (half transparent) meshes are drawn in the order of their middles (the mesh's
+bounding box's, in the world), farthest first, and write no depth; what's solid hides
+them by the depth test as anything else.
+- Bevy 0.20 keeps a blended mesh's place in that order from when it was last queued
+  (when it came into view, or its mesh or material, handle or asset, changed), not from
+  where it is now. `blended::BlendedPlugin` (in `CorePlugin`) marks the material handle
+  of every blended mesh that moved as changed (`StandardMaterial`, `CarMaterial`), so
+  it's queued again where it is: name tags, ghost cars, the helicopters' and markers'
+  blended parts. A new material type with blended meshes that move needs a line there.
+  Without it a tag was sorted as where it was spawned and a ghost car as where it became
+  one, and whatever blended lay between (the water) was drawn over them.
+- The water is drawn before everything else blended (`water::DRAWN_FIRST`: its material's
+  `depth_bias` of −4096 m, more than the far plane, counts in the order only;
+  `WaterLook::specialize` takes it out of the pipeline's depth bias again): a chunk's
+  water is sorted by the chunk's middle, which is often nearer than a car standing in or
+  beside its far part. So nothing blended is ever seen through the water either: a
+  ghost car's wheels under the surface show as if there were none.
+- The spray's and the wake's meshes are rebuilt every frame, so they're queued anew each
+  time, by the middle of their quads (their entities sit at the camera, which doesn't
+  count): after the water always, among each other and other blended things by those
+  middles.
+- `depth_bias` on a `StandardMaterial` is both the order and the pipeline's depth bias
+  (as whole units): for the order alone, zero it in the extension's `specialize`.
+
 ## Tire smoke and dirt (`src/spray.rs`)
 
 `SprayPlugin` in `CorePlugin`. Every car drawn within `RANGE` (150 m) of the camera
@@ -160,8 +186,8 @@ Knobs at the top of the file. The sun is 59° up, so it's never in the chase vie
 - A wheel standing in water (`Terrain::wading` over `WET`, 3 cm) throws up water from the
   surface whatever the ground, `WADE_SPRAY` (8) times more per metre of depth; going in
   (`Wade`'s splash) a burst (`SPLASH_BURST`).
-- The mesh's entity sits at the camera (vertices relative to it), so blending sorts it
-  after the water's chunks and the wake (drawn over them).
+- The mesh's entity sits at the camera (vertices relative to it); it's drawn over the
+  water as everything blended is (see "Blended things").
 
 ## Wading: wake, wet cars (`src/wading.rs`, `src/wake.rs`, `src/shaders/wet.wesl`)
 
@@ -176,7 +202,7 @@ it's out again, not within 0.4 s, not when placed), the wake's strength per whee
 depth plus up to 0.12 m at speed; soaked within 0.4 s, dry in 60 s standing, 40 at
 36 km/h, 30 at 72). Read by the wake, the cars' materials and `audio::water`.
 - Wake (`WakePlugin`): one blended unlit mesh rebuilt every frame (one draw), at the
-  camera like the spray's (just behind it, so the spray draws over it), generated lace
+  camera like the spray's, generated lace
   texture (sampler repeats along v): per leading wheel a ribbon (the V's arm: a point
   every `POINT_EVERY` 0.5 m moving out at 0.35 × speed, at most 4 m/s, slowing; widening
   to 2.4 m × strength, fading over 4 s), churn patches in the tracks (`PER_METRE`, the
@@ -205,7 +231,8 @@ The bed is carved into the ground by the bake and the surface drawn on top (user
 decision; not a post-processing effect). Shallow and drivable everywhere (user's
 decision; see "Wading" in the physics notes).
 - The surface is a mesh of its own per chunk (`Terrain::water_mesh`, built in
-  `scenery::build_chunk`, placed at the chunk's middle so blending sorts it), indexed,
+  `scenery::build_chunk`, placed at the chunk's middle; drawn before everything else
+  blended, see "Blended things"), indexed,
   cut out where a road on the ground covers it (fords stay dry). Per ground cell: a
   lake's cell, or one of its ring (the two vertices around it) away from waterways, as
   two triangles at its baked levels (per vertex, `LakeChunk`), where wet or nearly;

@@ -6,6 +6,7 @@
 
 pub mod alignment;
 pub mod audio;
+pub mod blended;
 pub mod body;
 pub mod buildings;
 pub mod camera;
@@ -172,6 +173,7 @@ impl Plugin for CorePlugin {
                 graphics::GraphicsPlugin,
                 night::NightPlugin,
                 spray::SprayPlugin,
+                blended::BlendedPlugin,
                 (wading::WadingPlugin, wake::WakePlugin),
                 livery::LiveryPlugin,
             ),
