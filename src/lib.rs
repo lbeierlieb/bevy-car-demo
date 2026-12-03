@@ -57,6 +57,7 @@ pub mod race_editor;
 pub mod relief;
 pub mod rumble;
 pub mod saved;
+pub mod scene;
 pub mod scenery;
 pub mod shops;
 #[cfg(all(feature = "shot", not(target_arch = "wasm32")))]

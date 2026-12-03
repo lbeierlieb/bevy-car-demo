@@ -9,16 +9,14 @@
 //! held like in the dyno's room), and the car at the pump is drawn from its looks, the
 //! engine off.
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Stroke};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::audio::{EngineAudio, EngineRun};
 use crate::camera::ChaseCamera;
-use crate::car::{Away, Car, CarSetup};
-use crate::looks::{Looks, Motion};
+use crate::car::{Car, CarSetup};
 use crate::menu::kit::{self, Panel, Place};
+use crate::scene::{self, Builder, InScene, Orbit, Room, Scene, Stage, Swing};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 
@@ -69,30 +67,29 @@ impl Plugin for GasPlugin {
             .add_systems(
                 Update,
                 (
-                    leave_when_gone,
-                    (fill, dress, look.after(crate::camera::follow)).run_if(at_pump),
+                    scene::leave_when_gone::<Station>,
+                    (
+                        fill,
+                        dress,
+                        scene::look::<Station>.after(crate::camera::follow),
+                    )
+                        .run_if(scene::inside::<Station>),
                     tell_server.run_if(resource_exists::<crate::net::Connection>),
                 )
                     .chain(),
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                (shop, (display, window).run_if(at_pump)),
+                (shop, (display, window).run_if(scene::inside::<Station>)),
             );
     }
 }
 
-/// The forecourt, while the car is at the pump: where it is, the camera's swing and zoom,
-/// the display, and the pump as set.
+/// The forecourt, while the car is at the pump: where it is and the camera, the display,
+/// and the pump as set.
 #[derive(Resource, Default)]
 pub(crate) struct Station {
-    inside: bool,
-    origin: Vec3,
-    /// Where the camera looks (in the forecourt's frame), and its swing and zoom.
-    target: Vec3,
-    swing: f32,
-    zoom: f32,
-    eye: Option<Vec3>,
+    scene: Scene,
     /// The display's middle, and its right and up (as seen from in front), in the world.
     display: [Vec3; 3],
     /// The grade (in `GRADES`), as last set (kept between visits).
@@ -139,13 +136,20 @@ impl Station {
     }
 }
 
-fn at_pump(station: Res<Station>) -> bool {
-    station.inside
+impl Room for Station {
+    const PART: InScene = InScene::Gas;
+    fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
+    /// Away from the pump: it stops (what it let through still asked of the server, by
+    /// `tell_server`), the grade kept for the next visit.
+    fn left(&mut self) {
+        (self.scene.inside, self.pumping) = (false, false);
+    }
 }
-
-/// Everything on the forecourt, which goes when the car leaves it.
-#[derive(Component)]
-struct OnForecourt;
 
 /// The car at the pump, drawn from the driven car's `Looks`.
 #[derive(Component)]
@@ -186,121 +190,46 @@ fn island(setup: &CarSetup, filler: Vec3) -> Vec2 {
 /// The gas station's window (before the pump): what's in the tank, and up to the pump.
 #[allow(clippy::too_many_arguments)]
 fn shop(
-    mut commands: Commands,
+    mut stage: Stage,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     cars: Query<&Car>,
     mut station: ResMut<Station>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<&mut Projection, With<ChaseCamera>>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    if station.inside {
+    if station.scene.inside {
         return Ok(());
     }
     let Ok(car) = cars.single() else {
         return Ok(());
     };
-    let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    // Straight in, on coming into the shop.
-    let enter = at.door(&shops, ShopKind::Gas);
-    let Some(marker) = marker.filter(|_| enter) else {
+    let Some(marker) = scene::door(&mut at, &shops, &[ShopKind::Gas]) else {
         return Ok(());
     };
-    let ground = terrain.sample(marker.x, marker.y).0;
     let filler = filler(&car.setup);
     let island = island(&car.setup, filler);
-    let origin = Vec3::new(marker.x, ground + ABOVE, marker.y);
+    let origin = scene::over(&terrain, marker, ABOVE);
     let pump_at = origin + Vec3::new(island.x, ISLAND.y, filler.z - PUMP_AHEAD);
     let display = pump_at + Vec3::new(PUMP.x / 2.0 + 0.008, DISPLAY_UP, 0.0);
+    let orbit = Orbit::new(Vec3::new(island.x, 0.0, filler.z) + LOOK_AT, EYE)
+        .swing(Swing::Within(VIEW_SWING))
+        .zoom(ZOOM, 1.1);
     *station = Station {
-        inside: true,
-        origin,
-        target: Vec3::new(island.x, 0.0, filler.z) + LOOK_AT,
-        zoom: 1.1,
+        scene: Scene::at(origin, orbit),
         display: [display, Vec3::NEG_Z, Vec3::Y],
         grade: station.grade,
         ..default()
     }
     .at_tank(car.fuel.litres());
-    for mut projection in &mut cameras {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = (0.8, 0.05);
-        }
-    }
-    away.0 = true;
-    audio.hushed = true;
-    build_forecourt(&mut commands, &station, car, &mut meshes, &mut materials);
+    stage.enter(0.8);
+    build_forecourt(
+        &mut stage.commands,
+        &station,
+        car,
+        &mut meshes,
+        &mut materials,
+    );
     Ok(())
-}
-
-/// Away from the pump and back to the driven car, parked at the shop (filled already).
-fn leave(
-    commands: &mut Commands,
-    station: &mut Station,
-    things: &Query<Entity, With<OnForecourt>>,
-    (away, audio): (&mut Away, &mut EngineAudio),
-    cameras: &mut Query<(&ChaseCamera, &mut Projection)>,
-) {
-    for entity in things {
-        commands.entity(entity).despawn();
-    }
-    for (camera, mut projection) in cameras.iter_mut() {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = camera.lens();
-        }
-    }
-    (station.inside, station.pumping) = (false, false);
-    away.0 = false;
-    audio.hushed = false;
-}
-
-/// The car left the shop (or the server, and with it the shop) while at the pump: away.
-fn leave_when_gone(
-    mut commands: Commands,
-    at: Res<AtShop>,
-    mut station: ResMut<Station>,
-    things: Query<Entity, With<OnForecourt>>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<(&ChaseCamera, &mut Projection)>,
-) {
-    if station.inside && at.shop.is_none() {
-        let parts = (&mut *away, &mut *audio);
-        leave(&mut commands, &mut station, &things, parts, &mut cameras);
-    }
-}
-
-/// Spawns the forecourt's boxes, cylinders and the like.
-struct Builder<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    origin: Vec3,
-    cube: Handle<Mesh>,
-}
-
-impl Builder<'_, '_, '_> {
-    /// A box of `size` with its middle at `at` (in the forecourt's frame).
-    fn block(&mut self, at: Vec3, size: Vec3, material: &Handle<StandardMaterial>) -> Entity {
-        let transform = Transform::from_translation(at).with_scale(size);
-        self.put(&self.cube.clone(), material, transform)
-    }
-
-    /// `mesh` where `transform` (in the forecourt's frame) puts it.
-    fn put(
-        &mut self,
-        mesh: &Handle<Mesh>,
-        material: &Handle<StandardMaterial>,
-        mut transform: Transform,
-    ) -> Entity {
-        transform.translation += self.origin;
-        (self.commands)
-            .spawn((
-                OnForecourt,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                transform,
-            ))
-            .id()
-    }
 }
 
 /// The materials of the forecourt.
@@ -390,12 +319,8 @@ fn build_forecourt(
     };
     let lamp = glow(materials, LinearRgba::rgb(6.0, 6.0, 5.6));
     let window = glow(materials, LinearRgba::rgb(1.4, 1.25, 0.9));
-    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let mut b = Builder {
-        commands,
-        origin: station.origin,
-        cube,
-    };
+    let origin = station.scene.origin;
+    let mut b = Builder::new(commands, InScene::Gas, origin, meshes);
 
     let filler = filler(&car.setup);
     let island = island(&car.setup, filler);
@@ -475,13 +400,13 @@ fn build_forecourt(
             }
         }
         b.commands.spawn((
-            OnForecourt,
+            InScene::Gas,
             PointLight {
                 intensity: 600_000.0,
                 range: 18.0,
                 ..default()
             },
-            Transform::from_translation(station.origin + Vec3::new(x, CANOPY - 0.6, island.y)),
+            Transform::from_translation(origin + Vec3::new(x, CANOPY - 0.6, island.y)),
         ));
     }
 
@@ -547,10 +472,10 @@ fn build_forecourt(
     }
 
     // The car at the pump, the flap open, the nozzle in and the hose from the pump.
-    let (looks, motion) = looks_at_pump(car);
-    let model = Transform::from_translation(station.origin - looks.body_offset);
+    let (looks, motion) = scene::still(car);
+    let model = Transform::from_translation(origin - looks.body_offset);
     b.commands
-        .spawn((OnForecourt, CarModel, looks, motion, model));
+        .spawn((InScene::Gas, CarModel, looks, motion, model));
     let hole = meshes.add(Cylinder::new(0.055, 0.01));
     let side = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
     b.put(
@@ -680,17 +605,6 @@ fn pump(b: &mut Builder, paints: &Paints, at: Vec3, ours: bool) {
     }
 }
 
-/// The car at the pump: its looks and its suspension as the driven car's, the front wheels
-/// straight, nothing turning, the engine off.
-fn looks_at_pump(car: &Car) -> (Looks, Motion) {
-    let mut motion = Motion::parked(car);
-    for wheel in &mut motion.wheels {
-        (wheel.steer, wheel.spin) = (0.0, 0.0);
-    }
-    motion.engine = EngineRun::default();
-    (Looks::of(&car.setup), motion)
-}
-
 /// The pump for `dt`, at a car whose tank (of `tank` litres) the server last said had
 /// `in_tank`. The game fills nothing itself: the pump lets fuel through while it's on,
 /// until the tank as shown is full, and that is asked of the server (`tell_server`),
@@ -797,32 +711,6 @@ fn dress(
                 }
             }
         }
-    }
-}
-
-/// The camera over the island, looking at the car's filler past the pump; dragging swings
-/// it round, the mouse wheel takes it nearer or farther.
-fn look(
-    time: Res<Time>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
-    mut station: ResMut<Station>,
-    mut cameras: Query<&mut Transform, With<ChaseCamera>>,
-) {
-    if buttons.pressed(MouseButton::Left) {
-        let swing = station.swing - motion.delta.x * 0.005;
-        station.swing = swing.clamp(-VIEW_SWING, VIEW_SWING);
-    }
-    let zoom = station.zoom * (1.0 - 0.1 * scroll.delta.y.clamp(-3.0, 3.0));
-    station.zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
-    let target = station.origin + station.target;
-    let eye = target + Quat::from_rotation_y(station.swing) * EYE * station.zoom;
-    let ease = 1.0 - (-6.0 * time.delta_secs()).exp();
-    let now = station.eye.map_or(eye, |was| was.lerp(eye, ease));
-    station.eye = Some(now);
-    for mut transform in &mut cameras {
-        *transform = Transform::from_translation(now).looking_at(target, Vec3::Y);
     }
 }
 
@@ -964,14 +852,12 @@ fn display(
 /// pumps), what's in the tank, the wallet, the trunk and parts, and leaving.
 #[allow(clippy::too_many_arguments)]
 fn window(
-    mut commands: Commands,
+    mut stage: Stage,
     mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut station: ResMut<Station>,
-    things: Query<Entity, With<OnForecourt>>,
     cars: Query<&Car>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
+    mut back: ResMut<SceneBack>,
 ) -> Result {
     let Ok(car) = cars.single() else {
         return Ok(());
@@ -1041,13 +927,7 @@ fn window(
     // Back does nothing while it pumps.
     out &= !station.pumping;
     if out {
-        leave(
-            &mut commands,
-            &mut station,
-            &things,
-            (&mut away, &mut audio),
-            &mut cameras,
-        );
+        scene::leave(&mut stage, &mut *station);
     }
     Ok(())
 }
