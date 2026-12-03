@@ -204,15 +204,27 @@ pub struct Version {
 
 impl Family {
     /// Mass of an engine of this family as built (kg): turbos with their plumbing and
-    /// intercooler add to it (each sized for its share of the engine).
+    /// intercooler add to it (each sized for its share of the engine), a supercharger with
+    /// its belt and brackets (its rotors or impeller sized with the engine), and its
+    /// intercooler with the pipes if it has one.
     pub fn built_mass(&self, hardware: &EngineHardware) -> f32 {
+        let size = relative_size(hardware);
         let turbo = if hardware.turbo.is_some() {
             let turbos = hardware.turbos.max(1) as f32;
-            turbos * (12.0 + 6.0 * relative_size(hardware) / turbos)
+            turbos * (12.0 + 6.0 * size / turbos)
         } else {
             0.0
         };
-        self.mass + turbo
+        let charger = hardware.supercharger.map_or(0.0, |charger| {
+            let unit = if charger.roots { 18.0 } else { 10.0 } * size.sqrt();
+            let cooler = if hardware.intercooler.is_some() {
+                6.0 * size
+            } else {
+                0.0
+            };
+            unit + cooler
+        });
+        self.mass + turbo + charger
     }
 }
 

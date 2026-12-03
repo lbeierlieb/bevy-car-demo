@@ -1826,6 +1826,7 @@ mod tests {
                 "corwin.4-7",
                 "corwin.4-7-auto",
                 "skerry.2-0",
+                "skerry.2-0s",
             ]
         );
         let rims = |car: &Item| -> Vec<String> {

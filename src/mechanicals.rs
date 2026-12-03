@@ -1332,7 +1332,13 @@ mod tests {
                 panic!("no block");
             };
             let mut seen = Vec::new();
+            // (A supercharged engine takes no turbo: its turbo manifold isn't tried.)
+            let (_, parts) = trim.car.resolve(&catalogue).expect("a car");
+            let blown = parts.hardware().supercharger.is_some();
             for made in &catalogue.families[family].manifolds {
+                if made.mounts && blown {
+                    continue;
+                }
                 let turbo = made.mounts.then_some("turbocharger.medium");
                 let car = with_manifold(&catalogue, &trim.car, &made.id, turbo);
                 let mesh = mesh(&catalogue, chassis, &car);

@@ -1795,6 +1795,7 @@ fn moves_overhead_cams(part: &crate::physics::engine::parts::Part) -> bool {
 /// brakes (front and rear, by the part ids after the chassis' "<id>.brake."),
 /// differential, whether it has a rear spoiler, and its gearbox (by name) and final drive
 /// where they aren't the chassis'.
+#[derive(Clone)]
 struct TrimSpec {
     engine: String,
     name: String,
@@ -1840,6 +1841,8 @@ impl TrimSpec {
 
 /// The Harlow's automatic gearbox, by name (its automatic trims').
 pub const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
+/// The supercharged formula car's gearbox.
+pub const SKERRY_DOG_BOX: &str = "K 6-speed dog (transaxle)";
 /// The Corwin's automatic gearbox, by name.
 pub const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 
@@ -1848,21 +1851,31 @@ pub const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
     match chassis {
         // Slicks' size on the race compound, its own brakes, a limited slip in the
-        // transaxle; the wings come with its body (`trims`).
-        "Skerry" => vec![TrimSpec {
-            wheels: [
-                super::chassis::wheel(13, 85, 235, 40, RACE),
-                super::chassis::wheel(13, 105, 295, 45, RACE),
-            ],
-            limited_slip: true,
-            ..TrimSpec::new(
-                "K20R",
-                "2.0",
-                super::chassis::wheel(13, 85, 235, 40, RACE),
-                "rim.alloy",
-                ["front-vented", "rear-vented"],
-            )
-        }],
+        // transaxle; the wings come with its body (`trims`). The 2.0S: the supercharged
+        // K20S on the dog box, otherwise the same.
+        "Skerry" => {
+            let two_litre = TrimSpec {
+                wheels: [
+                    super::chassis::wheel(13, 85, 235, 40, RACE),
+                    super::chassis::wheel(13, 105, 295, 45, RACE),
+                ],
+                limited_slip: true,
+                ..TrimSpec::new(
+                    "K20R",
+                    "2.0",
+                    super::chassis::wheel(13, 85, 235, 40, RACE),
+                    "rim.alloy",
+                    ["front-vented", "rear-vented"],
+                )
+            };
+            let supercharged = TrimSpec {
+                engine: "K20S".into(),
+                name: "2.0S".into(),
+                gearbox: Some(SKERRY_DOG_BOX),
+                ..two_litre.clone()
+            };
+            vec![two_litre, supercharged]
+        }
         "Vireo" => vec![
             TrimSpec {
                 engine: "B16".into(),

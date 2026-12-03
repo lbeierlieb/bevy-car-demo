@@ -16,7 +16,7 @@ use crate::spec::CarSpec;
 const FINGERPRINT: &str = include_str!("testdata/fingerprint.txt");
 
 /// The saved cars: (name, text).
-const SAVED: [(&str, &str); 21] = [
+const SAVED: [(&str, &str); 22] = [
     ("vireo.1-6", include_str!("testdata/saved/vireo.1-6.car")),
     ("vireo.2-0", include_str!("testdata/saved/vireo.2-0.car")),
     ("vireo.1-6r", include_str!("testdata/saved/vireo.1-6r.car")),
@@ -65,6 +65,10 @@ const SAVED: [(&str, &str); 21] = [
         include_str!("testdata/saved/vireo.1-6r.turbo.car"),
     ),
     ("skerry.2-0", include_str!("testdata/saved/skerry.2-0.car")),
+    (
+        "skerry.2-0s",
+        include_str!("testdata/saved/skerry.2-0s.car"),
+    ),
 ];
 
 /// What the simulation is given for a car, as text (floats exact).
@@ -160,9 +164,13 @@ pub fn fingerprint(setup: &CarSetup) -> String {
             engine.shafts
         ),
     );
-    // An automatic's converter (a line only automatics have, so manuals read as before).
+    // An automatic's converter (a line only automatics have, so manuals read as before),
+    // a dog box's line likewise.
     if let Some(automatic) = engine.automatic {
         line("automatic", format!("{automatic:?}"));
+    }
+    if engine.dogs {
+        line("dogs", "no synchros".into());
     }
     line(
         "cargo",
