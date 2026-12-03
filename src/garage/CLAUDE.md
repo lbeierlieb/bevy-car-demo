@@ -55,8 +55,19 @@ central menu. The events' markers share the prompt (`shops::Offer`, see "Events"
   keep their window (`shops::shop_window`, also used by other modules).
 - No scene's window has a "Back to the car" or "Leave" row (user's decision): back (Esc,
   a pad's or wheel's back) leaves, and the prompt line says so.
-- Scenes put the driven car drawn from `Looks` (engine off) in a room far above or below
-  the marker, with `car::Away` set on the parked car.
+- Scenes put the driven car drawn from `Looks` (engine off, `scene::still`) in a room
+  far above or below the marker, with `car::Away` set on the parked car.
+- What the scenes share is `src/scene.rs` (the bank's hall and the parents' house use it
+  too); each keeps its room, window and plugin. A scene's resource holds a
+  `scene::Scene` (inside, origin, `Orbit`: the camera's target, eye, swing, zoom, walls,
+  aside, ease) and implements `scene::Room` (its `InScene` marker; `left` resets it,
+  overridden where something stays: the gas grade, the dyno's runs). Going in:
+  `scene::door` (the marker, once, on coming into a shop of those kinds), `scene::over`,
+  `Stage::enter` (the lens, `Away`, hushed); out: `scene::leave` or the generic
+  `leave_when_gone` (the dyno has its own, handing the copy's settings over). Everything
+  spawned in a scene carries its `InScene` (despawned by it; the hall and the gift are
+  apart, as the hall waits under the gift); `scene::Builder` places pieces in its frame;
+  `scene::look` is the one camera update.
 - Shots: the `screenshots` skill (shop points, `TAPS="Enter@190"` goes in; per-shop
   recipes in its `recipes.md`).
 
@@ -191,7 +202,7 @@ trunk or parts, no back.
 
 With an empty garage: "Get a free car", the parents' house (`garage/gift.rs`,
 `GiftPlugin`; user's idea: "a scene where your parents gift you a car"), 600 m over the
-garage park; the hall waits under it (`park::in_hall` is false while `Gift::inside`). The
+garage park; the hall waits under it (`park::in_hall` is false while the gift's scene is up). The
 start car on the drive in its factory paint with a ribbon (following the body's top,
 `top`) and a bow; a card egui-painted ("For you!", "From Mum and Dad"; `card`). No
 people. Window: a line about the parents and "Drive it" (`Stash::FreeCar`; the server

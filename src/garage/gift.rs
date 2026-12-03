@@ -8,7 +8,6 @@
 //! Like the other scenes it's high over the land (here 600 m over the garage park, on a
 //! meadow of its own) and drawn from looks; there are no people in it (the game has none).
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Stroke};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
@@ -22,6 +21,7 @@ use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::net::protocol::ToServer;
 use crate::owned::Stash;
+use crate::scene::{self, Builder, InScene, Orbit, Room, Scene, Swing, Walls};
 use crate::shops::{AtShop, SceneBack, Shops};
 use crate::terrain::Terrain;
 use crate::trunk::car_name;
@@ -59,37 +59,40 @@ impl Plugin for GiftPlugin {
                 Update,
                 (
                     enter,
-                    (done, look.after(crate::camera::follow)).run_if(inside),
+                    (done, scene::look::<Gift>.after(crate::camera::follow))
+                        .run_if(scene::inside::<Gift>),
                 )
                     .chain(),
             )
-            .add_systems(EguiPrimaryContextPass, (card, window).run_if(inside));
+            .add_systems(
+                EguiPrimaryContextPass,
+                (card, window).run_if(scene::inside::<Gift>),
+            );
     }
 }
 
-/// The scene, while it's up: asked for from the hall (`wanted`), where it is, the
-/// camera's swing and zoom, the card's middle, right and up in the world, whether the car
-/// was asked for, and (`out`) that it came: the hall is to let us out to it.
+/// The scene, while it's up: asked for from the hall (`wanted`), where it is and the
+/// camera, the card's middle, right and up in the world, whether the car was asked for,
+/// and (`out`) that it came: the hall is to let us out to it. (Over the hall, which keeps
+/// the lens, the car away and its engine hushed meanwhile.)
 #[derive(Resource, Default)]
 pub struct Gift {
     pub wanted: bool,
-    pub inside: bool,
     pub out: bool,
-    origin: Vec3,
-    swing: f32,
-    zoom: f32,
-    eye: Option<Vec3>,
+    scene: Scene,
     card: [Vec3; 3],
     asked: bool,
 }
 
-fn inside(gift: Res<Gift>) -> bool {
-    gift.inside
+impl Room for Gift {
+    const PART: InScene = InScene::Gift;
+    fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
 }
-
-/// Everything in the scene, which goes when it closes.
-#[derive(Component)]
-struct AtParents;
 
 /// The start car to look at (blank engine maps: the game never bakes in a scene).
 fn start_car(catalogue: &Current) -> CarSetup {
@@ -105,7 +108,7 @@ fn enter(
     catalogue: Option<Res<Current>>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) {
-    if !std::mem::take(&mut gift.wanted) || gift.inside {
+    if !std::mem::take(&mut gift.wanted) || gift.scene.inside {
         return;
     }
     let (Some(catalogue), Some(marker)) = (
@@ -114,12 +117,15 @@ fn enter(
     ) else {
         return;
     };
-    let ground = terrain.sample(marker.x, marker.y).0;
     let setup = start_car(&catalogue);
+    // The camera looks at the car from in front of it, the house behind, over the ground.
+    let floor = Walls::Box(Vec3::new(f32::MIN, 0.3, f32::MIN), Vec3::MAX);
+    let orbit = Orbit::new(LOOK_AT, EYE)
+        .swing(Swing::Within(VIEW_SWING))
+        .zoom(ZOOM, 1.0)
+        .walls(floor);
     *gift = Gift {
-        inside: true,
-        origin: Vec3::new(marker.x, ground + ABOVE, marker.y),
-        zoom: 1.0,
+        scene: Scene::at(scene::over(&terrain, marker, ABOVE), orbit),
         ..default()
     };
     build(
@@ -132,11 +138,9 @@ fn enter(
 }
 
 /// Out of the scene, back to the hall (the car didn't come: back, or the server's gone).
-fn close(commands: &mut Commands, gift: &mut Gift, things: &Query<Entity, With<AtParents>>) {
-    for entity in things {
-        commands.entity(entity).despawn();
-    }
-    *gift = Gift::default();
+fn close(commands: &mut Commands, gift: &mut Gift, things: &Query<(Entity, &InScene)>) {
+    scene::clear(commands, things, InScene::Gift);
+    gift.left();
 }
 
 /// The car came (it's ours, built): out of the scene, and the hall lets us out to it. Or
@@ -144,7 +148,7 @@ fn close(commands: &mut Commands, gift: &mut Gift, things: &Query<Entity, With<A
 fn done(
     mut commands: Commands,
     mut gift: ResMut<Gift>,
-    things: Query<Entity, With<AtParents>>,
+    things: Query<(Entity, &InScene)>,
     at: Res<AtShop>,
     cars: Query<&Car>,
 ) {
@@ -152,33 +156,6 @@ fn done(
     if came || at.shop.is_none() {
         close(&mut commands, &mut gift, &things);
         gift.out = came;
-    }
-}
-
-/// The camera looks at the car from in front of it, the house behind; drag swings it round
-/// (within reason), the wheel zooms.
-fn look(
-    time: Res<Time>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
-    mut gift: ResMut<Gift>,
-    mut cameras: Query<&mut Transform, With<ChaseCamera>>,
-) {
-    if buttons.pressed(MouseButton::Left) {
-        let swing = gift.swing - motion.delta.x * 0.005;
-        gift.swing = swing.clamp(-VIEW_SWING, VIEW_SWING);
-    }
-    let zoom = gift.zoom * (1.0 - 0.1 * scroll.delta.y.clamp(-3.0, 3.0));
-    gift.zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
-    let target = gift.origin + LOOK_AT;
-    let eye = target + Quat::from_rotation_y(gift.swing) * EYE * gift.zoom;
-    let eye = eye.max(Vec3::new(f32::MIN, gift.origin.y + 0.3, f32::MIN));
-    let ease = 1.0 - (-6.0 * time.delta_secs()).exp();
-    let now = gift.eye.map_or(eye, |was| was.lerp(eye, ease));
-    gift.eye = Some(now);
-    for mut transform in &mut cameras {
-        *transform = Transform::from_translation(now).looking_at(target, Vec3::Y);
     }
 }
 
@@ -202,58 +179,27 @@ fn roof(body: &Body) -> (f32, f32) {
     (x, top(body, x))
 }
 
-/// Spawns the scene's boxes and meshes, in its frame.
-struct Builder<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    origin: Vec3,
-    cube: Handle<Mesh>,
-}
-
-impl Builder<'_, '_, '_> {
-    /// A box of `size` with its middle at `at`.
-    fn block(&mut self, at: Vec3, size: Vec3, material: &Handle<StandardMaterial>) {
-        let transform = Transform::from_translation(at).with_scale(size);
-        self.put(&self.cube.clone(), material, transform);
+/// A flat strip from `a` to `b`, `width` across (along `across`), `thick` thick.
+fn strip(
+    b: &mut Builder,
+    (from, to): (Vec3, Vec3),
+    across: Vec3,
+    (width, thick): (f32, f32),
+    material: &Handle<StandardMaterial>,
+) {
+    let along = to - from;
+    let length = along.length();
+    if length < 1e-4 {
+        return;
     }
-
-    /// A flat strip from `a` to `b`, `width` across (along `across`), `thick` thick.
-    fn strip(
-        &mut self,
-        (a, b): (Vec3, Vec3),
-        across: Vec3,
-        (width, thick): (f32, f32),
-        material: &Handle<StandardMaterial>,
-    ) {
-        let along = b - a;
-        let length = along.length();
-        if length < 1e-4 {
-            return;
-        }
-        let x = along / length;
-        let z = across.reject_from(x).normalize_or(Vec3::Z);
-        let y = z.cross(x);
-        let rotation = Quat::from_mat3(&Mat3::from_cols(x, y, z));
-        let transform = Transform::from_translation((a + b) / 2.0)
-            .with_rotation(rotation)
-            .with_scale(Vec3::new(length + 0.004, thick, width));
-        self.put(&self.cube.clone(), material, transform);
-    }
-
-    /// `mesh` where `transform` (in the scene's frame) puts it.
-    fn put(
-        &mut self,
-        mesh: &Handle<Mesh>,
-        material: &Handle<StandardMaterial>,
-        mut transform: Transform,
-    ) {
-        transform.translation += self.origin;
-        self.commands.spawn((
-            AtParents,
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(material.clone()),
-            transform,
-        ));
-    }
+    let x = along / length;
+    let z = across.reject_from(x).normalize_or(Vec3::Z);
+    let y = z.cross(x);
+    let rotation = Quat::from_mat3(&Mat3::from_cols(x, y, z));
+    let transform = Transform::from_translation((from + to) / 2.0)
+        .with_rotation(rotation)
+        .with_scale(Vec3::new(length + 0.004, thick, width));
+    b.put(&b.cube.clone(), material, transform);
 }
 
 /// The scene: a meadow out to the haze, a street along the front with a pavement, a
@@ -306,12 +252,8 @@ fn build(
         unlit: true,
         ..default()
     });
-    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let mut b = Builder {
-        commands,
-        origin: gift.origin,
-        cube,
-    };
+    let origin = gift.scene.origin;
+    let mut b = Builder::new(commands, InScene::Gift, origin, meshes);
 
     // The ground: a meadow out to the haze, the lawn, the drive up to the garage and a
     // path to the door.
@@ -560,8 +502,8 @@ fn build(
         wheel.theta = looks.axles[corner / 2].geometry.design_angle();
     }
     b.commands.spawn((
-        AtParents,
-        Transform::from_translation(gift.origin - looks.body_offset),
+        InScene::Gift,
+        Transform::from_translation(origin - looks.body_offset),
         looks,
         motion,
     ));
@@ -576,7 +518,13 @@ fn build(
         })
         .collect();
     for pair in along.windows(2) {
-        b.strip((pair[0], pair[1]), Vec3::X, (RIBBON, 0.006), &ribbon);
+        strip(
+            &mut b,
+            (pair[0], pair[1]),
+            Vec3::X,
+            (RIBBON, 0.006),
+            &ribbon,
+        );
     }
     let (roof_x, roof_y) = roof(body);
     let roof_z = z(roof_x);
@@ -593,7 +541,13 @@ fn build(
         Vec3::new(side, low, roof_z),
     ];
     for pair in across.windows(2) {
-        b.strip((pair[0], pair[1]), Vec3::Z, (RIBBON, 0.006), &ribbon);
+        strip(
+            &mut b,
+            (pair[0], pair[1]),
+            Vec3::Z,
+            (RIBBON, 0.006),
+            &ribbon,
+        );
     }
     // The bow: two loops leaning out, the knot, two tails lying on the roof.
     let knot = Vec3::new(0.0, roof_y + 0.06, roof_z);
@@ -608,7 +562,8 @@ fn build(
                 .with_rotation(turn)
                 .with_scale(Vec3::new(1.15, 0.5, 0.85)),
         );
-        b.strip(
+        strip(
+            &mut b,
             (
                 knot + Vec3::new(s * 0.03, -0.03, 0.0),
                 knot + Vec3::new(s * 0.22, -0.05, 0.28),
@@ -659,18 +614,18 @@ fn build(
     let right = yaw * Vec3::NEG_X;
     let face = yaw * lean;
     gift.card = [
-        gift.origin + middle + face * Vec3::NEG_Z * 0.006,
+        origin + middle + face * Vec3::NEG_Z * 0.006,
         right,
         face * Vec3::Y,
     ];
     b.commands.spawn((
-        AtParents,
+        InScene::Gift,
         PointLight {
             intensity: 100_000.0,
             range: 12.0,
             ..default()
         },
-        Transform::from_translation(gift.origin + Vec3::new(door_x + 0.85, 2.2, FRONT - 1.0)),
+        Transform::from_translation(origin + Vec3::new(door_x + 0.85, 2.2, FRONT - 1.0)),
     ));
 }
 
@@ -744,7 +699,7 @@ fn window(
     mut commands: Commands,
     mut contexts: EguiContexts,
     mut gift: ResMut<Gift>,
-    things: Query<Entity, With<AtParents>>,
+    things: Query<(Entity, &InScene)>,
     (connection, catalogue): (Option<ResMut<Connection>>, Option<Res<Current>>),
     mut back: ResMut<SceneBack>,
 ) -> Result {

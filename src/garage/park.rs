@@ -14,16 +14,12 @@
 //! garage's cars, and there's no leaving. With none in the garage either, "Get a free
 //! car" goes to their parents' (`gift`), who give them the start car.
 
-use std::f32::consts::TAU;
 use std::hash::{Hash, Hasher};
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::audio::EngineAudio;
-use crate::camera::ChaseCamera;
-use crate::car::{Away, Car, CarSetup};
+use crate::car::{Car, CarSetup};
 use crate::catalogue::{Catalogue, Current};
 use crate::items::{Does, Item};
 use crate::looks::{Looks, Motion};
@@ -31,6 +27,7 @@ use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::net::protocol::ToServer;
 use crate::owned::Stash;
+use crate::scene::{self, InScene, Orbit, Room, Scene, Stage, Swing, Walls};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::trunk::{Screen, car_name};
@@ -65,8 +62,13 @@ impl Plugin for ParkPlugin {
             .add_systems(
                 Update,
                 (
-                    leave_when_gone,
-                    (rebuild, look.after(crate::camera::follow)).run_if(in_hall),
+                    scene::leave_when_gone::<Hall>,
+                    (
+                        rebuild,
+                        aim,
+                        scene::look::<Hall>.after(crate::camera::follow),
+                    )
+                        .run_if(in_hall),
                 )
                     .chain(),
             )
@@ -76,27 +78,29 @@ impl Plugin for ParkPlugin {
 
 /// The hall, while the player is in it: where it is, how many bays it has, what it was
 /// built of (to build it again when that changes), the car looked at (0: the one driven,
-/// then the garage's) and the camera's swing and zoom.
+/// then the garage's) and the camera.
 #[derive(Resource, Default)]
 struct Hall {
-    inside: bool,
-    origin: Vec3,
+    scene: Scene,
     bays: usize,
     built: Option<u64>,
     looked_at: usize,
-    swing: f32,
-    zoom: f32,
-    eye: Option<Vec3>,
+}
+
+impl Room for Hall {
+    const PART: InScene = InScene::Garage;
+    fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
 }
 
 /// In the hall (and not at the parents', for a free car: the hall waits meanwhile).
 fn in_hall(hall: Res<Hall>, gift: Res<Gift>) -> bool {
-    hall.inside && !gift.inside
+    hall.scene.inside && !gift.scene().inside
 }
-
-/// Everything in the hall, which goes when the player leaves it (or it's built again).
-#[derive(Component)]
-struct InHall;
 
 /// Where bay `bay` is across the hall (its middle, m).
 fn bay_x(bay: usize) -> f32 {
@@ -106,14 +110,13 @@ fn bay_x(bay: usize) -> f32 {
 /// The garage park's window: the cars in the garage, into the garage, and the trunk and
 /// parts as at every shop.
 fn shop(
+    mut stage: Stage,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     connection: Option<Res<Connection>>,
     mut hall: ResMut<Hall>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<&mut Projection, With<ChaseCamera>>,
 ) -> Result {
-    if hall.inside {
+    if hall.scene.inside {
         return Ok(());
     }
     let carless = connection.as_ref().is_some_and(|c| c.carless.is_some());
@@ -123,62 +126,21 @@ fn shop(
     // without a car, always in.
     let straight_in = placed.is_some_and(|p| p.shop.kind == ShopKind::Garage)
         && std::mem::take(&mut at.straight_in);
-    let enter = at.door(&shops, ShopKind::Garage) || straight_in || carless;
-    let Some(marker) = marker.filter(|_| enter) else {
+    let door = scene::door(&mut at, &shops, &[ShopKind::Garage]);
+    let Some(marker) = door.or(marker.filter(|_| straight_in || carless)) else {
         return Ok(());
     };
-    let ground = terrain.sample(marker.x, marker.y).0;
+    // (Where it looks and its walls follow the car looked at and the bays: `aim`.)
+    let orbit = Orbit::new(Vec3::ZERO, EYE)
+        .swing(Swing::Round)
+        .zoom(ZOOM, 1.0)
+        .ease(5.0);
     *hall = Hall {
-        inside: true,
-        origin: Vec3::new(marker.x, ground - DEPTH, marker.y),
-        zoom: 1.0,
+        scene: Scene::at(scene::over(&terrain, marker, -DEPTH), orbit),
         ..default()
     };
-    for mut projection in &mut cameras {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = (0.9, 0.05);
-        }
-    }
-    away.0 = true;
-    audio.hushed = true;
+    stage.enter(0.9);
     Ok(())
-}
-
-/// Out of the hall and back to the driven car, parked at the garage park.
-fn leave(
-    commands: &mut Commands,
-    hall: &mut Hall,
-    things: &Query<Entity, With<InHall>>,
-    (away, audio): (&mut Away, &mut EngineAudio),
-    cameras: &mut Query<(&ChaseCamera, &mut Projection)>,
-) {
-    for entity in things {
-        commands.entity(entity).despawn();
-    }
-    for (camera, mut projection) in cameras.iter_mut() {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = camera.lens();
-        }
-    }
-    *hall = Hall::default();
-    away.0 = false;
-    audio.hushed = false;
-}
-
-/// The car left the garage park (or the server, and with it the garage) while in the hall:
-/// out.
-fn leave_when_gone(
-    mut commands: Commands,
-    at: Res<AtShop>,
-    mut hall: ResMut<Hall>,
-    things: Query<Entity, With<InHall>>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<(&ChaseCamera, &mut Projection)>,
-) {
-    if hall.inside && at.shop.is_none() {
-        let parts = (&mut *away, &mut *audio);
-        leave(&mut commands, &mut hall, &things, parts, &mut cameras);
-    }
 }
 
 /// A car standing still: its wheels at their design height, straight, the engine off.
@@ -205,7 +167,7 @@ fn key(car: Option<&Item>, owned: &crate::owned::OwnedView) -> u64 {
 fn rebuild(
     mut commands: Commands,
     mut hall: ResMut<Hall>,
-    things: Query<Entity, With<InHall>>,
+    things: Query<(Entity, &InScene)>,
     connection: Option<Res<Connection>>,
     catalogue: Option<Res<Current>>,
     cars: Query<&Car>,
@@ -224,9 +186,7 @@ fn rebuild(
     if hall.built == Some(key) {
         return;
     }
-    for entity in &things {
-        commands.entity(entity).despawn();
-    }
+    scene::clear(&mut commands, &things, InScene::Garage);
     hall.built = Some(key);
     let driven = usize::from(car.is_some());
     hall.bays = (owned.cars.len() + driven).max(LEAST_BAYS);
@@ -291,10 +251,10 @@ fn build_hall(
         .collect();
     let mut lights = Vec::new();
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let origin = hall.origin;
+    let origin = hall.scene.origin;
     let mut block = |at: Vec3, size: Vec3, material: &Handle<StandardMaterial>| {
         commands.spawn((
-            InHall,
+            InScene::Garage,
             Mesh3d(cube.clone()),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(origin + at).with_scale(size),
@@ -422,7 +382,7 @@ fn build_hall(
     }
     for at in lights {
         commands.spawn((
-            InHall,
+            InScene::Garage,
             PointLight {
                 intensity: 600_000.0,
                 range: 14.0,
@@ -436,64 +396,43 @@ fn build_hall(
         let model = Transform::from_translation(
             origin + Vec3::new(bay_x(bay), 0.0, -0.3) - looks.body_offset,
         );
-        commands.spawn((InHall, looks.clone(), at_rest(looks), model));
+        commands.spawn((InScene::Garage, looks.clone(), at_rest(looks), model));
     }
 }
 
-/// The camera looks at the car a row is about, from in front of it and to its left; drag
-/// swings it round, the wheel zooms.
-fn look(
-    time: Res<Time>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
-    mut hall: ResMut<Hall>,
-    mut cameras: Query<&mut Transform, With<ChaseCamera>>,
-) {
-    if buttons.pressed(MouseButton::Left) {
-        hall.swing = (hall.swing - motion.delta.x * 0.005).rem_euclid(TAU);
-    }
-    let zoom = hall.zoom * (1.0 - 0.1 * scroll.delta.y.clamp(-3.0, 3.0));
-    hall.zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
+/// The camera looks at the car a row is about, from in front of it and to its left, and
+/// keeps inside the walls (drag swings it round, the wheel zooms: `scene::look`).
+fn aim(mut hall: ResMut<Hall>) {
     let target = Vec3::new(bay_x(hall.looked_at), LOOK_UP, -0.3);
-    let eye = target + Quat::from_rotation_y(hall.swing) * EYE * hall.zoom;
     let (left, right) = (
         -BAY / 2.0 - 0.6,
         bay_x(hall.bays.max(1) - 1) + BAY / 2.0 + 0.6,
     );
     let l = HALF_LENGTH + SHELF_DEPTH - WALL_GAP;
-    let eye = eye.clamp(
+    let walls = Walls::Box(
         Vec3::new(left + WALL_GAP, 0.3, -l),
         Vec3::new(right - WALL_GAP, HEIGHT - WALL_GAP, l - SHELF_DEPTH),
     );
-    let (eye, target) = (hall.origin + eye, hall.origin + target);
-    let ease = 1.0 - (-5.0 * time.delta_secs()).exp();
-    let now = hall.eye.map_or(eye, |was| was.lerp(eye, ease));
-    hall.eye = Some(now);
-    for mut transform in &mut cameras {
-        *transform = Transform::from_translation(now).looking_at(target, Vec3::Y);
-    }
+    let orbit = &mut hall.scene.orbit;
+    (orbit.target, orbit.walls) = (target, walls);
 }
 
 /// The window in the hall: leaving, the cars (each driven at a click; the camera
 /// looks at the one a row is about), and the trunk and parts.
 #[allow(clippy::too_many_arguments)]
 fn window(
-    mut commands: Commands,
+    mut stage: Stage,
     mut contexts: EguiContexts,
     mut hall: ResMut<Hall>,
-    things: Query<Entity, With<InHall>>,
     mut at: ResMut<AtShop>,
     (connection, catalogue): (Option<ResMut<Connection>>, Option<Res<Current>>),
     cars: Query<&Car>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
+    mut back: ResMut<SceneBack>,
     mut gift: ResMut<Gift>,
 ) -> Result {
     // The parents' car came: out to it.
     if std::mem::take(&mut gift.out) {
-        let parts = (&mut *away, &mut *audio);
-        leave(&mut commands, &mut hall, &things, parts, &mut cameras);
+        scene::leave(&mut stage, &mut *hall);
         return Ok(());
     }
     let out = back.take();
@@ -592,13 +531,7 @@ fn window(
         gift.wanted = true;
     }
     if out && !carless {
-        leave(
-            &mut commands,
-            &mut hall,
-            &things,
-            (&mut away, &mut audio),
-            &mut cameras,
-        );
+        scene::leave(&mut stage, &mut *hall);
     }
     Ok(())
 }
