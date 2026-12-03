@@ -11,7 +11,6 @@
 //! the driven car waits on the marker meanwhile (`Away`, its engine hushed), and robbing
 //! it (the round starting) or leaving puts us back in it.
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId};
@@ -20,10 +19,10 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use super::heist::LOOT;
 use super::lobby::you;
 use super::round::{Game, Phase};
-use crate::audio::EngineAudio;
 use crate::camera::ChaseCamera;
-use crate::car::{Away, Car};
+use crate::car::Car;
 use crate::net::Connection;
+use crate::scene::{self, Builder, InScene, Orbit, Room, Scene, Stage, Swing, Walls};
 use crate::terrain::Terrain;
 
 /// How far under the ground at the bank's marker the hall is (m).
@@ -82,37 +81,40 @@ impl Plugin for BankPlugin {
                 Update,
                 (
                     enter_and_leave,
-                    (bags, turn_beacon, look.after(crate::camera::follow)).run_if(inside),
+                    (
+                        bags,
+                        turn_beacon,
+                        scene::look::<Bank>.after(crate::camera::follow),
+                    )
+                        .run_if(scene::inside::<Bank>),
                 )
                     .chain()
                     .run_if(resource_exists::<Connection>),
             )
-            .add_systems(EguiPrimaryContextPass, sign.run_if(inside));
+            .add_systems(EguiPrimaryContextPass, sign.run_if(scene::inside::<Bank>));
     }
 }
 
-/// The scene, while it's up: where it is, the bank's name, how many bags are shown, the
-/// camera's swing, zoom and where it is.
+/// The scene, while it's up: where it is and the camera, the bank's name, how many bags
+/// are shown.
 #[derive(Resource, Default)]
 struct Bank {
-    inside: bool,
-    origin: Vec3,
+    scene: Scene,
     name: String,
     bags: Option<usize>,
     bag_mesh: Handle<Mesh>,
     bag_looks: [Handle<StandardMaterial>; 2],
-    swing: f32,
-    zoom: f32,
-    eye: Option<Vec3>,
 }
 
-fn inside(bank: Res<Bank>) -> bool {
-    bank.inside
+impl Room for Bank {
+    const PART: InScene = InScene::Bank;
+    fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
 }
-
-/// Everything in the scene, which goes when it closes.
-#[derive(Component)]
-struct InBank;
 
 /// The bags on the trolley (built again when the loot changes).
 #[derive(Component)]
@@ -137,53 +139,44 @@ fn waiting(connection: &Connection) -> Option<(u16, u32)> {
 /// heist starts or we leave.
 #[allow(clippy::too_many_arguments)]
 fn enter_and_leave(
-    mut commands: Commands,
+    mut stage: Stage,
     connection: Res<Connection>,
     mut bank: ResMut<Bank>,
-    things: Query<Entity, With<InBank>>,
     terrain: Res<Terrain>,
     cars: Query<&Car>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<(&ChaseCamera, &mut Projection)>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) {
     let driving = cars.single().is_ok();
     let wanted = waiting(&connection).filter(|_| driving);
-    match (wanted, bank.inside) {
+    match (wanted, bank.scene.inside) {
         (Some((event, _)), false) => {
             let Some(event) = connection.events.get(usize::from(event)) else {
                 return;
             };
-            let ground = terrain.sample(event.at.x, event.at.y).0;
+            // The camera looks into the hall from its front right corner, at the vault
+            // door, the trolley before it, and keeps inside the walls.
+            let walls = Walls::Box(
+                Vec3::new(-HALF_WIDTH + WALL_GAP, 0.3, FRONT + WALL_GAP),
+                Vec3::new(
+                    HALF_WIDTH - WALL_GAP,
+                    HEIGHT - WALL_GAP,
+                    BACK - 0.3 - WALL_GAP,
+                ),
+            );
+            let orbit = Orbit::new(LOOK_AT, EYE)
+                .swing(Swing::Within(VIEW_SWING))
+                .zoom(ZOOM, 1.0)
+                .walls(walls)
+                .ease(5.0);
             *bank = Bank {
-                inside: true,
-                origin: Vec3::new(event.at.x, ground - DEPTH, event.at.y),
+                scene: Scene::at(scene::over(&terrain, event.at, -DEPTH), orbit),
                 name: event.name.clone(),
-                zoom: 1.0,
                 ..default()
             };
-            for (_, mut projection) in &mut cameras {
-                if let Projection::Perspective(perspective) = &mut *projection {
-                    (perspective.fov, perspective.near) = (0.9, 0.05);
-                }
-            }
-            away.0 = true;
-            audio.hushed = true;
-            build(&mut commands, &mut bank, &mut meshes, &mut materials);
+            stage.enter(0.9);
+            build(&mut stage.commands, &mut bank, &mut meshes, &mut materials);
         }
-        (None, true) => {
-            for entity in &things {
-                commands.entity(entity).despawn();
-            }
-            for (camera, mut projection) in &mut cameras {
-                if let Projection::Perspective(perspective) = &mut *projection {
-                    (perspective.fov, perspective.near) = camera.lens();
-                }
-            }
-            *bank = Bank::default();
-            away.0 = false;
-            audio.hushed = false;
-        }
+        (None, true) => scene::leave(&mut stage, &mut *bank),
         _ => {}
     }
 }
@@ -195,39 +188,6 @@ fn hash(k: u32) -> f32 {
     x = x.wrapping_mul(0x2C1B_3C6D);
     x ^= x >> 12;
     (x & 0xFFFF) as f32 / 65535.0
-}
-
-/// Spawns the scene's boxes and meshes, in its frame.
-struct Builder<'a, 'w, 's> {
-    commands: &'a mut Commands<'w, 's>,
-    origin: Vec3,
-    cube: Handle<Mesh>,
-}
-
-impl Builder<'_, '_, '_> {
-    /// A box of `size` with its middle at `at`.
-    fn block(&mut self, at: Vec3, size: Vec3, material: &Handle<StandardMaterial>) {
-        let transform = Transform::from_translation(at).with_scale(size);
-        self.put(&self.cube.clone(), material, transform);
-    }
-
-    /// `mesh` where `transform` (in the scene's frame) puts it.
-    fn put(
-        &mut self,
-        mesh: &Handle<Mesh>,
-        material: &Handle<StandardMaterial>,
-        mut transform: Transform,
-    ) -> Entity {
-        transform.translation += self.origin;
-        self.commands
-            .spawn((
-                InBank,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                transform,
-            ))
-            .id()
-    }
 }
 
 /// The hall, the vault, the counters, the trolley (its bags come in `bags`), the notes, the
@@ -298,14 +258,9 @@ fn build(
         unlit: true,
         ..default()
     });
-    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     bank.bag_mesh = meshes.add(Sphere::new(1.0).mesh().uv(16, 10));
     bank.bag_looks = [canvas.clone(), canvas_dark.clone()];
-    let mut b = Builder {
-        commands,
-        origin: bank.origin,
-        cube,
-    };
+    let mut b = Builder::new(commands, InScene::Bank, bank.scene.origin, meshes);
     let width = 2.0 * HALF_WIDTH;
     let length = BACK - FRONT;
     let middle_z = (BACK + FRONT) / 2.0;
@@ -809,13 +764,13 @@ fn build(
         (Vec3::new(0.0, vault_high - 0.4, vault_mid), 250_000.0),
     ] {
         b.commands.spawn((
-            InBank,
+            InScene::Bank,
             PointLight {
                 intensity,
                 range: 14.0,
                 ..default()
             },
-            Transform::from_translation(bank.origin + at),
+            Transform::from_translation(bank.scene.origin + at),
         ));
     }
 
@@ -842,9 +797,9 @@ fn build(
     let beams = b
         .commands
         .spawn((
-            InBank,
+            InScene::Bank,
             Beacon,
-            Transform::from_translation(bank.origin + dome_at),
+            Transform::from_translation(bank.scene.origin + dome_at),
             Visibility::default(),
         ))
         .id();
@@ -878,14 +833,14 @@ fn build(
         b.commands.entity(beams).add_children(&[child, light]);
     }
     b.commands.spawn((
-        InBank,
+        InScene::Bank,
         PointLight {
             intensity: 40_000.0,
             range: 6.0,
             color: Color::srgb(1.0, 0.1, 0.05),
             ..default()
         },
-        Transform::from_translation(bank.origin + dome_at + Vec3::NEG_Z * 0.3),
+        Transform::from_translation(bank.scene.origin + dome_at + Vec3::NEG_Z * 0.3),
     ));
 }
 
@@ -943,20 +898,20 @@ fn bags(
             BAG
         };
         let look = bank.bag_looks[i % 2].clone();
-        let transform = Transform::from_translation(bank.origin + at)
+        let transform = Transform::from_translation(bank.scene.origin + at)
             .with_rotation(rotation)
             .with_scale(squash);
         // The neck, tied, on top.
         let neck = transform.translation + rotation * Vec3::Y * (squash.y * 1.02);
         commands.spawn((
-            InBank,
+            InScene::Bank,
             Bag,
             Mesh3d(bank.bag_mesh.clone()),
             MeshMaterial3d(look.clone()),
             transform,
         ));
         commands.spawn((
-            InBank,
+            InScene::Bank,
             Bag,
             Mesh3d(bank.bag_mesh.clone()),
             MeshMaterial3d(look),
@@ -974,40 +929,6 @@ fn turn_beacon(time: Res<Time>, mut beacons: Query<&mut Transform, With<Beacon>>
     }
 }
 
-/// The camera looks into the hall from its front right corner, at the vault door, the
-/// trolley before it; drag swings it round (within reason), the wheel zooms.
-fn look(
-    time: Res<Time>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    scroll: Res<AccumulatedMouseScroll>,
-    mut bank: ResMut<Bank>,
-    mut cameras: Query<&mut Transform, With<ChaseCamera>>,
-) {
-    if buttons.pressed(MouseButton::Left) {
-        let swing = bank.swing - motion.delta.x * 0.005;
-        bank.swing = swing.clamp(-VIEW_SWING, VIEW_SWING);
-    }
-    let zoom = bank.zoom * (1.0 - 0.1 * scroll.delta.y.clamp(-3.0, 3.0));
-    bank.zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
-    let eye = LOOK_AT + Quat::from_rotation_y(bank.swing) * EYE * bank.zoom;
-    let eye = eye.clamp(
-        Vec3::new(-HALF_WIDTH + WALL_GAP, 0.3, FRONT + WALL_GAP),
-        Vec3::new(
-            HALF_WIDTH - WALL_GAP,
-            HEIGHT - WALL_GAP,
-            BACK - 0.3 - WALL_GAP,
-        ),
-    );
-    let (eye, target) = (bank.origin + eye, bank.origin + LOOK_AT);
-    let ease = 1.0 - (-5.0 * time.delta_secs()).exp();
-    let now = bank.eye.map_or(eye, |was| was.lerp(eye, ease));
-    bank.eye = Some(now);
-    for mut transform in &mut cameras {
-        *transform = Transform::from_translation(now).looking_at(target, Vec3::Y);
-    }
-}
-
 /// The bank's name on the sign, painted where it hangs.
 fn sign(
     mut contexts: EguiContexts,
@@ -1017,7 +938,7 @@ fn sign(
     let Ok((camera, eye)) = cameras.single() else {
         return Ok(());
     };
-    let middle = bank.origin + SIGN + Vec3::NEG_Z * 0.025;
+    let middle = bank.scene.origin + SIGN + Vec3::NEG_Z * 0.025;
     if (eye.translation() - middle).z > -0.2 {
         return Ok(());
     }

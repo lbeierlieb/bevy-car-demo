@@ -23,14 +23,12 @@
 mod chart;
 pub mod rollers;
 
-use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, FontId, Stroke};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use crate::audio::EngineAudio;
 use crate::camera::ChaseCamera;
-use crate::car::{Away, Car};
+use crate::car::Car;
 use crate::ecu_ui::{self, EcuPanel};
 use crate::logs::view::{DynoLog, SaveShown, Viewer};
 use crate::looks::{Looks, Motion};
@@ -40,6 +38,7 @@ use crate::physics::engine::carburettor::{self, Carburettor};
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::maps::{self, EngineMaps};
 use crate::physics::engine::parts::Parts;
+use crate::scene::{self, InScene, Orbit, Room, Scene, Swing};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::workshop;
@@ -84,7 +83,10 @@ impl Plugin for DynoPlugin {
                 Update,
                 (
                     (start, run, wait_for_maps).run_if(resource_exists::<crate::net::Connection>),
-                    (animate, look.after(crate::camera::follow)),
+                    (
+                        animate,
+                        scene::look::<DynoView>.after(crate::camera::follow),
+                    ),
                     leave_when_gone,
                 )
                     .chain()
@@ -133,10 +135,6 @@ impl DynoRun {
     }
 }
 
-/// Everything in the room, which goes when the car leaves it.
-#[derive(Component)]
-struct InDyno;
-
 /// A roller, turning with the wheels on it; and the car on the rollers (drawn and heard
 /// like any car from its `Looks` and `Motion`).
 #[derive(Component)]
@@ -151,7 +149,7 @@ type ModelOnly = (With<CarModel>, Without<Roller>);
 /// camera, the runs, the run shown in the results and the one compared with.
 #[derive(Resource, Default)]
 pub struct DynoView {
-    origin: Vec3,
+    scene: Scene,
     /// The copy of the driven car on the rollers, while the car is in the room.
     car: Option<Car>,
     rollers: Option<Rollers>,
@@ -165,10 +163,6 @@ pub struct DynoView {
     /// Time not yet stepped (s), and whether the finished run is filed.
     owed: f32,
     filed: bool,
-    swing: f32,
-    eye: Option<Vec3>,
-    /// How far the view has moved over for the results (0..1).
-    aside: f32,
     screen: Transform,
     runs: Vec<DynoRun>,
     shown: Option<usize>,
@@ -185,6 +179,25 @@ pub struct DynoView {
     ecu: EcuPanel,
     /// Something to say about the last run (what broke, or that it measured nothing).
     news: String,
+}
+
+impl Room for DynoView {
+    const PART: InScene = InScene::Dyno;
+    fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
+    /// Out of the room: the copy and its run gone (the runs kept for the session).
+    fn left(&mut self) {
+        self.scene.inside = false;
+        self.rollers = None;
+        self.car = None;
+        (self.asked, self.from, self.held) = (None, None, None);
+        self.waiting = None;
+        self.draft = None;
+    }
 }
 
 /// A build to fit once the server sends its maps (the game never bakes them): asked for
@@ -285,13 +298,11 @@ fn in_room(view: Res<DynoView>) -> bool {
 /// The dyno shop's window (outside the room): onto the rollers.
 #[allow(clippy::too_many_arguments)]
 fn shop(
-    mut commands: Commands,
+    mut stage: scene::Stage,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     terrain: Res<Terrain>,
     cars: Query<&Car>,
     mut view: ResMut<DynoView>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<&mut Projection, With<ChaseCamera>>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
     if view.car.is_some() {
@@ -300,40 +311,34 @@ fn shop(
     let Ok(car) = cars.single() else {
         return Ok(());
     };
-    let marker = at.shop.and_then(|i| shops.list.get(i)).map(|p| p.marker);
-    // Straight in, on coming into the shop.
-    let enter = at.door(&shops, ShopKind::Dyno);
-    let Some(marker) = marker.filter(|_| enter) else {
+    let Some(marker) = scene::door(&mut at, &shops, &[ShopKind::Dyno]) else {
         return Ok(());
     };
-    let ground = terrain.sample(marker.x, marker.y).0;
-    view.origin = Vec3::new(marker.x, ground - DEPTH, marker.y);
+    // The camera on the car from in front and to its left, beside the screen; with the
+    // window up on the right, the car moves over to the left.
+    let car_at = Vec3::Y * 0.7;
+    let orbit = Orbit::new(car_at, EYE - car_at)
+        .swing(Swing::Within(VIEW_SWING))
+        .aside(RESULTS_ASIDE);
+    view.scene = Scene::at(scene::over(&terrain, marker, -DEPTH), orbit);
     view.car = Some(car.clone());
     view.rollers = None;
     (view.asked, view.from, view.held) = (None, None, None);
     view.refused.clear();
     view.owed = 0.0;
     view.filed = false;
-    view.swing = 0.0;
-    view.eye = None;
-    view.aside = 0.0;
     view.shown = view.runs.len().checked_sub(1);
     view.compared = None;
     view.news.clear();
-    let eye = view.origin + EYE;
-    let target = view.origin + Vec3::Y * 0.7;
+    let origin = view.scene.origin;
+    let eye = origin + EYE;
+    let target = origin + car_at;
     let ahead = (target - eye).normalize();
     let right = ahead.cross(Vec3::Y).normalize();
     let at = eye + ahead * SCREEN_AHEAD - right * SCREEN_LEFT + Vec3::Y * SCREEN_UP;
     view.screen = Transform::from_translation(at).looking_at(eye.with_y(at.y), Vec3::Y);
-    for mut projection in &mut cameras {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = (1.0, 0.05);
-        }
-    }
-    away.0 = true;
-    audio.hushed = true;
-    build_room(&mut commands, &view, &mut meshes, &mut materials);
+    stage.enter(1.0);
+    build_room(&mut stage.commands, &view, &mut meshes, &mut materials);
     Ok(())
 }
 
@@ -341,36 +346,18 @@ fn shop(
 /// was (the tune, cam timing, wastegate; asked of the server as works, `shops::set`).
 /// What the runs did to the engine and the fuel is the server's word, not the copy's; a
 /// run still under way ends there with the driver back at the wheel.
-#[allow(clippy::too_many_arguments)]
 fn leave(
-    commands: &mut Commands,
+    stage: &mut scene::Stage,
     view: &mut DynoView,
-    things: &Query<Entity, With<InDyno>>,
     (cars, connection): (&mut Query<&mut Car>, Option<&mut crate::net::Connection>),
-    away: &mut Away,
-    audio: &mut EngineAudio,
-    cameras: &mut Query<(&ChaseCamera, &mut Projection)>,
 ) {
-    for entity in things {
-        commands.entity(entity).despawn();
-    }
-    for (camera, mut projection) in cameras.iter_mut() {
-        if let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = camera.lens();
-        }
-    }
-    view.rollers = None;
     if let Some(copy) = view.car.take()
         && let Ok(mut car) = cars.single_mut()
         && let Some(connection) = connection
     {
         crate::shops::set(&mut car, copy.setup, connection);
     }
-    (view.asked, view.from, view.held) = (None, None, None);
-    view.waiting = None;
-    view.draft = None;
-    away.0 = false;
-    audio.hushed = false;
+    scene::leave(stage, view);
 }
 
 /// The server's answer to a run asked for: refused, its reason is shown; started, the
@@ -419,26 +406,15 @@ pub(crate) fn start(
 }
 
 /// The car changed (or left the server, and with it the shop) while in the room: out.
-#[allow(clippy::too_many_arguments)]
 fn leave_when_gone(
-    mut commands: Commands,
+    mut stage: scene::Stage,
     at: Res<AtShop>,
     mut view: ResMut<DynoView>,
-    things: Query<Entity, With<InDyno>>,
     (mut cars, mut connection): (Query<&mut Car>, Option<ResMut<crate::net::Connection>>),
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    mut cameras: Query<(&ChaseCamera, &mut Projection)>,
 ) {
     if at.shop.is_none() {
-        leave(
-            &mut commands,
-            &mut view,
-            &things,
-            (&mut cars, connection.as_deref_mut()),
-            &mut away,
-            &mut audio,
-            &mut cameras,
-        );
+        let parts = (&mut cars, connection.as_deref_mut());
+        leave(&mut stage, &mut view, parts);
     }
 }
 
@@ -453,7 +429,7 @@ fn build_room(
     let Some(car) = &view.car else {
         return;
     };
-    let o = view.origin;
+    let o = view.scene.origin;
     let mut material = |color: Color, roughness: f32, metallic: f32| {
         materials.add(StandardMaterial {
             base_color: color,
@@ -484,7 +460,7 @@ fn build_room(
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     let block = |commands: &mut Commands, at: Vec3, size: Vec3, material: &Handle<_>| {
         commands.spawn((
-            InDyno,
+            InScene::Dyno,
             Mesh3d(cube.clone()),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(o + at).with_scale(size),
@@ -548,7 +524,7 @@ fn build_room(
         let centre = o + Vec3::new(0.0, ROLLER_TOP - ROLLER_RADIUS, z);
         commands
             .spawn((
-                InDyno,
+                InScene::Dyno,
                 Roller,
                 Transform::from_translation(centre),
                 Visibility::default(),
@@ -574,7 +550,7 @@ fn build_room(
     }
     // The car on them, facing the fan: drawn (and heard) from its looks and motion.
     commands.spawn((
-        InDyno,
+        InScene::Dyno,
         CarModel,
         Looks::of(setup),
         Motion::of(car),
@@ -590,7 +566,7 @@ fn build_room(
             let middle = (top + foot) / 2.0;
             let length = top.distance(foot);
             commands.spawn((
-                InDyno,
+                InScene::Dyno,
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(strap.clone()),
                 Transform::from_translation(middle)
@@ -605,7 +581,7 @@ fn build_room(
     let at = Vec3::new(0.0, 0.7, fan_z);
     block(commands, at, Vec3::new(1.5, 1.4, 0.5), &dark);
     commands.spawn((
-        InDyno,
+        InScene::Dyno,
         Mesh3d(meshes.add(Cylinder::new(0.6, 0.05))),
         MeshMaterial3d(steel.clone()),
         Transform::from_translation(o + Vec3::new(0.0, 0.75, fan_z + 0.26))
@@ -614,7 +590,7 @@ fn build_room(
     // The screen on a stand.
     let screen = view.screen;
     commands.spawn((
-        InDyno,
+        InScene::Dyno,
         Mesh3d(cube.clone()),
         MeshMaterial3d(glass),
         screen.with_scale(Vec3::new(SCREEN_SIZE.x + 0.08, SCREEN_SIZE.y + 0.08, 0.05)),
@@ -622,7 +598,7 @@ fn build_room(
     let foot = screen.translation.with_y(o.y);
     let pole_height = screen.translation.y - o.y;
     commands.spawn((
-        InDyno,
+        InScene::Dyno,
         Mesh3d(cube.clone()),
         MeshMaterial3d(dark.clone()),
         Transform::from_translation(foot + Vec3::Y * pole_height / 2.0 - screen.forward() * 0.05)
@@ -634,7 +610,7 @@ fn build_room(
             let at = Vec3::new(x, h - 0.03, z);
             block(commands, at, Vec3::new(0.25, 0.05, 2.2), &lamp);
             commands.spawn((
-                InDyno,
+                InScene::Dyno,
                 PointLight {
                     intensity: 450_000.0,
                     range: 20.0,
@@ -652,7 +628,7 @@ fn build_room(
 fn model_at(view: &DynoView, car: &Car, squat: f32, shake: f32) -> Transform {
     // The body's design frame (on the ground midway between the axles) is at
     // `body_offset` in the chassis frame, whose origin is the centre of mass.
-    let ground = view.origin + Vec3::Y * (ROLLER_TOP + shake);
+    let ground = view.scene.origin + Vec3::Y * (ROLLER_TOP + shake);
     let rotation = Quat::from_rotation_x(squat);
     Transform::from_translation(ground - rotation * car.setup.body_offset).with_rotation(rotation)
 }
@@ -729,33 +705,6 @@ fn animate(
         for wheel in &mut motion.wheels {
             wheel.spin = turned;
         }
-    }
-}
-
-/// The camera on the car from in front and to its left, beside the screen; dragging
-/// swings it round.
-fn look(
-    time: Res<Time>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    motion: Res<AccumulatedMouseMotion>,
-    mut view: ResMut<DynoView>,
-    mut cameras: Query<&mut Transform, With<ChaseCamera>>,
-) {
-    if buttons.pressed(MouseButton::Left) {
-        view.swing = (view.swing - motion.delta.x * 0.005).clamp(-VIEW_SWING, VIEW_SWING);
-    }
-    let eye = view.origin + Quat::from_rotation_y(view.swing) * EYE;
-    let ease = 1.0 - (-6.0 * time.delta_secs()).exp();
-    let now = view.eye.map_or(eye, |was| was.lerp(eye, ease));
-    view.eye = Some(now);
-    // With the window up on the right, the car moves over to the left.
-    let aside = 1.0;
-    view.aside += (aside - view.aside) * ease * 0.5;
-    let car = view.origin + Vec3::Y * 0.7;
-    let right = (car - now).cross(Vec3::Y).normalize();
-    let target = car + right * RESULTS_ASIDE * view.aside;
-    for mut transform in &mut cameras {
-        *transform = Transform::from_translation(now).looking_at(target, Vec3::Y);
     }
 }
 
@@ -883,14 +832,12 @@ fn screen(
 /// back to the car.
 #[allow(clippy::too_many_arguments)]
 fn results(
-    mut commands: Commands,
+    mut stage: scene::Stage,
     mut contexts: EguiContexts,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),
     mut view: ResMut<DynoView>,
-    things: Query<Entity, With<InDyno>>,
     mut cars: Query<&mut Car>,
-    (mut away, mut audio): (ResMut<Away>, ResMut<EngineAudio>),
-    (mut cameras, mut back): (Query<(&ChaseCamera, &mut Projection)>, ResMut<SceneBack>),
+    mut back: ResMut<SceneBack>,
     mut connection: ResMut<crate::net::Connection>,
     (mut log, mut viewer, saving): (ResMut<DynoLog>, ResMut<Viewer>, Res<SaveShown>),
 ) -> Result {
@@ -1038,15 +985,7 @@ fn results(
         }
     }
     if out {
-        leave(
-            &mut commands,
-            view,
-            &things,
-            (&mut cars, Some(&mut connection)),
-            &mut away,
-            &mut audio,
-            &mut cameras,
-        );
+        leave(&mut stage, view, (&mut cars, Some(&mut connection)));
     }
     Ok(())
 }
