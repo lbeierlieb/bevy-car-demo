@@ -2161,150 +2161,15 @@ mod tests {
         Course::new(&events[0].routes[0], 2)
     }
 
-    /// How a car driven by the AI went round a course.
-    #[derive(Debug)]
-    struct Run {
-        /// Each lap's time (s; the first from the green light).
-        laps: Vec<f32>,
-        /// The farthest the car's middle was from the road's centre line beyond the road's
-        /// half width (m; negative: always on the road by that much).
-        widest: f32,
-        /// Where that was.
-        widest_at: Vec2,
-        /// The farthest the car's middle was from the racing line past the first gate (m),
-        /// and where.
-        strayed: f32,
-        strayed_at: Vec2,
-        top_speed: f32,
-        /// Steps the car's body touched a house, tree or fence in.
-        touched: u32,
-        /// Where it first touched one, and when (s).
-        touched_at: Option<(Vec2, f32)>,
-        /// Time spent thinking, and the steps driven.
-        thought: std::time::Duration,
-        steps: u32,
-    }
-
-    /// The car built as `setup` driven round `course` from pole, with the countdown as the
-    /// server has it, judged at the gates as the server does.
-    fn race(terrain: &Terrain, course: &Course, setup: CarSetup, skill: f32, most: f32) -> Run {
-        let (at, yaw) = course.grid(0);
-        let mut car = Car::spawn_at(setup, terrain, at.x, at.y, yaw);
-        car.drivetrain.neutral();
-        car.parking_brake = false;
-        car.hold = COUNTDOWN as f32;
-        Brain::prepare(&mut car);
-        let path = Arc::new(Path::new(
-            course,
-            terrain,
-            widest(&crate::catalogue::builtin()),
-        ));
-        let mut brain = Brain::new(path, &car.setup, skill, 0.3);
-        let mut run = Run {
-            laps: Vec::new(),
-            widest: f32::NEG_INFINITY,
-            widest_at: Vec2::ZERO,
-            strayed: 0.0,
-            strayed_at: Vec2::ZERO,
-            top_speed: 0.0,
-            touched: 0,
-            touched_at: None,
-            thought: std::time::Duration::ZERO,
-            steps: 0,
-        };
-        let (mut time, mut green, mut lap_start) = (0.0, None, 0.0);
-        let mut passed = 0;
-        let mut on_line = false;
-        while passed < course.total() {
-            let before = car.body.position.xz();
-            let thinking = std::time::Instant::now();
-            let input = brain.think(&car, &Sense::default());
-            run.thought += thinking.elapsed();
-            run.steps += 1;
-            car.drive(&input, STEP);
-            crate::sim::step_car(&mut car, terrain, STEP);
-            time += STEP;
-            let p = car.body.position;
-            assert!(p.is_finite(), "the simulation blew up at {time:.1} s");
-            let mut contacts = Vec::new();
-            let hull = car.setup.hull.placed(p, car.body.rotation);
-            terrain.obstacles.contacts(&hull, &mut contacts);
-            if !contacts.is_empty() {
-                run.touched += 1;
-                run.touched_at.get_or_insert((p.xz(), time));
-            }
-            assert!(
-                (car.body.rotation * Vec3::Y).y > 0.5,
-                "rolled over at {time:.1} s, {p}"
-            );
-            if green.is_none() && car.hold <= 0.0 {
-                green = Some(time);
-                lap_start = time;
-            }
-            let Some(green) = green else { continue };
-            // Gates as the server judges them.
-            let gate = course.next(passed);
-            if gate.crossed(before, p.xz()) {
-                passed += 1;
-                if course.ends_lap(passed) {
-                    run.laps.push(time - lap_start);
-                    lap_start = time;
-                }
-            }
-            // On the road: the course's own line and widths, once on it (the grid can be
-            // beside it).
-            if let Some((along, _, off)) = course.nearest(p.xz(), 0.0, course.length()) {
-                on_line |= off < 3.0;
-                if on_line {
-                    let half = course.point(along).2 / 2.0;
-                    if off - half > run.widest {
-                        (run.widest, run.widest_at) = (off - half, p.xz());
-                    }
-                    let path = &brain.path;
-                    let s = brain.along().unwrap_or(0.0);
-                    let strayed = path.nearest(p.xz(), s - 10.0, s + 10.0).1;
-                    if passed > 0 && strayed > run.strayed {
-                        (run.strayed, run.strayed_at) = (strayed, p.xz());
-                    }
-                }
-            }
-            run.top_speed = run.top_speed.max(car.forward_speed());
-            assert!(
-                time - green < most,
-                "not round in {most} s: {passed} gates of {}, {run:?}, at {p}",
-                course.total()
-            );
-        }
-        run
-    }
-
-    fn laps(trim: &str, setup: CarSetup, skill: f32) {
+    /// The car built as `setup` at `skill` round the RING alone (two laps, as
+    /// `drive_route` judges it), at a sane pace (over 45 km/h on the flying lap).
+    fn laps(name: &str, setup: CarSetup, skill: f32) {
         let terrain = with_obstacles();
         let course = ring(&terrain);
-        let length = course.length();
-        let setup_half = setup.hull.half.x;
-        let run = race(&terrain, &course, setup, skill, 600.0);
-        let flying = run.laps[1];
-        println!(
-            "{trim} on the ring ({length:.0} m): laps {:.1} s and {flying:.1} s ({:.0} km/h on \
-             the flying lap), top {:.0} km/h, widest {:+.2} m past the road's half width (at {}; \
-             its side {:.2} m from the edge at the closest), {:.2} m off the line at most (at {}), {:.1} \
-             µs a step thinking, {} steps touching a house or tree",
-            run.laps[0],
-            length / flying * 3.6,
-            run.top_speed * 3.6,
-            run.widest,
-            run.widest_at,
-            -(run.widest + setup_half),
-            run.strayed,
-            run.strayed_at,
-            run.thought.as_secs_f64() * 1e6 / f64::from(run.steps),
-            run.touched
-        );
-        assert_eq!(run.touched, 0, "{trim}: touched a house or tree: {run:?}");
-        // A sane pace, and on the road (its middle within the road and a little).
-        assert!(length / flying * 3.6 > 45.0, "{trim}: {run:?}");
-        assert!(run.widest < 1.0, "{trim}: {run:?}");
+        let field = drive_route(&terrain, &course, "RING", &[(name.into(), setup, skill)]);
+        assert_eq!(field[0].log.laps.len(), 2, "{name}: {:?}", field[0].log);
+        let pace = course.length() / field[0].log.laps[1] * 3.6;
+        assert!(pace > 45.0, "{name}: {pace:.0} km/h");
     }
 
     #[test]
@@ -2319,11 +2184,6 @@ mod tests {
         (crate::catalogue::builtin().chassis.iter())
             .position(|chassis| chassis.name == name)
             .unwrap()
-    }
-
-    #[test]
-    fn an_ai_driver_laps_the_ring_in_the_roadster() {
-        laps("Merrow R80", CarSetup::factory(chassis("Merrow"), 0), 1.0);
     }
 
     /// Every factory car round the ring at the difficulties' skills (prints their laps).
@@ -2367,12 +2227,13 @@ mod tests {
     /// surface, where it first touched a house, tree or fence, how often it got stuck and R
     /// called the helicopter, and when the racers touched each other. Each finishes
     /// without touching anything or its middle leaving the road but at such hairpins.
+    /// Gives the field back as it finished.
     fn drive_route(
         terrain: &Terrain,
         course: &Course,
         route: &str,
         cars: &[(String, CarSetup, f32)],
-    ) {
+    ) -> Vec<Racer> {
         let mut field: Vec<Racer> = (cars.iter().enumerate())
             .map(|(slot, (_, setup, skill))| {
                 Racer::on_grid(terrain, course, setup.clone(), slot, *skill)
@@ -2439,6 +2300,7 @@ mod tests {
                 racer.log
             );
         }
+        field
     }
 
     /// Two bots in different cars (the hatch, the roadster) at hard on one of the user's
@@ -3051,8 +2913,9 @@ mod tests {
     }
 
     /// A fast bot (the roadster at `fast`) behind a slow one (the hatch at `slow`) passes it
-    /// without touching it, alongside on the straight from the grid.
-    fn pass(terrain: &Terrain, course: &Course, slow: f32, fast: f32) {
+    /// without touching it, alongside on the straight from the grid. Gives the field back
+    /// as the roadster finished.
+    fn pass(terrain: &Terrain, course: &Course, slow: f32, fast: f32) -> [Racer; 2] {
         let mut field = [
             Racer::on_grid(terrain, course, factory("Vireo"), 0, slow),
             Racer::on_grid(terrain, course, factory("Merrow"), 1, fast),
@@ -3108,13 +2971,26 @@ mod tests {
         assert!(curvature.abs() < 0.02, "alongside on a straight");
         assert!(field[0].passed < course.total(), "and stayed ahead");
         assert!(raced.contacts.is_empty(), "{:?}", raced.contacts);
+        field
     }
 
+    /// Also the roadster's laps of the RING: at a sane pace, touching nothing, never off
+    /// the road.
     #[test]
     fn a_fast_bot_passes_a_slow_one_without_touching_it() {
         let terrain = with_obstacles();
         let course = ring(&terrain);
-        pass(&terrain, &course, 0.6, 0.96);
+        let [_, merrow] = pass(&terrain, &course, 0.6, 0.96);
+        let log = &merrow.log;
+        assert_eq!(log.laps.len(), 2, "{log:?}");
+        let pace = course.length() / log.laps[1] * 3.6;
+        println!(
+            "the roadster's flying lap: {:.1} s, {pace:.0} km/h",
+            log.laps[1]
+        );
+        assert!(pace > 45.0, "{pace:.0} km/h");
+        assert_eq!(log.touched, 0, "touched: {log:?}");
+        assert_eq!(log.off_road, 0, "off the road: {log:?}");
     }
 
     /// The pass and the recoveries again and again, the skills and the spots a little
@@ -3130,7 +3006,9 @@ mod tests {
         for slow in [0.55, 0.6, 0.65] {
             for fast in [0.9, 0.96, 1.0] {
                 runs += 1;
-                if !held(&|| pass(&terrain, &course, slow, fast)) {
+                if !held(&|| {
+                    pass(&terrain, &course, slow, fast);
+                }) {
                     failed.push(format!("pass {slow}/{fast}"));
                 }
             }

@@ -15,11 +15,15 @@ notes'.
   `a_time_trial_puts_its_lap_on_the_best_times`,
   `a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back`,
   `the_races_routes_are_found_along_the_roads`, `race::tests`, and the AI tests below.
-- AI drivers (`ai.rs`): `an_ai_driver_laps_the_ring` (`…_in_the_roadster`),
-  `every_car_laps_the_ring` (ignored, ~3.5 min: every factory car at three skills, never
-  touching a house), `the_racing_line_cuts_the_corners_within_the_road`,
+- AI drivers (`ai.rs`): `an_ai_driver_laps_the_ring` (the Vireo at skill 1, through
+  `drive_route` as every route test: never touching a house or its middle off the road,
+  over 45 km/h on the flying lap), `every_car_laps_the_ring` (ignored, ~3.5 min: every
+  factory car at three skills, the same checks; the only run of the Merrow at skill 1
+  round the RING), `the_racing_line_cuts_the_corners_within_the_road`,
   `a_bot_put_off_the_road_or_the_wrong_way_gets_back_into_the_race`,
-  `a_fast_bot_passes_a_slow_one_without_touching_it`,
+  `a_fast_bot_passes_a_slow_one_without_touching_it` (also the Merrow's two laps at
+  0.96: its pace, no touches, never off the road; how far a car strays from the racing
+  line and its top speed aren't measured any more),
   `bots_get_round_a_car_standing_on_the_rings_pole` and `…_hillclimbs_pole`, the ignored
   `passing_and_getting_back_hold_up` (~3 min: passes, recoveries, standing cars on the
   RING and every user route, all must hold) and
@@ -55,7 +59,7 @@ notes'.
 
 ## AI drivers: reference laps
 
-Skill 1, flying: RING Vireo B16 ~138.5 s, Merrow ~120 s; Hillclimb (1064 m) 55.8 s
+Skill 1, flying: RING Vireo B16 ~137 s, Merrow ~120 s (~119 s at 0.96 in the pass); Hillclimb (1064 m) 55.8 s
 (Merrow) to ~65 s; Grubenholz-Schleife (1652 m) 78.8–87.6 s; Geracher Dorfrunde (2239 m)
 106.1–121.1 s. The car's side keeps 0.15–0.8 m inside the road's edge (the Hillclimb is
 a 2.8 m lane: up to ~0.1 m over).
