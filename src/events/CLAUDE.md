@@ -1,4 +1,4 @@
-# Notes: Events, races, heists and the race editor
+# Notes: Events, races, drag races, heists and the race editor
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/events/`; keep it up to date.
 Screenshot recipes (cars, parts, shops, races, heists, the rescue): the `screenshots` skill's `recipes.md`.
@@ -39,7 +39,7 @@ marker" against the point too).
   and `car::ResetRule`; the server puts cars at `online::lane_spots` near the marker by
   slot, holds them, and sends a lent car and our own back as `YourCar`; `window`: lobby
   window and the top bar), `race.rs`, `racing.rs`, `routes.rs`, `ai.rs`, `heist.rs`,
-  `getaway.rs`, `bank.rs`.
+  `getaway.rs`, `bank.rs`, `drag.rs`, `dragster.rs`, `strip.rs`.
 - Test apps have no shops plugin, so `WantsGhost` stays set from the lobby unless a test
   clears it.
 
@@ -197,6 +197,79 @@ road and may use both lanes.
 - The Grubenholz-Schleife's hairpin near (−3291, −1511) is too tight for any car in its
   lane: every bot runs wide onto the grass there, and the route test allows it ("at
   hairpins"). The route file is the user's: see the backlog.
+
+### Drag races
+
+A `drag` event (purple marker, "Drag strip") has `strip x z heading` under it: the start
+line's middle on a road and the compass heading down it. The repo's: "Drag Strip
+Baunach", marker (−222.8, 2086.7), start line (−229.5, 2062.5) heading 350° on the road
+north out of Baunach towards Reckenneusig (user's wish: where the roadside fences and
+the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mile, rising
+2 m; the finish near (−300.5, 1668), by the heist's south escape point (another realm).
+
+- `Strip::resolve` (the server at startup, `events::resolve`) follows the road
+  (`Terrain::road_from`) for `QUARTER` (402.336 m) + `SHUTDOWN` (350 m) and refuses a
+  start over 5 m from a road, under 300 m of road past the finish, under 5.5 m wide, or
+  a timed part turning over 3°. The line (simplified to 0.1 m) and width go out with the
+  event (`Event::strip`, beside `Event::start` as listed).
+- **Lobby** (`Game::Drag`, `drag::Settings`: `cars`, `ai`, `ai_skill`): two players at
+  most, host = lane 0 (left), the other lane 1. Alone, the host runs solo or sets one AI
+  opponent (a trim, a difficulty); a second player takes the AI's place (the server
+  drops `ai`, and keeps it off while there are two); a third `Enter` opens another lobby
+  (one lobby per event doesn't hold here: lobbies merge only while they fit in two).
+  `cars` lends a trim as races do.
+- **Staging** (user left it open; chosen: placed staged): at `Action::Start` each car is
+  put with its front axle `ROLLOUT` (0.3 m) before the start beam in its lane
+  (`Strip::stage`, by the car's own `front_z`: a lent car is put again once it's built),
+  parking brake on, in neutral, held (`Car::hold`) only for `SETTLE` (1 s). **Nothing
+  holds a car at the tree** (so a clutch launch works, an engine isn't stalled against
+  the brakes, and a jump start is real): the parking brake comes off with any gas, as
+  ever. No R (`ResetRule::Never`), no traffic in the realm, cars collide.
+- **Tree** (`drag::green`, `Tree::at`): the first amber 3–4.5 s after the start
+  (hashed from the start time), three ambers 0.5 s apart, green 0.5 s after the last
+  (sportsman). The game shows it on **our car's timeline** (`strip::since_green`: when
+  the server drives the step our game is at, `Connection::step_time`), not the server's
+  clock as it comes, so the round trip isn't part of the reaction. Keep it so.
+- **Timing is the server's, per simulation step** (`drag::Clock` in `Peer::timed`,
+  stepped in `server::step_shadows` after the car's step; `run_rounds` copies the slips
+  into `Play::Drag`'s `Run`): the front axle's metres along the strip (`Strip::front`), a
+  beam crossed within a step timed where between its ends it was. Reaction = leaving
+  the start beam − green (negative: red light, shown at once); 60 ft, 330 ft, 1/8 mile,
+  1000 ft, 1/4 mile from leaving the beam (`MARKS`), speeds at the 1/8 and the finish.
+- **Winner** (`drag::judge`, `Verdict`): a red light loses (both: the one who left
+  first); else the least reaction + elapsed time (first over the line); a lane that
+  didn't finish or left loses. Solo: no winner.
+- **Over** `SHUTDOWN_TIME` (8 s) after the last car crossed the line, `FINISH_GRACE`
+  (20 s) after the first if the other hasn't, `LONGEST` (60 s) after the green at the
+  latest (`Run::closes`); then everyone's back by the marker in the lobby with the
+  `Outcome::Drag` timeslip. Leaving mid-run marks the lane `left`; the other runs on.
+- **The AI opponent** (`dragster::Driver`, a `Bot::Dragster` peer in the other lane, in
+  its trim's stock car; counts against `--ai-cars` while it runs; `ai::Sense` hands it
+  the step's end time and the map). Not the racing brain. Staged: clutch down, handbrake
+  lever, first gear, revs held at its launch speed. While it waits it drives a copy of
+  its car through a practice launch, a step per step (`Practice`), to learn how long the
+  car takes out of the beam, and lets go that long before the reaction it's after: on
+  the slip within ~15 ms of it for every factory car. Launch: the clutch passes more the
+  higher the revs, none while the driven wheels spin, the car's traction control off
+  (it shut the throttle and cost 0.3 s to 60 ft), locked once the road speed matches;
+  shifts with the clutch down near the redline; steers to its lane's middle; brakes at
+  70 % past the line. Automatics: D, foot on the brake, then flat. Per difficulty
+  (`LEVELS`): reaction 0.45–0.75 / 0.2–0.4 / 0.05–0.17 s, launch revs 30/45/55 % of the
+  way from idle to the redline, shifts 900/450/150 rpm under it in 0.5/0.32/0.2 s, easy
+  at 75 % throttle in first. **Hard red-lights one run in 20** (chosen; the user
+  allowed "rarely on hard"); easy and medium never. Times: the reference.
+- Client (`strip.rs`, `StripPlugin`): the lobby window (start row, the last timeslip as
+  a grid, racers and lanes, "AI opponent" toggle with difficulty and car, "Cars"), the
+  bar (the tree lying on its side per lane, what to do, reaction, the latest mark, the
+  clock, who won), the beeps (`Call::Count` per amber, `Call::Go`), the strip on the map
+  (`MapLines` key `drag`), and the strip's things in the world for every drag event the
+  server lists, in every world (`decor`, rebuilt when the events or the map's
+  fingerprint change): paint on the road (`paint`: start line, 1/8 line, finish line,
+  dashes between the lanes; a `FlatMesh` following the ground, `LIFT` above it), the
+  finish's banner (`racing::spawn_gate`), and the tree between the lanes 12 m past the
+  start line (a column of lamps per lane, `Lamp`; lit materials unlit and emissive, so
+  they show by day and night; `lamps` lights them for the round we're in). The tree is
+  only drawn: cars pass through it.
 
 ### Heists
 

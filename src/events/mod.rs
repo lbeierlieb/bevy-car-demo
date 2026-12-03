@@ -20,6 +20,7 @@ pub mod round;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod rounds;
 pub mod routes;
+pub mod strip;
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
@@ -98,7 +99,7 @@ pub struct Event {
     /// A heist's escape points (map x and z; none for other kinds).
     pub escapes: Vec<Vec2>,
     /// A drag strip's start line as listed (its middle, map x and z, and the compass
-    /// heading down the strip): the server's, not sent.
+    /// heading down the strip).
     pub start: Option<(Vec2, f32)>,
     /// A drag strip's road from the start line on, once found (`resolve`).
     pub strip: Option<drag::Strip>,
@@ -380,6 +381,8 @@ impl Wire for Event {
         self.at.put(out);
         self.routes.put(out);
         self.escapes.put(out);
+        self.start.map(|(at, _)| at).put(out);
+        self.start.map(|(_, heading)| heading).put(out);
         self.strip.put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
@@ -389,7 +392,7 @@ impl Wire for Event {
             at: r.get()?,
             routes: r.get()?,
             escapes: r.get()?,
-            start: None,
+            start: r.get::<Option<Vec2>>()?.zip(r.get::<Option<f32>>()?),
             strip: r.get()?,
         })
     }
@@ -422,6 +425,7 @@ impl Plugin for EventsPlugin {
                 racing::RacingPlugin,
                 getaway::GetawayPlugin,
                 bank::BankPlugin,
+                strip::StripPlugin,
             ))
             .add_systems(Update, place)
             .add_systems(EguiPrimaryContextPass, labels);

@@ -643,6 +643,12 @@ impl Line {
         }
     }
 
+    /// Its text (none for an arrow).
+    #[cfg(test)]
+    pub(super) fn text(&self) -> String {
+        self.text.clone()
+    }
+
     pub(super) fn show(&self, ui: &mut egui::Ui) {
         let Some(angle) = self.arrow else {
             ui.label(RichText::new(&self.text).size(self.size).color(self.color));
@@ -851,29 +857,23 @@ fn trim_name(catalogue: &crate::catalogue::Catalogue, trim: u16) -> String {
     (catalogue.trims.get(usize::from(trim))).map_or_else(String::new, |t| t.name.clone())
 }
 
-/// Which cars a race lobby's players race in (the host's to change): their own, or one of
-/// the catalogue's trims lent to everyone. (One row: left and right pick, as the AI
-/// drivers' rows do.)
-fn players_cars(
+/// Which cars a race lobby's players race in (the host's to change; a drag race's too):
+/// their own, or one of the catalogue's trims lent to everyone. (One row: left and right
+/// pick, as the AI drivers' rows do.)
+pub(super) fn players_cars(
     ui: &mut egui::Ui,
-    settings: &mut race::Settings,
+    cars: &mut race::Cars,
     catalogue: &crate::catalogue::Catalogue,
 ) {
     kit::section(ui, "Cars");
     let options: Vec<race::Cars> = std::iter::once(race::Cars::Own)
         .chain((0..catalogue.trims.len() as u16).map(race::Cars::Trim))
         .collect();
-    kit::pick(
-        ui,
-        "Players drive",
-        &mut settings.cars,
-        &options,
-        |cars| match cars {
-            race::Cars::Own => "Their own cars".to_string(),
-            race::Cars::Trim(trim) => trim_name(catalogue, trim),
-        },
-    );
-    if settings.cars != race::Cars::Own {
+    kit::pick(ui, "Players drive", cars, &options, |cars| match cars {
+        race::Cars::Own => "Their own cars".to_string(),
+        race::Cars::Trim(trim) => trim_name(catalogue, trim),
+    });
+    if *cars != race::Cars::Own {
         kit::note(
             ui,
             "Everyone is lent this car for the race: stock, full and on fresh tires. Your \
@@ -965,7 +965,7 @@ fn settings_rows(
     // the focus off "Traffic".)
     if let (false, Some(catalogue)) = (trial, catalogue) {
         ui.add_enabled_ui(host, |ui| {
-            players_cars(ui, settings, catalogue);
+            players_cars(ui, &mut settings.cars, catalogue);
             ai_drivers(ui, settings, round, spots, catalogue);
         });
     }

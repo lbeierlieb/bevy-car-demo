@@ -38,9 +38,9 @@ tree and a timeslip. Deleted once built (what's worth knowing moves to
 
 1. [x] Rules, strip, timing maths (`events/drag.rs`), event kind, list syntax, server
    rounds (solo, AI opponent, two players), the AI driver (`events/dragster.rs`),
-   protocol 125, tests. The repo's strip is not in `assets/events.cfg` yet (slice 2).
-2. [ ] Client: lobby window, bar with the tree, timeslip, strip markings and the tree
+   protocol 125, tests.
+2. [x] Client: lobby window, bar with the tree, timeslip, strip markings and the tree
    beside the start.
-3. [x] AI opponent (server; its lobby rows come with slice 2).
+3. [x] AI opponent.
 4. [x] Two players (second replaces the AI), leaving mid-run (server, tests).
 5. [ ] Notes, backlog, screenshots, delete this plan.

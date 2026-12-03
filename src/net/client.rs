@@ -568,7 +568,7 @@ impl Connection {
 
     /// Our latest step (the one being simulated, in a step), once they run (a game that
     /// doesn't simulate its car, a test's, keeps the one input it began with).
-    pub(super) fn last_step(&self) -> Option<u32> {
+    pub(crate) fn last_step(&self) -> Option<u32> {
         let ran = self.inputs.len() > 1;
         self.inputs.back().filter(|_| ran).map(|&(step, _)| step)
     }

@@ -30,6 +30,18 @@ notes'.
   `ai_drivers_race_from_the_grid_to_the_results`, `a_race_has_ai_drivers_or_traffic`,
   `ai_drivers_are_limited_by_the_grid_and_the_server`, `a_full_grid_costs`;
   `racing::tests` (the lobby's focus).
+- Drag races: `drag::tests` (`line_crossings_are_timed_within_the_step`,
+  `the_first_over_the_line_wins_unless_they_left_early` (red light, both red, a
+  holeshot), `the_tree_counts_three_ambers_down_to_the_green`,
+  `the_repos_strip_is_straight_and_wide_enough`), `dragster::tests`
+  (`the_ai_runs_the_quarter_mile_in_its_lane` prints each difficulty's slip,
+  `only_hard_red_lights_and_rarely`, the ignored `every_car_runs_the_quarter_mile`,
+  ~35 s: every trim at three difficulties), `strip::tests` (lamps, slip rows, the bar's
+  lines); in `net/mod.rs` `a_drag_race_alone_runs_from_the_tree_to_the_timeslip` (the
+  player's own game drives it; then a red light), `a_drag_race_against_the_ai_runs_from_the_lobby_to_the_timeslip`,
+  `a_second_player_takes_the_ai_opponents_place`,
+  `leaving_a_drag_race_mid_run_gives_it_to_the_other` (about 1.6 s together; the test
+  games hold Enter, so one out of a round is in a new lobby at once).
 - Heists: `a_heist_runs_in_a_realm_of_its_own_and_pays_the_loot` (also the chat line,
   robbing again refused), `heist::tests`, `a_heist_gets_away_by_helicopter_to_the_garage_park`,
   `an_escort_carries_the_car_a_long_way`, `traffic::police::tests`
@@ -45,6 +57,18 @@ Skill 1, flying: RING Vireo B16 ~138.5 s, Merrow ~120 s; Hillclimb (1064 m) 55.8
 (Merrow) to ~65 s; Grubenholz-Schleife (1652 m) 78.8–87.6 s; Geracher Dorfrunde (2239 m)
 106.1–121.1 s. The car's side keeps 0.15–0.8 m inside the road's edge (the Hillclimb is
 a 2.8 m lane: up to ~0.1 m over).
+
+## Drag races: the AI's times
+
+On the repo's strip (0.5 % uphill), stock cars, the elapsed time without the reaction
+(`every_car_runs_the_quarter_mile`): Vireo 1.6 easy 17.9 s at 129 km/h (60 ft 2.83 s),
+medium 17.3–17.4, hard 17.1–17.2 at 130 (60 ft 2.70); Vireo 2.0 17.0/16.5/16.3; Vireo
+1.6R 16.1/15.2/15.0; Merrow R80 12.7/12.3/12.0 at 200 km/h (stops 197 m past the line,
+the farthest); Tessel 2.0 15.8/15.2/15.0; Aldine 2.0 16.3/15.6/15.4; Bothy 2.4 AWD
+16.6/15.7/15.3 (60 ft 2.10); Harlow 5.0 13.4/12.9/12.6, its automatic 14.4 at every
+difficulty (an automatic's only difference is the reaction). A player's own Vireo 1.6
+by keys (automatic clutch, shifting at the redline) on flat ground: 17.2 s at 131 km/h,
+60 ft 2.61 s.
 
 ## AI drivers: how a bot drives
 

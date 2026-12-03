@@ -468,14 +468,23 @@ fn text(
 
 const KEY_COLOR: Color32 = Color32::from_rgb(255, 196, 60);
 
-/// The hint, in a box at the top middle, over the road.
-fn show_hint(mut contexts: EguiContexts, hints: Res<Hints>, intro: Res<Intro>) -> Result {
+/// The hint, in a box at the top middle, over the road (under an event's bar while a
+/// round runs: a drag race's is up to `UNDER_BAR` tall).
+fn show_hint(
+    mut contexts: EguiContexts,
+    hints: Res<Hints>,
+    intro: Res<Intro>,
+    connection: Option<Res<crate::net::Connection>>,
+) -> Result {
+    const UNDER_BAR: f32 = 200.0;
     if hints.shown.is_none() || intro.open {
         return Ok(());
     }
+    let in_round = connection.is_some_and(|connection| connection.in_running_round());
+    let top = if in_round { UNDER_BAR } else { 70.0 };
     let (what, how) = &hints.text;
     egui::Area::new(egui::Id::new("hint"))
-        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, 70.0))
+        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, top))
         .interactable(false)
         .show(contexts.ctx_mut()?, |ui| {
             egui::Frame::new()
