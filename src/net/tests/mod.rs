@@ -30,6 +30,7 @@ mod map_download;
 mod players;
 mod race;
 mod shops;
+mod watching;
 mod world;
 
 const FRAME: f64 = 1.0 / 60.0;

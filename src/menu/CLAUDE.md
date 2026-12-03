@@ -70,7 +70,9 @@ Rules (user's decisions):
   on/off, volume, `sound.cfg`), Display (UI size, the driver's and chase view's vertical
   field of view (`Display::driver_fov`/`chase_fov`, degrees; `camera::apply_fov` puts
   them on the lens unless a shop's scene has it), fullscreen), Graphics (see the
-  `visuals` skill)), an event round's restart/leave, online players/leave or join, help
+  `visuals` skill)), an event round's restart/leave, "Stop watching NAME" first while watching another
+  player, online players (each a row choosing them to watch, disabled with the reason in
+  a round, a shop or without a car: `watching::why_not`)/leave or join, help
   and credits, quit. No "Back to driving" row (the prompt line says how), no engine or
   parking brake rows, no fullscreen on Main (user's decisions). Controls: the profile in
   use (a choice), its name, its bindings (guided setup of the menu buttons, fill with the

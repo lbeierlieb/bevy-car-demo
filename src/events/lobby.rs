@@ -164,6 +164,7 @@ fn arrive(
     time: Res<Time<Real>>,
     mut presses: Option<ResMut<crate::car::Presses>>,
     prediction: Option<Res<crate::net::predict::Prediction>>,
+    spectating: Option<Res<crate::car::Spectating>>,
 ) {
     offer.event = None;
     let chosen = choice.chosen(input.as_deref());
@@ -179,7 +180,8 @@ fn arrive(
             presses.park = true;
         }
     };
-    if you(&connection).is_none() {
+    // (Nor while the server has the car: its markers offer nothing.)
+    if you(&connection).is_none() || spectating.is_some_and(|s| s.0.is_some()) {
         return;
     }
     let Ok(car) = cars.single() else {

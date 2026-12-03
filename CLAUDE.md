@@ -106,7 +106,8 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
   obstacles, simulation, traffic: all the server has too), scenery, input, driving,
   visuals, camera, HUD, map, sound, egui), help (quick start, hints), the car the server
   gives (its catalogue's start: the Vireo hot hatch, B16, the 8-valve 1.6), gizmos,
-  telemetry, the central menu (Esc), shops. Playing alone is joining a server of the
+  telemetry, the central menu (Esc), shops, events, watching another player
+  (`watching::WatchingPlugin`). Playing alone is joining a server of the
   game's own (see "Multiplayer").
 - the **server** (`src/bin/server.rs`, native only, no window): `net::server_app` (`WorldPlugin`, traffic, `net::ServerPlugin`: players,
   accounts, the catalogue, shops and events), also what a game playing alone runs on a

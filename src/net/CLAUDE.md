@@ -114,10 +114,29 @@ models, parameters, purchases).
   traffic, and traffic reacts to the server's car (`Visitor`). Contacts between players'
   cars go to `server::Contacts` (the car hunt's tag reads them). The game still pushes
   its car off remote cars, as its prediction.
-- **Ghosts** by the server's word (`server::haunt`, `Peer::ghost`): rescued, away,
+- **Ghosts** by the server's word (`server::haunt`, `Peer::ghost`): rescued (not held
+  while watching another), away,
   stopped on a shop's or event's marker until 9 m off it (normal world only: a round has
   no markers), in a lobby; a ghost stays one while it overlaps a car. The game decides its
   own `Ghost` for its prediction (`client::haunt`, `WantsGhost`).
+- **Watching another player** (`follow.rs` the server's side, `following.rs` and
+  `src/watching.rs` the game's; user's decisions: only from the normal world, outside
+  every round and lobby; any time, driving or not; players only; the watched player is
+  told): `ToServer::Follow { player }`, answered `ToClient::Following { player, car,
+  why }`; the watched get `ToClient::Watched { by, on }`. `follow::run` (after
+  `run_rounds`) checks it every frame (gone, carless, the watcher in a round: over, told
+  why). Meanwhile the server **holds** the watcher's car (`Shadow::hold`, `has_car`:
+  driven as `away` with `park`, so it brakes to a stop and parks; unlike a rescue's
+  `taken` it's no ghost, not scripted, R does nothing) and `send` centres the
+  watcher's interest, realm and map on the watched car. The game takes it as the server
+  having the car (`Yours::notice` empty: `car::Spectating` with nothing to show),
+  so it isn't predicted, and its car is drawn from the server's states. **Everything
+  is shown late, never predicted**: `meet_time` gives `heard − delay` for every car
+  while following, placed between two states (`RemoteCar::at` interpolates whenever
+  the time is before the latest state); `Following::delay` (0.1–0.3 s) covers the
+  watched car's state gap and the lateness seen (up 0.2 s/s, down 0.02 s/s). No cars
+  driven on here meanwhile (`watch` asks for none); every car seated. Tests:
+  `net/tests/watching.rs` (shown ~0.107 s behind at a 0.1 s delay, smooth to 1 mm).
 - **`Peer::state`** is the server's own car (filled in `run_shadows` each frame, stamped
   on the server's clock): what the events, the traffic (`Visitor`, `Transform`), the map
   and sending use. A player whose inputs stopped is driven as away and shown as it

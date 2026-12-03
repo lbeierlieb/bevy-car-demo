@@ -508,6 +508,8 @@ fn samples() -> Vec<Sample> {
     ] {
         up(&format!("Dyno.{name}"), ToServer::Dyno(ask));
     }
+    up("Follow", ToServer::Follow { player: Some(7) });
+    up("Follow.none", ToServer::Follow { player: None });
 
     let mut down = |name: &str, m: ToClient| {
         all.push(Sample(format!("ToClient.{name}"), false, Message::Down(m)))
@@ -878,6 +880,23 @@ fn samples() -> Vec<Sample> {
         "Dyno.Refused",
         ToClient::Dyno(DynoSaid::Refused("No fuel".into())),
     );
+    down(
+        "Following",
+        ToClient::Following {
+            player: Some(7),
+            car: 70_000,
+            why: String::new(),
+        },
+    );
+    down(
+        "Following.over",
+        ToClient::Following {
+            player: None,
+            car: 0,
+            why: "Anna left".into(),
+        },
+    );
+    down("Watched", ToClient::Watched { by: 7, on: true });
 
     // Made of the game's data.
     let catalogue = builtin();

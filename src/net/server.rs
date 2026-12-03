@@ -124,6 +124,7 @@ impl Plugin for ServerPlugin {
                     super::trials::run,
                     build_lines,
                     run_rounds,
+                    super::follow::run,
                     haunt,
                     send,
                 )
@@ -452,6 +453,10 @@ pub struct Peer {
     pub(super) trial: Option<super::trials::Wish>,
     /// The cars they asked the whole states of (`ToServer::Watch`).
     watching: Vec<CarId>,
+    /// The player they asked to watch (`ToServer::Follow`; inner none: nobody), until
+    /// `follow::run` has looked at it; and whom they watch.
+    pub(super) follow_asked: Option<Option<PlayerId>>,
+    pub following: Option<(PlayerId, CarId)>,
 }
 
 /// What a player has been told of a car: its looks' revision and the name it shows, and
@@ -507,6 +512,8 @@ impl Peer {
             logging: Default::default(),
             trial: None,
             watching: Vec::new(),
+            follow_asked: None,
+            following: None,
             bot: Some(bot),
             timed: None,
         }
@@ -617,6 +624,8 @@ fn accept(
             logging: Default::default(),
             trial: None,
             watching: Vec::new(),
+            follow_asked: None,
+            following: None,
             bot: None,
             timed: None,
         });
@@ -928,6 +937,7 @@ fn receive(
                     cars.truncate(super::protocol::MOST_WATCHED);
                     peer.watching = cars;
                 }
+                ToServer::Follow { player } => peer.follow_asked = Some(player),
                 ToServer::Tune(act) => {
                     let accounts = server.accounts.as_ref();
                     tune(&mut peer, act, accounts);
@@ -1826,15 +1836,25 @@ fn send(
         now + 1.0 / rate - 0.5 / SEND_RATE
     };
 
+    // Where each player's car is, and in which world, for those watching them.
+    let watched: HashMap<PlayerId, (Vec3, Realm)> = (peers.iter())
+        .filter_map(|(peer, realm)| Some((peer.id, (peer.state?.position, Realm::of(realm)))))
+        .collect();
     for (mut peer, realm) in &mut peers {
         let Some(own) = peer.state.filter(|_| peer.name.is_some()) else {
             continue;
         };
         // Around their car as we have it; their own too while we have it (the rescue
-        // helicopter carrying it), which their game then only shows.
-        let own_position = peer.shadow.position().unwrap_or(own.position);
-        let taken = peer.shadow.taken();
-        let realm = Realm::of(realm);
+        // helicopter carrying it, or held while they watch another), which their game then
+        // only shows. Watching another: around that one's car, in its world.
+        let taken = peer.shadow.has_car();
+        let (own_position, realm) = match peer.following.and_then(|(p, _)| watched.get(&p)) {
+            Some(&(position, realm)) => (position, realm),
+            None => (
+                peer.shadow.position().unwrap_or(own.position),
+                Realm::of(realm),
+            ),
+        };
         // In an event's round, everyone in it is on the map.
         let map = if realm == Realm::NORMAL {
             map
@@ -1933,7 +1953,7 @@ fn send(
                 .filter(|&(car, player)| player != peer.id && car.realm == realm)
                 .filter(|(car, _)| match map {
                     MapPlayers::Nobody => false,
-                    MapPlayers::Near(within) => car.state.position.distance(own.position) <= within,
+                    MapPlayers::Near(within) => car.state.position.distance(own_position) <= within,
                     MapPlayers::Everyone => true,
                 })
                 .map(|(car, player)| MapPlayer {

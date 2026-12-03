@@ -207,6 +207,8 @@ pub struct Shadow {
     rescue: Rescue,
     /// Whether the player was last told the server has their car.
     taken: bool,
+    /// The server holds the car while its player watches another (`hold`).
+    held: bool,
     /// Whether the car may be refuelled (stopped at a gas station).
     pub refuel: bool,
     /// Whether the car may run on a dyno (stopped at one).
@@ -563,7 +565,7 @@ impl Shadow {
     pub fn driven_with(&self) -> Option<DriverInput> {
         let input = *self.inputs.get(&self.done)?;
         Some(DriverInput {
-            away: input.away || self.rescue.has_car(),
+            away: input.away || self.has_car(),
             ..input
         })
     }
@@ -602,14 +604,16 @@ impl Shadow {
         let Some(car) = self.car.as_ref().filter(|_| !self.direct) else {
             return;
         };
-        self.taken = self.rescue.has_car();
+        self.taken = self.has_car();
         self.yours = Some(Yours {
             step,
             time: self.time,
             moved: self.moved,
-            notice: (self.taken).then(|| {
-                let escorted = self.rescue.escorting();
-                (if escorted { ESCORTED } else { RESCUED }).to_string()
+            // (Held while they watch another: nothing to say about it.)
+            notice: (self.taken).then(|| match self.rescue.has_car() {
+                true if self.rescue.escorting() => ESCORTED.to_string(),
+                true => RESCUED.to_string(),
+                false => String::new(),
             }),
             state: snapshot::save(car),
         });
@@ -667,6 +671,25 @@ impl Shadow {
     /// it): the player's input does nothing.
     pub fn taken(&self) -> bool {
         self.rescue.has_car()
+    }
+
+    /// Holds the car (or lets it go) while its player watches another: nobody at the wheel,
+    /// but it brakes to a stop and parks, as a car seen and run into like any other (no
+    /// ghost, unlike a rescue's). The player's game is told the server has it, and given it
+    /// back as a move.
+    pub fn hold(&mut self, on: bool) {
+        self.held = on;
+    }
+
+    /// Whether the car is held while its player watches another (`hold`).
+    pub fn held(&self) -> bool {
+        self.held
+    }
+
+    /// Whether the server has the car, either way (`taken`, `held`): the player's input
+    /// does nothing, and their game only shows the car as the server sends it.
+    pub fn has_car(&self) -> bool {
+        self.rescue.has_car() || self.held
     }
 
     /// The rescue helicopter's pose, while there is one, as of `time`.
@@ -789,12 +812,14 @@ impl Shadow {
         // R calls the rescue (as the rules say); nobody at the wheel lets it go.
         if input.away {
             self.rescue.driver_away();
-        } else if input.reset && !self.rescue.busy() {
+        } else if input.reset && !self.rescue.busy() && !self.held {
             self.rescue.press(self.rule, car, terrain, step as u64);
         }
-        // While the server has the car, the player's input does nothing.
+        // While the server has the car, the player's input does nothing (held, it parks
+        // once it's slow).
         let input = DriverInput {
-            away: input.away || self.rescue.has_car(),
+            away: input.away || self.rescue.has_car() || self.held,
+            park: input.park || self.held,
             ..input
         };
         car.drive(&input, STEP);
@@ -845,7 +870,7 @@ impl Shadow {
         self.recover(terrain);
         // The server takes the car, or gives it back (set down: a move), and says so at
         // once.
-        let taken = self.rescue.has_car();
+        let taken = self.has_car();
         if taken != self.taken {
             if !taken {
                 self.moved = self.moved.wrapping_add(1);

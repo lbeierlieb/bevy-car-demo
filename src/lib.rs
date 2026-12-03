@@ -78,6 +78,7 @@ pub mod ui;
 pub mod visuals;
 pub mod wading;
 pub mod wake;
+pub mod watching;
 pub mod water;
 pub mod wheel_base;
 pub mod wheels;

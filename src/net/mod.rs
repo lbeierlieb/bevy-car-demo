@@ -6,6 +6,9 @@
 
 pub mod accounts;
 pub mod client;
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub mod follow;
+pub mod following;
 pub mod link;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod local;

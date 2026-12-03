@@ -33,6 +33,8 @@ fn main() {
         dealers::DealersPlugin,
         // The events the server puts on the map: car hunts, races, heists, drag strips.
         events::EventsPlugin,
+        // Watching another player (from the central menu's Online screen).
+        watching::WatchingPlugin,
         // (The car is the server's to give: `net::client::take_your_car`.)
         // 1: gizmos, 2: the panel with telemetry, driving aids and bindings (hidden
         // at first).

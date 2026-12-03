@@ -18,7 +18,7 @@
 //! The other players the server puts on our map are kept apart from all that
 //! (`Connection::on_map`), and so is the chat (`Connection::chat`).
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
 
@@ -297,6 +297,12 @@ pub struct Connection {
     pub events: Vec<Event>,
     /// The event round we're in (its lobby or under way), as the server last told.
     pub round: Option<Round>,
+    /// Whom we watch (see `following`), and who watches us.
+    pub following: Option<super::following::Following>,
+    pub watchers: BTreeSet<PlayerId>,
+    /// What's to be said about watching (started, refused, over, someone watching us),
+    /// and when it was told (s).
+    pub watch_notice: Option<(String, f64)>,
     /// Who's in which event's round (its place in `events`).
     pub busy: HashMap<PlayerId, u16>,
     /// The car hunt's helicopter, as the server last told, and when that came (s, on
@@ -519,6 +525,9 @@ impl Connection {
             car: None,
             events: Vec::new(),
             round: None,
+            following: None,
+            watchers: BTreeSet::new(),
+            watch_notice: None,
             busy: HashMap::new(),
             hunt_heli: None,
             police_heli: None,
@@ -640,6 +649,10 @@ impl Connection {
             f64::from(last.wrapping_sub(step) as i32) * f64::from(sim::STEP)
         });
         let heard = heard - back;
+        // Watching another: everything as it was a little before (see `following`).
+        if let Some(following) = &self.following {
+            return heard - following.delay;
+        }
         if latest.scripted {
             return heard - SCRIPTED_DELAY;
         }
@@ -798,12 +811,13 @@ impl RemoteCar {
     }
 
     /// Where it is at `time` (the server's clock), the state that's from and how long after
-    /// it: carried on from its latest state (a scripted car between its states, as long
-    /// as there are some after `time`), and pushed as our car pushed it since (`Kick`).
+    /// it: between its states while there are some after `time` (a scripted car, any while
+    /// we watch another player: shown late), else carried on from its latest state, and
+    /// pushed as our car pushed it since (`Kick`).
     fn at(&self, time: f64) -> (Kinematics, usize, f32) {
         let last = self.states.len() - 1;
         let (mut at, from, ahead) = match self.states[last] {
-            latest if latest.scripted && time < latest.time => interpolate(&self.states, time),
+            latest if time < latest.time => interpolate(&self.states, time),
             latest if latest.scripted => {
                 let time = time.min(latest.time + SCRIPTED_AHEAD);
                 let (at, ahead) = predict(&self.states, time);
@@ -884,6 +898,12 @@ fn receive(
                 connection.players.insert(id, name);
             }
             ToClient::Left { id } => {
+                if connection.watchers.remove(&id)
+                    && let Some(name) = connection.players.get(&id)
+                {
+                    let said = format!("{name} stopped watching you");
+                    connection.watch_notice = Some((said, now));
+                }
                 connection.players.remove(&id);
                 connection.pings.remove(&id);
                 connection.map.remove(&id);
@@ -925,6 +945,10 @@ fn receive(
                     let late = connection.clock.ours(state.time).map_or(0.0, |t| came - t);
                     report.late = report.late.max(late);
                     report.late_count += usize::from(late > LATE);
+                    if let Some(following) = (connection.following.as_mut()).filter(|f| f.car == id)
+                    {
+                        following.heard(now, late);
+                    }
                     if let Some(known) = connection.known.get_mut(&id) {
                         known.heard = now;
                     }
@@ -1113,6 +1137,28 @@ fn receive(
                 connection.baked_for = Some((fingerprint, maps));
             }
             ToClient::Dyno(said) => connection.dyno = Some(said),
+            ToClient::Following { player, car, why } => {
+                let was = connection.following.as_ref().map(|f| (f.player, f.car));
+                connection.following = match player {
+                    Some(player) if was == Some((player, car)) => connection.following.take(),
+                    Some(player) => Some(super::following::Following::new(player, car)),
+                    None => None,
+                };
+                if !why.is_empty() {
+                    connection.watch_notice = Some((why, now));
+                }
+            }
+            ToClient::Watched { by, on } => {
+                let name = connection.players.get(&by).cloned().unwrap_or_default();
+                let said = if on {
+                    connection.watchers.insert(by);
+                    format!("{name} is watching you")
+                } else {
+                    connection.watchers.remove(&by);
+                    format!("{name} stopped watching you")
+                };
+                connection.watch_notice = Some((said, now));
+            }
             ToClient::Model { fingerprint, text } => {
                 let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
                 let kept = text.ok_or_else(|| "the server hasn't got it".to_string());
@@ -1389,14 +1435,20 @@ type RemoteParts = (
 /// step's overstep, which changes from frame to frame.
 fn move_cars(
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
-    connection: Res<Connection>,
+    mut connection: ResMut<Connection>,
     (ghost_players, terrain): (Res<GhostPlayers>, Res<Terrain>),
     mut drawn_at: Local<Option<f64>>,
     mut commands: Commands,
     (mut cars, own): (Query<RemoteParts>, Query<&Car>),
     mut cost: ResMut<remote::Cost>,
 ) {
-    let own = (own.single().ok()).map(|car| car.body.position);
+    if let Some(following) = &mut connection.following {
+        following.settle(now(&time));
+    }
+    // (Watching another, the camera is far from our car: every car seated.)
+    let own = (own.single().ok())
+        .map(|car| car.body.position)
+        .filter(|_| connection.following.is_none());
     remote::log(&mut cost, now(&time), REPORT);
     let mut driven_here = 0;
     let at = super::stamp(&time, &fixed);
@@ -1495,8 +1547,14 @@ fn watch(
         return;
     }
     let own = (own.single().ok()).map(|car| car.body.position);
+    // (Watching another, every car is shown as the server had it: none driven on here.)
+    let driven_here = if connection.following.is_some() {
+        0
+    } else {
+        driven.0
+    };
     let mut near: Vec<(f32, CarId)> = (cars.iter())
-        .filter(|(_, tagged)| *tagged && driven.0 > 0)
+        .filter(|(_, tagged)| *tagged && driven_here > 0)
         .filter_map(|(car, _)| {
             let state = car.latest().filter(|state| !state.scripted)?;
             let distance = state.position.distance(own?);
@@ -1506,7 +1564,7 @@ fn watch(
         })
         .collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut wanted: Vec<CarId> = near.iter().take(driven.0).map(|&(_, id)| id).collect();
+    let mut wanted: Vec<CarId> = near.iter().take(driven_here).map(|&(_, id)| id).collect();
     wanted.sort_unstable();
     if wanted != connection.watching {
         connection.watched_at = now;

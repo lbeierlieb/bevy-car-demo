@@ -3,7 +3,8 @@
 //! facing forward again (the chase view keeps its zoom); B (or the wheel's look-back
 //! button) held looks backwards in either. A stick bound to looking around turns the head
 //! (or swings the chase camera round the car) as far as it's pushed, on top of the mouse's,
-//! and lets it come back to the front when let go.
+//! and lets it come back to the front when let go. Watching another player, the chase
+//! view follows their car instead (`Watched`).
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
@@ -16,7 +17,7 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.init_resource::<Watched>().add_systems(
             Update,
             (apply_fov, switch_view, orbit, follow)
                 .chain()
@@ -47,6 +48,14 @@ const STICK_RATE: f32 = 12.0;
 /// How far towards the car's centreline the driver's view moves while looking back (1:
 /// all the way), so it looks between the front seats instead of into the headrest.
 const BACK_CENTRE: f32 = 1.0;
+
+/// Where other cars are drawn (a remote car's, for `Watched`).
+type OtherCars<'w, 's> = Query<'w, 's, &'static Transform, (Without<ChaseCamera>, Without<Car>)>;
+
+/// Another car the camera follows instead of ours (a remote car's entity: watching
+/// another player), in the chase view whichever view it's in.
+#[derive(Resource, Default)]
+pub struct Watched(pub Option<Entity>);
 
 #[derive(Component)]
 pub struct ChaseCamera {
@@ -190,9 +199,15 @@ pub fn follow(
     cars: Query<(&Car, &Transform), Without<ChaseCamera>>,
     mut cameras: Query<(&mut ChaseCamera, &mut Transform)>,
     mut idle: Local<Option<(u64, Transform)>>,
+    (watched, others): (Res<Watched>, OtherCars),
 ) {
+    let watched = watched.0.and_then(|entity| others.get(entity).ok());
     // Where the car is drawn (see `car::Correction`).
-    let Ok((car, drawn)) = cars.single() else {
+    let ours = cars.single().ok();
+    let Some((car, drawn)) = ours
+        .map(|(car, drawn)| (Some(car), watched.unwrap_or(drawn)))
+        .or(watched.map(|drawn| (None, drawn)))
+    else {
         // No car yet (the server gives it): down the road where players start (worked out
         // again when the map changes, joining a server on another).
         if idle.is_some_and(|(map, _)| map != terrain.fingerprint) {
@@ -225,7 +240,7 @@ pub fn follow(
             - std::f32::consts::PI;
         camera.yaw += delta * (1.0 - (-3.0 * time.delta_secs()).exp());
 
-        if camera.driver {
+        if let (Some(car), true, None) = (car, camera.driver, watched) {
             // Fixed to the seat: the view moves with every bump and roll of the body.
             // Looking back, the head turns all the way round, level, and leans over to the
             // centreline to see out between the seats.

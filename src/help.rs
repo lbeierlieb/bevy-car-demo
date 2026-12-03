@@ -175,10 +175,17 @@ fn hints(
     wheel: Res<WheelInput>,
     mut refused: MessageReader<ReverseRefused>,
     mut hints: ResMut<Hints>,
+    spectating: Option<Res<crate::car::Spectating>>,
 ) {
     let dt = time.delta_secs();
     let reverse = refused.read().count() > 0;
-    let Ok(car) = cars.single() else {
+    // (Not while the server has the car: nobody here drives it.)
+    let Some(car) = cars
+        .single()
+        .ok()
+        .filter(|_| spectating.is_none_or(|s| s.0.is_none()))
+    else {
+        *hints = Hints::default();
         return;
     };
     let engine = &car.setup.engine;

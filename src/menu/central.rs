@@ -298,7 +298,10 @@ fn show(
             Screen::Display => display(ui, &mut settings, &mut windows),
             Screen::Graphics => graphics(ui, &mut settings.graphics),
             Screen::Online => {
-                if online_screen(ui, &mut online, &mut commands) {
+                let has_car = driving.cars.single().is_ok();
+                let why_not = (online.connection.as_deref())
+                    .and_then(|c| crate::watching::why_not(c, driving.away.0, has_car));
+                if online_screen(ui, &mut online, &mut commands, why_not) {
                     menu.close();
                 }
             }
@@ -325,6 +328,16 @@ fn main(
     exit: &mut MessageWriter<AppExit>,
 ) -> Option<Screen> {
     let mut go = None;
+    // Watching another player: back to our car first.
+    if let Some(connection) = &mut online.connection
+        && let Some(following) = &connection.following
+    {
+        let name = (connection.players.get(&following.player).cloned()).unwrap_or_default();
+        if kit::button(ui, &format!("Stop watching {name}")).clicked() {
+            crate::watching::watch(connection, None);
+            menu.close();
+        }
+    }
     for screen in [Screen::Actions, Screen::Settings] {
         if kit::submenu(ui, screen.title()).clicked() {
             go = Some(screen);
@@ -1083,8 +1096,14 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     }
 }
 
-/// Who's on the server with their pings, and leaving it. Returns whether we left.
-fn online_screen(ui: &mut egui::Ui, online: &mut Online, commands: &mut Commands) -> bool {
+/// Who's on the server with their pings (choose one to watch them drive, unless
+/// `why_not`), and leaving it. Returns whether the menu closes (we left, or watch).
+fn online_screen(
+    ui: &mut egui::Ui,
+    online: &mut Online,
+    commands: &mut Commands,
+    why_not: Option<&str>,
+) -> bool {
     let Some(connection) = &mut online.connection else {
         return false;
     };
@@ -1103,8 +1122,30 @@ fn online_screen(ui: &mut egui::Ui, online: &mut Online, commands: &mut Commands
         &format!("You: {name}"),
         &format!("{}{}", event(you), ping(you)),
     );
-    for (&id, name) in &connection.players {
-        kit::info(ui, name, &format!("{}{}", event(id), ping(id)));
+    let mut watch = None;
+    let watching = connection.following.as_ref().map(|f| f.player);
+    ui.add_enabled_ui(why_not.is_none(), |ui| {
+        for (&id, name) in &connection.players {
+            let label = if watching == Some(id) {
+                format!("{name} (watching)")
+            } else {
+                name.clone()
+            };
+            if kit::button_with(ui, &label, &format!("{}{}", event(id), ping(id))).clicked() {
+                watch = Some(id);
+            }
+        }
+    });
+    if connection.players.is_empty() {
+        kit::note(ui, "Nobody else is here.");
+    } else if let Some(why) = why_not {
+        kit::note(ui, &format!("Choose a player to watch them drive. {why}."));
+    } else {
+        kit::note(ui, "Choose a player to watch them drive.");
+    }
+    if let Some(id) = watch {
+        crate::watching::watch(connection, Some(id));
+        return true;
     }
     ui.add_space(8.0);
     if kit::button(ui, "Leave the server").clicked() {

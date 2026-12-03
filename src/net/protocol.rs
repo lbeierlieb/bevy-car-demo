@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 130;
+pub const PROTOCOL: u32 = 131;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -137,6 +137,10 @@ pub enum ToServer {
     /// about the run under way (see `dyno::rollers`): the server runs its car on the
     /// rollers and answers a run asked for with `ToClient::Dyno`.
     Dyno(DynoAsk),
+    /// Watch that player drive from now on (none: back to our own car). The server
+    /// answers with `ToClient::Following`, and while we watch it holds our car (brakes on,
+    /// as nobody's at the wheel) and sends us the cars around theirs.
+    Follow { player: Option<PlayerId> },
 }
 
 /// The most bytes a car's whole state unpacks to (one is about 1.2 kB).
@@ -301,6 +305,19 @@ pub enum ToClient {
     /// The answer to a run asked of the dyno (`ToServer::Dyno`): started, from which state
     /// of our car, or why not.
     Dyno(DynoSaid),
+    /// Whom we watch from now on (`ToServer::Follow`) and their car, or nobody (then
+    /// `car` means nothing) and why, if it wasn't our own wish: refused, or over (they
+    /// left, we went into a round).
+    Following {
+        player: Option<PlayerId>,
+        car: CarId,
+        why: String,
+    },
+    /// Player `by` began (`on`) or stopped watching us.
+    Watched {
+        by: PlayerId,
+        on: bool,
+    },
 }
 
 /// A player's car's whole state as the server drives it: after their step `step`, which
@@ -443,6 +460,7 @@ tagged!(ToServer {
     21 => Watch { cars },
     22 => Dyno(ask),
     23 => PutSpec { spec },
+    24 => Follow { player },
 });
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
@@ -485,6 +503,8 @@ tagged!(ToClient {
     35 => Built { car, spec },
     36 => Whole(whole),
     37 => Dyno(said),
+    38 => Following { player, car, why },
+    39 => Watched { by, on },
 });
 
 fields!(Yours {

@@ -425,6 +425,10 @@ pub fn arrive(
         // shop. Gone from the server, the shops go, and `place` lets go of the shop.)
         return;
     };
+    // (While the server has the car, its markers offer nothing.)
+    if spectating.as_ref().is_some_and(|s| s.0.is_some()) && at.shop.is_none() {
+        return;
+    }
     let p = car.body.position.xz();
     let near = |i: Option<usize>| {
         i.and_then(|i| shops.list.get(i))

@@ -119,6 +119,10 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Watching another player (`src/watching.rs`): no driver's view of their car (chase only),
+  none of their round's bars or timeslips, their round's helicopters (`ToClient::Heli`)
+  and a drag tree's lamps not shown; markers stay dark for the watcher.
+
 - Drag races: never driven with a real wheel, clutch pedal and H-shifter (the design
   leaves the car free at the tree so a clutch launch works; the AI launches through the
   same clutch input; only the keys' way is tested end to end), nor by two real games at
