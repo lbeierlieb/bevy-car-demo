@@ -11,7 +11,7 @@ use super::maps::{EngineMaps, fingerprint};
 /// The maps baked with the game, by the factory code of their engine; and two engines
 /// the tests measure against (`REFERENCES`).
 #[cfg(any(test, not(target_arch = "wasm32")))]
-const BAKED: [(&str, &str); 12] = [
+const BAKED: [(&str, &str); 13] = [
     ("B16", include_str!("baked/b16.maps")),
     ("B20", include_str!("baked/b20.maps")),
     ("B16R", include_str!("baked/b16r.maps")),
@@ -19,6 +19,7 @@ const BAKED: [(&str, &str); 12] = [
     ("K20", include_str!("baked/k20.maps")),
     ("K20R", include_str!("baked/k20r.maps")),
     ("K24", include_str!("baked/k24.maps")),
+    ("K20S", include_str!("baked/k20s.maps")),
     ("D23T", include_str!("baked/d23t.maps")),
     ("H50", include_str!("baked/h50.maps")),
     ("F47", include_str!("baked/f47.maps")),

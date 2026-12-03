@@ -505,8 +505,10 @@ outputs and the B20 + B16R head build: the reference.
 ## The K family
 
 `K-series four`: K20 (fixed cams), K20R (`Head::K_R`, switching cams and its head's
-intake phaser, `k.manifold.4-2-1` from the factory: `preset.manifold` = 4), K24 (2.4);
-each with its locked ECU. Saved K20Rs keep the long tubes they have (their maps aren't
+intake phaser, `k.manifold.4-2-1` from the factory: `preset.manifold` = 4), K24 (2.4),
+K20S (the first factory supercharged engine: the K20R's block at 10.5:1, its preset the
+4-2-1, the centrifugal supercharger and the large intercooler; listed last, so the
+others keep their places); each with its locked ECU. Saved K20Rs keep the long tubes they have (their maps aren't
 stock, so the server bakes them). The K24 with the K20R head needs a programmable ECU.
 Specs and outputs: the reference. Sold: long blocks and heads at engine shops, stock ECUs and the
 cast manifolds at car workshops, `k.*` at tuning shops.

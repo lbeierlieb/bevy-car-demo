@@ -4,7 +4,7 @@
 use std::f32::consts::PI;
 
 use super::parts::{
-    INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, SLOTS, TURBO, injectors_part,
+    INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, SLOTS, SUPERCHARGER, TURBO, injectors_part,
 };
 use super::{Catalogue, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
@@ -256,6 +256,32 @@ fn version(
 }
 
 fn none(_: &mut Preset) {}
+
+/// The centrifugal supercharger's place in its slot (`catalogue::CENTRIFUGAL`).
+const CENTRIFUGAL_PART: usize = 2;
+
+/// The K20R's block at `compression`: a head with big valves and ports that flow under a
+/// mild cam (phased on the intake) and a wild one with far more lift switched in from the
+/// middle up (about 5500 rpm), for a long cast 4-2-1 manifold: it revs. (Its runners hold
+/// the top end to the table's power, and leave shorter ones to the swaps.)
+fn k_r_block(compression: f32) -> EngineHardware {
+    block(Block {
+        cylinders: 4,
+        bore: 86.0,
+        stroke: 86.0,
+        compression,
+        duration: 224.0,
+        separation: 112.0,
+        high: Some((236.0, 110.0, 1.3)),
+        phaser: 50.0,
+        exhaust_phaser: 0.0,
+        redline: 8600.0,
+        runner: 400.0,
+        inertia: 0.12,
+        flow: 1.4,
+        head: Head::K_R,
+    })
+}
 
 /// A manifold: its id and name, primaries (mm) into `branches` collectors, or into as many
 /// turbine inlets (`mounts`), made as `made`.
@@ -813,30 +839,7 @@ pub fn families() -> Vec<Family> {
                 version(
                     "K20R",
                     "2.0 DOHC four",
-                    || {
-                        // The same block with more compression, a head with big valves
-                        // and ports that flow under a mild cam (phased on the intake)
-                        // and a wild one with far more lift switched in from the middle
-                        // up (about 5500 rpm), and a long cast 4-2-1 manifold: it revs.
-                        // (Its runners hold the top end to the table's power, and leave
-                        // shorter ones to the swaps.)
-                        block(Block {
-                            cylinders: 4,
-                            bore: 86.0,
-                            stroke: 86.0,
-                            compression: 11.5,
-                            duration: 224.0,
-                            separation: 112.0,
-                            high: Some((236.0, 110.0, 1.3)),
-                            phaser: 50.0,
-                            exhaust_phaser: 0.0,
-                            redline: 8600.0,
-                            runner: 400.0,
-                            inertia: 0.12,
-                            flow: 1.4,
-                            head: Head::K_R,
-                        })
-                    },
+                    || k_r_block(11.5),
                     // The cast 4-2-1 from the factory.
                     |preset| preset.manifold = 4,
                 ),
@@ -864,6 +867,21 @@ pub fn families() -> Vec<Family> {
                         })
                     },
                     none,
+                ),
+                version(
+                    "K20S",
+                    "2.0 supercharged four",
+                    // The K20R's block, head, cams and redline at 10.5:1 for its boost on
+                    // 95 RON (11.5 and 10.0 made about the same torque without knocking:
+                    // 10.5 keeps a margin on worse fuel; `a_supercharged_k20r_by_compression`).
+                    || k_r_block(10.5),
+                    // From the factory: the K20R's cast 4-2-1, the centrifugal
+                    // supercharger beside it and the large intercooler.
+                    |preset| {
+                        preset.manifold = 4;
+                        preset.chosen[SUPERCHARGER] = CENTRIFUGAL_PART;
+                        preset.chosen[INTERCOOLER] = 1;
+                    },
                 ),
             ],
             manifolds: k_manifolds(),

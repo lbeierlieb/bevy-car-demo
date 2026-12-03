@@ -1661,14 +1661,12 @@ mod tests {
                     power / litres,
                 );
                 // Naturally aspirated engines make 70 (a sixties pushrod V8 on its carburettor,
-                // net) to 125 N·m a litre, turbo engines on their stock boost a good deal more;
-                // power peaks in the upper half.
+                // net) to 125 N·m a litre, turbo and supercharged engines on their stock boost
+                // a good deal more; power peaks in the upper half.
                 let per_litre = torque / litres;
-                let expected = if build.hardware.turbo.is_some() {
-                    125.0..200.0
-                } else {
-                    70.0..125.0
-                };
+                let boosted =
+                    build.hardware.turbo.is_some() || build.hardware.supercharger.is_some();
+                let expected = if boosted { 125.0..200.0 } else { 70.0..125.0 };
                 assert!(
                     expected.contains(&per_litre),
                     "{}: {per_litre} N·m/l",

@@ -131,7 +131,11 @@ phaser (`Block::phaser`, 50°), runners 400 mm, `k.manifold.4-2-1` from the fact
 (`preset.manifold` = 4), 225 N·m, 160 kW at 7500, 8600 rpm; long tubes give it 163 kW),
 K24 (87 × 99, 9.7:1, 242 N·m, 122 kW at 5500, 6500 rpm). The K24 with the K20R head:
 260 N·m, 152 kW, rods cap it at 7000; forged rods, short runners and long tubes 164 kW,
-race pistons 174.
+race pistons 174. K20S (the K20R's block at 10.5:1, `k_r_block`; its preset the cast
+4-2-1, the centrifugal supercharger (`CENTRIFUGAL_PART`) and the large intercooler,
+520 cc/min injectors at ~80 % flat out, a knock sensor): 285 N·m, 231 kW at 8500, 8600
+rpm; 0.34 bar at 6500, 0.57 at 8500, no knock (`a_supercharged_k20r_by_compression` printed
+it at 11.5, 10.5 and 10.0:1: 283, 286, 287 N·m).
 
 ## The D and H families
 
