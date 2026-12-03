@@ -81,8 +81,12 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
 - `Body::lamps` (`body::model::Lamps`) makes per-chassis lens meshes a little proud of
   the model's lamps (head lamps: lamp-tone faces in the front half, behind them the
   number plate's; tail lamps the `TailLamp` tone), drawn as children of each car's body
-  (not on ghosts). None until the car's model has come (`visuals` and `night::lights`
-  draw again then).
+  with a `night::HeadLamp` or `RearLamp`. A ghost has them too, hidden
+  (`night::lamp_shown`; solid lenses on a see-through car): cars are only drawn when
+  their `Looks` change (`visuals::add_car_meshes`), and one bought or changed in a shop
+  is a ghost then and solid later without being drawn again, so its lenses are made
+  anyway and hidden (test `a_car_drawn_as_a_ghost_has_its_lamps_once_solid`). None
+  until the car's model has come (`visuals` and `night::lights` draw again then).
 - Brake and reverse lamps on every car, day or night (user's decision): the models have
   no reverse lamp, so `split_tail` cuts each side's tail lamp across the car where the
   inner part is `REVERSE_SHARE` (a third) of the lamp as seen from behind

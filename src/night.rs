@@ -44,8 +44,10 @@ pub struct NightPlugin;
 
 impl Plugin for NightPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup)
-            .add_systems(PostUpdate, (glow, light_rear_lamps, lights));
+        app.add_systems(Startup, setup).add_systems(
+            PostUpdate,
+            (glow, light_rear_lamps, hide_a_ghosts_head_lamps, lights),
+        );
     }
 }
 
@@ -65,6 +67,21 @@ pub struct Glow {
 pub struct RearLamp {
     pub car: Entity,
     pub inner: bool,
+}
+
+/// A car's head lamps' lenses.
+#[derive(Component)]
+pub struct HeadLamp {
+    pub car: Entity,
+}
+
+/// Whether a car's lamp lenses are drawn: not a ghost's (solid on a see-through car).
+pub fn lamp_shown(ghost: bool) -> Visibility {
+    if ghost {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    }
 }
 
 /// One of our car's lights: a head lamp's or a reverse lamp's.
@@ -138,7 +155,7 @@ fn rear_material(
 
 /// Every car's rear lamps take the material for how it's driven (one of the shared
 /// handles, so many cars still batch); a ghost's are hidden (solid on a see-through car).
-fn light_rear_lamps(
+pub(crate) fn light_rear_lamps(
     glow: Option<Res<Glow>>,
     cars: Query<(&Motion, Has<Ghost>)>,
     mut lamps: Query<(
@@ -156,11 +173,19 @@ fn light_rear_lamps(
         if material.0 != *want {
             material.0 = want.clone();
         }
-        visibility.set_if_neq(if ghost {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
+        visibility.set_if_neq(lamp_shown(ghost));
+    }
+}
+
+/// A ghost's head lamps are hidden too.
+pub(crate) fn hide_a_ghosts_head_lamps(
+    cars: Query<Has<Ghost>, With<Motion>>,
+    mut lamps: Query<(&HeadLamp, &mut Visibility)>,
+) {
+    for (lamp, mut visibility) in &mut lamps {
+        if let Ok(ghost) = cars.get(lamp.car) {
+            visibility.set_if_neq(lamp_shown(ghost));
+        }
     }
 }
 

@@ -17,7 +17,7 @@ use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
 use crate::looks::{Ghost, Looks, Motion};
-use crate::night::RearLamp;
+use crate::night::{HeadLamp, RearLamp};
 use crate::wading::Wade;
 
 /// Fore-aft spacing of each A-arm's two inner mounts.
@@ -285,27 +285,25 @@ fn add_car_meshes(
                 ))
             })
             .clone();
-        // A ghost's lamps aren't lit (they'd be solid on a see-through car).
-        let lamps = glow
-            .as_ref()
-            .filter(|_| !ghost && body.is_some())
-            .and_then(|glow| {
-                let [head, tail, reverse] = match shared.lamps.get(&key) {
-                    Some(lamps) => lamps.clone(),
-                    None => {
-                        let lamps = build.chassis().body.lamps()?;
-                        let lamps = [lamps.head, lamps.tail, lamps.reverse].map(|m| meshes.add(m));
-                        shared.lamps.insert(key, lamps.clone());
-                        lamps
-                    }
-                };
-                let rear = |inner| Some(RearLamp { car: entity, inner });
-                Some([
-                    (head, glow.head.clone(), None),
-                    (tail, glow.tail.clone(), rear(false)),
-                    (reverse, glow.tail.clone(), rear(true)),
-                ])
-            });
+        // The lamps' lenses: the head lamps' (`None`), the tail lamps' outer parts and
+        // their inner ones. A ghost has them too, hidden (`night`), or a car drawn while
+        // it was one (bought, or changed in a shop) would have none once it's solid.
+        let lamps = glow.as_ref().filter(|_| body.is_some()).and_then(|glow| {
+            let [head, tail, reverse] = match shared.lamps.get(&key) {
+                Some(lamps) => lamps.clone(),
+                None => {
+                    let lamps = build.chassis().body.lamps()?;
+                    let lamps = [lamps.head, lamps.tail, lamps.reverse].map(|m| meshes.add(m));
+                    shared.lamps.insert(key, lamps.clone());
+                    lamps
+                }
+            };
+            Some([
+                (head, glow.head.clone(), None),
+                (tail, glow.tail.clone(), Some(false)),
+                (reverse, glow.tail.clone(), Some(true)),
+            ])
+        });
         // A police car's light bar and bands.
         let police = (livery.as_mut())
             .filter(|_| looks.police && !ghost)
@@ -328,12 +326,17 @@ fn add_car_meshes(
                     shell.insert(Mesh3d(body));
                 }
                 shell.with_children(|body| {
-                    for (mesh, material, rear) in lamps.into_iter().flatten() {
-                        let mut lamp =
-                            body.spawn((Mesh3d(mesh), MeshMaterial3d(material), NotShadowCaster));
-                        if let Some(rear) = rear {
-                            lamp.insert(rear);
-                        }
+                    for (mesh, material, inner) in lamps.into_iter().flatten() {
+                        let mut lamp = body.spawn((
+                            Mesh3d(mesh),
+                            MeshMaterial3d(material),
+                            NotShadowCaster,
+                            crate::night::lamp_shown(ghost),
+                        ));
+                        match inner {
+                            Some(inner) => lamp.insert(RearLamp { car: entity, inner }),
+                            None => lamp.insert(HeadLamp { car: entity }),
+                        };
                     }
                     for (mesh, material, at) in police {
                         body.spawn((Mesh3d(mesh), MeshMaterial3d(material), at));
@@ -455,5 +458,69 @@ pub(crate) fn bar(a: Vec3, b: Vec3, thickness: f32) -> Transform {
         translation: (a + b) / 2.0,
         rotation: Quat::from_rotation_arc(Vec3::Y, d.normalize()),
         scale: Vec3::new(thickness, d.length(), thickness),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+    use crate::night::{Glow, hide_a_ghosts_head_lamps, light_rear_lamps};
+
+    /// A car bought or changed in a shop is drawn while it's a ghost: once it's solid it
+    /// has its lamps, and they light.
+    #[test]
+    fn a_car_drawn_as_a_ghost_has_its_lamps_once_solid() {
+        let catalogue = crate::catalogue::builtin();
+        for trim in catalogue.trims.iter().map(|trim| trim.id.as_str()) {
+            let setup = crate::car::CarSetup::of_trim(&catalogue, trim).expect("the trim");
+            let mut world = World::new();
+            world.init_resource::<Shared>();
+            world.init_resource::<Assets<Mesh>>();
+            world.init_resource::<Assets<CarMaterial>>();
+            let mut lenses = Assets::<StandardMaterial>::default();
+            let mut lens = || lenses.add(StandardMaterial::default());
+            let glow = Glow {
+                head: lens(),
+                tail: lens(),
+                brake: lens(),
+                reverse: lens(),
+            };
+            let (brake, reverse) = (glow.brake.clone(), glow.reverse.clone());
+            world.insert_resource(glow);
+            let car = (world.spawn((Looks::of(&setup), Motion::default(), Ghost))).id();
+            let pass = |world: &mut World| {
+                world.run_system_once(add_car_meshes).unwrap();
+                world.run_system_once(light_rear_lamps).unwrap();
+                world.run_system_once(hide_a_ghosts_head_lamps).unwrap();
+            };
+            pass(&mut world);
+            let shown = |world: &mut World| {
+                let mut rear = world.query::<(&RearLamp, &Visibility)>();
+                let mut head = world.query::<(&HeadLamp, &Visibility)>();
+                let rear: Vec<bool> = (rear.iter(world))
+                    .map(|(_, v)| *v != Visibility::Hidden)
+                    .collect();
+                let head: Vec<bool> = (head.iter(world))
+                    .map(|(_, v)| *v != Visibility::Hidden)
+                    .collect();
+                (head, rear)
+            };
+            // The lenses are there, hidden.
+            assert_eq!(shown(&mut world), (vec![false], vec![false; 2]), "{trim}");
+            world.entity_mut(car).remove::<Ghost>();
+            world.get_mut::<Motion>(car).unwrap().lamps = crate::looks::Lamps {
+                braking: true,
+                reversing: true,
+            };
+            pass(&mut world);
+            assert_eq!(shown(&mut world), (vec![true], vec![true; 2]), "{trim}");
+            let mut lamps = world.query::<(&RearLamp, &MeshMaterial3d<StandardMaterial>)>();
+            for (lamp, material) in lamps.iter(&world) {
+                let want = if lamp.inner { &reverse } else { &brake };
+                assert_eq!(material.0, *want, "{trim}");
+            }
+        }
     }
 }

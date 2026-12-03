@@ -163,6 +163,9 @@ night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
   night with `CARCAM="-3,2.2,-7"` the ground behind shows lit.
 - Traffic braking: `BRAKING=1 TRAFFICCAM="9,2.6,0"`, 240 frames (follows the nearest
   traffic car with its brake lamps lit).
+- A car drawn while a ghost (bought on the dealer's marker), then driven off it:
+  `CAR=5 CARAT=185 PLACE="-1476,-1213,150;-1476,-1180,240" CARCAM="0,1.6,-7"`, 320
+  frames, keys `s` or `TAPS="KeyQ@290;KeyQ@300"` (not `OFFLINE`: no ghosts there).
 
 ## Rescue helicopter
 
