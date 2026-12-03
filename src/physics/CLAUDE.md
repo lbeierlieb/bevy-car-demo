@@ -430,9 +430,9 @@ cam switching).
   turbine's inlet 0.3), and a cast manifold's merge is a live restriction too
   (`Exhaust::resistance`; see "How a manifold is made"). Header tuning is a small effect
   on mild, low-overlap cams (the 8-valve B16 gains under 1 % from any header). A whole
-  build bakes in seconds (`maps.rs` spreads it over all cores; times in the
+  build bakes in seconds (`maps/bake.rs` spreads it over all cores; times in the
   reference). Friction is still a correlation. Calibration knobs are
-  the constants at the top of `cycle.rs`. **Any edit to `cycle.rs`/`maps.rs` needs the
+  the constants at the top of `cycle.rs`. **Any edit to `cycle.rs`/`maps.rs`/`maps/bake.rs` needs the
   stock maps re-baked** (see "Sandbox workflow").
 - **Only the server bakes** (user's design: the client knows nothing of cars). Maps
   come shipped with the native game (`store.rs`, the factory engines' and two test
