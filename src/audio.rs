@@ -57,20 +57,6 @@ const ALTERNATING: [u8; 12] = [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1];
 /// A flat four fires both cylinders of a bank one after the other.
 const BOXER: [u8; 4] = [0, 0, 1, 1];
 const ONE_BANK: [u8; 6] = [0; 6];
-/// The layouts by the number the game publishes.
-const LAYOUTS: [Layout; 11] = [
-    Layout::Inline3,
-    Layout::Inline4,
-    Layout::Flat4,
-    Layout::Inline6,
-    Layout::Flat6,
-    Layout::V6,
-    Layout::V8,
-    Layout::FlatPlaneV8,
-    Layout::V10,
-    Layout::V12,
-    Layout::OddFireV10,
-];
 /// How late each firing comes after its even place, in firing intervals: an odd-fire
 /// V10's right bank fires 90° of crank after the left and the left 54° after the right
 /// (1.25 and 0.75 of the even 72°).
@@ -530,7 +516,7 @@ struct Targets {
     fill: AtomicU32,
     displacement: AtomicU32,
     volume: AtomicU32,
-    /// The engine's layout, as its place in `LAYOUTS`.
+    /// The engine's layout, as its place in `Layout::ALL`.
     layout: AtomicU32,
     /// `ExhaustSound`'s fields.
     exhaust: [AtomicU32; 6],
@@ -648,12 +634,12 @@ impl Targets {
     }
 
     fn set_layout(&self, layout: Layout) {
-        let index = LAYOUTS.iter().position(|&l| l == layout).unwrap_or(0);
+        let index = Layout::ALL.iter().position(|&l| l == layout).unwrap_or(0);
         self.layout.store(index as u32, Ordering::Relaxed);
     }
 
     fn layout(&self) -> Layout {
-        LAYOUTS[self.layout.load(Ordering::Relaxed) as usize % LAYOUTS.len()]
+        Layout::ALL[self.layout.load(Ordering::Relaxed) as usize % Layout::ALL.len()]
     }
 
     fn get(&self) -> (f32, f32, f32) {
@@ -1925,7 +1911,6 @@ mod tests {
             let cylinders = family.versions[0].block.cylinders as usize;
             assert_eq!(sound.banks.len(), cylinders, "{}", family.name);
             assert_eq!(sound.late.len(), cylinders, "{}", family.name);
-            assert!(LAYOUTS.contains(&family.layout));
             // Two exhausts need two banks, each with half the cylinders.
             let second = sound.banks.iter().filter(|&&bank| bank == 1).count();
             if sound.dual {
@@ -1949,7 +1934,7 @@ mod tests {
             turbos: 2.0,
             vented: 1.0,
         };
-        for (i, layout) in LAYOUTS.into_iter().enumerate() {
+        for (i, layout) in Layout::ALL.into_iter().enumerate() {
             targets.set_layout(layout);
             if i % 2 == 1 {
                 targets.set_exhaust(wild);

@@ -871,7 +871,7 @@ fn build_engine(b: &mut Builder, parts: &Parts) {
         size(0.76, 0.14, block_width * 0.85),
         &kit.dark,
     );
-    let flat = matches!(family.layout, Layout::Flat4 | Layout::Flat6);
+    let flat = banks == FRAC_PI_2;
     if banks == 0.0 {
         // An inline engine: one head and cover on top; the intake on its left (+z), the
         // exhaust on its right.
