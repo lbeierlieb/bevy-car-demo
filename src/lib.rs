@@ -1,8 +1,8 @@
-//! The game's library, shared by its apps: the sandbox (`main.rs`: every car and part
-//! free, with the developer tools), the map editor (`bin/editor.rs`) and the race editor
-//! (`bin/races.rs`; both native only, no cars). Each app is the plugins it adds;
-//! `CorePlugin` is what a driving app has: the world, driving a car, and seeing and
-//! hearing it.
+//! The game's library, shared by its apps: the sandbox (`main.rs`: driving, shops, with
+//! the developer tools), the dedicated server (`bin/server.rs`, native only, headless),
+//! the map editor (`bin/editor.rs`) and the race editor (`bin/races.rs`; both native
+//! only, no cars). Each app is the plugins it adds; `CorePlugin` is what a driving app
+//! has: the world, driving a car, and seeing and hearing it.
 
 pub mod alignment;
 pub mod audio;

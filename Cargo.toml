@@ -3,7 +3,7 @@ name = "car-sim"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Bevy car simulation demo: rigid-body chassis, double A-arm suspension, raycast tires"
+description = "Bevy car simulation: rigid-body chassis, kinematic suspension linkages, Magic Formula tires"
 default-run = "car-sim"
 
 # The tests are all in the library: `cargo test` builds only that (once, with the tests),

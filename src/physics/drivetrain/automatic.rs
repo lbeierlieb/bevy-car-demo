@@ -17,8 +17,8 @@
 
 use super::*;
 
-/// The lever's positions, from the front: shift down moves it back (P → R → N → D → S),
-/// shift up forward (user's decision: like pulling a console lever back).
+/// The lever's positions, from the front: P, R, N, D, S. Shift up moves it one towards S,
+/// shift down one towards P (user's decision: up is like pulling a console lever back).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Selector {
     Park,

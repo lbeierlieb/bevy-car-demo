@@ -1,4 +1,5 @@
-//! The sandbox: every car and part for free, with the developer tools; alone or on a
+//! The sandbox: driving, the shops (new parts and cars cost nothing; a wallet for the
+//! dealers, the marketplace and the impound lot) and the developer tools; alone or on a
 //! server.
 
 // No console window on Windows (release builds: the log goes nowhere there).
@@ -24,13 +25,13 @@ fn main() {
         online::OnlinePlugin,
         // Esc, Start or the wheel's menu button: everything else.
         menu::central::CentralMenuPlugin,
-        // The shops a server puts on the map (none alone), and at each the trunk and
+        // The shops the server puts on the map (alone, the game's own), and at each the trunk and
         // the parts kept there (the garage's at the garage park).
         shops::ShopsPlugin,
         trunk::TrunkPlugin,
         // The shops that trade: used parts.
         dealers::DealersPlugin,
-        // The events a server puts on the map: a car hunt (none alone).
+        // The events the server puts on the map: car hunts, races, heists, drag strips.
         events::EventsPlugin,
         // (The car is the server's to give: `net::client::take_your_car`.)
         // 1: gizmos, 2: the panel with telemetry, driving aids and bindings (hidden

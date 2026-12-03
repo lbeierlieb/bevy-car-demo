@@ -1063,7 +1063,7 @@ pub struct Away(pub bool);
 #[derive(Resource, Default)]
 pub struct Held(pub bool);
 
-/// The server has the active car (online: the rescue helicopter carrying it, say): what
+/// The server has the active car (the rescue helicopter carrying it, say): what
 /// it says about that (shown over the road), while it does. Our game then neither drives
 /// nor simulates the car (`ServerDriven`), it only shows it where the server has it.
 #[derive(Resource, Default)]

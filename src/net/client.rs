@@ -1859,8 +1859,8 @@ pub struct WantsGhost(pub bool);
 #[derive(Resource, Default)]
 pub struct GhostPlayers(pub bool);
 
-/// Makes our car a ghost, or not, as `WantsGhost` and the cars around it say (never
-/// alone).
+/// Makes our car a ghost, or not, as `WantsGhost` and the cars around it say (only once
+/// joined).
 fn haunt(
     mut commands: Commands,
     connection: Option<Res<Connection>>,

@@ -286,7 +286,7 @@ pub struct Placed {
     pub yaw: f32,
 }
 
-/// The shops on the map: the server's, once joined; none alone.
+/// The shops on the map: the server's, once joined (alone, the game's own server's).
 #[derive(Resource, Default)]
 pub struct Shops {
     pub list: Vec<Placed>,

@@ -1,5 +1,5 @@
 {
-  description = "Car simulation demo: rigid-body chassis, double A-arm suspension, raycast tires (Bevy)";
+  description = "Car simulation: rigid-body chassis, kinematic suspension linkages, Magic Formula tires (Bevy)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

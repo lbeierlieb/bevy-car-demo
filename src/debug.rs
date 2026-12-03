@@ -1,4 +1,4 @@
-//! Debug gizmos: suspension linkage, raycasts, contact patches, tire forces, roll centres,
+//! Debug gizmos: suspension linkage, each wheel's contact point, tire forces, roll centres,
 //! and the collision boxes of the cars and the obstacles near them.
 
 use bevy::color::palettes::css;
