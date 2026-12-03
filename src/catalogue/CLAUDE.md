@@ -45,8 +45,8 @@ catalogue is Rust data in the server.
   driven out.
 - Body models (see "Car models"): `ToServer::Model { fingerprint }` →
   `ToClient::Model`, asked for on `Catalogue`, cached by the client (`body/model.rs`).
-- `CarSetup::to_look_at` (blank maps and ECU, `EngineMaps::blank`, `Ecu::blank`) is for
-  cars only looked at: the showroom's and traffic's.
+- `CarSetup::to_look_at` and `looked_at` (blank maps and ECU, `EngineBuild::blank`) are
+  for cars only looked at: the showroom's, traffic's and the garage's.
 
 ## Owning cars and parts
 

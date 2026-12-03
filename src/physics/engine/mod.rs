@@ -152,6 +152,18 @@ impl EngineBuild {
             octane: PUMP_OCTANE,
         }
     }
+
+    /// The engine `parts` make, only to be looked at: blank maps and a blank tune, so it
+    /// must never be run (a car in a showroom, in traffic, in a garage).
+    pub fn blank(parts: &parts::Parts) -> Self {
+        let hardware = parts.hardware();
+        Self {
+            ecu: Ecu::blank(&hardware, parts.ecu_model()),
+            hardware,
+            maps: EngineMaps::blank(),
+            octane: PUMP_OCTANE,
+        }
+    }
 }
 
 #[cfg(any(test, not(target_arch = "wasm32")))]
