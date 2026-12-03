@@ -9,11 +9,11 @@
 use bevy::prelude::*;
 
 use crate::body::{Body, Builder, CARPET, DARK, METAL, TRIM, Wheels};
-use crate::catalogue::Catalogue;
+use crate::catalogue::{Catalogue, Shared};
 use crate::chassis::{Chassis, EngineBay, Orientation};
 use crate::cockpit::DASH_REACH;
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
-use crate::physics::engine::hardware::CamDrive;
+use crate::physics::engine::hardware::{CamDrive, EngineHardware};
 
 const CAST: [f32; 3] = [0.42, 0.43, 0.45];
 const ALLOY: [f32; 3] = [0.68, 0.69, 0.7];
@@ -27,18 +27,60 @@ const CORE: [f32; 3] = [0.14, 0.14, 0.15];
 const CLOTH: [f32; 3] = [0.16, 0.16, 0.18];
 /// How far the exhaust hangs under the floor (its pipe's centre).
 const HANG: f32 = 0.03;
+/// An air filter flowing more than this over the stock one is drawn as an open cone.
+const OPEN_FILTER: f32 = 1.5;
 
-/// The name of the part in the catalogue's engine slot called `slot`, wherever it sits
-/// in `car`'s tree.
-fn part<'a>(catalogue: &'a Catalogue, car: &Item, slot: &str) -> Option<&'a str> {
-    car.all()
-        .into_iter()
-        .find_map(|item| match item.def(catalogue).does {
-            Does::EnginePart { slot: s, part } if catalogue.slots[s].name == slot => {
-                Some(catalogue.slots[s].parts[part].name.as_str())
+/// A turbo's turbine snail's radius over its turbine wheel's diameter.
+const SNAIL: f32 = 1.465;
+
+/// What the engine fitted to a car comes to (`hardware`, from the tree resolved), and the
+/// same engine with its slots' first parts (`stock`, as the factory makes it; no turbo or
+/// supercharger): the parts are drawn by what they change, sizes relative to the stock
+/// ones, so any catalogue's parts draw as what they do.
+struct Engine {
+    hardware: EngineHardware,
+    stock: EngineHardware,
+}
+
+impl Engine {
+    /// `car`'s engine; one that doesn't resolve (not a whole car) is drawn as its
+    /// block comes (`version`'s).
+    fn of(catalogue: &Shared, car: &Item, family: usize, version: usize) -> Self {
+        match car.resolve(catalogue) {
+            Ok((_, parts)) => {
+                let stock = crate::physics::engine::parts::Parts {
+                    chosen: vec![0; parts.chosen.len()],
+                    ..parts.clone()
+                };
+                Self {
+                    hardware: parts.hardware(),
+                    stock: stock.hardware(),
+                }
             }
-            _ => None,
-        })
+            Err(_) => {
+                let block = &catalogue.families[family].versions[version].block;
+                Self {
+                    hardware: block.clone(),
+                    stock: block.clone(),
+                }
+            }
+        }
+    }
+
+    /// The fitted engine's `field` over the stock one's (1 where the stock one has none).
+    fn ratio(&self, field: impl Fn(&EngineHardware) -> f32) -> f32 {
+        let stock = field(&self.stock);
+        if stock > 0.0 {
+            field(&self.hardware) / stock
+        } else {
+            1.0
+        }
+    }
+
+    /// How much bigger across a flow area fitted is than the stock one (√ of the areas).
+    fn wider(&self, area: impl Fn(&EngineHardware) -> Option<f32>) -> f32 {
+        self.ratio(|h| area(h).unwrap_or(0.0)).sqrt()
+    }
 }
 
 /// A key for caching meshes of `car`'s tree: what's fitted where and in what paint.
@@ -75,7 +117,7 @@ impl Headers {
         catalogue: &Catalogue,
         manifold: Option<&Item>,
         family: &crate::physics::engine::families::Family,
-        version: usize,
+        engine: &Engine,
     ) -> Self {
         let made = manifold.and_then(|item| match item.def(catalogue).does {
             Does::Manifold { manifold, .. } => family.manifolds.get(manifold),
@@ -93,26 +135,15 @@ impl Headers {
         };
         let length = |m: &crate::physics::engine::families::ManifoldDef| m.manifold.primary_length;
         let share = length(made) / stock.map_or(length(made), length);
-        // A turbo's snail grows with the displacement behind its mount (a "Medium" on a
-        // V10's bank is sized for 4 litres) and with its size.
-        let displacement = family.versions.get(version).map_or(1.6e-3, |v| {
-            v.block.displacement() / made.manifold.branches.max(1) as f32
-        });
-        let grown = (displacement / 1.6e-3).cbrt().clamp(0.8, 1.6);
-        let turbos = manifold
-            .map(|item| {
-                (item.fitted(catalogue, Kind::Turbo))
-                    .map(|turbo| {
-                        let base = match turbo.def(catalogue).does {
-                            Does::EnginePart { part: 1, .. } => 0.062,
-                            Does::EnginePart { part: 3, .. } => 0.088,
-                            _ => 0.075,
-                        };
-                        base * grown
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        // A turbo on each mount filled, its snail as big as its turbine wheel (which the
+        // turbo is sized to the displacement behind its mount with).
+        let snail = (engine.hardware.turbo).map(|turbo| SNAIL * turbo.turbine.diameter);
+        let turbos = match (manifold, snail) {
+            (Some(item), Some(snail)) => {
+                item.fitted(catalogue, Kind::Turbo).map(|_| snail).collect()
+            }
+            _ => Vec::new(),
+        };
         Self {
             cast: made.cast(),
             paired: made.manifold.made == crate::physics::engine::hardware::Made::CastPaired,
@@ -145,16 +176,16 @@ impl Frame<'_> {
 }
 
 /// What's under `chassis`' body when it's built of `car` (its tree).
-pub fn mesh(catalogue: &Catalogue, chassis: &Chassis, car: &Item) -> Mesh {
+pub fn mesh(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Mesh {
     let mut b = Builder::default();
     let frame = Frame {
         body: &chassis.body,
         wheels: chassis.wheels(),
     };
-    let exhaust_start = engine_bay(&mut b, &frame, catalogue, chassis, car);
+    let exhaust = engine_bay(&mut b, &frame, catalogue, chassis, car);
     cabin(&mut b, &frame, catalogue, chassis, car);
     let rear = crate::items::rear_engine(catalogue, car).is_some();
-    underneath(&mut b, &frame, catalogue, chassis, car, exhaust_start, rear);
+    underneath(&mut b, &frame, chassis, exhaust, rear);
     b.build()
 }
 
@@ -174,23 +205,29 @@ fn bay_of<'a>(
 
 /// The engine (with its gearbox beside or behind it, and a rear-wheel drive's shafts and
 /// differential), radiator, intercooler and battery. Returns where the exhaust leaves the
-/// engine (the manifolds' collectors or the turbine).
+/// engine (the manifolds' collectors or the turbine) and the engine.
 fn engine_bay(
     b: &mut Builder,
     frame: &Frame,
-    catalogue: &Catalogue,
+    catalogue: &Shared,
     chassis: &Chassis,
     car: &Item,
-) -> Option<Vec<Vec3>> {
+) -> Option<(Vec<Vec3>, Engine)> {
     let body = frame.body;
     let (bay, holder) = bay_of(catalogue, chassis, car);
     let rear = !std::ptr::eq(holder, car);
-    let named = |slot: &str| part(catalogue, car, slot);
-    // The radiator behind the front bumper, an intercooler low in front of it.
+    let block = holder.find(catalogue, Kind::LongBlock);
+    let engine = block.and_then(|block| match block.def(catalogue).does {
+        Does::Block { family, version } => Some(Engine::of(catalogue, car, family, version)),
+        _ => None,
+    });
+    // The radiator behind the front bumper (bright with a bigger core than stock), an
+    // intercooler low in front of it.
     let nose = body.bumpers[0] + 0.03;
     let width = 2.0 * 0.75 * body.half_width(nose);
-    if let Some(radiator) = named("Radiator") {
-        let core = if radiator == "Stock" { CORE } else { ALLOY };
+    {
+        let bigger = (engine.as_ref()).is_some_and(|e| e.ratio(|h| h.cooling.radiator_area) > 1.0);
+        let core = if bigger { ALLOY } else { CORE };
         let y = body.floor + 0.3;
         b.cuboid(frame.at(nose, y, 0.0), Vec3::new(width, 0.34, 0.05), core);
         b.cylinder(
@@ -224,7 +261,7 @@ fn engine_bay(
             DARK,
         );
     }
-    let block = holder.find(catalogue, Kind::LongBlock)?;
+    let (block, engine) = block.zip(engine)?;
     let Does::Block { family, version } = block.def(catalogue).does else {
         return None;
     };
@@ -241,14 +278,14 @@ fn engine_bay(
         },
         None => true,
     };
-    use crate::catalogue::{CENTRIFUGAL, ROOTS, SUPERCHARGER_SLOT};
-    let charger = named(SUPERCHARGER_SLOT);
-    let roots = charger == Some(ROOTS);
-    let centrifugal = charger == Some(CENTRIFUGAL);
-    // The exhaust manifold, and the turbos on its mounts.
+    let hardware = &engine.hardware;
+    let charger = hardware.supercharger.map(|charger| charger.roots);
+    let (roots, centrifugal) = (charger == Some(true), charger == Some(false));
+    // The exhaust manifold, and the turbos on its mounts; an intercooler that cools.
     let manifold = block.find(catalogue, Kind::Manifold);
     let turbo = manifold.is_some_and(|m| m.fitted(catalogue, Kind::Turbo).next().is_some());
-    if turbo && named("Intercooler").is_some_and(|cooler| cooler != "None") {
+    let cooled = (hardware.turbo).is_some_and(|turbo| turbo.intercooler.effectiveness > 0.0);
+    if turbo && cooled {
         let y = body.floor + 0.12;
         b.cuboid(
             frame.at(nose - 0.08, y, 0.0),
@@ -268,7 +305,7 @@ fn engine_bay(
     let bottom = body.floor + 0.03;
     // An engine at the rear keeps the radiator at the front: two coolant lines along the
     // floor from one to the other.
-    if rear && named("Radiator").is_some() {
+    if rear {
         let ahead = x - if transverse { across } else { along } / 2.0;
         for side in [-0.12, 0.12] {
             let points = [
@@ -299,18 +336,17 @@ fn engine_bay(
     let block_at = |b: &mut Builder, u: f32, v: f32, w: f32, s: Vec3, color| {
         b.oriented_box(to(u, v, w), axes, s, color);
     };
-    let cover = match named("Porting") {
-        Some("Stock") | None => COVER,
-        Some(_) => RED,
+    // Red cam covers on a head that flows more than stock (ported), the throttle as wide
+    // as it is against the stock one's.
+    let cover = if engine.ratio(|h| h.port_flow) > 1.0 {
+        RED
+    } else {
+        COVER
     };
-    let throttle = match named("Throttle body") {
-        Some("Bigger") => 0.04,
-        Some("Biggest") => 0.045,
-        _ => 0.035,
-    };
+    let throttle = 0.035 * engine.ratio(|h| h.intake.throttle_diameter);
     // The exhaust manifold as fitted (the family's own without one), and the turbos on its
     // mounts.
-    let headers = Headers::of(catalogue, manifold, family, version);
+    let headers = Headers::of(catalogue, manifold, family, &engine);
     let mut turbos = Vec::new();
     let (collectors, mouth) = if vee {
         // Oil pan and crankcase, the two banks at 90° with low heads and flat covers
@@ -442,12 +478,10 @@ fn engine_bay(
             b.cuboid(gearbox, Vec3::new(0.36, 0.42 * height, 0.35 * across), CAST);
         }
         // The intake: a runner per cylinder from the head out to the plenum in front,
-        // longer or shorter as the manifold is, and the throttle body on its left end.
-        let reach = match named("Intake manifold") {
-            Some("Long runners") => 0.56,
-            Some("Short runners") => 0.36,
-            _ => 0.45,
-        };
+        // longer or shorter as the runners are than stock, and the throttle body on its
+        // left end.
+        let longer = engine.ratio(|h| h.intake.runner_length) - 1.0;
+        let reach = (0.45 + 0.25 * longer).clamp(0.3, 0.6);
         let plenum = to(0.0, 0.55, -reach);
         for k in 0..cylinders {
             let u = ((k as f32 + 0.5) / cylinders as f32 - 0.5) * 0.7;
@@ -725,18 +759,20 @@ fn engine_bay(
         b.bar(snail + Vec3::Y * 0.1, mouth, 0.05, ALLOY);
         intakes = vec![snail - axes[0] * 0.08];
     }
-    // The air filter: the stock box (a panel filter in it, red if it's the sport one)
-    // over the gearbox with a pipe to the throttle or each turbo's compressor (ahead of a
-    // longitudinal V, at the front of its intake), or an open cone on each pipe's end.
+    // The air filter: the stock box (a panel filter in it, red if it flows more than
+    // stock) over the gearbox with a pipe to the throttle or each turbo's compressor (ahead
+    // of a longitudinal V, at the front of its intake), or, flowing much more, an open cone
+    // on each pipe's end.
     let filter = if vee {
         let ahead = x - along / 2.0 - 0.22;
         frame.at(ahead, body.deck_height(ahead) - 0.16, 0.0)
     } else {
         frame.at(x - 0.1, under_bonnet - 0.09, -0.34 * body.width)
     };
-    let filter_part = named("Air filter");
+    let flow = engine.ratio(|h| h.intake.filter_area);
+    let cone = flow > OPEN_FILTER;
     for &from in &intakes {
-        if filter_part == Some("Open cone") {
+        if cone {
             let end = from.lerp(filter, 0.7);
             b.bar(from, end, 0.06, BLACK);
             b.cylinder(
@@ -750,13 +786,13 @@ fn engine_bay(
             b.bar(from, filter, 0.06, BLACK);
         }
     }
-    if filter_part != Some("Open cone") {
+    if !cone {
         b.cuboid(filter, Vec3::new(0.26, 0.12, 0.22), BLACK);
-        if filter_part == Some("Sport panel") {
+        if flow > 1.0 {
             b.cuboid(filter + Vec3::Y * 0.065, Vec3::new(0.2, 0.01, 0.16), RED);
         }
     }
-    Some(exhaust)
+    Some((exhaust, engine))
 }
 
 /// The seats fitted and a dashboard across the cabin's front.
@@ -836,10 +872,8 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
 fn underneath(
     b: &mut Builder,
     frame: &Frame,
-    catalogue: &Catalogue,
     chassis: &Chassis,
-    car: &Item,
-    from: Option<Vec<Vec3>>,
+    from: Option<(Vec<Vec3>, Engine)>,
     rear: bool,
 ) {
     let body = frame.body;
@@ -854,20 +888,20 @@ fn underneath(
     let tank_at = frame.at(tank, floor + 0.04, -0.4 * width + 0.05);
     b.cuboid(tank_at, Vec3::new(width, depth, length), DARK);
 
-    let Some(starts) = from.filter(|starts| !starts.is_empty()) else {
+    let Some((starts, engine)) = from.filter(|(starts, _)| !starts.is_empty()) else {
         return;
     };
-    let named = |slot: &str| part(catalogue, car, slot);
-    let radius = match named("Exhaust pipe") {
-        Some("Big bore") => 0.03,
-        _ => 0.024,
-    };
+    // The pipe, catalyst and silencer as much wider than stock as they flow more; none
+    // where the engine has none.
+    let exhaust = &engine.hardware.exhaust;
+    let radius = 0.024 * engine.wider(|h| Some(h.exhaust.pipe_area));
+    let cat = (exhaust.cat_area).map(|_| 0.12 * engine.wider(|h| h.exhaust.cat_area));
+    let silencer = (exhaust.silencer_area).map(|_| engine.wider(|h| h.exhaust.silencer_area));
     let low = floor - HANG;
     let pipe = |b: &mut Builder, a: Vec3, c: Vec3| b.bar(a, c, 2.0 * radius, HOT);
-    let catalyst = |b: &mut Builder, from: Vec3, to: Vec3| match named("Catalyst") {
-        Some("None") | None => pipe(b, from, to),
-        Some(kind) => {
-            let size = if kind == "High-flow" { 0.14 } else { 0.12 };
+    let catalyst = |b: &mut Builder, from: Vec3, to: Vec3| match cat {
+        None => pipe(b, from, to),
+        Some(size) => {
             let length = (to - from).length();
             let axes = [Vec3::X, Vec3::Y, Vec3::Z];
             let turned = Quat::from_rotation_arc(Vec3::Z, (to - from).normalize_or(Vec3::Z));
@@ -902,13 +936,13 @@ fn underneath(
                 frame.at(last, y, side * out),
             );
             pipe(b, under, front);
-            match named("Silencer") {
-                Some(name) if !name.starts_with("None") => {
-                    let fat = if name == "Sport" { 0.06 } else { 0.052 };
+            match silencer {
+                Some(wider) => {
+                    let fat = 0.052 * wider;
                     b.cylinder(front, back, fat, 10, METAL);
                     b.cylinder(back, back + Vec3::Z * 0.03, 0.7 * fat, 8, DARK);
                 }
-                _ => b.cylinder(front, back, 1.4 * radius, 8, METAL),
+                None => b.cylinder(front, back, 1.4 * radius, 8, METAL),
             }
         }
         return;
@@ -917,16 +951,16 @@ fn underneath(
     let from = starts[0];
     let start = body.x(from.z, &frame.wheels);
     let tail = body.length;
-    let silencer = if rear {
+    let can_at = if rear {
         (start + 0.45).min(tail - 0.35)
     } else {
         tail - 0.62
     };
     let down = frame.at(start + if rear { 0.1 } else { 0.35 }, low, 0.06);
-    let cat = if rear {
+    let cat_ends = if rear {
         [
             down.z + 0.03,
-            frame.at(silencer - 0.04, low, 0.0).z.max(down.z + 0.1),
+            frame.at(can_at - 0.04, low, 0.0).z.max(down.z + 0.1),
         ]
     } else {
         [down.z + 0.05, down.z + 0.5]
@@ -935,12 +969,11 @@ fn underneath(
         pipe(b, from, down);
     }
     let cat_in = down + Vec3::Z * 0.05;
-    let cat_out = Vec3::new(0.06, low, cat[1]);
-    match named("Catalyst") {
-        Some("None") | None => pipe(b, down, cat_out),
-        Some(kind) => {
+    let cat_out = Vec3::new(0.06, low, cat_ends[1]);
+    match cat {
+        None => pipe(b, down, cat_out),
+        Some(size) => {
             pipe(b, down, cat_in);
-            let size = if kind == "High-flow" { 0.14 } else { 0.12 };
             b.cuboid(
                 (cat_in + cat_out) / 2.0,
                 Vec3::new(size + 0.04, size, cat_out.z - cat_in.z),
@@ -948,7 +981,7 @@ fn underneath(
             );
         }
     }
-    let can_in = frame.at(silencer, floor + 0.04, side.max(0.3));
+    let can_in = frame.at(can_at, floor + 0.04, side.max(0.3));
     if rear {
         pipe(b, cat_out, can_in);
     } else {
@@ -960,20 +993,16 @@ fn underneath(
     }
     let tip_y = floor + UNDER_TIP;
     let can_out = frame.at(tail - 0.1, tip_y, can_in.x);
-    match named("Silencer") {
-        Some(name) if !name.starts_with("None") => {
-            let (tall, wide) = if name == "Sport" {
-                (0.17, 0.3)
-            } else {
-                (0.14, 0.26)
-            };
+    match silencer {
+        Some(wider) => {
+            let (tall, wide) = (0.14 * wider, 0.26 * wider);
             let middle = (can_in + can_out) / 2.0;
             b.cuboid(
                 middle.with_y(floor + 0.05),
                 Vec3::new(wide, tall, can_out.z - can_in.z),
                 METAL,
             );
-            let tip = if name == "Sport" { 0.045 } else { 0.03 };
+            let tip = 0.03 * wider;
             b.cylinder(
                 can_out,
                 frame.at(tail + 0.03, tip_y, can_in.x),
@@ -982,7 +1011,7 @@ fn underneath(
                 METAL,
             );
         }
-        _ => {
+        None => {
             pipe(b, can_in, can_out);
             b.cylinder(
                 can_out,
@@ -1050,10 +1079,8 @@ mod tests {
         parts.chosen[crate::catalogue::TURBO] = 2;
         parts.manifold = parts.turbo_manifold().unwrap();
         let turbo = crate::items::assemble(&catalogue, Some(car), &setup.build, &parts).unwrap();
-        assert_eq!(
-            part(&catalogue, &turbo, crate::catalogue::TURBO_SLOT),
-            Some("Medium")
-        );
+        let manifold = turbo.find(&catalogue, Kind::Manifold).unwrap();
+        assert!(manifold.fitted(&catalogue, Kind::Turbo).next().is_some());
         let slot = crate::catalogue::SUPERCHARGER;
         fn swap(item: &mut Item, catalogue: &Catalogue, slot: usize, def: usize) {
             let kinds: Vec<Kind> = (item.def(catalogue).slots.iter()).map(|s| s.kind).collect();
@@ -1080,6 +1107,58 @@ mod tests {
             let mut charged = car.clone();
             swap(&mut charged, &catalogue, slot, def);
             assert!(triangles(&mesh(&catalogue, chassis, &charged)) > plain);
+        }
+    }
+
+    /// Parts are drawn by what they do, not by their names: renamed, a car with every kind
+    /// of bolt-on draws the same, and each bolt-on draws otherwise than the stock part.
+    #[test]
+    fn parts_are_drawn_by_what_they_do() {
+        let catalogue = crate::catalogue::builtin();
+        let chassis = &catalogue.chassis[0];
+        let stock = &catalogue.trims[0].car;
+        let fitted = |catalogue: &Catalogue, car: &mut Item, ids: &[&str]| {
+            for id in ids {
+                let def = (catalogue.defs.iter()).position(|d| d.id == *id).unwrap();
+                let kind = catalogue.defs[def].kind;
+                let item = crate::items::find_mut(catalogue, car, kind).unwrap();
+                item.def = def;
+            }
+        };
+        let changes: [&[&str]; 8] = [
+            &["intake-manifold.long-runners"],
+            &["throttle-body.biggest"],
+            &["air-filter.sport-panel"],
+            &["air-filter.open-cone"],
+            &["porting.ported"],
+            &["exhaust-pipe.big-bore"],
+            &["catalyst.high-flow"],
+            &["silencer.sport"],
+        ];
+        // What's drawn: the vertices' places and colours.
+        let positions = |catalogue: &Shared, car: &Item| {
+            let mesh = mesh(catalogue, chassis, car);
+            let [places, colours] = [Mesh::ATTRIBUTE_POSITION, Mesh::ATTRIBUTE_COLOR]
+                .map(|attribute| format!("{:?}", mesh.attribute(attribute).unwrap()));
+            let mut hasher = std::hash::DefaultHasher::new();
+            std::hash::Hash::hash(&(places, colours), &mut hasher);
+            std::hash::Hasher::finish(&hasher)
+        };
+        let plain = positions(&catalogue, stock);
+        let mut renamed = (*catalogue).clone();
+        for slot in &mut renamed.slots {
+            for (k, part) in slot.parts.iter_mut().enumerate() {
+                part.name = format!("part {k}");
+            }
+        }
+        let renamed = std::sync::Arc::new(renamed);
+        for ids in changes {
+            let mut car = stock.clone();
+            fitted(&catalogue, &mut car, ids);
+            assert!(car.fine(&catalogue), "{ids:?}");
+            let drawn = positions(&catalogue, &car);
+            assert_ne!(drawn, plain, "{ids:?}");
+            assert_eq!(positions(&renamed, &car), drawn, "{ids:?}");
         }
     }
 

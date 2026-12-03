@@ -364,7 +364,14 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   `mechanicals::key`): engine from its family and layout (transverse: exhaust towards the
   bulkhead, gearbox on the left), cam cover by its head (one narrow hump over a single
   cam, a ridge over each of two; red on a reworked head), intake, filter, manifold,
-  turbos, supercharger, radiator, battery, seats, dashboard, tank, exhaust line.
+  turbos, supercharger, radiator, battery, seats, dashboard, tank, exhaust line. Parts
+  are drawn by what they do, never by name (`mechanicals::Engine`: the tree resolved,
+  against the same engine with each slot's first part): sizes follow the stock ones'
+  (throttle by its diameter, runners by their length, pipe, catalyst and silencer by
+  the square root of their areas, a turbo's snail by its turbine wheel), the cam covers
+  red on a head flowing more, the filter's panel red flowing more and an open cone past
+  1.5×, the radiator bright when bigger, the intercooler where it cools, the blower's
+  shape by `Supercharger::roots`, the catalyst and silencer where the engine has them.
   `Looks::car` is the tree; `visuals` caches bodies by `Dress::key`.
 
 ## Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
