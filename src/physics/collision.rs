@@ -140,9 +140,14 @@ impl Obb {
             .sum()
     }
 
-    /// How this box overlaps `other`, if it does: the contact pushes this one out.
+    /// How this box overlaps `other`, if it does: the contact pushes this one out. Boxes
+    /// whose spheres (`radius`) don't meet are let go at once.
     pub fn contact(&self, other: &Obb) -> Option<Contact> {
         let between = self.center - other.center;
+        let reach = self.radius() + other.radius();
+        if between.length_squared() > reach * reach {
+            return None;
+        }
         // The best axis so far: its score, overlap and normal.
         let mut best: Option<(f32, f32, Vec3)> = None;
         let mut test = |axis: Vec3, preference: f32| -> bool {

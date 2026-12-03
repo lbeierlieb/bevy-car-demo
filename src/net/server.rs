@@ -40,7 +40,7 @@ use crate::events::rounds::{EventAction, Lines, Rounds, build_lines, run_rounds}
 use crate::looks::{Looks, Motion};
 use crate::online::join_spot;
 use crate::owned::Owned;
-use crate::physics::collision::{self, OBSTACLE};
+use crate::physics::collision::Obb;
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::store;
 use crate::shops::{Shop, ShopKind};
@@ -1309,7 +1309,7 @@ fn haunt(
         .flat_map(|round| round.players.iter().copied())
         .collect();
     // Every car's box where the server has it, by realm.
-    let mut boxes: Vec<(Option<Entity>, Realm, crate::physics::collision::Obb)> = Vec::new();
+    let mut boxes: Vec<(Option<Entity>, Realm, Obb)> = Vec::new();
     for (entity, peer, realm) in &peers {
         if let Some(car) = peer.shadow.car() {
             let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
@@ -1340,11 +1340,7 @@ fn haunt(
         let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
         let overlapping = || {
             (boxes.iter()).any(|(other, r, placed)| {
-                let reach = hull.radius() + placed.radius();
-                *other != Some(entity)
-                    && *r == Realm::of(realm)
-                    && hull.center.distance_squared(placed.center) <= reach * reach
-                    && hull.contact(placed).is_some()
+                *other != Some(entity) && *r == Realm::of(realm) && hull.contact(placed).is_some()
             })
         };
         let ghost = peer.shadow.taken()
@@ -1599,27 +1595,11 @@ fn step_shadows(
     for (mut peer, realm, visitor) in &mut peers {
         let solid = solid(&peer);
         if let Some(car) = peer.shadow.car_mut().filter(|_| solid) {
-            let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
-            let near = traffic
-                .iter()
-                .filter(|(_, r)| Realm::of(*r) == Realm::of(realm));
-            for (other, _) in near {
-                let placed = other.hull.placed(other.body.position, other.body.rotation);
-                let reach = hull.radius() + placed.radius();
-                if hull.center.distance_squared(placed.center) > reach * reach {
-                    continue;
-                }
-                if let Some(contact) = hull.contact(&placed) {
-                    let mut body = other.body.clone();
-                    let impulse = collision::resolve(
-                        &mut car.body,
-                        Some(&mut body),
-                        &[contact],
-                        OBSTACLE,
-                        crate::sim::STEP,
-                    );
-                    car.knocks += impulse / car.body.mass;
-                }
+            let near = (traffic.iter())
+                .filter(|(_, r)| Realm::of(*r) == Realm::of(realm))
+                .map(|(other, _)| (&other.body, &other.hull));
+            for (_, impulse, _) in crate::sim::push_off(car, near, crate::sim::STEP) {
+                car.knocks += impulse / car.body.mass;
             }
         }
         let finish = Instant::now();

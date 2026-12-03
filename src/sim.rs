@@ -7,8 +7,9 @@
 use bevy::prelude::*;
 
 use crate::car::{Car, CarSetup};
-use crate::physics::collision::{self, GROUND, OBSTACLE};
+use crate::physics::collision::{self, GROUND, OBSTACLE, Obb};
 use crate::physics::drivetrain::{self, Drive};
+use crate::physics::rigid_body::RigidBody;
 use crate::physics::suspension::{ChassisFrame, Corner, Linkage, Partner};
 use crate::terrain::Terrain;
 
@@ -93,10 +94,6 @@ pub fn simulate(
 pub fn collide_cars(a: &mut Car, b: &mut Car, dt: f32) -> bool {
     let hull_a = a.setup.hull.placed(a.body.position, a.body.rotation);
     let hull_b = b.setup.hull.placed(b.body.position, b.body.rotation);
-    let reach = hull_a.radius() + hull_b.radius();
-    if hull_a.center.distance_squared(hull_b.center) > reach * reach {
-        return false;
-    }
     let Some(contact) = hull_a.contact(&hull_b) else {
         return false;
     };
@@ -104,6 +101,28 @@ pub fn collide_cars(a: &mut Car, b: &mut Car, dt: f32) -> bool {
     a.knocks += impulse / a.body.mass;
     b.knocks += impulse / b.body.mass;
     true
+}
+
+/// Pushes `car` off the `others` (bodies with their boxes, not placed), which aren't
+/// moved: for each it touched, its place in `others`, the impulse (N·s) and a copy of its
+/// body as the push left it. The car's knocks are the caller's.
+pub fn push_off<'a>(
+    car: &mut Car,
+    others: impl IntoIterator<Item = (&'a RigidBody, &'a Obb)>,
+    dt: f32,
+) -> Vec<(usize, f32, RigidBody)> {
+    let mut touched = Vec::new();
+    let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
+    for (i, (body, other)) in others.into_iter().enumerate() {
+        let other = other.placed(body.position, body.rotation);
+        if let Some(contact) = hull.contact(&other) {
+            let mut body = body.clone();
+            let impulse =
+                collision::resolve(&mut car.body, Some(&mut body), &[contact], OBSTACLE, dt);
+            touched.push((i, impulse, body));
+        }
+    }
+    touched
 }
 
 pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {

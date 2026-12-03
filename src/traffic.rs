@@ -961,7 +961,7 @@ fn step(
         if Realm::of(ra) != Realm::of(rb) {
             continue;
         }
-        if let Some(contact) = touch(&a.placed_hull(), &b.placed_hull()) {
+        if let Some(contact) = a.placed_hull().contact(&b.placed_hull()) {
             // Police drive on after a light knock: each side's on its own, against the
             // other as it was.
             if a.police || b.police {
@@ -987,7 +987,7 @@ fn step(
             .placed(visitor.body.position, visitor.body.rotation);
         for (mut car, _) in (traffic.iter_mut()).filter(|(_, r)| Realm::of(*r) == Realm::of(realm))
         {
-            if let Some(contact) = touch(&car.placed_hull(), &hull) {
+            if let Some(contact) = car.placed_hull().contact(&hull) {
                 let mut other = visitor.body.clone();
                 police::knock(&mut car, &mut other, contact, dt);
             }
@@ -1001,15 +1001,6 @@ fn step(
             costs.traffic_steps += cars;
         });
     }
-}
-
-/// Where two boxes overlap, if their spheres even touch.
-fn touch(a: &Obb, b: &Obb) -> Option<Contact> {
-    let reach = a.radius() + b.radius();
-    if a.center.distance_squared(b.center) > reach * reach {
-        return None;
-    }
-    a.contact(b)
 }
 
 /// The driver's done: the car is a loose body from now on (and awake).
@@ -1394,7 +1385,7 @@ mod tests {
                 for j in i + 1..cars.len() {
                     let (a, b) = cars.split_at_mut(j);
                     let (a, b) = (&mut a[i], &mut b[0]);
-                    if let Some(contact) = touch(&a.placed_hull(), &b.placed_hull()) {
+                    if let Some(contact) = a.placed_hull().contact(&b.placed_hull()) {
                         crash(a);
                         crash(b);
                         collision::resolve(

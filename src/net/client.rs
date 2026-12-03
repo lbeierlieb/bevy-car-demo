@@ -38,7 +38,6 @@ use crate::heli::HeliPose;
 use crate::looks::{Ghost, Looks, Motion, WheelMotion};
 use crate::owned::OwnedView;
 use crate::physics::collision::Obb;
-use crate::physics::collision::{self, OBSTACLE};
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::rigid_body::RigidBody;
 use crate::shops::Shop;
@@ -1901,9 +1900,7 @@ fn haunt(
             (remote.iter()).any(|(other, looks)| {
                 (other.body.as_ref()).is_some_and(|body| {
                     let other = looks.hull.placed(body.position, body.rotation);
-                    let reach = hull.radius() + other.radius();
-                    hull.center.distance_squared(other.center) <= reach * reach
-                        && hull.contact(&other).is_some()
+                    hull.contact(&other).is_some()
                 })
             })
         };
@@ -1968,28 +1965,18 @@ struct Touch {
 /// Pushes `car` off the `others` (bodies with their boxes) it runs into, which aren't
 /// moved: which it touched, and how.
 fn push_off(car: &mut Car, others: &[(CarId, RigidBody, Obb)], dt: f32) -> Vec<Touch> {
-    let mut touched = Vec::new();
-    let hull = car.setup.hull.placed(car.body.position, car.body.rotation);
-    for (id, body, other) in others {
-        let mut body = body.clone();
-        let other = other.placed(body.position, body.rotation);
-        let reach = hull.radius() + other.radius();
-        if hull.center.distance_squared(other.center) > reach * reach {
-            continue;
-        }
-        if let Some(contact) = hull.contact(&other) {
-            let (velocity, angular_velocity) = (body.velocity, body.angular_velocity);
-            let impulse =
-                collision::resolve(&mut car.body, Some(&mut body), &[contact], OBSTACLE, dt);
-            touched.push(Touch {
+    let bodies = others.iter().map(|(_, body, hull)| (body, hull));
+    (sim::push_off(car, bodies, dt).into_iter())
+        .map(|(i, impulse, body)| {
+            let (id, before, _) = &others[i];
+            Touch {
                 id: *id,
                 impulse,
-                velocity: body.velocity - velocity,
-                angular_velocity: body.angular_velocity - angular_velocity,
-            });
-        }
-    }
-    touched
+                velocity: body.velocity - before.velocity,
+                angular_velocity: body.angular_velocity - before.angular_velocity,
+            }
+        })
+        .collect()
 }
 
 /// The remote cars our car runs into in our step `step` (not ghosts), where they are as
