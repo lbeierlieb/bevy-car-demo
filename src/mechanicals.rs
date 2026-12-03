@@ -301,11 +301,17 @@ fn engine_bay(
     let hardware = &engine.hardware;
     let charger = hardware.supercharger.map(|charger| charger.roots);
     let (roots, centrifugal) = (charger == Some(true), charger == Some(false));
-    // The exhaust manifold, and the turbos on its mounts; an intercooler that cools.
+    // The exhaust manifold, and the turbos on its mounts; an intercooler that cools (a
+    // turbo's or a supercharger's): low in front of the radiator, a formula car's in its
+    // right sidepod ahead of the radiator, where the pipes go through it.
     let manifold = block.find(catalogue, Kind::Manifold);
-    let turbo = manifold.is_some_and(|m| m.fitted(catalogue, Kind::Turbo).next().is_some());
     let cooled = (hardware.intercooler).is_some_and(|cooler| cooler.effectiveness > 0.0);
-    if turbo && cooled && !body.open_wheels {
+    let mut cooler = None;
+    if cooled && body.open_wheels {
+        let at = frame.at(pods - 0.12, body.floor + 0.2, body.half_width(pods) - 0.1);
+        b.cuboid(at, Vec3::new(0.05, 0.24, 0.34), ALLOY);
+        cooler = Some(at);
+    } else if cooled {
         let y = body.floor + 0.12;
         b.cuboid(
             frame.at(nose - 0.08, y, 0.0),
@@ -802,7 +808,14 @@ fn engine_bay(
             DARK,
         );
         b.bar(snail + axes[0] * 0.07, to(0.47, 0.2, 0.0), 0.02, BLACK);
-        b.bar(snail + Vec3::Y * 0.1, mouth, 0.05, ALLOY);
+        // (Through a formula car's intercooler in its sidepod and back.)
+        match cooler {
+            Some(cooler) => {
+                b.bar(snail + Vec3::Y * 0.1, cooler, 0.05, ALLOY);
+                b.bar(cooler, mouth, 0.05, ALLOY);
+            }
+            None => b.bar(snail + Vec3::Y * 0.1, mouth, 0.05, ALLOY),
+        }
         intakes = vec![snail - axes[0] * 0.08];
     }
     // The air filter: the stock box (a panel filter in it, red if it flows more than

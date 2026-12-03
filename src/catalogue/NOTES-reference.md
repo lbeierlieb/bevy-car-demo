@@ -393,8 +393,11 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   (throttle by its diameter, runners by their length, pipe, catalyst and silencer by
   the square root of their areas, a turbo's snail by its turbine wheel), the cam covers
   red on a head flowing more, the filter's panel red flowing more and an open cone past
-  1.5×, the radiator bright when bigger, the intercooler where it cools, the blower's
-  shape by `Supercharger::roots`, the catalyst and silencer where the engine has them.
+  1.5×, the radiator bright when bigger, the intercooler where it cools (a turbo's or a
+  supercharger's: low in front of the radiator, a formula car's in its right sidepod
+  ahead of the radiator with the centrifugal's pipe through it), the blower's
+  shape by `Supercharger::roots` (the centrifugal's snail low at the belt end on the
+  intake side), the catalyst and silencer where the engine has them.
   `Looks::car` is the tree; `visuals` caches bodies by `Dress::key`.
 
 ## Accounts and saving (`db.rs`, `net/accounts.rs`, `saved.rs`)
