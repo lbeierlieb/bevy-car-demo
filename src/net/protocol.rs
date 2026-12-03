@@ -17,8 +17,6 @@
 //! server has chat on (it says so in its welcome), players' chat messages go to everyone,
 //! with the server's own lines (who joined and left) among them.
 
-use std::sync::Arc;
-
 use bevy::prelude::*;
 
 use super::wire::{Blob, Reader, Wire, fields, tagged};
@@ -448,308 +446,74 @@ tagged!(ToServer {
     23 => PutSpec { spec },
 });
 
-impl Wire for ToClient {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            ToClient::Welcome { you, car, chat } => {
-                0u8.put(out);
-                you.put(out);
-                car.put(out);
-                chat.put(out);
-            }
-            ToClient::Refused(why) => {
-                1u8.put(out);
-                why.put(out);
-            }
-            ToClient::Joined { id, name } => {
-                2u8.put(out);
-                id.put(out);
-                name.put(out);
-            }
-            ToClient::Left { id } => {
-                3u8.put(out);
-                id.put(out);
-            }
-            ToClient::Looks { car, looks } => {
-                Self::LOOKS.put(out);
-                car.put(out);
-                looks.put(out);
-            }
-            ToClient::Cars(cars) => {
-                5u8.put(out);
-                cars.put(out);
-            }
-            ToClient::Tag { car, name } => {
-                6u8.put(out);
-                car.put(out);
-                name.put(out);
-            }
-            ToClient::Map(players) => {
-                7u8.put(out);
-                players.put(out);
-            }
-            ToClient::Pings(pings) => {
-                8u8.put(out);
-                pings.put(out);
-            }
-            ToClient::Chat { from, text } => {
-                9u8.put(out);
-                from.put(out);
-                text.put(out);
-            }
-            ToClient::Gone { car } => {
-                10u8.put(out);
-                car.put(out);
-            }
-            ToClient::Shops(shops) => {
-                11u8.put(out);
-                shops.put(out);
-            }
-            ToClient::Events(events) => {
-                12u8.put(out);
-                events.put(out);
-            }
-            ToClient::Round(round) => {
-                13u8.put(out);
-                round.put(out);
-            }
-            ToClient::Busy(busy) => {
-                14u8.put(out);
-                busy.put(out);
-            }
-            ToClient::Heli(pose) => {
-                15u8.put(out);
-                pose.put(out);
-            }
-            ToClient::Pace { early } => {
-                16u8.put(out);
-                early.put(out);
-            }
-            ToClient::Yours(yours) => {
-                17u8.put(out);
-                yours.step.put(out);
-                yours.time.put(out);
-                yours.moved.put(out);
-                yours.notice.put(out);
-                yours.state.put(out);
-            }
-            ToClient::Catalogue(catalogue) => {
-                Self::CATALOGUE.put(out);
-                catalogue.put(out);
-            }
-            ToClient::YourCar(spec) => {
-                19u8.put(out);
-                spec.put(out);
-            }
-            ToClient::Maps { fingerprint, text } => {
-                20u8.put(out);
-                fingerprint.put(out);
-                text.put(out);
-            }
-            ToClient::Model { fingerprint, text } => {
-                29u8.put(out);
-                fingerprint.put(out);
-                text.put(out);
-            }
-            ToClient::Owned { owned, why } => {
-                21u8.put(out);
-                owned.put(out);
-                why.put(out);
-            }
-            ToClient::Done { id } => {
-                22u8.put(out);
-                id.put(out);
-            }
-            ToClient::Stock(stock) => {
-                23u8.put(out);
-                stock.put(out);
-            }
-            ToClient::Market(market) => {
-                24u8.put(out);
-                market.put(out);
-            }
-            ToClient::IntoShop { shop, said } => {
-                25u8.put(out);
-                shop.put(out);
-                said.put(out);
-            }
-            ToClient::PoliceHeli(pose) => {
-                27u8.put(out);
-                pose.put(out);
-            }
-            ToClient::Carless { garage, said } => {
-                26u8.put(out);
-                garage.put(out);
-                said.put(out);
-            }
-            ToClient::Tunes(tunes) => {
-                28u8.put(out);
-                tunes.put(out);
-            }
-            ToClient::MapIs {
-                fingerprint,
-                size,
-                piece,
-            } => {
-                30u8.put(out);
-                fingerprint.put(out);
-                size.put(out);
-                piece.put(out);
-            }
-            ToClient::MapPiece { index, bytes } => {
-                31u8.put(out);
-                index.put(out);
-                bytes.put(out);
-            }
-            ToClient::Logging(status) => {
-                32u8.put(out);
-                status.put(out);
-            }
-            ToClient::LogPiece {
-                id,
-                index,
-                size,
-                bytes,
-            } => {
-                33u8.put(out);
-                id.put(out);
-                index.put(out);
-                size.put(out);
-                bytes.put(out);
-            }
-            ToClient::BakedFor {
-                fingerprint,
-                text,
-                why,
-            } => {
-                34u8.put(out);
-                fingerprint.put(out);
-                text.put(out);
-                why.put(out);
-            }
-            ToClient::Built { car, spec } => {
-                35u8.put(out);
-                car.put(out);
-                spec.put(out);
-            }
-            ToClient::Dyno(said) => (37u8, said.clone()).put(out),
-            ToClient::Whole(whole) => {
-                36u8.put(out);
-                whole.car.put(out);
-                whole.time.put(out);
-                whole.input.put(out);
-                // (Packed: a third of the size, and so in one datagram with room to spare.)
-                miniz_oxide::deflate::compress_to_vec_zlib(&whole.state, 6).put(out);
-            }
-        }
-    }
+// (`LOOKS` and `CATALOGUE` are 4 and 18.)
+tagged!(ToClient {
+    0 => Welcome { you, car, chat },
+    1 => Refused(why),
+    2 => Joined { id, name },
+    3 => Left { id },
+    4 => Looks { car, looks },
+    5 => Cars(cars),
+    6 => Tag { car, name },
+    7 => Map(players),
+    8 => Pings(pings),
+    9 => Chat { from, text },
+    10 => Gone { car },
+    11 => Shops(shops),
+    12 => Events(events),
+    13 => Round(round),
+    14 => Busy(busy),
+    15 => Heli(pose),
+    16 => Pace { early },
+    17 => Yours(yours),
+    18 => Catalogue(catalogue),
+    19 => YourCar(spec),
+    20 => Maps { fingerprint, text },
+    21 => Owned { owned, why },
+    22 => Done { id },
+    23 => Stock(stock),
+    24 => Market(market),
+    25 => IntoShop { shop, said },
+    26 => Carless { garage, said },
+    27 => PoliceHeli(pose),
+    28 => Tunes(tunes),
+    29 => Model { fingerprint, text },
+    30 => MapIs { fingerprint, size, piece },
+    31 => MapPiece { index, bytes },
+    32 => Logging(status),
+    33 => LogPiece { id, index, size, bytes },
+    34 => BakedFor { fingerprint, text, why },
+    35 => Built { car, spec },
+    36 => Whole(whole),
+    37 => Dyno(said),
+});
 
+fields!(Yours {
+    step,
+    time,
+    moved,
+    notice,
+    state
+});
+
+/// Its state packed: a third of the size, and so in one datagram with room to spare.
+impl Wire for Whole {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.car.put(out);
+        self.time.put(out);
+        self.input.put(out);
+        miniz_oxide::deflate::compress_to_vec_zlib(&self.state, 6).put(out);
+    }
     fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => ToClient::Welcome {
-                you: r.get()?,
-                car: r.get()?,
-                chat: r.get()?,
-            },
-            1 => ToClient::Refused(r.get()?),
-            2 => ToClient::Joined {
-                id: r.get()?,
-                name: r.get()?,
-            },
-            3 => ToClient::Left { id: r.get()? },
-            Self::LOOKS => ToClient::Looks {
-                car: r.get()?,
-                looks: Box::new(r.get()?),
-            },
-            5 => ToClient::Cars(r.get()?),
-            6 => ToClient::Tag {
-                car: r.get()?,
-                name: r.get()?,
-            },
-            7 => ToClient::Map(r.get()?),
-            8 => ToClient::Pings(r.get()?),
-            9 => ToClient::Chat {
-                from: r.get()?,
-                text: r.get()?,
-            },
-            10 => ToClient::Gone { car: r.get()? },
-            11 => ToClient::Shops(r.get()?),
-            12 => ToClient::Events(r.get()?),
-            13 => ToClient::Round(r.get()?),
-            14 => ToClient::Busy(r.get()?),
-            15 => ToClient::Heli(r.get()?),
-            16 => ToClient::Pace { early: r.get()? },
-            17 => ToClient::Yours(Yours {
-                step: r.get()?,
-                time: r.get()?,
-                moved: r.get()?,
-                notice: r.get()?,
-                state: r.get()?,
-            }),
-            Self::CATALOGUE => ToClient::Catalogue(Arc::new(r.get()?)),
-            19 => ToClient::YourCar(Box::new(r.get()?)),
-            20 => ToClient::Maps {
-                fingerprint: r.get()?,
-                text: r.get()?,
-            },
-            21 => ToClient::Owned {
-                owned: Box::new(r.get()?),
-                why: r.get()?,
-            },
-            22 => ToClient::Done { id: r.get()? },
-            23 => ToClient::Stock(Box::new(r.get()?)),
-            24 => ToClient::Market(Box::new(r.get()?)),
-            25 => ToClient::IntoShop {
-                shop: r.get()?,
-                said: r.get()?,
-            },
-            26 => ToClient::Carless {
-                garage: r.get()?,
-                said: r.get()?,
-            },
-            27 => ToClient::PoliceHeli(r.get()?),
-            28 => ToClient::Tunes(r.get()?),
-            29 => ToClient::Model {
-                fingerprint: r.get()?,
-                text: r.get()?,
-            },
-            30 => ToClient::MapIs {
-                fingerprint: r.get()?,
-                size: r.get()?,
-                piece: r.get()?,
-            },
-            31 => ToClient::MapPiece {
-                index: r.get()?,
-                bytes: r.get()?,
-            },
-            32 => ToClient::Logging(r.get()?),
-            33 => ToClient::LogPiece {
-                id: r.get()?,
-                index: r.get()?,
-                size: r.get()?,
-                bytes: r.get()?,
-            },
-            34 => ToClient::BakedFor {
-                fingerprint: r.get()?,
-                text: r.get()?,
-                why: r.get()?,
-            },
-            35 => ToClient::Built {
-                car: r.get()?,
-                spec: Box::new(r.get()?),
-            },
-            36 => ToClient::Whole(Whole {
-                car: r.get()?,
-                time: r.get()?,
-                input: r.get()?,
-                state: miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
-                    &r.get::<Vec<u8>>()?,
-                    MOST_WHOLE,
-                )
-                .ok()?,
-            }),
-            37 => ToClient::Dyno(r.get()?),
-            _ => return None,
+        Some(Self {
+            car: r.get()?,
+            time: r.get()?,
+            input: r.get()?,
+            state: miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
+                &r.get::<Vec<u8>>()?,
+                MOST_WHOLE,
+            )
+            .ok()?,
         })
     }
 }
@@ -1277,6 +1041,18 @@ mod tests {
         let events = crate::events::parse(crate::events::LIST).unwrap();
         let message = ToClient::Events(events);
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
+    }
+
+    /// The first bytes named are the messages' tags.
+    #[test]
+    fn the_named_first_bytes_are_the_tags() {
+        let looks = ToClient::Looks {
+            car: 3,
+            looks: Box::new(Looks::of(&CarSetup::default())),
+        };
+        assert_eq!(encode(&looks)[0], ToClient::LOOKS);
+        let catalogue = ToClient::Catalogue(crate::catalogue::builtin());
+        assert_eq!(encode(&catalogue)[0], ToClient::CATALOGUE);
     }
 
     #[test]

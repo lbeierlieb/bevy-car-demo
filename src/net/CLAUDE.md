@@ -278,6 +278,16 @@ joins the server the page came from.
   "Press Ctrl+F5…" (the server words it; it knows a browser by the `Origin` header).
   `ToServer::Hello`'s layout must never change, or an old page's hello can't be read to
   be told that.
+- **Encodings** (`net/wire.rs`): `fields!` (a struct's fields in order; a field `as` a
+  wrapper of its own encoding, `: reader` a function reading it, `check |value|` on
+  reading), `listed!` (by place in a list), `tagged!` (an enum: a tag byte, then the
+  variant's fields). Hand-written only where the encoding is its own (`Whole`'s packing,
+  clamps such as `EngineCharacter`, values built with the catalogue such as `CarBuild`).
+  `net/wire_bytes.rs` holds every message's variants to the bytes recorded in
+  `net/testdata/wire_bytes.txt`: a change needs a `PROTOCOL` bump and a re-record (the
+  ignored `write_wire_bytes`, which refuses otherwise); samples made of the game's data
+  (the catalogue, a factory car; recorded by hash past 2 kB) are re-recorded when that
+  data changes. A new message or variant gets a sample there.
 - **The server's map** (`map_file.rs`; user's decisions: the server sends its map, the
   native game starts on the built-in Gerach with no map choice, the web has no map built
   in): a hello on another map is answered with `ToClient::MapIs { fingerprint, size,
