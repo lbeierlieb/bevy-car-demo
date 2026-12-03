@@ -37,7 +37,9 @@ pub use client::{ChatLine, ClientPlugin, Connection, GhostPlayers, Status, Wants
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use server::{MapPlayers, Presence, Server, ServerPlugin};
 
-use bevy::time::{Fixed, Real, Time};
+use bevy::ecs::resource::Resource;
+use bevy::ecs::system::Res;
+use bevy::time::{Fixed, Real, Time, TimeUpdateStrategy};
 
 /// The UDP port servers listen on unless told otherwise.
 pub const PORT: u16 = 4433;
@@ -136,6 +138,42 @@ pub const RATES: [(f32, f64); 3] = [(150.0, 30.0), (350.0, 10.0), (NEAR, 3.0)];
 /// frame, which would make a steadily moving car seem to jerk).
 pub fn stamp(real: &Time<Real>, fixed: &Time<Fixed>) -> f64 {
     real.elapsed_secs_f64() - fixed.overstep().as_secs_f64()
+}
+
+/// How long a frame had been going when it read something (s), for time stepped by hand:
+/// a test's stand-in for the machine's clock, which `Arrival` reads otherwise.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct FrameAge(pub f64);
+
+/// Our clock as it is at the moment of asking (s on `Time<Real>`'s timeline), not the
+/// frame's start: what anything arriving is timed by when that feeds a clock offset.
+/// `Time<Real>` can be far behind the moment: it's when the frame began, and with
+/// pipelined rendering (native) when the render world last finished, which ran beside
+/// the main world's frame before: a long frame (a race's start) leaves the next frame's
+/// `Time<Real>` that much behind, and states the server stamped meanwhile looked as if
+/// they'd come over impossibly quickly. Time stepped by hand (a test's) has no moment
+/// but the frame's start, plus a `FrameAge` if the test put one in.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Arrival<'w> {
+    real: Res<'w, Time<Real>>,
+    strategy: Res<'w, TimeUpdateStrategy>,
+    age: Option<Res<'w, FrameAge>>,
+}
+
+impl Arrival<'_> {
+    /// Now, on `Time<Real>`'s timeline (s).
+    pub fn now(&self) -> f64 {
+        let frame = self.real.elapsed_secs_f64();
+        let into = match *self.strategy {
+            TimeUpdateStrategy::Automatic => self.real.last_update().map_or(0.0, |at| {
+                bevy::platform::time::Instant::now()
+                    .saturating_duration_since(at)
+                    .as_secs_f64()
+            }),
+            _ => self.age.as_ref().map_or(0.0, |age| age.0),
+        };
+        frame + into
+    }
 }
 
 /// How fast the clock offset may rise (s per s): enough to follow a sender whose clock

@@ -704,3 +704,48 @@ fn how_far_off_a_watched_car_is_drawn() {
         }
     }
 }
+
+/// A long frame of the game's (a race's start: the round's scene, a car's model) while
+/// the server goes on: the states it stamped meanwhile are read in a frame whose clock
+/// (`Time<Real>`, the frame's start; natively the render world's last finish) is that
+/// far behind. Timed by it, they'd look as if they came over impossibly quickly, the
+/// clock offset would drop by the hitch and every state after would look that late
+/// (cars carried on far past where they are) until the offset rose back, 5 ms a second.
+#[test]
+fn a_long_frame_doesnt_make_states_look_late() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = player(&listener, "Anna", 0.0);
+    let mut ben = player(&listener, "Ben", 10.0);
+    run(&mut [&mut server, &mut anna, &mut ben], 120);
+    // How far past the server's time Anna takes it to be (s): how old the states she
+    // reads look, beyond their way over.
+    let ahead = |server: &App, anna: &App| {
+        let now = anna.world().resource::<Time<Real>>().elapsed_secs_f64();
+        let theirs = server.world().resource::<Time<Real>>().elapsed_secs_f64();
+        connection(anna).server_time(now).expect("a clock") - theirs
+    };
+    let before = ahead(&server, &anna);
+    // Anna's frame takes 0.8 s: the server goes on meanwhile.
+    const HITCH: f64 = 0.8;
+    let frames = (HITCH / FRAME).round() as usize;
+    run(&mut [&mut server, &mut ben], frames);
+    // Her next frame's clock is where her last left off; she reads 0.8 s into it.
+    anna.insert_resource(FrameAge(HITCH));
+    run(&mut [&mut server, &mut anna, &mut ben], 1);
+    anna.world_mut().remove_resource::<FrameAge>();
+    // And the frame after catches up.
+    let manual =
+        |duration: f64| TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(duration));
+    anna.insert_resource(manual(HITCH + FRAME));
+    run(&mut [&mut server, &mut anna, &mut ben], 1);
+    anna.insert_resource(manual(FRAME));
+    run(&mut [&mut server, &mut anna, &mut ben], 30);
+    let after = ahead(&server, &anna);
+    assert!(
+        (after - before).abs() < 0.01,
+        "the server's time taken {:.0} ms ahead of it before, {:.0} ms after",
+        before * 1000.0,
+        after * 1000.0
+    );
+}

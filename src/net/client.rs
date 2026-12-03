@@ -22,7 +22,6 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
 
-use super::ClockOffset;
 use super::link::Link;
 use super::predict::Prediction;
 use super::protocol::{
@@ -30,6 +29,7 @@ use super::protocol::{
 };
 use super::remote::{self, DrivenHere, Sim};
 use super::wire::{decode_with, encode};
+use super::{Arrival, ClockOffset};
 use crate::car::{Car, DriverInput, ServerDriven, Spectating, StepInput, heading};
 use crate::catalogue::{Current, Shared};
 use crate::events::Event;
@@ -846,7 +846,7 @@ fn receive(
     mut commands: Commands,
     mut connection: ResMut<Connection>,
     mut prediction: ResMut<Prediction>,
-    time: Res<Time<Real>>,
+    (time, arrival): (Res<Time<Real>>, Arrival),
     mut cars: Query<(Entity, &mut RemoteCar, Option<&Looks>, Option<&Tag>)>,
 ) {
     let now = now(&time);
@@ -913,11 +913,16 @@ fn receive(
                 known.heard = now;
             }
             ToClient::Cars(states) => {
+                // When they came: read now, not the frame's start, which may be long
+                // before (see `Arrival`): too early a time would make them look as if
+                // they came over quicker than they can, and the clock keeps the quickest
+                // for minutes.
+                let came = arrival.now();
                 for (id, state) in states {
-                    connection.clock.heard(state.time, now);
+                    connection.clock.heard(state.time, came);
                     let report = &mut connection.report;
                     report.states += 1;
-                    let late = connection.clock.ours(state.time).map_or(0.0, |t| now - t);
+                    let late = connection.clock.ours(state.time).map_or(0.0, |t| came - t);
                     report.late = report.late.max(late);
                     report.late_count += usize::from(late > LATE);
                     if let Some(known) = connection.known.get_mut(&id) {

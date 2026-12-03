@@ -192,7 +192,16 @@ joins the server the page came from.
   What a player was told of a car (`server::Told`) is forgotten when it leaves range.
   - Every state is stamped on the server's clock; the game has one clock
     (`Connection::clock`, `ClockOffset`: the least our-clock-minus-theirs seen, rising at
-    most 5 ms a second). It's known from the first `Cars` state on, so never to a
+    most 5 ms a second). A state's arrival is timed by `net::Arrival` (the moment it's
+    read, on `Time<Real>`'s timeline), never by `Time<Real>` itself: natively, with
+    pipelined rendering, that's when the render world last finished, beside the main
+    world's frame before, so the frame after a long one reads it that far behind (a
+    race's start: the scenery of the far start's whole view is built in one frame,
+    ~0.5 s). States stamped meanwhile looked impossibly quick, the offset dropped by the
+    hitch, and every car looked that old (dead reckoned up to 0.8 s on) for minutes.
+    Anything new that feeds a clock offset needs the same. Time stepped by hand has no
+    moment but the frame's start (`FrameAge` stands in:
+    `a_long_frame_doesnt_make_states_look_late`). It's known from the first `Cars` state on, so never to a
     player who saw no other car (alone without traffic): `Connection::server_time` is
     none then, and a round's elapsed time counts on our clock
     (`events::lobby::elapsed`, `EventState::started`).
