@@ -104,6 +104,14 @@ impl MapFiles {
             .insert_resource(self);
         Ok(())
     }
+
+    /// `load_into`, or the app (`bin/editor.rs`, `bin/races.rs`) exits saying why.
+    pub fn load_or_exit(self, app: &mut App) {
+        if let Err(e) = self.load_into(app) {
+            eprintln!("Couldn't read the map: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// A file of the repo: from the working directory if it's there (`cargo run` from the
@@ -122,17 +130,14 @@ pub fn frame(terrain: &Terrain) -> Frame {
     terrain.frame.expect("a baked map has its frame")
 }
 
-pub struct EditorPlugin;
+/// What both editors (this one and the race editor) stand on: the map (terrain, scenery,
+/// sky, the 2D map: M, a click flies there), egui with only the keyboard shielded (the
+/// editors check the pointer themselves, so a drag isn't dropped as the pointer crosses a
+/// window), the fly camera and the sun.
+pub struct BasePlugin;
 
-impl Plugin for EditorPlugin {
+impl Plugin for BasePlugin {
     fn build(&self, app: &mut App) {
-        // Gerach unless the app put another map in (`bin/editor.rs` does, from its
-        // command line).
-        if !app.world().contains_resource::<MapFiles>()
-            && let Err(e) = MapFiles::gerach().load_into(app)
-        {
-            panic!("Couldn't read the map: {e}");
-        }
         app.insert_resource(GlobalAmbientLight {
             brightness: 250.0,
             ..default()
@@ -144,9 +149,31 @@ impl Plugin for EditorPlugin {
             crate::map::MapPlugin,
             EguiPlugin::default(),
             crate::ui::ShieldPlugin { pointer: false },
-        ))
-        .add_plugins((
             camera::FlyCameraPlugin,
+        ))
+        .add_systems(Startup, base_setup);
+    }
+}
+
+fn base_setup(mut commands: Commands, mut map: ResMut<crate::map::MapView>) {
+    crate::spawn_sun(&mut commands);
+    map.key = KeyCode::KeyM;
+    map.click = Some("fly there");
+}
+
+pub struct EditorPlugin;
+
+impl Plugin for EditorPlugin {
+    fn build(&self, app: &mut App) {
+        // Gerach unless the app put another map in (`bin/editor.rs` does, from its
+        // command line).
+        if !app.world().contains_resource::<MapFiles>()
+            && let Err(e) = MapFiles::gerach().load_into(app)
+        {
+            panic!("Couldn't read the map: {e}");
+        }
+        app.add_plugins((
+            BasePlugin,
             index::IndexPlugin,
             overlay::OverlayPlugin,
             tools::ToolsPlugin,
@@ -154,18 +181,12 @@ impl Plugin for EditorPlugin {
             bake::BakePlugin,
             conflicts::ConflictsPlugin,
         ))
-        .add_systems(PreStartup, load)
-        .add_systems(Startup, setup);
+        .add_systems(PreStartup, load);
     }
 }
 
 /// Reads the map file; without it there's nothing to edit.
-fn load(
-    mut commands: Commands,
-    mut map: ResMut<crate::map::MapView>,
-    files: Res<MapFiles>,
-    terrain: Res<Terrain>,
-) {
+fn load(mut commands: Commands, files: Res<MapFiles>, terrain: Res<Terrain>) {
     let path = files.osm.clone();
     let started = std::time::Instant::now();
     match doc::Doc::load(path.clone(), frame(&terrain)) {
@@ -181,14 +202,6 @@ fn load(
         }
         Err(e) => panic!("Couldn't read the map file {}: {e}", path.display()),
     }
-    map.key = KeyCode::KeyM;
-    map.click = Some("fly there");
-}
-
-fn setup(mut commands: Commands) {
-    // egui's pointer input isn't held back (that would drop a node being dragged as soon
-    // as the pointer crosses the panel): the systems ask `EguiWantsInput` themselves.
-    crate::spawn_sun(&mut commands);
 }
 
 #[cfg(test)]

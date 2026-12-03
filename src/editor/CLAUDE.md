@@ -148,6 +148,8 @@ scrolled), `bake.rs`, `conflicts.rs`.
 - `bake.rs` runs `sh -c`: `cargo build --release` in `tools/bake` without
   `CARGO_TARGET_DIR` (the dev shell's `cargo run` adds `--profile`), then the binary; on
   success `Terrain::parse` + `scenery::Reload` + `MapView::rebuild`.
+- `BasePlugin` is what the map editor and the race editor share (map, egui, shield, fly
+  camera, sun); `MapFiles::load_or_exit` is their apps' start.
 - egui input is **not** absorbed in the editor (bevy_egui then resets the mouse buttons
   whenever egui is over the pointer, dropping drags): systems check `EguiWantsInput`
   themselves; only the keyboard is shielded.

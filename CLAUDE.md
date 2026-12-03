@@ -113,8 +113,9 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
   thread of its own (see "Multiplayer").
 - the map editor (`src/bin/editor.rs`) and the race editor (`src/bin/races.rs`), both
   native only, have no `CorePlugin` (no cars): `editor::EditorPlugin` and
-  `race_editor::RaceEditorPlugin` add the terrain, scenery, sky and map plugins
-  themselves (see "Race editor").
+  `race_editor::RaceEditorPlugin` both stand on `editor::BasePlugin` (terrain,
+  scenery, sky, map, egui, the keyboard shield, the fly camera, the sun; see "Race
+  editor").
 
 No mode flags: something only one app has is a plugin of its own (e.g.
 `ui::PanelPlugin`), and shared pieces are public functions (e.g. `workshop`,

@@ -17,7 +17,6 @@ pub mod show;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use bevy_egui::EguiPlugin;
 
 use crate::events::race::{self, GridSpot, Route};
 use crate::events::routes::Roads;
@@ -34,29 +33,18 @@ pub struct RaceEditorPlugin {
 
 impl Plugin for RaceEditorPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(GlobalAmbientLight {
-            brightness: 250.0,
-            ..default()
-        })
-        .insert_resource(Draft::default())
-        .insert_resource(crate::editor::camera::SpeedScale(3.0))
-        .insert_resource(OpenAtStart(self.open.clone()))
-        .add_plugins((
-            crate::terrain::TerrainPlugin,
-            crate::scenery::SceneryPlugin,
-            crate::sky::SkyPlugin,
-            crate::map::MapPlugin,
-            EguiPlugin::default(),
-            // Keys go to a text field being typed into; the pointer is checked by hand
-            // (`edit`), as in the map editor, so a drag isn't dropped over the window.
-            crate::ui::ShieldPlugin { pointer: false },
-            crate::editor::camera::FlyCameraPlugin,
-            edit::EditPlugin,
-            show::ShowPlugin,
-            panel::PanelPlugin,
-        ))
-        .add_systems(Startup, setup)
-        .add_systems(Update, resolve.after(edit::EditSet));
+        app.insert_resource(Draft::default())
+            .insert_resource(crate::editor::camera::SpeedScale(3.0))
+            .insert_resource(OpenAtStart(self.open.clone()))
+            .add_plugins((
+                // (The pointer is checked by hand in `edit`.)
+                crate::editor::BasePlugin,
+                edit::EditPlugin,
+                show::ShowPlugin,
+                panel::PanelPlugin,
+            ))
+            .add_systems(Startup, setup)
+            .add_systems(Update, resolve.after(edit::EditSet));
     }
 }
 
@@ -272,14 +260,10 @@ struct OpenAtStart(Option<PathBuf>);
 fn setup(
     mut commands: Commands,
     terrain: Res<Terrain>,
-    mut map: ResMut<crate::map::MapView>,
     mut draft: ResMut<Draft>,
     mut aim: ResMut<edit::AimAt>,
     open: Res<OpenAtStart>,
 ) {
-    crate::spawn_sun(&mut commands);
-    map.key = KeyCode::KeyM;
-    map.click = Some("fly there");
     let started = std::time::Instant::now();
     commands.insert_resource(RoadGraph(Roads::new(&terrain)));
     info!(

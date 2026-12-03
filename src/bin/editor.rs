@@ -21,10 +21,7 @@ fn main() {
     };
     let mut app = App::new();
     app.add_plugins(default_plugins("Car Sim: Map editor"));
-    if let Err(e) = files.load_into(&mut app) {
-        eprintln!("Couldn't read the map: {e}");
-        std::process::exit(1);
-    }
+    files.load_or_exit(&mut app);
     app.add_plugins(editor::EditorPlugin);
     #[cfg(feature = "shot")]
     app.add_plugins(shot::EditorShotPlugin);
