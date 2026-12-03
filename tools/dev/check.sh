@@ -81,8 +81,9 @@ else
 fi
 
 step "Protocol version"
-# The messages are made of every type with a wire encoding (`impl Wire for`).
-wire_files=$(git grep --untracked -lE 'impl(<[^>]*>)? +Wire +for' -- src)
+# The messages are made of every type with a wire encoding (`impl Wire for`, or one of
+# `net::wire`'s macros: `fields!`, `listed!`, `tagged!`).
+wire_files=$(git grep --untracked -lE 'impl(<[^>]*>)? +Wire +for|^(fields|listed|tagged)!\(' -- src)
 touched=$(comm -12 <(sort -u <<<"$wire_files") <(sort -u <<<"$changed") | grep -v '^$')
 if [ -n "$touched" ] && ! git diff HEAD -- src/net/protocol.rs | grep -qE '^\+pub const PROTOCOL'; then
     echo "WARNING: files with message encodings changed but PROTOCOL (src/net/protocol.rs) didn't:"

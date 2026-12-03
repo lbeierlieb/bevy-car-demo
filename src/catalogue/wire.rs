@@ -9,7 +9,7 @@ use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Roll
 use crate::items::{
     Aero, Assembly, Does, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades, Trim, Wear,
 };
-use crate::net::wire::{Reader, Wire};
+use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Automatic, Differential, Drive, MAX_GEARS};
 use crate::physics::engine::carburettor::Carburettor;
@@ -27,67 +27,14 @@ use crate::physics::fuel::Tank;
 use crate::physics::tire::Compound;
 use crate::wheels::WheelRoom;
 
-/// The longest text in a catalogue (bytes).
-const MAX_TEXT: usize = 2000;
-
-/// Text longer than a chat line: names and descriptions.
-struct Text(String);
-
-impl Wire for Text {
-    fn put(&self, out: &mut Vec<u8>) {
-        let mut end = self.0.len().min(MAX_TEXT);
-        while !self.0.is_char_boundary(end) {
-            end -= 1;
-        }
-        (end as u16).put(out);
-        out.extend_from_slice(&self.0.as_bytes()[..end]);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let n = usize::from(r.get::<u16>()?);
-        (n <= MAX_TEXT).then_some(())?;
-        Some(Self(String::from_utf8(r.take(n)?.to_vec()).ok()?))
-    }
+/// A share (0 to 1; anything past is the nearest end).
+fn share(r: &mut Reader) -> Option<f32> {
+    Some(r.get::<f32>()?.clamp(0.0, 1.0))
 }
 
-fn put_text(text: &str, out: &mut Vec<u8>) {
-    Text(text.to_string()).put(out);
-}
-
-fn text(r: &mut Reader) -> Option<String> {
-    Some(r.get::<Text>()?.0)
-}
-
-/// A struct as its fields one after another; `text` fields as `Text`.
-macro_rules! fields {
-    ($t:ty { $($f:ident),* $(,)? }) => {
-        fields!($t { $($f),* } text {});
-    };
-    ($t:ty { $($f:ident),* $(,)? } text { $($s:ident),* $(,)? }) => {
-        impl Wire for $t {
-            fn put(&self, out: &mut Vec<u8>) {
-                $(put_text(&self.$s, out);)*
-                $(self.$f.put(out);)*
-            }
-            fn get(r: &mut Reader) -> Option<Self> {
-                $(let $s = text(r)?;)*
-                Some(Self { $($s,)* $($f: r.get()?,)* })
-            }
-        }
-    };
-}
-
-/// An enum without data, by its place in `all`.
-macro_rules! listed {
-    ($t:ty, $all:expr) => {
-        impl Wire for $t {
-            fn put(&self, out: &mut Vec<u8>) {
-                ($all.iter().position(|x| x == self).unwrap_or(0)).put(out);
-            }
-            fn get(r: &mut Reader) -> Option<Self> {
-                $all.get(r.get::<usize>()?).copied()
-            }
-        }
-    };
+/// Not below zero (anything below is zero).
+fn non_negative(r: &mut Reader) -> Option<f32> {
+    Some(r.get::<f32>()?.max(0.0))
 }
 
 listed!(
@@ -126,14 +73,15 @@ fields!(RollBars {
     rate
 });
 fields!(EngineBay {
+    place as LongText,
     orientation,
     length,
     width,
     height,
     engine_at,
     gearbox_at,
-    header_room
-} text { place });
+    header_room,
+});
 fields!(Body {
     length,
     width,
@@ -149,9 +97,11 @@ fields!(Body {
     bumpers,
     bumper_top,
     side_pipes,
-    model
+    model,
 });
 fields!(Gearbox {
+    name as LongText,
+    bellhousing as LongText,
     kind,
     transfer,
     gears,
@@ -161,23 +111,24 @@ fields!(Gearbox {
     torque,
     shift_time,
     engage_time,
-    automatic
-} text { name, bellhousing });
+    automatic,
+});
 fields!(Automatic {
     capacity,
     stall_ratio,
     coupling,
     lockup
 });
-fields!(Clutch { torque } text { name });
-fields!(AdapterDef { mass } text { id, name, gearbox, engine });
-fields!(Suspension {
-    ride,
-    damping,
-    camber,
-    reach
-} text { name });
-fields!(Paint { color, shop } text { name });
+fields!(Clutch { name as LongText, torque });
+fields!(AdapterDef {
+    id as LongText,
+    name as LongText,
+    gearbox as LongText,
+    engine as LongText,
+    mass,
+});
+fields!(Suspension { name as LongText, ride, damping, camber, reach });
+fields!(Paint { name as LongText, color, shop });
 fields!(Compound {
     grip,
     peak_angle,
@@ -188,10 +139,13 @@ fields!(Compound {
     cold,
     overheat,
     life,
-    rolling
+    rolling,
 });
-fields!(TireCompound { rubber } text { name, about });
+fields!(TireCompound { name as LongText, about as LongText, rubber });
 fields!(Chassis {
+    name as LongText,
+    class as LongText,
+    about as LongText,
     mass,
     mass_at,
     cg_height,
@@ -219,8 +173,8 @@ fields!(Chassis {
     eye,
     insulation,
     traffic,
-    hold
-} text { name, class, about });
+    hold,
+});
 fields!(Hold {
     from,
     left,
@@ -235,28 +189,11 @@ fields!(Area {
     seat
 });
 
-impl Wire for Drive {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Drive::Rear => 0u8.put(out),
-            Drive::Front => 1u8.put(out),
-            Drive::All { front } => {
-                2u8.put(out);
-                front.put(out);
-            }
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Drive::Rear,
-            1 => Drive::Front,
-            2 => Drive::All {
-                front: r.get::<f32>()?.clamp(0.0, 1.0),
-            },
-            _ => return None,
-        })
-    }
-}
+tagged!(Drive {
+    0 => Rear,
+    1 => Front,
+    2 => All { front: share },
+});
 
 fields!(CamProfile {
     intake_duration,
@@ -270,56 +207,31 @@ fields!(BottomEnd {
     rod_strength,
     piston_toughness
 });
-impl Wire for ValveTrain {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.seat_force.put(out);
-        self.rate.put(out);
-        self.mass.put(out);
-        self.rocker_ratio.put(out);
-        self.cam_side_mass.put(out);
-        self.rollers.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let valves = Self {
-            seat_force: r.get()?,
-            rate: r.get()?,
-            mass: r.get()?,
-            rocker_ratio: r.get()?,
-            cam_side_mass: r.get()?,
-            rollers: r.get()?,
-        };
-        // Something moves, and the rockers pass the lift on.
-        let fine = valves.mass > 0.0
-            && valves.cam_side_mass >= 0.0
-            && (0.5..=3.0).contains(&valves.rocker_ratio);
-        fine.then_some(valves)
-    }
-}
+// Something moves, and the rockers pass the lift on.
+fields!(ValveTrain {
+    seat_force,
+    rate,
+    mass,
+    rocker_ratio,
+    cam_side_mass,
+    rollers,
+} check |valves| valves.mass > 0.0
+    && valves.cam_side_mass >= 0.0
+    && (0.5..=3.0).contains(&valves.rocker_ratio));
 
-impl Wire for ValveLayout {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.drive.put(out);
-        self.valves.put(out);
-        self.intake_diameter.put(out);
-        self.exhaust_diameter.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let layout = Self {
-            drive: r.get()?,
-            valves: r.get()?,
-            intake_diameter: r.get()?,
-            exhaust_diameter: r.get()?,
-        };
-        layout.fine().then_some(layout)
-    }
-}
+fields!(ValveLayout {
+    drive,
+    valves,
+    intake_diameter,
+    exhaust_diameter,
+} check |layout| layout.fine());
 fields!(Intake {
     filter_area,
     throttle_diameter,
     idle_valve_area,
     runner_length,
     plenum_volume,
-    tract_volume
+    tract_volume,
 });
 fields!(Compressor {
     diameter,
@@ -375,9 +287,10 @@ fields!(Cooling {
     fan_off,
     fan_speed,
     coolant_capacity,
-    oil_capacity
+    oil_capacity,
 });
 fields!(EngineHardware {
+    name as LongText,
     cylinders,
     bore,
     stroke,
@@ -403,8 +316,8 @@ fields!(EngineHardware {
     inertia,
     carburettor,
     injectors,
-    knock_sensor
-} text { name });
+    knock_sensor,
+});
 fields!(Injectors { flow, dead });
 fields!(KnockControl {
     on,
@@ -426,8 +339,11 @@ fields!(Preset {
     boost,
     ecu
 });
-fields!(Version { block, preset } text { code, name });
+fields!(Version { code as LongText, name as LongText, block, preset });
 fields!(Family {
+    name as LongText,
+    about as LongText,
+    bellhousing as LongText,
     layout,
     length,
     width,
@@ -435,40 +351,29 @@ fields!(Family {
     mass,
     versions,
     manifolds,
-    heads
-} text { name, about, bellhousing });
+    heads,
+});
 
-impl Wire for Manifold {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.primary_length.put(out);
-        self.collector.put(out);
-        self.branches.put(out);
-        self.made.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let manifold = Self {
-            primary_length: r.get()?,
-            collector: r.get()?,
-            branches: r.get()?,
-            made: r.get()?,
-        };
-        let fine = (0.05..=3.0).contains(&manifold.primary_length)
-            && (1..=crate::physics::engine::damage::MAX_CYLINDERS as u32)
-                .contains(&manifold.branches);
-        fine.then_some(manifold)
-    }
-}
-fields!(ManifoldDef { manifold, mounts } text { id, name });
-fields!(EcuDef { model, factory, tune } text { id, name });
+fields!(Manifold {
+    primary_length,
+    collector,
+    branches,
+    made,
+} check |manifold| (0.05..=3.0).contains(&manifold.primary_length)
+    && (1..=crate::physics::engine::damage::MAX_CYLINDERS as u32).contains(&manifold.branches));
+fields!(ManifoldDef { id as LongText, name as LongText, manifold, mounts });
+fields!(EcuDef { id as LongText, name as LongText, model, factory, tune });
 fields!(HeadDef {
+    id as LongText,
+    name as LongText,
     bore,
     cams,
     valves,
     valvetrain,
     port_flow,
     intake_phasing,
-    exhaust_phasing
-} text { id, name });
+    exhaust_phasing,
+});
 
 fields!(Regrind {
     duration,
@@ -517,326 +422,114 @@ impl Wire for Change {
     }
 }
 
-impl Wire for Effect {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Effect::Change {
-                field,
-                change,
-                step,
-            } => {
-                0u8.put(out);
-                field.put(out);
-                change.put(out);
-                step.put(out);
-            }
-            Effect::Remove(field) => {
-                1u8.put(out);
-                field.put(out);
-            }
-            Effect::Regrind(regrind) => {
-                2u8.put(out);
-                regrind.put(out);
-            }
-            Effect::Switching { mild, wild, wilder } => {
-                3u8.put(out);
-                mild.put(out);
-                wild.put(out);
-                wilder.put(out);
-            }
-            Effect::Turbo(kit) => {
-                4u8.put(out);
-                kit.put(out);
-            }
-            Effect::Supercharger(kit) => {
-                5u8.put(out);
-                kit.put(out);
-            }
-            Effect::Wideband => 6u8.put(out),
-            Effect::Vented => 7u8.put(out),
-            Effect::Injectors(injectors) => {
-                8u8.put(out);
-                injectors.put(out);
-            }
-            Effect::KnockSensor => 9u8.put(out),
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Effect::Change {
-                field: r.get()?,
-                change: r.get()?,
-                step: r.get::<f32>()?.max(0.0),
-            },
-            1 => Effect::Remove(r.get()?),
-            2 => Effect::Regrind(r.get()?),
-            3 => Effect::Switching {
-                mild: r.get()?,
-                wild: r.get()?,
-                wilder: r.get()?,
-            },
-            4 => Effect::Turbo(r.get()?),
-            5 => Effect::Supercharger(r.get()?),
-            6 => Effect::Wideband,
-            7 => Effect::Vented,
-            8 => Effect::Injectors(r.get()?),
-            9 => Effect::KnockSensor,
-            _ => return None,
-        })
-    }
-}
+tagged!(Effect {
+    0 => Change { field, change, step: non_negative },
+    1 => Remove(field),
+    2 => Regrind(regrind),
+    3 => Switching { mild, wild, wilder },
+    4 => Turbo(kit),
+    5 => Supercharger(kit),
+    6 => Wideband,
+    7 => Vented,
+    8 => Injectors(injectors),
+    9 => KnockSensor,
+});
 
-fields!(Part { effects } text { name });
-fields!(Slot {
-    parts,
-    readout,
-    needs_turbo,
-    mounted
-} text { name, about });
+fields!(Part { name as LongText, effects });
+fields!(Slot { name as LongText, about as LongText, parts, readout, needs_turbo, mounted });
 
 listed!(Panel, Panel::ALL);
 listed!(Seat, Seat::ALL);
 listed!(Wear, Wear::ALL);
 
-impl Wire for Kind {
-    fn put(&self, out: &mut Vec<u8>) {
-        let tag: u8 = match self {
-            Kind::Chassis => 0,
-            Kind::Body(_) => 1,
-            Kind::Seat(_) => 2,
-            Kind::Wheel => 3,
-            Kind::Rim => 4,
-            Kind::Tire => 5,
-            Kind::Brake => 6,
-            Kind::Spring => 7,
-            Kind::Damper => 8,
-            Kind::AntiRollBar => 9,
-            Kind::Gearbox => 10,
-            Kind::FinalDrive => 11,
-            Kind::Differential => 12,
-            Kind::Clutch => 13,
-            Kind::Ecu => 14,
+tagged!(Kind {
+    0 => Chassis,
+    1 => Body(panel),
+    2 => Seat(seat),
+    3 => Wheel,
+    4 => Rim,
+    5 => Tire,
+    6 => Brake,
+    7 => Spring,
+    8 => Damper,
+    9 => AntiRollBar,
+    10 => Gearbox,
+    11 => FinalDrive,
+    12 => Differential,
+    13 => Clutch,
+    14 => Ecu,
+    16 => LongBlock,
+    17 => EnginePart(slot),
+    18 => Manifold,
+    19 => Turbo,
+    20 => Head,
+    21 => Adapter,
+    22 => RearSubframe,
+    23 => PropShaft,
+    24 => DriveShafts,
+    25 => Centre,
+    26 => Tunnel,
+    27 => FrontSubframe,
+    28 => EngineMounts,
+    29 => Flares,
+    30 => Knuckle,
+});
 
-            Kind::LongBlock => 16,
-            Kind::EnginePart(_) => 17,
-            Kind::Manifold => 18,
-            Kind::Turbo => 19,
-            Kind::Head => 20,
-            Kind::Adapter => 21,
-            Kind::RearSubframe => 22,
-            Kind::PropShaft => 23,
-            Kind::DriveShafts => 24,
-            Kind::Centre => 25,
-            Kind::Tunnel => 26,
-            Kind::FrontSubframe => 27,
-            Kind::EngineMounts => 28,
-            Kind::Flares => 29,
-            Kind::Knuckle => 30,
-        };
-        tag.put(out);
-        match self {
-            Kind::Body(panel) => panel.put(out),
-            Kind::Seat(seat) => seat.put(out),
-            Kind::EnginePart(slot) => slot.put(out),
-            _ => {}
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Kind::Chassis,
-            1 => Kind::Body(r.get()?),
-            2 => Kind::Seat(r.get()?),
-            3 => Kind::Wheel,
-            4 => Kind::Rim,
-            5 => Kind::Tire,
-            6 => Kind::Brake,
-            7 => Kind::Spring,
-            8 => Kind::Damper,
-            9 => Kind::AntiRollBar,
-            10 => Kind::Gearbox,
-            11 => Kind::FinalDrive,
-            12 => Kind::Differential,
-            13 => Kind::Clutch,
-            14 => Kind::Ecu,
+tagged!(Does {
+    0 => Chassis(c),
+    1 => Nothing,
+    2 => Wheel,
+    3 => Rim,
+    4 => Tire(c),
+    5 => Brake(brake),
+    6 => Spring(k),
+    7 => Damper(k),
+    8 => AntiRollBar(end: axle),
+    9 => Gearbox(g),
+    10 => FinalDrive,
+    11 => Differential { limited_slip },
+    12 => Clutch(k),
+    13 => Ecu(model),
+    15 => Block { family, version },
+    16 => EnginePart { slot, part },
+    17 => Body(aero),
+    18 => Manifold { family, manifold },
+    19 => Head { family, head },
+    20 => Adapter(a),
+    21 => RearSubframe { mount, linkage },
+    22 => PropShaft { torque: non_negative },
+    23 => DriveShafts { torque: non_negative },
+    24 => Centre { front: share, coupling },
+    25 => Tunnel,
+    26 => EngineSubframe(bay),
+    27 => FrontSubframe(linkage),
+    28 => EngineMounts { family },
+    29 => Arch { wider: arch },
+    30 => Knuckle { lock: knuckle_lock },
+});
 
-            16 => Kind::LongBlock,
-            17 => Kind::EnginePart(r.get()?),
-            18 => Kind::Manifold,
-            19 => Kind::Turbo,
-            20 => Kind::Head,
-            21 => Kind::Adapter,
-            22 => Kind::RearSubframe,
-            23 => Kind::PropShaft,
-            24 => Kind::DriveShafts,
-            25 => Kind::Centre,
-            26 => Kind::Tunnel,
-            27 => Kind::FrontSubframe,
-            28 => Kind::EngineMounts,
-            29 => Kind::Flares,
-            30 => Kind::Knuckle,
-            _ => return None,
-        })
-    }
+/// The front or rear (anything past is the rear).
+fn axle(r: &mut Reader) -> Option<usize> {
+    Some(r.get::<usize>()?.min(1))
 }
 
-impl Wire for Does {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Does::Chassis(c) => (0u8, *c).put(out),
-            Does::Nothing => 1u8.put(out),
-            Does::Wheel => 2u8.put(out),
-            Does::Rim => 3u8.put(out),
-            Does::Tire(c) => (4u8, *c).put(out),
-            Does::Brake(brake) => {
-                5u8.put(out);
-                brake.put(out);
-            }
-            Does::Spring(k) => (6u8, *k).put(out),
-            Does::Damper(k) => (7u8, *k).put(out),
-            Does::AntiRollBar(a) => (8u8, *a).put(out),
-            Does::Gearbox(g) => (9u8, *g).put(out),
-            Does::FinalDrive => 10u8.put(out),
-            Does::Differential { limited_slip } => {
-                11u8.put(out);
-                limited_slip.put(out);
-            }
-            Does::Clutch(k) => (12u8, *k).put(out),
-            Does::Ecu(model) => {
-                13u8.put(out);
-                model.put(out);
-            }
-
-            Does::Block { family, version } => {
-                15u8.put(out);
-                (*family, *version).put(out);
-            }
-            Does::EnginePart { slot, part } => {
-                16u8.put(out);
-                (*slot, *part).put(out);
-            }
-            Does::Body(aero) => {
-                17u8.put(out);
-                aero.put(out);
-            }
-            Does::Manifold { family, manifold } => {
-                18u8.put(out);
-                (*family, *manifold).put(out);
-            }
-            Does::Head { family, head } => {
-                19u8.put(out);
-                (*family, *head).put(out);
-            }
-            Does::Adapter(a) => (20u8, *a).put(out),
-            Does::RearSubframe { mount, linkage } => {
-                21u8.put(out);
-                mount.put(out);
-                linkage.put(out);
-            }
-            Does::PropShaft { torque } => (22u8, *torque).put(out),
-            Does::DriveShafts { torque } => (23u8, *torque).put(out),
-            Does::Centre { front, coupling } => {
-                24u8.put(out);
-                front.put(out);
-                coupling.put(out);
-            }
-            Does::Tunnel => 25u8.put(out),
-            Does::EngineSubframe(bay) => {
-                26u8.put(out);
-                bay.put(out);
-            }
-            Does::FrontSubframe(linkage) => {
-                27u8.put(out);
-                linkage.put(out);
-            }
-            Does::EngineMounts { family } => (28u8, *family).put(out),
-            Does::Arch { wider } => (29u8, *wider).put(out),
-            Does::Knuckle { lock } => (30u8, *lock).put(out),
-        }
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(match r.get::<u8>()? {
-            0 => Does::Chassis(r.get()?),
-            1 => Does::Nothing,
-            2 => Does::Wheel,
-            3 => Does::Rim,
-            4 => Does::Tire(r.get()?),
-            5 => Does::Brake(r.get()?),
-            6 => Does::Spring(r.get()?),
-            7 => Does::Damper(r.get()?),
-            8 => Does::AntiRollBar(r.get::<usize>()?.min(1)),
-            9 => Does::Gearbox(r.get()?),
-            10 => Does::FinalDrive,
-            11 => Does::Differential {
-                limited_slip: r.get()?,
-            },
-            12 => Does::Clutch(r.get()?),
-            13 => Does::Ecu(r.get()?),
-
-            15 => {
-                let (family, version) = r.get()?;
-                Does::Block { family, version }
-            }
-            16 => {
-                let (slot, part) = r.get()?;
-                Does::EnginePart { slot, part }
-            }
-            17 => Does::Body(r.get()?),
-            18 => {
-                let (family, manifold) = r.get()?;
-                Does::Manifold { family, manifold }
-            }
-            19 => {
-                let (family, head) = r.get()?;
-                Does::Head { family, head }
-            }
-            20 => Does::Adapter(r.get()?),
-            21 => Does::RearSubframe {
-                mount: r.get()?,
-                linkage: r.get()?,
-            },
-            22 => Does::PropShaft {
-                torque: r.get::<f32>()?.max(0.0),
-            },
-            23 => Does::DriveShafts {
-                torque: r.get::<f32>()?.max(0.0),
-            },
-            24 => Does::Centre {
-                front: r.get::<f32>()?.clamp(0.0, 1.0),
-                coupling: r.get()?,
-            },
-            25 => Does::Tunnel,
-            26 => Does::EngineSubframe(r.get()?),
-            27 => Does::FrontSubframe(r.get()?),
-            28 => Does::EngineMounts { family: r.get()? },
-            29 => Does::Arch {
-                wider: r.get::<u16>()?.min(200),
-            },
-            30 => Does::Knuckle {
-                lock: r.get::<f32>()?.clamp(0.5, 2.0),
-            },
-            _ => return None,
-        })
-    }
+/// Flares at most 200 mm wider.
+fn arch(r: &mut Reader) -> Option<u16> {
+    Some(r.get::<u16>()?.min(200))
 }
 
-impl Wire for Differential {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.coupling.put(out);
-        self.limit.put(out);
-        self.preload.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        let made = Self {
-            coupling: r.get()?,
-            limit: r.get()?,
-            preload: r.get()?,
-        };
-        let fine = (0.0..=1e4).contains(&made.coupling)
-            && (0.0..=1e5).contains(&made.limit)
-            && (0.0..=1.0).contains(&made.preload);
-        fine.then_some(made)
-    }
+/// A knuckle's steering lock: half to twice the chassis'.
+fn knuckle_lock(r: &mut Reader) -> Option<f32> {
+    Some(r.get::<f32>()?.clamp(0.5, 2.0))
 }
+
+fields!(Differential {
+    coupling,
+    limit,
+    preload,
+} check |made| (0.0..=1e4).contains(&made.coupling)
+    && (0.0..=1e5).contains(&made.limit)
+    && (0.0..=1.0).contains(&made.preload));
 
 fields!(Brake {
     torque,
@@ -852,8 +545,8 @@ fields!(Aero {
     ground,
     wing
 });
-fields!(Knob { low, high, default } text { name });
-fields!(SlotDef { kind, required, mount, trades } text { name });
+fields!(Knob { name as LongText, low, high, default });
+fields!(SlotDef { name as LongText, kind, required, mount, trades });
 impl Wire for Trades {
     fn put(&self, out: &mut Vec<u8>) {
         self.0.put(out);
@@ -863,6 +556,8 @@ impl Wire for Trades {
     }
 }
 fields!(PartDef {
+    id as LongText,
+    name as LongText,
     kind,
     does,
     mounts,
@@ -876,10 +571,10 @@ fields!(PartDef {
     needs,
     provides,
     knobs,
-    slots
-} text { id, name });
-fields!(Trim { car } text { id, name });
-fields!(Assembly { item } text { id, name });
+    slots,
+});
+fields!(Trim { id as LongText, name as LongText, car });
+fields!(Assembly { id as LongText, name as LongText, item });
 
 /// How deep a tree of items goes at most (a car, its engine, its long block, a part).
 const ITEM_DEPTH: usize = 10;

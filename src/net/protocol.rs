@@ -877,16 +877,6 @@ impl Wire for ToClient {
     }
 }
 
-impl<A: Wire, B: Wire> Wire for (A, B) {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.0.put(out);
-        self.1.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some((r.get()?, r.get()?))
-    }
-}
-
 impl Wire for CarState {
     fn put(&self, out: &mut Vec<u8>) {
         self.time.put(out);

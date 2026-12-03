@@ -70,6 +70,167 @@ macro_rules! number {
 }
 number!(u8, u16, u32, u64, i8, i16, i32, i64);
 
+/// Writes a field (`fields!`, `tagged!`): as itself, or wrapped (`as Wrapper`: a newtype
+/// of its own encoding). A field's reader (`: read`) doesn't change how it's written.
+macro_rules! put_field {
+    ($x:expr, $out:ident) => {
+        $crate::net::wire::Wire::put($x, $out)
+    };
+    ($x:expr, $out:ident as $w:path) => {
+        $crate::net::wire::Wire::put(&$w(::std::clone::Clone::clone($x)), $out)
+    };
+    ($x:expr, $out:ident : $read:path) => {
+        $crate::net::wire::Wire::put($x, $out)
+    };
+}
+pub(crate) use put_field;
+
+/// Reads a field (`fields!`, `tagged!`): as itself, wrapped (`as Wrapper`), or with a
+/// function of its own (`: read`, taking the `Reader`, for checks a type alone can't make).
+macro_rules! get_field {
+    ($r:ident) => {
+        $r.get()?
+    };
+    ($r:ident as $w:path) => {
+        $r.get::<$w>()?.0
+    };
+    ($r:ident : $read:path) => {
+        $read($r)?
+    };
+}
+pub(crate) use get_field;
+
+/// A struct as its fields one after another, in the order listed; each as in
+/// `put_field!` (`name as LongText`, `lanes: get_lanes`). `check |value| …` (or
+/// `|value, reader|`, for the catalogue) refuses a value read that fails it.
+macro_rules! fields {
+    ($t:ty {
+        $($f:ident $(as $w:path)? $(: $read:path)?),* $(,)?
+    } $(check |$v:ident $(, $rr:ident)?| $check:expr)?) => {
+        impl $crate::net::wire::Wire for $t {
+            fn put(&self, out: &mut Vec<u8>) {
+                $($crate::net::wire::put_field!(&self.$f, out $(as $w)? $(: $read)?);)*
+            }
+            fn get(r: &mut $crate::net::wire::Reader) -> Option<Self> {
+                let value = Self {
+                    $($f: $crate::net::wire::get_field!(r $(as $w)? $(: $read)?),)*
+                };
+                $(
+                    let $v = &value;
+                    $(let $rr: &$crate::net::wire::Reader = r;)?
+                    if !($check) {
+                        return None;
+                    }
+                )?
+                Some(value)
+            }
+        }
+    };
+}
+pub(crate) use fields;
+
+/// An enum without data, by its place in `all` (a byte).
+macro_rules! listed {
+    ($t:ty, $all:expr) => {
+        impl $crate::net::wire::Wire for $t {
+            fn put(&self, out: &mut Vec<u8>) {
+                let at = $all.iter().position(|x| x == self).unwrap_or(0);
+                $crate::net::wire::Wire::put(&at, out);
+            }
+            fn get(r: &mut $crate::net::wire::Reader) -> Option<Self> {
+                $all.get(r.get::<usize>()?).copied()
+            }
+        }
+    };
+}
+pub(crate) use listed;
+
+/// An enum as a byte, its variant's tag, then the variant's fields in order, each as in
+/// `fields!`: `tagged!(E { 0 => Unit, 1 => Tuple(a), 2 => Struct { b, c: read } })`.
+macro_rules! tagged {
+    ($t:ty { $(
+        $tag:literal => $v:ident
+        $({ $($f:ident $(as $fw:path)? $(: $fr:path)?),* $(,)? })?
+        $(( $($p:ident $(as $pw:path)? $(: $pr:path)?),* $(,)? ))?
+    ),* $(,)? }) => {
+        impl $crate::net::wire::Wire for $t {
+            fn put(&self, out: &mut Vec<u8>) {
+                match self {
+                    $(Self::$v $({ $($f),* })? $(( $($p),* ))? => {
+                        <u8 as $crate::net::wire::Wire>::put(&$tag, out);
+                        $($($crate::net::wire::put_field!($f, out $(as $fw)? $(: $fr)?);)*)?
+                        $($($crate::net::wire::put_field!($p, out $(as $pw)? $(: $pr)?);)*)?
+                    })*
+                }
+            }
+            fn get(r: &mut $crate::net::wire::Reader) -> Option<Self> {
+                Some(match r.get::<u8>()? {
+                    $($tag => Self::$v
+                        $({ $($f: $crate::net::wire::get_field!(r $(as $fw)? $(: $fr)?)),* })?
+                        $(( $({
+                            let $p = $crate::net::wire::get_field!(r $(as $pw)? $(: $pr)?);
+                            $p
+                        }),* ))?,
+                    )*
+                    _ => return None,
+                })
+            }
+        }
+    };
+}
+pub(crate) use tagged;
+
+/// Text longer than a chat line (a catalogue's names and descriptions): up to
+/// `MAX_LONG_TEXT` bytes.
+pub struct LongText(pub String);
+
+/// The longest `LongText` (bytes).
+pub const MAX_LONG_TEXT: usize = 2000;
+
+impl Wire for LongText {
+    fn put(&self, out: &mut Vec<u8>) {
+        let mut end = self.0.len().min(MAX_LONG_TEXT);
+        while !self.0.is_char_boundary(end) {
+            end -= 1;
+        }
+        (end as u16).put(out);
+        out.extend_from_slice(&self.0.as_bytes()[..end]);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        let n = usize::from(r.get::<u16>()?);
+        (n <= MAX_LONG_TEXT).then_some(())?;
+        Some(Self(String::from_utf8(r.take(n)?.to_vec()).ok()?))
+    }
+}
+
+impl<T: Wire> Wire for Box<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (**self).put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some(Box::new(r.get()?))
+    }
+}
+
+impl<T: Wire> Wire for std::sync::Arc<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (**self).put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some(std::sync::Arc::new(r.get()?))
+    }
+}
+
+impl<A: Wire, B: Wire> Wire for (A, B) {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.0.put(out);
+        self.1.put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some((r.get()?, r.get()?))
+    }
+}
+
 impl Wire for f32 {
     fn put(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.to_le_bytes());
