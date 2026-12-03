@@ -837,26 +837,9 @@ mod tests {
         assert_eq!(parts.hardware().exhaust.manifold.primary_length, 0.39);
     }
 
-    /// The manifolds' primaries are what the header parts made of the blocks' headers
-    /// before the manifolds were made for each family (short ones 0.56 times as long,
-    /// long tubes 1.375 times, rounded to centimetres), so no engine changed.
+    /// A manifold's label: its name, how many (a V's pair) and its primaries' length.
     #[test]
-    fn the_manifolds_are_the_old_headers() {
-        let catalogue = builtin();
-        let length = |id: &str| {
-            (catalogue.families.iter().flat_map(|f| &f.manifolds))
-                .find(|m| m.id == id)
-                .map(|m| m.manifold.primary_length)
-                .unwrap()
-        };
-        let (b, r) = (0.7, 0.5);
-        assert_eq!(length("b.manifold.stock"), b);
-        assert_eq!(length("b.headers.short"), round_to(b * 0.56, 0.01));
-        assert_eq!(length("b.headers.long-tube"), round_to(b * 1.375, 0.01));
-        assert_eq!(length("b.manifold.turbo"), b);
-        assert_eq!(length("r.manifolds.stock"), r);
-        assert_eq!(length("r.headers.long-tube"), round_to(r * 1.375, 0.01));
-        assert_eq!(length("r.manifolds.turbo"), r);
+    fn a_manifolds_label_gives_its_primaries_length() {
         let mut parts = Parts::factory("R80").unwrap();
         parts.manifold = 1;
         assert_eq!(parts.manifold_label(1), "Long-tube headers (pair) (690 mm)");

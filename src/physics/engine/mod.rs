@@ -2070,10 +2070,10 @@ mod tests {
     }
 
     /// The B series' turbo manifold has one branch: its turbo is sized for the whole
-    /// engine. On the 8-valve B16 (since 2026-11-27; the 16-valve B16 made 202 N·m and 0.40
-    /// bar at 3000 rpm, 254 at 4000, 241 and 0.69 bar at 5000) its torque falls off sooner.
+    /// engine. The B16T's torque (within 6 %) and boost (within 0.04 bar) at 3000, 4000 and
+    /// 5000 rpm.
     #[test]
-    fn the_b_series_turbo_is_as_before() {
+    fn the_b16t_makes_its_torque_and_boost() {
         let build = EngineBuild::new(EngineHardware::turbo(), ecu::EcuModel::STOCK);
         assert_eq!(build.hardware.turbos, 1);
         for (rpm, torque, boost) in [
