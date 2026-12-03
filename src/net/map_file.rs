@@ -314,202 +314,154 @@ fn switch(world: &mut World, loaded: Loaded) {
     }
 }
 
-/// The map with `print` if it's here: built in, or cached (checked by its hash).
-#[cfg(not(target_arch = "wasm32"))]
-fn find(sources: &MapSources, print: u64) -> Task<Option<Vec<u8>>> {
-    let sources = sources.clone();
-    Task::spawn(move || {
-        if sources.built_in {
-            let bytes = Terrain::built_in();
-            if fingerprint(&bytes) == print {
-                return Some(bytes);
-            }
-        }
-        cache::find(sources.cache.as_deref()?, print)
-    })
-}
-
-#[cfg(target_arch = "wasm32")]
-fn find(_sources: &MapSources, print: u64) -> Task<Option<Vec<u8>>> {
-    Task::from_future(web::find(print))
-}
-
-/// Caches a map that came from the server.
-fn keep(sources: &MapSources, print: u64, bytes: &[u8]) {
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(dir) = &sources.cache
-        && let Err(e) = cache::keep(dir, print, bytes)
-    {
-        warn!("Couldn't cache the server's map: {e}");
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = sources;
-        web::keep(print, bytes.to_vec());
-    }
-}
-
-/// Lets go of a cached map that couldn't be read.
-fn forget(sources: &MapSources, print: u64) {
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(dir) = &sources.cache {
-        cache::forget(dir, print);
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = sources;
-        web::forget(print);
-    }
-}
-
 /// Work done off the main thread (natively a thread of its own; on the web, which has
 /// none, the next time it's looked at, or a JavaScript promise), looked at each frame.
-pub struct Task<T>(TaskInner<T>);
+pub struct Task<T>(platform::TaskInner<T>);
 
 #[cfg(not(target_arch = "wasm32"))]
-type TaskInner<T> = Option<std::thread::JoinHandle<T>>;
-
+use native as platform;
 #[cfg(not(target_arch = "wasm32"))]
-impl<T: Send + 'static> Task<T> {
-    fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
-        let thread = std::thread::Builder::new()
-            .name("map".into())
-            .spawn(work)
-            .expect("couldn't start a thread");
-        Self(Some(thread))
-    }
-
-    /// What it came to, once done (an error if it failed).
-    fn poll(&mut self) -> Option<Result<T, String>> {
-        if !self.0.as_ref()?.is_finished() {
-            return None;
-        }
-        let done = self.0.take()?.join();
-        Some(done.map_err(|_| "The server's map couldn't be read".to_string()))
-    }
-}
-
+pub use native::cache;
+use platform::{find, forget, keep};
 #[cfg(target_arch = "wasm32")]
-type TaskInner<T> = std::sync::Arc<std::sync::Mutex<WebTask<T>>>;
+use web as platform;
 
-#[cfg(target_arch = "wasm32")]
-pub enum WebTask<T> {
-    Later(Box<dyn FnOnce() -> T + Send>),
-    Waiting,
-    Done(T),
-    Taken,
-}
-
-#[cfg(target_arch = "wasm32")]
-impl<T: Send + 'static> Task<T> {
-    /// Done the next time it's looked at (the frame after, so the screen can say what's
-    /// going on while it holds the page up).
-    fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
-        Self(std::sync::Arc::new(std::sync::Mutex::new(WebTask::Later(
-            Box::new(work),
-        ))))
-    }
-
-    fn from_future(future: impl std::future::Future<Output = T> + 'static) -> Self {
-        let task = std::sync::Arc::new(std::sync::Mutex::new(WebTask::Waiting));
-        let done = task.clone();
-        wasm_bindgen_futures::spawn_local(async move {
-            let result = future.await;
-            *done.lock().unwrap() = WebTask::Done(result);
-        });
-        Self(task)
-    }
-
-    fn poll(&mut self) -> Option<Result<T, String>> {
-        let mut task = self.0.lock().unwrap();
-        match std::mem::replace(&mut *task, WebTask::Taken) {
-            WebTask::Later(work) => Some(Ok(work())),
-            WebTask::Done(result) => Some(Ok(result)),
-            waiting => {
-                *task = waiting;
-                None
-            }
-        }
-    }
-}
-
-/// The cache natively: a file per map in a folder, named by the fingerprint.
+/// Natively: the built-in map and a cache folder, and work on threads of its own.
 #[cfg(not(target_arch = "wasm32"))]
-pub mod cache {
-    use std::path::{Path, PathBuf};
-    use std::time::{Duration, SystemTime};
-
+mod native {
     use bevy::log::warn;
 
-    use super::KEPT;
-    use crate::terrain::fingerprint;
+    use super::{MapSources, Task};
+    use crate::terrain::{Terrain, fingerprint};
 
-    /// A `.part` file this old is left over from a game that stopped while writing it.
-    const STALE: Duration = Duration::from_secs(600);
+    pub type TaskInner<T> = Option<std::thread::JoinHandle<T>>;
 
-    pub fn path(dir: &Path, print: u64) -> PathBuf {
-        dir.join(format!("{print:016x}.terrain"))
-    }
-
-    /// The cached map with `print`, if there is one and it's whole (one that isn't goes);
-    /// it counts as used now.
-    pub fn find(dir: &Path, print: u64) -> Option<Vec<u8>> {
-        let path = path(dir, print);
-        let bytes = std::fs::read(&path).ok()?;
-        if fingerprint(&bytes) != print {
-            warn!("{} is damaged; deleted", path.display());
-            let _ = std::fs::remove_file(&path);
-            return None;
+    impl<T: Send + 'static> Task<T> {
+        pub(super) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
+            let thread = std::thread::Builder::new()
+                .name("map".into())
+                .spawn(work)
+                .expect("couldn't start a thread");
+            Self(Some(thread))
         }
-        touch(&path);
-        Some(bytes)
-    }
 
-    /// Caches a map (whole or not at all: written beside it, then renamed), and lets go of
-    /// all but the `KEPT` latest used.
-    pub fn keep(dir: &Path, print: u64, bytes: &[u8]) -> Result<(), String> {
-        let path = path(dir, print);
-        let part = path.with_extension("part");
-        std::fs::create_dir_all(dir)
-            .and_then(|()| std::fs::write(&part, bytes))
-            .and_then(|()| std::fs::rename(&part, &path))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        touch(&path);
-        prune(dir);
-        Ok(())
-    }
-
-    /// Deletes the cached map with `print` (one that couldn't be read).
-    pub fn forget(dir: &Path, print: u64) {
-        let path = path(dir, print);
-        if std::fs::remove_file(&path).is_ok() {
-            warn!("{} couldn't be read; deleted", path.display());
+        /// What it came to, once done (an error if it failed).
+        pub(super) fn poll(&mut self) -> Option<Result<T, String>> {
+            if !self.0.as_ref()?.is_finished() {
+                return None;
+            }
+            let done = self.0.take()?.join();
+            Some(done.map_err(|_| "The server's map couldn't be read".to_string()))
         }
     }
 
-    fn touch(path: &Path) {
-        let file = std::fs::File::options().write(true).open(path);
-        let _ = file.and_then(|file| file.set_modified(SystemTime::now()));
-    }
-
-    /// Deletes all but the `KEPT` maps used last, and parts left over.
-    fn prune(dir: &Path) {
-        let mut maps = Vec::new();
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = entry.path();
-            let modified = entry.metadata().and_then(|m| m.modified()).ok();
-            let modified = modified.unwrap_or(SystemTime::UNIX_EPOCH);
-            match path.extension().and_then(|e| e.to_str()) {
-                Some("terrain") => maps.push((modified, path)),
-                Some("part") if modified.elapsed().is_ok_and(|age| age > STALE) => {
-                    let _ = std::fs::remove_file(&path);
+    /// The map with `print` if it's here: built in, or cached (checked by its hash).
+    pub fn find(sources: &MapSources, print: u64) -> Task<Option<Vec<u8>>> {
+        let sources = sources.clone();
+        Task::spawn(move || {
+            if sources.built_in {
+                let bytes = Terrain::built_in();
+                if fingerprint(&bytes) == print {
+                    return Some(bytes);
                 }
-                _ => {}
+            }
+            cache::find(sources.cache.as_deref()?, print)
+        })
+    }
+
+    /// Caches a map that came from the server.
+    pub fn keep(sources: &MapSources, print: u64, bytes: &[u8]) {
+        if let Some(dir) = &sources.cache
+            && let Err(e) = cache::keep(dir, print, bytes)
+        {
+            warn!("Couldn't cache the server's map: {e}");
+        }
+    }
+
+    /// Lets go of a cached map that couldn't be read.
+    pub fn forget(sources: &MapSources, print: u64) {
+        if let Some(dir) = &sources.cache {
+            cache::forget(dir, print);
+        }
+    }
+
+    /// The cache natively: a file per map in a folder, named by the fingerprint.
+    pub mod cache {
+        use std::path::{Path, PathBuf};
+        use std::time::{Duration, SystemTime};
+
+        use bevy::log::warn;
+
+        use super::super::KEPT;
+        use crate::terrain::fingerprint;
+
+        /// A `.part` file this old is left over from a game that stopped while writing it.
+        const STALE: Duration = Duration::from_secs(600);
+
+        pub fn path(dir: &Path, print: u64) -> PathBuf {
+            dir.join(format!("{print:016x}.terrain"))
+        }
+
+        /// The cached map with `print`, if there is one and it's whole (one that isn't goes);
+        /// it counts as used now.
+        pub fn find(dir: &Path, print: u64) -> Option<Vec<u8>> {
+            let path = path(dir, print);
+            let bytes = std::fs::read(&path).ok()?;
+            if fingerprint(&bytes) != print {
+                warn!("{} is damaged; deleted", path.display());
+                let _ = std::fs::remove_file(&path);
+                return None;
+            }
+            touch(&path);
+            Some(bytes)
+        }
+
+        /// Caches a map (whole or not at all: written beside it, then renamed), and lets go of
+        /// all but the `KEPT` latest used.
+        pub fn keep(dir: &Path, print: u64, bytes: &[u8]) -> Result<(), String> {
+            let path = path(dir, print);
+            let part = path.with_extension("part");
+            std::fs::create_dir_all(dir)
+                .and_then(|()| std::fs::write(&part, bytes))
+                .and_then(|()| std::fs::rename(&part, &path))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            touch(&path);
+            prune(dir);
+            Ok(())
+        }
+
+        /// Deletes the cached map with `print` (one that couldn't be read).
+        pub fn forget(dir: &Path, print: u64) {
+            let path = path(dir, print);
+            if std::fs::remove_file(&path).is_ok() {
+                warn!("{} couldn't be read; deleted", path.display());
             }
         }
-        maps.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
-        for (_, path) in maps.into_iter().skip(KEPT) {
-            let _ = std::fs::remove_file(path);
+
+        fn touch(path: &Path) {
+            let file = std::fs::File::options().write(true).open(path);
+            let _ = file.and_then(|file| file.set_modified(SystemTime::now()));
+        }
+
+        /// Deletes all but the `KEPT` maps used last, and parts left over.
+        fn prune(dir: &Path) {
+            let mut maps = Vec::new();
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                let modified = entry.metadata().and_then(|m| m.modified()).ok();
+                let modified = modified.unwrap_or(SystemTime::UNIX_EPOCH);
+                match path.extension().and_then(|e| e.to_str()) {
+                    Some("terrain") => maps.push((modified, path)),
+                    Some("part") if modified.elapsed().is_ok_and(|age| age > STALE) => {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                    _ => {}
+                }
+            }
+            maps.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+            for (_, path) in maps.into_iter().skip(KEPT) {
+                let _ = std::fs::remove_file(path);
+            }
         }
     }
 }
@@ -524,8 +476,49 @@ mod web {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
 
-    use super::KEPT;
+    use super::{KEPT, MapSources, Task};
     use crate::terrain::fingerprint;
+
+    pub type TaskInner<T> = std::sync::Arc<std::sync::Mutex<WebTask<T>>>;
+
+    pub enum WebTask<T> {
+        Later(Box<dyn FnOnce() -> T + Send>),
+        Waiting,
+        Done(T),
+        Taken,
+    }
+
+    impl<T: Send + 'static> Task<T> {
+        /// Done the next time it's looked at (the frame after, so the screen can say what's
+        /// going on while it holds the page up).
+        pub(super) fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
+            Self(std::sync::Arc::new(std::sync::Mutex::new(WebTask::Later(
+                Box::new(work),
+            ))))
+        }
+
+        fn from_future(future: impl std::future::Future<Output = T> + 'static) -> Self {
+            let task = std::sync::Arc::new(std::sync::Mutex::new(WebTask::Waiting));
+            let done = task.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = future.await;
+                *done.lock().unwrap() = WebTask::Done(result);
+            });
+            Self(task)
+        }
+
+        pub(super) fn poll(&mut self) -> Option<Result<T, String>> {
+            let mut task = self.0.lock().unwrap();
+            match std::mem::replace(&mut *task, WebTask::Taken) {
+                WebTask::Later(work) => Some(Ok(work())),
+                WebTask::Done(result) => Some(Ok(result)),
+                waiting => {
+                    *task = waiting;
+                    None
+                }
+            }
+        }
+    }
 
     #[wasm_bindgen(inline_js = r#"
 function open() {
@@ -606,7 +599,11 @@ export async function map_cache_forget(key) {
     }
 
     /// The cached map with `print`, if there is one and it's whole.
-    pub async fn find(print: u64) -> Option<Vec<u8>> {
+    pub fn find(_sources: &MapSources, print: u64) -> Task<Option<Vec<u8>>> {
+        Task::from_future(cached(print))
+    }
+
+    async fn cached(print: u64) -> Option<Vec<u8>> {
         let found = match JsFuture::from(map_cache_find(&key(print))).await {
             Ok(found) => found,
             Err(e) => {
@@ -622,7 +619,8 @@ export async function map_cache_forget(key) {
     }
 
     /// Caches a map, and lets go of all but the `KEPT` latest used (in the background).
-    pub fn keep(print: u64, bytes: Vec<u8>) {
+    pub fn keep(_sources: &MapSources, print: u64, bytes: &[u8]) {
+        let bytes = bytes.to_vec();
         wasm_bindgen_futures::spawn_local(async move {
             let array = Uint8Array::from(&bytes[..]);
             drop(bytes);
@@ -634,7 +632,7 @@ export async function map_cache_forget(key) {
     }
 
     /// Lets go of a cached map that couldn't be read (in the background).
-    pub fn forget(print: u64) {
+    pub fn forget(_sources: &MapSources, print: u64) {
         let forgotten = map_cache_forget(&key(print));
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(e) = JsFuture::from(forgotten).await {
