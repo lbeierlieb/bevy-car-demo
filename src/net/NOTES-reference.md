@@ -22,9 +22,11 @@ more players driving: kept. The idle server takes 0.6 % of a core.
 ## Tests
 
 - Timeline: `over_bursty_wifi_the_server_waits_for_the_inputs`.
-- Trial bakes: `the_server_bakes_a_trial_build_once_for_everyone` (prints the time),
-  `the_server_bakes_two_trial_builds_at_a_time` (bakes finished by hand,
-  `Trials::with_start`), `the_dyno_fits_a_cam_change_with_the_servers_maps`.
+- Trial bakes: `the_server_bakes_a_trial_build_once_for_everyone`,
+  `the_server_bakes_two_trial_builds_at_a_time`,
+  `the_dyno_fits_a_cam_change_with_the_servers_maps` (all three with bakes finished by
+  hand with blank maps, `bakes_by_hand`, `Trials::with_start`); the one real bake on the
+  server, end to end, is `the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs`.
 - The dyno: `a_dyno_run_is_the_servers` (refused away from a dyno; a run with a tune
   changed in the room; wear and fuel on the server's car, the copy's and the driven
   car's the same; a hold ended by leaving).

@@ -173,6 +173,7 @@ impl ClockOffset {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use bevy::prelude::*;
@@ -180,9 +181,11 @@ mod tests {
 
     use super::client::{RemoteCar, Tag};
     use super::link::LoopbackListener;
+    use super::shadow::Baking;
     use super::*;
     use crate::car::{Car, CarSetup};
     use crate::looks::{Looks, Motion};
+    use crate::physics::engine::hardware::EngineHardware;
     use crate::terrain::{Spawn, Terrain};
 
     const FRAME: f64 = 1.0 / 60.0;
@@ -873,6 +876,28 @@ mod tests {
         parts
     }
 
+    /// Trial bakes on `server` that a test finishes by hand (`finish_bake`): each one
+    /// started, with what it bakes.
+    fn bakes_by_hand(server: &mut App) -> Arc<Mutex<Vec<(EngineHardware, Baking)>>> {
+        let started: Arc<Mutex<Vec<(EngineHardware, Baking)>>> = Arc::default();
+        let start = started.clone();
+        server.insert_resource(super::trials::Trials::with_start(Box::new(
+            move |hardware| {
+                let baking = Baking::default();
+                start.lock().unwrap().push((hardware, baking.clone()));
+                baking
+            },
+        )));
+        started
+    }
+
+    /// A bake started by `bakes_by_hand` finished (with blank maps).
+    fn finish_bake((hardware, baking): &(EngineHardware, Baking)) {
+        let maps = crate::physics::engine::maps::EngineMaps::blank();
+        let packed = crate::physics::engine::store::pack(&maps.to_text(hardware));
+        *baking.lock().unwrap() = Some((maps, packed));
+    }
+
     /// The server's answer to `app`'s `bake_for`, once it came (running `apps`, waiting in
     /// real time for the bake).
     fn baked_for(
@@ -900,26 +925,27 @@ mod tests {
 
     /// A build tried at the dyno (`ToServer::BakeFor`): the server bakes its maps once and
     /// sends them; asked again, by another player too, it sends them at once. Parts that
-    /// aren't the car's engine only set otherwise are refused.
+    /// aren't the car's engine only set otherwise are refused. (The bake finished by hand:
+    /// a real one is in `the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs`.)
     #[test]
     fn the_server_bakes_a_trial_build_once_for_everyone() {
         use crate::physics::engine::maps::fingerprint;
         let listener = LoopbackListener::default();
         let mut server = server(&listener);
+        let started = bakes_by_hand(&mut server);
         let mut anna = player(&listener, "Anna", 0.0);
         let mut ben = player(&listener, "Ben", 10.0);
         run(&mut [&mut server, &mut anna, &mut ben], 60);
         let trials = |server: &App| server.world().resource::<super::trials::Trials>().running();
         let tried = cam_advanced(&mut anna, 4.0);
         let print = fingerprint(&tried.hardware());
-        let asked = std::time::Instant::now();
         anna.world_mut()
             .resource_mut::<Connection>()
             .bake_for(&tried);
         run(&mut [&mut server, &mut anna, &mut ben], 3);
         assert_eq!(trials(&server), 1);
+        finish_bake(&started.lock().unwrap()[0]);
         let (answered, maps) = baked_for(&mut [&mut server, &mut anna, &mut ben], 1);
-        println!("baked and sent in {:.1} s", asked.elapsed().as_secs_f32());
         assert_eq!(answered, print);
         assert!(maps.is_ok());
         assert_eq!(trials(&server), 0);
@@ -947,28 +973,16 @@ mod tests {
             .expect("refused at once");
         assert!(refused.is_err_and(|why| !why.is_empty()));
         assert_eq!(trials(&server), 0);
+        assert_eq!(started.lock().unwrap().len(), 1, "baked once");
     }
 
     /// Three players try builds at the dyno at once: two bake, the third waits for one of
     /// them to finish.
     #[test]
     fn the_server_bakes_two_trial_builds_at_a_time() {
-        use super::shadow::Baking;
-        use crate::physics::engine::hardware::EngineHardware;
-        use crate::physics::engine::maps::EngineMaps;
-        use std::sync::{Arc, Mutex};
         let listener = LoopbackListener::default();
         let mut server = server(&listener);
-        // Bakes the test finishes by hand.
-        let started: Arc<Mutex<Vec<(EngineHardware, Baking)>>> = Arc::default();
-        let start = started.clone();
-        server.insert_resource(super::trials::Trials::with_start(Box::new(
-            move |hardware| {
-                let baking = Baking::default();
-                start.lock().unwrap().push((hardware, baking.clone()));
-                baking
-            },
-        )));
+        let started = bakes_by_hand(&mut server);
         let mut players: Vec<App> = (0..3)
             .map(|i| player(&listener, &format!("P{i}"), 10.0 * i as f32))
             .collect();
@@ -994,11 +1008,9 @@ mod tests {
         assert_eq!(running(&apps), 2);
         assert_eq!(started.lock().unwrap().len(), 2);
         // One finishes: its player gets the maps, and the third starts.
-        let (hardware, baking) = started.lock().unwrap()[0].clone();
-        let done = crate::physics::engine::maps::fingerprint(&hardware);
-        let maps = EngineMaps::blank();
-        let packed = crate::physics::engine::store::pack(&maps.to_text(&hardware));
-        *baking.lock().unwrap() = Some((maps, packed));
+        let first = started.lock().unwrap()[0].clone();
+        let done = crate::physics::engine::maps::fingerprint(&first.0);
+        finish_bake(&first);
         run(&mut apps, 3);
         let answered: Vec<bool> = (apps.iter_mut().skip(1))
             .map(|app| {
@@ -1015,13 +1027,15 @@ mod tests {
     }
 
     /// At the dyno, a cam advanced that has no maps here: the game asks the server, waits,
-    /// and fits the maps it sends (keeping them in the cache).
+    /// and fits the maps it sends (keeping them in the cache). (The server's bake finished
+    /// by hand.)
     #[test]
     fn the_dyno_fits_a_cam_change_with_the_servers_maps() {
         use crate::dyno::DynoView;
         crate::physics::engine::maps::game_side_here();
         let listener = LoopbackListener::default();
         let mut server = server(&listener);
+        let started = bakes_by_hand(&mut server);
         let mut anna = player(&listener, "Anna", 0.0);
         anna.add_systems(Update, crate::dyno::wait_for_maps)
             .init_resource::<DynoView>();
@@ -1033,10 +1047,13 @@ mod tests {
         view.try_parts(tried.clone());
         assert!(view.waiting().0, "nothing here to fit at once");
         anna.insert_resource(view);
-        let started = std::time::Instant::now();
+        let mut frames = 0;
         while anna.world().resource::<DynoView>().waiting().0 {
-            assert!(started.elapsed().as_secs() < 300, "never fitted");
-            std::thread::sleep(Duration::from_millis(20));
+            if let Some(bake) = started.lock().unwrap().first() {
+                finish_bake(bake);
+            }
+            frames += 1;
+            assert!(frames < 300, "never fitted");
             run(&mut [&mut server, &mut anna], 1);
         }
         let view = anna.world().resource::<DynoView>();
