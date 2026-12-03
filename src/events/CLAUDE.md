@@ -262,9 +262,9 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
   a grid, racers and lanes, "AI opponent" toggle with difficulty and car, "Cars"), the
   bar (the tree lying on its side per lane, what to do, reaction, the latest mark, the
   clock, who won), the beeps (`Call::Count` per amber, `Call::Go`), the strip on the map
-  (`MapLines` key `drag`), and the strip's things in the world for every drag event the
-  server lists, in every world (`decor`, rebuilt when the events or the map's
-  fingerprint change): paint on the road (`paint`: start line, 1/8 line, finish line,
+  (`MapLines` key `drag`), and the strip's things in the world only while our run is on, so
+  only in its realm (`decor`, built at the start, taken away when the round closes, rebuilt if the map's
+  fingerprint changes): paint on the road (`paint`: start line, 1/8 line, finish line,
   dashes between the lanes; a `FlatMesh` following the ground, `LIFT` above it), the
   finish's banner (`racing::spawn_gate`), and the tree between the lanes 12 m past the
   start line (a column of lamps per lane, `Lamp`; lit materials unlit and emissive, so

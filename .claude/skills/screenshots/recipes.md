@@ -200,7 +200,7 @@ opens with the focus on "Leave".
 ## Drag races
 
 `PLACE_EXACT=1 PLACE="-222.8,2086.7,150,10"` puts the car on the marker facing down the
-strip (the start line and the tree ahead). `TAPS="Enter@200"` opens the lobby (focus on
+strip (the start line and the tree show only once a run starts). `TAPS="Enter@200"` opens the lobby (focus on
 "Run alone"); `AI="Enter@200;ArrowDown@206;ArrowDown@208;ArrowRight@210;ArrowUp@214;ArrowUp@216"`
 turns the AI opponent on and goes back to the start row, `TAPS="$AI;Enter@220"` starts.
 The run is on the server's real time, about 3 frames a second: staged a few frames

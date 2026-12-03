@@ -1,8 +1,9 @@
 //! A player's side of the drag races: the lobby's window (who's in, the AI opponent, the
 //! cars, the last timeslip), the bar at the top while a run is on (the tree, the
-//! reaction and the times as they come), and the strip in the world: the start and
-//! finish lines and the lane markings on the road, the finish's banner, and the
-//! Christmas tree between the lanes past the start line, lit as the run's clock says.
+//! reaction and the times as they come), and the strip in the world while a run is on
+//! (so only in its realm): the start and finish lines and the lane markings on the road,
+//! the finish's banner, and the Christmas tree between the lanes past the start line, lit
+//! as the run's clock says.
 //!
 //! The tree is shown on our own car's timeline (when the server drives the step our
 //! game is at: `Connection::step_time`), not on the server's clock as it comes: so the
@@ -139,8 +140,8 @@ fn paint(mesh: &mut FlatMesh, terrain: &Terrain, strip: &Strip, s: (f32, f32), r
     }
 }
 
-/// Puts the strips' markings, finish banners and trees in the world when the server's
-/// events come (and takes them away when we leave): they stand there in every world.
+/// Puts the strip's markings, finish banner and tree in the world while we're in a drag
+/// run (its realm), and takes them away when it's over: no other world has them.
 fn decor(
     mut commands: Commands,
     connection: Option<Res<Connection>>,
@@ -148,12 +149,15 @@ fn decor(
     terrain: Res<Terrain>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) {
-    let strips: Vec<(u16, Strip)> = match connection.as_deref() {
-        Some(c) if matches!(c.status, Status::Joined { .. }) => (c.events.iter().enumerate())
-            .filter_map(|(i, event)| Some((i as u16, event.strip.clone()?)))
-            .collect(),
-        _ => Vec::new(),
-    };
+    let strips: Vec<(u16, Strip)> = (connection.as_deref())
+        .filter(|c| matches!(c.status, Status::Joined { .. }))
+        .and_then(|c| {
+            let round = c.round.as_ref().filter(|round| round.run().is_some())?;
+            let strip = c.events.get(usize::from(round.event))?.strip.clone()?;
+            Some((round.event, strip))
+        })
+        .into_iter()
+        .collect();
     let wanted = (terrain.fingerprint, strips);
     if decor.shown.as_ref() == Some(&wanted) {
         return;
