@@ -30,6 +30,8 @@ pub mod trials;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 pub mod wire;
+#[cfg(test)]
+mod wire_bytes;
 
 pub use client::{ChatLine, ClientPlugin, Connection, GhostPlayers, Status, WantsGhost};
 #[cfg(any(test, not(target_arch = "wasm32")))]
