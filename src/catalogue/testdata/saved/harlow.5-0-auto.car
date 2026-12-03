@@ -1,5 +1,5 @@
 # car-sim car
-version 3
+version 4
 fuel 21.5 95
 part	0	-	harlow	Oxide red	0	Brake force=1	Brake balance=0
 part	1	Front bumper	harlow.front-bumper	Oxide red	0
@@ -61,11 +61,13 @@ part	5	Cam phasers	cam-phasers.stock	-	0
 part	5	Intake manifold	intake-manifold.stock	-	0
 part	6	Throttle body	throttle-body.stock	-	0
 part	7	Air filter	air-filter.stock	-	0
+part	6	Injectors	injectors.h50	-	0
 part	5	Exhaust manifold	h.manifolds.stock	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	4	Flywheel	flywheel.stock	-	0
 part	5	Clutch	clutch.stock	-	0
 part	4	Supercharger	turbocharger.none	-	0
+part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	harlow.rear-subframe	-	0
 part	2	Rear differential	differential.limited-slip	-	0
 part	2	Rear drive shafts	harlow.rear-drive-shafts	-	0
@@ -82,6 +84,8 @@ tune
 # car-sim ECU tune
 engine Harlow
 cylinders 8
+injectors 345 0.900
+knock_control 1
 displacement 0.0050376216
 idle_rpm 850
 rev_limit 7500
@@ -90,6 +94,10 @@ limiter_fuel 0.04
 trim_limit 0.25
 cam_switch_rpm 9500
 cam_switch_map 60000
+knock_sensitivity 1
+knock_step 3
+knock_recovery 1
+knock_most 10
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000

@@ -1,5 +1,5 @@
 # car-sim car
-version 1
+version 4
 fuel 21.5 95
 part	0	-	bothy	Khaki	0	Brake force=1	Brake balance=0
 part	1	Front bumper	bothy.front-bumper	Khaki	0
@@ -7,9 +7,9 @@ part	1	Bonnet	bothy.bonnet	Khaki	0
 part	1	Left fender	bothy.fender	Khaki	0
 part	1	Right fender	bothy.fender	Khaki	0
 part	1	Left door	bothy.door	Khaki	0
+part	2	Mirror	bothy.mirror	Khaki	0
 part	1	Right door	bothy.door	Khaki	0
-part	1	Left mirror	bothy.mirror	Khaki	0
-part	1	Right mirror	bothy.mirror	Khaki	0
+part	2	Mirror	bothy.mirror	Khaki	0
 part	1	Left rear door	bothy.rear-door	Khaki	0
 part	1	Right rear door	bothy.rear-door	Khaki	0
 part	1	Tailgate	bothy.hatch	Khaki	0
@@ -21,12 +21,14 @@ part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.steel	-	16×6.5"
 part	2	Tire	tire.street	-	215/70 R16	Pressure=2.65
 part	1	Brake, front left	bothy.brake.front-vented	-	0
+part	1	Steering knuckle, front left	knuckle.standard	-	0
 part	1	Spring, front left	bothy.spring.stock	-	0
 part	1	Damper, front left	bothy.damper.stock	-	0	Camber=-0.5	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.steel	-	16×6.5"
 part	2	Tire	tire.street	-	215/70 R16	Pressure=2.65
 part	1	Brake, front right	bothy.brake.front-vented	-	0
+part	1	Steering knuckle, front right	knuckle.standard	-	0
 part	1	Spring, front right	bothy.spring.stock	-	0
 part	1	Damper, front right	bothy.damper.stock	-	0	Camber=-0.5	Toe=0
 part	1	Wheel, rear left	wheel	-	0
@@ -43,12 +45,34 @@ part	1	Spring, rear right	bothy.spring.stock	-	0
 part	1	Damper, rear right	bothy.damper.stock	-	0	Camber=-0.8	Toe=0.25
 part	1	Front anti-roll bar	bothy.anti-roll-bar.front	-	2
 part	1	Rear anti-roll bar	bothy.anti-roll-bar.rear	-	1
-part	1	Gearbox	gearbox.k-5-speed-awd-transverse	-	0
-part	2	Final drive	final-drive	-	0	Ratio=4.76
-part	2	Differential	differential.open	-	0
-part	2	Centre coupling	centre.reactive	-	0
-part	1	Clutch	clutch.stock	-	0
 part	1	Front drive shafts	bothy.drive-shafts	-	0
+part	1	Front subframe	bothy.front-subframe	-	0
+part	2	Engine mounts	bothy.engine-mounts.k-series	-	0
+part	3	Engine	k24	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
+part	4	Pistons	pistons.stock	-	0
+part	4	Crankshaft	crankshaft.stock	-	0
+part	4	Connecting rods	connecting-rods.stock	-	0
+part	4	Internals	internals.stock-cast	-	0
+part	4	Head gasket	head-gasket.stock	-	0
+part	4	Cylinder head	k24.head	-	0
+part	5	Porting	porting.stock	-	0
+part	5	Camshafts	camshafts.stock	-	0
+part	5	Valve springs	valve-springs.stock	-	0
+part	5	Cam phasers	cam-phasers.stock	-	0
+part	5	Intake manifold	intake-manifold.stock	-	0
+part	6	Throttle body	throttle-body.stock	-	0
+part	7	Air filter	air-filter.stock	-	0
+part	6	Injectors	injectors.k24	-	0
+part	5	Exhaust manifold	k.manifold.stock	-	0
+part	6	Lambda sensor	lambda-sensor.narrowband	-	0
+part	4	Flywheel	flywheel.stock	-	0
+part	5	Clutch	clutch.stock	-	0
+part	4	Supercharger	turbocharger.none	-	0
+part	4	Gearbox	gearbox.k-5-speed-awd-transverse	-	0
+part	5	Final drive	final-drive	-	0	Ratio=4.76
+part	5	Differential	differential.open	-	0
+part	5	Centre coupling	centre.reactive	-	0
+part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	bothy.rear-subframe.awd	-	0
 part	2	Rear differential	differential.open	-	0
 part	2	Rear drive shafts	bothy.rear-drive-shafts	-	0
@@ -58,31 +82,15 @@ part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0
 part	1	Radiator	radiator.stock	-	0
 part	1	Intercooler	intercooler.stock	-	0
+part	1	Diverter valve	diverter-valve.recirculating	-	0
 part	1	ECU	ecu.k24	-	0
-part	1	Engine	engine	-	0	Intake cam timing=0	Exhaust cam timing=0	Boost=0.6
-part	2	Long block	k24	-	0
-part	3	Pistons	pistons.stock	-	0
-part	3	Crankshaft	crankshaft.stock	-	0
-part	3	Connecting rods	connecting-rods.stock	-	0
-part	3	Internals	internals.stock-cast	-	0
-part	3	Head gasket	head-gasket.stock	-	0
-part	3	Cylinder head	k24.head	-	0
-part	4	Porting	porting.stock	-	0
-part	4	Camshafts	camshafts.stock	-	0
-part	4	Valve springs	valve-springs.stock	-	0
-part	4	Cam phasers	cam-phasers.stock	-	0
-part	2	Intake manifold	intake-manifold.stock	-	0
-part	2	Exhaust manifold	k.manifold.stock	-	0
-part	2	Air filter	air-filter.stock	-	0
-part	2	Throttle body	throttle-body.stock	-	0
-part	2	Supercharger	turbocharger.none	-	0
-part	2	Flywheel	flywheel.stock	-	0
-part	2	Lambda sensor	lambda-sensor.narrowband	-	0
 cargo
 tune
 # car-sim ECU tune
 engine Bothy
 cylinders 4
+injectors 259 0.900
+knock_control 1
 displacement 0.0023540927
 idle_rpm 850
 rev_limit 6500
@@ -91,6 +99,10 @@ limiter_fuel 0.04
 trim_limit 0.25
 cam_switch_rpm 9500
 cam_switch_map 60000
+knock_sensitivity 1
+knock_step 3
+knock_recovery 1
+knock_most 10
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000

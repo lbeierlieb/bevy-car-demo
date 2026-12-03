@@ -1,5 +1,5 @@
 # car-sim car
-version 3
+version 4
 fuel 21.5 95
 part	0	-	harlow	Oxide red	0	Brake force=1	Brake balance=0
 part	1	Front bumper	harlow.front-bumper	Oxide red	0
@@ -19,12 +19,14 @@ part	1	Wheel, front left	wheel	-	0
 part	2	Rim	rim.alloy	-	19×9.0"
 part	2	Tire	tire.street	-	255/40 R19	Pressure=2.4
 part	1	Brake, front left	harlow.brake.front-vented-large	-	0
+part	1	Steering knuckle, front left	knuckle.standard	-	0
 part	1	Spring, front left	harlow.spring.stock	-	0
 part	1	Damper, front left	harlow.damper.stock	-	0	Camber=-0.8	Toe=0
 part	1	Wheel, front right	wheel	-	0
 part	2	Rim	rim.alloy	-	19×9.0"
 part	2	Tire	tire.street	-	255/40 R19	Pressure=2.4
 part	1	Brake, front right	harlow.brake.front-vented-large	-	0
+part	1	Steering knuckle, front right	knuckle.standard	-	0
 part	1	Spring, front right	harlow.spring.stock	-	0
 part	1	Damper, front right	harlow.damper.stock	-	0	Camber=-0.8	Toe=0
 part	1	Wheel, rear left	wheel	-	0
@@ -59,11 +61,13 @@ part	5	Cam phasers	cam-phasers.stock	-	0
 part	5	Intake manifold	intake-manifold.stock	-	0
 part	6	Throttle body	throttle-body.stock	-	0
 part	7	Air filter	air-filter.stock	-	0
+part	6	Injectors	injectors.h50	-	0
 part	5	Exhaust manifold	h.manifolds.stock	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	4	Flywheel	flywheel.stock	-	0
 part	5	Clutch	clutch.stock	-	0
 part	4	Supercharger	turbocharger.none	-	0
+part	4	Knock sensor	knock-sensor.piezo	-	0
 part	1	Rear subframe	harlow.rear-subframe	-	0
 part	2	Rear differential	differential.limited-slip	-	0
 part	2	Rear drive shafts	harlow.rear-drive-shafts	-	0
@@ -73,12 +77,15 @@ part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0
 part	1	Radiator	radiator.stock	-	0
 part	1	Intercooler	intercooler.stock	-	0
+part	1	Diverter valve	diverter-valve.recirculating	-	0
 part	1	ECU	ecu.h50	-	0
 cargo
 tune
 # car-sim ECU tune
 engine Harlow
 cylinders 8
+injectors 345 0.900
+knock_control 1
 displacement 0.0050376216
 idle_rpm 850
 rev_limit 7500
@@ -87,6 +94,10 @@ limiter_fuel 0.04
 trim_limit 0.25
 cam_switch_rpm 9500
 cam_switch_map 60000
+knock_sensitivity 1
+knock_step 3
+knock_recovery 1
+knock_most 10
 table ve
 axis 0 500 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000
 axis 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000

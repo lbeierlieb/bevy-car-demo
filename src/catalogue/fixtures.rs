@@ -1,12 +1,12 @@
 //! Tests that hold the car tree's rework to what it promises: every stock car (and a few
-//! changed ones) drives the same, and cars saved in older formats still load.
+//! changed ones) drives the same, and cars saved before still load as the same cars.
 //!
 //! - `testdata/fingerprint.txt`: what the simulation is given for each car (masses,
 //!   axles, engine, drivetrain, brakes, aero), as text. A change to the tree's shape
 //!   mustn't change it; a change meant to change physics re-blesses it
 //!   (`CAR_SIM_BLESS=1`, then look at the diff).
-//! - `testdata/saved/<name>.car`: the same cars as saved in older formats (each file says
-//!   its version). They must load, and drive as the fingerprint says.
+//! - `testdata/saved/<name>.car`: the same cars as saved (`saved::write`) some time ago.
+//!   They must load with today's catalogue, as the cars the fingerprint says.
 
 use crate::car::CarSetup;
 use crate::catalogue::{Shared, builtin};
@@ -33,7 +33,6 @@ const SAVED: [(&str, &str); 20] = [
         "bothy.2-4-awd",
         include_str!("testdata/saved/bothy.2-4-awd.car"),
     ),
-    // Saved in version 3 (the coupé came after it).
     (
         "harlow.2-3t",
         include_str!("testdata/saved/harlow.2-3t.car"),
@@ -47,7 +46,6 @@ const SAVED: [(&str, &str); 20] = [
         "harlow.5-0-auto",
         include_str!("testdata/saved/harlow.5-0-auto.car"),
     ),
-    // Saved in version 3 with their knuckles (the sixties pony car came after them).
     ("corwin.4-7", include_str!("testdata/saved/corwin.4-7.car")),
     (
         "corwin.4-7-auto",
@@ -198,9 +196,10 @@ fn fingerprints(catalogue: &Shared) -> String {
     text
 }
 
-/// Every saved car loads and drives as before.
+/// Every saved car loads as the car it was: what it gives the simulation is what the
+/// fingerprint says.
 #[test]
-fn saved_cars_load_and_drive_as_before() {
+fn saved_cars_load_as_their_fingerprints() {
     let catalogue = builtin();
     let now = fingerprints(&catalogue);
     if std::env::var_os("CAR_SIM_BLESS").is_some() {
@@ -217,8 +216,8 @@ fn saved_cars_load_and_drive_as_before() {
     assert_eq!(FINGERPRINT.lines().count(), now.lines().count());
 }
 
-/// Every stock car is its saved one: a trim saved in any older format loads as the trim
-/// is now, part for part.
+/// Every stock car is its saved one: a trim saved before loads as the trim is now, part
+/// for part.
 #[test]
 fn saved_trims_load_as_the_trims() {
     let catalogue = builtin();
@@ -231,26 +230,14 @@ fn saved_trims_load_as_the_trims() {
     }
 }
 
-/// Cars saved before the diverter valve had a slot get the stock recirculating one.
+/// The vented diverter valve vents, and the engine's maps are the stock ones (no bake).
 #[test]
-fn old_turbo_cars_get_the_recirculating_valve() {
-    use crate::items::Kind;
+fn the_vented_diverter_valve_runs_on_the_stock_maps() {
     let catalogue = builtin();
-    for name in ["harlow.2-3t", "vireo.1-6r.turbo", "vireo.1-6"] {
-        let (_, saved) = SAVED.iter().find(|(n, _)| *n == name).unwrap();
-        let (spec, _) = crate::saved::read(&catalogue, saved).expect("a car");
-        let kind = Kind::EnginePart(super::parts::DIVERTER);
-        let valve = spec.car.find(&catalogue, kind).expect("a diverter valve");
-        assert_eq!(valve.def(&catalogue).id, "diverter-valve.recirculating");
-        let hardware = setup_of(&spec).engine.parts.hardware();
-        if let Some(turbo) = hardware.turbo {
-            assert!(!turbo.diverter.unwrap().vents, "{name}");
-        }
-    }
-    // The vented valve vents, and the engine's maps are the stock ones (no bake).
     let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
     let mut parts = setup.engine.parts.clone();
     let stock = parts.hardware();
+    assert!(!stock.turbo.unwrap().diverter.unwrap().vents);
     parts.chosen[super::parts::DIVERTER] = 1;
     let vented = parts.hardware();
     assert!(vented.turbo.unwrap().diverter.unwrap().vents);
@@ -258,32 +245,9 @@ fn old_turbo_cars_get_the_recirculating_valve() {
     assert_eq!(fingerprint(&vented), fingerprint(&stock));
 }
 
-/// Cars saved before the steering knuckles had slots get the standard ones, and steer as
-/// far as their chassis did.
-#[test]
-fn old_cars_get_standard_knuckles() {
-    use crate::items::Kind;
-    let catalogue = builtin();
-    for (name, saved) in SAVED {
-        // (The automatic trims and the sixties pony car came after the knuckles.)
-        let after = name.ends_with("-auto") || name.starts_with("corwin");
-        assert!(
-            after || !saved.contains("knuckle"),
-            "{name} was saved with knuckles"
-        );
-        let (spec, _) = crate::saved::read(&catalogue, saved).expect("a car");
-        let knuckles: Vec<&str> = (spec.car.fitted(&catalogue, Kind::Knuckle))
-            .map(|knuckle| knuckle.def(&catalogue).id.as_str())
-            .collect();
-        assert_eq!(knuckles, ["knuckle.standard"; 2], "{name}");
-        let setup = setup_of(&spec);
-        assert_eq!(setup.max_steer, setup.build.chassis().max_steer, "{name}");
-    }
-}
-
-/// Writes the saved cars that have no file yet (a new trim's, a new changed car's) in
-/// today's format (`saved::write`). The files there are kept: they're the older formats
-/// the tests load, so one is only replaced by deleting it first. Each kept file must still
+/// Writes the saved cars that have no file yet (a new trim's, a new changed car's)
+/// (`saved::write`). The files there are kept (they're the cars saved before that must
+/// keep loading), so one is only replaced by deleting it first. Each kept file must still
 /// be the car the printer makes (its fingerprint), or the fixtures and the printer have
 /// drifted apart.
 #[test]

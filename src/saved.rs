@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! # car-sim car
-//! version 2
+//! version 4
 //! fuel 31.5 96.2
 //! part 0 -  vireo  putty  0  Brake force=1 …  (tab-separated: depth, slot, id, paint,
 //! part 1 Front bumper  vireo.bumper.front …    variant, knobs as name=value, and its
@@ -18,14 +18,13 @@
 //! # car-sim ECU tune …
 //! ```
 //!
-//! Catalogue changes a saved car survives by itself: a definition gone (its item and
-//! what's in it are dropped), a knob gone or new, a slot renamed (its part goes into the
-//! first free slot of its kind), a required engine part or steering knuckle slot new
-//! (filled with the engine version's factory part where it's in a long block, else its
-//! first part). A definition renamed goes into `RENAMED`; anything else
-//! that changes how a car is saved bumps `VERSION` and reads the older version's text
-//! into the new. (Version 4 came with the injectors' and knock sensor's slots: older cars get
-//! their engine's factory ones, and a server from before doesn't load a car with them.)
+//! Catalogue changes a saved car survives by itself: a definition gone or renamed (its
+//! item and what's in it are dropped), a slot gone (so is what was in it), a knob gone or
+//! new, a slot renamed (its part goes into the first free slot of its kind), a required
+//! engine part or steering knuckle slot new (`fill_new_slots`: filled with the engine
+//! version's factory part where it's in a long block, else its first part). Anything else
+//! that changes how a car is saved bumps `VERSION`. Only that version is read: a car
+//! saved in another is refused (see `read`).
 
 use crate::car::Car;
 use crate::catalogue::{Catalogue, Shared};
@@ -41,12 +40,6 @@ use crate::wheels::{Rim, TireSize};
 
 /// The format's version.
 const VERSION: u32 = 4;
-
-/// Definitions renamed since cars were saved: (old id, new id).
-const RENAMED: [(&str, &str); 2] = [
-    ("tessel.tunnel-kit", "tessel.tunnel"),
-    ("aldine.tunnel-kit", "aldine.tunnel"),
-];
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -342,14 +335,8 @@ struct Read {
     depth: usize,
     /// The slot's name in its parent.
     slot: String,
-    /// None for a part gone from the catalogue (V1's engine container): its knobs, by
-    /// name, pass on to what was fitted to it.
+    /// None for a part gone from the catalogue: it goes, with what's in it.
     item: Option<Item>,
-    knobs: Vec<(String, f32)>,
-    /// Parts below it with no slot for them where they were (a slot gone, a holder gone, a
-    /// tree saved in an older shape): put into the first free slot under it that takes
-    /// them, else further up.
-    orphans: Vec<Item>,
 }
 
 /// Trees of parts as they're read, a line at a time.
@@ -371,28 +358,13 @@ impl Parts {
             .parse()
             .map_err(|_| format!("a broken line: part\t{rest}"))?;
         self.settle(catalogue, depth);
-        let id = (RENAMED.iter())
-            .find(|(old, _)| old == id)
-            .map_or(*id, |(_, new)| new);
-        let knobs: Vec<(String, &str)> = (knobs.iter())
-            .filter_map(|knob| knob.split_once('='))
-            .map(|(name, value)| (name.to_string(), value))
-            .collect();
         let mut read = Read {
             depth,
             slot: slot.to_string(),
             item: None,
-            knobs: Vec::new(),
-            orphans: Vec::new(),
         };
-        let Some(def) = catalogue.defs.iter().position(|def| def.id == id) else {
-            // V1's engine container is gone: what was on it finds its place.
-            if id != "engine" {
-                bevy::log::warn!("A saved part {id} isn't in the catalogue any more");
-            }
-            read.knobs = (knobs.iter())
-                .filter_map(|(name, value)| Some((name.clone(), value.parse().ok()?)))
-                .collect();
+        let Some(def) = catalogue.defs.iter().position(|def| def.id == *id) else {
+            bevy::log::warn!("A saved part {id} isn't in the catalogue any more");
             self.stack.push(read);
             return Ok(());
         };
@@ -403,7 +375,7 @@ impl Parts {
                 .unwrap_or_else(|| catalogue.chassis.first().map_or(0, |c| c.paint))
         });
         item.variant = variant_of(made, variant).unwrap_or(0);
-        for (name, value) in &knobs {
+        for (name, value) in knobs.iter().filter_map(|knob| knob.split_once('=')) {
             if name == WEAR && made.knobs.iter().all(|k| k.name != WEAR) {
                 let values = value.split(',').map(|w| w.parse().unwrap_or(0.0)).collect();
                 item.wear = if made.wear.is_some() {
@@ -422,72 +394,31 @@ impl Parts {
 
     /// Puts every part on the stack at `depth` or deeper into its parent's slot (by the
     /// slot's name: the first free one called so that takes it, else any free one that
-    /// takes it), its orphans first into its own tree, a tree's root among the roots. A
-    /// part without a slot for it, or whose parent is gone, is its parent's orphan.
+    /// takes it), a tree's root among the roots. A part without a slot for it, or whose
+    /// parent is gone, goes.
     fn settle(&mut self, catalogue: &Catalogue, depth: usize) {
         while self.stack.last().is_some_and(|read| read.depth >= depth) {
             let read = self.stack.pop().expect("a part");
-            let (item, mut orphans) = match read.item {
-                Some(mut item) => {
-                    let left = adopt(catalogue, &mut item, read.orphans);
-                    (Some(item), left)
-                }
-                None => (None, read.orphans),
-            };
-            let Some(parent) = self.stack.last_mut() else {
-                match item {
-                    Some(item) => {
-                        for orphan in orphans {
-                            bevy::log::warn!(
-                                "A saved part {} has no slot any more",
-                                catalogue.defs[orphan.def].id
-                            );
-                        }
-                        self.roots.push(item);
-                    }
-                    // A loose part gone (version 1's engine container): what was on it is
-                    // loose, each on the first of the others that takes it.
-                    None => {
-                        let mut loose: Vec<Item> = Vec::new();
-                        'orphans: for orphan in orphans {
-                            let mut orphan = orphan;
-                            for root in &mut loose {
-                                match place(catalogue, root, orphan) {
-                                    Ok(()) => continue 'orphans,
-                                    Err(back) => orphan = back,
-                                }
-                            }
-                            loose.push(orphan);
-                        }
-                        self.roots.extend(loose);
-                    }
-                }
+            let Some(item) = read.item else {
                 continue;
             };
-            if let Some(mut item) = item {
-                match &mut parent.item {
-                    Some(holder) => {
-                        let slots = &catalogue.defs[holder.def].slots;
-                        let def = &catalogue.defs[item.def];
-                        let named = slots.iter().any(|s| s.name == read.slot && s.takes(def));
-                        let free = (slots.iter().zip(&holder.slots)).position(|(s, fitted)| {
-                            fitted.is_none() && s.takes(def) && (!named || s.name == read.slot)
-                        });
-                        match free {
-                            Some(place) => holder.slots[place] = Some(item),
-                            None => orphans.insert(0, item),
-                        }
-                    }
-                    // A gone holder's knobs pass on to what was fitted to it.
-                    None => {
-                        for (name, value) in &parent.knobs {
-                            set_knob(catalogue, &mut item, name, &value.to_string());
-                        }
-                        orphans.insert(0, item);
-                    }
-                }
+            let Some(parent) = self.stack.last_mut() else {
+                self.roots.push(item);
+                continue;
+            };
+            let Some(holder) = &mut parent.item else {
+                continue;
+            };
+            let slots = &catalogue.defs[holder.def].slots;
+            let def = &catalogue.defs[item.def];
+            let named = slots.iter().any(|s| s.name == read.slot && s.takes(def));
+            let free = (slots.iter().zip(&holder.slots)).position(|(s, fitted)| {
+                fitted.is_none() && s.takes(def) && (!named || s.name == read.slot)
+            });
+            match free {
+                Some(place) => holder.slots[place] = Some(item),
+                None => bevy::log::warn!("A saved part {} has no slot any more", def.id),
             }
-            parent.orphans.extend(orphans);
         }
     }
 
@@ -496,104 +427,6 @@ impl Parts {
         self.settle(catalogue, 0);
         self.roots
     }
-}
-
-/// `orphans` into the first free slots of `tree` that take them (depth first; again while
-/// any finds a place, as one may go on another), else on a carrier made for them
-/// (`carry`): those left.
-fn adopt(catalogue: &Catalogue, tree: &mut Item, orphans: Vec<Item>) -> Vec<Item> {
-    let mut orphans = orphans;
-    loop {
-        let before = orphans.len();
-        let mut left = Vec::new();
-        for orphan in orphans {
-            if let Err(orphan) = place(catalogue, tree, orphan) {
-                left.push(orphan);
-            }
-        }
-        orphans = left;
-        if orphans.len() == before {
-            // None placed: one on a carrier, then the others again.
-            let Some(at) = (0..orphans.len()).find(|&i| carry(catalogue, tree, &orphans[i])) else {
-                return orphans;
-            };
-            orphans.remove(at);
-        }
-    }
-}
-
-/// What older trees lack that a part needs to hang on: a front subframe and engine mounts
-/// (version 2 had the engine on the shell, and the gearbox and clutch beside it).
-const CARRIERS: [Kind; 2] = [Kind::FrontSubframe, Kind::EngineMounts];
-
-/// `orphan` into `tree` on new carriers (`CARRIERS`), the fewest that make a place for it
-/// (engine mounts into an engine subframe's free slot before a front subframe with mounts
-/// on it): whether it found one.
-fn carry(catalogue: &Catalogue, tree: &mut Item, orphan: &Item) -> bool {
-    let carriers: Vec<usize> = (catalogue.defs.iter().enumerate())
-        .filter(|(_, def)| CARRIERS.contains(&def.kind))
-        .map(|(d, _)| d)
-        .collect();
-    // Each carrier with a slot taking `item`, holding it.
-    let wrap = |item: &Item| -> Vec<Item> {
-        let made = item.def(catalogue);
-        (carriers.iter())
-            .filter_map(|&d| {
-                let at = (catalogue.defs[d].slots.iter()).position(|slot| slot.takes(made))?;
-                let mut carrier = Item::new(catalogue, d, 0);
-                carrier.slots[at] = Some(item.clone());
-                Some(carrier)
-            })
-            .collect()
-    };
-    let mut chains = wrap(orphan);
-    for _ in 0..CARRIERS.len() {
-        for chain in &chains {
-            if place(catalogue, tree, chain.clone()).is_ok() {
-                return true;
-            }
-        }
-        chains = chains.iter().flat_map(&wrap).collect();
-    }
-    false
-}
-
-/// Every empty slot of `item`'s tree that must be filled with a carrier (`CARRIERS`: a
-/// front subframe, on a car whose engine sits in an engine subframe) filled with the
-/// first that goes in.
-fn fill_carriers(catalogue: &Catalogue, item: &mut Item) {
-    let slots = catalogue.defs[item.def].slots.clone();
-    for (slot, place) in slots.iter().zip(&mut item.slots) {
-        match place {
-            Some(child) => fill_carriers(catalogue, child),
-            None if slot.required && CARRIERS.contains(&slot.kind) => {
-                *place = (catalogue.defs.iter())
-                    .position(|def| slot.takes(def))
-                    .map(|d| Item::new(catalogue, d, 0));
-            }
-            None => {}
-        }
-    }
-}
-
-/// `item` into the first free slot of `tree` that takes it (depth first), or back.
-fn place(catalogue: &Catalogue, tree: &mut Item, item: Item) -> Result<(), Item> {
-    let def = &catalogue.defs[item.def];
-    let slots = &catalogue.defs[tree.def].slots;
-    if let Some(at) = (slots.iter().zip(&tree.slots))
-        .position(|(slot, fitted)| fitted.is_none() && slot.takes(def))
-    {
-        tree.slots[at] = Some(item);
-        return Ok(());
-    }
-    let mut item = item;
-    for child in tree.slots.iter_mut().flatten() {
-        match place(catalogue, child, item) {
-            Ok(()) => return Ok(()),
-            Err(back) => item = back,
-        }
-    }
-    Err(item)
 }
 
 /// `item`'s knob called `name` set to `value`, if it has one.
@@ -699,12 +532,22 @@ fn write_item(catalogue: &Catalogue, item: &Item, depth: usize, slot: &str, text
 }
 
 /// Reads a car written by `write`, as `catalogue` has its parts now: what it's built of
-/// (checked as a car from a player's game is) and its condition.
+/// (checked as a car from a player's game is) and its condition. Only a car saved in
+/// this format (`VERSION`) reads: any other version, or none, is an error.
 pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), String> {
     let (car_text, tune) = match text.split_once(&format!("\n{TUNE}\n")) {
         Some((car, tune)) => (car, tune),
         None => (text, ""),
     };
+    let version = (car_text.lines())
+        .find_map(|line| line.trim_end().strip_prefix("version "))
+        .map(str::trim);
+    if version.and_then(|v| v.parse().ok()) != Some(VERSION) {
+        return Err(format!(
+            "a car saved in another format (version {})",
+            version.unwrap_or("unknown")
+        ));
+    }
     let mut fuel = None;
     // The car's parts, then (from the `cargo` line on) what it carries.
     let mut car_parts = Parts::default();
@@ -728,12 +571,8 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
         let mut words = line.split_whitespace();
         let key = words.next().unwrap_or_default();
         let numbers: Vec<f32> = words.filter_map(|w| w.parse().ok()).collect();
-        match (key, numbers.as_slice()) {
-            ("version", [v]) if *v as u32 > VERSION => {
-                return Err(format!("a car saved in another format (version {v})"));
-            }
-            ("fuel", [litres, octane]) => fuel = Some((*litres, *octane)),
-            _ => {}
+        if let ("fuel", [litres, octane]) = (key, numbers.as_slice()) {
+            fuel = Some((*litres, *octane));
         }
     }
     let mut car = car_parts
@@ -742,7 +581,6 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
         .next()
         .ok_or("no chassis")?;
     fill_new_slots(catalogue, &mut car);
-    fill_carriers(catalogue, &mut car);
     let loose = |item: &Item| {
         item.def(catalogue).kind != crate::items::Kind::Chassis && item.fine(catalogue)
     };
@@ -940,6 +778,64 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    /// A car saved in any format but today's is refused, with its version.
+    #[test]
+    fn a_car_saved_in_another_format_is_refused() {
+        let catalogue = crate::catalogue::builtin();
+        let (spec, car) = car(0, 0);
+        let text = write(&catalogue, &spec, &Condition::of(&car));
+        let now = format!("version {VERSION}\n");
+        assert!(text.contains(&now));
+        assert!(read(&catalogue, &text).is_ok());
+        for other in [1, 2, VERSION - 1, VERSION + 1] {
+            let old = text.replace(&now, &format!("version {other}\n"));
+            let why = read(&catalogue, &old).unwrap_err();
+            let expected = format!("a car saved in another format (version {other})");
+            assert_eq!(why, expected);
+        }
+        // Without a version, or with one that's no number.
+        let why = read(&catalogue, &text.replace(&now, "")).unwrap_err();
+        assert_eq!(why, "a car saved in another format (version unknown)");
+        let why = read(&catalogue, &text.replace(&now, "version four\n")).unwrap_err();
+        assert_eq!(why, "a car saved in another format (version four)");
+    }
+
+    /// A car saved before a required engine part's or the knuckles' slot was there gets
+    /// its engine's factory part (a long block's own injectors) and standard knuckles.
+    #[test]
+    fn a_new_required_slot_is_filled_with_the_factory_part() {
+        let catalogue = crate::catalogue::builtin();
+        let trim = (catalogue.trims.iter())
+            .find(|t| t.id == "harlow.2-3t")
+            .unwrap();
+        let setup = CarSetup::of_trim(&catalogue, &trim.id).unwrap();
+        let spec = CarSpec::of(&setup);
+        let car = Car::spawn_at(0, setup, &Terrain::flat(), 0.0, 0.0, 0.0);
+        let text = write(&catalogue, &spec, &Condition::of(&car));
+        let new = ["\tknuckle.standard\t", "\tInjectors\t", "\tKnock sensor\t"];
+        let before: Vec<&str> = (text.lines())
+            .filter(|line| !new.iter().any(|slot| line.contains(slot)))
+            .collect();
+        assert_eq!(before.len() + 4, text.lines().count());
+        let (read, _) = read(&catalogue, &(before.join("\n") + "\n")).expect("a car");
+        assert_eq!(read, spec);
+    }
+
+    /// What's in a part gone from the catalogue goes with it.
+    #[test]
+    fn what_is_in_a_part_gone_goes_with_it() {
+        let catalogue = crate::catalogue::builtin();
+        let car = &catalogue.trims[1].car;
+        let wheel = car.fitted(&catalogue, Kind::Wheel).next().unwrap();
+        assert!(wheel.find(&catalogue, Kind::Tire).is_some());
+        let text = write_items(&catalogue, std::slice::from_ref(wheel));
+        assert_eq!(read_items(&catalogue, &text), std::slice::from_ref(wheel));
+        let id = &wheel.def(&catalogue).id;
+        let gone = text.replacen(&format!("\t{id}\t"), "\twheel.gone\t", 1);
+        assert_ne!(gone, text);
+        assert!(read_items(&catalogue, &gone).is_empty());
     }
 
     fn read_err(catalogue: &Shared, text: &str) -> bool {

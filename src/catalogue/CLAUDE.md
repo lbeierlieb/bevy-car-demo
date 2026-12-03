@@ -162,11 +162,13 @@ The game is about tuning every aspect of a car.
   parts may lack what their slots require.
 - Tests that hold reworks of the tree to physics: `catalogue/fixtures.rs` (the
   fingerprint of what every trim and a few changed cars give the simulation, and the
-  cars saved in older formats in `catalogue/testdata/saved`, which must load as today's
-  trims; `CAR_SIM_BLESS=1` re-blesses the fingerprint where physics is meant to change).
-  The ignored `write_saved_cars` writes only cars with no file yet, in today's format,
+  same cars as saved before in `catalogue/testdata/saved`, which must load as today's
+  trims and as the fingerprint says, `saved_cars_load_as_their_fingerprints`;
+  `CAR_SIM_BLESS=1` re-blesses the fingerprint where physics is meant to change).
+  The ignored `write_saved_cars` writes only cars with no file yet
   and checks each kept file still is the car its `changed_cars` builds (by fingerprint):
-  after a change to the tree, fix `changed_cars`, never rewrite the old files.
+  after a change to the tree, fix `changed_cars`; the kept files are rewritten only when
+  `saved.rs`'s version is bumped (delete them, run it).
 - `PartDef::absent`: the "None" turbo, intercooler, catalyst: stands for nothing, put in
   when taken off, never kept.
 - A factory car is its trim's (`CarSetup::factory_in`, `to_look_at`, via
@@ -216,15 +218,16 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - Server: a player with accounts waits (`Peer::logging_in`) until the database answers,
   then `admit`; an account plays once per server, a name once (case-insensitive); saved
   every `SAVE_EVERY` 60 s, on leaving and when the game's own server stops.
-- `saved.rs`: `version 4`; **a change of the tree's shape bumps it** (older versions still
-  load): a part with no slot for it where it was saved, or whose holder is gone (version
-  1's engine container, its knobs passing on), goes into the first free slot that
-  takes it under its nearest holder, else further up (`adopt`), on new carriers where
-  none takes it (`CARRIERS`: version 2 had no front subframe or engine mounts, the gearbox
-  and clutch on the shell; version 3 no injectors or knock sensor: a new required engine
-  part slot in a long block gets the version's factory part, `fill_new_slots`); definitions gone take
-  only themselves; renamed ids go in `RENAMED`; every saved car is checked by a wire
-  round trip. The fixtures in `catalogue/testdata/saved` (version 1) must keep loading.
+- `saved.rs`: `version 4`, the only one read: **a change of the tree's shape bumps it**,
+  and a car saved in another version is refused ("a car saved in another format (version
+  N)"; the player then gets the start car, or none if they own others, and a garage's or
+  impounded car or a marketplace offer that doesn't read is left out: `stash::read`,
+  `trading.rs`). No converting of older versions (user's decision). What a saved car
+  survives without a bump: a definition gone or renamed takes its item and what's in it,
+  a part with no slot for it where it was saved goes, a new required engine part slot in
+  a long block gets the version's factory part and a new knuckle slot the standard
+  knuckle (`fill_new_slots`); every saved car is checked by a wire
+  round trip. The fixtures in `catalogue/testdata/saved` must keep loading.
 - Tests use `sqlite::memory:`; the other dialects only in ignored tests
   (`CAR_SIM_TEST_DB`). Server binary and NixOS options for accounts: the reference.
 - Playing alone: `Accounts::alone`, SQLite at `storage::data_dir()/alone.db`, user
@@ -354,7 +357,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `resolve`); the fitting window fits them only as a pair ("Fit the pair",
   `fit::knuckle_pair`) and shows the lock they give, the modified one's note saying it's
   made for steering wheels. Saved cars without the slots get standard ones on loading
-  (`saved::fill_new_slots`; no `saved.rs` bump). No wear, nothing drawn. Physics at
+  (`saved::fill_new_slots`). No wear, nothing drawn. Physics at
   45°: see "Handling".
 
 - **Needs/provides** (tags, `items::unmet_need`, `fitting::needs_missing`): the Roots
@@ -642,7 +645,7 @@ with a mount it has "Rear differential" and "Rear drive shafts", both optional),
 (an AWD gearbox's optional "Centre coupling" slot; `centre.reactive`, `centre.open`,
 `centre.viscous`). Per chassis (`rear_defs`): `<id>.rear-subframe` (with a mount if the
 factory gearbox is inline), and with a tunnel or kit `<id>.rear-subframe.awd`,
-`<id>.prop-shaft`, `<id>.rear-drive-shafts`, `<id>.tunnel` (Tessel, Aldine; was `<id>.tunnel-kit`, in `RENAMED`). The
+`<id>.prop-shaft`, `<id>.rear-drive-shafts`, `<id>.tunnel` (Tessel, Aldine). The
 inline gearbox has no differential slot: the Merrow's limited slip is in its factory rear
 subframe.
 - Rules: a piece missing on the way to the rear leaves the rear undriven; a prop shaft
