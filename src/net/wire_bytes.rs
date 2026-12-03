@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use super::protocol::{CarState, MapPlayer, PROTOCOL, ToClient, ToServer, Whole, Yours};
 use super::wire::{Blob, decode_with, encode};
 use crate::audio::EngineRun;
-use crate::car::{CarSetup, DriverInput};
+use crate::car::{CarSetup, DriverInput, Taken};
 use crate::catalogue::builtin;
 use crate::dyno::rollers::{DynoAsk, DynoSaid, Hold};
 use crate::events::round::{Action, Game, Outcome, Phase, Play, Round};
@@ -794,7 +794,17 @@ fn samples() -> Vec<Sample> {
             step: 1234,
             time: 56.75,
             moved: 3,
-            notice: Some("The helicopter has your car".into()),
+            taken: Some(Taken::Rescued("The helicopter has your car".into())),
+            state: vec![5, 6, 7],
+        }),
+    );
+    down(
+        "Yours.held",
+        ToClient::Yours(Yours {
+            step: 1234,
+            time: 56.75,
+            moved: 3,
+            taken: Some(Taken::Held),
             state: vec![5, 6, 7],
         }),
     );

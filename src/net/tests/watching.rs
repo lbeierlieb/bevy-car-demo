@@ -64,7 +64,10 @@ fn a_player_watches_another_far_away_while_the_server_holds_their_car() {
         .clone()
         .expect("Anna doesn't watch");
     assert_eq!((following.player, following.car), (ben_id, ben_car));
-    assert_eq!(anna.world().resource::<Spectating>().0, Some(String::new()));
+    assert_eq!(
+        anna.world().resource::<Spectating>().0,
+        Some(crate::car::Taken::Held)
+    );
     let seen = remote(&mut anna);
     let his = seen
         .iter()

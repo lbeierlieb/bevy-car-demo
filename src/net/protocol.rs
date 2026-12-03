@@ -21,7 +21,7 @@ use bevy::prelude::*;
 
 use super::wire::{Blob, Reader, Wire, fields, tagged};
 use crate::audio::{EngineCharacter, EngineRun, ExhaustSound};
-use crate::car::DriverInput;
+use crate::car::{DriverInput, Taken};
 use crate::catalogue::Shared;
 use crate::chassis::{CarBuild, FACTORY_TOE};
 use crate::dyno::rollers::{DynoAsk, DynoSaid};
@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 131;
+pub const PROTOCOL: u32 = 132;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -154,7 +154,7 @@ pub enum ToClient {
     Welcome {
         you: PlayerId,
         /// Our car's number (the server sends our own car's state like any other while it
-        /// has it, see `Yours::notice`).
+        /// has it, see `Yours::taken`).
         car: CarId,
         /// Whether the server has chat on.
         chat: bool,
@@ -323,15 +323,16 @@ pub enum ToClient {
 /// A player's car's whole state as the server drives it: after their step `step`, which
 /// ended at `time` on the server's clock (the clock every car's state is stamped on: the
 /// player's game shows the other cars as of each of its steps by it), with how many times it had started or
-/// moved the car itself; and, while the server has the car (the rescue helicopter carrying
-/// it), what to tell the player about that: their game then doesn't drive it, it shows it
-/// as the server sends it to everyone (`Cars`), until it's given back as a move.
+/// moved the car itself; and, while the server has the car, why (the rescue helicopter
+/// carrying it, with what to tell the player; held while they watch another): their game
+/// then doesn't drive it, it shows it as the server sends it to everyone (`Cars`), until
+/// it's given back as a move.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Yours {
     pub step: u32,
     pub time: f64,
     pub moved: u32,
-    pub notice: Option<String>,
+    pub taken: Option<Taken>,
     pub state: Vec<u8>,
 }
 
@@ -511,8 +512,13 @@ fields!(Yours {
     step,
     time,
     moved,
-    notice,
+    taken,
     state
+});
+
+tagged!(Taken {
+    0 => Rescued(notice),
+    1 => Held,
 });
 
 /// Its state packed: a third of the size, and so in one datagram with room to spare.

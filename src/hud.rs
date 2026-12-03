@@ -74,11 +74,8 @@ fn server_notice(
     spectating: Option<Res<Spectating>>,
     time: Res<Time>,
 ) -> Result {
-    // (Empty: held while we watch another, with nothing to say.)
-    let Some(notice) = spectating
-        .and_then(|s| s.0.clone())
-        .filter(|n| !n.is_empty())
-    else {
+    // (Held while we watch another: nothing to say.)
+    let Some(notice) = spectating.as_ref().and_then(|s| s.notice()) else {
         return Ok(());
     };
     let mut lines = notice.lines();

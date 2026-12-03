@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 
 use super::protocol::Yours;
-use crate::car::{Car, DriverInput, ResetRule, heading};
+use crate::car::{Car, DriverInput, ResetRule, Taken, heading};
 use crate::dyno::rollers::{self, DynoAsk, DynoSaid, Hold, Rollers, Stage, Strapped};
 use crate::heli::HeliPose;
 use crate::heli::rescue::{Rescue, fly};
@@ -609,11 +609,10 @@ impl Shadow {
             step,
             time: self.time,
             moved: self.moved,
-            // (Held while they watch another: nothing to say about it.)
-            notice: (self.taken).then(|| match self.rescue.has_car() {
-                true if self.rescue.escorting() => ESCORTED.to_string(),
-                true => RESCUED.to_string(),
-                false => String::new(),
+            taken: (self.taken).then(|| match self.rescue.has_car() {
+                true if self.rescue.escorting() => Taken::Rescued(ESCORTED.to_string()),
+                true => Taken::Rescued(RESCUED.to_string()),
+                false => Taken::Held,
             }),
             state: snapshot::save(car),
         });

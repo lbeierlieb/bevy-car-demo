@@ -129,7 +129,7 @@ models, parameters, purchases).
   driven as `away` with `park`, so it brakes to a stop and parks; unlike a rescue's
   `taken` it's no ghost, not scripted, R does nothing) and `send` centres the
   watcher's interest, realm and map on the watched car. The game takes it as the server
-  having the car (`Yours::notice` empty: `car::Spectating` with nothing to show),
+  having the car (`Yours::taken` is `Taken::Held`: `car::Spectating` with no notice),
   so it isn't predicted, and its car is drawn from the server's states. **Everything
   is shown late, never predicted**: `meet_time` gives `heard − delay` for every car
   while following, placed between two states (`RemoteCar::at` interpolates whenever

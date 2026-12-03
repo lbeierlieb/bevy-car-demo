@@ -246,7 +246,11 @@ fn a_heist_gets_away_by_helicopter_to_the_garage_park() {
     let carried = round(all[1]).unwrap();
     assert!(carried.escorted(), "{:?}", carried.phase);
     assert!(taken(all[0], "Anna"), "the server hasn't got the car");
-    let notice = all[1].world().resource::<Spectating>().0.clone();
+    let notice = all[1]
+        .world()
+        .resource::<Spectating>()
+        .notice()
+        .map(str::to_string);
     assert!(notice.is_some_and(|n| n.contains("Got away")));
     // No giving up now.
     act(all[1], Action::Leave);

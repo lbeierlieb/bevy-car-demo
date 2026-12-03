@@ -498,7 +498,11 @@ fn the_server_rescues_a_players_car_while_their_game_looks_on() {
     run(&mut [&mut server, &mut anna, &mut ben], 1);
     press(&mut anna, false);
     run(&mut [&mut server, &mut anna, &mut ben], 30);
-    let notice = anna.world().resource::<Spectating>().0.clone();
+    let notice = anna
+        .world()
+        .resource::<Spectating>()
+        .notice()
+        .map(str::to_string);
     assert!(notice.is_some_and(|n| n.contains("rescued")));
     let driven = |anna: &mut App| {
         (anna

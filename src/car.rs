@@ -1045,11 +1045,31 @@ pub struct Away(pub bool);
 #[derive(Resource, Default)]
 pub struct Held(pub bool);
 
-/// The server has the active car (the rescue helicopter carrying it, say): what
-/// it says about that (shown over the road), while it does. Our game then neither drives
-/// nor simulates the car (`ServerDriven`), it only shows it where the server has it.
+/// The server has the active car, while it does, and why (`Taken`). Our game then
+/// neither drives nor simulates the car (`ServerDriven`), it only shows it where the
+/// server has it.
 #[derive(Resource, Default)]
-pub struct Spectating(pub Option<String>);
+pub struct Spectating(pub Option<Taken>);
+
+/// Why the server has a player's car.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Taken {
+    /// The rescue helicopter (or a heist's escort) carries it: what it says about that
+    /// (shown over the road).
+    Rescued(String),
+    /// Held while the player watches another (see `watching`): brakes on, parked.
+    Held,
+}
+
+impl Spectating {
+    /// What the server says about having the car, if anything (a rescue's notice).
+    pub fn notice(&self) -> Option<&str> {
+        match &self.0 {
+            Some(Taken::Rescued(notice)) => Some(notice),
+            _ => None,
+        }
+    }
+}
 
 /// On the active car while the server has it (see `Spectating`): not simulated or driven
 /// here, it's shown where the server has it.

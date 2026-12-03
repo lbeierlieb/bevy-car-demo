@@ -7,7 +7,7 @@
 //! the two agree to the bit, so that only happens where the server knew more (other cars
 //! it met, where they really were).
 //!
-//! While the server has our car (the rescue helicopter carrying it: `Yours::notice`), we
+//! While the server has our car (the rescue helicopter carrying it, or held while we watch another: `Yours::taken`), we
 //! neither drive nor predict it: it's shown as the server sends it (`client::spectate`),
 //! until the server gives it back as a move. Where the server starts or moves our car (a
 //! car built anew, on joining, to an event's spots and back, filled up, run on a dyno), it
@@ -167,11 +167,11 @@ pub fn reconcile(
         return;
     }
     if let Some(spectating) = spectating.as_deref_mut()
-        && spectating.0 != yours.notice
+        && spectating.0 != yours.taken
     {
-        spectating.0.clone_from(&yours.notice);
+        spectating.0.clone_from(&yours.taken);
     }
-    if yours.notice.is_some() {
+    if yours.taken.is_some() {
         prediction.history.clear();
         return;
     }
