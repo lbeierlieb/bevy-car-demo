@@ -104,6 +104,23 @@ fn trim_car<'a>(
     }
 }
 
+/// Spawns an AI driver called `name`, a player of its own (`Peer::bot`) in `spec`'s car
+/// driven by `bot`; its player id.
+fn spawn_bot(
+    commands: &mut Commands,
+    server: &Server,
+    (numbers, baked): (&mut CarNumbers, &mut BakedMaps),
+    spec: &CarSpec,
+    name: String,
+    bot: Bot,
+) -> PlayerId {
+    let mut shadow = Shadow::direct();
+    shadow.set_spec(spec.clone(), baked);
+    let id = server.next_player();
+    commands.spawn(Peer::bot(id, numbers.take(), name, shadow, bot));
+    id
+}
+
 /// The AI drivers' racing line of every route of the server's events, by event and
 /// route: built once the events are on the map (at the server's start, again when they're
 /// put there anew), with room for the catalogue's widest car, so a race's start doesn't
@@ -563,21 +580,19 @@ pub fn run_rounds(
                             && let Some((spec, ..)) =
                                 trim_car(&mut rounds.trims, &catalogue.0, driver.trim)
                         {
-                            let mut shadow = Shadow::direct();
-                            shadow.set_spec(spec.clone(), &mut baked);
                             let lane = live.round.players.len();
                             let seed = now.to_bits() ^ u64::from(live.round.event).rotate_left(48);
                             let bot =
                                 Bot::dragster(strip.clone(), lane, green, settings.ai_skill, seed);
-                            let id = server.next_player();
                             let name = ai::name(0);
-                            commands.spawn(Peer::bot(
-                                id,
-                                numbers.take(),
+                            let id = spawn_bot(
+                                &mut commands,
+                                &server,
+                                (&mut numbers, &mut baked),
+                                spec,
                                 name.clone(),
-                                shadow,
                                 bot,
-                            ));
+                            );
                             bots.push((id, name));
                         }
                         live.round.players.extend(bots.iter().map(|(id, _)| *id));
@@ -629,19 +644,17 @@ pub fn run_rounds(
                                 else {
                                     continue;
                                 };
-                                let mut shadow = Shadow::direct();
-                                shadow.set_spec(spec.clone(), &mut baked);
                                 let (skill, reaction) = ai::skill(settings.ai_skill, round, slot);
                                 let bot = Bot::new(path.clone(), skill, reaction);
-                                let id = server.next_player();
                                 let name = ai::name(slot);
-                                commands.spawn(Peer::bot(
-                                    id,
-                                    numbers.take(),
+                                let id = spawn_bot(
+                                    &mut commands,
+                                    &server,
+                                    (&mut numbers, &mut baked),
+                                    spec,
                                     name.clone(),
-                                    shadow,
                                     bot,
-                                ));
+                                );
                                 bots.push((id, name));
                             }
                         }
@@ -1072,8 +1085,7 @@ pub fn run_rounds(
                     .get_or_insert_with(|| Chase::new(position, heading(state.rotation)));
                 let ground = terrain.sample(heli.position.x, heli.position.z).0;
                 heli.step(position, velocity, ground, dt);
-                if now - live.police_heli_sent >= 1.0 / HELI_RATE - 0.004 {
-                    live.police_heli_sent = now;
+                if due(&mut live.police_heli_sent, now) {
                     let pose = heli.pose(stamp);
                     for &player in &live.round.players {
                         police_helis.insert(player, pose);
@@ -1105,8 +1117,7 @@ pub fn run_rounds(
         let heli = (live.heli).get_or_insert_with(|| Chase::new(position, yaw));
         let ground = terrain.sample(heli.position.x, heli.position.z).0;
         heli.step(position, velocity, ground, dt);
-        if now - live.heli_sent >= 1.0 / HELI_RATE - 0.004 {
-            live.heli_sent = now;
+        if due(&mut live.heli_sent, now) {
             let pose = heli.pose(stamp);
             for &player in &live.round.players {
                 helis.insert(player, pose);
@@ -1382,6 +1393,16 @@ pub fn run_rounds(
         live.changed = false;
     }
     rounds.in_realms = realm_of.into_keys().collect();
+}
+
+/// Whether a helicopter last sent at `sent` (s) is due again at `now` (`HELI_RATE`, a few
+/// ms early allowed for the frames' jitter); if so, it counts as sent now.
+fn due(sent: &mut f64, now: f64) -> bool {
+    let due = now - *sent >= 1.0 / HELI_RATE - 0.004;
+    if due {
+        *sent = now;
+    }
+    due
 }
 
 /// The route a race's (or time trial's) settings pick at `event`.

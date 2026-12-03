@@ -353,6 +353,27 @@ pub enum Cars {
     Trim(u16),
 }
 
+/// Puts `start` (the start car's trim) for any of the AI `drivers`' trims and the players'
+/// lent one (`cars`) that isn't among the catalogue's `trims`.
+pub fn known_trims<'a>(
+    drivers: impl IntoIterator<Item = &'a mut AiDriver>,
+    cars: &mut Cars,
+    trims: usize,
+    start: u16,
+) {
+    let known = |trim: &mut u16| {
+        if usize::from(*trim) >= trims {
+            *trim = start;
+        }
+    };
+    for driver in drivers {
+        known(&mut driver.trim);
+    }
+    if let Cars::Trim(trim) = cars {
+        known(trim);
+    }
+}
+
 /// The difficulties AI drivers can be set to, for people.
 pub const DIFFICULTIES: [&str; 3] = ["Easy", "Medium", "Hard"];
 
@@ -413,17 +434,7 @@ impl Settings {
         if !self.ai.is_empty() {
             self.traffic = false;
         }
-        let known = |trim: &mut u16| {
-            if usize::from(*trim) >= trims {
-                *trim = start;
-            }
-        };
-        for driver in &mut self.ai {
-            known(&mut driver.trim);
-        }
-        if let Cars::Trim(trim) = &mut self.cars {
-            known(trim);
-        }
+        known_trims(&mut self.ai, &mut self.cars, trims, start);
     }
 
     /// The trim a new AI driver drives: the players' if they're lent one, else `start`

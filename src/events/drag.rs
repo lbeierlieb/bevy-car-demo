@@ -14,7 +14,7 @@
 
 use bevy::prelude::*;
 
-use super::race::{AiDriver, Cars, DIFFICULTIES};
+use super::race::{AiDriver, Cars, DIFFICULTIES, known_trims};
 use crate::car::Car;
 use crate::net::protocol::PlayerId;
 use crate::net::wire::{Reader, fields, tagged};
@@ -274,17 +274,7 @@ impl Settings {
         if !ai_allowed {
             self.ai = None;
         }
-        let known = |trim: &mut u16| {
-            if usize::from(*trim) >= trims {
-                *trim = start;
-            }
-        };
-        if let Some(driver) = &mut self.ai {
-            known(&mut driver.trim);
-        }
-        if let Cars::Trim(trim) = &mut self.cars {
-            known(trim);
-        }
+        known_trims(&mut self.ai, &mut self.cars, trims, start);
         self
     }
 }
