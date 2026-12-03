@@ -13,7 +13,10 @@ Section names match the notes'.
   powertrains), `power_slides` (with and without traction control),
   `tire_temperatures` (near the limit on a 40 m circle), `automatic_numbers` (the
   Harlow automatics: stall, creep, 0–100, shift points), `steering_feel` (see "Wheel
-  support").
+  support"), `supercharged_cars_through_the_gears` (`sim::blown`: every manual trim
+  stock and with each supercharger on its own ECU and clutch, with a clutch pedal and
+  with the automatic clutch: times to 100/150/200 km/h, the clutch's slip, the engine's
+  torque against the clutch's, how often the revs swung from step to step).
 - `trace_power_slide` prints one power slide step by step (`SLIDE_CAR=chassis,engine
   SLIDE_TRACE=1`; also `SLIDE_GEAR`, `SLIDE_TC`).
 - Cams: `maps::tests::full_load_ve_by_cam` prints full-load VE per profile across the

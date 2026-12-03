@@ -1164,6 +1164,8 @@ mod tests {
 #[cfg(test)]
 mod automatic;
 #[cfg(test)]
+mod blown;
+#[cfg(test)]
 mod handling;
 #[cfg(test)]
 mod kerbs;
@@ -1523,7 +1525,7 @@ mod shafts {
     fn dump_until_broken(setup: &CarSetup, shaft: usize) -> (usize, [f32; SHAFTS]) {
         let flat = Terrain::flat();
         let mut wear = [0.0; SHAFTS];
-        for dumps in 1..=20 {
+        for dumps in 1..=60 {
             let (car, _) = launch(
                 setup.clone(),
                 (&flat, 0.0),
@@ -1540,7 +1542,8 @@ mod shafts {
     }
 
     /// The front-drive hatch turbocharged hard, with a race clutch and race tires (and its
-    /// limited slip): a few clutch dumps break its stock front drive shafts, and then
+    /// limited slip): a dozen or so clutch dumps break its stock front drive shafts (each
+    /// passes the race clutch's all for a moment, 7 % of their life), and then
     /// nothing drives the wheels (the engine revs freely), R doesn't mend them, and the
     /// car is stranded.
     #[test]
@@ -1552,7 +1555,7 @@ mod shafts {
         );
         let (dumps, wear) = dump_until_broken(&setup, FRONT_SHAFTS);
         println!("broken after {dumps} dumps");
-        assert!((2..=10).contains(&dumps), "{dumps} dumps");
+        assert!((5..=20).contains(&dumps), "{dumps} dumps");
         let flat = Terrain::flat();
         let (mut car, most) = launch(setup.clone(), (&flat, 0.0), (false, None), wear, 4.0);
         assert_eq!(car.drivetrain.drive(&car.setup.engine), None);

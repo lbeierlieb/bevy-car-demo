@@ -358,6 +358,13 @@ impl CarSetup {
                 differentials: line.differentials,
                 centre: line.centre,
                 shafts: line.shafts,
+                wheel_inertia: {
+                    let shares = line.drive.shares();
+                    let given: f32 = (0..4)
+                        .map(|i| shares[i] * shares[i] / axle(i / 2).wheel_inertia)
+                        .sum();
+                    1.0 / given
+                },
             },
             brake_torque: 2.0 * (front + rear) * build.brake_force,
             brake_bias,

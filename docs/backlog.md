@@ -239,6 +239,14 @@ for later or a known limitation is left in; delete it when it's done.
 - Superchargers: a boost knob at the dyno (pulleys are fixed); an intercooler with a
   supercharger; supercharger wear; retuning after fitting forced induction is by hand at
   a dyno ("Parts with physics").
+- Drive shafts: a clutch dump wears them a third of what it did before the pedal clutch
+  was put right (it passes its capacity only while the wheels spin up; the turbo hatch
+  with the race clutch breaks its stock front shafts in 14 dumps, the AWD Bothy in 24);
+  `SHAFT_WEAR` wasn't retuned ("Cars", "Drive shafts").
+- Pedal clutch: never driven with a real clutch pedal since it was put right (only test
+  drivers: `sim::blown`, `sim::shifting`, the drag races' AI); a locked clutch still
+  drags the engine down to a stall when spinning wheels catch grip while traction
+  control has the gas shut (the test driver's launch of the Tessel 2.0R) ("Cars").
 - Cars: other suspension types; turbo kits limited by bay room; gearbox and clutch
   damage (they only wear); body damage ("Cars").
 - Cars: hollow anti-roll bars, a bar's mass ("Cars", anti-roll bars).

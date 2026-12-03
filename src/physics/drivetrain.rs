@@ -11,8 +11,10 @@
 //!
 //! With a clutch pedal, the driver works the clutch instead: it passes up to its capacity
 //! (a share of it by the pedal's travel, `ENGAGEMENT`: free play at both ends, a biting
-//! point) in the direction it slips, and locks once the engine and wheels meet. Then the
-//! engine can be dragged below idle and stall.
+//! point) in the direction it slips, and locks once the engine and wheels meet (holding
+//! while what it must pass to keep them together, the engine's torque less what speeds
+//! the engine's own inertia up with the wheels, is within its capacity: `step_pedal`).
+//! Then the engine can be dragged below idle and stall.
 
 use std::f32::consts::PI;
 
@@ -77,6 +79,9 @@ const ENGAGEMENT: [(f32, f32); 9] = [
 ];
 /// Pedal travel at the biting point, and from where the plates are apart.
 const BITE: f32 = 0.55;
+/// Time over which the pedal clutch evens out what loads the gearbox's side (s): it
+/// holds or lets go by that, not by one step's change of the wheels' speed.
+const LOAD_LAG: f32 = 0.1;
 const CLUTCH_APART: f32 = 0.72;
 /// Clutch pedal travel beyond which a gear change needs no help from the automatic clutch:
 /// the plates are apart.
@@ -323,6 +328,9 @@ pub struct EngineSetup {
     /// Most torque each of the front drive shafts, each of the rear ones and the prop shaft
     /// take for good (N·m; infinite where nothing limits it).
     pub shafts: [f32; SHAFTS],
+    /// The driven wheels' inertia as the drive torque turns them (kg·m² at the wheels:
+    /// the two wheels of a driven axle together).
+    pub wheel_inertia: f32,
 }
 
 #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -344,6 +352,7 @@ impl Default for EngineSetup {
             differentials: [Differential::OPEN; 2],
             centre: Differential::OPEN,
             shafts: [f32::INFINITY; SHAFTS],
+            wheel_inertia: 2.0,
         }
     }
 }
@@ -426,8 +435,6 @@ pub struct Drivetrain {
     pub fill: f32,
     /// Clutch pedal travel (0 released, 1 pressed) in the last step, if there's a pedal.
     clutch_pedal: Option<f32>,
-    /// Engine minus wheel rpm through the pedal clutch in the last step, while slipping.
-    slip: f32,
     /// The H-shifter's gate the lever is held in while its gear can't go in (the clutch
     /// pedal not pressed, or reverse while rolling forward): the gears grind.
     pub grinding: Option<i8>,
@@ -467,6 +474,16 @@ pub struct Drivetrain {
     /// How far the lock-up clutch across the converter has closed (0..1); locked, it's
     /// `locked`.
     lockup: f32,
+    /// The pedal clutch's view of the gearbox's side, from the last steps: the speed the
+    /// wheels turned it at (rpm) and the overall ratio then; the torque it was given
+    /// (N·m at the clutch) and the engine's inertia that went with it (locked; else 0);
+    /// and what resists it (N·m at the clutch: the tires' pull, evened out over
+    /// `LOAD_LAG`), from how its speed answered.
+    driven: f32,
+    driven_ratio: f32,
+    drove: f32,
+    carried: f32,
+    resisted: f32,
     /// The driver's pedals for an automatic's controller, set before each step (the
     /// throttle before traction control; none: the throttle `step` gets), and braking.
     pub pedal: Option<f32>,
@@ -512,7 +529,6 @@ impl Drivetrain {
             load: 0.0,
             fill: 0.0,
             clutch_pedal: None,
-            slip: 0.0,
             grinding: None,
             starter: false,
             switched_off: false,
@@ -529,6 +545,11 @@ impl Drivetrain {
             selector: Selector::Neutral,
             held: false,
             lockup: 0.0,
+            driven: 0.0,
+            driven_ratio: 0.0,
+            drove: 0.0,
+            carried: 0.0,
+            resisted: 0.0,
             pedal: None,
             braking: false,
             spinning: false,
@@ -983,9 +1004,24 @@ impl Drivetrain {
         }
     }
 
-    /// The driver's clutch: it holds while it can pass the engine's torque, and slips with
-    /// its full `capacity` otherwise, towards the slower side. Locking when the two sides
-    /// meet keeps the stiff coupling implicit, as without a pedal.
+    /// The driver's clutch, a dry friction between the engine and the gearbox: it passes
+    /// what keeps (or brings) the two sides together within the step, up to its
+    /// `capacity`, and slips with its full capacity beyond that.
+    ///
+    /// What brings them together is worked out with both sides moving (`together`): the
+    /// engine under its torque, the gearbox's side (the driven wheels' inertia through
+    /// the gears, light in a low gear) under what loads it, which is taken from how its
+    /// speed answered the torque it got (`resisted`). Turning together already, that's the
+    /// engine's torque less what speeds its own inertia up with the wheels: the clutch
+    /// stays locked (the engine's inertia goes to the wheels, which keeps the stiff
+    /// coupling implicit, as without a pedal) or lets go the way it's overcome. Slipping,
+    /// it passes its capacity towards the slower side until less than that closes the
+    /// gap, and locks there.
+    ///
+    /// Never by the sign of the slip alone: a clutch that has just let go has the
+    /// wheels' last change of speed for a slip, and a light gearbox side overshoots the
+    /// engine within a step, so it would drive and brake the wheels in turn, step by
+    /// step.
     fn step_pedal(
         &mut self,
         engine: &EngineSetup,
@@ -995,35 +1031,49 @@ impl Drivetrain {
         wheel_rpm: f32,
         dt: f32,
     ) -> WheelDrive {
-        if ratio == 0.0 || capacity <= 0.0 || engine_torque(self.rpm).abs() > capacity {
-            self.locked = false;
+        let inertia = engine.build.hardware.inertia;
+        // The gearbox's side as the clutch feels it, and what loaded it in the last step.
+        let geared = engine.wheel_inertia / (ratio * ratio).max(1e-6);
+        if ratio == 0.0 || ratio != self.driven_ratio {
+            self.resisted = 0.0;
+        } else {
+            let gained = (wheel_rpm - self.driven) / RPM / dt;
+            let resisted = self.drove - (geared + self.carried) * gained;
+            self.resisted += (resisted - self.resisted) * (dt / LOAD_LAG).min(1.0);
         }
-        let drive = if self.locked {
-            self.slip = 0.0;
+        (self.driven, self.driven_ratio) = (wheel_rpm, ratio);
+        let torque = engine_torque(self.rpm);
+        let open = ratio == 0.0 || capacity <= 0.0;
+        // The torque through the clutch that has the two sides at one speed at the end of
+        // the step (locked, they're at one speed now: `rpm` is the wheels' of the step
+        // before).
+        let slip = if self.locked {
+            0.0
+        } else {
+            (self.rpm - wheel_rpm) / RPM
+        };
+        let together = (slip / dt + torque / inertia + self.resisted / geared)
+            / (1.0 / inertia + 1.0 / geared);
+        let holds = !open && together.abs() <= capacity;
+        let drive = if holds && self.locked {
             self.rpm = wheel_rpm;
+            (self.drove, self.carried) = (torque, inertia);
             WheelDrive {
                 torque: engine_torque(self.rpm) * ratio,
-                inertia: engine.build.hardware.inertia * ratio * ratio,
+                inertia: inertia * ratio * ratio,
                 damping: 0.0,
             }
         } else {
-            let slip = self.rpm - wheel_rpm;
-            // The wheels can overshoot the engine within a step, too. With the plates apart
-            // (or in neutral) the two sides turn freely: nothing to catch up with.
-            let crossed = slip * self.slip < 0.0;
-            let clutch = if ratio == 0.0 || capacity <= 0.0 {
+            // Slipping, or the step in which the two sides meet. With the plates apart
+            // (or in neutral) they turn freely.
+            let clutch = if open {
                 0.0
             } else {
-                capacity * slip.signum()
+                together.clamp(-capacity, capacity)
             };
-            self.slip = if clutch == 0.0 { 0.0 } else { slip };
-            let net = engine_torque(self.rpm) - clutch;
-            self.rpm = (self.rpm + net / engine.build.hardware.inertia * dt * RPM).max(0.0);
-            // Caught up (or overshot) within the step: lock, if the clutch can hold.
-            if clutch != 0.0 && (crossed || (self.rpm - wheel_rpm) * slip <= 0.0) {
-                self.rpm = wheel_rpm.max(0.0);
-                self.locked = engine_torque(self.rpm).abs() <= capacity;
-            }
+            self.rpm = (self.rpm + (torque - clutch) / inertia * dt * RPM).max(0.0);
+            self.locked = holds;
+            (self.drove, self.carried) = (clutch, 0.0);
             WheelDrive {
                 torque: clutch * ratio,
                 inertia: 0.0,
@@ -1068,7 +1118,6 @@ crate::snapshot::snapshot!(Drivetrain {
     load,
     fill,
     clutch_pedal,
-    slip,
     grinding,
     starter,
     switched_off,
@@ -1085,6 +1134,11 @@ crate::snapshot::snapshot!(Drivetrain {
     selector,
     held,
     lockup,
+    driven,
+    driven_ratio,
+    drove,
+    carried,
+    resisted,
     pedal,
     braking,
     spinning,
@@ -1262,6 +1316,59 @@ mod tests {
         assert!(held.locked && !slipping.locked);
         assert!(slow < 0.7 * fast, "{slow} against {fast} m/s");
         assert!(slipping.rpm > 5000.0, "{} rpm", slipping.rpm);
+    }
+
+    /// With a clutch pedal, let up: rolling in third at 3000 rpm and floored, a clutch
+    /// that passes less than the engine makes slips one way. Every step it drives the
+    /// wheels with what it passes (never braking them), the engine running away from
+    /// them steadily; one that holds stays locked and pulls harder.
+    #[test]
+    fn a_weak_clutch_slips_one_way_under_the_drivers_foot() {
+        let strong = EngineSetup::default();
+        let weak = EngineSetup {
+            clutch_torque: 100.0,
+            ..strong.clone()
+        };
+        let (radius, mass, dt) = (0.33, 1260.0, 1.0 / 120.0);
+        let floored = |engine: &EngineSetup| {
+            let mut omega = 3000.0 / engine.rpm_in(3, 1.0);
+            let mut drivetrain = Drivetrain::new(engine);
+            drivetrain.neutral();
+            drivetrain.shift_to(engine, 3);
+            drivetrain.step(engine, 0.0, Some(1.0), omega, true, dt);
+            for _ in 0..120 {
+                drivetrain.step(engine, 0.0, Some(0.0), omega, true, dt);
+            }
+            assert!(drivetrain.locked && drivetrain.gear == 3);
+            let start = omega;
+            // The least torque it gave the wheels once the manifold had filled, and how
+            // often the engine's speed turned round in the first half second (later the
+            // engine running away is on its rev limiter).
+            let (mut least, mut turns, mut rising) = (f32::INFINITY, 0, true);
+            for i in 0..360 {
+                let before = drivetrain.rpm;
+                let out = drivetrain.step(engine, 1.0, Some(0.0), omega, true, dt);
+                omega += out.torque / (mass * radius * radius + out.inertia) * dt;
+                if i >= 12 {
+                    least = least.min(out.torque);
+                }
+                if (12..60).contains(&i) {
+                    let rises = drivetrain.rpm >= before;
+                    turns += usize::from(rises != rising);
+                    rising = rises;
+                }
+            }
+            (drivetrain, (omega - start) * radius, least, turns)
+        };
+        let (held, fast, ..) = floored(&strong);
+        let (slipping, slow, least, turns) = floored(&weak);
+        assert!(held.locked && !slipping.locked);
+        // All of what the clutch passes, all the time (third: 1.5 × 3.7).
+        assert!(least > 0.95 * 100.0 * 1.5 * 3.7, "{least} N·m");
+        assert!(turns <= 1, "the engine's speed turned round {turns} times");
+        assert!(slipping.rpm > 5000.0, "{} rpm", slipping.rpm);
+        assert!(slow > 2.0 && slow < 0.7 * fast, "{slow} against {fast} m/s");
+        assert!(slipping.clutch_wear > 0.0);
     }
 
     #[test]

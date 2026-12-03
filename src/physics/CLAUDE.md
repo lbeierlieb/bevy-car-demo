@@ -52,8 +52,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     over)²; at 1 it's broken and `Drivetrain::drive` leaves that axle out (AWD becomes the
     other axle's drive; none: the gearbox turns freely, ratio 0, `Car::stranded`).
     `apply_controls` drives by that drive. With the clutch locked shafts carry about what
-    the tires grip, so clutch dumps (clutch capacity × first × final drive ÷ 2) break
-    them. Hints in `help.rs`.
+    the tires grip; a clutch dump passes the clutch's capacity (× first × final drive ÷ 2)
+    for the moment the wheels take to spin up, so many dumps break them (the turbo hatch
+    with the race clutch: 7 % of its stock front shafts' life a dump). Hints in `help.rs`.
   - `CarSetup::new` works out everything the simulation needs: engine and gearbox masses
     sit where their bay has them (`CarBuild::bay()`: the chassis', or an engine
     subframe's behind the seats, see "The rear-engine subframe"), giving balance and
@@ -173,8 +174,24 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   profile's curves), a slider in Bindings. `read_wheel` scales the throttle (after the
   curve, before the linkage, so not exactly the torque share): the server just gets a
   smaller throttle. Held, `Action::FullThrottle` ("Full power", left Shift) lifts it.
-- **A clutch slips** when the engine makes more torque than it passes, so a swapped
-  engine may need the sport or race clutch. Gearboxes have no torque limit.
+- **A clutch slips** when the engine makes more torque than it passes, so a swapped or
+  supercharged engine may need the sport or race clutch (the Harlow 5.0 with the Roots
+  blower makes ~655 N·m on its 620 N·m clutch: floored from third up the revs run away
+  from the wheels, and it's no quicker than stock until 150 km/h). Gearboxes have no
+  torque limit.
+  - **The pedal clutch** (`Drivetrain::step_pedal`; a clutch control bound) passes what
+    keeps or brings the two sides together within the step, up to its capacity, with
+    both sides moving: the engine under its torque, the gearbox's side (the driven
+    wheels' inertia through the gears, `EngineSetup::wheel_inertia`, a fifteenth of the
+    engine's in first) under what resists it, taken from how its speed answered the
+    torque it got (`resisted`, evened out over `LOAD_LAG`). Within the capacity it's
+    locked (implicit: the engine's inertia goes to the wheels), beyond it slips at full
+    capacity. Never decide the slipping torque's sign by the slip alone: just let go,
+    the slip is the wheels' last change of speed, and the clutch drove and braked the
+    wheels in turn every step (two rev counter needles, no drive: any engine over its
+    clutch's capacity, and any launch with the pedal half up). Its state (`driven`,
+    `driven_ratio`, `drove`, `carried`, `resisted`) is in the snapshot. Tests:
+    `a_weak_clutch_slips_one_way_under_the_drivers_foot`, `sim::blown`.
 - **Automatic gearboxes** (`drivetrain/automatic.rs`; a gearbox with
   `Gearbox::automatic`, an `Automatic`: converter capacity, stall multiplication,
   coupling point, lock-up torque; the only one is the Harlow's 10-speed, see "The

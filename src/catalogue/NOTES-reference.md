@@ -29,6 +29,7 @@ Aldine K24 7.9, Bothy K24 8.8 (AWD 8.4), Harlow 5.0 5.6 s and 34.7 m (top speed 
 - Parts with physics: `car::tests_with_parts`, `brakes::tests`,
   `a_worn_clutch_slips_and_wears_on`, `worn_synchros_grind_then_refuse_the_gear`,
   `torque_over_what_the_gearbox_takes_wears_the_gear`, `supercharger::tests`,
+  `sim::blown` (`fitting::supercharged` fits one as a shop does, for tests),
   `fitting::tests::a_big_brake_needs_a_big_rim`,
   `a_roots_blower_needs_a_bonnet_with_a_cut_out`.
 - Trading: `db::tests` (`wallet`, `market`), `trade::tests`,

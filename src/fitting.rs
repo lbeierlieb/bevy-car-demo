@@ -1240,6 +1240,61 @@ pub fn read_works(r: &mut Reader) -> Option<Vec<Work>> {
     (0..n).map(|_| r.get()).collect()
 }
 
+/// `trim` with the supercharger `charger` (`turbocharger.roots-blower`, with the bonnet it
+/// needs, or `turbocharger.centrifugal-supercharger`) fitted at a tuning shop as a player
+/// would, a factory turbo taken off first, and the ECU `ecu` in place of its own if one is
+/// named: for tests.
+#[cfg(test)]
+pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&str>) -> CarSpec {
+    let setup = crate::car::CarSetup::of_trim(catalogue, trim).expect("a trim");
+    let before = CarSpec::of(&setup);
+    let shop = Shop {
+        kind: ShopKind::Tuning,
+        name: "Tuning".into(),
+        at: Default::default(),
+        sells: vec!["*".into()],
+    };
+    let new = |id: &str| Supply::Part {
+        def: crate::items::by_id(catalogue, id).unwrap_or_else(|| panic!("no part {id}")) as u16,
+        variant: 0,
+        paint: 0,
+    };
+    let at = |kind: Kind| path_of(catalogue, &before.car, kind).expect("the slot");
+    let mut bench = Bench::new(catalogue, &shop, &before, &[]);
+    let manifold = at(Kind::Manifold);
+    let mounts = item_at(&before.car, &manifold).expect("a manifold");
+    for (i, slot) in mounts.def(catalogue).slots.iter().enumerate() {
+        if slot.kind == Kind::Turbo && mounts.slots[i].is_some() {
+            let slot = [manifold.clone(), vec![i as u8]].concat();
+            bench.work(&Work::Remove { slot }).unwrap();
+        }
+    }
+    if charger.contains("roots") {
+        let chassis = trim.split('.').next().unwrap_or_default();
+        bench
+            .work(&Work::Fit {
+                slots: vec![at(Kind::Body(crate::items::Panel::Bonnet))],
+                supply: new(&format!("{chassis}.bonnet.cut-out")),
+            })
+            .unwrap();
+    }
+    bench
+        .work(&Work::Fit {
+            slots: vec![at(Kind::EnginePart(crate::catalogue::SUPERCHARGER))],
+            supply: new(charger),
+        })
+        .unwrap();
+    if let Some(ecu) = ecu {
+        bench
+            .work(&Work::Fit {
+                slots: vec![at(Kind::Ecu)],
+                supply: new(ecu),
+            })
+            .unwrap();
+    }
+    bench.finish().unwrap().spec
+}
+
 /// `trim`'s stock car with its engine moved to the rear: the chassis' engine subframe
 /// fitted at a tuning shop (for tests elsewhere).
 #[cfg(test)]
