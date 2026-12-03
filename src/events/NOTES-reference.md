@@ -28,7 +28,8 @@ notes'.
   `…_lap_the_grubenholz_schleife`, `…_lap_the_geracher_dorfrunde` (`drive_route` prints
   laps, edge distance, off-road steps, touches, stuck/rescues, contacts) and the ignored
   `every_car_drives_the_users_routes` (~4.5 min, all clean); in `net/mod.rs`
-  `ai_drivers_race_from_the_grid_to_the_results`, `a_race_has_ai_drivers_or_traffic`,
+  `ai_drivers_race_from_the_grid_to_the_results` (a short sprint, `CLIMB`),
+  `a_race_has_ai_drivers_or_traffic`,
   `ai_drivers_are_limited_by_the_grid_and_the_server`, `a_full_grid_costs`;
   `racing::tests` (the lobby's focus).
 - Drag races: `drag::tests` (`line_crossings_are_timed_within_the_step`,

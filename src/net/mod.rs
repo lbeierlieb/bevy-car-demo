@@ -3927,13 +3927,20 @@ mod tests {
     /// countdown, in her round's world, and drive round; the race is over a minute after
     /// the first one's through, with their times in the results (marked as AI), and they're
     /// gone.
+    /// The start of the Wasserhäusle Hillclimb (`events::LIST`, its first seven
+    /// checkpoints) as a sprint with three grid spots: a race's run needs no longer route.
+    const CLIMB: &str = "race -62 2280 Races\nroute sprint Short climb\n  \
+        grid -2476.7 -2406.7 89\n  grid -2482.6 -2409.6 86\n  grid -2487.9 -2405.8 80\n  \
+        -2465.9 -2414.3\n  -2469.2 -2501.4\n  -2516.5 -2572.0\n  -2578.9 -2523.4\n  \
+        -2653.4 -2500.0\n  -2760.2 -2493.1\n  -2843.8 -2520.4\n";
+
     #[test]
     fn ai_drivers_race_from_the_grid_to_the_results() {
         use crate::events::race::{AiDriver, COUNTDOWN, Course, FINISH_GRACE, Settings};
         use crate::events::round::{Action, Game, Outcome, Phase};
         use crate::events::{Events, Placed, lobby::LobbyPlugin};
         let terrain = Terrain::baked();
-        let mut events = crate::events::parse(crate::events::tests::RING).unwrap();
+        let mut events = crate::events::parse(CLIMB).unwrap();
         crate::events::resolve(&mut events, &terrain).unwrap();
         let marker = events[0].at;
         let listener = LoopbackListener::default();
@@ -4036,7 +4043,7 @@ mod tests {
         }
         // Round they go (Anna stays on the grid); the results a minute after the first
         // one's through.
-        let most = ((COUNTDOWN + 240.0 + FINISH_GRACE) / FRAME) as usize;
+        let most = ((COUNTDOWN + 60.0 + FINISH_GRACE) / FRAME) as usize;
         // Off the grid, Anna's game drives the AI drivers' cars on itself (`remote`): the
         // server sends them whole like any car that shows a name.
         all[1].insert_resource(remote::DrivenHere(remote::NEAREST));
@@ -4078,7 +4085,7 @@ mod tests {
         );
         for entry in &results.entries[..2] {
             let time = entry.time.unwrap();
-            assert!((100.0..240.0).contains(&time), "{entry:?}");
+            assert!((25.0..60.0).contains(&time), "{entry:?}");
         }
         run(&mut all, 5);
         assert!(bots(all[0]).is_empty(), "gone with the race");
