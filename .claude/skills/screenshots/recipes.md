@@ -34,9 +34,9 @@ must bake maps for a few seconds later).
 - Supercharger, cut-out bonnet and wing: `FITIDS="vireo.bonnet.cut-out,turbocharger.roots-blower,vireo.wing"
   WING=12` with `PARKED=1 TRIM=1 FITPAINT=0 CARCAM="-2.4,2.3,3.2"`.
 - Manifolds: the R80 bay from behind (`PARKED=1 TRIM=1,0 UNFIT=Bonnet
-  FITIDS="r.manifolds.turbo,turbocharger.medium" CARCAM="0.4,2.6,-1.6,1.0"`), from the
+  FITIDS="r.manifolds.turbo,lambda-sensor.narrowband,turbocharger.medium" CARCAM="0.4,2.6,-1.6,1.0"`), from the
   side (`UNFIT=Bonnet,Fender CARCAM="-1.6,0.8,-0.5,1.0"`), the Vireo's from above
-  (`TRIM=0,0 UNFIT=Bonnet FITIDS="b.manifold.turbo,turbocharger.medium"
+  (`TRIM=0,0 UNFIT=Bonnet FITIDS="b.manifold.turbo,lambda-sensor.narrowband,turbocharger.medium"
   CARCAM="0.5,2.5,0.1,1.3"`).
 - Steering lock from above (the wheels turned by holding `a`): `PARKED=1 TRIM=5,1
   FITIDS=knuckle.modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,

@@ -101,6 +101,9 @@ the strip; recipes in `recipes.md`, "Drag races").
 - Dressing a car (the driven car, the lined-up cars): `UNFIT="Bonnet,Door"`,
   `FIT="FrontLip,SideSkirt,Diffuser"`, `FITPAINT=0`; `FITIDS="id,…"` puts parts by id
   into the first slot of their kind (manifold first; fills every mount), as a shop does;
+  a part put in comes empty, so list what goes on it after it (a manifold, then
+  `lambda-sensor.narrowband`; an intake manifold, then `injectors.<code>`, the
+  throttle body, then the filter), or the car doesn't resolve and the shot panics;
   `WING=12` the wing's angle. `TRIM` and the dressing go to the server as a whole car
   (`ToServer::PutSpec`, which only a server trusting placements takes, as `Put`): it
   builds the car, also one no shop would, and gives it like any car.

@@ -53,44 +53,10 @@ Line numbers are the audit's and have moved since: find things by name.
    `drive_route`, `top_speed` by halving, two of three server bakes by hand, the
    put-back test split, shared `Car::rolling`/`standing`/`assert_drives_on`; the
    blow-up guard measured (under 2 %, kept).
-
-## Chunk 8: drawing and lookups from data
-
-Notes to read: `src/catalogue/CLAUDE.md` (parts, effects, the chassis shop, drive
-shafts, the rear-engine subframe), `src/physics/CLAUDE.md` ("Engine model"),
-`tools/models/CLAUDE.md`. The goal in "Server authority": the client knows nothing of
-cars but generic code.
-
-1. `src/mechanicals.rs` decides what to draw by the built-in catalogue's display names
-   (`part()` by the slot's name, then `"Stock"`, `"Bigger"`, `"Biggest"`,
-   `"Long runners"`, `"Short runners"`, `"Open cone"`, `"Sport panel"`, `"Big bore"`,
-   `"High-flow"`, `"Sport"`, `"None"`, the supercharger kinds). A renamed part or
-   another server's catalogue draws wrong without a word. Draw from the resolved
-   `EngineHardware` and the fitted items' kinds instead: pipe radius from the exhaust's
-   pipe area, a cat from `cat_area` being there, the plenum's reach from the runner
-   length, the throttle body from its diameter, the filter from its area, "nothing
-   fitted" from `PartDef::absent` or the empty slot. The two supercharger shapes need
-   the kit's kind (find what the hardware or the item says; if nothing does, that is
-   the one thing to add). Sizes become continuous: compare screenshots of the bays
-   before and after (the Vireo's bay, the manifolds, the blower recipe) and keep the
-   stock engines looking as they do.
-2. Factory parts found by built id strings in generic code: `src/items.rs`
-   (`format!("{id}.rear-subframe")`, `"{id}.prop-shaft"`, `"{chassis}.rear-drive-shafts"`,
-   `by_id(catalogue, "differential.open")`) and `src/car.rs`
-   (`format!("{}.drive-shafts", …)`, `driveline_masses`). Take them from the chassis'
-   first trim's tree by `Kind`, and the open differential as the first definition of
-   its kind, with no wire change. `driveline_masses` feeds the physics: the fixtures'
-   fingerprint (`saved_cars_load_as_their_fingerprints`) must stay byte-identical,
-   which also proves it.
-3. `src/traffic/police.rs` picks the patrol car by `name == "Aldine"`. Pick by data
-   the catalogue already has (class, doors, the traffic weight); a flag on the chassis
-   would need a `PROTOCOL` bump and isn't worth it.
-4. `audio::LAYOUTS` repeats `Layout::ALL` (`physics/engine/families.rs`): use the one
-   list; per-layout numbers (banks, pipes; the block's angle and width in
-   `garage/bay.rs`) as methods on `Layout` if that removes a second match.
-5. The engine to look at is spelled out three times (`CarSetup::to_look_at`,
-   `looked_at` in `src/car.rs`, `src/shot.rs`; `setup_with(EngineMaps::blank())`
-   elsewhere): one `EngineBuild::blank(&parts)`.
+8. Drawing and lookups from data: `mechanicals` draws parts by what they do (the
+   resolved hardware against the stock), the factory's driveline parts come from the
+   chassis' first trim, the police car is the commonest four-door, `Layout::ALL` is
+   the one list, `EngineBuild::blank`.
 
 ## Chunk 9: wire macros
 
