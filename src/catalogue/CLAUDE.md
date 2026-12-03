@@ -628,7 +628,7 @@ reference.
 ## The Skerry
 
 Chassis place 7: a single-seat formula car (F3-sized, user's decision; made up, no real
-car), class "Formula", to show aerodynamics (plan: `docs/formula-car.md`). Trim
+car), class "Formula", to show aerodynamics (Gerach's roads left as they are). Trim
 `skerry.2-0`: the K20R behind the driver (bay "middle, longitudinal", width 0.92 so
 the long tubes fit: no bake), "K 6-speed sequential (transaxle)" on the shell's
 "Gearbox" slot with a limited slip in it, 235/40 R13 / 295/45 R13 on the race compound,

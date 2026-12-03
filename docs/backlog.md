@@ -408,10 +408,14 @@ for later or a known limitation is left in; delete it when it's done.
 - Cars: the Corwin's name and the F-series V8's are placeholders (Claude's), not chosen
   by the user ("The Corwin", "The F series").
 - Cars: a top-class formula car (a high-revving V10/V8 family of its own, 600+ kW) after
-  the F3-sized Skerry (user's decision: later; `docs/formula-car.md`).
+  the F3-sized Skerry (user's decision: later; "The Skerry").
 - Aero: slipstream and dirty air (less drag and downforce behind another car); needs the
   other cars' places in each step, which the game's prediction hasn't (user's decision:
-  later; `docs/formula-car.md`).
+  later; "The Skerry").
+- Cars: the Skerry has no hint saying its grip grows with speed (planned, not done),
+  no head lamps (dark at night), a road car's two gauges for instruments, and no
+  circuit to show it on: Gerach's village roads stay as they are (bumps, scraping;
+  "The Skerry").
 - AI drivers: count on downforce (`events::ai::Grip` is the same at every speed, so a bot
   takes fast bends in a winged car too slowly; user's decision: later).
 
