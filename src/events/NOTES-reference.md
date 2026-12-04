@@ -9,7 +9,7 @@ match the notes'.
 
 - Events: `realms_see_only_themselves`, `a_car_hunt_runs_in_a_realm_of_its_own`,
   `a_hunt_lends_cars_and_gives_them_back`, `a_hunter_tags_the_hunted`,
-  `rounds_come_through`, `the_list_reads`, `every_event_is_on_paved_ground`.
+  `the_list_reads`, `every_event_is_on_paved_ground`.
 - Races and time trials: `a_race_runs_from_the_grid_to_the_results`,
   `a_time_trial_puts_its_lap_on_the_best_times`,
   `a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back`,

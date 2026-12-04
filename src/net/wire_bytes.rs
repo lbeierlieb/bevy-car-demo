@@ -16,12 +16,11 @@ use crate::audio::EngineRun;
 use crate::car::{CarSetup, DriverInput, Taken};
 use crate::catalogue::builtin;
 use crate::dyno::rollers::{DynoAsk, DynoSaid, Hold};
-use crate::events::round::{Action, Game, Outcome, Phase, Play, Round};
 use crate::events::view::{
     Act, Clock, Cue, HudLine, Lamp, MapMark, Menu, MenuAct, Object, ObjectKind, Piece, PieceKind,
     Place, Rgba, Row, RowKind, Rules, Sound, Target, Time, TimerFormat, TreeLamp, View,
 };
-use crate::events::{Event, EventKind, drag, hunt, race};
+use crate::events::{EventKind, Listed};
 use crate::fitting::{Supply, Work};
 use crate::heli::HeliPose;
 use crate::logs::{LogAsk, LogInfo, LogStatus};
@@ -149,121 +148,6 @@ fn inputs() -> Vec<DriverInput> {
             abs: false,
         },
     ]
-}
-
-fn route() -> race::Route {
-    race::Route {
-        name: "Ring".into(),
-        looped: true,
-        grid: vec![
-            race::GridSpot {
-                at: Vec2::new(10.0, -5.0),
-                heading: 1.5,
-            },
-            race::GridSpot {
-                at: Vec2::new(12.0, -9.0),
-                heading: 1.25,
-            },
-        ],
-        checkpoints: vec![Vec2::new(100.0, 0.0), Vec2::new(0.0, 100.0)],
-        line: vec![
-            Vec2::new(0.0, 0.0),
-            Vec2::new(50.0, 1.0),
-            Vec2::new(100.0, 3.0),
-        ],
-        widths: vec![6.0, 6.5, 7.0],
-        marks: vec![0, 1, 1, 2],
-        barriers: vec![race::Barrier {
-            at: Vec2::new(40.0, 8.0),
-            out: Vec2::new(0.0, 1.0),
-            width: 5.5,
-        }],
-        placed: vec![race::Barrier {
-            at: Vec2::new(60.0, -4.0),
-            out: Vec2::new(1.0, 0.0),
-            width: 9.0,
-        }],
-        open: vec![Vec2::new(70.0, 2.0)],
-    }
-}
-
-fn race_settings(cars: race::Cars) -> race::Settings {
-    race::Settings {
-        route: 1,
-        laps: 3,
-        traffic: true,
-        collisions: false,
-        resets: true,
-        cars,
-        ai: vec![race::AiDriver { trim: 2 }, race::AiDriver { trim: 5 }],
-        ai_skill: 4,
-    }
-}
-
-fn hunt_settings(cars: hunt::Cars, catch: hunt::Catch) -> hunt::Settings {
-    hunt::Settings {
-        head_start: 30,
-        duration: 600,
-        traffic: false,
-        hunters_reset: true,
-        cars,
-        catch,
-    }
-}
-
-fn drag_settings() -> drag::Settings {
-    drag::Settings {
-        cars: race::Cars::Trim(3),
-        ai: Some(race::AiDriver { trim: 7 }),
-        ai_skill: 2,
-    }
-}
-
-fn lane(player: u32, name: &str) -> drag::Lane {
-    drag::Lane {
-        player,
-        name: name.into(),
-        ai: player > 5,
-        left: false,
-        slip: drag::Slip {
-            reaction: Some(0.5 + player as f32),
-            marks: [Some(1.5), None, Some(4.25), Some(9.75), Some(13.5)],
-            speeds: [Some(30.5), None],
-        },
-    }
-}
-
-fn standing() -> race::Standing {
-    let racer = |player, ai| race::Racer {
-        player,
-        name: format!("Racer {player}"),
-        gates: 3 + player as u16,
-        at: 20.5,
-        laps: vec![81.5, 79.25],
-        finished: if ai { None } else { Some(161.0) },
-        left: ai,
-        ai,
-    };
-    race::Standing {
-        racers: vec![racer(1, false), racer(7, true)],
-        closes: Some(190.0),
-    }
-}
-
-fn round(game: Game, phase: Phase) -> Round {
-    Round {
-        event: 2,
-        players: vec![3, 1, 9],
-        host: 1,
-        game,
-        phase,
-        best: vec![race::Best {
-            name: "Ben".into(),
-            time: 75.5,
-        }],
-        ai_room: 5,
-        preparing: true,
-    }
 }
 
 fn log_info(id: i64) -> LogInfo {
@@ -533,40 +417,8 @@ fn samples() -> Vec<Sample> {
 
     up("Hello", hello());
     up("Chat", ToServer::Chat("Hallo, Grüße".into()));
-    for (name, action) in [
-        ("Enter", Action::Enter(4)),
-        ("Lobby", Action::Lobby(5)),
-        ("Leave", Action::Leave),
-        (
-            "Game.Hunt",
-            Action::Game(Game::Hunt(hunt_settings(
-                hunt::Cars::Factory,
-                hunt::Catch::Tag,
-            ))),
-        ),
-        (
-            "Game.Hunt.own",
-            Action::Game(Game::Hunt(hunt_settings(
-                hunt::Cars::Own,
-                hunt::Catch::Stop,
-            ))),
-        ),
-        (
-            "Game.Race",
-            Action::Game(Game::Race(race_settings(race::Cars::Own))),
-        ),
-        (
-            "Game.Trial",
-            Action::Game(Game::Trial(race_settings(race::Cars::Trim(6)))),
-        ),
-        ("Game.Drag", Action::Game(Game::Drag(drag_settings()))),
-        ("Host", Action::Host(77)),
-        ("Start", Action::Start),
-        ("Trial", Action::Trial(3)),
-        ("Restart", Action::Restart),
-    ] {
-        up(&format!("Event.{name}"), ToServer::Event(action));
-    }
+    up("EnterEvent", ToServer::EnterEvent(4));
+    up("LeaveEvent", ToServer::LeaveEvent);
     up(
         "Buy",
         ToServer::Buy {
@@ -863,160 +715,18 @@ fn samples() -> Vec<Sample> {
     down(
         "Events",
         ToClient::Events(vec![
-            Event {
-                kind: EventKind::Race,
+            Listed {
                 look: EventKind::Race.look(),
                 name: "Ring".into(),
                 at: Vec2::new(1.0, 2.0),
-                routes: vec![route()],
-                start: Some((Vec2::new(7.0, 8.0), 0.5)),
-                strip: None,
             },
-            Event {
-                kind: EventKind::Drag,
+            Listed {
                 look: EventKind::Drag.look(),
                 name: "Strip".into(),
                 at: Vec2::new(3.0, 4.0),
-                routes: Vec::new(),
-                start: None,
-                strip: Some(drag::Strip {
-                    line: vec![Vec2::new(0.0, 0.0), Vec2::new(0.0, 400.0)],
-                    width: 12.5,
-                }),
             },
         ]),
     );
-    let hunt_outcome = |ending| {
-        Outcome::Hunt(hunt::Outcome {
-            hunted: "Anna".into(),
-            ending,
-        })
-    };
-    let hunt_game = Game::Hunt(hunt_settings(hunt::Cars::Factory, hunt::Catch::Stop));
-    for (name, phase) in [
-        ("Lobby", Phase::Lobby { last: None }),
-        (
-            "Lobby.Caught",
-            Phase::Lobby {
-                last: Some(hunt_outcome(hunt::Ending::Caught(253.0))),
-            },
-        ),
-        (
-            "Lobby.Escaped",
-            Phase::Lobby {
-                last: Some(hunt_outcome(hunt::Ending::Escaped)),
-            },
-        ),
-        (
-            "Lobby.HuntedLeft",
-            Phase::Lobby {
-                last: Some(hunt_outcome(hunt::Ending::HuntedLeft)),
-            },
-        ),
-        (
-            "Lobby.NoHunters",
-            Phase::Lobby {
-                last: Some(hunt_outcome(hunt::Ending::NoHunters)),
-            },
-        ),
-        (
-            "Lobby.Tagged",
-            Phase::Lobby {
-                last: Some(hunt_outcome(hunt::Ending::Tagged {
-                    by: "Ben".into(),
-                    after: 61.5,
-                })),
-            },
-        ),
-        (
-            "Lobby.Race",
-            Phase::Lobby {
-                last: Some(Outcome::Race(race::Results {
-                    route: "Ring".into(),
-                    entries: vec![
-                        race::Entry {
-                            name: "Anna".into(),
-                            time: Some(160.5),
-                            best_lap: Some(79.25),
-                            left: false,
-                            ai: false,
-                        },
-                        race::Entry {
-                            name: "Bot".into(),
-                            time: None,
-                            best_lap: None,
-                            left: true,
-                            ai: true,
-                        },
-                    ],
-                })),
-            },
-        ),
-        (
-            "Lobby.Drag",
-            Phase::Lobby {
-                last: Some(Outcome::Drag(drag::Timeslip {
-                    lanes: vec![lane(1, "Anna"), lane(9, "Bot")],
-                    winner: Some(1),
-                    verdict: drag::Verdict::First,
-                })),
-            },
-        ),
-        (
-            "Running.Hunt",
-            Phase::Running {
-                start: 12.5,
-                play: Play::Hunt { slow: Some(30.25) },
-            },
-        ),
-        (
-            "Running.Race",
-            Phase::Running {
-                start: 3.0,
-                play: Play::Race(standing()),
-            },
-        ),
-        (
-            "Running.Drag",
-            Phase::Running {
-                start: 5.0,
-                play: Play::Drag(drag::Run {
-                    green: 6.5,
-                    lanes: vec![lane(2, "Ben")],
-                    closes: 66.5,
-                }),
-            },
-        ),
-    ] {
-        down(
-            &format!("Round.{name}"),
-            ToClient::Round(Some(round(hunt_game.clone(), phase))),
-        );
-    }
-    for (i, verdict) in [
-        drag::Verdict::Solo,
-        drag::Verdict::RedLight,
-        drag::Verdict::BothRed,
-        drag::Verdict::Alone,
-        drag::Verdict::Nobody,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let slip = drag::Timeslip {
-            lanes: vec![lane(i as u32, "Anna")],
-            winner: None,
-            verdict,
-        };
-        let phase = Phase::Lobby {
-            last: Some(Outcome::Drag(slip)),
-        };
-        down(
-            &format!("Round.Lobby.Drag.{verdict:?}"),
-            ToClient::Round(Some(round(Game::Drag(drag_settings()), phase))),
-        );
-    }
-    down("Round.none", ToClient::Round(None));
     down("Busy", ToClient::Busy(vec![(1, 2), (3, 4)]));
     down("Heli", ToClient::Heli(heli()));
     down("Pace", ToClient::Pace { early: -3 });

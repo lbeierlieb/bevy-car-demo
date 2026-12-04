@@ -32,8 +32,7 @@ use super::wire::{decode_with, encode};
 use super::{Arrival, ClockOffset};
 use crate::car::{Car, DriverInput, ServerDriven, Spectating, StepInput, heading};
 use crate::catalogue::{Current, Shared};
-use crate::events::Event;
-use crate::events::round::{Action, Round};
+use crate::events::Listed;
 use crate::heli::HeliPose;
 use crate::looks::{Ghost, Looks, Motion, WheelMotion};
 use crate::owned::OwnedView;
@@ -297,9 +296,7 @@ pub struct Connection {
     /// Our car's number, as the server told.
     pub car: Option<CarId>,
     /// The events on the map, likewise.
-    pub events: Vec<Event>,
-    /// The event round we're in (its lobby or under way), as the server last told.
-    pub round: Option<Round>,
+    pub events: Vec<Listed>,
     /// What we're shown of the round we're in (`events::view`), as the server last told.
     pub view: Option<crate::events::view::View>,
     /// Our acts on the view's menus and the edits they keep shown until acked.
@@ -530,7 +527,6 @@ impl Connection {
             shops: Vec::new(),
             car: None,
             events: Vec::new(),
-            round: None,
             view: None,
             acks: default(),
             following: None,
@@ -625,9 +621,15 @@ impl Connection {
         (self.view.as_ref()).is_some_and(|view| view.rules.private)
     }
 
-    /// Asks something of the events (into a lobby, out, the hunted's choices).
-    pub fn act(&mut self, action: Action) {
-        self.say(&ToServer::Event(action));
+    /// Asks to go into the event at this place in `events` (stopped on its marker).
+    pub fn enter_event(&mut self, event: u16) {
+        self.say(&ToServer::EnterEvent(event));
+    }
+
+    /// Out of the event we're in (told the server; what we're shown goes at once).
+    pub fn leave_event(&mut self) {
+        self.forget_view();
+        self.say(&ToServer::LeaveEvent);
     }
 
     /// Does `act` to `row` of the event view's menu `menu` (as we saw it, revision `rev`;
@@ -1203,7 +1205,6 @@ fn receive(
             }
             ToClient::Shops(shops) => connection.shops = shops,
             ToClient::Events(events) => connection.events = events,
-            ToClient::Round(round) => connection.round = round,
             ToClient::EventView(view) => {
                 let connection = &mut *connection;
                 (connection.acks).take(&mut connection.view, view.map(|view| *view));

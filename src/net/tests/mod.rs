@@ -147,8 +147,65 @@ fn run(apps: &mut [&mut App], frames: usize) {
         single_threaded(app);
     }
     for _ in 0..frames {
+        hand_over(apps);
         for app in apps.iter_mut() {
             app.update();
+        }
+        see_rounds(apps);
+    }
+}
+
+/// The player a test app is, once joined.
+fn joined(app: &App) -> Option<protocol::PlayerId> {
+    match app.world().get_resource::<Connection>()?.status {
+        Status::Joined { you } => Some(you),
+        _ => None,
+    }
+}
+
+/// What a test player asks of the events besides going in and out (the host's
+/// settings, starting, ...: what their menus' acts ask, `events::views::act_of`), handed
+/// to the server by `run` as if a menu had asked it.
+#[derive(Resource, Default)]
+struct Asked(Vec<crate::events::round::Action>);
+
+/// The round a test player is in, as the server has it after the latest frame (`run`).
+#[derive(Resource, Default)]
+struct InRound(Option<crate::events::round::Round>);
+
+/// Hands what test players asked (`Asked`) to the server among the apps.
+fn hand_over(apps: &mut [&mut App]) {
+    let Some(at) = (apps.iter()).position(|app| app.world().contains_resource::<Server>()) else {
+        return;
+    };
+    let mut asked = Vec::new();
+    for app in apps.iter_mut() {
+        if let Some(player) = joined(app)
+            && let Some(mut actions) = app.world_mut().get_resource_mut::<Asked>()
+        {
+            asked.extend(actions.0.drain(..).map(|action| (player, action)));
+        }
+    }
+    for (player, action) in asked {
+        let message = crate::events::rounds::EventAction { player, action };
+        apps[at].world_mut().write_message(message);
+    }
+}
+
+/// Tells each test player the round they're in, as the server has it (`InRound`).
+fn see_rounds(apps: &mut [&mut App]) {
+    let Some(at) = (apps.iter()).position(|app| app.world().contains_resource::<Server>()) else {
+        return;
+    };
+    let rounds: Vec<crate::events::round::Round> = (apps[at].world())
+        .resource::<crate::events::rounds::Rounds>()
+        .iter()
+        .cloned()
+        .collect();
+    for app in apps.iter_mut() {
+        if let Some(player) = joined(app) {
+            let round = rounds.iter().find(|round| round.players.contains(&player));
+            app.insert_resource(InRound(round.cloned()));
         }
     }
 }
@@ -413,9 +470,9 @@ fn repaint(player: &mut App) -> crate::chassis::CarBuild {
     })
 }
 
-/// The round a player is in, as they were told.
+/// The round a player is in, as the server had it after the latest frame.
 fn round(app: &App) -> Option<crate::events::round::Round> {
-    connection(app).round.clone()
+    app.world().get_resource::<InRound>()?.0.clone()
 }
 
 /// The event view's menu a player is shown, as their game has it.
@@ -458,8 +515,17 @@ fn press(app: &mut App, label: &str) {
     menu_act(app, label, crate::events::view::Act::Press);
 }
 
+/// A player asks something of the events: going in and out as their game does
+/// (`Connection::enter_event`, `leave_event`), anything else handed to the server by
+/// `run` as their menus' acts would ask it (`Asked`).
 fn act(app: &mut App, action: crate::events::round::Action) {
-    app.world_mut().resource_mut::<Connection>().act(action);
+    use crate::events::round::Action;
+    let world = app.world_mut();
+    match action {
+        Action::Enter(event) => world.resource_mut::<Connection>().enter_event(event),
+        Action::Leave => world.resource_mut::<Connection>().leave_event(),
+        action => world.get_resource_or_init::<Asked>().0.push(action),
+    }
 }
 
 /// A shop of the player's game sets their car as `change` has its build (`shops::set`:

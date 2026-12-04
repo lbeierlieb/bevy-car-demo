@@ -37,7 +37,7 @@ impl Plugin for WatchingPlugin {
 /// Why we can't watch anyone now, if we can't: in an event's round (its lobby too), in
 /// a shop, without a car.
 pub fn why_not(connection: &Connection, away: bool, has_car: bool) -> Option<&'static str> {
-    if connection.round.is_some() {
+    if connection.view.is_some() {
         Some("Not while you're in an event")
     } else if away || !has_car {
         Some("Not from here")

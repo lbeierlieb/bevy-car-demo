@@ -20,9 +20,6 @@ use std::cmp::Ordering;
 use bevy::prelude::*;
 
 use crate::net::protocol::PlayerId;
-use crate::net::wire::{fields, tagged};
-use crate::physics::collision::{Obstacles, Upright};
-use crate::terrain::Terrain;
 
 /// The most racers in a round (and grid spots on a route).
 pub const MAX_RACERS: usize = 16;
@@ -108,46 +105,7 @@ pub struct Route {
 /// A found barrier this near one of a route's `open` points isn't put (m).
 pub const OPEN_REACH: f32 = 8.0;
 
-/// A barrier across a road a route doesn't take: where it stands on the road, the way
-/// along the road away from the route (a unit vector), and its width (the road's and a
-/// little more; m).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Barrier {
-    pub at: Vec2,
-    pub out: Vec2,
-    pub width: f32,
-}
-
-/// A barrier's top above the road, and its depth along the road (its feet; m): what's
-/// drawn and what cars hit.
-pub const BARRIER_HEIGHT: f32 = 1.1;
-pub const BARRIER_DEPTH: f32 = 0.6;
-
-/// A route's barriers as obstacles for its racers' cars (`sim::step_car_among`): each a
-/// box across its road, from under the ground to `BARRIER_HEIGHT` above it.
-pub fn barrier_obstacles(barriers: &[Barrier], terrain: &Terrain) -> Obstacles {
-    let ground = |p: Vec2| terrain.ground(p.x, p.y, f32::INFINITY).height;
-    let boxes = (barriers.iter())
-        .map(|barrier| {
-            let across = barrier.out.perp();
-            let side = across * barrier.width / 2.0;
-            let heights = [barrier.at, barrier.at + side, barrier.at - side].map(ground);
-            let low = heights.iter().copied().fold(f32::INFINITY, f32::min);
-            let high = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-            Upright {
-                center: barrier.at,
-                half: Vec2::new(barrier.width / 2.0, BARRIER_DEPTH / 2.0),
-                bottom: low - 0.5,
-                top: high + BARRIER_HEIGHT,
-                angle: across.to_angle(),
-            }
-        })
-        .collect();
-    Obstacles::new(boxes, BARRIER_CELL)
-}
-
-/// The grid cell of a route's barriers as obstacles (m).
-const BARRIER_CELL: f32 = 16.0;
+pub use super::barriers::{BARRIER_DEPTH, BARRIER_HEIGHT, Barrier, barrier_obstacles};
 
 impl Route {
     /// Its length along the roads (one lap; m).
@@ -657,77 +615,6 @@ pub struct Best {
     /// A loop's lap, a sprint's whole way (s).
     pub time: f32,
 }
-
-fields!(GridSpot { at, heading });
-
-fields!(Barrier { at, out, width });
-
-fields!(Route {
-    name,
-    looped,
-    grid,
-    checkpoints,
-    line,
-    widths,
-    marks,
-    barriers,
-    placed,
-    open,
-} check |route| {
-    let n = route.line.len();
-    let marks_fit = (route.marks.iter()).all(|&m| usize::from(m) < n)
-        && route.marks.windows(2).all(|w| w[0] <= w[1]);
-    route.widths.len() == n
-        && (n == 0 || n >= 2)
-        && marks_fit
-        && route.grid.len() <= MAX_RACERS
-        && route.barriers.len() <= MAX_BARRIERS
-        && route.placed.len() <= MAX_BARRIERS
-        && route.open.len() <= MAX_BARRIERS
-});
-
-fields!(Settings {
-    route,
-    laps,
-    traffic,
-    collisions,
-    resets,
-    cars,
-    ai,
-    ai_skill,
-} check |settings| settings.ai.len() < MAX_RACERS);
-
-tagged!(Cars {
-    0 => Own,
-    1 => Trim(trim),
-});
-
-fields!(AiDriver { trim });
-
-fields!(Racer {
-    player,
-    name,
-    gates,
-    at,
-    laps,
-    finished,
-    left,
-    ai
-});
-
-fields!(Standing { racers, closes });
-
-fields!(Entry {
-    name,
-    time,
-    best_lap,
-    left,
-    ai
-});
-
-fields!(Results { route, entries });
-
-fields!(Best { name, time });
 
 /// What a player in a race or time trial is shown (the server's: see `views`), a part
 /// each; each builder's own helpers go beside it, its imports inside it.

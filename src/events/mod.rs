@@ -30,7 +30,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 use crate::camera::ChaseCamera;
 use crate::map::{MapLegend, MapMark, MapMarks};
-use crate::net::wire::{Reader, Wire, fields, listed};
+use crate::net::wire::fields;
 use crate::net::{Connection, Status};
 use crate::shops::{float_label, spawn_marker};
 use crate::terrain::Terrain;
@@ -116,7 +116,16 @@ impl Look {
     }
 }
 
-/// An event as the server lists it.
+/// An event as players are told of it: what its marker shows, its name, and where its
+/// marker is (map x and z).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    pub look: Look,
+    pub name: String,
+    pub at: Vec2,
+}
+
+/// An event as the server has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     /// What it is (the server's: the game knows only its `look`).
@@ -133,6 +142,17 @@ pub struct Event {
     pub start: Option<(Vec2, f32)>,
     /// A drag strip's road from the start line on, once found (`resolve`).
     pub strip: Option<drag::Strip>,
+}
+
+impl Event {
+    /// What players are told of it.
+    pub fn listed(&self) -> Listed {
+        Listed {
+            look: self.look.clone(),
+            name: self.name.clone(),
+            at: self.at,
+        }
+    }
 }
 
 /// Reads a list of events: one per line, its kind, x, z and name, with `#` comments and
@@ -381,41 +401,16 @@ pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(
     Ok(())
 }
 
-listed!(EventKind, EventKind::ALL);
 fields!(Look {
     title,
     color,
     prompt
 });
-
-/// Its start as two options (a place, a heading).
-impl Wire for Event {
-    fn put(&self, out: &mut Vec<u8>) {
-        self.kind.put(out);
-        self.look.put(out);
-        self.name.put(out);
-        self.at.put(out);
-        self.routes.put(out);
-        self.start.map(|(at, _)| at).put(out);
-        self.start.map(|(_, heading)| heading).put(out);
-        self.strip.put(out);
-    }
-    fn get(r: &mut Reader) -> Option<Self> {
-        Some(Self {
-            kind: r.get()?,
-            look: r.get()?,
-            name: r.get()?,
-            at: r.get()?,
-            routes: r.get()?,
-            start: r.get::<Option<Vec2>>()?.zip(r.get::<Option<f32>>()?),
-            strip: r.get()?,
-        })
-    }
-}
+fields!(Listed { look, name, at });
 
 /// An event where the client put it.
 pub struct Placed {
-    pub event: Event,
+    pub event: Listed,
     /// The marker's middle (map x and z): the event's point.
     pub marker: Vec2,
 }
@@ -454,7 +449,7 @@ fn place(
     (mut marks, mut legend): (ResMut<MapMarks>, ResMut<MapLegend>),
 ) {
     // None in a round under way: it's in a world of its own.
-    let wanted: &[Event] = match connection.as_deref() {
+    let wanted: &[Listed] = match connection.as_deref() {
         Some(c) if matches!(c.status, Status::Joined { .. }) && !c.in_private_round() => &c.events,
         _ => &[],
     };

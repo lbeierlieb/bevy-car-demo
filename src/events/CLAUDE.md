@@ -29,7 +29,7 @@ marker" against the point too).
   legend has a line per title.
 - Going in: stopped on an event's marker, "Press Enter to …" (the shops' prompt,
   `shops::Offer`, the look's words; user's decision: windows opening by themselves kept
-  the brakes from working); choose sends `Action::Enter` for any event, parking brake on;
+  the brakes from working); choose sends `ToServer::EnterEvent` for any event, parking brake on;
   the server answers with a view (the lobby, or a question first). Leaving (back,
   "Leave", driving 8 m off) is back to the prompt at once; a move by the server isn't
   driving off.
@@ -137,7 +137,8 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   and under 3.5 m ×1.5 per metre), refusing a checkpoint over 30 m from a road, a route
   turning back at one (way out against way in, cosine < −0.7 over 15 m), shorter than
   500 m, or without a grid. The line (simplified to 0.3 m, checkpoints kept), widths and
-  `marks` (each checkpoint's index in the line) go out with `ToClient::Events`.
+  `marks` (each checkpoint's index in the line) stay on the server (players see the
+  route as the view's objects and marks).
 - On the marker, Enter is asked (the server's question, `race::shown::question`, with
   the routes): time trial (`Action::Trial`, a private round of one, `Game::Trial`, never
   merged or joined) or race (`Action::Lobby`: the lobby there, the first in hosts; at
@@ -176,7 +177,7 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   race running in the car's realm (`Rounds::course_in`, `Lines::barriers`); the game
   sets `sim::Barriers` for our predicted car and its replays (`lobby::barriers`).
   Remote cars' extrapolation and `Prediction::start` don't use them.
-- Standing (`Racer`) goes out with the round on every gate. First one through: the rest
+- Standing (`Racer`), the server's, judged on every gate. First one through: the rest
   have `FINISH_GRACE` (60 s); results (`race::Results`) in the lobby. Leaving mid-race
   lists you as "Left".
 - Best times: per (event, route, traffic), time trials only, a loop's laps or a sprint's
@@ -296,8 +297,9 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
 - `Strip::resolve` (the server at startup, `events::resolve`) follows the road
   (`Terrain::road_from`) for `QUARTER` (402.336 m) + `SHUTDOWN` (350 m) and refuses a
   start over 5 m from a road, under 300 m of road past the finish, under 5.5 m wide, or
-  a timed part turning over 3°. The line (simplified to 0.1 m) and width go out with the
-  event (`Event::strip`, beside `Event::start` as listed).
+  a timed part turning over 3°. The line (simplified to 0.1 m) and width are kept with the
+  event (`Event::strip`, beside `Event::start` as listed); players see it as the view's
+  objects and marks.
 - **Lobby** (`Game::Drag`, `drag::Settings`: `cars`, `ai`, `ai_skill`): two players at
   most, host = lane 0 (left), the other lane 1. Alone, the host runs solo or sets one AI
   opponent (a trim, a difficulty); a second player takes the AI's place (the server

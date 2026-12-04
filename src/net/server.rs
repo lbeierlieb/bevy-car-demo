@@ -799,10 +799,16 @@ fn receive(
                 // Nothing else before they're let in.
                 _ if peer.name.is_none() => {}
                 ToServer::Hello { .. } | ToServer::MapPiece { .. } => {}
-                ToServer::Event(action) => {
+                ToServer::EnterEvent(event) => {
                     actions.write(EventAction {
                         player: peer.id,
-                        action,
+                        action: crate::events::round::Action::Enter(event),
+                    });
+                }
+                ToServer::LeaveEvent => {
+                    actions.write(EventAction {
+                        player: peer.id,
+                        action: crate::events::round::Action::Leave,
                     });
                 }
                 ToServer::EventAct(act) => {
@@ -1134,7 +1140,9 @@ fn admit(
     }
     peer.tell(&ToClient::Shops(server.shops.clone()));
     super::stash::tell(peer, &server.shops, None);
-    peer.tell(&ToClient::Events(server.events.clone()));
+    peer.tell(&ToClient::Events(
+        server.events.iter().map(Event::listed).collect(),
+    ));
     peer.account = account;
     peer.name = Some(name.clone());
     if let Some(home) = home {

@@ -25,8 +25,7 @@ use crate::car::{DriverInput, Taken};
 use crate::catalogue::Shared;
 use crate::chassis::{CarBuild, FACTORY_TOE};
 use crate::dyno::rollers::{DynoAsk, DynoSaid};
-use crate::events::Event;
-use crate::events::round::{Action, Round};
+use crate::events::Listed;
 use crate::fitting::Work;
 use crate::heli::HeliPose;
 use crate::looks::{AxleLooks, Lamps, Looks, Motion, WheelMotion};
@@ -39,7 +38,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 148;
+pub const PROTOCOL: u32 = 149;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -80,8 +79,11 @@ pub enum ToServer {
     },
     /// A chat message for everyone.
     Chat(String),
-    /// About the events: into a lobby, out, the hunted's settings and choices.
-    Event(Action),
+    /// Into the event at this place in the list (stopped on its marker): answered with
+    /// what we're shown of it (`ToClient::EventView`: its lobby, or a question first).
+    EnterEvent(u16),
+    /// Out of the event we're in (its lobby, its round, its question).
+    LeaveEvent,
     /// Request `id`: works done to our car at the shop it's at (see `fitting`), all or
     /// none; answered with the car (`YourCar`), what we own and why it wasn't done, if it
     /// wasn't (`Owned`), then `Done`.
@@ -213,10 +215,8 @@ pub enum ToClient {
     },
     /// The shops on the map, told after the welcome.
     Shops(Vec<Shop>),
-    /// The events on the map, told after the shops.
-    Events(Vec<Event>),
-    /// The round we're in (its lobby or under way), whenever it changes; none once out.
-    Round(Option<Round>),
+    /// The events on the map, told after the shops: their markers.
+    Events(Vec<Listed>),
     /// Who's in which event's round (its place in the list), everyone; whenever it changes.
     Busy(Vec<(PlayerId, u16)>),
     /// Where the helicopter over the hunted is, to everyone in a car hunt's running
@@ -439,7 +439,7 @@ impl Wire for MapPlayer {
 tagged!(ToServer {
     0 => Hello { protocol, map, name, password },
     3 => Chat(text),
-    4 => Event(action),
+    4 => EnterEvent(event),
     6 => Inputs { last, inputs },
     7 => Fill { grade, litres },
     8 => Put { state },
@@ -460,6 +460,7 @@ tagged!(ToServer {
     23 => PutSpec { spec },
     24 => Follow { player },
     25 => EventAct(act),
+    26 => LeaveEvent,
 });
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
@@ -477,7 +478,6 @@ tagged!(ToClient {
     10 => Gone { car },
     11 => Shops(shops),
     12 => Events(events),
-    13 => Round(round),
     14 => Busy(busy),
     15 => Heli(pose),
     16 => Pace { early },
@@ -909,114 +909,17 @@ mod tests {
     }
 
     #[test]
-    fn rounds_come_through() {
-        use crate::events::hunt::{Cars, Catch, Ending, Outcome as HuntOutcome, Settings};
-        use crate::events::round::*;
-        let settings = Settings {
-            cars: Cars::Factory,
-            hunters_reset: false,
-            ..Settings::default()
-        };
-        let mut round = Round {
-            event: 0,
-            players: vec![3, 1, 2],
-            host: 1,
-            game: Game::Hunt(settings),
-            phase: Phase::Lobby {
-                last: Some(Outcome::Hunt(HuntOutcome {
-                    hunted: "Anna".into(),
-                    ending: Ending::Caught(253.0),
-                })),
-            },
-            best: Vec::new(),
-            ai_room: 5,
-            preparing: true,
-        };
-        let message = ToClient::Round(Some(round.clone()));
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        round.game = Game::Hunt(Settings {
-            catch: Catch::Stop,
-            ..settings
-        });
-        round.phase = Phase::Lobby {
-            last: Some(Outcome::Hunt(HuntOutcome {
-                hunted: "Anna".into(),
-                ending: Ending::Tagged {
-                    by: "Ben".into(),
-                    after: 61.0,
-                },
-            })),
-        };
-        let message = ToClient::Round(Some(round.clone()));
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        round.phase = Phase::Running {
-            start: 12.5,
-            play: Play::Hunt { slow: None },
-        };
-        let message = ToClient::Round(Some(round.clone()));
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        // A race's with AI drivers, under way and over.
-        use crate::events::race;
-        let racers = race::Settings {
-            cars: race::Cars::Trim(1),
-            ai: vec![race::AiDriver { trim: 2 }, race::AiDriver { trim: 0 }],
-            ai_skill: 2,
-            ..race::Settings::default()
-        };
-        round.game = Game::Race(racers.clone());
-        let racer = |player, ai| race::Racer {
-            player,
-            name: format!("{player}"),
-            gates: 3,
-            at: 20.0,
-            laps: vec![81.5],
-            finished: None,
-            left: false,
-            ai,
-        };
-        let standing = race::Standing {
-            racers: vec![racer(1, false), racer(7, true)],
-            closes: Some(90.0),
-        };
-        round.phase = Phase::Running {
-            start: 3.0,
-            play: Play::Race(standing.clone()),
-        };
-        let message = ToClient::Round(Some(round.clone()));
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        round.phase = Phase::Lobby {
-            last: Some(Outcome::Race(race::Results::of(&standing, "Ring".into()))),
-        };
-        let message = ToClient::Round(Some(round.clone()));
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        let message = ToServer::Event(Action::Game(Game::Race(racers.clone())));
-        assert_eq!(decode::<ToServer>(&encode(&message)), Some(message));
-        // The players lent a trim, and their own cars again.
-        for cars in [race::Cars::Trim(4), race::Cars::Own] {
-            let settings = race::Settings {
-                cars,
-                ..racers.clone()
-            };
-            let message = ToServer::Event(Action::Game(Game::Race(settings)));
-            assert_eq!(decode::<ToServer>(&encode(&message)), Some(message));
-        }
+    fn carless_and_here_come_through() {
         let message = ToClient::Carless {
             garage: 2,
             said: "You have no car".into(),
         };
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        assert_eq!(
-            decode::<ToServer>(&encode(&ToServer::Here)),
-            Some(ToServer::Here)
-        );
-        for action in [
-            Action::Enter(2),
-            Action::Leave,
-            Action::Game(Game::Hunt(Settings::default())),
-            Action::Host(4),
-            Action::Start,
+        for message in [
+            ToServer::Here,
+            ToServer::EnterEvent(2),
+            ToServer::LeaveEvent,
         ] {
-            let message = ToServer::Event(action);
             assert_eq!(decode::<ToServer>(&encode(&message)), Some(message));
         }
     }
@@ -1024,7 +927,7 @@ mod tests {
     #[test]
     fn the_events_come_through() {
         let events = crate::events::parse(crate::events::LIST).unwrap();
-        let message = ToClient::Events(events);
+        let message = ToClient::Events(events.iter().map(crate::events::Event::listed).collect());
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
     }
 

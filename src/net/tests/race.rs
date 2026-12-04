@@ -64,7 +64,7 @@ fn racer(listener: &LoopbackListener, name: &str, x: f32) -> App {
         .insert_resource(choosing())
         .insert_resource(Events {
             list: vec![Placed {
-                event: race_event(),
+                event: race_event().listed(),
                 marker: Vec2::ZERO,
             }],
         });
@@ -325,7 +325,7 @@ fn ai_drivers_race_from_the_grid_to_the_results() {
         .insert_resource(choosing())
         .insert_resource(Events {
             list: vec![Placed {
-                event: events[0].clone(),
+                event: events[0].listed(),
                 marker,
             }],
         });
@@ -547,7 +547,7 @@ fn grid_cost(lobbies: usize, humans: usize, ai: usize, traffic: bool, seconds: f
                 .insert_resource(Events {
                     list: (events.iter())
                         .map(|event| Placed {
-                            event: event.clone(),
+                            event: event.listed(),
                             marker,
                         })
                         .collect(),
@@ -699,7 +699,7 @@ fn ai_drivers_are_limited_by_the_grid_and_the_server() {
             .insert_resource(Events {
                 list: (events.iter())
                     .map(|event| Placed {
-                        event: event.clone(),
+                        event: event.listed(),
                         marker: event.at,
                     })
                     .collect(),
@@ -862,7 +862,7 @@ fn a_race_on_a_set_trim_lends_it_and_gives_the_own_cars_back() {
             .insert_resource(choosing())
             .insert_resource(Events {
                 list: vec![Placed {
-                    event: square.clone(),
+                    event: square.listed(),
                     marker: Vec2::ZERO,
                 }],
             });

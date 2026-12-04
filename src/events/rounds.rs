@@ -44,7 +44,8 @@ const ENTER_RANGE: f32 = 15.0;
 /// off (their game says so sooner).
 const ASKED_RANGE: f32 = 40.0;
 
-/// A player asked something of the events.
+/// A player asked something of the events: in at a marker, out (`ToServer::EnterEvent`,
+/// `LeaveEvent`), or what their act in a menu asks (`views::act_of`).
 #[derive(Message, Clone, Debug)]
 pub struct EventAction {
     pub player: PlayerId,
@@ -253,7 +254,7 @@ struct Live {
     /// What the host (in a hunt, the hunted) is called (kept for the outcome should they
     /// leave).
     host_name: String,
-    /// Its players need telling how it stands.
+    /// It changed this frame (its best times are looked up again).
     changed: bool,
     /// The helicopter over the hunted while a hunt runs, and when it was last sent (s).
     heli: Option<Chase>,
@@ -366,8 +367,6 @@ pub fn run_rounds(
     // The most AI drivers there may be, and the trim a new one drives.
     let ai_cars = server.ai_cars();
     let start_trim = ai::start_trim(&catalogue);
-    // Who's out of their round now, to be told.
-    let mut out = Vec::new();
 
     // Asked at a marker: not once gone, or far from it.
     rounds.asking.retain(|player, &mut event| {
@@ -484,7 +483,6 @@ pub fn run_rounds(
             Action::Leave => {
                 if let Some(i) = mine {
                     leave(&mut rounds.list[i], player, &name, events);
-                    out.push(player);
                 }
             }
             Action::Game(game) => {
@@ -1186,13 +1184,6 @@ pub fn run_rounds(
         }
         if peer.name.is_none() {
             continue;
-        }
-        if out.contains(&peer.id) {
-            peer.tell(&ToClient::Round(None));
-        }
-        let round = (rounds.list.iter()).find(|live| live.changed && live.has(peer.id));
-        if let Some(live) = round {
-            peer.tell(&ToClient::Round(Some(live.round.clone())));
         }
         if busy_changed || rounds.told_busy.insert(peer.id) {
             peer.tell(&ToClient::Busy(rounds.busy.clone()));

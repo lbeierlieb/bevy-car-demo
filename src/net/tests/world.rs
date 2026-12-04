@@ -112,7 +112,8 @@ fn a_joining_player_is_told_the_shops_and_events() {
     let mut anna = player(&listener, "Anna", 0.0);
     run(&mut [&mut server, &mut anna], 10);
     assert_eq!(connection(&anna).shops, shops);
-    assert_eq!(connection(&anna).events, events);
+    let listed: Vec<_> = events.iter().map(crate::events::Event::listed).collect();
+    assert_eq!(connection(&anna).events, listed);
 }
 
 #[test]

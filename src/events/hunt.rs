@@ -9,8 +9,6 @@
 //! hunter's car touches it, the hunted when the time is up. If the hunted leaves, or every hunter, it ends. Then everyone is back at the marker,
 //! in its lobby.
 
-use crate::net::wire::{fields, listed, tagged};
-
 /// The hunted is caught slower than this for this long (m/s, s).
 pub const CAUGHT_SPEED: f32 = 10.0 / 3.6;
 pub const CAUGHT_TIME: f64 = 10.0;
@@ -153,28 +151,6 @@ impl Outcome {
         }
     }
 }
-
-listed!(Cars, Cars::ALL);
-
-listed!(Catch, Catch::ALL);
-
-fields!(Settings {
-    head_start,
-    duration,
-    traffic,
-    hunters_reset,
-    cars,
-    catch
-});
-
-fields!(Outcome { hunted, ending });
-tagged!(Ending {
-    0 => Caught(after),
-    1 => Escaped,
-    2 => HuntedLeft,
-    3 => NoHunters,
-    4 => Tagged { by, after },
-});
 
 /// What a player in a car hunt is shown (the server's: see `views`), a part each; each
 /// builder's own helpers go beside it, its imports inside it.

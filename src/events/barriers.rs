@@ -1,6 +1,8 @@
-//! How a race's barriers look (`race::Barrier`): a red and white striped road-works
-//! barrier across the side road, two boards on A-frame feet, built in code. One mesh per
-//! barrier (its feet stand on the ground where they are), one material for all.
+//! Barriers across roads (a race's, closing the roads its route doesn't take; the view's
+//! `ObjectKind::Barrier`): what they are, what cars hit (`barrier_obstacles`), and how
+//! they look: a red and white striped road-works barrier across the side road, two boards
+//! on A-frame feet, built in code. One mesh per barrier (its feet stand on the ground
+//! where they are), one material for all.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
@@ -8,8 +10,49 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use super::race::{self, BARRIER_DEPTH, BARRIER_HEIGHT};
+use crate::physics::collision::{Obstacles, Upright};
 use crate::terrain::Terrain;
+
+/// A barrier across a road a route doesn't take: where it stands on the road, the way
+/// along the road away from the route (a unit vector), and its width (the road's and a
+/// little more; m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Barrier {
+    pub at: Vec2,
+    pub out: Vec2,
+    pub width: f32,
+}
+
+/// A barrier's top above the road, and its depth along the road (its feet; m): what's
+/// drawn and what cars hit.
+pub const BARRIER_HEIGHT: f32 = 1.1;
+pub const BARRIER_DEPTH: f32 = 0.6;
+
+/// A route's barriers as obstacles for its racers' cars (`sim::step_car_among`): each a
+/// box across its road, from under the ground to `BARRIER_HEIGHT` above it.
+pub fn barrier_obstacles(barriers: &[Barrier], terrain: &Terrain) -> Obstacles {
+    let ground = |p: Vec2| terrain.ground(p.x, p.y, f32::INFINITY).height;
+    let boxes = (barriers.iter())
+        .map(|barrier| {
+            let across = barrier.out.perp();
+            let side = across * barrier.width / 2.0;
+            let heights = [barrier.at, barrier.at + side, barrier.at - side].map(ground);
+            let low = heights.iter().copied().fold(f32::INFINITY, f32::min);
+            let high = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            Upright {
+                center: barrier.at,
+                half: Vec2::new(barrier.width / 2.0, BARRIER_DEPTH / 2.0),
+                bottom: low - 0.5,
+                top: high + BARRIER_HEIGHT,
+                angle: across.to_angle(),
+            }
+        })
+        .collect();
+    Obstacles::new(boxes, BARRIER_CELL)
+}
+
+/// The grid cell of a route's barriers as obstacles (m).
+const BARRIER_CELL: f32 = 16.0;
 
 /// The boards: how tall, how thick (m), and the top of the lower one under the top of the
 /// barrier (m).
@@ -66,7 +109,7 @@ pub fn spawn_barrier(
     meshes: &mut Assets<Mesh>,
     terrain: &Terrain,
     parts: &BarrierParts,
-    barrier: &race::Barrier,
+    barrier: &Barrier,
 ) -> Entity {
     let (origin, mesh) = barrier_mesh(terrain, barrier);
     commands
@@ -82,7 +125,7 @@ pub fn spawn_barrier(
 /// road from one end to the other, level with the ground under the ends (their top
 /// `BARRIER_HEIGHT` over it), on feet every `FEET_APART` at most, each reaching the
 /// ground where it stands.
-pub fn barrier_mesh(terrain: &Terrain, barrier: &race::Barrier) -> (Vec3, Mesh) {
+pub fn barrier_mesh(terrain: &Terrain, barrier: &Barrier) -> (Vec3, Mesh) {
     let side = barrier.out.perp();
     let ground = |x: f32| {
         let p = barrier.at + side * x;

@@ -5,7 +5,6 @@
 use super::{drag, hunt, race};
 use crate::car::ResetRule;
 use crate::net::protocol::PlayerId;
-use crate::net::wire::{fields, tagged};
 
 /// What's played in a round, with its settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -243,48 +242,3 @@ pub enum Action {
     /// The time trial under way starts again, from the grid.
     Restart,
 }
-
-tagged!(Game {
-    0 => Hunt(settings),
-    1 => Race(settings),
-    2 => Trial(settings),
-    3 => Drag(settings),
-});
-
-tagged!(Play {
-    0 => Hunt { slow },
-    1 => Race(standing),
-    2 => Drag(run),
-});
-
-tagged!(Outcome {
-    0 => Hunt(outcome),
-    1 => Race(results),
-    2 => Drag(slip),
-});
-
-fields!(Round {
-    event,
-    players,
-    host,
-    game,
-    phase,
-    best,
-    ai_room,
-    preparing
-});
-tagged!(Phase {
-    0 => Lobby { last },
-    1 => Running { start, play },
-});
-
-tagged!(Action {
-    0 => Enter(event),
-    1 => Leave,
-    2 => Game(game),
-    3 => Host(player),
-    4 => Start,
-    6 => Trial(event),
-    7 => Restart,
-    8 => Lobby(event),
-});

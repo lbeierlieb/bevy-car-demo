@@ -17,7 +17,6 @@ use bevy::prelude::*;
 use super::race::{AiDriver, Cars, DIFFICULTIES, known_trims};
 use crate::car::Car;
 use crate::net::protocol::PlayerId;
-use crate::net::wire::{Reader, fields, tagged};
 use crate::sim::STEP;
 use crate::terrain::Terrain;
 
@@ -525,55 +524,6 @@ impl Timeslip {
         }
     }
 }
-
-// (A line to walk, a width to halve: whatever a server sends.)
-fields!(Strip { line, width } check |strip| strip.line.len() >= 2
-    && strip.line.windows(2).all(|p| p[0].distance(p[1]) > 1e-3)
-    && (1.0..100.0).contains(&strip.width));
-
-fields!(Settings { cars, ai, ai_skill });
-
-fields!(Slip {
-    reaction,
-    marks,
-    speeds
-});
-
-fields!(Lane {
-    player,
-    name,
-    ai,
-    left,
-    slip
-});
-
-/// The lanes of a run or a slip, as read: two at most.
-fn get_lanes(r: &mut Reader) -> Option<Vec<Lane>> {
-    let lanes: Vec<Lane> = r.get()?;
-    (lanes.len() <= LANES).then_some(lanes)
-}
-
-fields!(Run {
-    green,
-    lanes: get_lanes,
-    closes
-});
-
-tagged!(Verdict {
-    0 => Solo,
-    1 => First,
-    2 => RedLight,
-    3 => BothRed,
-    4 => Alone,
-    5 => Nobody,
-});
-
-fields!(Timeslip {
-    lanes: get_lanes,
-    winner,
-    verdict,
-} check |slip| (slip.winner)
-    .is_none_or(|lane| usize::from(lane) < slip.lanes.len() && slip.lanes.len() == 2));
 
 /// What a player in a drag race is shown (the server's: see `views`), a part each; each
 /// builder's own helpers go beside it, its imports inside it.

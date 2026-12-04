@@ -40,7 +40,7 @@ fn drag_racer(listener: &LoopbackListener, name: &str, x: f32) -> App {
         .insert_resource(choosing())
         .insert_resource(Events {
             list: vec![Placed {
-                event: drag_event(),
+                event: drag_event().listed(),
                 marker: Vec2::ZERO,
             }],
         });

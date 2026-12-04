@@ -153,7 +153,7 @@ fn hunter(listener: &LoopbackListener, name: &str, x: f32) -> App {
         .insert_resource(choosing())
         .insert_resource(Events {
             list: vec![Placed {
-                event,
+                event: event.listed(),
                 marker: Vec2::ZERO,
             }],
         });

@@ -1,16 +1,16 @@
-//! A player's side of the events: stopped on an event's marker, choose (Enter, the prompt
-//! the server gave says so) goes in: the server answers with what we're shown (its lobby,
-//! or a question first: a race's time trial or race?), its menu drawn by `menus`; driving
-//! off or Esc leaves, back to the prompt. When the round
-//! starts, the car goes to its spot (by a hunt's marker, a lent one if the round says so;
-//! on a race's grid), held for the head start or the countdown, R as the round allows; a
-//! bar at the top says what's what (the view's, `bar`). Once it's over (or left), the car is back by the
-//! marker (our own, as it was).
+//! A player's side of the events, whatever the game: stopped on an event's marker, choose
+//! (Enter, the prompt the server gave says so) goes in: the server answers with what we're
+//! shown (`view::View`: its lobby, or a question first), its menu drawn by `menus`;
+//! driving off or Esc leaves, back to the prompt. Under way (the view's rules say
+//! `private`), the server puts our car where the game wants it, holds it and says what R
+//! does; we follow the view's rules (held, others ghosts) and its barriers; the bar at the
+//! top says what's what (the view's, `bar`). Once it's over (or left), the server puts the
+//! car back by the marker (our own, as it was).
 
 use bevy::prelude::*;
 
 use super::Events;
-use super::round::{Action, Round};
+use super::view::ObjectKind;
 use crate::car::{Car, Held};
 use crate::menu::nav::MenuInput;
 use crate::net::{Connection, GhostPlayers, Status, WantsGhost};
@@ -40,37 +40,46 @@ impl Plugin for LobbyPlugin {
     }
 }
 
-/// The barriers of the race or time trial we're in while it runs, for our car to run
-/// into as the server's cars do (`sim::Barriers`; built once per route).
+/// The barriers among the view's things in the world (a race's or time trial's while it
+/// runs), for our car to run into as the server's cars do (`sim::Barriers`; built anew
+/// when they change).
 fn barriers(
     connection: Res<Connection>,
     terrain: Res<crate::terrain::Terrain>,
     mut barriers: ResMut<crate::sim::Barriers>,
-    mut built: Local<Vec<super::race::Barrier>>,
+    mut built: Local<Vec<super::barriers::Barrier>>,
 ) {
-    let route = (connection.round.as_ref())
-        .filter(|round| round.running() && you(&connection).is_some())
-        .and_then(|round| {
-            let event = connection.events.get(usize::from(round.event))?;
-            event.routes.get(usize::from(round.game.race()?.route))
-        });
-    match route {
-        Some(route) if barriers.0.is_none() || *built != route.barriers => {
-            let obstacles = super::race::barrier_obstacles(&route.barriers, &terrain);
-            barriers.0 = Some(std::sync::Arc::new(obstacles));
-            built.clone_from(&route.barriers);
+    let wanted: Vec<super::barriers::Barrier> = (connection.view.as_ref())
+        .filter(|_| you(&connection).is_some())
+        .map(|view| {
+            (view.objects.iter())
+                .filter_map(|object| match object.kind {
+                    ObjectKind::Barrier { at, out, width } => {
+                        Some(super::barriers::Barrier { at, out, width })
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if wanted.is_empty() {
+        if barriers.0.is_some() {
+            barriers.0 = None;
+            built.clear();
         }
-        Some(_) => {}
-        None if barriers.0.is_some() => barriers.0 = None,
-        None => {}
+    } else if barriers.0.is_none() || *built != wanted {
+        let obstacles = super::barriers::barrier_obstacles(&wanted, &terrain);
+        barriers.0 = Some(std::sync::Arc::new(obstacles));
+        *built = wanted;
     }
 }
 
 /// Where we stand with the events.
 #[derive(Resource)]
 pub struct EventState {
-    /// The round as last seen, to notice it starting and ending.
-    seen: Option<Round>,
+    /// Whether we were in a round under way as last seen, to notice it starting and
+    /// ending.
+    seen_running: bool,
     /// When we last asked to go in (s, `Time<Real>`).
     pub(super) asked: f64,
     /// Where the car stood when the lobby (or the choice at a race's marker) began:
@@ -83,7 +92,7 @@ pub struct EventState {
 impl Default for EventState {
     fn default() -> Self {
         Self {
-            seen: None,
+            seen_running: false,
             asked: f64::NEG_INFINITY,
             stood: None,
             stood_moves: 0,
@@ -101,10 +110,8 @@ pub(super) fn you(connection: &Connection) -> Option<u32> {
 
 /// Out of the round we're in (told the server; we don't wait for its answer).
 pub fn leave(connection: &mut Connection, state: &mut EventState) {
-    let in_view = connection.view.is_some();
-    if connection.round.take().is_some() || in_view {
-        connection.forget_view();
-        connection.act(Action::Leave);
+    if connection.view.is_some() {
+        connection.leave_event();
         state.asked = f64::NEG_INFINITY;
     }
 }
@@ -151,10 +158,10 @@ pub(super) fn arrive(
     let now = time.elapsed_secs_f64();
     let p = car.body.position.xz();
     let stopped = car.body.velocity.length() < MARKER_STOPPED;
-    // Where we are: in a round under way, in a lobby (or asked something at a marker:
-    // shown a view without a round), or out.
-    let running = connection.round.as_ref().is_some_and(Round::running);
-    let waiting = !running && (connection.round.is_some() || connection.view.is_some());
+    // Where we are: in a round under way (in a world of its own), in a lobby (or asked
+    // something at a marker), or out.
+    let running = connection.in_private_round();
+    let waiting = !running && connection.view.is_some();
     if running {
         state.stood = None;
     } else if waiting {
@@ -175,7 +182,7 @@ pub(super) fn arrive(
             } else if chosen {
                 park();
                 state.asked = now;
-                connection.act(Action::Enter(i as u16));
+                connection.enter_event(i as u16);
             } else {
                 // (Its name floats above the marker.)
                 offer.event = Some(events.list[i].event.look.prompt.clone());
@@ -194,9 +201,8 @@ pub(super) fn follow(
 ) {
     let now = time.elapsed_secs_f64();
     let you = you(&connection);
-    let round = connection.round.clone().filter(|_| you.is_some());
-    let was_running = state.seen.as_ref().is_some_and(Round::running);
-    let running = round.as_ref().is_some_and(Round::running);
+    let running = you.is_some() && connection.in_private_round();
+    let was_running = state.seen_running;
     // (The server puts our car on its spot when a round starts, held as the round says,
     // and back by the marker when it's over: `Yours::moved`.)
     if running != was_running {
@@ -210,5 +216,5 @@ pub(super) fn follow(
         super::objects::clock_now(&connection, until.clock, now).is_none_or(|t| t < until.at)
     });
     ghost_players.0 = rules.is_some_and(|rules| rules.ghost_players);
-    state.seen = round;
+    state.seen_running = running;
 }
