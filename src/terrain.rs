@@ -248,9 +248,63 @@ impl RoadKind {
     }
 }
 
+/// A road's class, from OSM's `highway` (links are their road's class): what its
+/// markings follow (`markings.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RoadClass {
+    Motorway,
+    Trunk,
+    Primary,
+    Secondary,
+    Tertiary,
+    Unclassified,
+    Residential,
+    LivingStreet,
+    Service,
+    Track,
+    /// Paths, sidewalks, waterways and anything else.
+    Other,
+}
+
+impl RoadClass {
+    /// The class a baked file's byte stands for, if any.
+    fn from_byte(byte: u8) -> Option<Self> {
+        use RoadClass::*;
+        [
+            Motorway,
+            Trunk,
+            Primary,
+            Secondary,
+            Tertiary,
+            Unclassified,
+            Residential,
+            LivingStreet,
+            Service,
+            Track,
+            Other,
+        ]
+        .get(usize::from(byte))
+        .copied()
+    }
+}
+
+/// A stop or give-way line across a road (from a node of its way tagged so).
+#[derive(Clone, Debug)]
+pub struct JunctionLine {
+    pub road: usize,
+    /// How far along the road (m).
+    pub along: f32,
+    pub stop: bool,
+}
+
 #[derive(Clone)]
 pub struct Road {
     pub kind: RoadKind,
+    pub class: RoadClass,
+    /// OSM's `lanes` (0: untagged).
+    pub lanes: u8,
+    /// One way: 0 no, 1 along its points, −1 against them.
+    pub oneway: i8,
     /// The width but at tapered ends (see `ends`, `width_at`).
     pub width: f32,
     pub bridge: bool,
@@ -273,7 +327,7 @@ pub struct Road {
     joins: [Option<Vec2>; 2],
     /// The other roads on the ground it shares a point with (sorted): they blend into each
     /// other near where they meet (`JOIN_REACH`).
-    meets: Vec<u32>,
+    pub(crate) meets: Vec<u32>,
     /// The surface falls this much per metre from the middle to the edges.
     pub crown: f32,
     /// Centreline in the xz plane (x east, z south), about a metre apart.
@@ -281,7 +335,7 @@ pub struct Road {
     /// The centreline's height at each point (waterways: their water's surface).
     pub heights: Vec<f32>,
     /// Distance along the road to each point.
-    along: Vec<f32>,
+    pub(crate) along: Vec<f32>,
     /// How uneven its surface is (ISO 8608's displacement spectrum at 0.1 cycles per
     /// metre, in 10⁻⁶ m³: class A is 16), and that unevenness.
     pub roughness: f32,
@@ -372,6 +426,8 @@ pub struct Terrain {
     pub corners: Vec<Corner>,
     /// The bushes and small trees of the front gardens.
     pub plants: Vec<Plant>,
+    /// Stop and give-way lines across the roads.
+    pub junction_lines: Vec<JunctionLine>,
     /// Per chunk, its lake's levels if a lake reaches into it (see `water`).
     lakes: Vec<Option<Box<water::LakeChunk>>>,
     /// The road segments and corners near each cell, for `surface`.
@@ -611,7 +667,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 24 {
+        if version != 25 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -677,16 +733,25 @@ impl Terrain {
         let kind = |byte: u8, kind: Option<RoadKind>| {
             kind.ok_or_else(|| format!("no road is of kind {byte}"))
         };
-        // A road: kind, flags (a bridge, a path), width, crown, roughness, its ends, then its
-        // points (at
-        // least two; each step 6 bytes).
-        let count = r.count(2 + 3 * 4 + 4 * 4 + 4 + 3 * 4 + 6)?;
+        // A road: kind, flags (a bridge, a path), class, lanes, oneway, width, crown,
+        // roughness, its ends, then its points (at least two; each step 6 bytes).
+        let count = r.count(5 + 3 * 4 + 4 * 4 + 4 + 3 * 4 + 6)?;
         let mut roads: Vec<Road> = Vec::with_capacity(count);
         for _ in 0..count {
             let byte = r.u8()?;
             let (kind, flags) = (kind(byte, RoadKind::from_byte(byte))?, r.u8()?);
             let (bridge, path) = (flags & 1 != 0, flags & 2 != 0);
             let (raised, kerbed) = (flags & 4 != 0, flags & 8 != 0);
+            let byte = r.u8()?;
+            let class =
+                RoadClass::from_byte(byte).ok_or_else(|| format!("no road is of class {byte}"))?;
+            let lanes = r.u8()?;
+            let oneway = match r.u8()? {
+                0 => 0,
+                1 => 1,
+                2 => -1,
+                byte => return Err(format!("a road one way by {byte}")),
+            };
             let (width_here, crown, roughness) = (width(&mut r)?, r.f32()?, r.f32()?);
             let ends = [
                 (width(&mut r)?, width(&mut r)?),
@@ -721,6 +786,9 @@ impl Terrain {
                 ^ (start.y as u32).wrapping_mul(19_349_663);
             roads.push(Road {
                 kind,
+                class,
+                lanes,
+                oneway,
                 width: width_here,
                 bridge,
                 path,
@@ -754,6 +822,19 @@ impl Terrain {
                 size,
                 height,
             });
+        }
+        // A stop or give-way line: road, stop, along.
+        let count = r.count(4 + 1 + 4)?;
+        let mut junction_lines = Vec::with_capacity(count);
+        for _ in 0..count {
+            let road = r.u32()? as usize;
+            let stop = r.u8()? == 1;
+            let along = r.f32()?;
+            let length = (roads.get(road)).ok_or_else(|| format!("no road {road}"))?;
+            if !(0.0..=length.along[length.along.len() - 1] + 1.0).contains(&along) {
+                return Err(format!("a junction line {along} m along road {road}"));
+            }
+            junction_lines.push(JunctionLine { road, along, stop });
         }
         // A building: levels, its outline (at least three points), flat, id, kind, roof,
         // two colours, front, core.
@@ -879,6 +960,7 @@ impl Terrain {
             roads,
             corners,
             plants,
+            junction_lines,
             lakes,
             buildings,
             fences,
@@ -910,6 +992,7 @@ impl Terrain {
             roads: Vec::new(),
             corners: Vec::new(),
             plants: Vec::new(),
+            junction_lines: Vec::new(),
             lakes: vec![None; chunks],
             road_grid: RoadGrid::new(&[], &[], Vec2::splat(cells as f32 * 2.0)),
             buildings: Vec::new(),
@@ -927,7 +1010,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [24, cells, cells] {
+        for n in [25, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -943,7 +1026,8 @@ impl Terrain {
             out.push(PAVED);
         }
         out.extend_from_slice(&1u32.to_le_bytes());
-        out.extend_from_slice(&[0, 0]);
+        // Asphalt, no flags, a primary road both ways, lanes untagged.
+        out.extend_from_slice(&[0, 0, 2, 0, 0]);
         for f in [6.0f32, 0.025, 0.0, 6.0, 0.0, 6.0, 0.0] {
             out.extend_from_slice(&f.to_le_bytes());
         }
@@ -956,8 +1040,8 @@ impl Terrain {
                 out.extend_from_slice(&(v as u16).to_le_bytes());
             }
         }
-        // No features, buildings, fences, corners, plants or lakes.
-        out.extend_from_slice(&[0; 24]);
+        // No features, junction lines, buildings, fences, corners, plants or lakes.
+        out.extend_from_slice(&[0; 28]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 
@@ -982,6 +1066,9 @@ impl Terrain {
         let along = (0..=900).map(|i| i as f32).collect();
         terrain.roads.push(Road {
             kind: RoadKind::Asphalt,
+            class: RoadClass::Secondary,
+            lanes: 0,
+            oneway: 0,
             width: 6.0,
             bridge: false,
             path: false,
@@ -1011,6 +1098,7 @@ impl Terrain {
         let edge = road.heights[0] - road.crown * road.width / 2.0;
         terrain.roads.push(Road {
             kind: RoadKind::Slabs,
+            class: RoadClass::Other,
             width: 3.0,
             path: true,
             raised: true,
@@ -1053,6 +1141,9 @@ impl Terrain {
             .collect();
         terrain.roads.push(Road {
             kind: RoadKind::Water,
+            class: RoadClass::Other,
+            lanes: 0,
+            oneway: 0,
             width,
             bridge: false,
             path: false,
@@ -2692,6 +2783,42 @@ mod tests {
     }
 
     #[test]
+    fn the_baked_map_knows_its_roads_classes_and_junction_lines() {
+        let terrain = Terrain::baked();
+        let of = |class| terrain.roads.iter().filter(move |r| r.class == class);
+        // The motorway's carriageways, one way each, two or three lanes (some of its links
+        // are tagged both ways).
+        let motorways = of(RoadClass::Motorway).count();
+        assert!(motorways >= 30);
+        assert!(of(RoadClass::Motorway).filter(|r| r.oneway == 0).count() * 4 < motorways);
+        assert!(of(RoadClass::Motorway).any(|r| r.lanes == 3));
+        for class in [
+            RoadClass::Primary,
+            RoadClass::Secondary,
+            RoadClass::Tertiary,
+        ] {
+            assert!(of(class).count() >= 50, "{class:?}");
+            assert!(of(class).all(|r| r.for_cars()), "{class:?}");
+        }
+        assert!(of(RoadClass::Residential).count() >= 300);
+        // Paths, sidewalks and waterways are of no class.
+        let not_for_cars = terrain.roads.iter().filter(|r| !r.for_cars() || r.raised);
+        assert!(
+            not_for_cars
+                .into_iter()
+                .all(|r| r.class == RoadClass::Other)
+        );
+        // Every stop and give-way line is on a road for cars, within it.
+        assert!(terrain.junction_lines.len() >= 200);
+        assert!(terrain.junction_lines.iter().any(|l| l.stop));
+        for line in &terrain.junction_lines {
+            let road = &terrain.roads[line.road];
+            assert!(road.for_cars() && !road.raised);
+            assert!((0.0..=road.along[road.along.len() - 1] + 0.01).contains(&line.along));
+        }
+    }
+
+    #[test]
     fn spawns_are_read_from_text() {
         assert_eq!(
             Spawn::parse("-2984.5 -2007.2 180"),
@@ -3015,11 +3142,11 @@ mod tests {
     }
 
     /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
-    /// bump on the road, a house, a fence, a corner and a garden's tree.
+    /// bump on the road, a stop line, a house, a fence, a corner and a garden's tree.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
-        // No features, buildings, fences, corners, plants or lakes.
-        out.truncate(out.len() - 24);
+        // No features, junction lines, buildings, fences, corners, plants or lakes.
+        out.truncate(out.len() - 28);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -3030,6 +3157,11 @@ mod tests {
         u32s(&mut out, 0);
         out.push(1);
         floats(&mut out, &[50.0, 1.0, 4.0, 0.08]);
+        // A stop line 60 m along the road.
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        out.push(1);
+        floats(&mut out, &[60.0]);
         u32s(&mut out, 1);
         floats(&mut out, &[2.0]);
         u32s(&mut out, 4);

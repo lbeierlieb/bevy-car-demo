@@ -952,6 +952,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 if run.len() >= 2 {
                     let mut road = Road::new(kind, width, bridge, &run);
                     road.path = path;
+                    road.facts = roads::Facts::of(tags);
                     road.roughness =
                         roads::roughness(kind, tags.get("smoothness").map(String::as_str));
                     roads.push(road);
@@ -1264,6 +1265,25 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             Feature::place(&roads, kind, frame.to_local(n.lat, n.lon))
         })
         .collect();
+    // Stop and give-way lines, on the roads whose ways have the tagged nodes.
+    let tagged: Vec<(i64, bool)> = osm
+        .nodes
+        .iter()
+        .filter(|(_, n)| !n.meta.deleted())
+        .filter_map(
+            |(&id, n)| match n.meta.tags.get("highway").map(String::as_str) {
+                Some("stop") => Some((id, true)),
+                Some("give_way") => Some((id, false)),
+                _ => None,
+            },
+        )
+        .collect();
+    let junction_lines = roads::junction_lines(&roads, &tagged);
+    eprintln!(
+        "{} stop and give-way lines from {} tagged nodes",
+        junction_lines.len(),
+        tagged.len()
+    );
 
     // Raised rim so cars stay on the map.
     for (i, h) in heights.iter_mut().enumerate() {
@@ -1419,7 +1439,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // road count u32, then per road: kind u8 (0 asphalt, 1 gravel, 2 water, 3 cobbles,
     // 4 dirt, 5 slabs, 6 red asphalt), flags u8 (1 a bridge, 2 a path: not a road for
     // cars, 4 raised: a sidewalk or cycle track with its road on its left, 8 its left edge
-    // is a kerb), width f32, crown f32 (fall per metre to the edges),
+    // is a kerb), class u8 (`roads::Facts`: 0 motorway, 1 trunk, 2 primary, 3 secondary,
+    // 4 tertiary, 5 unclassified, 6 residential, 7 living street, 8 service, 9 track,
+    // 10 other), lanes u8 (0: untagged), oneway u8 (0 no, 1 along its points, 2 against),
+    // width f32, crown f32 (fall per metre to the edges),
     // roughness f32 (ISO 8608's displacement spectrum at 0.1 cycles/m, in 10⁻⁶ m³),
     // per end (first point, last point) the width there and the length it tapers to the
     // road's width over (0: none) f32,
@@ -1428,6 +1451,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // feature count u32, then per feature: road u32, kind u8 (0 bump, 1 hump, 2 table,
     // 3 pothole), along the road, right of its centreline, length (potholes: diameter) and
     // height (potholes: negative) f32 in metres,
+    // junction line count u32, then per stop or give-way line: road u32, stop u8 (0 give
+    // way, 1 stop), along the road f32 in metres,
     // building count u32, then per building: levels f32 (0: unknown), point count u32,
     // outline points (x, z) f32, roof u8 (0 as the game picks it, 1 flat: a piece of a
     // split outline), OSM id u64 (a relation's with bit 62 set), kind u8 (0 house, 1
@@ -1460,7 +1485,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&24u32.to_le_bytes());
+    put(&25u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1518,6 +1543,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             | (road.raised as u8) << 2
             | (road.kerbed as u8) << 3;
         put(&[road.kind as u8, flags]);
+        put(&[road.facts.class, road.facts.lanes, road.facts.oneway]);
         put(&(road.width as f32).to_le_bytes());
         put(&(road.crown() as f32).to_le_bytes());
         put(&(road.roughness as f32).to_le_bytes());
@@ -1553,6 +1579,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         for v in [f.along, f.right, f.size, f.height] {
             put(&(v as f32).to_le_bytes());
         }
+    }
+    put(&(junction_lines.len() as u32).to_le_bytes());
+    for line in &junction_lines {
+        put(&(line.road as u32).to_le_bytes());
+        put(&[line.stop as u8]);
+        put(&(line.along as f32).to_le_bytes());
     }
     put(&(buildings.len() as u32).to_le_bytes());
     for (k, building) in buildings.iter().enumerate() {

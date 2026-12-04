@@ -81,6 +81,105 @@ pub struct Road {
     /// How bumpy the surface is: the displacement spectrum at 0.1 cycles per metre, in
     /// 10⁻⁶ m³, as in ISO 8608 (class A is 16, each class four times the one before).
     pub roughness: f64,
+    /// What OSM says of it, for the game's road markings (`facts`).
+    pub facts: Facts,
+}
+
+/// What OSM says of a road for its markings (the game decides how it's painted): its
+/// class (`highway`), `lanes` (0: untagged) and `oneway`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Facts {
+    /// 0 motorway, 1 trunk, 2 primary, 3 secondary, 4 tertiary, 5 unclassified,
+    /// 6 residential, 7 living street, 8 service, 9 track, 10 anything else (links are
+    /// their road's class).
+    pub class: u8,
+    pub lanes: u8,
+    /// 0 both ways, 1 one way along its points, 2 one way against them.
+    pub oneway: u8,
+}
+
+impl Default for Facts {
+    fn default() -> Self {
+        Facts {
+            class: 10,
+            lanes: 0,
+            oneway: 0,
+        }
+    }
+}
+
+impl Facts {
+    /// A road's facts from its way's tags. Motorways and their links are one way unless
+    /// tagged `oneway=no`.
+    pub fn of(tags: &crate::Tags) -> Self {
+        let tag = |k: &str| tags.get(k).map(String::as_str);
+        let highway = tag("highway").unwrap_or("");
+        let class = match highway.trim_end_matches("_link") {
+            "motorway" => 0,
+            "trunk" => 1,
+            "primary" => 2,
+            "secondary" => 3,
+            "tertiary" => 4,
+            "unclassified" => 5,
+            "residential" => 6,
+            "living_street" => 7,
+            "service" => 8,
+            "track" => 9,
+            _ => 10,
+        };
+        let lanes = tag("lanes")
+            .and_then(|v| v.trim().parse::<u8>().ok())
+            .unwrap_or(0)
+            .min(8);
+        let oneway = match tag("oneway") {
+            Some("yes" | "true" | "1") => 1,
+            Some("-1" | "reverse") => 2,
+            Some(_) => 0,
+            None if class == 0 => 1,
+            None => 0,
+        };
+        Facts {
+            class,
+            lanes,
+            oneway,
+        }
+    }
+}
+
+/// A stop or give-way line across a road, where a node of its way is tagged
+/// `highway=stop` or `highway=give_way` (the game paints it).
+#[derive(Debug)]
+pub struct JunctionLine {
+    pub road: usize,
+    /// How far along the road (m).
+    pub along: f64,
+    pub stop: bool,
+}
+
+/// The junction lines of the tagged nodes (`(node, stop)`) on the roads for cars (not
+/// paths, sidewalks or waterways) whose ways have them: one per road the node is on.
+pub fn junction_lines(roads: &[Road], tagged: &[(i64, bool)]) -> Vec<JunctionLine> {
+    let wanted: HashMap<i64, bool> = tagged.iter().copied().collect();
+    let mut lines = Vec::new();
+    for (r, road) in roads.iter().enumerate() {
+        if !road.drivable() || road.path || road.raised {
+            continue;
+        }
+        let mut along = 0.0;
+        for (i, node) in road.nodes.iter().enumerate() {
+            if i > 0 {
+                along += distance(road.points[i - 1], road.points[i]);
+            }
+            if let Some(&stop) = node.and_then(|n| wanted.get(&n)) {
+                lines.push(JunctionLine {
+                    road: r,
+                    along,
+                    stop,
+                });
+            }
+        }
+    }
+    lines
 }
 
 /// Roughness (see `Road::roughness`) for OSM's `smoothness`, or by surface if it isn't
@@ -240,6 +339,7 @@ impl Road {
             nodes,
             heights: Vec::new(),
             roughness: 0.0,
+            facts: Facts::default(),
         }
     }
 
@@ -841,6 +941,52 @@ mod tests {
 
     fn road(width: f64, from: (i64, Point), to: (i64, Point)) -> Road {
         Road::new(RoadKind::Asphalt, width, false, &[from, to])
+    }
+
+    #[test]
+    fn a_roads_facts_come_from_its_tags() {
+        let facts = |tags: &[(&str, &str)]| {
+            let tags: crate::Tags = (tags.iter())
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            let f = Facts::of(&tags);
+            (f.class, f.lanes, f.oneway)
+        };
+        assert_eq!(facts(&[("highway", "primary")]), (2, 0, 0));
+        assert_eq!(facts(&[("highway", "motorway"), ("lanes", "3")]), (0, 3, 1));
+        assert_eq!(facts(&[("highway", "motorway_link")]), (0, 0, 1));
+        let two_way = [("highway", "motorway"), ("oneway", "no")];
+        assert_eq!(facts(&two_way), (0, 0, 0));
+        let against = [("highway", "tertiary"), ("oneway", "-1"), ("lanes", "1")];
+        assert_eq!(facts(&against), (4, 1, 2));
+        assert_eq!(facts(&[("highway", "secondary_link")]), (3, 0, 0));
+        assert_eq!(
+            facts(&[("highway", "residential"), ("oneway", "yes")]),
+            (6, 0, 1)
+        );
+        assert_eq!(facts(&[("highway", "footway")]), (10, 0, 0));
+        assert_eq!(facts(&[("highway", "track"), ("lanes", "lots")]), (9, 0, 0));
+    }
+
+    #[test]
+    fn junction_lines_lie_where_their_nodes_are() {
+        let mut path = road(2.0, (5, (0.0, 10.0)), (2, (10.0, 0.0)));
+        path.path = true;
+        let roads = vec![
+            Road::new(
+                RoadKind::Asphalt,
+                6.0,
+                false,
+                &[(1, (0.0, 0.0)), (2, (10.0, 0.0)), (3, (30.0, 0.0))],
+            ),
+            path,
+        ];
+        let lines = junction_lines(&roads, &[(2, false), (3, true), (4, true)]);
+        // Not on the path, nor where no road has the node.
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| l.road == 0));
+        assert!((lines[0].along - 10.0).abs() < 1e-9 && !lines[0].stop);
+        assert!((lines[1].along - 30.0).abs() < 1e-9 && lines[1].stop);
     }
 
     #[test]
