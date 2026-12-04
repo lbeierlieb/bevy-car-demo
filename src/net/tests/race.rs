@@ -33,6 +33,7 @@ fn race_event() -> crate::events::Event {
             checkpoints: vec![line[0], line[2], line[4], line[6]],
             widths: vec![6.0; line.len()],
             marks: vec![0, 2, 4, 6, 8],
+            barriers: Vec::new(),
             line,
         }],
         start: None,

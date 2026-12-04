@@ -203,6 +203,7 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                 line: Vec::new(),
                 widths: Vec::new(),
                 marks: Vec::new(),
+                barriers: Vec::new(),
             });
             continue;
         }
@@ -291,13 +292,16 @@ pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(
     route.line.clear();
     route.widths.clear();
     route.marks.clear();
+    route.barriers.clear();
     if route.checkpoints.len() < 2 {
         return Err("needs two checkpoints at least".into());
     }
-    let found = roads.route(&route.checkpoints, route.looped)?;
+    let grid: Vec<Vec2> = route.grid.iter().map(|spot| spot.at).collect();
+    let found = roads.route(&route.checkpoints, route.looped, &grid)?;
     route.line = found.line;
     route.widths = found.widths;
     route.marks = found.marks;
+    route.barriers = found.barriers;
     let length = route.length();
     if length < race::SHORTEST {
         return Err(format!(
@@ -637,6 +641,51 @@ pub(crate) mod tests {
                 "{} is on {surface:?}",
                 event.name,
             );
+        }
+    }
+    #[test]
+    fn barriers_close_the_roads_a_route_doesnt_take() {
+        let terrain = Terrain::baked();
+        let mut events = parse(&format!("{LIST}\n{RING}")).unwrap();
+        resolve(&mut events, &terrain).unwrap();
+        let segment = |p: Vec2, a: Vec2, b: Vec2| {
+            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+            a.lerp(b, t).distance(p)
+        };
+        for route in events.iter().flat_map(|e| &e.routes) {
+            let barriers = &route.barriers;
+            println!("{}: {} barriers", route.name, barriers.len());
+            for b in barriers {
+                println!(
+                    "  {:.1} {:.1} out {:.2} {:.2} {:.1} m",
+                    b.at.x, b.at.y, b.out.x, b.out.y, b.width
+                );
+            }
+            assert!(barriers.len() >= 3, "{}", route.name);
+            for b in barriers {
+                // On a road, across it.
+                let (road, i, on) =
+                    (terrain.closest_on_road(b.at, |r| r.for_cars())).expect("on a road");
+                let along = (road.points[i + 1] - road.points[i]).normalize();
+                let width = road.width;
+                assert!(on.distance(b.at) < 0.5, "{b:?}");
+                assert!(
+                    along.dot(b.out).abs() > 0.8,
+                    "{b:?} across a road along {along}"
+                );
+                assert!(b.width >= width, "{b:?} narrower than its road ({width} m)");
+                // Clear of the route's road: its ends and middle.
+                let side = b.out.perp() * b.width / 2.0;
+                for p in [b.at, b.at + side, b.at - side] {
+                    for (pair, w) in route.line.windows(2).zip(route.widths.windows(2)) {
+                        let d = segment(p, pair[0], pair[1]);
+                        assert!(
+                            d > w[0].min(w[1]) / 2.0 + 1.0,
+                            "{b:?} on the route's road: {d:.1} m from {pair:?} {w:?}"
+                        );
+                    }
+                }
+            }
         }
     }
 }

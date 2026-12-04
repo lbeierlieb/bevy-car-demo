@@ -1854,7 +1854,7 @@ impl Terrain {
 
     /// The point closest to `p` on the roads that pass `keep`, away from the rim: (road,
     /// segment start index, point).
-    fn closest_on_road(
+    pub(crate) fn closest_on_road(
         &self,
         p: Vec2,
         keep: impl Fn(&Road) -> bool,

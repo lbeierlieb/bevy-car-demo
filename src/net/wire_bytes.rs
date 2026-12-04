@@ -169,6 +169,11 @@ fn route() -> race::Route {
         ],
         widths: vec![6.0, 6.5, 7.0],
         marks: vec![0, 1, 1, 2],
+        barriers: vec![race::Barrier {
+            at: Vec2::new(40.0, 8.0),
+            out: Vec2::new(0.0, 1.0),
+            width: 5.5,
+        }],
     }
 }
 

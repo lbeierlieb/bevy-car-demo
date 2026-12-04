@@ -37,6 +37,8 @@ pub const SHORTEST: f32 = 500.0;
 /// A car moving further than this between two of its states didn't drive through a gate
 /// (it was put somewhere: m).
 const JUMP: f32 = 60.0;
+/// The most barriers a route has (more aren't taken from the wire).
+pub const MAX_BARRIERS: usize = 4096;
 /// Best times kept per route and traffic.
 pub const BEST_KEPT: usize = 10;
 
@@ -87,6 +89,18 @@ pub struct Route {
     pub widths: Vec<f32>,
     /// Each checkpoint's index in `line` (a loop's has its first again at the end).
     pub marks: Vec<u16>,
+    /// Across the roads it doesn't take at the junctions it passes (`routes::Roads`).
+    pub barriers: Vec<Barrier>,
+}
+
+/// A barrier across a road a route doesn't take: where it stands on the road, the way
+/// along the road away from the route (a unit vector), and its width (the road's and a
+/// little more; m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Barrier {
+    pub at: Vec2,
+    pub out: Vec2,
+    pub width: f32,
 }
 
 impl Route {
@@ -567,6 +581,8 @@ pub struct Best {
 
 fields!(GridSpot { at, heading });
 
+fields!(Barrier { at, out, width });
+
 fields!(Route {
     name,
     looped,
@@ -575,11 +591,16 @@ fields!(Route {
     line,
     widths,
     marks,
+    barriers,
 } check |route| {
     let n = route.line.len();
     let marks_fit = (route.marks.iter()).all(|&m| usize::from(m) < n)
         && route.marks.windows(2).all(|w| w[0] <= w[1]);
-    route.widths.len() == n && (n == 0 || n >= 2) && marks_fit && route.grid.len() <= MAX_RACERS
+    route.widths.len() == n
+        && (n == 0 || n >= 2)
+        && marks_fit
+        && route.grid.len() <= MAX_RACERS
+        && route.barriers.len() <= MAX_BARRIERS
 });
 
 fields!(Settings {
@@ -659,6 +680,7 @@ mod tests {
             checkpoints: vec![line[0], line[2], line[4], line[6]],
             widths: vec![6.0; line.len()],
             marks: vec![0, 2, 4, 6, 8],
+            barriers: Vec::new(),
             line,
         }
     }

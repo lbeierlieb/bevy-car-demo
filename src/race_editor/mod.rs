@@ -187,6 +187,7 @@ impl Draft {
             line: Vec::new(),
             widths: Vec::new(),
             marks: Vec::new(),
+            barriers: Vec::new(),
         }
     }
 
