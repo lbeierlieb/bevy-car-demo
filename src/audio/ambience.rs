@@ -12,6 +12,8 @@
 //!   brighten it, with a whistle coming in on the strongest. Loudest in the open and up
 //!   high, little in the forest and between houses.
 //! - **Leaves**: in the forest, bright noise rustling with the gusts.
+//! - **Birds** (`birds`): by day, a few singing in the woods and gardens, each a song of
+//!   its own, and larks high over the fields.
 //!
 //! As with the other synths, the game only publishes targets (`Cues`) and the synth glides
 //! towards them every sample.
@@ -27,6 +29,8 @@ use bevy::prelude::*;
 
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::terrain::Terrain;
+
+mod birds;
 
 /// Land use classes (as in `tools/bake`; 0 is unmapped, drawn as grass).
 const RESIDENTIAL: u8 = 1;
@@ -75,9 +79,11 @@ const BLOCK: u32 = 64;
 struct Cues {
     /// What it's all played at (the master volume times the ambience's; 0 is off).
     volume: AtomicU32,
-    /// The layers' levels (0..1): wind, leaves.
+    /// The layers' levels (0..1): wind, leaves, forest birds, larks.
     wind: AtomicU32,
     leaves: AtomicU32,
+    birds: AtomicU32,
+    larks: AtomicU32,
 }
 
 impl Cues {
@@ -85,6 +91,8 @@ impl Cues {
         store(&self.volume, volume);
         store(&self.wind, layers.wind);
         store(&self.leaves, layers.leaves);
+        store(&self.birds, layers.birds);
+        store(&self.larks, layers.larks);
     }
 }
 
@@ -218,6 +226,9 @@ fn around(terrain: &Terrain, places: &Places, at: Vec3) -> Around {
 pub(super) struct Layers {
     pub wind: f32,
     pub leaves: f32,
+    /// How many birds sing (of the most).
+    pub birds: f32,
+    pub larks: f32,
 }
 
 /// The layers for what's around.
@@ -228,9 +239,14 @@ fn layers(around: &Around) -> Layers {
         * (1.0 - 0.8 * woods)
         * (1.0 - 0.5 * around.village)
         * (1.0 + 0.6 * high);
+    // Birds in the woods and in the gardens; larks over open fields and meadows.
+    let birds = (woods + 0.4 * around.built).min(1.0);
+    let larks = (around.field + around.meadow) * (1.0 - woods) * (1.0 - around.village);
     Layers {
         wind: wind.min(1.0),
         leaves: woods,
+        birds,
+        larks,
     }
 }
 
@@ -306,6 +322,30 @@ fn cue(
     ambience.cues.set(volume, &layers(heard));
 }
 
+/// Random numbers (xorshift).
+#[derive(Clone, Copy)]
+struct Rng(u32);
+
+impl Rng {
+    /// Uniform from -1 to 1.
+    fn noise(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0 as f32 / u32::MAX as f32 * 2.0 - 1.0
+    }
+
+    /// Uniform from 0 to 1.
+    fn uniform(&mut self) -> f32 {
+        0.5 + 0.5 * self.noise()
+    }
+
+    /// Uniform from `from` to `to`.
+    fn between(&mut self, from: f32, to: f32) -> f32 {
+        from + (to - from) * self.uniform()
+    }
+}
+
 /// Pink noise (Paul Kellet's filter on white noise), about as loud as the white noise.
 #[derive(Clone, Copy, Default)]
 struct Pink {
@@ -374,11 +414,15 @@ struct Ear {
 /// The ambience's synth, in stereo.
 pub(super) struct AmbienceVoice {
     cues: Arc<Cues>,
-    seed: u32,
+    rng: Rng,
     tick: u32,
     volume: f32,
     wind: f32,
     leaves: f32,
+    birds: f32,
+    larks: f32,
+    forest_birds: [birds::Bird; birds::FOREST_BIRDS],
+    sky: [birds::Bird; birds::LARKS],
     ears: [Ear; 2],
     /// The gusts (0 a lull, 1 a full gust), their walk, and the rustle's.
     gust: f32,
@@ -394,13 +438,20 @@ pub(super) struct AmbienceVoice {
 
 impl AmbienceVoice {
     fn new(cues: Arc<Cues>) -> Self {
+        let mut rng = Rng(0x1d87_2b41);
+        let forest_birds = std::array::from_fn(|_| birds::Bird::new(false, &mut rng));
+        let sky = std::array::from_fn(|_| birds::Bird::new(true, &mut rng));
         let mut voice = Self {
             cues,
-            seed: 0x1d87_2b41,
+            rng,
             tick: 0,
             volume: 0.0,
             wind: 0.0,
             leaves: 0.0,
+            birds: 0.0,
+            larks: 0.0,
+            forest_birds,
+            sky,
             ears: [Ear::default(); 2],
             gust: 0.5,
             gusts: Walk::default(),
@@ -414,12 +465,8 @@ impl AmbienceVoice {
         voice
     }
 
-    /// Uniform noise from -1 to 1 (xorshift).
     fn noise(&mut self) -> f32 {
-        self.seed ^= self.seed << 13;
-        self.seed ^= self.seed >> 17;
-        self.seed ^= self.seed << 5;
-        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+        self.rng.noise()
     }
 
     /// Tunes the wind's bands to the gust.
@@ -468,6 +515,8 @@ impl AmbienceVoice {
         }
         glide(&mut self.wind, wind.clamp(0.0, 1.0), GLIDE);
         glide(&mut self.leaves, leaves.clamp(0.0, 1.0), GLIDE);
+        glide(&mut self.birds, read(&cues.birds).clamp(0.0, 1.0), GLIDE);
+        glide(&mut self.larks, read(&cues.larks).clamp(0.0, 1.0), GLIDE);
         if self.tick == 0 {
             self.block();
         }
@@ -493,6 +542,24 @@ impl AmbienceVoice {
             let bright = other - ear.high.process(other, high);
             let leaves = LEAVES * self.leaves * rustle * ear.low.process(bright, low) * 3.0;
             *out = wind + leaves;
+        }
+        // Birds: as many singing as the land around has room for.
+        let dt = 1.0 / rate;
+        let singing = (self.birds * birds::FOREST_BIRDS as f32 + 0.4) as usize;
+        let soaring = (self.larks * birds::LARKS as f32 + 0.3) as usize;
+        let (forest, sky) = (&mut self.forest_birds, &mut self.sky);
+        for (slot, bird) in forest.iter_mut().chain(sky.iter_mut()).enumerate() {
+            let sings = if slot < birds::FOREST_BIRDS {
+                slot < singing
+            } else {
+                slot - birds::FOREST_BIRDS < soaring
+            };
+            let sample = bird.next(&mut self.rng, dt, sings);
+            if sample != 0.0 {
+                let angle = (bird.pan() + 1.0) * std::f32::consts::FRAC_PI_4;
+                out[0] += sample * angle.cos() * std::f32::consts::SQRT_2;
+                out[1] += sample * angle.sin() * std::f32::consts::SQRT_2;
+            }
         }
         let volume = self.volume;
         ((volume * out[0]).tanh(), (volume * out[1]).tanh())
@@ -605,6 +672,40 @@ mod tests {
         println!("wind {wind} (peak {peak}), forest {leaves}");
         assert!(wind > 0.005 && wind < 0.03 && peak < 0.2, "{wind} {peak}");
         assert!(leaves > 0.002 && leaves < wind, "{leaves}");
+    }
+
+    #[test]
+    fn birds_sing_in_the_woods_and_larks_over_the_fields() {
+        let (forest, fields) = (layers(&deep_forest()), layers(&open_field()));
+        assert!(forest.birds > 0.9 && forest.larks == 0.0, "{forest:?}");
+        assert!(fields.larks > 0.9 && fields.birds < 0.1, "{fields:?}");
+        let (cues, mut voice) = voice();
+        cues.set(
+            1.0,
+            &Layers {
+                birds: 1.0,
+                ..default()
+            },
+        );
+        let (birds, peak, _) = run(&mut voice, 30.0);
+        cues.set(
+            1.0,
+            &Layers {
+                larks: 1.0,
+                ..default()
+            },
+        );
+        run(&mut voice, 5.0);
+        let (larks, lark_peak, _) = run(&mut voice, 60.0);
+        println!("birds {birds} (peak {peak}), larks {larks} (peak {lark_peak})");
+        assert!(
+            birds > 0.001 && birds < 0.02 && peak < 0.1,
+            "{birds} {peak}"
+        );
+        assert!(
+            larks > 0.0003 && larks < birds && lark_peak < 0.05,
+            "{larks} {lark_peak}"
+        );
     }
 
     #[test]
