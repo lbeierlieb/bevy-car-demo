@@ -14,6 +14,9 @@
 //! - **Leaves**: in the forest, bright noise rustling with the gusts.
 //! - **Birds** (`birds`): by day, a few singing in the woods and gardens, each a song of
 //!   its own, and larks high over the fields.
+//! - **Crickets** (`crickets`): at night in the grass, chirping out of step.
+//!
+//! Day and night are the time of day's (`grade::Darkness`); with it off it's always day.
 //!
 //! As with the other synths, the game only publishes targets (`Cues`) and the synth glides
 //! towards them every sample.
@@ -31,6 +34,7 @@ use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::terrain::Terrain;
 
 mod birds;
+mod crickets;
 
 /// Land use classes (as in `tools/bake`; 0 is unmapped, drawn as grass).
 const RESIDENTIAL: u8 = 1;
@@ -68,6 +72,10 @@ const WHISTLE: f32 = 0.6;
 const LEAVES: f32 = 0.008;
 const LEAVES_BAND: (f32, f32) = (2200.0, 8000.0);
 const RUSTLE: (f32, f32) = (0.5, 0.35);
+/// The birds fall silent as the darkness goes from the first to the second; the crickets
+/// start from the third to the fourth.
+const DUSK: (f32, f32) = (0.25, 0.6);
+const NIGHT: (f32, f32) = (0.4, 0.8);
 /// How quickly the synth follows its cues (s) and the volume (s).
 const GLIDE: f32 = 0.5;
 const VOLUME_GLIDE: f32 = 0.05;
@@ -79,11 +87,12 @@ const BLOCK: u32 = 64;
 struct Cues {
     /// What it's all played at (the master volume times the ambience's; 0 is off).
     volume: AtomicU32,
-    /// The layers' levels (0..1): wind, leaves, forest birds, larks.
+    /// The layers' levels (0..1): wind, leaves, forest birds, larks, crickets.
     wind: AtomicU32,
     leaves: AtomicU32,
     birds: AtomicU32,
     larks: AtomicU32,
+    crickets: AtomicU32,
 }
 
 impl Cues {
@@ -93,6 +102,7 @@ impl Cues {
         store(&self.leaves, layers.leaves);
         store(&self.birds, layers.birds);
         store(&self.larks, layers.larks);
+        store(&self.crickets, layers.crickets);
     }
 }
 
@@ -229,10 +239,17 @@ pub(super) struct Layers {
     /// How many birds sing (of the most).
     pub birds: f32,
     pub larks: f32,
+    pub crickets: f32,
 }
 
-/// The layers for what's around.
-fn layers(around: &Around) -> Layers {
+/// Smooth step from 0 at `from` to 1 at `to`.
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The layers for what's around, as dark as it is (`grade::Darkness`: 0 day, 1 night).
+fn layers(around: &Around, darkness: f32) -> Layers {
     let woods = (around.forest + 0.5 * around.scrub).min(1.0);
     let high = (around.rise / HIGH).clamp(0.0, 1.0);
     let wind = (0.25 + 0.75 * around.open)
@@ -240,13 +257,19 @@ fn layers(around: &Around) -> Layers {
         * (1.0 - 0.5 * around.village)
         * (1.0 + 0.6 * high);
     // Birds in the woods and in the gardens; larks over open fields and meadows.
-    let birds = (woods + 0.4 * around.built).min(1.0);
-    let larks = (around.field + around.meadow) * (1.0 - woods) * (1.0 - around.village);
+    // By day; crickets at night, in the grass but not in the woods nor in villages.
+    let day = 1.0 - smoothstep(DUSK.0, DUSK.1, darkness);
+    let night = smoothstep(NIGHT.0, NIGHT.1, darkness);
+    let birds = (woods + 0.4 * around.built).min(1.0) * day;
+    let open = (1.0 - woods) * (1.0 - around.village);
+    let larks = (around.field + around.meadow) * open * day;
+    let crickets = (around.meadow + 0.6 * around.field).min(1.0) * open * night;
     Layers {
         wind: wind.min(1.0),
         leaves: woods,
         birds,
         larks,
+        crickets,
     }
 }
 
@@ -296,6 +319,7 @@ fn cue(
     engine: Res<super::EngineAudio>,
     away: Option<Res<crate::car::Away>>,
     terrain: Option<Res<Terrain>>,
+    darkness: Option<Res<crate::grade::Darkness>>,
     mut places: ResMut<Places>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     mut state: Local<(f32, Option<Around>, Around)>,
@@ -319,7 +343,8 @@ fn cue(
     }
     let heard = heard.get_or_insert(*target);
     heard.approach(target, (dt / SMOOTHING).min(1.0));
-    ambience.cues.set(volume, &layers(heard));
+    let darkness = darkness.map_or(0.0, |d| d.0);
+    ambience.cues.set(volume, &layers(heard, darkness));
 }
 
 /// Random numbers (xorshift).
@@ -364,6 +389,15 @@ impl Pink {
         let pink = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + white * 0.5362;
         b[6] = white * 0.115_926;
         0.25 * pink
+    }
+}
+
+/// Adds a mono `sample` to `out` from `pan` (-1 left to 1 right, constant power).
+fn place(out: &mut [f32; 2], sample: f32, pan: f32) {
+    if sample != 0.0 {
+        let angle = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+        out[0] += sample * angle.cos() * std::f32::consts::SQRT_2;
+        out[1] += sample * angle.sin() * std::f32::consts::SQRT_2;
     }
 }
 
@@ -423,6 +457,8 @@ pub(super) struct AmbienceVoice {
     larks: f32,
     forest_birds: [birds::Bird; birds::FOREST_BIRDS],
     sky: [birds::Bird; birds::LARKS],
+    crickets: f32,
+    meadow: [crickets::Cricket; crickets::CRICKETS],
     ears: [Ear; 2],
     /// The gusts (0 a lull, 1 a full gust), their walk, and the rustle's.
     gust: f32,
@@ -441,6 +477,7 @@ impl AmbienceVoice {
         let mut rng = Rng(0x1d87_2b41);
         let forest_birds = std::array::from_fn(|_| birds::Bird::new(false, &mut rng));
         let sky = std::array::from_fn(|_| birds::Bird::new(true, &mut rng));
+        let meadow = std::array::from_fn(|_| crickets::Cricket::new(&mut rng));
         let mut voice = Self {
             cues,
             rng,
@@ -452,6 +489,8 @@ impl AmbienceVoice {
             larks: 0.0,
             forest_birds,
             sky,
+            crickets: 0.0,
+            meadow,
             ears: [Ear::default(); 2],
             gust: 0.5,
             gusts: Walk::default(),
@@ -517,6 +556,11 @@ impl AmbienceVoice {
         glide(&mut self.leaves, leaves.clamp(0.0, 1.0), GLIDE);
         glide(&mut self.birds, read(&cues.birds).clamp(0.0, 1.0), GLIDE);
         glide(&mut self.larks, read(&cues.larks).clamp(0.0, 1.0), GLIDE);
+        glide(
+            &mut self.crickets,
+            read(&cues.crickets).clamp(0.0, 1.0),
+            GLIDE,
+        );
         if self.tick == 0 {
             self.block();
         }
@@ -555,11 +599,13 @@ impl AmbienceVoice {
                 slot - birds::FOREST_BIRDS < soaring
             };
             let sample = bird.next(&mut self.rng, dt, sings);
-            if sample != 0.0 {
-                let angle = (bird.pan() + 1.0) * std::f32::consts::FRAC_PI_4;
-                out[0] += sample * angle.cos() * std::f32::consts::SQRT_2;
-                out[1] += sample * angle.sin() * std::f32::consts::SQRT_2;
-            }
+            place(&mut out, sample, bird.pan());
+        }
+        // Crickets: more the more grass.
+        let chirping = (self.crickets * crickets::CRICKETS as f32 + 0.4) as usize;
+        for (slot, cricket) in self.meadow.iter_mut().enumerate() {
+            let sample = cricket.next(&mut self.rng, dt, slot < chirping);
+            place(&mut out, sample, cricket.pan());
         }
         let volume = self.volume;
         ((volume * out[0]).tanh(), (volume * out[1]).tanh())
@@ -655,8 +701,8 @@ mod tests {
 
     #[test]
     fn the_wind_blows_in_the_open_and_the_leaves_rustle_in_the_forest() {
-        let open = layers(&open_field());
-        let forest = layers(&deep_forest());
+        let open = layers(&open_field(), 0.0);
+        let forest = layers(&deep_forest(), 0.0);
         assert!(open.wind > 0.7 && open.leaves == 0.0, "{open:?}");
         assert!(
             forest.wind < 0.2 * open.wind && forest.leaves > 0.9,
@@ -676,7 +722,7 @@ mod tests {
 
     #[test]
     fn birds_sing_in_the_woods_and_larks_over_the_fields() {
-        let (forest, fields) = (layers(&deep_forest()), layers(&open_field()));
+        let (forest, fields) = (layers(&deep_forest(), 0.0), layers(&open_field(), 0.0));
         assert!(forest.birds > 0.9 && forest.larks == 0.0, "{forest:?}");
         assert!(fields.larks > 0.9 && fields.birds < 0.1, "{fields:?}");
         let (cues, mut voice) = voice();
@@ -709,13 +755,49 @@ mod tests {
     }
 
     #[test]
+    fn at_night_the_birds_are_silent_and_crickets_chirp_in_the_meadows() {
+        let meadow = Around {
+            meadow: 1.0,
+            open: 0.9,
+            ..default()
+        };
+        let (day, night) = (layers(&meadow, 0.0), layers(&meadow, 1.0));
+        assert!(day.larks > 0.9 && day.crickets == 0.0, "{day:?}");
+        assert!(night.crickets > 0.9 && night.larks == 0.0 && night.birds == 0.0);
+        let forest = layers(&deep_forest(), 1.0);
+        assert!(forest.birds == 0.0 && forest.crickets == 0.0, "{forest:?}");
+        let village = Around {
+            meadow: 0.5,
+            built: 0.5,
+            village: 1.0,
+            ..default()
+        };
+        assert_eq!(layers(&village, 1.0).crickets, 0.0);
+        let (cues, mut voice) = voice();
+        cues.set(
+            1.0,
+            &Layers {
+                crickets: 1.0,
+                ..default()
+            },
+        );
+        run(&mut voice, 2.0);
+        let (crickets, peak, _) = run(&mut voice, 10.0);
+        println!("crickets {crickets} (peak {peak})");
+        assert!(
+            crickets > 0.0005 && crickets < 0.01 && peak < 0.05,
+            "{crickets} {peak}"
+        );
+    }
+
+    #[test]
     fn off_it_is_silent() {
         let (cues, mut voice) = voice();
-        cues.set(0.0, &layers(&open_field()));
+        cues.set(0.0, &layers(&open_field(), 0.0));
         assert_eq!(run(&mut voice, 1.0).1, 0.0);
-        cues.set(1.0, &layers(&open_field()));
+        cues.set(1.0, &layers(&open_field(), 0.0));
         assert!(run(&mut voice, 1.0).0 > 0.0);
-        cues.set(0.0, &layers(&open_field()));
+        cues.set(0.0, &layers(&open_field(), 0.0));
         run(&mut voice, 0.5);
         assert_eq!(run(&mut voice, 1.0).1, 0.0);
     }
@@ -728,7 +810,7 @@ mod tests {
             .iter()
             .map(|around| {
                 let (cues, mut voice) = voice();
-                cues.set(1.0, &layers(around));
+                cues.set(1.0, &layers(around, 0.0));
                 run(&mut voice, 2.0);
                 run(&mut voice, 3.0).2
             })
@@ -736,14 +818,14 @@ mod tests {
         let most = steady.iter().copied().fold(0.0, f32::max);
         let (cues, mut voice) = voice();
         for around in [1, 0, 2, 1, 0] {
-            cues.set(1.0, &layers(&places[around]));
+            cues.set(1.0, &layers(&places[around], 0.0));
             let (_, _, jump) = run(&mut voice, 1.0);
             assert!(jump < 1.5 * most, "{jump} {steady:?}");
         }
         // The volume from nothing to full.
-        cues.set(0.0, &layers(&open_field()));
+        cues.set(0.0, &layers(&open_field(), 0.0));
         run(&mut voice, 0.5);
-        cues.set(1.0, &layers(&open_field()));
+        cues.set(1.0, &layers(&open_field(), 0.0));
         let (_, _, jump) = run(&mut voice, 0.5);
         assert!(jump < 1.5 * most, "{jump} {steady:?}");
     }
@@ -762,7 +844,7 @@ mod tests {
         let village = at(IN_A_VILLAGE);
         assert!(village.village > 0.9 && village.built > 0.8, "{village:?}");
         // The wind where it's open, not in the forest nor between houses.
-        let wind = |around: Around| layers(&around).wind;
+        let wind = |around: Around| layers(&around, 0.0).wind;
         assert!(wind(fields) > 2.0 * wind(village) && wind(village) > wind(forest));
     }
 }
