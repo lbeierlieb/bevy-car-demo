@@ -10,7 +10,12 @@ client shows. Shops stay as they are for now (user's decision).
 **Done**: the foundation. The wire types (`src/events/view.rs`), `ToClient::EventView`
 and `ToServer::EventAct`, the server's per-player view sent when it changes
 (`events/views.rs`: `Viewer`, `view_of`, `act_of`; the per-game builders, each returning
-nothing yet), the game keeping it (`Connection::view`). Nothing shows it yet.
+nothing yet), the game keeping it (`Connection::view`). Step 6 (C): the world objects
+and map marks of races, time trials and drag races come from the server and are shown
+by `events/objects.rs` (see "World objects and map marks" in `src/events/CLAUDE.md`).
+Measured: a route's whole view of objects and marks is 0.6–2.3 kB (Geracher Dorfrunde
+2.1 kB: its map line simplified to 1 m, 80 points, and 32 barriers; the RING 2.3 kB,
+39 barriers), so it's sent whole on every gate as planned.
 
 ## Parallel work
 
@@ -32,11 +37,9 @@ imports inside it (or full paths), so nobody edits the same lines.
   `Connection::in_running_round`, the bar's renderer (a new file), `racing::race_lines`,
   `wrong_way`, `countdown`, `strip::beeps`, and the running (bar) parts of
   `lobby::window` and `strip::window`.
-- **C, world objects and map marks** (step 6): `shown::objects`, `shown::marks` of every
+- **C, world objects and map marks** (step 6, done): `shown::objects`, `shown::marks` of every
   game; the client's side: a renderer of `Object`s (a new file; `racing::spawn_gate`
-  and `barriers::spawn_barrier` stay for the race editor), the marks on `MapMarks`, and
-  `racing::gates`, `racing::barriers`, `racing::map_route`, `barrier_marks`,
-  `strip::decor`, `strip::lamps`, `strip::map_strip` going.
+  and `barriers::spawn_barrier` stay for the race editor) in `objects.rs`, the marks on `MapMarks`.
 - Where they meet: `lobby::window` and `strip::window` draw both a lobby (A) and a bar
   (B): A takes the lobby branch, B the running one; expect a small merge there. A change
   to the wire types bumps `PROTOCOL` and re-records `wire_bytes.txt`: on a merge, take
@@ -59,10 +62,6 @@ imports inside it (or full paths), so nobody edits the same lines.
   and marks.
 - Sounds: the countdown (`racing::countdown`, `Call::Count`, `Call::Go`), the tree's beeps
   (`strip::beeps`).
-- World objects, only in the round's realm: gates (`racing::gates`, the next lit, the
-  last yellow), barriers (`racing::barriers`; solid for racers too, so the server keeps
-  them besides), the strip's lines, banner and tree (`strip.rs`).
-- Map marks: route and next gate (`racing::map_route`), the strip.
 - `wrong_way` (client, from our predicted car and the `race::Course` the client builds).
 - AI racers' names (`online.rs` reads them from the round's standing).
 
@@ -197,8 +196,11 @@ the tree's beeps); played only within a moment of their time, as now (`BEAT_LATE
 4. `Rules`: held, ghost players, private, leave; `lobby::follow`'s match on `Game` goes.
 5. The bar and cues: every game's bar built on the server; `race_lines`, the hunt's and
    the drag race's bars and `countdown`/`beeps` go. Wrong way moves to the server.
-6. World objects and map marks: gates, barriers, the strip, the tree, the route;
-   `racing::gates`, `racing::barriers`, `map_route` and `strip.rs`'s world part go.
+6. (Done.) World objects and map marks: gates, barriers, the strip, the tree, the route;
+   the client's own gates, barriers, route and strip in the world and on the map went.
+   As built: `MapMark::Point` has a radius; `MOST_MARKS` is 1024 (a dot per barrier).
+   The bar's own drawing of the tree (`strip::tree`, `lit`, `LampKind`) is B's and
+   stays until the bar is the server's.
 7. `Round`, `Game`, `Play`, `Outcome`, `Action` off the wire (`ToClient::Round`,
    `ToServer::Event` replaced); the game modules native-only where nothing else uses
    them (the race editor keeps `race::Route`, `GridSpot`, `spawn_gate`); notes moved into

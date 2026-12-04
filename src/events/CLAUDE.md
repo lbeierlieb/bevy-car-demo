@@ -41,7 +41,21 @@ marker" against the point too).
   window and the top bar), `race.rs`, `racing.rs`, `barriers.rs`, `routes.rs`, `ai.rs`,
   `drag.rs`, `dragster.rs`, `strip.rs`; `view.rs` (the generic event view on the wire,
   being built: see `docs/server-events.md`) and `views.rs` (the server's: `view_of`
-  builds each player's from the game's `shown` builders; sent when it differs).
+  builds each player's from the game's `shown` builders; sent when it differs),
+  `objects.rs` (client: the view's things in the world and marks on the map, see
+  "World objects and map marks").
+- **World objects and map marks** (the view's `objects`, `marks`): the server's
+  builders (`race::shown`, `drag::shown`; the hunt has none) send them; `objects.rs`
+  shows them whatever the game: an id keeps its entity while only its looks change (a
+  gate's banner colour, a tree's lamps: changed in place), anything else about it is
+  made anew; all anew on another map. Gates and banners via `racing::spawn_gate`,
+  barriers via `barriers::spawn_barrier` (both also the race editor's), road lines a
+  `FlatMesh` on the ground, a lamp tree's lamps lit every frame by their times' clocks
+  (`objects::lit`, `clock_now`). Marks go on `MapLines`/`MapMarks`/`MapLegend` under the
+  key `event` (a `Cars` mark follows `Connection::on_map` each frame). Objects come only
+  while the round runs, so only in its realm. The view is resent whole on each change:
+  keep objects and marks compact (the route's map line is simplified to
+  `race::shown::MAP_TOLERANCE`, 1 m; nothing that changes every frame).
 - Test apps have no shops plugin, so `WantsGhost` stays set from the lobby unless a test
   clears it.
 
@@ -129,11 +143,16 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   whole way, top 10, one per name, for the session (`Rounds::best`, `Round::best`).
 - Client (`racing.rs`): the chooser, lobby window, bar (countdown, lap, place, clock, lap
   times, gap to the one ahead from `EventState::gate_times`, a painted arrow (the font
-  has no arrow glyphs) and distance to the next gate, "Wrong way!"), gates on the road
-  (next green, the two after white, the finish yellow), the route on the map
-  (`map::MapLines`) with the route's barriers as small red dots (`barrier_marks`).
-- Barriers drawn (`barriers.rs`, `spawn_barrier`; `racing::barriers` spawns the route's
-  while our running round is a race or time trial, as the gates): two red and white
+  has no arrow glyphs) and distance to the next gate, "Wrong way!").
+- Shown by the server (`race::shown::objects`, `marks`): while it runs, the gates on the
+  road (the next green, the two after white, the finish yellow, the rest left out; ids
+  `GATE_IDS` + the gate's place in a lap, so passing one changes looks, not entities)
+  and all the route's barriers (ids from 0); on the map the route picked (in the lobby
+  too) with its barriers as small red dots and, while it runs, the next gate. A route's
+  view (objects and marks) is 0.6–2.3 kB (Geracher Dorfrunde 2.1 kB: 80 map points, 32
+  barriers; the RING 2.3 kB, 39 barriers), built in ~20 µs
+  (`a_routes_view_is_small`).
+- Barriers drawn (`barriers.rs`, `spawn_barrier`, for the view's `Barrier`s): two red and white
   boards (45° stripes, a texture made in code, a little emissive to read at night) on
   A-frame feet every 2.2 m at most, one mesh per barrier (the boards level with the
   ground under the ends, each foot reaching the ground where it stands), one shared
@@ -285,15 +304,17 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
 - Client (`strip.rs`, `StripPlugin`): the lobby window (start row, the last timeslip as
   a grid, racers and lanes, "AI opponent" toggle with difficulty and car, "Cars"), the
   bar (the tree lying on its side per lane, what to do, reaction, the latest mark, the
-  clock, who won), the beeps (`Call::Count` per amber, `Call::Go`), the strip on the map
-  (`MapLines` key `drag`), and the strip's things in the world only while our run is on, so
-  only in its realm (`decor`, built at the start, taken away when the round closes, rebuilt if the map's
-  fingerprint changes): paint on the road (`paint`: start line, 1/8 line, finish line,
-  dashes between the lanes; a `FlatMesh` following the ground, `LIFT` above it), the
-  finish's banner (`racing::spawn_gate`), and the tree between the lanes 12 m past the
-  start line (a column of lamps per lane, `Lamp`; lit materials unlit and emissive, so
-  they show by day and night; `lamps` lights them for the round we're in). The tree is
-  only drawn: cars pass through it.
+  clock, who won), the beeps (`Call::Count` per amber, `Call::Go`).
+- Shown by the server (`drag::shown::objects`, `marks`): the strip on the map (in the
+  lobby too), and while the run is on (so only in its realm) the paint on the road
+  (`RoadLine`s: start line, 1/8 line, finish line, dashes between the lanes), the
+  finish's banner (a `Gate`) and the tree between the lanes 12 m past the start line (a
+  `LampTree`, a column of lamps per lane, the left lane's on the left as the cars see
+  it; every lamp's times on `Clock::OurCar`: stage lamps from the start, each amber for
+  its half second, green from the green, red from when the car left early and then no
+  green; a lane without a car stays dark (lit from and to the same time). Lit lamps
+  are unlit and emissive, so they show by day and night. The tree is only drawn: cars
+  pass through it.
 
 ## Race editor
 

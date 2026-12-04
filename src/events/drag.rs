@@ -620,14 +620,203 @@ pub mod shown {
 
     // The world and the map.
 
-    /// Things in the world (the round's realm).
-    pub fn objects(_viewer: &Viewer) -> Vec<Object> {
-        Vec::new()
+    use crate::events::drag::{AMBER, AMBERS, MARKS, QUARTER, Strip};
+    use bevy::math::Vec2;
+
+    /// The paint on the road (sRGB), its lines' depths along the strip, the middle line's
+    /// width, its dashes' length and how far apart they begin (m).
+    const PAINT: Rgba = Rgba::rgb(237, 237, 234);
+    const START_LINE: f32 = 0.3;
+    const FINISH_LINE: f32 = 0.8;
+    const EIGHTH_LINE: f32 = 0.15;
+    const MIDDLE: f32 = 0.12;
+    const DASH: (f32, f32) = (3.0, 9.0);
+    /// The markings begin this far before the start line (m).
+    const BEFORE: f32 = 12.0;
+    /// The finish's banner (alpha too).
+    const FINISH: Rgba = Rgba::rgb(255, 210, 40).with_alpha(230);
+    /// The tree stands this far past the start line (m), between the lanes.
+    const TREE_AHEAD: f32 = 12.0;
+    /// Its lamps, top down: each one's height (m) and radius (m); the columns are this far
+    /// either side of the post (m), the stage lamps' pairs this far either side of a
+    /// column.
+    const STAGE_LAMPS: [f32; 2] = [3.3, 3.08];
+    const AMBER_LAMPS: [f32; AMBERS] = [2.76, 2.42, 2.08];
+    const GREEN_LAMP: f32 = 1.74;
+    const RED_LAMP: f32 = 1.4;
+    const LAMP: f32 = 0.14;
+    const SMALL_LAMP: f32 = 0.075;
+    const COLUMN: f32 = 0.22;
+    const STAGE_PAIR: f32 = 0.09;
+    /// The lamps' colours.
+    pub const AMBER_LIT: Rgba = Rgba::rgb(255, 158, 13);
+    pub const GREEN_LIT: Rgba = Rgba::rgb(26, 255, 64);
+    pub const RED_LIT: Rgba = Rgba::rgb(255, 20, 13);
+    /// The strip on the map.
+    const MAP_COLOR: Rgba = Rgba::rgb(205, 255, 50);
+    const MAP_WIDTH: f32 = 5.0;
+    /// The objects' ids.
+    pub const START_ID: u16 = 0;
+    pub const FINISH_LINE_ID: u16 = 1;
+    pub const EIGHTH_ID: u16 = 2;
+    pub const MIDDLE_ID: u16 = 3;
+    pub const BANNER_ID: u16 = 4;
+    pub const TREE_ID: u16 = 5;
+
+    /// The strip's middle from `from` to `to` metres along it: its points between, and the
+    /// ends.
+    fn part(strip: &Strip, from: f32, to: f32) -> Vec<Vec2> {
+        let mut points = vec![strip.point(from).0];
+        let mut s = 0.0;
+        for pair in strip.line.windows(2) {
+            s += pair[0].distance(pair[1]);
+            if s > from + 0.5 && s < to - 0.5 {
+                points.push(pair[1]);
+            }
+        }
+        points.push(strip.point(to).0);
+        points
     }
 
-    /// Marks on the map.
-    pub fn marks(_viewer: &Viewer) -> Vec<MapMark> {
-        Vec::new()
+    /// A line across the strip, `depth` deep, ending `s` metres along it.
+    fn across(strip: &Strip, s: f32, depth: f32) -> ObjectKind {
+        let (at, way) = strip.point(s - depth / 2.0);
+        let right = Vec2::new(-way.y, way.x) * (strip.width / 2.0);
+        ObjectKind::RoadLine {
+            points: vec![at - right, at + right],
+            width: depth,
+            color: PAINT,
+            dash: None,
+        }
+    }
+
+    /// A lamp lit from `on` on our car's timeline (until `off`).
+    fn lamp(color: Rgba, on: f64, off: Option<f64>) -> Lamp {
+        let at = |at| Time {
+            at,
+            clock: Clock::OurCar,
+        };
+        Lamp {
+            color,
+            on: at(on),
+            off: off.map(at),
+        }
+    }
+
+    /// The tree's lamps: a column for each lane (the left one's on the left as the cars
+    /// see it), lit as the run goes (a lane without a car stays dark).
+    fn tree_lamps(viewer: &Viewer, start: f64) -> Vec<TreeLamp> {
+        let Some(run) = viewer.round.run() else {
+            return Vec::new();
+        };
+        let green = run.green;
+        let mut lamps = Vec::new();
+        for lane in 0..2 {
+            let x = if lane == 0 { -COLUMN } else { COLUMN };
+            let staged = run.lanes.get(lane);
+            // When this lane's car left the start beam before the green, if it did.
+            let red = staged
+                .and_then(|lane| lane.slip.reaction)
+                .filter(|&reaction| reaction < 0.0)
+                .map(|reaction| green + f64::from(reaction));
+            // Lit from `on` to `off` if the lane has a car, else never.
+            let lit =
+                |color, on: Option<f64>, off: Option<f64>| match on.filter(|_| staged.is_some()) {
+                    Some(on) => lamp(color, on, off),
+                    None => lamp(color, green, Some(green)),
+                };
+            let mut add = |right: f32, up: f32, radius: f32, lamp: Lamp| {
+                lamps.push(TreeLamp {
+                    right,
+                    up,
+                    radius,
+                    lamp,
+                })
+            };
+            for up in STAGE_LAMPS {
+                for side in [-STAGE_PAIR, STAGE_PAIR] {
+                    add(x + side, up, SMALL_LAMP, lit(AMBER_LIT, Some(start), None));
+                }
+            }
+            for (i, up) in AMBER_LAMPS.into_iter().enumerate() {
+                let on = green - AMBER * (AMBERS - i) as f64;
+                add(x, up, LAMP, lit(AMBER_LIT, Some(on), Some(on + AMBER)));
+            }
+            let go = if red.is_some() { None } else { Some(green) };
+            add(x, GREEN_LAMP, LAMP, lit(GREEN_LIT, go, None));
+            add(x, RED_LAMP, LAMP, lit(RED_LIT, red, None));
+        }
+        lamps
+    }
+
+    /// Things in the world (the round's realm) while the run is on: the paint (the start
+    /// line, the line at the 1/8 mile, the finish line, the dashes between the lanes), the
+    /// finish's banner and the tree between the lanes past the start line.
+    pub fn objects(viewer: &Viewer) -> Vec<Object> {
+        let (Some(strip), crate::events::round::Phase::Running { start, .. }) =
+            (viewer.strip, &viewer.round.phase)
+        else {
+            return Vec::new();
+        };
+        if viewer.round.run().is_none() {
+            return Vec::new();
+        }
+        // The dashes: as many whole ones as begin `DASH.1` apart before the finish.
+        let dashes = ((QUARTER + BEFORE - DASH.0) / DASH.1).floor();
+        let last = -BEFORE + dashes * DASH.1 + DASH.0;
+        let (finish, forward) = strip.point(QUARTER);
+        let (tree, way) = strip.point(TREE_AHEAD);
+        let object = |id, kind| Object { id, kind };
+        vec![
+            object(START_ID, across(strip, 0.0, START_LINE)),
+            object(
+                FINISH_LINE_ID,
+                across(strip, QUARTER + FINISH_LINE, FINISH_LINE),
+            ),
+            object(
+                EIGHTH_ID,
+                across(strip, MARKS[2] + EIGHTH_LINE, EIGHTH_LINE),
+            ),
+            object(
+                MIDDLE_ID,
+                ObjectKind::RoadLine {
+                    points: part(strip, -BEFORE, last),
+                    width: MIDDLE,
+                    color: PAINT,
+                    dash: Some((DASH.0, DASH.1 - DASH.0)),
+                },
+            ),
+            object(
+                BANNER_ID,
+                ObjectKind::Gate {
+                    at: finish,
+                    forward,
+                    width: strip.width,
+                    color: FINISH,
+                },
+            ),
+            object(
+                TREE_ID,
+                ObjectKind::LampTree {
+                    at: tree,
+                    forward: -way,
+                    lamps: tree_lamps(viewer, *start),
+                },
+            ),
+        ]
+    }
+
+    /// Marks on the map: the strip, from the start line to the finish.
+    pub fn marks(viewer: &Viewer) -> Vec<MapMark> {
+        let strip = viewer.event().and_then(|event| event.strip.as_ref());
+        let Some(strip) = strip.or(viewer.strip) else {
+            return Vec::new();
+        };
+        vec![MapMark::Line {
+            points: vec![strip.line[0], strip.point(QUARTER).0],
+            color: MAP_COLOR,
+            width: MAP_WIDTH,
+        }]
     }
 }
 
@@ -836,5 +1025,135 @@ pub(crate) mod tests {
         assert!(bend.unwrap_err().contains("turns"));
         let off = Strip::resolve(&terrain, Vec2::new(800.0, 2480.0), 0.0);
         assert!(off.unwrap_err().contains("from the nearest road"));
+    }
+
+    /// What the server shows of a run: the paint, the finish's banner and the tree in the
+    /// world, its lamps lit as the tree goes on our car's timeline (staged, the ambers
+    /// one after the other, green; red and no green for the lane that left early;
+    /// nothing in a lane without a car), and the strip on the map, in the lobby too.
+    #[test]
+    fn the_strip_and_its_tree_are_shown() {
+        use crate::events::round::{Game, Phase, Play, Round};
+        use crate::events::view::{Clock, MapMark, ObjectKind, Rgba};
+        use crate::events::views::{Viewer, view_of};
+        use shown::*;
+        let strip = strip();
+        let mut events = crate::events::parse(LISTED).unwrap();
+        events[0].strip = Some(strip.clone());
+        let green = 200.0;
+        let round = |lanes: Vec<Lane>| Round {
+            event: 0,
+            players: vec![0],
+            host: 0,
+            game: Game::Drag(Settings::default()),
+            phase: Phase::Running {
+                start: green - 5.0,
+                play: Play::Drag(Run {
+                    green,
+                    lanes,
+                    closes: green + LONGEST,
+                }),
+            },
+            best: Vec::new(),
+            ai_room: 0,
+            preparing: false,
+        };
+        let catalogue = crate::catalogue::builtin();
+        let view = |round: &Round| {
+            view_of(&Viewer {
+                round,
+                player: 0,
+                now: green,
+                events: &events,
+                course: None,
+                strip: Some(&strip),
+                bots: &[],
+                names: &std::collections::HashMap::new(),
+                cars: &std::collections::HashMap::new(),
+                catalogue: &catalogue,
+            })
+        };
+        let solo = view(&round(vec![lane(None, None)]));
+        let ids: Vec<u16> = solo.objects.iter().map(|o| o.id).collect();
+        assert_eq!(
+            ids,
+            [
+                START_ID,
+                FINISH_LINE_ID,
+                EIGHTH_ID,
+                MIDDLE_ID,
+                BANNER_ID,
+                TREE_ID
+            ]
+        );
+        // The lamps of a lane's column lit `since` the green: two pairs of stage lamps,
+        // three ambers, green, red.
+        let column = |view: &crate::events::view::View, lane: usize, since: f64| {
+            let ObjectKind::LampTree { lamps, .. } = &view.objects[5].kind else {
+                panic!();
+            };
+            let t = green + since;
+            (lamps[lane * 9..lane * 9 + 9].iter())
+                .map(|l| {
+                    assert_eq!(l.lamp.on.clock, Clock::OurCar);
+                    l.lamp.on.at <= t && l.lamp.off.is_none_or(|off| t < off.at)
+                })
+                .collect::<Vec<_>>()
+        };
+        let lit =
+            |stage, a0, a1, a2, go, red| vec![stage, stage, stage, stage, a0, a1, a2, go, red];
+        assert_eq!(
+            column(&solo, 0, -3.0),
+            lit(true, false, false, false, false, false)
+        );
+        assert_eq!(
+            column(&solo, 0, -1.2),
+            lit(true, true, false, false, false, false)
+        );
+        assert_eq!(
+            column(&solo, 0, -0.7),
+            lit(true, false, true, false, false, false)
+        );
+        assert_eq!(
+            column(&solo, 0, -0.2),
+            lit(true, false, false, true, false, false)
+        );
+        assert_eq!(
+            column(&solo, 0, 0.1),
+            lit(true, false, false, false, true, false)
+        );
+        assert_eq!(
+            column(&solo, 1, 0.1),
+            lit(false, false, false, false, false, false)
+        );
+        // The other lane left 0.3 s early: red from then on, no green.
+        let red = view(&round(vec![lane(Some(0.4), None), lane(Some(-0.3), None)]));
+        assert_eq!(
+            column(&red, 1, -0.2),
+            lit(true, false, false, true, false, true)
+        );
+        assert_eq!(
+            column(&red, 1, 0.1),
+            lit(true, false, false, false, false, true)
+        );
+        assert_eq!(
+            column(&red, 0, 0.1),
+            lit(true, false, false, false, true, false)
+        );
+        // Only the tree changed: the rest is as it was.
+        assert_eq!(red.objects[..5], solo.objects[..5]);
+        let ObjectKind::LampTree { lamps, .. } = &red.objects[5].kind else {
+            panic!();
+        };
+        assert_eq!(lamps[8].lamp.color, Rgba::rgb(255, 20, 13));
+        // The map: the strip to the finish, in the lobby too; nothing in the world there.
+        let mut lobby = round(Vec::new());
+        lobby.phase = Phase::Lobby { last: None };
+        let lobby = view(&lobby);
+        assert!(lobby.objects.is_empty());
+        let [MapMark::Line { points, .. }] = &lobby.marks[..] else {
+            panic!("{:?}", lobby.marks);
+        };
+        assert!((points[0].distance(points[1]) - QUARTER).abs() < 0.5);
     }
 }

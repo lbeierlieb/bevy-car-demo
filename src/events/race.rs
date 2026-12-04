@@ -750,14 +750,116 @@ pub mod shown {
 
     // The world and the map.
 
-    /// Things in the world (the round's realm).
-    pub fn objects(_viewer: &Viewer) -> Vec<Object> {
-        Vec::new()
+    /// Gates shown ahead: the next and this many more.
+    pub const GATES_AHEAD: usize = 2;
+    /// The gates' banners: the next one's, the ones after it, the finish's (alpha too).
+    pub const NEXT_GATE: Rgba = Rgba::rgb(80, 255, 80).with_alpha(217);
+    pub const LATER_GATE: Rgba = Rgba::WHITE.with_alpha(102);
+    pub const FINISH_GATE: Rgba = Rgba::rgb(255, 210, 40).with_alpha(230);
+    /// The gates' ids: this and the gate's place in a lap (the barriers' are their places in
+    /// the route's list, from 0).
+    pub const GATE_IDS: u16 = 0x8000;
+    /// The route on the map: its colour and width, the next gate's colour, the barriers'
+    /// colour and radius (points).
+    pub const ROUTE_COLOR: Rgba = Rgba::rgb(60, 200, 255);
+    const ROUTE_WIDTH: f32 = 4.0;
+    const NEXT_COLOR: Rgba = Rgba::rgb(80, 255, 80);
+    const BARRIER_COLOR: Rgba = Rgba::rgb(230, 30, 30);
+    const BARRIER_MARK: f32 = 3.5;
+    /// The route's line on the map is this near the route's (m): what the map needs.
+    pub const MAP_TOLERANCE: f32 = 1.0;
+
+    /// How many gates `viewer.player` has passed in the race under way, if one is.
+    fn passed(viewer: &Viewer) -> Option<usize> {
+        let standing = viewer.round.standing()?;
+        let racer = standing.racers.iter().find(|r| r.player == viewer.player);
+        Some(racer.map_or(0, |racer| usize::from(racer.gates)))
     }
 
-    /// Marks on the map.
-    pub fn marks(_viewer: &Viewer) -> Vec<MapMark> {
-        Vec::new()
+    /// The route picked (in the lobby or under way).
+    fn route<'a>(viewer: &Viewer<'a>) -> Option<&'a crate::events::race::Route> {
+        let settings = viewer.round.game.race()?;
+        let event = viewer.events.get(usize::from(viewer.round.event))?;
+        event.routes.get(usize::from(settings.route))
+    }
+
+    /// Things in the world (the round's realm): while the race runs, the gates (the next
+    /// lit, the two after white, the finish yellow; the rest and those passed left out)
+    /// and every barrier of the route.
+    pub fn objects(viewer: &Viewer) -> Vec<Object> {
+        let (Some(course), Some(passed)) = (viewer.course, passed(viewer)) else {
+            return Vec::new();
+        };
+        let n = course.gates.len();
+        let total = course.total();
+        let gates = (course.gates.iter().enumerate()).filter_map(|(i, gate)| {
+            // How many gates ahead this one is (0: the next).
+            let ahead = (i + n - passed % n) % n;
+            if ahead > GATES_AHEAD || passed + ahead >= total {
+                return None;
+            }
+            let color = if passed + ahead + 1 == total {
+                FINISH_GATE
+            } else if ahead == 0 {
+                NEXT_GATE
+            } else {
+                LATER_GATE
+            };
+            Some(Object {
+                id: GATE_IDS + i as u16,
+                kind: ObjectKind::Gate {
+                    at: gate.point,
+                    forward: gate.forward,
+                    width: gate.width,
+                    color,
+                },
+            })
+        });
+        let room = MOST_OBJECTS - (GATES_AHEAD + 1);
+        let barriers = (course.barriers.iter().take(room).enumerate()).map(|(i, barrier)| Object {
+            id: i as u16,
+            kind: ObjectKind::Barrier {
+                at: barrier.at,
+                out: barrier.out,
+                width: barrier.width,
+            },
+        });
+        barriers.chain(gates).collect()
+    }
+
+    /// Marks on the map: the route picked (in the lobby too) and its barriers as small red
+    /// dots; the next gate while the race runs.
+    pub fn marks(viewer: &Viewer) -> Vec<MapMark> {
+        let Some(route) = route(viewer) else {
+            return Vec::new();
+        };
+        let mut marks = Vec::new();
+        if route.line.len() >= 2 {
+            let kept = crate::events::routes::simplify(&route.line, MAP_TOLERANCE, &[]);
+            marks.push(MapMark::Line {
+                points: kept.into_iter().map(|i| route.line[i]).collect(),
+                color: ROUTE_COLOR,
+                width: ROUTE_WIDTH,
+            });
+        }
+        let next = (viewer.course.zip(passed(viewer)))
+            .filter(|(course, passed)| *passed < course.total())
+            .map(|(course, passed)| MapMark::Point {
+                at: course.next(passed).point,
+                color: NEXT_COLOR,
+                label: "Next gate".into(),
+                radius: 6.0,
+            });
+        let room = MOST_MARKS - 2;
+        let barriers = (route.barriers.iter().take(room)).map(|barrier| MapMark::Point {
+            at: barrier.at,
+            color: BARRIER_COLOR,
+            label: String::new(),
+            radius: BARRIER_MARK,
+        });
+        marks.extend(barriers);
+        marks.extend(next);
+        marks
     }
 }
 
@@ -923,5 +1025,181 @@ mod tests {
         settings.traffic = true;
         settings.clamp_ai(0, 8, 3);
         assert!(settings.traffic && settings.ai.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod shown_tests {
+    use std::collections::HashMap;
+
+    use super::shown::*;
+    use super::*;
+    use crate::events::round::{Game, Phase, Play, Round};
+    use crate::events::view::{MapMark, ObjectKind, Rgba, View};
+    use crate::events::views::{Viewer, view_of};
+    use crate::events::{Event, EventKind};
+
+    /// A race on its event's first route under way, `passed` gates passed by player 1.
+    fn running(laps: u8, passed: u16) -> Round {
+        Round {
+            event: 0,
+            players: vec![1],
+            host: 1,
+            game: Game::Race(Settings {
+                laps,
+                ..Settings::default()
+            }),
+            phase: Phase::Running {
+                start: 100.0,
+                play: Play::Race(Standing {
+                    racers: vec![Racer {
+                        player: 1,
+                        name: "Anna".into(),
+                        gates: passed,
+                        at: 100.0,
+                        laps: Vec::new(),
+                        finished: None,
+                        left: false,
+                        ai: false,
+                    }],
+                    closes: None,
+                }),
+            },
+            best: Vec::new(),
+            ai_room: 0,
+            preparing: false,
+        }
+    }
+
+    /// Player 1's view of `round` on `events`.
+    fn view(round: &Round, events: &[Event], course: Option<&Course>) -> View {
+        let catalogue = crate::catalogue::builtin();
+        view_of(&Viewer {
+            round,
+            player: 1,
+            now: 110.0,
+            events,
+            course,
+            strip: None,
+            bots: &[],
+            names: &HashMap::new(),
+            cars: &HashMap::new(),
+            catalogue: &catalogue,
+        })
+    }
+
+    fn square_event() -> Vec<Event> {
+        vec![Event {
+            kind: EventKind::Race,
+            name: "Square".into(),
+            at: Vec2::ZERO,
+            routes: vec![tests::square()],
+            start: None,
+            strip: None,
+        }]
+    }
+
+    /// The next gate lit, the two after it white, the finish yellow, the rest and those
+    /// passed left out; a gate keeps its id as it changes from white to lit.
+    #[test]
+    fn the_gates_look_by_how_far_we_are() {
+        let events = square_event();
+        let course = Course::new(&events[0].routes[0], 2);
+        assert_eq!(course.gates.len(), 4);
+        let gates = |passed: u16| -> Vec<(u16, Rgba)> {
+            let view = view(&running(2, passed), &events, Some(&course));
+            (view.objects.iter())
+                .filter_map(|object| match object.kind {
+                    ObjectKind::Gate { color, .. } => Some((object.id - GATE_IDS, color)),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(gates(0), [(0, NEXT_GATE), (1, LATER_GATE), (2, LATER_GATE)]);
+        assert_eq!(gates(1), [(1, NEXT_GATE), (2, LATER_GATE), (3, LATER_GATE)]);
+        // Round the lap: the first again.
+        assert_eq!(gates(3), [(0, LATER_GATE), (1, LATER_GATE), (3, NEXT_GATE)]);
+        // The last lap: the finish (the lap's last gate) yellow, nothing past it.
+        assert_eq!(gates(6), [(2, NEXT_GATE), (3, FINISH_GATE)]);
+        assert_eq!(gates(7), [(3, FINISH_GATE)]);
+        assert_eq!(gates(8), []);
+        // Not running: no gates.
+        let mut lobby = running(2, 0);
+        lobby.phase = Phase::Lobby { last: None };
+        assert!(view(&lobby, &events, None).objects.is_empty());
+    }
+
+    /// The route on the map (in the lobby too), the next gate while it runs.
+    #[test]
+    fn the_map_shows_the_route_and_the_next_gate() {
+        let events = square_event();
+        let course = Course::new(&events[0].routes[0], 2);
+        let marks = view(&running(2, 1), &events, Some(&course)).marks;
+        let MapMark::Line { points, color, .. } = &marks[0] else {
+            panic!("{marks:?}");
+        };
+        assert_eq!(*color, ROUTE_COLOR);
+        // Its ends and the square's corners: the points along its sides left out.
+        assert_eq!(points.len(), 6);
+        assert!(matches!(
+            &marks[1],
+            MapMark::Point { at, label, .. } if *at == course.gates[1].point && label == "Next gate"
+        ));
+        let mut lobby = running(2, 0);
+        lobby.phase = Phase::Lobby { last: None };
+        assert_eq!(view(&lobby, &events, None).marks.len(), 1);
+    }
+
+    /// The repo's routes and the RING: every barrier in the world and on the map, the
+    /// map's line within its tolerance of the route's; the view stays small enough to be
+    /// sent whole on every gate.
+    #[test]
+    fn a_routes_view_is_small() {
+        use crate::net::wire::encode;
+        let terrain = crate::terrain::Terrain::baked();
+        let list = format!("{}\n{}", crate::events::LIST, crate::events::tests::RING);
+        let mut events = crate::events::parse(&list).unwrap();
+        crate::events::resolve(&mut events, &terrain).unwrap();
+        for (e, event) in events.iter().enumerate() {
+            for (r, route) in event.routes.iter().enumerate() {
+                let course = Course::new(route, 3);
+                let mut round = running(3, 0);
+                round.event = e as u16;
+                if let Game::Race(settings) = &mut round.game {
+                    settings.route = r as u8;
+                }
+                let started = std::time::Instant::now();
+                let view = view(&round, &events, Some(&course));
+                let took = started.elapsed();
+                let bytes = encode(&view).len();
+                let MapMark::Line { points, .. } = &view.marks[0] else {
+                    panic!("{:?}", view.marks);
+                };
+                println!(
+                    "{}: {} points ({} on the map), {} barriers, view {bytes} B, built in {took:?}",
+                    route.name,
+                    route.line.len(),
+                    points.len(),
+                    route.barriers.len(),
+                );
+                let barriers = (view.objects.iter())
+                    .filter(|o| matches!(o.kind, ObjectKind::Barrier { .. }))
+                    .count();
+                assert_eq!(barriers, route.barriers.len());
+                assert_eq!(view.marks.len(), route.barriers.len() + 2);
+                for &p in &route.line {
+                    let off = (points.windows(2))
+                        .map(|pair| {
+                            let (a, b) = (pair[0], pair[1]);
+                            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6))
+                                .clamp(0.0, 1.0);
+                            a.lerp(b, t).distance(p)
+                        })
+                        .fold(f32::INFINITY, f32::min);
+                    assert!(off <= MAP_TOLERANCE + 0.01, "{p} {off} m off");
+                }
+                assert!(bytes < 6000, "{}: {bytes} B", route.name);
+            }
+        }
     }
 }

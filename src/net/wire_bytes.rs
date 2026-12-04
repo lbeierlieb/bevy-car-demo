@@ -470,6 +470,7 @@ fn event_view() -> View {
                 at,
                 color: red,
                 label: "Next".into(),
+                radius: 6.0,
             },
             MapMark::Cars {
                 players: vec![2],

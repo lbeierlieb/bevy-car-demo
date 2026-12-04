@@ -582,7 +582,7 @@ fn direction(line: &[Vec2], i: usize, step: isize) -> Option<Vec2> {
 
 /// The points of `line` to keep for it to stay within `tolerance` (Douglas–Peucker),
 /// `kept` among them.
-fn simplify(line: &[Vec2], tolerance: f32, kept: &[usize]) -> Vec<usize> {
+pub(crate) fn simplify(line: &[Vec2], tolerance: f32, kept: &[usize]) -> Vec<usize> {
     let mut keep = vec![false; line.len()];
     keep[0] = true;
     keep[line.len() - 1] = true;

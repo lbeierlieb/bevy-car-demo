@@ -16,7 +16,7 @@ use super::edit::{EditSet, Pointer, Selected, Target, found, on_ground};
 use crate::editor::camera::FlyCamera;
 use crate::events::barriers::{BarrierParts, spawn_barrier};
 use crate::events::race::{self, GridSpot};
-use crate::events::racing::{GateParts, barrier_marks, spawn_gate};
+use crate::events::racing::{GateParts, spawn_gate};
 use crate::map::{MapLine, MapLines, MapMark, MapMarks, MapView};
 use crate::terrain::Terrain;
 
@@ -36,6 +36,10 @@ const ROUTE: [u8; 3] = [60, 200, 255];
 /// Colours: under a barrier placed by hand, where a found one was taken away.
 const PLACED: [u8; 3] = [255, 120, 220];
 const OPEN: [u8; 3] = [255, 255, 255];
+/// The barriers' marks on the map: colour, radius (screen points), as a race's map shows
+/// them (`race::shown`).
+const BARRIER_COLOR: [u8; 3] = [230, 30, 30];
+const BARRIER_MARK: f32 = 3.5;
 /// The cross over an open point: half its size, its height (m).
 const CROSS: f32 = 1.5;
 const CROSS_HEIGHT: f32 = 0.6;
@@ -464,6 +468,19 @@ fn map(
     marks
         .0
         .insert("barriers", barrier_marks(&draft.route.barriers));
+}
+
+/// A route's barriers on the map: small red marks, no labels.
+fn barrier_marks(barriers: &[race::Barrier]) -> Vec<MapMark> {
+    (barriers.iter())
+        .map(|barrier| MapMark {
+            at: barrier.at,
+            color: BARRIER_COLOR,
+            label: String::new(),
+            label_below: 0.0,
+            radius: BARRIER_MARK,
+        })
+        .collect()
 }
 
 /// What a checkpoint is called on screen.

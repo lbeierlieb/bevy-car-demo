@@ -12,6 +12,7 @@ pub mod drag;
 pub mod dragster;
 pub mod hunt;
 pub mod lobby;
+pub mod objects;
 pub mod race;
 pub mod racing;
 pub mod round;
@@ -391,6 +392,7 @@ impl Plugin for EventsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Events>()
             .add_plugins((lobby::LobbyPlugin, racing::RacingPlugin, strip::StripPlugin))
+            .add_plugins(objects::ObjectsPlugin)
             .add_systems(Update, place)
             .add_systems(EguiPrimaryContextPass, labels);
     }

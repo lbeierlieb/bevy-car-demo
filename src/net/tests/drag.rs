@@ -139,6 +139,26 @@ fn a_drag_race_alone_runs_from_the_tree_to_the_timeslip() {
         (strip.front(&car(all[1])) + ROLLOUT).abs() < 0.05,
         "it stood"
     );
+    // The tree in Anna's world as the server shows it, green on her car's timeline (her
+    // lane's column: the stage lamps and the green lit); the other lane's dark.
+    {
+        use crate::events::view::ObjectKind;
+        let connection = connection(all[1]);
+        let view = connection.view.as_ref().expect("a view");
+        let lamps = (view.objects.iter())
+            .find_map(|object| match &object.kind {
+                ObjectKind::LampTree { lamps, .. } => Some(lamps),
+                _ => None,
+            })
+            .expect("the tree");
+        let now = all[1].world().resource::<Time<Real>>().elapsed_secs_f64();
+        let lit: Vec<bool> = (lamps.iter())
+            .map(|lamp| crate::events::objects::lit(connection, &lamp.lamp, now))
+            .collect();
+        let anna = [true, true, true, true, false, false, false, true, false];
+        assert_eq!(lit[..9], anna);
+        assert!(lit[9..].iter().all(|&on| !on));
+    }
     assert_eq!(
         round(all[1]).unwrap().run().unwrap().lanes[0].slip,
         default()

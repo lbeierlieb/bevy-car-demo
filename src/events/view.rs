@@ -21,7 +21,7 @@ pub const MOST_OPTIONS: usize = 64;
 pub const MOST_LINES: usize = 8;
 pub const MOST_PIECES: usize = 16;
 pub const MOST_OBJECTS: usize = 1024;
-pub const MOST_MARKS: usize = 64;
+pub const MOST_MARKS: usize = 1024;
 pub const MOST_CUES: usize = 64;
 pub const MOST_CENTRAL: usize = 8;
 pub const MOST_LAMPS: usize = 64;
@@ -428,11 +428,12 @@ pub enum MapMark {
         color: Rgba,
         width: f32,
     },
-    /// A dot at `at` (x, z), with a label (if not empty).
+    /// A dot at `at` (x, z), `radius` points, with a label (if not empty, always shown).
     Point {
         at: Vec2,
         color: Rgba,
         label: String,
+        radius: f32,
     },
     /// These players' cars pointed out (as the map shows them), in the legend as `legend`.
     Cars {
@@ -448,7 +449,7 @@ impl MapMark {
             Self::Line { points, width, .. } => {
                 (2..=MOST_POINTS).contains(&points.len()) && *width > 0.0 && *width <= 50.0
             }
-            Self::Point { .. } => true,
+            Self::Point { radius, .. } => *radius > 0.0 && *radius <= 50.0,
             Self::Cars { players, .. } => players.len() <= MOST_PLAYERS,
         }
     }
@@ -571,7 +572,7 @@ fields!(TreeLamp {
 } check |lamp| lamp.radius > 0.0 && lamp.radius <= 2.0);
 tagged!(MapMark {
     0 => Line { points, color, width },
-    1 => Point { at, color, label },
+    1 => Point { at, color, label, radius },
     2 => Cars { players, color, legend },
 });
 fields!(Cue { at, sound });

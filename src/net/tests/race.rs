@@ -167,6 +167,32 @@ fn a_race_runs_from_the_grid_to_the_results() {
     drive_along(&mut all, 1, &course, 20.0, gates[1].s + 5.0);
     let passed = |app: &App| round(app).unwrap().standing().unwrap().racers[0].gates;
     assert_eq!(passed(all[2]), 2);
+    // Anna's gates as the server shows them: the third lit, the one after white, the
+    // finish yellow (gates passed left out); Ben, on none, still sees the first three.
+    // The route's barriers too.
+    {
+        use crate::events::race::shown::{FINISH_GATE, GATE_IDS, LATER_GATE, NEXT_GATE};
+        use crate::events::view::ObjectKind;
+        run(&mut all, 2);
+        let gates = |app: &App| {
+            let view = connection(app).view.clone().expect("a view");
+            let barriers = (view.objects.iter())
+                .filter(|o| matches!(o.kind, ObjectKind::Barrier { .. }))
+                .count();
+            assert_eq!(barriers, course.barriers.len());
+            (view.objects.iter())
+                .filter_map(|object| match object.kind {
+                    ObjectKind::Gate { color, .. } => Some((object.id - GATE_IDS, color)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(gates(all[1]), [(2, NEXT_GATE), (3, FINISH_GATE)]);
+        assert_eq!(
+            gates(all[2]),
+            [(0, NEXT_GATE), (1, LATER_GATE), (2, LATER_GATE)]
+        );
+    }
     drive_along(&mut all, 1, &course, gates[2].s + 20.0, gates[3].s + 5.0);
     assert_eq!(passed(all[2]), 2, "gate 3 was skipped");
     drive_along(

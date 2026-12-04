@@ -1,22 +1,20 @@
 //! A player's side of races and time trials: the question on a race's marker (time trial
 //! or race), the lobby's window (route, laps, traffic, contact, resets; who's
 //! in; the AI drivers, their cars and difficulty; the best times; the last results), the bar at the top while it runs (countdown,
-//! lap, place, times, the next gate, wrong way), the gates and barriers on the road and
-//! the route (and its barriers) on the map (M).
+//! lap, place, times, the next gate, wrong way), and how a gate looks on the road
+//! (`spawn_gate`: the server's gates, `objects`, and the race editor's).
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, RichText};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use super::barriers::{BarrierParts, spawn_barrier};
 use super::lobby::{EventState, elapsed, leave, you};
 use super::race::{self, COUNTDOWN, Course, DIFFICULTIES, LAPS, Results, clock};
 use super::round::{Action, Game, Outcome, Phase, Round};
 use super::{EventKind, Events};
 use crate::audio::effects::{Call, Effects};
 use crate::car::Car;
-use crate::map::{MapLine, MapLines, MapMark, MapMarks};
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::terrain::Terrain;
@@ -27,8 +25,6 @@ const POST_HEIGHT: f32 = 5.0;
 const POST_RADIUS: f32 = 0.2;
 const POST_OUT: f32 = 1.0;
 const BANNER: f32 = 0.7;
-/// Gates shown ahead: the next and this many more.
-const GATES_AHEAD: usize = 2;
 /// Going against the course faster than this (m/s), for this long (s), is the wrong way.
 const WRONG_SPEED: f32 = 3.0;
 const WRONG_TIME: f64 = 1.5;
@@ -37,43 +33,19 @@ const GO_SHOWN: f64 = 1.5;
 /// The next gate's words in the bar, and its arrow's size (points).
 const GATE_TEXT: Color32 = Color32::from_rgb(80, 255, 80);
 const ARROW: f32 = 26.0;
-/// The route on the map: its colour, the next gate's.
-const ROUTE_COLOR: [u8; 3] = [60, 200, 255];
-const NEXT_COLOR: [u8; 3] = [80, 255, 80];
-/// The barriers' marks on the map: colour, radius (screen points).
-const BARRIER_COLOR: [u8; 3] = [230, 30, 30];
-const BARRIER_MARK: f32 = 3.5;
 
 pub struct RacingPlugin;
 
 impl Plugin for RacingPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<GateLooks>()
-            .init_resource::<BarrierLooks>()
-            .add_systems(
-                Update,
-                (gates, barriers, map_route, wrong_way, countdown)
-                    .after(super::lobby::follow)
-                    .run_if(resource_exists::<Connection>),
-            )
-            .add_systems(EguiPrimaryContextPass, (choose, window));
+        app.add_systems(
+            Update,
+            (wrong_way, countdown)
+                .after(super::lobby::follow)
+                .run_if(resource_exists::<Connection>),
+        )
+        .add_systems(EguiPrimaryContextPass, (choose, window));
     }
-}
-
-/// The gates on the road, for the course they're of.
-#[derive(Resource, Default)]
-struct GateLooks {
-    /// The course's line (to notice another), and the gates' entities, a lap's.
-    shown: Option<(Vec<Vec2>, Vec<Entity>)>,
-    /// The banners' materials: the next gate's, the ones after, the finish.
-    materials: Option<[Handle<StandardMaterial>; 3]>,
-}
-
-/// The barriers on the road, for the route they're of.
-#[derive(Resource, Default)]
-struct BarrierLooks {
-    shown: Option<(Vec<race::Barrier>, Vec<Entity>)>,
-    parts: Option<BarrierParts>,
 }
 
 /// A gate's banner (its posts are its children's siblings: the gate's entity is their
@@ -153,202 +125,6 @@ fn ours<'a>(
         .map_or(0, |racer| usize::from(racer.gates));
     let course = state.course(connection, &round)?;
     Some((round, passed, course))
-}
-
-/// Puts the course's gates on the road while a race runs (the next one and a couple
-/// after it shown, the next one lit), and takes them off after.
-#[allow(clippy::too_many_arguments)]
-fn gates(
-    mut commands: Commands,
-    connection: Res<Connection>,
-    mut state: ResMut<EventState>,
-    mut looks: ResMut<GateLooks>,
-    terrain: Res<Terrain>,
-    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
-    mut visibility: Query<&mut Visibility>,
-    children: Query<&Children>,
-    mut banners: Query<&mut MeshMaterial3d<StandardMaterial>, With<Banner>>,
-) {
-    let ours = ours(&connection, &mut state);
-    let line = ours.as_ref().map(|(_, _, course)| &course.line);
-    if looks.shown.as_ref().map(|(l, _)| l) != line {
-        if let Some((_, entities)) = looks.shown.take() {
-            for entity in entities {
-                commands.entity(entity).despawn();
-            }
-        }
-        if let Some((_, _, course)) = &ours {
-            let [next, _, _] = looks
-                .materials
-                .get_or_insert_with(|| {
-                    let mut glow = |r: u8, g: u8, b: u8, alpha: f32| {
-                        let color = Color::srgb_u8(r, g, b);
-                        materials.add(StandardMaterial {
-                            base_color: color.with_alpha(alpha),
-                            emissive: color.to_linear() * 1.5,
-                            alpha_mode: AlphaMode::Blend,
-                            unlit: true,
-                            ..default()
-                        })
-                    };
-                    [
-                        glow(80, 255, 80, 0.85),
-                        glow(255, 255, 255, 0.4),
-                        glow(255, 210, 40, 0.9),
-                    ]
-                })
-                .clone();
-            let parts = GateParts::new(&mut meshes, &mut materials);
-            let entities = (course.gates.iter())
-                .map(|gate| {
-                    let gate =
-                        spawn_gate(&mut commands, &mut meshes, &terrain, &parts, gate, &next);
-                    commands.entity(gate).insert(Visibility::Hidden);
-                    gate
-                })
-                .collect();
-            looks.shown = Some((course.line.clone(), entities));
-        }
-        return;
-    }
-    let (Some((_, passed, course)), Some((_, entities)), Some(materials)) =
-        (&ours, &looks.shown, &looks.materials)
-    else {
-        return;
-    };
-    let n = entities.len();
-    let total = course.total();
-    for (i, &entity) in entities.iter().enumerate() {
-        // How many gates ahead this one is (0: the next).
-        let ahead = (i + n - passed % n) % n;
-        let shown = ahead <= GATES_AHEAD && passed + ahead < total;
-        if let Ok(mut v) = visibility.get_mut(entity) {
-            let wanted = if shown {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            };
-            v.set_if_neq(wanted);
-        }
-        let material = if passed + ahead + 1 == total {
-            &materials[2]
-        } else if ahead == 0 {
-            &materials[0]
-        } else {
-            &materials[1]
-        };
-        for child in children.iter_descendants(entity) {
-            if let Ok(mut banner) = banners.get_mut(child)
-                && banner.0 != *material
-            {
-                banner.0 = material.clone();
-            }
-        }
-    }
-}
-
-/// Puts the route's barriers on the road while our race (or time trial) runs, and takes
-/// them off after.
-#[allow(clippy::too_many_arguments)]
-fn barriers(
-    mut commands: Commands,
-    connection: Res<Connection>,
-    mut state: ResMut<EventState>,
-    mut looks: ResMut<BarrierLooks>,
-    terrain: Res<Terrain>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let wanted = ours(&connection, &mut state).and_then(|(round, _, _)| {
-        let settings = round.game.race()?;
-        let event = connection.events.get(usize::from(round.event))?;
-        Some(&event.routes.get(usize::from(settings.route))?.barriers)
-    });
-    if looks.shown.as_ref().map(|(b, _)| b) == wanted {
-        return;
-    }
-    if let Some((_, entities)) = looks.shown.take() {
-        for entity in entities {
-            commands.entity(entity).despawn();
-        }
-    }
-    let Some(barriers) = wanted else {
-        return;
-    };
-    let parts = (looks.parts).get_or_insert_with(|| BarrierParts::new(&mut images, &mut materials));
-    let entities = (barriers.iter())
-        .map(|barrier| spawn_barrier(&mut commands, &mut meshes, &terrain, parts, barrier))
-        .collect();
-    looks.shown = Some((barriers.clone(), entities));
-}
-
-/// The route on the map (M): the race's under way, or the one picked in the lobby; the
-/// next gate a mark.
-fn map_route(
-    connection: Res<Connection>,
-    mut state: ResMut<EventState>,
-    mut lines: ResMut<MapLines>,
-    mut marks: ResMut<MapMarks>,
-) {
-    let round = connection.round.clone();
-    let route = round.as_ref().and_then(|round| {
-        let settings = round.game.race()?;
-        let event = connection.events.get(usize::from(round.event))?;
-        event.routes.get(usize::from(settings.route))
-    });
-    let wanted: Vec<MapLine> = route
-        .map(|route| MapLine {
-            points: route.line.clone(),
-            color: ROUTE_COLOR,
-            width: 4.0,
-        })
-        .into_iter()
-        .collect();
-    let same = (lines.0.get("race")).is_some_and(|have| {
-        have.len() == wanted.len() && have.iter().zip(&wanted).all(|(a, b)| a.points == b.points)
-    });
-    if !same {
-        lines.0.insert("race", wanted);
-        match route {
-            Some(route) => {
-                marks.0.insert("barriers", barrier_marks(&route.barriers));
-            }
-            None => {
-                marks.0.remove("barriers");
-            }
-        }
-    }
-    let next = ours(&connection, &mut state).and_then(|(_, passed, course)| {
-        (passed < course.total()).then(|| MapMark {
-            at: course.next(passed).point,
-            color: NEXT_COLOR,
-            label: "Next gate".into(),
-            label_below: f32::INFINITY,
-            radius: crate::map::MARK_RADIUS,
-        })
-    });
-    match next {
-        Some(mark) => {
-            marks.0.insert("race", vec![mark]);
-        }
-        None => {
-            marks.0.remove("race");
-        }
-    }
-}
-
-/// A route's barriers on the map: small red marks, no labels.
-pub fn barrier_marks(barriers: &[race::Barrier]) -> Vec<MapMark> {
-    (barriers.iter())
-        .map(|barrier| MapMark {
-            at: barrier.at,
-            color: BARRIER_COLOR,
-            label: String::new(),
-            label_below: 0.0,
-            radius: BARRIER_MARK,
-        })
-        .collect()
 }
 
 /// The countdown's beats the trumpet plays: 3, 2, 1, then the chord at the green light.
