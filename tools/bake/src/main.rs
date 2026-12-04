@@ -97,10 +97,11 @@ fn land_class(tags: &Tags) -> Option<u8> {
         (Some("forest"), _, _) | (_, Some("wood"), _) => class::FOREST,
         (Some("basin" | "reservoir"), _, _) | (_, Some("water"), _) => class::WATER,
         (_, Some("scrub" | "heath"), _) => class::SCRUB,
-        (Some("meadow" | "grass" | "cemetery" | "village_green"), _, _)
+        // Orchards are meadows under their fruit trees (`country.rs`).
+        (Some("meadow" | "grass" | "cemetery" | "village_green" | "orchard"), _, _)
         | (_, Some("grassland"), _)
         | (_, _, Some("pitch" | "park" | "garden" | "playground")) => class::MEADOW,
-        (Some("farmland" | "orchard" | "vineyard"), _, _) => class::FARMLAND,
+        (Some("farmland" | "vineyard"), _, _) => class::FARMLAND,
         (
             Some(
                 "residential" | "farmyard" | "allotments" | "industrial" | "commercial"

@@ -89,14 +89,14 @@ const ORCHARD_SIZE: (f64, f64) = (4.0, 5.5);
 /// `PUSH` (m); where that isn't enough (a track crossing) there's a gap.
 const SIDE_TURN: f64 = 25.0;
 const SIDE_SHORTEST: f64 = 20.0;
-const HEDGE_SHARE: f64 = 0.15;
+const HEDGE_SHARE: f64 = 0.2;
 const HEDGE_HEIGHT: (f64, f64) = (0.9, 2.0);
 const HEDGE_LENGTH: (f64, f64) = (30.0, 150.0);
 const HEDGE_STEP: f64 = 2.0;
 /// As thick as the game draws a hedge (m).
 const HEDGE_THICKNESS: f64 = 0.9;
 const HEDGE_ROOM: f64 = 4.0;
-const EDGE_TREE_EVERY: f64 = 150.0;
+const EDGE_TREE_EVERY: f64 = 100.0;
 const EDGE_TREE_SIZE: (f64, f64) = (8.0, 13.0);
 const EDGE_TREE_ROOM: f64 = 50.0;
 const PUSH: f64 = 6.0;
