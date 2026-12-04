@@ -299,6 +299,8 @@ pub struct Connection {
     pub round: Option<Round>,
     /// What we're shown of the round we're in (`events::view`), as the server last told.
     pub view: Option<crate::events::view::View>,
+    /// Our acts on the view's menus and the edits they keep shown until acked.
+    pub acks: crate::events::menus::Acks,
     /// Whom we watch (see `following`), and who watches us.
     pub following: Option<super::following::Following>,
     pub watchers: BTreeSet<PlayerId>,
@@ -526,6 +528,7 @@ impl Connection {
             events: Vec::new(),
             round: None,
             view: None,
+            acks: default(),
             following: None,
             watchers: BTreeSet::new(),
             watch_notice: None,
@@ -620,6 +623,21 @@ impl Connection {
     /// Asks something of the events (into a lobby, out, the hunted's choices).
     pub fn act(&mut self, action: Action) {
         self.say(&ToServer::Event(action));
+    }
+
+    /// Does `act` to `row` of the event view's menu `menu` (as we saw it, revision `rev`;
+    /// `view::CENTRAL` for the central menu's rows): told the server, an edit shown at once
+    /// (`Acks`).
+    pub fn menu_act(&mut self, menu: u16, rev: u32, row: u16, act: crate::events::view::Act) {
+        let act = self.acks.act(menu, rev, row, act);
+        self.say(&ToServer::EventAct(act));
+    }
+
+    /// Out of the event view (we left): what we're shown goes now, not once the server
+    /// says so.
+    pub fn forget_view(&mut self) {
+        self.view = None;
+        self.acks.clear();
     }
 
     /// When the server drives (drove) our step `step`, by its clock (s): from the latest
@@ -1168,7 +1186,10 @@ fn receive(
             ToClient::Shops(shops) => connection.shops = shops,
             ToClient::Events(events) => connection.events = events,
             ToClient::Round(round) => connection.round = round,
-            ToClient::EventView(view) => connection.view = view.map(|view| *view),
+            ToClient::EventView(view) => {
+                let connection = &mut *connection;
+                (connection.acks).take(&mut connection.view, view.map(|view| *view));
+            }
             ToClient::Busy(busy) => connection.busy = busy.into_iter().collect(),
             ToClient::Heli(pose) => connection.hunt_heli = Some((pose, now)),
             ToClient::Pace { early } => {

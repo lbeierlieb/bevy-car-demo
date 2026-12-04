@@ -156,7 +156,9 @@ pub(super) fn elapsed(connection: &Connection, state: &EventState, start: f64, n
 
 /// Out of the round we're in (told the server; we don't wait for its answer).
 pub fn leave(connection: &mut Connection, state: &mut EventState) {
-    if connection.round.take().is_some() {
+    let in_view = connection.view.is_some();
+    if connection.round.take().is_some() || in_view {
+        connection.forget_view();
         connection.act(Action::Leave);
         state.asked = f64::NEG_INFINITY;
     }
@@ -175,7 +177,7 @@ fn start_of(round: Option<&Round>) -> Option<f64> {
 /// asked), driving off or Esc leaves, back to the prompt. Stopped on a marker or in a
 /// lobby, the car is a ghost (several wait there at once).
 #[allow(clippy::too_many_arguments)]
-fn arrive(
+pub(super) fn arrive(
     mut connection: ResMut<Connection>,
     events: Res<Events>,
     (mut state, mut offer): (ResMut<EventState>, ResMut<crate::shops::Offer>),

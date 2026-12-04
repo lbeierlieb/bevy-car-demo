@@ -33,6 +33,10 @@ pub const MOST_THRESHOLDS: usize = 8;
 /// The menu id that acts on the central menu's rows (`View::central`) carry.
 pub const CENTRAL: u16 = u16::MAX;
 
+/// The id of a menu's row that leaves the event (a button: the game's own leaving, as
+/// back does where no submenu is open).
+pub const LEAVE: u16 = u16::MAX;
+
 /// Everything we're shown of the round we're in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
@@ -139,6 +143,34 @@ pub struct Menu {
     pub rows: Vec<Row>,
 }
 
+impl Menu {
+    /// A menu at the right edge, `width` wide, its revision and ack left to the sending
+    /// (`views::stamp`).
+    pub fn new(id: u16, title: impl Into<String>, width: f32, rows: Vec<Row>) -> Self {
+        Self {
+            id,
+            rev: 0,
+            acked: 0,
+            title: title.into(),
+            place: Place::Right,
+            width,
+            rows,
+        }
+    }
+
+    /// Its row `id`, in submenus too.
+    pub fn row(&self, id: u16) -> Option<&Row> {
+        fn find(rows: &[Row], id: u16) -> Option<&Row> {
+            rows.iter().find_map(|row| match &row.kind {
+                _ if row.id == id => Some(row),
+                RowKind::Submenu { rows, .. } => find(rows, id),
+                _ => None,
+            })
+        }
+        find(&self.rows, id)
+    }
+}
+
 /// Where a menu sits (as `kit::Place`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Place {
@@ -159,6 +191,90 @@ pub struct Row {
     pub id: u16,
     pub enabled: bool,
     pub kind: RowKind,
+}
+
+/// Rows made shortly (the games' builders), enabled.
+impl Row {
+    pub fn new(id: u16, kind: RowKind) -> Self {
+        Self {
+            id,
+            enabled: true,
+            kind,
+        }
+    }
+
+    /// The row, usable only if `enabled`.
+    pub fn enabled(self, enabled: bool) -> Self {
+        Self { enabled, ..self }
+    }
+
+    pub fn section(id: u16, text: impl Into<String>) -> Self {
+        Self::new(id, RowKind::Section(text.into()))
+    }
+
+    pub fn note(id: u16, text: impl Into<String>) -> Self {
+        Self::new(id, RowKind::Note(text.into()))
+    }
+
+    pub fn warning(id: u16, text: impl Into<String>) -> Self {
+        Self::new(id, RowKind::Warning(text.into()))
+    }
+
+    pub fn info(id: u16, label: impl Into<String>, value: impl Into<String>) -> Self {
+        let (label, value) = (label.into(), value.into());
+        Self::new(id, RowKind::Info { label, value })
+    }
+
+    pub fn button(id: u16, label: impl Into<String>) -> Self {
+        Self::button_with(id, label, "")
+    }
+
+    pub fn button_with(id: u16, label: impl Into<String>, detail: impl Into<String>) -> Self {
+        let (label, detail) = (label.into(), detail.into());
+        Self::new(id, RowKind::Button { label, detail })
+    }
+
+    pub fn toggle(id: u16, label: impl Into<String>, on: bool) -> Self {
+        let label = label.into();
+        Self::new(id, RowKind::Toggle { label, on })
+    }
+
+    /// A choice of `options`, `index` chosen (the first if it isn't one of them).
+    pub fn choice(id: u16, label: impl Into<String>, options: Vec<String>, index: usize) -> Self {
+        let index = if index < options.len() { index } else { 0 } as u16;
+        let label = label.into();
+        Self::new(
+            id,
+            RowKind::Choice {
+                label,
+                options,
+                index,
+            },
+        )
+    }
+
+    /// A slider from `min` to `max` (`value` kept within) in steps of `step`.
+    pub fn slider(
+        id: u16,
+        label: impl Into<String>,
+        (min, max, step): (f32, f32, f32),
+        value: f32,
+        unit: impl Into<String>,
+    ) -> Self {
+        let (label, unit) = (label.into(), unit.into());
+        let value = value.clamp(min, max);
+        Self::new(
+            id,
+            RowKind::Slider {
+                label,
+                min,
+                max,
+                step,
+                value,
+                unit,
+            },
+        )
+    }
 }
 
 /// What a row is (the kit's rows).

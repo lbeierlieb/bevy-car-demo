@@ -597,7 +597,12 @@ pub mod shown {
     }
 
     /// What `player`'s act in one of the menus above asks, if anything.
-    pub fn act(_round: &Round, _player: PlayerId, _act: &MenuAct) -> Option<Action> {
+    pub fn act(
+        _round: &Round,
+        _player: PlayerId,
+        _act: &MenuAct,
+        _catalogue: &crate::catalogue::Shared,
+    ) -> Option<Action> {
         None
     }
 

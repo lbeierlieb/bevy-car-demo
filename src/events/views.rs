@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use super::drag::Strip;
 use super::race::Course;
 use super::round::{Action, Game, Round};
-use super::view::{MenuAct, View};
+use super::view::{Menu, MenuAct, View};
 use super::{Event, drag, hunt, race};
 use crate::catalogue::Shared;
 use crate::net::protocol::{CarState, PlayerId};
@@ -79,15 +79,35 @@ pub fn view_of(viewer: &Viewer) -> View {
 }
 
 /// What `player`'s act in a menu of `round` asks, as what players ask of the events (run
-/// with the rest), if anything: the game's `act` says.
-pub fn act_of(round: &Round, player: PlayerId, act: &MenuAct) -> Option<Action> {
+/// with the rest), if anything: the game's `act` says (`catalogue`: what cars there are).
+pub fn act_of(
+    round: &Round,
+    player: PlayerId,
+    act: &MenuAct,
+    catalogue: &Shared,
+) -> Option<Action> {
     let action = match round.game {
-        Game::Hunt(_) => hunt::shown::act(round, player, act),
-        Game::Race(_) | Game::Trial(_) => race::shown::act(round, player, act),
-        Game::Drag(_) => drag::shown::act(round, player, act),
+        Game::Hunt(_) => hunt::shown::act(round, player, act, catalogue),
+        Game::Race(_) | Game::Trial(_) => race::shown::act(round, player, act, catalogue),
+        Game::Drag(_) => drag::shown::act(round, player, act, catalogue),
     };
     if action.is_none() {
         bevy::log::debug!("Player {player}'s menu act taken by nothing: {act:?}");
     }
     action
+}
+
+/// Gives the menu built for a player its revision and ack: the last one sent's revision
+/// if it's the same, else the next (`rev`, the player's latest); `acked`, their latest act
+/// taken in.
+pub fn stamp(menu: &mut Menu, last: Option<&Menu>, rev: &mut u32, acked: u32) {
+    menu.acked = acked;
+    if let Some(last) = last {
+        menu.rev = last.rev;
+        if menu == last {
+            return;
+        }
+    }
+    *rev += 1;
+    menu.rev = *rev;
 }

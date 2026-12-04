@@ -82,6 +82,10 @@ pub struct Rounds {
     /// The view each player in a round was last sent (`views`): sent again only when it
     /// differs; none (and told so) once they're in no round.
     views: HashMap<PlayerId, View>,
+    /// Each player's latest menu revision sent, and their latest act on a menu taken in
+    /// (its `seq`: what their menus ack).
+    revs: HashMap<PlayerId, u32>,
+    acked: HashMap<PlayerId, u32>,
     /// How many views each player was sent (tests).
     #[cfg(test)]
     views_sent: HashMap<PlayerId, usize>,
@@ -357,16 +361,25 @@ pub fn run_rounds(
             }
         }
     }
-    // What players did in their rounds' menus, as what they ask of the events (their
-    // games say).
-    let from_menus: Vec<EventAction> = (menu_acts.read())
-        .filter_map(|&EventMenuAct { player, act }| {
-            let live = rounds.list.iter().find(|live| live.has(player))?;
-            let action = views::act_of(&live.round, player, &act)?;
-            Some(EventAction { player, action })
-        })
+    // What players asked, and what they did in their rounds' menus (as what they ask of
+    // the events, their games say: worked out in turn, so each act sees the ones before).
+    let asked: Vec<(PlayerId, Result<Action, MenuAct>)> = (actions.read())
+        .map(|EventAction { player, action }| (*player, Ok(action.clone())))
+        .chain((menu_acts.read()).map(|&EventMenuAct { player, act }| (player, Err(act))))
         .collect();
-    for EventAction { player, action } in actions.read().cloned().chain(from_menus) {
+    for (player, asked) in asked {
+        let action = match asked {
+            Ok(action) => action,
+            Err(act) => {
+                let acked = rounds.acked.entry(player).or_default();
+                *acked = (*acked).max(act.seq);
+                let live = rounds.list.iter().find(|live| live.has(player));
+                match live.and_then(|live| views::act_of(&live.round, player, &act, &catalogue.0)) {
+                    Some(action) => action,
+                    None => continue,
+                }
+            }
+        };
         let mine = rounds.list.iter().position(|live| live.has(player));
         // The event at `event`, if the player's car is at its marker.
         let near = |event: u16| {
@@ -1140,7 +1153,7 @@ pub fn run_rounds(
         if peer.bot.is_some() {
             continue;
         }
-        let view = (rounds.list.iter().find(|live| live.has(peer.id))).map(|live| {
+        let mut view = (rounds.list.iter().find(|live| live.has(peer.id))).map(|live| {
             views::view_of(&Viewer {
                 round: &live.round,
                 player: peer.id,
@@ -1154,6 +1167,11 @@ pub fn run_rounds(
                 catalogue: &catalogue.0,
             })
         });
+        if let Some(menu) = view.as_mut().and_then(|view| view.menu.as_mut()) {
+            let last = (rounds.views.get(&peer.id)).and_then(|view| view.menu.as_ref());
+            let acked = rounds.acked.get(&peer.id).copied().unwrap_or_default();
+            views::stamp(menu, last, rounds.revs.entry(peer.id).or_default(), acked);
+        }
         if rounds.views.get(&peer.id) != view.as_ref() {
             peer.tell(&ToClient::EventView(view.clone().map(Box::new)));
             match view {
@@ -1169,6 +1187,8 @@ pub fn run_rounds(
     rounds
         .views
         .retain(|player, _| present.contains_key(player));
+    (rounds.revs).retain(|player, _| present.contains_key(player));
+    (rounds.acked).retain(|player, _| present.contains_key(player));
     for live in &mut rounds.list {
         live.changed = false;
     }
