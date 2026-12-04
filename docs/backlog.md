@@ -40,6 +40,8 @@ for later or a known limitation is left in; delete it when it's done.
   catch (e.g. a house of two points) could still panic later, drawing or driving; the
   fuzz test (`a_damaged_map_file_is_an_error`) covers reading, obstacles and the network.
 
+- Events: the drag race's bar shows its running clock as ".1 s" while the 60 ft time
+  reads 2.6 s (`drag::shown::hud`; seen in shots).
 - Events: the Grubenholz-Schleife turns back 150° at the junction near (−3291, −1511),
   just before its checkpoint at (−3286.3, −1519.8): tighter than any car's lock in the
   2.8 m lane, so every AI car runs 1.5–4.7 m onto the grass (one got stuck once and

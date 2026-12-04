@@ -199,7 +199,10 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   `/repo/target/`, deleted after), then `wasm-bindgen` and `wasm-opt -Oz` as the flake's
   `wasm` does. The shipped wasm is ~28 MB (~9.6 MB gzipped).
 - 16 cores, 15 GiB RAM, no swap. The root filesystem (`/tmp`, home) is RAM-backed,
-  ~8 GB, so big scratch files cost memory.
+  ~8 GB, so big scratch files cost memory. One build, test run or shot at a time: the
+  test binary alone peaks at ~7.5 GB, and parallel subagents each building in a worktree
+  of their own (a full first build each) ran the VM out of memory, killing the session
+  and all of them. Subagents that build go one after another, in `/repo`.
 - `nix flake metadata .` and `nix eval .#packages.x86_64-linux` work on the repo flake
   (`target/` is git-ignored and not copied). The `/nix/store` overlay has ~36 GB free;
   if a `.#` build ever fails on space, `nix build 'git+file:///repo#…'` (only tracked
