@@ -723,8 +723,9 @@ impl Drivetrain {
         if gate != self.selected_gear() {
             let clutch_in = self.clutch_pedal.is_some_and(|travel| travel > CLUTCH_IN);
             let synced = (self.rpm - engine.rpm_in(gate, wheel_omega)).abs() < SYNC_RPM;
-            // A dog box shifts from gear to gear without the clutch.
-            let dogs = engine.dogs && self.gear >= 1 && gate >= 1;
+            // A dog box has no synchros: a forward gear goes in without the clutch,
+            // whatever the box is in (an H lever passes through neutral on the way).
+            let dogs = engine.dogs && gate >= 1;
             if self.clutch_pedal.is_none() || clutch_in || dogs {
                 self.shift_to(engine, gate);
             } else if gate == 0 || synced {
@@ -766,9 +767,9 @@ impl Drivetrain {
 
     /// Starts a gear change; the clutch opens for `shift_time`. With the clutch pedal
     /// pressed, the gear goes in at once. An automatic holds the gear (see `hold_gear`).
-    /// A dog box from gear to gear keeps the clutch shut: up a gear the ECU cuts the
-    /// ignition (`spark_cut`) with the driver's throttle left open, down a gear it blips;
-    /// the clutch then brings the engine to the gear's speed.
+    /// A dog box keeps the clutch as it is for any forward gear (from neutral too): up
+    /// from a gear the ECU cuts the ignition (`spark_cut`) with the driver's throttle left
+    /// open, down a gear it blips; the clutch then brings the engine to the gear's speed.
     pub fn shift_to(&mut self, engine: &EngineSetup, gear: i8) {
         if engine.automatic.is_some() {
             self.hold_gear(engine, gear);
@@ -786,10 +787,10 @@ impl Drivetrain {
             self.in_gear = 0.0;
             self.engaged = 1.0;
         } else {
-            let dogs = engine.dogs && self.gear >= 1 && gear >= 1;
+            let dogs = engine.dogs && gear >= 1;
             self.shift = Some((gear, engine.shift_time));
             if dogs {
-                self.spark_cut = gear > self.gear;
+                self.spark_cut = self.gear >= 1 && gear > self.gear;
             } else {
                 self.engaged = 0.0;
             }
@@ -1652,6 +1653,47 @@ mod tests {
         assert_eq!(drivetrain.gear, 2);
         let out = drivetrain.step(&engine, 1.0, Some(1.0), 20.0, true, 1.0 / 120.0);
         assert_eq!(out.torque, 0.0);
+    }
+
+    #[test]
+    fn a_dog_box_takes_the_h_lever_without_the_clutch() {
+        let engine = EngineSetup {
+            dogs: true,
+            ..EngineSetup::default()
+        };
+        let dt = 1.0 / 120.0;
+        let omega = 30.0;
+        // Rolling in third, the clutch pedal bound but up all along.
+        let mut drivetrain = Drivetrain::new(&engine);
+        drivetrain.gear = 3;
+        drivetrain.last_gear = 3;
+        drivetrain.rpm = engine.rpm_in(3, omega);
+        drivetrain.step(&engine, 0.5, Some(0.0), omega, true, dt);
+        // The lever through neutral into fourth: out at once, then in.
+        drivetrain.select_gate(&engine, 0, 10.0, omega);
+        assert_eq!(drivetrain.gear, 0);
+        drivetrain.step(&engine, 0.5, Some(0.0), omega, true, dt);
+        drivetrain.select_gate(&engine, 4, 10.0, omega);
+        for _ in 0..30 {
+            drivetrain.step(&engine, 0.5, Some(0.0), omega, true, dt);
+        }
+        assert_eq!((drivetrain.gear, drivetrain.grinding), (4, None));
+        // And back down through neutral into second, rolling faster.
+        drivetrain.select_gate(&engine, 0, 10.0, omega);
+        drivetrain.step(&engine, 0.0, Some(0.0), omega, true, dt);
+        drivetrain.select_gate(&engine, 2, 10.0, omega);
+        for _ in 0..30 {
+            drivetrain.step(&engine, 0.0, Some(0.0), omega, true, dt);
+        }
+        assert_eq!((drivetrain.gear, drivetrain.grinding), (2, None));
+        // Reverse still wants the clutch.
+        let mut drivetrain = Drivetrain::new(&engine);
+        drivetrain.step(&engine, 0.0, Some(0.0), 0.0, true, dt);
+        drivetrain.select_gate(&engine, -1, 0.0, 0.0);
+        assert_eq!(
+            (drivetrain.selected_gear(), drivetrain.grinding),
+            (0, Some(-1))
+        );
     }
 
     #[test]
