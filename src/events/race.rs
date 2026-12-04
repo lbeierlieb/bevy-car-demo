@@ -1324,9 +1324,30 @@ pub mod shown {
 
     // The rules, the bar and the sounds.
 
-    /// What the round changes about playing.
-    pub fn rules(_viewer: &Viewer) -> Rules {
-        Rules::default()
+    /// What the round changes about playing: while it runs, in a world of its own, held
+    /// for the countdown, the others ghosts in a race without contact.
+    pub fn rules(viewer: &Viewer) -> Rules {
+        use crate::events::round::Game;
+        let trial = matches!(viewer.round.game, Game::Trial(_));
+        let (Some(start), Some(settings)) = (viewer.start(), viewer.round.game.race()) else {
+            return Rules {
+                leave: Some("Leave".into()),
+                ..Rules::default()
+            };
+        };
+        Rules {
+            held_until: Some(Time::server(start + super::COUNTDOWN)),
+            ghost_players: !trial && !settings.collisions,
+            private: true,
+            leave: Some(
+                if trial {
+                    "Stop the time trial"
+                } else {
+                    "Leave the race"
+                }
+                .into(),
+            ),
+        }
     }
 
     /// The bar at the top.

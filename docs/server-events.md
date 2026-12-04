@@ -7,7 +7,7 @@ the generic pieces below. The game knows no event kinds: no `EventKind`, `Game`,
 (`rounds.rs`, `ai.rs`, `dragster.rs`, `routes.rs`); what moves is what the
 client shows. Shops stay as they are for now (user's decision).
 
-**Done**: steps 1–3 (A: the menus, markers, the question; see "Events" in
+**Done**: step 4 (B: `Rules`, see below), steps 1–3 (A: the menus, markers, the question; see "Events" in
 `src/events/CLAUDE.md`), and the foundation. The wire types (`src/events/view.rs`), `ToClient::EventView`
 and `ToServer::EventAct`, the server's per-player view sent when it changes
 (`events/views.rs`: `Viewer`, `view_of`, `act_of`; the per-game builders, each returning
@@ -202,7 +202,13 @@ the tree's beeps); played only within a moment of their time, as now (`BEAT_LATE
 3. (Done) Markers from the server's data (title, colour, prompt), Enter generic, the race's
    question, the race's and drag's lobbies and results as server menus; the
    central menu's round rows from the view. `EventKind` gone from the client.
-4. `Rules`: held, ghost players, private, leave; `lobby::follow`'s match on `Game` goes.
+4. (Done) `Rules`: held, ghost players, private, leave; `lobby::follow`'s match on `Game` went.
+   As built: each game's `shown::rules` (`Viewer::start`, `Time::server`/`our_car`);
+   outside a running round the rules are only `leave: "Leave"`; the time trial's leave
+   is "Stop the time trial". `Connection::in_private_round` replaced `in_running_round`.
+   `objects::clock_now` lets the server's clock and our car's timeline stand in for each
+   other (alone without traffic the server's clock is unknown: a held time on it counts
+   on our car's timeline).
 5. The bar and cues: every game's bar built on the server; `race_lines`, the hunt's and
    the drag race's bars and `countdown`/`beeps` go. Wrong way moves to the server.
 6. (Done.) World objects and map marks: gates, barriers, the strip, the tree, the route;

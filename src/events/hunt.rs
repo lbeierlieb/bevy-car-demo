@@ -456,9 +456,22 @@ pub mod shown {
 
     // The rules, the bar and the sounds.
 
-    /// What the round changes about playing.
-    pub fn rules(_viewer: &Viewer) -> Rules {
-        Rules::default()
+    /// What the round changes about playing: while it runs, in a world of its own, the
+    /// hunters held for the head start.
+    pub fn rules(viewer: &Viewer) -> Rules {
+        let (Some(start), Some(settings)) = (viewer.start(), viewer.round.hunt()) else {
+            return Rules {
+                leave: Some("Leave".into()),
+                ..Rules::default()
+            };
+        };
+        let hunting = start + f64::from(settings.head_start);
+        Rules {
+            held_until: (!viewer.hosting()).then_some(Time::server(hunting)),
+            ghost_players: false,
+            private: true,
+            leave: Some("Leave the hunt".into()),
+        }
     }
 
     /// The bar at the top.

@@ -617,7 +617,7 @@ fn place(
 ) {
     // None in an event's round under way: it's in a world of its own.
     let wanted: &[Shop] = match connection.as_deref() {
-        Some(c) if matches!(c.status, Status::Joined { .. }) && !c.in_running_round() => &c.shops,
+        Some(c) if matches!(c.status, Status::Joined { .. }) && !c.in_private_round() => &c.shops,
         _ => &[],
     };
     let money = connection.as_deref().map_or(0, |c| c.owned.money);

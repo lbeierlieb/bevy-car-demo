@@ -486,7 +486,7 @@ fn show_hint(
     if hints.shown.is_none() || intro.open {
         return Ok(());
     }
-    let in_round = connection.is_some_and(|connection| connection.in_running_round());
+    let in_round = connection.is_some_and(|connection| connection.in_private_round());
     let top = if in_round { UNDER_BAR } else { 70.0 };
     let (what, how) = &hints.text;
     egui::Area::new(egui::Id::new("hint"))

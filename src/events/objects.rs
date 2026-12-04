@@ -476,12 +476,19 @@ fn spawn_tree(
 }
 
 /// Where `clock` is now (s), if known: the server's clock, or our car's timeline (the
-/// server's time of the step our game is at; the server's clock as it comes before our
-/// car runs). `now` on `Time<Real>`.
+/// server's time of the step our game is at, else of the latest step it told us of). Each
+/// stands in for the other while it isn't known: the server's clock is known only from
+/// other cars' states (none alone without traffic), our car's timeline only once our car
+/// runs. `now` on `Time<Real>`.
 pub fn clock_now(connection: &Connection, clock: Clock, now: f64) -> Option<f64> {
-    let ours = || (connection.last_step()).and_then(|step| connection.step_time(step));
+    let ours = || {
+        (connection
+            .last_step()
+            .and_then(|step| connection.step_time(step)))
+        .or_else(|| connection.told_time())
+    };
     match clock {
-        Clock::Server => connection.server_time(now),
+        Clock::Server => connection.server_time(now).or_else(ours),
         Clock::OurCar => ours().or_else(|| connection.server_time(now)),
     }
 }

@@ -615,9 +615,10 @@ impl Connection {
         }
     }
 
-    /// Whether we're in an event's round that's under way (in a world of its own).
-    pub fn in_running_round(&self) -> bool {
-        self.round.as_ref().is_some_and(Round::running)
+    /// Whether the event round we're in hides shops' and events' markers (one under way,
+    /// in a world of its own: the view's `Rules::private`).
+    pub fn in_private_round(&self) -> bool {
+        (self.view.as_ref()).is_some_and(|view| view.rules.private)
     }
 
     /// Asks something of the events (into a lobby, out, the hunted's choices).
@@ -646,6 +647,11 @@ impl Connection {
         let (told, time) = self.timeline?;
         let since = step.wrapping_sub(told) as i32;
         (since.abs() <= TIMELINE_REACH).then(|| time + f64::from(since) * f64::from(sim::STEP))
+    }
+
+    /// The server's time of the latest step of ours it told us of.
+    pub fn told_time(&self) -> Option<f64> {
+        self.timeline.map(|(_, time)| time)
     }
 
     /// Our latest step (the one being simulated, in a step), once they run (a game that

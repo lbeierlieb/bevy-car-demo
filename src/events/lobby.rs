@@ -15,7 +15,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::Events;
 use super::hunt::CAUGHT_TIME;
-use super::race::{COUNTDOWN, Course};
+use super::race::Course;
 use super::round::{Action, Game, Phase, Play, Round};
 use crate::car::{Car, Held};
 use crate::menu::nav::MenuInput;
@@ -243,8 +243,8 @@ pub(super) fn arrive(
 }
 
 /// Follows the round: when it starts (or a time trial starts again), the clocks start;
-/// hunters are held for the head start, racers for the countdown; R follows the round's
-/// rules; in a race without contact the others are ghosts. (The server moves the car.)
+/// held and the others ghosts as the view's rules say. (The server moves the car, holds
+/// it, `Car::hold`, and says what R does.)
 pub(super) fn follow(
     connection: Res<Connection>,
     mut state: ResMut<EventState>,
@@ -254,7 +254,6 @@ pub(super) fn follow(
     let now = time.elapsed_secs_f64();
     let you = you(&connection);
     let round = connection.round.clone().filter(|_| you.is_some());
-    let you = you.unwrap_or_default();
     let was_running = state.seen.as_ref().is_some_and(Round::running);
     let running = round.as_ref().is_some_and(Round::running);
     let start = start_of(round.as_ref());
@@ -268,31 +267,21 @@ pub(super) fn follow(
     if running != was_running {
         state.stood = None;
     }
-    // While it runs: who's held, what R does, whether the others are ghosts.
-    held.0 = false;
-    ghost_players.0 = false;
+    // Whether we're held, whether the others are ghosts: as the view's rules say.
+    let rules = (connection.view.as_ref())
+        .filter(|_| you.is_some())
+        .map(|view| &view.rules);
+    held.0 = (rules.and_then(|rules| rules.held_until)).is_some_and(|until| {
+        super::objects::clock_now(&connection, until.clock, now).is_none_or(|t| t < until.at)
+    });
+    ghost_players.0 = rules.is_some_and(|rules| rules.ghost_players);
     if let Some(round) = round.as_ref().filter(|round| round.running()) {
-        let elapsed = elapsed(&connection, &state, start.unwrap_or_default(), now);
-        match &round.game {
-            Game::Hunt(settings) => {
-                let hunted = round.host == you;
-                held.0 = !hunted && elapsed < f64::from(settings.head_start);
-            }
-            // (Only while the cars settle on the line: nothing holds them at the tree.)
-            Game::Drag(_) => held.0 = elapsed < super::drag::SETTLE,
-            Game::Race(settings) | Game::Trial(settings) => {
-                let settings = settings.clone();
-                let trial = matches!(round.game, Game::Trial(_));
-                held.0 = elapsed < COUNTDOWN;
-                ghost_players.0 = !trial && !settings.collisions;
-                // When each racer passed their gates, for the gaps.
-                for racer in round.standing().iter().flat_map(|s| &s.racers) {
-                    if racer.gates > 0 {
-                        (state.gate_times)
-                            .entry((racer.player, racer.gates))
-                            .or_insert(racer.at);
-                    }
-                }
+        // When each racer passed their gates, for the gaps.
+        for racer in round.standing().iter().flat_map(|s| &s.racers) {
+            if racer.gates > 0 {
+                (state.gate_times)
+                    .entry((racer.player, racer.gates))
+                    .or_insert(racer.at);
             }
         }
     }

@@ -48,6 +48,14 @@ impl Viewer<'_> {
         self.round.host == self.player
     }
 
+    /// When the round started (s, the server's clock), while it runs.
+    pub fn start(&self) -> Option<f64> {
+        match self.round.phase {
+            super::round::Phase::Running { start, .. } => Some(start),
+            super::round::Phase::Lobby { .. } => None,
+        }
+    }
+
     /// A player's name ("" if unknown).
     pub fn name(&self, player: PlayerId) -> &str {
         self.names.get(&player).map_or("", String::as_str)

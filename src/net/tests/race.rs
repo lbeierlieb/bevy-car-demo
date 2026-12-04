@@ -148,6 +148,9 @@ fn a_race_runs_from_the_grid_to_the_results() {
     let running = round(all[2]).unwrap();
     assert!(running.running(), "Anna, the host, started it");
     assert_eq!(running.game, Game::Race(settings));
+    let Phase::Running { start, .. } = running.phase else {
+        unreachable!()
+    };
     // On the grid, held, the others ghosts, R to the grid.
     let course = Course::new(&race_event().routes[0], 1);
     for (i, slot) in [(1, 0), (2, 1)] {
@@ -160,6 +163,10 @@ fn a_race_runs_from_the_grid_to_the_results() {
         );
         assert!(!car(all[i]).parking_brake, "free to go at the green light");
         assert!(all[i].world().resource::<GhostPlayers>().0);
+        let rules = &connection(all[i]).view.as_ref().unwrap().rules;
+        assert!(rules.ghost_players && rules.private, "{rules:?}");
+        assert_eq!(rules.held_until.map(|t| t.at), Some(start + COUNTDOWN));
+        assert_eq!(rules.leave.as_deref(), Some("Leave the race"));
         assert!(matches!(rule(all[0], all[i]), ResetRule::Spot(..)));
         assert!(
             has_barriers(all[0], all[i]),
@@ -246,6 +253,8 @@ fn a_race_runs_from_the_grid_to_the_results() {
     );
     assert_eq!(rule(all[0], all[1]), ResetRule::Road);
     assert!(!all[1].world().resource::<GhostPlayers>().0);
+    let rules = &connection(all[1]).view.as_ref().unwrap().rules;
+    assert!(!rules.ghost_players && !rules.private && rules.held_until.is_none());
     assert!(!has_barriers(all[0], all[1]));
     assert!(
         all[1]

@@ -460,7 +460,7 @@ fn place(
 ) {
     // None in a round under way: it's in a world of its own.
     let wanted: &[Event] = match connection.as_deref() {
-        Some(c) if matches!(c.status, Status::Joined { .. }) && !c.in_running_round() => &c.events,
+        Some(c) if matches!(c.status, Status::Joined { .. }) && !c.in_private_round() => &c.events,
         _ => &[],
     };
     let current = events.list.iter().map(|placed| &placed.event);

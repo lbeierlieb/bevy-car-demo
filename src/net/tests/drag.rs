@@ -125,6 +125,12 @@ fn a_drag_race_alone_runs_from_the_tree_to_the_timeslip() {
     let (_, right) = strip.along(staged.body.position.xz());
     assert!((right - strip.lane_offset(0)).abs() < 0.05, "{right}");
     assert!(all[1].world().resource::<Held>().0, "held to settle");
+    let rules = &connection(all[1]).view.as_ref().unwrap().rules;
+    let crate::events::round::Phase::Running { start, .. } = running.phase else {
+        unreachable!()
+    };
+    assert_eq!(rules.held_until.map(|t| t.at), Some(start + SETTLE));
+    assert!(rules.private && !rules.ghost_players);
     assert_eq!(rule(all[0], all[1]), ResetRule::Never);
     run(&mut all, (SETTLE / FRAME) as usize + 5);
     assert!(!all[1].world().resource::<Held>().0, "nothing holds it now");

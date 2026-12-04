@@ -81,6 +81,24 @@ pub struct Time {
     pub clock: Clock,
 }
 
+impl Time {
+    /// `at` on the server's clock.
+    pub const fn server(at: f64) -> Self {
+        Self {
+            at,
+            clock: Clock::Server,
+        }
+    }
+
+    /// `at` on our car's timeline.
+    pub const fn our_car(at: f64) -> Self {
+        Self {
+            at,
+            clock: Clock::OurCar,
+        }
+    }
+}
+
 /// The clocks a `Time` can be on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Clock {

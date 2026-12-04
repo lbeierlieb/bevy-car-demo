@@ -910,9 +910,21 @@ pub mod shown {
 
     // The rules, the bar and the sounds.
 
-    /// What the round changes about playing.
-    pub fn rules(_viewer: &Viewer) -> Rules {
-        Rules::default()
+    /// What the round changes about playing: while it runs, in a world of its own, held
+    /// only while the cars settle on the line (nothing holds them at the tree).
+    pub fn rules(viewer: &Viewer) -> Rules {
+        let Some(start) = viewer.start() else {
+            return Rules {
+                leave: Some("Leave".into()),
+                ..Rules::default()
+            };
+        };
+        Rules {
+            held_until: Some(Time::server(start + super::SETTLE)),
+            ghost_players: false,
+            private: true,
+            leave: Some("Leave the drag race".into()),
+        }
     }
 
     /// The bar at the top.

@@ -1,4 +1,4 @@
-protocol 145
+protocol 146
 ToServer.Hello 004d000000efcdab896745230104416e6e610970c3a47373776f7274
 ToServer.Chat 030e48616c6c6f2c204772c3bcc39f65
 ToServer.Event.Enter 04000400

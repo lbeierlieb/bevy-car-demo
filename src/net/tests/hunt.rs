@@ -275,6 +275,10 @@ fn a_hunt_lends_cars_and_gives_them_back() {
         "held for the head start"
     );
     assert!(!all[h].world().resource::<Held>().0);
+    let rules = |app: &App| connection(app).view.as_ref().unwrap().rules.clone();
+    assert!(rules(all[k]).held_until.is_some() && rules(all[k]).private);
+    assert!(rules(all[h]).held_until.is_none() && rules(all[h]).private);
+    assert!(!rules(all[k]).ghost_players);
     assert_eq!(rule(all[0], all[h]), ResetRule::Never);
     assert_eq!(
         rule(all[0], all[k]),

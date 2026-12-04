@@ -656,7 +656,7 @@ fn follow_the_hunt(
     mut helis: Query<(Entity, &mut Flown), With<Overhead>>,
 ) {
     let now = time.elapsed_secs_f64();
-    let live = connection.in_running_round();
+    let live = connection.in_private_round();
     let current = (connection.hunt_heli).filter(|&(_, heard)| now - heard < GONE && live);
     let Some((pose, heard)) = current else {
         for (entity, _) in &helis {

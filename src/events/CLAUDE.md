@@ -20,7 +20,7 @@ marker" against the point too).
   the normal one name tags are on and the map shows everyone. Another group can start an
   independent round at the same marker while one runs. The players list says who's in
   which event. Shops and event markers are hidden in a running round
-  (`Connection::in_running_round`).
+  (the view's `Rules::private`, `Connection::in_private_round`).
 - Every game runs on the same frame (`round.rs`: `Round { event, players, host, game,
   phase, best }`, lobby → running → result; `Game`, `Play`, `Outcome` are enums per
   game). Times are on the server's clock (`Connection::server_time`).
@@ -54,8 +54,10 @@ marker" against the point too).
   keyed by owner), `hunt.rs`, `round.rs` (`Round`, `Phase`, `Action`), `rounds.rs`
   (server: `Rounds`, `run_rounds` in `ServerPlugin` between `receive` and `send`; gives
   and takes only the realms it manages; one lobby per event, a round over merges into the
-  waiting one), `lobby.rs` (client: `arrive`, `follow` follows the round's clock, `Held`
-  and `car::ResetRule`; the server puts cars at `online::lane_spots` near the marker by
+  waiting one), `lobby.rs` (client: `arrive`, `follow` follows the round's clock and
+  sets `Held` and `GhostPlayers` from the view's `Rules` (each game's `shown::rules`;
+  times by `objects::clock_now`, where the server's clock and our car's timeline stand
+  in for each other while one isn't known); the server puts cars at `online::lane_spots` near the marker by
   slot, holds them, and sends a lent car and our own back as `YourCar`; `window`: the
   hunt's top bar), `menus.rs` (client: the view's menu), `race.rs`, `racing.rs`, `barriers.rs`, `routes.rs`, `ai.rs`,
   `drag.rs`, `dragster.rs`, `strip.rs`; `view.rs` (the generic event view on the wire,

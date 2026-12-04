@@ -346,7 +346,7 @@ fn main(
     // In an event's round under way: the rows the server has for here (what it is,
     // starting a time trial again), and leaving (as the round's rules call it).
     if let (Some(connection), Some(state)) = (&mut online.connection, &mut online.event)
-        && connection.in_running_round()
+        && connection.in_private_round()
         && let Some(view) = connection.view.clone()
     {
         use crate::events::view::CENTRAL;
