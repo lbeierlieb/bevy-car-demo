@@ -1,5 +1,6 @@
-//! The open country's trees and hedges, by rules: trees along stream banks, avenues (and
-//! more rules to come, each a function with its constants). Everything is hashed from OSM ids (or the
+//! The open country's trees and hedges, by rules: the map's tree rows, avenues, trees
+//! along stream banks, orchards (and more rules to come, each a function with its
+//! constants). Everything is hashed from OSM ids (or the
 //! road's place in the list where it has none), so the same map bakes the same plants.
 //!
 //! Every tree keeps out of the same places (`Country::why_not`): roads for cars by their
@@ -65,6 +66,20 @@ const AVENUE_OFF: (f64, f64) = (2.6, 3.5);
 const AVENUE_BROADLEAF: (f64, f64) = (8.0, 12.0);
 const AVENUE_FRUIT: (f64, f64) = (4.5, 6.0);
 
+/// The map's tree rows (`natural=tree_row`): a broadleaf this far apart (m), jittered
+/// along, this tall (m).
+const ROW_STEP: f64 = 10.0;
+const ROW_JITTER: f64 = 1.0;
+const ROW_SIZE: (f64, f64) = (7.0, 11.0);
+
+/// Orchards (`landuse=orchard`): fruit trees on a square grid this wide (m) along the
+/// outline's longest edge, this far inside it at least (m), this share missing; this
+/// tall (m).
+const ORCHARD_GRID: f64 = 8.0;
+const ORCHARD_INSIDE: f64 = 3.0;
+const ORCHARD_MISSING: f64 = 0.05;
+const ORCHARD_SIZE: (f64, f64) = (4.0, 5.5);
+
 /// Trees keep this far from each other (m).
 const SPACING: f64 = 3.0;
 
@@ -84,6 +99,33 @@ pub enum Why {
     Crowded,
 }
 
+/// What a field is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Farmland,
+    Meadow,
+    Orchard,
+}
+
+impl FieldKind {
+    pub fn of(tags: &crate::Tags) -> Option<Self> {
+        let tag = |k: &str| tags.get(k).map(String::as_str);
+        match (tag("landuse"), tag("natural")) {
+            (Some("farmland"), _) => Some(Self::Farmland),
+            (Some("orchard"), _) => Some(Self::Orchard),
+            (Some("meadow" | "grass"), _) | (_, Some("grassland")) => Some(Self::Meadow),
+            _ => None,
+        }
+    }
+}
+
+/// A field's outline (rings filled even-odd, as land use).
+pub struct Field<'a> {
+    pub id: i64,
+    pub kind: FieldKind,
+    pub rings: &'a [Vec<Point>],
+}
+
 /// What the rules see of the map.
 pub struct Land<'a> {
     pub roads: &'a [Road],
@@ -99,6 +141,9 @@ pub struct Land<'a> {
     pub races: &'a [Point],
     /// Plants already placed (the gardens').
     pub plants: &'a [Plant],
+    /// The map's tree rows: way id, points.
+    pub tree_rows: &'a [(i64, Vec<Point>)],
+    pub fields: &'a [Field<'a>],
 }
 
 /// The plants placed, and per rule how many.
@@ -197,6 +242,10 @@ struct Rule {
 
 const OPEN: Rule = Rule {
     outside_villages: true,
+};
+/// What the map says (tree rows) or the villages' edges have (orchards).
+const ANYWHERE: Rule = Rule {
+    outside_villages: false,
 };
 
 /// The map's keep-outs, and the plants placed so far.
@@ -409,6 +458,101 @@ impl<'a> Country<'a> {
         }
     }
 
+    /// The map's tree rows: a broadleaf every 10 m.
+    fn tree_rows(&mut self) {
+        for (id, points) in self.land.tree_rows {
+            if points.len() < 2 {
+                continue;
+            }
+            let id = *id as u64;
+            let walk = Walk::new(points);
+            let mut s = ROW_STEP / 2.0;
+            let mut k = 0;
+            while s < walk.length() {
+                let jitter = (2.0 * roll(id, k * 2) - 1.0) * ROW_JITTER;
+                let (p, ..) = walk.at((s + jitter).clamp(0.0, walk.length()));
+                let size = lerp(ROW_SIZE, roll(id, k * 2 + 1));
+                let _ = self.plant(p, PlantKind::Broadleaf, size, ANYWHERE);
+                s += ROW_STEP;
+                k += 1;
+            }
+        }
+    }
+
+    /// Orchards: fruit trees on a grid along each one's longest edge.
+    fn orchards(&mut self) {
+        let land = self.land;
+        for field in land.fields.iter().filter(|f| f.kind == FieldKind::Orchard) {
+            let Some(outer) = field.rings.iter().max_by_key(|r| r.len()) else {
+                continue;
+            };
+            let n = outer.len();
+            if n < 3 {
+                continue;
+            }
+            let longest = (0..n)
+                .max_by(|&a, &b| {
+                    let len = |i: usize| distance(outer[i], outer[(i + 1) % n]);
+                    len(a).total_cmp(&len(b))
+                })
+                .unwrap();
+            let (a, b) = (outer[longest], outer[(longest + 1) % n]);
+            let len = distance(a, b).max(1e-9);
+            let u = ((b.0 - a.0) / len, (b.1 - a.1) / len);
+            let v = (-u.1, u.0);
+            // The grid's extent along u and v.
+            let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+            for p in field.rings.iter().flatten() {
+                let d = (p.0 - a.0, p.1 - a.1);
+                let (pu, pv) = (d.0 * u.0 + d.1 * u.1, d.0 * v.0 + d.1 * v.1);
+                lo = (lo.0.min(pu), lo.1.min(pv));
+                hi = (hi.0.max(pu), hi.1.max(pv));
+            }
+            let inside = |p: Point| {
+                field
+                    .rings
+                    .iter()
+                    .filter(|r| crate::terrain::inside(r, p))
+                    .count()
+                    % 2
+                    == 1
+            };
+            let edge = |p: Point| {
+                field
+                    .rings
+                    .iter()
+                    .flat_map(|r| {
+                        (0..r.len()).map(move |i| to_segment(p, r[i], r[(i + 1) % r.len()]))
+                    })
+                    .fold(f64::MAX, f64::min)
+            };
+            let id = field.id as u64;
+            // Rows start ORCHARD_INSIDE off the longest edge, whichever side the orchard is.
+            let first = |lo: f64| (lo / ORCHARD_GRID).floor() * ORCHARD_GRID;
+            let mut gv = first(lo.1) + ORCHARD_INSIDE.rem_euclid(ORCHARD_GRID);
+            let mut row = 0u64;
+            while gv <= hi.1 {
+                let mut gu = first(lo.0) + ORCHARD_INSIDE;
+                let mut column = 0u64;
+                while gu <= hi.0 {
+                    let p = (a.0 + u.0 * gu + v.0 * gv, a.1 + u.1 * gu + v.1 * gv);
+                    let salt = row << 24 | column;
+                    if inside(p)
+                        && edge(p) >= ORCHARD_INSIDE
+                        && roll(id, salt * 2) >= ORCHARD_MISSING
+                    {
+                        let size = lerp(ORCHARD_SIZE, roll(id, salt * 2 + 1));
+                        let _ = self.plant(p, PlantKind::Fruit, size, ANYWHERE);
+                    }
+                    gu += ORCHARD_GRID;
+                    column += 1;
+                }
+                gv += ORCHARD_GRID;
+                row += 1;
+            }
+        }
+    }
+
     /// Avenues: trees along some of the bigger roads outside villages, fruit trees along
     /// the small ones.
     fn avenues(&mut self) {
@@ -516,8 +660,10 @@ pub fn plant(land: &Land) -> Placed {
             counts.push(($name, trees, bushes));
         };
     }
+    rule!("tree rows", tree_rows);
     rule!("avenues", avenues);
     rule!("stream banks", banks);
+    rule!("orchards", orchards);
     Placed {
         plants: country.placed,
         counts,
@@ -573,6 +719,8 @@ mod tests {
             half: (2000.0, 2000.0),
             races,
             plants: &[],
+            tree_rows: &[],
+            fields: &[],
         }
     }
 
@@ -636,6 +784,51 @@ mod tests {
             assert!(distance(p.at, (0.0, 0.0)) >= JUNCTION, "{:?}", p.at);
         }
         assert!(placed.dropped[&Why::Junction] > 0);
+    }
+
+    /// An orchard gets fruit trees 8 m apart in rows along its longest edge, 3 m inside
+    /// its outline at least, but where a road runs through it.
+    #[test]
+    fn an_orchard_gets_its_grid() {
+        // A rhombus-ish outline turned 30°, its longest edge first.
+        let (c, s) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+        let turn = |(x, z): Point| (x * c - z * s + 100.0, x * s + z * c + 50.0);
+        let outline: Vec<Point> = [(0.0, 0.0), (120.0, 0.0), (110.0, 60.0), (10.0, 70.0)]
+            .into_iter()
+            .map(turn)
+            .collect();
+        let rings = [outline.clone()];
+        let fields = [Field {
+            id: 42,
+            kind: FieldKind::Orchard,
+            rings: &rings,
+        }];
+        let mut lane = road(
+            RoadKind::Gravel,
+            3.0,
+            &[turn((60.0, -20.0)), turn((60.0, 90.0))],
+            1,
+        );
+        lane.facts.class = 9;
+        let roads = [lane];
+        let mut land = land(&roads, &[5], &[], &[]);
+        land.fields = &fields;
+        let placed = plant(&land);
+        let trees = &placed.plants;
+        // About (120 × 65 m less the rim) / 64 m², less the lane and 5 %.
+        assert!((70..130).contains(&trees.len()), "{} trees", trees.len());
+        for t in trees {
+            assert_eq!(t.kind, PlantKind::Fruit);
+            assert!(crate::terrain::inside(&outline, t.at));
+            // On the grid along the longest edge.
+            let d = (t.at.0 - outline[0].0, t.at.1 - outline[0].1);
+            let (u, v) = (d.0 * c + d.1 * s, -d.0 * s + d.1 * c);
+            for w in [u - ORCHARD_INSIDE, v - ORCHARD_INSIDE] {
+                let off = w.rem_euclid(ORCHARD_GRID);
+                assert!(off < 1e-6 || off > ORCHARD_GRID - 1e-6, "{u} {v}");
+            }
+            assert!((u - 60.0).abs() > 1.5 + ROAD_EDGE);
+        }
     }
 
     #[test]

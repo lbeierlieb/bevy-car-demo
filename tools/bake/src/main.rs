@@ -523,6 +523,10 @@ fn add_building(
 
 struct Area {
     class: u8,
+    /// Its way's or relation's id.
+    id: i64,
+    /// A field, a meadow or an orchard (for the open country's trees).
+    field: Option<country::FieldKind>,
     /// Closed rings (outer and inner alike; filled with the even-odd rule).
     rings: Vec<Vec<Point>>,
 }
@@ -879,8 +883,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let (mut outlines, mut split_outlines) = (0, 0);
     let mut fence_list = Vec::new();
     let mut areas = Vec::new();
+    let mut tree_rows = Vec::new();
     for (&id, way) in osm.ways.iter().filter(|(_, w)| !w.meta.deleted()) {
         let (refs, tags) = (&way.refs, &way.meta.tags);
+        if tags.get("natural").is_some_and(|n| n == "tree_row") {
+            tree_rows.push((id, points(&osm, refs, &frame)));
+        }
         if let Some((kind, height)) = fences::style(tags) {
             let mapped: Vec<(Point, Option<f64>)> = refs
                 .iter()
@@ -913,6 +921,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         } else if let Some(class) = land_class(tags).filter(|_| refs.first() == refs.last()) {
             areas.push(Area {
                 class,
+                id,
+                field: country::FieldKind::of(tags),
                 rings: vec![points],
             });
         } else if let Some((kind, width, path)) = road_style(tags) {
@@ -1001,6 +1011,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         } else if let Some(class) = land_class(tags) {
             areas.push(Area {
                 class,
+                id,
+                field: country::FieldKind::of(tags),
                 rings: rings(&osm, &relation.members, &frame, |_| true),
             });
         }
@@ -1254,7 +1266,16 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         &water_grid,
     );
 
-    // The open country's trees: along streams (after the waterways' beds are settled).
+    // The open country's trees (after the waterways' beds are settled).
+    let fields: Vec<country::Field> = (areas.iter())
+        .filter_map(|a| {
+            Some(country::Field {
+                id: a.id,
+                kind: a.field?,
+                rings: &a.rings,
+            })
+        })
+        .collect();
     let events = std::path::Path::new(out).with_file_name("events.cfg");
     let races = std::fs::read_to_string(&events)
         .map(|e| country::race_points(&e))
@@ -1271,6 +1292,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         half: (half_x - RIM - 5.0, half_z - RIM - 5.0),
         races: &races,
         plants: &gardens.plants,
+        tree_rows: &tree_rows,
+        fields: &fields,
     });
     let counts: Vec<String> = (country.counts.iter())
         .map(|(rule, trees, bushes)| format!("{rule} {trees} trees, {bushes} bushes"))
