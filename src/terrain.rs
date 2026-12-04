@@ -222,7 +222,7 @@ impl RoadKind {
 
     /// How far the ribbon is drawn above the road's surface, so where roads overlap the
     /// better one shows (m).
-    fn lift(self) -> f32 {
+    pub(crate) fn lift(self) -> f32 {
         match self {
             RoadKind::Asphalt => 0.012,
             RoadKind::Cobbles => 0.009,
@@ -1087,6 +1087,47 @@ impl Terrain {
         });
         terrain.road_grid = RoadGrid::new(&terrain.roads, &[], terrain.half_size());
         terrain
+    }
+
+    /// With one more road on the ground through `points` (asphalt, 10 cm high, crowned,
+    /// smooth), of `class`, `lanes` and `oneway`: for tests of what follows a road's class.
+    #[cfg(test)]
+    pub fn with_road(
+        mut self,
+        points: Vec<Vec2>,
+        width: f32,
+        class: RoadClass,
+        (lanes, oneway): (u8, i8),
+    ) -> Self {
+        let mut along = vec![0.0];
+        for pair in points.windows(2) {
+            along.push(along[along.len() - 1] + pair[0].distance(pair[1]));
+        }
+        self.roads.push(Road {
+            kind: RoadKind::Asphalt,
+            class,
+            lanes,
+            oneway,
+            width,
+            bridge: false,
+            path: false,
+            raised: false,
+            kerbed: false,
+            ends: [(width, 0.0); 2],
+            joins: [None; 2],
+            meets: Vec::new(),
+            crown: 0.025,
+            heights: vec![0.1; points.len()],
+            points,
+            along,
+            roughness: 0.0,
+            waves: Waves::new(0.0, 1),
+            features: Vec::new(),
+        });
+        join_ends(&mut self.roads);
+        find_meetings(&mut self.roads);
+        self.road_grid = RoadGrid::new(&self.roads, &[], self.half_size());
+        self
     }
 
     /// `flat_road` (smooth) with a sidewalk 3 m wide along its right edge (x 3 to 6),
@@ -1970,6 +2011,19 @@ impl RoadRibbons {
         mesh: &mut FlatMesh,
         structure: &mut FlatMesh,
     ) {
+        self.mesh_painted(terrain, index, mesh, structure, None);
+    }
+
+    /// `mesh`, and the road markings on the ribbons into `paint` (`markings.rs`: they lie
+    /// on the ribbons' rows, and where a better road covers a ribbon there's none).
+    pub fn mesh_painted(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        mesh: &mut FlatMesh,
+        structure: &mut FlatMesh,
+        mut paint: Option<(&crate::markings::Markings, &mut FlatMesh)>,
+    ) {
         for &(r, i) in &self.by_chunk[index] {
             // Waterways are the water's surface (`Terrain::water_mesh`).
             if terrain.roads[r].kind == RoadKind::Water {
@@ -1991,6 +2045,9 @@ impl RoadRibbons {
                         uncovered(tri, &covered, |tri| mesh.triangle(tri, color));
                     }
                 }
+            }
+            if let Some((markings, paint)) = paint.as_mut() {
+                markings.segment(&strip, r, &rows, &covered, paint);
             }
             let (near, far) = (&rows[0], &rows[fine]);
             if road.raised {
@@ -2035,18 +2092,18 @@ impl RoadRibbons {
 
 /// One segment of a road's ribbon as drawn: from point `i` to the next, in `fine` + 1 rows
 /// across the road of `across` + 1 vertices each.
-struct Strip<'a> {
+pub(crate) struct Strip<'a> {
     terrain: &'a Terrain,
-    road: &'a Road,
-    i: usize,
+    pub(crate) road: &'a Road,
+    pub(crate) i: usize,
     /// Rows along: finer where there's more to see (twice on rough roads, four times
     /// around bumps and potholes).
-    fine: usize,
-    across: usize,
+    pub(crate) fine: usize,
+    pub(crate) across: usize,
 }
 
 impl<'a> Strip<'a> {
-    fn new(terrain: &'a Terrain, r: usize, i: usize) -> Self {
+    pub(crate) fn new(terrain: &'a Terrain, r: usize, i: usize) -> Self {
         let road = &terrain.roads[r];
         let fine = if road.feature_near(road.along[i], 1.0) {
             4
@@ -2138,7 +2195,7 @@ impl<'a> Strip<'a> {
     /// What of this segment better roads cover (see `outranks`), as convex pieces
     /// (counter-clockwise, `SEAM_OVERLAP` in from their edges). Bridges and waterways
     /// cover nothing and are never covered.
-    fn covered(&self, r: usize) -> Vec<Vec<Vec2>> {
+    pub(crate) fn covered(&self, r: usize) -> Vec<Vec<Vec2>> {
         let (terrain, road, i) = (self.terrain, self.road, self.i);
         if !level(road) {
             return Vec::new();
@@ -2195,7 +2252,7 @@ impl Terrain {
 
 impl<'a> Strip<'a> {
     /// Row `k`'s vertices `js` (0 at the left edge, `across` at the right one).
-    fn row(&self, k: usize, js: impl Iterator<Item = usize>) -> Vec<Vec3> {
+    pub(crate) fn row(&self, k: usize, js: impl Iterator<Item = usize>) -> Vec<Vec3> {
         let (road, terrain) = (self.road, self.terrain);
         let (centre, side, level) = self.frame(k);
         js.map(|j| {
@@ -2297,7 +2354,7 @@ fn subtract(p: Vec<Vec2>, q: &[Vec2], out: &mut Vec<Vec<Vec2>>) {
 
 /// What of triangle `tri` lies outside the convex polygons `covered`, as triangles in its
 /// plane, each to `emit` (the whole triangle if nothing covers it).
-fn uncovered(tri: [Vec3; 3], covered: &[Vec<Vec2>], mut emit: impl FnMut([Vec3; 3])) {
+pub(crate) fn uncovered(tri: [Vec3; 3], covered: &[Vec<Vec2>], mut emit: impl FnMut([Vec3; 3])) {
     let flat = tri.map(|v| v.xz());
     let (lo, hi) = bounds(&flat);
     let mut over = covered.iter().filter(|q| {
@@ -3197,6 +3254,7 @@ mod tests {
         let mut terrain = Terrain::parse(&file)?;
         terrain.obstacles = crate::obstacles::build(&terrain);
         crate::traffic::network::Network::new(&terrain);
+        crate::markings::Markings::new(&terrain);
         Ok(())
     }
 

@@ -11,6 +11,7 @@ use bevy::render::renderer::RenderDevice;
 use crate::buildings::{Buildings, HouseMeshes};
 use crate::fences::Fences;
 use crate::graphics::{Buildings as Detail, Graphics, ViewDistance};
+use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
 use crate::trees::Forest;
 
@@ -45,11 +46,14 @@ pub struct WindowGlow(pub Handle<StandardMaterial>);
 #[derive(Resource)]
 struct Scenery {
     roads: RoadRibbons,
+    markings: Markings,
     buildings: Buildings,
     fences: Fences,
     forest: Forest,
     ground_material: Handle<StandardMaterial>,
     road_material: Handle<StandardMaterial>,
+    /// The road markings' (its own, so night or wet looks can change it alone).
+    paint_material: Handle<StandardMaterial>,
     object_material: Handle<StandardMaterial>,
     window_material: Handle<StandardMaterial>,
     /// The houses' level of detail the loaded chunks were built with.
@@ -72,6 +76,7 @@ fn setup(
     commands.insert_resource(WindowGlow(window.clone()));
     commands.insert_resource(Scenery {
         roads: RoadRibbons::new(&terrain),
+        markings: Markings::new(&terrain),
         buildings: Buildings::new(&terrain),
         fences: Fences::new(&terrain),
         forest: Forest::new(&terrain),
@@ -82,6 +87,12 @@ fn setup(
         road_material: materials.add(StandardMaterial {
             perceptual_roughness: 0.9,
             depth_bias: 1.0,
+            ..default()
+        }),
+        // White, rough; drawn over the road's ribbon (`markings::LIFT`).
+        paint_material: materials.add(StandardMaterial {
+            perceptual_roughness: 0.7,
+            depth_bias: 4.0,
             ..default()
         }),
         object_material: materials.add(StandardMaterial {
@@ -144,6 +155,7 @@ fn reload(
         commands.entity(entity).despawn();
     }
     scenery.roads = RoadRibbons::new(&terrain);
+    scenery.markings = Markings::new(&terrain);
     scenery.buildings = Buildings::new(&terrain);
     scenery.fences = Fences::new(&terrain);
     scenery.forest = Forest::new(&terrain);
@@ -220,10 +232,17 @@ fn build_chunk(
     index: usize,
 ) -> Vec<Entity> {
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
+    let mut paint = FlatMesh::default();
     let (mut simple, mut detailed) = (FlatMesh::default(), FlatMesh::default());
     scenery.roads.ground_mesh(terrain, index, &mut ground);
     terrain.wet_ground(&mut ground);
-    scenery.roads.mesh(terrain, index, &mut roads, &mut objects);
+    scenery.roads.mesh_painted(
+        terrain,
+        index,
+        &mut roads,
+        &mut objects,
+        Some((&scenery.markings, &mut paint)),
+    );
     let detail = scenery.detail == Detail::Detailed;
     scenery.buildings.mesh(
         terrain,
@@ -252,9 +271,10 @@ fn build_chunk(
         &Handle<StandardMaterial>,
         bool,
         Option<VisibilityRange>,
-    ); 6] = [
+    ); 7] = [
         (ground, &scenery.ground_material, false, None),
         (roads, &scenery.road_material, false, None),
+        (paint, &scenery.paint_material, false, None),
         (objects, &scenery.object_material, true, None),
         (windows, &scenery.window_material, false, None),
         (

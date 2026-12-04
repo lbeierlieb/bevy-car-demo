@@ -41,6 +41,7 @@ pub mod livery;
 pub mod logs;
 pub mod looks;
 pub mod map;
+pub mod markings;
 pub mod mechanicals;
 pub mod menu;
 pub mod name_tags;

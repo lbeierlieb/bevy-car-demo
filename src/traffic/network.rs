@@ -268,7 +268,7 @@ fn limits(points: &[Vec2], length: f32, width: f32, unpaved: bool, houses: &Hous
             if unpaved {
                 limit = limit.min(kmh(50.0));
             }
-            if houses.count(at, BUILT_RADIUS) >= BUILT_HOUSES {
+            if houses.built_up(at) {
                 limit = limit.min(if width < RESIDENTIAL_WIDTH {
                     kmh(30.0)
                 } else {
@@ -280,8 +280,9 @@ fn limits(points: &[Vec2], length: f32, width: f32, unpaved: bool, houses: &Hous
         .collect()
 }
 
-/// The houses' middles in a grid, for counting them around a point.
-struct Houses {
+/// The houses' middles in a grid, for counting them around a point: where a road is in a
+/// built-up area (`built_up`: speed limits, and the road markings' village rules).
+pub(crate) struct Houses {
     origin: Vec2,
     columns: usize,
     rows: usize,
@@ -291,7 +292,7 @@ struct Houses {
 impl Houses {
     const CELL: f32 = 50.0;
 
-    fn new(terrain: &Terrain) -> Self {
+    pub(crate) fn new(terrain: &Terrain) -> Self {
         let half = terrain.half_size();
         let origin = -half;
         let columns = (2.0 * half.x / Self::CELL).ceil() as usize + 1;
@@ -316,6 +317,11 @@ impl Houses {
         let c = ((p - self.origin) / Self::CELL).floor();
         (c.x >= 0.0 && c.y >= 0.0 && (c.x as usize) < self.columns && (c.y as usize) < self.rows)
             .then(|| c.y as usize * self.columns + c.x as usize)
+    }
+
+    /// Whether `p` is in a built-up area: `BUILT_HOUSES` houses within `BUILT_RADIUS`.
+    pub(crate) fn built_up(&self, p: Vec2) -> bool {
+        self.count(p, BUILT_RADIUS) >= BUILT_HOUSES
     }
 
     fn count(&self, p: Vec2, radius: f32) -> usize {
