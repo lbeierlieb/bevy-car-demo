@@ -1,9 +1,10 @@
 //! The wheel base itself, on Linux with the hid-fanatecff driver: its rotation range is set
-//! to the game's through sysfs, so the wheel's axis covers exactly that range, and set back
-//! when the game exits (on the newer bases it's a setting of the active tuning slot). If
-//! that isn't allowed, the base's range is still read from there; on other systems it's
-//! given in the settings. A base turning farther than the game's range gets a soft lock:
-//! force feedback holds the wheel at either end, like in BeamNG.
+//! to the game's (the driven car's, `Chassis::wheel_range`) through sysfs, so the wheel's
+//! axis covers exactly that range, and set back when the game exits (on the newer bases
+//! it's a setting of the active tuning slot). If that isn't allowed, the base's range is
+//! still read from there; otherwise (other systems, other drivers) the player gives it in
+//! the settings. A base turning farther than the game's range gets a soft lock: force
+//! feedback holds the wheel at either end, like in BeamNG.
 //!
 //! Force feedback (Linux) is one constant-force effect on the wheel's evdev device, updated
 //! every chassis step with what the front wheels do to the steering (`sim::steering`), as
@@ -56,14 +57,31 @@ impl Plugin for WheelBasePlugin {
     }
 }
 
-#[derive(Resource, Default)]
+/// Rotation range (degrees) until there's a car to take it from.
+const WHEEL_RANGE: f32 = 540.0;
+
+#[derive(Resource)]
 pub struct WheelBase {
+    /// The game's rotation range lock to lock (degrees): the driven car's. Full lock is at
+    /// either end.
+    pub wheel: f32,
     /// The range files written to, with the value each had before.
     ranges: Vec<(PathBuf, String)>,
     /// The range last set on a base (degrees).
     pub applied: Option<f32>,
     /// The range a base is at after trying to set it (degrees), if one was found.
     pub actual: Option<f32>,
+}
+
+impl Default for WheelBase {
+    fn default() -> Self {
+        Self {
+            wheel: WHEEL_RANGE,
+            ranges: Vec::new(),
+            applied: None,
+            actual: None,
+        }
+    }
 }
 
 impl WheelBase {
@@ -101,7 +119,7 @@ impl WheelBase {
     /// The rotation range the wheel's axis covers (degrees): as found on the base, or else
     /// as given in the settings.
     pub fn range(&self, config: &WheelConfig) -> f32 {
-        self.actual.or(config.base_range).unwrap_or(config.range)
+        self.actual.unwrap_or(config.base_range)
     }
 
     /// The rotation range a steering axis on this device covers (degrees): the base's for
@@ -132,25 +150,31 @@ impl Drop for WheelBase {
     }
 }
 
-/// Sets the range when it's changed (once the slider has settled) and when a wheel
-/// connects.
+/// Takes the rotation range from the driven car, and sets the base to it when it changes
+/// and when a wheel connects.
 fn apply_range(
-    config: Res<WheelConfig>,
+    cars: Query<&Car, Without<crate::car::ServerDriven>>,
     connected: Query<(), Added<Gamepad>>,
     time: Res<Time>,
     mut base: ResMut<WheelBase>,
     mut pending: Local<Option<f32>>,
     mut wanted: Local<Option<f32>>,
 ) {
-    // Compared by value: the open settings panel marks the config changed every frame.
-    if *wanted != Some(config.range) || !connected.is_empty() {
-        *wanted = Some(config.range);
+    if let Ok(car) = cars.single() {
+        let range = car.setup.build.chassis().wheel_range;
+        if base.wheel != range {
+            base.wheel = range;
+        }
+    }
+    if *wanted != Some(base.wheel) || !connected.is_empty() {
+        *wanted = Some(base.wheel);
         *pending = Some(0.3);
     }
     if let Some(left) = &mut *pending {
         *left -= time.delta_secs();
         if *left <= 0.0 {
-            base.set_range(Path::new(DRIVER_DIR), config.range);
+            let range = base.wheel;
+            base.set_range(Path::new(DRIVER_DIR), range);
             *pending = None;
         }
     }
@@ -250,6 +274,7 @@ pub(crate) fn soft_lock(angle: f32, range: f32) -> f32 {
 fn force_feedback(
     config: Res<WheelConfig>,
     wheel: Res<WheelInput>,
+    base: Res<WheelBase>,
     cars: Query<&Car, Without<crate::car::ServerDriven>>,
     windows: Query<&Window>,
     time: Res<Time>,
@@ -307,7 +332,7 @@ fn force_feedback(
     // The soft lock isn't part of the feedback: it stays on with the tire forces off.
     ffb.soft_lock = wheel
         .angle
-        .map_or(0.0, |angle| soft_lock(angle, config.range) * ffb.fade);
+        .map_or(0.0, |angle| soft_lock(angle, base.wheel) * ffb.fade);
     #[cfg(target_os = "linux")]
     {
         let level = (ffb.level + ffb.soft_lock).clamp(-1.0, 1.0);
@@ -533,8 +558,8 @@ mod tests {
     fn falls_back_to_the_base_range_from_the_settings() {
         let mut config = WheelConfig::default();
         let mut base = WheelBase::default();
-        assert_eq!(base.range(&config), 540.0);
-        config.base_range = Some(1080.0);
+        assert_eq!(base.range(&config), 900.0);
+        config.base_range = 1080.0;
         assert_eq!(base.range(&config), 1080.0);
         base.actual = Some(2520.0);
         assert_eq!(base.range(&config), 2520.0);

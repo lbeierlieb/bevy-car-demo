@@ -336,13 +336,9 @@ pub struct WheelConfig {
     /// The profiles (`PROFILES` of them), and which is in use.
     pub profiles: Vec<Profile>,
     pub active: usize,
-    /// Steering wheel rotation lock to lock (degrees). Full steering lock of the car's front
-    /// wheels is at either end. The wheel base is set to this range where the game can;
-    /// otherwise force feedback holds the wheel at either end (soft lock).
-    pub range: f32,
-    /// What the wheel base is set to (degrees), if not `range` and the game can't find out
-    /// itself.
-    pub base_range: Option<f32>,
+    /// What the wheel base is set to (degrees), for when the game can't read it from the
+    /// base itself. The game's rotation range is the car's (`Chassis::wheel_range`).
+    pub base_range: f32,
     /// Dead zone at either end of pedal travel (0..0.5).
     pub deadzone: f32,
     /// Force feedback strength and on/off, and whether its direction is flipped.
@@ -359,8 +355,7 @@ impl Default for WheelConfig {
         Self {
             profiles: Profile::defaults(),
             active: 0,
-            range: 540.0,
-            base_range: None,
+            base_range: 900.0,
             deadzone: 0.02,
             ffb_gain: 0.5,
             ffb_road: 1.5,
@@ -600,15 +595,10 @@ impl WheelConfig {
         self.profile_mut().unbind(action);
     }
 
-    /// Half the rotation range: the steering wheel angle at full lock (radians).
-    pub fn steering_wheel_lock(&self) -> f32 {
-        (self.range / 2.0).to_radians()
-    }
-
     fn to_text(&self) -> String {
         let mut text = format!(
-            "# car-sim wheel settings\nrange {}\ndeadzone {}\nffb_gain {}\nffb_road {}\nffb_enabled {}\nffb_invert {}\nactive {}\n",
-            self.range,
+            "# car-sim wheel settings\nbase_range {}\ndeadzone {}\nffb_gain {}\nffb_road {}\nffb_enabled {}\nffb_invert {}\nactive {}\n",
+            self.base_range,
             self.deadzone,
             self.ffb_gain,
             self.ffb_road,
@@ -616,9 +606,6 @@ impl WheelConfig {
             self.ffb_invert,
             self.active,
         );
-        if let Some(base_range) = self.base_range {
-            text += &format!("base_range {base_range}\n");
-        }
         // Each profile, then its bindings: action, input, rest and full values, and the
         // device name (may contain spaces, so it's last).
         for (i, profile) in self.profiles.iter().enumerate() {
@@ -655,8 +642,7 @@ impl WheelConfig {
                 continue;
             };
             match key {
-                "range" => config.range = value.parse().unwrap_or(config.range),
-                "base_range" => config.base_range = value.parse().ok().or(config.base_range),
+                "base_range" => config.base_range = value.parse().unwrap_or(config.base_range),
                 "deadzone" => config.deadzone = value.parse().unwrap_or(config.deadzone),
                 "ffb_gain" => config.ffb_gain = value.parse().unwrap_or(config.ffb_gain),
                 "ffb_road" => config.ffb_road = value.parse().unwrap_or(config.ffb_road),
@@ -1173,7 +1159,7 @@ fn read_wheel(
             let value = binding_value(&config, &gamepads, Action::Steer, b)?;
             Some(match base.axis_range(&config, ffb.as_deref(), &b.device) {
                 Some(range) => value * range / 2.0,
-                None => config.profile().curves.steer.at(value) * config.range / 2.0,
+                None => config.profile().curves.steer.at(value) * base.wheel / 2.0,
             })
         })
         .reduce(|a, b| if b.abs() > a.abs() { b } else { a });
@@ -1208,7 +1194,7 @@ fn read_wheel(
     let steer_keys = f32::from(u8::from(down(Action::SteerLeft)))
         - f32::from(u8::from(down(Action::SteerRight)));
     *wheel = WheelInput {
-        steer: angle.map(|angle| (angle / (config.range / 2.0)).clamp(-1.0, 1.0)),
+        steer: angle.map(|angle| (angle / (base.wheel / 2.0)).clamp(-1.0, 1.0)),
         steer_keys,
         angle,
         throttle: value(Action::Throttle).map(|throttle| {
@@ -1459,8 +1445,7 @@ mod tests {
     #[test]
     fn config_round_trips_through_text() {
         let mut config = WheelConfig {
-            range: 720.0,
-            base_range: Some(2520.0),
+            base_range: 2520.0,
             ffb_gain: 0.35,
             ffb_road: 4.0,
             ffb_invert: true,

@@ -391,14 +391,14 @@ browser's local storage). Switch to the keyboard profile to drive with the keybo
 
 The wheel steers the front wheels directly at a fixed ratio: either end of the
 rotation range is full lock, and the steering wheel in the cockpit turns with yours.
+Each car has its own range (the road cars 540°, the formula car 240°).
 On Linux with the [hid-fanatecff](https://github.com/gotzl/hid-fanatecff) driver,
-the game sets Fanatec wheel bases to the range on the slider (540° by default) and
+the game sets Fanatec wheel bases to the car's range and
 restores their own range on exit. Writing the range needs the driver's udev rules
 (your user in the `games` group). If it can't, or on other systems, a base turning
-farther than the slider gets a soft lock, like in BeamNG: the steering covers the
-slider's range and force feedback holds the wheel at either end. The game reads the
-base's range from hid-fanatecff; elsewhere, enter it in the menu (or set the base to
-the slider's range by hand). The paddles shift like Q/E. Buttons can also be bound to resetting the car (like R), the camera view (like C), looking
+farther than the car's range gets a soft lock, like in BeamNG: the steering covers the
+car's range and force feedback holds the wheel at either end. The game reads the
+base's range from hid-fanatecff; elsewhere, enter what the base is set to in the menu. The paddles shift like Q/E. Buttons can also be bound to resetting the car (like R), the camera view (like C), looking
 back (like B, held) and the map (like M).
 
 With a clutch pedal bound, you work the clutch: let it out to pull away, and press

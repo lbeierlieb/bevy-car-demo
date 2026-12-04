@@ -163,6 +163,7 @@ fields!(Chassis {
     camber,
     pressure,
     max_steer,
+    wheel_range,
     drag_area,
     downforce_area,
     tank,

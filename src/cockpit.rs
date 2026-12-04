@@ -12,7 +12,6 @@ use bevy::prelude::*;
 
 use crate::body::{Body, Wheels};
 use crate::car::Car;
-use crate::input::WheelConfig;
 
 /// Gauge faces lean back towards the driver; the speedometer reads up to 260 km/h.
 const GAUGE_TILT: f32 = 0.35;
@@ -264,11 +263,7 @@ fn add_interior(
     }
 }
 
-fn move_dials(
-    config: Res<WheelConfig>,
-    cars: Query<&Car>,
-    mut parts: Query<(&DialPart, &ChildOf, &mut Transform)>,
-) {
+fn move_dials(cars: Query<&Car>, mut parts: Query<(&DialPart, &ChildOf, &mut Transform)>) {
     for (part, child_of, mut transform) in &mut parts {
         let Ok(car) = cars.get(child_of.parent()) else {
             continue;
@@ -282,10 +277,10 @@ fn move_dials(
                 let kmh = car.shaft_speed().abs() * 3.6;
                 Quat::from_rotation_z(needle_angle(kmh / SPEEDO_TOP))
             }
-            // Like a real wheel set to the configured rotation range.
-            Dial::Steering => {
-                Quat::from_rotation_y(car.controls.steer * config.steering_wheel_lock())
-            }
+            // Turned as far as the car's rotation range: half of it at full lock.
+            Dial::Steering => Quat::from_rotation_y(
+                car.controls.steer * (car.setup.build.chassis().wheel_range / 2.0).to_radians(),
+            ),
         };
         *transform = part.mount * Transform::from_rotation(turn) * part.local;
     }

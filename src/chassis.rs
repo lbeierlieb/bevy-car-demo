@@ -150,7 +150,11 @@ pub struct Chassis {
     /// Cold tire pressures front and rear (bar): what suits the factory tires under the
     /// car's weight (see `TireParams::suited_pressure`).
     pub pressure: [f32; 2],
+    /// Front wheels' angle at full lock (radians).
     pub max_steer: f32,
+    /// Steering wheel rotation lock to lock (degrees): full lock at either end. A wheel
+    /// base is set to it, or held in it by the soft lock (`wheel_base`).
+    pub wheel_range: f32,
     pub drag_area: f32,
     pub downforce_area: [f32; 2],
     /// The fuel tank.

@@ -753,13 +753,10 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
         menu.clearing ^= true;
     }
     kit::section(ui, "Wheel");
-    kit::slider(
+    kit::info(
         ui,
         "Rotation range",
-        &mut config.range,
-        180.0..=1080.0,
-        10.0,
-        |v| format!("{v:.0}°"),
+        &format!("{:.0}°, the car's", base.wheel),
     );
     match (base.applied, base.actual) {
         (Some(range), _) => kit::note(
@@ -768,23 +765,23 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
         ),
         (None, Some(actual)) => kit::note(
             ui,
-            &format!("Wheel base is at {actual:.0}° and can't be changed: soft lock at the range"),
+            &format!(
+                "Wheel base is at {actual:.0}° and can't be changed: soft lock at the car's range"
+            ),
         ),
         (None, None) => {
-            let mut other = config.base_range.is_some();
-            kit::toggle(ui, "Wheel base set to another range", &mut other);
-            config.base_range = other.then(|| {
-                let mut range = config.base_range.unwrap_or(900.0);
-                kit::slider(
-                    ui,
-                    "Wheel base range",
-                    &mut range,
-                    180.0..=2880.0,
-                    10.0,
-                    |v| format!("{v:.0}°"),
-                );
-                range
-            });
+            kit::slider(
+                ui,
+                "Wheel base set to",
+                &mut config.base_range,
+                180.0..=2880.0,
+                10.0,
+                |v| format!("{v:.0}°"),
+            );
+            kit::note(
+                ui,
+                "The game can't read the base's range: set it to what the base is set to. Past the car's range, force feedback holds the wheel (soft lock).",
+            );
         }
     }
     kit::slider(

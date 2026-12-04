@@ -30,8 +30,6 @@ const INERTIA: f32 = 0.05;
 const PEAK: f32 = 8.0;
 /// Rim steps per chassis step.
 const RIM_STEPS: usize = 10;
-/// The game's rotation range (degrees), as the default.
-const RANGE: f32 = 540.0;
 /// The hand: stiffness towards the wanted angle (N·m/rad), the time its slow integral takes
 /// to match a steady pull (s), and its damping (N·m·s/rad); the most a hand pushes (N·m).
 const HAND_STIFFNESS: f32 = 10.0;
@@ -111,7 +109,9 @@ fn run(
 ) -> Vec<Sample> {
     let dt = 1.0 / CHASSIS_HZ as f32;
     let h = dt / RIM_STEPS as f32;
-    let lock = (RANGE / 2.0).to_radians();
+    // The car's rotation range, as the game sets it.
+    let range = car.setup.build.chassis().wheel_range;
+    let lock = (range / 2.0).to_radians();
     let (mut rim, mut feel, mut integral) = (Rim::default(), Feel::default(), 0.0);
     let (mut samples, mut sent) = (Vec::new(), 0.0);
     let mut step = 0;
@@ -129,7 +129,7 @@ fn run(
         if frame == base.steps_per_frame - 1 {
             sent = level;
         }
-        let force = (sent + soft_lock(rim.angle.to_degrees(), RANGE)).clamp(-1.0, 1.0) * PEAK;
+        let force = (sent + soft_lock(rim.angle.to_degrees(), range)).clamp(-1.0, 1.0) * PEAK;
         if hand.is_none() {
             integral = 0.0;
         }
@@ -295,7 +295,7 @@ fn wheel_drift(setup: CarSetup, config: &WheelConfig, base: Base) -> WheelDrift 
     car.warm_tires();
     car.traction_control = true;
     car.drivetrain.gear = 2;
-    let lock = (RANGE / 2.0).to_radians();
+    let lock = (car.setup.build.chassis().wheel_range / 2.0).to_radians();
     let target = 30f32.to_radians();
     let max_steer = car.setup.max_steer;
     let (mut kicked, mut integral, mut wanted) = (None::<f32>, 0.3, 0.0);
@@ -360,7 +360,7 @@ fn bumps(setup: CarSetup, config: &WheelConfig, base: Base) -> (f32, f32) {
     car.warm_tires();
     car.parking_brake = false;
     car.drivetrain.automatic = true;
-    let lock = (RANGE / 2.0).to_radians();
+    let lock = (car.setup.build.chassis().wheel_range / 2.0).to_radians();
     let samples = run(car, &terrain, config, base, 10.0, |car, _| {
         let forward = car.forward_speed();
         car.controls.throttle = (0.3 + 0.5 * (20.0 - forward)).clamp(0.0, 1.0);

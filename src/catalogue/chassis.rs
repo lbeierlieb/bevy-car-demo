@@ -413,6 +413,7 @@ fn harlow() -> Chassis {
         camber: [-0.8, -1.0],
         pressure: [2.4, 2.2],
         max_steer: 0.52,
+        wheel_range: 540.0,
         // Cd ~0.35 on ~2.2 m², a little downforce from the boot lid's lip.
         drag_area: 0.75,
         downforce_area: [0.0, 0.04],
@@ -609,6 +610,7 @@ fn corwin() -> Chassis {
         camber: [-0.3, 0.0],
         pressure: [2.5, 2.2],
         max_steer: 0.52,
+        wheel_range: 540.0,
         // Cd ~0.48 on ~2.0 m², no downforce.
         drag_area: 0.95,
         downforce_area: [0.0, 0.0],
@@ -774,6 +776,7 @@ fn bothy() -> Chassis {
         camber: [-0.5, -0.8],
         pressure: [2.65, 2.1],
         max_steer: 0.58,
+        wheel_range: 540.0,
         drag_area: 1.25,
         downforce_area: [0.0, 0.0],
         tank: Tank {
@@ -949,6 +952,7 @@ fn aldine() -> Chassis {
         camber: [-0.6, -1.0],
         pressure: [2.6, 2.0],
         max_steer: 0.55,
+        wheel_range: 540.0,
         drag_area: 0.66,
         downforce_area: [0.0, 0.0],
         tank: Tank {
@@ -1131,6 +1135,7 @@ fn tessel() -> Chassis {
         camber: [-0.8, -1.2],
         pressure: [2.55, 1.95],
         max_steer: 0.55,
+        wheel_range: 540.0,
         drag_area: 0.7,
         downforce_area: [0.0, 0.0],
         tank: Tank {
@@ -1303,6 +1308,7 @@ fn vireo() -> Chassis {
         camber: [-1.0, -1.0],
         pressure: [2.45, 2.1],
         max_steer: 0.55,
+        wheel_range: 540.0,
         drag_area: 0.62,
         downforce_area: [0.0, 0.0],
         tank: Tank {
@@ -1463,6 +1469,7 @@ fn merrow() -> Chassis {
         camber: [-0.8, -1.0],
         pressure: [2.1, 1.85],
         max_steer: 0.5,
+        wheel_range: 540.0,
         drag_area: 0.82,
         downforce_area: [0.0, 0.0],
         tank: Tank {
@@ -1607,6 +1614,7 @@ fn skerry() -> Chassis {
         camber: [-2.5, -1.5],
         pressure: [1.4, 1.4],
         max_steer: 0.38,
+        wheel_range: 240.0,
         // The tub, the open wheels and the driver's head in the air; the wings' drag is
         // theirs (`items`).
         drag_area: 0.62,

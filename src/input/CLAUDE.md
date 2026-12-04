@@ -36,11 +36,15 @@ Linux.
   swings, drift knocks and bumps (`ROAD=…`, `FRAMES=60`). Check any change to
   `wheel_base.rs`'s chain with it. What it showed (moving the split up, a lower
   `MAX_SLEW`, the last substep's rack) is in `src/input/NOTES-reference.md`.
-- Rotation range: the game sets the base's (default 540°) and restores it on exit;
-  either end is full lock. If it can't, soft lock like BeamNG: the base's range is read
-  from sysfs (readable even when not writable) or given in the menu, the axis is scaled
-  to the game's range, and force feedback pushes back past either end (full force 10°
-  past; stays on with the tire forces switched off). Only the force feedback device's
+- Rotation range: each car's own (`Chassis::wheel_range`, lock to lock: the road cars
+  540°, the Skerry 240°; user's decision), kept in `WheelBase::wheel` from the driven car
+  (540° until there's one); no setting. Either end is full lock; the cockpit's wheel
+  turns as far. The game sets the base to it and restores it on exit. If it can't, soft
+  lock like BeamNG: the base's range is read from sysfs (readable even when not
+  writable); only when that fails is it given in the menu (`WheelConfig::base_range`,
+  shown only then); the axis is scaled to the car's range, and force feedback pushes
+  back past either end (full force 10° past; stays on with the tire forces switched
+  off). Only the force feedback device's
   axis covers the base's range (`WheelBase::axis_range`; on Linux the device taking a
   constant force); any other steering axis (a pad's stick) covers the game's, on a curve.
 - **Curves**: each control profile has `input::Curves` for steering, gas and brake.
