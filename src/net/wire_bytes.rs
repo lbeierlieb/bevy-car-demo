@@ -174,6 +174,12 @@ fn route() -> race::Route {
             out: Vec2::new(0.0, 1.0),
             width: 5.5,
         }],
+        placed: vec![race::Barrier {
+            at: Vec2::new(60.0, -4.0),
+            out: Vec2::new(1.0, 0.0),
+            width: 9.0,
+        }],
+        open: vec![Vec2::new(70.0, 2.0)],
     }
 }
 

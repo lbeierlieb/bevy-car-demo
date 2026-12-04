@@ -131,8 +131,8 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             }
             Ok(numbers)
         };
-        // A route's checkpoint or grid spot, under the route.
-        if word.parse::<f32>().is_ok() || word == "grid" {
+        // A route's checkpoint, grid spot or barrier, or a found barrier taken away.
+        if word.parse::<f32>().is_ok() || matches!(word, "grid" | "barrier" | "open") {
             let route = (events.last_mut())
                 .and_then(|event| event.routes.last_mut())
                 .ok_or_else(|| wrong("no route above it"))?;
@@ -146,6 +146,25 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                     at: Vec2::new(v[0], v[1]),
                     heading: v[2].rem_euclid(360.0),
                 });
+            } else if word == "barrier" {
+                let what = "a barrier is x, z (m), the heading along its road away from the \
+                            route (compass degrees) and its width (m)";
+                let v = numbers(words, 4, what)?;
+                if !(0.5..=50.0).contains(&v[3]) {
+                    return Err(wrong("a barrier is 0.5 to 50 m wide"));
+                }
+                let heading = race::GridSpot {
+                    at: Vec2::ZERO,
+                    heading: v[2],
+                };
+                route.placed.push(race::Barrier {
+                    at: Vec2::new(v[0], v[1]),
+                    out: heading.forward(),
+                    width: v[3],
+                });
+            } else if word == "open" {
+                let v = numbers(words, 2, "an open point is x and z (m)")?;
+                route.open.push(Vec2::new(v[0], v[1]));
             } else {
                 let v = numbers(
                     line.split_whitespace(),
@@ -204,6 +223,8 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                 widths: Vec::new(),
                 marks: Vec::new(),
                 barriers: Vec::new(),
+                placed: Vec::new(),
+                open: Vec::new(),
             });
             continue;
         }
@@ -302,6 +323,9 @@ pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(
     route.widths = found.widths;
     route.marks = found.marks;
     route.barriers = found.barriers;
+    let open = &route.open;
+    (route.barriers).retain(|b| open.iter().all(|p| p.distance(b.at) > race::OPEN_REACH));
+    route.barriers.extend_from_slice(&route.placed);
     let length = route.length();
     if length < race::SHORTEST {
         return Err(format!(
@@ -644,6 +668,32 @@ pub(crate) mod tests {
         }
     }
     #[test]
+    fn barriers_are_taken_away_and_placed_by_hand() {
+        let terrain = Terrain::baked();
+        let mut found = parse(RING).unwrap();
+        resolve(&mut found, &terrain).unwrap();
+        let first = found[0].routes[0].barriers[0];
+        let edited = format!(
+            "{RING}  open {} {}\n  barrier 300 2700 45 7.5\n",
+            first.at.x + 2.0,
+            first.at.y
+        );
+        let mut events = parse(&edited).unwrap();
+        resolve(&mut events, &terrain).unwrap();
+        let route = &events[0].routes[0];
+        let all = &found[0].routes[0].barriers;
+        assert_eq!(route.barriers.len(), all.len(), "one less, one more");
+        assert!(!route.barriers.contains(&first), "taken away");
+        let placed = route.barriers.last().unwrap();
+        assert_eq!((placed.at, placed.width), (Vec2::new(300.0, 2700.0), 7.5));
+        let heading = race::GridSpot::heading_of(placed.out);
+        assert!((heading - 45.0).abs() < 0.01, "{heading}");
+        assert!(parse(&format!("{RING}  barrier 1 2 3\n")).is_err());
+        assert!(parse(&format!("{RING}  barrier 1 2 3 90\n")).is_err());
+        assert!(parse(&format!("{RING}  open 1\n")).is_err());
+    }
+
+    #[test]
     fn barriers_close_the_roads_a_route_doesnt_take() {
         let terrain = Terrain::baked();
         let mut events = parse(&format!("{LIST}\n{RING}")).unwrap();
@@ -662,6 +712,7 @@ pub(crate) mod tests {
                 );
             }
             assert!(barriers.len() >= 3, "{}", route.name);
+            assert!(route.placed.is_empty() && route.open.is_empty());
             for b in barriers {
                 // On a road, across it.
                 let (road, i, on) =

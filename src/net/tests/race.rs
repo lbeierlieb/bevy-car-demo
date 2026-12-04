@@ -38,6 +38,8 @@ fn race_event() -> crate::events::Event {
                 out: Vec2::NEG_Y,
                 width: 5.0,
             }],
+            placed: Vec::new(),
+            open: Vec::new(),
             line,
         }],
         start: None,

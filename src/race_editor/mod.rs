@@ -55,6 +55,9 @@ pub struct Plan {
     /// In the order placed (`Draft::pole_first` numbers them).
     pub grid: Vec<GridSpot>,
     pub checkpoints: Vec<Vec2>,
+    /// Barriers placed by hand, and where found ones were taken away (`race::Route`).
+    pub placed: Vec<race::Barrier>,
+    pub open: Vec<Vec2>,
 }
 
 /// The route being made, its history, and how it goes along the roads.
@@ -188,6 +191,8 @@ impl Draft {
             widths: Vec::new(),
             marks: Vec::new(),
             barriers: Vec::new(),
+            placed: self.plan.placed.clone(),
+            open: self.plan.open.clone(),
         }
     }
 
@@ -204,6 +209,8 @@ impl Draft {
             looped: route.looped,
             grid: route.grid,
             checkpoints: route.checkpoints,
+            placed: route.placed,
+            open: route.open,
         };
         self.undo.push(std::mem::replace(&mut self.plan, plan));
         self.redo.clear();
@@ -330,6 +337,12 @@ mod tests {
                 Vec2::new(300.0, 0.0),
                 Vec2::new(300.0, 300.0),
             ],
+            placed: vec![race::Barrier {
+                at: Vec2::new(150.0, 12.0),
+                out: Vec2::new(0.0, 1.0),
+                width: 6.5,
+            }],
+            open: vec![Vec2::new(300.0, 150.0)],
         };
         let text = draft.text();
         assert!(text.contains("# race  -8  2  Round the block"), "{text}");
@@ -341,6 +354,14 @@ mod tests {
         assert_eq!(back.name, "Round the block");
         assert!(back.plan.looped);
         assert_eq!(back.plan.checkpoints, draft.plan.checkpoints);
+        assert_eq!(back.plan.open, draft.plan.open);
+        let placed = back.plan.placed[0];
+        assert_eq!((placed.at, placed.width), (Vec2::new(150.0, 12.0), 6.5));
+        assert!(
+            placed.out.distance(Vec2::Y) < 1e-5,
+            "facing south: {}",
+            placed.out
+        );
         // Pole (nearest the first checkpoint) first, to a tenth of a metre.
         assert_eq!(back.plan.grid[0].at, Vec2::new(-8.2, 1.5));
         assert_eq!(back.plan.grid[1].at, Vec2::new(-20.0, 0.0));

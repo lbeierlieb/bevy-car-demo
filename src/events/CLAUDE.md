@@ -109,7 +109,10 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   never uses at every junction it (or the way from a grid spot to the first checkpoint)
   passes, the first place along it where its ends and middle are `CLEAR` (1.5 m) off the
   driven roads' edges, at most `FURTHEST` (40 m) in (none past that: a road alongside),
-  across the road, 1 m wider than it. Solid for racers only (user's decision; traffic
+  across the road, 1 m wider than it. Under a route in the events file, `barrier x z
+  heading width` places one by hand (heading along its road away from the route) and
+  `open x z` takes away found ones within `OPEN_REACH` (8 m) of it (`Route::placed`,
+  `Route::open`; `resolve_route` merges them into `barriers`). Solid for racers only (user's decision; traffic
   drives through): `sim::step_car_among` runs a car into `race::barrier_obstacles`
   besides `Terrain::obstacles`. The server sets `Shadow::barriers` every step from the
   race running in the car's realm (`Rounds::course_in`, `Lines::barriers`); the game

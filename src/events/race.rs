@@ -91,9 +91,17 @@ pub struct Route {
     pub widths: Vec<f32>,
     /// Each checkpoint's index in `line` (a loop's has its first again at the end).
     pub marks: Vec<u16>,
-    /// Across the roads it doesn't take at the junctions it passes (`routes::Roads`).
+    /// Across the roads it doesn't take at the junctions it passes (`routes::Roads`), but
+    /// within `OPEN_REACH` of one of `open`, and the ones `placed` by hand.
     pub barriers: Vec<Barrier>,
+    /// Barriers placed by hand (shortcuts across car parks and fields), and where the
+    /// race editor took away found ones (as the server's list has them).
+    pub placed: Vec<Barrier>,
+    pub open: Vec<Vec2>,
 }
+
+/// A found barrier this near one of a route's `open` points isn't put (m).
+pub const OPEN_REACH: f32 = 8.0;
 
 /// A barrier across a road a route doesn't take: where it stands on the road, the way
 /// along the road away from the route (a unit vector), and its width (the road's and a
@@ -164,6 +172,18 @@ impl Route {
         }
         for p in &self.checkpoints {
             text += &format!("  {:.1} {:.1}\n", p.x, p.y);
+        }
+        for b in &self.placed {
+            text += &format!(
+                "  barrier {:.1} {:.1} {:.0} {:.1}\n",
+                b.at.x,
+                b.at.y,
+                GridSpot::heading_of(b.out),
+                b.width
+            );
+        }
+        for p in &self.open {
+            text += &format!("  open {:.1} {:.1}\n", p.x, p.y);
         }
         text
     }
@@ -627,6 +647,8 @@ fields!(Route {
     widths,
     marks,
     barriers,
+    placed,
+    open,
 } check |route| {
     let n = route.line.len();
     let marks_fit = (route.marks.iter()).all(|&m| usize::from(m) < n)
@@ -636,6 +658,8 @@ fields!(Route {
         && marks_fit
         && route.grid.len() <= MAX_RACERS
         && route.barriers.len() <= MAX_BARRIERS
+        && route.placed.len() <= MAX_BARRIERS
+        && route.open.len() <= MAX_BARRIERS
 });
 
 fields!(Settings {
@@ -716,6 +740,8 @@ mod tests {
             widths: vec![6.0; line.len()],
             marks: vec![0, 2, 4, 6, 8],
             barriers: Vec::new(),
+            placed: Vec::new(),
+            open: Vec::new(),
             line,
         }
     }
