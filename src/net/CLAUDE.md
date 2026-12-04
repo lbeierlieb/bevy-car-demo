@@ -67,7 +67,9 @@ models, parameters, purchases).
   A cam change of the B16 takes ~0.8 s alone (the server's log: "Baking/Baked the maps of
   a trial build"). The game keeps the answer in `Connection::baked_for` and caches it.
 - The web runs no server: `server`, `shadow`, `stash`, `trading`, `trials`, `logging`,
-  `server_app`/`run_server` and `events::rounds` are built natively (and in tests) only.
+  `server_app`/`run_server` and the events' games (`events::rounds`, `views`, `hunt`,
+  `race`, `drag`, the list; see "The game's side: the generic event view") are built
+  natively (and in tests) only.
 - **Prediction** (`predict.rs`): each step's input and state kept (240); `reconcile`
   (Update after `receive`) takes up a differing state and drives the kept steps after it
   again, meeting the remote cars as of each step (`others_at`, `meet_again`; knocks

@@ -21,79 +21,109 @@ marker" against the point too).
   independent round at the same marker while one runs. The players list says who's in
   which event. Shops and event markers are hidden in a running round
   (the view's `Rules::private`, `Connection::in_private_round`).
-- Every game runs on the same frame (`round.rs`: `Round { event, players, host, game,
-  phase, best }`, lobby → running → result; `Game`, `Play`, `Outcome` are enums per
-  game). Times are on the server's clock (`Connection::server_time`).
-- Markers show what the server says (`Event::look`: title, colour, prompt; the server
-  makes it from the kind, `EventKind::look`): the game knows no kinds there; the map's
-  legend has a line per title.
-- Going in: stopped on an event's marker, "Press Enter to …" (the shops' prompt,
-  `shops::Offer`, the look's words; user's decision: windows opening by themselves kept
-  the brakes from working); choose sends `ToServer::EnterEvent` for any event, parking brake on;
-  the server answers with a view (the lobby, or a question first). Leaving (back,
-  "Leave", driving 8 m off) is back to the prompt at once; a move by the server isn't
-  driving off.
-- **Menus are the server's** (the lobbies, the race's question, results; the central
-  menu's round rows): each game's `shown::menu`, `central` and `act` build them from the
-  round and turn acts back into `Action`s (`views::act_of`; a player in no round asked
-  at a marker: `Rounds::asking`, `views::asked_view`/`asked_act`). `run_rounds` works
-  acts out one by one with the actions (each sees the ones before) and stamps each
-  player's menu (`views::stamp`: the revision rises when it changes; `acked`, their
-  latest act's `seq` taken in, `Rounds::acked`). The game draws them with the kit
-  (`menus.rs`): an edit shows at once and keeps our value until a menu acks it, an older
-  revision is dropped (`menus::Acks`, in `Connection::acks`; acts go by
-  `Connection::menu_act`); every row is drawn in a scope of its own id, so the focus
-  stays on a row when rows come and go above it (keep row ids stable: a player's row
-  is `player_row`, an AI driver's from `AI_ROWS`); submenus open on the client; the row
-  id `view::LEAVE` and back leave (`lobby::leave`, the game's own). A drag timeslip is a
-  `RowKind::Table`.
 - Afterwards everyone is back in the normal world at the marker, in the lobby menu (the
   next round's lobby there, if any). Fuel, tires and wear of a player's own car carry
   over. A lent car leaves no trace; players get their own car back as it was.
-- `src/events/`: `mod.rs` (list, `parse`, markers, map marks: `MapMarks`/`MapLegend`
-  keyed by owner), `hunt.rs`, `round.rs` (`Round`, `Phase`, `Action`), `rounds.rs`
-  (server: `Rounds`, `run_rounds` in `ServerPlugin` between `receive` and `send`; gives
-  and takes only the realms it manages; one lobby per event, a round over merges into the
-  waiting one), `lobby.rs` (client: `arrive`, `follow` follows the round's clock and
-  sets `Held` and `GhostPlayers` from the view's `Rules` (each game's `shown::rules`;
-  times by `objects::clock_now`, where the server's clock and our car's timeline stand
-  in for each other while one isn't known); the server puts cars at `online::lane_spots` near the marker by
-  slot, holds them, and sends a lent car and our own back as `YourCar`), `menus.rs`
-  (client: the view's menu), `bar.rs` (client: the view's bar and cues, see "The bar and
-  cues"), `race.rs`, `racing.rs` (`spawn_gate`, `marked`), `barriers.rs`, `routes.rs`,
-  `ai.rs`, `drag.rs`, `dragster.rs`; `view.rs` (the generic event view on the wire,
-  being built: see `docs/server-events.md`) and `views.rs` (the server's: `view_of`
-  builds each player's from the game's `shown` builders; sent when it differs),
-  `objects.rs` (client: the view's things in the world and marks on the map, see
-  "World objects and map marks").
-- **World objects and map marks** (the view's `objects`, `marks`): the server's
-  builders (`race::shown`, `drag::shown`; the hunt has none) send them; `objects.rs`
-  shows them whatever the game: an id keeps its entity while only its looks change (a
-  gate's banner colour, a tree's lamps: changed in place), anything else about it is
-  made anew; all anew on another map. Gates and banners via `racing::spawn_gate`,
-  barriers via `barriers::spawn_barrier` (both also the race editor's), road lines a
-  `FlatMesh` on the ground, a lamp tree's lamps lit every frame by their times' clocks
-  (`objects::lit`, `clock_now`). Marks go on `MapLines`/`MapMarks`/`MapLegend` under the
-  key `event` (a `Cars` mark follows `Connection::on_map` each frame). Objects come only
-  while the round runs, so only in its realm. The view is resent whole on each change:
-  keep objects and marks compact (the route's map line is simplified to
-  `race::shown::MAP_TOLERANCE`, 1 m; nothing that changes every frame).
-- **The bar and cues** (the view's `hud`, `cues`): each game's `shown::hud` and
-  `shown::cues` build them on the server (their tests read `HudLine::text_at`); `bar.rs`
-  draws whatever comes: lines of `Piece`s, each line centred (drawn once unseen in a
-  sizing pass to know its width), text, timers and distances running on as one text;
-  a line shows from/until its times (`HudLine::shown`: the countdown's "Get ready",
-  3-2-1 and "Go!", the drag's "Staging…"/"Staged"/"Go!" switch on the client's clocks,
-  not when the view comes). Live values are counted on the client: `Timer` (formats
-  `TimerFormat`), `Distance` and `Arrow` to a point or the nearest of some players
-  (`Connection::on_map`), `Lamps` (unlit: a sixth of the colour), `Meter`. A `Button`
-  presses that central-menu row (`view::LEAVE` leaves): a time trial's "Start again",
-  each game's leave. Cues play once each, only within `CUE_LATE` (0.3 s) of their time.
-  Text the server works out goes as `Text` (place, gaps from `Live::gate_times`, lap,
-  "Wrong way!": `race::wrong_way` from the server's car, held `WRONG_TIME` 1.5 s,
-  `Live::wrong`, `Viewer::wrong_way`).
 - Test apps have no shops plugin, so `WantsGhost` stays set from the lobby unless a test
   clears it.
+
+### The game's side: the generic event view
+
+User's decision: everything the game shows of an event comes from the server, so an
+event can be changed, or a new game added, without a new client, as long as it fits the
+view's pieces. The game knows no kinds of events: nothing of `round.rs`, `Game`, `Play`,
+`Outcome` or `Action` is on the wire or built for the web (the games' modules, `list.rs`
+and the server's parts are `cfg(any(test, not(target_arch = "wasm32")))`; keep anything
+per game there). Proof: `a_made_up_game_shows_as_its_view_says` (a view no game builds,
+shown end to end). Shops aren't done this way yet (user's decision).
+
+- What reaches the game: `ToClient::Events` (`Listed`: look, name, point per event),
+  `ToClient::EventView(Option<View>)` (what we're shown of the event we're in, whole on
+  each change, in `Connection::view`; none once out), `Busy` (who's in which event),
+  `Joined` with `ai` for AI players (their names on the map, `Connection::bots`), `Heli`
+  (the hunt's helicopter). What goes back: `ToServer::EnterEvent(index)`, `LeaveEvent`,
+  `EventAct` (`MenuAct`). The view's types are `view.rs` (doc comments say what each
+  piece is); `PROTOCOL` and a sample in `wire_bytes.rs` for any change there.
+- Markers show what the server says (`Listed::look`: title, colour, prompt): the map's
+  legend has a line per title.
+- Going in: stopped on an event's marker, "Press Enter to …" (the shops' prompt,
+  `shops::Offer`, the look's words; user's decision: windows opening by themselves kept
+  the brakes from working); choose sends `EnterEvent` for any event, parking brake on;
+  the server answers with a view (a lobby, or a question first). Leaving (back, the row
+  `view::LEAVE`, a bar button on it, driving 8 m off) is back to the prompt at once
+  (`lobby::leave`: the view forgotten, `LeaveEvent`); a move by the server isn't
+  driving off.
+- **Rules** (`view::Rules`, `lobby::follow`): `held_until` sets `Held`, `ghost_players`
+  `GhostPlayers`; `private` means under way in a world of its own: shops' and events'
+  markers hidden (`Connection::in_private_round`) and driving off doesn't leave; without
+  it a view is a lobby or a question (our car a ghost, driving off leaves). `leave` names
+  leaving in the central menu. Times by `objects::clock_now`, where the server's clock
+  and our car's timeline stand in for each other while one isn't known.
+- **Menus** (`menus.rs`, the kit): an edit shows at once and keeps our value until a menu
+  acks it, an older revision is dropped (`menus::Acks`, in `Connection::acks`; acts go by
+  `Connection::menu_act`); every row is drawn in a scope of its own id, so the focus
+  stays on a row when rows come and go above it (the server must keep row ids stable);
+  submenus open on the client. The central menu shows the view's `central` rows (menu id
+  `view::CENTRAL`).
+- **World objects and map marks** (`objects.rs`): an id keeps its entity while only its
+  looks change (a gate's banner colour, a tree's lamps: changed in place), anything else
+  about it is made anew; all anew on another map. Gates and banners via
+  `racing::spawn_gate`, barriers via `barriers::spawn_barrier` (both also the race
+  editor's), road lines a `FlatMesh` on the ground, a lamp tree's lamps lit every frame by
+  their times' clocks (`objects::lit`, `clock_now`). The view's `Barrier`s are also solid
+  for our predicted car and its replays (`lobby::barriers` sets `sim::Barriers`, as the
+  server's cars meet them). Marks go on `MapLines`/`MapMarks`/`MapLegend` under the key
+  `event` (a `Cars` mark follows `Connection::on_map` each frame).
+- **The bar and cues** (`bar.rs`): lines of `Piece`s, each line centred (drawn once
+  unseen in a sizing pass to know its width), text, timers and distances running on as
+  one text; a line shows from/until its times (`HudLine::shown`: switched on the
+  client's clocks, not when the view comes). Live values are counted on the client:
+  `Timer` (formats `TimerFormat`), `Distance` and `Arrow` to a point or the nearest of
+  some players (`Connection::on_map`), `Lamps` (unlit: a sixth of the colour), `Meter`. A
+  `Button` presses that central-menu row (`view::LEAVE` leaves). Cues play once each,
+  only within `CUE_LATE` (0.3 s) of their time.
+
+### The server's side: what each game shows
+
+- Every game runs on the same frame (`round.rs`: `Round { event, players, host, game,
+  phase, best }`, lobby → running → result; `Game`, `Play`, `Outcome` are enums per
+  game; `Action` what players ask). Times are on the server's clock.
+- `views.rs`: `view_of` builds each player's view every frame from the round (a
+  `Viewer`), a part each from the game's own builders in an inline module `shown` at the
+  end of its rules (`hunt::shown`, `race::shown` for races and time trials,
+  `drag::shown`: `menu`, `central`, `act`, `rules`, `hud`, `cues`, `objects`, `marks`);
+  `run_rounds` sends it when it differs from the last one sent (`Rounds::view_sent`),
+  none once out of every round. A player in no round asked something at a marker (the
+  race's question): `Rounds::asking`, `views::asked_view`/`asked_act`. Markers: the
+  server's `Event::look`, made from the kind (`EventKind::look`), sent as `Listed`.
+- Acts: `views::act_of` turns a menu act into an `Action` (the game's `shown::act`);
+  `run_rounds` works them out one by one with `EnterEvent`/`LeaveEvent` (each sees the
+  ones before) and stamps each player's menu (`views::stamp`: the revision rises when it
+  changes; `acked`, their latest act's `seq` taken in, `Rounds::acked`). Row ids: a
+  player's row is `player_row`, an AI driver's from `AI_ROWS`. A drag timeslip is a
+  `RowKind::Table`.
+- Rules per game (`shown::rules`): outside a running round only `leave: "Leave"`;
+  running, `private`, held until the countdown's end (races), the head start (hunters) or
+  never past settling (drag), ghosts in a race without collisions; leave words ("Leave
+  the race", "Stop the time trial").
+- Text the server works out goes as `Text` (place, gaps from `Live::gate_times`, lap,
+  "Wrong way!": `race::wrong_way` from the server's car, held `WRONG_TIME` 1.5 s,
+  `Live::wrong`, `Viewer::wrong_way`); builders' tests read `HudLine::text_at`.
+- Objects come only while the round runs, so only in its realm. The view is resent
+  whole on each change: keep objects and marks compact (the route's map line simplified
+  to `race::shown::MAP_TOLERANCE`, 1 m; nothing that changes every frame), and the menu
+  free of anything that changes every frame.
+- `src/events/`: `mod.rs` (the game's: markers, `Listed`, `Look`, map marks keyed by
+  owner), `list.rs` (the server's list: `Event`, `EventKind`, `parse`, `resolve`,
+  `marker_spot`, `start_spot`), `round.rs`, `rounds.rs` (`Rounds`, `run_rounds` in
+  `ServerPlugin` between `receive` and `send`; gives and takes only the realms it
+  manages; one lobby per event, a round over merges into the waiting one; the server
+  puts cars at `online::lane_spots` near the marker by slot, holds them, and sends a lent
+  car and our own back as `YourCar`), `views.rs`, `hunt.rs`, `race.rs`, `drag.rs`,
+  `ai.rs`, `dragster.rs`, `routes.rs` (all the server's); the game's: `view.rs`,
+  `lobby.rs` (`arrive`, `follow`, `barriers`), `menus.rs`, `bar.rs`, `objects.rs`,
+  `racing.rs` (`spawn_gate`, `marked`), `barriers.rs` (`Barrier`, what cars hit, how it
+  looks).
 
 ### Car Hunt
 

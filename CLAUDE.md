@@ -69,7 +69,8 @@ Screenshot recipes go in the `screenshots` skill's `recipes.md`.
 
 - `src/menu/CLAUDE.md`: Menus
 - `src/garage/CLAUDE.md`: Shops (with "Without a car")
-- `src/events/CLAUDE.md`: Events (with "AI drivers" and "Drag races"), Race editor
+- `src/events/CLAUDE.md`: Events (with "The game's side: the generic event view", "The
+  server's side: what each game shows", "AI drivers" and "Drag races"), Race editor
 - `src/heli/CLAUDE.md`: Helicopters
 - `src/net/CLAUDE.md`: Server authority, Multiplayer
 - `src/catalogue/CLAUDE.md`: Server catalogue, Owning cars and parts (with "The

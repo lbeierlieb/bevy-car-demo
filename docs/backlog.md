@@ -129,8 +129,11 @@ for later or a known limitation is left in; delete it when it's done.
   for any tree; no view distance for small trees on the web (+7 % objects triangles in
   an open-country chunk, so not needed yet).
 - Watching another player (`src/watching.rs`): no driver's view of their car (chase only),
-  none of their round's bars or timeslips, their round's helicopters (`ToClient::Heli`)
-  and a drag tree's lamps not shown; markers stay dark for the watcher.
+  none of their round's bars, menus, gates or the drag tree (the watcher gets no event
+  view: sending them the watched player's, `Rounds::view_sent`, would show it all), nor
+  their round's helicopters (`ToClient::Heli`); markers stay dark for the watcher.
+- Events: shops aren't shown from the server's data like events are (user's decision:
+  later); see "The game's side: the generic event view" in `src/events/CLAUDE.md`.
 
 - Drag races: never driven with a real wheel, clutch pedal and H-shifter (the design
   leaves the car free at the tree so a clutch launch works; the AI launches through the
@@ -353,6 +356,11 @@ for later or a known limitation is left in; delete it when it's done.
   little more than the gears' rating, a trace of overload wear each shift.
 
 ## To check / never tried
+
+- Events: the view is sent whole on every change (`run_rounds`); a 16-car race's
+  standing changes places often. Never measured with a full grid: if it gets large, send
+  the menu, bar and objects as separate messages ("The server's side: what each game
+  shows" in `src/events/CLAUDE.md`).
 
 - Ambience: its cost was measured natively only (a usual scene under half an engine
   voice); not in a browser's audio worklet. The Windows build's local time
