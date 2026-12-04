@@ -85,6 +85,26 @@ against the better roads' ribbons over it (`Strip::covered`, `outranks`: kind as
 ribbons' union is the same); the physics' surface is the best covering road's.
 `where_roads_overlap_only_the_best_is_drawn` checks three chunks by colour.
 
+## Road markings
+
+Measured on Gerach (`markings::tests::the_whole_map_is_painted_on_the_ribbons`, prints
+them): 287 k paint triangles over the map's 12.5 M ribbon triangles (~2 %); the chunk
+with the most paint (1.7 k triangles) builds its ribbons in 4.3 ms, 4.6 ms with the paint
+(`BUILD_BUDGET` is 4 ms a frame, at least one chunk); `Markings::new` ~30 ms at load.
+Vertices lie 1–10 mm over `Terrain::ground` + the asphalt's lift but for ~0.2 % (the
+ribbon itself lies off `ground` by a few mm, at junctions up to −3/+7 cm).
+Tests (`markings.rs`): dashes 6 m ± 2 % and gaps 12 m along a 150 m radius curve, edge
+lines unbroken (`dashes_keep_their_length_along_a_curve`); a T junction: the minor road's
+centre line stops short, the main road's runs through, its edge dashed across the
+mouth on that side only, the give-way blocks across the half driving in
+(`the_minor_roads_centre_line_stops_short_of_the_junction`); which roads are lined
+(`only_asphalt_main_roads_are_lined`); every painted segment of Gerach builds, inside
+its road. A damaged server map never panics the planning (`a_damaged_map_file_is_an_error`).
+Bake: `roads::tests::a_roads_facts_come_from_its_tags`,
+`junction_lines_lie_where_their_nodes_are` (the line's `along` is its node's point, so
+it lies on the road exactly); Gerach: 212 junction lines from 281 tagged nodes (others
+on paths, deleted ways or off the map), `the_baked_map_knows_its_roads_classes_and_junction_lines`.
+
 ## Kerbs
 
 `sim::kerbs` on `Terrain::flat_road_with_sidewalk` (a 3 m sidewalk 10 cm over a 6 m

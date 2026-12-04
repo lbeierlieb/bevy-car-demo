@@ -67,7 +67,7 @@ background that follows where the camera is and the time of day:
    hour on the low bell, quarter strikes on a higher one, ~2.5 s apart, ringing over
    each other.
 6. **(Later) traffic hum:** low-passed noise near motorways and primary roads. This needs
-   the road class in the map file, which the road-markings plan adds.
+   the road class, which the map file has (`Road::class`).
 
 ## Steps (one commit each)
 

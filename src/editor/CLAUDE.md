@@ -1,7 +1,7 @@
 # Notes: Map editing
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/editor/`; keep it up to date.
-Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut and ribbon clipping are built; read it before changing road geometry.
+Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut and ribbon clipping are built (read it before changing road geometry), and the road markings' costs and tests.
 
 ## Map editing
 
@@ -92,6 +92,52 @@ Gotchas to know anyway:
   right beside a road the drawn ground differs from it by the edge's mismatch.
 - Tried and dropped: ties at road tips in the profile (too stiff to fix a Y's edges), a
   2 m shoulder in `conform` (terrain rose under bridge ends).
+
+### Road markings
+
+`src/markings.rs` (`Markings`, built with `RoadRibbons` in `scenery`, rebuilt on
+`scenery::Reload`); only for looks: paint changes no grip, AI line or traffic.
+- **Facts in the map, looks in the game**: the bake stores per road its class
+  (`RoadClass`, from `highway`, links as their road's; bake `roads::Facts`), `lanes`
+  (0 untagged) and `oneway` (motorways and their links one way unless `oneway=no`; some
+  links are tagged two-way), and `Terrain::junction_lines` from the `highway=stop|give_way`
+  nodes on a road's way (terrain file v25). How it's painted is decided in the game, so
+  the rules are tuned without a re-bake.
+- **Which roads**: lines along only on asphalt roads for cars (not paths, sidewalks)
+  of class motorway to unclassified (`lined`); residential, living streets, service,
+  tracks bare. Stop and give-way lines on any asphalt road for cars (most of Gerach's
+  give-way nodes are on residential streets).
+- **Rules** (German RMS, roughly; numbers are constants to tune by eye): centre line on
+  two-way roads with a lane each way (`traffic::network::lane_offset`, not `lanes=1`),
+  dashed 6/12 m outside villages, 3/6 m inside; unclassified roads only outside
+  villages. Edge lines (solid, `LINE` 0.12 m, `EDGE_GAP` 0.2 m inside the edge) on those
+  roads outside villages and on motorways (`MOTORWAY_EDGE` 0.25 m, lane lines
+  `MOTORWAY_LANE` 0.15 m), dashed 3/3 m across a side road's mouth (its half width over
+  the sine of the angle + `MOUTH_CORNER` 4 m). One way: `lanes − 1` dashed lane lines
+  (untagged: one lane, motorways two), edges both sides; two-way `lanes ≥ 3`: all lines
+  between the lanes dashed. Stop line 0.5 m solid, give-way 0.5 × 0.5 m blocks 0.25 m
+  apart, across the half driving towards the junction (one way: all of it, none if one
+  way away from it).
+- **Village** = the traffic network's built-up rule (`Houses::built_up`), judged per
+  `BLOCK` (18 m) along the road; dash patterns repeat every block, so they line up where
+  a village starts. Dashes count from each road's first point (they don't run on into
+  the next way's).
+- **Junctions** (`meeting`): where another road for cars shares a point and there are 3+
+  ways out (two: a way running on into the next, no junction). The centre line stops
+  the crossing road's half width (over the sine) + `JUNCTION_GAP` (3 m) before the
+  point where the crossing road is as important or more (by class), where the road
+  ends there (no road continuing it within 45°), or where it has a stop or give-way
+  line (then also 3 m before that line): main roads' centre lines run on past side
+  roads, tracks and driveways (decided: a gap at every field track looked wrong). A
+  junction line belongs to the nearest meeting within 30 m; tagged on the junction's own
+  point it's moved back off the crossing road, unless the road passes through there
+  (which half is unknown: none).
+- **Drawing**: each line's vertices are interpolated on the ribbon's own rows (passed
+  in from `RoadRibbons::mesh_painted`, no extra ground lookups), `LIFT` (4 mm) above,
+  material `depth_bias` 4 (the road's is 1); no paint where a better road covers the
+  ribbon (`Strip::covered`, `uncovered`). Its own material (white, rough; colour
+  `PAINT`), so night or wet looks can change it alone. Costs and tests: reference,
+  "Road markings".
 
 ### Map editor
 

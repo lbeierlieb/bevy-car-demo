@@ -237,6 +237,17 @@ or `simple`:
 - Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
   centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
 
+## Road markings
+
+90 frames each; day or night by the config dir (see "Lamps"). Driver's height `EYE`
+with the lane snap, chase view `PLACE`:
+- A country road (primary, a crossing with mouth dashes):
+  `EYE="2999.59,1025.69,1.3,2985,1080,1"`, `PLACE="2999.59,1025.69,20"`.
+- A village junction (centre line 3/6 m, give-way blocks on the side streets): from
+  above `CAMAT="199,2545,8,35"`; down the side street `EYE="204.4,2516.6,1.3,198,2548,1"`,
+  `PLACE_EXACT=1 PLACE="203.2,2516.4,20,168"` (`BUILDINGS=detailed`).
+- The motorway: `EYE="4695.18,1486.42,1.3,4667.6,1542.2,1"`, `PLACE="4695.18,1486.42,20"`.
+
 ## Another map in the game
 
 Other maps live outside the repo (user's decision). The game plays the file at

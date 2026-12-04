@@ -165,8 +165,18 @@ for later or a known limitation is left in; delete it when it's done.
 - Wading: the water's sounds aren't tuned by ear yet, and nothing sounds from the water
   standing still (no lapping) (`audio/water.rs`).
 
-- Villages: `cycleway=lane` isn't drawn (no road markings yet to paint it with); steps
-  aren't baked; back gardens (OSM has no parcels here), street furniture (lamp posts,
+- Road markings: no zebra crossings (need the `crossing` tag: not in `osm::KEEP`, a
+  `bake retag` with a fresh extract), arrows, text, hatched areas, parking bays, solid
+  centre lines on crests, curves and before stop lines; no retroreflection at night; wet
+  paint isn't slippery (no weather) ("Road markings" in `src/editor/CLAUDE.md`).
+- Road markings: dashes start afresh on each OSM way (no phase carried into the next);
+  two-way roads tagged `lanes ≥ 3` are split evenly (`lanes:forward` isn't kept); a
+  dual carriageway mapped as one line is painted as one road; a stop or give-way node
+  on a junction's own point that the road passes through gets no line. The looks wait
+  for the user's judgement (screenshots of a country road, a village junction, the
+  motorway, day and night).
+- Villages: `cycleway=lane` isn't drawn (doable now: a line `markings.rs` paints, the
+  tag is in `osm::KEEP`); steps aren't baked; back gardens (OSM has no parcels here), street furniture (lamp posts,
   benches, bins, post boxes) and parked cars in villages don't exist ("Map editing").
 - Villages: sidewalks run round curbed corners without a crossing (no lowered kerb at a
   corner, only where a road, driveway or path cuts them); a path's bridge or tunnel over
