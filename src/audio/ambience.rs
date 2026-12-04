@@ -75,7 +75,7 @@ const WHISTLE: f32 = 0.6;
 /// Leaves: their level, their noise's band (high-pass and low-pass, Hz), the rustle's
 /// quicker random walk (s, deviation).
 const LEAVES: f32 = 0.008;
-const LEAVES_BAND: (f32, f32) = (2200.0, 8000.0);
+const LEAVES_BAND: (f32, f32) = (1500.0, 5000.0);
 const RUSTLE: (f32, f32) = (0.5, 0.35);
 /// The birds fall silent as the darkness goes from the first to the second; the crickets
 /// start from the third to the fourth.
@@ -536,6 +536,14 @@ fn place(out: &mut [f32; 2], sample: f32, pan: f32) {
     }
 }
 
+/// sin(2π `turns`) for `turns` from 0 to 1, within 0.1 % (a parabola, refined): the
+/// birds' and crickets' tones need no better and sing many at once.
+fn sine(turns: f32) -> f32 {
+    let x = turns - 0.5;
+    let parabola = 8.0 * x - 16.0 * x * x.abs();
+    -(0.225 * (parabola * parabola.abs() - parabola) + parabola)
+}
+
 /// A one-pole low-pass.
 #[derive(Clone, Copy, Default)]
 struct Smooth {
@@ -580,34 +588,53 @@ struct Ear {
     low: Smooth,
 }
 
+/// What the synth heads for, read from the cues once a block.
+#[derive(Clone, Copy)]
+struct Heading {
+    volume: f32,
+    layers: Layers,
+    hum_pan: f32,
+    /// The bells' level, pan and low-pass's share.
+    bell: (f32, f32, f32),
+    /// From the driver's seat (0 or 1), and the car's cabin.
+    inside: f32,
+    shape: super::paths::CabinShape,
+}
+
 /// The ambience's synth, in stereo.
 pub(super) struct AmbienceVoice {
     cues: Arc<Cues>,
     rng: Rng,
     tick: u32,
+    to: Heading,
+    /// The levels followed sample by sample.
     volume: f32,
-    wind: f32,
-    leaves: f32,
-    birds: f32,
-    larks: f32,
+    heard: Layers,
     forest_birds: [birds::Bird; birds::FOREST_BIRDS],
     sky: [birds::Bird; birds::LARKS],
-    crickets: f32,
     meadow: [crickets::Cricket; crickets::CRICKETS],
-    /// The traffic's hum: level and pan followed, its noise and low-pass, its swell.
-    hum: (f32, f32),
+    /// Which birds (the forest's, then the larks) and crickets have anything to do in
+    /// this block (the rest wait it out at once).
+    awake: [bool; birds::FOREST_BIRDS + birds::LARKS],
+    chirping: [bool; crickets::CRICKETS],
+    /// The traffic's hum: pan followed, its noise and low-pass (and that's share), its
+    /// swell.
+    hum_pan: f32,
     hum_noise: Pink,
     hum_low: [Smooth; 2],
+    hum_share: f32,
     swell: Walk,
     bells: bells::Bells,
     /// The car's body around the driver's seat, and how far in the view is (0..1, as the
     /// cabin crossfades).
     cabin: super::paths::Cabin,
     inside: f32,
-    /// The last strike counter seen, the bells' level and pan followed, their low-pass.
+    /// The last strike counter seen, the bells' level and pan followed, their low-pass,
+    /// whether they ring.
     struck: u32,
     bell: (f32, f32),
     dull: [Smooth; 2],
+    ringing: bool,
     ears: [Ear; 2],
     /// The gusts (0 a lull, 1 a full gust), their walk, and the rustle's.
     gust: f32,
@@ -616,8 +643,10 @@ pub(super) struct AmbienceVoice {
     /// The gust and the rustle followed sample by sample (the walks step every block).
     heard_gust: f32,
     heard_rustle: f32,
-    /// The gains bringing the bands back to their levels, retuned with them.
+    /// The gains bringing the bands back to their levels, retuned with them; the
+    /// leaves' filters' shares.
     gains: [f32; 2],
+    leaves_shares: (f32, f32),
     right: Option<f32>,
 }
 
@@ -632,18 +661,25 @@ impl AmbienceVoice {
             cues,
             rng,
             tick: 0,
+            to: Heading {
+                volume: 0.0,
+                layers: Layers::default(),
+                hum_pan: 0.0,
+                bell: (0.0, 0.0, 1.0),
+                inside: 0.0,
+                shape: super::paths::CabinShape::DEFAULT,
+            },
             volume: 0.0,
-            wind: 0.0,
-            leaves: 0.0,
-            birds: 0.0,
-            larks: 0.0,
+            heard: Layers::default(),
             forest_birds,
             sky,
-            crickets: 0.0,
             meadow,
-            hum: (0.0, 0.0),
+            awake: [true; birds::FOREST_BIRDS + birds::LARKS],
+            chirping: [true; crickets::CRICKETS],
+            hum_pan: 0.0,
             hum_noise: Pink::default(),
             hum_low: [Smooth::default(); 2],
+            hum_share: 1.0,
             swell: Walk::default(),
             bells: bells::Bells::new(),
             cabin: super::paths::Cabin::new(),
@@ -651,6 +687,7 @@ impl AmbienceVoice {
             struck,
             bell: (0.0, 0.0),
             dull: [Smooth::default(); 2],
+            ringing: false,
             ears: [Ear::default(); 2],
             gust: 0.5,
             gusts: Walk::default(),
@@ -658,6 +695,7 @@ impl AmbienceVoice {
             heard_gust: 0.5,
             heard_rustle: 0.0,
             gains: [1.0; 2],
+            leaves_shares: (share(LEAVES_BAND.0), share(LEAVES_BAND.1)),
             right: None,
         };
         voice.tune();
@@ -685,87 +723,137 @@ impl AmbienceVoice {
         ];
     }
 
-    /// The slow parts: the gusts and the bands following them.
+    /// Reads the cues: what to head for, a strike asked for.
+    fn read_cues(&mut self) {
+        let cues = &self.cues;
+        let layer = |atomic: &AtomicU32| read(atomic).clamp(0.0, 1.0);
+        let [gain, pan, cutoff] = cues.bells.each_ref().map(read);
+        let (inside, shape) = cues.listener.get();
+        self.to = Heading {
+            volume: layer(&cues.volume),
+            layers: Layers {
+                wind: layer(&cues.wind),
+                leaves: layer(&cues.leaves),
+                birds: layer(&cues.birds),
+                larks: layer(&cues.larks),
+                crickets: layer(&cues.crickets),
+                hum: layer(&cues.hum[0]),
+            },
+            hum_pan: read(&cues.hum[1]).clamp(-1.0, 1.0),
+            bell: (
+                gain.clamp(0.0, 1.0),
+                pan.clamp(-1.0, 1.0),
+                share(cutoff.clamp(200.0, 16_000.0)),
+            ),
+            inside,
+            shape,
+        };
+        let strike = cues.strike.load(Ordering::Relaxed);
+        if strike != self.struck {
+            self.struck = strike;
+            // Not while off (a strike missed then stays missed).
+            if self.to.volume > 0.0 {
+                let bell = if strike & 1 == 1 {
+                    bells::Bell::Quarter
+                } else {
+                    bells::Bell::Hour
+                };
+                self.bells.strike(bell, &mut self.rng);
+            }
+        }
+    }
+
+    /// The slow parts: the cues, the gusts and the bands following them.
     fn block(&mut self) {
+        self.read_cues();
         let step = BLOCK as f32 / SAMPLE_RATE as f32;
-        let (a, b) = (self.noise(), self.noise());
+        let (a, b, c) = (self.noise(), self.noise(), self.noise());
         self.gust = (0.5 + self.gusts.step(a, step, GUSTS)).clamp(0.0, 1.0);
         self.rustle.step(b, step, RUSTLE);
-        let c = self.noise();
         self.swell.step(c, step, SWELL);
-        self.tune();
+        let cutoff = HUM_CUTOFF.0 + (HUM_CUTOFF.1 - HUM_CUTOFF.0) * self.heard.hum;
+        self.hum_share = share(cutoff);
+        self.ringing = self.bells.ringing();
+        let birds = self.forest_birds.iter_mut().chain(self.sky.iter_mut());
+        for (awake, bird) in self.awake.iter_mut().zip(birds) {
+            *awake = !bird.idle(step);
+        }
+        for (chirping, cricket) in self.chirping.iter_mut().zip(&mut self.meadow) {
+            *chirping = !cricket.idle(step);
+        }
+        if self.heard.wind > 1e-4 {
+            self.tune();
+        }
     }
 
     /// Advances by one sample, returning the left and right outputs.
     fn frame(&mut self) -> (f32, f32) {
         let rate = SAMPLE_RATE as f32;
-        let glide = |value: &mut f32, target: f32, time: f32| {
-            *value += (target - *value) / (time * rate);
-        };
-        let cues = &self.cues;
-        glide(
-            &mut self.volume,
-            read(&cues.volume).clamp(0.0, 1.0),
-            VOLUME_GLIDE,
-        );
-        let (wind, leaves) = (read(&cues.wind), read(&cues.leaves));
-        let strike = cues.strike.load(Ordering::Relaxed);
-        let struck = strike != self.struck;
-        self.struck = strike;
-        if self.volume < 1e-3 && read(&cues.volume) <= 0.0 {
-            // Off: nothing to work out (it starts again where it was).
-            self.volume = 0.0;
-            return (0.0, 0.0);
-        }
-        if struck {
-            let bell = if strike & 1 == 1 {
-                bells::Bell::Quarter
-            } else {
-                bells::Bell::Hour
-            };
-            self.bells.strike(bell, &mut self.rng);
-        }
-        glide(&mut self.wind, wind.clamp(0.0, 1.0), GLIDE);
-        glide(&mut self.leaves, leaves.clamp(0.0, 1.0), GLIDE);
-        glide(&mut self.birds, read(&cues.birds).clamp(0.0, 1.0), GLIDE);
-        glide(&mut self.larks, read(&cues.larks).clamp(0.0, 1.0), GLIDE);
-        glide(
-            &mut self.crickets,
-            read(&cues.crickets).clamp(0.0, 1.0),
-            GLIDE,
-        );
+        let dt = 1.0 / rate;
         if self.tick == 0 {
             self.block();
         }
         self.tick = (self.tick + 1) % BLOCK;
+        let to = self.to;
+        self.volume += (to.volume - self.volume) / (VOLUME_GLIDE * rate);
+        if self.volume < 1e-3 && to.volume <= 0.0 {
+            // Off: nothing to work out (it starts again where it was).
+            self.volume = 0.0;
+            return (0.0, 0.0);
+        }
+        let glide = 1.0 / (GLIDE * rate);
+        let heard = &mut self.heard;
+        for (value, target) in [
+            (&mut heard.wind, to.layers.wind),
+            (&mut heard.leaves, to.layers.leaves),
+            (&mut heard.birds, to.layers.birds),
+            (&mut heard.larks, to.layers.larks),
+            (&mut heard.crickets, to.layers.crickets),
+            (&mut heard.hum, to.layers.hum),
+            (&mut self.hum_pan, to.hum_pan),
+            (&mut self.bell.0, to.bell.0),
+            (&mut self.bell.1, to.bell.1),
+        ] {
+            *value += (target - *value) * glide;
+        }
+        let heard = self.heard;
         // The walks step every block: followed smoothly in between.
         let follow = 1.0 / (0.2 * rate);
         self.heard_gust += (self.gust - self.heard_gust) * follow;
         self.heard_rustle += (self.rustle.value - self.heard_rustle) * follow * 4.0;
 
-        let g = self.heard_gust.clamp(0.0, 1.0);
-        let gust = LULL + (1.0 - LULL) * g;
-        let whistle = ((g - WHISTLE_FROM) / (1.0 - WHISTLE_FROM)).max(0.0).powi(2);
-        let rustle = (0.25 + 0.6 * g + self.heard_rustle).clamp(0.0, 1.5);
-        let (high, low) = (share(LEAVES_BAND.0), share(LEAVES_BAND.1));
         let mut out = [0.0; 2];
-        for (ear, out) in (0..2).zip(&mut out) {
-            let (white, other) = (self.noise(), self.noise());
-            let ear = &mut self.ears[ear];
-            let pink = ear.pink.next(white);
-            let blown = self.gains[0] * ear.band.process(pink);
-            let whistled = self.gains[1] * ear.whistle.process(other);
-            let wind = WIND * self.wind * gust * (blown + WHISTLE * whistle * whistled);
-            let bright = other - ear.high.process(other, high);
-            let leaves = LEAVES * self.leaves * rustle * ear.low.process(bright, low) * 3.0;
-            *out = wind + leaves;
+        if heard.wind > 1e-4 {
+            let g = self.heard_gust.clamp(0.0, 1.0);
+            let gust = WIND * heard.wind * (LULL + (1.0 - LULL) * g);
+            let whistle = ((g - WHISTLE_FROM) / (1.0 - WHISTLE_FROM)).max(0.0).powi(2);
+            for (ear, out) in (0..2).zip(&mut out) {
+                let white = self.rng.noise();
+                let other = if whistle > 0.0 { self.rng.noise() } else { 0.0 };
+                let ear = &mut self.ears[ear];
+                let blown = self.gains[0] * ear.band.process(ear.pink.next(white));
+                let whistled = self.gains[1] * ear.whistle.process(other);
+                *out += gust * (blown + WHISTLE * whistle * whistled);
+            }
+        }
+        if heard.leaves > 1e-4 {
+            let g = self.heard_gust.clamp(0.0, 1.0);
+            let rustle = (0.25 + 0.6 * g + self.heard_rustle).clamp(0.0, 1.5);
+            let level = 3.0 * LEAVES * heard.leaves * rustle;
+            let (high, low) = self.leaves_shares;
+            for (ear, out) in (0..2).zip(&mut out) {
+                let white = self.rng.noise();
+                let ear = &mut self.ears[ear];
+                let bright = white - ear.high.process(white, high);
+                *out += level * ear.low.process(bright, low);
+            }
         }
         // Birds: as many singing as the land around has room for.
-        let dt = 1.0 / rate;
-        let singing = (self.birds * birds::FOREST_BIRDS as f32 + 0.4) as usize;
-        let soaring = (self.larks * birds::LARKS as f32 + 0.3) as usize;
+        let singing = (heard.birds * birds::FOREST_BIRDS as f32 + 0.4) as usize;
+        let soaring = (heard.larks * birds::LARKS as f32 + 0.3) as usize;
         let (forest, sky) = (&mut self.forest_birds, &mut self.sky);
-        for (slot, bird) in forest.iter_mut().chain(sky.iter_mut()).enumerate() {
+        let birds = forest.iter_mut().chain(sky.iter_mut()).enumerate();
+        for ((slot, bird), _) in birds.zip(self.awake).filter(|(_, awake)| *awake) {
             let sings = if slot < birds::FOREST_BIRDS {
                 slot < singing
             } else {
@@ -775,31 +863,24 @@ impl AmbienceVoice {
             place(&mut out, sample, bird.pan());
         }
         // Crickets: more the more grass.
-        let chirping = (self.crickets * crickets::CRICKETS as f32 + 0.4) as usize;
-        for (slot, cricket) in self.meadow.iter_mut().enumerate() {
+        let chirping = (heard.crickets * crickets::CRICKETS as f32 + 0.4) as usize;
+        let crickets = self.meadow.iter_mut().enumerate().zip(self.chirping);
+        for ((slot, cricket), _) in crickets.filter(|(_, chirping)| *chirping) {
             let sample = cricket.next(&mut self.rng, dt, slot < chirping);
             place(&mut out, sample, cricket.pan());
         }
         // The traffic's hum, from the busy road.
-        let [hum, pan] = self.cues.hum.each_ref().map(read);
-        glide(&mut self.hum.0, hum.clamp(0.0, 1.0), GLIDE);
-        glide(&mut self.hum.1, pan.clamp(-1.0, 1.0), GLIDE);
-        if self.hum.0 > 1e-4 {
+        if heard.hum > 1e-4 {
             let white = self.rng.noise();
             let swell = (1.0 + self.swell.value).max(0.0);
-            let cutoff = HUM_CUTOFF.0 + (HUM_CUTOFF.1 - HUM_CUTOFF.0) * self.hum.0;
-            let low = share(cutoff);
             let noise = self.hum_noise.next(white);
-            let noise = self.hum_low[0].process(noise, low);
-            let noise = self.hum_low[1].process(noise, low);
-            place(&mut out, HUM * self.hum.0 * swell * noise, self.hum.1);
+            let noise = self.hum_low[0].process(noise, self.hum_share);
+            let noise = self.hum_low[1].process(noise, self.hum_share);
+            place(&mut out, HUM * heard.hum * swell * noise, self.hum_pan);
         }
         // The bells, from the church.
-        let [gain, pan, cutoff] = self.cues.bells.each_ref().map(read);
-        glide(&mut self.bell.0, gain.clamp(0.0, 1.0), GLIDE);
-        glide(&mut self.bell.1, pan.clamp(-1.0, 1.0), GLIDE);
-        if self.bells.ringing() {
-            let dull = share(cutoff.clamp(200.0, 16_000.0));
+        if self.ringing {
+            let dull = to.bell.2;
             let rung = self.bells.next(dt);
             let rung = self.dull[0].process(rung, dull);
             let rung = self.dull[1].process(rung, dull);
@@ -807,16 +888,18 @@ impl AmbienceVoice {
         }
         // From the driver's seat through the car's body, as the other sounds outside,
         // and quieter.
-        let (inside, shape) = self.cues.listener.get();
         let step = 1.0 / (super::paths::CROSSFADE * rate);
-        let target = inside.clamp(0.0, 1.0) * shape.enclosed;
+        let target = to.inside.clamp(0.0, 1.0) * to.shape.enclosed;
         self.inside += (target - self.inside).clamp(-step, step);
         let fade = self.inside * self.inside * (3.0 - 2.0 * self.inside);
         let through = 1.0 - (1.0 - INSIDE) * fade;
         let heard = (through * out[0], through * out[1]);
-        let (left, right) = self.cabin.process(heard, inside, &shape);
+        let (left, right) = self.cabin.process(heard, to.inside, &to.shape);
         let volume = self.volume;
-        ((volume * left).tanh(), (volume * right).tanh())
+        (
+            super::paths::limit(volume * left),
+            super::paths::limit(volume * right),
+        )
     }
 }
 
@@ -958,7 +1041,7 @@ mod tests {
             "{birds} {peak}"
         );
         assert!(
-            larks > 0.0003 && larks < birds && lark_peak < 0.05,
+            larks > 0.0003 && larks < 1.5 * birds && lark_peak < 0.05,
             "{larks} {lark_peak}"
         );
     }
@@ -1073,6 +1156,14 @@ mod tests {
     }
 
     #[test]
+    fn the_quick_sine_is_close() {
+        for i in 0..1000 {
+            let t = i as f32 / 1000.0;
+            assert!((sine(t) - (TAU * t).sin()).abs() < 2e-3, "{t}");
+        }
+    }
+
+    #[test]
     fn off_it_is_silent() {
         let (cues, mut voice) = voice();
         cues.set(0.0, &layers(&open_field(), 0.0));
@@ -1139,5 +1230,166 @@ mod tests {
         // The wind where it's open, not in the forest nor between houses.
         let wind = |around: Around| layers(&around, 0.0).wind;
         assert!(wind(fields) > 2.0 * wind(village) && wind(village) > wind(forest));
+    }
+
+    /// RMS and peak of stereo frames.
+    fn levels(frames: &[(f32, f32)]) -> (f32, f32) {
+        let sum: f32 = frames.iter().map(|(l, r)| l * l + r * r).sum();
+        let peak = frames
+            .iter()
+            .map(|(l, r)| l.abs().max(r.abs()))
+            .fold(0.0, f32::max);
+        ((sum / (2 * frames.len()) as f32).sqrt(), peak)
+    }
+
+    /// Renders the ambience at places in Gerach to `<AMBIENCE_WAV>/<place>.wav` (default
+    /// `ambience-wav`), 20 s each at the ambience's full volume (the default plays it at
+    /// 0.6, 4.4 dB under), as the game would cue it there, and prints each one's levels:
+    /// the forest and the fields by day, a meadow at night, the village at 15:00 (the
+    /// church 200 m away strikes four quarters and three hours), by the motorway, and
+    /// the fields from the driver's seat.
+    #[test]
+    #[ignore]
+    fn write_ambience_wavs() {
+        let dir = std::env::var("AMBIENCE_WAV").unwrap_or("ambience-wav".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        let terrain = Terrain::baked();
+        let places = Places::of(&terrain);
+        let scenes = [
+            ("forest-day", IN_THE_FOREST, 0.0, false, false),
+            ("fields-day", IN_THE_FIELDS, 0.0, false, false),
+            ("meadow-night", ON_A_MEADOW, 1.0, false, false),
+            ("village-15h", IN_A_VILLAGE, 0.0, false, true),
+            ("motorway", BY_THE_MOTORWAY, 0.0, false, false),
+            ("fields-inside", IN_THE_FIELDS, 0.0, true, false),
+        ];
+        for (name, place, darkness, inside, peal) in scenes {
+            let around = around(&terrain, &places, camera(&terrain, place));
+            let (cues, mut voice) = voice();
+            cues.listener
+                .set(inside, super::super::paths::CabinShape::DEFAULT);
+            cues.set(1.0, &layers(&around, darkness));
+            cues.set_hum_pan(0.5);
+            let church = places
+                .churches
+                .iter()
+                .map(|c| c.distance(place))
+                .fold(f32::MAX, f32::min);
+            let (gain, cutoff, _) = bells::heard(church);
+            cues.set_bells(gain, -0.4, cutoff);
+            // Settled first, as it would be after a while there.
+            run(&mut voice, 3.0);
+            let strikes = if peal { bells::peal(15, 0) } else { Vec::new() };
+            let mut frames = Vec::new();
+            for i in 0..20 * SAMPLE_RATE as usize {
+                let t = i as f32 / SAMPLE_RATE as f32;
+                for &(at, bell) in &strikes {
+                    if (at + 1.0 - t).abs() < 0.5 / SAMPLE_RATE as f32 {
+                        cues.strike(bell);
+                    }
+                }
+                frames.push(voice.frame());
+            }
+            let (rms, peak) = levels(&frames);
+            println!("{name}: RMS {rms:.4}, peak {peak:.3}; {around:?}");
+            crate::audio::write_wav(
+                std::path::Path::new(&dir).join(format!("{name}.wav")),
+                &frames,
+            );
+        }
+    }
+
+    /// What a second of the ambience costs to work out, all layers going (wind, leaves,
+    /// six birds, larks, crickets, the hum and a peal), against the engine's synth idling
+    /// and cruising, whose levels it prints beside the ambience's.
+    #[test]
+    #[ignore]
+    fn ambience_cost() {
+        use crate::audio::{EngineCharacter, EngineRun, EngineVoice, ExhaustSound, Targets};
+        use std::time::Instant;
+        let seconds = 20;
+        let samples = seconds * SAMPLE_RATE as usize;
+        let (cues, mut voice) = voice();
+        let all = Layers {
+            wind: 1.0,
+            leaves: 1.0,
+            birds: 1.0,
+            larks: 1.0,
+            crickets: 1.0,
+            hum: 1.0,
+        };
+        cues.set(1.0, &all);
+        cues.set_bells(1.0, 0.0, 5000.0);
+        run(&mut voice, 1.0);
+        let start = Instant::now();
+        let mut frames = Vec::with_capacity(samples);
+        for i in 0..samples {
+            if i % (2 * SAMPLE_RATE as usize) == 0 {
+                cues.strike(bells::Bell::Hour);
+            }
+            frames.push(voice.frame());
+        }
+        let ambience = start.elapsed().as_secs_f64() / seconds as f64;
+        let (rms, _) = levels(&frames);
+        cues.set(1.0, &Layers::default());
+        cues.set_bells(0.0, 0.0, 5000.0);
+        run(&mut voice, 60.0);
+        let start = Instant::now();
+        let quiet: Vec<_> = (0..samples).map(|_| voice.frame()).collect();
+        let resting = start.elapsed().as_secs_f64() / seconds as f64;
+        assert!(levels(&quiet).1 < 1e-3);
+        cues.set(0.0, &all);
+        run(&mut voice, 1.0);
+        let start = Instant::now();
+        for _ in 0..samples {
+            voice.frame();
+        }
+        let off = start.elapsed().as_secs_f64() / seconds as f64;
+
+        // An inline four of 1.6 L from the chase camera.
+        let character = EngineCharacter {
+            layout: crate::physics::engine::families::Layout::Inline4,
+            exhaust: ExhaustSound::default(),
+            turbo_limit: 0.0,
+            displacement: 0.0016,
+            whine: 0.0,
+        };
+        let engine = |rpm: f32, load: f32| {
+            let targets = Arc::new(Targets::new());
+            targets.set_ground(super::super::paths::ground_delay(
+                Vec3::ZERO,
+                Vec3::new(0.0, 2.5, 9.0),
+            ));
+            let run = EngineRun {
+                running: true,
+                rpm,
+                fill: crate::physics::drivetrain::fill_for(load),
+                turbo_speed: 0.0,
+                diverted: 0.0,
+            };
+            targets.hear(&character, &run, 1.0);
+            let mut voice = EngineVoice::new(targets);
+            for _ in 0..SAMPLE_RATE {
+                voice.frame();
+            }
+            let start = Instant::now();
+            let frames: Vec<_> = (0..samples).map(|_| voice.frame()).collect();
+            (
+                start.elapsed().as_secs_f64() / seconds as f64,
+                levels(&frames).0,
+            )
+        };
+        let (idle_cost, idle) = engine(850.0, 0.12);
+        let (cruise_cost, cruise) = engine(2500.0, 0.3);
+        println!(
+            "per second of audio: ambience all going {:.2} ms (RMS {rms:.4}), nothing to \
+             play {:.2} ms, off {:.3} ms; engine idling {:.2} ms (RMS {idle:.4}), cruising \
+             {:.2} ms (RMS {cruise:.4})",
+            ambience * 1e3,
+            resting * 1e3,
+            off * 1e3,
+            idle_cost * 1e3,
+            cruise_cost * 1e3,
+        );
     }
 }

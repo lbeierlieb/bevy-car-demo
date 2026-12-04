@@ -6,16 +6,14 @@
 //! takes its place. How many sing at once follows how much forest or field is around; a
 //! call under way is always finished.
 
-use std::f32::consts::{PI, TAU};
-
-use super::{Rng, Smooth, share};
+use super::{Rng, Smooth, share, sine};
 
 /// At most this many forest birds and larks at once.
 pub(super) const FOREST_BIRDS: usize = 6;
 pub(super) const LARKS: usize = 2;
 /// A note's level at its loudest, from `NEAR` (m) away.
 const BIRD: f32 = 0.035;
-const LARK: f32 = 0.06;
+const LARK: f32 = 0.05;
 const NEAR: f32 = 10.0;
 /// Where a forest bird sits (m away) and a lark sings (m up and away).
 const PERCH: (f32, f32) = (12.0, 60.0);
@@ -279,11 +277,10 @@ impl Bird {
         self.age += dt;
         let t = (self.age / note.length).min(1.0);
         self.buzz = (self.buzz + song.buzz.0 * dt).fract();
-        let pitch =
-            (note.from + (note.to - note.from) * t) * (1.0 + song.buzz.1 * (TAU * self.buzz).sin());
+        let pitch = (note.from + (note.to - note.from) * t) * (1.0 + song.buzz.1 * sine(self.buzz));
         self.phase = (self.phase + pitch * dt).fract();
-        let envelope = (PI * t).sin();
-        let tone = (TAU * self.phase).sin() + HARMONIC * (2.0 * TAU * self.phase).sin();
+        let envelope = sine(0.5 * t);
+        let tone = sine(self.phase) + HARMONIC * sine((2.0 * self.phase).fract());
         let level = if self.lark { LARK } else { BIRD };
         let out = level * self.gain * note.level * envelope * envelope * tone;
         if self.age >= note.length {
@@ -296,6 +293,16 @@ impl Bird {
             };
         }
         self.low.process(out, self.dull)
+    }
+
+    /// Lets `step` (s) go by if it would be silent all that while (between notes, or
+    /// waiting longer): whether it did.
+    pub(super) fn idle(&mut self, step: f32) -> bool {
+        let idle = !self.sounding && self.wait > step;
+        if idle {
+            self.wait -= step;
+        }
+        idle
     }
 
     pub(super) fn pan(&self) -> f32 {

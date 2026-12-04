@@ -185,6 +185,8 @@ pub(super) fn heard(distance: f32) -> (f32, f32, f32) {
 struct Partial {
     state: (f32, f32),
     step: (f32, f32),
+    /// Still heard (checked now and then; the high partials die soon).
+    on: bool,
 }
 
 /// One strike ringing.
@@ -237,6 +239,7 @@ impl Bells {
             *partial = Partial {
                 state: (gain, 0.0),
                 step: (r * w.cos(), r * w.sin()),
+                on: true,
             };
         }
         self.strikes[slot] = strike;
@@ -255,12 +258,17 @@ impl Bells {
             strike.age += dt;
             let mut loudest = 0.0f32;
             for partial in &mut strike.partials {
+                if !partial.on {
+                    continue;
+                }
                 let (re, im) = partial.state;
                 let (c, s) = partial.step;
                 partial.state = (re * c - im * s, re * s + im * c);
                 out += partial.state.1;
                 if check {
-                    loudest = loudest.max(re.abs().max(im.abs()));
+                    let level = re.abs().max(im.abs());
+                    partial.on = level > DONE;
+                    loudest = loudest.max(level);
                 }
             }
             if check {

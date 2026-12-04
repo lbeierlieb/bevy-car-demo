@@ -2,9 +2,7 @@
 //! again and again at its own pace. Several at once, a little detuned and out of step,
 //! more the more meadow there is.
 
-use std::f32::consts::{PI, TAU};
-
-use super::Rng;
+use super::{Rng, sine};
 
 /// At most this many crickets at once.
 pub(super) const CRICKETS: usize = 8;
@@ -74,9 +72,20 @@ impl Cricket {
             return 0.0;
         }
         self.phase = (self.phase + self.carrier * dt).fract();
-        let envelope = (PI * t).sin();
-        let tone = (TAU * self.phase).sin() + HARMONIC * (2.0 * TAU * self.phase).sin();
+        let envelope = sine(0.5 * t);
+        let tone = sine(self.phase) + HARMONIC * sine((2.0 * self.phase).fract());
         CRICKET * self.gain * envelope * envelope * tone
+    }
+
+    /// Lets `step` (s) go by if it would be silent all that while (past its chirp's
+    /// pulses, or not chirping, till the next chirp): whether it did.
+    pub(super) fn idle(&mut self, step: f32) -> bool {
+        let quiet = !self.chirping || self.clock > self.pulses as f32 * PULSE_EVERY;
+        let idle = quiet && self.clock + step < self.this;
+        if idle {
+            self.clock += step;
+        }
+        idle
     }
 
     pub(super) fn pan(&self) -> f32 {
