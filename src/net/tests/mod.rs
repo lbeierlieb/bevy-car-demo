@@ -21,6 +21,7 @@ mod accounts;
 mod authority;
 mod bakes;
 mod drag;
+mod events;
 mod hunt;
 mod links;
 mod logs;

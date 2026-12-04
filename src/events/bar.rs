@@ -139,6 +139,21 @@ fn words(scene: &Scene, piece: &Piece) -> Option<(String, Rgba)> {
     }
 }
 
+/// A line's words as they'd be drawn at `now` (s, `Time<Real>`), its text pieces run on
+/// (text, timers; distances unknown without our car), for tests.
+#[cfg(test)]
+pub(crate) fn words_now(connection: &Connection, now: f64, line: &HudLine) -> String {
+    let scene = Scene {
+        connection,
+        now,
+        car: None,
+    };
+    (line.pieces.iter())
+        .filter_map(|piece| words(&scene, piece))
+        .map(|(text, _)| text)
+        .collect()
+}
+
 /// Draws a line's pieces left to right (text pieces running on as one text), the row of
 /// a button pressed, if one was.
 fn draw_line(ui: &mut egui::Ui, scene: &Scene, line: &HudLine) -> Option<u16> {

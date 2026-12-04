@@ -274,6 +274,21 @@ impl Effects {
         self.cues.ask(call);
     }
 
+    /// Effects nobody hears, for tests: how many calls were asked of them can be read
+    /// back (`calls`).
+    #[cfg(test)]
+    pub fn unheard() -> Self {
+        Self {
+            cues: Arc::new(Cues::default()),
+        }
+    }
+
+    /// How many trumpet calls were asked for so far (wrapping), for tests.
+    #[cfg(test)]
+    pub fn calls(&self) -> u32 {
+        self.cues.call.load(Ordering::Relaxed) >> 4
+    }
+
     pub(super) fn heli(&self) -> &super::heli::Cues {
         &self.cues.heli
     }
