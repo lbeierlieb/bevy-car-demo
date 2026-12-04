@@ -299,20 +299,6 @@ const CLOSING_SMOOTHING: f32 = 0.1;
 /// A voice no longer needed fades out over this long (s) before it stops.
 const FADE: f32 = 0.2;
 
-/// A police car's siren (`Looks::police`, while it chases): two tones in turn (Hz), each
-/// held this long (s), sliding between them over `SIREN_SLIDE` (s); its level against
-/// the engine's (at the same distance, as it falls off) and the share of its second and
-/// third harmonics (a horn, not a whistle). It sounds while the car has moved lately: one
-/// standing still for `SIREN_QUIET` (s, slower than `SIREN_MOVING`, m/s) is a roadblock's,
-/// lights only. Not tuned by ear.
-const SIREN_TONES: [f32; 2] = [440.0, 587.0];
-const SIREN_HOLD: f32 = 0.65;
-const SIREN_SLIDE: f32 = 0.02;
-const SIREN: f32 = 0.25;
-const SIREN_HARMONICS: (f32, f32) = (0.45, 0.25);
-const SIREN_QUIET: f64 = 20.0;
-const SIREN_MOVING: f32 = 1.5;
-
 /// What an engine sounds like: all the synth needs that doesn't change while it runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngineCharacter {
@@ -520,9 +506,7 @@ impl Plugin for AudioPlugin {
             // Where everything ended up this frame, the camera included.
             .add_systems(
                 PostUpdate,
-                (wail, hear_others)
-                    .chain()
-                    .after(bevy::transform::TransformSystems::Propagate),
+                hear_others.after(bevy::transform::TransformSystems::Propagate),
             );
         effects::build(app);
         ambience::build(app);
@@ -547,8 +531,6 @@ struct Targets {
     turbo: [AtomicU32; 2],
     /// A supercharger's whine in orders of the crank's speed.
     whine: AtomicU32,
-    /// A siren's level (0: none).
-    siren: AtomicU32,
     /// Where another car is heard from: the pan (-1 left to 1 right), the low-pass's
     /// cutoff (Hz; 0 for our own car: stereo, unfiltered) and the Doppler factor.
     place: [AtomicU32; 3],
@@ -592,10 +574,6 @@ impl Targets {
 
     fn ground(&self) -> f32 {
         read(&self.ground)
-    }
-
-    fn set_siren(&self, level: f32) {
-        store(&self.siren, level);
     }
 
     fn set_place(&self, pan: f32, cutoff: f32, doppler: f32) {
@@ -925,12 +903,6 @@ struct EngineVoice {
     valve_shut: bool,
     /// The supercharger's whine: where in its cycle it is (0..1).
     whine: f32,
-    /// The siren: its level (gliding), its pitch now (Hz), where in its wave and in its
-    /// tones' turn it is (0..1, s).
-    siren: f32,
-    siren_pitch: f32,
-    siren_phase: f32,
-    siren_clock: f32,
     /// Where it's heard from (see `Targets::place`), gliding, and the low-pass's state.
     pan: f32,
     cutoff: f32,
@@ -977,10 +949,6 @@ impl EngineVoice {
             valve_tuned: 0.0,
             valve_shut: true,
             whine: 0.0,
-            siren: 0.0,
-            siren_pitch: SIREN_TONES[0],
-            siren_phase: 0.0,
-            siren_clock: 0.0,
             pan,
             cutoff,
             doppler,
@@ -1006,26 +974,6 @@ impl EngineVoice {
         let outside = self.engine(inside);
         let (left, right) = self.cabin.process(outside, inside, &shape);
         (paths::limit(left), paths::limit(right))
-    }
-
-    /// The siren's next sample (police cars only), its pitch shifted by `doppler`.
-    fn siren(&mut self, doppler: f32) -> f32 {
-        let rate = SAMPLE_RATE as f32;
-        let level = read(&self.targets.siren).clamp(0.0, 1.0);
-        self.siren += (level - self.siren) / (GLIDE * rate);
-        if self.siren < 1e-5 {
-            self.siren_clock = 0.0;
-            return 0.0;
-        }
-        self.siren_clock = (self.siren_clock + 1.0 / rate) % (2.0 * SIREN_HOLD);
-        let tone = SIREN_TONES[usize::from(self.siren_clock >= SIREN_HOLD)];
-        self.siren_pitch += (tone - self.siren_pitch) / (SIREN_SLIDE * rate);
-        self.siren_phase = (self.siren_phase + doppler * self.siren_pitch / rate).fract();
-        let angle = TAU * self.siren_phase;
-        let (second, third) = SIREN_HARMONICS;
-        let wave = (angle.sin() + second * (2.0 * angle).sin() + third * (3.0 * angle).sin())
-            / (1.0 + second + third);
-        self.siren * wave
     }
 
     /// The diverter valves' next sample, `doppler` shifting their pitch, heard from inside
@@ -1280,9 +1228,7 @@ impl EngineVoice {
         let mix = |near: f32, far: f32, side: f32| (level * (near + CROSSFEED * far) + side).tanh();
         if self.cutoff > 0.0 {
             // Another car: one source, duller with distance, panned (constant power).
-            let siren = self.siren(doppler);
-            let both =
-                (level * (1.0 + CROSSFEED) / 2.0 * (left + right) + whistle).tanh() + GAIN * siren;
+            let both = (level * (1.0 + CROSSFEED) / 2.0 * (left + right) + whistle).tanh();
             let share = 1.0 - (-TAU * self.cutoff / rate).exp();
             self.lowpass += share * (both - self.lowpass);
             let angle = (self.pan + 1.0) * PI / 4.0;
@@ -1452,7 +1398,7 @@ fn hear_others(
     mut synths: ResMut<Assets<EngineSynth>>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     listening: Res<Listening>,
-    cars: Query<(Entity, &GlobalTransform, &Looks, &Motion, Option<&Siren>), Without<Car>>,
+    cars: Query<(Entity, &GlobalTransform, &Looks, &Motion), Without<Car>>,
     mut voices: Query<(Entity, &mut Voice)>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -1489,7 +1435,6 @@ fn hear_others(
             voice.until = now + f64::from(FADE);
             let (rpm, load, _) = voice.targets.get();
             voice.targets.set(rpm, load, 0.0);
-            voice.targets.set_siren(0.0);
         }
         if voice.car.is_none() && now >= voice.until {
             commands.entity(entity).despawn();
@@ -1498,10 +1443,9 @@ fn hear_others(
 
     let master = sound.master();
     for (distance, car) in heard {
-        let Ok((_, transform, looks, motion, siren)) = cars.get(car) else {
+        let Ok((_, transform, looks, motion)) = cars.get(car) else {
             continue;
         };
-        let wailing = siren.is_some_and(|siren| siren.on(now));
         let pan = pan(transform.translation() - ear, right);
         if let Some((_, mut voice)) = voices.iter_mut().find(|(_, voice)| voice.car == Some(car)) {
             if dt > 0.0 {
@@ -1514,11 +1458,6 @@ fn hear_others(
                 .targets
                 .hear(&looks.engine, &motion.engine, master * volume);
             voice.targets.set_place(pan, cutoff, doppler);
-            voice.targets.set_siren(if wailing {
-                SIREN * master * volume
-            } else {
-                0.0
-            });
             let ground = paths::ground_delay(transform.translation(), ear);
             voice.targets.set_ground(ground);
             continue;
@@ -1528,11 +1467,6 @@ fn hear_others(
         let targets = Arc::new(Targets::heard_by(listening.0.clone()));
         targets.hear(&looks.engine, &motion.engine, master * volume);
         targets.set_place(pan, cutoff, doppler);
-        targets.set_siren(if wailing {
-            SIREN * master * volume
-        } else {
-            0.0
-        });
         targets.set_ground(paths::ground_delay(transform.translation(), ear));
         commands.spawn((
             Voice {
@@ -1544,53 +1478,6 @@ fn hear_others(
             },
             AudioPlayer(synths.add(EngineSynth { targets })),
         ));
-    }
-}
-
-/// A police car's siren: when it last moved (game time, s) and where it was then.
-#[derive(Component)]
-struct Siren {
-    moved: f64,
-    at: Vec3,
-}
-
-impl Siren {
-    /// Whether it sounds at `now`: the car has moved lately (a roadblock's never has).
-    fn on(&self, now: f64) -> bool {
-        self.moved > f64::NEG_INFINITY && now - self.moved < SIREN_QUIET
-    }
-}
-
-/// Gives every police car seen (not driven here) a siren, which sounds while it chases.
-/// Nothing about it is sent: a car that hasn't moved for a while is taken for a
-/// roadblock's.
-fn wail(
-    mut commands: Commands,
-    time: Res<Time>,
-    cars: Query<(Entity, &GlobalTransform, &Looks, Option<&mut Siren>), Without<Car>>,
-) {
-    let now = time.elapsed_secs_f64();
-    let dt = time.delta_secs();
-    for (entity, transform, looks, siren) in cars {
-        let at = transform.translation();
-        match siren {
-            Some(mut siren) if looks.police => {
-                if dt > 0.0 && siren.at.distance(at) > SIREN_MOVING * dt {
-                    siren.moved = now;
-                }
-                siren.at = at;
-            }
-            Some(_) => {
-                commands.entity(entity).remove::<Siren>();
-            }
-            None if looks.police => {
-                commands.entity(entity).insert(Siren {
-                    moved: f64::NEG_INFINITY,
-                    at,
-                });
-            }
-            None => {}
-        }
     }
 }
 
@@ -1986,37 +1873,6 @@ mod tests {
             }
             assert_eq!(voice.layout, layout);
         }
-    }
-
-    /// A police car's siren is heard over its engine, switching between its two tones,
-    /// and stops when it's off.
-    #[test]
-    fn a_siren_wails_in_two_tones() {
-        let targets = Arc::new(Targets::new());
-        // Another car's (filtered, panned), its engine off.
-        targets.set_place(0.0, NEAR_CUTOFF, 1.0);
-        targets.set(0.0, 0.0, 0.0);
-        let mut voice = EngineVoice::new(targets.clone());
-        let peak = |voice: &mut EngineVoice, seconds: f32| {
-            let mut peak = 0.0f32;
-            for _ in 0..(seconds * SAMPLE_RATE as f32) as usize {
-                let (left, right) = voice.frame();
-                assert!(left.is_finite() && right.is_finite());
-                peak = peak.max(left.abs()).max(right.abs());
-            }
-            peak
-        };
-        assert!(peak(&mut voice, 0.2) < 1e-3);
-        targets.set_siren(SIREN);
-        peak(&mut voice, 0.3);
-        let low = voice.siren_pitch;
-        assert!(peak(&mut voice, 0.2) > 0.02);
-        assert!((low - SIREN_TONES[0]).abs() < 5.0, "{low}");
-        peak(&mut voice, SIREN_HOLD);
-        assert!((voice.siren_pitch - SIREN_TONES[1]).abs() < 5.0);
-        targets.set_siren(0.0);
-        peak(&mut voice, 0.5);
-        assert!(peak(&mut voice, 0.2) < 1e-3);
     }
 
     /// The stock 2-litre four with `part` in the slot called `slot`.

@@ -1,4 +1,4 @@
-//! Accounts: cars and parts kept, garages, used shops, the impound lot, trading.
+//! Accounts: cars and parts kept, garages, used shops, trading.
 
 use super::*;
 
@@ -371,72 +371,6 @@ fn a_used_car_dealer_sells_worn_cars() {
     let _ = std::fs::remove_file(file);
 }
 
-/// The impound lot gives a player's impounded cars back, each for its fine: the wallet
-/// debited, the car into the garage; refused without the money.
-#[test]
-fn the_impound_lot_gives_a_car_back_for_its_fine() {
-    use crate::net::server::Peer;
-    use crate::owned::Parked;
-    use crate::saved::Condition;
-    use crate::shops::{Shop, ShopKind};
-    use crate::trade::{LEAST_FINE, START_MONEY, Trade};
-    let listener = LoopbackListener::default();
-    let (file, mut server) = server_with_accounts(&listener, false);
-    let shop = Shop {
-        kind: ShopKind::Impound,
-        name: "Verwahrplatz".into(),
-        at: Vec2::ZERO,
-        sells: Vec::new(),
-    };
-    let with = server.world_mut().remove_resource::<Server>().unwrap();
-    server.insert_resource(with.with_shops(vec![shop]));
-    let mut anna = account_driver(&listener, "Anna", "secret");
-    assert!(matches!(
-        log_in(&mut server, &mut anna),
-        Status::Joined { .. }
-    ));
-    // Two cars of hers impounded (as a bust leaves them: copies of the one she drives).
-    let mut peers = server.world_mut().query::<&mut Peer>();
-    for mut peer in peers.iter_mut(server.world_mut()) {
-        let (spec, car) = peer.shadow.kept().expect("her car");
-        let parked = Parked {
-            spec: spec.clone(),
-            condition: Condition::of(car),
-        };
-        peer.owned.impounded = vec![parked.clone(), parked];
-        peer.owned.touch();
-    }
-    let ask = |anna: &mut App, trade: Trade| {
-        anna.world_mut()
-            .resource_mut::<Connection>()
-            .say(&protocol::ToServer::Trade(trade));
-    };
-    ask(&mut anna, Trade::Look);
-    run(&mut [&mut server, &mut anna], 30);
-    let impounded = connection(&anna).stock.clone().expect("the lot").impounded;
-    assert_eq!(impounded.len(), 2);
-    let fine = impounded[0].fine;
-    assert!((LEAST_FINE..=START_MONEY).contains(&fine), "{fine}");
-    assert!(connection(&anna).owned.cars.is_empty());
-    ask(&mut anna, Trade::Release { car: 0 });
-    run(&mut [&mut server, &mut anna], 30);
-    let owned = connection(&anna).owned.clone();
-    assert_eq!(owned.money, START_MONEY - fine);
-    assert_eq!(owned.cars.len(), 1, "into the garage");
-    assert_eq!(owned.impounded, 1);
-    assert_eq!(connection(&anna).stock.clone().unwrap().impounded.len(), 1);
-    // Broke: the other stays.
-    for mut peer in peers.iter_mut(server.world_mut()) {
-        peer.money = 0;
-    }
-    ask(&mut anna, Trade::Release { car: 0 });
-    run(&mut [&mut server, &mut anna], 30);
-    assert!(connection(&anna).refused.is_some());
-    assert_eq!(connection(&anna).owned.impounded, 1);
-    assert_eq!(connection(&anna).owned.cars.len(), 1);
-    let _ = std::fs::remove_file(file);
-}
-
 /// Runs a while with the database answering on its thread.
 fn settle(apps: &mut [&mut App]) {
     for _ in 0..40 {
@@ -587,5 +521,128 @@ fn players_trade_at_the_marketplace() {
     settle(&mut [&mut server, &mut cleo]);
     assert!(connection(&cleo).refused.is_some());
     assert_eq!(connection(&cleo).owned.parts.len(), 1);
+    let _ = std::fs::remove_file(file);
+}
+
+/// The peer called `name` on `server`, to look at or change.
+fn peer_mut<'a>(server: &'a mut App, name: &str) -> Mut<'a, crate::net::server::Peer> {
+    let mut peers = server.world_mut().query::<&mut crate::net::server::Peer>();
+    (peers.iter_mut(server.world_mut()))
+        .find(|peer| peer.name.as_deref() == Some(name))
+        .unwrap()
+}
+
+/// Whether a player's game has a car.
+fn has_car(app: &mut App) -> bool {
+    (app.world_mut().query_filtered::<(), With<Car>>())
+        .iter(app.world())
+        .count()
+        > 0
+}
+
+/// A player back without a car driven (it went while they played, and was saved so) but
+/// one in the garage is put in the garage park's hall without one, kept there (gone
+/// longer than a silent player is kept, still there) until they drive one of the garage's
+/// out. One put there with an empty garage gets the start car from their parents, once,
+/// at the garage park. (A player back with no car at all is given the start car at once.)
+#[test]
+fn a_player_back_without_a_car_drives_out_of_the_garage() {
+    use crate::owned::{Parked, Stash};
+    let listener = LoopbackListener::default();
+    let (file, mut server) = server_with_accounts(&listener, false);
+    let garage = crate::shops::Shop {
+        kind: crate::shops::ShopKind::Garage,
+        name: "Garages".to_string(),
+        at: Vec2::new(225.0, 60.0),
+        sells: Vec::new(),
+    };
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(vec![garage.clone()]));
+    let carless = |server: &mut App, back: &mut App, name: &str| {
+        assert_eq!(connection(back).carless, Some(0));
+        assert!(!has_car(back));
+        assert!(peer_mut(server, name).carless());
+        assert_eq!(on_server(server, name), None);
+    };
+    // Anna loses the car driven (keeping a copy of it in her garage), and leaves.
+    let mut anna = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut anna),
+        Status::Joined { .. }
+    ));
+    {
+        let mut peer = peer_mut(&mut server, "Anna");
+        let (spec, car) = peer.shadow.take_car().expect("a car");
+        let condition = crate::saved::Condition::of(&car);
+        peer.owned.cars.push(Parked { spec, condition });
+        peer.owned.touch();
+    }
+    anna.world_mut().resource_mut::<Connection>().close();
+    settle(&mut [&mut server]);
+    let mut anna = account_driver(&listener, "Anna", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut anna),
+        Status::Joined { .. }
+    ));
+    carless(&mut server, &mut anna, "Anna");
+    // Longer than a silent player is kept: still there.
+    run(&mut [&mut server, &mut anna], (35.0 / FRAME) as usize);
+    assert!(matches!(connection(&anna).status, Status::Joined { .. }));
+    // No free car with one in the garage.
+    let say = |app: &mut App, stash: Stash| {
+        let message = protocol::ToServer::Stash(stash);
+        app.world_mut().resource_mut::<Connection>().say(&message);
+    };
+    say(&mut anna, Stash::FreeCar);
+    run(&mut [&mut server, &mut anna], 30);
+    let (why, _) = connection(&anna).refused.clone().expect("not refused");
+    assert!(why.contains("in your garage"), "{why}");
+    assert_eq!(connection(&anna).carless, Some(0));
+    // Out in the garage's car, at the garage park.
+    say(&mut anna, Stash::Drive { car: 0 });
+    run(&mut [&mut server, &mut anna], 120);
+    assert_eq!(connection(&anna).carless, None);
+    assert!(has_car(&mut anna));
+    assert!(car(&mut anna).body.position.xz().distance(garage.at) < 1.0);
+    let there = on_server(&mut server, "Anna").expect("no car on the server");
+    assert!(there.xz().distance(garage.at) < 1.0, "{there}");
+    assert!(connection(&anna).owned.cars.is_empty());
+    assert!(!peer_mut(&mut server, "Anna").carless());
+
+    // Ben's car goes while he plays, and he's put in the hall: his garage is empty, so his
+    // parents give him the start car, once.
+    let mut ben = account_driver(&listener, "Ben", "secret");
+    assert!(matches!(
+        log_in(&mut server, &mut ben),
+        Status::Joined { .. }
+    ));
+    let terrain = server.world().resource::<Terrain>().clone();
+    let home = (server.world().resource::<Server>())
+        .garage_near(&terrain, Vec2::ZERO)
+        .expect("a garage park");
+    {
+        let mut peer = peer_mut(&mut server, "Ben");
+        peer.shadow.take_car().expect("a car");
+        peer.send_home(home, String::new());
+    }
+    run(&mut [&mut server, &mut ben], 30);
+    carless(&mut server, &mut ben, "Ben");
+    say(&mut ben, Stash::FreeCar);
+    run(&mut [&mut server, &mut ben], 120);
+    assert_eq!(connection(&ben).carless, None);
+    assert!(has_car(&mut ben));
+    let start = server.world().resource::<crate::catalogue::Current>().start;
+    assert_eq!(car(&mut ben).setup.build.chassis, start);
+    assert!(car(&mut ben).body.position.xz().distance(garage.at) < 1.0);
+    let there = on_server(&mut server, "Ben").expect("no car on the server");
+    assert!(there.xz().distance(garage.at) < 1.0, "{there}");
+    say(&mut ben, Stash::FreeCar);
+    run(&mut [&mut server, &mut ben], 30);
+    let (why, _) = connection(&ben).refused.clone().expect("not refused");
+    assert!(why.contains("You have a car"), "{why}");
+    assert!(
+        peer_mut(&mut server, "Ben").owned.cars.is_empty(),
+        "a second car"
+    );
     let _ = std::fs::remove_file(file);
 }

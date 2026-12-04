@@ -1,8 +1,8 @@
-# Notes: Events, races, drag races, heists and the race editor
+# Notes: Events, races, drag races and the race editor
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/events/`; keep it up to date.
-Screenshot recipes (cars, parts, shops, races, heists, the rescue): the `screenshots` skill's `recipes.md`.
-Reference in `src/events/NOTES-reference.md` (read the section a task needs): tests per area, the AI drivers' reference laps, how a bot drives (every step and constant), the police and heat in detail.
+Screenshot recipes (cars, parts, shops, races, the rescue): the `screenshots` skill's `recipes.md`.
+Reference in `src/events/NOTES-reference.md` (read the section a task needs): tests per area, the AI drivers' reference laps, the drag AI's times, how a bot drives (every step and constant).
 
 ## Events
 
@@ -38,8 +38,8 @@ marker" against the point too).
   waiting one), `lobby.rs` (client: `arrive`, `follow` follows the round's clock, `Held`
   and `car::ResetRule`; the server puts cars at `online::lane_spots` near the marker by
   slot, holds them, and sends a lent car and our own back as `YourCar`; `window`: lobby
-  window and the top bar), `race.rs`, `racing.rs`, `routes.rs`, `ai.rs`, `heist.rs`,
-  `getaway.rs`, `bank.rs`, `drag.rs`, `dragster.rs`, `strip.rs`.
+  window and the top bar), `race.rs`, `racing.rs`, `routes.rs`, `ai.rs`, `drag.rs`,
+  `dragster.rs`, `strip.rs`.
 - Test apps have no shops plugin, so `WantsGhost` stays set from the lobby unless a test
   clears it.
 
@@ -128,7 +128,7 @@ driver's spot; made-up names (`ai::NAMES`), marked "(AI)"; they obey the race's 
 authority").
 
 **AI drivers or traffic** (user's decision): in a race they're either-or; races with
-players only can have traffic; time trials, hunts and heists keep theirs.
+players only can have traffic; time trials and hunts keep theirs.
 `Settings::clamp_ai` turns traffic off while AI drivers are in (the server's word). Why:
 racing through traffic broke (a bot turning across a junction met traffic pulling out,
 the wreck blocked the road); with races either-or, the racing line is built for an empty
@@ -205,7 +205,7 @@ line's middle on a road and the compass heading down it. The repo's: "Drag Strip
 Baunach", marker (−222.8, 2086.7), start line (−229.5, 2062.5) heading 350° on the road
 north out of Baunach towards Reckenneusig (user's wish: where the roadside fences and
 the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mile, rising
-2 m; the finish near (−300.5, 1668), by the heist's south escape point (another realm).
+2 m; the finish near (−300.5, 1668).
 
 - `Strip::resolve` (the server at startup, `events::resolve`) follows the road
   (`Terrain::road_from`) for `QUARTER` (402.336 m) + `SHUTDOWN` (350 m) and refuses a
@@ -270,95 +270,6 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
   start line (a column of lamps per lane, `Lamp`; lit materials unlit and emissive, so
   they show by day and night; `lamps` lights them for the round we're in). The tree is
   only drawn: cars pass through it.
-
-### Heists
-
-A `heist` event (gold marker, "Bank") has `escape x z` lines under it (`Event::escapes`,
-sent with the events; `resolve` refuses one over 30 m from a paved road, or whose
-nearest traffic lane (within 1 km) can't be driven to from the bank's,
-`police::reachable`). The repo's: "Kreditkasse Reckendorf" (−1294, −869); escape points
-(−1270, −2445) 1.6 km north, (−3649, −1761) 2.5 km west (both narrow asphalt lanes),
-(−299, 1669) 2.7 km south towards Baunach.
-
-- Choosing on the marker sends `Action::Enter`; for a heist that always opens a private
-  round of one (`Live::open` false, as for a time trial).
-- `heist.rs`: `Settings { loot }` (whole €, one of `LOOT`, 2 000 to 250 000; `clamped`
-  takes the nearest step), `heat` (1 up to 10 000 €, 2 to 30 000, 3 to 70 000, 4 to
-  150 000, 5 above), `pick_escape` (escapes ordered by distance from the bank, the
-  heat's share of the way along picks one of two neighbours by the server's roll),
-  `Outcome { robber, loot, ending: Escaped(s) | Busted { after, gave_up } }`.
-  `Game::Heist`, `Play::Heist { escape, escorted, cornered }`; `Round::escape(events)`.
-- Running: in a realm of its own, always with traffic, the car by the bank
-  (`start_spot` = `marker_spot`), not held, never R. The robber arrives when within
-  `ESCAPE_RANGE` (8 m) of the escape point and under 10 km/h; the escort flies them to
-  the garage park, where the loot is paid (`Server::reward`: `Peer::pay` with the
-  account, `stash::tell`). Giving up (Esc, "Give up", the central menu's "Give up the
-  heist", leaving the server) is a bust, nothing paid.
-- **Cooldown**: one heist per player every `heist::COOLDOWN` (10 min) from its start, by
-  name, for the session (`Rounds::robbed`); `Settings::ready` (server's clock, the
-  server's word) tells the window, which shows the wait and greys out "Rob the bank";
-  `Action::Start` is refused before then.
-- **The chat line**: `end_heist` puts `heist::Outcome::news` ("Anna got away with
-  70 000 €", "… was busted with …", "… gave up a heist") on `Live::news`, sent to everyone
-  in every world from `SERVER` (with the server's chat on), taken before a round left
-  empty goes.
-- Client (`getaway.rs`): the window on the marker (the loot steps; the heat in colours
-  yellow to red; "Rob the bank" = `Action::Start`; Leave; the wallet), the bar while it
-  runs (loot, clock, heat, arrow and distance to the escape point, "Stop here!" within
-  8 m, "Give up"; `racing::Line` shared), the escape point as a green marker on the road
-  and on the map ("Escape", `MapMarks` key `heist`). Police on the map
-  (`getaway::show_police`): while our heist runs (not escorted), every remote car with
-  `Looks::police` is a blue mark (key `police`, legend "Police"). Sirens: see
-  `src/audio/CLAUDE.md`.
-- **The bank scene** (`bank.rs`, `BankPlugin`): up while we're in a heist's lobby
-  (`waiting`) with a driven car, so the window sits on it; "Rob the bank" or leaving
-  closes it; `Away` and the engine hushed meanwhile, like the shops' scenes. A hall 280 m
-  under the marker (the camera looks along +z from the front corner at +x, so x < 0 is
-  screen right), the vault open, an alarm light (`Beacon`, `BEACON_TURN`), a sign
-  (egui-painted, `sign`). The bags on the trolley follow the loot (`BAGS` by `LOOT`'s
-  step: 1 to 16, `ON_TROLLEY` 12, the rest on the floor). Drag swings the camera
-  (±0.9 rad), the wheel zooms.
-- **The getaway**: the escort helicopter (`Live::heli`, a `heli::Chase` over the escape
-  point, sent as `ToClient::Heli` and drawn by `follow_the_hunt`) waits there. Stopped on
-  it, the server sets `Play::Heist { escorted: true }` (`Round::escorted`; the bar hides,
-  notice "Got away!"; no giving up: the server ignores `Leave`, the menu and
-  `lobby::leave` offer none) and `Shadow::escort` has the car (`Rescue::escort`, see
-  "Helicopters"), carrying it to the nearest garage park's marker (`shops::kerb` of its
-  point; at most `LONGEST_CARRY`). Set down (or `ESCORT_GRACE` after, had it never been
-  taken: then put there at once), the loot is paid, the heist ends `Escaped`, the robber
-  is out of the round where they are (`Rounds::started` dropped; the game skips its move
-  back too) and told `ToClient::IntoShop { shop, said }` (generic):
-  `Connection::into_shop`, taken by `shops::arrive` once the car is ours again and
-  stopped on that marker (`INTO_SHOP_WAIT` 10 s), in with `AtShop::said` and
-  `straight_in`. Without a garage park the loot is paid at once, back at the bank.
-  Leaving the server mid-carry loses the loot.
-- **Police** (`src/traffic/police.rs`; how they're dispatched, plan, drive, cut off and
-  set up roadblocks, with every constant, in the reference's "Heists: police and heat":
-  read it before changing them): `Traffic::police` per realm (a `traffic::Force` set from
-  the heat by `heist::force(heat, escape)` out of `heist::LEVELS`), `traffic::Wanted` on
-  the robber's peer (`Peer::wanted`, until the escort has them). `dispatch` runs after
-  `populate` (which leaves police out); a `Pursuit` beside the traffic `Driver` plans by
-  A* over `Lanes` and drives off the lanes near the target; `police::knock` past
-  `KNOCK_OUT` ends a drive. Roadblocks from heat 3 (`police::roadblocks`, parked cars
-  `Pursuit::post`), the police helicopter from heat 4 (`Live::police_heli`, a `Chase`
-  over the robber, `ToClient::PoliceHeli`, see "Helicopters"). Drawn by `src/livery.rs`
-  (`LiveryPlugin` in `CorePlugin`, `Looks::police`): a flashing light bar and a band
-  with "POLICE", on the four-door most common in traffic in the whitest paint
-  (`police::livery`, by data: the Aldine in the built-in catalogue).
-
-- **Busted**: the robber's car (the server's) slower than `BUST_SPEED` (10 km/h) with a
-  police car of the realm within `BUST_RANGE` (12 m; not one knocked out:
-  `TrafficCar::crashed`, set by `traffic::crash`) is cornered (`Play::Heist::cornered`,
-  server's clock; `Round::cornered`), the bar showing a blue meter filling to
-  `BUST_TIME` (5 s; "Police! Get moving"); held that long, `Ending::Busted { after,
-  gave_up: false }`. A wrecked or stalled car is slow like any other. `Server::bust`:
-  `stash::impound` (the car and its trunk into `Owned::impounded`, saved at once with an
-  account), then `Peer::send_home`, the garage park nearest where they were:
-  `ToClient::Carless { garage, said }`. Out of the round where they are. A robber gone
-  from the server mid-heist (`Peer::wanted`) is impounded in `receive` before their
-  belongings are saved. Without a garage park nothing is impounded: back at the bank.
-  The game: see "Without a car" (net and Shops notes); `lobby::follow` doesn't move a
-  car-less or escorted robber's car back.
 
 ## Race editor
 

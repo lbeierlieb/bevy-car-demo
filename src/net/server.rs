@@ -345,37 +345,6 @@ impl Server {
         Some((i as u16, at, yaw))
     }
 
-    /// `peer`, a heist's robber, is busted: the police impound their car (saved at once
-    /// with their account), and they're put in the hall of the garage park nearest `p`
-    /// without one, told `said`. Without a garage park (nowhere to be without a car),
-    /// nothing is impounded.
-    pub(crate) fn bust(
-        &self,
-        peer: &mut Peer,
-        terrain: &Terrain,
-        p: Vec2,
-        said: String,
-        catalogue: &Catalogue,
-    ) {
-        let Some(home) = self.garage_near(terrain, p) else {
-            return;
-        };
-        super::stash::impound(peer, self.accounts.as_ref(), catalogue);
-        peer.send_home(home, said);
-        super::stash::tell(peer, &self.shops, None);
-    }
-
-    /// Pays `peer` `cents` of the server's own (an event's prize: a heist's loot), saved
-    /// with their account if they have one, and tells them.
-    pub(crate) fn chat_on(&self) -> bool {
-        self.chat
-    }
-
-    pub(crate) fn reward(&self, peer: &mut Peer, cents: i64, catalogue: &Catalogue) {
-        peer.pay(cents, self.accounts.as_ref(), catalogue);
-        super::stash::tell(peer, &self.shops, None);
-    }
-
     pub fn with_name_tags(self, name_tags: bool) -> Self {
         Self { name_tags, ..self }
     }
@@ -420,8 +389,6 @@ pub struct Peer {
     /// shop's place in the list, if it's a shop's), while it's still near.
     pub ghost: bool,
     at_marker: Option<Marker>,
-    /// The police chase them (`traffic::Wanted` on their entity): a heist's robber.
-    pub wanted: bool,
     /// The garage park they're at without a car (its place in the shops, and its marker's
     /// spot: where a car they drive out in is put).
     pub home: Option<(u16, Vec2, f32)>,
@@ -499,7 +466,6 @@ impl Peer {
             shadow,
             ghost: false,
             at_marker: None,
-            wanted: false,
             home: None,
             owned: Owned::default(),
             owned_saved: 0,
@@ -550,25 +516,10 @@ impl Peer {
         self.money_changes = self.money_changes.wrapping_add(1);
     }
 
-    /// Whether they're let in and have no car (busted, or back without one): nothing of
+    /// Whether they're let in and have no car (back without one): nothing of
     /// theirs is driven, sent or collided with until they drive one out of the garage.
     pub fn carless(&self) -> bool {
         self.name.is_some() && self.shadow.spec().is_none()
-    }
-
-    /// Their car goes (impounded): what it was built of and the car as it was, if it had
-    /// a state. Nobody's told of it any more, and they're told of every car afresh once
-    /// they have one again.
-    pub(super) fn lose_car(&mut self) -> Option<(CarSpec, crate::car::Car)> {
-        let kept = self.shadow.take_car();
-        self.state = None;
-        self.looks = None;
-        self.looks_of = None;
-        self.revision = self.revision.wrapping_add(1);
-        self.told.clear();
-        self.ghost = false;
-        self.at_marker = None;
-        kept
     }
 
     /// Puts them, without a car, in the hall of the garage park `home` (its place in the
@@ -611,7 +562,6 @@ fn accept(
             shadow: Shadow::default(),
             ghost: false,
             at_marker: None,
-            wanted: false,
             home: None,
             owned: Owned::default(),
             owned_saved: 0,
@@ -945,7 +895,7 @@ fn receive(
                 ToServer::Log(ask) => {
                     super::logging::ask(&mut peer, ask, server.accounts.as_ref());
                 }
-                // (A car they no longer have: on its way still when it was impounded.)
+                // (A car they don't have.)
                 ToServer::Inputs { .. }
                 | ToServer::Fill { .. }
                 | ToServer::Put { .. }
@@ -982,10 +932,6 @@ fn receive(
                 left.push((peer.id, name.clone()));
             }
             let server = &mut *server;
-            if peer.wanted {
-                // Gone mid-heist: busted, the car impounded (before it's saved as driven).
-                super::stash::impound(&mut peer, None, &catalogue);
-            }
             if peer.market_waiting > 0
                 && let Some(accounts) = server.accounts.as_mut()
             {
@@ -1159,10 +1105,9 @@ fn admit(
     tell_tunes(peer);
     peer.logging.saved = logs;
     super::logging::tell(peer, None);
-    // Without a car driven, but cars of their own (in the garage, impounded): busted
-    // and gone since, they're back in the garage park's hall without one. A new player
-    // (nothing at all) gets the start car.
-    let owns_cars = !peer.owned.cars.is_empty() || !peer.owned.impounded.is_empty();
+    // Without a car driven, but cars of their own in the garage: they're back in the
+    // garage park's hall without one. A new player (nothing at all) gets the start car.
+    let owns_cars = !peer.owned.cars.is_empty();
     let home = (saved.is_none() && owns_cars)
         .then(|| server.garage_near(terrain, server.spawn.at))
         .flatten();

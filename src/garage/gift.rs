@@ -1,5 +1,5 @@
-//! The parents' gift: a player in the garage park's hall with no car at all (busted in a
-//! heist, nothing in the garage) gets the server's start car from their parents. "Get a
+//! The parents' gift: a player in the garage park's hall with no car at all (none driven,
+//! nothing in the garage) gets the server's start car from their parents. "Get a
 //! free car" in the hall opens this scene: the parents' house, the car on its drive with
 //! a big red bow on it and a card, "From Mum and Dad". "Drive it" asks the server
 //! (`Stash::FreeCar`), which puts the car at the garage park's marker; once it's ours the

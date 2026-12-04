@@ -2,7 +2,7 @@
 
 A multiplayer car simulation in Bevy: a server simulates every car from its players'
 inputs (playing alone is a server of the game's own), on a real-world map with traffic,
-shops, events and heists. What it's built from:
+shops and events. What it's built from:
 
 - **Rigid-body chassis**: a hand-written rigid body (force/torque accumulation,
   semi-implicit Euler, gyroscopic term) integrated at 120 Hz. No physics engine.
@@ -47,7 +47,7 @@ shops, events and heists. What it's built from:
   follow from what's fitted where. Garages, a marketplace, used parts and used cars.
 - **Synthesised engine sound** that follows the cylinder layout: each firing sends a
   pulse through its bank's exhaust resonances (uneven V8 and V10 firing, flat-four
-  rumble, turbos, blower whine); sirens.
+  rumble, turbos, blower whine).
 - **Real-world low-poly terrain**: a 9.6 × 8.4 km area of Upper Franconia, from Gerach
   (96161, Bavaria), Mauschendorf and Sendelbach in the north-west to Rattelsdorf and
   Ebing in the east and Baunach in the south, with Reckendorf, Laimbach, Höfen,
@@ -62,8 +62,8 @@ shops, events and heists. What it's built from:
   fences and guard rails.
 - **Streamed meshes**: ground, roads, houses and trees are meshed per 96 m chunk as they
   come within view and freed once left behind.
-- **Traffic and police**: drivers on the road network with engines and gears, crashing
-  into loose bodies; police chasing a heist's robber, with roadblocks and a helicopter.
+- **Traffic**: drivers on the road network with engines and gears, crashing into loose
+  bodies.
 - **Looks**: a colour grade, a day and night cycle with lamps, tire smoke and dirt,
   shadows, bloom.
 - A map of the whole area (M), a driver's view (C) from a low-poly cockpit, debug gizmos
@@ -136,8 +136,8 @@ what's inside long blocks, rebore blocks, and swap in an engine they keep for yo
 in a room under the shop, for power runs, holding it at an rpm and throttle, ECU tuning,
 cam timing and the wastegate. A car at a shop is a ghost: other cars drive through it.
 
-It can also put **events** on the map: car hunts, races and time trials, drag races and
-heists. The **car hunt** (red markers): stop
+It can also put **events** on the map: car hunts, races and time trials, and drag races.
+The **car hunt** (red markers): stop
 on its marker and press Enter to join the lobby there. The first player in is hunted, everyone after
 that hunts. The hunted can hand that part to another player, sets the head start
 (10 s), the time to get away (10 min), traffic (on), whether the hunters can reset
@@ -185,15 +185,6 @@ light and loses. The server times each run: the reaction, 60 ft, 330 ft, the eig
 mile, 1000 ft and the quarter mile, with the speeds at the eighth and the finish, shown
 as a timeslip afterwards. The first over the line wins.
 
-A **heist** (gold markers, a bank) is for one player at a time: choose how much to take
-(2 000 to 250 000 €; the more, the more police and the farther the way) and rob the bank.
-The server picks an escape point; drive there through the traffic with the police after
-you (more cars the more you took, then roadblocks and a helicopter of their own) and
-stop on it: a helicopter carries the car to the nearest garage park and the loot goes
-into your wallet. Slower than 10 km/h for 5 s with
-a police car beside you, you're busted: the car is impounded, and nothing is paid. Giving
-up pays nothing either. One heist every 10 minutes.
-
 A server is a program of its own, run headless:
 
 ```sh
@@ -234,8 +225,8 @@ editor's export: `route loop NAME` or `route sprint NAME`, then the grid spots (
 z heading`, compass degrees) and the checkpoints (`x z`), a line each. The server finds
 the way along the roads between the checkpoints when it starts and refuses a checkpoint
 more than 30 m from a road, a route turning back at one, or a lap under 500 m, saying
-which. A bank has its escape points under it (`escape x z`), a drag strip its start
-line (`strip x z heading`: a point on a road and the compass heading down it).
+which. A drag strip has its start line under it (`strip x z heading`: a point on a road
+and the compass heading down it).
 `--spawn "x z [heading]"` says where players start: the
 paved road nearest that map point (x east, z south, in metres, as the gizmos (1) and the
 map (M) show them), facing as close to the compass heading as the road allows; without
@@ -461,16 +452,16 @@ force, magenta for tire grip force, cyan for roll centres.
 | `src/net/`, `src/online.rs`, `src/bin/server.rs` | Multiplayer: protocol, server (cars driven from inputs, `shadow.rs`), prediction, WebTransport, accounts, the garage and marketplace; the start menu; the server app |
 | `src/db.rs`, `src/saved.rs`, `src/tunes.rs`, `src/trade.rs` | The server's database (accounts, cars, parts, tunes, offers); a saved car as text; tunes; money and prices |
 | `src/shops.rs`, `src/garage/`, `src/gas.rs`, `src/paint.rs`, `src/alignment.rs`, `src/dyno/`, `src/ecu_ui.rs`, `src/dealers.rs`, `src/trunk.rs` | Shops on the map and their scenes: showroom, workshops, garage park, gas station, paint booth, alignment lift, dyno and ECU tuning, used dealers, trunk and parts |
-| `src/events/` | Events on the map: car hunts, races and time trials, drag races, heists; lobbies and rounds; AI drivers |
-| `src/traffic.rs`, `src/traffic/` | Traffic on the road network, its engines and gears, the police |
-| `src/heli/` | The rescue helicopter, the hunt's and the heist's helicopters |
+| `src/events/` | Events on the map: car hunts, races and time trials, drag races; lobbies and rounds; AI drivers |
+| `src/traffic.rs`, `src/traffic/` | Traffic on the road network, its engines and gears |
+| `src/heli/` | The rescue helicopter and the hunt's |
 | `src/workshop.rs`, `src/storage.rs` | The game's cache of engine maps the server sent; text files kept between runs (settings, caches) |
 | `src/logs/` | Data logs of programmable ECUs: recorded by the server, saved, and their viewer |
 | `src/chat.rs`, `src/name_tags.rs` | The chat; the names over other players' cars |
 | `src/input.rs`, `src/input/`, `src/wheel_base.rs`, `src/rumble.rs` | Keys, wheels, pedals, shifters and pads; bindings and curves; force feedback (Linux); gamepad rumble on crashes |
-| `src/audio.rs`, `src/audio/` | Synthesised engine sound, effects, sirens |
+| `src/audio.rs`, `src/audio/` | Synthesised engine sound, effects |
 | `src/terrain.rs`, `src/terrain/`, `src/scenery.rs`, `src/buildings.rs`, `src/trees.rs`, `src/fences.rs`, `src/obstacles.rs`, `src/relief.rs`, `src/osm.rs` | Baked map, meshes, ground queries, spawns; streaming chunks; houses, trees, fences and their collision boxes; bumps in the roads; the map file |
-| `src/body.rs`, `src/body/`, `src/mechanicals.rs`, `src/looks.rs`, `src/visuals.rs`, `src/livery.rs`, `src/blended.rs` | Car bodies in pieces (models made in Blender, `tools/models/`, sent by the server), what's under them, what's seen and heard of a car, drawing it, the police livery; half transparent meshes in the right order |
+| `src/body.rs`, `src/body/`, `src/mechanicals.rs`, `src/looks.rs`, `src/visuals.rs`, `src/blended.rs` | Car bodies in pieces (models made in Blender, `tools/models/`, sent by the server), what's under them, what's seen and heard of a car, drawing it; half transparent meshes in the right order |
 | `src/graphics.rs`, `src/grade.rs`, `src/night.rs`, `src/sky.rs`, `src/spray.rs`, `src/water.rs`, `src/wading.rs`, `src/wake.rs`, `src/shaders/` | Graphics settings, colour grade and day cycle, lamps, sky, tire smoke, the water's surface, wading cars' splashes, wet look and wake; the shaders (grade, water, wet) |
 | `src/camera.rs`, `src/cockpit.rs`, `src/hud.rs`, `src/map.rs`, `src/help.rs`, `src/menu/`, `src/ui.rs`, `src/debug.rs` | Cameras, the driver's view, HUD, map, quick start and hints, menus, telemetry, gizmos |
 | `src/editor/`, `src/race_editor/`, `src/bin/` | The map editor and the race editor; the apps besides the game (server, editors) |
@@ -742,8 +733,8 @@ map) and makes one race route: its grid and its checkpoints.
 ## Deliberate simplifications
 
 Massless arms with a point unsprung mass; every car has double A-arms all round. The
-cycle simulation is one cylinder, and friction is a correlation. Traffic and police
-follow the roads kinematically and only become loose bodies when they crash. No render
+cycle simulation is one cylinder, and friction is a correlation. Traffic follows the
+roads kinematically and only becomes loose bodies when it crashes. No render
 interpolation between chassis steps. Bridges have no piers. Land use is coloured per
 cell (2–8 m), so area edges are stepped, most visibly in coarse chunks.
 

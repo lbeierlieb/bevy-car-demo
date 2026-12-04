@@ -1,4 +1,4 @@
-//! Helicopters' sound (any `Heli` on screen: a rescue, the hunt's, the police's): part of
+//! Helicopters' sound (any `Heli` on screen: a rescue, the hunt's): part of
 //! the effects' synth (`effects`), heard through the cabin from the driver's seat as the
 //! car's other sounds.
 //!

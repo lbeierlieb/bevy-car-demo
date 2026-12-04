@@ -1071,7 +1071,7 @@ pub struct Spectating(pub Option<Taken>);
 /// Why the server has a player's car.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Taken {
-    /// The rescue helicopter (or a heist's escort) carries it: what it says about that
+    /// The rescue helicopter carries it: what it says about that
     /// (shown over the road).
     Rescued(String),
     /// Held while the player watches another (see `watching`): brakes on, parked.

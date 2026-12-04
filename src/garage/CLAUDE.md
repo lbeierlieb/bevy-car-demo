@@ -51,7 +51,7 @@ central menu. The events' markers share the prompt (`shops::Offer`, see "Events"
   The preview ends in one place, `client::receive`'s `Done`: once nothing is unanswered
   the car is the server's, taken or not; the window shows `Connection::refusal`. Parts
   are asked for without a preview (`Connection::work`).
-- Only the dealers (used parts, used cars, marketplace, impound lot) have no scene and
+- Only the dealers (used parts, used cars, marketplace) have no scene and
   keep their window (`shops::shop_window`, also used by other modules).
 - No scene's window has a "Back to the car" or "Leave" row (user's decision): back (Esc,
   a pad's or wheel's back) leaves, and the prompt line says so.
@@ -194,11 +194,15 @@ or a wrecked engine (decided with the user).
 
 ### Without a car
 
-Busted in a heist (see "Heists"): `shops::arrive` with no car and `Connection::carless`
-puts us at the garage park (`AtShop::straight_in`), `park::shop` goes into the hall at
-once, the bays hold only the garage's cars (`rebuild` keyed on no driven car); the
-window lists them ("Drive it"), how many the police have (`OwnedView::impounded`), no
-trunk or parts, no back.
+Kept for when a player can be left without a car (user's decision), though nothing in
+the game does that now: the server sends `ToClient::Carless` (`Peer::send_home`) to a
+player whose car went while they play, or who comes back with cars in the garage but
+none driven (a player with nothing at all gets the start car at once). Tested by
+`a_player_back_without_a_car_drives_out_of_the_garage`, which takes the car on the
+server. `shops::arrive` with no car and `Connection::carless` puts us at the garage park
+(`AtShop::straight_in`), `park::shop` goes into the hall at once, the bays hold only the
+garage's cars (`rebuild` keyed on no driven car); the window lists them ("Drive it"),
+no trunk or parts, no back.
 
 With an empty garage: "Get a free car", the parents' house (`garage/gift.rs`,
 `GiftPlugin`; user's idea: "a scene where your parents gift you a car"), 600 m over the
@@ -206,7 +210,7 @@ garage park; the hall waits under it (`park::in_hall` is false while the gift's 
 start car on the drive in its factory paint with a ribbon (following the body's top,
 `top`) and a bow; a card egui-painted ("For you!", "From Mum and Dad"; `card`). No
 people. Window: a line about the parents and "Drive it" (`Stash::FreeCar`; the server
-gives the start car only with no car driven and none in the garage, impounded ones not
-counting, at the garage park's marker as `Drive` does; then "Getting the keys…", no back,
+gives the start car only with no car driven and none in the garage, at the garage
+park's marker as `Drive` does; then "Getting the keys…", no back,
 no "Choose" in the prompt (`kit::Panel::choose`)); once the car's ours (`Gift::out`) the
 scene and the hall close. Back goes back to the hall.

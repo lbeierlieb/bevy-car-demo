@@ -243,10 +243,7 @@ fn add_car_meshes(
     mut shared: ResMut<Shared>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<CarMaterial>>,
-    (glow, mut livery): (
-        Option<Res<crate::night::Glow>>,
-        Option<ResMut<crate::livery::Livery>>,
-    ),
+    glow: Option<Res<crate::night::Glow>>,
 ) {
     let shared = &mut *shared;
     if shared.wheel == Handle::default() {
@@ -304,11 +301,6 @@ fn add_car_meshes(
                 (reverse, glow.tail.clone(), Some(true)),
             ])
         });
-        // A police car's light bar and bands.
-        let police = (livery.as_mut())
-            .filter(|_| looks.police && !ghost)
-            .map(|livery| livery.parts(looks, &mut meshes))
-            .unwrap_or_default();
         let (wheel, bar) = (shared.wheel.clone(), shared.bar.clone());
         let m = shared.materials(&mut materials, Finish::of(ghost, None));
         // Dressed as it should be by `refinish`.
@@ -337,9 +329,6 @@ fn add_car_meshes(
                             Some(inner) => lamp.insert(RearLamp { car: entity, inner }),
                             None => lamp.insert(HeadLamp { car: entity }),
                         };
-                    }
-                    for (mesh, material, at) in police {
-                        body.spawn((Mesh3d(mesh), MeshMaterial3d(material), at));
                     }
                 });
                 parent.spawn((

@@ -1,18 +1,14 @@
 //! Events on the map: places to drive to for a game with other players (a car hunt, races
-//! and time trials, drag races) or alone (a heist at a bank; races and drag races against
-//! AI drivers). Like the shops, the server says where they are (its own list,
+//! and time trials, drag races) or alone (races and drag races against AI drivers). Like the shops, the server says where they are (its own list,
 //! `--events`, e.g. `assets/events.cfg`; none without one) when a player joins; the
 //! game's own server (playing alone) has the repo's list. Each has a marker like a shop's, its name floating above it. A
 //! race's routes are in the list too, under it (made with the race editor): grid spots and
 //! checkpoints; the server finds the way along the roads between the checkpoints
-//! (`resolve`) and sends the lines. A bank's escape points are under it.
+//! (`resolve`) and sends the lines.
 
 pub mod ai;
-pub mod bank;
 pub mod drag;
 pub mod dragster;
-pub mod getaway;
-pub mod heist;
 pub mod hunt;
 pub mod lobby;
 pub mod race;
@@ -48,21 +44,18 @@ pub enum EventKind {
     Hunt,
     /// Races and time trials on its routes.
     Race,
-    /// A bank to rob, alone, getting away to one of its escape points.
-    Heist,
     /// A drag strip: a quarter mile, one against one (or alone).
     Drag,
 }
 
 impl EventKind {
-    pub const ALL: [EventKind; 4] = [Self::Hunt, Self::Race, Self::Heist, Self::Drag];
+    pub const ALL: [EventKind; 3] = [Self::Hunt, Self::Race, Self::Drag];
 
     /// Its word in a list of events.
     pub fn word(self) -> &'static str {
         match self {
             Self::Hunt => "hunt",
             Self::Race => "race",
-            Self::Heist => "heist",
             Self::Drag => "drag",
         }
     }
@@ -72,7 +65,6 @@ impl EventKind {
         match self {
             Self::Hunt => "Car hunt",
             Self::Race => "Races",
-            Self::Heist => "Bank",
             Self::Drag => "Drag strip",
         }
     }
@@ -81,7 +73,6 @@ impl EventKind {
         match self {
             Self::Hunt => [255, 50, 50],
             Self::Race => [60, 200, 255],
-            Self::Heist => [255, 190, 30],
             Self::Drag => [205, 255, 50],
         }
     }
@@ -97,8 +88,6 @@ pub struct Event {
     pub at: Vec2,
     /// A race's routes (none for other kinds).
     pub routes: Vec<race::Route>,
-    /// A heist's escape points (map x and z; none for other kinds).
-    pub escapes: Vec<Vec2>,
     /// A drag strip's start line as listed (its middle, map x and z, and the compass
     /// heading down the strip).
     pub start: Option<(Vec2, f32)>,
@@ -109,8 +98,8 @@ pub struct Event {
 /// Reads a list of events: one per line, its kind, x, z and name, with `#` comments and
 /// blank lines skipped. Under a race come its routes (as the race editor writes them):
 /// `route loop|sprint name`, then its grid spots, `grid x z heading` a line (compass
-/// degrees), and its checkpoints, `x z` a line. Under a heist come its escape points,
-/// `escape x z` a line. The routes' lines along the roads are left for `resolve`.
+/// degrees), and its checkpoints, `x z` a line. The routes' lines along the roads are left
+/// for `resolve`.
 pub fn parse(text: &str) -> Result<Vec<Event>, String> {
     read(text, false)
 }
@@ -167,18 +156,6 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             }
             continue;
         }
-        if word == "escape" {
-            let what = "an escape point is x and z (m), nothing more";
-            let v = numbers(words, 2, what)?;
-            let event = (events.last_mut())
-                .filter(|event| event.kind == EventKind::Heist)
-                .ok_or_else(|| wrong("an escape point, but no heist above it"))?;
-            if event.escapes.len() >= 255 {
-                return Err(wrong("too many escape points"));
-            }
-            event.escapes.push(Vec2::new(v[0], v[1]));
-            continue;
-        }
         if word == "strip" {
             let what = "a strip is its start line's x, z (m) and heading (compass degrees)";
             let v = numbers(words, 3, what)?;
@@ -208,7 +185,6 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                     name: String::new(),
                     at: Vec2::ZERO,
                     routes: Vec::new(),
-                    escapes: Vec::new(),
                     start: None,
                     strip: None,
                 });
@@ -252,7 +228,6 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             name,
             at,
             routes: Vec::new(),
-            escapes: Vec::new(),
             start: None,
             strip: None,
         });
@@ -263,9 +238,6 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
     for event in &mut events {
         if event.kind == EventKind::Race && event.routes.is_empty() {
             return Err(format!("{}: a race needs a route", event.name));
-        }
-        if event.kind == EventKind::Heist && event.escapes.is_empty() {
-            return Err(format!("{}: a heist needs an escape point", event.name));
         }
         if event.kind == EventKind::Drag && event.start.is_none() {
             return Err(format!("{}: a drag strip needs its strip", event.name));
@@ -284,45 +256,10 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
     Ok(events)
 }
 
-/// A heist's escape point may be at most this far from a paved road (m): the getaway
-/// drives there.
-const ESCAPE_OFF_ROAD: f32 = 30.0;
-
-/// Finds the races' routes along the roads (`routes`), or says what's wrong with one (or
-/// with a heist's escape point away from the roads or cut off from its bank's).
+/// Finds the races' routes along the roads (`routes`), or says what's wrong with one.
 pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
     for event in events.iter_mut() {
         resolve_strip(event, terrain)?;
-    }
-    for event in events.iter() {
-        for (i, &escape) in event.escapes.iter().enumerate() {
-            let off = (terrain.paved_road_near(escape)).map(|(on, ..)| on.distance(escape));
-            if off.is_none_or(|off| off > ESCAPE_OFF_ROAD) {
-                return Err(format!(
-                    "{}: escape point {} is more than {ESCAPE_OFF_ROAD:.0} m from a road",
-                    event.name,
-                    i + 1
-                ));
-            }
-        }
-    }
-    // Every escape point on the roads the bank's are joined to (the police and the
-    // roadblocks drive them).
-    if events.iter().any(|event| !event.escapes.is_empty()) {
-        let network = Network::new(terrain);
-        let lanes = crate::traffic::police::Lanes::new(&network);
-        for event in events.iter() {
-            for (i, &escape) in event.escapes.iter().enumerate() {
-                if !crate::traffic::police::reachable(&network, &lanes, event.at, escape) {
-                    return Err(format!(
-                        "{}: escape point {} can't be reached from the bank on the roads \
-                         traffic drives",
-                        event.name,
-                        i + 1
-                    ));
-                }
-            }
-        }
     }
     if events.iter().all(|event| event.routes.is_empty()) {
         return Ok(());
@@ -383,7 +320,6 @@ impl Wire for Event {
         self.name.put(out);
         self.at.put(out);
         self.routes.put(out);
-        self.escapes.put(out);
         self.start.map(|(at, _)| at).put(out);
         self.start.map(|(_, heading)| heading).put(out);
         self.strip.put(out);
@@ -394,7 +330,6 @@ impl Wire for Event {
             name: r.get()?,
             at: r.get()?,
             routes: r.get()?,
-            escapes: r.get()?,
             start: r.get::<Option<Vec2>>()?.zip(r.get::<Option<f32>>()?),
             strip: r.get()?,
         })
@@ -423,13 +358,7 @@ pub struct EventsPlugin;
 impl Plugin for EventsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Events>()
-            .add_plugins((
-                lobby::LobbyPlugin,
-                racing::RacingPlugin,
-                getaway::GetawayPlugin,
-                bank::BankPlugin,
-                strip::StripPlugin,
-            ))
+            .add_plugins((lobby::LobbyPlugin, racing::RacingPlugin, strip::StripPlugin))
             .add_systems(Update, place)
             .add_systems(EguiPrimaryContextPass, labels);
     }
@@ -547,7 +476,7 @@ pub fn marker_spot(
 }
 
 /// Where `player`'s car goes when `round` starts at an event's marker at `at`: by the
-/// marker in a hunt or a heist, on the grid in a race (`course`).
+/// marker in a hunt, on the grid in a race (`course`).
 pub fn start_spot(
     round: &round::Round,
     course: Option<&race::Course>,
@@ -558,9 +487,7 @@ pub fn start_spot(
 ) -> Option<(Vec2, f32)> {
     let slot = round.slot(player);
     match round.game {
-        round::Game::Hunt(_) | round::Game::Heist(_) => {
-            Some(marker_spot(terrain, network, at, slot))
-        }
+        round::Game::Hunt(_) => Some(marker_spot(terrain, network, at, slot)),
         round::Game::Race(_) | round::Game::Trial(_) => course.map(|course| course.grid(slot)),
         // (Staged by the server, which knows the car: `rounds`.)
         round::Game::Drag(_) => None,
@@ -614,14 +541,7 @@ pub(crate) mod tests {
         assert_eq!(round.grid[0].at, Vec2::new(1.5, 1.0));
         assert_eq!(round.grid[1].heading, 40.0);
         assert!(parse("hunt 1 Hunt").is_err());
-        let heist = parse("heist 1 2 Bank\nescape 30 40\n  escape 50 60").unwrap();
-        assert_eq!(
-            heist[0].escapes,
-            [Vec2::new(30.0, 40.0), Vec2::new(50.0, 60.0)]
-        );
-        assert!(parse("heist 1 2 Bank").is_err(), "no escape point");
         assert!(parse("hunt 1 2 Hunt\nescape 30 40").is_err());
-        assert!(parse("heist 1 2 Bank\nescape 30").is_err());
         assert!(parse("hunt 1 2").is_err());
         // What the race editor writes reads back, with no race above it.
         let text = round.text();
@@ -710,20 +630,6 @@ pub(crate) mod tests {
         let terrain = Terrain::baked();
         let mut events = parse(LIST).unwrap();
         resolve(&mut events, &terrain).unwrap();
-        assert!(events.iter().any(|event| event.kind == EventKind::Heist));
-        let mut off = parse("heist 0 0 Bank\nescape 800 2480").unwrap();
-        assert!(
-            resolve(&mut off, &terrain)
-                .unwrap_err()
-                .contains("from a road")
-        );
-        // By a road, but one cut off from the bank's (the repo's old south-east point).
-        let mut cut_off = parse("heist -1294 -869 Bank\nescape 1340 955").unwrap();
-        assert!(
-            resolve(&mut cut_off, &terrain)
-                .unwrap_err()
-                .contains("escape point 1 can't be reached")
-        );
         for event in events {
             let surface = terrain.surface(event.at.x, event.at.y);
             assert!(

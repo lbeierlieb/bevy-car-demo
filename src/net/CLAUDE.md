@@ -143,8 +143,8 @@ models, parameters, purchases).
   and sending use. A player whose inputs stopped is driven as away and shown as it
   stands.
 - **Without a car**: a player let in whose `Shadow` has no spec (`Peer::carless`) has no
-  car anywhere: `Shadow::take_car` via `Peer::lose_car`, nothing simulated, sent, mapped
-  or collided; their `Inputs`, `Fill`, `Put`, `PutSpec` are ignored; `Peer::home` is the garage park
+  car anywhere (nothing in the game takes a car away now; a feature that does must also
+  clear `Peer::state`, `looks` and `told`), nothing simulated, sent, mapped or collided; their `Inputs`, `Fill`, `Put`, `PutSpec` are ignored; `Peer::home` is the garage park
   they're at. The game drops its car, sends `Here` every second, and stays in the garage
   park's hall (see "Without a car" in Shops). `Stash::Drive` takes the garage's car out at
   `home`'s spot; `Stash::FreeCar` gives the start car when there's none at all. Joining

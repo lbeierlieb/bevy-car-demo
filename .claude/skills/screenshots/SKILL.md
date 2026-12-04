@@ -5,7 +5,7 @@ description: How to render headless screenshots of the game, the editors, shops,
 
 # Screenshots (`tools/dev`)
 
-Recipes for particular scenes (shops, events, heists, cars, parts, the rescue, the
+Recipes for particular scenes (shops, events, cars, parts, the rescue, the
 editors) are in `recipes.md` next to this file: read the section you need.
 
 The hook is `src/shot.rs`, in the apps only with the `shot` cargo feature (native only;
@@ -54,7 +54,7 @@ memory and the session died. Keep shots in the scratchpad and delete them after.
 - `PLACE`, `FUEL` and `TOPPLE` work because `shot.sh` sets `CAR_SIM_TRUST_PLACEMENTS=1`
   (the shot sends the changed car as `ToServer::Put`, which only such a server takes
   up). `PLACE="x,z,frame"` puts the driven car on the road nearest that map point
-  (several `;` apart, e.g. a heist's bank then its escape point); joined, at frame 150
+  (several `;` apart, e.g. a race's grid then its first checkpoint); joined, at frame 150
   or later, or the join moves it (e.g. by a shop, `JOIN=127.0.0.1 NAME=Anna
   PLACE="-1476,-1180,150"`, 220 frames). `PLACE_EXACT=1` puts it exactly at the point
   (events' markers); a fourth value faces it that way (degrees, 0 north, 90 west, as
@@ -62,7 +62,7 @@ memory and the session died. Keep shots in the scratchpad and delete them after.
   `PLACE="2478,2729,20,-62,11"`.
 - `STEP="seconds"`: every frame moves the game on by exactly that (e.g. `STEP=0.05`);
   without it lavapipe's few frames a second make the game run on in jumps of up to
-  0.25 s. The game's own server runs on real time either way (rescues, races, heists).
+  0.25 s. The game's own server runs on real time either way (rescues, races).
   Later steps from a frame on: `STEP="0.03,0.25@68"` (a minute in 240 frames).
 - `KEYSHELD="from,to"` holds the keys argument over those frames instead (e.g. let go
   of the throttle before a long wait).
@@ -78,13 +78,13 @@ scene (onto the lift, up to the pump…; the dealers: their window), and `Escape
 leaves to the prompt. Points: gas `-2603,-1736`, car dealer `-1476,-1213`, alignment
 `-1480,-1305`, paint `3500,-63`, car workshop `-1566,-1329`, tuning shop `-1950,-3160`,
 tire shop `-2502,-1763`, engine shop `120,2700`, dyno `-2601,-3784`, garage park
-`-2680,-1793`, impound lot `-1235,-1000`, used parts `-2560,-1700`, used cars
+`-2680,-1793`, used parts `-2560,-1700`, used cars
 `-1380,-1150`, marketplace `100,2450`.
 
 Events' markers need `PLACE_EXACT=1` and `Enter` too (the same prompt): the car hunt's
 `PLACE="-87,2286,150"`, the race marker `-73,2290` (`TAPS="Enter@200"` opens the window,
 whose first row is "Time trial", the second "Race", e.g. `Enter@200;ArrowDown@210;Enter@214`),
-the bank `-1294,-869`, the drag strip `-222.8,2086.7` (a fourth value `10` faces it down
+the drag strip `-222.8,2086.7` (a fourth value `10` faces it down
 the strip; recipes in `recipes.md`, "Drag races").
 
 ## Cars and cameras
@@ -121,9 +121,8 @@ the strip; recipes in `recipes.md`, "Drag races").
   m up; `CAM="distance,height"` at the forest edge nearest the spawn (see `src/shot.rs`).
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from
   behind (a fourth number looks at it from that far to its right; negative: left), e.g.
-  `TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`; with `POLICE=1` only
-  police cars, with `BRAKING=1` only those braking. `POLICELOOKS=1` dresses the
-  driven car as a police car.
+  `TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`; with `BRAKING=1` only
+  those braking.
 - `HELICAM="side,height,back"`: a camera at that offset from the car (turned with its
   heading) looking between the car and the nearest helicopter.
 - `PROXYCAM="distance,height,bearing"` looks at the other player's car (a named remote

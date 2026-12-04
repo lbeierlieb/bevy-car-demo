@@ -5,7 +5,7 @@
 //! A body is also described by a few outlines (the deck line over bonnet, belt and boot,
 //! the cabin above it, how the plan narrows at nose and tail), which say where
 //! everything is for what isn't drawing: the collision box, the engine room, the
-//! mechanicals, the livery's bands, the cockpit and the eyes. A model follows them
+//! mechanicals, the cockpit and the eyes. A model follows them
 //! (`models_follow_their_outlines`).
 //!
 //! The body is in pieces, the car's body parts (`Panel`): a `Dress` says which are fitted

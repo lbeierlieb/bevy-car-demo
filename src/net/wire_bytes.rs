@@ -17,7 +17,7 @@ use crate::car::{CarSetup, DriverInput, Taken};
 use crate::catalogue::builtin;
 use crate::dyno::rollers::{DynoAsk, DynoSaid, Hold};
 use crate::events::round::{Action, Game, Outcome, Phase, Play, Round};
-use crate::events::{Event, EventKind, drag, heist, hunt, race};
+use crate::events::{Event, EventKind, drag, hunt, race};
 use crate::fitting::{Supply, Work};
 use crate::heli::HeliPose;
 use crate::logs::{LogAsk, LogInfo, LogStatus};
@@ -25,9 +25,7 @@ use crate::looks::{Lamps, Looks, Motion, WheelMotion};
 use crate::owned::{OwnedView, ParkedView, Source, Stash};
 use crate::shops::{Shop, ShopKind};
 use crate::spec::CarSpec;
-use crate::trade::{
-    CarWare, Impounded, Market, OfferView, Offered, Offering, Origin, Stock, Trade, Ware,
-};
+use crate::trade::{CarWare, Market, OfferView, Offered, Offering, Origin, Stock, Trade, Ware};
 use crate::tunes::{Tune, TuneAct};
 
 const RECORDED: &str = include_str!("testdata/wire_bytes.txt");
@@ -303,13 +301,6 @@ fn samples() -> Vec<Sample> {
             "Game.Trial",
             Action::Game(Game::Trial(race_settings(race::Cars::Trim(6)))),
         ),
-        (
-            "Game.Heist",
-            Action::Game(Game::Heist(heist::Settings {
-                loot: 70_000,
-                ready: 1234,
-            })),
-        ),
         ("Game.Drag", Action::Game(Game::Drag(drag_settings()))),
         ("Host", Action::Host(77)),
         ("Start", Action::Start),
@@ -443,7 +434,6 @@ fn samples() -> Vec<Sample> {
                 price: 999,
             },
         ),
-        ("Release", Trade::Release { car: 2 }),
     ] {
         up(&format!("Trade.{name}"), ToServer::Trade(trade));
     }
@@ -587,8 +577,8 @@ fn samples() -> Vec<Sample> {
                 sells: Vec::new(),
             },
             Shop {
-                kind: ShopKind::Impound,
-                name: "Pound".into(),
+                kind: ShopKind::Market,
+                name: "Markt".into(),
                 at: Vec2::new(-10.0, 5.5),
                 sells: vec!["*".into(), "exhaust.*".into()],
             },
@@ -602,7 +592,6 @@ fn samples() -> Vec<Sample> {
                 name: "Ring".into(),
                 at: Vec2::new(1.0, 2.0),
                 routes: vec![route()],
-                escapes: vec![Vec2::new(5.0, 6.0)],
                 start: Some((Vec2::new(7.0, 8.0), 0.5)),
                 strip: None,
             },
@@ -611,7 +600,6 @@ fn samples() -> Vec<Sample> {
                 name: "Strip".into(),
                 at: Vec2::new(3.0, 4.0),
                 routes: Vec::new(),
-                escapes: Vec::new(),
                 start: None,
                 strip: Some(drag::Strip {
                     line: vec![Vec2::new(0.0, 0.0), Vec2::new(0.0, 400.0)],
@@ -623,13 +611,6 @@ fn samples() -> Vec<Sample> {
     let hunt_outcome = |ending| {
         Outcome::Hunt(hunt::Outcome {
             hunted: "Anna".into(),
-            ending,
-        })
-    };
-    let heist_outcome = |ending| {
-        Outcome::Heist(heist::Outcome {
-            robber: "Cleo".into(),
-            loot: 70_000,
             ending,
         })
     };
@@ -694,21 +675,6 @@ fn samples() -> Vec<Sample> {
             },
         ),
         (
-            "Lobby.Escaped.heist",
-            Phase::Lobby {
-                last: Some(heist_outcome(heist::Ending::Escaped(95.5))),
-            },
-        ),
-        (
-            "Lobby.Busted",
-            Phase::Lobby {
-                last: Some(heist_outcome(heist::Ending::Busted {
-                    after: 61.0,
-                    gave_up: true,
-                })),
-            },
-        ),
-        (
             "Lobby.Drag",
             Phase::Lobby {
                 last: Some(Outcome::Drag(drag::Timeslip {
@@ -730,17 +696,6 @@ fn samples() -> Vec<Sample> {
             Phase::Running {
                 start: 3.0,
                 play: Play::Race(standing()),
-            },
-        ),
-        (
-            "Running.Heist",
-            Phase::Running {
-                start: 4.0,
-                play: Play::Heist {
-                    escape: 2,
-                    escorted: true,
-                    cornered: Some(7.5),
-                },
             },
         ),
         (
@@ -786,7 +741,6 @@ fn samples() -> Vec<Sample> {
     down("Round.none", ToClient::Round(None));
     down("Busy", ToClient::Busy(vec![(1, 2), (3, 4)]));
     down("Heli", ToClient::Heli(heli()));
-    down("PoliceHeli", ToClient::PoliceHeli(heli()));
     down("Pace", ToClient::Pace { early: -3 });
     down(
         "Yours",
@@ -824,17 +778,10 @@ fn samples() -> Vec<Sample> {
     );
     down("Done", ToClient::Done { id: 99 });
     down(
-        "IntoShop",
-        ToClient::IntoShop {
-            shop: 3,
-            said: "Anna got away".into(),
-        },
-    );
-    down(
         "Carless",
         ToClient::Carless {
             garage: 2,
-            said: "Anna was busted".into(),
+            said: "You have no car".into(),
         },
     );
     down(
@@ -1018,7 +965,6 @@ fn samples() -> Vec<Sample> {
                 money: 123_456,
                 cars: vec![parked.clone()],
                 parts: vec![part.clone()],
-                impounded: 1,
                 held: vec![(4, vec![part.clone()])],
             }),
             why: Some("No room".into()),
@@ -1039,10 +985,6 @@ fn samples() -> Vec<Sample> {
                 car: car.clone(),
                 km: 120_000,
                 price: 300_000,
-            }],
-            impounded: vec![Impounded {
-                car: parked.clone(),
-                fine: 50_000,
             }],
         }))),
     );

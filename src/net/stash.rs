@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use super::accounts::{Accounts, Belongings, GARAGE, held_at};
+use super::accounts::{Belongings, GARAGE, held_at};
 use super::protocol::ToClient;
 use super::server::Peer;
 use super::shadow::{BakedMaps, Spot};
@@ -35,12 +35,6 @@ pub fn read(
         match saved::read(catalogue, text) {
             Ok((spec, condition)) => owned.cars.push(Parked { spec, condition }),
             Err(e) => warn!("A car in {who}'s garage: {e}; left out"),
-        }
-    }
-    for text in &belongings.impounded {
-        match saved::read(catalogue, text) {
-            Ok((spec, condition)) => owned.impounded.push(Parked { spec, condition }),
-            Err(e) => warn!("A car of {who}'s impounded: {e}; left out"),
         }
     }
     for (place, text) in &belongings.items {
@@ -80,9 +74,6 @@ pub fn belongings(peer: &Peer, catalogue: &Catalogue) -> Belongings {
         garage: (owned.cars.iter())
             .map(|parked| saved::write(catalogue, &parked.spec, &parked.condition))
             .collect(),
-        impounded: (owned.impounded.iter())
-            .map(|parked| saved::write(catalogue, &parked.spec, &parked.condition))
-            .collect(),
         items: (owned
             .parts
             .iter()
@@ -90,25 +81,6 @@ pub fn belongings(peer: &Peer, catalogue: &Catalogue) -> Belongings {
         .chain(held.map(|(place, item)| (place, one(item))))
         .collect(),
     }
-}
-
-/// The police take `peer`'s car (with its trunk) to the impound: it's theirs still, but
-/// not to drive or see until it's bought back, and they have no car. Saved at once with an
-/// account (else with the rest when they leave). Whether there was a car to take.
-pub fn impound(peer: &mut Peer, accounts: Option<&Accounts>, catalogue: &Catalogue) -> bool {
-    let Some((mut spec, car)) = peer.lose_car() else {
-        return false;
-    };
-    let condition = Condition::of(&car);
-    condition.put_on(catalogue, &mut spec.car);
-    peer.owned.impounded.push(Parked { spec, condition });
-    peer.owned.touch();
-    if let (Some(accounts), Some(account)) = (accounts, peer.account) {
-        accounts.save_all(account, belongings(peer, catalogue));
-        peer.owned_saved = peer.owned.revision;
-    }
-    info!("Player {}: the car impounded", peer.id);
-    true
 }
 
 /// Tells `peer` what they own (and why what they asked wasn't done, if it wasn't).
@@ -128,8 +100,8 @@ pub(super) fn drive(peer: &mut Peer, spec: CarSpec, baked: &mut BakedMaps) {
 }
 
 /// The parents' gift: the server's start car, factory-built, for a player in the garage
-/// park's hall with no car at all (none driven, none in the garage; impounded ones don't
-/// count), out at the garage park's marker.
+/// park's hall with no car at all (none driven, none in the garage), out at the garage
+/// park's marker.
 fn free_car(peer: &mut Peer, catalogue: &Shared, baked: &mut BakedMaps) -> Result<(), String> {
     let Some((_, at, yaw)) = peer.home.filter(|_| peer.carless()) else {
         return Err("You have a car".into());

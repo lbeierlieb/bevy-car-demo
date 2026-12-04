@@ -95,9 +95,6 @@ for later or a known limitation is left in; delete it when it's done.
   reverse lamps never light (see "Lamps and night lights" in the `visuals` skill).
 - Lamps: cars have no indicators (no turn signals or hazard lights; nothing in
   `looks::Lamps` for them).
-- Lamps: a police livery (light bar, bands) is left out, not hidden, if the car is a
-  ghost when it's drawn (`visuals::add_car_meshes`): harmless while only traffic wears
-  it, wrong as soon as a car that can be a ghost does.
 - Car models: the Vireo's eye sits 0.15 m further behind the front axle than the Tessel's
   (0.91 m behind its windscreen's foot, like the Aldine's; the view looks right). Moving it
   forward needs a cockpit dash that ends at the windscreen instead of 0.78 m ahead of the
@@ -268,8 +265,11 @@ for later or a known limitation is left in; delete it when it's done.
   ("Server catalogue").
 - Catalogue: the race editor uses the built-in catalogue (for the biggest car box).
 - Money: prices for new parts and cars at shops (all 0 € for now); earning it other than
-  by a heist's loot and selling (e.g. race prizes); special parts only from multiplayer
-  events ("Owning cars and parts").
+  by selling (e.g. race prizes); special parts only from multiplayer events ("Owning cars
+  and parts").
+- Without a car: nothing in the game leaves a player without a car now (the heist's bust
+  did); the garage park's hall without one and the parents' gift wait for something that
+  does, e.g. selling the last car ("Without a car" in the Shops notes).
 - Dealers: scenes for the dealers (window-only now); shipping straight to the
   marketplace ("Trading").
 - Fitting: the bay's rack and engine stand showing what's picked; removing the "None"
@@ -306,7 +306,6 @@ for later or a known limitation is left in; delete it when it's done.
 - Races: saving best times (session only now), rolling starts, a minimap ("Races and
   time trials").
 - AI drivers: the grip shares (78 % sideways, 70 % braking) not retuned (`ai.rs`).
-- Police: traffic pulling over for police; police tuned by playing ("Heists").
 - Shops: dyno runs aren't saved (session only) (`src/dyno/`).
 - Dyno: what's changed on the copy while a run is under way (the ECU's cells during a
   hold, to tune them there) shows on the copy only: the server's car runs the tune the
@@ -401,7 +400,7 @@ for later or a known limitation is left in; delete it when it's done.
   (`visuals.rs`' links: the leaf's front half and half the beam) ("Cars").
 
 - Car models: the user's review of the Tessel, Merrow, Aldine and Bothy renders; the
-  livery bands, night lamps and mechanicals (seen through openings, not poking through)
+  night lamps and mechanicals (seen through openings, not poking through)
   checked on every model ("Car models").
 
 - Cars: the AWD Bothy's reactive coupling: the floored rear share (`preload` 0.4, by the
@@ -434,12 +433,15 @@ for later or a known limitation is left in; delete it when it's done.
   real mouse.
 - Shops: the parents' house scene at night (the door's lamp is lit, the windows aren't)
   (`garage/gift.rs`).
-- Heists: roadblocks have never been seen in a screenshot.
 - Windows: never run on real Windows; playing alone not tried under wine (keys from
   xdotool never reached it) (`windows-build` skill).
 
 ## Ideas
 
+- Events: heists were removed (user's decision: hard to balance once prices come, the
+  police AI no real threat); the bank, the getaway and escort, the police (chases,
+  roadblocks, helicopter, livery, sirens) and the impound lot are in git history before
+  they went, if they come back.
 - Map: houses on their true outlines (a wall along every edge, a flat roof following
   the outline, collision per edge) instead of fitted boxes, if the bake's split boxes
   look too blocky (`tools/bake/src/split.rs`, `buildings.rs`).

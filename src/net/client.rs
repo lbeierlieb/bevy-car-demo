@@ -308,13 +308,11 @@ pub struct Connection {
     /// The car hunt's helicopter, as the server last told, and when that came (s, on
     /// `Time<Real>`).
     pub hunt_heli: Option<(HeliPose, f64)>,
-    /// A hot heist's police helicopter, likewise.
-    pub police_heli: Option<(HeliPose, f64)>,
-    /// The shop the server put our car at, to go into (`ToClient::IntoShop`: its place in
-    /// `shops`, what to say there, and when that came, s on `Time<Real>`), until taken.
-    pub into_shop: Option<(u16, String, f64)>,
-    /// We have no car (busted: impounded), and are in the hall of this garage park (its
-    /// place in `shops`) until a car comes.
+    /// What the server said putting us in the garage park's hall without a car
+    /// (`ToClient::Carless`), until the hall shows it.
+    pub carless_said: Option<String>,
+    /// We have no car, and are in the hall of this garage park (its place in `shops`)
+    /// until a car comes.
     pub carless: Option<u16>,
     /// The server's clock against ours (every state comes on it).
     clock: ClockOffset,
@@ -530,8 +528,7 @@ impl Connection {
             watch_notice: None,
             busy: HashMap::new(),
             hunt_heli: None,
-            police_heli: None,
-            into_shop: None,
+            carless_said: None,
             carless: None,
             chat: VecDeque::new(),
             clock: ClockOffset::default(),
@@ -1055,7 +1052,7 @@ fn receive(
             ToClient::Carless { garage, said } => {
                 // Our car is gone (`take_your_car` drops it): into the garage park's hall.
                 connection.carless = Some(garage);
-                connection.into_shop = Some((garage, said, now));
+                connection.carless_said = Some(said);
                 connection.your_car = None;
                 connection.server_spec = None;
                 connection.settings.clear();
@@ -1106,7 +1103,6 @@ fn receive(
                 connection.logging = status;
                 connection.logging_at = now;
             }
-            ToClient::IntoShop { shop, said } => connection.into_shop = Some((shop, said, now)),
             ToClient::Maps { fingerprint, text } => {
                 let text = text.and_then(|text| crate::physics::engine::store::unpack(&text.0));
                 // Cached, if they're what was asked for. (The server gives only cars whose
@@ -1171,7 +1167,6 @@ fn receive(
             ToClient::Round(round) => connection.round = round,
             ToClient::Busy(busy) => connection.busy = busy.into_iter().collect(),
             ToClient::Heli(pose) => connection.hunt_heli = Some((pose, now)),
-            ToClient::PoliceHeli(pose) => connection.police_heli = Some((pose, now)),
             ToClient::Pace { early } => {
                 connection.early.push_back((early, now));
                 while connection

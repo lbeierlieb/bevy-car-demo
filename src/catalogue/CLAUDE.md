@@ -1,7 +1,7 @@
 # Notes: Catalogue, owned cars and parts
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/catalogue/`; keep it up to date.
-Screenshot recipes (cars, parts, shops, races, heists, the rescue): the `screenshots` skill's `recipes.md`.
+Screenshot recipes (cars, parts, shops, races, the rescue): the `screenshots` skill's `recipes.md`.
 Reference in `src/catalogue/NOTES-reference.md` (read the section a task needs): tests per area; the stock cars' and engines' specs and measured numbers; the built-in manifolds and shaft ratings; how trading, accounts and saving, the body pieces and the parts with physics (aero, brakes, clutch and gearbox wear, superchargers) work in detail; shop screens. Each summary below says when to read its part.
 
 ## Server catalogue
@@ -61,8 +61,8 @@ The game is about tuning every aspect of a car.
   parts. Catalogue entries are never meant to be removed (if one is, its items go,
   smoothly).
 - **Money**: a wallet per account; catalogue prices are all 0 € for now (shops' new parts
-  and cars are free), so money is spent only at the dealers, marketplace and impound
-  lot, and earned by selling there and by a heist's loot (see "Heists").
+  and cars are free), so money is spent only at the dealers and the marketplace, and
+  earned by selling there.
   Special parts are to come only from multiplayer events.
 - **Persistence**: SQLite playing alone, MySQL for a single server, PostgreSQL for several
   instances sharing it (a player active on one at a time: a lock row). With several
@@ -227,8 +227,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   every `SAVE_EVERY` 60 s, on leaving and when the game's own server stops.
 - `saved.rs`: `version 4`, the only one read: **a change of the tree's shape bumps it**,
   and a car saved in another version is refused ("a car saved in another format (version
-  N)"; the player then gets the start car, or none if they own others, and a garage's or
-  impounded car or a marketplace offer that doesn't read is left out: `stash::read`,
+  N)"; the player then gets the start car, or none if they own others, and a garage's
+  car or a marketplace offer that doesn't read is left out: `stash::read`,
   `trading.rs`). No converting of older versions (user's decision). What a saved car
   survives without a bump: a definition gone or renamed takes its item and what's in it,
   a part with no slot for it where it was saved goes, a new required engine part slot in
@@ -252,7 +252,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   (`set_cargo` keeps what fits) and `cargo_load` (each part's mass where it lies, loaded
   in `Car::load_fuel`).
 - **Owned** (`owned.rs`, server `net/stash.rs`): `Owned` per `Peer` (garage cars as
-  `Parked` spec + `Condition`, garage parts, parts held per shop name, impounded cars;
+  `Parked` spec + `Condition`, garage parts, parts held per shop name;
   limits `GARAGE_CARS` 50, `GARAGE_PARTS` 2000, `SHOP_HOLD` 20), told as
   `ToClient::Owned { owned: OwnedView, why }` (`Connection::owned`, `refused`).
   `ToServer::Stash` (`Unload`, `Load`, `ShipHome`, `Ship`, `Drive`, `FreeCar`) by where
@@ -273,8 +273,6 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - **Special rescue**: `ToServer::Rescue { to }` (a gas station or car workshop),
   `Shadow::special_rescue` only for `Car::stranded`; the central menu lists the nearest of
   each; a carry takes at most `LONGEST_CARRY` (30 s).
-- **Impounded** (a heist's bust): `Owned::impounded` (trunk and all), saved with place
-  `impound` (`accounts::IMPOUND`), told as a count (`OwnedView::impounded`).
 
 ### Fitting at shops (`fitting.rs`, `garage/fit.rs`)
 
@@ -385,12 +383,12 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `START_MONEY` 5 000 € (a test checks the `accounts.money` column default equals it);
   the memory's wallet is a lower bound (`money_changes`, `Server::asked_money`).
 - Kinds `used` (used parts shop), `usedcars`, `market` (needs a database; guests buy,
-  never offer; `DELETE`'s row count decides between two buyers), `impound`; window-only
+  never offer; `DELETE`'s row count decides between two buyers); window-only
   shops (`dealers.rs`, `DealersPlugin`), screens `trunk::Screen::Deal` on
   `AtShop::stash`. While catalogue prices are 0, `new_value` is a guess per `Kind`, so
   free new parts sold to the used parts shop make money.
 - Protocol: `ToServer::Trade(Trade)`, `ToClient::Stock`, `ToClient::Market`.
-- Prices, stock rules, the marketplace's transactions and the impound fine: read the
+- Prices, stock rules and the marketplace's transactions: read the
   reference's "Trading" before changing any of them.
 
 ## Exhaust manifolds

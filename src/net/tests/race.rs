@@ -35,7 +35,6 @@ fn race_event() -> crate::events::Event {
             marks: vec![0, 2, 4, 6, 8],
             line,
         }],
-        escapes: Vec::new(),
         start: None,
         strip: None,
     }

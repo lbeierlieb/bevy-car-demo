@@ -9,7 +9,7 @@
 //! its input held), and everything in the hall is drawn from looks. The hall is built
 //! again whenever what's in it changes (another car driven, a part unloaded).
 //!
-//! A player without a car (busted in a heist: the police impounded it) is put in the hall
+//! A player without a car (back without one) is put in the hall
 //! and stays there until they drive one of the garage's out: the bays hold only the
 //! garage's cars, and there's no leaving. With none in the garage either, "Get a free
 //! car" goes to their parents' (`gift`), who give them the start car.
@@ -122,7 +122,7 @@ fn shop(
     let carless = connection.as_ref().is_some_and(|c| c.carless.is_some());
     let placed = at.shop.and_then(|i| shops.list.get(i));
     let marker = placed.map(|p| p.marker);
-    // Straight in, on coming into the shop or put here by the server (a heist's getaway);
+    // Straight in, on coming into the shop or put here by the server (without a car);
     // without a car, always in.
     let straight_in = placed.is_some_and(|p| p.shop.kind == ShopKind::Garage)
         && std::mem::take(&mut at.straight_in);
@@ -446,7 +446,7 @@ fn window(
     let (Some(mut connection), Some(catalogue)) = (connection, catalogue) else {
         return Ok(());
     };
-    // Without a car (busted), only the garage's, and no way out but in one of them.
+    // Without a car, only the garage's, and no way out but in one of them.
     let car = cars.single().ok();
     let carless = connection.carless.is_some();
     if car.is_none() && !carless {
@@ -483,13 +483,6 @@ fn window(
                 if row.clicked() {
                     drive = Some(i);
                 }
-            }
-            if owned.impounded > 0 {
-                let cars = if owned.impounded == 1 { "car" } else { "cars" };
-                kit::note(
-                    ui,
-                    &format!("The police have {} {cars} of yours.", owned.impounded),
-                );
             }
             match car {
                 Some(car) => {

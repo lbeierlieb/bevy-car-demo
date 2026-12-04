@@ -140,7 +140,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   cabin outline in metres from the nose and above the ground, plan taper or a plan
   outline (`Body::plan`, a waist), tumblehome;
   two cabin points are an open car's windscreen) say where everything is for the rest
-  (collision box, engine room, mechanicals, livery). One mesh with vertex colours, in
+  (collision box, engine room, mechanicals). One mesh with vertex colours, in
   pieces (see "Owning cars and parts"). The cockpit is placed by the chassis' eye point.
 - The server builds what's bought or fitted, and the game builds what it's told
   (`client::take_your_car`): a changed `CarBuild` respawns the car's entity (meshes are
@@ -329,7 +329,6 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     step cost 4× and a small server couldn't keep up). Only the server's `Motion`
     changes.
 
-  - Police are traffic too (see "Heists", `traffic/police.rs`).
   - No right of way or overtaking; a wreck blocking a lane holds the queue behind it
     until it despawns.
 

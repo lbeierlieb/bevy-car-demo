@@ -1,7 +1,7 @@
 //! A player's side of the events: stopped on an event's marker, choose (Enter, the prompt
 //! says so) goes in: a hunt's lobby (a window: who's in, the hunted's settings, start); at
-//! a race's, asked whether to drive a time trial or race (`racing`); at a bank's, a heist of
-//! our own (`getaway`); driving off or Esc leaves, back to the prompt. When the round
+//! a race's, asked whether to drive a time trial or race (`racing`); at a drag strip's, its
+//! lobby (`strip`); driving off or Esc leaves, back to the prompt. When the round
 //! starts, the car goes to its spot (by a hunt's marker, a lent one if the round says so;
 //! on a race's grid), held for the head start or the countdown, R as the round allows; a
 //! bar at the top says what's what. Once it's over (or left), the car is back by the
@@ -70,7 +70,7 @@ pub struct EventState {
     /// When the round under way started on our clock (s, `Time<Real>`): what `elapsed`
     /// counts from while the server's clock isn't known. It's only known from other
     /// cars' states (`ToClient::Cars`), so not to a player who never saw another car: a
-    /// drag race or a heist alone on a server without traffic.
+    /// drag race alone on a server without traffic.
     started: f64,
     /// The race event whose marker we stopped on, asked whether to race or drive a time
     /// trial.
@@ -130,10 +130,6 @@ pub(super) fn elapsed(connection: &Connection, state: &EventState, start: f64, n
 
 /// Out of the round we're in (told the server; we don't wait for its answer).
 pub fn leave(connection: &mut Connection, state: &mut EventState) {
-    if connection.round.as_ref().is_some_and(Round::escorted) {
-        // The escort carries us away: we got away, there's no leaving.
-        return;
-    }
     if connection.round.take().is_some() {
         connection.act(Action::Leave);
         state.asked = f64::NEG_INFINITY;
@@ -149,7 +145,7 @@ fn start_of(round: Option<&Round>) -> Option<f64> {
 }
 
 /// Stopped on an event's marker, the prompt offers it (`shops::Offer`) and choose goes in:
-/// a hunt's or bank's asks the server, a race's asks what to do there; in the lobby (or
+/// a hunt's or drag strip's asks the server, a race's asks what to do there; in the lobby (or
 /// asked), driving off or Esc leaves, back to the prompt. Stopped on a marker or in a
 /// lobby, the car is a ghost (several wait there at once).
 #[allow(clippy::too_many_arguments)]
@@ -224,7 +220,6 @@ fn arrive(
                     let what = match event.kind {
                         EventKind::Race => "race or drive a time trial here",
                         EventKind::Hunt => "join the car hunt here",
-                        EventKind::Heist => "rob the bank",
                         EventKind::Drag => "race the quarter mile here",
                     };
                     offer.event = Some(what.into());
@@ -282,7 +277,6 @@ pub(super) fn follow(
                 let hunted = round.host == you;
                 held.0 = !hunted && elapsed < f64::from(settings.head_start);
             }
-            Game::Heist(_) => {}
             // (Only while the cars settle on the line: nothing holds them at the tree.)
             Game::Drag(_) => held.0 = elapsed < super::drag::SETTLE,
             Game::Race(settings) | Game::Trial(settings) => {

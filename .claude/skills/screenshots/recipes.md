@@ -2,7 +2,7 @@
 
 Per-scene recipes for `tools/dev/shot.sh` (mechanics in `SKILL.md`). Frame numbers are
 at lavapipe's pace; the game's own server runs on real time, so anything it does
-(rescues, races, heists) needs frames counted from when it starts.
+(rescues, races) needs frames counted from when it starts.
 
 ## Cars
 
@@ -41,8 +41,6 @@ must bake maps for a few seconds later).
 - Steering lock from above (the wheels turned by holding `a`): `PARKED=1 TRIM=5,1
   FITIDS=knuckle.modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,
   90 frames, keys `a` (FITIDS puts a knuckle into both front corners).
-- The police livery on the driven car: `PARKED=1 POLICELOOKS=1 CARCAM="-4.2,2.2,3.0"`,
-  60 frames.
 - A burnout (tire smoke): the Merrow with traction control off in the shot's config
   (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 PARKED=1
   TAPS="KeyE@30"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
@@ -79,11 +77,9 @@ must bake maps for a few seconds later).
 - Garage park: `CARAT=frame` buys the `CAR` then (so the first car goes into the
   garage); `PLACE="-2680,-1793,150"`, `TAPS="Enter@200"` into the hall.
 - Dealers (300 frames): `PLACE="-2560,-1700,150"` (used parts), `"-1380,-1150,150"`
-  (used cars), `"100,2450,150"` (marketplace); the impound lot `PLACE="-1235,-1000,150"
-  TAPS="Enter@190"`, 260 frames.
-- The parents' house ("Get a free car"): rob the bank and wait (see Heists), then
-  `Enter@420` (the bust comes ~1:00 into the heist on the server's real clock;
-  `Enter@340` is too early), 500 frames.
+  (used cars), `"100,2450,150"` (marketplace).
+- The parents' house ("Get a free car") and the garage park's hall without a car: no
+  recipe, nothing in the game leaves a player without a car now (see "Without a car").
 
 ## ECU logs
 
@@ -209,20 +205,6 @@ put first in and floor it about at the green (earlier: a red light), nothing ste
 shifts up (the hint about the rev limiter shows). The timeslip in the lobby: 520
 frames with `KEYSHELD="262,330"` (the AI finishes, the round closes 20 s later). At
 night: a config dir whose `graphics.cfg` (in its car-sim/settings folder) says `time night` and `post on`.
-
-## Heists
-
-- The bank scene: `PLACE_EXACT=1 PLACE="-1294,-869,150"`, 240 frames (`Enter@190` opens
-  it); `TAPS="Enter@190;ArrowDown@200;Enter@204"` robs it (the bar). `ArrowRight@191` …
-  `@198` before those taps is heat 5 / 250 000 € (always the south escape).
-- Getaway at heat 5: `PLACE="-1294,-869,150;-299,1669,240"`; lifted at frame 275
-  (`HELICAM="-30,10,-25"`), in the garage park's hall by 420.
-- Police: rob it and wait at the bank, `POLICE=1 TRAFFICCAM="9,2.5,0"` (the traffic
-  camera on police only), 700 frames. Heat 5 with `HELICAM="-70,8,-70"`, 290 frames:
-  police and the helicopter. Heat 5 with `TAPS="…;KeyM@250"`, 262 frames: police on the
-  map.
-- Busted: rob it and wait at the bank; the bust comes ~40 s in on the server's real clock
-  (frame 340 already shows the hall without a car).
 
 ## Villages
 

@@ -233,7 +233,7 @@ depth plus up to 0.12 m at speed; soaked within 0.4 s, dry in 60 s standing, 40 
   the line in 0.1 m steps up to 1 m), made once when first needed; `refinish` swaps a
   car's children's handles only when its finish changes (a ghost is never wet, and new
   meshes get theirs the same way), so no material per car per frame and cars still
-  batch. The lamps and the police livery are the body's children with their own
+  batch. The lamps are the body's children with their own
   materials, untouched.
 
 ## Water (`src/water.rs`, `src/shaders/water.wesl`, `src/terrain/water.rs`)

@@ -48,10 +48,6 @@ const SELLS_AT: f64 = 0.5;
 const BUYS_AT: f64 = 0.15;
 const CARS_AT: f64 = 0.4;
 const TRADES_IN_AT: f64 = 0.15;
-/// The impound lot's fine for a car (and what's in its trunk): this share of what it's
-/// worth (new, less its wear), in fifties, and at least `LEAST_FINE` (cents).
-const FINE_AT: f64 = 0.2;
-pub const LEAST_FINE: i64 = 50_000;
 /// What a used car loses of its price by its mileage, per 250 000 km (most of its parts
 /// don't wear, so its wear alone would hardly show).
 const MILEAGE_LOSS: f64 = 0.45;
@@ -225,16 +221,6 @@ pub fn trade_in_price(catalogue: &Catalogue, car: &Item, cargo: &[Item]) -> i64 
         .sum::<f64>()
         * TRADES_IN_AT;
     (cents / 5000.0).round() as i64 * 5000
-}
-
-/// What the impound lot asks to give back `car` (as worn as it is) with what's in its
-/// trunk (`cargo`), in fifties: `FINE_AT` of what they're worth, at least `LEAST_FINE`.
-pub fn impound_fine(catalogue: &Catalogue, car: &Item, cargo: &[Item]) -> i64 {
-    let cents = (std::iter::once(car).chain(cargo))
-        .map(|item| worn_value(catalogue, item) as f64)
-        .sum::<f64>()
-        * FINE_AT;
-    ((cents / 5000.0).round() as i64 * 5000).max(LEAST_FINE)
 }
 
 /// Random numbers for making up wares (splitmix64): the same seed, the same wares.
@@ -493,16 +479,6 @@ pub struct Stock {
     pub parts: Vec<Ware>,
     /// A used car dealer's.
     pub cars: Vec<CarWare>,
-    /// At the impound lot: our impounded cars (by their places), each with its fine.
-    pub impounded: Vec<Impounded>,
-}
-
-/// One of our cars at the impound lot: what it's built of (as worn as it is), its trunk,
-/// and the fine (cents).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Impounded {
-    pub car: crate::owned::ParkedView,
-    pub fine: i64,
 }
 
 /// What a player asks of a shop that trades, at it.
@@ -522,9 +498,6 @@ pub enum Trade {
     Withdraw { offer: u64 },
     /// At the marketplace: an offer bought for `price` (what we were shown).
     BuyOffer { offer: u64, price: i64 },
-    /// At the impound lot: our impounded car `car` (its place) back into the garage, its
-    /// fine paid.
-    Release { car: u16 },
 }
 
 /// The least and most an offer at the marketplace may ask (cents).
@@ -617,14 +590,7 @@ fields!(CarWare {
         && ware.car.def(catalogue).kind == Kind::Chassis
 }));
 
-fields!(Stock {
-    shop,
-    parts,
-    cars,
-    impounded
-});
-
-fields!(Impounded { car, fine });
+fields!(Stock { shop, parts, cars });
 
 tagged!(Trade {
     0 => Look,
@@ -634,7 +600,6 @@ tagged!(Trade {
     4 => Offer { what, price },
     5 => Withdraw { offer },
     6 => BuyOffer { offer, price },
-    7 => Release { car },
 });
 
 tagged!(Offering {
@@ -738,7 +703,6 @@ mod tests {
             shop: 2,
             parts: wares,
             cars: Vec::new(),
-            impounded: Vec::new(),
         };
         let read: Stock = decode_with(&encode(&stock), Some(&catalogue)).unwrap();
         assert_eq!(read, stock);
@@ -769,7 +733,6 @@ mod tests {
                 offer: 78,
                 price: 900,
             },
-            Trade::Release { car: 2 },
         ] {
             assert_eq!(decode_with(&encode(&trade), None), Some(trade));
         }
@@ -811,23 +774,10 @@ mod tests {
             ..shop
         };
         assert!(used_cars(&catalogue, &none, 7, 0).is_empty());
-        // The impound lot's fine: a share of the car's worth, never under the least.
-        let car = &cars[0].car;
-        let fine = impound_fine(&catalogue, car, &[]);
-        assert!(fine >= LEAST_FINE && fine % 5000 == 0);
-        assert!(fine >= trade_in_price(&catalogue, car, &[]));
-        let impounded = vec![Impounded {
-            car: crate::owned::ParkedView {
-                car: car.clone(),
-                cargo: Vec::new(),
-            },
-            fine,
-        }];
         let stock = Stock {
             shop: 0,
             parts: Vec::new(),
             cars,
-            impounded,
         };
         let read: Stock = decode_with(&encode(&stock), Some(&catalogue)).unwrap();
         assert_eq!(read, stock);

@@ -1,10 +1,9 @@
-# Reference: events, races, heists and the race editor
+# Reference: events, races and the race editor
 
 Reference for the notes in `src/events/CLAUDE.md`, read the section a task needs: the
-tests per area, the AI drivers' reference laps (to compare after a change), how a bot
-drives in detail (before changing `ai.rs`'s driving) and the police and heat in detail
-(before changing `src/traffic/police.rs` or `heist::LEVELS`). Section names match the
-notes'.
+tests per area, the AI drivers' reference laps (to compare after a change), the drag AI's
+times, and how a bot drives in detail (before changing `ai.rs`'s driving). Section names
+match the notes'.
 
 ## Tests per area
 
@@ -49,14 +48,6 @@ notes'.
   `a_second_player_takes_the_ai_opponents_place`,
   `leaving_a_drag_race_mid_run_gives_it_to_the_other` (about 1.6 s together; the test
   games hold Enter, so one out of a round is in a new lobby at once).
-- Heists: `a_heist_runs_in_a_realm_of_its_own_and_pays_the_loot` (also the chat line,
-  robbing again refused), `heist::tests`, `a_heist_gets_away_by_helicopter_to_the_garage_park`,
-  `an_escort_carries_the_car_a_long_way`, `traffic::police::tests`
-  (`at_heat_one_a_steady_drive_gets_away`, `at_heat_five_stopping_halfway_is_busted`
-  (prints the cost: ~0.29 ms a 1/30 s frame with ten police),
-  `roadblocks_stand_on_the_way_ahead`), `a_hot_heist_has_the_police_helicopter_over_the_robber`,
-  `a_busted_robber_loses_the_car_and_drives_out_of_the_garage` (cornered by a
-  `TrafficCar::police_standing`; giving up: impounded, empty garage).
 
 ## AI drivers: reference laps
 
@@ -132,48 +123,3 @@ by keys (automatic clutch, shifting at the redline) on flat ground: 17.2 s at 13
   path, it backs up at opposite lock when its nose comes within `TURN_EDGE` (0.3 m plus
   its braking distance) of the edge, forwards again when its tail does (at full lock
   only, the nose ran up the bank and the light front wheel spun on the open diff).
-
-## Heists: police and heat
-
-- **Police** (`src/traffic/police.rs`): `Traffic::police` per realm (a `traffic::Force`
-  set from the heat), `traffic::Wanted` on the robber's peer (`Peer::wanted`, until the
-  escort has them).
-  - `dispatch` (after `populate`, which leaves police out) keeps `Force::cars` driving,
-    spawned on the roads 300–500 m from the target and no nearer anyone in the realm,
-    gone past `DESPAWN` from target and players or when the realm wants none; each knows
-    its target (the server's car, `Visitor`, else the peer's `Transform`).
-  - A `Pursuit` beside the traffic `Driver`: `plan` (A* by the stretches' times at their
-    limits over `Lanes`, lane samples every 5 m, every `REPLAN` 1 s; a U-turn on the spot
-    when the way round is over `TURN_COST` 6 s quicker); on the lanes `drive` at
-    `Force::keen` × the limit (`KEEN` 1.3 by default), bends at 5 m/s², braking planned
-    at 5, pulling 3.5; passing a slower car within 45 m on the other lane while it's
-    clear 90 m ahead (`shift`). Within `AIM_RANGE` 40 m of the target (or at the route's
-    end) off the lanes (`drive_loose`, a bicycle steered no tighter than the grip
-    allows): even-numbered ones aim at the car (shoving at +1.5 m/s once there),
-    `Pursuit::cuts_off` ones (one in `Force::cut_off_every`) 9 m ahead of it; back to the
-    roads past 70 m; a house or tree in the way stops it and it backs away 1.5 s, back to
-    the roads after three such stops lately.
-  - `police::knock`: past `KNOCK_OUT` (6 m/s Δv) the drive ends, else it's slowed.
-  - Drawn by `src/livery.rs` (`LiveryPlugin` in `CorePlugin`, `Looks::police`): a
-    flashing blue light bar (`lit`), brighter in the dark, a blue band with "POLICE"
-    (Ubuntu Medium through ab_glyph).
-- **Heat**: `heist::LEVELS` (`Level`: cars 2/3/5/7/10, join 25/20/15/10/5 s, over the
-  limit +20/35/50/70/90 %, one in 2 cutting off (heat 5: one in 3), roadblocks from heat
-  3, the helicopter from heat 4), `heist::force(heat, escape)` makes the `Force`
-  (`Force::join`: `dispatch` and `roadblocks` wait that long from when the realm first
-  wants police). Lost police (crashed out, or 700 m from everyone) are replaced
-  `REPLACE` (20 s) after, once the force was whole. Without the helicopter
-  (`Force::informed`) a police car farther than `KNOW_RANGE` (400 m) from the robber aims
-  at where they were `LAG` (5 s) ago (`Dispatch::trails`).
-  - **Roadblocks** (`police::roadblocks`, after `dispatch`; `Force::roadblocks` = the
-    escape point): one at a time, `BLOCK_AHEAD` (380 m) along the quickest way
-    (`police::way`, to the traffic lane nearest the escape point) if that's 250 m from
-    the robber and anyone in the realm in a straight line and 150 m short of the end;
-    two cars across the road (three from 7 m wide), skewed 20°, lights flashing, parked
-    (`Pursuit::post`: `step` leaves them, zeroing what a knock gave them; a knock over
-    `KNOCK_OUT` makes them crashed police); cleared once the robber came within 30 m and
-    is 120 m off again (or 620 m off), the next `BLOCK_GAP` (15 s) after. A roadblock's
-    car busts like any.
-  - **The police helicopter** (heat 4 on, from the join): `Live::police_heli`, a `Chase`
-    over the robber, `ToClient::PoliceHeli` 15/s to the round (see "Helicopters"), gone
-    once the escort has them.

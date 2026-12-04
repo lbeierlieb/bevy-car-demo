@@ -37,9 +37,6 @@ pub const MARKER_STOPPED: f32 = 1.5;
 /// A car stopped on a shop's marker goes in; once in, it has left when this far from the
 /// marker's middle (m).
 const LEAVE: f32 = 6.0;
-/// How long a shop the server put our car at waits to be gone into (s): until the car's
-/// stopped on its marker (`ToClient::IntoShop`).
-const INTO_SHOP_WAIT: f64 = 10.0;
 /// Names float above markers nearer than this (m).
 const LABEL_RANGE: f32 = 500.0;
 /// A marker's beam is this tall (m); a name floats `LABEL_LIFT` over the ground plus
@@ -81,12 +78,10 @@ pub enum ShopKind {
     UsedCars,
     /// Players' offers of parts and cars (see `trade`).
     Market,
-    /// Where the police keep impounded cars, given back for a fine (see `trade`).
-    Impound,
 }
 
 impl ShopKind {
-    pub const ALL: [ShopKind; 15] = [
+    pub const ALL: [ShopKind; 14] = [
         Self::Showroom,
         Self::Car,
         Self::Tuning,
@@ -101,7 +96,6 @@ impl ShopKind {
         Self::Used,
         Self::UsedCars,
         Self::Market,
-        Self::Impound,
     ];
 
     /// Its word in a list of shops.
@@ -121,7 +115,6 @@ impl ShopKind {
             Self::Used => "used",
             Self::UsedCars => "usedcars",
             Self::Market => "market",
-            Self::Impound => "impound",
         }
     }
 
@@ -142,7 +135,6 @@ impl ShopKind {
             Self::Used => "Used parts shop",
             Self::UsedCars => "Used car dealer",
             Self::Market => "Marketplace",
-            Self::Impound => "Impound lot",
         }
     }
 
@@ -179,7 +171,6 @@ impl ShopKind {
             Self::Used => [140, 200, 90],
             Self::UsedCars => [40, 160, 100],
             Self::Market => [255, 225, 140],
-            Self::Impound => [70, 110, 255],
         }
     }
 }
@@ -316,7 +307,7 @@ pub struct AtShop {
     was_away: bool,
     /// The trunk and parts screens open over the shop's window, if any (see `trunk`).
     pub stash: Vec<crate::trunk::Screen>,
-    /// What the server said putting us here (`ToClient::IntoShop`), shown at the top of
+    /// What the server said putting us here (`ToClient::Carless`), shown at the top of
     /// the shop's window until we leave.
     pub said: Option<String>,
     /// The server put us here: straight into the shop's scene, if it has one (taken by
@@ -384,7 +375,6 @@ pub fn arrive(
     away: Res<Away>,
     connection: Option<ResMut<Connection>>,
     spectating: Option<Res<Spectating>>,
-    time: Res<Time<Real>>,
     mut presses: Option<ResMut<crate::car::Presses>>,
 ) {
     offer.shop = None;
@@ -407,14 +397,14 @@ pub fn arrive(
     }
     ghost.0 = false;
     let Ok(car) = cars.single() else {
-        // Without a car (busted: impounded), in the garage park's hall (`park`) until
+        // Without a car, in the garage park's hall (`park`) until
         // one's driven out.
         if let Some(mut connection) = connection
             && let Some(garage) = connection.carless
             && at.shop != Some(usize::from(garage))
             && let Some(placed) = shops.list.get(usize::from(garage))
         {
-            let said = (connection.into_shop.take()).map(|(_, said, _)| said);
+            let said = connection.carless_said.take();
             at.leave();
             at.shop = Some(usize::from(garage));
             at.came_in[placed.shop.kind as usize] = true;
@@ -445,25 +435,6 @@ pub fn arrive(
     }
     let stopped = car.body.velocity.length() < MARKER_STOPPED;
     let on = (shops.list.iter()).position(|placed| placed.marker.distance(p) < MARKER_RADIUS);
-    // The server put us at a shop (a heist's escort set us down at the garage park): in,
-    // once we're ours again and stopped on its marker.
-    if let Some(mut connection) = connection
-        && let Some((shop, said, came)) = connection.into_shop.clone()
-    {
-        let ours = spectating.is_none_or(|s| s.0.is_none());
-        if time.elapsed_secs_f64() - came > INTO_SHOP_WAIT {
-            connection.into_shop = None;
-        } else if ours && stopped && on == Some(usize::from(shop)) && at.shop.is_none() {
-            connection.into_shop = None;
-            at.shop = on;
-            if let Some(placed) = shops.list.get(usize::from(shop)) {
-                at.came_in[placed.shop.kind as usize] = true;
-            }
-            at.said = (!said.is_empty()).then_some(said);
-            at.straight_in = true;
-            park();
-        }
-    }
     if at.shop.is_none() && stopped && on.is_some() {
         let placed = on.and_then(|i| shops.list.get(i));
         if choice.chosen(Some(&input)) {
@@ -833,7 +804,7 @@ mod tests {
         assert_eq!(
             parse("gas 1 2 Pumps\n# a comment\n\nbakery 3 4 Bread").unwrap_err(),
             "line 4: not a kind of shop (showroom, car, tuning, tire, alignment, paint, gas, \
-             dyno, garage, engine, chassis, used, usedcars, market, impound): bakery 3 4 Bread"
+             dyno, garage, engine, chassis, used, usedcars, market): bakery 3 4 Bread"
         );
         assert!(parse("gas 1 Pumps").is_err());
         assert!(parse("gas 1 2").is_err());

@@ -85,8 +85,6 @@ const REPORT: f64 = 10.0;
 /// What the player's game shows while the rescue helicopter has their car (the first line
 /// large).
 const RESCUED: &str = "⚠ You are being rescued ⚠\nPlease do not resist!";
-/// The same while a heist's escort carries it away.
-const ESCORTED: &str = "Got away!\nThe helicopter flies you to your garage";
 /// Whether a player's game may put its car anywhere (`ToServer::Put`) and buy cars away
 /// from a car dealer: only for screenshots on the game's own server
 /// (`CAR_SIM_TRUST_PLACEMENTS=1`, which `tools/dev/shot.sh` sets for `PLACE` and `CAR`).
@@ -610,7 +608,6 @@ impl Shadow {
             time: self.time,
             moved: self.moved,
             taken: (self.taken).then(|| match self.rescue.has_car() {
-                true if self.rescue.escorting() => Taken::Rescued(ESCORTED.to_string()),
                 true => Taken::Rescued(RESCUED.to_string()),
                 false => Taken::Held,
             }),
@@ -650,19 +647,6 @@ impl Shadow {
             && self.own.is_none()
         {
             self.rescue.call(car, terrain, at, yaw);
-        }
-    }
-
-    /// A heist's escort, hovering at `from` facing `heading` (rad), carries the car to
-    /// `to` (map x, z) facing `yaw`. Whether it does: not without a car, or while a rescue
-    /// is under way or a lent car is driven.
-    pub fn escort(&mut self, terrain: &Terrain, to: (Vec2, f32), from: (Vec3, f32)) -> bool {
-        match &self.car {
-            Some(car) if !self.rescue.busy() && self.own.is_none() => {
-                self.rescue.escort(car, terrain, to, from);
-                true
-            }
-            _ => false,
         }
     }
 
@@ -801,7 +785,7 @@ impl Shadow {
         self.started = Some(started);
         // On a dyno's rollers, the car isn't driven on the road.
         if self.roll(input.away) {
-            self.rescue.driver_away();
+            self.rescue.let_go();
             self.recover(terrain);
             return true;
         }
@@ -810,7 +794,7 @@ impl Shadow {
         };
         // R calls the rescue (as the rules say); nobody at the wheel lets it go.
         if input.away {
-            self.rescue.driver_away();
+            self.rescue.let_go();
         } else if input.reset && !self.rescue.busy() && !self.held {
             self.rescue.press(self.rule, car, terrain, step as u64);
         }

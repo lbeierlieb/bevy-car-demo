@@ -30,8 +30,6 @@ pub struct Owned {
     /// In the garage.
     pub cars: Vec<Parked>,
     pub parts: Vec<Item>,
-    /// Impounded: taken by the police (a heist's robber busted), with their trunks.
-    pub impounded: Vec<Parked>,
     /// Held at shops, by the shop's name.
     pub held: Vec<(String, Vec<Item>)>,
     /// Counts the changes (for saving only what changed).
@@ -93,7 +91,6 @@ impl Owned {
                 })
                 .collect(),
             parts: self.parts.clone(),
-            impounded: self.impounded.len() as u16,
             held: (shops.iter().enumerate())
                 .filter_map(|(i, shop)| {
                     let items = self.held_at(&shop.name);
@@ -118,8 +115,6 @@ pub struct OwnedView {
     pub money: i64,
     pub cars: Vec<ParkedView>,
     pub parts: Vec<Item>,
-    /// How many of their cars are impounded.
-    pub impounded: u16,
     /// Parts held at shops (by their places in the server's list of shops).
     pub held: Vec<(u16, Vec<Item>)>,
 }
@@ -197,7 +192,6 @@ fields!(OwnedView {
     money,
     cars,
     parts: loose,
-    impounded,
     held: held
 });
 
@@ -266,7 +260,6 @@ mod tests {
                 cargo: vec![wheel.clone()],
             }],
             parts: vec![wheel.clone(), wheel.clone()],
-            impounded: 2,
             held: vec![(3, vec![wheel])],
         };
         let read: OwnedView = decode_with(&encode(&view), Some(&catalogue)).unwrap();

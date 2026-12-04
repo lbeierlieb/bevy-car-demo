@@ -1,7 +1,7 @@
 # Notes: Helicopters
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/heli/`; keep it up to date.
-Screenshot recipes (cars, parts, shops, races, heists, the rescue): the `screenshots` skill's `recipes.md`.
+Screenshot recipes (cars, parts, shops, races, the rescue): the `screenshots` skill's `recipes.md`.
 
 ## Helicopters
 
@@ -55,16 +55,9 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
     (`the_server_rescues_a_players_car_while_their_game_looks_on`).
   - The menu's reset row is enabled whenever we're driving: whether R does anything is
     the server's call.
-- **Heist escort** (see "Heists"): `Rescue::escort` starts where the escort hovered over
-  the escape point, from a standstill (no `COMES_AT`; turns towards the car only from
-  over `TURN_TOWARDS` away), holds on when nobody's at the wheel
-  (`Rescue::driver_away` lets go of rescues only), notice "Got away!"
-  (`shadow::ESCORTED`).
 - **Hunt helicopter**: the server flies a `Chase` per running round in `run_rounds` over
   the hunted (50 m up, at least 30 m over the ground; no top speed, acceleration
   ≤ 7 m/s², so it lags, overshoots a hard stop and turns back; wanders ±6 m over a slow
   target) and sends `ToClient::Heli` 15/s to everyone in the round wherever they are
-  (`Connection::hunt_heli`; drawn only in a running round). A hot heist's **police
-  helicopter** (heat 4 on) is a `Chase` over the robber, sent as `ToClient::PoliceHeli`
-  (`Connection::police_heli`), drawn white/blue (`Heli::police`; `follow_the_hunt` keeps
-  one of each `Overhead` kind).
+  (`Connection::hunt_heli`; drawn only in a running round; `follow_the_hunt` keeps one,
+  `Overhead`).

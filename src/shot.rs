@@ -17,7 +17,7 @@ impl Plugin for ShotPlugin {
             // Before the car gets its meshes, which would be added to a despawned car.
             app.add_systems(
                 PreUpdate,
-                (pick_car, dress, park, line_up, place_car, police_looks).chain(),
+                (pick_car, dress, park, line_up, place_car).chain(),
             );
             app.add_systems(PreUpdate, (start_online, say, topple, drain, look, logs));
             app.add_systems(PreUpdate, (buildings_detail, water_detail));
@@ -559,21 +559,6 @@ fn line_up(
     }
 }
 
-/// POLICELOOKS=1: the driven car and the lined-up cars look like police cars (`livery`).
-#[allow(clippy::type_complexity)]
-fn police_looks(
-    mut cars: Query<&mut crate::looks::Looks, Or<(With<crate::car::Car>, With<LinedUp>)>>,
-) {
-    if std::env::var("POLICELOOKS").is_err() {
-        return;
-    }
-    for mut looks in &mut cars {
-        if !looks.police {
-            looks.police = true;
-        }
-    }
-}
-
 /// TRIM="chassis,option": the driven car is that stock car of the server's catalogue
 /// (`TRIM=1` the first chassis' second engine), dressed as below. UNFIT="Bonnet,Door":
 /// without those body parts; FIT="FrontLip,SideSkirt" with those (in paint FITPAINT, a
@@ -874,14 +859,13 @@ fn proxy_cam(
 /// TRAFFICCAM="back,height[,nth]": follow the nth (default 0) nearest traffic car (sent by
 /// the server: playing alone is on the game's own) to the
 /// player from `back` m behind it and `height` m up (and a fourth number: that far to
-/// its right, looking at it). With POLICE=1 only police cars, with BRAKING=1 only cars
-/// braking (their brake lamps lit).
+/// its right, looking at it). With BRAKING=1 only cars braking (their brake lamps lit).
 #[allow(clippy::type_complexity)]
 fn traffic_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
     cars: Query<&crate::car::Car>,
     traffic: Query<
-        (&Transform, &crate::looks::Looks, &crate::looks::Motion),
+        (&Transform, &crate::looks::Motion),
         (
             With<crate::net::client::RemoteCar>,
             Without<crate::net::client::Tag>,
@@ -896,12 +880,10 @@ fn traffic_cam(
     let Some(player) = cars.iter().next() else {
         return;
     };
-    let police = std::env::var("POLICE").is_ok();
     let braking = std::env::var("BRAKING").is_ok();
     let mut near: Vec<&Transform> = (traffic.iter())
-        .filter(|(_, looks, _)| !police || looks.police)
-        .filter(|(_, _, motion)| !braking || motion.lamps.braking)
-        .map(|(t, _, _)| t)
+        .filter(|(_, motion)| !braking || motion.lamps.braking)
+        .map(|(t, _)| t)
         .collect();
     near.sort_by(|a, b| {
         a.translation
@@ -929,7 +911,7 @@ fn traffic_cam(
 /// point (x, z) at that frame (with PLACE_EXACT=1 exactly there, e.g. on an event's marker
 /// in a parking lot, facing `heading`: degrees, 0 north (−z), 90 west, as
 /// `car::heading`), moving ahead at `speed` (m/s, wheels rolling with it); several are
-/// `;` apart (e.g. the bank, then a heist's escape point).
+/// `;` apart (e.g. a race's grid, then its first checkpoint).
 fn place_car(
     terrain: Res<crate::terrain::Terrain>,
     mut cars: Query<&mut crate::car::Car>,

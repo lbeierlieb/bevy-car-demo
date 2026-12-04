@@ -10,7 +10,7 @@ tone, no textures; the game's own text format, no glTF):
 `Body::model` is the model's fingerprint (`model::fingerprint`, FNV-1a of its text),
 `src/body/model.rs` reads it and draws it with the `Dress` (`Model::mesh`) and finds its
 lamps (`Model::lamps`). The chassis' outlines (`src/body.rs`) stay for everything that
-isn't drawing (collision box, engine room, mechanicals, livery, cockpit, eyes); the
+isn't drawing (collision box, engine room, mechanicals, cockpit, eyes); the
 model follows them. Every built-in chassis has one
 (`every_built_in_chassis_has_a_model_and_every_model_a_chassis`).
 
@@ -221,11 +221,11 @@ model follows them. Every built-in chassis has one
   93 % of the painted area).
 - **It must agree with the outlines** (`models_follow_their_outlines`): bonnet and roof
   heights along the middle and the half-width at 10 stations within 4 cm. The outlines
-  are what the engine room, mechanicals, livery, collision box and eyes go by, so when a
+  are what the engine room, mechanicals, collision box and eyes go by, so when a
   model needs another shape, change the chassis' `deck`/`cabin`/`width`/`nose`/`tail`
   with it (and the tests that pin them). Sides the nose/tail taper can't follow (a
   waist between the arches, the Harlow's) go into `Body::plan`: (x, half-width) points
-  under the deck, linear, which `half_width` then follows (and so the livery, cabin
+  under the deck, linear, which `half_width` then follows (and so the cabin
   width (`tumblehome` is the roof over 0.85 × that), mechanicals and cockpit).
 - **Built around the factory wheels** (the chassis' `wheelbase`, `track`, tire radius
   and width, copied into the script): wider wheels fitted later don't move the arches.

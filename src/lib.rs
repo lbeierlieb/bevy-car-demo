@@ -37,7 +37,6 @@ pub mod hud;
 pub mod icon;
 pub mod input;
 pub mod items;
-pub mod livery;
 pub mod logs;
 pub mod looks;
 pub mod map;
@@ -178,7 +177,6 @@ impl Plugin for CorePlugin {
                 spray::SprayPlugin,
                 blended::BlendedPlugin,
                 (wading::WadingPlugin, wake::WakePlugin),
-                livery::LiveryPlugin,
             ),
         ))
         .add_systems(Startup, setup);

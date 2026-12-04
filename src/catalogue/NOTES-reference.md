@@ -34,7 +34,7 @@ Aldine K24 7.9, Bothy K24 8.8 (AWD 8.4), Harlow 5.0 5.6 s and 34.7 m (top speed 
   `a_roots_blower_needs_a_bonnet_with_a_cut_out`.
 - Trading: `db::tests` (`wallet`, `market`), `trade::tests`,
   `a_used_parts_shop_sells_and_buys_parts`, `a_used_car_dealer_sells_worn_cars`,
-  `players_trade_at_the_marketplace`, `the_impound_lot_gives_a_car_back_for_its_fine`;
+  `players_trade_at_the_marketplace`;
   `every_shop_is_by_a_road` (also checks no two share a marker).
 - Exhaust manifolds: `tube_headers_beat_the_cast_manifold`; ignored printers
   `turbo_layouts` and `factory_engines_on_their_manifolds` (every factory engine on each
@@ -329,17 +329,12 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   overwriting what the database did meanwhile, and a player leaving waits (`flush`).
   Guests buy, never offer.
 - Protocol: `ToServer::Trade(Trade)` (`Look`, `BuyPart`, `Sell`, `BuyCar`, `Offer`,
-  `Withdraw`, `BuyOffer`, `Release`), `ToClient::Stock`, `ToClient::Market`.
+  `Withdraw`, `BuyOffer`), `ToClient::Stock`, `ToClient::Market`.
 - Game (`dealers.rs`, `DealersPlugin`): window-only shops (no scenes); a price slider over
   `trade::price_steps` (1 € to 1 000 000 €); `dealers::inspect` (every part with its
   wear) for used cars, offers and garage cars. Screens are `trunk::Screen::Deal` on
   `AtShop::stash`; a window asks `Look` again every second until something came.
   `every_shop_is_by_a_road` also checks no two share a marker.
-- **Impound lot** (kind `impound`, window-only, `dealers::impound`,
-  `Screen::Impounded`): `Stock::impounded` (`trade::Impounded`: the car as worn as it is,
-  its trunk, the fine); `trade::impound_fine` = `FINE_AT` (20 %) of car and trunk's
-  `worn_value`, in fifties, at least `LEAST_FINE` (500 €). `Trade::Release { car }` checks
-  the wallet and the garage's room, moves the car into the garage and pays the fine.
 
 ## Parts with physics: details
 
@@ -420,7 +415,7 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   empty = no password (the default user's), `money`), `active` (the instance lock:
   taken if ours, missing, older than `STALE` 30 s, or by force alone; refreshed every
   `REFRESH` 10 s; deleted on leaving), `cars` (owner, text, `place`: `driven`,
-  `garage`, `impound`; free text), `items` (place `garage` or `shop NAME`), `offers`,
+  `garage`; free text), `items` (place `garage` or `shop NAME`), `offers`,
   `tunes`, `logs` (owner, created, meta, note, the samples as a blob; see "ECU logs"). `Database` runs a `Store` on a thread of its own (current-thread tokio
   runtime, jobs in order; `db::Answer` enum sorted by `Accounts` into `answers`,
   `balances`, `market`; `flush` waits).

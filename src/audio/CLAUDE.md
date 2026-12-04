@@ -71,14 +71,6 @@ PostUpdate after transform propagation (shot cameras move in PostUpdate). The en
 comes from the car's latest state, delay and all, never predicted (user's decision:
 real sound is late too).
 
-**Sirens** (heists): a police car seen (`Looks::police`, not driven here) gets a
-`Siren` (`wail`, before `hear_others`), sounding while it has moved within `SIREN_QUIET`
-(20 s): a roadblock's cars never move, so they only flash. Nothing sent. Through the
-car's own voice: `Targets::siren` (`SIREN` × the engine's distance volume),
-`EngineVoice::siren` two tones in turn (`SIREN_TONES` 440/587 Hz, `SIREN_HOLD` 0.65 s,
-20 ms slide; fundamental plus 2nd and 3rd harmonics) added after the engine's `tanh`.
-Test `a_siren_wails_in_two_tones`.
-
 **Sound effects** (`audio/effects.rs`, a second synth with the same sound setting), all
 but the water's and the helicopters' for the driven car only (`Motion` has no slip, so
 no other cars' squeal or crashes):
@@ -108,7 +100,7 @@ no other cars' squeal or crashes):
   engine is 0.23–0.34. Tests `a_splash_sounds_once_harder_the_stronger_and_dies`,
   `the_water_rushes_louder_the_faster_and_deeper`.
 - helicopters (`audio/heli.rs`, mixed in before the cabin): every `Heli` on screen
-  (rescues, the hunt's, the police's; nothing sent), the nearest `SLOTS` (3) within
+  (rescues, the hunt's; nothing sent), the nearest `SLOTS` (3) within
   `HEARD` 1.5 km, each kept in its slot while heard; one shrunk by `keep_in_view` is put
   back on its line of sight. As loud as at `NEAR` 20 m within it, 1/distance beyond,
   low-pass 12 kHz × (20/d)^0.7, Doppler and closing speed as the engines', panned.

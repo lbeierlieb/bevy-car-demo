@@ -358,10 +358,9 @@ fn main(
             Game::Trial(_) => "Stop the time trial",
             Game::Race(_) => "Leave the race",
             Game::Hunt(_) => "Leave the hunt",
-            Game::Heist(_) => "Give up the heist",
             Game::Drag(_) => "Leave the drag race",
         };
-        if !round.escorted() && kit::button(ui, leave).clicked() {
+        if kit::button(ui, leave).clicked() {
             crate::events::lobby::leave(connection, state);
             menu.close();
         }
@@ -444,7 +443,7 @@ fn actions(
     let can_reset = car.is_some()
         && !driving.away.0
         && (driving.spectating.as_deref()).is_none_or(|s| s.0.is_none());
-    // Without a car (busted: in the garage park's hall) there's nothing to reset or look
+    // Without a car (in the garage park's hall) there's nothing to reset or look
     // at from the driver's seat.
     if car.is_some() {
         let reset = ui

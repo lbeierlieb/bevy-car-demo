@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 138;
+pub const PROTOCOL: u32 = 139;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -216,9 +216,6 @@ pub enum ToClient {
     /// Where the helicopter over the hunted is, to everyone in a car hunt's running
     /// round, wherever they are, a few times a second.
     Heli(HeliPose),
-    /// Where a hot heist's police helicopter (over the robber) is, to the robber, a few
-    /// times a second.
-    PoliceHeli(HeliPose),
     /// How many simulation steps before the server needed them our inputs came lately (at
     /// the least; negative: too late), a few times a second.
     Pace {
@@ -257,17 +254,9 @@ pub enum ToClient {
     },
     /// What the shop that trades we're at has, after we asked (`ToServer::Trade`).
     Stock(Box<Stock>),
-    /// The server put our car at this shop (its place in the list): the game goes in
-    /// (into its scene, if it has one) once it's stopped on the marker, saying `said`
-    /// (a heist's escort set it down at the garage park).
-    IntoShop {
-        shop: u16,
-        said: String,
-    },
-    /// We have no car (busted in a heist: the police impounded it; or come back without
-    /// one): our game drops it and puts us in the hall of the garage park `garage` (its
-    /// place in the shops), saying `said`, to pick a car to drive out in. Over once a car
-    /// comes (`YourCar`).
+    /// We have no car (come back without one): our game drops it and puts us in the hall
+    /// of the garage park `garage` (its place in the shops), saying `said`, to pick a car
+    /// to drive out in. Over once a car comes (`YourCar`).
     Carless {
         garage: u16,
         said: String,
@@ -356,7 +345,6 @@ impl ToClient {
                 | ToClient::Map(_)
                 | ToClient::Pings(_)
                 | ToClient::Heli(_)
-                | ToClient::PoliceHeli(_)
                 | ToClient::Pace { .. }
                 | ToClient::Yours(_)
                 | ToClient::Whole(_)
@@ -491,9 +479,7 @@ tagged!(ToClient {
     22 => Done { id },
     23 => Stock(stock),
     24 => Market(market),
-    25 => IntoShop { shop, said },
     26 => Carless { garage, said },
-    27 => PoliceHeli(pose),
     28 => Tunes(tunes),
     29 => Model { fingerprint, text },
     30 => MapIs { fingerprint, size, piece },
@@ -611,7 +597,6 @@ fields!(Looks {
     hull,
     mass,
     inertia,
-    police,
 } check |looks| {
     let sane = |x: f32, low: f32, high: f32| (low..=high).contains(&x);
     sane(looks.body_offset.length(), 0.0, 5.0)
@@ -823,9 +808,8 @@ mod tests {
         let bytes = encode(&message);
         assert!(bytes.len() < 190, "{} bytes", bytes.len());
         assert_eq!(decode::<ToClient>(&bytes), Some(message));
-        for message in [ToClient::Heli(heli), ToClient::PoliceHeli(heli)] {
-            assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        }
+        let message = ToClient::Heli(heli);
+        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
     }
 
     /// A watched car's whole state comes through as it was saved, in one datagram (see
@@ -1005,56 +989,19 @@ mod tests {
             let message = ToServer::Event(Action::Game(Game::Race(settings)));
             assert_eq!(decode::<ToServer>(&encode(&message)), Some(message));
         }
-        // A heist's, under way and over.
-        use crate::events::heist;
-        round.game = Game::Heist(heist::Settings {
-            loot: 70_000,
-            ready: 1234,
-        });
-        round.phase = Phase::Running {
-            start: 3.0,
-            play: Play::Heist {
-                escape: 2,
-                escorted: true,
-                cornered: Some(7.5),
-            },
-        };
-        let message = ToClient::Round(Some(round.clone()));
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        let message = ToClient::IntoShop {
-            shop: 3,
-            said: "Anna got away".into(),
-        };
-        assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
         let message = ToClient::Carless {
             garage: 2,
-            said: "Anna was busted".into(),
+            said: "You have no car".into(),
         };
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
         assert_eq!(
             decode::<ToServer>(&encode(&ToServer::Here)),
             Some(ToServer::Here)
         );
-        let busted = |gave_up| heist::Ending::Busted {
-            after: 61.0,
-            gave_up,
-        };
-        for ending in [heist::Ending::Escaped(95.5), busted(false), busted(true)] {
-            round.phase = Phase::Lobby {
-                last: Some(Outcome::Heist(heist::Outcome {
-                    robber: "Anna".into(),
-                    loot: 70_000,
-                    ending,
-                })),
-            };
-            let message = ToClient::Round(Some(round.clone()));
-            assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
-        }
         for action in [
             Action::Enter(2),
             Action::Leave,
             Action::Game(Game::Hunt(Settings::default())),
-            Action::Game(Game::Heist(heist::Settings::default())),
             Action::Host(4),
             Action::Start,
         ] {

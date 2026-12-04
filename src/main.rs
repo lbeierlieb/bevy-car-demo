@@ -1,5 +1,5 @@
 //! The sandbox: driving, the shops (new parts and cars cost nothing; a wallet for the
-//! dealers, the marketplace and the impound lot) and the developer tools; alone or on a
+//! dealers and the marketplace) and the developer tools; alone or on a
 //! server.
 
 // No console window on Windows (release builds: the log goes nowhere there).
@@ -31,7 +31,7 @@ fn main() {
         trunk::TrunkPlugin,
         // The shops that trade: used parts.
         dealers::DealersPlugin,
-        // The events the server puts on the map: car hunts, races, heists, drag strips.
+        // The events the server puts on the map: car hunts, races, drag strips.
         events::EventsPlugin,
         // Watching another player (from the central menu's Online screen).
         watching::WatchingPlugin,

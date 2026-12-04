@@ -2,7 +2,7 @@
 //! how it stands (a lobby at the marker, then under way in a realm of its own, then back
 //! in the lobby with how it ended), and what players ask of it.
 
-use super::{drag, heist, hunt, race};
+use super::{drag, hunt, race};
 use crate::car::ResetRule;
 use crate::net::protocol::PlayerId;
 use crate::net::wire::{fields, tagged};
@@ -15,8 +15,6 @@ pub enum Game {
     Race(race::Settings),
     /// A time trial: a round of one, private.
     Trial(race::Settings),
-    /// A bank robbed: a round of one, private.
-    Heist(heist::Settings),
     /// A drag race: one against one, or alone.
     Drag(drag::Settings),
 }
@@ -26,7 +24,7 @@ impl Game {
     pub fn race(&self) -> Option<&race::Settings> {
         match self {
             Self::Race(settings) | Self::Trial(settings) => Some(settings),
-            Self::Hunt(_) | Self::Heist(_) | Self::Drag(_) => None,
+            Self::Hunt(_) | Self::Drag(_) => None,
         }
     }
 
@@ -45,7 +43,6 @@ impl Game {
             (Self::Hunt(_), Self::Hunt(s)) => Some(Self::Hunt(*s)),
             (Self::Race(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Race(s.clone())),
             (Self::Trial(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Trial(s.clone())),
-            (Self::Heist(_), Self::Heist(s)) => Some(Self::Heist(*s)),
             (Self::Drag(_), Self::Drag(s)) => Some(Self::Drag(*s)),
             _ => None,
         }
@@ -57,7 +54,6 @@ impl Game {
             Self::Hunt(_) => "Car hunt",
             Self::Race(_) => "Race",
             Self::Trial(_) => "Time trial",
-            Self::Heist(_) => "Heist",
             Self::Drag(_) => "Drag race",
         }
     }
@@ -70,15 +66,6 @@ pub enum Play {
     Hunt { slow: Option<f64> },
     /// A race's or time trial's.
     Race(race::Standing),
-    /// A heist's: where it gets away (its place among the event's escape points), and
-    /// whether the robber got there: the escort helicopter is carrying them away; and
-    /// since when the police have had them cornered (s, the server's clock: busted at
-    /// `heist::BUST_TIME`), if they have.
-    Heist {
-        escape: u8,
-        escorted: bool,
-        cornered: Option<f64>,
-    },
     /// A drag race's run.
     Drag(drag::Run),
 }
@@ -88,7 +75,6 @@ pub enum Play {
 pub enum Outcome {
     Hunt(hunt::Outcome),
     Race(race::Results),
-    Heist(heist::Outcome),
     Drag(drag::Timeslip),
 }
 
@@ -98,7 +84,6 @@ impl Outcome {
         match self {
             Self::Hunt(outcome) => outcome.text(),
             Self::Race(results) => results.text(),
-            Self::Heist(outcome) => outcome.text(),
             Self::Drag(slip) => slip.text(),
         }
     }
@@ -154,30 +139,6 @@ impl Round {
         }
     }
 
-    /// Whether it's a heist whose robber the escort is carrying away (it can't be left
-    /// then: they got away).
-    pub fn escorted(&self) -> bool {
-        matches!(
-            self.phase,
-            Phase::Running {
-                play: Play::Heist { escorted: true, .. },
-                ..
-            }
-        )
-    }
-
-    /// Since when the police have had a heist's robber cornered (s, the server's clock),
-    /// if they have.
-    pub fn cornered(&self) -> Option<f64> {
-        match self.phase {
-            Phase::Running {
-                play: Play::Heist { cornered, .. },
-                ..
-            } => cornered,
-            _ => None,
-        }
-    }
-
     /// How the last round ended, in a lobby the players came back to.
     pub fn last(&self) -> Option<&Outcome> {
         match &self.phase {
@@ -186,33 +147,10 @@ impl Round {
         }
     }
 
-    /// The heist's settings, if it's a heist.
-    pub fn heist(&self) -> Option<&heist::Settings> {
-        match &self.game {
-            Game::Heist(settings) => Some(settings),
-            _ => None,
-        }
-    }
-
-    /// A heist under way's escape point (map x and z), among `events`' (the server's
-    /// list).
-    pub fn escape(&self, events: &[super::Event]) -> Option<bevy::math::Vec2> {
-        let Phase::Running {
-            play: Play::Heist { escape, .. },
-            ..
-        } = self.phase
-        else {
-            return None;
-        };
-        let event = events.get(usize::from(self.event))?;
-        event.escapes.get(usize::from(escape)).copied()
-    }
-
     /// What R does for `player` while the round runs (`course`: a race's), the same in
     /// their game and on the server: in a hunt, the rescue helicopter takes hunters to the
     /// road if the hunted allows it, never the hunted; in a race that allows it, to the
-    /// last gate passed (before any, the grid spot); never in a time trial or a heist (the
-    /// helicopter would be a getaway).
+    /// last gate passed (before any, the grid spot); never in a time trial.
     pub fn reset_rule(&self, course: Option<&race::Course>, player: PlayerId) -> ResetRule {
         if !self.running() {
             return ResetRule::Road;
@@ -222,7 +160,7 @@ impl Round {
                 ResetRule::Road
             }
             // (A drag run is over in seconds: a car off the strip waits for its end.)
-            Game::Hunt(_) | Game::Trial(_) | Game::Heist(_) | Game::Drag(_) => ResetRule::Never,
+            Game::Hunt(_) | Game::Trial(_) | Game::Drag(_) => ResetRule::Never,
             Game::Race(settings) => match course {
                 Some(course) if settings.resets => {
                     let passed = (self.standing())
@@ -241,7 +179,7 @@ impl Round {
     pub fn hold(&self, player: PlayerId) -> f32 {
         match &self.game {
             Game::Hunt(settings) if self.host != player => f32::from(settings.head_start),
-            Game::Hunt(_) | Game::Heist(_) => 0.0,
+            Game::Hunt(_) => 0.0,
             Game::Race(_) | Game::Trial(_) => race::COUNTDOWN as f32,
             // (Only to settle on the line: nothing holds a car at the tree.)
             Game::Drag(_) => drag::SETTLE as f32,
@@ -307,22 +245,19 @@ tagged!(Game {
     0 => Hunt(settings),
     1 => Race(settings),
     2 => Trial(settings),
-    3 => Heist(settings),
-    4 => Drag(settings),
+    3 => Drag(settings),
 });
 
 tagged!(Play {
     0 => Hunt { slow },
     1 => Race(standing),
-    2 => Heist { escape, escorted, cornered },
-    3 => Drag(run),
+    2 => Drag(run),
 });
 
 tagged!(Outcome {
     0 => Hunt(outcome),
     1 => Race(results),
-    2 => Heist(outcome),
-    3 => Drag(slip),
+    2 => Drag(slip),
 });
 
 fields!(Round {

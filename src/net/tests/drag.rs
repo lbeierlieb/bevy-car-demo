@@ -12,7 +12,6 @@ fn drag_event() -> crate::events::Event {
         name: "Strip".into(),
         at: Vec2::ZERO,
         routes: Vec::new(),
-        escapes: Vec::new(),
         start: Some((start, 0.0)),
         strip: Some(Strip {
             line: vec![start, start - Vec2::Y * (QUARTER + SHUTDOWN)],

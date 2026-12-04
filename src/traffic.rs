@@ -11,12 +11,10 @@
 //! and go out of sight around the players: every `Anchor` (the server's players).
 //! `TrafficPlugin` is the simulation, which only a server has (alone too: the game's own,
 //! `net::local`); a player gets its cars like any other car the server sends.
-//! `NetworkPlugin` is the road network, which players use too. Police (`police.rs`) are
-//! traffic cars that chase someone `Wanted` in their realm. Each car also has the `Looks` and `Motion` of its chassis as it
+//! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
 //! leaves the factory (`show`), so it's drawn (and sent to players) like any other car.
 
 pub mod network;
-pub mod police;
 mod powertrain;
 
 use std::collections::{HashMap, VecDeque};
@@ -31,8 +29,6 @@ use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
 use crate::terrain::Terrain;
 use network::{Leg, Network};
-pub use police::{Force, Wanted};
-use police::{Lanes, Pursuit};
 use powertrain::{Powertrain, Shifter};
 
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
@@ -91,13 +87,11 @@ const STILL: f32 = 0.05;
 const SETTLE_TIME: f32 = 2.0;
 
 /// How many traffic cars drive around each player (the server's `--traffic`), and in
-/// the realms that want another number (e.g. none in an event's round without traffic);
-/// the police that chase whoever is `Wanted` in a realm (none where it isn't listed).
+/// the realms that want another number (e.g. none in an event's round without traffic).
 #[derive(Resource)]
 pub struct Traffic {
     pub cars: usize,
     pub realms: HashMap<Realm, usize>,
-    pub police: HashMap<Realm, Force>,
 }
 
 impl Default for Traffic {
@@ -105,7 +99,6 @@ impl Default for Traffic {
         Self {
             cars: DEFAULT_CARS,
             realms: HashMap::new(),
-            police: HashMap::new(),
         }
     }
 }
@@ -166,19 +159,12 @@ impl Plugin for TrafficPlugin {
                 Startup,
                 (|mut commands: Commands, network: Res<Network>| {
                     commands.insert_resource(Spawner::new(&network));
-                    commands.insert_resource(Lanes::new(&network));
                 })
                 .after(make_network),
             )
             .init_resource::<CarNumbers>()
-            .add_systems(
-                Update,
-                (populate, police::dispatch, police::roadblocks).chain(),
-            )
-            .add_systems(
-                Update,
-                show.after(police::dispatch).before(crate::looks::show_cars),
-            )
+            .add_systems(Update, populate)
+            .add_systems(Update, show.after(populate).before(crate::looks::show_cars))
             .add_systems(FixedUpdate, step.after(crate::sim::simulate));
     }
 }
@@ -242,8 +228,7 @@ fn show(
     mut cars: Query<(&TrafficCar, &Looks, &mut Transform, &mut Motion)>,
 ) {
     for (entity, car, mut transform) in &mut new {
-        let mut looks = factory.get(&catalogue, car.chassis, car.paint);
-        looks.police = car.police;
+        let looks = factory.get(&catalogue, car.chassis, car.paint);
         *transform = car.transform(&looks);
         commands.entity(entity).insert((car.motion(&looks), looks));
     }
@@ -263,9 +248,7 @@ pub struct Anchor;
 pub struct TrafficCar {
     /// Its number (from `CarNumbers`), for the server to tell players which is which.
     pub id: u32,
-    /// A police car (`police.rs`).
-    pub police: bool,
-    /// Whether it crashed (knocked out, for a police car: it can't bust anyone).
+    /// Whether it crashed.
     pub crashed: bool,
     /// What it looks like: its chassis and paint (in the catalogue).
     pub chassis: usize,
@@ -305,8 +288,6 @@ struct Driver {
     /// On the brakes (slowing harder than the engine does, or standing still and not
     /// pulling away): its brake lamps are lit.
     braking: bool,
-    /// A police driver's chase.
-    pursuit: Option<Pursuit>,
 }
 
 /// The way ahead of a driver, along the lanes of its route with the corners at the
@@ -471,10 +452,6 @@ impl Driver {
     /// at random, wide roads more likely, turning round at dead ends. Whether it planned
     /// more.
     fn plan(&mut self, network: &Network) -> bool {
-        // A police driver's route to its target is the planner's.
-        if self.pursuit.as_ref().is_some_and(|pursuit| pursuit.routed) {
-            return false;
-        }
         let mut planned = false;
         let mut ahead = -self.start - self.along;
         for &leg in &self.route {
@@ -562,7 +539,7 @@ fn populate(
         let entry = realms.entry(Realm::of(realm)).or_default();
         entry.0.push(transform.translation.xz());
     }
-    for (entity, car, realm) in others.iter().filter(|(_, car, _)| !car.police) {
+    for (entity, car, realm) in &others {
         let entry = realms.entry(Realm::of(realm)).or_default();
         entry.1.push((entity, car));
     }
@@ -749,7 +726,6 @@ impl TrafficCar {
                     .unwrap_or_else(|| Powertrain::factory(catalogue, chassis)),
                 (keen - KEEN.0) / (KEEN.1 - KEEN.0),
             ),
-            pursuit: None,
         };
         driver.plan(network);
         let path = &mut driver.path;
@@ -774,18 +750,6 @@ impl TrafficCar {
         car
     }
 
-    /// A police car (number `id`) standing at `at` (map x, z) on flat ground, its driver
-    /// out of it (not knocked out: it can bust a robber).
-    #[cfg(test)]
-    pub fn police_standing(catalogue: &Shared, id: u32, at: Vec2) -> Self {
-        let (chassis, paint) = police::livery(catalogue);
-        let mut car = Self::parked(catalogue, chassis, paint);
-        car.id = id;
-        car.police = true;
-        car.body.position = Vec3::new(at.x, 0.0, at.y);
-        car
-    }
-
     /// A car of `chassis` and `paint` (in `catalogue`) without a driver, at the origin.
     fn parked(catalogue: &Shared, chassis: usize, paint: usize) -> Self {
         let model = &catalogue.chassis[chassis];
@@ -805,7 +769,6 @@ impl TrafficCar {
         body.center = Vec3::new(0.0, model.cg_height, 0.0);
         Self {
             id: 0,
-            police: false,
             crashed: false,
             chassis,
             paint,
@@ -923,7 +886,7 @@ impl Vehicle {
 /// then the cars that touch each other or a player's crash (each realm on its own).
 fn step(
     time: Res<Time>,
-    (terrain, network, lanes): (Res<Terrain>, Res<Network>, Res<Lanes>),
+    (terrain, network): (Res<Terrain>, Res<Network>),
     mut traffic: Query<(&mut TrafficCar, Option<&Realm>)>,
     visitors: Query<(&Visitor, Option<&Realm>)>,
     #[cfg(any(test, not(target_arch = "wasm32")))] load: Option<ResMut<crate::net::server::Load>>,
@@ -937,18 +900,7 @@ fn step(
         .collect();
     let mut contacts = Vec::new();
     for (i, (mut car, _)) in traffic.iter_mut().enumerate() {
-        // A roadblock's car stands where it was put (a knock may have pushed it).
-        if police::parked(&car) {
-            car.body.velocity = Vec3::ZERO;
-            car.body.angular_velocity = Vec3::ZERO;
-            continue;
-        }
-        police::plan(&mut car, &network, &lanes, dt);
-        let loose = (car.driver.as_ref())
-            .is_some_and(|d| d.pursuit.as_ref().is_some_and(|p| p.loose.is_some()));
-        if loose {
-            police::drive_loose(&mut car, &network, &lanes, &terrain, dt);
-        } else if car.driver.is_some() {
+        if car.driver.is_some() {
             drive(&mut car, i, &vehicles, &network, &terrain, dt);
         } else {
             tumble(&mut car, &terrain, &mut contacts, dt);
@@ -962,18 +914,6 @@ fn step(
             continue;
         }
         if let Some(contact) = a.placed_hull().contact(&b.placed_hull()) {
-            // Police drive on after a light knock: each side's on its own, against the
-            // other as it was.
-            if a.police || b.police {
-                let (mut a_body, mut b_body) = (a.body.clone(), b.body.clone());
-                let flipped = Contact {
-                    normal: -contact.normal,
-                    ..contact
-                };
-                police::knock(&mut a, &mut b_body, contact, dt);
-                police::knock(&mut b, &mut a_body, flipped, dt);
-                continue;
-            }
             crash(&mut a);
             crash(&mut b);
             collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
@@ -988,8 +928,10 @@ fn step(
         for (mut car, _) in (traffic.iter_mut()).filter(|(_, r)| Realm::of(*r) == Realm::of(realm))
         {
             if let Some(contact) = car.placed_hull().contact(&hull) {
+                // (Any knock crashes a traffic car.)
                 let mut other = visitor.body.clone();
-                police::knock(&mut car, &mut other, contact, dt);
+                collision::resolve(&mut car.body, Some(&mut other), &[contact], OBSTACLE, dt);
+                crash(&mut car);
             }
         }
     }
@@ -1040,14 +982,7 @@ fn drive(
     }
 
     // The fastest it can go here and still slow down in time for every bend and limit
-    // ahead (police take bends harder and brake later).
-    let police = driver.pursuit.is_some();
-    let (bend_scale, braking, pull) = if police {
-        let bends = (police::CORNERING / CORNERING).sqrt();
-        (bends, police::BRAKING, police::ACCELERATION)
-    } else {
-        (1.0, COMFORT_BRAKING, ACCELERATION)
-    };
+    // ahead.
     let along = driver.along;
     let first = path.at.partition_point(|&a| a <= along);
     let mut allowed = driver.keen * path.limits[first.saturating_sub(1)];
@@ -1056,18 +991,12 @@ fn drive(
         if d > LOOKAHEAD {
             break;
         }
-        let v = (driver.keen * path.limits[k]).min(bend_scale * path.bends[k]);
-        allowed = allowed.min((v * v + 2.0 * braking * d).sqrt());
+        let v = (driver.keen * path.limits[k]).min(path.bends[k]);
+        allowed = allowed.min((v * v + 2.0 * COMFORT_BRAKING * d).sqrt());
     }
-    // Police routed to their target slow down for the end of the route.
-    if driver.pursuit.as_ref().is_some_and(|p| p.routed) {
-        let left = (path.length() - along).max(0.0);
-        allowed = allowed.min((25.0 + 2.0 * braking * left).sqrt());
-    }
-
     // The nearest thing in the lane ahead: its gap and its speed along the lane.
     let mine = &vehicles[me];
-    let ahead = |shift: f32, range: f32, oncoming_only: bool| {
+    let ahead = |range: f32| {
         let mut leader: Option<(f32, f32)> = None;
         for (j, other) in vehicles.iter().enumerate() {
             if j == me
@@ -1083,18 +1012,14 @@ fn drive(
                 }
                 let d = path.points[k + 1] - path.points[k];
                 let direction = d.normalize_or_zero();
-                let side = police::left_of(direction) * shift;
-                let a = path.points[k] + side;
+                let a = path.points[k];
                 let t = ((other.at - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
                 // How far it reaches across the lane; a car coming the other way only
                 // counts once it's in this lane.
                 let across = other.half_length * other.forward.perp_dot(direction).abs()
                     + other.half_width * other.forward.dot(direction).abs();
                 let coming = other.velocity.dot(direction) < -1.0;
-                if oncoming_only && !coming {
-                    continue;
-                }
-                let width = if coming && !oncoming_only {
+                let width = if coming {
                     ONCOMING
                 } else {
                     mine.half_width + across + IN_LANE
@@ -1114,31 +1039,11 @@ fn drive(
         }
         leader
     };
-    let mut leader = ahead(0.0, FOLLOW_RANGE, false);
-    // Police pass a slower car ahead on the other lane while that's clear, and ignore it
-    // meanwhile; back in their lane once nothing slower is near ahead.
-    if let Some(pursuit) = driver.pursuit.as_mut() {
-        let width = mine.half_width * 2.0 + 1.2;
-        let slower =
-            leader.filter(|&(gap, speed)| gap < police::PASS_NEAR && speed < driver.speed + 2.0);
-        let clear = || ahead(width, police::PASS_CLEAR, true).is_none();
-        pursuit.pass = if slower.is_some() && (pursuit.pass > 0.0 || clear()) {
-            width
-        } else if slower.is_none() {
-            0.0
-        } else {
-            pursuit.pass
-        };
-        let step = police::PASS_RATE * dt;
-        pursuit.shift += (pursuit.pass - pursuit.shift).clamp(-step, step);
-        if pursuit.shift > 0.5 * width {
-            leader = ahead(pursuit.shift, FOLLOW_RANGE, false);
-        }
-    }
+    let leader = ahead(FOLLOW_RANGE);
 
     // The intelligent driver model.
     let v = driver.speed;
-    let mut acceleration = pull * (1.0 - (v / allowed.max(0.1)).powi(4));
+    let mut acceleration = ACCELERATION * (1.0 - (v / allowed.max(0.1)).powi(4));
     // Over what's allowed, it brakes enough to get back to it quickly.
     if v > allowed {
         acceleration = acceleration.min((allowed - v) / TRACKING);
@@ -1164,10 +1069,8 @@ fn drive(
     let old = (front - driver.rear).normalize_or(direction);
     driver.along += driver.speed * dt;
 
-    // The front axle on the path (police passing to its left), the rear dragged after it.
+    // The front axle on the path, the rear dragged after it.
     let (front, direction) = path.point(driver.along);
-    let shift = driver.pursuit.as_ref().map_or(0.0, |p| p.shift);
-    let front = front + police::left_of(direction) * shift;
     let rear = front - (front - driver.rear).normalize_or(-direction) * wheelbase;
     let heading = (front - rear).normalize_or(direction);
     driver.rear = rear;

@@ -100,8 +100,6 @@ pub struct Heli {
     pub cable: f32,
     /// Where it's hooked on, if anywhere (a car's roof).
     pub load: Option<Vec3>,
-    /// The police's (white with a blue stripe, blue beacons), not the red rescue one.
-    pub police: bool,
 }
 
 /// A helicopter flown elsewhere: its latest pose, the clock it's on against ours (theirs
@@ -129,12 +127,9 @@ impl Flown {
 #[derive(Component)]
 struct RescueOf(Entity);
 
-/// The car hunt's helicopter (a heist's escort), or a hot heist's police helicopter.
-#[derive(Component, PartialEq)]
-enum Overhead {
-    Hunt,
-    Police,
-}
+/// The car hunt's helicopter.
+#[derive(Component)]
+struct Overhead;
 
 /// A spinning part: about its own y axis, this fast (rad/s).
 #[derive(Component)]
@@ -170,10 +165,6 @@ struct Made {
     blur: Handle<StandardMaterial>,
     beacon: Handle<StandardMaterial>,
     beacon_off: Handle<StandardMaterial>,
-    police_paint: Handle<StandardMaterial>,
-    police_stripe: Handle<StandardMaterial>,
-    police_beacon: Handle<StandardMaterial>,
-    police_beacon_off: Handle<StandardMaterial>,
 }
 
 impl Made {
@@ -189,8 +180,6 @@ impl Made {
         };
         let paint = material(Color::srgb(0.78, 0.08, 0.06), 0.35, 0.1);
         let stripe = material(Color::srgb(0.93, 0.93, 0.9), 0.4, 0.0);
-        let police_paint = material(Color::srgb(0.9, 0.91, 0.92), 0.35, 0.1);
-        let police_stripe = material(Color::srgb(0.06, 0.16, 0.55), 0.4, 0.0);
         let glass = material(Color::srgb(0.05, 0.08, 0.12), 0.08, 0.6);
         let dark = material(Color::srgb(0.08, 0.08, 0.09), 0.6, 0.2);
         let metal = material(Color::srgb(0.55, 0.57, 0.6), 0.45, 0.7);
@@ -232,15 +221,6 @@ impl Made {
                 fog_enabled: false,
                 ..default()
             }),
-            police_paint,
-            police_stripe,
-            police_beacon: materials.add(glow(Color::srgb(0.1, 0.25, 1.0))),
-            police_beacon_off: materials.add(StandardMaterial {
-                base_color: Color::srgb(0.02, 0.04, 0.3),
-                unlit: true,
-                fog_enabled: false,
-                ..default()
-            }),
         }
     }
 }
@@ -269,12 +249,8 @@ fn build_models(
     let m = parts
         .made
         .get_or_insert_with(|| Made::new(&mut meshes, &mut materials));
-    for (entity, kind) in &helis {
-        let (paint, stripe) = if kind.police {
-            (&m.police_paint, &m.police_stripe)
-        } else {
-            (&m.paint, &m.stripe)
-        };
+    for (entity, _) in &helis {
+        let (paint, stripe) = (&m.paint, &m.stripe);
         commands
             .entity(entity)
             .insert(Visibility::default())
@@ -481,7 +457,7 @@ fn flash(
     time: Res<Time>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     parts: Res<Parts>,
-    helis: Query<(&GlobalTransform, &Heli)>,
+    helis: Query<&GlobalTransform, With<Heli>>,
     mut beacons: Query<(
         &Beacon,
         &ChildOf,
@@ -495,15 +471,10 @@ fn flash(
     let eye = cameras.iter().next().map(|c| c.translation());
     let on = time.elapsed_secs().fract() < 0.18;
     for (beacon, child_of, mut transform, mut material) in &mut beacons {
-        let Ok((heli, kind)) = helis.get(child_of.parent()) else {
+        let Ok(heli) = helis.get(child_of.parent()) else {
             continue;
         };
-        let wanted = match (kind.police, on) {
-            (false, true) => &m.beacon,
-            (false, false) => &m.beacon_off,
-            (true, true) => &m.police_beacon,
-            (true, false) => &m.police_beacon_off,
-        };
+        let wanted = if on { &m.beacon } else { &m.beacon_off };
         if material.0 != *wanted {
             material.0 = wanted.clone();
         }
@@ -682,46 +653,31 @@ fn follow_the_hunt(
     mut commands: Commands,
     time: Res<Time<Real>>,
     connection: Res<Connection>,
-    mut helis: Query<(Entity, &mut Flown, &Overhead)>,
+    mut helis: Query<(Entity, &mut Flown), With<Overhead>>,
 ) {
     let now = time.elapsed_secs_f64();
-    // (A heist's escort that came down for the robber is their rescue's from then on;
-    // the police helicopter goes too.)
-    let escorted = connection
-        .round
-        .as_ref()
-        .is_some_and(|round| round.escorted());
-    let live = connection.in_running_round() && !escorted;
-    for (kind, told) in [
-        (Overhead::Hunt, connection.hunt_heli),
-        (Overhead::Police, connection.police_heli),
-    ] {
-        let current = told.filter(|&(_, heard)| now - heard < GONE && live);
-        let mut drawn = helis.iter_mut().filter(|(.., k)| **k == kind);
-        let Some((pose, heard)) = current else {
-            for (entity, ..) in drawn {
-                commands.entity(entity).despawn();
+    let live = connection.in_running_round();
+    let current = (connection.hunt_heli).filter(|&(_, heard)| now - heard < GONE && live);
+    let Some((pose, heard)) = current else {
+        for (entity, _) in &helis {
+            commands.entity(entity).despawn();
+        }
+        return;
+    };
+    match helis.iter_mut().next() {
+        Some((_, mut flown)) => {
+            if pose.time > flown.pose.time {
+                flown.pose = pose;
+                flown.heard = heard;
             }
-            continue;
-        };
-        match drawn.next() {
-            Some((_, mut flown, _)) => {
-                if pose.time > flown.pose.time {
-                    flown.pose = pose;
-                    flown.heard = heard;
-                }
-            }
-            None => {
-                commands.spawn((
-                    Heli {
-                        police: kind == Overhead::Police,
-                        ..default()
-                    },
-                    Flown::new(pose, heard),
-                    kind,
-                    Transform::from_translation(pose.position).with_rotation(pose.rotation),
-                ));
-            }
+        }
+        None => {
+            commands.spawn((
+                Heli::default(),
+                Flown::new(pose, heard),
+                Overhead,
+                Transform::from_translation(pose.position).with_rotation(pose.rotation),
+            ));
         }
     }
 }
