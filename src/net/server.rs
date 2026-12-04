@@ -125,6 +125,7 @@ impl Plugin for ServerPlugin {
                     super::trials::run,
                     build_lines,
                     run_rounds,
+                    list_bots,
                     super::follow::run,
                     haunt,
                     send,
@@ -978,10 +979,11 @@ fn receive(
             peer.tell(&ToClient::Joined {
                 id: *id,
                 name: name.clone(),
+                ai: false,
             });
         }
     }
-    // (AI drivers aren't listed.)
+    // (AI players are listed by `list_bots`.)
     let present: Vec<(PlayerId, String)> = (peers.iter())
         .filter(|(_, peer, ..)| peer.bot.is_none())
         .filter_map(|(_, peer, ..)| Some((peer.id, peer.name.clone()?)))
@@ -995,6 +997,7 @@ fn receive(
                 peer.tell(&ToClient::Joined {
                     id: *other,
                     name: name.clone(),
+                    ai: false,
                 });
             }
         }
@@ -1157,6 +1160,53 @@ fn save(peer: &mut Peer, accounts: &Accounts, catalogue: &Catalogue) {
     } else if let Some((spec, car)) = peer.shadow.kept() {
         let condition = crate::saved::Condition::of(car);
         accounts.save(account, crate::saved::write(catalogue, spec, &condition));
+    }
+}
+
+/// Lists the AI players (a race's AI drivers, a drag race's opponent) to everyone let in,
+/// as players marked as AI (`ToClient::Joined`'s `ai`), while they're there: their names
+/// on the map and in the bar. `told`: each one's name and whom it was told to.
+fn list_bots(
+    mut peers: Query<&mut Peer>,
+    mut told: Local<HashMap<PlayerId, (String, HashSet<PlayerId>)>>,
+) {
+    let bots: HashMap<PlayerId, String> = (peers.iter())
+        .filter(|peer| peer.bot.is_some())
+        .filter_map(|peer| Some((peer.id, peer.name.clone()?)))
+        .collect();
+    let mut gone = Vec::new();
+    told.retain(|id, (_, to)| {
+        let here = bots.contains_key(id);
+        if !here {
+            gone.push((*id, std::mem::take(to)));
+        }
+        here
+    });
+    for (id, name) in &bots {
+        told.entry(*id)
+            .or_insert_with(|| (name.clone(), HashSet::new()));
+    }
+    if gone.is_empty() && bots.is_empty() {
+        return;
+    }
+    for mut peer in &mut peers {
+        if peer.bot.is_some() || peer.name.is_none() {
+            continue;
+        }
+        for (id, to) in &gone {
+            if to.contains(&peer.id) {
+                peer.tell(&ToClient::Left { id: *id });
+            }
+        }
+        for (id, (name, to)) in told.iter_mut() {
+            if to.insert(peer.id) {
+                peer.tell(&ToClient::Joined {
+                    id: *id,
+                    name: name.clone(),
+                    ai: true,
+                });
+            }
+        }
     }
 }
 

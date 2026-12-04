@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 147;
+pub const PROTOCOL: u32 = 148;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -176,9 +176,12 @@ pub enum ToClient {
         index: u32,
         bytes: Blob,
     },
+    /// A player there, or come (an AI player, `ai`: a race's AI driver or a drag race's
+    /// opponent, while it's racing; not one to list with the players).
     Joined {
         id: PlayerId,
         name: String,
+        ai: bool,
     },
     Left {
         id: PlayerId,
@@ -463,7 +466,7 @@ tagged!(ToServer {
 tagged!(ToClient {
     0 => Welcome { you, car, chat },
     1 => Refused(why),
-    2 => Joined { id, name },
+    2 => Joined { id, name, ai },
     3 => Left { id },
     4 => Looks { car, looks },
     5 => Cars(cars),

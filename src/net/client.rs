@@ -282,6 +282,9 @@ pub struct Connection {
     pub status: Status,
     /// Everyone on the server but us, by number.
     pub players: BTreeMap<PlayerId, String>,
+    /// The AI players there (a race's AI drivers, a drag race's opponent), by number:
+    /// not players to list, but named on the map.
+    pub bots: BTreeMap<PlayerId, String>,
     /// Everyone's round trip to the server (ms), ours too, as last sent.
     pub pings: HashMap<PlayerId, u16>,
     /// Our name.
@@ -520,6 +523,7 @@ impl Connection {
             link: Box::new(link),
             status: Status::Joining,
             players: BTreeMap::new(),
+            bots: BTreeMap::new(),
             pings: HashMap::new(),
             name: name.to_string(),
             chat_on: false,
@@ -918,8 +922,15 @@ fn receive(
             ToClient::MapPiece { index, bytes } => {
                 super::map_file::piece(connection, index, bytes.0);
             }
-            ToClient::Joined { id, name } => {
+            ToClient::Joined {
+                id,
+                name,
+                ai: false,
+            } => {
                 connection.players.insert(id, name);
+            }
+            ToClient::Joined { id, name, ai: true } => {
+                connection.bots.insert(id, name);
             }
             ToClient::Left { id } => {
                 if connection.watchers.remove(&id)
@@ -929,6 +940,7 @@ fn receive(
                     connection.watch_notice = Some((said, now));
                 }
                 connection.players.remove(&id);
+                connection.bots.remove(&id);
                 connection.pings.remove(&id);
                 connection.map.remove(&id);
             }

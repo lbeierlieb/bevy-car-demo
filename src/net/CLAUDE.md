@@ -151,8 +151,9 @@ models, parameters, purchases).
   with no car saved but cars owned is car-less too, in the garage park nearest the spawn.
 - **AI drivers** (see "AI drivers" in `src/events/CLAUDE.md`): a race's AI driver is a
   `Peer` of its own (`Peer::bot`, `link::Nowhere`, `heard` infinite: never frozen, timed
-  out, saved, told or listed, never host; left out of the server-full count and taken
-  names), its car a `Shadow::direct()` (offset 0, no `Yours`) fed by `server::think`
+  out, saved or told, never host; left out of the server-full count and taken names;
+  listed to everyone as an AI player while it's there, `list_bots`: `Joined`'s `ai`,
+  `Connection::bots`, for its name on the map), its car a `Shadow::direct()` (offset 0, no `Yours`) fed by `server::think`
   before `step_shadows` (`Shadow::drive_now`), which also hands each its `ai::Sense` (the
   other racers' cars of its realm near it, unless ghosts or not colliding; resets;
   rescued). A race with AI drivers has no traffic. Ids from `Server::next_player`, car

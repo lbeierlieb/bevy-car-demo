@@ -808,6 +808,7 @@ fn samples() -> Vec<Sample> {
         ToClient::Joined {
             id: 4,
             name: "Ben".into(),
+            ai: false,
         },
     );
     down("Left", ToClient::Left { id: 5 });

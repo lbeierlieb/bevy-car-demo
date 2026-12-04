@@ -268,22 +268,14 @@ fn show_on_map(
                 forward: player.forward,
                 color: Color::srgb(r, g, b),
                 label: (connection.players.get(&player.id).cloned())
-                    .or_else(|| ai_driver(&connection, player.id))
+                    .or_else(|| {
+                        let name = connection.bots.get(&player.id)?;
+                        Some(crate::events::racing::marked(name, true))
+                    })
                     .unwrap_or_default(),
             }
         })
         .collect();
-}
-
-/// The name of `player`, if they're an AI driver in our race under way (AI drivers aren't
-/// listed with the players).
-fn ai_driver(connection: &Connection, player: crate::net::protocol::PlayerId) -> Option<String> {
-    let standing = connection.round.as_ref()?.standing()?;
-    let racer = standing
-        .racers
-        .iter()
-        .find(|r| r.player == player && r.ai)?;
-    Some(crate::events::racing::marked(&racer.name, true))
 }
 
 /// Up to `count` places in the lanes (not on bridges) within `range` of `start`, nearest

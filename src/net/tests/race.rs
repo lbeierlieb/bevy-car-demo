@@ -382,6 +382,11 @@ fn ai_drivers_race_from_the_grid_to_the_results() {
         ids.iter()
             .all(|id| !connection(all[1]).players.contains_key(id))
     );
+    // Listed as AI players, named so on the map.
+    let listed: Vec<(protocol::PlayerId, String)> = (connection(all[1]).bots.iter())
+        .map(|(id, name)| (*id, name.clone()))
+        .collect();
+    assert_eq!(listed, [(ids[0], first.clone()), (ids[1], second.clone())]);
     // Their cars show their names, marked.
     let mut tags: Vec<String> = remote(all[1]).into_iter().filter_map(|c| c.3).collect();
     tags.sort();
@@ -456,6 +461,7 @@ fn ai_drivers_race_from_the_grid_to_the_results() {
     }
     run(&mut all, 5);
     assert!(bots(all[0]).is_empty(), "gone with the race");
+    assert!(connection(all[1]).bots.is_empty(), "no longer listed");
     assert_eq!(round(all[1]).unwrap().players, [anna_id]);
 }
 
