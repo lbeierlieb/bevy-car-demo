@@ -353,7 +353,7 @@ for later or a known limitation is left in; delete it when it's done.
 
 - Ambience: its cost was measured natively only (a usual scene under half an engine
   voice); not in a browser's audio worklet. The Windows build's local time
-  (`_localtime64_s` in `bells.rs`) was never built or run on Windows ("Ambience").
+  (`_localtime64_s` in `bells.rs`) builds and links but was never run ("Ambience").
 - For the user's look: the open country's density (screenshot recipes in `recipes.md`,
   "Open country"); avenue trees are solid 2.6–3.5 m off the edge (the alternative: ≥ 4 m
   off); the generated field hedges are solid like every hedge, though the plan assumed
