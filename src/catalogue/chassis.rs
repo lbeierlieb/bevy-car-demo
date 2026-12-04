@@ -263,9 +263,10 @@ pub fn gearboxes() -> Vec<Gearbox> {
             }),
         },
         // The formula car's: behind the engine at the rear axle, the differential in it,
-        // close ratios for a K revving to the limit, quick sequential shifts.
+        // close ratios for a K revving to the limit, quick shifts (an H pattern with
+        // synchros).
         Gearbox {
-            name: "K 6-speed sequential (transaxle)".into(),
+            name: "K 6-speed close-ratio (transaxle)".into(),
             kind: GearboxKind::Transaxle,
             bellhousing: "K-series".into(),
             transfer: false,
@@ -279,7 +280,7 @@ pub fn gearboxes() -> Vec<Gearbox> {
             dogs: false,
             automatic: None,
         },
-        // The supercharged formula car's (the K20S's 286 N·m with the sequential's
+        // The supercharged formula car's (the K20S's 286 N·m with the close-ratio's
         // margin): its ratios on straight-cut dogs without synchros, up a gear flat out on
         // an ignition cut and down blipped without the clutch, a multi-plate clutch only
         // for pulling away. Sold at shops, so the 2.0 takes it too.
@@ -1628,7 +1629,7 @@ fn skerry() -> Chassis {
             header_room: 1.0,
         },
         tunnel: Tunnel::Never,
-        gearbox: gearbox("K 6-speed sequential (transaxle)"),
+        gearbox: gearbox("K 6-speed close-ratio (transaxle)"),
         // The K20R's limit in sixth past where the drag stops it.
         final_drive: 3.6,
         engines: codes(&["K20R", "K20S"]),

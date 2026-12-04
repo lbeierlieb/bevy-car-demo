@@ -1433,9 +1433,15 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         .knobs(tire_knobs()));
     }
     for (g, gearbox) in catalogue.gearboxes.iter().enumerate() {
-        // Made for the chassis whose layout takes it (transverse, inline…).
+        // Made for the chassis whose layout takes it (transverse, inline…). The formula
+        // car's H-pattern box keeps the id from when it was called sequential (saved cars
+        // have it).
+        let id = match gearbox.name.as_str() {
+            "K 6-speed close-ratio (transaxle)" => "k-6-speed-sequential-transaxle".to_string(),
+            name => slug(name),
+        };
         let def = Def::new(
-            &format!("gearbox.{}", slug(&gearbox.name)),
+            &format!("gearbox.{id}"),
             &gearbox.name,
             Kind::Gearbox,
             Does::Gearbox(g),

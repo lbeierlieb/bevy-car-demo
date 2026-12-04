@@ -634,8 +634,9 @@ reference.
 Chassis place 7: a single-seat formula car (F3-sized, user's decision; made up, no real
 car), class "Formula", to show aerodynamics (Gerach's roads left as they are). Trim
 `skerry.2-0`: the K20R behind the driver (bay "middle, longitudinal", width 0.92 so
-the long tubes fit: no bake), "K 6-speed sequential (transaxle)" on the shell's
-"Gearbox" slot with a limited slip in it, 235/40 R13 / 295/45 R13 on the race compound,
+the long tubes fit: no bake), "K 6-speed close-ratio (transaxle)" (an H-pattern box with synchros, renamed from
+"sequential", user's decision; it keeps the id `gearbox.k-6-speed-sequential-transaxle`
+as saved cars have it, `items.rs`) on the shell's "Gearbox" slot with a limited slip in it, 235/40 R13 / 295/45 R13 on the race compound,
 its own brakes (`formula_brakes`). Never in traffic, no hold (nothing carried).
 Trim `skerry.2-0s` ("2.0S", user's decision): the same with the supercharged K20S (see
 "The K family") on the dog box (`items::SKERRY_DOG_BOX`), 16 kg heavier (the
@@ -648,7 +649,7 @@ supercharger and intercooler in `Family::built_mass`).
   shops, the diffuser carries the floor's ground effect. Only the stock springs, with
   a "Ride height" knob (−20..+30 mm).
 - **The dog box** "K 6-speed dog (transaxle)" (`gearbox.k-6-speed-dog-transaxle`; see
-  "Cars", dog boxes): the sequential's ratios, 400 N·m, clutch 420, 0.05 s shifts, at car
+  "Cars", dog boxes): the close-ratio box's ratios, 400 N·m, clutch 420, 0.05 s shifts, at car
   workshops and tuning shops (user's decision), so the 2.0 takes it too (only the
   Skerry's bay takes a transaxle).
 - **The transaxle** (`GearboxKind::Transaxle`): its differential in it, the factory

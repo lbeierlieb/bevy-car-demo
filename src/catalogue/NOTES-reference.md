@@ -267,7 +267,7 @@ Hold: the boot behind the rear bench, the bench's and passenger seat's places.
 
 Chassis place 7: 658 kg with the driver and a full 40 L tank (40 % front), 2.75 m
 wheelbase, 4.2 × 0.92 m body (track 1.56 / 1.50), 235/40 R13 on 8.5" and 295/45 R13 on
-10.5" on the race compound, K20R, "K 6-speed sequential (transaxle)" (2.69 … 1.00, 38
+10.5" on the race compound, K20R, "K 6-speed close-ratio (transaxle)" (2.69 … 1.00, 38
 kg, 320 N·m, shifts 0.08 s), final drive 3.6, ride 3.2 / 3.6 Hz, damping 0.5.
 - Aero at the factory wing angle (6°): downforce area 1.17 front / 1.65 rear m² (42 %
   front; the diffuser 0.28 / 0.58 with 4 %/cm ground effect), drag area 0.90 m²; its

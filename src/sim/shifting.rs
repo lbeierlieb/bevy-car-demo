@@ -361,7 +361,7 @@ fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Fla
 }
 
 /// The dog box goes into the formula car's 2.0 at a shop in place of its synchro
-/// sequential and drives: flat out through the gears (with the automatic clutch, and with
+/// close-ratio box and drives: flat out through the gears (with the automatic clutch, and with
 /// a clutch pedal bound but up after pulling away) every shift goes in, the throttle never
 /// closes (traction control eases it a little in second), it's quicker from 100 to 200
 /// km/h (by most against the automatic clutch's wait for the revs; a driver's clutch
