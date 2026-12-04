@@ -201,7 +201,10 @@ opens with the focus on "Leave".
   at night with the night config dir (see "Lamps"); the map with `;KeyM@236` added to
   `TAPS` (the keys argument `m` opens it too early: the marker then takes no Enter). In
   the race editor: the route copied from `assets/events.cfg` into a file, `BIN=races
-  ARGS=<file> EDITCAM="-2968,-1930,18,-100,-30"`, 90 frames.
+  ARGS=<file> EDITCAM="-2968,-1930,18,-100,-30"`, 90 frames; with
+  `EDITKEYS="KeyB@25" CLICK="265,450,40;395,200,55"` the barrier tool takes the found
+  barrier at the left away (a cross and "Open") and puts one by hand on that side road
+  further up (pink disc, "Barrier", outlined as selected).
 
 ## Drag races
 
@@ -264,6 +267,6 @@ later shot with the same cache folder loads it from there).
 - Another map: `ARGS=<name>` (passed to the app: `editor <name>`, `races <name>`).
 - Map editor, a village road: `BIN=editor EDITCAM="-2986,-1954,45,0,-70"`, the road at
   (1000, 381).
-- Race editor: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC` in `EDITKEYS`); a road at a village:
+- Race editor: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC`/`KeyB` in `EDITKEYS`); a road at a village:
   `EDITCAM="-2965,-1972,28,-153,-62"` runs up the screen through x 600–660
   (`CLICK="600,520,30;600,380,40"` places a spot facing up it).

@@ -1,8 +1,10 @@
 //! What the race editor shows: each grid spot's box (as big as the biggest car; red where
 //! two overlap) with an arrow the way it faces, the discs where things were clicked, the
-//! gates and barriers as a race shows them, the route along the roads (red straight lines between the
-//! checkpoints while it can't be found), numbers over everything, and all of it on the
-//! map (M; the barriers small red dots).
+//! gates and barriers as a race shows them (a disc under each barrier placed by hand, a
+//! crossed-out disc where a found one was taken away, an outline round the barrier under
+//! the pointer), the route along the roads (red straight lines between the checkpoints
+//! while it can't be found), numbers over everything, and all of it on the map (M; the
+//! barriers small red dots).
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -10,7 +12,7 @@ use bevy_egui::egui::{self, Align2, Color32, FontId};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::Draft;
-use super::edit::{EditSet, Pointer, Selected, Target, on_ground};
+use super::edit::{EditSet, Pointer, Selected, Target, found, on_ground};
 use crate::editor::camera::FlyCamera;
 use crate::events::barriers::{BarrierParts, spawn_barrier};
 use crate::events::race::{self, GridSpot};
@@ -31,6 +33,12 @@ const SPOT: [u8; 3] = [120, 170, 255];
 const CHECK: [u8; 3] = [255, 210, 40];
 const FIRST: [u8; 3] = [80, 255, 80];
 const ROUTE: [u8; 3] = [60, 200, 255];
+/// Colours: under a barrier placed by hand, where a found one was taken away.
+const PLACED: [u8; 3] = [255, 120, 220];
+const OPEN: [u8; 3] = [255, 255, 255];
+/// The cross over an open point: half its size, its height (m).
+const CROSS: f32 = 1.5;
+const CROSS_HEIGHT: f32 = 0.6;
 
 pub struct ShowPlugin;
 
@@ -39,7 +47,10 @@ impl Plugin for ShowPlugin {
         app.insert_resource(CarBox::largest())
             .init_resource::<Shown>()
             .add_systems(Startup, make_looks)
-            .add_systems(Update, (markers, gates, lines, map).after(EditSet))
+            .add_systems(
+                Update,
+                (markers, gates, barriers, lines, map).after(EditSet),
+            )
             .add_systems(EguiPrimaryContextPass, labels);
     }
 }
@@ -108,6 +119,8 @@ struct Looks {
     spot: Handle<StandardMaterial>,
     check: Handle<StandardMaterial>,
     first: Handle<StandardMaterial>,
+    placed: Handle<StandardMaterial>,
+    open: Handle<StandardMaterial>,
     box_fine: Handle<StandardMaterial>,
     box_selected: Handle<StandardMaterial>,
     box_overlapping: Handle<StandardMaterial>,
@@ -120,10 +133,13 @@ struct Looks {
 /// What's on screen, and what it was made from.
 #[derive(Resource, Default)]
 struct Shown {
-    markers_of: Option<(u64, Option<Target>, Option<usize>)>,
+    markers_of: Option<(u64, Option<Target>, Option<Target>)>,
     markers: Vec<Entity>,
     gates_of: Option<(Vec<Vec2>, Vec<u16>)>,
     gates: Vec<Entity>,
+    /// The found route's barriers and the ones placed by hand.
+    barriers_of: Option<(Vec<race::Barrier>, Vec<race::Barrier>)>,
+    barriers: Vec<Entity>,
     /// The route's line over the road.
     draped: Vec<Vec3>,
     map_of: Option<(u64, u64)>,
@@ -155,6 +171,8 @@ fn make_looks(
         spot: glow(SPOT, 1.0),
         check: glow(CHECK, 1.0),
         first: glow(FIRST, 1.0),
+        placed: glow(PLACED, 1.0),
+        open: glow(OPEN, 1.0),
         box_fine: glow([200, 220, 255], 0.25),
         box_selected: glow([150, 190, 255], 0.45),
         box_overlapping: glow([255, 60, 60], 0.45),
@@ -213,7 +231,7 @@ fn markers(
             (plan.grid.iter().enumerate()).any(|(j, other)| j != i && car.overlap(spot, other));
         let material = if overlapping {
             &looks.box_overlapping
-        } else if selected.0 == Some(i) || pointer.hover == Some(Target::Spot(i)) {
+        } else if selected.0 == Some(Target::Spot(i)) || pointer.hover == Some(Target::Spot(i)) {
             &looks.box_selected
         } else {
             &looks.box_fine
@@ -237,6 +255,15 @@ fn markers(
         let material = if i == 0 { &looks.first } else { &looks.check };
         let hover = pointer.on_disc && pointer.hover == Some(Target::Check(i));
         entities.push(disc(&mut commands, p, material, hover));
+    }
+    for (i, barrier) in plan.placed.iter().enumerate() {
+        let target = Some(Target::Placed(i));
+        let hover = pointer.hover == target || selected.0 == target;
+        entities.push(disc(&mut commands, barrier.at, &looks.placed, hover));
+    }
+    for (i, &p) in plan.open.iter().enumerate() {
+        let hover = pointer.hover == Some(Target::Open(i));
+        entities.push(disc(&mut commands, p, &looks.open, hover));
     }
     shown.markers = entities;
 }
@@ -290,15 +317,40 @@ fn gates(
             )
         })
         .collect();
-    shown.gates.extend((route.barriers.iter()).map(|barrier| {
-        spawn_barrier(
-            &mut commands,
-            &mut meshes,
-            &terrain,
-            &looks.barrier,
-            barrier,
-        )
-    }));
+}
+
+/// The barriers as a race shows them: the found route's, and the ones placed by hand as
+/// they are now (also while the route can't be found), made afresh when they change.
+fn barriers(
+    mut commands: Commands,
+    draft: Res<Draft>,
+    terrain: Res<Terrain>,
+    looks: Option<Res<Looks>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut shown: ResMut<Shown>,
+) {
+    let Some(looks) = looks else {
+        return;
+    };
+    let key = (found(&draft.route).to_vec(), draft.plan.placed.clone());
+    if shown.barriers_of.as_ref() == Some(&key) {
+        return;
+    }
+    for entity in shown.barriers.drain(..) {
+        commands.entity(entity).despawn();
+    }
+    shown.barriers = (key.0.iter().chain(&key.1))
+        .map(|barrier| {
+            spawn_barrier(
+                &mut commands,
+                &mut meshes,
+                &terrain,
+                &looks.barrier,
+                barrier,
+            )
+        })
+        .collect();
+    shown.barriers_of = Some(key);
 }
 
 /// The route over the road (or straight red lines while it can't be found) and an arrow
@@ -308,6 +360,7 @@ fn lines(
     shown: Res<Shown>,
     terrain: Res<Terrain>,
     car: Res<CarBox>,
+    (pointer, selected): (Res<Pointer>, Res<Selected>),
     mut gizmos: Gizmos,
 ) {
     let color = |[r, g, b]: [u8; 3]| Color::srgb_u8(r, g, b);
@@ -330,6 +383,38 @@ fn lines(
             top + forward * (car.half.z + 1.0),
             Color::WHITE,
         );
+    }
+    // A cross over each open point.
+    for &p in &draft.plan.open {
+        let middle = on_ground(&terrain, p) + Vec3::Y * CROSS_HEIGHT;
+        for d in [Vec3::new(CROSS, 0.0, CROSS), Vec3::new(CROSS, 0.0, -CROSS)] {
+            gizmos.line(middle - d, middle + d, color(OPEN));
+        }
+    }
+    // An outline round the barrier under the pointer (or the selected one).
+    let barrier = |target: Option<Target>| match target {
+        Some(Target::Placed(i)) => draft.plan.placed.get(i),
+        Some(Target::Found(i)) => found(&draft.route).get(i),
+        _ => None,
+    };
+    if let Some(b) = barrier(pointer.hover).or(barrier(selected.0)) {
+        let side = b.out.perp() * (b.width / 2.0 + 0.2);
+        let along = b.out * race::BARRIER_DEPTH;
+        let corners = [
+            side + along,
+            side - along,
+            -side - along,
+            -side + along,
+            side + along,
+        ];
+        let points = corners
+            .map(|c| on_ground(&terrain, b.at + c) + Vec3::Y * (race::BARRIER_HEIGHT + 0.15));
+        let colour = if matches!(pointer.hover, Some(Target::Found(_))) {
+            color([255, 60, 60])
+        } else {
+            color(PLACED)
+        };
+        gizmos.linestrip(points, colour);
     }
 }
 
@@ -366,7 +451,16 @@ fn map(
         label_below: 6.0,
         radius: crate::map::MARK_RADIUS,
     });
-    marks.0.insert("race", spots.chain(checks).collect());
+    let open = (draft.plan.open.iter()).map(|&at| MapMark {
+        at,
+        color: OPEN,
+        label: "Open".into(),
+        label_below: 1.0,
+        radius: crate::map::MARK_RADIUS,
+    });
+    marks
+        .0
+        .insert("race", spots.chain(checks).chain(open).collect());
     marks
         .0
         .insert("barriers", barrier_marks(&draft.route.barriers));
@@ -429,6 +523,12 @@ fn labels(
     for (i, &p) in draft.plan.checkpoints.iter().enumerate() {
         let color = if i == 0 { FIRST } else { CHECK };
         label(p, 6.5, checkpoint_label(&draft, i), color);
+    }
+    for &p in &draft.plan.placed {
+        label(p.at, race::BARRIER_HEIGHT + 0.8, "Barrier".into(), PLACED);
+    }
+    for &p in &draft.plan.open {
+        label(p, CROSS_HEIGHT + 0.8, "Open".into(), OPEN);
     }
     Ok(())
 }

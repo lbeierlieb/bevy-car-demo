@@ -516,7 +516,7 @@ const NEAR: f32 = 100.0;
 /// A barrier's ends and middle are at least this far from the edge of a driven road (m).
 const CLEAR: f32 = 1.5;
 /// A barrier reaches this far past the road's edge on either side (m).
-const PAST_EDGE: f32 = 0.5;
+pub const PAST_EDGE: f32 = 0.5;
 /// Barriers aren't put further than this into a road (m): one running alongside the
 /// route for longer is as good as part of its road.
 const FURTHEST: f32 = 40.0;

@@ -1,11 +1,11 @@
 //! The race editor's window (top right): the tool, loop or sprint, what the server would
-//! say, the grid spots and checkpoints, undo, Open and Export (each a dialog asking for
+//! say, the grid spots, checkpoints and barriers, undo, Open and Export (each a dialog asking for
 //! the file's name, in the working directory), and the controls.
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
-use super::edit::{AimAt, Mode, Selected, Target, Tool, remove};
+use super::edit::{AimAt, Mode, Selected, Target, Tool, found, remove};
 use super::show::CarBox;
 use super::{Draft, file_path};
 use crate::events::race;
@@ -74,6 +74,8 @@ fn panel(
                             grid(ui, &mut draft, &mut selected, &mut aim);
                             ui.separator();
                             checkpoints(ui, &mut draft, &mut aim);
+                            ui.separator();
+                            barriers(ui, &mut draft, &mut selected, &mut aim);
                         });
                         ui.separator();
                         help(ui);
@@ -153,6 +155,7 @@ fn route(ui: &mut egui::Ui, draft: &mut Draft, tool: &mut Tool, car: &CarBox) {
         ui.label("Click places");
         ui.selectable_value(tool, Tool::Grid, "Grid spots (G)");
         ui.selectable_value(tool, Tool::Checkpoints, "Checkpoints (C)");
+        ui.selectable_value(tool, Tool::Barriers, "Barriers (B)");
     });
     let mut looped = draft.plan.looped;
     let can_loop = draft.plan.checkpoints.len() >= 2;
@@ -222,8 +225,11 @@ fn grid(ui: &mut egui::Ui, draft: &mut Draft, selected: &mut Selected, aim: &mut
                     spot.at.y,
                     spot.heading
                 );
-                if ui.selectable_label(selected.0 == Some(i), label).clicked() {
-                    selected.0 = Some(i);
+                if ui
+                    .selectable_label(selected.0 == Some(Target::Spot(i)), label)
+                    .clicked()
+                {
+                    selected.0 = Some(Target::Spot(i));
                     aim.0 = Some(spot.at);
                 }
                 if ui.small_button("Remove").clicked() {
@@ -235,7 +241,7 @@ fn grid(ui: &mut egui::Ui, draft: &mut Draft, selected: &mut Selected, aim: &mut
             remove(draft, Target::Spot(i));
             selected.0 = None;
         }
-        if let Some(i) = selected.0.filter(|&i| i < draft.plan.grid.len()) {
+        if let Some(i) = selected.spot().filter(|&i| i < draft.plan.grid.len()) {
             let mut heading = draft.plan.grid[i].heading;
             ui.horizontal(|ui| {
                 ui.label("Selected spot faces");
@@ -287,6 +293,60 @@ fn checkpoints(ui: &mut egui::Ui, draft: &mut Draft, aim: &mut AimAt) {
         });
 }
 
+fn barriers(ui: &mut egui::Ui, draft: &mut Draft, selected: &mut Selected, aim: &mut AimAt) {
+    let plan = &draft.plan;
+    egui::CollapsingHeader::new(format!(
+        "Barriers ({} found, {} placed, {} taken away)",
+        found(&draft.route).len(),
+        plan.placed.len(),
+        plan.open.len()
+    ))
+    .default_open(true)
+    .show(ui, |ui| {
+        ui.label(
+            "The server puts barriers across the roads the route doesn't take. With              \"Barriers\": click a road to put one there, click a found one to take it away.",
+        );
+        let mut gone = None;
+        for (i, b) in draft.plan.placed.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let label = format!(
+                    "Placed  {:.1} {:.1}  {:.0}°  {:.1} m",
+                    b.at.x,
+                    b.at.y,
+                    race::GridSpot::heading_of(b.out),
+                    b.width
+                );
+                let target = Target::Placed(i);
+                if ui
+                    .selectable_label(selected.0 == Some(target), label)
+                    .clicked()
+                {
+                    selected.0 = Some(target);
+                    aim.0 = Some(b.at);
+                }
+                if ui.small_button("Remove").clicked() {
+                    gone = Some(target);
+                }
+            });
+        }
+        for (i, p) in draft.plan.open.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let label = format!("Taken away  {:.1} {:.1}", p.x, p.y);
+                if ui.selectable_label(false, label).clicked() {
+                    aim.0 = Some(*p);
+                }
+                if ui.small_button("Put back").clicked() {
+                    gone = Some(Target::Open(i));
+                }
+            });
+        }
+        if let Some(target) = gone {
+            remove(draft, target);
+            selected.0 = None;
+        }
+    });
+}
+
 fn help(ui: &mut egui::Ui) {
     egui::CollapsingHeader::new("Controls")
         .default_open(false)
@@ -296,15 +356,20 @@ fn help(ui: &mut egui::Ui) {
                 "W A S D: move, Q / E: down / up, Shift: faster",
                 "Mouse wheel: flying speed",
                 "M: the map (a click there flies to it)",
-                "G: grid spots, C: checkpoints",
+                "G: grid spots, C: checkpoints, B: barriers",
                 "Click on the ground: place one (a grid spot's box then turns with the \
                  mouse: click again to keep it, Esc to call it off)",
                 "Drag a disc: move it (the gates follow)",
                 "Click a grid spot's disc or box: turn it again",
-                "Shift + mouse wheel: turn the selected grid spot by a degree",
+                "Shift + mouse wheel: turn the selected grid spot or barrier by a degree",
+                "Ctrl + mouse wheel: the selected barrier half a metre wider or narrower",
+                "With B, click on a road: a barrier across it (facing away from the route; \
+                 drag it along the roads); click a found barrier: take it away (a white \
+                 cross stays where it was)",
                 "Click the first checkpoint (green): make the route a loop",
                 "Ctrl + click: a checkpoint between the two around that place",
-                "Delete: remove what's under the pointer (or the selected spot)",
+                "Delete: remove what's under the pointer (or the selected spot or barrier; a \
+                 found barrier is taken away, a white cross put back)",
                 "Ctrl+Z / Ctrl+Y: undo / redo",
                 "Pole is the grid spot nearest the first checkpoint; every checkpoint is a \
                  gate. The route goes the shortest way along the roads between them: \

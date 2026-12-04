@@ -4,7 +4,9 @@
 //! until the next click); checkpoints are clicked onto the roads, each a gate, shown as
 //! the race will show it, along the way the server will find. A click on the first
 //! checkpoint makes the route a loop. Discs mark what was clicked and can be dragged;
-//! Ctrl+click puts a checkpoint into the route between two others. Export writes a file
+//! Ctrl+click puts a checkpoint into the route between two others. The barriers the
+//! server would put show too; the barrier tool puts more by hand and takes found ones
+//! away (open points). Export writes a file
 //! to paste under a `race` line; Open reads one back (or the file on the command line).
 //!
 //! Pieces: `edit` (mouse and keys), `show` (the boxes, discs, gates and the route in the

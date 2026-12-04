@@ -24,7 +24,8 @@ client shows. Shops stay as they are for now (user's decision).
 - Sounds: the countdown (`racing::countdown`, `Call::Count`, `Call::Go`), the tree's beeps
   (`strip::beeps`).
 - World objects, only in the round's realm: gates (`racing::gates`, the next lit, the
-  last yellow), the strip's lines, banner and tree (`strip.rs`).
+  last yellow), barriers (`racing::barriers`; solid for racers too, so the server keeps
+  them besides), the strip's lines, banner and tree (`strip.rs`).
 - Map marks: route and next gate (`racing::map_route`), the strip.
 - `wrong_way` (client, from our predicted car and the `race::Course` the client builds).
 - AI racers' names (`online.rs` reads them from the round's standing).
@@ -100,7 +101,8 @@ gaps, lap, wrong way) as `Text`.
 `Object { id, kind, state }`: `Gate { at, heading, width, look: Next | Later | Last |
 Hidden }` (`racing::spawn_gate`, which the race editor keeps using), `RoadLine { points,
 width }` (the strip's markings), `Banner`, `LampTree { at, heading, lamps }` (lamps as in
-`Lamps`), `Disc { at, colour }` (a marker with a beam). Ids keep entities when a
+`Lamps`), `Disc { at, colour }` (a marker with a beam), `Barrier { at, out, width }`
+(`barriers::spawn_barrier`, which the race editor keeps using). Ids keep entities when a
 view changes only a state (the next gate moving on is a look change, not a respawn).
 
 ### Map marks
@@ -136,8 +138,8 @@ the tree's beeps); played only within a moment of their time, as now (`BEAT_LATE
 4. `Rules`: held, ghost players, private, leave; `lobby::follow`'s match on `Game` goes.
 5. The bar and cues: every game's bar built on the server; `race_lines`, the hunt's and
    the drag race's bars and `countdown`/`beeps` go. Wrong way moves to the server.
-6. World objects and map marks: gates, the strip, the tree, the route; `racing::gates`,
-   `map_route` and `strip.rs`'s world part go.
+6. World objects and map marks: gates, barriers, the strip, the tree, the route;
+   `racing::gates`, `racing::barriers`, `map_route` and `strip.rs`'s world part go.
 7. `Round`, `Game`, `Play`, `Outcome`, `Action` off the wire (`ToClient::Round`,
    `ToServer::Event` replaced); the game modules native-only where nothing else uses
    them (the race editor keeps `race::Route`, `GridSpot`, `spawn_gate`); notes moved into

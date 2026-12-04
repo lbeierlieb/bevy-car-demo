@@ -105,7 +105,9 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   (`Gate::crossed`: forwards, within road half-width + 6 m, not a jump over 60 m), in
   order. "Wrong way!" only within 30 m of the line (not on the way from the grid).
 - **Barriers** (`race::Barrier`, `Route::barriers`, sent with the route) close the
-  roads a route doesn't take: `routes::Roads::route` puts one on each stretch the route
+  roads a route doesn't take, races and time trials only, found by the server so routes
+  need no editing (user's decision; the race editor adds and takes away by hand):
+  `routes::Roads::route` puts one on each stretch the route
   never uses at every junction it (or the way from a grid spot to the first checkpoint)
   passes, the first place along it where its ends and middle are `CLEAR` (1.5 m) off the
   driven roads' edges, at most `FURTHEST` (40 m) in (none past that: a road alongside),
@@ -297,7 +299,8 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
 decision: routes are placed by hand, not recorded while driving). The map editor's fly
 camera (`editor::camera`, 3× as fast: `SpeedScale`) and ground hit
 (`editor::overlay::ground_hit`), no cars.
-- `mod.rs`: `Draft` (the `Plan`: looped, grid in placement order, checkpoints; undo/redo
+- `mod.rs`: `Draft` (the `Plan`: looped, grid in placement order, checkpoints, barriers
+  `placed` and `open` points; undo/redo
   of whole plans, `touch` while dragging/turning and `commit` at the end, `change_merged`
   for wheel notches; the route found again at most every 0.1 s by `resolve_route` on a
   `RoadGraph` built at startup; `text` = the export: comment, commented `race` line at
@@ -306,10 +309,22 @@ camera (`editor::camera`, 3× as fast: `SpeedScale`) and ground hit
   `show::CarBox`, turning to face the pointer until the next click, Esc calls it off;
   click on a spot turns it again; Shift+wheel 1°); C checkpoint tool (click appends,
   Ctrl+click inserts into the nearest leg of the found line (straight legs while none),
-  a click on the first checkpoint's disc loops; discs drag (4 px makes a drag)); Delete
-  removes what's under the pointer; Ctrl+Z/Y.
-- `show.rs`: boxes red where they overlap, gates via `racing::spawn_gate` and the found
-  route's barriers via `barriers::spawn_barrier` (live), the line as
-  gizmos, red straight lines while not found, labels, map lines and marks.
-- `panel.rs`: Open and Export dialogs asking a file name in the working directory,
-  `.cfg` added, asking before overwriting.
+  a click on the first checkpoint's disc loops; discs drag (4 px makes a drag)); B
+  barrier tool (`barrier_at`: a click within 2 m of a road for cars' edge puts one on it,
+  across it, `PAST_EDGE` wider either side, facing away from the found line within 40 m;
+  a click on a found barrier takes it away; a placed one drags along the roads, keeping
+  its width, Shift+wheel turns it 1° (whole degrees, as the file keeps them), Ctrl+wheel
+  ±0.5 m, 0.5–50 m; the camera leaves Shift and Ctrl with the wheel alone). `Selected`
+  is a grid spot or placed barrier. Delete removes what's under the pointer (or the
+  selected): on a found barrier (`Target::Found`, an index into `edit::found`, the found
+  route's barriers before the placed ones) it adds an open point at it, on an open point
+  it puts the found one back; Ctrl+Z/Y.
+- `show.rs`: boxes red where they overlap, gates via `racing::spawn_gate`, barriers via
+  `barriers::spawn_barrier` (the found route's and the plan's placed ones as they are,
+  so a drag shows at once), a pink disc and "Barrier" label under each placed one, a
+  white disc, cross and "Open" label at each open point, an outline round the barrier
+  under the pointer (red on a found one), the line as gizmos, red straight lines while
+  not found, labels, map lines and marks.
+- `panel.rs`: the tools, the grid, checkpoints and barriers (placed ones with Remove,
+  open points with "Put back"), the controls' help; Open and Export dialogs asking a
+  file name in the working directory, `.cfg` added, asking before overwriting.

@@ -723,6 +723,11 @@ map) and makes one race route: its grid and its checkpoints.
   loop. The route is found along the roads the shortest way, as the server will, and
   drawn over the road with the gates as a race shows them (start green, finish yellow).
   Where it takes the wrong road, add a checkpoint.
+- **Barriers** (B): the server puts barriers across the roads the route doesn't take,
+  shown as a race shows them. A click on a road puts one there by hand (across it,
+  facing away from the route; drag it along the roads, Shift+wheel turns it, Ctrl+wheel
+  makes it wider or narrower); a click on a found one takes it away (a white cross
+  stays where it was: Delete on it puts the barrier back).
 - Drag any disc to move what it marks; Delete removes what's under the pointer;
   Ctrl+Z / Ctrl+Y undo and redo. The window says whether the server would take the
   route, and why not.
