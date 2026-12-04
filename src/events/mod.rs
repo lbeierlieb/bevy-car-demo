@@ -19,6 +19,9 @@ pub mod round;
 pub mod rounds;
 pub mod routes;
 pub mod strip;
+pub mod view;
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub mod views;
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};

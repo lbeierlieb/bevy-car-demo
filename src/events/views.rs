@@ -1,0 +1,93 @@
+//! The server's side of the event view (`view`): what each player in a round is shown,
+//! built every frame by `view_of` from the round and handed out part by part to the
+//! game's own builders (`hunt::shown`, `race::shown` for races and time trials,
+//! `drag::shown`), and what they did in a menu handed to the game's `act`. `run_rounds`
+//! sends a player their view when it differs from the last one sent (`ToClient::EventView`),
+//! none once they're in no round.
+
+use std::collections::HashMap;
+
+use super::drag::Strip;
+use super::race::Course;
+use super::round::{Action, Game, Round};
+use super::view::{MenuAct, View};
+use super::{Event, drag, hunt, race};
+use crate::catalogue::Shared;
+use crate::net::protocol::{CarState, PlayerId};
+
+/// What one player's view of a round is built from.
+pub struct Viewer<'a> {
+    /// The round, and the player the view is for.
+    pub round: &'a Round,
+    pub player: PlayerId,
+    /// The server's clock now (s): what `Time`s on `Clock::Server` count on (a round's
+    /// start and a race's gate times are on it).
+    pub now: f64,
+    /// The server's events (the round's is `event()`).
+    pub events: &'a [Event],
+    /// A race's (or time trial's) course and a drag race's strip, while it runs.
+    pub course: Option<&'a Course>,
+    pub strip: Option<&'a Strip>,
+    /// The round's AI players (a race's AI drivers, a drag race's opponent).
+    pub bots: &'a [PlayerId],
+    /// Every player's name (AI drivers' too), and their car as the server has it.
+    pub names: &'a HashMap<PlayerId, String>,
+    pub cars: &'a HashMap<PlayerId, CarState>,
+    /// What cars and parts there are (trims' names).
+    pub catalogue: &'a Shared,
+}
+
+impl Viewer<'_> {
+    /// The round's event.
+    pub fn event(&self) -> Option<&Event> {
+        self.events.get(usize::from(self.round.event))
+    }
+
+    /// Whether the view is for the round's host (in a hunt, the hunted).
+    pub fn hosting(&self) -> bool {
+        self.round.host == self.player
+    }
+
+    /// A player's name ("" if unknown).
+    pub fn name(&self, player: PlayerId) -> &str {
+        self.names.get(&player).map_or("", String::as_str)
+    }
+}
+
+/// Builds a game's view from its module's `shown` builders, a part each.
+macro_rules! built {
+    ($game:ident, $viewer:expr) => {
+        View {
+            menu: $game::shown::menu($viewer),
+            central: $game::shown::central($viewer),
+            hud: $game::shown::hud($viewer),
+            rules: $game::shown::rules($viewer),
+            cues: $game::shown::cues($viewer),
+            objects: $game::shown::objects($viewer),
+            marks: $game::shown::marks($viewer),
+        }
+    };
+}
+
+/// What `viewer.player` is shown of their round.
+pub fn view_of(viewer: &Viewer) -> View {
+    match viewer.round.game {
+        Game::Hunt(_) => built!(hunt, viewer),
+        Game::Race(_) | Game::Trial(_) => built!(race, viewer),
+        Game::Drag(_) => built!(drag, viewer),
+    }
+}
+
+/// What `player`'s act in a menu of `round` asks, as what players ask of the events (run
+/// with the rest), if anything: the game's `act` says.
+pub fn act_of(round: &Round, player: PlayerId, act: &MenuAct) -> Option<Action> {
+    let action = match round.game {
+        Game::Hunt(_) => hunt::shown::act(round, player, act),
+        Game::Race(_) | Game::Trial(_) => race::shown::act(round, player, act),
+        Game::Drag(_) => drag::shown::act(round, player, act),
+    };
+    if action.is_none() {
+        bevy::log::debug!("Player {player}'s menu act taken by nothing: {act:?}");
+    }
+    action
+}

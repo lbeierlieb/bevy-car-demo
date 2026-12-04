@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 142;
+pub const PROTOCOL: u32 = 143;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -141,6 +141,9 @@ pub enum ToServer {
     /// answers with `ToClient::Following`, and while we watch it holds our car (brakes on,
     /// as nobody's at the wheel) and sends us the cars around theirs.
     Follow { player: Option<PlayerId> },
+    /// Something done in the event view's menus (`events::view`): handed to the game of
+    /// the round we're in.
+    EventAct(crate::events::view::MenuAct),
 }
 
 /// The most bytes a car's whole state unpacks to (one is about 1.2 kB).
@@ -307,6 +310,9 @@ pub enum ToClient {
         by: PlayerId,
         on: bool,
     },
+    /// What we're shown of the event round we're in (`events::view`), whenever it
+    /// changes; none once we're in none.
+    EventView(Option<Box<crate::events::view::View>>),
 }
 
 /// A player's car's whole state as the server drives it: after their step `step`, which
@@ -450,6 +456,7 @@ tagged!(ToServer {
     22 => Dyno(ask),
     23 => PutSpec { spec },
     24 => Follow { player },
+    25 => EventAct(act),
 });
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
@@ -492,6 +499,7 @@ tagged!(ToClient {
     37 => Dyno(said),
     38 => Following { player, car, why },
     39 => Watched { by, on },
+    40 => EventView(view),
 });
 
 fields!(Yours {

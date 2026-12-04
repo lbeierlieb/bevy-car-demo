@@ -18,6 +18,8 @@ use super::drag::{self, LANES, Strip, Timed, Timeslip};
 use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending};
 use super::race::{self, BEST_KEPT, Best, COUNTDOWN, Course, FINISH_GRACE, MAX_RACERS, Racer};
 use super::round::{Action, Game, Outcome, Phase, Play, Round};
+use super::view::{MenuAct, View};
+use super::views::{self, Viewer};
 use super::{Event, EventKind, marker_spot, start_spot};
 use crate::car::{CarSetup, ResetRule, heading};
 use crate::catalogue::Current;
@@ -46,6 +48,13 @@ pub struct EventAction {
     pub action: Action,
 }
 
+/// A player did something in the event view's menus (`ToServer::EventAct`).
+#[derive(Message, Clone, Debug)]
+pub struct EventMenuAct {
+    pub player: PlayerId,
+    pub act: MenuAct,
+}
+
 /// The best times' lists: per event, route and traffic.
 type BestKey = (u16, u8, bool);
 
@@ -70,6 +79,12 @@ pub struct Rounds {
     /// the fingerprints whose maps the server has.
     trims: HashMap<u16, Trim>,
     ready: HashSet<u64>,
+    /// The view each player in a round was last sent (`views`): sent again only when it
+    /// differs; none (and told so) once they're in no round.
+    views: HashMap<PlayerId, View>,
+    /// How many views each player was sent (tests).
+    #[cfg(test)]
+    views_sent: HashMap<PlayerId, usize>,
 }
 
 /// A trim's stock car: what it's built of, its engine's hardware and its fingerprint.
@@ -207,6 +222,17 @@ impl Rounds {
     pub fn iter(&self) -> impl Iterator<Item = &Round> {
         self.list.iter().map(|live| &live.round)
     }
+
+    /// The view `player` was last sent, if they're in a round.
+    pub fn view_sent(&self, player: PlayerId) -> Option<&View> {
+        self.views.get(&player)
+    }
+
+    /// How many views (`ToClient::EventView`, none too) `player` was sent.
+    #[cfg(test)]
+    pub fn views_sent(&self, player: PlayerId) -> usize {
+        self.views_sent.get(&player).copied().unwrap_or(0)
+    }
 }
 
 /// A round on the server.
@@ -284,7 +310,7 @@ pub fn run_rounds(
     (mut numbers, mut baked): (ResMut<CarNumbers>, ResMut<BakedMaps>),
     (time, fixed, terrain): (Res<Time<Real>>, Res<Time<Fixed>>, Res<Terrain>),
     (network, catalogue, lines): (Option<Res<Network>>, Res<Current>, Res<Lines>),
-    mut actions: MessageReader<EventAction>,
+    (mut actions, mut menu_acts): (MessageReader<EventAction>, MessageReader<EventMenuAct>),
     mut contacts: ResMut<crate::net::server::Contacts>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
 ) {
@@ -331,7 +357,16 @@ pub fn run_rounds(
             }
         }
     }
-    for EventAction { player, action } in actions.read().cloned() {
+    // What players did in their rounds' menus, as what they ask of the events (their
+    // games say).
+    let from_menus: Vec<EventAction> = (menu_acts.read())
+        .filter_map(|&EventMenuAct { player, act }| {
+            let live = rounds.list.iter().find(|live| live.has(player))?;
+            let action = views::act_of(&live.round, player, &act)?;
+            Some(EventAction { player, action })
+        })
+        .collect();
+    for EventAction { player, action } in actions.read().cloned().chain(from_menus) {
         let mine = rounds.list.iter().position(|live| live.has(player));
         // The event at `event`, if the player's car is at its marker.
         let near = |event: u16| {
@@ -862,15 +897,18 @@ pub fn run_rounds(
     // they are.
     let dt = time.delta_secs();
     let stamp = crate::net::stamp(&time, &fixed);
-    let hunted_states: HashMap<PlayerId, CarState> = (peers.iter())
+    let states: HashMap<PlayerId, CarState> = (peers.iter())
         .filter_map(|(_, peer, _)| Some((peer.id, peer.state?)))
         .collect();
     let mut helis: HashMap<PlayerId, HeliPose> = HashMap::new();
+    let names: HashMap<PlayerId, String> = (present.iter())
+        .map(|(&player, (name, ..))| (player, name.clone()))
+        .collect();
     for live in &mut rounds.list {
         let target = if !live.round.running() || live.round.hunt().is_none() {
             None
         } else {
-            let Some(state) = hunted_states.get(&live.round.host) else {
+            let Some(state) = states.get(&live.round.host) else {
                 // (Kept as it was until the hunted's state comes.)
                 continue;
             };
@@ -1098,7 +1136,39 @@ pub fn run_rounds(
         if let Some(pose) = helis.get(&peer.id) {
             peer.tell(&ToClient::Heli(*pose));
         }
+        // What they're shown of their round, if it changed.
+        if peer.bot.is_some() {
+            continue;
+        }
+        let view = (rounds.list.iter().find(|live| live.has(peer.id))).map(|live| {
+            views::view_of(&Viewer {
+                round: &live.round,
+                player: peer.id,
+                now,
+                events,
+                course: live.course.as_ref(),
+                strip: live.strip.as_deref(),
+                bots: &live.bots,
+                names: &names,
+                cars: &states,
+                catalogue: &catalogue.0,
+            })
+        });
+        if rounds.views.get(&peer.id) != view.as_ref() {
+            peer.tell(&ToClient::EventView(view.clone().map(Box::new)));
+            match view {
+                Some(view) => rounds.views.insert(peer.id, view),
+                None => rounds.views.remove(&peer.id),
+            };
+            #[cfg(test)]
+            {
+                *rounds.views_sent.entry(peer.id).or_default() += 1;
+            }
+        }
     }
+    rounds
+        .views
+        .retain(|player, _| present.contains_key(player));
     for live in &mut rounds.list {
         live.changed = false;
     }

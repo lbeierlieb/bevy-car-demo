@@ -39,7 +39,9 @@ marker" against the point too).
   and `car::ResetRule`; the server puts cars at `online::lane_spots` near the marker by
   slot, holds them, and sends a lent car and our own back as `YourCar`; `window`: lobby
   window and the top bar), `race.rs`, `racing.rs`, `barriers.rs`, `routes.rs`, `ai.rs`,
-  `drag.rs`, `dragster.rs`, `strip.rs`.
+  `drag.rs`, `dragster.rs`, `strip.rs`; `view.rs` (the generic event view on the wire,
+  being built: see `docs/server-events.md`) and `views.rs` (the server's: `view_of`
+  builds each player's from the game's `shown` builders; sent when it differs).
 - Test apps have no shops plugin, so `WantsGhost` stays set from the lobby unless a test
   clears it.
 

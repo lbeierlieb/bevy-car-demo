@@ -301,3 +301,36 @@ fn a_hunt_lends_cars_and_gives_them_back() {
     );
     assert_eq!(rule(all[0], all[h]), ResetRule::Road);
 }
+
+/// The event view: sent on entering a lobby, not again while it stays the same, none
+/// after leaving.
+#[test]
+fn a_lobby_sends_its_view_once_and_none_after_leaving() {
+    use crate::events::round::Action;
+    use crate::events::rounds::Rounds;
+    let listener = LoopbackListener::default();
+    let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+    let mut server = server(&listener);
+    (server.world_mut().resource_mut::<Server>()).set_events(events);
+    let mut anna = player(&listener, "Anna", 0.0);
+    let mut all = [&mut server, &mut anna];
+    run(&mut all, 20);
+    let Status::Joined { you } = connection(all[1]).status else {
+        panic!("not joined");
+    };
+    let sent = |server: &App| server.world().resource::<Rounds>().views_sent(you);
+    assert_eq!(connection(all[1]).view, None);
+    assert_eq!(sent(all[0]), 0, "nothing sent outside a round");
+    act(all[1], Action::Enter(0));
+    run(&mut all, 5);
+    assert!(connection(all[1]).view.is_some(), "a view in the lobby");
+    assert!(all[0].world().resource::<Rounds>().view_sent(you).is_some());
+    assert_eq!(sent(all[0]), 1);
+    run(&mut all, 30);
+    assert_eq!(sent(all[0]), 1, "an unchanged view isn't sent again");
+    act(all[1], Action::Leave);
+    run(&mut all, 5);
+    assert_eq!(connection(all[1]).view, None, "none after leaving");
+    assert_eq!(sent(all[0]), 2);
+    assert!(all[0].world().resource::<Rounds>().view_sent(you).is_none());
+}

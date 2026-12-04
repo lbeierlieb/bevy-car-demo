@@ -36,7 +36,7 @@ use crate::car::{CarSetup, DriverInput, ResetRule};
 use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
 use crate::events::ai::{Other, SEE, Sense};
-use crate::events::rounds::{EventAction, Lines, Rounds, build_lines, run_rounds};
+use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
 use crate::looks::{Looks, Motion};
 use crate::online::join_spot;
 use crate::owned::Owned;
@@ -101,6 +101,7 @@ impl Plugin for ServerPlugin {
         }
         app.add_message::<Presence>()
             .add_message::<EventAction>()
+            .add_message::<EventMenuAct>()
             .init_resource::<CarNumbers>()
             .init_resource::<Rounds>()
             .init_resource::<Lines>()
@@ -631,7 +632,7 @@ fn receive(
     time: Res<Time<Real>>,
     mut peers: Query<(Entity, &mut Peer, Option<&Realm>)>,
     mut presence: MessageWriter<Presence>,
-    mut actions: MessageWriter<EventAction>,
+    (mut actions, mut menu_acts): (MessageWriter<EventAction>, MessageWriter<EventMenuAct>),
 ) {
     let now = now(&time);
     // Saying hello counts: a server is full for those waiting to be let in too.
@@ -801,6 +802,12 @@ fn receive(
                     actions.write(EventAction {
                         player: peer.id,
                         action,
+                    });
+                }
+                ToServer::EventAct(act) => {
+                    menu_acts.write(EventMenuAct {
+                        player: peer.id,
+                        act,
                     });
                 }
                 ToServer::Chat(text) => {

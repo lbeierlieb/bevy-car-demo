@@ -17,6 +17,10 @@ use crate::car::{CarSetup, DriverInput, Taken};
 use crate::catalogue::builtin;
 use crate::dyno::rollers::{DynoAsk, DynoSaid, Hold};
 use crate::events::round::{Action, Game, Outcome, Phase, Play, Round};
+use crate::events::view::{
+    Act, Clock, Cue, HudLine, Lamp, MapMark, Menu, MenuAct, Object, ObjectKind, Piece, PieceKind,
+    Place, Rgba, Row, RowKind, Rules, Sound, Target, Time, TreeLamp, View,
+};
 use crate::events::{Event, EventKind, drag, hunt, race};
 use crate::fitting::{Supply, Work};
 use crate::heli::HeliPose;
@@ -279,6 +283,226 @@ fn log_info(id: i64) -> LogInfo {
 }
 
 /// Every sample, in the recording's order.
+/// An event view with every kind of row, piece, thing and mark in it.
+fn event_view() -> View {
+    let server = |at| Time {
+        at,
+        clock: Clock::Server,
+    };
+    let car = |at| Time {
+        at,
+        clock: Clock::OurCar,
+    };
+    let red = Rgba::rgb(255, 0, 0);
+    let lamp = Lamp {
+        color: Rgba::rgb(255, 160, 10),
+        on: car(4.0),
+        off: Some(car(4.5)),
+    };
+    let row = |id, kind| Row {
+        id,
+        enabled: id % 2 == 0,
+        kind,
+    };
+    let piece = |kind| Piece {
+        color: Rgba::WHITE,
+        size: 18.0,
+        kind,
+    };
+    let at = Vec2::new(-87.0, 2286.0);
+    let forward = Vec2::new(0.6, 0.8);
+    View {
+        menu: Some(Menu {
+            id: 3,
+            rev: 12,
+            acked: 4,
+            title: "Car hunt".into(),
+            place: Place::Right,
+            width: 440.0,
+            rows: vec![
+                row(0, RowKind::Section("Settings".into())),
+                row(1, RowKind::Note("Waiting for a hunter.".into())),
+                row(2, RowKind::Warning("Not with traffic.".into())),
+                row(
+                    3,
+                    RowKind::Info {
+                        label: "Hunted".into(),
+                        value: "Anna".into(),
+                    },
+                ),
+                row(
+                    4,
+                    RowKind::Button {
+                        label: "Start".into(),
+                        detail: "2 players".into(),
+                    },
+                ),
+                row(
+                    5,
+                    RowKind::Toggle {
+                        label: "Traffic".into(),
+                        on: true,
+                    },
+                ),
+                row(
+                    6,
+                    RowKind::Choice {
+                        label: "Cars".into(),
+                        options: vec!["Player cars".into(), "Factory cars".into()],
+                        index: 1,
+                    },
+                ),
+                row(
+                    7,
+                    RowKind::Slider {
+                        label: "Head start".into(),
+                        min: 0.0,
+                        max: 120.0,
+                        step: 5.0,
+                        value: 10.0,
+                        unit: "s".into(),
+                    },
+                ),
+                row(
+                    8,
+                    RowKind::Submenu {
+                        label: "AI drivers".into(),
+                        value: "2".into(),
+                        rows: vec![row(9, RowKind::Section("Inside".into()))],
+                    },
+                ),
+            ],
+        }),
+        hud: vec![
+            HudLine {
+                pieces: vec![
+                    piece(PieceKind::Text("Lap 2/3".into())),
+                    piece(PieceKind::Timer {
+                        at: server(12.5),
+                        down: false,
+                    }),
+                    piece(PieceKind::Distance {
+                        to: Target::NearestOf(vec![2, 3]),
+                        steps: vec![(100.0, 5.0), (f32::MAX, 10.0)],
+                        colors: vec![(50.0, red)],
+                    }),
+                ],
+            },
+            HudLine {
+                pieces: vec![
+                    piece(PieceKind::Arrow {
+                        to: Target::Point(at),
+                    }),
+                    piece(PieceKind::Meter {
+                        from: server(20.0),
+                        to: server(30.0),
+                    }),
+                    piece(PieceKind::Lamps(vec![lamp])),
+                ],
+            },
+        ],
+        objects: vec![
+            Object {
+                id: 1,
+                kind: ObjectKind::Gate {
+                    at,
+                    forward,
+                    width: 6.5,
+                    color: Rgba::rgb(80, 255, 80).with_alpha(217),
+                },
+            },
+            Object {
+                id: 2,
+                kind: ObjectKind::Banner {
+                    at,
+                    forward,
+                    width: 6.5,
+                    color: Rgba::rgb(255, 210, 40),
+                    text: "Finish".into(),
+                },
+            },
+            Object {
+                id: 3,
+                kind: ObjectKind::RoadLine {
+                    points: vec![at, at + forward * 400.0],
+                    width: 0.1,
+                    color: Rgba::WHITE,
+                    dash: Some((3.0, 9.0)),
+                },
+            },
+            Object {
+                id: 4,
+                kind: ObjectKind::LampTree {
+                    at,
+                    forward,
+                    lamps: vec![TreeLamp {
+                        right: -0.25,
+                        up: 1.4,
+                        radius: 0.09,
+                        lamp,
+                    }],
+                },
+            },
+            Object {
+                id: 5,
+                kind: ObjectKind::Disc {
+                    at,
+                    radius: 4.0,
+                    color: red,
+                },
+            },
+            Object {
+                id: 6,
+                kind: ObjectKind::Barrier {
+                    at,
+                    out: forward,
+                    width: 7.5,
+                },
+            },
+        ],
+        marks: vec![
+            MapMark::Line {
+                points: vec![at, at + forward * 100.0],
+                color: Rgba::rgb(60, 200, 255),
+                width: 4.0,
+            },
+            MapMark::Point {
+                at,
+                color: red,
+                label: "Next".into(),
+            },
+            MapMark::Cars {
+                players: vec![2],
+                color: red,
+                legend: "Hunters".into(),
+            },
+        ],
+        rules: Rules {
+            held_until: Some(server(15.0)),
+            ghost_players: true,
+            private: true,
+            leave: Some("Leave the hunt".into()),
+        },
+        cues: vec![
+            Cue {
+                at: car(3.5),
+                sound: Sound::Count,
+            },
+            Cue {
+                at: car(5.0),
+                sound: Sound::Go,
+            },
+        ],
+        central: vec![row(
+            0,
+            RowKind::Button {
+                label: "Start again".into(),
+                detail: String::new(),
+            },
+        )],
+    }
+}
+
 fn samples() -> Vec<Sample> {
     let mut all = Vec::new();
     let mut up = |name: &str, m: ToServer| {
@@ -511,6 +735,23 @@ fn samples() -> Vec<Sample> {
     }
     up("Follow", ToServer::Follow { player: Some(7) });
     up("Follow.none", ToServer::Follow { player: None });
+    for (name, act) in [
+        ("Press", Act::Press),
+        ("Toggle", Act::Toggle(true)),
+        ("Choose", Act::Choose(3)),
+        ("Slide", Act::Slide(42.5)),
+    ] {
+        up(
+            &format!("EventAct.{name}"),
+            ToServer::EventAct(MenuAct {
+                menu: 2,
+                rev: 17,
+                seq: 5,
+                row: 9,
+                act,
+            }),
+        );
+    }
 
     let mut down = |name: &str, m: ToClient| {
         all.push(Sample(format!("ToClient.{name}"), false, Message::Down(m)))
@@ -865,6 +1106,12 @@ fn samples() -> Vec<Sample> {
         },
     );
     down("Watched", ToClient::Watched { by: 7, on: true });
+    down(
+        "EventView",
+        ToClient::EventView(Some(Box::new(event_view()))),
+    );
+    down("EventView.empty", ToClient::EventView(Some(Box::default())));
+    down("EventView.none", ToClient::EventView(None));
 
     // Made of the game's data.
     let catalogue = builtin();

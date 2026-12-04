@@ -17,19 +17,25 @@ pub trait Wire: Sized {
 pub struct Reader<'a> {
     bytes: &'a [u8],
     catalogue: Option<&'a Shared>,
+    /// How many values of their own kind the one being read is in (`nested`).
+    depth: u8,
 }
+
+/// The most levels of values in values of their own kind (`Reader::nested`).
+pub const MOST_NESTED: u8 = 4;
 
 impl<'a> Reader<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            catalogue: None,
-        }
+        Self::with(bytes, None)
     }
 
     /// Reads cars as built from `catalogue`.
     pub fn with(bytes: &'a [u8], catalogue: Option<&'a Shared>) -> Self {
-        Self { bytes, catalogue }
+        Self {
+            bytes,
+            catalogue,
+            depth: 0,
+        }
     }
 
     /// The catalogue cars are read with, if there's one (a car without one is malformed).
@@ -48,6 +54,17 @@ impl<'a> Reader<'a> {
 
     pub fn get<T: Wire>(&mut self) -> Option<T> {
         T::get(self)
+    }
+
+    /// A value inside one of its own kind (a submenu's rows in a menu's), at most
+    /// `MOST_NESTED` levels deep: a message nesting deeper is malformed (reading it
+    /// mustn't overflow the stack).
+    pub fn nested<T: Wire>(&mut self) -> Option<T> {
+        (self.depth < MOST_NESTED).then_some(())?;
+        self.depth += 1;
+        let value = self.get();
+        self.depth -= 1;
+        value
     }
 
     /// Whether everything was read (a message with bytes left over is malformed).

@@ -7,6 +7,42 @@ the generic pieces below. The game knows no event kinds: no `EventKind`, `Game`,
 (`rounds.rs`, `ai.rs`, `dragster.rs`, `routes.rs`); what moves is what the
 client shows. Shops stay as they are for now (user's decision).
 
+**Done**: the foundation. The wire types (`src/events/view.rs`), `ToClient::EventView`
+and `ToServer::EventAct`, the server's per-player view sent when it changes
+(`events/views.rs`: `Viewer`, `view_of`, `act_of`; the per-game builders, each returning
+nothing yet), the game keeping it (`Connection::view`). Nothing shows it yet.
+
+## Parallel work
+
+Three people build on the foundation side by side. Each game's builders are in an
+inline module `shown` at the end of its rules' module (`hunt.rs`, `race.rs` for races
+and time trials, `drag.rs`), grouped by owner; put helpers beside your own builder and
+imports inside it (or full paths), so nobody edits the same lines.
+
+- **A, menus** (steps 1–3): `shown::menu`, `shown::central`, `shown::act` of every game;
+  the client's renderer onto `kit` (a new file), acks and sending acts (fields and a
+  method on `Connection`), markers from the server's data (`events::Event`,
+  `ToClient::Events`, `EventKind` on the client), `racing::choose`, the lobby parts of
+  `lobby::window`, `racing::window`, `strip::window`, and `menu/central.rs`'s round rows.
+  A view for a player in no round (the race's question on its marker) is A's: extend
+  the call of `view_of` in `run_rounds` (it now builds one only for players in a round)
+  and `act_of`'s callers (acts from players in no round are dropped now).
+- **B, rules, the bar, cues** (steps 4–5): `shown::rules`, `shown::hud`, `shown::cues`
+  of every game; the client's side: `lobby::follow`'s per-game `Held`/`GhostPlayers`,
+  `Connection::in_running_round`, the bar's renderer (a new file), `racing::race_lines`,
+  `wrong_way`, `countdown`, `strip::beeps`, and the running (bar) parts of
+  `lobby::window` and `strip::window`.
+- **C, world objects and map marks** (step 6): `shown::objects`, `shown::marks` of every
+  game; the client's side: a renderer of `Object`s (a new file; `racing::spawn_gate`
+  and `barriers::spawn_barrier` stay for the race editor), the marks on `MapMarks`, and
+  `racing::gates`, `racing::barriers`, `racing::map_route`, `barrier_marks`,
+  `strip::decor`, `strip::lamps`, `strip::map_strip` going.
+- Where they meet: `lobby::window` and `strip::window` draw both a lobby (A) and a bar
+  (B): A takes the lobby branch, B the running one; expect a small merge there. A change
+  to the wire types bumps `PROTOCOL` and re-records `wire_bytes.txt`: on a merge, take
+  the higher number plus one and re-record. Plugins added in the same list: keep both
+  lines. Step 7 (taking `Round` off the wire) comes after all three.
+
 ## What the client does now (to be replaced)
 
 - Markers: `events::Event` carries a kind; colour, title, legend and the prompt text are
@@ -51,6 +87,8 @@ passed, a place changes), not every frame. Built per player on the server, by a
 function per game next to its rules (`hunt.rs`, `race.rs`, `drag.rs`), sent
 when it differs from the last one sent.
 
+(As built, see the types' doc comments in `src/events/view.rs`.)
+
 ```
 View {
     menu: Option<Menu>,          // the window (lobby, question, results)
@@ -59,7 +97,7 @@ View {
     marks: Vec<MapMark>,         // on the map (M)
     rules: Rules,
     cues: Vec<Cue>,              // sounds at times
-    central: Vec<Button>,        // rows for the central menu (restart, leave)
+    central: Vec<Row>,           // rows for the central menu (restart), menu id CENTRAL
 }
 Rules { held_until: Option<Time>, ghost_players: bool, private: bool, leave: Option<String> }
 Time { at: f64, clock: Clock }   Clock = Server | OurCar
@@ -116,6 +154,27 @@ view changes only a state (the next gate moving on is a look change, not a respa
 the tree's beeps); played only within a moment of their time, as now (`BEAT_LATE`).
 
 ## Decided
+
+- The foundation's choices: colours are `Rgba` (sRGB and alpha bytes). `ToServer::EventAct`
+  carries a `MenuAct { menu, rev, seq, row, act }` (`Act`: `Press`, `Toggle(bool)`,
+  `Choose(index)`, `Slide(value)`); a game's `shown::act` turns it into one of today's
+  `Action`s, run with the rest in `run_rounds` (so settings go through the same checks).
+  The central menu's rows are `Row`s acted on with the menu id `view::CENTRAL`.
+  `Rules::leave` is what leaving is called ("Leave the race"); leaving itself stays the
+  game's own. `Object { id, kind }` has no separate state: a kind carries its looks, a
+  gate a banner colour (with alpha) rather than a `Next | Later | Last | Hidden` look
+  (a hidden gate is left out); `Banner` is a gate with words on it; `RoadLine` has a
+  colour and an optional dash; `LampTree`'s lamps sit on its board (`TreeLamp`: right,
+  up, radius, a `Lamp`); `Disc` has a radius. Forward and out vectors are unit vectors
+  (normalised on reading). `MapMark::Line` has a width; `Cars` names players.
+  `PieceKind::Timer { at, down }`; `Distance` rounds by `steps` (under so many metres,
+  this step) and colours by `colors` (under so many metres, this colour). `Sound` is
+  `Count` or `Go` (the drag tree's beeps are those too). Submenus nest at most
+  `wire::MOST_NESTED` (4) deep (`Reader::nested`); counts are bounded (`view::MOST_*`).
+  `EventView` is boxed (`Option<Box<View>>`).
+- The server keeps the view each player was last sent (`Rounds::view_sent`) and sends
+  one only when it differs, `None` once out of every round; built every frame for every
+  player in a round (cheap while small; see "Watch out for" on size).
 
 - Wrong way: worked out on the server (from the car it simulates), sent as `Text`; a
   round trip late is fine. The client stops building `race::Course`.

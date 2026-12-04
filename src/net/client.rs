@@ -297,6 +297,8 @@ pub struct Connection {
     pub events: Vec<Event>,
     /// The event round we're in (its lobby or under way), as the server last told.
     pub round: Option<Round>,
+    /// What we're shown of the round we're in (`events::view`), as the server last told.
+    pub view: Option<crate::events::view::View>,
     /// Whom we watch (see `following`), and who watches us.
     pub following: Option<super::following::Following>,
     pub watchers: BTreeSet<PlayerId>,
@@ -523,6 +525,7 @@ impl Connection {
             car: None,
             events: Vec::new(),
             round: None,
+            view: None,
             following: None,
             watchers: BTreeSet::new(),
             watch_notice: None,
@@ -1165,6 +1168,7 @@ fn receive(
             ToClient::Shops(shops) => connection.shops = shops,
             ToClient::Events(events) => connection.events = events,
             ToClient::Round(round) => connection.round = round,
+            ToClient::EventView(view) => connection.view = view.map(|view| *view),
             ToClient::Busy(busy) => connection.busy = busy.into_iter().collect(),
             ToClient::Heli(pose) => connection.hunt_heli = Some((pose, now)),
             ToClient::Pace { early } => {
@@ -1235,6 +1239,7 @@ fn receive(
             .unwrap_or_else(|| "The connection to the server was lost".to_string());
         warn!("{why}");
         connection.status = Status::Lost(why);
+        connection.view = None;
         for (entity, ..) in &cars {
             commands.entity(entity).despawn();
         }

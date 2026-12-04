@@ -705,6 +705,62 @@ fields!(Results { route, entries });
 
 fields!(Best { name, time });
 
+/// What a player in a race or time trial is shown (the server's: see `views`), a part
+/// each; each builder's own helpers go beside it, its imports inside it.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub mod shown {
+    use crate::events::round::{Action, Round};
+    use crate::events::view::*;
+    use crate::events::views::Viewer;
+    use crate::net::protocol::PlayerId;
+
+    // The menus: the window, the central menu's rows, and acts on them.
+
+    /// The window: the lobby, a question, the results.
+    pub fn menu(_viewer: &Viewer) -> Option<Menu> {
+        None
+    }
+
+    /// Rows for the central menu while in the round.
+    pub fn central(_viewer: &Viewer) -> Vec<Row> {
+        Vec::new()
+    }
+
+    /// What `player`'s act in one of the menus above asks, if anything.
+    pub fn act(_round: &Round, _player: PlayerId, _act: &MenuAct) -> Option<Action> {
+        None
+    }
+
+    // The rules, the bar and the sounds.
+
+    /// What the round changes about playing.
+    pub fn rules(_viewer: &Viewer) -> Rules {
+        Rules::default()
+    }
+
+    /// The bar at the top.
+    pub fn hud(_viewer: &Viewer) -> Vec<HudLine> {
+        Vec::new()
+    }
+
+    /// Sounds at their times.
+    pub fn cues(_viewer: &Viewer) -> Vec<Cue> {
+        Vec::new()
+    }
+
+    // The world and the map.
+
+    /// Things in the world (the round's realm).
+    pub fn objects(_viewer: &Viewer) -> Vec<Object> {
+        Vec::new()
+    }
+
+    /// Marks on the map.
+    pub fn marks(_viewer: &Viewer) -> Vec<MapMark> {
+        Vec::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
