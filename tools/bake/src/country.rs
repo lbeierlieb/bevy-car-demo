@@ -1,7 +1,8 @@
 //! The open country's trees and hedges, by rules: the map's tree rows, avenues, trees
-//! along stream banks, orchards, hedges and lone trees on field edges (each a function
-//! with its constants). Everything is hashed from OSM ids (or the
-//! road's place in the list where it has none), so the same map bakes the same plants.
+//! along stream banks, orchards, hedges and lone trees on field edges, big trees alone in
+//! meadows (each a function with its constants). Everything is hashed from OSM ids (or
+//! the road's place in the list where it has none), so the same map bakes the same
+//! plants.
 //!
 //! Every tree keeps out of the same places (`Country::why_not`): roads for cars by their
 //! edge + `ROAD_EDGE`, paths, water, houses, fences, junctions of roads for cars

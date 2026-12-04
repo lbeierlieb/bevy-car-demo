@@ -248,6 +248,15 @@ with the lane snap, chase view `PLACE`:
   `PLACE_EXACT=1 PLACE="203.2,2516.4,20,168"` (`BUILDINGS=detailed`).
 - The motorway: `EYE="4695.18,1486.42,1.3,4667.6,1542.2,1"`, `PLACE="4695.18,1486.42,20"`.
 
+## Open country
+
+The open country's trees and hedges (`TRAFFIC=0`, 40 frames each): fields with hedges,
+lone trees and an avenue from above `CAMAT="4250,-1250,200,60"`; from the road
+`EYE="4100,-1180,1.6,3700,-1000,1"`; a broadleaf avenue `EYE="-1750,1300,1.6,-2200,1300,1"`;
+an orchard `EYE="1830,470,12,1745,505"`; streams' banks from above
+`CAMAT="2625,-825,70,18"`, from the bank `EYE="2560,-760,2.5,2625,-850"`. From higher
+than ~100 m the fog hides most of it.
+
 ## Another map in the game
 
 Other maps live outside the repo (user's decision). The game plays the file at

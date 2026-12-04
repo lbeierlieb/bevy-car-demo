@@ -105,6 +105,22 @@ Bake: `roads::tests::a_roads_facts_come_from_its_tags`,
 it lies on the road exactly); Gerach: 212 junction lines from 281 tagged nodes (others
 on paths, deleted ways or off the map), `the_baked_map_knows_its_roads_classes_and_junction_lines`.
 
+## The open country
+
+Gerach's bake (it prints a line per rule; `country.rs`): tree rows 28 trees (6 ways),
+avenues 1764, stream banks 2009 trees and 525 bushes, orchards 730 (19 orchards),
+field edges 3123 trees and 1702 hedges (76 km), field trees 88 (meadows are rare);
+places dropped by keep-out: water 4120, forest 2435, edge 2299, junction 1368, village
+1319, road 884, bridge 81, crowded 59, fence 23, race 14, house 6. 12 avenues in the
+conflicts file (mostly junctions, and cycleways beside the road). Plants in the map
+14194 (5151 before: gardens'); fences 10386 (8674).
+Costs (`scenery::tests::open_country_costs`, ignored, prints them): objects mesh of the
+densest chunk 12526 triangles (12496 before), of the densest village chunk 7406
+(7396), of the average open-country chunk (no houses, 7797 of them) 1111 (1043: +7 %,
+the plan's budget was +50 %); slowest chunk's objects 1.6 ms (`BUILD_BUDGET` 4 ms);
+obstacle grid 783 k boxes in 0.43 s at startup (737 k in 0.39 s before). A fruit or
+bank tree is 26 triangles (trunk 6, crown 20), a broadleaf 16.
+
 ## Kerbs
 
 `sim::kerbs` on `Terrain::flat_road_with_sidewalk` (a 3 m sidewalk 10 cm over a 6 m

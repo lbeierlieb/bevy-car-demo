@@ -122,6 +122,11 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Open country (`tools/bake/src/country.rs`, see "Map editing"): rivers mapped with a
+  water area get no bank trees (the lake's ring keeps them out; trees along the area's
+  outline would do); field trees only in meadows (88 on Gerach); no seasons, no wind sway
+  for any tree; no view distance for small trees on the web (+7 % objects triangles in
+  an open-country chunk, so not needed yet).
 - Watching another player (`src/watching.rs`): no driver's view of their car (chase only),
   none of their round's bars or timeslips, their round's helicopters (`ToClient::Heli`)
   and a drag tree's lamps not shown; markers stay dark for the watcher.
@@ -335,6 +340,11 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
+- For the user's look: the open country's density (screenshot recipes in `recipes.md`,
+  "Open country"); avenue trees are solid 2.6–3.5 m off the edge (the alternative: ≥ 4 m
+  off); the generated field hedges are solid like every hedge, though the plan assumed
+  hedges don't collide (a non-solid hedge kind would need a fence kind in the map file);
+  the 30 m junction keep-out also gaps avenues at every field track's mouth.
 - Tests: the full run is CPU-bound (~505 CPU-s on 16 cores, ~41 s); the longest, the
   `events::ai` laps, take 3–5 times as long as alone beside the engine bakes that use
   every core (`store::bake_once`). Baking on fewer threads under `cfg(test)` never tried

@@ -1,7 +1,7 @@
 # Notes: Map editing
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/editor/`; keep it up to date.
-Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut and ribbon clipping are built (read it before changing road geometry), and the road markings' costs and tests.
+Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut and ribbon clipping are built (read it before changing road geometry), the road markings' and the open country's trees' costs, counts and tests.
 
 ## Map editing
 
@@ -51,6 +51,50 @@ barrier. Neighbours under 8 m apart get a hedge or fence down the gap to the rea
 farm building within 25 m makes a gravel yard (class 12) instead, no fence. All hashed
 from the houses' ids (deterministic). The fences go into the map's fence list (terrain
 file v22 adds the plants), so the game draws them and makes them solid as any.
+
+**The open country** (`tools/bake/src/country.rs`, one function and constant block per
+rule; after the chunks' detail is settled, as it reads land use as the game does:
+a coarse chunk's class at each block's middle): trees and hedges hashed from OSM ids,
+so a re-bake is stable; tuning is a re-bake. Plants carry a kind (`PlantKind`, terrain
+file v26: bush, garden tree, broadleaf, fruit, bank), drawn by `trees::Forest`
+(`trees::Kind::Fruit`, `Kind::Bank`: rounder two-ring crowns); every tree's trunk is an
+obstacle, bushes aren't. Rules, in order (each tree keeps `SPACING` 3 m from any plant
+before it):
+- **Tree rows** (`natural=tree_row`): a broadleaf every 10 m; may stand in villages.
+- **Avenues**: 30 % of the ways (by hash) of secondary, tertiary and unclassified roads
+  and asphalt tracks, outside villages: every 12–18 m (per way) ±1.5 m, `AVENUE_OFF`
+  2.6–3.5 m beyond the edge, both sides on 70 %, else one; broadleaf 8–12 m on
+  secondary/tertiary, fruit 4.5–6 m on unclassified and tracks (the Obstbaumallee).
+  Solid, as any trunk (user's call if too harsh: the alternative was ≥ 4 m off).
+- **Stream banks**: waterways outside villages and forest, runs of 50–200 m, 60 % of
+  them planted, both banks every 8–14 m, 1.2–3 m beyond the water's edge, which is the
+  bed's `water::reach` (a stream's 3.1 m from its middle, not half its width), a fifth
+  bushes. Rivers mapped with a water area get none along it (the lake ring keeps out).
+- **Orchards** (`landuse=orchard`, baked as meadow): fruit 4–5.5 m on an 8 m grid along
+  the outline's longest edge, ≥ 3 m inside, 5 % missing; may stand in villages.
+- **Field edges**: farmland and meadow outlines split into sides where they turn > 25°;
+  a side ≥ 20 m with a field or a track beyond gets a hedge (20 %, 0.9–2 m high, 30–150
+  m, points 2 m apart, none within 4 m of another field hedge, gaps where a track
+  crosses) or a broadleaf 8–13 m about every 100 m (none within 50 m of another). Points
+  near a road are pushed into the field (≤ 6 m) to 2.5 m off its edge. The hedges are
+  ordinary map fences (`FenceKind::Hedge`), so solid like every hedge (open question in
+  the backlog).
+- **Field trees**: one candidate per 200 m square of the map, kept in a meadow 15 m
+  inside its outline: broadleaf 12–15 m.
+- **Keep-outs** (`Country::why_not`, all rules): the map's rim; lakes and the cells by
+  their ring, land class water, forest, scrub (the game's own trees grow there);
+  outside-village rules also residential, paved, lawn, yard and built up (8 houses
+  within 90 m, the traffic network's rule); roads for cars by edge + `ROAD_EDGE` 2.5 m,
+  paths + 1 m, waterways' water + 1 m, bridges + 6 m and 15 m round their ends; houses
+  3 m; fences 1.5 m; `JUNCTION` 30 m round every node of roads for cars with 3+ ways out
+  (track mouths too); `RACE` 10 m round the grid spots, checkpoints and drag strip
+  starts of `events.cfg` beside the output file (`race_points`). If AI or event tests
+  fail over a tree, fix these, never the tests.
+- **Conflicts file**: an avenue meant to have ≥ 8 trees in the open country that lost
+  half or more to keep-outs is a marker ("avenue", counts per reason).
+- Tests: bake `country::tests` (keep-outs, determinism, the orchard grid, sides); game
+  `trees::tests::the_open_countrys_trees_keep_out_and_are_obstacles` (Gerach). Counts
+  and costs: reference, "The open country".
 
 ### Roads
 
