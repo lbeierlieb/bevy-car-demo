@@ -103,6 +103,11 @@ pub struct Barrier {
     pub width: f32,
 }
 
+/// A barrier's top above the road, and its depth along the road (its feet; m): what's
+/// drawn and what cars hit.
+pub const BARRIER_HEIGHT: f32 = 1.1;
+pub const BARRIER_DEPTH: f32 = 0.6;
+
 impl Route {
     /// Its length along the roads (one lap; m).
     pub fn length(&self) -> f32 {
