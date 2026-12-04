@@ -1,5 +1,5 @@
-//! The open country's trees and hedges, by rules: trees along stream banks (and more rules
-//! to come, each a function with its constants). Everything is hashed from OSM ids (or the
+//! The open country's trees and hedges, by rules: trees along stream banks, avenues (and
+//! more rules to come, each a function with its constants). Everything is hashed from OSM ids (or the
 //! road's place in the list where it has none), so the same map bakes the same plants.
 //!
 //! Every tree keeps out of the same places (`Country::why_not`): roads for cars by their
@@ -51,6 +51,19 @@ const BANK_OFF: (f64, f64) = (1.2, 3.0);
 const BANK_BUSH: f64 = 0.2;
 const BANK_TREE_SIZE: (f64, f64) = (6.0, 10.0);
 const BANK_BUSH_SIZE: (f64, f64) = (1.5, 3.0);
+
+/// Avenues: this share of the secondary, tertiary and unclassified roads' and paved
+/// tracks' ways outside villages, trees on both sides of this share of them (else on
+/// one), every 12-18 m (the same along a way), jittered along, this far beyond the
+/// road's edge (m); broadleaf this tall along the bigger roads, fruit trees along the
+/// small ones (m).
+const AVENUE_SHARE: f64 = 0.3;
+const AVENUE_BOTH: f64 = 0.7;
+const AVENUE_STEP: (f64, f64) = (12.0, 18.0);
+const AVENUE_JITTER: f64 = 1.5;
+const AVENUE_OFF: (f64, f64) = (2.6, 3.5);
+const AVENUE_BROADLEAF: (f64, f64) = (8.0, 12.0);
+const AVENUE_FRUIT: (f64, f64) = (4.5, 6.0);
 
 /// Trees keep this far from each other (m).
 const SPACING: f64 = 3.0;
@@ -396,6 +409,58 @@ impl<'a> Country<'a> {
         }
     }
 
+    /// Avenues: trees along some of the bigger roads outside villages, fruit trees along
+    /// the small ones.
+    fn avenues(&mut self) {
+        let land = self.land;
+        for (r, road) in land.roads.iter().enumerate() {
+            if road.path || road.bridge || road.kind == RoadKind::Water {
+                continue;
+            }
+            let fruit = match road.facts.class {
+                3 | 4 => false,
+                5 => true,
+                9 if road.kind == RoadKind::Asphalt => true,
+                _ => continue,
+            };
+            let way = self.way(r);
+            if roll(way, 101) >= AVENUE_SHARE {
+                continue;
+            }
+            let pick = roll(way, 102);
+            let sides: &[f64] = if pick < AVENUE_BOTH {
+                &[1.0, -1.0]
+            } else if pick < (1.0 + AVENUE_BOTH) / 2.0 {
+                &[1.0]
+            } else {
+                &[-1.0]
+            };
+            let step = lerp(AVENUE_STEP, roll(way, 103));
+            let (kind, size) = if fruit {
+                (PlantKind::Fruit, AVENUE_FRUIT)
+            } else {
+                (PlantKind::Broadleaf, AVENUE_BROADLEAF)
+            };
+            // Per piece of a way.
+            let id = way ^ (road.points[0].0.to_bits() >> 8);
+            let walk = Walk::new(&road.points);
+            for (side, &sign) in sides.iter().enumerate() {
+                let mut s = step / 2.0;
+                let mut k = (side as u64) << 32;
+                while s < walk.length() {
+                    let jitter = (2.0 * roll(id, k * 4) - 1.0) * AVENUE_JITTER;
+                    let (c, dir, i) = walk.at((s + jitter).clamp(0.0, walk.length()));
+                    let off = road.widths[i] / 2.0 + lerp(AVENUE_OFF, roll(id, k * 4 + 1));
+                    let p = (c.0 - dir.1 * off * sign, c.1 + dir.0 * off * sign);
+                    let size = lerp(size, roll(id, k * 4 + 2));
+                    let _ = self.plant(p, kind, size, OPEN);
+                    s += step;
+                    k += 1;
+                }
+            }
+        }
+    }
+
     /// Stream banks: along waterways, runs of trees (a few bushes) on both banks.
     fn banks(&mut self) {
         let land = self.land;
@@ -451,6 +516,7 @@ pub fn plant(land: &Land) -> Placed {
             counts.push(($name, trees, bushes));
         };
     }
+    rule!("avenues", avenues);
     rule!("stream banks", banks);
     Placed {
         plants: country.placed,
@@ -542,6 +608,34 @@ mod tests {
         let again = plant(&land);
         assert_eq!(again.plants.len(), plants.len());
         assert!(again.plants.iter().zip(plants).all(|(a, b)| a.at == b.at));
+    }
+
+    /// An avenue keeps its trees 2.5 m beyond the road's edge at least, and none within
+    /// 30 m of a junction.
+    #[test]
+    fn avenues_keep_off_the_road_and_junctions() {
+        // A track ending on it at its middle, on the node it shares.
+        let track_way = [(1, (-500.0, 0.0)), (100, (0.0, 0.0)), (2, (500.0, 0.0))];
+        let mut main = Road::new(RoadKind::Asphalt, 6.0, false, &track_way);
+        main.widths = vec![6.0; main.points.len()];
+        main.facts.class = 4;
+        let mut track = road(RoadKind::Gravel, 2.8, &[(0.0, 0.0), (0.0, 300.0)], 100);
+        track.facts.class = 9;
+        let roads = [main, track];
+        // Find a way id that gets an avenue.
+        let way = (1..100)
+            .find(|&w| roll(w as u64, 101) < AVENUE_SHARE)
+            .unwrap();
+        let ways = [way, 0];
+        let land = land(&roads, &ways, &[], &[]);
+        let placed = plant(&land);
+        assert!(placed.plants.len() > 30, "{} trees", placed.plants.len());
+        for p in &placed.plants {
+            assert_eq!(p.kind, PlantKind::Broadleaf);
+            assert!(p.at.1.abs() >= 3.0 + ROAD_EDGE, "{:?}", p.at);
+            assert!(distance(p.at, (0.0, 0.0)) >= JUNCTION, "{:?}", p.at);
+        }
+        assert!(placed.dropped[&Why::Junction] > 0);
     }
 
     #[test]
