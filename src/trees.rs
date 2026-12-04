@@ -441,6 +441,10 @@ mod tests {
                 !matches!(terrain.land_class(p.x, p.y), SCRUB | FOREST | 9),
                 "{p}"
             );
+            assert!(
+                terrain.water(p.x, p.y).is_none(),
+                "a tree in the water at {p}"
+            );
             for &(r, i) in near.get(&square(p)).into_iter().flatten() {
                 let road = &terrain.roads[r];
                 let (a, b) = (road.points[i], road.points[i + 1]);

@@ -26,7 +26,8 @@ const WATER: u8 = 9;
 pub const ROAD_EDGE: f64 = 2.5;
 /// Beside a path (m).
 const PATH_EDGE: f64 = 1.0;
-/// Beside a waterway's water (m).
+/// Beside a waterway's water (m), whose edge is as far out as its bed reaches
+/// (`water::reach`: a stream's 3.1 m from its middle, a river's 7.2 m).
 const WATER_EDGE: f64 = 1.0;
 /// Beside a bridge, from its edge, and around its ends (m).
 const BRIDGE_EDGE: f64 = 6.0;
@@ -165,6 +166,8 @@ pub struct Land<'a> {
     pub fences: &'a [Fence],
     /// The land use class at a point.
     pub class: &'a dyn Fn(Point) -> u8,
+    /// Whether a lake (or its ring, where the game draws its water too) is at a point.
+    pub lake: &'a dyn Fn(Point) -> bool,
     /// Trees stand within this of the map's middle (x, z; m).
     pub half: Point,
     /// The race grids' spots and checkpoints.
@@ -419,6 +422,9 @@ impl<'a> Country<'a> {
         if p.0.abs() > land.half.0 || p.1.abs() > land.half.1 {
             return Some(Why::Edge);
         }
+        if (land.lake)(p) {
+            return Some(Why::Water);
+        }
         match (land.class)(p) {
             WATER => return Some(Why::Water),
             FOREST | SCRUB => return Some(Why::Forest),
@@ -432,7 +438,10 @@ impl<'a> Country<'a> {
             let half = road.widths[i].max(road.widths[i + 1]) / 2.0;
             let d = to_segment(p, road.points[i], road.points[i + 1]) - half;
             let (room, why) = if road.kind == RoadKind::Water {
-                (WATER_EDGE, Why::Water)
+                (
+                    WATER_EDGE + crate::water::reach(2.0 * half) - half,
+                    Why::Water,
+                )
             } else if road.path {
                 (PATH_EDGE, Why::Road)
             } else if road.bridge {
@@ -888,8 +897,8 @@ impl<'a> Country<'a> {
                         let mut s = start + lerp((0.0, BANK_STEP.0), roll(id, salt + 2));
                         while s < (start + length).min(walk.length()) {
                             let (c, dir, i) = walk.at(s);
-                            let half = road.widths[i] / 2.0;
-                            let off = half + lerp(BANK_OFF, roll(id, salt + 3 + k * 8));
+                            let edge = crate::water::reach(road.widths[i]);
+                            let off = edge + lerp(BANK_OFF, roll(id, salt + 3 + k * 8));
                             let p = (c.0 - dir.1 * off * sign, c.1 + dir.0 * off * sign);
                             let (kind, size) = if roll(id, salt + 4 + k * 8) < BANK_BUSH {
                                 (PlantKind::Bush, BANK_BUSH_SIZE)
@@ -1013,6 +1022,7 @@ mod tests {
             houses,
             fences: &[],
             class: &|_| 2,
+            lake: &|_| false,
             half: (2000.0, 2000.0),
             races,
             plants: &[],
@@ -1037,7 +1047,7 @@ mod tests {
         let north = plants.iter().filter(|p| p.at.1 < 0.0).count();
         assert!(north > plants.len() / 3 && north < plants.len() * 2 / 3);
         for p in plants {
-            let off = p.at.1.abs() - 0.75;
+            let off = p.at.1.abs() - crate::water::reach(1.5);
             assert!(
                 (BANK_OFF.0 - 1e-6..=BANK_OFF.1 + 1e-6).contains(&off),
                 "{p:?}",

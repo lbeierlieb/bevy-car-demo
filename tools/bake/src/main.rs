@@ -1394,12 +1394,21 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let s = steps[gz / CHUNK_CELLS * chunks_x + gx / CHUNK_CELLS];
         classes[(gz - gz % s + s / 2) * cells_x + gx - gx % s + s / 2]
     };
+    // A lake's vertex within a cell of the point: the game draws the water to there.
+    let lake_at = |(x, z): Point| {
+        let (gx, gz) = (index_x(x), index_z(z));
+        (gz.saturating_sub(1)..=(gz + 2).min(cells_z)).any(|j| {
+            (gx.saturating_sub(1)..=(gx + 2).min(cells_x))
+                .any(|i| !lakes.levels[j * n + i].is_nan())
+        })
+    };
     let country = country::plant(&country::Land {
         roads: &roads,
         ways: &road_ways,
         houses: &outlines,
         fences: &fence_list,
         class: &class_at,
+        lake: &lake_at,
         half: (half_x - RIM - 5.0, half_z - RIM - 5.0),
         races: &races,
         plants: &gardens.plants,
