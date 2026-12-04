@@ -4,9 +4,9 @@ use super::*;
 
 /// A race event at the origin, with a square loop 400 m a side around it: its
 /// checkpoints in the middle of each side (the first on the north side, going east),
-/// two grid spots just before the first.
+/// two grid spots just before the first, a barrier across a side road off its north side.
 fn race_event() -> crate::events::Event {
-    use crate::events::race::{GridSpot, Route};
+    use crate::events::race::{Barrier, GridSpot, Route};
     let line = vec![
         Vec2::new(0.0, -200.0),
         Vec2::new(200.0, -200.0),
@@ -33,7 +33,11 @@ fn race_event() -> crate::events::Event {
             checkpoints: vec![line[0], line[2], line[4], line[6]],
             widths: vec![6.0; line.len()],
             marks: vec![0, 2, 4, 6, 8],
-            barriers: Vec::new(),
+            barriers: vec![Barrier {
+                at: Vec2::new(100.0, -210.0),
+                out: Vec2::NEG_Y,
+                width: 5.0,
+            }],
             line,
         }],
         start: None,
@@ -140,6 +144,18 @@ fn a_race_runs_from_the_grid_to_the_results() {
         assert!(!car(all[i]).parking_brake, "free to go at the green light");
         assert!(all[i].world().resource::<GhostPlayers>().0);
         assert!(matches!(rule(all[0], all[i]), ResetRule::Spot(..)));
+        assert!(
+            has_barriers(all[0], all[i]),
+            "the server's car among the barriers"
+        );
+        assert!(
+            all[i]
+                .world()
+                .resource::<crate::sim::Barriers>()
+                .0
+                .is_some(),
+            "our car among them too"
+        );
     }
     run(&mut all, (COUNTDOWN / FRAME) as usize + 10);
     assert!(!all[1].world().resource::<Held>().0, "go");
@@ -187,6 +203,25 @@ fn a_race_runs_from_the_grid_to_the_results() {
     );
     assert_eq!(rule(all[0], all[1]), ResetRule::Road);
     assert!(!all[1].world().resource::<GhostPlayers>().0);
+    assert!(!has_barriers(all[0], all[1]));
+    assert!(
+        all[1]
+            .world()
+            .resource::<crate::sim::Barriers>()
+            .0
+            .is_none()
+    );
+}
+
+/// Whether the server's car of `player` runs into a race's barriers.
+fn has_barriers(server: &App, player: &App) -> bool {
+    let name = connection(player).name.clone();
+    let world = server.world();
+    let mut peers = world.try_query::<&crate::net::server::Peer>().unwrap();
+    (peers.iter(world))
+        .find(|peer| peer.name.as_deref() == Some(name.as_str()))
+        .map(|peer| peer.shadow.barriers.is_some())
+        .expect("the player on the server")
 }
 
 /// The trim with `id` in the built-in catalogue, by its place.

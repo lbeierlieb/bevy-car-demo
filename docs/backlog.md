@@ -50,6 +50,9 @@ for later or a known limitation is left in; delete it when it's done.
   leave no room beside a car standing on pole (within `KEEP_OFF`), so AI drivers wait
   behind it (R before the first gate puts them back on the grid) ("AI drivers").
 - Events: an AI driver off a 3.5 m embankment in a race without resets never gets back.
+- Races: traffic drives through the barriers (user's decision), and so do the other
+  racers' cars as our game extrapolates them (the server's states correct them); a side
+  road too short to put a barrier clear of the route gets none ("Races and time trials").
 - Events: AI racing offsets are assumed constant along the path (rough in junction
   turns) (`ai.rs`).
 - Menus: in Firefox (wasm) black rectangles flickered over the lower half of the screen,

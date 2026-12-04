@@ -297,7 +297,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **Collisions** (`physics/collision.rs`, `obstacles.rs`; the box tests and impulses in
   the reference's "Collisions: details"): a car's body is one box (`CarSetup::hull`);
   houses and tree trunks are `Upright` boxes in `Terrain::obstacles` (built by a startup
-  system; **empty in tests unless set**). Impulses go between
+  system; **empty in tests unless set**); a race's barriers are more, for its racers'
+  cars only (`sim::step_car_among`; see "Races and time trials"). Impulses go between
   `RigidBody::integrate_velocity` and `integrate_position`. Car against car is
   `sim::collide_cars`, over all pairs in `simulate` after the steps (on the server
   between players' cars in `step_shadows`; traffic has its own). Crashes feed

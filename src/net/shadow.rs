@@ -45,9 +45,10 @@ use crate::car::{Car, DriverInput, ResetRule, Taken, heading};
 use crate::dyno::rollers::{self, DynoAsk, DynoSaid, Hold, Rollers, Stage, Strapped};
 use crate::heli::HeliPose;
 use crate::heli::rescue::{Rescue, fly};
+use crate::physics::collision::Obstacles;
 use crate::physics::engine::maps::{EngineMaps, fingerprint};
 use crate::saved::Condition;
-use crate::sim::{STEP, step_car};
+use crate::sim::{STEP, step_car_among};
 use crate::snapshot;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
@@ -202,6 +203,9 @@ pub struct Shadow {
     own: Option<(Option<CarSpec>, Car)>,
     /// What R does with the car (the player's round's rules), and the rescue under way.
     pub rule: ResetRule,
+    /// What the car runs into besides the map's houses and trees: the barriers of the
+    /// race its player is in while it runs (set every step, `server::step_shadows`).
+    pub barriers: Option<std::sync::Arc<Obstacles>>,
     rescue: Rescue,
     /// Whether the player was last told the server has their car.
     taken: bool,
@@ -806,7 +810,7 @@ impl Shadow {
             ..input
         };
         car.drive(&input, STEP);
-        step_car(car, terrain, STEP);
+        step_car_among(car, terrain, self.barriers.as_deref(), STEP);
         self.recover(terrain);
         true
     }

@@ -1511,7 +1511,7 @@ fn step_shadows(
     mut tick: ResMut<Tick>,
     (mut contacts, mut load): (ResMut<Contacts>, ResMut<Load>),
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
-    (terrain, rounds): (Res<Terrain>, Res<Rounds>),
+    (terrain, rounds, lines): (Res<Terrain>, Res<Rounds>, Res<Lines>),
     mut peers: Query<(&mut Peer, Option<&Realm>, Option<&mut Visitor>)>,
     traffic: Query<(&TrafficCar, Option<&Realm>)>,
 ) {
@@ -1520,10 +1520,14 @@ fn step_shadows(
     // step comes after the players' cars', within the same step).
     let end = super::stamp(&time, &fixed);
     let (started, mut car_steps) = (Instant::now(), 0);
-    for (mut peer, ..) in &mut peers {
+    for (mut peer, realm, _) in &mut peers {
         if peer.shadow.car().is_some() {
             car_steps += 1;
         }
+        // The barriers of the race running in its realm, if any.
+        peer.shadow.barriers = (rounds.course_in(Realm::of(realm)))
+            .and_then(|(event, route)| lines.barriers(event, route))
+            .cloned();
         let stepped = peer.shadow.step(tick.0, end, &terrain);
         super::logging::step(&mut peer, stepped);
         // A drag racer's car is timed at every step.

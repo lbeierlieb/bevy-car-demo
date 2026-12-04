@@ -152,7 +152,7 @@ pub fn reconcile(
     connection: Res<Connection>,
     (step, mut spectating): (Res<StepInput>, Option<ResMut<Spectating>>),
     (terrain, time, fixed): (Res<Terrain>, Res<Time<Real>>, Res<Time<Fixed>>),
-    mut correction: Option<ResMut<Correction>>,
+    (mut correction, barriers): (Option<ResMut<Correction>>, Res<crate::sim::Barriers>),
     (mut cars, remote): (Query<(&mut Car, Has<Ghost>)>, SolidCars),
 ) {
     let prediction = &mut *prediction;
@@ -227,7 +227,7 @@ pub fn reconcile(
     let heard = connection.server_time(super::stamp(&time, &fixed));
     for (step, input, kept) in prediction.history.iter_mut().skip(later) {
         car.drive(input, STEP);
-        step_car(&mut car, &terrain, STEP);
+        crate::sim::step_car_among(&mut car, &terrain, barriers.get(), STEP);
         if let Some(heard) = heard.filter(|_| !ghost) {
             meet_again(&mut car, &others_at(&connection, *step, heard, &remote));
         }

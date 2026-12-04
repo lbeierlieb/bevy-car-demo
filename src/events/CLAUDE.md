@@ -104,6 +104,17 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   start; lap 1 includes the way there). The server judges them from the cars' states
   (`Gate::crossed`: forwards, within road half-width + 6 m, not a jump over 60 m), in
   order. "Wrong way!" only within 30 m of the line (not on the way from the grid).
+- **Barriers** (`race::Barrier`, `Route::barriers`, sent with the route) close the
+  roads a route doesn't take: `routes::Roads::route` puts one on each stretch the route
+  never uses at every junction it (or the way from a grid spot to the first checkpoint)
+  passes, the first place along it where its ends and middle are `CLEAR` (1.5 m) off the
+  driven roads' edges, at most `FURTHEST` (40 m) in (none past that: a road alongside),
+  across the road, 1 m wider than it. Solid for racers only (user's decision; traffic
+  drives through): `sim::step_car_among` runs a car into `race::barrier_obstacles`
+  besides `Terrain::obstacles`. The server sets `Shadow::barriers` every step from the
+  race running in the car's realm (`Rounds::course_in`, `Lines::barriers`); the game
+  sets `sim::Barriers` for our predicted car and its replays (`lobby::barriers`).
+  Remote cars' extrapolation and `Prediction::start` don't use them.
 - Standing (`Racer`) goes out with the round on every gate. First one through: the rest
   have `FINISH_GRACE` (60 s); results (`race::Results`) in the lobby. Leaving mid-race
   lists you as "Left".

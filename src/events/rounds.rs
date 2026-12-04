@@ -25,6 +25,7 @@ use crate::heli::{Chase, HeliPose};
 use crate::net::protocol::{CarState, PlayerId, ToClient};
 use crate::net::server::{Peer, Server};
 use crate::net::shadow::{BakedMaps, Shadow, Spot};
+use crate::physics::collision::Obstacles;
 use crate::physics::engine::hardware::EngineHardware;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
@@ -119,12 +120,19 @@ pub struct Lines {
     /// The `Server::events_version` they were built for.
     version: Option<u32>,
     paths: HashMap<(u16, u8), Arc<Path>>,
+    /// Each route's barriers as obstacles (`race::barrier_obstacles`).
+    barriers: HashMap<(u16, u8), Arc<Obstacles>>,
 }
 
 impl Lines {
     /// The racing line of `event`'s `route` (their places in the server's lists).
     pub fn get(&self, event: u16, route: u8) -> Option<&Arc<Path>> {
         self.paths.get(&(event, route))
+    }
+
+    /// The barriers of `event`'s `route` as obstacles.
+    pub fn barriers(&self, event: u16, route: u8) -> Option<&Arc<Obstacles>> {
+        self.barriers.get(&(event, route))
     }
 }
 
@@ -151,6 +159,15 @@ pub fn build_lines(
             })
         })
         .collect();
+    lines.barriers = (server.events().iter().enumerate())
+        .flat_map(|(e, event)| {
+            let terrain = &terrain;
+            (event.routes.iter().enumerate()).map(move |(r, route)| {
+                let obstacles = race::barrier_obstacles(&route.barriers, terrain);
+                ((e as u16, r as u8), Arc::new(obstacles))
+            })
+        })
+        .collect();
     lines.version = Some(version);
     if !lines.paths.is_empty() {
         info!(
@@ -171,6 +188,14 @@ fn ai_in_use(list: &[Live], except: Option<usize>) -> usize {
 }
 
 impl Rounds {
+    /// The race or time trial running in `realm`: its event and route (their places in
+    /// the server's lists).
+    pub fn course_in(&self, realm: Realm) -> Option<(u16, u8)> {
+        (self.list.iter())
+            .filter(|live| live.realm == realm && realm != Realm::NORMAL && live.round.running())
+            .find_map(|live| Some((live.round.event, live.round.game.race()?.route)))
+    }
+
     /// Whether players' cars collide in `realm` (not in a race set so they don't).
     pub fn players_collide(&self, realm: Realm) -> bool {
         (self.list.iter())

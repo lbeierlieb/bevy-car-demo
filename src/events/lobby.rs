@@ -42,13 +42,39 @@ impl Plugin for LobbyPlugin {
             .init_resource::<crate::shops::Offer>()
             .add_systems(
                 Update,
-                (follow, arrive)
+                (follow, barriers, arrive)
                     .chain()
                     .after(crate::shops::arrive)
                     .in_set(crate::menu::nav::MenuSet::Windows)
                     .run_if(resource_exists::<Connection>),
             )
             .add_systems(EguiPrimaryContextPass, window);
+    }
+}
+
+/// The barriers of the race or time trial we're in while it runs, for our car to run
+/// into as the server's cars do (`sim::Barriers`; built once per route).
+fn barriers(
+    connection: Res<Connection>,
+    terrain: Res<crate::terrain::Terrain>,
+    mut barriers: ResMut<crate::sim::Barriers>,
+    mut built: Local<Vec<super::race::Barrier>>,
+) {
+    let route = (connection.round.as_ref())
+        .filter(|round| round.running() && you(&connection).is_some())
+        .and_then(|round| {
+            let event = connection.events.get(usize::from(round.event))?;
+            event.routes.get(usize::from(round.game.race()?.route))
+        });
+    match route {
+        Some(route) if barriers.0.is_none() || *built != route.barriers => {
+            let obstacles = super::race::barrier_obstacles(&route.barriers, &terrain);
+            barriers.0 = Some(std::sync::Arc::new(obstacles));
+            built.clone_from(&route.barriers);
+        }
+        Some(_) => {}
+        None if barriers.0.is_some() => barriers.0 = None,
+        None => {}
     }
 }
 

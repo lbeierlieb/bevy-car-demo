@@ -21,6 +21,8 @@ use bevy::prelude::*;
 
 use crate::net::protocol::PlayerId;
 use crate::net::wire::{fields, tagged};
+use crate::physics::collision::{Obstacles, Upright};
+use crate::terrain::Terrain;
 
 /// The most racers in a round (and grid spots on a route).
 pub const MAX_RACERS: usize = 16;
@@ -107,6 +109,32 @@ pub struct Barrier {
 /// drawn and what cars hit.
 pub const BARRIER_HEIGHT: f32 = 1.1;
 pub const BARRIER_DEPTH: f32 = 0.6;
+
+/// A route's barriers as obstacles for its racers' cars (`sim::step_car_among`): each a
+/// box across its road, from under the ground to `BARRIER_HEIGHT` above it.
+pub fn barrier_obstacles(barriers: &[Barrier], terrain: &Terrain) -> Obstacles {
+    let ground = |p: Vec2| terrain.ground(p.x, p.y, f32::INFINITY).height;
+    let boxes = (barriers.iter())
+        .map(|barrier| {
+            let across = barrier.out.perp();
+            let side = across * barrier.width / 2.0;
+            let heights = [barrier.at, barrier.at + side, barrier.at - side].map(ground);
+            let low = heights.iter().copied().fold(f32::INFINITY, f32::min);
+            let high = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            Upright {
+                center: barrier.at,
+                half: Vec2::new(barrier.width / 2.0, BARRIER_DEPTH / 2.0),
+                bottom: low - 0.5,
+                top: high + BARRIER_HEIGHT,
+                angle: across.to_angle(),
+            }
+        })
+        .collect();
+    Obstacles::new(boxes, BARRIER_CELL)
+}
+
+/// The grid cell of a route's barriers as obstacles (m).
+const BARRIER_CELL: f32 = 16.0;
 
 impl Route {
     /// Its length along the roads (one lap; m).
@@ -249,6 +277,7 @@ pub struct Course {
     pub gates: Vec<Gate>,
     /// Pole first.
     pub grid: Vec<GridSpot>,
+    pub barriers: Vec<Barrier>,
 }
 
 impl Course {
@@ -275,6 +304,7 @@ impl Course {
             at,
             gates,
             grid: route.grid.clone(),
+            barriers: route.barriers.clone(),
         }
     }
 

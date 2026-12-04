@@ -75,18 +75,31 @@ pub struct SimPlugin;
 impl Plugin for SimPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(CHASSIS_HZ))
+            .init_resource::<Barriers>()
             .add_systems(FixedUpdate, simulate);
+    }
+}
+
+/// What the game's car runs into besides the map's houses and trees: the barriers of the
+/// race we're in while it runs (`events::racing`). On the server each car's
+/// `net::shadow::Shadow` has its own.
+#[derive(Resource, Default, Clone)]
+pub struct Barriers(pub Option<std::sync::Arc<collision::Obstacles>>);
+
+impl Barriers {
+    pub fn get(&self) -> Option<&collision::Obstacles> {
+        self.0.as_deref()
     }
 }
 
 /// A step of the game's car (the only one it simulates: what it runs into of other cars
 /// is the server's word, see `net::client`).
 pub fn simulate(
-    terrain: Res<Terrain>,
+    (terrain, barriers): (Res<Terrain>, Res<Barriers>),
     mut cars: Query<&mut Car, Without<crate::car::ServerDriven>>,
 ) {
     if let Ok(mut car) = cars.single_mut() {
-        step_car(&mut car, &terrain, STEP);
+        step_car_among(&mut car, &terrain, barriers.get(), STEP);
     }
 }
 
@@ -126,6 +139,17 @@ pub fn push_off<'a>(
 }
 
 pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
+    step_car_among(car, terrain, None, dt);
+}
+
+/// A step of `car` that also runs into `barriers` (a race's, besides the map's houses and
+/// trees).
+pub fn step_car_among(
+    car: &mut Car,
+    terrain: &Terrain,
+    barriers: Option<&collision::Obstacles>,
+    dt: f32,
+) {
     apply_controls(car, dt);
 
     let Car {
@@ -237,6 +261,9 @@ pub fn step_car(car: &mut Car, terrain: &Terrain, dt: f32) {
     *knocks += collision::resolve(body, None, &contacts, GROUND, dt) / body.mass;
     contacts.clear();
     terrain.obstacles.contacts(&hull, &mut contacts);
+    if let Some(barriers) = barriers {
+        barriers.contacts(&hull, &mut contacts);
+    }
     *knocks += collision::resolve(body, None, &contacts, OBSTACLE, dt) / body.mass;
     body.integrate_position(dt);
 
@@ -1117,6 +1144,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_car_runs_into_a_races_barriers_only_among_them() {
+        use crate::events::race::{Barrier, barrier_obstacles};
+        let terrain = Terrain::flat();
+        let mut start = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 300.0, PI);
+        start.parking_brake = false;
+        for _ in 0..60 {
+            step_car(&mut start, &terrain, STEP);
+        }
+        start.rolling(15.0);
+        let from = start.body.position.xz();
+        let forward = (start.body.rotation * Vec3::NEG_Z).xz().normalize();
+        // Across the way 15 m ahead.
+        let barrier = Barrier {
+            at: from + forward * 15.0,
+            out: forward,
+            width: 6.0,
+        };
+        let barriers = barrier_obstacles(&[barrier], &terrain);
+        let drive = |barriers: Option<&collision::Obstacles>| {
+            let mut car = start.clone();
+            car.knocks = 0.0;
+            for _ in 0..(3.0 / STEP) as usize {
+                step_car_among(&mut car, &terrain, barriers, STEP);
+            }
+            ((car.body.position.xz() - from).dot(forward), car.knocks)
+        };
+        let (stopped, knocks) = drive(Some(&barriers));
+        let (through, _) = drive(None);
+        println!(
+            "among the barriers: {stopped:.1} m (knocks {knocks:.1}); without: {through:.1} m"
+        );
+        // (Its middle stops a nose's length short.)
+        assert!(
+            (9.0..14.0).contains(&stopped),
+            "{stopped} m: through the barrier"
+        );
+        assert!(knocks > 5.0, "hit it: {knocks}");
+        assert!(through > 25.0, "{through} m: a car not in the race passes");
     }
 }
 

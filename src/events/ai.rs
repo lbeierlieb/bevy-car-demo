@@ -2241,7 +2241,10 @@ mod tests {
             .collect();
         let most = COUNTDOWN as f32 + 60.0 + course.length() * f32::from(course.laps) / 8.0;
         let total = course.total();
-        let raced = race_field(terrain, course, &mut field, (true, true), most, |_, r| {
+        // (The racing lines as the server builds them, without the barriers; the cars meet
+        // them.)
+        let among = with_barriers(terrain, course);
+        let raced = race_field(&among, course, &mut field, (true, true), most, |_, r| {
             r.iter().all(|r| r.passed >= total)
         });
         for ((name, ..), racer) in cars.iter().zip(&field) {
@@ -2662,6 +2665,17 @@ mod tests {
 
     /// The map with its houses, trees and fences to hit, as the server has it.
     /// (Built once for all the tests, each getting a copy.)
+    /// `terrain` with `course`'s barriers among its obstacles: what racers' cars meet
+    /// (`sim::step_car_among`), and touching them counts as touching a house.
+    fn with_barriers(terrain: &Terrain, course: &Course) -> Terrain {
+        use crate::physics::collision::Obstacles;
+        let mut among = terrain.clone();
+        let mut boxes = terrain.obstacles.boxes.clone();
+        boxes.extend(crate::events::race::barrier_obstacles(&course.barriers, terrain).boxes);
+        among.obstacles = Obstacles::new(boxes, 8.0);
+        among
+    }
+
     fn with_obstacles() -> Terrain {
         static BUILT: std::sync::LazyLock<Terrain> = std::sync::LazyLock::new(|| {
             let mut terrain = Terrain::baked();
