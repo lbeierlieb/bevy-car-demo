@@ -1306,6 +1306,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     );
     let mut plants = gardens.plants;
     plants.extend(country.plants);
+    let hedge_length: f64 = (country.hedges.iter().flat_map(|h| h.points.windows(2)))
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum();
+    eprintln!(
+        "open country: {} hedges on field edges, {:.1} km",
+        country.hedges.len(),
+        hedge_length / 1000.0
+    );
+    fence_list.extend(country.hedges);
 
     roads::conform(&roads, &corners, &mut heights, &grid);
     roads::carve_under_bridges(&roads, &mut heights, &grid);
