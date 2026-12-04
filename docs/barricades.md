@@ -19,15 +19,9 @@ each road it doesn't take gets a barricade a few metres in.
 
 ## Steps
 
-1. Find them (server): for each junction on the route's line, each stretch there the
-   route never uses (over the whole route and the way from the grid to the first
-   checkpoint, so a loop crossing itself or a side-road grid isn't blocked) gets a
-   barrier where it's clear of the route's road, across the stretch, as wide as it. Sent
-   with the route (`race::Route::barriers`), `PROTOCOL` bumped. Tests on the user's
-   routes and `RING`.
-3. Solid: `Car::barriers` (not state, not in the snapshot: set every step from the car's
-   realm, on the server and for our predicted car) checked in `step_car` beside
-   `Terrain::obstacles`. Tests: a car into a barrier stops; one without them passes.
-4. AI drivers: the barriers among what they keep clear of when backing out and passing.
-5. Race editor: barriers by hand for shortcuts, and switching off one the server placed.
-6. Notes ("Races and time trials", "Race editor"), backlog, this plan deleted.
+Done: found by the server, drawn, solid, the AI lap tests among them, `barrier` and
+`open` lines in the events file (`Route::placed`, `Route::open`).
+
+5. Race editor tools: place a barrier by hand, take away a found one (an `open` point),
+   remove either again; shown in the editor, kept through Open and Export.
+6. Notes ("Race editor"), this plan deleted.
