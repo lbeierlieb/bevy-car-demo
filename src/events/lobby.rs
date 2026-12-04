@@ -1,7 +1,7 @@
 //! A player's side of the events: stopped on an event's marker, choose (Enter, the prompt
-//! says so) goes in: a hunt's lobby (a window: who's in, the hunted's settings, start); at
-//! a race's, asked whether to drive a time trial or race (`racing`); at a drag strip's, its
-//! lobby (`strip`); driving off or Esc leaves, back to the prompt. When the round
+//! the server gave says so) goes in: the server answers with what we're shown (its lobby,
+//! or a question first: a race's time trial or race?), its menu drawn by `menus`; driving
+//! off or Esc leaves, back to the prompt. When the round
 //! starts, the car goes to its spot (by a hunt's marker, a lent one if the round says so;
 //! on a race's grid), held for the head start or the countdown, R as the round allows; a
 //! bar at the top says what's what. Once it's over (or left), the car is back by the
@@ -13,12 +13,11 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Align2, Color32, RichText};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
-use super::hunt::{CAUGHT_TIME, Cars, Catch};
+use super::Events;
+use super::hunt::CAUGHT_TIME;
 use super::race::{COUNTDOWN, Course};
 use super::round::{Action, Game, Phase, Play, Round};
-use super::{EventKind, Events};
 use crate::car::{Car, Held};
-use crate::menu::kit::{self, Panel, Place};
 use crate::menu::nav::MenuInput;
 use crate::net::protocol::PlayerId;
 use crate::net::{Connection, GhostPlayers, Status, WantsGhost};
@@ -98,9 +97,6 @@ pub struct EventState {
     /// cars' states (`ToClient::Cars`), so not to a player who never saw another car: a
     /// drag race alone on a server without traffic.
     started: f64,
-    /// The race event whose marker we stopped on, asked whether to race or drive a time
-    /// trial.
-    pub(crate) choosing: Option<usize>,
     /// The course of the race we're in, made from the event's route.
     course: Option<(CourseKey, Course)>,
     /// When each racer passed each of their gates (s, the server's clock), as the round
@@ -118,7 +114,6 @@ impl Default for EventState {
             stood: None,
             stood_moves: 0,
             started: 0.0,
-            choosing: None,
             course: None,
             gate_times: HashMap::new(),
             wrong_way: None,
@@ -172,9 +167,9 @@ fn start_of(round: Option<&Round>) -> Option<f64> {
     }
 }
 
-/// Stopped on an event's marker, the prompt offers it (`shops::Offer`) and choose goes in:
-/// a hunt's or drag strip's asks the server, a race's asks what to do there; in the lobby (or
-/// asked), driving off or Esc leaves, back to the prompt. Stopped on a marker or in a
+/// Stopped on an event's marker, the prompt offers it (`shops::Offer`, the server's words)
+/// and choose asks the server to go in; in the lobby (or asked something there), driving
+/// off or Esc leaves, back to the prompt. Stopped on a marker or in a
 /// lobby, the car is a ghost (several wait there at once).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn arrive(
@@ -214,57 +209,35 @@ pub(super) fn arrive(
     let now = time.elapsed_secs_f64();
     let p = car.body.position.xz();
     let stopped = car.body.velocity.length() < MARKER_STOPPED;
-    match connection.round.as_ref().map(Round::running) {
-        None => {
-            if state.choosing.is_some() {
-                // Asked what to do at a race's marker.
-                ghost.0 = true;
-                let stood = *state.stood.get_or_insert(p);
-                if p.distance(stood) > LEAVE || back() {
-                    state.choosing = None;
-                    state.asked = f64::NEG_INFINITY;
-                }
-                return;
-            }
-            state.stood = None;
-            let on = (events.list.iter())
-                .position(|placed| placed.marker.distance(p) < MARKER_RADIUS)
-                .filter(|_| stopped);
-            if let Some(i) = on {
-                ghost.0 = true;
-                let event = &events.list[i].event;
-                if now - state.asked < ASK_AGAIN {
-                    // Asked to go in: waiting for the server's answer.
-                } else if chosen {
-                    park();
-                    if event.kind == EventKind::Race {
-                        state.choosing = Some(i);
-                    } else {
-                        state.asked = now;
-                        connection.act(Action::Enter(i as u16));
-                    }
-                } else {
-                    // (Its name floats above the marker.)
-                    let what = match event.kind {
-                        EventKind::Race => "race or drive a time trial here",
-                        EventKind::Hunt => "join the car hunt here",
-                        EventKind::Drag => "race the quarter mile here",
-                    };
-                    offer.event = Some(what.into());
-                }
-            }
+    // Where we are: in a round under way, in a lobby (or asked something at a marker:
+    // shown a view without a round), or out.
+    let running = connection.round.as_ref().is_some_and(Round::running);
+    let waiting = !running && (connection.round.is_some() || connection.view.is_some());
+    if running {
+        state.stood = None;
+    } else if waiting {
+        ghost.0 = true;
+        let stood = *state.stood.get_or_insert(p);
+        if p.distance(stood) > LEAVE || back() {
+            leave(&mut connection, &mut state);
         }
-        Some(false) => {
-            state.choosing = None;
+    } else {
+        state.stood = None;
+        let on = (events.list.iter())
+            .position(|placed| placed.marker.distance(p) < MARKER_RADIUS)
+            .filter(|_| stopped);
+        if let Some(i) = on {
             ghost.0 = true;
-            let stood = *state.stood.get_or_insert(p);
-            if p.distance(stood) > LEAVE || back() {
-                leave(&mut connection, &mut state);
+            if now - state.asked < ASK_AGAIN {
+                // Asked to go in: waiting for the server's answer.
+            } else if chosen {
+                park();
+                state.asked = now;
+                connection.act(Action::Enter(i as u16));
+            } else {
+                // (Its name floats above the marker.)
+                offer.event = Some(events.list[i].event.look.prompt.clone());
             }
-        }
-        Some(true) => {
-            state.choosing = None;
-            state.stood = None;
         }
     }
 }
@@ -326,7 +299,7 @@ pub(super) fn follow(
     state.seen = round;
 }
 
-/// A hunt's lobby window, or the bar at the top while it runs.
+/// A hunt's bar at the top while it runs (its lobby is the server's menu: `menus`).
 fn window(
     mut contexts: EguiContexts,
     connection: Option<ResMut<Connection>>,
@@ -338,9 +311,6 @@ fn window(
         return Ok(());
     };
     let (Some(you), Some(round)) = (you(&connection), connection.round.clone()) else {
-        return Ok(());
-    };
-    let Some(event) = connection.events.get(usize::from(round.event)).cloned() else {
         return Ok(());
     };
     let ctx = contexts.ctx_mut()?;
@@ -359,63 +329,6 @@ fn window(
         return Ok(());
     };
     match &round.phase {
-        Phase::Lobby { last } => {
-            let mut settings = hunt;
-            let mut wanted = None;
-            let mut leaving = false;
-            let title = format!("{} ({})", event.name, event.kind.title());
-            Panel::new("event", &title)
-                .place(Place::Right)
-                .width(440.0)
-                .back(Some("Leave"))
-                .show(ctx, |ui| {
-                    if let Some(last) = last {
-                        kit::section(ui, &last.text());
-                    }
-                    if !we_are_hunted {
-                        kit::note(ui, &format!("Waiting for {hunted_name} to start the hunt."));
-                    } else if round.players.len() < 2 {
-                        kit::note(
-                            ui,
-                            "Waiting for a hunter: anyone stopping on the marker joins.",
-                        );
-                    } else if kit::button(ui, "Start the hunt").clicked() {
-                        wanted = Some(Action::Start);
-                    }
-                    leaving = kit::button(ui, "Leave").clicked();
-                    kit::note(ui, hunt.catch.rule());
-                    kit::section(ui, "Players");
-                    for &id in &round.players {
-                        let role = if id == round.host { "hunted" } else { "hunter" };
-                        if we_are_hunted && id != you {
-                            let label = format!("{}: make them the hunted", name(id));
-                            if kit::button_with(ui, &label, role).clicked() {
-                                wanted = Some(Action::Host(id));
-                            }
-                        } else {
-                            kit::info(ui, &name(id), role);
-                        }
-                    }
-                    kit::section(ui, "Rules");
-                    ui.add_enabled_ui(we_are_hunted, |ui| hunt_settings(ui, &mut settings));
-                    if !we_are_hunted {
-                        kit::note(ui, &format!("{hunted_name} sets these."));
-                    }
-                });
-            if settings != hunt {
-                // Shown at once, not only once the server has it.
-                if let Some(round) = connection.round.as_mut() {
-                    round.game = Game::Hunt(settings);
-                }
-                connection.act(Action::Game(Game::Hunt(settings)));
-            }
-            if let Some(action) = wanted {
-                connection.act(action);
-            }
-            if leaving {
-                leave(&mut connection, &mut state);
-            }
-        }
         Phase::Running {
             start,
             play: Play::Hunt { slow },
@@ -484,7 +397,7 @@ fn window(
                 leave(&mut connection, &mut state);
             }
         }
-        Phase::Running { .. } => {}
+        Phase::Running { .. } | Phase::Lobby { .. } => {}
     }
     Ok(())
 }
@@ -502,37 +415,4 @@ fn nearest_hunter(
         .filter(|player| player.id != round.host && round.players.contains(&player.id))
         .map(|player| player.position.distance(ours))
         .min_by(f32::total_cmp)
-}
-
-/// The hunted's settings, a row each.
-fn hunt_settings(ui: &mut egui::Ui, settings: &mut super::hunt::Settings) {
-    use super::hunt::{DURATION, HEAD_START};
-    let mut head_start = f32::from(settings.head_start);
-    let range = f32::from(HEAD_START.0)..=f32::from(HEAD_START.1);
-    kit::slider(ui, "Head start", &mut head_start, range, 1.0, |v| {
-        format!("{v:.0} s")
-    });
-    settings.head_start = head_start as _;
-    let mut minutes = f32::from(settings.duration / 60);
-    let range = f32::from(DURATION.0 / 60)..=f32::from(DURATION.1 / 60);
-    kit::slider(ui, "Time to get away", &mut minutes, range, 1.0, |v| {
-        format!("{v:.0} min")
-    });
-    settings.duration = minutes as u16 * 60;
-    kit::toggle(ui, "Traffic", &mut settings.traffic);
-    kit::toggle(ui, "Hunters can reset (R)", &mut settings.hunters_reset);
-    kit::note(
-        ui,
-        "A helicopter carries a hunter's car back to the road: it takes a while.",
-    );
-    kit::pick(
-        ui,
-        "The hunters",
-        &mut settings.catch,
-        &Catch::ALL,
-        |catch| catch.title().to_string(),
-    );
-    kit::pick(ui, "Cars", &mut settings.cars, &Cars::ALL, |cars| {
-        cars.title().to_string()
-    });
 }

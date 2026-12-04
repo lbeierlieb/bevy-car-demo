@@ -11,7 +11,7 @@ use super::drag::Strip;
 use super::race::Course;
 use super::round::{Action, Game, Round};
 use super::view::{Menu, MenuAct, View};
-use super::{Event, drag, hunt, race};
+use super::{Event, EventKind, drag, hunt, race};
 use crate::catalogue::Shared;
 use crate::net::protocol::{CarState, PlayerId};
 
@@ -110,4 +110,78 @@ pub fn stamp(menu: &mut Menu, last: Option<&Menu>, rev: &mut u32, acked: u32) {
     }
     *rev += 1;
     menu.rev = *rev;
+}
+
+/// A player stopped at an event's marker, in no round, asked what to do there (a race's
+/// time trial or race): what their view is built from.
+pub struct Asker<'a> {
+    /// The event (its place in `events`), and the player.
+    pub event: u16,
+    pub player: PlayerId,
+    pub events: &'a [Event],
+    /// How many players are in rounds at the event.
+    pub here: usize,
+}
+
+impl Asker<'_> {
+    /// The event.
+    pub fn event(&self) -> Option<&Event> {
+        self.events.get(usize::from(self.event))
+    }
+}
+
+/// What a player asked at an event's marker is shown, if anything (a race's question).
+pub fn asked_view(asker: &Asker) -> Option<View> {
+    let menu = match asker.event()?.kind {
+        EventKind::Race => race::shown::question(asker),
+        EventKind::Hunt | EventKind::Drag => None,
+    };
+    Some(View {
+        menu: Some(menu?),
+        ..View::default()
+    })
+}
+
+/// What a player asked at an event's marker asks with their act on its question, if
+/// anything.
+pub fn asked_act(asker: &Asker, act: &MenuAct) -> Option<Action> {
+    let action = match asker.event()?.kind {
+        EventKind::Race => race::shown::answer(asker, act),
+        EventKind::Hunt | EventKind::Drag => None,
+    };
+    if action.is_none() {
+        bevy::log::debug!("Player {}'s answer taken by nothing: {act:?}", asker.player);
+    }
+    action
+}
+
+/// Whether the event at `event` asks a player stopped on its marker something before
+/// they're in a round (a race: time trial or race?).
+pub fn asks(event: &Event) -> bool {
+    event.kind == EventKind::Race
+}
+
+/// Calls `then` with `player`'s view of `round` built from these (no cars, courses or
+/// bots), for the builders' tests.
+#[cfg(test)]
+pub fn viewing<R>(
+    round: &Round,
+    player: PlayerId,
+    events: &[Event],
+    names: &HashMap<PlayerId, String>,
+    catalogue: &Shared,
+    then: impl FnOnce(&Viewer) -> R,
+) -> R {
+    then(&Viewer {
+        round,
+        player,
+        now: 0.0,
+        events,
+        course: None,
+        strip: None,
+        bots: &[],
+        names,
+        cars: &HashMap::new(),
+        catalogue,
+    })
 }

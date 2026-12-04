@@ -27,6 +27,8 @@ pub const MOST_CENTRAL: usize = 8;
 pub const MOST_LAMPS: usize = 64;
 pub const MOST_PLAYERS: usize = 64;
 pub const MOST_POINTS: usize = 16_384;
+/// The most columns in a table.
+pub const MOST_COLUMNS: usize = 8;
 /// The most thresholds in a distance's steps or colours.
 pub const MOST_THRESHOLDS: usize = 8;
 
@@ -314,6 +316,9 @@ pub enum RowKind {
         value: String,
         rows: Vec<Row>,
     },
+    /// A table of text in columns, a line each, each cell in its colour (the first
+    /// column, the lines' names, smaller): a drag race's timeslip.
+    Table { cells: Vec<Vec<(String, Rgba)>> },
 }
 
 impl RowKind {
@@ -332,6 +337,9 @@ impl RowKind {
                 ..
             } => min < max && *step > 0.0 && (min..=max).contains(&value),
             Self::Submenu { rows, .. } => rows.len() <= MOST_ROWS,
+            Self::Table { cells } => {
+                cells.len() <= MOST_ROWS && cells.iter().all(|line| line.len() <= MOST_COLUMNS)
+            }
             _ => true,
         }
     }
@@ -641,6 +649,7 @@ tagged!(RowKind {
     6 => Choice { label, options, index },
     7 => Slider { label, min, max, step, value, unit },
     8 => Submenu { label, value, rows: sub_rows },
+    9 => Table { cells },
 });
 fields!(MenuAct {
     menu,

@@ -225,8 +225,11 @@ impl Round {
 /// What a player asks of the events.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// Into the lobby at this event (its place in the list): stopped on its marker.
+    /// Into this event (its place in the list): stopped on its marker. Its lobby, or
+    /// asked something first (a race: time trial or race?).
     Enter(u16),
+    /// Into the lobby at this event straight (the answer "race" at a race's marker).
+    Lobby(u16),
     /// Out of the round they're in.
     Leave,
     /// The host's settings.
@@ -283,4 +286,5 @@ tagged!(Action {
     4 => Start,
     6 => Trial(event),
     7 => Restart,
+    8 => Lobby(event),
 });

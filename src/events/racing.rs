@@ -1,8 +1,7 @@
-//! A player's side of races and time trials: the question on a race's marker (time trial
-//! or race), the lobby's window (route, laps, traffic, contact, resets; who's
-//! in; the AI drivers, their cars and difficulty; the best times; the last results), the bar at the top while it runs (countdown,
-//! lap, place, times, the next gate, wrong way), and how a gate looks on the road
-//! (`spawn_gate`: the server's gates, `objects`, and the race editor's).
+//! A player's side of races and time trials (the question on a race's marker and the
+//! lobby are the server's menus, `race::shown`): the bar at the top while it runs
+//! (countdown, lap, place, times, the next gate, wrong way), and how a gate looks on the
+//! road (`spawn_gate`: the server's gates, `objects`, and the race editor's).
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -10,12 +9,10 @@ use bevy_egui::egui::{self, Align2, Color32, RichText};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::lobby::{EventState, elapsed, leave, you};
-use super::race::{self, COUNTDOWN, Course, DIFFICULTIES, LAPS, Results, clock};
-use super::round::{Action, Game, Outcome, Phase, Round};
-use super::{EventKind, Events};
+use super::race::{self, COUNTDOWN, Course, clock};
+use super::round::{Action, Game, Phase, Round};
 use crate::audio::effects::{Call, Effects};
 use crate::car::Car;
-use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::terrain::Terrain;
 
@@ -44,7 +41,7 @@ impl Plugin for RacingPlugin {
                 .after(super::lobby::follow)
                 .run_if(resource_exists::<Connection>),
         )
-        .add_systems(EguiPrimaryContextPass, (choose, window));
+        .add_systems(EguiPrimaryContextPass, window);
     }
 }
 
@@ -208,220 +205,29 @@ fn wrong_way(
     }
 }
 
-/// On a race's marker: time trial or race?
-fn choose(
-    mut contexts: EguiContexts,
-    connection: Option<ResMut<Connection>>,
-    events: Res<Events>,
-    mut state: ResMut<EventState>,
-    time: Res<Time<Real>>,
-) -> Result {
-    let Some(mut connection) = connection else {
-        return Ok(());
-    };
-    let Some(i) = state.choosing.filter(|_| connection.round.is_none()) else {
-        return Ok(());
-    };
-    let Some(placed) = events
-        .list
-        .get(i)
-        .filter(|p| p.event.kind == EventKind::Race)
-    else {
-        state.choosing = None;
-        return Ok(());
-    };
-    let event = placed.event.clone();
-    let ctx = contexts.ctx_mut()?;
-    let racing = connection
-        .busy
-        .values()
-        .filter(|&&e| usize::from(e) == i)
-        .count();
-    let mut action = None;
-    let mut leaving = false;
-    Panel::new("race choice", &event.name)
-        .place(Place::Right)
-        .width(440.0)
-        .back(Some("Leave"))
-        .show(ctx, |ui| {
-            if kit::button_with(ui, "Time trial", "on your own").clicked() {
-                action = Some(Action::Trial(i as u16));
-            }
-            let here = if racing > 0 {
-                format!("{racing} here")
-            } else {
-                "open a lobby".into()
-            };
-            if kit::button_with(ui, "Race", &here).clicked() {
-                action = Some(Action::Enter(i as u16));
-            }
-            leaving = kit::button(ui, "Leave").clicked();
-            kit::note(
-                ui,
-                "A time trial is against the clock; in a race, whoever opens the lobby sets \
-                 the race.",
-            );
-            kit::section(ui, "Routes");
-            for route in &event.routes {
-                kit::info(
-                    ui,
-                    &route.name,
-                    &format!(
-                        "{}, {:.1} km, {} on the grid",
-                        route.kind(),
-                        route.length() / 1000.0,
-                        route.spots()
-                    ),
-                );
-            }
-        });
-    if let Some(action) = action {
-        state.asked = time.elapsed_secs_f64();
-        connection.act(action);
-        state.choosing = None;
-    }
-    if leaving {
-        state.choosing = None;
-    }
-    Ok(())
-}
-
-/// A race's or time trial's lobby window, or the bar at the top while it runs.
+/// A race's or time trial's bar at the top while it runs (its lobby is the server's
+/// menu: `menus`).
 fn window(
     mut contexts: EguiContexts,
     connection: Option<ResMut<Connection>>,
     mut state: ResMut<EventState>,
     time: Res<Time<Real>>,
     cars: Query<&Car>,
-    catalogue: Option<Res<crate::catalogue::Current>>,
 ) -> Result {
     let Some(mut connection) = connection else {
         return Ok(());
     };
-    let (Some(you), Some(round)) = (you(&connection), connection.round.clone()) else {
+    let (Some(_), Some(round)) = (you(&connection), connection.round.clone()) else {
         return Ok(());
     };
-    let Some(settings) = round.game.race().cloned() else {
+    if round.game.race().is_none() {
         return Ok(());
-    };
-    let Some(event) = connection.events.get(usize::from(round.event)).cloned() else {
-        return Ok(());
-    };
+    }
     let trial = matches!(round.game, Game::Trial(_));
     let ctx = contexts.ctx_mut()?;
     let now = time.elapsed_secs_f64();
-    let name = |id: u32| {
-        if id == you {
-            format!("{} (you)", connection.name)
-        } else {
-            connection.players.get(&id).cloned().unwrap_or_default()
-        }
-    };
-    let host = round.host == you;
     match &round.phase {
-        Phase::Lobby { last } => {
-            let mut wanted = settings.clone();
-            let racers = round.players.len() + settings.ai.len();
-            let spots = (event.routes.get(usize::from(settings.route))).map_or(0, |r| r.spots());
-            let mut action = None;
-            let mut leaving = false;
-            let title = format!("{} ({})", event.name, round.game.title());
-            Panel::new("event", &title)
-                .place(Place::Right)
-                .width(460.0)
-                .back(Some("Leave"))
-                .show(ctx, |ui| {
-                    if trial {
-                        if kit::button(ui, "Start").clicked() {
-                            action = Some(Action::Start);
-                        }
-                    } else if !host {
-                        kit::note(
-                            ui,
-                            &format!("Waiting for {} to start the race.", name(round.host)),
-                        );
-                    } else if racers < 2 {
-                        kit::note(
-                            ui,
-                            "Waiting for another racer: anyone stopping on the marker can join, \
-                             or add an AI driver.",
-                        );
-                    } else if racers > spots {
-                        kit::warning(
-                            ui,
-                            &format!(
-                                "{racers} racers, but this route's grid has {spots} spots: pick \
-                                 another route."
-                            ),
-                        );
-                    } else if settings.ai.len() > usize::from(round.ai_room) {
-                        kit::warning(
-                            ui,
-                            &format!(
-                                "Other races have the server's AI drivers: it takes {} now. \
-                                 Remove some, or wait for a race to end.",
-                                round.ai_room
-                            ),
-                        );
-                    } else if round.preparing {
-                        kit::note(ui, "Preparing the cars…");
-                    } else if kit::button(ui, "Start the race").clicked() {
-                        action = Some(Action::Start);
-                    }
-                    leaving = kit::button(ui, "Leave").clicked();
-                    if let Some(Outcome::Race(results)) = last {
-                        results_table(ui, results);
-                    }
-                    if !trial {
-                        kit::section(ui, "Racers");
-                        for &id in &round.players {
-                            if id == round.host {
-                                kit::info(ui, &name(id), "sets the race");
-                            } else if host {
-                                let label = format!("{}: let them set it", name(id));
-                                if kit::button(ui, &label).clicked() {
-                                    action = Some(Action::Host(id));
-                                }
-                            } else {
-                                kit::info(ui, &name(id), "");
-                            }
-                        }
-                    }
-                    let catalogue = catalogue.as_ref().map(|c| &****c);
-                    settings_rows(ui, &mut wanted, &round, spots, catalogue, &event, host);
-                    if !host {
-                        kit::note(ui, &format!("{} sets these.", name(round.host)));
-                    }
-                    if !round.best.is_empty() {
-                        let what = match event.routes.get(usize::from(settings.route)) {
-                            Some(route) if route.looped => "Best laps",
-                            _ => "Best times",
-                        };
-                        kit::section(ui, &format!("{what} (time trials)"));
-                        for (i, best) in round.best.iter().enumerate() {
-                            kit::info(ui, &format!("{}. {}", i + 1, best.name), &clock(best.time));
-                        }
-                    }
-                });
-            if wanted != settings {
-                let game = if trial {
-                    Game::Trial(wanted)
-                } else {
-                    Game::Race(wanted)
-                };
-                // Shown at once, not only once the server has it.
-                if let Some(round) = connection.round.as_mut() {
-                    round.game = game.clone();
-                }
-                connection.act(Action::Game(game));
-            }
-            if let Some(action) = action {
-                connection.act(action);
-            }
-            if leaving {
-                leave(&mut connection, &mut state);
-            }
-        }
+        Phase::Lobby { .. } => {}
         Phase::Running { start, .. } => {
             let elapsed = elapsed(&connection, &state, *start, now);
             let car = cars.single().ok().cloned();
@@ -666,297 +472,11 @@ fn race_lines(
     lines
 }
 
-/// The last round's results, a row each.
-fn results_table(ui: &mut egui::Ui, results: &Results) {
-    kit::section(ui, &results.route);
-    for (i, entry) in results.entries.iter().enumerate() {
-        let time = match entry.time {
-            Some(time) => clock(time),
-            None if entry.left => "Left".into(),
-            None => "Didn't finish".into(),
-        };
-        let best = entry
-            .best_lap
-            .map(|lap| format!("   best lap {}", clock(lap)))
-            .unwrap_or_default();
-        kit::info(
-            ui,
-            &format!("{}. {}", i + 1, marked(&entry.name, entry.ai)),
-            &format!("{time}{best}"),
-        );
-    }
-}
-
 /// A racer's name, marked if they're an AI driver.
 pub fn marked(name: &str, ai: bool) -> String {
     if ai {
         format!("{name} (AI)")
     } else {
         name.to_string()
-    }
-}
-
-/// The name of the catalogue's trim `trim` (by its place), for people.
-fn trim_name(catalogue: &crate::catalogue::Catalogue, trim: u16) -> String {
-    (catalogue.trims.get(usize::from(trim))).map_or_else(String::new, |t| t.name.clone())
-}
-
-/// Which cars a race lobby's players race in (the host's to change; a drag race's too):
-/// their own, or one of the catalogue's trims lent to everyone. (One row: left and right
-/// pick, as the AI drivers' rows do.)
-pub(super) fn players_cars(
-    ui: &mut egui::Ui,
-    cars: &mut race::Cars,
-    catalogue: &crate::catalogue::Catalogue,
-) {
-    kit::section(ui, "Cars");
-    let options: Vec<race::Cars> = std::iter::once(race::Cars::Own)
-        .chain((0..catalogue.trims.len() as u16).map(race::Cars::Trim))
-        .collect();
-    kit::pick(ui, "Players drive", cars, &options, |cars| match cars {
-        race::Cars::Own => "Their own cars".to_string(),
-        race::Cars::Trim(trim) => trim_name(catalogue, trim),
-    });
-    if *cars != race::Cars::Own {
-        kit::note(
-            ui,
-            "Everyone is lent this car for the race: stock, full and on fresh tires. Your \
-             own comes back afterwards as it was.",
-        );
-    }
-}
-
-/// A race lobby's AI drivers (the host's to change): adding one (while the grid's `spots`
-/// and the server have room), the difficulty, each one's car and removing one. (Adding
-/// comes first, so the button stays where it is, and keeps the focus, as rows come.)
-fn ai_drivers(
-    ui: &mut egui::Ui,
-    settings: &mut race::Settings,
-    round: &Round,
-    spots: usize,
-    catalogue: &crate::catalogue::Catalogue,
-) {
-    kit::section(ui, "AI drivers");
-    let why_not = why_no_ai(settings, round, spots);
-    let add = ui
-        .add_enabled_ui(why_not.is_none(), |ui| kit::button(ui, "Add AI driver"))
-        .inner;
-    if let Some(why) = why_not {
-        kit::note(ui, &why);
-    }
-    if !settings.ai.is_empty() {
-        let mut level = settings.ai_skill;
-        kit::pick(ui, "Difficulty", &mut level, &[0, 1, 2], |i| {
-            DIFFICULTIES[usize::from(i)].to_string()
-        });
-        settings.ai_skill = level;
-    }
-    let trims: Vec<u16> = (0..catalogue.trims.len() as u16).collect();
-    let trim_name = |trim: u16| trim_name(catalogue, trim);
-    let mut removed = None;
-    for (slot, driver) in settings.ai.iter_mut().enumerate() {
-        let name = super::ai::name(slot);
-        kit::pick(
-            ui,
-            &marked(&name, true),
-            &mut driver.trim,
-            &trims,
-            trim_name,
-        );
-        if kit::button_with(ui, "    Remove", &name).clicked() {
-            removed = Some(slot);
-        }
-    }
-    if let Some(slot) = removed {
-        settings.ai.remove(slot);
-    }
-    if add.clicked() {
-        settings.ai.push(race::AiDriver {
-            trim: settings.new_ai_trim(super::ai::start_trim(catalogue)),
-        });
-    }
-}
-
-/// Why "Add AI driver" is greyed out, if it is: the grid's `spots` taken, the server
-/// taking no more, or traffic on (AI drivers and traffic are either-or).
-fn why_no_ai(settings: &race::Settings, round: &Round, spots: usize) -> Option<String> {
-    let racers = round.players.len() + settings.ai.len();
-    if racers >= spots {
-        Some(format!("The grid is full ({spots} spots)."))
-    } else if settings.ai.len() >= usize::from(round.ai_room) {
-        Some("The server takes no more AI drivers now.".to_string())
-    } else if settings.traffic {
-        Some("Not with traffic.".to_string())
-    } else {
-        None
-    }
-}
-
-/// The lobby's settings (the host's to change, read-only for the others): a race's
-/// players' cars and AI drivers, then the race's own.
-fn settings_rows(
-    ui: &mut egui::Ui,
-    settings: &mut race::Settings,
-    round: &Round,
-    spots: usize,
-    catalogue: Option<&crate::catalogue::Catalogue>,
-    event: &super::Event,
-    host: bool,
-) {
-    let trial = matches!(round.game, Game::Trial(_));
-    // (In a scope: rows coming and going in it, as the reason under "Add AI driver" when
-    // traffic is turned on, don't change the ids of the rows after it, which would take
-    // the focus off "Traffic".)
-    if let (false, Some(catalogue)) = (trial, catalogue) {
-        ui.add_enabled_ui(host, |ui| {
-            players_cars(ui, &mut settings.cars, catalogue);
-            ai_drivers(ui, settings, round, spots, catalogue);
-        });
-    }
-    kit::section(ui, "The race");
-    ui.add_enabled_ui(host, |ui| race_settings(ui, settings, event, trial));
-}
-
-/// The settings, a row each.
-fn race_settings(
-    ui: &mut egui::Ui,
-    settings: &mut race::Settings,
-    event: &super::Event,
-    trial: bool,
-) {
-    let routes: Vec<u8> = (0..event.routes.len() as u8).collect();
-    kit::pick(ui, "Route", &mut settings.route, &routes, |i| {
-        event
-            .routes
-            .get(usize::from(i))
-            .map_or(String::new(), |route| {
-                format!(
-                    "{} ({}, {:.1} km, {} on the grid)",
-                    route.name,
-                    route.kind().to_lowercase(),
-                    route.length() / 1000.0,
-                    route.spots()
-                )
-            })
-    });
-    let route = event.routes.get(usize::from(settings.route));
-    if route.is_some_and(|route| route.looped) {
-        let mut laps = f32::from(settings.laps);
-        kit::slider(
-            ui,
-            "Laps",
-            &mut laps,
-            f32::from(LAPS.0)..=f32::from(LAPS.1),
-            1.0,
-            |v| format!("{v:.0}"),
-        );
-        settings.laps = laps as u8;
-    }
-    // AI drivers and traffic are either-or (the server keeps the AI drivers).
-    let ai = !settings.ai.is_empty();
-    ui.add_enabled_ui(!ai, |ui| kit::toggle(ui, "Traffic", &mut settings.traffic));
-    if ai {
-        kit::note(ui, "Not with AI drivers.");
-    }
-    if !trial {
-        kit::toggle(ui, "Cars collide", &mut settings.collisions);
-        kit::note(
-            ui,
-            "Off: the racers' cars pass through each other (drawn see-through); traffic \
-             still counts.",
-        );
-        kit::toggle(ui, "Racers can reset (R)", &mut settings.resets);
-        kit::note(
-            ui,
-            "A helicopter carries the car back to the last gate passed: it takes a while.",
-        );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use egui::Key;
-    use std::cell::RefCell;
-
-    /// The lobby's rows with the arrows: on "Traffic", right turns it on (greying out "Add
-    /// AI driver", with its reason above) and the focus stays there, so left turns it off
-    /// again; with an AI driver, "Traffic" is greyed out with its reason.
-    #[test]
-    fn traffic_and_ai_drivers_grey_each_other_out() {
-        let ctx = egui::Context::default();
-        crate::menu::style(&ctx);
-        crate::menu::nav::hook(&ctx);
-        let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
-        let mut events = super::super::parse(super::super::tests::RING).unwrap();
-        let event = events.remove(0);
-        let catalogue = crate::catalogue::builtin();
-        let round = RefCell::new(Round {
-            event: 0,
-            players: vec![1],
-            host: 1,
-            game: Game::Race(race::Settings::default()),
-            phase: Phase::Lobby { last: None },
-            best: Vec::new(),
-            ai_room: 3,
-            preparing: false,
-        });
-        let pass = |keys: &[Key]| {
-            let mut input = egui::RawInput::default();
-            for &key in keys {
-                for pressed in [true, false] {
-                    input.events.push(egui::Event::Key {
-                        key,
-                        physical_key: None,
-                        pressed,
-                        repeat: false,
-                        modifiers: egui::Modifiers::NONE,
-                    });
-                }
-            }
-            let _ = ctx.run_ui(input, |root| {
-                let mut round = round.borrow_mut();
-                let mut settings = round.game.race().unwrap().clone();
-                Panel::new("test", "Test").show(root.ctx(), |ui| {
-                    let spots = event.routes[0].spots();
-                    settings_rows(
-                        ui,
-                        &mut settings,
-                        &round,
-                        spots,
-                        Some(&catalogue),
-                        &event,
-                        true,
-                    );
-                });
-                round.game = Game::Race(settings);
-            });
-        };
-        let settings = || round.borrow().game.race().unwrap().clone();
-        let why = |settings: &race::Settings| why_no_ai(settings, &round.borrow(), 3);
-        pass(&[]);
-        pass(&[]);
-        // Down past "Players drive", "Add AI driver", "Route" and "Laps".
-        for _ in 0..4 {
-            pass(&[Key::ArrowDown]);
-        }
-        assert_eq!(why(&settings()), None);
-        pass(&[Key::ArrowRight]);
-        pass(&[]);
-        assert!(settings().traffic, "on");
-        assert_eq!(why(&settings()).as_deref(), Some("Not with traffic."));
-        pass(&[Key::ArrowLeft]);
-        pass(&[]);
-        assert!(!settings().traffic, "off again: the focus stayed on it");
-        assert_eq!(settings().cars, race::Cars::Own);
-        // With an AI driver, traffic can't be turned on.
-        round.borrow_mut().game = Game::Race(race::Settings {
-            ai: vec![race::AiDriver { trim: 0 }],
-            ..settings()
-        });
-        pass(&[]);
-        pass(&[Key::ArrowRight]);
-        pass(&[]);
-        assert!(!settings().traffic);
     }
 }

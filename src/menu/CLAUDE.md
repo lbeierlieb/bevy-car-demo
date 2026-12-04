@@ -51,6 +51,8 @@ Rules (user's decisions):
   (showing its value), `toggle`, `choice`, `pick` (any values), `slider` (left/right
   step), `swatches` (one widget the arrows pick in, for a picker screen of its own),
   `progress`, `section`, `note`, `info`, `warning`, `text_field`.
+  - The events' menus are the server's, drawn on the kit by `events::menus` (rows by
+    id, see "Events").
   - Ranks (`rank::`): WINDOW 10, START (start menu) 20, CENTRAL 30, INTRO (quick start) 40.
   - Left/right on a toggle, choice or slider lock the horizontal arrows
     (`set_focus_lock_filter`). ECU tables are one focusable widget with a cursor,
@@ -70,7 +72,9 @@ Rules (user's decisions):
   on/off, volume, the ambience's volume, `sound.cfg`), Display (UI size, the driver's and chase view's vertical
   field of view (`Display::driver_fov`/`chase_fov`, degrees; `camera::apply_fov` puts
   them on the lens unless a shop's scene has it), fullscreen), Graphics (see the
-  `visuals` skill)), an event round's restart/leave, "Stop watching NAME" first while watching another
+  `visuals` skill)), an event round's rows from the server (`View::central`, drawn by
+  `events::menus::rows_in`: what it is, a time trial's restart) and leaving (as
+  `Rules::leave` calls it), "Stop watching NAME" first while watching another
   player, online players (each a row choosing them to watch, disabled with the reason in
   a round, a shop or without a car: `watching::why_not`)/leave or join, help
   and credits, quit. No "Back to driving" row (the prompt line says how), no engine or

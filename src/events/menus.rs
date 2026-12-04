@@ -250,6 +250,24 @@ pub fn show(ctx: &egui::Context, menu: &Menu, opened: &mut Opened) -> Done {
     done
 }
 
+/// Draws `rows` in a menu of the game's own (the central menu's rows, `view::CENTRAL`),
+/// each in a scope of its id: the acts on them (submenus aren't opened there).
+pub fn rows_in(ui: &mut egui::Ui, rows: &[Row]) -> Vec<(u16, Act)> {
+    let mut acts = Vec::new();
+    for row in rows {
+        let id = egui::Id::new(("event rows", row.id));
+        ui.scope_builder(egui::UiBuilder::new().id(id), |ui| {
+            if !row.enabled {
+                ui.disable();
+            }
+            if let Some(Drawn::Act(act)) = draw(ui, &row.kind) {
+                acts.push((row.id, act));
+            }
+        });
+    }
+    acts
+}
+
 /// What drawing a row came to.
 enum Drawn {
     Act(Act),
@@ -299,6 +317,7 @@ fn draw(ui: &mut egui::Ui, kind: &RowKind) -> Option<Drawn> {
                 return Some(Drawn::Act(Act::Slide(value)));
             }
         }
+        RowKind::Table { cells } => table(ui, cells),
         RowKind::Submenu { label, value, .. } => {
             let response = kit::submenu_with(ui, label, value);
             if response.clicked() {
@@ -307,6 +326,26 @@ fn draw(ui: &mut egui::Ui, kind: &RowKind) -> Option<Drawn> {
         }
     }
     None
+}
+
+/// A table: a grid of text, each cell in its colour, the first column smaller.
+fn table(ui: &mut egui::Ui, cells: &[Vec<(String, view::Rgba)>]) {
+    let columns = cells.iter().map(Vec::len).max().unwrap_or(0);
+    egui::Grid::new("table")
+        .num_columns(columns)
+        .spacing(egui::vec2(28.0, 4.0))
+        .show(ui, |ui| {
+            for line in cells {
+                for (i, (text, color)) in line.iter().enumerate() {
+                    let [r, g, b, a] = color.0;
+                    let color = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+                    let size = if i == 0 { 15.0 } else { 16.0 };
+                    ui.label(egui::RichText::new(text).size(size).color(color));
+                }
+                ui.end_row();
+            }
+        });
+    ui.add_space(6.0);
 }
 
 /// A slider's value as shown: as many decimals as its step has, then its unit.

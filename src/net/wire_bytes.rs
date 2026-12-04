@@ -371,6 +371,18 @@ fn event_view() -> View {
                         rows: vec![row(9, RowKind::Section("Inside".into()))],
                     },
                 ),
+                row(
+                    10,
+                    RowKind::Table {
+                        cells: vec![
+                            vec![
+                                ("Reaction".into(), Rgba::rgb(170, 170, 170)),
+                                ("0.412".into(), Rgba::WHITE),
+                            ],
+                            vec![("Win".into(), Rgba::rgb(255, 210, 40))],
+                        ],
+                    },
+                ),
             ],
         }),
         hud: vec![
@@ -514,6 +526,7 @@ fn samples() -> Vec<Sample> {
     up("Chat", ToServer::Chat("Hallo, Grüße".into()));
     for (name, action) in [
         ("Enter", Action::Enter(4)),
+        ("Lobby", Action::Lobby(5)),
         ("Leave", Action::Leave),
         (
             "Game.Hunt",
@@ -842,6 +855,7 @@ fn samples() -> Vec<Sample> {
         ToClient::Events(vec![
             Event {
                 kind: EventKind::Race,
+                look: EventKind::Race.look(),
                 name: "Ring".into(),
                 at: Vec2::new(1.0, 2.0),
                 routes: vec![route()],
@@ -850,6 +864,7 @@ fn samples() -> Vec<Sample> {
             },
             Event {
                 kind: EventKind::Drag,
+                look: EventKind::Drag.look(),
                 name: "Strip".into(),
                 at: Vec2::new(3.0, 4.0),
                 routes: Vec::new(),

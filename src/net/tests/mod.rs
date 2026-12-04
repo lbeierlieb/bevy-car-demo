@@ -418,6 +418,46 @@ fn round(app: &App) -> Option<crate::events::round::Round> {
     connection(app).round.clone()
 }
 
+/// The event view's menu a player is shown, as their game has it.
+fn menu(app: &App) -> Option<crate::events::view::Menu> {
+    connection(app).view.as_ref()?.menu.clone()
+}
+
+/// The row labelled `label` in the menu a player is shown (in submenus too).
+fn row(app: &App, label: &str) -> Option<crate::events::view::Row> {
+    use crate::events::view::{Row, RowKind};
+    fn find(rows: &[Row], label: &str) -> Option<Row> {
+        rows.iter().find_map(|row| match &row.kind {
+            RowKind::Button { label: l, .. }
+            | RowKind::Toggle { label: l, .. }
+            | RowKind::Choice { label: l, .. }
+            | RowKind::Slider { label: l, .. }
+                if l == label =>
+            {
+                Some(row.clone())
+            }
+            RowKind::Submenu { rows, .. } => find(rows, label),
+            _ => None,
+        })
+    }
+    find(&menu(app)?.rows, label)
+}
+
+/// A player does `act` to the row labelled `label` of the menu they're shown, as their
+/// game does (`Connection::menu_act`).
+fn menu_act(app: &mut App, label: &str, act: crate::events::view::Act) {
+    let menu = menu(app).expect("a menu");
+    let row = row(app, label).unwrap_or_else(|| panic!("no row {label:?} in {menu:?}"));
+    assert!(row.enabled, "{label:?} is greyed out");
+    let mut connection = app.world_mut().resource_mut::<Connection>();
+    connection.menu_act(menu.id, menu.rev, row.id, act);
+}
+
+/// A player presses the button labelled `label` in the menu they're shown.
+fn press(app: &mut App, label: &str) {
+    menu_act(app, label, crate::events::view::Act::Press);
+}
+
 fn act(app: &mut App, action: crate::events::round::Action) {
     app.world_mut().resource_mut::<Connection>().act(action);
 }

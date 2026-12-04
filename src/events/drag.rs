@@ -586,24 +586,326 @@ pub mod shown {
 
     // The menus: the window, the central menu's rows, and acts on them.
 
-    /// The window: the lobby, a question, the results.
-    pub fn menu(_viewer: &Viewer) -> Option<Menu> {
-        None
+    /// The lobby's id, rows and helpers.
+    pub mod menus {
+        use crate::events::drag::{Lane, MARK_NAMES, SPEED_MARKS, Timeslip};
+        use crate::events::race::shown::menus::marked;
+        use crate::events::view::{Rgba, Row, RowKind};
+
+        pub const LOBBY: u16 = 1;
+        pub const WIDTH: f32 = 460.0;
+
+        /// The rows' ids (each player's is `race`'s `player_row`).
+        pub mod rows {
+            pub const WAITING: u16 = 2;
+            pub const START: u16 = 3;
+            pub const ABOUT: u16 = 4;
+            pub const SLIP: u16 = 20;
+            pub const SLIP_TABLE: u16 = 21;
+            pub const RACERS: u16 = 30;
+            pub const OTHER_LANE: u16 = 31;
+            pub const AI: u16 = 40;
+            pub const NOT_WITH_TWO: u16 = 41;
+            pub const RACE_AI: u16 = 42;
+            pub const NO_AI: u16 = 43;
+            pub const DIFFICULTY: u16 = 44;
+            pub const ITS_CAR: u16 = 45;
+            pub const AI_NOTE: u16 = 46;
+            pub const CARS: u16 = 47;
+            pub const PLAYERS_DRIVE: u16 = 48;
+            pub const LENT: u16 = 49;
+            pub const WHO_SETS: u16 = 50;
+        }
+
+        /// The slip's colours: what a row is, a value, a red light, the winner's.
+        const NAMES: Rgba = Rgba::rgb(170, 170, 170);
+        const VALUE: Rgba = Rgba::rgb(235, 235, 235);
+        const RED: Rgba = Rgba::rgb(255, 90, 70);
+        const WON: Rgba = Rgba::rgb(255, 210, 40);
+
+        /// A time on the slip.
+        fn seconds(time: Option<f32>) -> String {
+            time.map_or_else(|| "–".into(), |time| format!("{time:.3}"))
+        }
+
+        /// A speed on the slip (given in m/s).
+        fn kmh(speed: Option<f32>) -> String {
+            speed.map_or_else(|| "–".into(), |speed| format!("{:.1}", speed * 3.6))
+        }
+
+        /// The slip's rows: what each is called, and each lane's value (the winner's
+        /// lane `winner`).
+        pub fn slip_rows(lanes: &[Lane], winner: Option<u8>) -> Vec<(String, Vec<String>)> {
+            let each =
+                |value: &dyn Fn(&Lane) -> String| lanes.iter().map(value).collect::<Vec<_>>();
+            let mut rows = vec![
+                (String::new(), each(&|lane| marked(&lane.name, lane.ai))),
+                (
+                    "Reaction".into(),
+                    each(&|lane| match lane.slip.reaction {
+                        Some(reaction) if reaction < 0.0 => format!("{reaction:.3} red light"),
+                        reaction => seconds(reaction),
+                    }),
+                ),
+            ];
+            for (i, name) in MARK_NAMES.into_iter().enumerate() {
+                rows.push((name.into(), each(&|lane| seconds(lane.slip.marks[i]))));
+                if let Some(j) = SPEED_MARKS.iter().position(|&mark| mark == i) {
+                    rows.push(("km/h".into(), each(&|lane| kmh(lane.slip.speeds[j]))));
+                }
+            }
+            if lanes.len() > 1 {
+                let result = |lane: usize| match winner {
+                    Some(winner) if usize::from(winner) == lane => "Win".to_string(),
+                    Some(_) => "–".to_string(),
+                    None => String::new(),
+                };
+                rows.push((String::new(), (0..lanes.len()).map(result).collect()));
+            }
+            rows
+        }
+
+        /// The last run's timeslip: its heading, and a table with a column for each lane.
+        pub fn timeslip(slip: &Timeslip, list: &mut Vec<Row>) {
+            let heading = format!("Timeslip: {}", slip.text());
+            list.push(Row::section(rows::SLIP, heading));
+            let cells = (slip_rows(&slip.lanes, slip.winner).into_iter())
+                .map(|(name, values)| {
+                    let values = values.into_iter().enumerate().map(|(lane, value)| {
+                        let won = slip.winner.is_some_and(|w| usize::from(w) == lane);
+                        let color = match () {
+                            _ if value.ends_with("red light") => RED,
+                            _ if value == "Win" || (won && value.is_empty()) => WON,
+                            _ => VALUE,
+                        };
+                        (value, color)
+                    });
+                    std::iter::once((name, NAMES)).chain(values).collect()
+                })
+                .collect();
+            list.push(Row::new(rows::SLIP_TABLE, RowKind::Table { cells }));
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+            use crate::events::drag::{Slip, Verdict};
+
+            fn lane(name: &str, reaction: Option<f32>, marks: [Option<f32>; 5]) -> Lane {
+                Lane {
+                    player: 0,
+                    name: name.into(),
+                    ai: name == "Rolf",
+                    left: false,
+                    slip: Slip {
+                        reaction,
+                        marks,
+                        speeds: [marks[2].map(|_| 29.5), marks[4].map(|_| 36.4)],
+                    },
+                }
+            }
+
+            /// The slip's rows for a run won on the other's red light, and its table in the
+            /// lobby: the red light red, the win gold.
+            #[test]
+            fn the_slip_says_how_it_went() {
+                let marks = [
+                    Some(2.615),
+                    Some(7.223),
+                    Some(11.046),
+                    Some(14.356),
+                    Some(17.171),
+                ];
+                let lanes = vec![
+                    lane("Anna", Some(0.412), marks),
+                    lane("Rolf", Some(-0.031), [Some(2.7), None, None, None, None]),
+                ];
+                let rows = slip_rows(&lanes, Some(0));
+                let row = |name: &str| {
+                    let row = rows.iter().find(|row| row.0 == name).unwrap();
+                    row.1.join(" | ")
+                };
+                assert_eq!(rows[0].1, ["Anna", "Rolf (AI)"]);
+                assert_eq!(row("Reaction"), "0.412 | -0.031 red light");
+                assert_eq!(row("60 ft"), "2.615 | 2.700");
+                assert_eq!(row("1/4 mile"), "17.171 | –");
+                assert_eq!(rows.last().unwrap().1, ["Win", "–"]);
+                assert_eq!(rows.iter().filter(|row| row.0 == "km/h").count(), 2);
+                assert_eq!(rows[rows.len() - 2].1, ["131.0", "–"]);
+                let slip = Timeslip {
+                    lanes,
+                    winner: Some(0),
+                    verdict: Verdict::RedLight,
+                };
+                let mut list = Vec::new();
+                timeslip(&slip, &mut list);
+                let RowKind::Table { cells } = &list[1].kind else {
+                    panic!("a table");
+                };
+                assert_eq!(cells.len(), rows.len());
+                assert_eq!(cells[1][0], ("Reaction".to_string(), NAMES));
+                assert_eq!(cells[1][2], ("-0.031 red light".to_string(), RED));
+                assert_eq!(cells.last().unwrap()[1], ("Win".to_string(), WON));
+            }
+        }
     }
 
-    /// Rows for the central menu while in the round.
-    pub fn central(_viewer: &Viewer) -> Vec<Row> {
-        Vec::new()
+    /// The window: the lobby (with the last run's timeslip), the host's to set.
+    pub fn menu(viewer: &Viewer) -> Option<Menu> {
+        use crate::events::race::shown::menus::{self as race, called, marked};
+        use crate::events::round::{Outcome, Phase};
+        use menus::rows;
+        let round = viewer.round;
+        let Phase::Lobby { last } = &round.phase else {
+            return None;
+        };
+        let settings = round.game.drag()?;
+        let event = viewer.event()?;
+        let catalogue = viewer.catalogue;
+        let host = viewer.hosting();
+        let two = round.players.len() > 1;
+        let mut list = Vec::new();
+        if !host {
+            let text = format!(
+                "Waiting for {} to start the race.",
+                called(viewer, round.host)
+            );
+            list.push(Row::note(rows::WAITING, text));
+        } else if round.preparing {
+            list.push(Row::note(rows::WAITING, "Preparing the cars…"));
+        } else if settings.ai.is_some() && round.ai_room == 0 {
+            list.push(Row::warning(
+                rows::WAITING,
+                "Races have all the server's AI drivers now: run without one, or wait for a \
+                 race to end.",
+            ));
+        } else {
+            let start = match (two, settings.ai.is_some()) {
+                (true, _) => "Start the race",
+                (false, true) => "Race the AI opponent",
+                (false, false) => "Run alone",
+            };
+            list.push(Row::button(rows::START, start));
+        }
+        list.push(Row::button(LEAVE, "Leave"));
+        if let Some(Outcome::Drag(slip)) = last {
+            menus::timeslip(slip, &mut list);
+        }
+        list.push(Row::note(
+            rows::ABOUT,
+            "A quarter mile from a standing start, a lane each. On the line nothing holds \
+             your car but you: wait for the green. Leaving before it is a red light, and \
+             loses.",
+        ));
+        list.push(Row::section(rows::RACERS, "Racers"));
+        for (lane, &player) in round.players.iter().enumerate() {
+            let side = if lane == 0 { "left lane" } else { "right lane" };
+            let id = race::player_row(player);
+            list.push(if player == round.host || !host {
+                Row::info(id, called(viewer, player), side)
+            } else {
+                let label = format!("{}: let them set it", called(viewer, player));
+                Row::button_with(id, label, side)
+            });
+        }
+        if !two {
+            list.push(match settings.ai {
+                Some(_) => {
+                    let name = marked(&crate::events::ai::name(0), true);
+                    Row::info(rows::OTHER_LANE, name, "right lane")
+                }
+                None => Row::note(
+                    rows::OTHER_LANE,
+                    "Anyone stopping on the marker joins, in the right lane.",
+                ),
+            });
+        }
+        // The AI opponent and the cars: the host's.
+        let mut more = vec![Row::section(rows::AI, "AI opponent")];
+        if two {
+            more.push(Row::note(rows::NOT_WITH_TWO, "Not with two players."));
+        } else {
+            let on = settings.ai.is_some();
+            let can = on || round.ai_room > 0;
+            more.push(Row::toggle(rows::RACE_AI, "Race an AI driver", on).enabled(can));
+            if !can {
+                let text = "The server takes no more AI drivers now.";
+                more.push(Row::note(rows::NO_AI, text));
+            }
+            if let Some(driver) = settings.ai {
+                let level = usize::from(settings.ai_skill);
+                let names = race::difficulties();
+                more.push(Row::choice(rows::DIFFICULTY, "Difficulty", names, level));
+                let (trims, trim) = (race::trims(catalogue), usize::from(driver.trim));
+                more.push(Row::choice(rows::ITS_CAR, "Its car", trims, trim));
+                more.push(Row::note(
+                    rows::AI_NOTE,
+                    "Stock, full and on fresh tires. A second player stopping on the marker \
+                     takes its place.",
+                ));
+            }
+        }
+        more.push(Row::section(rows::CARS, "Cars"));
+        let ids = (rows::PLAYERS_DRIVE, rows::LENT);
+        race::players_cars(settings.cars, catalogue, ids, &mut more);
+        list.extend(more.into_iter().map(|row| {
+            let enabled = row.enabled && host;
+            row.enabled(enabled)
+        }));
+        if !host {
+            let text = format!("{} sets these.", called(viewer, round.host));
+            list.push(Row::note(rows::WHO_SETS, text));
+        }
+        let title = format!("{} ({})", event.name, round.game.title());
+        Some(Menu::new(menus::LOBBY, title, menus::WIDTH, list))
     }
 
-    /// What `player`'s act in one of the menus above asks, if anything.
+    /// Rows for the central menu while it runs: what it is.
+    pub fn central(viewer: &Viewer) -> Vec<Row> {
+        let round = viewer.round;
+        let title = Row::section(menus::rows::AI, round.game.title());
+        if round.running() {
+            vec![title]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// What `player`'s act in the lobby asks: start, hand over setting the race, or the
+    /// settings changed (the server checks it's the host's to do).
     pub fn act(
-        _round: &Round,
+        round: &Round,
         _player: PlayerId,
-        _act: &MenuAct,
-        _catalogue: &crate::catalogue::Shared,
+        act: &MenuAct,
+        catalogue: &crate::catalogue::Shared,
     ) -> Option<Action> {
-        None
+        use crate::events::race::{AiDriver, Cars, shown::menus as race};
+        use crate::events::round::Game;
+        use menus::rows;
+        if act.menu != menus::LOBBY {
+            return None;
+        }
+        let mut settings = *round.game.drag()?;
+        match (act.row, act.act) {
+            (rows::START, Act::Press) => return Some(Action::Start),
+            (rows::RACE_AI, Act::Toggle(on)) => {
+                settings.ai = on.then(|| AiDriver {
+                    trim: match settings.cars {
+                        Cars::Trim(trim) => trim,
+                        Cars::Own => crate::events::ai::start_trim(catalogue),
+                    },
+                });
+            }
+            (rows::DIFFICULTY, Act::Choose(i)) => settings.ai_skill = i as u8,
+            (rows::ITS_CAR, Act::Choose(trim)) => settings.ai.as_mut()?.trim = trim,
+            (rows::PLAYERS_DRIVE, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
+            (row, Act::Press) => {
+                let other = (round.players.iter()).find(|&&p| race::player_row(p) == row)?;
+                return Some(Action::Host(*other));
+            }
+            _ => return None,
+        }
+        Some(Action::Game(Game::Drag(settings)))
     }
 
     // The rules, the bar and the sounds.

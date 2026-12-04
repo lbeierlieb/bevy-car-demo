@@ -187,24 +187,271 @@ pub mod shown {
 
     // The menus: the window, the central menu's rows, and acts on them.
 
-    /// The window: the lobby, a question, the results.
-    pub fn menu(_viewer: &Viewer) -> Option<Menu> {
-        None
+    /// The lobby's menu id, its width, and its rows' ids.
+    mod menus {
+        use crate::net::protocol::PlayerId;
+
+        pub const LOBBY: u16 = 1;
+        pub const WIDTH: f32 = 440.0;
+
+        /// The rows' ids (each player's `PLAYER_ROWS` on).
+        pub mod rows {
+            pub const LAST: u16 = 1;
+            pub const WAITING: u16 = 2;
+            pub const START: u16 = 3;
+            pub const RULE: u16 = 4;
+            pub const PLAYERS: u16 = 5;
+            pub const RULES: u16 = 6;
+            pub const HEAD_START: u16 = 10;
+            pub const DURATION: u16 = 11;
+            pub const TRAFFIC: u16 = 12;
+            pub const RESETS: u16 = 13;
+            pub const RESETS_NOTE: u16 = 14;
+            pub const CATCH: u16 = 15;
+            pub const CARS: u16 = 16;
+            pub const WHO_SETS: u16 = 17;
+            pub const PLAYER_ROWS: u16 = 0x4000;
+        }
+
+        /// The row of `player` among the players.
+        pub fn player_row(player: PlayerId) -> u16 {
+            rows::PLAYER_ROWS + (player % 0x3fff) as u16
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use std::collections::HashMap;
+
+            use super::{player_row, rows};
+            use crate::events::hunt::Settings;
+            use crate::events::hunt::shown::{act, menu};
+            use crate::events::round::{Action, Game, Phase, Round};
+            use crate::events::view::{Act, LEAVE, MenuAct, RowKind};
+            use crate::events::views::viewing;
+
+            /// The lobby as the hunted and a hunter see it, and the hunted's acts: only the
+            /// hunted starts and sets the rules (shown greyed out to the others), hands the
+            /// part over with a hunter's row; a setting changed is the settings with it.
+            #[test]
+            fn the_hunted_sets_the_hunt() {
+                let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+                let catalogue = crate::catalogue::builtin();
+                let names = HashMap::from([(1, "Anna".to_string()), (2, "Ben".to_string())]);
+                let mut round = Round {
+                    event: 0,
+                    players: vec![1],
+                    host: 1,
+                    game: Game::Hunt(Settings::default()),
+                    phase: Phase::Lobby { last: None },
+                    best: Vec::new(),
+                    ai_room: 0,
+                    preparing: false,
+                };
+                let alone = viewing(&round, 1, &events, &names, &catalogue, menu).unwrap();
+                assert_eq!(alone.title, "Hunt (Car hunt)");
+                assert!(alone.row(rows::START).is_none(), "no hunter yet");
+                assert!(matches!(
+                    alone.row(rows::WAITING).unwrap().kind,
+                    RowKind::Note(_)
+                ));
+                assert!(alone.row(LEAVE).is_some());
+                round.players.push(2);
+                let hunted = viewing(&round, 1, &events, &names, &catalogue, menu).unwrap();
+                let hunter = viewing(&round, 2, &events, &names, &catalogue, menu).unwrap();
+                assert!(hunted.row(rows::START).is_some());
+                assert!(hunter.row(rows::START).is_none());
+                assert!(hunted.row(rows::TRAFFIC).unwrap().enabled);
+                assert!(!hunter.row(rows::TRAFFIC).unwrap().enabled);
+                assert_eq!(
+                    hunter.row(rows::WHO_SETS).unwrap().kind,
+                    RowKind::Note("Anna sets these.".into())
+                );
+                assert_eq!(
+                    hunted.row(player_row(2)).unwrap().kind,
+                    RowKind::Button {
+                        label: "Ben: make them the hunted".into(),
+                        detail: "hunter".into()
+                    }
+                );
+                let on = |row, what| {
+                    let done = MenuAct {
+                        menu: hunted.id,
+                        rev: hunted.rev,
+                        seq: 1,
+                        row,
+                        act: what,
+                    };
+                    act(&round, 1, &done, &catalogue)
+                };
+                assert_eq!(on(rows::START, Act::Press), Some(Action::Start));
+                assert_eq!(on(player_row(2), Act::Press), Some(Action::Host(2)));
+                let changed = |settings| Some(Action::Game(Game::Hunt(settings)));
+                assert_eq!(
+                    on(rows::TRAFFIC, Act::Toggle(false)),
+                    changed(Settings {
+                        traffic: false,
+                        ..Settings::default()
+                    })
+                );
+                assert_eq!(
+                    on(rows::DURATION, Act::Slide(15.0)),
+                    changed(Settings {
+                        duration: 900,
+                        ..Settings::default()
+                    })
+                );
+                assert_eq!(on(rows::RULE, Act::Press), None);
+            }
+        }
     }
 
-    /// Rows for the central menu while in the round.
-    pub fn central(_viewer: &Viewer) -> Vec<Row> {
-        Vec::new()
+    /// The window: the lobby (with how the last round ended), the hunted's to set.
+    pub fn menu(viewer: &Viewer) -> Option<Menu> {
+        use super::{Cars, Catch, DURATION, HEAD_START};
+        use crate::events::round::Phase;
+        use menus::{player_row, rows};
+        let round = viewer.round;
+        let Phase::Lobby { last } = &round.phase else {
+            return None;
+        };
+        let settings = round.hunt()?;
+        let event = viewer.event()?;
+        let called = |player: PlayerId| match viewer.name(player) {
+            name if player == viewer.player => format!("{name} (you)"),
+            name => name.to_string(),
+        };
+        let hunted = called(round.host);
+        let hosting = viewer.hosting();
+        let mut list = Vec::new();
+        if let Some(last) = last {
+            list.push(Row::section(rows::LAST, last.text()));
+        }
+        if !hosting {
+            let text = format!("Waiting for {hunted} to start the hunt.");
+            list.push(Row::note(rows::WAITING, text));
+        } else if round.players.len() < 2 {
+            let text = "Waiting for a hunter: anyone stopping on the marker joins.";
+            list.push(Row::note(rows::WAITING, text));
+        } else {
+            list.push(Row::button(rows::START, "Start the hunt"));
+        }
+        list.push(Row::button(LEAVE, "Leave"));
+        list.push(Row::note(rows::RULE, settings.catch.rule()));
+        list.push(Row::section(rows::PLAYERS, "Players"));
+        for &player in &round.players {
+            let role = if player == round.host {
+                "hunted"
+            } else {
+                "hunter"
+            };
+            let id = player_row(player);
+            list.push(if hosting && player != viewer.player {
+                let label = format!("{}: make them the hunted", called(player));
+                Row::button_with(id, label, role)
+            } else {
+                Row::info(id, called(player), role)
+            });
+        }
+        list.push(Row::section(rows::RULES, "Rules"));
+        let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
+        let (lo, hi) = range(HEAD_START, 1);
+        let head_start = f32::from(settings.head_start);
+        let (lo_minutes, hi_minutes) = range(DURATION, 60);
+        let minutes = f32::from(settings.duration / 60);
+        let names = |titles: &[&str]| titles.iter().map(|t| t.to_string()).collect();
+        let settings_rows = [
+            Row::slider(
+                rows::HEAD_START,
+                "Head start",
+                (lo, hi, 1.0),
+                head_start,
+                "s",
+            ),
+            Row::slider(
+                rows::DURATION,
+                "Time to get away",
+                (lo_minutes, hi_minutes, 1.0),
+                minutes,
+                "min",
+            ),
+            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic),
+            Row::toggle(
+                rows::RESETS,
+                "Hunters can reset (R)",
+                settings.hunters_reset,
+            ),
+            Row::note(
+                rows::RESETS_NOTE,
+                "A helicopter carries a hunter's car back to the road: it takes a while.",
+            ),
+            Row::choice(
+                rows::CATCH,
+                "The hunters",
+                names(&Catch::ALL.map(Catch::title)),
+                Catch::ALL
+                    .iter()
+                    .position(|&c| c == settings.catch)
+                    .unwrap_or(0),
+            ),
+            Row::choice(
+                rows::CARS,
+                "Cars",
+                names(&Cars::ALL.map(Cars::title)),
+                Cars::ALL
+                    .iter()
+                    .position(|&c| c == settings.cars)
+                    .unwrap_or(0),
+            ),
+        ];
+        list.extend(settings_rows.map(|row| row.enabled(hosting)));
+        if !hosting {
+            list.push(Row::note(rows::WHO_SETS, format!("{hunted} sets these.")));
+        }
+        let title = format!("{} ({})", event.name, event.kind.title());
+        Some(Menu::new(menus::LOBBY, title, menus::WIDTH, list))
     }
 
-    /// What `player`'s act in one of the menus above asks, if anything.
+    /// Rows for the central menu while it runs: what it is.
+    pub fn central(viewer: &Viewer) -> Vec<Row> {
+        let round = viewer.round;
+        let title = Row::section(menus::rows::RULES, round.game.title());
+        if round.running() {
+            vec![title]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// What `player`'s act in the lobby asks: start, hand over the hunted's part, or the
+    /// settings changed (the server checks it's the hunted's to do).
     pub fn act(
-        _round: &Round,
+        round: &Round,
         _player: PlayerId,
-        _act: &MenuAct,
+        act: &MenuAct,
         _catalogue: &crate::catalogue::Shared,
     ) -> Option<Action> {
-        None
+        use super::{Cars, Catch};
+        use crate::events::round::Game;
+        use menus::{player_row, rows};
+        if act.menu != menus::LOBBY {
+            return None;
+        }
+        let mut settings = *round.hunt()?;
+        match (act.row, act.act) {
+            (rows::START, Act::Press) => return Some(Action::Start),
+            (rows::HEAD_START, Act::Slide(value)) => settings.head_start = value.round() as u16,
+            (rows::DURATION, Act::Slide(value)) => settings.duration = value.round() as u16 * 60,
+            (rows::TRAFFIC, Act::Toggle(on)) => settings.traffic = on,
+            (rows::RESETS, Act::Toggle(on)) => settings.hunters_reset = on,
+            (rows::CATCH, Act::Choose(i)) => settings.catch = *Catch::ALL.get(usize::from(i))?,
+            (rows::CARS, Act::Choose(i)) => settings.cars = *Cars::ALL.get(usize::from(i))?,
+            (row, Act::Press) => {
+                let other = (round.players.iter()).find(|&&p| player_row(p) == row)?;
+                return Some(Action::Host(*other));
+            }
+            _ => return None,
+        }
+        Some(Action::Game(Game::Hunt(settings)))
     }
 
     // The rules, the bar and the sounds.

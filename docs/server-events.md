@@ -7,7 +7,8 @@ the generic pieces below. The game knows no event kinds: no `EventKind`, `Game`,
 (`rounds.rs`, `ai.rs`, `dragster.rs`, `routes.rs`); what moves is what the
 client shows. Shops stay as they are for now (user's decision).
 
-**Done**: the foundation. The wire types (`src/events/view.rs`), `ToClient::EventView`
+**Done**: steps 1–3 (A: the menus, markers, the question; see "Events" in
+`src/events/CLAUDE.md`), and the foundation. The wire types (`src/events/view.rs`), `ToClient::EventView`
 and `ToServer::EventAct`, the server's per-player view sent when it changes
 (`events/views.rs`: `Viewer`, `view_of`, `act_of`; the per-game builders, each returning
 nothing yet), the game keeping it (`Connection::view`). Step 6 (C): the world objects
@@ -171,6 +172,14 @@ the tree's beeps); played only within a moment of their time, as now (`BEAT_LATE
   `Count` or `Go` (the drag tree's beeps are those too). Submenus nest at most
   `wire::MOST_NESTED` (4) deep (`Reader::nested`); counts are bounded (`view::MOST_*`).
   `EventView` is boxed (`Option<Box<View>>`).
+- Menus as built (A): a game's `act` also gets the catalogue (a new AI driver's trim).
+  The race's question is a view for a player in no round (`Rounds::asking`, set by
+  `Enter` at a race's marker; `Action::Lobby` is its "race"). A row with the id
+  `view::LEAVE` leaves (the game's own leaving, as back). A drag timeslip is a
+  `RowKind::Table` (cells with colours). Each game's central rows name it while it runs
+  (a section) and a time trial's restart; the leave button under them is named by
+  `Rules::leave` ("Leave" until B fills it). `Event::look` (title, colour, prompt) is on
+  the wire beside the kind (the kind, routes and strip go in step 7).
 - The server keeps the view each player was last sent (`Rounds::view_sent`) and sends
   one only when it differs, `None` once out of every round; built every frame for every
   player in a round (cheap while small; see "Watch out for" on size).
@@ -185,12 +194,12 @@ the tree's beeps); played only within a moment of their time, as now (`BEAT_LATE
 
 ## Steps (each one commit or a few, the game playable after each; `PROTOCOL` bumped each)
 
-1. The menu: wire types, the client's renderer onto `kit` with the edit/ack rules and
+1. (Done) The menu: wire types, the client's renderer onto `kit` with the edit/ack rules and
    focus by row id. Tests: rendering a menu, an edit shown before the ack, an older rev
    dropped, focus kept when a row is added above.
-2. The hunt's lobby as a server menu (the trial): the server builds it from `Round`;
+2. (Done) The hunt's lobby as a server menu (the trial): the server builds it from `Round`;
    `lobby::window`'s hunt part goes. `Round` is still sent meanwhile for the rest.
-3. Markers from the server's data (title, colour, prompt), Enter generic, the race's
+3. (Done) Markers from the server's data (title, colour, prompt), Enter generic, the race's
    question, the race's and drag's lobbies and results as server menus; the
    central menu's round rows from the view. `EventKind` gone from the client.
 4. `Rules`: held, ghost players, private, leave; `lobby::follow`'s match on `Game` goes.

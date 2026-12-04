@@ -343,23 +343,18 @@ fn main(
             go = Some(screen);
         }
     }
-    // In an event's round under way: starting a time trial again, or leaving.
+    // In an event's round under way: the rows the server has for here (what it is,
+    // starting a time trial again), and leaving (as the round's rules call it).
     if let (Some(connection), Some(state)) = (&mut online.connection, &mut online.event)
-        && let Some(round) = connection.round.clone().filter(|round| round.running())
+        && connection.in_running_round()
+        && let Some(view) = connection.view.clone()
     {
-        use crate::events::round::{Action as RoundAction, Game};
-        kit::section(ui, round.game.title());
-        let trial = matches!(round.game, Game::Trial(_));
-        if trial && kit::button(ui, "Start the time trial again").clicked() {
-            connection.act(RoundAction::Restart);
+        use crate::events::view::CENTRAL;
+        for (row, act) in crate::events::menus::rows_in(ui, &view.central) {
+            connection.menu_act(CENTRAL, 0, row, act);
             menu.close();
         }
-        let leave = match round.game {
-            Game::Trial(_) => "Stop the time trial",
-            Game::Race(_) => "Leave the race",
-            Game::Hunt(_) => "Leave the hunt",
-            Game::Drag(_) => "Leave the drag race",
-        };
+        let leave = view.rules.leave.as_deref().unwrap_or("Leave");
         if kit::button(ui, leave).clicked() {
             crate::events::lobby::leave(connection, state);
             menu.close();

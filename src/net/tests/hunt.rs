@@ -9,6 +9,7 @@ use super::*;
 fn a_car_hunt_runs_in_a_realm_of_its_own() {
     use crate::events::hunt::{Ending, Settings};
     use crate::events::round::{Action, Game, Outcome, Phase};
+    use crate::events::view::Act;
     let listener = LoopbackListener::default();
     let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
     let mut server = server(&listener);
@@ -34,10 +35,12 @@ fn a_car_hunt_runs_in_a_realm_of_its_own() {
     assert_eq!(lobby.players, [anna_id, ben_id]);
     assert_eq!(lobby.host, anna_id, "the first in is hunted");
     assert_eq!(connection(all[3]).busy.len(), 2, "Cleo sees who's in it");
-    // Only the hunted sets things and starts.
+    // Only the hunted sets things and starts (the lobby's menu says so too).
+    assert!(row(all[2], "Start the hunt").is_none());
+    assert!(!row(all[2], "Traffic").unwrap().enabled);
     act(all[2], Action::Start);
     run(&mut all, 5);
-    act(all[1], Action::Host(ben_id));
+    press(all[1], "Ben: make them the hunted");
     let settings = Settings {
         head_start: 2,
         traffic: false,
@@ -54,8 +57,12 @@ fn a_car_hunt_runs_in_a_realm_of_its_own() {
         Game::Hunt(Settings::default()),
         "Anna isn't hunted any more"
     );
-    act(all[2], Action::Game(Game::Hunt(settings)));
-    act(all[2], Action::Start);
+    // Ben's settings through the lobby's rows.
+    menu_act(all[2], "Head start", Act::Slide(2.0));
+    menu_act(all[2], "Traffic", Act::Toggle(false));
+    run(&mut all, 5);
+    assert_eq!(round(all[2]).unwrap().game, Game::Hunt(settings));
+    press(all[2], "Start the hunt");
     run(&mut all, 30);
     let running = round(all[1]).unwrap();
     assert!(running.running());

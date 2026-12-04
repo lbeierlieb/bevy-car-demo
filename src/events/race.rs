@@ -716,24 +716,610 @@ pub mod shown {
 
     // The menus: the window, the central menu's rows, and acts on them.
 
-    /// The window: the lobby, a question, the results.
-    pub fn menu(_viewer: &Viewer) -> Option<Menu> {
-        None
+    /// The menus' ids, rows and helpers (a drag race's lobby shares some).
+    pub mod menus {
+        use crate::events::race::{Cars, DIFFICULTIES, Settings};
+        use crate::events::round::Round;
+        use crate::events::view::Row;
+        use crate::net::protocol::PlayerId;
+
+        /// The menus' ids and widths.
+        pub const LOBBY: u16 = 1;
+        pub const QUESTION: u16 = 2;
+        pub const WIDTH: f32 = 460.0;
+        pub const QUESTION_WIDTH: f32 = 440.0;
+
+        /// The rows' ids: each player's row `PLAYER_ROWS` on; each AI driver's car and
+        /// remove rows `AI_ROWS` on, two per driver; the last results' (and the
+        /// question's routes) `RESULT_ROWS` on, the best times' `BEST_ROWS` on.
+        pub mod rows {
+            pub const WAITING: u16 = 2;
+            pub const START: u16 = 3;
+            pub const RESULTS: u16 = 20;
+            pub const RACERS: u16 = 30;
+            pub const CARS: u16 = 40;
+            pub const PLAYERS_DRIVE: u16 = 41;
+            pub const LENT: u16 = 42;
+            pub const AI: u16 = 43;
+            pub const ADD_AI: u16 = 44;
+            pub const NO_AI: u16 = 45;
+            pub const DIFFICULTY: u16 = 46;
+            pub const RACE: u16 = 50;
+            pub const ROUTE: u16 = 51;
+            pub const LAPS: u16 = 52;
+            pub const TRAFFIC: u16 = 53;
+            pub const NO_TRAFFIC: u16 = 54;
+            pub const COLLIDE: u16 = 55;
+            pub const COLLIDE_NOTE: u16 = 56;
+            pub const RESETS: u16 = 57;
+            pub const RESETS_NOTE: u16 = 58;
+            pub const WHO_SETS: u16 = 59;
+            pub const BEST: u16 = 60;
+            pub const TRIAL: u16 = 70;
+            pub const LOBBY: u16 = 71;
+            pub const ABOUT: u16 = 72;
+            pub const ROUTES: u16 = 73;
+            pub const AI_ROWS: u16 = 0x1000;
+            pub const RESULT_ROWS: u16 = 0x2000;
+            pub const BEST_ROWS: u16 = 0x3000;
+            pub const PLAYER_ROWS: u16 = 0x4000;
+        }
+
+        /// The row of `player` among the racers (or a hunt's or drag race's players).
+        pub fn player_row(player: PlayerId) -> u16 {
+            rows::PLAYER_ROWS + (player % 0x3fff) as u16
+        }
+
+        /// The name of the catalogue's trim `trim` (by its place), for people.
+        pub fn trim_name(catalogue: &crate::catalogue::Catalogue, trim: u16) -> String {
+            (catalogue.trims.get(usize::from(trim))).map_or_else(String::new, |t| t.name.clone())
+        }
+
+        /// Which cars a lobby's players race in (a drag race's too): "Players drive" their
+        /// own or one of the catalogue's trims, and what that means; `ids` the choice's and
+        /// the note's rows.
+        pub fn players_cars(
+            cars: Cars,
+            catalogue: &crate::catalogue::Catalogue,
+            ids: (u16, u16),
+            list: &mut Vec<Row>,
+        ) {
+            let options = std::iter::once("Their own cars".to_string())
+                .chain((0..catalogue.trims.len() as u16).map(|trim| trim_name(catalogue, trim)))
+                .collect();
+            let index = match cars {
+                Cars::Own => 0,
+                Cars::Trim(trim) => usize::from(trim) + 1,
+            };
+            list.push(Row::choice(ids.0, "Players drive", options, index));
+            if cars != Cars::Own {
+                list.push(Row::note(
+                    ids.1,
+                    "Everyone is lent this car for the race: stock, full and on fresh tires. \
+                     Your own comes back afterwards as it was.",
+                ));
+            }
+        }
+
+        /// The players' cars chosen in the row `players_cars` made (its option `index`).
+        pub fn cars_chosen(index: u16) -> Cars {
+            match index {
+                0 => Cars::Own,
+                i => Cars::Trim(i - 1),
+            }
+        }
+
+        /// The difficulties' names, for a choice.
+        pub fn difficulties() -> Vec<String> {
+            DIFFICULTIES.iter().map(|d| d.to_string()).collect()
+        }
+
+        /// The catalogue's trims' names, for a choice (by their places).
+        pub fn trims(catalogue: &crate::catalogue::Catalogue) -> Vec<String> {
+            (catalogue.trims.iter()).map(|t| t.name.clone()).collect()
+        }
+
+        /// A racer's name, marked if they're an AI driver.
+        pub fn marked(name: &str, ai: bool) -> String {
+            if ai {
+                format!("{name} (AI)")
+            } else {
+                name.to_string()
+            }
+        }
+
+        /// What `player` is called in a lobby `viewer` sees: "(you)" for themselves.
+        pub fn called(viewer: &crate::events::views::Viewer, player: PlayerId) -> String {
+            match viewer.name(player) {
+                name if player == viewer.player => format!("{name} (you)"),
+                name => name.to_string(),
+            }
+        }
+
+        /// Why "Add AI driver" is greyed out, if it is: the grid's `spots` taken, the
+        /// server taking no more, or traffic on (AI drivers and traffic are either-or).
+        pub fn why_no_ai(settings: &Settings, round: &Round, spots: usize) -> Option<String> {
+            let racers = round.players.len() + settings.ai.len();
+            if racers >= spots {
+                Some(format!("The grid is full ({spots} spots)."))
+            } else if settings.ai.len() >= usize::from(round.ai_room) {
+                Some("The server takes no more AI drivers now.".to_string())
+            } else if settings.traffic {
+                Some("Not with traffic.".to_string())
+            } else {
+                None
+            }
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use std::collections::HashMap;
+
+            use bevy_egui::egui::{self, Key};
+
+            use super::{player_row, rows};
+            use crate::events::menus::{Opened, show};
+            use crate::events::race::shown::{act, menu, question};
+            use crate::events::race::{AiDriver, Settings};
+            use crate::events::round::{Action, Game, Phase, Round};
+            use crate::events::view::{Act, Menu, MenuAct, RowKind};
+            use crate::events::views::{Asker, viewing};
+
+            fn lobby(players: Vec<u32>) -> Round {
+                Round {
+                    event: 0,
+                    host: players[0],
+                    players,
+                    game: Game::Race(Settings::default()),
+                    phase: Phase::Lobby { last: None },
+                    best: Vec::new(),
+                    ai_room: 3,
+                    preparing: false,
+                }
+            }
+
+            fn names() -> HashMap<u32, String> {
+                HashMap::from([(1, "Anna".to_string()), (2, "Ben".to_string())])
+            }
+
+            fn act_on(menu: &Menu, row: u16, act: Act) -> MenuAct {
+                MenuAct {
+                    menu: menu.id,
+                    rev: 0,
+                    seq: 1,
+                    row,
+                    act,
+                }
+            }
+
+            /// The lobby with the arrows, as the game shows it: on "Traffic", right turns
+            /// it on (greying out "Add AI driver", with its reason above) and the focus
+            /// stays there, so left turns it off again; with an AI driver, "Traffic" is
+            /// greyed out with its reason.
+            #[test]
+            fn traffic_and_ai_drivers_grey_each_other_out() {
+                let events = crate::events::parse(crate::events::tests::RING).unwrap();
+                let catalogue = crate::catalogue::builtin();
+                let names = names();
+                let mut round = lobby(vec![1]);
+                let ctx = egui::Context::default();
+                crate::menu::style(&ctx);
+                crate::menu::nav::hook(&ctx);
+                let _ = ctx.run_ui(egui::RawInput::default(), |_| {});
+                let mut opened = Opened::default();
+                // A pass pressing `keys`, the acts taken up as the server does.
+                let mut pass = |round: &mut Round, keys: &[Key]| {
+                    let built = viewing(round, 1, &events, &names, &catalogue, menu).unwrap();
+                    let mut input = egui::RawInput::default();
+                    for &key in keys {
+                        for pressed in [true, false] {
+                            input.events.push(egui::Event::Key {
+                                key,
+                                physical_key: None,
+                                pressed,
+                                repeat: false,
+                                modifiers: egui::Modifiers::NONE,
+                            });
+                        }
+                    }
+                    let mut done = Default::default();
+                    let _ = ctx.run_ui(input, |root| done = show(root.ctx(), &built, &mut opened));
+                    let crate::events::menus::Done { acts, .. } = done;
+                    for (row, what) in acts {
+                        let action = act(round, 1, &act_on(&built, row, what), &catalogue);
+                        if let Some(Action::Game(game)) = action {
+                            round.game = game;
+                        }
+                    }
+                    built
+                };
+                let traffic = |round: &Round| round.game.race().unwrap().traffic;
+                pass(&mut round, &[]);
+                pass(&mut round, &[]);
+                // Down past "Leave", "Players drive", "Add AI driver", "Route" and "Laps".
+                for _ in 0..5 {
+                    pass(&mut round, &[Key::ArrowDown]);
+                }
+                pass(&mut round, &[Key::ArrowRight]);
+                assert!(traffic(&round), "on");
+                let built = pass(&mut round, &[]);
+                let add = built.row(rows::ADD_AI).unwrap();
+                assert!(!add.enabled);
+                assert_eq!(
+                    built.row(rows::NO_AI).unwrap().kind,
+                    RowKind::Note("Not with traffic.".into())
+                );
+                pass(&mut round, &[Key::ArrowLeft]);
+                assert!(!traffic(&round), "off again: the focus stayed on it");
+                // With an AI driver, traffic can't be turned on.
+                round.game = Game::Race(Settings {
+                    ai: vec![AiDriver { trim: 0 }],
+                    ..round.game.race().unwrap().clone()
+                });
+                let built = pass(&mut round, &[]);
+                assert!(!built.row(rows::TRAFFIC).unwrap().enabled);
+                assert!(built.row(rows::NO_TRAFFIC).is_some());
+            }
+
+            /// Only the host sets the race: the others see its rows greyed out, and who sets
+            /// it; the host hands it over with a player's row; adding an AI driver gives it
+            /// the start car.
+            #[test]
+            fn the_host_sets_the_race() {
+                let events = crate::events::parse(crate::events::tests::RING).unwrap();
+                let catalogue = crate::catalogue::builtin();
+                let names = names();
+                let round = lobby(vec![1, 2]);
+                let theirs = viewing(&round, 2, &events, &names, &catalogue, menu).unwrap();
+                assert!(!theirs.row(rows::ROUTE).unwrap().enabled);
+                assert!(theirs.row(rows::START).is_none());
+                assert_eq!(
+                    theirs.row(rows::WHO_SETS).unwrap().kind,
+                    RowKind::Note("Anna sets these.".into())
+                );
+                let ours = viewing(&round, 1, &events, &names, &catalogue, menu).unwrap();
+                assert!(ours.row(rows::ROUTE).unwrap().enabled);
+                assert!(matches!(
+                    &ours.row(player_row(1)).unwrap().kind,
+                    RowKind::Info { label, .. } if label == "Anna (you)"
+                ));
+                let hand = act_on(&ours, player_row(2), Act::Press);
+                assert_eq!(act(&round, 1, &hand, &catalogue), Some(Action::Host(2)));
+                let add = act_on(&ours, rows::ADD_AI, Act::Press);
+                let Some(Action::Game(Game::Race(settings))) = act(&round, 1, &add, &catalogue)
+                else {
+                    panic!("an AI driver added");
+                };
+                let start = crate::events::ai::start_trim(&catalogue);
+                assert_eq!(settings.ai, vec![AiDriver { trim: start }]);
+                let start = act_on(&ours, rows::START, Act::Press);
+                assert_eq!(act(&round, 1, &start, &catalogue), Some(Action::Start));
+            }
+
+            /// On the marker: time trial or race, with the routes.
+            #[test]
+            fn the_question_is_answered() {
+                let events = crate::events::parse(crate::events::tests::RING).unwrap();
+                let asker = Asker {
+                    event: 0,
+                    player: 1,
+                    events: &events,
+                    here: 2,
+                };
+                let asked = question(&asker).unwrap();
+                assert_eq!(asked.title, "Races");
+                assert!(matches!(
+                    &asked.row(rows::LOBBY).unwrap().kind,
+                    RowKind::Button { label, detail } if label == "Race" && detail == "2 here"
+                ));
+                assert!(asked.row(rows::RESULT_ROWS).is_some(), "the route");
+                let answer = |row| {
+                    let act = act_on(&asked, row, Act::Press);
+                    crate::events::race::shown::answer(&asker, &act)
+                };
+                assert_eq!(answer(rows::TRIAL), Some(Action::Trial(0)));
+                assert_eq!(answer(rows::LOBBY), Some(Action::Lobby(0)));
+                assert_eq!(answer(rows::ABOUT), None);
+            }
+        }
     }
 
-    /// Rows for the central menu while in the round.
-    pub fn central(_viewer: &Viewer) -> Vec<Row> {
-        Vec::new()
+    /// The window: a race's or time trial's lobby (with the last results and the best
+    /// times), the host's to set.
+    pub fn menu(viewer: &Viewer) -> Option<Menu> {
+        use super::{LAPS, clock};
+        use crate::events::round::{Game, Outcome, Phase};
+        use menus::{called, rows};
+        let round = viewer.round;
+        let Phase::Lobby { last } = &round.phase else {
+            return None;
+        };
+        let settings = round.game.race()?;
+        let event = viewer.event()?;
+        let catalogue = viewer.catalogue;
+        let trial = matches!(round.game, Game::Trial(_));
+        let host = viewer.hosting();
+        let route = event.routes.get(usize::from(settings.route));
+        let spots = route.map_or(0, |route| route.spots());
+        let racers = round.players.len() + settings.ai.len();
+        let mut list = Vec::new();
+        // How it starts, or why not.
+        if trial {
+            list.push(Row::button(rows::START, "Start"));
+        } else if !host {
+            let text = format!(
+                "Waiting for {} to start the race.",
+                called(viewer, round.host)
+            );
+            list.push(Row::note(rows::WAITING, text));
+        } else if racers < 2 {
+            list.push(Row::note(
+                rows::WAITING,
+                "Waiting for another racer: anyone stopping on the marker can join, or add \
+                 an AI driver.",
+            ));
+        } else if racers > spots {
+            list.push(Row::warning(
+                rows::WAITING,
+                format!(
+                    "{racers} racers, but this route's grid has {spots} spots: pick another \
+                     route."
+                ),
+            ));
+        } else if settings.ai.len() > usize::from(round.ai_room) {
+            list.push(Row::warning(
+                rows::WAITING,
+                format!(
+                    "Other races have the server's AI drivers: it takes {} now. Remove some, \
+                     or wait for a race to end.",
+                    round.ai_room
+                ),
+            ));
+        } else if round.preparing {
+            list.push(Row::note(rows::WAITING, "Preparing the cars…"));
+        } else {
+            list.push(Row::button(rows::START, "Start the race"));
+        }
+        list.push(Row::button(LEAVE, "Leave"));
+        if let Some(Outcome::Race(results)) = last {
+            list.push(Row::section(rows::RESULTS, &results.route));
+            for (i, entry) in results.entries.iter().enumerate() {
+                let time = match entry.time {
+                    Some(time) => clock(time),
+                    None if entry.left => "Left".into(),
+                    None => "Didn't finish".into(),
+                };
+                let best = (entry.best_lap)
+                    .map(|lap| format!("   best lap {}", clock(lap)))
+                    .unwrap_or_default();
+                list.push(Row::info(
+                    rows::RESULT_ROWS + i as u16,
+                    format!("{}. {}", i + 1, menus::marked(&entry.name, entry.ai)),
+                    format!("{time}{best}"),
+                ));
+            }
+        }
+        // Only the host sets things.
+        let theirs = |rows: Vec<Row>| {
+            rows.into_iter().map(move |row| {
+                let enabled = row.enabled && host;
+                row.enabled(enabled)
+            })
+        };
+        if !trial {
+            list.push(Row::section(rows::RACERS, "Racers"));
+            for &player in &round.players {
+                let id = menus::player_row(player);
+                list.push(if player == round.host {
+                    Row::info(id, called(viewer, player), "sets the race")
+                } else if host {
+                    Row::button(id, format!("{}: let them set it", called(viewer, player)))
+                } else {
+                    Row::info(id, called(viewer, player), "")
+                });
+            }
+            // The players' cars and the AI drivers.
+            let mut more = vec![Row::section(rows::CARS, "Cars")];
+            let ids = (rows::PLAYERS_DRIVE, rows::LENT);
+            menus::players_cars(settings.cars, catalogue, ids, &mut more);
+            more.push(Row::section(rows::AI, "AI drivers"));
+            let why_not = menus::why_no_ai(settings, round, spots);
+            let add = Row::button(rows::ADD_AI, "Add AI driver");
+            more.push(add.enabled(why_not.is_none()));
+            if let Some(why) = why_not {
+                more.push(Row::note(rows::NO_AI, why));
+            }
+            if !settings.ai.is_empty() {
+                let level = usize::from(settings.ai_skill);
+                let names = menus::difficulties();
+                more.push(Row::choice(rows::DIFFICULTY, "Difficulty", names, level));
+            }
+            for (slot, driver) in settings.ai.iter().enumerate() {
+                let name = crate::events::ai::name(slot);
+                let id = rows::AI_ROWS + 2 * slot as u16;
+                let (label, trim) = (menus::marked(&name, true), usize::from(driver.trim));
+                more.push(Row::choice(id, label, menus::trims(catalogue), trim));
+                more.push(Row::button_with(id + 1, "    Remove", name));
+            }
+            list.extend(theirs(more));
+        }
+        // The race's own.
+        list.push(Row::section(rows::RACE, "The race"));
+        let mut more = Vec::new();
+        let names = (event.routes.iter())
+            .map(|route| {
+                format!(
+                    "{} ({}, {:.1} km, {} on the grid)",
+                    route.name,
+                    route.kind().to_lowercase(),
+                    route.length() / 1000.0,
+                    route.spots()
+                )
+            })
+            .collect();
+        let index = usize::from(settings.route);
+        more.push(Row::choice(rows::ROUTE, "Route", names, index));
+        if route.is_some_and(|route| route.looped) {
+            let laps = (f32::from(LAPS.0), f32::from(LAPS.1), 1.0);
+            let value = f32::from(settings.laps);
+            more.push(Row::slider(rows::LAPS, "Laps", laps, value, ""));
+        }
+        // AI drivers and traffic are either-or (the server keeps the AI drivers).
+        let ai = !settings.ai.is_empty();
+        more.push(Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic).enabled(!ai));
+        if ai {
+            more.push(Row::note(rows::NO_TRAFFIC, "Not with AI drivers."));
+        }
+        if !trial {
+            more.push(Row::toggle(
+                rows::COLLIDE,
+                "Cars collide",
+                settings.collisions,
+            ));
+            more.push(Row::note(
+                rows::COLLIDE_NOTE,
+                "Off: the racers' cars pass through each other (drawn see-through); traffic \
+                 still counts.",
+            ));
+            let resets = settings.resets;
+            more.push(Row::toggle(rows::RESETS, "Racers can reset (R)", resets));
+            more.push(Row::note(
+                rows::RESETS_NOTE,
+                "A helicopter carries the car back to the last gate passed: it takes a while.",
+            ));
+        }
+        list.extend(theirs(more));
+        if !host {
+            let text = format!("{} sets these.", called(viewer, round.host));
+            list.push(Row::note(rows::WHO_SETS, text));
+        }
+        if !round.best.is_empty() {
+            let what = match route {
+                Some(route) if route.looped => "Best laps",
+                _ => "Best times",
+            };
+            list.push(Row::section(rows::BEST, format!("{what} (time trials)")));
+            for (i, best) in round.best.iter().enumerate() {
+                let label = format!("{}. {}", i + 1, best.name);
+                let id = rows::BEST_ROWS + i as u16;
+                list.push(Row::info(id, label, clock(best.time)));
+            }
+        }
+        let title = format!("{} ({})", event.name, round.game.title());
+        Some(Menu::new(menus::LOBBY, title, menus::WIDTH, list))
     }
 
-    /// What `player`'s act in one of the menus above asks, if anything.
+    /// What a player stopped on a race's marker, in no round, is asked: time trial or
+    /// race (with how many are in rounds there).
+    pub fn question(asker: &crate::events::views::Asker) -> Option<Menu> {
+        use menus::rows;
+        let event = asker.event()?;
+        let here = match asker.here {
+            0 => "open a lobby".to_string(),
+            here => format!("{here} here"),
+        };
+        let mut list = vec![
+            Row::button_with(rows::TRIAL, "Time trial", "on your own"),
+            Row::button_with(rows::LOBBY, "Race", here),
+            Row::button(LEAVE, "Leave"),
+            Row::note(
+                rows::ABOUT,
+                "A time trial is against the clock; in a race, whoever opens the lobby sets \
+                 the race.",
+            ),
+            Row::section(rows::ROUTES, "Routes"),
+        ];
+        for (i, route) in event.routes.iter().enumerate() {
+            list.push(Row::info(
+                rows::RESULT_ROWS + i as u16,
+                &route.name,
+                format!(
+                    "{}, {:.1} km, {} on the grid",
+                    route.kind(),
+                    route.length() / 1000.0,
+                    route.spots()
+                ),
+            ));
+        }
+        let width = menus::QUESTION_WIDTH;
+        Some(Menu::new(menus::QUESTION, &event.name, width, list))
+    }
+
+    /// What the answer to the question asks: a time trial, or into the race's lobby.
+    pub fn answer(asker: &crate::events::views::Asker, act: &MenuAct) -> Option<Action> {
+        use menus::{QUESTION, rows};
+        match (act.menu, act.row, act.act) {
+            (QUESTION, rows::TRIAL, Act::Press) => Some(Action::Trial(asker.event)),
+            (QUESTION, rows::LOBBY, Act::Press) => Some(Action::Lobby(asker.event)),
+            _ => None,
+        }
+    }
+
+    /// Rows for the central menu while it runs: what it is, and starting a time trial
+    /// again.
+    pub fn central(viewer: &Viewer) -> Vec<Row> {
+        use crate::events::round::Game;
+        use menus::rows;
+        let round = viewer.round;
+        if !round.running() {
+            return Vec::new();
+        }
+        let mut list = vec![Row::section(rows::RACE, round.game.title())];
+        if matches!(round.game, Game::Trial(_)) {
+            list.push(Row::button(rows::START, "Start the time trial again"));
+        }
+        list
+    }
+
+    /// What `player`'s act in the lobby (or the central menu) asks: start (a time trial
+    /// again), hand over setting the race, or the settings changed (the server checks it's
+    /// the host's to do).
     pub fn act(
-        _round: &Round,
+        round: &Round,
         _player: PlayerId,
-        _act: &MenuAct,
-        _catalogue: &crate::catalogue::Shared,
+        act: &MenuAct,
+        catalogue: &crate::catalogue::Shared,
     ) -> Option<Action> {
-        None
+        use super::AiDriver;
+        use crate::events::round::Game;
+        use menus::rows;
+        if act.menu == CENTRAL {
+            let restart = (act.row, act.act) == (rows::START, Act::Press);
+            return restart.then_some(Action::Restart);
+        }
+        if act.menu != menus::LOBBY {
+            return None;
+        }
+        let mut settings = round.game.race()?.clone();
+        match (act.row, act.act) {
+            (rows::START, Act::Press) => return Some(Action::Start),
+            (rows::PLAYERS_DRIVE, Act::Choose(i)) => settings.cars = menus::cars_chosen(i),
+            (rows::ADD_AI, Act::Press) => settings.ai.push(AiDriver {
+                trim: settings.new_ai_trim(crate::events::ai::start_trim(catalogue)),
+            }),
+            (rows::DIFFICULTY, Act::Choose(i)) => settings.ai_skill = i as u8,
+            (rows::ROUTE, Act::Choose(i)) => settings.route = i as u8,
+            (rows::LAPS, Act::Slide(laps)) => settings.laps = laps.round() as u8,
+            (rows::TRAFFIC, Act::Toggle(on)) => settings.traffic = on,
+            (rows::COLLIDE, Act::Toggle(on)) => settings.collisions = on,
+            (rows::RESETS, Act::Toggle(on)) => settings.resets = on,
+            (row, act) if (rows::AI_ROWS..rows::RESULT_ROWS).contains(&row) => {
+                let slot = usize::from((row - rows::AI_ROWS) / 2);
+                match (row % 2, act) {
+                    (0, Act::Choose(trim)) => settings.ai.get_mut(slot)?.trim = trim,
+                    (1, Act::Press) if slot < settings.ai.len() => {
+                        settings.ai.remove(slot);
+                    }
+                    _ => return None,
+                }
+            }
+            (row, Act::Press) => {
+                let other = (round.players.iter()).find(|&&p| menus::player_row(p) == row)?;
+                return Some(Action::Host(*other));
+            }
+            _ => return None,
+        }
+        Some(Action::Game(round.game.with(&Game::Race(settings))?))
     }
 
     // The rules, the bar and the sounds.
@@ -1096,6 +1682,7 @@ mod shown_tests {
     fn square_event() -> Vec<Event> {
         vec![Event {
             kind: EventKind::Race,
+            look: EventKind::Race.look(),
             name: "Square".into(),
             at: Vec2::ZERO,
             routes: vec![tests::square()],

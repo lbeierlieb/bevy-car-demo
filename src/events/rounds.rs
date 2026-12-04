@@ -40,6 +40,9 @@ const HELI_RATE: f64 = 15.0;
 /// A player asks to enter only this near the event's marker (m): stopped on it, as their
 /// game sees it, give or take what their state is behind.
 const ENTER_RANGE: f32 = 15.0;
+/// A player asked something at a marker is asked no more this far from it (m): they drove
+/// off (their game says so sooner).
+const ASKED_RANGE: f32 = 40.0;
 
 /// A player asked something of the events.
 #[derive(Message, Clone, Debug)]
@@ -86,6 +89,9 @@ pub struct Rounds {
     /// (its `seq`: what their menus ack).
     revs: HashMap<PlayerId, u32>,
     acked: HashMap<PlayerId, u32>,
+    /// The players in no round asked something at an event's marker (a race's time
+    /// trial or race?), and the event.
+    asking: HashMap<PlayerId, u16>,
     /// How many views each player was sent (tests).
     #[cfg(test)]
     views_sent: HashMap<PlayerId, usize>,
@@ -353,6 +359,13 @@ pub fn run_rounds(
     // Who's out of their round now, to be told.
     let mut out = Vec::new();
 
+    // Asked at a marker: not once gone, or far from it.
+    rounds.asking.retain(|player, &mut event| {
+        let at = present.get(player).and_then(|p| p.1);
+        let marker = events.get(usize::from(event)).map(|event| event.at);
+        at.zip(marker)
+            .is_some_and(|(at, marker)| at.xz().distance(marker) < ASKED_RANGE)
+    });
     // The ones gone from the server leave their rounds.
     for live in &mut rounds.list {
         for player in live.round.players.clone() {
@@ -374,7 +387,14 @@ pub fn run_rounds(
                 let acked = rounds.acked.entry(player).or_default();
                 *acked = (*acked).max(act.seq);
                 let live = rounds.list.iter().find(|live| live.has(player));
-                match live.and_then(|live| views::act_of(&live.round, player, &act, &catalogue.0)) {
+                let action = match live {
+                    Some(live) => views::act_of(&live.round, player, &act, &catalogue.0),
+                    None => (rounds.asking.get(&player)).and_then(|&event| {
+                        let asker = asker(&rounds.list, events, event, player);
+                        views::asked_act(&asker, &act)
+                    }),
+                };
+                match action {
                     Some(action) => action,
                     None => continue,
                 }
@@ -388,11 +408,16 @@ pub fn run_rounds(
                 .filter(|(event, at)| event.at.distance(at.xz()) < ENTER_RANGE)
                 .map(|(event, _)| event)
         };
+        // (Asked something at a marker, a player is asked no more once they answer, go in
+        // anywhere or leave.)
+        rounds.asking.remove(&player);
         match action {
-            Action::Enter(event) => {
-                let Some(kind) = near(event).map(|e| e.kind) else {
+            Action::Enter(event) | Action::Lobby(event) => {
+                let straight = matches!(action, Action::Lobby(_));
+                let Some(near) = near(event) else {
                     continue;
                 };
+                let kind = near.kind;
                 // The most racers the lobby's route has grid spots for.
                 let room = |live: &Live| {
                     let route = (live.round.game.race())
@@ -400,6 +425,11 @@ pub fn run_rounds(
                     route.map_or(MAX_RACERS, |route| route.spots())
                 };
                 if mine.is_some() {
+                    continue;
+                }
+                // Asked first (a race: time trial or race?), unless this is the answer.
+                if !straight && views::asks(near) {
+                    rounds.asking.insert(player, event);
                     continue;
                 }
                 // (A drag strip's lobby is for two: the next ones in get another.)
@@ -1153,20 +1183,24 @@ pub fn run_rounds(
         if peer.bot.is_some() {
             continue;
         }
-        let mut view = (rounds.list.iter().find(|live| live.has(peer.id))).map(|live| {
-            views::view_of(&Viewer {
-                round: &live.round,
-                player: peer.id,
-                now,
-                events,
-                course: live.course.as_ref(),
-                strip: live.strip.as_deref(),
-                bots: &live.bots,
-                names: &names,
-                cars: &states,
-                catalogue: &catalogue.0,
+        let asked = (rounds.asking.get(&peer.id))
+            .and_then(|&event| views::asked_view(&asker(&rounds.list, events, event, peer.id)));
+        let mut view = (rounds.list.iter().find(|live| live.has(peer.id)))
+            .map(|live| {
+                views::view_of(&Viewer {
+                    round: &live.round,
+                    player: peer.id,
+                    now,
+                    events,
+                    course: live.course.as_ref(),
+                    strip: live.strip.as_deref(),
+                    bots: &live.bots,
+                    names: &names,
+                    cars: &states,
+                    catalogue: &catalogue.0,
+                })
             })
-        });
+            .or(asked);
         if let Some(menu) = view.as_mut().and_then(|view| view.menu.as_mut()) {
             let last = (rounds.views.get(&peer.id)).and_then(|view| view.menu.as_ref());
             let acked = rounds.acked.get(&peer.id).copied().unwrap_or_default();
@@ -1203,6 +1237,25 @@ fn due(sent: &mut f64, now: f64) -> bool {
         *sent = now;
     }
     due
+}
+
+/// What `player`, asked something at `event`'s marker, is shown it from (`list`: the
+/// rounds, to count who's there).
+fn asker<'a>(list: &[Live], events: &'a [Event], event: u16, player: PlayerId) -> views::Asker<'a> {
+    let here = (list.iter())
+        .filter(|live| live.round.event == event)
+        .map(|live| {
+            (live.round.players.iter())
+                .filter(|p| !live.bots.contains(p))
+                .count()
+        })
+        .sum();
+    views::Asker {
+        event,
+        player,
+        events,
+        here,
+    }
 }
 
 /// The route a race's (or time trial's) settings pick at `event`.

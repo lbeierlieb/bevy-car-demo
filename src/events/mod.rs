@@ -30,7 +30,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 use crate::camera::ChaseCamera;
 use crate::map::{MapLegend, MapMark, MapMarks};
-use crate::net::wire::{Reader, Wire, listed};
+use crate::net::wire::{Reader, Wire, fields, listed};
 use crate::net::{Connection, Status};
 use crate::shops::{float_label, spawn_marker};
 use crate::terrain::Terrain;
@@ -82,12 +82,46 @@ impl EventKind {
             Self::Drag => [205, 255, 50],
         }
     }
+
+    /// What its marker shows (the server's to say).
+    pub fn look(self) -> Look {
+        let [r, g, b] = self.color();
+        let prompt = match self {
+            Self::Race => "race or drive a time trial here",
+            Self::Hunt => "join the car hunt here",
+            Self::Drag => "race the quarter mile here",
+        };
+        Look {
+            title: self.title().to_string(),
+            color: view::Rgba::rgb(r, g, b),
+            prompt: prompt.to_string(),
+        }
+    }
+}
+
+/// What an event's marker shows, as the server says: what it is (the legend's entry, the
+/// word under its name), its colour, and what going in does ("Press Enter to …").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub title: String,
+    pub color: view::Rgba,
+    pub prompt: String,
+}
+
+impl Look {
+    /// Its colour as sRGB bytes (markers, the map).
+    pub fn rgb(&self) -> [u8; 3] {
+        let [r, g, b, _] = self.color.0;
+        [r, g, b]
+    }
 }
 
 /// An event as the server lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
+    /// What it is (the server's: the game knows only its `look`).
     pub kind: EventKind,
+    pub look: Look,
     pub name: String,
     /// Where its marker is (map x and z), exactly (unlike a shop's, it isn't moved to a
     /// road: a parking lot is a good place for one).
@@ -207,6 +241,7 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             {
                 events.push(Event {
                     kind: EventKind::Race,
+                    look: EventKind::Race.look(),
                     name: String::new(),
                     at: Vec2::ZERO,
                     routes: Vec::new(),
@@ -253,6 +288,7 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
         }
         events.push(Event {
             kind,
+            look: kind.look(),
             name,
             at,
             routes: Vec::new(),
@@ -346,11 +382,17 @@ pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(
 }
 
 listed!(EventKind, EventKind::ALL);
+fields!(Look {
+    title,
+    color,
+    prompt
+});
 
 /// Its start as two options (a place, a heading).
 impl Wire for Event {
     fn put(&self, out: &mut Vec<u8>) {
         self.kind.put(out);
+        self.look.put(out);
         self.name.put(out);
         self.at.put(out);
         self.routes.put(out);
@@ -361,6 +403,7 @@ impl Wire for Event {
     fn get(r: &mut Reader) -> Option<Self> {
         Some(Self {
             kind: r.get()?,
+            look: r.get()?,
             name: r.get()?,
             at: r.get()?,
             routes: r.get()?,
@@ -436,7 +479,7 @@ fn place(
                 &mut materials,
                 &terrain,
                 marker,
-                event.kind.color(),
+                event.look.rgb(),
             );
             commands.entity(entity).insert(Marker);
             Placed {
@@ -448,17 +491,21 @@ fn place(
     let event_marks = (events.list.iter())
         .map(|placed| MapMark {
             at: placed.marker,
-            color: placed.event.kind.color(),
+            color: placed.event.look.rgb(),
             label: placed.event.name.clone(),
             label_below: MAP_NAMES_BELOW,
             radius: crate::map::MARK_RADIUS,
         })
         .collect();
     marks.0.insert("events", event_marks);
-    let kinds = (EventKind::ALL.into_iter())
-        .filter(|&kind| events.list.iter().any(|placed| placed.event.kind == kind))
-        .map(|kind| (kind.color(), kind.title().to_string()))
-        .collect();
+    // The legend: a line per title (in the order they come), in its first event's colour.
+    let mut kinds: Vec<([u8; 3], String)> = Vec::new();
+    for placed in &events.list {
+        let look = &placed.event.look;
+        if !kinds.iter().any(|(_, title)| *title == look.title) {
+            kinds.push((look.rgb(), look.title.clone()));
+        }
+    }
     legend.0.insert("events", kinds);
 }
 
@@ -484,13 +531,8 @@ fn labels(
         away(b).total_cmp(&away(a))
     });
     for placed in list {
-        let kind = placed.event.kind;
-        let label = (
-            placed.marker,
-            &*placed.event.name,
-            kind.title(),
-            kind.color(),
-        );
+        let look = &placed.event.look;
+        let label = (placed.marker, &*placed.event.name, &*look.title, look.rgb());
         float_label(&painter, camera, &terrain, label);
     }
     Ok(())

@@ -9,6 +9,7 @@ fn drag_event() -> crate::events::Event {
     let start = Vec2::new(0.0, -30.0);
     crate::events::Event {
         kind: crate::events::EventKind::Drag,
+        look: crate::events::EventKind::Drag.look(),
         name: "Strip".into(),
         at: Vec2::ZERO,
         routes: Vec::new(),
@@ -234,6 +235,7 @@ fn a_drag_race_against_the_ai_runs_from_the_lobby_to_the_timeslip() {
     use crate::events::drag::{QUARTER, ROLLOUT, SHUTDOWN_TIME, Settings, Verdict};
     use crate::events::race::AiDriver;
     use crate::events::round::{Action, Game};
+    use crate::events::view::Act;
     let listener = LoopbackListener::default();
     let mut server = drag_server(&listener);
     let mut anna = drag_racer(&listener, "Anna", 0.0);
@@ -251,6 +253,17 @@ fn a_drag_race_against_the_ai_runs_from_the_lobby_to_the_timeslip() {
     let start = crate::events::ai::start_trim(&crate::catalogue::builtin());
     let lobby = *round(all[1]).unwrap().game.drag().unwrap();
     assert_eq!(lobby.ai, Some(AiDriver { trim: start }), "a trim it has");
+    // Off and on again in the lobby's menu: the start car.
+    menu_act(all[1], "Race an AI driver", Act::Toggle(false));
+    run(&mut all, 5);
+    assert_eq!(round(all[1]).unwrap().game.drag().unwrap().ai, None);
+    assert!(row(all[1], "Its car").is_none());
+    menu_act(all[1], "Race an AI driver", Act::Toggle(true));
+    run(&mut all, 5);
+    let lobby = *round(all[1]).unwrap().game.drag().unwrap();
+    assert_eq!(lobby.ai, Some(AiDriver { trim: start }));
+    assert!(row(all[1], "Its car").is_some());
+    assert!(row(all[1], "Race the AI opponent").is_some());
     assert!(bots(all[0]).is_empty(), "not there before the start");
     act(all[1], Action::Start);
     run(&mut all, 10);
@@ -283,6 +296,12 @@ fn a_drag_race_against_the_ai_runs_from_the_lobby_to_the_timeslip() {
         assert!(frames < 45 * 60, "{:?}", round(all[1]).unwrap().run());
     }
     let slip = timeslip(all[1]);
+    // The lobby shows it as a table under its heading.
+    let shown = menu(all[1]).expect("the lobby");
+    let table = |row: &crate::events::view::Row| {
+        matches!(row.kind, crate::events::view::RowKind::Table { .. })
+    };
+    assert!(shown.rows.iter().any(table), "the timeslip in the lobby");
     println!("Against the AI: {}; {:?}", slip.text(), slip.lanes[1].slip);
     assert_eq!((slip.winner, slip.verdict), (Some(0), Verdict::First));
     let theirs = slip.lanes[1].slip;

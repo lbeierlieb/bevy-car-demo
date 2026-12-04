@@ -24,10 +24,29 @@ marker" against the point too).
 - Every game runs on the same frame (`round.rs`: `Round { event, players, host, game,
   phase, best }`, lobby → running → result; `Game`, `Play`, `Outcome` are enums per
   game). Times are on the server's clock (`Connection::server_time`).
+- Markers show what the server says (`Event::look`: title, colour, prompt; the server
+  makes it from the kind, `EventKind::look`): the game knows no kinds there; the map's
+  legend has a line per title.
 - Going in: stopped on an event's marker, "Press Enter to …" (the shops' prompt,
-  `shops::Offer`; user's decision: windows opening by themselves kept the brakes from
-  working); choose goes in, parking brake on. Leaving (back, "Leave", driving 8 m off) is
-  back to the prompt at once; a move by the server isn't driving off.
+  `shops::Offer`, the look's words; user's decision: windows opening by themselves kept
+  the brakes from working); choose sends `Action::Enter` for any event, parking brake on;
+  the server answers with a view (the lobby, or a question first). Leaving (back,
+  "Leave", driving 8 m off) is back to the prompt at once; a move by the server isn't
+  driving off.
+- **Menus are the server's** (the lobbies, the race's question, results; the central
+  menu's round rows): each game's `shown::menu`, `central` and `act` build them from the
+  round and turn acts back into `Action`s (`views::act_of`; a player in no round asked
+  at a marker: `Rounds::asking`, `views::asked_view`/`asked_act`). `run_rounds` works
+  acts out one by one with the actions (each sees the ones before) and stamps each
+  player's menu (`views::stamp`: the revision rises when it changes; `acked`, their
+  latest act's `seq` taken in, `Rounds::acked`). The game draws them with the kit
+  (`menus.rs`): an edit shows at once and keeps our value until a menu acks it, an older
+  revision is dropped (`menus::Acks`, in `Connection::acks`; acts go by
+  `Connection::menu_act`); every row is drawn in a scope of its own id, so the focus
+  stays on a row when rows come and go above it (keep row ids stable: a player's row
+  is `player_row`, an AI driver's from `AI_ROWS`); submenus open on the client; the row
+  id `view::LEAVE` and back leave (`lobby::leave`, the game's own). A drag timeslip is a
+  `RowKind::Table`.
 - Afterwards everyone is back in the normal world at the marker, in the lobby menu (the
   next round's lobby there, if any). Fuel, tires and wear of a player's own car carry
   over. A lent car leaves no trace; players get their own car back as it was.
@@ -37,8 +56,8 @@ marker" against the point too).
   and takes only the realms it manages; one lobby per event, a round over merges into the
   waiting one), `lobby.rs` (client: `arrive`, `follow` follows the round's clock, `Held`
   and `car::ResetRule`; the server puts cars at `online::lane_spots` near the marker by
-  slot, holds them, and sends a lent car and our own back as `YourCar`; `window`: lobby
-  window and the top bar), `race.rs`, `racing.rs`, `barriers.rs`, `routes.rs`, `ai.rs`,
+  slot, holds them, and sends a lent car and our own back as `YourCar`; `window`: the
+  hunt's top bar), `menus.rs` (client: the view's menu), `race.rs`, `racing.rs`, `barriers.rs`, `routes.rs`, `ai.rs`,
   `drag.rs`, `dragster.rs`, `strip.rs`; `view.rs` (the generic event view on the wire,
   being built: see `docs/server-events.md`) and `views.rs` (the server's: `view_of`
   builds each player's from the game's `shown` builders; sent when it differs),
@@ -99,9 +118,10 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   turning back at one (way out against way in, cosine < −0.7 over 15 m), shorter than
   500 m, or without a grid. The line (simplified to 0.3 m, checkpoints kept), widths and
   `marks` (each checkpoint's index in the line) go out with `ToClient::Events`.
-- On the marker, choose asks: time trial (`Action::Trial`, a private round of one,
-  `Game::Trial`, never merged or joined) or race (`Action::Enter`: the lobby there, the
-  first in hosts; at most the route's grid spots; starts with 2+ (AI drivers count)).
+- On the marker, Enter is asked (the server's question, `race::shown::question`, with
+  the routes): time trial (`Action::Trial`, a private round of one, `Game::Trial`, never
+  merged or joined) or race (`Action::Lobby`: the lobby there, the first in hosts; at
+  most the route's grid spots; starts with 2+ (AI drivers count)).
 - Settings (`race::Settings`): route, laps (loops, 1–20, default 3; no reverse: a reverse
   race is a route of its own), traffic (off; not with AI drivers), cars collide (on;
   off: `net::GhostPlayers`, the client treats remote cars with a name tag as ghosts,
@@ -141,7 +161,9 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   lists you as "Left".
 - Best times: per (event, route, traffic), time trials only, a loop's laps or a sprint's
   whole way, top 10, one per name, for the session (`Rounds::best`, `Round::best`).
-- Client (`racing.rs`): the chooser, lobby window, bar (countdown, lap, place, clock, lap
+- Lobby (`race::shown::menu`): start or why not, the last results, racers, the host's
+  settings (greyed for the others), the best times.
+- Client (`racing.rs`): the bar (countdown, lap, place, clock, lap
   times, gap to the one ahead from `EventState::gate_times`, a painted arrow (the font
   has no arrow glyphs) and distance to the next gate, "Wrong way!").
 - Shown by the server (`race::shown::objects`, `marks`): while it runs, the gates on the
@@ -228,13 +250,12 @@ road and may use both lanes.
   round isn't running. Only running races' AI drivers count against `--ai-cars`:
   `Round::ai_room` is how many the server takes for a lobby now; "Add AI driver" greys
   out at it, and a lobby with more can't start (the host is told).
-- **Lobby** (`racing.rs`): "Cars" ("Players drive": own cars or a trim) and "AI drivers"
+- **Lobby** (`race::shown`): "Cars" ("Players drive": own cars or a trim) and "AI drivers"
   ("Add AI driver" greyed with the reason: grid full, server taking no more, or "Not
   with traffic."; "Difficulty"; per driver a trim chooser and "Remove"), the host's;
   read-only for others. "Traffic" is greyed ("Not with AI drivers.") while there are
-  any. The AI rows are in a scope of their own (`settings_rows`), so their reason coming
-  and going doesn't change later rows' ids and the focus stays on "Traffic"
-  (`racing::tests`).
+  any; the focus stays on it as the reason under "Add AI driver" comes and goes
+  (`race::shown::menus::tests`).
 - AI tests that drive need `terrain.obstacles` built (`with_obstacles`: `Terrain::baked`
   has none). Reference laps per route and car: the reference.
 - The Grubenholz-Schleife's hairpin near (−3291, −1511) is too tight for any car in its
@@ -301,8 +322,9 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
   way from idle to the redline, shifts 900/450/150 rpm under it in 0.5/0.32/0.2 s, easy
   at 75 % throttle in first. **Hard red-lights one run in 20** (chosen; the user
   allowed "rarely on hard"); easy and medium never. Times: the reference.
-- Client (`strip.rs`, `StripPlugin`): the lobby window (start row, the last timeslip as
-  a grid, racers and lanes, "AI opponent" toggle with difficulty and car, "Cars"), the
+- Lobby (`drag::shown`): start row, the last timeslip (a table), racers and lanes, "AI
+  opponent" toggle with difficulty and car, "Cars".
+- Client (`strip.rs`, `StripPlugin`): the
   bar (the tree lying on its side per lane, what to do, reaction, the latest mark, the
   clock, who won), the beeps (`Call::Count` per amber, `Call::Go`).
 - Shown by the server (`drag::shown::objects`, `marks`): the strip on the map (in the
