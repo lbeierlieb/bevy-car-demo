@@ -352,4 +352,100 @@ mod tests {
         assert!(far.is_culled(DETAILED_RANGE.start - 1.0));
         assert!(near.is_culled(DETAILED_RANGE.end));
     }
+
+    /// What the open country's trees and hedges (the bake's `country.rs`) cost: the
+    /// objects mesh (houses' simple level, fences, trees) of the densest chunk, the densest
+    /// village chunk and the average open-country chunk (no houses), with and without
+    /// them (without: the plants not in a garden and the hedges standing in fields left
+    /// out), and the obstacle grid. `cargo test --profile release-dev open_country_costs
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn open_country_costs() {
+        use crate::terrain::PlantKind;
+        const LAWN: u8 = 11;
+        let after = Terrain::baked();
+        let mut before = after.clone();
+        let field = |c: u8| c == 0 || (2..=6).contains(&c);
+        before.plants.retain(|p| match p.kind {
+            PlantKind::GardenTree => true,
+            PlantKind::Bush => after.land_class(p.at.x, p.at.y) == LAWN,
+            _ => false,
+        });
+        before.fences.retain(|f| {
+            f.kind != crate::fences::FenceKind::Hedge
+                || !f.points.iter().all(|p| field(after.land_class(p.x, p.y)))
+        });
+        let mut kinds = std::collections::BTreeMap::new();
+        for p in &after.plants {
+            *kinds.entry(format!("{:?}", p.kind)).or_insert(0) += 1;
+        }
+        println!(
+            "plants {} (before {}): {kinds:?}; fences {} (before {})",
+            after.plants.len(),
+            before.plants.len(),
+            after.fences.len(),
+            before.fences.len()
+        );
+        let objects = |terrain: &Terrain| {
+            let buildings = Buildings::new(terrain);
+            let (fences, forest) = (Fences::new(terrain), Forest::new(terrain));
+            let houses: Vec<usize> = (0..terrain.chunk_count())
+                .map(|c| buildings.houses_in(c))
+                .collect();
+            let triangles: Vec<(usize, f32)> = (0..terrain.chunk_count())
+                .map(|c| {
+                    let start = std::time::Instant::now();
+                    let (mut objects, mut lit, mut simple) = Default::default();
+                    buildings.mesh(
+                        terrain,
+                        c,
+                        &mut HouseMeshes {
+                            glass: &mut objects,
+                            lit: &mut lit,
+                            simple: &mut simple,
+                            detailed: None,
+                        },
+                    );
+                    fences.mesh(terrain, c, &mut objects);
+                    forest.mesh(terrain, c, &mut objects);
+                    let ms = start.elapsed().as_secs_f32() * 1000.0;
+                    (objects.triangles() + simple.triangles(), ms)
+                })
+                .collect();
+            (houses, triangles)
+        };
+        let (houses, with) = objects(&after);
+        let (_, without) = objects(&before);
+        let densest = (0..with.len()).max_by_key(|&c| with[c].0).unwrap();
+        let village = (0..with.len()).max_by_key(|&c| houses[c]).unwrap();
+        let open: Vec<usize> = (0..with.len()).filter(|&c| houses[c] == 0).collect();
+        let average = |t: &[(usize, f32)]| {
+            open.iter().map(|&c| t[c].0).sum::<usize>() as f32 / open.len() as f32
+        };
+        let slowest = with.iter().map(|t| t.1).fold(0.0, f32::max);
+        for (name, c) in [("densest", densest), ("densest village", village)] {
+            println!(
+                "{name} chunk {c} ({} houses): {} triangles (before {}), built in {:.2} ms",
+                houses[c], with[c].0, without[c].0, with[c].1
+            );
+        }
+        println!(
+            "{} open-country chunks: {:.0} triangles on average (before {:.0}); slowest chunk \
+             {slowest:.2} ms (budget {} ms a frame)",
+            open.len(),
+            average(&with),
+            average(&without),
+            BUILD_BUDGET * 1000.0
+        );
+        for (name, terrain) in [("with", &after), ("without", &before)] {
+            let start = std::time::Instant::now();
+            let obstacles = crate::obstacles::build(terrain);
+            println!(
+                "obstacles {name}: {} boxes in {:?}",
+                obstacles.boxes.len(),
+                start.elapsed()
+            );
+        }
+    }
 }

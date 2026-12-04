@@ -206,6 +206,12 @@ impl Buildings {
         Self { by_chunk }
     }
 
+    /// How many houses stand in a chunk.
+    #[cfg(test)]
+    pub fn houses_in(&self, index: usize) -> usize {
+        self.by_chunk[index].len()
+    }
+
     /// The houses of one chunk.
     pub fn mesh(&self, terrain: &Terrain, index: usize, out: &mut HouseMeshes) {
         for &i in &self.by_chunk[index] {

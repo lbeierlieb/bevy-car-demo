@@ -193,11 +193,11 @@ impl Forest {
                 Kind::Fruit => {
                     // A fruit tree: a short trunk and a wide, low crown.
                     trunk(mesh, ground, 1.8 * size, 0.18 * size, turn);
-                    crown(
+                    round_crown(
                         mesh,
                         ground,
-                        1.3 * size,
-                        2.3 * size,
+                        1.2 * size,
+                        2.4 * size,
                         5.0 * size,
                         ORCHARD[pick],
                         turn,
@@ -206,11 +206,11 @@ impl Forest {
                 Kind::Bank => {
                     // An alder or willow: a slim crown low down a tall trunk.
                     trunk(mesh, ground, 3.5 * size, 0.2 * size, turn);
-                    crown(
+                    round_crown(
                         mesh,
                         ground,
-                        1.8 * size,
                         1.6 * size,
+                        1.9 * size,
                         8.0 * size,
                         BANK[pick],
                         turn,
@@ -367,6 +367,33 @@ fn crown(
         let (r0, r1) = (rim[k], rim[(k + 1) % SIDES]);
         mesh.facing([r0, r1, high], color, (r0 + r1 + high) / 3.0 - centre);
         mesh.facing([r0, r1, low], color, (r0 + r1 + low) / 3.0 - centre);
+    }
+}
+
+/// A rounder crown between `base` and `top`: a flat cone up to a ring at 30 % height, a
+/// band up to a narrower one at 65 %, the second turned half a side, and a cone to the top.
+fn round_crown(
+    mesh: &mut FlatMesh,
+    ground: Vec3,
+    base: f32,
+    radius: f32,
+    top: f32,
+    color: [f32; 4],
+    turn: f32,
+) {
+    let h = top - base;
+    let low = ring(ground, base + 0.3 * h, radius, turn);
+    let high = ring(ground, base + 0.65 * h, 0.8 * radius, turn + TAU / 10.0);
+    let (bottom, apex) = (ground + Vec3::Y * base, ground + Vec3::Y * top);
+    let centre = ground + Vec3::Y * (base + 0.5 * h);
+    let mut face =
+        |tri: [Vec3; 3]| mesh.facing(tri, color, (tri[0] + tri[1] + tri[2]) / 3.0 - centre);
+    for k in 0..SIDES {
+        let next = (k + 1) % SIDES;
+        face([low[k], low[next], bottom]);
+        face([low[k], low[next], high[k]]);
+        face([high[k], high[next], low[next]]);
+        face([high[k], high[next], apex]);
     }
 }
 
