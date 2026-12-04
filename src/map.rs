@@ -93,7 +93,12 @@ pub struct MapMark {
     /// The label shows when zoomed in to fewer metres per screen point than this
     /// (`f32::INFINITY`: always).
     pub label_below: f32,
+    /// The dot's radius (screen points; `MARK_RADIUS` for most).
+    pub radius: f32,
 }
+
+/// A mark's usual radius on the map (screen points).
+pub const MARK_RADIUS: f32 = 6.0;
 
 /// Lines an app wants on the map (a race's route), over the roads and under the marks,
 /// each part's under its own key.
@@ -474,7 +479,7 @@ fn draw(
                 let at = to_screen(mark.at);
                 let [r, g, b] = mark.color;
                 let color = Color32::from_rgb(r, g, b);
-                painter.circle(at, 6.0, color, Stroke::new(1.5, Color32::BLACK));
+                painter.circle(at, mark.radius, color, Stroke::new(1.5, Color32::BLACK));
                 if scale < mark.label_below {
                     label(
                         &painter,

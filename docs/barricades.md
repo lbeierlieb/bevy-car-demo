@@ -25,8 +25,6 @@ each road it doesn't take gets a barricade a few metres in.
    barrier where it's clear of the route's road, across the stretch, as wide as it. Sent
    with the route (`race::Route::barriers`), `PROTOCOL` bumped. Tests on the user's
    routes and `RING`.
-2. Draw them (client): in our round's realm, like the gates; the race editor shows them
-   live. Map marks. Screenshot recipe.
 3. Solid: `Car::barriers` (not state, not in the snapshot: set every step from the car's
    realm, on the server and for our predicted car) checked in `step_car` beside
    `Terrain::obstacles`. Tests: a car into a barrier stops; one without them passes.

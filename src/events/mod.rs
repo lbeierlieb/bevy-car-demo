@@ -7,6 +7,7 @@
 //! (`resolve`) and sends the lines.
 
 pub mod ai;
+pub mod barriers;
 pub mod drag;
 pub mod dragster;
 pub mod hunt;
@@ -439,6 +440,7 @@ fn place(
             color: placed.event.kind.color(),
             label: placed.event.name.clone(),
             label_below: MAP_NAMES_BELOW,
+            radius: crate::map::MARK_RADIUS,
         })
         .collect();
     marks.0.insert("events", event_marks);

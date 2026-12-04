@@ -1,8 +1,8 @@
 //! What the race editor shows: each grid spot's box (as big as the biggest car; red where
 //! two overlap) with an arrow the way it faces, the discs where things were clicked, the
-//! gates as a race shows them, the route along the roads (red straight lines between the
+//! gates and barriers as a race shows them, the route along the roads (red straight lines between the
 //! checkpoints while it can't be found), numbers over everything, and all of it on the
-//! map (M).
+//! map (M; the barriers small red dots).
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
@@ -12,8 +12,9 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use super::Draft;
 use super::edit::{EditSet, Pointer, Selected, Target, on_ground};
 use crate::editor::camera::FlyCamera;
+use crate::events::barriers::{BarrierParts, spawn_barrier};
 use crate::events::race::{self, GridSpot};
-use crate::events::racing::{GateParts, spawn_gate};
+use crate::events::racing::{GateParts, barrier_marks, spawn_gate};
 use crate::map::{MapLine, MapLines, MapMark, MapMarks, MapView};
 use crate::terrain::Terrain;
 
@@ -113,6 +114,7 @@ struct Looks {
     /// The banners: start, the others, the finish.
     banners: [Handle<StandardMaterial>; 3],
     gate: GateParts,
+    barrier: BarrierParts,
 }
 
 /// What's on screen, and what it was made from.
@@ -131,8 +133,10 @@ fn make_looks(
     mut commands: Commands,
     car: Res<CarBox>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    let barrier = BarrierParts::new(&mut images, &mut materials);
     let mut glow = |[r, g, b]: [u8; 3], alpha: f32| {
         let color = Color::srgb_u8(r, g, b);
         materials.add(StandardMaterial {
@@ -162,6 +166,7 @@ fn make_looks(
         disc: meshes.add(Cylinder::new(DISC, DISC_THICK)),
         car: meshes.add(Cuboid::from_size(car.half * 2.0)),
         gate: GateParts::new(&mut meshes, &mut materials),
+        barrier,
     };
     commands.insert_resource(looks);
 }
@@ -236,8 +241,8 @@ fn markers(
     shown.markers = entities;
 }
 
-/// The gates as a race shows them, at the checkpoints along the route found, made afresh
-/// when it changes.
+/// The gates and barriers as a race shows them, at the checkpoints along the route found
+/// and where the route found puts them, made afresh when it changes.
 fn gates(
     mut commands: Commands,
     draft: Res<Draft>,
@@ -285,6 +290,15 @@ fn gates(
             )
         })
         .collect();
+    shown.gates.extend((route.barriers.iter()).map(|barrier| {
+        spawn_barrier(
+            &mut commands,
+            &mut meshes,
+            &terrain,
+            &looks.barrier,
+            barrier,
+        )
+    }));
 }
 
 /// The route over the road (or straight red lines while it can't be found) and an arrow
@@ -343,14 +357,19 @@ fn map(
         color: SPOT,
         label: format!("P{}", n + 1),
         label_below: 1.0,
+        radius: crate::map::MARK_RADIUS,
     });
     let checks = (draft.plan.checkpoints.iter().enumerate()).map(|(i, &at)| MapMark {
         at,
         color: if i == 0 { FIRST } else { CHECK },
         label: checkpoint_label(&draft, i),
         label_below: 6.0,
+        radius: crate::map::MARK_RADIUS,
     });
     marks.0.insert("race", spots.chain(checks).collect());
+    marks
+        .0
+        .insert("barriers", barrier_marks(&draft.route.barriers));
 }
 
 /// What a checkpoint is called on screen.

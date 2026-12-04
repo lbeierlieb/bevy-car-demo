@@ -659,6 +659,7 @@ fn place(
             color: placed.shop.kind.color(),
             label: placed.shop.name.clone(),
             label_below: MAP_NAMES_BELOW,
+            radius: crate::map::MARK_RADIUS,
         })
         .collect();
     marks.0.insert("shops", shop_marks);

@@ -38,8 +38,8 @@ marker" against the point too).
   waiting one), `lobby.rs` (client: `arrive`, `follow` follows the round's clock, `Held`
   and `car::ResetRule`; the server puts cars at `online::lane_spots` near the marker by
   slot, holds them, and sends a lent car and our own back as `YourCar`; `window`: lobby
-  window and the top bar), `race.rs`, `racing.rs`, `routes.rs`, `ai.rs`, `drag.rs`,
-  `dragster.rs`, `strip.rs`.
+  window and the top bar), `race.rs`, `racing.rs`, `barriers.rs`, `routes.rs`, `ai.rs`,
+  `drag.rs`, `dragster.rs`, `strip.rs`.
 - Test apps have no shops plugin, so `WantsGhost` stays set from the lobby unless a test
   clears it.
 
@@ -127,7 +127,13 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   times, gap to the one ahead from `EventState::gate_times`, a painted arrow (the font
   has no arrow glyphs) and distance to the next gate, "Wrong way!"), gates on the road
   (next green, the two after white, the finish yellow), the route on the map
-  (`map::MapLines`).
+  (`map::MapLines`) with the route's barriers as small red dots (`barrier_marks`).
+- Barriers drawn (`barriers.rs`, `spawn_barrier`; `racing::barriers` spawns the route's
+  while our running round is a race or time trial, as the gates): two red and white
+  boards (45° stripes, a texture made in code, a little emissive to read at night) on
+  A-frame feet every 2.2 m at most, one mesh per barrier (the boards level with the
+  ground under the ends, each foot reaching the ground where it stands), one shared
+  material, drawn from both sides.
 
 ### AI drivers
 
@@ -302,7 +308,8 @@ camera (`editor::camera`, 3× as fast: `SpeedScale`) and ground hit
   Ctrl+click inserts into the nearest leg of the found line (straight legs while none),
   a click on the first checkpoint's disc loops; discs drag (4 px makes a drag)); Delete
   removes what's under the pointer; Ctrl+Z/Y.
-- `show.rs`: boxes red where they overlap, gates via `racing::spawn_gate`, the line as
+- `show.rs`: boxes red where they overlap, gates via `racing::spawn_gate` and the found
+  route's barriers via `barriers::spawn_barrier` (live), the line as
   gizmos, red straight lines while not found, labels, map lines and marks.
 - `panel.rs`: Open and Export dialogs asking a file name in the working directory,
   `.cfg` added, asking before overwriting.

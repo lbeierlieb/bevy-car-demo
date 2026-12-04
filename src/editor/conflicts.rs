@@ -188,6 +188,7 @@ fn mark(conflicts: Res<Conflicts>, mut marks: ResMut<MapMarks>) {
         color: [230, 40, 30],
         label: c.name.clone(),
         label_below: f32::INFINITY,
+        radius: crate::map::MARK_RADIUS,
     });
     marks.0.insert("conflicts", mark.into_iter().collect());
 }
