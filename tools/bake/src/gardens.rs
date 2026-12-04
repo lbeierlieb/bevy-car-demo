@@ -50,7 +50,7 @@ pub struct Plant {
 }
 
 /// What a plant is (the game's `PlantKind`; its byte in the map file).
-#[allow(dead_code)] // The open country's kinds come with `country.rs`.
+#[allow(dead_code)] // Broadleaf and fruit trees come with `country.rs`'s next rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlantKind {
     Bush = 0,
@@ -91,7 +91,7 @@ fn hash(n: u64) -> f64 {
     (h >> 11) as f64 / (1u64 << 53) as f64
 }
 
-fn roll(id: u64, salt: u64) -> f64 {
+pub fn roll(id: u64, salt: u64) -> f64 {
     hash(id ^ salt.wrapping_mul(0x632b_e59b_d9b4_e019))
 }
 

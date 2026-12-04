@@ -13,6 +13,7 @@
 
 mod clearance;
 mod corners;
+mod country;
 mod fences;
 mod gardens;
 mod houses;
@@ -1253,6 +1254,36 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         &water_grid,
     );
 
+    // The open country's trees: along streams (after the waterways' beds are settled).
+    let events = std::path::Path::new(out).with_file_name("events.cfg");
+    let races = std::fs::read_to_string(&events)
+        .map(|e| country::race_points(&e))
+        .unwrap_or_default();
+    let class_at = |(x, z): Point| {
+        classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
+    };
+    let country = country::plant(&country::Land {
+        roads: &roads,
+        ways: &road_ways,
+        houses: &outlines,
+        fences: &fence_list,
+        class: &class_at,
+        half: (half_x - RIM - 5.0, half_z - RIM - 5.0),
+        races: &races,
+        plants: &gardens.plants,
+    });
+    let counts: Vec<String> = (country.counts.iter())
+        .map(|(rule, trees, bushes)| format!("{rule} {trees} trees, {bushes} bushes"))
+        .collect();
+    eprintln!(
+        "open country: {}; {} race points kept clear; places dropped: {:?}",
+        counts.join(", "),
+        races.len(),
+        country.dropped
+    );
+    let mut plants = gardens.plants;
+    plants.extend(country.plants);
+
     roads::conform(&roads, &corners, &mut heights, &grid);
     roads::carve_under_bridges(&roads, &mut heights, &grid);
     // Bumps and potholes, on the roads their nodes are on (or next to).
@@ -1619,8 +1650,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             }
         }
     }
-    put(&(gardens.plants.len() as u32).to_le_bytes());
-    for plant in &gardens.plants {
+    put(&(plants.len() as u32).to_le_bytes());
+    for plant in &plants {
         put(&[plant.kind as u8]);
         for v in [plant.at.0, plant.at.1, plant.size] {
             put(&(v as f32).to_le_bytes());

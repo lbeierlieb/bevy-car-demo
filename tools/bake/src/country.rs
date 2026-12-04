@@ -1,0 +1,554 @@
+//! The open country's trees and hedges, by rules: trees along stream banks (and more rules
+//! to come, each a function with its constants). Everything is hashed from OSM ids (or the
+//! road's place in the list where it has none), so the same map bakes the same plants.
+//!
+//! Every tree keeps out of the same places (`Country::why_not`): roads for cars by their
+//! edge + `ROAD_EDGE`, paths, water, houses, fences, junctions of roads for cars
+//! (`JUNCTION`), bridges and their ends, the race grids and checkpoints of the events'
+//! file (`RACE`), forest and scrub (the game grows its own trees there), and the
+//! villages' land (most rules: also anything built up, as the traffic network judges it).
+
+use std::collections::{BTreeMap, HashMap};
+
+use crate::Point;
+use crate::fences::Fence;
+use crate::gardens::{Plant, PlantKind, roll};
+use crate::roads::{Road, RoadKind};
+
+/// Land use classes (`class` in `main.rs`).
+const FIELDS: std::ops::RangeInclusive<u8> = 2..=6;
+const SCRUB: u8 = 7;
+const FOREST: u8 = 8;
+const WATER: u8 = 9;
+
+/// Room kept beside a road for cars, from its edge (m): beyond the verge and the ditch.
+pub const ROAD_EDGE: f64 = 2.5;
+/// Beside a path (m).
+const PATH_EDGE: f64 = 1.0;
+/// Beside a waterway's water (m).
+const WATER_EDGE: f64 = 1.0;
+/// Beside a bridge, from its edge, and around its ends (m).
+const BRIDGE_EDGE: f64 = 6.0;
+const BRIDGE_END: f64 = 15.0;
+/// Around a junction of roads for cars (m): sight lines, and AI drivers running wide.
+pub const JUNCTION: f64 = 30.0;
+/// Around a race's grid spot or checkpoint (m): no tree in its run-off.
+pub const RACE: f64 = 10.0;
+/// Room from a house's walls (m), and from a fence or hedge (m).
+const HOUSE: f64 = 3.0;
+const FENCE: f64 = 1.5;
+/// Built up (as the traffic network's rule): this many houses within this far (m).
+const BUILT_RADIUS: f64 = 90.0;
+const BUILT_HOUSES: usize = 8;
+
+/// Stream banks: trees in runs this long (m), a run planted with this chance (the rest are
+/// gaps), a tree this far apart along each bank (m), this far beyond the water's edge (m),
+/// a bush instead of a tree with this chance; trees and bushes this tall (m).
+const BANK_RUN: (f64, f64) = (50.0, 200.0);
+const BANK_COVER: f64 = 0.6;
+const BANK_STEP: (f64, f64) = (8.0, 14.0);
+const BANK_OFF: (f64, f64) = (1.2, 3.0);
+const BANK_BUSH: f64 = 0.2;
+const BANK_TREE_SIZE: (f64, f64) = (6.0, 10.0);
+const BANK_BUSH_SIZE: (f64, f64) = (1.5, 3.0);
+
+/// Trees keep this far from each other (m).
+const SPACING: f64 = 3.0;
+
+/// Why a place can't have a tree (for the counts and the conflicts file).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Why {
+    Edge,
+    Road,
+    Water,
+    Bridge,
+    House,
+    Fence,
+    Junction,
+    Race,
+    Forest,
+    Village,
+    Crowded,
+}
+
+/// What the rules see of the map.
+pub struct Land<'a> {
+    pub roads: &'a [Road],
+    /// Per road, its OSM way (0: none, a sidewalk).
+    pub ways: &'a [i64],
+    pub houses: &'a [&'a [Point]],
+    pub fences: &'a [Fence],
+    /// The land use class at a point.
+    pub class: &'a dyn Fn(Point) -> u8,
+    /// Trees stand within this of the map's middle (x, z; m).
+    pub half: Point,
+    /// The race grids' spots and checkpoints.
+    pub races: &'a [Point],
+    /// Plants already placed (the gardens').
+    pub plants: &'a [Plant],
+}
+
+/// The plants placed, and per rule how many.
+pub struct Placed {
+    pub plants: Vec<Plant>,
+    /// (rule, trees, bushes).
+    pub counts: Vec<(&'static str, usize, usize)>,
+    /// How many places each keep-out took.
+    pub dropped: BTreeMap<Why, usize>,
+}
+
+const CELL: f64 = 16.0;
+
+fn cell(v: f64) -> i64 {
+    (v / CELL).floor() as i64
+}
+
+/// Things by 16 m cell, each in every cell its box comes within `reach` of.
+struct Index<T>(HashMap<(i64, i64), Vec<T>>);
+
+impl<T: Copy> Index<T> {
+    fn new() -> Self {
+        Self(HashMap::new())
+    }
+
+    fn add(&mut self, lo: Point, hi: Point, reach: f64, item: T) {
+        for cx in cell(lo.0 - reach)..=cell(hi.0 + reach) {
+            for cz in cell(lo.1 - reach)..=cell(hi.1 + reach) {
+                self.0.entry((cx, cz)).or_default().push(item);
+            }
+        }
+    }
+
+    fn near(&self, p: Point) -> &[T] {
+        self.0
+            .get(&(cell(p.0), cell(p.1)))
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+pub fn distance(a: Point, b: Point) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+fn to_segment(p: Point, a: Point, b: Point) -> f64 {
+    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+    let len2 = (dx * dx + dz * dz).max(1e-12);
+    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dz) / len2).clamp(0.0, 1.0);
+    (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dz * t)
+}
+
+fn lerp((lo, hi): (f64, f64), t: f64) -> f64 {
+    lo + (hi - lo) * t
+}
+
+/// A polyline walked by length: the point and its direction (unit) at `s` metres.
+struct Walk<'a> {
+    points: &'a [Point],
+    along: Vec<f64>,
+}
+
+impl<'a> Walk<'a> {
+    fn new(points: &'a [Point]) -> Self {
+        let mut along = vec![0.0];
+        for w in points.windows(2) {
+            along.push(along.last().unwrap() + distance(w[0], w[1]));
+        }
+        Self { points, along }
+    }
+
+    fn length(&self) -> f64 {
+        *self.along.last().unwrap()
+    }
+
+    /// The point at `s`, its direction, and the segment it's on.
+    fn at(&self, s: f64) -> (Point, Point, usize) {
+        let i = self
+            .along
+            .partition_point(|&a| a <= s)
+            .clamp(1, self.points.len() - 1)
+            - 1;
+        let (a, b) = (self.points[i], self.points[i + 1]);
+        let len = (self.along[i + 1] - self.along[i]).max(1e-9);
+        let t = ((s - self.along[i]) / len).clamp(0.0, 1.0);
+        let dir = ((b.0 - a.0) / len, (b.1 - a.1) / len);
+        ((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t), dir, i)
+    }
+}
+
+/// Which keep-outs a rule obeys.
+#[derive(Clone, Copy)]
+struct Rule {
+    /// Not on the villages' land (residential, paved, gardens) nor anywhere built up.
+    outside_villages: bool,
+}
+
+const OPEN: Rule = Rule {
+    outside_villages: true,
+};
+
+/// The map's keep-outs, and the plants placed so far.
+struct Country<'a> {
+    land: &'a Land<'a>,
+    /// Road segments: (road, segment).
+    roads: Index<(usize, usize)>,
+    /// Bridge ends.
+    bridge_ends: Vec<Point>,
+    houses: Index<usize>,
+    fences: Index<(usize, usize)>,
+    junctions: Index<Point>,
+    races: Index<Point>,
+    /// The houses' centres, for the built-up rule.
+    centres: Index<Point>,
+    /// The plants placed (gardens' first), by cell.
+    plants: Index<Point>,
+    placed: Vec<Plant>,
+    dropped: BTreeMap<Why, usize>,
+}
+
+impl<'a> Country<'a> {
+    fn new(land: &'a Land<'a>) -> Self {
+        let bounds = |points: &[Point]| {
+            points.iter().fold(
+                ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN)),
+                |(lo, hi), p| {
+                    (
+                        (lo.0.min(p.0), lo.1.min(p.1)),
+                        (hi.0.max(p.0), hi.1.max(p.1)),
+                    )
+                },
+            )
+        };
+        let mut roads = Index::new();
+        let mut bridge_ends = Vec::new();
+        // Junctions: nodes of roads for cars with three ways out or more.
+        let mut arms: BTreeMap<i64, (Point, usize)> = BTreeMap::new();
+        for (r, road) in land.roads.iter().enumerate() {
+            let n = road.points.len();
+            for i in 0..n - 1 {
+                let (lo, hi) = bounds(&road.points[i..=i + 1]);
+                let reach = road.widths[i].max(road.widths[i + 1]) / 2.0 + BRIDGE_EDGE;
+                roads.add(lo, hi, reach, (r, i));
+            }
+            if road.path || road.kind == RoadKind::Water {
+                continue;
+            }
+            if road.bridge {
+                bridge_ends.extend([road.points[0], road.points[n - 1]]);
+            }
+            for (i, node) in road.nodes.iter().enumerate() {
+                if let Some(id) = node {
+                    let entry = arms.entry(*id).or_insert((road.points[i], 0));
+                    entry.1 += usize::from(i > 0) + usize::from(i + 1 < n);
+                }
+            }
+        }
+        let mut junctions = Index::new();
+        for (p, count) in arms.into_values() {
+            if count >= 3 {
+                junctions.add(p, p, JUNCTION, p);
+            }
+        }
+        let mut races = Index::new();
+        for &p in land.races {
+            races.add(p, p, RACE, p);
+        }
+        let mut houses = Index::new();
+        let mut centres = Index::new();
+        for (h, outline) in land.houses.iter().enumerate() {
+            let (lo, hi) = bounds(outline);
+            houses.add(lo, hi, HOUSE, h);
+            let c = ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0);
+            centres.add(c, c, BUILT_RADIUS, c);
+        }
+        let mut fences = Index::new();
+        for (f, fence) in land.fences.iter().enumerate() {
+            for i in 0..fence.points.len().saturating_sub(1) {
+                let (lo, hi) = bounds(&fence.points[i..=i + 1]);
+                fences.add(lo, hi, FENCE, (f, i));
+            }
+        }
+        let mut country = Self {
+            land,
+            roads,
+            bridge_ends,
+            houses,
+            fences,
+            junctions,
+            races,
+            centres,
+            plants: Index::new(),
+            placed: Vec::new(),
+            dropped: BTreeMap::new(),
+        };
+        for plant in land.plants {
+            country.plants.add(plant.at, plant.at, SPACING, plant.at);
+        }
+        country
+    }
+
+    fn built_up(&self, p: Point) -> bool {
+        // The centres are in every cell within `BUILT_RADIUS` of theirs.
+        (self.centres.near(p).iter())
+            .filter(|c| distance(**c, p) < BUILT_RADIUS)
+            .count()
+            >= BUILT_HOUSES
+    }
+
+    /// Why a tree can't stand at `p` under `rule`, if it can't.
+    fn why_not(&self, p: Point, rule: Rule) -> Option<Why> {
+        let land = self.land;
+        if p.0.abs() > land.half.0 || p.1.abs() > land.half.1 {
+            return Some(Why::Edge);
+        }
+        match (land.class)(p) {
+            WATER => return Some(Why::Water),
+            FOREST | SCRUB => return Some(Why::Forest),
+            c if rule.outside_villages && !FIELDS.contains(&c) && c != 0 => {
+                return Some(Why::Village);
+            }
+            _ => {}
+        }
+        for &(r, i) in self.roads.near(p) {
+            let road = &land.roads[r];
+            let half = road.widths[i].max(road.widths[i + 1]) / 2.0;
+            let d = to_segment(p, road.points[i], road.points[i + 1]) - half;
+            let (room, why) = if road.kind == RoadKind::Water {
+                (WATER_EDGE, Why::Water)
+            } else if road.path {
+                (PATH_EDGE, Why::Road)
+            } else if road.bridge {
+                (BRIDGE_EDGE, Why::Bridge)
+            } else {
+                (ROAD_EDGE, Why::Road)
+            };
+            if d < room {
+                return Some(why);
+            }
+        }
+        if self
+            .bridge_ends
+            .iter()
+            .any(|&e| distance(e, p) < BRIDGE_END)
+        {
+            return Some(Why::Bridge);
+        }
+        for &h in self.houses.near(p) {
+            let o = land.houses[h];
+            let near = (0..o.len()).any(|i| to_segment(p, o[i], o[(i + 1) % o.len()]) < HOUSE);
+            if near || crate::terrain::inside(o, p) {
+                return Some(Why::House);
+            }
+        }
+        for &(f, i) in self.fences.near(p) {
+            let points = &land.fences[f].points;
+            if to_segment(p, points[i], points[i + 1]) < FENCE {
+                return Some(Why::Fence);
+            }
+        }
+        if self
+            .junctions
+            .near(p)
+            .iter()
+            .any(|&j| distance(j, p) < JUNCTION)
+        {
+            return Some(Why::Junction);
+        }
+        if self.races.near(p).iter().any(|&j| distance(j, p) < RACE) {
+            return Some(Why::Race);
+        }
+        if rule.outside_villages && self.built_up(p) {
+            return Some(Why::Village);
+        }
+        if self
+            .plants
+            .near(p)
+            .iter()
+            .any(|&q| distance(q, p) < SPACING)
+        {
+            return Some(Why::Crowded);
+        }
+        None
+    }
+
+    /// Plants a tree or bush at `p` if it may stand there; why not otherwise.
+    fn plant(&mut self, p: Point, kind: PlantKind, size: f64, rule: Rule) -> Result<(), Why> {
+        if let Some(why) = self.why_not(p, rule) {
+            *self.dropped.entry(why).or_default() += 1;
+            return Err(why);
+        }
+        self.plants.add(p, p, SPACING, p);
+        self.placed.push(Plant { at: p, kind, size });
+        Ok(())
+    }
+
+    /// The trees and bushes planted since `from`.
+    fn counted(&self, from: usize) -> (usize, usize) {
+        let new = &self.placed[from..];
+        let bushes = new.iter().filter(|p| p.kind == PlantKind::Bush).count();
+        (new.len() - bushes, bushes)
+    }
+
+    /// An id for road `r`: its way's, else one from its place in the list.
+    fn way(&self, r: usize) -> u64 {
+        match self.land.ways[r] {
+            0 => r as u64 | 1 << 61,
+            id => id as u64,
+        }
+    }
+
+    /// Stream banks: along waterways, runs of trees (a few bushes) on both banks.
+    fn banks(&mut self) {
+        let land = self.land;
+        for (r, road) in land.roads.iter().enumerate() {
+            if road.kind != RoadKind::Water || road.bridge {
+                continue;
+            }
+            // Per piece of a way (a way leaving the map and coming back is two).
+            let id = self.way(r) ^ (road.points[0].0.to_bits() >> 8);
+            let walk = Walk::new(&road.points);
+            let (mut start, mut run) = (0.0, 0u64);
+            while start < walk.length() {
+                let length = lerp(BANK_RUN, roll(id, run * 4));
+                let planted = roll(id, run * 4 + 1) < BANK_COVER;
+                if planted {
+                    for (side, sign) in [(0u64, 1.0), (1, -1.0)] {
+                        let mut k = 0u64;
+                        let salt = (run << 20) + (side << 16);
+                        let mut s = start + lerp((0.0, BANK_STEP.0), roll(id, salt + 2));
+                        while s < (start + length).min(walk.length()) {
+                            let (c, dir, i) = walk.at(s);
+                            let half = road.widths[i] / 2.0;
+                            let off = half + lerp(BANK_OFF, roll(id, salt + 3 + k * 8));
+                            let p = (c.0 - dir.1 * off * sign, c.1 + dir.0 * off * sign);
+                            let (kind, size) = if roll(id, salt + 4 + k * 8) < BANK_BUSH {
+                                (PlantKind::Bush, BANK_BUSH_SIZE)
+                            } else {
+                                (PlantKind::Bank, BANK_TREE_SIZE)
+                            };
+                            let size = lerp(size, roll(id, salt + 5 + k * 8));
+                            let _ = self.plant(p, kind, size, OPEN);
+                            s += lerp(BANK_STEP, roll(id, salt + 6 + k * 8));
+                            k += 1;
+                        }
+                    }
+                }
+                start += length;
+                run += 1;
+            }
+        }
+    }
+}
+
+/// The open country's plants, rule by rule.
+pub fn plant(land: &Land) -> Placed {
+    let mut country = Country::new(land);
+    let mut counts = Vec::new();
+    macro_rules! rule {
+        ($name:expr, $run:ident) => {
+            let from = country.placed.len();
+            country.$run();
+            let (trees, bushes) = country.counted(from);
+            counts.push(($name, trees, bushes));
+        };
+    }
+    rule!("stream banks", banks);
+    Placed {
+        plants: country.placed,
+        counts,
+        dropped: country.dropped,
+    }
+}
+
+/// The race grids' spots and checkpoints (and drag strips' starts) of an events file
+/// (`assets/events.cfg`: `grid x z heading`, `strip x z heading`, a checkpoint `x z`).
+pub fn race_points(events: &str) -> Vec<Point> {
+    events
+        .lines()
+        .filter_map(|line| {
+            let words: Vec<&str> = line.split('#').next()?.split_whitespace().collect();
+            let numbers = |w: &[&str]| -> Option<Point> {
+                Some((w.first()?.parse().ok()?, w.get(1)?.parse().ok()?))
+            };
+            match words.as_slice() {
+                ["grid" | "strip", rest @ ..] => numbers(rest),
+                [x, z] => numbers(&[x, z]),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roads::Road;
+
+    fn road(kind: RoadKind, width: f64, points: &[Point], first_node: i64) -> Road {
+        let way: Vec<(i64, Point)> = (points.iter().enumerate())
+            .map(|(i, &p)| (first_node + i as i64, p))
+            .collect();
+        let mut road = Road::new(kind, width, false, &way);
+        road.widths = vec![width; road.points.len()];
+        road
+    }
+
+    fn land<'a>(
+        roads: &'a [Road],
+        ways: &'a [i64],
+        houses: &'a [&'a [Point]],
+        races: &'a [Point],
+    ) -> Land<'a> {
+        Land {
+            roads,
+            ways,
+            houses,
+            fences: &[],
+            class: &|_| 2,
+            half: (2000.0, 2000.0),
+            races,
+            plants: &[],
+        }
+    }
+
+    /// A stream through fields gets runs of trees on both banks, beyond its water, and
+    /// none by the house or at the race's checkpoint near it.
+    #[test]
+    fn a_stream_gets_trees_on_its_banks() {
+        let stream = road(RoadKind::Water, 1.5, &[(-1000.0, 0.0), (1000.0, 0.0)], 1);
+        let house: &[Point] = &[(100.0, 2.0), (110.0, 2.0), (110.0, 12.0), (100.0, 12.0)];
+        let roads = [stream];
+        let races = [(-300.0, 3.0)];
+        let houses = [house];
+        let land = land(&roads, &[7], &houses, &races);
+        let placed = plant(&land);
+        let plants = &placed.plants;
+        assert!(plants.len() > 150, "{} plants", plants.len());
+        let north = plants.iter().filter(|p| p.at.1 < 0.0).count();
+        assert!(north > plants.len() / 3 && north < plants.len() * 2 / 3);
+        for p in plants {
+            let off = p.at.1.abs() - 0.75;
+            assert!(
+                (BANK_OFF.0 - 1e-6..=BANK_OFF.1 + 1e-6).contains(&off),
+                "{p:?}",
+                p = p.at
+            );
+            assert!(distance(p.at, (105.0, 7.0)) > 8.0);
+            assert!(distance(p.at, races[0]) >= RACE);
+        }
+        // About 60 % of the length planted (both banks, a tree every 11 m on average).
+        let cover = plants.len() as f64 * 11.0 / 2.0 / 2000.0;
+        assert!((0.35..0.85).contains(&cover), "cover {cover}");
+        // The same every time.
+        let again = plant(&land);
+        assert_eq!(again.plants.len(), plants.len());
+        assert!(again.plants.iter().zip(plants).all(|(a, b)| a.at == b.at));
+    }
+
+    #[test]
+    fn race_points_are_read() {
+        let points = race_points(
+            "race -73 2290 Races\nroute loop A\n  grid 1.5 2 90\n  3 4\n# 5 6\n  strip 7 8 350\n",
+        );
+        assert_eq!(points, vec![(1.5, 2.0), (3.0, 4.0), (7.0, 8.0)]);
+    }
+}
