@@ -916,6 +916,15 @@ fn sound(ui: &mut egui::Ui, settings: &mut Settings) {
     {
         sound.volume = volume;
     }
+    let mut ambience = sound.ambience;
+    if kit::slider(ui, "Ambience", &mut ambience, 0.0..=1.0, 0.05, |v| {
+        format!("{:.0} %", v * 100.0)
+    })
+    .changed()
+    {
+        sound.ambience = ambience;
+    }
+    kit::note(ui, "The sounds of the world around you, under the volume.");
 }
 
 fn display(ui: &mut egui::Ui, settings: &mut Settings, windows: &mut Query<&mut Window>) {

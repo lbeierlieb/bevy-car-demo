@@ -1,0 +1,667 @@
+//! The world's own sound around the camera: wind over open land, leaves rustling in the
+//! forest. All synthesised, like every sound in the game, and only heard here (nothing is
+//! sent).
+//!
+//! What's around is read off the map twice a second (`around`): the shares of each land
+//! use near the camera, how open the land is further out and how high the camera stands
+//! over it, and the houses nearby. Each layer's level follows from those (`layers`),
+//! smoothed over a few seconds so driving past a wood swells and fades.
+//!
+//! - **Wind**: pink noise through a broad band at a few hundred Hz, two uncorrelated
+//!   noises for the two ears, in slow gusts (a random walk over several seconds) that
+//!   brighten it, with a whistle coming in on the strongest. Loudest in the open and up
+//!   high, little in the forest and between houses.
+//! - **Leaves**: in the forest, bright noise rustling with the gusts.
+//!
+//! As with the other synths, the game only publishes targets (`Cues`) and the synth glides
+//! towards them every sample.
+
+use std::f32::consts::TAU;
+use std::num::NonZero;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
+use std::time::Duration;
+
+use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
+use bevy::prelude::*;
+
+use super::{Resonator, SAMPLE_RATE, read, store};
+use crate::terrain::Terrain;
+
+/// Land use classes (as in `tools/bake`; 0 is unmapped, drawn as grass).
+const RESIDENTIAL: u8 = 1;
+const MEADOW: u8 = 6;
+const SCRUB: u8 = 7;
+const FOREST: u8 = 8;
+const WATER: u8 = 9;
+/// The near shares are read within this (m) on a grid this fine, how open the land is
+/// within the first on a grid of the second.
+const NEAR: (f32, f32) = (60.0, 10.0);
+const OPEN: (f32, f32) = (200.0, 25.0);
+/// Houses within this (m) make a village, this many a full one.
+const VILLAGE: (f32, f32) = (80.0, 12.0);
+/// How often what's around is read (s), and how slowly the layers follow it (s).
+const SAMPLE_EVERY: f32 = 0.5;
+const SMOOTHING: f32 = 3.0;
+/// The camera this high (m) over the surroundings' mean ground hears the wind fully up.
+const HIGH: f32 = 40.0;
+
+/// The wind's level at full strength, its band's centre (Hz) in a lull and in a gust, its
+/// Q, and the gusts' random walk: how long it takes to wander (s) and how far (its
+/// standard deviation, of 1).
+const WIND: f32 = 0.02;
+const WIND_BAND: (f32, f32, f32) = (330.0, 620.0, 0.8);
+const GUSTS: (f32, f32) = (6.0, 0.25);
+/// The level in a lull, of a gust's.
+const LULL: f32 = 0.3;
+/// The whistle: from this gust on, its band (Hz in a lull and a full gust, Q), its level
+/// relative to the wind.
+const WHISTLE_FROM: f32 = 0.65;
+const WHISTLE_BAND: (f32, f32, f32) = (750.0, 1300.0, 10.0);
+const WHISTLE: f32 = 0.6;
+/// Leaves: their level, their noise's band (high-pass and low-pass, Hz), the rustle's
+/// quicker random walk (s, deviation).
+const LEAVES: f32 = 0.008;
+const LEAVES_BAND: (f32, f32) = (2200.0, 8000.0);
+const RUSTLE: (f32, f32) = (0.5, 0.35);
+/// How quickly the synth follows its cues (s) and the volume (s).
+const GLIDE: f32 = 0.5;
+const VOLUME_GLIDE: f32 = 0.05;
+/// The synth's slow parts (the gusts, retuning) run every this many samples.
+const BLOCK: u32 = 64;
+
+/// Targets shared between the game and the audio thread (f32 bits in atomics).
+#[derive(Default)]
+struct Cues {
+    /// What it's all played at (the master volume times the ambience's; 0 is off).
+    volume: AtomicU32,
+    /// The layers' levels (0..1): wind, leaves.
+    wind: AtomicU32,
+    leaves: AtomicU32,
+}
+
+impl Cues {
+    fn set(&self, volume: f32, layers: &Layers) {
+        store(&self.volume, volume);
+        store(&self.wind, layers.wind);
+        store(&self.leaves, layers.leaves);
+    }
+}
+
+/// What's around a place: shares of the land near it (0..1), how open the land is
+/// further out (0..1), how high it is over the surroundings (m) and how much of a village
+/// it's in (0..1).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Around {
+    pub forest: f32,
+    pub scrub: f32,
+    pub field: f32,
+    pub meadow: f32,
+    pub water: f32,
+    /// Gardens, yards, paved ground.
+    pub built: f32,
+    pub open: f32,
+    pub rise: f32,
+    pub village: f32,
+}
+
+impl Around {
+    /// Moves a share `t` of the way towards `to`.
+    fn approach(&mut self, to: &Around, t: f32) {
+        let pairs = [
+            (&mut self.forest, to.forest),
+            (&mut self.scrub, to.scrub),
+            (&mut self.field, to.field),
+            (&mut self.meadow, to.meadow),
+            (&mut self.water, to.water),
+            (&mut self.built, to.built),
+            (&mut self.open, to.open),
+            (&mut self.rise, to.rise),
+            (&mut self.village, to.village),
+        ];
+        for (value, target) in pairs {
+            *value += (target - *value) * t;
+        }
+    }
+}
+
+/// What the map holds that the ambience listens for, gathered once per map.
+#[derive(Resource, Default)]
+struct Places {
+    /// Every building's middle.
+    houses: Vec<Vec2>,
+}
+
+impl Places {
+    fn of(terrain: &Terrain) -> Self {
+        let middle =
+            |outline: &[Vec2]| outline.iter().copied().sum::<Vec2>() / outline.len().max(1) as f32;
+        Self {
+            houses: terrain
+                .buildings
+                .iter()
+                .map(|b| middle(&b.outline))
+                .collect(),
+        }
+    }
+}
+
+/// What's around `at` on the map.
+fn around(terrain: &Terrain, places: &Places, at: Vec3) -> Around {
+    let mut around = Around::default();
+    let centre = Vec2::new(at.x, at.z);
+    let steps = (NEAR.0 / NEAR.1) as i32;
+    let mut count = 0.0;
+    for i in -steps..=steps {
+        for j in -steps..=steps {
+            let offset = Vec2::new(i as f32, j as f32) * NEAR.1;
+            if offset.length() > NEAR.0 {
+                continue;
+            }
+            let p = centre + offset;
+            let share = match terrain.land_class(p.x, p.y) {
+                2..=5 => &mut around.field,
+                0 | MEADOW => &mut around.meadow,
+                SCRUB => &mut around.scrub,
+                FOREST => &mut around.forest,
+                WATER => &mut around.water,
+                _ => &mut around.built,
+            };
+            *share += 1.0;
+            count += 1.0;
+        }
+    }
+    for share in [
+        &mut around.forest,
+        &mut around.scrub,
+        &mut around.field,
+        &mut around.meadow,
+        &mut around.water,
+        &mut around.built,
+    ] {
+        *share /= count;
+    }
+    // Open land further out: anything but woods and built-up ground; the ground's mean
+    // height to tell a hilltop.
+    let steps = (OPEN.0 / OPEN.1) as i32;
+    let (mut open, mut heights, mut count) = (0.0, 0.0, 0.0);
+    for i in -steps..=steps {
+        for j in -steps..=steps {
+            let offset = Vec2::new(i as f32, j as f32) * OPEN.1;
+            if offset.length() > OPEN.0 {
+                continue;
+            }
+            let p = centre + offset;
+            open += match terrain.land_class(p.x, p.y) {
+                FOREST => 0.0,
+                SCRUB | RESIDENTIAL => 0.4,
+                0 | 2..=6 | WATER => 1.0,
+                _ => 0.5,
+            };
+            heights += terrain.land(p.x, p.y).0;
+            count += 1.0;
+        }
+    }
+    around.open = open / count;
+    around.rise = at.y - heights / count;
+    let near = places
+        .houses
+        .iter()
+        .filter(|h| h.distance_squared(centre) < VILLAGE.0 * VILLAGE.0)
+        .count();
+    around.village = (near as f32 / VILLAGE.1).min(1.0);
+    around
+}
+
+/// How loud each layer is (0..1).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Layers {
+    pub wind: f32,
+    pub leaves: f32,
+}
+
+/// The layers for what's around.
+fn layers(around: &Around) -> Layers {
+    let woods = (around.forest + 0.5 * around.scrub).min(1.0);
+    let high = (around.rise / HIGH).clamp(0.0, 1.0);
+    let wind = (0.25 + 0.75 * around.open)
+        * (1.0 - 0.8 * woods)
+        * (1.0 - 0.5 * around.village)
+        * (1.0 + 0.6 * high);
+    Layers {
+        wind: wind.min(1.0),
+        leaves: woods,
+    }
+}
+
+/// The ambience: what the game tells the audio thread.
+#[derive(Resource, Clone)]
+struct Ambience {
+    cues: Arc<Cues>,
+}
+
+#[derive(Asset, TypePath, Clone)]
+struct AmbienceSynth {
+    cues: Arc<Cues>,
+}
+
+impl Decodable for AmbienceSynth {
+    type Decoder = AmbienceVoice;
+
+    fn decoder(&self) -> AmbienceVoice {
+        AmbienceVoice::new(self.cues.clone())
+    }
+}
+
+pub(super) fn build(app: &mut App) {
+    app.add_audio_source::<AmbienceSynth>()
+        .init_resource::<Places>()
+        .add_systems(Startup, start)
+        .add_systems(
+            PostUpdate,
+            cue.after(bevy::transform::TransformSystems::Propagate),
+        );
+}
+
+fn start(mut commands: Commands, mut synths: ResMut<Assets<AmbienceSynth>>) {
+    let cues = Arc::new(Cues::default());
+    commands.spawn(AudioPlayer(
+        synths.add(AmbienceSynth { cues: cues.clone() }),
+    ));
+    commands.insert_resource(Ambience { cues });
+}
+
+/// What's heard around the camera: read off the map now and then, followed smoothly.
+#[allow(clippy::too_many_arguments)]
+fn cue(
+    time: Res<Time>,
+    ambience: Res<Ambience>,
+    sound: Res<super::SoundSettings>,
+    engine: Res<super::EngineAudio>,
+    away: Option<Res<crate::car::Away>>,
+    terrain: Option<Res<Terrain>>,
+    mut places: ResMut<Places>,
+    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    mut state: Local<(f32, Option<Around>, Around)>,
+) {
+    let (since, heard, target) = &mut *state;
+    let hushed = engine.hushed || away.is_some_and(|away| away.0);
+    let volume = if hushed { 0.0 } else { sound.ambience() };
+    let (Some(terrain), Ok(camera)) = (terrain, cameras.single()) else {
+        ambience.cues.set(0.0, &Layers::default());
+        return;
+    };
+    if terrain.is_changed() {
+        *places = Places::of(&terrain);
+        *heard = None;
+    }
+    let dt = time.delta_secs();
+    *since += dt;
+    if heard.is_none() || *since >= SAMPLE_EVERY {
+        *since = 0.0;
+        *target = around(&terrain, &places, camera.translation());
+    }
+    let heard = heard.get_or_insert(*target);
+    heard.approach(target, (dt / SMOOTHING).min(1.0));
+    ambience.cues.set(volume, &layers(heard));
+}
+
+/// Pink noise (Paul Kellet's filter on white noise), about as loud as the white noise.
+#[derive(Clone, Copy, Default)]
+struct Pink {
+    b: [f32; 7],
+}
+
+impl Pink {
+    fn next(&mut self, white: f32) -> f32 {
+        let b = &mut self.b;
+        b[0] = 0.99886 * b[0] + white * 0.055_517_9;
+        b[1] = 0.99332 * b[1] + white * 0.075_075_9;
+        b[2] = 0.96900 * b[2] + white * 0.153_852;
+        b[3] = 0.86650 * b[3] + white * 0.310_485_6;
+        b[4] = 0.55000 * b[4] + white * 0.532_952_2;
+        b[5] = -0.7616 * b[5] - white * 0.016_898;
+        let pink = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + white * 0.5362;
+        b[6] = white * 0.115_926;
+        0.25 * pink
+    }
+}
+
+/// A one-pole low-pass.
+#[derive(Clone, Copy, Default)]
+struct Smooth {
+    y: f32,
+}
+
+impl Smooth {
+    fn process(&mut self, x: f32, share: f32) -> f32 {
+        self.y += share * (x - self.y);
+        self.y
+    }
+}
+
+/// The share a one-pole low-pass at `cutoff` (Hz) moves each sample.
+fn share(cutoff: f32) -> f32 {
+    1.0 - (-TAU * cutoff / SAMPLE_RATE as f32).exp()
+}
+
+/// A random walk pulled back to its middle (an Ornstein-Uhlenbeck process): wanders over
+/// `time` (s), `deviation` from 0, stepped every `step` (s).
+#[derive(Clone, Copy, Default)]
+struct Walk {
+    value: f32,
+}
+
+impl Walk {
+    fn step(&mut self, noise: f32, step: f32, (time, deviation): (f32, f32)) -> f32 {
+        // Uniform noise has a deviation of 1/√3.
+        let kick = deviation * (2.0 * step / time).sqrt() * 3f32.sqrt();
+        self.value += -self.value * step / time + kick * noise;
+        self.value
+    }
+}
+
+/// One ear's wind.
+#[derive(Clone, Copy, Default)]
+struct Ear {
+    pink: Pink,
+    band: Resonator,
+    whistle: Resonator,
+    high: Smooth,
+    low: Smooth,
+}
+
+/// The ambience's synth, in stereo.
+pub(super) struct AmbienceVoice {
+    cues: Arc<Cues>,
+    seed: u32,
+    tick: u32,
+    volume: f32,
+    wind: f32,
+    leaves: f32,
+    ears: [Ear; 2],
+    /// The gusts (0 a lull, 1 a full gust), their walk, and the rustle's.
+    gust: f32,
+    gusts: Walk,
+    rustle: Walk,
+    /// The gust and the rustle followed sample by sample (the walks step every block).
+    heard_gust: f32,
+    heard_rustle: f32,
+    /// The gains bringing the bands back to their levels, retuned with them.
+    gains: [f32; 2],
+    right: Option<f32>,
+}
+
+impl AmbienceVoice {
+    fn new(cues: Arc<Cues>) -> Self {
+        let mut voice = Self {
+            cues,
+            seed: 0x1d87_2b41,
+            tick: 0,
+            volume: 0.0,
+            wind: 0.0,
+            leaves: 0.0,
+            ears: [Ear::default(); 2],
+            gust: 0.5,
+            gusts: Walk::default(),
+            rustle: Walk::default(),
+            heard_gust: 0.5,
+            heard_rustle: 0.0,
+            gains: [1.0; 2],
+            right: None,
+        };
+        voice.tune();
+        voice
+    }
+
+    /// Uniform noise from -1 to 1 (xorshift).
+    fn noise(&mut self) -> f32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 17;
+        self.seed ^= self.seed << 5;
+        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+    }
+
+    /// Tunes the wind's bands to the gust.
+    fn tune(&mut self) {
+        let g = self.heard_gust.clamp(0.0, 1.0);
+        let band = WIND_BAND.0 + (WIND_BAND.1 - WIND_BAND.0) * g;
+        let whistle = WHISTLE_BAND.0 + (WHISTLE_BAND.1 - WHISTLE_BAND.0) * g;
+        for ear in &mut self.ears {
+            ear.band.tune(band, WIND_BAND.2);
+            ear.whistle.tune(whistle, WHISTLE_BAND.2);
+        }
+        // Back to an RMS of about 1 whatever the band (as the water's).
+        let rate = SAMPLE_RATE as f32;
+        self.gains = [
+            1.0 / (std::f32::consts::PI * band / (WIND_BAND.2 * rate)).sqrt(),
+            1.0 / (std::f32::consts::PI * whistle / (WHISTLE_BAND.2 * rate)).sqrt(),
+        ];
+    }
+
+    /// The slow parts: the gusts and the bands following them.
+    fn block(&mut self) {
+        let step = BLOCK as f32 / SAMPLE_RATE as f32;
+        let (a, b) = (self.noise(), self.noise());
+        self.gust = (0.5 + self.gusts.step(a, step, GUSTS)).clamp(0.0, 1.0);
+        self.rustle.step(b, step, RUSTLE);
+        self.tune();
+    }
+
+    /// Advances by one sample, returning the left and right outputs.
+    fn frame(&mut self) -> (f32, f32) {
+        let rate = SAMPLE_RATE as f32;
+        let glide = |value: &mut f32, target: f32, time: f32| {
+            *value += (target - *value) / (time * rate);
+        };
+        let cues = &self.cues;
+        glide(
+            &mut self.volume,
+            read(&cues.volume).clamp(0.0, 1.0),
+            VOLUME_GLIDE,
+        );
+        let (wind, leaves) = (read(&cues.wind), read(&cues.leaves));
+        if self.volume < 1e-3 && read(&cues.volume) <= 0.0 {
+            // Off: nothing to work out (it starts again where it was).
+            self.volume = 0.0;
+            return (0.0, 0.0);
+        }
+        glide(&mut self.wind, wind.clamp(0.0, 1.0), GLIDE);
+        glide(&mut self.leaves, leaves.clamp(0.0, 1.0), GLIDE);
+        if self.tick == 0 {
+            self.block();
+        }
+        self.tick = (self.tick + 1) % BLOCK;
+        // The walks step every block: followed smoothly in between.
+        let follow = 1.0 / (0.2 * rate);
+        self.heard_gust += (self.gust - self.heard_gust) * follow;
+        self.heard_rustle += (self.rustle.value - self.heard_rustle) * follow * 4.0;
+
+        let g = self.heard_gust.clamp(0.0, 1.0);
+        let gust = LULL + (1.0 - LULL) * g;
+        let whistle = ((g - WHISTLE_FROM) / (1.0 - WHISTLE_FROM)).max(0.0).powi(2);
+        let rustle = (0.25 + 0.6 * g + self.heard_rustle).clamp(0.0, 1.5);
+        let (high, low) = (share(LEAVES_BAND.0), share(LEAVES_BAND.1));
+        let mut out = [0.0; 2];
+        for (ear, out) in (0..2).zip(&mut out) {
+            let (white, other) = (self.noise(), self.noise());
+            let ear = &mut self.ears[ear];
+            let pink = ear.pink.next(white);
+            let blown = self.gains[0] * ear.band.process(pink);
+            let whistled = self.gains[1] * ear.whistle.process(other);
+            let wind = WIND * self.wind * gust * (blown + WHISTLE * whistle * whistled);
+            let bright = other - ear.high.process(other, high);
+            let leaves = LEAVES * self.leaves * rustle * ear.low.process(bright, low) * 3.0;
+            *out = wind + leaves;
+        }
+        let volume = self.volume;
+        ((volume * out[0]).tanh(), (volume * out[1]).tanh())
+    }
+}
+
+impl Iterator for AmbienceVoice {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if let Some(right) = self.right.take() {
+            return Some(right);
+        }
+        let (left, right) = self.frame();
+        self.right = Some(right);
+        Some(left)
+    }
+}
+
+impl Source for AmbienceVoice {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        NonZero::new(2).unwrap()
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        NonZero::new(SAMPLE_RATE).unwrap()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn voice() -> (Arc<Cues>, AmbienceVoice) {
+        let cues = Arc::new(Cues::default());
+        let voice = AmbienceVoice::new(cues.clone());
+        (cues, voice)
+    }
+
+    /// Runs `seconds` of the synth: both channels' RMS, the peak and the largest step
+    /// from one sample to the next.
+    fn run(voice: &mut AmbienceVoice, seconds: f32) -> (f32, f32, f32) {
+        let samples = (seconds * SAMPLE_RATE as f32) as usize;
+        let (mut sum, mut peak, mut jump) = (0.0, 0.0f32, 0.0f32);
+        let mut last = (0.0, 0.0);
+        for _ in 0..samples {
+            let (left, right) = voice.frame();
+            assert!(left.is_finite() && right.is_finite());
+            sum += left * left + right * right;
+            peak = peak.max(left.abs()).max(right.abs());
+            jump = jump.max((left - last.0).abs()).max((right - last.1).abs());
+            last = (left, right);
+        }
+        ((sum / (2 * samples) as f32).sqrt(), peak, jump)
+    }
+
+    fn open_field() -> Around {
+        Around {
+            field: 0.7,
+            meadow: 0.3,
+            open: 0.9,
+            ..default()
+        }
+    }
+
+    fn deep_forest() -> Around {
+        Around {
+            forest: 1.0,
+            open: 0.1,
+            ..default()
+        }
+    }
+
+    /// Places in Gerach (x, z): deep in a forest, in fields, on a meadow, and the spawn
+    /// in a village (two churches 200 and 330 m away).
+    const IN_THE_FOREST: Vec2 = Vec2::new(3750.0, -3774.0);
+    const IN_THE_FIELDS: Vec2 = Vec2::new(3750.0, -2574.0);
+    const ON_A_MEADOW: Vec2 = Vec2::new(3450.0, 1026.0);
+    const IN_A_VILLAGE: Vec2 = Vec2::new(-2984.5, -2007.2);
+
+    /// The camera 2 m over the ground at `at`.
+    fn camera(terrain: &Terrain, at: Vec2) -> Vec3 {
+        Vec3::new(at.x, terrain.land(at.x, at.y).0 + 2.0, at.y)
+    }
+
+    #[test]
+    fn the_wind_blows_in_the_open_and_the_leaves_rustle_in_the_forest() {
+        let open = layers(&open_field());
+        let forest = layers(&deep_forest());
+        assert!(open.wind > 0.7 && open.leaves == 0.0, "{open:?}");
+        assert!(
+            forest.wind < 0.2 * open.wind && forest.leaves > 0.9,
+            "{forest:?}"
+        );
+        let (cues, mut voice) = voice();
+        cues.set(1.0, &open);
+        run(&mut voice, 2.0);
+        let (wind, peak, _) = run(&mut voice, 10.0);
+        cues.set(1.0, &forest);
+        run(&mut voice, 2.0);
+        let (leaves, ..) = run(&mut voice, 10.0);
+        println!("wind {wind} (peak {peak}), forest {leaves}");
+        assert!(wind > 0.005 && wind < 0.03 && peak < 0.2, "{wind} {peak}");
+        assert!(leaves > 0.002 && leaves < wind, "{leaves}");
+    }
+
+    #[test]
+    fn off_it_is_silent() {
+        let (cues, mut voice) = voice();
+        cues.set(0.0, &layers(&open_field()));
+        assert_eq!(run(&mut voice, 1.0).1, 0.0);
+        cues.set(1.0, &layers(&open_field()));
+        assert!(run(&mut voice, 1.0).0 > 0.0);
+        cues.set(0.0, &layers(&open_field()));
+        run(&mut voice, 0.5);
+        assert_eq!(run(&mut voice, 1.0).1, 0.0);
+    }
+
+    #[test]
+    fn sudden_changes_dont_click() {
+        let places = [open_field(), deep_forest(), Around::default()];
+        // The largest step each makes from one sample to the next, steady.
+        let steady: Vec<f32> = places
+            .iter()
+            .map(|around| {
+                let (cues, mut voice) = voice();
+                cues.set(1.0, &layers(around));
+                run(&mut voice, 2.0);
+                run(&mut voice, 3.0).2
+            })
+            .collect();
+        let most = steady.iter().copied().fold(0.0, f32::max);
+        let (cues, mut voice) = voice();
+        for around in [1, 0, 2, 1, 0] {
+            cues.set(1.0, &layers(&places[around]));
+            let (_, _, jump) = run(&mut voice, 1.0);
+            assert!(jump < 1.5 * most, "{jump} {steady:?}");
+        }
+        // The volume from nothing to full.
+        cues.set(0.0, &layers(&open_field()));
+        run(&mut voice, 0.5);
+        cues.set(1.0, &layers(&open_field()));
+        let (_, _, jump) = run(&mut voice, 0.5);
+        assert!(jump < 1.5 * most, "{jump} {steady:?}");
+    }
+
+    #[test]
+    fn whats_around_is_read_off_the_map() {
+        let terrain = Terrain::baked();
+        let places = Places::of(&terrain);
+        let at = |place| around(&terrain, &places, camera(&terrain, place));
+        let forest = at(IN_THE_FOREST);
+        assert!(forest.forest > 0.8 && forest.open < 0.3, "{forest:?}");
+        let fields = at(IN_THE_FIELDS);
+        assert!(fields.field > 0.8 && fields.open > 0.9, "{fields:?}");
+        let meadow = at(ON_A_MEADOW);
+        assert!(meadow.meadow > 0.8 && meadow.village == 0.0, "{meadow:?}");
+        let village = at(IN_A_VILLAGE);
+        assert!(village.village > 0.9 && village.built > 0.8, "{village:?}");
+        // The wind where it's open, not in the forest nor between houses.
+        let wind = |around: Around| layers(&around).wind;
+        assert!(wind(fields) > 2.0 * wind(village) && wind(village) > wind(forest));
+    }
+}

@@ -44,6 +44,7 @@ use crate::physics::drivetrain::{Drivetrain, EngineSetup, firing_load};
 use crate::physics::engine::families::{Layout, relative_size};
 use crate::physics::engine::hardware::EngineHardware;
 
+mod ambience;
 pub mod effects;
 mod paths;
 mod water;
@@ -438,6 +439,8 @@ pub struct SoundSettings {
     pub on: bool,
     /// 0 to 1.
     pub volume: f32,
+    /// The ambience's (wind, birds, crickets, bells) under the volume, 0 to 1.
+    pub ambience: f32,
 }
 
 impl Default for SoundSettings {
@@ -445,6 +448,7 @@ impl Default for SoundSettings {
         Self {
             on: true,
             volume: 1.0,
+            ambience: 0.6,
         }
     }
 }
@@ -453,6 +457,11 @@ impl SoundSettings {
     /// What everything is played at.
     pub fn master(&self) -> f32 {
         if self.on { self.volume } else { 0.0 }
+    }
+
+    /// What the ambience is played at.
+    pub fn ambience(&self) -> f32 {
+        self.master() * self.ambience
     }
 
     fn load() -> Self {
@@ -471,6 +480,13 @@ impl SoundSettings {
                         sound.volume = volume.clamp(0.0, 1.0);
                     }
                 }
+                Some(("ambience", ambience)) => {
+                    if let Ok(ambience) = ambience.trim().parse::<f32>()
+                        && ambience.is_finite()
+                    {
+                        sound.ambience = ambience.clamp(0.0, 1.0);
+                    }
+                }
                 _ => {}
             }
         }
@@ -480,7 +496,10 @@ impl SoundSettings {
 
 fn save_sound(sound: Res<SoundSettings>) {
     if sound.is_changed() && !sound.is_added() {
-        let text = format!("on {}\nvolume {}\n", sound.on, sound.volume);
+        let text = format!(
+            "on {}\nvolume {}\nambience {}\n",
+            sound.on, sound.volume, sound.ambience
+        );
         if let Err(e) = crate::car::SETTINGS.save("sound", &text) {
             warn!("Couldn't save the sound settings: {e}");
         }
@@ -505,6 +524,7 @@ impl Plugin for AudioPlugin {
                     .after(bevy::transform::TransformSystems::Propagate),
             );
         effects::build(app);
+        ambience::build(app);
     }
 }
 
