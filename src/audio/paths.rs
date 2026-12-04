@@ -72,7 +72,7 @@ const WIDTH: f32 = 0.35;
 /// Overall level inside, relative to outside.
 const INSIDE_LEVEL: f32 = 0.8;
 /// How long switching views takes (s), along an S-curve.
-const CROSSFADE: f32 = 0.3;
+pub(super) const CROSSFADE: f32 = 0.3;
 
 /// What a car's cabin does to sound.
 #[derive(Clone, Copy, Debug, PartialEq)]

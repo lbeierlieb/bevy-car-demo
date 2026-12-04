@@ -79,6 +79,8 @@ const RUSTLE: (f32, f32) = (0.5, 0.35);
 /// start from the third to the fourth.
 const DUSK: (f32, f32) = (0.25, 0.6);
 const NIGHT: (f32, f32) = (0.4, 0.8);
+/// From the driver's seat, what goes into the cabin (it takes out more, the highs most).
+const INSIDE: f32 = 0.5;
 /// How quickly the synth follows its cues (s) and the volume (s).
 const GLIDE: f32 = 0.5;
 const VOLUME_GLIDE: f32 = 0.05;
@@ -100,6 +102,8 @@ struct Cues {
     bells: [AtomicU32; 3],
     /// Strikes asked for: a counter (above the lowest bit) and the bell (1 the quarters').
     strike: AtomicU32,
+    /// Where it's heard from (shared with the engines).
+    listener: Arc<super::paths::Listener>,
 }
 
 impl Cues {
@@ -328,8 +332,15 @@ pub(super) fn build(app: &mut App) {
         );
 }
 
-fn start(mut commands: Commands, mut synths: ResMut<Assets<AmbienceSynth>>) {
-    let cues = Arc::new(Cues::default());
+fn start(
+    mut commands: Commands,
+    mut synths: ResMut<Assets<AmbienceSynth>>,
+    listening: Res<super::Listening>,
+) {
+    let cues = Arc::new(Cues {
+        listener: listening.0.clone(),
+        ..default()
+    });
     commands.spawn(AudioPlayer(
         synths.add(AmbienceSynth { cues: cues.clone() }),
     ));
@@ -519,6 +530,10 @@ pub(super) struct AmbienceVoice {
     crickets: f32,
     meadow: [crickets::Cricket; crickets::CRICKETS],
     bells: bells::Bells,
+    /// The car's body around the driver's seat, and how far in the view is (0..1, as the
+    /// cabin crossfades).
+    cabin: super::paths::Cabin,
+    inside: f32,
     /// The last strike counter seen, the bells' level and pan followed, their low-pass.
     struck: u32,
     bell: (f32, f32),
@@ -557,6 +572,8 @@ impl AmbienceVoice {
             crickets: 0.0,
             meadow,
             bells: bells::Bells::new(),
+            cabin: super::paths::Cabin::new(),
+            inside: 0.0,
             struck,
             bell: (0.0, 0.0),
             dull: [Smooth::default(); 2],
@@ -698,8 +715,18 @@ impl AmbienceVoice {
             let rung = self.dull[1].process(rung, dull);
             place(&mut out, self.bell.0 * rung, self.bell.1);
         }
+        // From the driver's seat through the car's body, as the other sounds outside,
+        // and quieter.
+        let (inside, shape) = self.cues.listener.get();
+        let step = 1.0 / (super::paths::CROSSFADE * rate);
+        let target = inside.clamp(0.0, 1.0) * shape.enclosed;
+        self.inside += (target - self.inside).clamp(-step, step);
+        let fade = self.inside * self.inside * (3.0 - 2.0 * self.inside);
+        let through = 1.0 - (1.0 - INSIDE) * fade;
+        let heard = (through * out[0], through * out[1]);
+        let (left, right) = self.cabin.process(heard, inside, &shape);
         let volume = self.volume;
-        ((volume * out[0]).tanh(), (volume * out[1]).tanh())
+        ((volume * left).tanh(), (volume * right).tanh())
     }
 }
 
@@ -902,6 +929,40 @@ mod tests {
             "{near} {far}"
         );
         assert_eq!(bells::heard(2000.0).0, 0.0);
+    }
+
+    #[test]
+    fn from_the_drivers_seat_it_is_quieter_and_duller() {
+        let (cues, mut voice) = voice();
+        let level = |voice: &mut AmbienceVoice, layers: Layers, inside: bool| {
+            cues.listener
+                .set(inside, super::super::paths::CabinShape::DEFAULT);
+            cues.set(1.0, &layers);
+            run(voice, 2.0);
+            run(voice, 20.0).0
+        };
+        let wind = Layers {
+            wind: 1.0,
+            ..default()
+        };
+        let birds = Layers {
+            birds: 1.0,
+            ..default()
+        };
+        let db = |inside: f32, outside: f32| 20.0 * (inside / outside).log10();
+        let wind = db(
+            level(&mut voice, wind, true),
+            level(&mut voice, wind, false),
+        );
+        let birds = db(
+            level(&mut voice, birds, true),
+            level(&mut voice, birds, false),
+        );
+        println!("inside: wind {wind:.1} dB, birds {birds:.1} dB");
+        assert!(
+            (-16.0..-9.0).contains(&wind) && birds < wind,
+            "{wind} {birds}"
+        );
     }
 
     #[test]
