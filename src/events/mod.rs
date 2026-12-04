@@ -7,6 +7,7 @@
 //! (`resolve`) and sends the lines.
 
 pub mod ai;
+pub mod bar;
 pub mod barriers;
 pub mod drag;
 pub mod dragster;
@@ -20,7 +21,6 @@ pub mod round;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod rounds;
 pub mod routes;
-pub mod strip;
 pub mod view;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod views;
@@ -435,12 +435,7 @@ pub struct EventsPlugin;
 impl Plugin for EventsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Events>()
-            .add_plugins((
-                lobby::LobbyPlugin,
-                menus::MenusPlugin,
-                racing::RacingPlugin,
-                strip::StripPlugin,
-            ))
+            .add_plugins((lobby::LobbyPlugin, menus::MenusPlugin, bar::BarPlugin))
             .add_plugins(objects::ObjectsPlugin)
             .add_systems(Update, place)
             .add_systems(EguiPrimaryContextPass, labels);

@@ -927,14 +927,145 @@ pub mod shown {
         }
     }
 
-    /// The bar at the top.
-    pub fn hud(_viewer: &Viewer) -> Vec<HudLine> {
-        Vec::new()
+    /// The bar's tree: its lamps' colours, their size and the staging lamp's (points).
+    const BAR_AMBER: Rgba = Rgba::rgb(255, 170, 20);
+    const BAR_GREEN: Rgba = Rgba::rgb(60, 255, 90);
+    const BAR_RED: Rgba = Rgba::rgb(255, 50, 40);
+    const BAR_LAMP: f32 = 18.0;
+    const BAR_STAGE: f32 = 10.8;
+    /// The bar's colours: "Go!", a red light's, a finish's.
+    const GO_GREEN: Rgba = Rgba::rgb(80, 255, 80);
+    const RED_TEXT: Rgba = Rgba::rgb(255, 80, 60);
+    const GOLD: Rgba = Rgba::rgb(255, 210, 40);
+
+    /// The bar's tree, lying on its side: a line per lane, its staging lamp, the three
+    /// ambers, the green and the red, lit as the tree in the world (on our car's
+    /// timeline).
+    fn bar_tree(run: &super::Run, start: f64) -> Vec<HudLine> {
+        use super::{AMBER, AMBERS};
+        let green = run.green;
+        let never = lamp(BAR_GREEN, green, Some(green));
+        (run.lanes.iter())
+            .map(|lane| {
+                let red = (lane.slip.reaction)
+                    .filter(|&reaction| reaction < 0.0)
+                    .map(|reaction| green + f64::from(reaction));
+                let stage = Lamp {
+                    color: BAR_AMBER,
+                    on: Time::server(start),
+                    off: None,
+                };
+                let mut lamps: Vec<Lamp> = (0..AMBERS)
+                    .map(|i| {
+                        let on = green - AMBER * (AMBERS - i) as f64;
+                        lamp(BAR_AMBER, on, Some(on + AMBER))
+                    })
+                    .collect();
+                lamps.push(match red {
+                    Some(_) => Lamp {
+                        color: BAR_GREEN,
+                        ..never
+                    },
+                    None => lamp(BAR_GREEN, green, None),
+                });
+                lamps.push(match red {
+                    Some(left) => lamp(BAR_RED, left, None),
+                    None => Lamp {
+                        color: BAR_RED,
+                        ..never
+                    },
+                });
+                HudLine::new(vec![
+                    Piece::new(PieceKind::Lamps(vec![stage]), Rgba::WHITE, BAR_STAGE),
+                    Piece::new(PieceKind::Lamps(lamps), Rgba::WHITE, BAR_LAMP),
+                ])
+            })
+            .collect()
     }
 
-    /// Sounds at their times.
-    pub fn cues(_viewer: &Viewer) -> Vec<Cue> {
-        Vec::new()
+    /// The bar at the top while a run is on: the tree, what to do (staging, staged, go),
+    /// then our reaction and times as they come, and who won once that's known; leaving.
+    pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
+        use super::{MARK_NAMES, SETTLE, SPEED_MARKS, Verdict, judge};
+        let (Some(start), Some(run)) = (viewer.start(), viewer.round.run()) else {
+            return Vec::new();
+        };
+        let white = Rgba::WHITE;
+        let mut lines = bar_tree(run, start);
+        let lanes = &run.lanes;
+        let ours = lanes.iter().position(|lane| lane.player == viewer.player);
+        if let Some(me) = ours.map(|lane| &lanes[lane]) {
+            let slip = &me.slip;
+            let green = Time::our_car(run.green);
+            match slip.reaction {
+                None => {
+                    let settled = Time::server(start + SETTLE);
+                    let staged = "Staged: first gear, and go on the green";
+                    lines.extend([
+                        HudLine::text("Staging…", white, 18.0).until(settled),
+                        (HudLine::text(staged, white, 18.0).from(settled)).until(green),
+                        HudLine::text("Go!", GO_GREEN, 40.0).from(green),
+                    ]);
+                }
+                Some(reaction) if reaction < 0.0 => {
+                    let text = format!("Red light: {:.3} s early", -reaction);
+                    lines.push(HudLine::text(text, RED_TEXT, 24.0));
+                }
+                Some(reaction) => {
+                    let text = format!("Reaction {reaction:.3} s");
+                    lines.push(HudLine::text(text, white, 18.0));
+                }
+            }
+            // The latest mark passed; the clock until the finish.
+            let done = slip.elapsed().is_some();
+            if let Some(i) = slip.marks.iter().rposition(|mark| mark.is_some()) {
+                let speed = (SPEED_MARKS.iter().position(|&mark| mark == i))
+                    .and_then(|j| slip.speeds[j])
+                    .map_or_else(String::new, |speed| format!(" at {:.0} km/h", speed * 3.6));
+                let time = slip.marks[i].map_or_else(|| "–".into(), |t| format!("{t:.3}"));
+                let text = format!("{} {time} s{speed}", MARK_NAMES[i]);
+                let (color, size) = if done { (GOLD, 24.0) } else { (white, 18.0) };
+                lines.push(HudLine::text(text, color, size));
+            }
+            if let (false, Some(reaction)) = (done, slip.reaction) {
+                let left = Time::our_car(run.green + f64::from(reaction));
+                lines.push(HudLine::new(vec![
+                    Piece::timer(left, false, TimerFormat::SecondsTenths, white, 22.0),
+                    Piece::text(" s", white, 22.0),
+                ]));
+            }
+            // Who won, once it's decided: a red light, or everyone over the line.
+            let decided = lanes.iter().any(|lane| lane.slip.red_light())
+                || lanes.iter().all(|lane| lane.slip.elapsed().is_some());
+            if let (true, (Some(winner), verdict)) = (lanes.len() > 1 && decided, judge(lanes)) {
+                let won = Some(usize::from(winner)) == ours;
+                let text = match (won, verdict) {
+                    (true, Verdict::RedLight | Verdict::BothRed) => "You win: they left early",
+                    (true, _) => "You win!",
+                    (false, Verdict::RedLight | Verdict::BothRed) => "You lose: you left early",
+                    (false, _) => "You lose",
+                };
+                lines.push(HudLine::text(text, GOLD, 24.0));
+            }
+        }
+        let leave = Piece::button(LEAVE, "Leave the drag race");
+        lines.push(HudLine::new(vec![leave]));
+        lines
+    }
+
+    /// Sounds at their times: a beep for each amber, the trumpet's chord at the green
+    /// (on our car's timeline, as the tree).
+    pub fn cues(viewer: &Viewer) -> Vec<Cue> {
+        use super::{AMBER, AMBERS};
+        let Some(run) = viewer.round.run().filter(|_| viewer.round.running()) else {
+            return Vec::new();
+        };
+        (0..=AMBERS)
+            .map(|i| Cue {
+                at: Time::our_car(run.green - AMBER * (AMBERS - i) as f64),
+                sound: if i == AMBERS { Sound::Go } else { Sound::Count },
+            })
+            .collect()
     }
 
     // The world and the map.
@@ -1386,6 +1517,8 @@ pub(crate) mod tests {
                 events: &events,
                 course: None,
                 strip: Some(&strip),
+                gate_times: &std::collections::HashMap::new(),
+                wrong_way: false,
                 bots: &[],
                 names: &std::collections::HashMap::new(),
                 cars: &std::collections::HashMap::new(),
@@ -1474,5 +1607,176 @@ pub(crate) mod tests {
             panic!("{:?}", lobby.marks);
         };
         assert!((points[0].distance(points[1]) - QUARTER).abs() < 0.5);
+    }
+
+    /// The bar while a run is on: the tree's lamps as the tree goes (staged, the ambers
+    /// one after the other, green; red and no green for the lane that left early), what
+    /// to do, our reaction and times as they come, who won on the other's red light; the
+    /// beeps at the ambers and the green, all on our car's timeline.
+    #[test]
+    fn the_bar_says_how_the_run_goes() {
+        use crate::events::round::{Game, Phase, Play, Round};
+        use crate::events::view::{Clock, HudLine, PieceKind, Sound, View};
+        use crate::events::views::{Viewer, view_of};
+        let green = 200.0;
+        let start = green - 5.0;
+        let slip = |reaction: Option<f32>, marks: [Option<f32>; 5]| Slip {
+            reaction,
+            marks,
+            speeds: [marks[2].map(|_| 29.5), marks[4].map(|_| 36.4)],
+        };
+        let lanes = |slips: Vec<Slip>| -> Vec<Lane> {
+            (slips.into_iter().enumerate())
+                .map(|(i, slip)| Lane {
+                    player: i as u32,
+                    name: ["Anna", "Rolf"][i].into(),
+                    ai: i == 1,
+                    left: false,
+                    slip,
+                })
+                .collect()
+        };
+        let catalogue = crate::catalogue::builtin();
+        let view = |lanes: Vec<Lane>, player: u32| -> View {
+            let round = Round {
+                event: 0,
+                players: vec![0, 1],
+                host: 0,
+                game: Game::Drag(Settings::default()),
+                phase: Phase::Running {
+                    start,
+                    play: Play::Drag(Run {
+                        green,
+                        lanes,
+                        closes: green + LONGEST,
+                    }),
+                },
+                best: Vec::new(),
+                ai_room: 0,
+                preparing: false,
+            };
+            view_of(&Viewer {
+                round: &round,
+                player,
+                now: green,
+                events: &[],
+                course: None,
+                strip: None,
+                gate_times: &std::collections::HashMap::new(),
+                wrong_way: false,
+                bots: &[],
+                names: &std::collections::HashMap::new(),
+                cars: &std::collections::HashMap::new(),
+                catalogue: &catalogue,
+            })
+        };
+        // What the bar says (the tree's lines say nothing) at `t` on every clock.
+        let text = |view: &View, t: f64| -> Vec<String> {
+            (view.hud.iter())
+                .filter_map(|line: &HudLine| line.text_at(t))
+                .filter(|text| !text.is_empty())
+                .collect()
+        };
+        // A lane's lamps (staging, three ambers, green, red) lit at `t`.
+        let lamps = |view: &View, lane: usize, t: f64| -> Vec<bool> {
+            (view.hud[lane].pieces.iter())
+                .flat_map(|piece| match &piece.kind {
+                    PieceKind::Lamps(lamps) => lamps.clone(),
+                    _ => Vec::new(),
+                })
+                .map(|lamp| t >= lamp.on.at && lamp.off.is_none_or(|off| t < off.at))
+                .collect()
+        };
+        let marks = [
+            Some(2.615),
+            Some(7.223),
+            Some(11.046),
+            Some(14.356),
+            Some(17.171),
+        ];
+        let won = view(
+            lanes(vec![
+                slip(Some(0.412), marks),
+                slip(Some(-0.031), [Some(2.7), None, None, None, None]),
+            ]),
+            0,
+        );
+        assert_eq!(
+            text(&won, green + 18.0),
+            [
+                "Reaction 0.412 s",
+                "1/4 mile 17.171 s at 131 km/h",
+                "You win: they left early",
+                "[Leave the drag race]"
+            ]
+        );
+        let lost = view(
+            lanes(vec![
+                slip(Some(0.412), marks),
+                slip(Some(-0.031), [Some(2.7), None, None, None, None]),
+            ]),
+            1,
+        );
+        assert_eq!(
+            text(&lost, green + 3.0),
+            [
+                "Red light: 0.031 s early",
+                "60 ft 2.700 s",
+                "3.0 s",
+                "You lose: you left early",
+                "[Leave the drag race]"
+            ]
+        );
+        assert_eq!(
+            lamps(&lost, 1, green - 0.2),
+            [true, false, false, true, false, false]
+        );
+        assert_eq!(
+            lamps(&lost, 1, green - 0.02),
+            [true, false, false, true, false, true]
+        );
+        assert_eq!(
+            lamps(&lost, 1, green + 0.1),
+            [true, false, false, false, false, true]
+        );
+        assert_eq!(
+            lamps(&lost, 0, green + 0.1),
+            [true, false, false, false, true, false]
+        );
+        let staged = view(lanes(vec![slip(None, [None; 5])]), 0);
+        assert_eq!(
+            lamps(&staged, 0, green - 3.0),
+            [true, false, false, false, false, false]
+        );
+        assert_eq!(
+            lamps(&staged, 0, green - 1.2),
+            [true, true, false, false, false, false]
+        );
+        assert_eq!(
+            lamps(&staged, 0, green - 0.7),
+            [true, false, true, false, false, false]
+        );
+        let say = |t| text(&staged, t);
+        assert_eq!(say(start + 0.5), ["Staging…", "[Leave the drag race]"]);
+        assert_eq!(
+            say(green - 2.0),
+            [
+                "Staged: first gear, and go on the green",
+                "[Leave the drag race]"
+            ]
+        );
+        assert_eq!(say(green + 0.2), ["Go!", "[Leave the drag race]"]);
+        let cues: Vec<(f64, Clock, Sound)> = (staged.cues.iter())
+            .map(|cue| (cue.at.at - green, cue.at.clock, cue.sound))
+            .collect();
+        assert_eq!(
+            cues,
+            [
+                (-1.5, Clock::OurCar, Sound::Count),
+                (-1.0, Clock::OurCar, Sound::Count),
+                (-0.5, Clock::OurCar, Sound::Count),
+                (0.0, Clock::OurCar, Sound::Go)
+            ]
+        );
     }
 }

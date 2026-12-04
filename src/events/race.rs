@@ -30,6 +30,11 @@ pub const MAX_RACERS: usize = 16;
 pub const COUNTDOWN: f64 = 5.0;
 /// Once the first racer is through, the others have this long (s).
 pub const FINISH_GRACE: f64 = 60.0;
+/// Going against the course faster than this (m/s), for this long (s), is the wrong way;
+/// only this near the line (m: not on the way from the grid to a loop's first gate).
+const WRONG_SPEED: f32 = 3.0;
+pub const WRONG_TIME: f64 = 1.5;
+const WRONG_NEAR: f32 = 30.0;
 /// What the laps can be set to.
 pub const LAPS: (u8, u8) = (1, 20);
 /// A gate reaches this far past the road's edge on either side (m): running wide counts.
@@ -401,6 +406,25 @@ impl Course {
             })
             .min_by(|x, y| x.2.total_cmp(&y.2))
     }
+}
+
+/// Whether a car at `p` going `velocity` (x, z) goes the wrong way round `course`, having
+/// passed `passed` gates: against the line near where it should be (between the gate last
+/// passed and the next).
+pub fn wrong_way(course: &Course, passed: usize, p: Vec2, velocity: Vec2) -> bool {
+    if passed >= course.total() {
+        return false;
+    }
+    let next = course.next(passed).s;
+    let last = if passed.is_multiple_of(course.gates.len()) {
+        0.0
+    } else {
+        course.next(passed - 1).s
+    };
+    let Some((_, forward, off)) = course.nearest(p, last - 50.0, next + 50.0) else {
+        return false;
+    };
+    off <= WRONG_NEAR && velocity.length() > WRONG_SPEED && velocity.normalize().dot(forward) < -0.3
 }
 
 /// An AI driver in a race's lobby: the car it drives, stock (its trim, by its place in
@@ -1350,14 +1374,164 @@ pub mod shown {
         }
     }
 
-    /// The bar at the top.
-    pub fn hud(_viewer: &Viewer) -> Vec<HudLine> {
-        Vec::new()
+    /// The bar's colours: the countdown's, "Go!" and the next gate's, a finish's, the
+    /// wrong way's.
+    const COUNTDOWN_RED: Rgba = Rgba::rgb(255, 80, 60);
+    const GO_GREEN: Rgba = Rgba::rgb(80, 255, 80);
+    const GOLD: Rgba = Rgba::rgb(255, 210, 40);
+    const WRONG_RED: Rgba = Rgba::rgb(255, 0, 0);
+    /// "Go!" stays this long after the countdown (s).
+    const GO_SHOWN: f64 = 1.5;
+    /// The bar's row ids for the central menu's rows it presses (as `central`'s).
+    const START_AGAIN: u16 = menus::rows::START;
+
+    /// The bar at the top while it runs: the countdown and "Go!", the route, then a
+    /// finish and the wait for the others, or the lap, place and clock, the laps' times,
+    /// the gap to the one ahead, the next gate (an arrow, how far), "Wrong way!"; the
+    /// buttons (a time trial's start again; leaving).
+    pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
+        use crate::events::race::{COUNTDOWN, clock};
+        use crate::events::round::Game;
+        let (Some(start), Some(course), Some(standing)) =
+            (viewer.start(), viewer.course, viewer.round.standing())
+        else {
+            return Vec::new();
+        };
+        let Some(me) = standing.racers.iter().find(|r| r.player == viewer.player) else {
+            return Vec::new();
+        };
+        let trial = matches!(viewer.round.game, Game::Trial(_));
+        let white = Rgba::WHITE;
+        let go = start + COUNTDOWN;
+        let mut lines = Vec::new();
+        // The countdown ("Get ready", 3, 2, 1), and "Go!".
+        if viewer.now < go + GO_SHOWN {
+            let counted = Time::server(go - 3.0);
+            lines.push(HudLine::text("Get ready", COUNTDOWN_RED, 40.0).until(counted));
+            let timer = Piece::timer(
+                Time::server(go),
+                true,
+                TimerFormat::Seconds,
+                COUNTDOWN_RED,
+                40.0,
+            );
+            lines.push((HudLine::new(vec![timer]).from(counted)).until(Time::server(go)));
+            if me.finished.is_none() {
+                let shown = HudLine::text("Go!", GO_GREEN, 40.0).from(Time::server(go));
+                lines.push(shown.until(Time::server(go + GO_SHOWN)));
+            }
+        }
+        let name = route(viewer).map_or_else(String::new, |route| route.name.clone());
+        lines.push(HudLine::text(name, white, 16.0));
+        let order = standing.order();
+        let place = order
+            .iter()
+            .position(|&i| standing.racers[i].player == viewer.player);
+        let passed = usize::from(me.gates);
+        let total = course.total();
+        if let Some(time) = me.finished {
+            let text = match place {
+                Some(place) if !trial => format!("Finished {}. in {}", place + 1, clock(time)),
+                _ => format!("Finished in {}", clock(time)),
+            };
+            lines.push(HudLine::text(text, GOLD, 24.0));
+            if let Some(closes) = standing.closes {
+                let left = Time::server(closes);
+                lines.push(HudLine::new(vec![
+                    Piece::text("Waiting for the others: ", white, 16.0),
+                    Piece::timer(left, true, TimerFormat::Minutes, white, 16.0),
+                ]));
+            }
+        } else {
+            // Lap, place, the clock.
+            let mut top = Vec::new();
+            if course.looped {
+                let lap = (passed / course.gates.len() + 1).min(usize::from(course.laps));
+                top.push(format!("Lap {lap}/{}", course.laps));
+            }
+            if !trial {
+                let n = standing.racers.len();
+                top.push(format!("{}. of {n}", place.map_or(0, |p| p + 1)));
+            }
+            let mut pieces: Vec<Piece> = top
+                .into_iter()
+                .map(|text| Piece::text(format!("{text}    "), white, 22.0))
+                .collect();
+            let timer = Piece::timer(Time::server(go), false, TimerFormat::Tenths, white, 22.0);
+            pieces.push(timer);
+            lines.push(HudLine::new(pieces));
+            // Laps' times.
+            if let (true, Some(last)) = (course.looped, me.laps.last()) {
+                let best = clock(me.best_lap().unwrap_or_default());
+                let text = format!("Last lap {}    Best {best}", clock(*last));
+                lines.push(HudLine::text(text, white, 16.0));
+            }
+            // The gap to the one ahead, at the last gate we both passed.
+            let ahead = (place.filter(|&p| p > 0 && !trial && passed > 0))
+                .map(|p| &standing.racers[order[p - 1]]);
+            if let Some(ahead) = ahead
+                && let Some(theirs) = viewer.gate_times.get(&(ahead.player, me.gates))
+            {
+                let gap = (me.at - theirs).max(0.0);
+                let who = menus::marked(&ahead.name, ahead.ai);
+                lines.push(HudLine::text(
+                    format!("{who} ahead by {gap:.1} s"),
+                    white,
+                    16.0,
+                ));
+            }
+            // The next gate: which way, how far.
+            if passed < total {
+                let to = Target::Point(course.next(passed).point);
+                let arrow = PieceKind::Arrow { to: to.clone() };
+                lines.push(HudLine::new(vec![Piece::new(arrow, GO_GREEN, 26.0)]));
+                let what = if passed + 1 == total {
+                    "Finish"
+                } else {
+                    "Next gate"
+                };
+                let n = course.gates.len();
+                let distance = PieceKind::Distance {
+                    to,
+                    steps: Vec::new(),
+                    colors: Vec::new(),
+                };
+                lines.push(HudLine::new(vec![
+                    Piece::text(format!("{what} "), GO_GREEN, 16.0),
+                    Piece::new(distance, GO_GREEN, 16.0),
+                    Piece::text(format!("    Gates {}/{n}", passed % n), GO_GREEN, 16.0),
+                ]));
+            }
+            if viewer.wrong_way {
+                lines.push(HudLine::text("Wrong way!", WRONG_RED, 28.0));
+            }
+        }
+        let mut buttons = Vec::new();
+        if trial {
+            buttons.push(Piece::button(START_AGAIN, "Start again"));
+        }
+        let leave = if trial { "Stop" } else { "Leave the race" };
+        buttons.push(Piece::button(LEAVE, leave));
+        lines.push(HudLine::new(buttons));
+        lines
     }
 
-    /// Sounds at their times.
-    pub fn cues(_viewer: &Viewer) -> Vec<Cue> {
-        Vec::new()
+    /// Sounds at their times: the countdown's 3, 2, 1 and the chord at the green.
+    pub fn cues(viewer: &Viewer) -> Vec<Cue> {
+        let (Some(start), Some(_)) = (viewer.start(), viewer.round.game.race()) else {
+            return Vec::new();
+        };
+        let go = start + super::COUNTDOWN;
+        let beat = |before: f64, sound| Cue {
+            at: Time::server(go - before),
+            sound,
+        };
+        vec![
+            beat(3.0, Sound::Count),
+            beat(2.0, Sound::Count),
+            beat(1.0, Sound::Count),
+            beat(0.0, Sound::Go),
+        ]
     }
 
     // The world and the map.
@@ -1693,6 +1867,8 @@ mod shown_tests {
             events,
             course,
             strip: None,
+            gate_times: &HashMap::new(),
+            wrong_way: false,
             bots: &[],
             names: &HashMap::new(),
             cars: &HashMap::new(),
@@ -1761,6 +1937,146 @@ mod shown_tests {
         let mut lobby = running(2, 0);
         lobby.phase = Phase::Lobby { last: None };
         assert_eq!(view(&lobby, &events, None).marks.len(), 1);
+    }
+
+    /// What the bar says at `t` on every clock (lines that say nothing, an arrow's, left
+    /// out), the view built at `now` with these gate times and the wrong way or not.
+    fn bar_at(
+        round: &Round,
+        course: &Course,
+        (now, t): (f64, f64),
+        gate_times: &HashMap<(u32, u16), f64>,
+        wrong_way: bool,
+    ) -> Vec<String> {
+        let events = square_event();
+        let catalogue = crate::catalogue::builtin();
+        let names = HashMap::from([(1, "Anna".to_string()), (2, "Ben".to_string())]);
+        let view = view_of(&Viewer {
+            round,
+            player: 1,
+            now,
+            events: &events,
+            course: Some(course),
+            strip: None,
+            gate_times,
+            wrong_way,
+            bots: &[],
+            names: &names,
+            cars: &HashMap::new(),
+            catalogue: &catalogue,
+        });
+        (view.hud.iter())
+            .filter_map(|line| line.text_at(t))
+            .filter(|text| !text.is_empty())
+            .collect()
+    }
+
+    /// The bar through a race: the countdown and "Go!" (on the server's clock), the lap,
+    /// place and clock, the next gate, the gap to the one ahead, the wrong way, a finish
+    /// and the wait for the others; a time trial's buttons; the countdown's sounds.
+    #[test]
+    fn the_bar_says_how_the_race_goes() {
+        use crate::events::view::{Clock, Sound};
+        let events = square_event();
+        let course = Course::new(&events[0].routes[0], 2);
+        let none = HashMap::new();
+        let round = running(2, 1);
+        let at = |now, t| bar_at(&round, &course, (now, t), &none, false);
+        let top = |clock: &str| format!("Lap 1/2    1. of 1    {clock}");
+        let gate = "Next gate ? m    Gates 1/4".to_string();
+        let leave = "[Leave the race]".to_string();
+        assert_eq!(
+            at(101.0, 101.0),
+            [
+                "Get ready".into(),
+                "Square".into(),
+                top("0:00.0"),
+                gate.clone(),
+                leave.clone()
+            ]
+        );
+        assert_eq!(at(101.0, 103.0)[0], "2");
+        assert_eq!(
+            at(101.0, 105.5)[..3],
+            ["Go!".into(), "Square".into(), top("0:00.5")]
+        );
+        assert_eq!(
+            at(110.0, 110.0),
+            ["Square".into(), top("0:05.0"), gate, leave.clone()]
+        );
+        let wrong = bar_at(&round, &course, (110.0, 110.0), &none, true);
+        assert_eq!(wrong[3], "Wrong way!");
+        // Behind Ben at the second gate.
+        let mut behind = running(2, 2);
+        let Phase::Running {
+            play: Play::Race(standing),
+            ..
+        } = &mut behind.phase
+        else {
+            unreachable!()
+        };
+        standing.racers[0].at = 121.5;
+        let mut ben = standing.racers[0].clone();
+        (ben.player, ben.name, ben.gates, ben.at) = (2, "Ben".into(), 3, 125.0);
+        standing.racers.push(ben);
+        behind.players.push(2);
+        let gates = HashMap::from([((2, 2), 120.0), ((2, 3), 125.0), ((1, 2), 121.5)]);
+        let said = bar_at(&behind, &course, (130.0, 130.0), &gates, false);
+        assert_eq!(said[1], "Lap 1/2    2. of 2    0:25.0");
+        assert_eq!(said[2], "Ben ahead by 1.5 s");
+        // Through, waiting for the others.
+        let mut through = running(2, 8);
+        let Phase::Running {
+            play: Play::Race(standing),
+            ..
+        } = &mut through.phase
+        else {
+            unreachable!()
+        };
+        standing.racers[0].finished = Some(83.4);
+        standing.closes = Some(160.0);
+        assert_eq!(
+            bar_at(&through, &course, (110.0, 110.0), &none, false),
+            [
+                "Square",
+                "Finished 1. in 1:23.4",
+                "Waiting for the others: 0:50",
+                "[Leave the race]"
+            ]
+        );
+        // A time trial: no place; start again, or stop.
+        let mut trial = running(2, 1);
+        trial.game = Game::Trial(trial.game.race().unwrap().clone());
+        let said = bar_at(&trial, &course, (110.0, 110.0), &none, false);
+        assert_eq!(said[1], "Lap 1/2    0:05.0");
+        assert_eq!(said.last().unwrap(), "[Start again][Stop]");
+        let cues: Vec<(f64, Clock, Sound)> = (view(&round, &events, Some(&course)).cues.iter())
+            .map(|cue| (cue.at.at, cue.at.clock, cue.sound))
+            .collect();
+        assert_eq!(
+            cues,
+            [
+                (102.0, Clock::Server, Sound::Count),
+                (103.0, Clock::Server, Sound::Count),
+                (104.0, Clock::Server, Sound::Count),
+                (105.0, Clock::Server, Sound::Go)
+            ]
+        );
+    }
+
+    /// Going against the course near the line is the wrong way; off it (on the way from
+    /// the grid), slowly, or along it isn't.
+    #[test]
+    fn the_wrong_way_is_against_the_course_near_it() {
+        let events = square_event();
+        let course = Course::new(&events[0].routes[0], 2);
+        // On the second side (z rising), between the first gate and the second.
+        let (p, back) = (Vec2::new(398.0, 300.0), Vec2::new(0.0, -10.0));
+        assert!(wrong_way(&course, 1, p, back));
+        assert!(!wrong_way(&course, 1, p, -back));
+        assert!(!wrong_way(&course, 1, p, back * 0.2));
+        assert!(!wrong_way(&course, 1, Vec2::new(460.0, 300.0), back));
+        assert!(!wrong_way(&course, course.total(), p, back));
     }
 
     /// The repo's routes and the RING: every barrier in the world and on the map, the

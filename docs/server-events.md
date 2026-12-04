@@ -7,7 +7,8 @@ the generic pieces below. The game knows no event kinds: no `EventKind`, `Game`,
 (`rounds.rs`, `ai.rs`, `dragster.rs`, `routes.rs`); what moves is what the
 client shows. Shops stay as they are for now (user's decision).
 
-**Done**: step 4 (B: `Rules`, see below), steps 1–3 (A: the menus, markers, the question; see "Events" in
+**Done**: steps 4 and 5 (B: `Rules`, the bar and cues; see below and "The bar and
+cues" in `src/events/CLAUDE.md`), steps 1–3 (A: the menus, markers, the question; see "Events" in
 `src/events/CLAUDE.md`), and the foundation. The wire types (`src/events/view.rs`), `ToClient::EventView`
 and `ToServer::EventAct`, the server's per-player view sent when it changes
 (`events/views.rs`: `Viewer`, `view_of`, `act_of`; the per-game builders, each returning
@@ -209,8 +210,14 @@ the tree's beeps); played only within a moment of their time, as now (`BEAT_LATE
    `objects::clock_now` lets the server's clock and our car's timeline stand in for each
    other (alone without traffic the server's clock is unknown: a held time on it counts
    on our car's timeline).
-5. The bar and cues: every game's bar built on the server; `race_lines`, the hunt's and
-   the drag race's bars and `countdown`/`beeps` go. Wrong way moves to the server.
+5. (Done) The bar and cues: every game's bar built on the server; `race_lines`, the
+   hunt's and the drag race's bars, `countdown`, `beeps`, `strip.rs` and the client's
+   `race::Course` went; wrong way is the server's. As built: `HudLine` has `from`/`until`
+   (lines switch on the client's clocks); `Timer` has a `TimerFormat`; a `Button` piece
+   presses a central-menu row (`LEAVE` leaves), so the bar keeps its buttons; the
+   `Distance`'s colours colour its number only (the hunter line's words stay white); the
+   bar's red lamp lights from when the car left (the old bar lit it once the slip said
+   so); `Viewer` has `gate_times` and `wrong_way`.
 6. (Done.) World objects and map marks: gates, barriers, the strip, the tree, the route;
    the client's own gates, barriers, route and strip in the world and on the map went.
    As built: `MapMark::Point` has a radius; `MOST_MARKS` is 1024 (a dot per barrier).
@@ -234,8 +241,8 @@ the tree's beeps); played only within a moment of their time, as now (`BEAT_LATE
 ## Watch out for
 
 - The server's clock is known only from other cars' states (backlog, "Net"): a player
-  alone without traffic counts from when they saw the round start. Timers on
-  `Clock::Server` inherit that; setting the clock from `Yours::time` would fix it.
+  alone without traffic counts times on `Clock::Server` on our car's timeline
+  (`objects::clock_now`), a little ahead of the server's clock.
 - Watching another player (`watching.rs`): the watcher gets no view now (markers dark, no
   tree, backlog); sending the watched player's view to the watcher becomes easy and may
   come with step 5 or 6.

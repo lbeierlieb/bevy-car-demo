@@ -19,7 +19,7 @@ use crate::dyno::rollers::{DynoAsk, DynoSaid, Hold};
 use crate::events::round::{Action, Game, Outcome, Phase, Play, Round};
 use crate::events::view::{
     Act, Clock, Cue, HudLine, Lamp, MapMark, Menu, MenuAct, Object, ObjectKind, Piece, PieceKind,
-    Place, Rgba, Row, RowKind, Rules, Sound, Target, Time, TreeLamp, View,
+    Place, Rgba, Row, RowKind, Rules, Sound, Target, Time, TimerFormat, TreeLamp, View,
 };
 use crate::events::{Event, EventKind, drag, hunt, race};
 use crate::fitting::{Supply, Work};
@@ -392,6 +392,7 @@ fn event_view() -> View {
                     piece(PieceKind::Timer {
                         at: server(12.5),
                         down: false,
+                        format: TimerFormat::Minutes,
                     }),
                     piece(PieceKind::Distance {
                         to: Target::NearestOf(vec![2, 3]),
@@ -399,6 +400,8 @@ fn event_view() -> View {
                         colors: vec![(50.0, red)],
                     }),
                 ],
+                from: Some(server(10.0)),
+                until: None,
             },
             HudLine {
                 pieces: vec![
@@ -410,7 +413,13 @@ fn event_view() -> View {
                         to: server(30.0),
                     }),
                     piece(PieceKind::Lamps(vec![lamp])),
+                    piece(PieceKind::Button {
+                        row: 7,
+                        label: "Start again".into(),
+                    }),
                 ],
+                from: None,
+                until: Some(car(3.0)),
             },
         ],
         objects: vec![

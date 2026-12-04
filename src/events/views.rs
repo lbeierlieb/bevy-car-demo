@@ -28,6 +28,10 @@ pub struct Viewer<'a> {
     /// A race's (or time trial's) course and a drag race's strip, while it runs.
     pub course: Option<&'a Course>,
     pub strip: Option<&'a Strip>,
+    /// When each racer passed each of their gates (s, the server's clock): the gaps.
+    pub gate_times: &'a HashMap<(PlayerId, u16), f64>,
+    /// The player has been going the wrong way round the course for a while.
+    pub wrong_way: bool,
     /// The round's AI players (a race's AI drivers, a drag race's opponent).
     pub bots: &'a [PlayerId],
     /// Every player's name (AI drivers' too), and their car as the server has it.
@@ -187,6 +191,8 @@ pub fn viewing<R>(
         events,
         course: None,
         strip: None,
+        gate_times: &HashMap::new(),
+        wrong_way: false,
         bots: &[],
         names,
         cars: &HashMap::new(),

@@ -25,9 +25,8 @@ for later or a known limitation is left in; delete it when it's done.
   goes by the reliable stream, behind everything else. Splitting it or sending less
   would fix it. Six watched cars are 70 kB/s to a player.
 - Net: the game knows the server's clock only from other cars' states: a player who
-  never saw one (alone without traffic) has none, and a round's time counts on the
-  game's own clock from when it saw the round start (`EventState::started`, about a
-  round trip late). `Yours::time` could set the clock too (never tried: it's the step's
+  never saw one (alone without traffic) has none, and an event's times on the server's
+  clock count on our car's timeline instead (`objects::clock_now`: a little ahead). `Yours::time` could set the clock too (never tried: it's the step's
   stamp, check it against `Cars`' stamps first).
 - Net: dead reckoning carries a car in the air straight on, without gravity
   (`Kinematics::ahead`): 2 cm low after 50 ms, 35 cm after 267 ms of a jump.

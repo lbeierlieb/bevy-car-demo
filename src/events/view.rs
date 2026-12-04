@@ -393,10 +393,74 @@ pub enum Act {
     Slide(f32),
 }
 
-/// A line of the bar at the top: pieces side by side.
+/// A line of the bar at the top: pieces side by side (text, timers and distances run on as
+/// one text), shown from `from` until `until` (each if given).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HudLine {
     pub pieces: Vec<Piece>,
+    pub from: Option<Time>,
+    pub until: Option<Time>,
+}
+
+impl HudLine {
+    pub fn new(pieces: Vec<Piece>) -> Self {
+        Self {
+            pieces,
+            from: None,
+            until: None,
+        }
+    }
+
+    /// A line of text.
+    pub fn text(text: impl Into<String>, color: Rgba, size: f32) -> Self {
+        Self::new(vec![Piece::text(text, color, size)])
+    }
+
+    /// The line, shown only from `at`.
+    pub fn from(self, at: Time) -> Self {
+        Self {
+            from: Some(at),
+            ..self
+        }
+    }
+
+    /// The line, shown only until `at`.
+    pub fn until(self, at: Time) -> Self {
+        Self {
+            until: Some(at),
+            ..self
+        }
+    }
+
+    /// Whether it's shown, `now` telling where a clock is now (if known): a line from a
+    /// time on a clock not known isn't, a line until one is.
+    pub fn shown(&self, now: impl Fn(Clock) -> Option<f64>) -> bool {
+        let past = |time: Time| now(time.clock).map(|t| t >= time.at);
+        self.from.is_none_or(|from| past(from) == Some(true))
+            && self.until.is_none_or(|until| past(until) != Some(true))
+    }
+
+    /// Its text as shown with every clock at `now`, if it's shown then (a distance is
+    /// "? m", an arrow, lamps and a meter nothing, a button its label in brackets): for
+    /// tests of what a bar says.
+    #[cfg(test)]
+    pub fn text_at(&self, now: f64) -> Option<String> {
+        self.shown(|_| Some(now)).then(|| {
+            (self.pieces.iter())
+                .map(|piece| match &piece.kind {
+                    PieceKind::Text(text) => text.clone(),
+                    PieceKind::Timer { at, down, format } => {
+                        format.text(if *down { at.at - now } else { now - at.at }, *down)
+                    }
+                    PieceKind::Distance { .. } => "? m".into(),
+                    PieceKind::Button { label, .. } => format!("[{label}]"),
+                    PieceKind::Arrow { .. } | PieceKind::Meter { .. } | PieceKind::Lamps(_) => {
+                        String::new()
+                    }
+                })
+                .collect()
+        })
+    }
 }
 
 /// A piece of a line of the bar, in its colour and text size (points).
@@ -407,16 +471,40 @@ pub struct Piece {
     pub kind: PieceKind,
 }
 
+impl Piece {
+    pub fn new(kind: PieceKind, color: Rgba, size: f32) -> Self {
+        Self { color, size, kind }
+    }
+
+    pub fn text(text: impl Into<String>, color: Rgba, size: f32) -> Self {
+        Self::new(PieceKind::Text(text.into()), color, size)
+    }
+
+    /// A clock counting up from `at` (or down to it), shown as `format` says.
+    pub fn timer(at: Time, down: bool, format: TimerFormat, color: Rgba, size: f32) -> Self {
+        Self::new(PieceKind::Timer { at, down, format }, color, size)
+    }
+
+    /// A small button (`row` pressed is acted on as the central menu's row, `LEAVE`
+    /// leaves).
+    pub fn button(row: u16, label: impl Into<String>) -> Self {
+        let label = label.into();
+        Self::new(PieceKind::Button { row, label }, Rgba::WHITE, 14.0)
+    }
+}
+
 /// What a piece of the bar shows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PieceKind {
     Text(String),
-    /// A clock (m:ss.t), counting up from `at`, or down to it.
+    /// A clock counting up from `at`, or down to it (never below 0), shown as `format`
+    /// says.
     Timer {
         at: Time,
         down: bool,
+        format: TimerFormat,
     },
-    /// How far `to` is from our car (m): rounded to the step of the first of `steps`
+    /// How far `to` is from our car ("93 m"): rounded to the step of the first of `steps`
     /// (under so many metres, the step) it's under (else the last's), in the colour of
     /// the first of `colors` (under so many metres) it's under (else the piece's).
     Distance {
@@ -433,8 +521,55 @@ pub enum PieceKind {
         from: Time,
         to: Time,
     },
-    /// Lamps in a row.
+    /// Lamps in a row, each `size` across (dim while not lit).
     Lamps(Vec<Lamp>),
+    /// A small button: pressed, the central menu's row `row` is pressed (`LEAVE`: we
+    /// leave, the game's own leaving).
+    Button {
+        row: u16,
+        label: String,
+    },
+}
+
+/// How a timer shows its seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimerFormat {
+    /// m:ss.t ("1:02.3").
+    #[default]
+    Tenths,
+    /// m:ss ("1:02"), whole seconds gone.
+    Minutes,
+    /// Whole seconds ("7"): counting down, rounded up (a countdown's "3, 2, 1").
+    Seconds,
+    /// Seconds and tenths ("12.3").
+    SecondsTenths,
+}
+
+impl TimerFormat {
+    pub const ALL: [TimerFormat; 4] = [
+        Self::Tenths,
+        Self::Minutes,
+        Self::Seconds,
+        Self::SecondsTenths,
+    ];
+
+    /// `seconds` (below 0 as 0) shown so, on a timer counting down or not.
+    pub fn text(self, seconds: f64, down: bool) -> String {
+        let seconds = seconds.max(0.0);
+        match self {
+            Self::Tenths => {
+                let tenths = (seconds * 10.0).round() as u64;
+                format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
+            }
+            Self::Minutes => {
+                let whole = seconds as u64;
+                format!("{}:{:02}", whole / 60, whole % 60)
+            }
+            Self::Seconds if down => format!("{}", seconds.ceil() as u64),
+            Self::Seconds => format!("{}", seconds as u64),
+            Self::SecondsTenths => format!("{seconds:.1}"),
+        }
+    }
 }
 
 impl PieceKind {
@@ -682,17 +817,19 @@ tagged!(Act {
     2 => Choose(index),
     3 => Slide(value),
 });
-fields!(HudLine { pieces } check |line| line.pieces.len() <= MOST_PIECES);
+fields!(HudLine { pieces, from, until } check |line| line.pieces.len() <= MOST_PIECES);
 fields!(Piece { color, size, kind } check |piece| (4.0..=96.0).contains(&piece.size)
     && piece.kind.sane());
 tagged!(PieceKind {
     0 => Text(text),
-    1 => Timer { at, down },
+    1 => Timer { at, down, format },
     2 => Distance { to, steps, colors },
     3 => Arrow { to },
     4 => Meter { from, to },
     5 => Lamps(lamps),
+    6 => Button { row, label },
 });
+listed!(TimerFormat, TimerFormat::ALL);
 fields!(Lamp { color, on, off });
 tagged!(Target {
     0 => Point(at),

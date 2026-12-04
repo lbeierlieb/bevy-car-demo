@@ -4,22 +4,15 @@
 //! off or Esc leaves, back to the prompt. When the round
 //! starts, the car goes to its spot (by a hunt's marker, a lent one if the round says so;
 //! on a race's grid), held for the head start or the countdown, R as the round allows; a
-//! bar at the top says what's what. Once it's over (or left), the car is back by the
+//! bar at the top says what's what (the view's, `bar`). Once it's over (or left), the car is back by the
 //! marker (our own, as it was).
 
-use std::collections::HashMap;
-
 use bevy::prelude::*;
-use bevy_egui::egui::{self, Align2, Color32, RichText};
-use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::Events;
-use super::hunt::CAUGHT_TIME;
-use super::race::Course;
-use super::round::{Action, Game, Phase, Play, Round};
+use super::round::{Action, Round};
 use crate::car::{Car, Held};
 use crate::menu::nav::MenuInput;
-use crate::net::protocol::PlayerId;
 use crate::net::{Connection, GhostPlayers, Status, WantsGhost};
 use crate::shops::{MARKER_RADIUS, MARKER_STOPPED};
 
@@ -28,9 +21,6 @@ use crate::shops::{MARKER_RADIUS, MARKER_STOPPED};
 const LEAVE: f32 = 8.0;
 /// Asking to go in again after this long without an answer (s).
 const ASK_AGAIN: f64 = 1.0;
-/// The nearest hunter's distance is shown red and yellow within these (m).
-const HUNTER_CLOSE: f32 = 50.0;
-const HUNTER_NEAR: f32 = 200.0;
 
 pub struct LobbyPlugin;
 
@@ -46,8 +36,7 @@ impl Plugin for LobbyPlugin {
                     .after(crate::shops::arrive)
                     .in_set(crate::menu::nav::MenuSet::Windows)
                     .run_if(resource_exists::<Connection>),
-            )
-            .add_systems(EguiPrimaryContextPass, window);
+            );
     }
 }
 
@@ -77,9 +66,6 @@ fn barriers(
     }
 }
 
-/// Which course a race is on: event, route, laps.
-type CourseKey = (u16, u8, u8);
-
 /// Where we stand with the events.
 #[derive(Resource)]
 pub struct EventState {
@@ -92,18 +78,6 @@ pub struct EventState {
     stood: Option<Vec2>,
     /// The server's moves of our car taken up when `stood` was (a move isn't driving off).
     stood_moves: u32,
-    /// When the round under way started on our clock (s, `Time<Real>`): what `elapsed`
-    /// counts from while the server's clock isn't known. It's only known from other
-    /// cars' states (`ToClient::Cars`), so not to a player who never saw another car: a
-    /// drag race alone on a server without traffic.
-    started: f64,
-    /// The course of the race we're in, made from the event's route.
-    course: Option<(CourseKey, Course)>,
-    /// When each racer passed each of their gates (s, the server's clock), as the round
-    /// told: the gaps between them.
-    pub(super) gate_times: HashMap<(PlayerId, u16), f64>,
-    /// Since when we've been going the wrong way round (s, `Time<Real>`).
-    pub(super) wrong_way: Option<f64>,
 }
 
 impl Default for EventState {
@@ -113,25 +87,7 @@ impl Default for EventState {
             asked: f64::NEG_INFINITY,
             stood: None,
             stood_moves: 0,
-            started: 0.0,
-            course: None,
-            gate_times: HashMap::new(),
-            wrong_way: None,
         }
-    }
-}
-
-impl EventState {
-    /// The course of `round`, a race's or time trial's (made once).
-    pub(super) fn course(&mut self, connection: &Connection, round: &Round) -> Option<&Course> {
-        let settings = round.game.race()?;
-        let key = (round.event, settings.route, settings.laps);
-        if self.course.as_ref().is_none_or(|(k, _)| *k != key) {
-            let event = connection.events.get(usize::from(round.event))?;
-            let route = event.routes.get(usize::from(settings.route))?;
-            self.course = Some((key, Course::new(route, settings.laps)));
-        }
-        self.course.as_ref().map(|(_, course)| course)
     }
 }
 
@@ -143,12 +99,6 @@ pub(super) fn you(connection: &Connection) -> Option<u32> {
     }
 }
 
-/// How long the round has been under way (s): by the server's clock, or by ours since
-/// we saw it start if the server's isn't known (see `EventState::started`).
-pub(super) fn elapsed(connection: &Connection, state: &EventState, start: f64, now: f64) -> f64 {
-    (connection.server_time(now)).map_or(now - state.started, |server| server - start)
-}
-
 /// Out of the round we're in (told the server; we don't wait for its answer).
 pub fn leave(connection: &mut Connection, state: &mut EventState) {
     let in_view = connection.view.is_some();
@@ -156,14 +106,6 @@ pub fn leave(connection: &mut Connection, state: &mut EventState) {
         connection.forget_view();
         connection.act(Action::Leave);
         state.asked = f64::NEG_INFINITY;
-    }
-}
-
-/// When the round under way started (s, the server's clock).
-fn start_of(round: Option<&Round>) -> Option<f64> {
-    match round?.phase {
-        Phase::Running { start, .. } => Some(start),
-        Phase::Lobby { .. } => None,
     }
 }
 
@@ -242,8 +184,7 @@ pub(super) fn arrive(
     }
 }
 
-/// Follows the round: when it starts (or a time trial starts again), the clocks start;
-/// held and the others ghosts as the view's rules say. (The server moves the car, holds
+/// Follows the round: held and the others ghosts as the view's rules say. (The server moves the car, holds
 /// it, `Car::hold`, and says what R does.)
 pub(super) fn follow(
     connection: Res<Connection>,
@@ -256,12 +197,6 @@ pub(super) fn follow(
     let round = connection.round.clone().filter(|_| you.is_some());
     let was_running = state.seen.as_ref().is_some_and(Round::running);
     let running = round.as_ref().is_some_and(Round::running);
-    let start = start_of(round.as_ref());
-    if running && start != start_of(state.seen.as_ref()) {
-        state.started = now;
-        state.gate_times.clear();
-        state.wrong_way = None;
-    }
     // (The server puts our car on its spot when a round starts, held as the round says,
     // and back by the marker when it's over: `Yours::moved`.)
     if running != was_running {
@@ -275,133 +210,5 @@ pub(super) fn follow(
         super::objects::clock_now(&connection, until.clock, now).is_none_or(|t| t < until.at)
     });
     ghost_players.0 = rules.is_some_and(|rules| rules.ghost_players);
-    if let Some(round) = round.as_ref().filter(|round| round.running()) {
-        // When each racer passed their gates, for the gaps.
-        for racer in round.standing().iter().flat_map(|s| &s.racers) {
-            if racer.gates > 0 {
-                (state.gate_times)
-                    .entry((racer.player, racer.gates))
-                    .or_insert(racer.at);
-            }
-        }
-    }
     state.seen = round;
-}
-
-/// A hunt's bar at the top while it runs (its lobby is the server's menu: `menus`).
-fn window(
-    mut contexts: EguiContexts,
-    connection: Option<ResMut<Connection>>,
-    mut state: ResMut<EventState>,
-    time: Res<Time<Real>>,
-    cars: Query<&Car>,
-) -> Result {
-    let Some(mut connection) = connection else {
-        return Ok(());
-    };
-    let (Some(you), Some(round)) = (you(&connection), connection.round.clone()) else {
-        return Ok(());
-    };
-    let ctx = contexts.ctx_mut()?;
-    let now = time.elapsed_secs_f64();
-    let name = |id: u32| {
-        if id == you {
-            format!("{} (you)", connection.name)
-        } else {
-            connection.players.get(&id).cloned().unwrap_or_default()
-        }
-    };
-    let hunted_name = name(round.host);
-    let we_are_hunted = round.host == you;
-    // Races' windows are `racing`'s.
-    let Game::Hunt(hunt) = round.game else {
-        return Ok(());
-    };
-    match &round.phase {
-        Phase::Running {
-            start,
-            play: Play::Hunt { slow },
-        } => {
-            let elapsed = elapsed(&connection, &state, *start, now);
-            let head_start = f64::from(hunt.head_start);
-            let left = head_start + f64::from(hunt.duration) - elapsed;
-            let mut lines: Vec<(String, Color32)> = Vec::new();
-            let white = Color32::WHITE;
-            lines.push(if we_are_hunted {
-                ("You're hunted: get away!".into(), white)
-            } else {
-                (format!("Hunt {hunted_name}!"), white)
-            });
-            if elapsed < head_start {
-                let wait = (head_start - elapsed).ceil();
-                lines.push(if we_are_hunted {
-                    (format!("The hunters go in {wait} s"), white)
-                } else {
-                    (format!("You go in {wait} s"), Color32::YELLOW)
-                });
-            } else {
-                let left = left.max(0.0) as u32;
-                lines.push((format!("{}:{:02} left", left / 60, left % 60), white));
-            }
-            if we_are_hunted && let Some(distance) = nearest_hunter(&connection, &round, &cars, now)
-            {
-                // Rounded: the map's positions are a second old, carried on.
-                let step = if distance < 100.0 { 5.0 } else { 10.0 };
-                let shown = (distance / step).round() * step;
-                let color = match distance {
-                    d if d < HUNTER_CLOSE => Color32::RED,
-                    d if d < HUNTER_NEAR => Color32::YELLOW,
-                    _ => white,
-                };
-                lines.push((format!("Nearest hunter: {shown:.0} m"), color));
-            }
-            if let Some(since) = slow {
-                let server = connection.server_time(now).unwrap_or(*since);
-                let caught_in = (CAUGHT_TIME - (server - since)).ceil().max(0.0);
-                lines.push(if we_are_hunted {
-                    (format!("Too slow! Caught in {caught_in} s"), Color32::RED)
-                } else {
-                    (
-                        format!("{hunted_name} is slow: caught in {caught_in} s"),
-                        Color32::LIGHT_GREEN,
-                    )
-                });
-            }
-            let mut leaving = false;
-            egui::Area::new(egui::Id::new("hunt bar"))
-                .anchor(Align2::CENTER_TOP, egui::vec2(0.0, 8.0))
-                .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style())
-                        .fill(Color32::from_black_alpha(180))
-                        .show(ui, |ui| {
-                            ui.vertical_centered(|ui| {
-                                for (text, color) in &lines {
-                                    ui.label(RichText::new(text).size(18.0).color(*color));
-                                }
-                                leaving = ui.small_button("Leave the hunt").clicked();
-                            });
-                        });
-                });
-            if leaving {
-                leave(&mut connection, &mut state);
-            }
-        }
-        Phase::Running { .. } | Phase::Lobby { .. } => {}
-    }
-    Ok(())
-}
-
-/// How far the nearest hunter is from our car (m), as the map has them (it shows everyone
-/// in a round).
-fn nearest_hunter(
-    connection: &Connection,
-    round: &Round,
-    cars: &Query<&Car>,
-    now: f64,
-) -> Option<f32> {
-    let ours = cars.single().ok()?.body.position.xz();
-    (connection.on_map(now))
-        .filter(|player| player.id != round.host && round.players.contains(&player.id))
-        .map(|player| player.position.distance(ours))
-        .min_by(f32::total_cmp)
 }

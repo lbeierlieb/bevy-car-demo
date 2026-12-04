@@ -266,6 +266,10 @@ struct Live {
     bots: Vec<PlayerId>,
     /// A drag race's strip while it runs.
     strip: Option<Arc<Strip>>,
+    /// When each racer passed each of their gates (s), and since when each has been going
+    /// the wrong way, while a race runs.
+    gate_times: HashMap<(PlayerId, u16), f64>,
+    wrong: HashMap<PlayerId, f64>,
 }
 
 impl Live {
@@ -290,6 +294,8 @@ impl Live {
             seen: HashMap::new(),
             bots: Vec::new(),
             strip: None,
+            gate_times: HashMap::new(),
+            wrong: HashMap::new(),
         }
     }
 
@@ -339,6 +345,10 @@ pub fn run_rounds(
                 ),
             ))
         })
+        .collect();
+    // Which way the cars go (x, z), for the wrong way round a race.
+    let velocities: HashMap<PlayerId, Vec2> = (peers.iter())
+        .filter_map(|(_, peer, _)| Some((peer.id, peer.state?.velocity.xz())))
         .collect();
     // The drag racers' slips, as the cars' steps timed them.
     let slips: HashMap<PlayerId, drag::Slip> = (peers.iter())
@@ -653,6 +663,8 @@ pub fn run_rounds(
                         live.bots = bots.iter().map(|(id, _)| *id).collect();
                         live.course = Some(course);
                         live.seen.clear();
+                        live.gate_times.clear();
+                        live.wrong.clear();
                         let name = |player| match bots.iter().find(|(id, _)| *id == player) {
                             Some((_, name)) => name.clone(),
                             None => name(player),
@@ -686,6 +698,8 @@ pub fn run_rounds(
                     && live.round.running()
                 {
                     live.seen.clear();
+                    live.gate_times.clear();
+                    live.wrong.clear();
                     live.round.phase = Phase::Running {
                         start: now,
                         play: Play::Race(standing(&live.round.players, &[], &name, now)),
@@ -779,6 +793,12 @@ pub fn run_rounds(
             let Some(racer) = (standing.racers.iter_mut()).find(|r| r.player == player) else {
                 continue;
             };
+            let velocity = velocities.get(&player).copied().unwrap_or_default();
+            if race::wrong_way(course, usize::from(racer.gates), at, velocity) {
+                live.wrong.entry(player).or_insert(now);
+            } else {
+                live.wrong.remove(&player);
+            }
             let Some(before) = before.filter(|_| now >= go && racer.finished.is_none()) else {
                 continue;
             };
@@ -788,6 +808,7 @@ pub fn run_rounds(
             }
             racer.gates += 1;
             racer.at = now;
+            live.gate_times.insert((player, racer.gates), now);
             live.changed = true;
             if course.ends_lap(passed + 1) {
                 let lap = (now - go) as f32 - racer.laps.iter().sum::<f32>();
@@ -1194,6 +1215,9 @@ pub fn run_rounds(
                     events,
                     course: live.course.as_ref(),
                     strip: live.strip.as_deref(),
+                    gate_times: &live.gate_times,
+                    wrong_way: (live.wrong.get(&peer.id))
+                        .is_some_and(|&since| now - since >= race::WRONG_TIME),
                     bots: &live.bots,
                     names: &names,
                     cars: &states,

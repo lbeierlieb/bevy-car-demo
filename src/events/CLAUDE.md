@@ -58,9 +58,10 @@ marker" against the point too).
   sets `Held` and `GhostPlayers` from the view's `Rules` (each game's `shown::rules`;
   times by `objects::clock_now`, where the server's clock and our car's timeline stand
   in for each other while one isn't known); the server puts cars at `online::lane_spots` near the marker by
-  slot, holds them, and sends a lent car and our own back as `YourCar`; `window`: the
-  hunt's top bar), `menus.rs` (client: the view's menu), `race.rs`, `racing.rs`, `barriers.rs`, `routes.rs`, `ai.rs`,
-  `drag.rs`, `dragster.rs`, `strip.rs`; `view.rs` (the generic event view on the wire,
+  slot, holds them, and sends a lent car and our own back as `YourCar`), `menus.rs`
+  (client: the view's menu), `bar.rs` (client: the view's bar and cues, see "The bar and
+  cues"), `race.rs`, `racing.rs` (`spawn_gate`, `marked`), `barriers.rs`, `routes.rs`,
+  `ai.rs`, `drag.rs`, `dragster.rs`; `view.rs` (the generic event view on the wire,
   being built: see `docs/server-events.md`) and `views.rs` (the server's: `view_of`
   builds each player's from the game's `shown` builders; sent when it differs),
   `objects.rs` (client: the view's things in the world and marks on the map, see
@@ -77,6 +78,20 @@ marker" against the point too).
   while the round runs, so only in its realm. The view is resent whole on each change:
   keep objects and marks compact (the route's map line is simplified to
   `race::shown::MAP_TOLERANCE`, 1 m; nothing that changes every frame).
+- **The bar and cues** (the view's `hud`, `cues`): each game's `shown::hud` and
+  `shown::cues` build them on the server (their tests read `HudLine::text_at`); `bar.rs`
+  draws whatever comes: lines of `Piece`s, each line centred (drawn once unseen in a
+  sizing pass to know its width), text, timers and distances running on as one text;
+  a line shows from/until its times (`HudLine::shown`: the countdown's "Get ready",
+  3-2-1 and "Go!", the drag's "Staging…"/"Staged"/"Go!" switch on the client's clocks,
+  not when the view comes). Live values are counted on the client: `Timer` (formats
+  `TimerFormat`), `Distance` and `Arrow` to a point or the nearest of some players
+  (`Connection::on_map`), `Lamps` (unlit: a sixth of the colour), `Meter`. A `Button`
+  presses that central-menu row (`view::LEAVE` leaves): a time trial's "Start again",
+  each game's leave. Cues play once each, only within `CUE_LATE` (0.3 s) of their time.
+  Text the server works out goes as `Text` (place, gaps from `Live::gate_times`, lap,
+  "Wrong way!": `race::wrong_way` from the server's car, held `WRONG_TIME` 1.5 s,
+  `Live::wrong`, `Viewer::wrong_way`).
 - Test apps have no shops plugin, so `WantsGhost` stays set from the lobby unless a test
   clears it.
 
@@ -97,8 +112,11 @@ marker" against the point too).
   server's own contacts (`net::server::Contacts`) end the round (`Ending::Tagged { by }`)
   past the head start. Ghosts touch nothing, so cars that waited overlapping in the lobby
   tag only once apart. The hunted wins when the time runs out.
-- The hunted sees the nearest hunter's distance in the bar (from `Connection::on_map`,
-  1 Hz, carried on at speed; rounded to 5/10 m, yellow under 200 m, red under 50 m).
+- The bar (`hunt::shown::hud`): who's hunted, the head start counted down (yellow for
+  hunters), then the time left, the hunted too slow; the hunted sees the nearest
+  hunter's distance (a `Distance` to `NearestOf` the hunters, from `Connection::on_map`,
+  1 Hz, carried on at speed; rounded to 5/10 m, its number yellow under 200 m, red
+  under 50 m).
 
 ### Races and time trials
 
@@ -165,9 +183,11 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   whole way, top 10, one per name, for the session (`Rounds::best`, `Round::best`).
 - Lobby (`race::shown::menu`): start or why not, the last results, racers, the host's
   settings (greyed for the others), the best times.
-- Client (`racing.rs`): the bar (countdown, lap, place, clock, lap
-  times, gap to the one ahead from `EventState::gate_times`, a painted arrow (the font
-  has no arrow glyphs) and distance to the next gate, "Wrong way!").
+- The bar (`race::shown::hud`, `cues`): countdown with the trumpet's beats (on
+  `Clock::Server`), route, lap, place, clock, lap times, gap to the one ahead (the
+  server's `Live::gate_times`), an arrow (painted: the font has no arrow glyphs) and
+  distance to the next gate, "Wrong way!", a finish and the wait for the others;
+  buttons.
 - Shown by the server (`race::shown::objects`, `marks`): while it runs, the gates on the
   road (the next green, the two after white, the finish yellow, the rest left out; ids
   `GATE_IDS` + the gate's place in a lap, so passing one changes looks, not entities)
@@ -293,9 +313,10 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
   ever. No R (`ResetRule::Never`), no traffic in the realm, cars collide.
 - **Tree** (`drag::green`, `Tree::at`): the first amber 3–4.5 s after the start
   (hashed from the start time), three ambers 0.5 s apart, green 0.5 s after the last
-  (sportsman). The game shows it on **our car's timeline** (`strip::since_green`: when
-  the server drives the step our game is at, `Connection::step_time`), not the server's
-  clock as it comes, so the round trip isn't part of the reaction. Keep it so.
+  (sportsman). The game shows it on **our car's timeline** (`Clock::OurCar`: when the
+  server drives the step our game is at, `Connection::step_time`), not the server's
+  clock as it comes, so the round trip isn't part of the reaction: the tree in the
+  world, the bar's lamps, "Go!" and the beeps. Keep it so.
 - **Timing is the server's, per simulation step** (`drag::Clock` in `Peer::timed`,
   stepped in `server::step_shadows` after the car's step; `run_rounds` copies the slips
   into `Play::Drag`'s `Run`): the front axle's metres along the strip (`Strip::front`), a
@@ -326,9 +347,10 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
   allowed "rarely on hard"); easy and medium never. Times: the reference.
 - Lobby (`drag::shown`): start row, the last timeslip (a table), racers and lanes, "AI
   opponent" toggle with difficulty and car, "Cars".
-- Client (`strip.rs`, `StripPlugin`): the
-  bar (the tree lying on its side per lane, what to do, reaction, the latest mark, the
-  clock, who won), the beeps (`Call::Count` per amber, `Call::Go`).
+- The bar (`drag::shown::hud`, `cues`): the tree lying on its side per lane (`Lamps`,
+  a small staging lamp, the ambers, green, red, timed as the world's tree), what to do,
+  reaction, the latest mark, the clock, who won; the beeps (`Sound::Count` per amber,
+  `Sound::Go`).
 - Shown by the server (`drag::shown::objects`, `marks`): the strip on the map (in the
   lobby too), and while the run is on (so only in its realm) the paint on the road
   (`RoadLine`s: start line, 1/8 line, finish line, dashes between the lanes), the

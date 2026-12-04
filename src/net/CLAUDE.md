@@ -223,8 +223,8 @@ joins the server the page came from.
     moment but the frame's start (`FrameAge` stands in:
     `a_long_frame_doesnt_make_states_look_late`). It's known from the first `Cars` state on, so never to a
     player who saw no other car (alone without traffic): `Connection::server_time` is
-    none then, and a round's elapsed time counts on our clock
-    (`events::lobby::elapsed`, `EventState::started`).
+    none then, and an event view's times on the server's clock count on our car's
+    timeline instead (`events::objects::clock_now`).
   - Remote cars are dead reckoned (`predict`: the latest state carried on along its turn
     with the acceleration between the last two, stopping rather than reversing, up to
     0.8 s; `Drawn` closes on it with a 0.1 s time constant, snapping past 5 m), drawn as

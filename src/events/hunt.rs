@@ -474,9 +474,91 @@ pub mod shown {
         }
     }
 
-    /// The bar at the top.
-    pub fn hud(_viewer: &Viewer) -> Vec<HudLine> {
-        Vec::new()
+    /// The bar's colours (as egui's yellow, red and light green).
+    const YELLOW: Rgba = Rgba::rgb(255, 255, 0);
+    const RED: Rgba = Rgba::rgb(255, 0, 0);
+    const LIGHT_GREEN: Rgba = Rgba::rgb(144, 238, 144);
+    /// The bar's text size.
+    const SIZE: f32 = 18.0;
+    /// The nearest hunter's distance is shown red and yellow within these (m), rounded to
+    /// 5 m under 100 m, else to 10 m (the map's places are a second old, carried on).
+    const HUNTER_CLOSE: f32 = 50.0;
+    const HUNTER_NEAR: f32 = 200.0;
+
+    /// The bar at the top while it runs: who's hunted, the head start or the time left,
+    /// the nearest hunter (to the hunted), the hunted too slow, and leaving.
+    pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
+        use crate::events::round::{Phase, Play};
+        let (
+            Phase::Running {
+                start,
+                play: Play::Hunt { slow },
+            },
+            Some(settings),
+        ) = (&viewer.round.phase, viewer.round.hunt())
+        else {
+            return Vec::new();
+        };
+        let white = Rgba::WHITE;
+        let hunted = viewer.hosting();
+        let name = viewer.name(viewer.round.host);
+        let hunting = Time::server(start + f64::from(settings.head_start));
+        let end = Time::server(hunting.at + f64::from(settings.duration));
+        let mut lines = vec![if hunted {
+            HudLine::text("You're hunted: get away!", white, SIZE)
+        } else {
+            HudLine::text(format!("Hunt {name}!"), white, SIZE)
+        }];
+        let (wait, color) = if hunted {
+            ("The hunters go in ", white)
+        } else {
+            ("You go in ", YELLOW)
+        };
+        let head_start = HudLine::new(vec![
+            Piece::text(wait, color, SIZE),
+            Piece::timer(hunting, true, TimerFormat::Seconds, color, SIZE),
+            Piece::text(" s", color, SIZE),
+        ]);
+        if viewer.now < hunting.at {
+            lines.push(head_start.until(hunting));
+        }
+        lines.push(
+            HudLine::new(vec![
+                Piece::timer(end, true, TimerFormat::Minutes, white, SIZE),
+                Piece::text(" left", white, SIZE),
+            ])
+            .from(hunting),
+        );
+        let hunters: Vec<PlayerId> = (viewer.round.players.iter())
+            .copied()
+            .filter(|&p| p != viewer.round.host)
+            .collect();
+        if hunted && !hunters.is_empty() {
+            let distance = PieceKind::Distance {
+                to: Target::NearestOf(hunters),
+                steps: vec![(100.0, 5.0), (f32::MAX, 10.0)],
+                colors: vec![(HUNTER_CLOSE, RED), (HUNTER_NEAR, YELLOW)],
+            };
+            lines.push(HudLine::new(vec![
+                Piece::text("Nearest hunter: ", white, SIZE),
+                Piece::new(distance, white, SIZE),
+            ]));
+        }
+        if let Some(since) = slow {
+            let caught = Time::server(since + super::CAUGHT_TIME);
+            let (text, color) = if hunted {
+                ("Too slow! Caught in ".to_string(), RED)
+            } else {
+                (format!("{name} is slow: caught in "), LIGHT_GREEN)
+            };
+            lines.push(HudLine::new(vec![
+                Piece::text(text, color, SIZE),
+                Piece::timer(caught, true, TimerFormat::Seconds, color, SIZE),
+                Piece::text(" s", color, SIZE),
+            ]));
+        }
+        lines.push(HudLine::new(vec![Piece::button(LEAVE, "Leave the hunt")]));
+        lines
     }
 
     /// Sounds at their times.
@@ -494,5 +576,72 @@ pub mod shown {
     /// Marks on the map.
     pub fn marks(_viewer: &Viewer) -> Vec<MapMark> {
         Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod bar_tests {
+    use std::collections::HashMap;
+
+    use super::Settings;
+    use super::shown::hud;
+    use crate::events::round::{Game, Phase, Play, Round};
+    use crate::events::view::PieceKind;
+    use crate::events::views::viewing;
+
+    /// The bar as the hunted and a hunter see it: who's hunted, the head start counted
+    /// down (the hunters' yellow), then the time left; the nearest hunter to the hunted;
+    /// the hunted too slow.
+    #[test]
+    fn the_bar_says_who_hunts_whom() {
+        let events = crate::events::parse("hunt 0 0 Hunt").unwrap();
+        let catalogue = crate::catalogue::builtin();
+        let names = HashMap::from([(1, "Anna".to_string()), (2, "Ben".to_string())]);
+        let mut round = Round {
+            event: 0,
+            players: vec![1, 2],
+            host: 1,
+            game: Game::Hunt(Settings::default()),
+            // (The view is built at 0 s: 5 s into the 10 s head start.)
+            phase: Phase::Running {
+                start: -5.0,
+                play: Play::Hunt { slow: None },
+            },
+            best: Vec::new(),
+            ai_room: 0,
+            preparing: false,
+        };
+        let bar = |round: &Round, player, t: f64| {
+            let lines = viewing(round, player, &events, &names, &catalogue, hud);
+            (lines.iter())
+                .filter_map(|line| line.text_at(t))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            bar(&round, 1, 0.0),
+            [
+                "You're hunted: get away!",
+                "The hunters go in 5 s",
+                "Nearest hunter: ? m",
+                "[Leave the hunt]"
+            ]
+        );
+        assert_eq!(
+            bar(&round, 2, 4.2),
+            ["Hunt Anna!", "You go in 1 s", "[Leave the hunt]"]
+        );
+        assert_eq!(bar(&round, 2, 65.5)[1], "8:59 left");
+        let lines = viewing(&round, 1, &events, &names, &catalogue, hud);
+        assert!(matches!(
+            &lines[3].pieces[1].kind,
+            PieceKind::Distance { to: crate::events::view::Target::NearestOf(hunters), .. }
+                if *hunters == [2]
+        ));
+        let Phase::Running { play, .. } = &mut round.phase else {
+            unreachable!()
+        };
+        *play = Play::Hunt { slow: Some(20.0) };
+        assert_eq!(bar(&round, 1, 23.5)[3], "Too slow! Caught in 7 s");
+        assert_eq!(bar(&round, 2, 23.5)[2], "Anna is slow: caught in 7 s");
     }
 }
