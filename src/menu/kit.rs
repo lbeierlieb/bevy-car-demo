@@ -340,7 +340,7 @@ pub fn choice(ui: &mut Ui, label: &str, index: &mut usize, options: &[String]) -
     }
     let painter = ui.painter();
     let y = rect.center().y;
-    painter.text(
+    let label = painter.text(
         pos2(rect.left() + 14.0, y),
         Align2::LEFT_CENTER,
         label,
@@ -349,8 +349,16 @@ pub fn choice(ui: &mut Ui, label: &str, index: &mut usize, options: &[String]) -
     );
     let value = options.get(*index).map_or("", String::as_str);
     let right = rect.right() - 14.0;
-    let galley = painter.layout_no_wrap(value.to_string(), FontId::proportional(16.0), TEXT);
     let text_right = right - 16.0;
+    // A long value is cut short (…) before it reaches the label and the left arrow.
+    let room = (text_right - label.right() - 32.0).max(0.0);
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        value.to_string(),
+        FontId::proportional(16.0),
+        TEXT,
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    let galley = painter.layout_job(job);
     let text_left = text_right - galley.size().x;
     painter.galley(pos2(text_left, y - galley.size().y / 2.0), galley, TEXT);
     arrow(painter, pos2(text_left - 12.0, y), -1.0, *index > 0);

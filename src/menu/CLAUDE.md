@@ -53,6 +53,7 @@ Rules (user's decisions):
   `progress`, `section`, `note`, `info`, `warning`, `text_field`.
   - The events' menus are the server's, drawn on the kit by `events::menus` (rows by
     id, see "Events").
+  - `choice` cuts a value too long for its row short (…) before the label.
   - Ranks (`rank::`): WINDOW 10, START (start menu) 20, CENTRAL 30, INTRO (quick start) 40.
   - Left/right on a toggle, choice or slider lock the horizontal arrows
     (`set_focus_lock_filter`). ECU tables are one focusable widget with a cursor,
