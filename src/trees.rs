@@ -401,6 +401,94 @@ fn round_crown(
 mod tests {
     use super::*;
 
+    /// The open country's trees (the bake's `country.rs`) stand 2.5 m off every road for
+    /// cars' edge, out of water, forest and houses, and their trunks are obstacles.
+    #[test]
+    fn the_open_countrys_trees_keep_out_and_are_obstacles() {
+        let terrain = Terrain::baked();
+        let country: Vec<Vec2> = (terrain.plants.iter())
+            .filter(|p| {
+                matches!(
+                    p.kind,
+                    PlantKind::Broadleaf | PlantKind::Fruit | PlantKind::Bank
+                )
+            })
+            .map(|p| p.at)
+            .collect();
+        println!("{} trees in the open country", country.len());
+        assert!(country.len() > 5000);
+        let square = |p: Vec2| (p / 32.0).floor().as_ivec2();
+        let mut near: std::collections::HashMap<IVec2, Vec<(usize, usize)>> = Default::default();
+        for (r, road) in terrain
+            .roads
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.for_cars())
+        {
+            let reach = Vec2::splat(road.widest() / 2.0 + 3.0);
+            for i in 0..road.points.len() - 1 {
+                let (a, b) = (road.points[i], road.points[i + 1]);
+                let (lo, hi) = (square(a.min(b) - reach), square(a.max(b) + reach));
+                for x in lo.x..=hi.x {
+                    for z in lo.y..=hi.y {
+                        near.entry(IVec2::new(x, z)).or_default().push((r, i));
+                    }
+                }
+            }
+        }
+        for &p in &country {
+            assert!(
+                !matches!(terrain.land_class(p.x, p.y), SCRUB | FOREST | 9),
+                "{p}"
+            );
+            for &(r, i) in near.get(&square(p)).into_iter().flatten() {
+                let road = &terrain.roads[r];
+                let (a, b) = (road.points[i], road.points[i + 1]);
+                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                let half = road
+                    .width_at(road.along[i])
+                    .max(road.width_at(road.along[i + 1]))
+                    / 2.0;
+                assert!(
+                    p.distance(a + (b - a) * t) > half + 2.5 - 0.05,
+                    "a tree at {p}"
+                );
+            }
+        }
+        for building in &terrain.buildings {
+            let o = &building.outline;
+            let (lo, hi) = o.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
+                (lo.min(*p), hi.max(*p))
+            });
+            for &p in country
+                .iter()
+                .filter(|p| p.cmpge(lo - 2.0).all() && p.cmple(hi + 2.0).all())
+            {
+                // Even-odd: a tree inside the outline crosses an odd number of its edges
+                // to its right.
+                let crossings = (0..o.len())
+                    .filter(|&i| {
+                        let (a, b) = (o[i], o[(i + 1) % o.len()]);
+                        (a.y > p.y) != (b.y > p.y)
+                            && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x)
+                    })
+                    .count();
+                assert!(crossings % 2 == 0, "a tree in a house at {p}");
+            }
+        }
+        // Their trunks are in the obstacle grid.
+        let obstacles = crate::obstacles::build(&terrain);
+        let trunks: std::collections::HashSet<[i32; 2]> = (obstacles.boxes.iter())
+            .map(|b| (b.center * 10.0).round().as_ivec2().to_array())
+            .collect();
+        for p in &country {
+            assert!(
+                trunks.contains(&(*p * 10.0).round().as_ivec2().to_array()),
+                "{p}"
+            );
+        }
+    }
+
     #[test]
     fn trees_grow_in_forest_and_keep_off_roads() {
         let terrain = Terrain::baked();

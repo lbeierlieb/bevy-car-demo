@@ -1266,78 +1266,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         &water_grid,
     );
 
-    // The open country's trees (after the waterways' beds are settled).
-    let fields: Vec<country::Field> = (areas.iter())
-        .filter_map(|a| {
-            Some(country::Field {
-                id: a.id,
-                kind: a.field?,
-                rings: &a.rings,
-            })
-        })
-        .collect();
-    let events = std::path::Path::new(out).with_file_name("events.cfg");
-    let races = std::fs::read_to_string(&events)
-        .map(|e| country::race_points(&e))
-        .unwrap_or_default();
-    let class_at = |(x, z): Point| {
-        classes[index_z(z).min(cells_z - 1) * cells_x + index_x(x).min(cells_x - 1)]
-    };
-    let country = country::plant(&country::Land {
-        roads: &roads,
-        ways: &road_ways,
-        houses: &outlines,
-        fences: &fence_list,
-        class: &class_at,
-        half: (half_x - RIM - 5.0, half_z - RIM - 5.0),
-        races: &races,
-        plants: &gardens.plants,
-        tree_rows: &tree_rows,
-        fields: &fields,
-    });
-    let counts: Vec<String> = (country.counts.iter())
-        .map(|(rule, trees, bushes)| format!("{rule} {trees} trees, {bushes} bushes"))
-        .collect();
-    eprintln!(
-        "open country: {}; {} race points kept clear; places dropped: {:?}",
-        counts.join(", "),
-        races.len(),
-        country.dropped
-    );
-    let mut plants = gardens.plants;
-    plants.extend(country.plants);
-    let hedge_length: f64 = (country.hedges.iter().flat_map(|h| h.points.windows(2)))
-        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-        .sum();
-    eprintln!(
-        "open country: {} hedges on field edges, {:.1} km",
-        country.hedges.len(),
-        hedge_length / 1000.0
-    );
-    fence_list.extend(country.hedges);
-    // Avenues lost in bulk to keep-outs, so the map editor shows why a road has none.
-    eprintln!(
-        "{} avenues lost half their trees or more to keep-outs, see {report}",
-        country.losses.len()
-    );
-    markers.extend(country.losses.iter().map(|loss| {
-        let why: Vec<String> = (loss.why.iter())
-            .map(|(why, n)| format!("{n} {why:?}").to_lowercase())
-            .collect();
-        Marker {
-            at: loss.at,
-            name: "avenue".into(),
-            desc: format!(
-                "the avenue along road way {} lost {} of its {} trees in the open country to keep-outs ({})",
-                loss.way,
-                loss.open - (loss.planned - loss.why.values().sum::<usize>()),
-                loss.open,
-                why.join(", ")
-            ),
-        }
-    }));
-    write_markers(&report, &markers, &frame)?;
-
     roads::conform(&roads, &corners, &mut heights, &grid);
     roads::carve_under_bridges(&roads, &mut heights, &grid);
     // Bumps and potholes, on the roads their nodes are on (or next to).
@@ -1444,6 +1372,82 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             refine(point, water::reach(road.width) + 4.0, STEP_DETAIL);
         }
     }
+
+    // The open country's trees and hedges (after the waterways' beds and the chunks'
+    // detail are settled).
+    let fields: Vec<country::Field> = (areas.iter())
+        .filter_map(|a| {
+            Some(country::Field {
+                id: a.id,
+                kind: a.field?,
+                rings: &a.rings,
+            })
+        })
+        .collect();
+    let events = std::path::Path::new(out).with_file_name("events.cfg");
+    let races = std::fs::read_to_string(&events)
+        .map(|e| country::race_points(&e))
+        .unwrap_or_default();
+    // As the game reads it: a coarse chunk keeps the class at the middle of each block.
+    let class_at = |(x, z): Point| {
+        let (gx, gz) = (index_x(x).min(cells_x - 1), index_z(z).min(cells_z - 1));
+        let s = steps[gz / CHUNK_CELLS * chunks_x + gx / CHUNK_CELLS];
+        classes[(gz - gz % s + s / 2) * cells_x + gx - gx % s + s / 2]
+    };
+    let country = country::plant(&country::Land {
+        roads: &roads,
+        ways: &road_ways,
+        houses: &outlines,
+        fences: &fence_list,
+        class: &class_at,
+        half: (half_x - RIM - 5.0, half_z - RIM - 5.0),
+        races: &races,
+        plants: &gardens.plants,
+        tree_rows: &tree_rows,
+        fields: &fields,
+    });
+    let counts: Vec<String> = (country.counts.iter())
+        .map(|(rule, trees, bushes)| format!("{rule} {trees} trees, {bushes} bushes"))
+        .collect();
+    eprintln!(
+        "open country: {}; {} race points kept clear; places dropped: {:?}",
+        counts.join(", "),
+        races.len(),
+        country.dropped
+    );
+    let mut plants = gardens.plants;
+    plants.extend(country.plants);
+    let hedge_length: f64 = (country.hedges.iter().flat_map(|h| h.points.windows(2)))
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum();
+    eprintln!(
+        "open country: {} hedges on field edges, {:.1} km",
+        country.hedges.len(),
+        hedge_length / 1000.0
+    );
+    fence_list.extend(country.hedges);
+    // Avenues lost in bulk to keep-outs, so the map editor shows why a road has none.
+    eprintln!(
+        "{} avenues lost half their trees or more to keep-outs, see {report}",
+        country.losses.len()
+    );
+    markers.extend(country.losses.iter().map(|loss| {
+        let why: Vec<String> = (loss.why.iter())
+            .map(|(why, n)| format!("{n} {why:?}").to_lowercase())
+            .collect();
+        Marker {
+            at: loss.at,
+            name: "avenue".into(),
+            desc: format!(
+                "the avenue along road way {} lost {} of its {} trees in the open country to keep-outs ({})",
+                loss.way,
+                loss.open - (loss.planned - loss.why.values().sum::<usize>()),
+                loss.open,
+                why.join(", ")
+            ),
+        }
+    }));
+    write_markers(&report, &markers, &frame)?;
 
     // Vertices of coarse chunks average the terrain around them (instead of point-sampling
     // it). A vertex shared by several chunks uses the coarsest of their steps.
