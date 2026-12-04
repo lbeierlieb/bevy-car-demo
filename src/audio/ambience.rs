@@ -15,6 +15,8 @@
 //! - **Birds** (`birds`): by day, a few singing in the woods and gardens, each a song of
 //!   its own, and larks high over the fields.
 //! - **Crickets** (`crickets`): at night in the grass, chirping out of step.
+//! - **Church bells** (`bells`): the nearest church within earshot strikes the quarters
+//!   and the hours by the local wall clock, by day.
 //!
 //! Day and night are the time of day's (`grade::Darkness`); with it off it's always day.
 //!
@@ -24,7 +26,7 @@
 use std::f32::consts::TAU;
 use std::num::NonZero;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
@@ -33,6 +35,7 @@ use bevy::prelude::*;
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::terrain::Terrain;
 
+mod bells;
 mod birds;
 mod crickets;
 
@@ -93,6 +96,10 @@ struct Cues {
     birds: AtomicU32,
     larks: AtomicU32,
     crickets: AtomicU32,
+    /// The nearest church's bells: their level, pan and low-pass's cutoff (Hz).
+    bells: [AtomicU32; 3],
+    /// Strikes asked for: a counter (above the lowest bit) and the bell (1 the quarters').
+    strike: AtomicU32,
 }
 
 impl Cues {
@@ -103,6 +110,18 @@ impl Cues {
         store(&self.birds, layers.birds);
         store(&self.larks, layers.larks);
         store(&self.crickets, layers.crickets);
+    }
+
+    fn set_bells(&self, gain: f32, pan: f32, cutoff: f32) {
+        for (atomic, value) in self.bells.iter().zip([gain, pan, cutoff]) {
+            store(atomic, value);
+        }
+    }
+
+    fn strike(&self, bell: bells::Bell) {
+        let count = (self.strike.load(Ordering::Relaxed) >> 1).wrapping_add(1);
+        let quarter = u32::from(bell == bells::Bell::Quarter);
+        self.strike.store(count << 1 | quarter, Ordering::Relaxed);
     }
 }
 
@@ -146,8 +165,9 @@ impl Around {
 /// What the map holds that the ambience listens for, gathered once per map.
 #[derive(Resource, Default)]
 struct Places {
-    /// Every building's middle.
+    /// Every building's middle, and every church's.
     houses: Vec<Vec2>,
+    churches: Vec<Vec2>,
 }
 
 impl Places {
@@ -158,6 +178,12 @@ impl Places {
             houses: terrain
                 .buildings
                 .iter()
+                .map(|b| middle(&b.outline))
+                .collect(),
+            churches: terrain
+                .buildings
+                .iter()
+                .filter(|b| b.kind == crate::buildings::BuildingKind::Church)
                 .map(|b| middle(&b.outline))
                 .collect(),
         }
@@ -323,12 +349,14 @@ fn cue(
     mut places: ResMut<Places>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     mut state: Local<(f32, Option<Around>, Around)>,
+    mut struck: Local<Option<f64>>,
 ) {
     let (since, heard, target) = &mut *state;
     let hushed = engine.hushed || away.is_some_and(|away| away.0);
     let volume = if hushed { 0.0 } else { sound.ambience() };
     let (Some(terrain), Ok(camera)) = (terrain, cameras.single()) else {
         ambience.cues.set(0.0, &Layers::default());
+        *struck = None;
         return;
     };
     if terrain.is_changed() {
@@ -345,6 +373,37 @@ fn cue(
     heard.approach(target, (dt / SMOOTHING).min(1.0));
     let darkness = darkness.map_or(0.0, |d| d.0);
     ambience.cues.set(volume, &layers(heard, darkness));
+
+    // The bells of the nearest church in earshot, striking by the wall clock, heard as
+    // late as the sound takes to come.
+    let ear = camera.translation();
+    let church = places
+        .churches
+        .iter()
+        .map(|c| (c.distance(Vec2::new(ear.x, ear.z)), *c))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .filter(|(distance, _)| *distance < bells::RANGE);
+    let (gain, cutoff, late, pan) = match church {
+        Some((distance, at)) => {
+            let (gain, cutoff, late) = bells::heard(distance);
+            let to = Vec3::new(at.x, ear.y, at.y) - ear;
+            (gain, cutoff, late, super::pan(to, camera.right()))
+        }
+        None => (0.0, 1000.0, 0.0, 0.0),
+    };
+    ambience.cues.set_bells(gain, pan, cutoff);
+    if let Some(now) = bells::local_time() {
+        let heard = now - f64::from(late);
+        if let Some(last) = *struck
+            && church.is_some()
+            && volume > 0.0
+        {
+            for bell in bells::due(last, heard) {
+                ambience.cues.strike(bell);
+            }
+        }
+        *struck = Some(heard);
+    }
 }
 
 /// Random numbers (xorshift).
@@ -459,6 +518,11 @@ pub(super) struct AmbienceVoice {
     sky: [birds::Bird; birds::LARKS],
     crickets: f32,
     meadow: [crickets::Cricket; crickets::CRICKETS],
+    bells: bells::Bells,
+    /// The last strike counter seen, the bells' level and pan followed, their low-pass.
+    struck: u32,
+    bell: (f32, f32),
+    dull: [Smooth; 2],
     ears: [Ear; 2],
     /// The gusts (0 a lull, 1 a full gust), their walk, and the rustle's.
     gust: f32,
@@ -478,6 +542,7 @@ impl AmbienceVoice {
         let forest_birds = std::array::from_fn(|_| birds::Bird::new(false, &mut rng));
         let sky = std::array::from_fn(|_| birds::Bird::new(true, &mut rng));
         let meadow = std::array::from_fn(|_| crickets::Cricket::new(&mut rng));
+        let struck = cues.strike.load(Ordering::Relaxed);
         let mut voice = Self {
             cues,
             rng,
@@ -491,6 +556,10 @@ impl AmbienceVoice {
             sky,
             crickets: 0.0,
             meadow,
+            bells: bells::Bells::new(),
+            struck,
+            bell: (0.0, 0.0),
+            dull: [Smooth::default(); 2],
             ears: [Ear::default(); 2],
             gust: 0.5,
             gusts: Walk::default(),
@@ -547,10 +616,21 @@ impl AmbienceVoice {
             VOLUME_GLIDE,
         );
         let (wind, leaves) = (read(&cues.wind), read(&cues.leaves));
+        let strike = cues.strike.load(Ordering::Relaxed);
+        let struck = strike != self.struck;
+        self.struck = strike;
         if self.volume < 1e-3 && read(&cues.volume) <= 0.0 {
             // Off: nothing to work out (it starts again where it was).
             self.volume = 0.0;
             return (0.0, 0.0);
+        }
+        if struck {
+            let bell = if strike & 1 == 1 {
+                bells::Bell::Quarter
+            } else {
+                bells::Bell::Hour
+            };
+            self.bells.strike(bell, &mut self.rng);
         }
         glide(&mut self.wind, wind.clamp(0.0, 1.0), GLIDE);
         glide(&mut self.leaves, leaves.clamp(0.0, 1.0), GLIDE);
@@ -606,6 +686,17 @@ impl AmbienceVoice {
         for (slot, cricket) in self.meadow.iter_mut().enumerate() {
             let sample = cricket.next(&mut self.rng, dt, slot < chirping);
             place(&mut out, sample, cricket.pan());
+        }
+        // The bells, from the church.
+        let [gain, pan, cutoff] = self.cues.bells.each_ref().map(read);
+        glide(&mut self.bell.0, gain.clamp(0.0, 1.0), GLIDE);
+        glide(&mut self.bell.1, pan.clamp(-1.0, 1.0), GLIDE);
+        if self.bells.ringing() {
+            let dull = share(cutoff.clamp(200.0, 16_000.0));
+            let rung = self.bells.next(dt);
+            let rung = self.dull[0].process(rung, dull);
+            let rung = self.dull[1].process(rung, dull);
+            place(&mut out, self.bell.0 * rung, self.bell.1);
         }
         let volume = self.volume;
         ((volume * out[0]).tanh(), (volume * out[1]).tanh())
@@ -791,6 +882,29 @@ mod tests {
     }
 
     #[test]
+    fn the_bells_ring_from_the_church_quieter_further_away() {
+        let (cues, mut voice) = voice();
+        cues.set(1.0, &Layers::default());
+        let mut peal = |distance: f32| {
+            let (gain, cutoff, _) = bells::heard(distance);
+            cues.set_bells(gain, 0.0, cutoff);
+            run(&mut voice, 1.0);
+            cues.strike(bells::Bell::Hour);
+            let (rms, peak, _) = run(&mut voice, 3.0);
+            run(&mut voice, 40.0);
+            (rms, peak)
+        };
+        let (near, near_peak) = peal(100.0);
+        let (far, _) = peal(800.0);
+        println!("bells at 100 m: {near} (peak {near_peak}), at 800 m: {far}");
+        assert!(
+            near > 0.005 && near_peak < 0.3 && far < 0.3 * near && far > 0.0,
+            "{near} {far}"
+        );
+        assert_eq!(bells::heard(2000.0).0, 0.0);
+    }
+
+    #[test]
     fn off_it_is_silent() {
         let (cues, mut voice) = voice();
         cues.set(0.0, &layers(&open_field(), 0.0));
@@ -834,6 +948,13 @@ mod tests {
     fn whats_around_is_read_off_the_map() {
         let terrain = Terrain::baked();
         let places = Places::of(&terrain);
+        let village = Vec2::new(IN_A_VILLAGE.x, IN_A_VILLAGE.y);
+        let church = places
+            .churches
+            .iter()
+            .map(|c| c.distance(village))
+            .fold(f32::MAX, f32::min);
+        assert!((150.0..250.0).contains(&church), "{church}");
         let at = |place| around(&terrain, &places, camera(&terrain, place));
         let forest = at(IN_THE_FOREST);
         assert!(forest.forest > 0.8 && forest.open < 0.3, "{forest:?}");
