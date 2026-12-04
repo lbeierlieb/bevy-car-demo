@@ -15,6 +15,8 @@
 //! - **Birds** (`birds`): by day, a few singing in the woods and gardens, each a song of
 //!   its own, and larks high over the fields.
 //! - **Crickets** (`crickets`): at night in the grass, chirping out of step.
+//! - **Traffic**: near motorways and main roads, the distant hum of their traffic, low
+//!   and swelling as the cars come and go.
 //! - **Church bells** (`bells`): the nearest church within earshot strikes the quarters
 //!   and the hours by the local wall clock, by day.
 //!
@@ -33,7 +35,7 @@ use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
 
 use super::{Resonator, SAMPLE_RATE, read, store};
-use crate::terrain::Terrain;
+use crate::terrain::{RoadClass, Terrain};
 
 mod bells;
 mod birds;
@@ -79,6 +81,19 @@ const RUSTLE: (f32, f32) = (0.5, 0.35);
 /// start from the third to the fourth.
 const DUSK: (f32, f32) = (0.25, 0.6);
 const NIGHT: (f32, f32) = (0.4, 0.8);
+/// The traffic's hum: its level at full, how loud each class of road is (motorway,
+/// trunk, primary), heard as loud as that within `HUM_NEAR` (m), quieter with the
+/// distance, up to `HUM_RANGE` (m, fading over its last fifth); its roads are looked at
+/// every `HUM_EVERY` (m) along. Its low-pass's cutoff (Hz) far away and near; how much
+/// it swells (a random walk: s, deviation) and how much quieter it is at night.
+const HUM: f32 = 0.06;
+const BUSY: [f32; 3] = [1.0, 0.7, 0.35];
+const HUM_NEAR: f32 = 40.0;
+const HUM_RANGE: f32 = 1000.0;
+const HUM_EVERY: usize = 8;
+const HUM_CUTOFF: (f32, f32) = (250.0, 1100.0);
+const SWELL: (f32, f32) = (3.0, 0.3);
+const QUIET_NIGHT: f32 = 0.5;
 /// From the driver's seat, what goes into the cabin (it takes out more, the highs most).
 const INSIDE: f32 = 0.5;
 /// How quickly the synth follows its cues (s) and the volume (s).
@@ -98,6 +113,8 @@ struct Cues {
     birds: AtomicU32,
     larks: AtomicU32,
     crickets: AtomicU32,
+    /// The traffic's hum: level (0..1) and pan.
+    hum: [AtomicU32; 2],
     /// The nearest church's bells: their level, pan and low-pass's cutoff (Hz).
     bells: [AtomicU32; 3],
     /// Strikes asked for: a counter (above the lowest bit) and the bell (1 the quarters').
@@ -114,6 +131,11 @@ impl Cues {
         store(&self.birds, layers.birds);
         store(&self.larks, layers.larks);
         store(&self.crickets, layers.crickets);
+        store(&self.hum[0], layers.hum);
+    }
+
+    fn set_hum_pan(&self, pan: f32) {
+        store(&self.hum[1], pan);
     }
 
     fn set_bells(&self, gain: f32, pan: f32, cutoff: f32) {
@@ -144,6 +166,8 @@ pub(super) struct Around {
     pub open: f32,
     pub rise: f32,
     pub village: f32,
+    /// Towards the loudest busy road, as long as it's loud there (0..1).
+    pub road: Vec2,
 }
 
 impl Around {
@@ -159,6 +183,8 @@ impl Around {
             (&mut self.open, to.open),
             (&mut self.rise, to.rise),
             (&mut self.village, to.village),
+            (&mut self.road.x, to.road.x),
+            (&mut self.road.y, to.road.y),
         ];
         for (value, target) in pairs {
             *value += (target - *value) * t;
@@ -172,6 +198,8 @@ struct Places {
     /// Every building's middle, and every church's.
     houses: Vec<Vec2>,
     churches: Vec<Vec2>,
+    /// Points along the busy roads, and how loud each road's traffic is.
+    busy: Vec<(Vec2, f32)>,
 }
 
 impl Places {
@@ -189,6 +217,26 @@ impl Places {
                 .iter()
                 .filter(|b| b.kind == crate::buildings::BuildingKind::Church)
                 .map(|b| middle(&b.outline))
+                .collect(),
+            busy: terrain
+                .roads
+                .iter()
+                .filter(|road| !road.path)
+                .filter_map(|road| {
+                    let loud = match road.class {
+                        RoadClass::Motorway => BUSY[0],
+                        RoadClass::Trunk => BUSY[1],
+                        RoadClass::Primary => BUSY[2],
+                        _ => return None,
+                    };
+                    Some(
+                        road.points
+                            .iter()
+                            .step_by(HUM_EVERY)
+                            .map(move |&p| (p, loud)),
+                    )
+                })
+                .flatten()
                 .collect(),
         }
     }
@@ -258,6 +306,19 @@ fn around(terrain: &Terrain, places: &Places, at: Vec3) -> Around {
         .filter(|h| h.distance_squared(centre) < VILLAGE.0 * VILLAGE.0)
         .count();
     around.village = (near as f32 / VILLAGE.1).min(1.0);
+    // The loudest busy road.
+    let mut loudest = 0.0;
+    for &(p, loud) in &places.busy {
+        let distance = p.distance(centre);
+        if distance < HUM_RANGE {
+            let fade = ((HUM_RANGE - distance) / (0.2 * HUM_RANGE)).min(1.0);
+            let heard = loud * HUM_NEAR / distance.max(HUM_NEAR) * fade;
+            if heard > loudest {
+                loudest = heard;
+                around.road = (p - centre).normalize_or(Vec2::X) * heard;
+            }
+        }
+    }
     around
 }
 
@@ -270,6 +331,7 @@ pub(super) struct Layers {
     pub birds: f32,
     pub larks: f32,
     pub crickets: f32,
+    pub hum: f32,
 }
 
 /// Smooth step from 0 at `from` to 1 at `to`.
@@ -300,6 +362,7 @@ fn layers(around: &Around, darkness: f32) -> Layers {
         birds,
         larks,
         crickets,
+        hum: around.road.length().min(1.0) * (1.0 - QUIET_NIGHT * night),
     }
 }
 
@@ -384,6 +447,8 @@ fn cue(
     heard.approach(target, (dt / SMOOTHING).min(1.0));
     let darkness = darkness.map_or(0.0, |d| d.0);
     ambience.cues.set(volume, &layers(heard, darkness));
+    let road = Vec3::new(heard.road.x, 0.0, heard.road.y);
+    ambience.cues.set_hum_pan(super::pan(road, camera.right()));
 
     // The bells of the nearest church in earshot, striking by the wall clock, heard as
     // late as the sound takes to come.
@@ -529,6 +594,11 @@ pub(super) struct AmbienceVoice {
     sky: [birds::Bird; birds::LARKS],
     crickets: f32,
     meadow: [crickets::Cricket; crickets::CRICKETS],
+    /// The traffic's hum: level and pan followed, its noise and low-pass, its swell.
+    hum: (f32, f32),
+    hum_noise: Pink,
+    hum_low: [Smooth; 2],
+    swell: Walk,
     bells: bells::Bells,
     /// The car's body around the driver's seat, and how far in the view is (0..1, as the
     /// cabin crossfades).
@@ -571,6 +641,10 @@ impl AmbienceVoice {
             sky,
             crickets: 0.0,
             meadow,
+            hum: (0.0, 0.0),
+            hum_noise: Pink::default(),
+            hum_low: [Smooth::default(); 2],
+            swell: Walk::default(),
             bells: bells::Bells::new(),
             cabin: super::paths::Cabin::new(),
             inside: 0.0,
@@ -617,6 +691,8 @@ impl AmbienceVoice {
         let (a, b) = (self.noise(), self.noise());
         self.gust = (0.5 + self.gusts.step(a, step, GUSTS)).clamp(0.0, 1.0);
         self.rustle.step(b, step, RUSTLE);
+        let c = self.noise();
+        self.swell.step(c, step, SWELL);
         self.tune();
     }
 
@@ -703,6 +779,20 @@ impl AmbienceVoice {
         for (slot, cricket) in self.meadow.iter_mut().enumerate() {
             let sample = cricket.next(&mut self.rng, dt, slot < chirping);
             place(&mut out, sample, cricket.pan());
+        }
+        // The traffic's hum, from the busy road.
+        let [hum, pan] = self.cues.hum.each_ref().map(read);
+        glide(&mut self.hum.0, hum.clamp(0.0, 1.0), GLIDE);
+        glide(&mut self.hum.1, pan.clamp(-1.0, 1.0), GLIDE);
+        if self.hum.0 > 1e-4 {
+            let white = self.rng.noise();
+            let swell = (1.0 + self.swell.value).max(0.0);
+            let cutoff = HUM_CUTOFF.0 + (HUM_CUTOFF.1 - HUM_CUTOFF.0) * self.hum.0;
+            let low = share(cutoff);
+            let noise = self.hum_noise.next(white);
+            let noise = self.hum_low[0].process(noise, low);
+            let noise = self.hum_low[1].process(noise, low);
+            place(&mut out, HUM * self.hum.0 * swell * noise, self.hum.1);
         }
         // The bells, from the church.
         let [gain, pan, cutoff] = self.cues.bells.each_ref().map(read);
@@ -811,6 +901,7 @@ mod tests {
     const IN_THE_FIELDS: Vec2 = Vec2::new(3750.0, -2574.0);
     const ON_A_MEADOW: Vec2 = Vec2::new(3450.0, 1026.0);
     const IN_A_VILLAGE: Vec2 = Vec2::new(-2984.5, -2007.2);
+    const BY_THE_MOTORWAY: Vec2 = Vec2::new(2796.9, 3727.0);
 
     /// The camera 2 m over the ground at `at`.
     fn camera(terrain: &Terrain, at: Vec2) -> Vec3 {
@@ -966,6 +1057,22 @@ mod tests {
     }
 
     #[test]
+    fn traffic_hums_near_the_motorway() {
+        let (cues, mut voice) = voice();
+        cues.set(
+            1.0,
+            &Layers {
+                hum: 1.0,
+                ..default()
+            },
+        );
+        run(&mut voice, 2.0);
+        let (hum, peak, _) = run(&mut voice, 10.0);
+        println!("hum {hum} (peak {peak})");
+        assert!(hum > 0.01 && hum < 0.05 && peak < 0.2, "{hum} {peak}");
+    }
+
+    #[test]
     fn off_it_is_silent() {
         let (cues, mut voice) = voice();
         cues.set(0.0, &layers(&open_field(), 0.0));
@@ -1025,6 +1132,10 @@ mod tests {
         assert!(meadow.meadow > 0.8 && meadow.village == 0.0, "{meadow:?}");
         let village = at(IN_A_VILLAGE);
         assert!(village.village > 0.9 && village.built > 0.8, "{village:?}");
+        // The motorway's hum 100 m from it, little of it far away.
+        let near = at(BY_THE_MOTORWAY);
+        assert!(near.road.length() > 0.3 && near.road.y < 0.0, "{near:?}");
+        assert!(forest.road.length() < 0.05, "{forest:?}");
         // The wind where it's open, not in the forest nor between houses.
         let wind = |around: Around| layers(&around, 0.0).wind;
         assert!(wind(fields) > 2.0 * wind(village) && wind(village) > wind(forest));
