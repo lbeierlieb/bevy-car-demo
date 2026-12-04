@@ -5,7 +5,7 @@ Reference in `src/audio/NOTES-reference.md`: rendering sounds to WAV and measuri
 
 ## Audio
 
-All constants are at the top of `audio.rs` (the effects', water's and ambience's at the
+All constants are at the top of `audio.rs` (the effects', water's, helicopters' and ambience's at the
 top of their files); none are tuned by ear yet (the user judges by
 ear; levels are measured from the renders, see "Listening offline").
 
@@ -80,8 +80,8 @@ car's own voice: `Targets::siren` (`SIREN` × the engine's distance volume),
 Test `a_siren_wails_in_two_tones`.
 
 **Sound effects** (`audio/effects.rs`, a second synth with the same sound setting), all
-but the water's for the driven car only (`Motion` has no slip, so no other cars' squeal
-or crashes):
+but the water's and the helicopters' for the driven car only (`Motion` has no slip, so
+no other cars' squeal or crashes):
 - tire squeal per wheel (noise band ~780 Hz, two overtones, wobble and flutter, pitch
   rising past the peak) from combined slip relative to the peak (from 0.55, full at
   1.4), tread sliding speed, load, surface (asphalt; cobbles half, unpaved none); half
@@ -107,6 +107,23 @@ or crashes):
   over 0.6 s, peak 0.69; rush 0.01 (2 m/s, 15 cm) to 0.10 (16 m/s, 50 cm); a pulling
   engine is 0.23–0.34. Tests `a_splash_sounds_once_harder_the_stronger_and_dies`,
   `the_water_rushes_louder_the_faster_and_deeper`.
+- helicopters (`audio/heli.rs`, mixed in before the cabin): every `Heli` on screen
+  (rescues, the hunt's, the police's; nothing sent), the nearest `SLOTS` (3) within
+  `HEARD` 1.5 km, each kept in its slot while heard; one shrunk by `keep_in_view` is put
+  back on its line of sight. As loud as at `NEAR` 20 m within it, 1/distance beyond,
+  low-pass 12 kHz × (20/d)^0.7, Doppler and closing speed as the engines', panned.
+  Rotors keep their speed (`heli::ROTOR_RATE`, `TAIL_ROTOR_RATE`, shared with the
+  model): per blade passing (4 blades, ~26 Hz; strengths `BLADES` differ, so the turn
+  is heard) a raised-cosine wop with a 550 Hz noise swish; blade slap (a 0.4 ms
+  derivative-of-Gaussian crack each pass) from `slap`: 0.15 always, up to +0.7
+  descending (3 m/s), +0.35 pushing (6 m/s², from the smoothed velocity), +0.3 speed
+  (50 m/s), +0.15 with a car on the cable. Tail rotor buzz (2 blades, ~60 Hz, six
+  harmonics), turbine whine (5.8 and 3.9 kHz) and hiss (2.3 kHz), exhaust roar (noise
+  under 140 Hz). Levels (`write_heli_wav`, `HELI_WAV=path`): hovering at 20 m RMS 0.17
+  (peak 0.88), the hunt's at 50 m 0.07, a pass at 40 m/s 30 m off 0.055, at 800 m
+  0.004; slapping hard the peaks reach 1 (the effects' `tanh`). Tests
+  `a_helicopter_is_heard_louder_near_and_duller_far`,
+  `its_blades_beat_at_their_rate_and_slap_when_it_descends`.
 
 `write_effects_wav` (ignored) renders them all (see the reference); `write_water_wav`
 (ignored, `WATER_WAV=path`) the water's: splashes from a roll-in at 2 m/s to a plunge at

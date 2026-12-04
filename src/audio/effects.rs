@@ -21,6 +21,7 @@
 //!   pitch and a vibrato that sets in late. Two players a few cents apart per note.
 //!
 //! - **Water**: splashes and the rush of wading, ours and the cars around (`water`).
+//! - **Helicopters**: rotors, tail rotor and turbine of every helicopter around (`heli`).
 //!
 //! As with the engine, the game only publishes targets (`Cues`), and the synth glides
 //! towards them every sample.
@@ -217,6 +218,8 @@ struct Cues {
     listener: Arc<super::paths::Listener>,
     /// The water's splashes and rush.
     water: super::water::Cues,
+    /// The helicopters around.
+    heli: super::heli::Cues,
 }
 
 impl Cues {
@@ -271,6 +274,10 @@ impl Effects {
         self.cues.ask(call);
     }
 
+    pub(super) fn heli(&self) -> &super::heli::Cues {
+        &self.cues.heli
+    }
+
     pub(super) fn water(&self) -> &super::water::Cues {
         &self.cues.water
     }
@@ -294,7 +301,8 @@ pub(super) fn build(app: &mut App) {
         .add_systems(Startup, start)
         .add_systems(
             PostUpdate,
-            (cue, super::water::cue).after(bevy::transform::TransformSystems::Propagate),
+            (cue, super::water::cue, super::heli::cue)
+                .after(bevy::transform::TransformSystems::Propagate),
         );
 }
 
@@ -636,6 +644,7 @@ struct EffectsVoice {
     rough: f32,
     starter: Starter,
     water: super::water::WaterVoice,
+    heli: super::heli::HeliVoice,
     seed: u32,
     right: Option<f32>,
 }
@@ -747,6 +756,7 @@ impl EffectsVoice {
         }
         Self {
             water: super::water::WaterVoice::new(&cues.water),
+            heli: super::heli::HeliVoice::new(),
             cues,
             cabin: super::paths::Cabin::new(),
             volume: 0.0,
@@ -1053,6 +1063,9 @@ impl EffectsVoice {
         let (water_left, water_right) = self.water.frame(&self.cues.water);
         left += water_left;
         right += water_right;
+        let (heli_left, heli_right) = self.heli.frame(&self.cues.heli);
+        left += heli_left;
+        right += heli_right;
 
         // The car's own sounds through the cabin from the driver's seat; the trumpet is
         // the race's, heard as it is.

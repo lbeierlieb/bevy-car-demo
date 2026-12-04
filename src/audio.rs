@@ -46,6 +46,7 @@ use crate::physics::engine::hardware::EngineHardware;
 
 mod ambience;
 pub mod effects;
+mod heli;
 mod paths;
 mod water;
 

@@ -54,7 +54,7 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
     client predicts again
     (`the_server_rescues_a_players_car_while_their_game_looks_on`).
   - The menu's reset row is enabled whenever we're driving: whether R does anything is
-    the server's call. No helicopter sound.
+    the server's call.
 - **Heist escort** (see "Heists"): `Rescue::escort` starts where the escort hovered over
   the escape point, from a standstill (no `COMES_AT`; turns towards the car only from
   over `TURN_TOWARDS` away), holds on when nobody's at the wheel

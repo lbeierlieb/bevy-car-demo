@@ -26,9 +26,9 @@ pub mod rescue;
 pub const HOOK: Vec3 = Vec3::new(0.0, -1.3, 0.0);
 /// The main rotor's radius and how fast it turns (rad/s), and the tail rotor's.
 const ROTOR_RADIUS: f32 = 5.1;
-const ROTOR_RATE: f32 = 41.0;
+pub(crate) const ROTOR_RATE: f32 = 41.0;
 const TAIL_ROTOR_RADIUS: f32 = 0.85;
-const TAIL_ROTOR_RATE: f32 = 190.0;
+pub(crate) const TAIL_ROTOR_RATE: f32 = 190.0;
 /// Where the main rotor's hub and the tail rotor's are.
 const HUB: Vec3 = Vec3::new(0.0, 1.55, -0.1);
 const TAIL_HUB: Vec3 = Vec3::new(0.22, 0.75, 6.55);
