@@ -176,11 +176,27 @@ pub struct Land<'a> {
     pub fields: &'a [Field<'a>],
 }
 
+/// An avenue that lost most of its trees in the open country to keep-outs (for the
+/// conflicts file): where (its middle), its way, how many trees it was to have, how many
+/// of them in the open country (not in villages or forest), and why they weren't planted.
+pub struct Loss {
+    pub at: Point,
+    pub way: i64,
+    pub planned: usize,
+    pub open: usize,
+    pub why: BTreeMap<Why, usize>,
+}
+
+/// An avenue that was to have this many trees in the open country, and lost half or
+/// more, is listed.
+const LOSS_LEAST: usize = 8;
+
 /// The plants placed, and per rule how many.
 pub struct Placed {
     pub plants: Vec<Plant>,
     /// The field edges' hedges.
     pub hedges: Vec<Fence>,
+    pub losses: Vec<Loss>,
     /// (rule, trees, bushes).
     pub counts: Vec<(&'static str, usize, usize)>,
     /// How many places each keep-out took.
@@ -298,6 +314,7 @@ struct Country<'a> {
     placed: Vec<Plant>,
     dropped: BTreeMap<Why, usize>,
     hedges: Vec<Fence>,
+    losses: Vec<Loss>,
     /// The hedges' points, and the lone edge trees.
     hedge_points: Index<Point>,
     edge_trees: Index<Point>,
@@ -378,6 +395,7 @@ impl<'a> Country<'a> {
             placed: Vec::new(),
             dropped: BTreeMap::new(),
             hedges: Vec::new(),
+            losses: Vec::new(),
             hedge_points: Index::new(),
             edge_trees: Index::new(),
         };
@@ -801,6 +819,13 @@ impl<'a> Country<'a> {
             // Per piece of a way.
             let id = way ^ (road.points[0].0.to_bits() >> 8);
             let walk = Walk::new(&road.points);
+            let mut loss = Loss {
+                at: (0.0, 0.0),
+                way: land.ways[r],
+                planned: 0,
+                open: 0,
+                why: BTreeMap::new(),
+            };
             for (side, &sign) in sides.iter().enumerate() {
                 let mut s = step / 2.0;
                 let mut k = (side as u64) << 32;
@@ -810,10 +835,34 @@ impl<'a> Country<'a> {
                     let off = road.widths[i] / 2.0 + lerp(AVENUE_OFF, roll(id, k * 4 + 1));
                     let p = (c.0 - dir.1 * off * sign, c.1 + dir.0 * off * sign);
                     let size = lerp(size, roll(id, k * 4 + 2));
-                    let _ = self.plant(p, kind, size, OPEN);
+                    let planted = self.plant(p, kind, size, OPEN);
+                    if let Err(why) = planted {
+                        *loss.why.entry(why).or_default() += 1;
+                    }
+                    loss.planned += 1;
                     s += step;
                     k += 1;
                 }
+            }
+            // Most of an avenue in the open country lost to keep-outs: say where and why.
+            let meant = |why: &Why| matches!(why, Why::Village | Why::Forest | Why::Edge);
+            let open = loss.planned
+                - loss
+                    .why
+                    .iter()
+                    .filter(|(w, _)| meant(w))
+                    .map(|(_, n)| n)
+                    .sum::<usize>();
+            let lost: usize = loss
+                .why
+                .iter()
+                .filter(|(w, _)| !meant(w))
+                .map(|(_, n)| n)
+                .sum();
+            if open >= LOSS_LEAST && lost * 2 >= open {
+                loss.at = walk.at(walk.length() / 2.0).0;
+                loss.open = open;
+                self.losses.push(loss);
             }
         }
     }
@@ -882,6 +931,7 @@ pub fn plant(land: &Land) -> Placed {
     Placed {
         plants: country.placed,
         hedges: country.hedges,
+        losses: country.losses,
         counts,
         dropped: country.dropped,
     }

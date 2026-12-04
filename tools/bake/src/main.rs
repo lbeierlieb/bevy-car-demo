@@ -1183,7 +1183,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         ),
     }));
     let report = format!("{}.conflicts.gpx", map.trim_end_matches(".osm"));
-    write_markers(&report, &markers, &frame)?;
     eprintln!(
         "moved {moved} roads off buildings (up to {farthest:.1} m) and {fences_moved} barriers off roads; {} roads still in buildings and {} barriers on roads, see {report}",
         conflicts.len(),
@@ -1315,6 +1314,28 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         hedge_length / 1000.0
     );
     fence_list.extend(country.hedges);
+    // Avenues lost in bulk to keep-outs, so the map editor shows why a road has none.
+    eprintln!(
+        "{} avenues lost half their trees or more to keep-outs, see {report}",
+        country.losses.len()
+    );
+    markers.extend(country.losses.iter().map(|loss| {
+        let why: Vec<String> = (loss.why.iter())
+            .map(|(why, n)| format!("{n} {why:?}").to_lowercase())
+            .collect();
+        Marker {
+            at: loss.at,
+            name: "avenue".into(),
+            desc: format!(
+                "the avenue along road way {} lost {} of its {} trees in the open country to keep-outs ({})",
+                loss.way,
+                loss.open - (loss.planned - loss.why.values().sum::<usize>()),
+                loss.open,
+                why.join(", ")
+            ),
+        }
+    }));
+    write_markers(&report, &markers, &frame)?;
 
     roads::conform(&roads, &corners, &mut heights, &grid);
     roads::carve_under_bridges(&roads, &mut heights, &grid);
