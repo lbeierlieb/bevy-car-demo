@@ -1,5 +1,6 @@
-//! Low-poly trees scattered over the forest areas (and bushes over scrub); trunks are
-//! obstacles (see `obstacles.rs`), bushes aren't.
+//! Low-poly trees scattered over the forest areas (and bushes over scrub), and the plants
+//! the bake placed (`Terrain::plants`: front gardens, the open country's avenues, banks,
+//! orchards and field trees); trunks are obstacles (see `obstacles.rs`), bushes aren't.
 //! Positions come from a jittered grid, kept clear of roads and streams. Trees are meshed
 //! per terrain chunk, so a whole forest costs a few draw calls.
 
@@ -7,7 +8,7 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
-use crate::terrain::{FlatMesh, Terrain, hash};
+use crate::terrain::{FlatMesh, PlantKind, Terrain, hash};
 
 /// Land use classes (as in `tools/bake`).
 const SCRUB: u8 = 7;
@@ -30,12 +31,40 @@ const LEAVES: [[f32; 4]; 3] = [
     [0.27, 0.42, 0.16, 1.0],
     [0.20, 0.33, 0.12, 1.0],
 ];
+/// Fruit trees: a lighter, yellower green.
+const ORCHARD: [[f32; 4]; 3] = [
+    [0.30, 0.44, 0.16, 1.0],
+    [0.34, 0.47, 0.18, 1.0],
+    [0.27, 0.40, 0.15, 1.0],
+];
+/// Alders and willows on the banks: darker, and greyer.
+const BANK: [[f32; 4]; 3] = [
+    [0.19, 0.32, 0.15, 1.0],
+    [0.25, 0.36, 0.20, 1.0],
+    [0.17, 0.28, 0.13, 1.0],
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Bush,
     Spruce,
     Broadleaf,
+    /// Short trunk, low round crown (5 m at size 1).
+    Fruit,
+    /// A slim broadleaf for stream banks (8 m at size 1).
+    Bank,
+}
+
+impl Kind {
+    /// The bake's plant as one of these, and its height at size 1 (m).
+    fn of_plant(kind: PlantKind) -> (Self, f32) {
+        match kind {
+            PlantKind::Bush => (Self::Bush, 2.0),
+            PlantKind::GardenTree | PlantKind::Broadleaf => (Self::Broadleaf, 10.0),
+            PlantKind::Fruit => (Self::Fruit, 5.0),
+            PlantKind::Bank => (Self::Bank, 8.0),
+        }
+    }
 }
 
 /// One tree or bush: where it stands and how it looks.
@@ -56,15 +85,17 @@ impl Tree {
             Kind::Bush => None,
             Kind::Spruce => Some((0.25 * self.size, 15.0 * self.size)),
             Kind::Broadleaf => Some((0.3 * self.size, 10.0 * self.size)),
+            Kind::Fruit => Some((0.18 * self.size, 5.0 * self.size)),
+            Kind::Bank => Some((0.2 * self.size, 8.0 * self.size)),
         }
     }
 }
 
-/// Tree positions: a jittered grid over forest and scrub, minus the roads; and the bushes
-/// and small trees of the front gardens (`Terrain::plants`).
+/// Tree positions: a jittered grid over forest and scrub, minus the roads; and the plants
+/// the bake placed (`Terrain::plants`).
 pub struct Forest {
     mask: RoadMask,
-    /// The garden plants by the chunk they stand in.
+    /// The bake's plants by the chunk they stand in.
     plants: Vec<Vec<usize>>,
 }
 
@@ -82,20 +113,16 @@ impl Forest {
 
     /// The trees and bushes of one chunk.
     pub fn trees(&self, terrain: &Terrain, index: usize) -> impl Iterator<Item = Tree> {
-        // A garden's bush is as tall as its size says, a small tree likewise (a forest's
-        // broadleaf of size 1 is 10 m).
+        // A plant is as tall as its size says (a forest's broadleaf of size 1 is 10 m).
         let gardens = self.plants[index].iter().map(|&k| {
             let plant = &terrain.plants[k];
             let p = plant.at;
             let seed = k as u32 ^ 0x9e37;
+            let (kind, height) = Kind::of_plant(plant.kind);
             Tree {
                 ground: Vec3::new(p.x, terrain.sample(p.x, p.y).0, p.y),
-                kind: if plant.tree {
-                    Kind::Broadleaf
-                } else {
-                    Kind::Bush
-                },
-                size: plant.size / if plant.tree { 10.0 } else { 2.0 },
+                kind,
+                size: plant.size / height,
                 pick: (hash(seed) * 3.0) as usize % 3,
                 turn: hash(seed ^ 0x7e3f) * TAU,
             }
@@ -160,6 +187,32 @@ impl Forest {
                         2.6 * size,
                         10.0 * size,
                         LEAVES[pick],
+                        turn,
+                    );
+                }
+                Kind::Fruit => {
+                    // A fruit tree: a short trunk and a wide, low crown.
+                    trunk(mesh, ground, 1.8 * size, 0.18 * size, turn);
+                    crown(
+                        mesh,
+                        ground,
+                        1.3 * size,
+                        2.3 * size,
+                        5.0 * size,
+                        ORCHARD[pick],
+                        turn,
+                    );
+                }
+                Kind::Bank => {
+                    // An alder or willow: a slim crown low down a tall trunk.
+                    trunk(mesh, ground, 3.5 * size, 0.2 * size, turn);
+                    crown(
+                        mesh,
+                        ground,
+                        1.8 * size,
+                        1.6 * size,
+                        8.0 * size,
+                        BANK[pick],
                         turn,
                     );
                 }

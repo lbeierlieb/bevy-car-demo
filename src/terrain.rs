@@ -567,14 +567,43 @@ pub struct Building {
     pub core: bool,
 }
 
-/// A bush or small tree in a front garden (the bake's `gardens.rs`), drawn with the
-/// forest's (`trees.rs`); a tree's trunk is an obstacle.
+/// A bush or tree the bake placed: in a front garden (`gardens.rs`) or in the open
+/// country (`country.rs`), drawn with the forest's (`trees.rs`); a tree's trunk is an
+/// obstacle.
 #[derive(Clone)]
 pub struct Plant {
     pub at: Vec2,
-    pub tree: bool,
+    pub kind: PlantKind,
     /// Its height (m).
     pub size: f32,
+}
+
+/// What a plant is (its byte in the map file).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlantKind {
+    Bush = 0,
+    /// A small tree in a front garden.
+    GardenTree = 1,
+    /// A broadleaf in the open country (avenues, field edges, alone in a field).
+    Broadleaf = 2,
+    /// A fruit tree (orchards, the farm tracks' avenues).
+    Fruit = 3,
+    /// A slim tree on a stream's bank (alder, willow).
+    Bank = 4,
+}
+
+impl PlantKind {
+    pub fn from_byte(byte: u8) -> Option<Self> {
+        [
+            Self::Bush,
+            Self::GardenTree,
+            Self::Broadleaf,
+            Self::Fruit,
+            Self::Bank,
+        ]
+        .get(usize::from(byte))
+        .copied()
+    }
 }
 
 impl Terrain {
@@ -667,7 +696,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 25 {
+        if version != 26 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -915,17 +944,19 @@ impl Terrain {
                 .collect::<Result<_, String>>()?;
             corners.push(Corner::new(kind, points));
         }
-        // A plant: tree, x, z, height.
+        // A plant: kind, x, z, height.
         let count = r.count(1 + 3 * 4)?;
         let mut plants = Vec::with_capacity(count);
         for _ in 0..plants.capacity() {
-            let tree = r.u8()? == 1;
+            let byte = r.u8()?;
+            let kind =
+                PlantKind::from_byte(byte).ok_or_else(|| format!("no plant is of kind {byte}"))?;
             let at = r.point(half)?;
             let size = r.f32()?;
             if !(0.0..=30.0).contains(&size) {
                 return Err(format!("a plant {size} m tall"));
             }
-            plants.push(Plant { at, tree, size });
+            plants.push(Plant { at, kind, size });
         }
         // A lake chunk (always at full detail): its index, its vertices' levels (cm above
         // the base; all low bytes, then all high bytes; `u16::MAX`: none), their distances
@@ -1010,7 +1041,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [25, cells, cells] {
+        for n in [26, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());

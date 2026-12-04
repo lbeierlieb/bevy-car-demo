@@ -41,12 +41,26 @@ const FARM_REACH: f64 = 25.0;
 const MAPPED_REACH: f64 = 3.0;
 const CELL: f64 = 8.0;
 
-/// A plant in a garden: a bush or a small tree.
+/// A bush or tree the bake places (in a garden, or in the open country: `country.rs`).
 pub struct Plant {
     pub at: Point,
-    pub tree: bool,
+    pub kind: PlantKind,
     /// Its height (m).
     pub size: f64,
+}
+
+/// What a plant is (the game's `PlantKind`; its byte in the map file).
+#[allow(dead_code)] // The open country's kinds come with `country.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlantKind {
+    Bush = 0,
+    /// A small tree in a front garden.
+    GardenTree = 1,
+    /// A broadleaf in the open country.
+    Broadleaf = 2,
+    Fruit = 3,
+    /// A slim tree on a stream's bank.
+    Bank = 4,
 }
 
 /// What a house is for the gardens.
@@ -396,7 +410,11 @@ pub fn gardens(
                 if road_at(at, 0.8, usize::MAX).is_none() && !near_house(at, 0.8, usize::MAX) {
                     made.plants.push(Plant {
                         at,
-                        tree,
+                        kind: if tree {
+                            PlantKind::GardenTree
+                        } else {
+                            PlantKind::Bush
+                        },
                         size: if tree {
                             3.5 + 2.0 * roll(id, 40)
                         } else {

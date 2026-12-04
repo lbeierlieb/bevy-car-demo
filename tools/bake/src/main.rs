@@ -1467,8 +1467,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // corner count u32, then per corner (the inside of a turn between two roads leaving a
     // junction, a fan around its first point): kind u8 (as roads'), point count u32,
     // points (x, z, height above the lowest point) f32,
-    // plant count u32, then per plant in a front garden: tree u8 (0 a bush, 1 a small
-    // tree), x, z, height f32,
+    // plant count u32, then per plant (front gardens', the open country's): kind u8 (0 a
+    // bush, 1 a garden's small tree, 2 a broadleaf, 3 a fruit tree, 4 a bank's alder or
+    // willow), x, z, height f32,
     // lake chunk count u32, then per chunk with a lake's vertex in it (always at full
     // detail): its index u32 (row-major), its (chunk cells + 1)² vertices' lake levels
     // u16 in centimetres above the lowest point (u16::MAX: no lake; all low bytes, then
@@ -1485,7 +1486,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&25u32.to_le_bytes());
+    put(&26u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1620,7 +1621,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     }
     put(&(gardens.plants.len() as u32).to_le_bytes());
     for plant in &gardens.plants {
-        put(&[plant.tree as u8]);
+        put(&[plant.kind as u8]);
         for v in [plant.at.0, plant.at.1, plant.size] {
             put(&(v as f32).to_le_bytes());
         }
