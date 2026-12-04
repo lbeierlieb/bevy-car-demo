@@ -28,6 +28,28 @@ headless browser.
   (the overrun exhaust dominates; the whoosh ~10 dB under it); inside the two differ by
   under 0.5 dB (the cabin's low-pass).
 
+- Ambience (`write_ambience_wavs`, 20 s each at the ambience's full volume; the default
+  0.6 is 4.4 dB under): RMS / peak / A-weighted dBFS / spectral centroid —
+  forest by day 0.0052 / 0.049 / −45.4 / 5.8 kHz (birds and leaves, 65 % of the energy
+  3–6 kHz); fields by day 0.0123 / 0.071 / −40.3 / 960 Hz (wind 69 % at 200–1000 Hz,
+  larks); meadow at night 0.0101 / 0.055 / −43.0 / 700 Hz (wind, crickets); the village
+  at 15:00, the church 205 m away 0.0081 / 0.062 / −46.2 / 475 Hz; by the motorway
+  0.0219 / 0.163 / −41.6 / 215 Hz (72 % under 200 Hz); the fields from the driver's seat
+  0.0024 / 0.011 / −59.8 / 280 Hz. Single layers at full (unit tests): wind in the open
+  0.008–0.013 over 10 s (the gusts), forest leaves 0.006, six forest birds 0.004
+  (peak 0.035), larks 0.003, eight crickets 0.0012, the hum 0.023–0.027, an hour strike
+  at 100 m 0.016 over 3 s (peak 0.08), at 800 m 0.003. Against the engine (`ambience_cost`,
+  a 1.6 L four from the chase camera): idling 0.048, cruising at 2500 rpm 0.19, a pull
+  0.23–0.34 (and −24 dB A-weighted at full throttle): the fields by day at the default
+  volume (0.0074) are 16 dB under the idle, 28 dB under the cruise.
+- Ambience cost (`ambience_cost`, native release-dev, per second of audio): all layers at
+  once (wind, leaves, six birds, larks, crickets, hum, a strike every 2 s) 9.2 ms, nothing
+  to play 1.9 ms, off 0.2 ms; one engine voice idling or cruising 7.6 ms. Per layer
+  over the 1.0 ms floor: wind 0.7, leaves 0.2, forest birds 0.6, larks 1.7 (they warble
+  without pause), crickets 0.9, hum 0.6, a peal's strikes ringing 1.9. A usual scene
+  (fields: wind and larks ~3.4 ms; forest ~1.9 ms) is under half an engine voice. The web
+  wasn't measured; wasm is usually 1.5–2.5× slower, so a usual scene ~5–9 ms a second.
+
 ## Listening offline
 
 **Listening offline**: `ENGINE_WAV=dir ENGINES=M50,B16 cargo test --profile release-dev
@@ -40,6 +62,14 @@ boost): a turbo engine plays louder in the game on boost than in its render. Mea
 the pull, envelope modulation at half orders).
 
 `write_effects_wav` (ignored, `EFFECTS_WAV=path`) renders the sound effects.
+
+`write_ambience_wavs` (ignored, `AMBIENCE_WAV=dir`, default `ambience-wav`) renders the
+ambience as the game cues it at six Gerach places (forest-day, fields-day, meadow-night,
+village-15h with the peal, motorway, fields-inside), 20 s each after 3 s settling, and
+prints each one's RMS, peak and what's around; `ambience_cost` (ignored, `--nocapture`)
+prints the timings and the engine's levels. Spectra and A-weighting were measured with
+numpy (`nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {};
+python3.withPackages (p: [p.numpy])'`).
 
 `write_blow_off_wavs` (ignored, `BLOW_OFF_WAV=dir`) drives the D23T's engine model
 (harlow.2-3t) through a program (idle, full throttle 2500→5500 rpm, lift there, idle, a

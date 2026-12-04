@@ -5,7 +5,8 @@ Reference in `src/audio/NOTES-reference.md`: rendering sounds to WAV and measuri
 
 ## Audio
 
-All constants are at the top of `audio.rs`; none are tuned by ear yet (the user judges by
+All constants are at the top of `audio.rs` (the effects', water's and ambience's at the
+top of their files); none are tuned by ear yet (the user judges by
 ear; levels are measured from the renders, see "Listening offline").
 
 **Engine pulses.** The layout (`families::Layout`) sets how many pulses a cycle has and
@@ -110,6 +111,63 @@ or crashes):
 `write_effects_wav` (ignored) renders them all (see the reference); `write_water_wav`
 (ignored, `WATER_WAV=path`) the water's: splashes from a roll-in at 2 m/s to a plunge at
 16, wading at four speeds and depths, and a stream crossed at 36 km/h.
+
+**Ambience** (`audio/ambience.rs` and `ambience/birds.rs`, `crickets.rs`, `bells.rs`): a
+third synth, the world's own sound around the camera; client only, nothing sent. Its own
+volume `SoundSettings::ambience` (default 0.6, user's decision) times the master
+(`SoundSettings::ambience()`), slider "Ambience" in the menu's sound settings, `sound.cfg`
+key `ambience`; 0 (or the sound off, or `EngineAudio::hushed`/`car::Away`) skips the
+synth's work. Not tuned by ear (levels: the reference; WAVs: `write_ambience_wavs`).
+- What's around (`around`, twice a second, smoothed over 3 s: `SAMPLE_EVERY`,
+  `SMOOTHING`): land classes on a 10 m grid within 60 m (`NEAR`: forest 8, scrub 7, field
+  2–5, meadow 6 and unmapped 0, water 9, the rest built), how open within 200 m (`OPEN`:
+  forest 0, scrub/residential 0.4, open land 1), the camera's height over that grid's
+  mean ground (`HIGH` 40 m: up to 1.6× wind), buildings within 80 m (`VILLAGE`, 12 a full
+  village), and the loudest busy road. `Places` (every building's and church's middle,
+  points every 8 m along motorway/trunk/primary roads) is rebuilt when `Terrain`
+  changes (a server's map).
+- What picks each layer (`layers`; darkness from `grade::Darkness`, 0 without it): wind
+  (0.25 + 0.75 open) × (1 − 0.8 woods) × (1 − 0.5 village) × height; leaves = woods
+  (forest + ½ scrub); birds = (woods + 0.4 built) × day; larks = (field + meadow) ×
+  not woods × not village × day; crickets = (meadow + 0.6 field) × not woods × not
+  village × night; hum = the busy road's loudness, half at night (`QUIET_NIGHT`). Day
+  fades out over darkness 0.25–0.6 (`DUSK`), night in over 0.4–0.8 (`NIGHT`).
+- Wind: pink noise per ear through a band 330→620 Hz (Q 0.8) as the gust rises
+  (`WIND_BAND`), level 0.3→1 (`LULL`); gusts an Ornstein-Uhlenbeck walk over 6 s,
+  deviation 0.25 (`GUSTS`); a whistle (Q 10, 750→1300 Hz) above gust 0.65. Leaves:
+  white noise 1.5–5 kHz (`LEAVES_BAND`) rustling with the gust and a quicker walk.
+  Level at full `WIND` 0.02, `LEAVES` 0.008.
+- Birds (`birds.rs`): up to `FOREST_BIRDS` 6 singing (the first n slots, n = birds × 6 +
+  0.4), each a song of its own (chirps 2.5–5 kHz sweeps of 50–200 ms, trills of 10–20
+  notes a second, two- or three-note whistles 1.8–3.5 kHz on `STEPS`) for 6–20 calls
+  (`CALLS`), 1.5–7 s apart, 12–60 m away (gain 10 m/distance, low-pass 14 kHz × √(10/d));
+  then another bird takes the slot. A call under way is finished. Two larks (`LARKS`):
+  a warble of 60–250 quick notes 35–90 m up, 6–25 s apart.
+- Crickets (`crickets.rs`): up to `CRICKETS` 8, each its tone 4–5.2 kHz, 3–5 pulses of
+  16 ms every 34 ms, a chirp every 0.35–0.8 s (each wandering 6 %), 3–20 m away.
+- Bells (`bells.rs`): the nearest church (`BuildingKind::Church`) within `RANGE` 1.2 km,
+  as loud as at 60 m falling with 1/distance (faded over the last fifth), low-pass
+  9 kHz × √(60/d), struck late by distance/343 s (`heard`). By the local wall clock
+  (`local_time`: `localtime_r` natively, `_localtime64_s` on Windows, the browser's
+  `Date` on the web; UTC if none): `peal` gives 1–4 quarters on the high bell (392 Hz)
+  at :15/:30/:45/:00, at the full hour the hours (1–12) on the low bell (262 Hz) after
+  them, 2.5 s apart (4 s before the hours); silent 22–7 h. `due` hands out the strikes
+  between two times, none if time went back or jumped over 10 s. Strikes are 10 decaying
+  partials (two beating hums at 0.5, 1, 1.2, 1.5, 2, 2.52, 2.67, 3.01 and a 4.18 clang;
+  hum 4 s, the rest shorter), 12 ringing at most.
+- Traffic hum: low-passed pink noise (250→1100 Hz as the road gets louder), swelling
+  (walk over 3 s), `HUM` 0.06 at full: as loud as within 40 m of a motorway (`BUSY`
+  motorway 1, trunk 0.7, primary 0.35), falling with 1/distance to `HUM_RANGE` 1 km;
+  only the loudest point, panned towards it.
+- From the driver's seat: half the level in (`INSIDE`), then the car's `paths::Cabin`
+  (as the engines'): wind about −13 dB, birds −25 dB. Nothing ducks under the engine.
+- Cost: cues are read once per 64-sample block (`BLOCK`), birds and crickets with
+  nothing to do in a block skip it (`idle`), silent layers and dead bell partials aren't
+  worked out, tones use a quick sine (`sine`, 0.1 %). Measured: the reference.
+- Tests: `ambience::tests` (layers, map shares at Gerach spots, no clicks, silence when
+  off, cabin), `bells::tests` (15:00 three hours and four quarters, 14:30 two, nothing at
+  23:00), `birds::tests`, `crickets::tests`; ignored `write_ambience_wavs`,
+  `ambience_cost`.
 
 **Inside and outside** (`audio/paths.rs`): outside, the road's reflection of the exhaust
 (`ground_delay` from car and camera places, ~0.6 ms behind our car), scaled so the lows

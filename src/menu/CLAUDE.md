@@ -67,7 +67,7 @@ Rules (user's decisions):
 - `central.rs`: Main = In-game actions (reset, map, camera, the ECU log, pressed for the driver
   through `input::MenuPresses` as the wheel's next frame; "Look in the trunk", view only;
   the special rescue), Settings (Driving aids, Controls, Sound (`audio::SoundSettings`:
-  on/off, volume, `sound.cfg`), Display (UI size, the driver's and chase view's vertical
+  on/off, volume, the ambience's volume, `sound.cfg`), Display (UI size, the driver's and chase view's vertical
   field of view (`Display::driver_fov`/`chase_fov`, degrees; `camera::apply_fov` puts
   them on the lens unless a shop's scene has it), fullscreen), Graphics (see the
   `visuals` skill)), an event round's restart/leave, "Stop watching NAME" first while watching another

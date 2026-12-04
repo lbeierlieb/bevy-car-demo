@@ -83,7 +83,7 @@ Screenshot recipes go in the `screenshots` skill's `recipes.md`.
 - `src/editor/CLAUDE.md`: Map editing, Map editor
 - `src/logs/CLAUDE.md`: ECU logs
 - `tools/models/CLAUDE.md`: Car models (Blender)
-- `src/audio/CLAUDE.md`: Audio
+- `src/audio/CLAUDE.md`: Audio (with "Ambience")
 - Skills (`.claude/skills/`, loaded on use): `visuals` (graphics settings,
   post-processing, day/night, lamps and night lights, sky, tire smoke and dirt, the water's surface,
   wading cars' wake and wet look),

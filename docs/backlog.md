@@ -168,7 +168,18 @@ for later or a known limitation is left in; delete it when it's done.
 - Wading: the wet look is one line per car (the deepest wheel), not per side or per
   wheel, and the windows and lamps never get wet; no drips while drying.
 - Wading: the water's sounds aren't tuned by ear yet, and nothing sounds from the water
-  standing still (no lapping) (`audio/water.rs`).
+  standing still (no lapping) (`audio/water.rs`); lapping at lakes and streams near the
+  camera could join the ambience's synth (its `Around::water` share is read already).
+- Ambience: not tuned by ear (levels measured only; the user listens to
+  `write_ambience_wavs`); the birds are a small synthesised repertoire and may sound
+  like toys (recordings the fallback: a licence and wasm size question) ("Ambience").
+- Ambience: the bells strike by the local wall clock (approved as the plan's
+  assumption); the user may rather tie them to the day cycle or ring only at noon and in
+  the evening ("Ambience", `bells::peal`).
+- Ambience: the traffic hum is the one loudest busy road only, from the map's classes,
+  not the traffic actually there; no echo or reverb for the bells; nothing in tunnels or
+  under bridges; in a shop's scene it plays what the map has where the scene's camera
+  stands (only the dyno's room hushes it) ("Ambience").
 
 - Road markings: no zebra crossings (need the `crossing` tag: not in `osm::KEEP`, a
   `bake retag` with a fresh extract), arrows, text, hatched areas, parking bays, solid
@@ -340,6 +351,9 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## To check / never tried
 
+- Ambience: its cost was measured natively only (a usual scene under half an engine
+  voice); not in a browser's audio worklet. The Windows build's local time
+  (`_localtime64_s` in `bells.rs`) was never built or run on Windows ("Ambience").
 - For the user's look: the open country's density (screenshot recipes in `recipes.md`,
   "Open country"); avenue trees are solid 2.6–3.5 m off the edge (the alternative: ≥ 4 m
   off); the generated field hedges are solid like every hedge, though the plan assumed
