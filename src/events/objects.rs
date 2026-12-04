@@ -10,8 +10,7 @@ use std::collections::HashMap;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::barriers::{BarrierParts, spawn_barrier};
-use super::race;
+use super::barriers::{Barrier, BarrierParts, spawn_barrier};
 use super::racing::{Banner, GateParts, spawn_gate};
 use super::view::{self, Clock, Object, ObjectKind, Rgba, TreeLamp};
 use crate::map::{MapLegend, MapLine, MapLines, MapMark, MapMarks};
@@ -277,13 +276,6 @@ fn spawn(
     parts: &mut Parts,
     kind: &ObjectKind,
 ) -> (Entity, Vec<Entity>) {
-    let gate = |at: Vec2, forward: Vec2, width: f32| race::Gate {
-        s: 0.0,
-        point: at,
-        forward,
-        width,
-        half: width / 2.0,
-    };
     match kind {
         // (Words on a banner aren't drawn yet: it's a gate.)
         &ObjectKind::Gate {
@@ -300,12 +292,12 @@ fn spawn(
             ..
         } => {
             let banner = parts.banner(materials, color);
-            let gate = gate(at, forward, width);
-            let entity = spawn_gate(commands, meshes, terrain, &parts.gate, &gate, &banner);
+            let gate = (at, forward, width);
+            let entity = spawn_gate(commands, meshes, terrain, &parts.gate, gate, &banner);
             (entity, Vec::new())
         }
         &ObjectKind::Barrier { at, out, width } => {
-            let barrier = race::Barrier { at, out, width };
+            let barrier = Barrier { at, out, width };
             let entity = spawn_barrier(commands, meshes, terrain, &parts.barrier, &barrier);
             (entity, Vec::new())
         }

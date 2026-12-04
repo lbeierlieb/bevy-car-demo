@@ -5,7 +5,6 @@
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
-use super::race;
 use crate::terrain::Terrain;
 
 /// The gates' posts: how tall, how thick, how far past the road's edge (m); the banner's
@@ -38,27 +37,28 @@ impl GateParts {
     }
 }
 
-/// A gate on the road as a race shows it: two posts past the road's edges and a banner
-/// across (`Banner`, in `banner`), standing on the higher side's ground. Its entity, the
-/// posts' and banner's parent.
+/// A gate on the road as a race shows it, its middle `at` on a road `width` wide, facing
+/// `forward` (a unit vector): two posts past the road's edges and a banner across
+/// (`Banner`, in `banner`), standing on the higher side's ground. Its entity, the posts'
+/// and banner's parent.
 pub fn spawn_gate(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     terrain: &Terrain,
     parts: &GateParts,
-    gate: &race::Gate,
+    (at, forward, width): (Vec2, Vec2, f32),
     banner: &Handle<StandardMaterial>,
 ) -> Entity {
-    let half = gate.width / 2.0 + POST_OUT;
-    let side = Vec2::new(-gate.forward.y, gate.forward.x);
+    let half = width / 2.0 + POST_OUT;
+    let side = Vec2::new(-forward.y, forward.x);
     let ground = |p: Vec2| terrain.ground(p.x, p.y, f32::INFINITY).height;
-    let (left, right) = (gate.point - side * half, gate.point + side * half);
+    let (left, right) = (at - side * half, at + side * half);
     let base = ground(left).max(ground(right));
     let mesh = meshes.add(Cuboid::new(2.0 * half, BANNER, 0.1));
     commands
         .spawn((
-            Transform::from_xyz(gate.point.x, base, gate.point.y)
-                .with_rotation(Quat::from_rotation_y(gate.yaw())),
+            Transform::from_xyz(at.x, base, at.y)
+                .with_rotation(Quat::from_rotation_y((-forward.x).atan2(-forward.y))),
             Visibility::default(),
         ))
         .with_children(|parent| {

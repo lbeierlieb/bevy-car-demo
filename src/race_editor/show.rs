@@ -316,7 +316,7 @@ fn gates(
                 &mut meshes,
                 &terrain,
                 &looks.gate,
-                gate,
+                (gate.point, gate.forward, gate.width),
                 banner,
             )
         })

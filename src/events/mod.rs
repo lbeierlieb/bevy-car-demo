@@ -1,29 +1,49 @@
 //! Events on the map: places to drive to for a game with other players (a car hunt, races
-//! and time trials, drag races) or alone (races and drag races against AI drivers). Like the shops, the server says where they are (its own list,
-//! `--events`, e.g. `assets/events.cfg`; none without one) when a player joins; the
-//! game's own server (playing alone) has the repo's list. Each has a marker like a shop's, its name floating above it. A
-//! race's routes are in the list too, under it (made with the race editor): grid spots and
-//! checkpoints; the server finds the way along the roads between the checkpoints
-//! (`resolve`) and sends the lines.
+//! and time trials, drag races) or alone (races and drag races against AI drivers). Like
+//! the shops, the server says where they are (its own list, `--events`, e.g.
+//! `assets/events.cfg`; none without one) when a player joins; the game's own server
+//! (playing alone) has the repo's list. Each has a marker like a shop's, its name
+//! floating above it.
+//!
+//! The game knows no kinds of events: it shows the markers as the server lists them
+//! (`Listed`) and, once in one, whatever the server's view of it says (`view`: the menu,
+//! `menus`; the bar and cues, `bar`; things in the world and on the map, `objects`;
+//! the rules, `lobby`). The games themselves (`list`, `round`, `rounds`, `views`, `hunt`,
+//! `race`, `drag`, `ai`, `dragster`, `routes`) are the server's, built natively only.
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod ai;
 pub mod bar;
 pub mod barriers;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod drag;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod dragster;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod hunt;
+#[cfg(any(test, not(target_arch = "wasm32")))]
+mod list;
 pub mod lobby;
 pub mod menus;
 pub mod objects;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod race;
 pub mod racing;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod round;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod rounds;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod routes;
 pub mod view;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod views;
+
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub use list::{
+    Event, EventKind, marker_spot, parse, read_routes, resolve, resolve_route, resolve_strip,
+    start_spot,
+};
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
@@ -34,7 +54,6 @@ use crate::net::wire::fields;
 use crate::net::{Connection, Status};
 use crate::shops::{float_label, spawn_marker};
 use crate::terrain::Terrain;
-use crate::traffic::network::Network;
 
 /// The repo's list (`assets/events.cfg`), for tests: the server has none of its own.
 #[cfg(test)]
@@ -43,61 +62,6 @@ pub const LIST: &str = include_str!("../../assets/events.cfg");
 /// On the map (M), event names show when zoomed in to fewer metres per screen point than
 /// this (farther out than the shops': there are few).
 const MAP_NAMES_BELOW: f32 = 4.0;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EventKind {
-    /// One player hunted, the others hunting.
-    Hunt,
-    /// Races and time trials on its routes.
-    Race,
-    /// A drag strip: a quarter mile, one against one (or alone).
-    Drag,
-}
-
-impl EventKind {
-    pub const ALL: [EventKind; 3] = [Self::Hunt, Self::Race, Self::Drag];
-
-    /// Its word in a list of events.
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::Hunt => "hunt",
-            Self::Race => "race",
-            Self::Drag => "drag",
-        }
-    }
-
-    /// What it is, for people.
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Hunt => "Car hunt",
-            Self::Race => "Races",
-            Self::Drag => "Drag strip",
-        }
-    }
-
-    pub fn color(self) -> [u8; 3] {
-        match self {
-            Self::Hunt => [255, 50, 50],
-            Self::Race => [60, 200, 255],
-            Self::Drag => [205, 255, 50],
-        }
-    }
-
-    /// What its marker shows (the server's to say).
-    pub fn look(self) -> Look {
-        let [r, g, b] = self.color();
-        let prompt = match self {
-            Self::Race => "race or drive a time trial here",
-            Self::Hunt => "join the car hunt here",
-            Self::Drag => "race the quarter mile here",
-        };
-        Look {
-            title: self.title().to_string(),
-            color: view::Rgba::rgb(r, g, b),
-            prompt: prompt.to_string(),
-        }
-    }
-}
 
 /// What an event's marker shows, as the server says: what it is (the legend's entry, the
 /// word under its name), its colour, and what going in does ("Press Enter to …").
@@ -123,282 +87,6 @@ pub struct Listed {
     pub look: Look,
     pub name: String,
     pub at: Vec2,
-}
-
-/// An event as the server has it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Event {
-    /// What it is (the server's: the game knows only its `look`).
-    pub kind: EventKind,
-    pub look: Look,
-    pub name: String,
-    /// Where its marker is (map x and z), exactly (unlike a shop's, it isn't moved to a
-    /// road: a parking lot is a good place for one).
-    pub at: Vec2,
-    /// A race's routes (none for other kinds).
-    pub routes: Vec<race::Route>,
-    /// A drag strip's start line as listed (its middle, map x and z, and the compass
-    /// heading down the strip).
-    pub start: Option<(Vec2, f32)>,
-    /// A drag strip's road from the start line on, once found (`resolve`).
-    pub strip: Option<drag::Strip>,
-}
-
-impl Event {
-    /// What players are told of it.
-    pub fn listed(&self) -> Listed {
-        Listed {
-            look: self.look.clone(),
-            name: self.name.clone(),
-            at: self.at,
-        }
-    }
-}
-
-/// Reads a list of events: one per line, its kind, x, z and name, with `#` comments and
-/// blank lines skipped. Under a race come its routes (as the race editor writes them):
-/// `route loop|sprint name`, then its grid spots, `grid x z heading` a line (compass
-/// degrees), and its checkpoints, `x z` a line. The routes' lines along the roads are left
-/// for `resolve`.
-pub fn parse(text: &str) -> Result<Vec<Event>, String> {
-    read(text, false)
-}
-
-/// Reads the routes in a file the race editor wrote (or a list of events): routes need
-/// no race above them.
-pub fn read_routes(text: &str) -> Result<Vec<race::Route>, String> {
-    let events = read(text, true)?;
-    Ok(events.into_iter().flat_map(|event| event.routes).collect())
-}
-
-/// `parse`, with routes needing a race above them unless `loose`.
-fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
-    let mut events: Vec<Event> = Vec::new();
-    for (n, line) in text.lines().enumerate() {
-        let line = line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
-            continue;
-        }
-        let wrong = |what: &str| format!("line {}: {what}: {line}", n + 1);
-        let mut words = line.split_whitespace();
-        let word = words.next().unwrap_or("");
-        let numbers = |words: std::str::SplitWhitespace, count: usize, what: &str| {
-            let numbers: Vec<f32> = (words.map(|w| w.parse::<f32>()))
-                .collect::<Result<_, _>>()
-                .map_err(|_| wrong(what))?;
-            if numbers.len() != count || numbers.iter().any(|x| !x.is_finite()) {
-                return Err(wrong(what));
-            }
-            Ok(numbers)
-        };
-        // A route's checkpoint, grid spot or barrier, or a found barrier taken away.
-        if word.parse::<f32>().is_ok() || matches!(word, "grid" | "barrier" | "open") {
-            let route = (events.last_mut())
-                .and_then(|event| event.routes.last_mut())
-                .ok_or_else(|| wrong("no route above it"))?;
-            if word == "grid" {
-                let what = "a grid spot is x, z (m) and heading (compass degrees)";
-                let v = numbers(words, 3, what)?;
-                if route.grid.len() >= race::MAX_RACERS {
-                    return Err(wrong(&format!("{} grid spots at most", race::MAX_RACERS)));
-                }
-                route.grid.push(race::GridSpot {
-                    at: Vec2::new(v[0], v[1]),
-                    heading: v[2].rem_euclid(360.0),
-                });
-            } else if word == "barrier" {
-                let what = "a barrier is x, z (m), the heading along its road away from the \
-                            route (compass degrees) and its width (m)";
-                let v = numbers(words, 4, what)?;
-                if !(0.5..=50.0).contains(&v[3]) {
-                    return Err(wrong("a barrier is 0.5 to 50 m wide"));
-                }
-                let heading = race::GridSpot {
-                    at: Vec2::ZERO,
-                    heading: v[2],
-                };
-                route.placed.push(race::Barrier {
-                    at: Vec2::new(v[0], v[1]),
-                    out: heading.forward(),
-                    width: v[3],
-                });
-            } else if word == "open" {
-                let v = numbers(words, 2, "an open point is x and z (m)")?;
-                route.open.push(Vec2::new(v[0], v[1]));
-            } else {
-                let v = numbers(
-                    line.split_whitespace(),
-                    2,
-                    "a checkpoint is x and z (m), nothing more",
-                )?;
-                route.checkpoints.push(Vec2::new(v[0], v[1]));
-            }
-            continue;
-        }
-        if word == "strip" {
-            let what = "a strip is its start line's x, z (m) and heading (compass degrees)";
-            let v = numbers(words, 3, what)?;
-            let event = (events.last_mut())
-                .filter(|event| event.kind == EventKind::Drag && event.start.is_none())
-                .ok_or_else(|| wrong("a strip, but no drag strip without one above it"))?;
-            event.start = Some((Vec2::new(v[0], v[1]), v[2].rem_euclid(360.0)));
-            continue;
-        }
-        if word == "route" {
-            let looped = match words.next() {
-                Some("loop") => true,
-                Some("sprint") => false,
-                _ => return Err(wrong("a route is a loop or a sprint")),
-            };
-            let name = words.collect::<Vec<_>>().join(" ");
-            if name.is_empty() {
-                return Err(wrong("a route needs a name"));
-            }
-            if loose
-                && events
-                    .last()
-                    .is_none_or(|event| event.kind != EventKind::Race)
-            {
-                events.push(Event {
-                    kind: EventKind::Race,
-                    look: EventKind::Race.look(),
-                    name: String::new(),
-                    at: Vec2::ZERO,
-                    routes: Vec::new(),
-                    start: None,
-                    strip: None,
-                });
-            }
-            let event = (events.last_mut())
-                .filter(|event| event.kind == EventKind::Race)
-                .ok_or_else(|| wrong("a route, but no race above it"))?;
-            if event.routes.len() >= 255 {
-                return Err(wrong("too many routes"));
-            }
-            event.routes.push(race::Route {
-                name,
-                looped,
-                grid: Vec::new(),
-                checkpoints: Vec::new(),
-                line: Vec::new(),
-                widths: Vec::new(),
-                marks: Vec::new(),
-                barriers: Vec::new(),
-                placed: Vec::new(),
-                open: Vec::new(),
-            });
-            continue;
-        }
-        let kind = (EventKind::ALL.into_iter())
-            .find(|kind| kind.word() == word)
-            .ok_or_else(|| {
-                let kinds: Vec<_> = EventKind::ALL.iter().map(|k| k.word()).collect();
-                wrong(&format!("not a kind of event ({})", kinds.join(", ")))
-            })?;
-        let mut number = || {
-            (words.next())
-                .and_then(|w| w.parse::<f32>().ok())
-                .filter(|x| x.is_finite())
-                .ok_or_else(|| wrong("needs x and z (m) after the kind"))
-        };
-        let at = Vec2::new(number()?, number()?);
-        let name = words.collect::<Vec<_>>().join(" ");
-        if name.is_empty() {
-            return Err(wrong("needs a name after x and z"));
-        }
-        events.push(Event {
-            kind,
-            look: kind.look(),
-            name,
-            at,
-            routes: Vec::new(),
-            start: None,
-            strip: None,
-        });
-    }
-    if events.len() > usize::from(u16::MAX) {
-        return Err("too many events".into());
-    }
-    for event in &mut events {
-        if event.kind == EventKind::Race && event.routes.is_empty() {
-            return Err(format!("{}: a race needs a route", event.name));
-        }
-        if event.kind == EventKind::Drag && event.start.is_none() {
-            return Err(format!("{}: a drag strip needs its strip", event.name));
-        }
-        for route in &mut event.routes {
-            let wrong = |what: &str| format!("{}, {}: {what}", event.name, route.name);
-            if route.checkpoints.len() < 2 {
-                return Err(wrong("a route needs two checkpoints at least"));
-            }
-            if route.grid.is_empty() {
-                return Err(wrong("a route needs a grid spot at least"));
-            }
-            race::order_grid(&mut route.grid, route.checkpoints[0]);
-        }
-    }
-    Ok(events)
-}
-
-/// Finds the races' routes along the roads (`routes`), or says what's wrong with one.
-pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
-    for event in events.iter_mut() {
-        resolve_strip(event, terrain)?;
-    }
-    if events.iter().all(|event| event.routes.is_empty()) {
-        return Ok(());
-    }
-    let roads = routes::Roads::new(terrain);
-    for event in events {
-        for route in &mut event.routes {
-            resolve_route(&roads, route)
-                .map_err(|e| format!("{}, {}: {e}", event.name, route.name))?;
-        }
-    }
-    Ok(())
-}
-
-/// Finds a drag strip's road from its start line on (nothing for other kinds), or says
-/// what's wrong with it.
-pub fn resolve_strip(event: &mut Event, terrain: &Terrain) -> Result<(), String> {
-    if let Some((at, heading)) = event.start {
-        let strip = drag::Strip::resolve(terrain, at, heading)
-            .map_err(|e| format!("{}: {e}", event.name))?;
-        event.strip = Some(strip);
-    }
-    Ok(())
-}
-
-/// Finds a route along the roads (its line, widths and marks), or says what's wrong
-/// with it (also for the race editor, as the server will).
-pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(), String> {
-    route.line.clear();
-    route.widths.clear();
-    route.marks.clear();
-    route.barriers.clear();
-    if route.checkpoints.len() < 2 {
-        return Err("needs two checkpoints at least".into());
-    }
-    let grid: Vec<Vec2> = route.grid.iter().map(|spot| spot.at).collect();
-    let found = roads.route(&route.checkpoints, route.looped, &grid)?;
-    route.line = found.line;
-    route.widths = found.widths;
-    route.marks = found.marks;
-    route.barriers = found.barriers;
-    let open = &route.open;
-    (route.barriers).retain(|b| open.iter().all(|p| p.distance(b.at) > race::OPEN_REACH));
-    route.barriers.extend_from_slice(&route.placed);
-    let length = route.length();
-    if length < race::SHORTEST {
-        return Err(format!(
-            "{length:.0} m long, shorter than {:.0} m",
-            race::SHORTEST
-        ));
-    }
-    if route.grid.is_empty() {
-        return Err("needs a grid spot at least".into());
-    }
-    Ok(())
 }
 
 fields!(Look {
@@ -526,45 +214,6 @@ fn labels(
         float_label(&painter, camera, &terrain, label);
     }
     Ok(())
-}
-
-/// The players' spots by an event's marker: within this far of it (m), at most this many.
-const SPOT_RANGE: f32 = 300.0;
-const SPOTS: usize = 32;
-
-/// Where the car of the player in `slot` waits by an event's marker at `at`: a lane spot
-/// nearby (by the nearest road without the road network). The same in the player's game
-/// and on the server.
-pub fn marker_spot(
-    terrain: &Terrain,
-    network: Option<&Network>,
-    at: Vec2,
-    slot: usize,
-) -> (Vec2, f32) {
-    let (marker, yaw) = crate::shops::kerb(terrain, at);
-    let spots = network
-        .map(|network| crate::online::lane_spots(network, at, SPOT_RANGE, SPOTS))
-        .unwrap_or_default();
-    (spots.get(slot % spots.len().max(1)).copied()).unwrap_or((marker, yaw))
-}
-
-/// Where `player`'s car goes when `round` starts at an event's marker at `at`: by the
-/// marker in a hunt, on the grid in a race (`course`).
-pub fn start_spot(
-    round: &round::Round,
-    course: Option<&race::Course>,
-    terrain: &Terrain,
-    network: Option<&Network>,
-    at: Vec2,
-    player: crate::net::protocol::PlayerId,
-) -> Option<(Vec2, f32)> {
-    let slot = round.slot(player);
-    match round.game {
-        round::Game::Hunt(_) => Some(marker_spot(terrain, network, at, slot)),
-        round::Game::Race(_) | round::Game::Trial(_) => course.map(|course| course.grid(slot)),
-        // (Staged by the server, which knows the car: `rounds`.)
-        round::Game::Drag(_) => None,
-    }
 }
 
 #[cfg(test)]

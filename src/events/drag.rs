@@ -527,7 +527,6 @@ impl Timeslip {
 
 /// What a player in a drag race is shown (the server's: see `views`), a part each; each
 /// builder's own helpers go beside it, its imports inside it.
-#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod shown {
     use crate::events::round::{Action, Round};
     use crate::events::view::*;
