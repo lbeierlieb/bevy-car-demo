@@ -947,6 +947,17 @@ fn samples() -> Vec<Sample> {
         Message::Down(ToClient::YourCar(Box::new(spec.clone()))),
     );
     data(
+        "ToServer.LaptopTune",
+        Message::Up(ToServer::LaptopTune(Box::new(spec.ecu.clone()))),
+    );
+    data(
+        "ToClient.Retuned",
+        Message::Down(ToClient::Retuned {
+            ecu: Box::new(spec.ecu.clone()),
+            why: Some("There's no laptop in the car".into()),
+        }),
+    );
+    data(
         "ToClient.Built",
         Message::Down(ToClient::Built {
             car: 7,

@@ -144,6 +144,7 @@ impl Plugin for ClientPlugin {
                 watch,
                 super::map_file::fetch_map,
                 take_your_car,
+                take_retune,
                 super::predict::reconcile,
                 pace,
                 dress_cars,
@@ -251,6 +252,18 @@ fn take_your_car(
     }
 }
 
+/// Our car's ECU as the server put it after a tune from the laptop (`ToClient::Retuned`):
+/// on our car as it drives, nothing else changed (the server's states from then on run it,
+/// so the prediction catches up with the server's word like after any difference).
+fn take_retune(mut connection: ResMut<Connection>, mut cars: Query<&mut Car>) {
+    let Some(ecu) = connection.retuned.take() else {
+        return;
+    };
+    if let Ok(mut car) = cars.single_mut() {
+        car.setup.engine.build.ecu = ecu;
+    }
+}
+
 /// Where the connection to the server stands.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
@@ -351,6 +364,11 @@ pub struct Connection {
     pub market: Option<crate::trade::Market>,
     /// Our saved tunes, as the server last said.
     pub tunes: Vec<crate::tunes::Tune>,
+    /// Our car's ECU as the server put it after a tune from the laptop, until it's on our
+    /// car (`take_retune`); and why the last such tune wasn't taken, if it wasn't, with when
+    /// that came (s on `Time<Real>`).
+    retuned: Option<crate::physics::engine::ecu::Ecu>,
+    pub laptop_refused: Option<(String, f64)>,
     /// Where our ECU logs are, as the server last said, and when that came (s on
     /// `Time<Real>`).
     pub logging: crate::logs::LogStatus,
@@ -553,6 +571,8 @@ impl Connection {
             stock: None,
             market: None,
             tunes: Vec::new(),
+            retuned: None,
+            laptop_refused: None,
             logging: Default::default(),
             logging_at: 0.0,
             tune_loaded: None,
@@ -589,6 +609,13 @@ impl Connection {
     /// How many bytes of the server's map came from it (none if we had it).
     pub fn map_downloaded(&self) -> usize {
         self.map_downloaded
+    }
+
+    /// A new tune for our car's ECU from the laptop in it (`ToServer::LaptopTune`): the
+    /// server puts it on the car as it drives and says so (`take_retune`).
+    pub fn laptop_tune(&mut self, ecu: &crate::physics::engine::ecu::Ecu) {
+        self.laptop_refused = None;
+        self.say(&ToServer::LaptopTune(Box::new(ecu.clone())));
     }
 
     pub fn say(&mut self, message: &ToServer) {
@@ -1134,6 +1161,13 @@ fn receive(
             ToClient::Stock(stock) => connection.stock = Some(*stock),
             ToClient::Market(market) => connection.market = Some(*market),
             ToClient::Tunes(tunes) => connection.tunes = tunes,
+            ToClient::Retuned { ecu, why } => {
+                if let Some(spec) = &mut connection.server_spec {
+                    spec.ecu = (*ecu).clone();
+                }
+                connection.retuned = Some(*ecu);
+                connection.laptop_refused = why.map(|why| (why, now));
+            }
             ToClient::LogPiece {
                 id,
                 index,

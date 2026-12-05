@@ -336,6 +336,17 @@ impl Shadow {
         self.spec = Some(spec);
     }
 
+    /// A new tune on the car's ECU (from its laptop, see `stash::laptop_tune`): the spec's
+    /// and the car's, built or driving, which drives on as it is with it.
+    pub fn retune(&mut self, ecu: crate::physics::engine::ecu::Ecu) {
+        for car in [&mut self.car, &mut self.built].into_iter().flatten() {
+            car.setup.engine.build.ecu = ecu.clone();
+        }
+        if let Some(spec) = &mut self.spec {
+            spec.ecu = ecu;
+        }
+    }
+
     /// Whether a change waits for its engine's maps (the car driving on as it was).
     pub fn pending(&self) -> bool {
         self.pending.is_some()

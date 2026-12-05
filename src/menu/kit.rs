@@ -177,6 +177,16 @@ pub fn focused(ui: &Ui, response: &Response) -> bool {
     ui.memory(|m| m.has_focus(response.id))
 }
 
+/// `contents` in an id scope of its own (`salt` within `ui`'s): its widgets keep their ids
+/// whatever rows come and go before it. (`Ui::push_id` doesn't do that: egui still makes
+/// a child's ids of the parent's running count, so the focus jumped to another widget when
+/// a note above appeared.)
+pub fn scoped<R>(ui: &mut Ui, salt: &str, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.id().with(salt);
+    ui.scope_builder(egui::UiBuilder::new().id(id), contents)
+        .inner
+}
+
 /// Space for a focusable widget, and its response. Disabled, it has another id: egui
 /// keeps a widget among the arrows' targets for as long as its id is drawn, and a
 /// disabled one can't keep the focus, so a row disabled under the menu (a button while

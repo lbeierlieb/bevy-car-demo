@@ -80,6 +80,17 @@ Rules (user's decisions):
     throws away (the field takes Esc itself: egui would drop the focus and `claim` give
     it to the first row), focus back on the row; a pad's or wheel's back while typing is
     Esc.
+- `laptop.rs` (`LaptopPlugin`, sandbox): "ECU tuning on the laptop" in In-game actions
+  (shown with a laptop fitted, `items::Gadgets`) opens a right-hand window (rank WINDOW)
+  with `ecu_ui::tuning` and `ecu_ui::knock` (`EcuPanel::laptop`: the readings only what the ECU reads,
+  `ecu_readings`; "Correct VE" by a wideband sensor the ECU reads). It edits a draft ECU
+  swapped into the car only while drawn, sent (`Connection::laptop_tune`) once it differs
+  from the car's, no block is being edited and it's been left `SETTLE`; a refusal puts
+  the draft back to the car's ECU. Back: the grid's while it has it, else closes; closes
+  when away or the laptop is gone.
+- Id scopes: rows that come and go (a warning, a status) shift egui's auto ids of every
+  widget after them, so a focused widget below loses the focus. Put such parts in
+  `kit::scoped` (an explicit id; `Ui::push_id` still counts on the parent's ids).
 - `central.rs`: Main = In-game actions (reset, map, camera, the ECU log, pressed for the driver
   through `input::MenuPresses` as the wheel's next frame; "Look in the trunk", view only;
   the special rescue), Settings (Driving aids, Controls, Sound (`audio::SoundSettings`:

@@ -463,6 +463,71 @@ pub(super) fn bought(
     Ok(())
 }
 
+/// The least time between two tunes from a car's laptop (s): a slider moved along sends
+/// one when it settles, not every step.
+const RETUNE_GAP: f64 = 0.1;
+
+/// A tune `peer`'s game sent from the laptop in their car (`ToServer::LaptopTune`): put on
+/// the car's ECU as it drives (`Shadow::retune`), if the car has a laptop and a
+/// programmable ECU this tune is for. Told back with the ECU as it is now and why not.
+pub fn laptop_tune(
+    peer: &mut Peer,
+    ecu: crate::physics::engine::ecu::Ecu,
+    catalogue: &Catalogue,
+    now: f64,
+) {
+    let Some(spec) = peer.shadow.driven() else {
+        return;
+    };
+    let had = spec.ecu.clone();
+    let why = laptop_refuses(peer, &ecu, catalogue, now);
+    if why.is_none() {
+        peer.retuned = now;
+        peer.shadow.retune(ecu.clone());
+    } else if let Some(why) = &why {
+        info!("Player {}: laptop tune refused: {why}", peer.id);
+    }
+    let ecu = if why.is_none() { ecu } else { had };
+    peer.tell(&ToClient::Retuned {
+        ecu: Box::new(ecu),
+        why,
+    });
+}
+
+/// Why a laptop's tune `ecu` can't go on `peer`'s car now, if it can't.
+fn laptop_refuses(
+    peer: &Peer,
+    ecu: &crate::physics::engine::ecu::Ecu,
+    catalogue: &Catalogue,
+    now: f64,
+) -> Option<String> {
+    let spec = peer.shadow.driven()?;
+    if peer.shadow.lent() {
+        return Some("Not while you drive a lent car".into());
+    }
+    if peer.shadow.pending() {
+        return Some("Not while the engine's maps are worked out".into());
+    }
+    if !crate::items::Gadgets::of(catalogue, &spec.car).laptop {
+        return Some("There's no laptop in the car".into());
+    }
+    let model = spec.parts.ecu_def();
+    if model.model.locked || model.model.carburettor {
+        return Some(format!("The {} can't be tuned", model.name));
+    }
+    let fitted = &spec.ecu;
+    if ecu.model != fitted.model
+        || ecu.cylinders != fitted.cylinders
+        || ecu.displacement != fitted.displacement
+    {
+        return Some("That tune isn't for the car's ECU and engine".into());
+    }
+    if now - peer.retuned < RETUNE_GAP {
+        return Some("Too many tunes at once".into());
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

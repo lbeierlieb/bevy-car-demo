@@ -87,7 +87,12 @@ models, parameters, purchases).
   snapshot, set where it's put: the release is predicted exactly), rescues it (see
   "Helicopters"), fills it (`ToServer::Fill { grade, litres }`, taken only while
   `Shadow::refuel`: stopped at a gas station's marker; a move. The game's pump asks as
-  it lets fuel through and fills nothing itself), runs it on a dyno
+  it lets fuel through and fills nothing itself), retunes it from its laptop
+  (`ToServer::LaptopTune`, `stash::laptop_tune`: a laptop in the car, a programmable ECU
+  of the same model, cylinders and displacement, not lent or waiting for maps, at most one
+  every `RETUNE_GAP`; `Shadow::retune` swaps the ECU on the spec and the car as it drives,
+  no rebuild; answered `ToClient::Retuned` with the ECU as it is now, which the game puts
+  on its car, `take_retune`; see "Menus"), runs it on a dyno
   (`ToServer::Dyno`, taken only while `Shadow::at_dyno`; the car is stepped on the
   rollers instead of the road and comes off as a move; see "Dyno" in Shops), lends and
   gives back cars

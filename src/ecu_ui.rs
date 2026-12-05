@@ -47,6 +47,8 @@ pub struct EcuPanel {
     /// show: a log's, from the viewer.
     pub jump: Option<(f32, f32, bool)>,
     focus_grid: bool,
+    /// On the laptop in the car (not the dyno): the readings are only what the ECU reads.
+    pub laptop: bool,
 }
 
 /// Working a grid with six buttons: browse (the arrows move the cursor, choose starts a
@@ -90,6 +92,11 @@ enum Leave {
 }
 
 impl EcuPanel {
+    /// A block's cells are being edited (the change shown, not kept yet).
+    pub fn editing(&self) -> bool {
+        matches!(self.mode, Mode::Editing { .. })
+    }
+
     /// "Back" is the grid's now: a block is being selected or edited, or one is selected
     /// while the grid has the focus. Then back goes to `back` instead of leaving.
     pub fn takes_back(&self) -> bool {
@@ -298,7 +305,11 @@ pub fn tuning(
 ) {
     // Set again by the grid, if it's drawn.
     panel.grid_focused = false;
-    readings(ui, car);
+    if panel.laptop {
+        ecu_readings(ui, car);
+    } else {
+        readings(ui, car);
+    }
     let ecu = car.setup.engine.parts.ecu_def();
     if ecu.model.locked {
         let engine = ecu.factory.as_deref().unwrap_or("engine it was made for");
@@ -312,10 +323,12 @@ pub fn tuning(
         );
         return;
     }
-    ecu_injectors(ui, car);
-    map_editor(ui, panel, car);
-    settings(ui, car);
-    saved_tunes(ui, panel, car, connection);
+    // Each part in an id scope of its own (`kit::scoped`): a row that comes and goes in one (a
+    // warning, a status) doesn't shift the ids of the widgets after it.
+    kit::scoped(ui, "injectors", |ui| ecu_injectors(ui, car));
+    kit::scoped(ui, "maps", |ui| map_editor(ui, panel, car));
+    kit::scoped(ui, "settings", |ui| settings(ui, car));
+    kit::scoped(ui, "tunes", |ui| saved_tunes(ui, panel, car, connection));
 }
 
 /// How wide `tuning` is (points).
@@ -365,6 +378,48 @@ pub fn readings(ui: &mut egui::Ui, car: &Car) {
     kit::info(ui, "Lambda sensor", &lambda_sensor(car));
     if build.ecu.model.cam_control() {
         let actuators = &engine.actuators;
+        let profile = if actuators.cam_profile == 0 {
+            "first"
+        } else {
+            "second"
+        };
+        kit::info(
+            ui,
+            &format!("Cams on the {profile} profile"),
+            &format!(
+                "intake +{:.0}°, exhaust −{:.0}°",
+                actuators.intake_phase, actuators.exhaust_phase,
+            ),
+        );
+    }
+}
+
+/// What the ECU reads and does right now, as a laptop plugged into it shows: no engine
+/// values only a dyno measures (the true λ, knock, wear), the λ only from a wideband
+/// sensor the ECU reads.
+fn ecu_readings(ui: &mut egui::Ui, car: &Car) {
+    let (drivetrain, build) = (&car.drivetrain, &car.setup.engine.build);
+    let engine = &drivetrain.engine;
+    let actuators = &engine.actuators;
+    let (rpm, map) = (drivetrain.rpm, engine.intake_pressure);
+    let target = (build.ecu.maps_on(actuators.cam_profile).1).get(&[rpm, map]);
+    kit::info(
+        ui,
+        &format!("{rpm:.0} rpm    {:.0} kPa", map / 1000.0),
+        &format!("intake {:.0} °C", engine.charge_temperature - 273.15),
+    );
+    let retard = if build.ecu.model.knock && build.hardware.knock_sensor {
+        format!("  knock retard {:.1}°", actuators.retard)
+    } else {
+        String::new()
+    };
+    kit::info(
+        ui,
+        &format!("target λ {target:.2}"),
+        &format!("spark {:.1}°{retard}", actuators.spark),
+    );
+    kit::info(ui, "Lambda sensor", &lambda_sensor(car));
+    if build.ecu.model.cam_control() {
         let profile = if actuators.cam_profile == 0 {
             "first"
         } else {
@@ -475,21 +530,10 @@ fn told_otherwise(told: &Injectors, fitted: &Injectors) -> bool {
 }
 
 /// Telling a programmable ECU the injectors' flow and dead time, with a warning and a
-/// shortcut while it's told other figures than the fitted injectors'.
+/// shortcut while it's told other figures than the fitted injectors' (under the sliders:
+/// coming and going, it doesn't move their ids).
 fn injector_figures(ui: &mut egui::Ui, build: &mut crate::physics::engine::EngineBuild) {
     use crate::physics::engine::ecu::{INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
-    if let Some(fitted) = build.hardware.injectors
-        && told_otherwise(&build.ecu.injectors, &fitted)
-    {
-        kit::warning(
-            ui,
-            "The ECU is told other injectors than the fitted ones: it works every pulse out \
-             wrong, so the mixture is off everywhere (bigger ones than it's told run rich).",
-        );
-        if kit::button(ui, "Tell it the fitted injectors' figures").clicked() {
-            build.ecu.injectors = fitted;
-        }
-    }
     let ecu = &mut build.ecu;
     let (lo, hi) = (*INJECTOR_FLOWS.start(), *INJECTOR_FLOWS.end());
     kit::slider(
@@ -514,6 +558,18 @@ fn injector_figures(ui: &mut egui::Ui, build: &mut crate::physics::engine::Engin
         "Set them to what's on the injectors' box (the shop's window says it): the ECU works \
          every pulse out from them, so a wrong number puts the whole fuel map off.",
     );
+    if let Some(fitted) = build.hardware.injectors
+        && told_otherwise(&build.ecu.injectors, &fitted)
+    {
+        kit::warning(
+            ui,
+            "The ECU is told other injectors than the fitted ones: it works every pulse out \
+             wrong, so the mixture is off everywhere (bigger ones than it's told run rich).",
+        );
+        if kit::button(ui, "Tell it the fitted injectors' figures").clicked() {
+            build.ecu.injectors = fitted;
+        }
+    }
 }
 
 /// The knock sensor and knock control: whether there's a sensor and an ECU that listens,
@@ -822,11 +878,16 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
     }
     let high_cam = per_cam && panel.high_cam;
     let (rpm, map) = (car.drivetrain.rpm, car.drivetrain.engine.intake_pressure);
-    let lambda = car
-        .drivetrain
-        .engine
-        .cycle(&car.setup.engine.build, rpm)
-        .lambda;
+    // What "Correct VE" goes by: the true λ at the dyno; on the laptop, a wideband sensor
+    // the ECU reads (none otherwise).
+    let build = &car.setup.engine.build;
+    let lambda = if !panel.laptop {
+        car.drivetrain.engine.cycle(build, rpm).lambda
+    } else if build.hardware.wideband && build.ecu.model.wideband {
+        car.drivetrain.engine.actuators.lambda_sensor
+    } else {
+        f32::NAN
+    };
     let ecu = &mut car.setup.engine.build.ecu;
     let profile = car.drivetrain.engine.actuators.cam_profile;
     let target = ecu.maps_on(profile).1.get(&[rpm, map]);

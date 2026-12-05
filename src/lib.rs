@@ -38,6 +38,7 @@ pub mod hud;
 pub mod icon;
 pub mod input;
 pub mod items;
+pub mod laptop;
 pub mod logs;
 pub mod looks;
 pub mod map;

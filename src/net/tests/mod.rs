@@ -23,6 +23,7 @@ mod bakes;
 mod drag;
 mod events;
 mod hunt;
+mod laptop;
 mod links;
 mod logs;
 #[cfg(not(target_arch = "wasm32"))]

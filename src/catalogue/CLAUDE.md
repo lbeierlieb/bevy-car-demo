@@ -452,6 +452,7 @@ shows the tire panel only with the gauge (corners without a sensor outlined), th
 gauge the wideband sensor's reading (`EcuState::sensed`; needs `lambda-sensor.wideband`,
 any ECU), the knock light lit `KNOCK_FLASH` whenever the knock sensor would hear knock
 at factory sensitivity (needs the knock sensor, any ECU). Coolant and fuel always show.
+The laptop opens the ECU tuning while driving (`laptop.rs`, see "Menus").
 
 ## ECUs
 

@@ -374,6 +374,8 @@ pub struct Peer {
     logging_in: bool,
     /// When they were last heard from (s).
     heard: f64,
+    /// When they last tuned their car from its laptop (s; `stash::laptop_tune`).
+    pub retuned: f64,
     /// Their car's latest state as the server drives it (`step_shadows`), and its looks
     /// (with a revision counting the changes), and what it was built of when the looks
     /// were worked out.
@@ -459,6 +461,7 @@ impl Peer {
             logging_in: false,
             // (Always heard from: never frozen or dropped.)
             heard: f64::INFINITY,
+            retuned: f64::NEG_INFINITY,
             state: None,
             looks: None,
             looks_of: None,
@@ -555,6 +558,7 @@ fn accept(
             account: None,
             logging_in: false,
             heard: now(&time),
+            retuned: f64::NEG_INFINITY,
             state: None,
             looks: None,
             looks_of: None,
@@ -902,6 +906,9 @@ fn receive(
                     peer.watching = cars;
                 }
                 ToServer::Follow { player } => peer.follow_asked = Some(player),
+                ToServer::LaptopTune(ecu) => {
+                    super::stash::laptop_tune(&mut peer, *ecu, &catalogue.0, now);
+                }
                 ToServer::Tune(act) => {
                     let accounts = server.accounts.as_ref();
                     tune(&mut peer, act, accounts);

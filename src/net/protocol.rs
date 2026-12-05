@@ -38,7 +38,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 151;
+pub const PROTOCOL: u32 = 152;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -124,6 +124,9 @@ pub enum ToServer {
     MapPiece { index: u32 },
     /// A tune of ours saved or deleted (answered with `Tunes`).
     Tune(crate::tunes::TuneAct),
+    /// A new tune on our car's programmable ECU from the laptop in it, the car driving on
+    /// (answered with `Retuned`).
+    LaptopTune(Box<crate::physics::engine::ecu::Ecu>),
     /// About our ECU logs (see `logs`): answered with `Logging`.
     Log(crate::logs::LogAsk),
     /// The maps of our car's engine built of `parts` (only set otherwise: the dyno's
@@ -246,6 +249,12 @@ pub enum ToClient {
     Model {
         fingerprint: u64,
         text: Option<Blob>,
+    },
+    /// Our car's ECU as it is now, after a tune from the laptop (`ToServer::LaptopTune`):
+    /// the new one, or the one it had and why not.
+    Retuned {
+        ecu: Box<crate::physics::engine::ecu::Ecu>,
+        why: Option<String>,
     },
     /// What we own besides the car we drive, after joining and whenever it changes; and
     /// why something we asked (`ToServer::Stash`, `Work`) wasn't done, if it wasn't.
@@ -461,6 +470,7 @@ tagged!(ToServer {
     24 => Follow { player },
     25 => EventAct(act),
     26 => LeaveEvent,
+    27 => LaptopTune(ecu),
 });
 
 // (`LOOKS` and `CATALOGUE` are 4 and 18.)
@@ -503,6 +513,7 @@ tagged!(ToClient {
     38 => Following { player, car, why },
     39 => Watched { by, on },
     40 => EventView(view),
+    41 => Retuned { ecu, why },
 });
 
 fields!(Yours {

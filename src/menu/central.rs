@@ -207,6 +207,7 @@ struct Driving<'w, 's> {
     shops: Option<Res<'w, crate::shops::Shops>>,
     catalogue: Option<Res<'w, crate::catalogue::Current>>,
     logs: Option<ResMut<'w, crate::logs::view::Viewer>>,
+    laptop: Option<ResMut<'w, crate::laptop::Laptop>>,
 }
 
 #[derive(SystemParam)]
@@ -481,6 +482,14 @@ fn actions(
             viewer.show(false);
             menu.close();
         }
+    }
+    // The ECU tuning on the laptop in the car (a programmable ECU's maps, while driving).
+    if let (Some(car), Some(laptop)) = (car, &mut driving.laptop)
+        && crate::items::Gadgets::of(&car.setup.build.catalogue, &car.setup.car).laptop
+        && kit::button(ui, "ECU tuning on the laptop").clicked()
+    {
+        laptop.show();
+        menu.close();
     }
     // What's in the trunk, to look at anywhere (loading it is at the shops that keep parts).
     let mut go = None;
