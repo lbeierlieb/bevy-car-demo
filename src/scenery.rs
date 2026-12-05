@@ -1,6 +1,7 @@
 //! Streams the map's meshes: only chunks near the camera are built and kept on the GPU,
-//! so memory stays the same however big the map is. Each loaded chunk has three meshes:
-//! ground, road ribbons, and objects (houses, trees and fences).
+//! so memory stays the same however big the map is. Each loaded chunk has a few meshes:
+//! ground, road ribbons, objects (houses, fences), trees (swaying in the wind,
+//! `wind::SwayMaterial`) and water.
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
@@ -13,7 +14,7 @@ use crate::fences::Fences;
 use crate::graphics::{Buildings as Detail, Graphics, ViewDistance};
 use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
-use crate::trees::Forest;
+use crate::trees::{Forest, TreeMesh};
 
 /// Once the first view is loaded, chunks are built each frame until this much time has
 /// gone (s), at least one: a chunk in a village with its roads cut out of the ground
@@ -171,6 +172,7 @@ fn stream(
     camera: Query<&GlobalTransform, With<Camera3d>>,
     graphics: Option<Res<Graphics>>,
     water: Option<Res<crate::water::Water>>,
+    trees: Option<Res<crate::wind::TreeMaterial>>,
     device: Option<Res<RenderDevice>>,
 ) {
     let Ok(camera) = camera.single() else {
@@ -214,8 +216,18 @@ fn stream(
     let first_view = scenery.loaded.iter().all(Option::is_none);
     let start = Instant::now();
     for (index, _) in wanted {
-        let water = water.as_ref().map(|w| &w.0);
-        let entities = build_chunk(&mut commands, &terrain, &scenery, &mut meshes, water, index);
+        let materials = Materials {
+            water: water.as_ref().map(|w| &w.0),
+            trees: trees.as_ref().map(|t| &t.0),
+        };
+        let entities = build_chunk(
+            &mut commands,
+            &terrain,
+            &scenery,
+            &mut meshes,
+            &materials,
+            index,
+        );
         scenery.loaded[index] = Some(entities);
         if !first_view && start.elapsed().as_secs_f32() > BUILD_BUDGET {
             break;
@@ -223,12 +235,18 @@ fn stream(
     }
 }
 
+/// The materials of a chunk's meshes that aren't the standard material.
+struct Materials<'a> {
+    water: Option<&'a Handle<crate::water::WaterMaterial>>,
+    trees: Option<&'a Handle<crate::wind::SwayMaterial>>,
+}
+
 fn build_chunk(
     commands: &mut Commands,
     terrain: &Terrain,
     scenery: &Scenery,
     meshes: &mut Assets<Mesh>,
-    water: Option<&Handle<crate::water::WaterMaterial>>,
+    materials: &Materials,
     index: usize,
 ) -> Vec<Entity> {
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
@@ -255,7 +273,8 @@ fn build_chunk(
         },
     );
     scenery.fences.mesh(terrain, index, &mut objects);
-    scenery.forest.mesh(terrain, index, &mut objects);
+    let mut trees = TreeMesh::default();
+    scenery.forest.mesh(terrain, index, &mut trees);
 
     // Ground and roads don't cast shadows: on gentle real terrain self-shadowing is barely
     // visible, and skipping it keeps the big meshes out of the shadow pass. They still
@@ -307,9 +326,19 @@ fn build_chunk(
         }
         entities.push(entity.id());
     }
+    // The trees, swaying in the wind (their own material; their shadows sway too).
+    if let Some(material) = materials.trees
+        && !trees.is_empty()
+    {
+        let entity = commands.spawn((
+            Mesh3d(meshes.add(trees.build())),
+            MeshMaterial3d(material.clone()),
+        ));
+        entities.push(entity.id());
+    }
     // The water's surface: blended, drawn before everything else that is
     // (`water::DRAWN_FIRST`).
-    if let Some(water) = water {
+    if let Some(water) = materials.water {
         let mut surface = crate::terrain::WaterMesh::default();
         terrain.water_mesh(index, &mut surface);
         if !surface.is_empty() {
@@ -408,9 +437,13 @@ mod tests {
                         },
                     );
                     fences.mesh(terrain, c, &mut objects);
-                    forest.mesh(terrain, c, &mut objects);
+                    let mut trees = TreeMesh::default();
+                    forest.mesh(terrain, c, &mut trees);
                     let ms = start.elapsed().as_secs_f32() * 1000.0;
-                    (objects.triangles() + simple.triangles(), ms)
+                    (
+                        objects.triangles() + simple.triangles() + trees.triangles(),
+                        ms,
+                    )
                 })
                 .collect();
             (houses, triangles)

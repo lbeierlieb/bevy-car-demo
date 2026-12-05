@@ -2,8 +2,18 @@
 //! falling over seconds (`Wind::gust`). Local to each game and only seen and heard (two
 //! players may have different gusts): nothing goes to the server. The ambience's wind and
 //! rustle follow the same gust (`audio::ambience`).
+//!
+//! The trees sway in it (`SwayMaterial`, `shaders/sway.wesl`): every vertex of a chunk's
+//! trees (`trees::TreeMesh`) is moved downwind in the vertex shader, by its height on its
+//! tree squared (trunk feet never move), leaning with the gust, swinging to and fro at
+//! the tree's own pace and shaking a little on top; the shadows (the prepass shader is
+//! the same) move with them. Nothing on the CPU but one uniform a frame. The normals stay
+//! as they are (flat shading; the bend is small).
 
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::shader::ShaderRef;
 
 /// Where the wind comes from (compass degrees: west-south-west).
 pub const FROM: f32 = 247.5;
@@ -14,12 +24,108 @@ pub const GUSTS: (f32, f32) = (6.0, 0.25);
 const SMOOTHING: f32 = 0.4;
 /// The walk is stepped at most this far at a time (s).
 const MAX_STEP: f32 = 0.05;
+/// How far the trees lean downwind (shares of how far their tops sway, `trees::TreeMesh`)
+/// in a lull and in a full gust, how far they swing to and fro about that, and how much
+/// their crowns shake in a full gust: at most 1.1 of the reach in all.
+const LEAN: (f32, f32) = (0.15, 0.75);
+const SWING: (f32, f32) = (0.08, 0.3);
+const SHAKE: f32 = 0.06;
 
 pub struct WindPlugin;
 
 impl Plugin for WindPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Wind>().add_systems(Update, blow);
+        bevy::asset::embedded_asset!(app, "shaders/sway.wesl");
+        app.add_plugins(MaterialPlugin::<SwayMaterial>::default())
+            .init_resource::<Wind>()
+            .add_systems(Startup, setup)
+            .add_systems(Update, blow)
+            .add_systems(PostUpdate, sway);
+    }
+}
+
+pub type SwayMaterial = ExtendedMaterial<StandardMaterial, Sway>;
+
+/// The one material every chunk's trees share.
+#[derive(Resource)]
+pub struct TreeMaterial(pub Handle<SwayMaterial>);
+
+/// What the shader is told (vectors of four: WebGL 2 wants 16 bytes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
+pub struct SwayUniforms {
+    /// Which way it blows (x, z of the map), the lean and the swing (shares of a tree's
+    /// reach).
+    pub wind: Vec4,
+    /// The time (s), the shake (share of the reach).
+    pub time: Vec4,
+}
+
+#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
+pub struct Sway {
+    #[uniform(100)]
+    #[reflect(ignore)]
+    pub uniforms: SwayUniforms,
+}
+
+impl MaterialExtension for Sway {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://car_sim/shaders/sway.wesl".into()
+    }
+
+    fn prepass_vertex_shader() -> ShaderRef {
+        "embedded://car_sim/shaders/sway.wesl".into()
+    }
+}
+
+fn setup(mut commands: Commands, mut materials: ResMut<Assets<SwayMaterial>>) {
+    let material = materials.add(ExtendedMaterial {
+        // As the other objects' (`scenery`).
+        base: StandardMaterial {
+            perceptual_roughness: 0.85,
+            ..default()
+        },
+        extension: Sway::default(),
+    });
+    commands.insert_resource(TreeMaterial(material));
+}
+
+impl SwayUniforms {
+    /// For the wind now, `time` (s) on; still where the trees don't move.
+    pub fn of(wind: &Wind, time: f32, moving: bool) -> Self {
+        let to = Wind::toward();
+        let g = if moving { wind.gust } else { 0.0 };
+        let share = |(lull, gust): (f32, f32)| {
+            if moving {
+                lull + (gust - lull) * g
+            } else {
+                0.0
+            }
+        };
+        Self {
+            wind: Vec4::new(to.x, to.y, share(LEAN), share(SWING)),
+            time: Vec4::new(time, SHAKE * g, 0.0, 0.0),
+        }
+    }
+}
+
+/// Tells the trees' material the wind now (still with the setting off).
+fn sway(
+    time: Res<Time>,
+    wind: Res<Wind>,
+    material: Option<Res<TreeMaterial>>,
+    mut materials: ResMut<Assets<SwayMaterial>>,
+) {
+    let Some(material) = material else {
+        return;
+    };
+    let moving = true;
+    let uniforms = SwayUniforms::of(&wind, time.elapsed_secs(), moving);
+    if materials
+        .get(&material.0)
+        .is_some_and(|m| m.extension.uniforms != uniforms)
+        && let Some(mut m) = materials.get_mut(&material.0)
+    {
+        m.extension.uniforms = uniforms;
     }
 }
 

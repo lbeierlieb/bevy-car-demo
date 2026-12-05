@@ -2699,8 +2699,8 @@ fn on_map(p: Vec2, half: Vec2) -> Result<Vec2, String> {
 #[derive(Default)]
 pub struct FlatMesh {
     pub(crate) positions: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
-    colors: Vec<[f32; 4]>,
+    pub(crate) normals: Vec<[f32; 3]>,
+    pub(crate) colors: Vec<[f32; 4]>,
 }
 
 impl FlatMesh {

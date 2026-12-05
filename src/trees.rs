@@ -2,11 +2,15 @@
 //! the bake placed (`Terrain::plants`: front gardens, the open country's avenues, banks,
 //! orchards and field trees); trunks are obstacles (see `obstacles.rs`), bushes aren't.
 //! Positions come from a jittered grid, kept clear of roads and streams. Trees are meshed
-//! per terrain chunk, so a whole forest costs a few draw calls.
+//! per terrain chunk, so a whole forest costs a few draw calls: a mesh of their own
+//! (`TreeMesh`), whose vertices say how they sway in the wind (`wind::SwayMaterial`).
 
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, PrimitiveTopology};
 
 use crate::terrain::{FlatMesh, PlantKind, Terrain, hash};
 
@@ -56,14 +60,39 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// How far (m) the top of a tree of size 1 sways in a full gust (`wind::Sway`), and
+    /// how quickly (Hz): spruces are stiffer than broadleaves, bushes move a little and
+    /// quicker.
+    fn sway(self) -> (f32, f32) {
+        match self {
+            Self::Bush => (0.05, 0.8),
+            Self::Spruce => (0.15, 0.4),
+            Self::Broadleaf => (0.2, 0.3),
+            Self::Fruit => (0.11, 0.45),
+            Self::Bank => (0.22, 0.35),
+        }
+    }
+
+    /// The top of a tree of size 1 (m over its foot).
+    fn top(self) -> f32 {
+        match self {
+            Self::Bush => 2.0,
+            Self::Spruce => 15.0,
+            Self::Broadleaf => 10.0,
+            Self::Fruit => 5.0,
+            Self::Bank => 8.0,
+        }
+    }
+
     /// The bake's plant as one of these, and its height at size 1 (m).
     fn of_plant(kind: PlantKind) -> (Self, f32) {
-        match kind {
-            PlantKind::Bush => (Self::Bush, 2.0),
-            PlantKind::GardenTree | PlantKind::Broadleaf => (Self::Broadleaf, 10.0),
-            PlantKind::Fruit => (Self::Fruit, 5.0),
-            PlantKind::Bank => (Self::Bank, 8.0),
-        }
+        let kind = match kind {
+            PlantKind::Bush => Self::Bush,
+            PlantKind::GardenTree | PlantKind::Broadleaf => Self::Broadleaf,
+            PlantKind::Fruit => Self::Fruit,
+            PlantKind::Bank => Self::Bank,
+        };
+        (kind, kind.top())
     }
 }
 
@@ -145,7 +174,7 @@ impl Forest {
     }
 
     /// The trees and bushes of one chunk as a mesh.
-    pub fn mesh(&self, terrain: &Terrain, index: usize, mesh: &mut FlatMesh) {
+    pub fn mesh(&self, terrain: &Terrain, index: usize, out: &mut TreeMesh) {
         for tree in self.trees(terrain, index) {
             let Tree {
                 ground,
@@ -154,6 +183,8 @@ impl Forest {
                 turn,
                 ..
             } = tree;
+            let mesh = &mut out.mesh;
+            let first = mesh.positions.len();
             match tree.kind {
                 Kind::Bush => crown(
                     mesh,
@@ -217,6 +248,7 @@ impl Forest {
                     );
                 }
             }
+            out.sway_from(first, &tree);
         }
     }
 
@@ -252,6 +284,60 @@ impl Forest {
             }
         }
         out
+    }
+}
+
+/// The trees of a chunk: flat-shaded triangles, and for each vertex how it sways
+/// (`wind::Sway`): its height on its tree (0 at the trunk's foot and below, 1 at the top)
+/// and the tree's phase (0..1) in the first UV, how far the top sways in a full gust (m)
+/// and how quickly (Hz) in the second.
+#[derive(Default)]
+pub struct TreeMesh {
+    pub mesh: FlatMesh,
+    pub sway: Vec<[f32; 2]>,
+    pub reach: Vec<[f32; 2]>,
+}
+
+impl TreeMesh {
+    pub fn is_empty(&self) -> bool {
+        self.mesh.is_empty()
+    }
+
+    pub fn triangles(&self) -> usize {
+        self.mesh.triangles()
+    }
+
+    /// The sway of the vertices from `first` on, all `tree`'s.
+    fn sway_from(&mut self, first: usize, tree: &Tree) {
+        let top = tree.kind.top() * tree.size;
+        let (reach, quick) = tree.kind.sway();
+        let seed = (tree.ground.x * 7.31 + tree.ground.z * 3.17).to_bits();
+        let phase = hash(seed ^ 0x51ed);
+        let quick = quick * (0.85 + 0.3 * hash(seed ^ 0x0b7a));
+        for p in &self.mesh.positions[first..] {
+            let height = ((p[1] - tree.ground.y) / top).clamp(0.0, 1.0);
+            self.sway.push([height, phase]);
+            self.reach.push([reach * tree.size, quick]);
+        }
+    }
+
+    pub fn build(self) -> Mesh {
+        let indices = (0..self.mesh.positions.len() as u32).collect();
+        let FlatMesh {
+            positions,
+            normals,
+            colors,
+        } = self.mesh;
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.sway)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.reach)
+        .with_inserted_indices(Indices::U32(indices))
     }
 }
 
@@ -491,6 +577,65 @@ mod tests {
                 "{p}"
             );
         }
+    }
+
+    /// Every tree and bush of a chunk is in its trees mesh, whole (triangles by kind), and
+    /// its vertices sway by their height on it: nothing at the trunk's foot, all at the
+    /// top, the same share for each tree's vertices that coincide.
+    #[test]
+    fn trees_sway_from_their_feet_to_their_tops() {
+        let terrain = Terrain::baked();
+        let forest = Forest::new(&terrain);
+        let triangles = |kind: Kind| match kind {
+            Kind::Bush => 2 * SIDES,
+            Kind::Spruce => 6 + SIDES,
+            Kind::Broadleaf => 6 + 2 * SIDES,
+            Kind::Fruit | Kind::Bank => 6 + 4 * SIDES,
+        };
+        let (mut trees, mut kinds) = (0, std::collections::BTreeMap::new());
+        for index in 0..terrain.chunk_count() {
+            let mut mesh = TreeMesh::default();
+            forest.mesh(&terrain, index, &mut mesh);
+            let n = mesh.mesh.positions.len();
+            assert_eq!((mesh.sway.len(), mesh.reach.len()), (n, n));
+            let mut first = 0;
+            for tree in forest.trees(&terrain, index) {
+                let count = 3 * triangles(tree.kind);
+                let range = first..first + count;
+                first += count;
+                let heights: Vec<f32> = mesh.sway[range.clone()].iter().map(|s| s[0]).collect();
+                let top = heights.iter().copied().fold(0.0, f32::max);
+                assert!((top - 1.0).abs() < 1e-4, "{:?} tops at {top}", tree.kind);
+                let (reach, _) = tree.kind.sway();
+                for (p, (sway, far)) in (mesh.mesh.positions[range.clone()].iter())
+                    .zip(mesh.sway[range.clone()].iter().zip(&mesh.reach[range]))
+                {
+                    // The trunk's foot (sunk into the ground) and a bush's bottom don't move.
+                    if p[1] <= tree.ground.y + 1e-4 {
+                        assert_eq!(sway[0], 0.0);
+                    }
+                    assert!((0.0..=1.0).contains(&sway[0]) && (0.0..1.0).contains(&sway[1]));
+                    assert_eq!(far[0], reach * tree.size);
+                }
+                trees += 1;
+                *kinds.entry(format!("{:?}", tree.kind)).or_insert(0) += 1;
+            }
+            assert_eq!(first, n, "chunk {index}: vertices not of a tree");
+        }
+        println!("{trees} trees and bushes: {kinds:?}");
+        assert!(trees > 5000);
+        // The tallest sway the most: at most ~0.3 m in a full gust (1.1 of the reach).
+        let most = [
+            Kind::Bush,
+            Kind::Spruce,
+            Kind::Broadleaf,
+            Kind::Fruit,
+            Kind::Bank,
+        ]
+        .map(|k| k.sway().0 * 1.3 * 1.1)
+        .into_iter()
+        .fold(0.0, f32::max);
+        assert!(most < 0.35, "{most}");
     }
 
     #[test]
