@@ -298,20 +298,42 @@ the nicest).
 - The canopy (`crops::canopy`, per chunk in `scenery::build_chunk`, its own entity,
   `NotShadowCaster`, receives shadows): a surface at the crop's height over
   `Terrain::drawn_land` (the ground as the chunk's mesh draws it, coarse chunks too),
-  with a skirt `SKIRT_BELOW` 0.15 m into the ground at every edge (darker at its foot,
-  its normal tilted up so it's lit as stalks). Marching squares over a grid at the 2 m
+  sloping down at every edge (`edge`): from the canopy's edge out over `SLOPE` 0.45 m,
+  one shoulder ring (`SHOULDER`: 0.3 of the way out at 0.85 of the height), to a foot
+  `FOOT_BELOW` 0.1 m in the ground (no gap on slopes), each vertex pushed out along the
+  way the crop ends there (`Samples::out`, central differences of the values, lerped
+  from the inside corner out like the crossing, so neighbouring squares and chunks
+  agree). Its colour goes from the crop's top to `Crop::stem` (dark soil and shade,
+  `EDGE_SHADE`), its normals tip outward down the rings (`EDGE_TILT`), its bend share is
+  1 at the top, the ring's height share on the shoulder and 0 at the foot. Along every
+  stretch of edge a fringe of stems (`fringe`, in the canopy mesh, so at all distances
+  and on the web's "Canopy"): one triangle every `FRINGE_SPACING` 0.3 m on average
+  (count and places hashed from the stretch's ends), its point in the ground
+  (`FRINGE_BELOW` 0.05 m) `FRINGE_ROOT` 0.7 of the way down the slope, widening to an
+  ear up to `FRINGE_WIDTH` 7 cm wide at 0.85–1.3 of the crop's height, leaning out up to
+  `FRINGE_LEAN` 0.3 m and along the edge up to half that; root `Crop::stem`, tip the ear's
+  colour; bend 0 at the root. Pointed down and wide at the top, so the tips break the
+  edge's silhouette (pointing up they were hairs on the slope). Marching squares over a
+  grid at the 2 m
   cells' middles (`Samples`), the whole map on one grid so chunks join, each chunk the
   squares from its first middle to the next chunk's. A point's value: its crop
   smoothed 1-2-1 over its neighbours (so a slanted field edge is a smooth line, not
   stairs; it may cut ~1 m into the next cell), at most its `Terrain::road_clearance` less
   `KEEP_OFF` 1 m (roads, tracks, paths, sidewalks, streams' beds; not bridges), less
-  `INSET` 0.1 m (a ripe and a green field side by side keep their skirts 0.2 m apart: no
-  z-fighting). A crossing is always found from the inside corner out, so neighbouring
-  squares get the same point to the bit (no cracks; the closed-skirt test needs it).
+  `INSET` 0.1 m (a ripe and a green field side by side keep their edges 0.2 m apart: no
+  z-fighting), less `SLOPE` (the canopy's edge is that far in; the foot lands about
+  where the crop ends). `INSET + SLOPE` must not be a multiple of 0.25 m: the smoothed
+  values are, and a point's value next to 0 gives sliver triangles (0.4 + 0.1 did). A
+  crossing is always found from the inside corner out, so neighbouring squares get the
+  same point to the bit (no cracks; the closed-edge test needs it). `CropMesh` keeps
+  each triangle's `Part` (top, edge, fringe, tuft; not drawn) for tests and counts.
   Coarse chunks (step 4: 21 % of Gerach's crop area) are sampled on the 2 m grid too;
   their classes come in 8 m blocks, so their edges are smoothed stairs.
-- Cost: at most 5400 triangles a chunk (96 m chunks, a full one 4608 + skirts), 2991
-  chunks with crops, ~0.7 ms a chunk (up to ~3 ms seen; `crop_costs`, ignored).
+- Cost: at most 7758 triangles a chunk (96 m chunks; 4826 top, 1132 edge, 1800 fringe;
+  with the old vertical skirt 5400), 8.1 M in all over 2975 chunks with crops, ~0.7 ms
+  a chunk (up to ~3 ms seen; `crop_costs`, ignored, prints the parts of the fullest).
+  Two shoulder rings and a stem every 0.2 m (9240 at most) cost the canopy +12 % of a
+  lavapipe frame instead of +8 %.
 - Tufts (`crops::tufts`, `stream_tufts`, setting "Canopy and tufts"): tiles of `TILE`
   16 m within `TUFT_FADE` 40 m of the camera (dropped beyond 56 m), built nearest first
   within 2 ms a frame, each `TUFTS` 5 per m² on a jittered grid (hashed from the world
@@ -323,7 +345,8 @@ the nicest).
   round a camera in the middle of a field. No shadows; rebuilt on `scenery::Reload`.
 - `crops::CropMaterial` (`StandardMaterial` extended by `CropLook`, three `Vec4`s at
   binding 100, cull none; the same file for the prepass) moves vertices only: UV0 =
-  (bend share, crop height): 0 at a skirt's foot, 1 on the canopy, more up a tuft
+  (bend share, crop height): 0 at the edge's foot and a stem's root, 1 on the canopy,
+  more up a tuft or a tall stem
   (squared in the shader). Two wave trains roll downwind (`WAVELENGTHS` 12 and 19 m, the
   second turned ~20°, the first's fronts wavering across the wind), at `SPEED` 3→5 m/s
   lull to gust; the phases are rolled on the CPU (`crops::Waves`, wrapped to 0..1), so
@@ -334,8 +357,8 @@ the nicest).
   what makes the waves show. The camera's place comes in the uniform (tufts' fold).
 - Works under WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`). Frame cost on lavapipe
   (software, so every triangle counts; 6 m over a field of grain, one frame's average
-  each): off 301 ms, canopy 317 (+5 %), canopy and tufts 358 (+19 %). Shots: "Crops" in the `screenshots` skill's
-  `recipes.md`.
+  each, ±15 ms from run to run): off 313 ms, canopy 339 (+8 %), canopy and tufts 361
+  (+15 %). Shots: "Crops" in the `screenshots` skill's `recipes.md`.
 
 ## Water (`src/water.rs`, `src/shaders/water.wesl`, `src/terrain/water.rs`)
 

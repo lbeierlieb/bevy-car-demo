@@ -1,6 +1,6 @@
 //! The crops' vertex shader (`crops::CropLook`), the main pass's and the prepass's: gust
 //! waves rolling downwind over the fields bend the crop's tops (by the first UV's bend
-//! share squared: 0 at a skirt's foot, 1 on the canopy, more up a tuft), the normal tips
+//! share squared: 0 at the edge's foot and a stem's root, 1 on the canopy, more up a tuft), the normal tips
 //! downwind with them and bent crop shows lighter. A tuft's tip folds down into the
 //! canopy (by the second UV's x, m) towards the edge of the ring round the camera.
 //! The wave field is smooth and its phases come from the CPU, so the world position is

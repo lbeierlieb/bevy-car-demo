@@ -3,13 +3,15 @@
 //!
 //! - The canopy: per chunk, a surface at the crop's height over the cells of ripe grain
 //!   (land class 2) and green crop (5), on the ground as its mesh draws it
-//!   (`Terrain::drawn_land`), with a skirt down into the ground at every edge. The edges
+//!   (`Terrain::drawn_land`), sloping down at every edge over `SLOPE` (a rounded shoulder,
+//!   `SHOULDER`) to a foot in the ground, darkening to the stems' colour, with a fringe of
+//!   stems standing along it (`fringe`; in the canopy, so at all distances). The edges
 //!   come from marching squares over the cells' middles (`Samples`, each point's crop
 //!   smoothed over its neighbours), so they run smoothly instead of stepping along the
 //!   cells, and keep `KEEP_OFF` from roads, tracks, paths and
 //!   streams (`Terrain::road_clearance`), interpolated, so they follow a road's edge. Each
 //!   crop is inset by `INSET`, so a ripe field and a green one side by side have their
-//!   skirts apart (no z-fighting). Stubble, ploughed fields and everything else: none.
+//!   edges apart (no z-fighting). Stubble, ploughed fields and everything else: none.
 //!   Receives shadows, casts none.
 //! - Near tufts (`TuftTiles`): within `TUFT_FADE` of the camera, tiles of `TILE` m with
 //!   thin crossed blades sticking out of the canopy, as many as `TUFTS` per m², built as
@@ -18,8 +20,9 @@
 //! - `CropMaterial` (`shaders/crop.wesl`): gust waves rolling downwind (two wave trains,
 //!   `WAVELENGTHS`, travelling `SPEED` m/s, faster and deeper in a gust; the phase is
 //!   kept here, so the shader never sees a large time), the tops bending downwind up to
-//!   `BEND`, the normal tipping with them and bent crop showing lighter (sheen). Skirt
-//!   bottoms (and tufts' feet below the canopy) don't move. The wind is `wind::Wind`'s.
+//!   `BEND`, the normal tipping with them and bent crop showing lighter (sheen). The
+//!   edge's foot and the stems' roots (and tufts' feet below the canopy) don't move. The
+//!   wind is `wind::Wind`'s.
 //!
 //! The graphics setting "Crops" (`graphics::Crops`): off, the canopy, the canopy and the
 //! tufts.
@@ -38,13 +41,16 @@ use crate::graphics::{Crops, Graphics};
 use crate::terrain::{Terrain, hash};
 use crate::wind::Wind;
 
-/// A kind of crop: the land class it grows on, its height (m), the colour of its top and
-/// of its ears (the tufts), how far its tufts stick out of the canopy (m, least and most).
+/// A kind of crop: the land class it grows on, its height (m), the colour of its top, of
+/// its ears (the tufts, the fringe's tips) and of its stems low down at the edge (the
+/// soil and shade between them), how far its tufts stick out of the canopy (m, least and
+/// most).
 pub struct Crop {
     pub class: u8,
     pub height: f32,
     pub top: Vec3,
     pub ear: Vec3,
+    pub stem: Vec3,
     pub lift: (f32, f32),
 }
 
@@ -55,6 +61,7 @@ pub const CROPS: [Crop; 2] = [
         height: 0.9,
         top: Vec3::new(0.80, 0.66, 0.37),
         ear: Vec3::new(0.86, 0.72, 0.42),
+        stem: Vec3::new(0.30, 0.23, 0.12),
         lift: (0.1, 0.26),
     },
     Crop {
@@ -62,6 +69,7 @@ pub const CROPS: [Crop; 2] = [
         height: 0.6,
         top: Vec3::new(0.38, 0.56, 0.21),
         ear: Vec3::new(0.45, 0.62, 0.25),
+        stem: Vec3::new(0.13, 0.19, 0.07),
         lift: (0.06, 0.18),
     },
 ];
@@ -70,10 +78,29 @@ pub const CROPS: [Crop; 2] = [
 pub const KEEP_OFF: f32 = 1.0;
 /// How far each crop's edge is drawn in from where its cells end (m).
 const INSET: f32 = 0.1;
-/// The skirt reaches this far into the ground (m).
-const SKIRT_BELOW: f32 = 0.15;
-/// The skirt's colour at its foot and its top, of the crop's top.
-const SKIRT_SHADE: (f32, f32) = (0.62, 0.9);
+/// The edge slopes down over this far (m, out from the canopy's edge to its foot). With
+/// `INSET` not a multiple of 0.25 m: the smoothed shares are, and a point's value next to
+/// 0 would give slivers.
+pub const SLOPE: f32 = 0.45;
+/// The edge's rings from the canopy's edge out (shares of `SLOPE` out, of the crop's
+/// height up; a rounded shoulder), then the foot `FOOT_BELOW` m in the ground, at `SLOPE`.
+const SHOULDER: [(f32, f32); 2] = [(0.0, 1.0), (0.3, 0.85)];
+const FOOT_BELOW: f32 = 0.1;
+/// Per ring and the foot: how far its colour goes from the crop's top to its stems'
+/// (fake occlusion), and how far its normal tips outward (lit as stalks, much from above).
+const EDGE_SHADE: [f32; 3] = [0.0, 0.3, 1.0];
+const EDGE_TILT: [f32; 3] = [0.0, 0.5, 1.4];
+/// The fringe of stems along every edge: one every `FRINGE_SPACING` m (on average, by
+/// hash), rooted `FRINGE_ROOT` of the way down the slope, as tall as `FRINGE_HEIGHT`
+/// (shares of the crop's height), up to `FRINGE_WIDTH` m wide at the top, leaning out up
+/// to `FRINGE_LEAN` m and along the edge up to half that.
+const FRINGE_SPACING: f32 = 0.3;
+const FRINGE_ROOT: f32 = 0.7;
+const FRINGE_HEIGHT: (f32, f32) = (0.85, 1.3);
+const FRINGE_WIDTH: f32 = 0.07;
+const FRINGE_LEAN: f32 = 0.3;
+/// A stem's root is this far in the ground (m).
+const FRINGE_BELOW: f32 = 0.05;
 /// How far the colour of the canopy's squares varies (±).
 const JITTER: f32 = 0.025;
 
@@ -221,9 +248,10 @@ fn blow(
 }
 
 /// Crop triangles, every one with its own vertices: per vertex its colour, how far it
-/// bends (UV0: a share of the top's bend, which the shader squares; 0 at the skirt's
-/// foot, 1 on the canopy, more up a tuft) and the crop's height, and how far a tuft's tip
-/// folds down into the canopy towards the ring's edge (UV1, m; 0 elsewhere).
+/// bends (UV0: a share of the top's bend, which the shader squares; 0 at the edge's
+/// foot and a stem's root, 1 on the canopy, more up a tuft) and the crop's height, and
+/// how far a tuft's tip folds down into the canopy towards the ring's edge (UV1, m; 0
+/// elsewhere).
 #[derive(Default)]
 pub struct CropMesh {
     positions: Vec<[f32; 3]>,
@@ -231,15 +259,27 @@ pub struct CropMesh {
     colors: Vec<[f32; 4]>,
     bend: Vec<[f32; 2]>,
     fold: Vec<[f32; 2]>,
+    /// What each triangle is (not drawn; for the tests and counts).
+    parts: Vec<Part>,
 }
 
-/// One vertex for `CropMesh::triangle`.
+/// What a crop triangle is part of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Top,
+    Edge,
+    Fringe,
+    Tuft,
+}
+
+/// One vertex for `CropMesh::triangle`, its normal its own (`Vec3::ZERO`: the triangle's).
 #[derive(Clone, Copy)]
 struct Corner {
     at: Vec3,
     color: Vec3,
     bend: f32,
     fold: f32,
+    normal: Vec3,
 }
 
 impl CropMesh {
@@ -251,9 +291,16 @@ impl CropMesh {
         self.positions.len() / 3
     }
 
-    /// A triangle wound to face `outward`, its normal `normal` (its own if `None`).
+    /// How many triangles are `part`.
+    pub fn count(&self, part: Part) -> usize {
+        self.parts.iter().filter(|&&p| p == part).count()
+    }
+
+    /// A triangle of `part` wound to face `outward`, its normal `normal` (its own if
+    /// `None`) where a corner has none of its own.
     fn triangle(
         &mut self,
+        part: Part,
         [a, mut b, mut c]: [Corner; 3],
         height: f32,
         outward: Vec3,
@@ -264,9 +311,15 @@ impl CropMesh {
             (b, c, own) = (c, b, -own);
         }
         let normal = normal.unwrap_or(own);
+        self.parts.push(part);
         for v in [a, b, c] {
             self.positions.push(v.at.to_array());
-            self.normals.push(normal.to_array());
+            let n = if v.normal == Vec3::ZERO {
+                normal
+            } else {
+                v.normal
+            };
+            self.normals.push(n.to_array());
             self.colors.push(v.color.extend(1.0).to_array());
             self.bend.push([v.bend, height]);
             self.fold.push([v.fold, 0.0]);
@@ -288,11 +341,12 @@ impl CropMesh {
     }
 }
 
-/// How far inside each crop's edge the points of a square grid at the full-detail cells'
+/// How far inside each crop's canopy the points of a square grid at the full-detail cells'
 /// middles are (m, about; negative outside): what the edges are marched over. A point's
 /// crop is smoothed over its neighbours (1-2-1 each way), so an edge running across the
 /// cells at a slant comes out as a smooth line instead of stairs cut at 45°, and it keeps
-/// `KEEP_OFF` from roads, tracks, paths and streams.
+/// `KEEP_OFF` from roads, tracks, paths and streams. The canopy's edge is `SLOPE` inside
+/// where the crop ends: its edge slopes down out to there.
 struct Samples {
     first: Vec2,
     side: usize,
@@ -318,8 +372,8 @@ impl Samples {
             return None;
         }
         let mut values = [
-            vec![-2.0 - INSET; side * side],
-            vec![-2.0 - INSET; side * side],
+            vec![-2.0 - INSET - SLOPE; side * side],
+            vec![-2.0 - INSET - SLOPE; side * side],
         ];
         for k in 0..side * side {
             let (i, j) = (k % side + 1, k / side + 1);
@@ -341,7 +395,7 @@ impl Samples {
             for (values, near) in values.iter_mut().zip(near) {
                 // Across an edge the smoothed share goes from 0.5 to −0.5 between two
                 // points (2 m): doubled, it's about metres.
-                values[k] = (2.0 * near).min(clear) - INSET;
+                values[k] = (2.0 * near).min(clear) - INSET - SLOPE;
             }
         }
         Some(Self {
@@ -359,6 +413,13 @@ impl Samples {
     /// How far inside crop `n`'s edge point (i, j) is.
     fn value(&self, n: usize, i: usize, j: usize) -> f32 {
         self.values[n][j * self.side + i]
+    }
+
+    /// Which way crop `n` ends at point (i, j), not on the grid's rim: down its values'
+    /// slope (central differences; not normalised).
+    fn out(&self, n: usize, i: usize, j: usize) -> Vec2 {
+        let v = |i: usize, j: usize| self.value(n, i, j);
+        Vec2::new(v(i - 1, j) - v(i + 1, j), v(i, j - 1) - v(i, j + 1))
     }
 
     /// `value` between the points (bilinear, as the marching squares' edges).
@@ -386,13 +447,12 @@ pub fn canopy(terrain: &Terrain, index: usize, mesh: &mut CropMesh) {
     let cells = terrain.chunk_cells();
     let cell = terrain.cell_size();
     // The cells' middles of this chunk and the first row and column of the next, so the
-    // squares between them tile the map.
-    let Some(samples) = Samples::new(terrain, lo + cell / 2.0, cells + 1) else {
+    // squares between them tile the map, and one more round them for the edges' ways out.
+    let Some(samples) = Samples::new(terrain, lo - cell / 2.0, cells + 3) else {
         return;
     };
     let top =
         |crop: &Crop, p: Vec2| Vec3::new(p.x, terrain.drawn_land(p.x, p.y) + crop.height, p.y);
-    let foot = |p: Vec2| Vec3::new(p.x, terrain.drawn_land(p.x, p.y) - SKIRT_BELOW, p.y);
     let base = terrain.half_size() / cell;
     for (n, crop) in CROPS.iter().enumerate() {
         if samples.values[n].iter().all(|&v| v <= 0.0) {
@@ -400,19 +460,21 @@ pub fn canopy(terrain: &Terrain, index: usize, mesh: &mut CropMesh) {
         }
         for j in 0..cells {
             for i in 0..cells {
-                let corners = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+                let corners =
+                    [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)].map(|(i, j)| (i + 1, j + 1));
                 let values = corners.map(|(i, j)| samples.value(n, i, j));
                 if values.iter().all(|&v| v <= 0.0) {
                     continue;
                 }
                 let points = corners.map(|(i, j)| samples.point(i, j));
+                let outs = corners.map(|(i, j)| samples.out(n, i, j));
                 let world = (lo / cell + base).as_uvec2() + UVec2::new(i as u32, j as u32);
                 let jitter = (hash(world.x.wrapping_mul(7919) ^ world.y.wrapping_mul(104_729))
                     - 0.5)
                     * 2.0
                     * JITTER;
                 let color = crop.top + Vec3::splat(jitter);
-                for piece in march(values, points) {
+                for piece in march(values, points, outs) {
                     // The canopy: a fan (from the middle where a saddle joins two corners).
                     let middle = piece.iter().map(|p| p.0).sum::<Vec2>() / piece.len() as f32;
                     let on_top = |p: Vec2| Corner {
@@ -420,46 +482,38 @@ pub fn canopy(terrain: &Terrain, index: usize, mesh: &mut CropMesh) {
                         color,
                         bend: 1.0,
                         fold: 0.0,
+                        normal: Vec3::ZERO,
                     };
                     let n = piece.len();
                     if n > 5 {
                         for k in 0..n {
                             let tri = [middle, piece[k].0, piece[(k + 1) % n].0];
-                            mesh.triangle(tri.map(on_top), crop.height, Vec3::Y, None);
+                            mesh.triangle(Part::Top, tri.map(on_top), crop.height, Vec3::Y, None);
                         }
                     } else {
                         for k in 1..n - 1 {
                             let tri = [piece[0].0, piece[k].0, piece[k + 1].0];
-                            mesh.triangle(tri.map(on_top), crop.height, Vec3::Y, None);
+                            mesh.triangle(Part::Top, tri.map(on_top), crop.height, Vec3::Y, None);
                         }
                     }
-                    // The skirt down every stretch of edge (two crossings in a row).
+                    // The edge and its fringe along every stretch of edge (two crossings
+                    // in a row).
                     for k in 0..n {
-                        let ((a, a_edge), (b, b_edge)) = (piece[k], piece[(k + 1) % n]);
-                        if !(a_edge && b_edge) {
+                        let ((a, a_out), (b, b_out)) = (piece[k], piece[(k + 1) % n]);
+                        let (Some(a_out), Some(b_out)) = (a_out, b_out) else {
                             continue;
-                        }
+                        };
                         let mut out = (b - a).perp();
                         if out.dot((a + b) / 2.0 - middle) < 0.0 {
                             out = -out;
                         }
-                        let outward = Vec3::new(out.x, 0.0, out.y);
-                        let up = |p: Vec2| Corner {
-                            at: top(crop, p),
-                            color: color * SKIRT_SHADE.1,
-                            bend: 1.0,
-                            fold: 0.0,
+                        let stretch = Stretch {
+                            ends: [a, b],
+                            outs: [a_out, b_out],
+                            outward: Vec3::new(out.x, 0.0, out.y).normalize_or_zero(),
                         };
-                        let down = |p: Vec2| Corner {
-                            at: foot(p),
-                            color: color * SKIRT_SHADE.0,
-                            bend: 0.0,
-                            fold: 0.0,
-                        };
-                        // Lit as stalks are, much from above.
-                        let normal = Some((outward.normalize() + Vec3::Y * 0.8).normalize());
-                        mesh.triangle([up(a), up(b), down(b)], crop.height, outward, normal);
-                        mesh.triangle([up(a), down(b), down(a)], crop.height, outward, normal);
+                        edge(terrain, crop, color, &stretch, mesh);
+                        fringe(terrain, crop, &stretch, mesh);
                     }
                 }
             }
@@ -467,24 +521,125 @@ pub fn canopy(terrain: &Terrain, index: usize, mesh: &mut CropMesh) {
     }
 }
 
-/// Marching squares over one square: its corners' values (counter-clockwise) and points.
-/// The pieces inside (value > 0), each a polygon of points, each marked if it lies on the
-/// edge (where the value crosses 0 along a side). Two edge points in a row are a stretch
-/// of edge. A saddle (two opposite corners inside) is one piece if the square's middle is
-/// inside, else two corners.
-fn march(values: [f32; 4], points: [Vec2; 4]) -> Vec<Vec<(Vec2, bool)>> {
+/// A stretch of a canopy's edge: its ends, which way the crop ends at each (normalised or
+/// zero) and the way out of the canopy across it.
+struct Stretch {
+    ends: [Vec2; 2],
+    outs: [Vec2; 2],
+    outward: Vec3,
+}
+
+/// The edge under a stretch: from the canopy's edge (bend 1) over the shoulder's rings
+/// down to its foot in the ground `SLOPE` out (bend 0), from the crop's colour to its
+/// stems'.
+fn edge(terrain: &Terrain, crop: &Crop, color: Vec3, stretch: &Stretch, mesh: &mut CropMesh) {
+    let ring = |r: usize, end: usize| {
+        let (p, o) = (stretch.ends[end], stretch.outs[end]);
+        let (out, up) = SHOULDER.get(r).copied().unwrap_or((1.0, 0.0));
+        let q = p + o * (SLOPE * out);
+        let ground = terrain.drawn_land(q.x, q.y);
+        let y = if r < SHOULDER.len() {
+            ground + crop.height * up
+        } else {
+            ground - FOOT_BELOW
+        };
+        Corner {
+            at: Vec3::new(q.x, y, q.y),
+            color: color.lerp(crop.stem, EDGE_SHADE[r]),
+            bend: up,
+            fold: 0.0,
+            normal: if r == 0 {
+                Vec3::ZERO
+            } else {
+                (Vec3::new(o.x, 0.0, o.y) * EDGE_TILT[r] + Vec3::Y).normalize()
+            },
+        }
+    };
+    let facing = stretch.outward + Vec3::Y;
+    for r in 0..SHOULDER.len() {
+        let (a, b, c, d) = (ring(r, 0), ring(r, 1), ring(r + 1, 1), ring(r + 1, 0));
+        // The top ring faces up (the other rings have their own).
+        let up = Some(Vec3::Y);
+        mesh.triangle(Part::Edge, [a, b, c], crop.height, facing, up);
+        mesh.triangle(Part::Edge, [a, c, d], crop.height, facing, up);
+    }
+}
+
+/// The fringe of stems along a stretch: thin triangles standing on their point from the
+/// slope's lower part, widening to an ear at the top, ragged in height, spacing and lean
+/// (hashed from the stretch's ends), swaying with the crop (bend 0 at the root).
+fn fringe(terrain: &Terrain, crop: &Crop, stretch: &Stretch, mesh: &mut CropMesh) {
+    let [a, b] = stretch.ends;
+    let length = a.distance(b);
+    if length < 1e-4 {
+        return;
+    }
+    let along = (b - a) / length;
+    let mm = |p: Vec2| (p * 1000.0).round().as_ivec2();
+    let (ka, kb) = (mm(a), mm(b));
+    let seed = (ka.x as u32).wrapping_mul(0x9e37_79b1)
+        ^ (ka.y as u32).wrapping_mul(0x85eb_ca77)
+        ^ (kb.x as u32).wrapping_mul(0xc2b2_ae3d)
+        ^ (kb.y as u32).wrapping_mul(0x27d4_eb2f);
+    let count = (length / FRINGE_SPACING + hash(seed)) as u32;
+    for s in 0..count {
+        let roll = |salt: u32| hash(seed ^ (s.wrapping_mul(0x1656_67b1)) ^ salt);
+        let t = (s as f32 + 0.15 + 0.7 * roll(0x11)) / count as f32;
+        let o = stretch.outs[0].lerp(stretch.outs[1], t).normalize_or_zero();
+        let p = a.lerp(b, t) + o * (SLOPE * FRINGE_ROOT);
+        let root = Vec3::new(p.x, terrain.drawn_land(p.x, p.y) - FRINGE_BELOW, p.y);
+        let share = FRINGE_HEIGHT.0 + (FRINGE_HEIGHT.1 - FRINGE_HEIGHT.0) * roll(0x22);
+        let tall = crop.height * share;
+        let lean =
+            o * (FRINGE_LEAN * roll(0x33)) + along * (FRINGE_LEAN * 0.5 * (2.0 * roll(0x44) - 1.0));
+        let tip = root + Vec3::new(lean.x, tall, lean.y);
+        let side = along * (FRINGE_WIDTH * (0.3 + 0.4 * roll(0x55)));
+        let side = Vec3::new(side.x, 0.0, side.y);
+        let shade = 0.85 + 0.25 * roll(0x66);
+        let normal = (Vec3::new(o.x, 0.0, o.y) * 0.6 + Vec3::Y).normalize();
+        let at_top = |at: Vec3| Corner {
+            at,
+            color: crop.ear * shade,
+            bend: share,
+            fold: 0.0,
+            normal,
+        };
+        let stem = [
+            Corner {
+                at: root,
+                color: crop.stem,
+                bend: 0.0,
+                fold: 0.0,
+                normal,
+            },
+            at_top(tip - side),
+            at_top(tip + side),
+        ];
+        mesh.triangle(Part::Fringe, stem, crop.height, stretch.outward, None);
+    }
+}
+
+/// Marching squares over one square: its corners' values (counter-clockwise), points and
+/// which way the crop ends at each (`Samples::out`). The pieces inside (value > 0), each
+/// a polygon of points, those on the edge (where the value crosses 0 along a side) with
+/// which way the crop ends there (normalised, or zero where it can't be told). Two edge
+/// points in a row are a stretch of edge. A saddle (two opposite corners inside) is one
+/// piece if the square's middle is inside, else two corners.
+#[allow(clippy::type_complexity)]
+fn march(values: [f32; 4], points: [Vec2; 4], outs: [Vec2; 4]) -> Vec<Vec<(Vec2, Option<Vec2>)>> {
     let mut walk = Vec::with_capacity(8);
     for k in 0..4 {
         let (a, b) = (k, (k + 1) % 4);
         if values[a] > 0.0 {
-            walk.push((points[a], false));
+            walk.push((points[a], None));
         }
         if (values[a] > 0.0) != (values[b] > 0.0) {
             // Always from the inside out, so the squares either side of a side find the
-            // same point to the bit (no cracks).
+            // same point (and way out) to the bit (no cracks).
             let (i, o) = if values[a] > 0.0 { (a, b) } else { (b, a) };
             let t = values[i] / (values[i] - values[o]);
-            walk.push((points[i].lerp(points[o], t), true));
+            let out = outs[i].lerp(outs[o], t).normalize_or_zero();
+            walk.push((points[i].lerp(points[o], t), Some(out)));
         }
     }
     let inside = values.iter().filter(|&&v| v > 0.0).count();
@@ -493,7 +648,7 @@ fn march(values: [f32; 4], points: [Vec2; 4]) -> Vec<Vec<(Vec2, bool)>> {
         // Each inside corner with the edge points either side of it.
         let n = walk.len();
         (0..n)
-            .filter(|&m| !walk[m].1)
+            .filter(|&m| walk[m].1.is_none())
             .map(|m| vec![walk[(m + n - 1) % n], walk[m], walk[(m + 1) % n]])
             .collect()
     } else {
@@ -542,6 +697,7 @@ pub fn tufts(terrain: &Terrain, lo: Vec2, mesh: &mut CropMesh) {
                     color: crop.ear * shade * 0.7,
                     bend: 1.0,
                     fold: 0.0,
+                    normal: Vec3::ZERO,
                 };
                 let blade = [
                     at_foot(foot - side),
@@ -551,11 +707,18 @@ pub fn tufts(terrain: &Terrain, lo: Vec2, mesh: &mut CropMesh) {
                         color: crop.ear * shade * 1.08,
                         bend: 1.0 + tall / crop.height,
                         fold: tall,
+                        normal: Vec3::ZERO,
                     },
                 ];
                 // Lit as the canopy is, mostly from above, from either side.
                 let normal = Vec3::new(across.y, 0.0, -across.x).normalize() * 0.35 + Vec3::Y;
-                mesh.triangle(blade, crop.height, Vec3::Y, Some(normal.normalize()));
+                mesh.triangle(
+                    Part::Tuft,
+                    blade,
+                    crop.height,
+                    Vec3::Y,
+                    Some(normal.normalize()),
+                );
             }
         }
     }
@@ -707,7 +870,7 @@ mod tests {
                     let clear = terrain.road_clearance(Vec2::new(p[0], p[2]), 2.0);
                     nearest = nearest.min(clear);
                 }
-                if v.clone().all(|k| mesh.bend[k][0] == 1.0) {
+                if mesh.parts[t] == Part::Top {
                     tops += 1;
                     let middle = v.map(|k| Vec3::from_array(mesh.positions[k])).sum::<Vec3>() / 3.0;
                     // Smoothed edges may cut a little across the next cell.
@@ -735,14 +898,14 @@ mod tests {
     }
 
     /// The canopy's edges are closed: every edge of its top that isn't shared with
-    /// another of its triangles (over chunks too) has the skirt under it, and the skirt
-    /// hangs from nothing but those edges.
+    /// another of its triangles (over chunks too) has the sloping edge under it, and the
+    /// edge hangs from nothing but those.
     #[test]
-    fn the_canopy_has_a_skirt_round_every_edge() {
+    fn the_canopy_has_a_sloping_edge_round_every_edge() {
         let terrain = Terrain::baked();
         let block = richest_block(&terrain, 4);
         let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
-        // Per edge (its ends), how many canopy tops and skirts have it.
+        // Per edge (its ends), how many canopy tops and sloping edges have it.
         type Edge = ((i64, i64), (i64, i64));
         let mut edges: Map<Edge, (u32, u32)> = Map::new();
         let pair = |a, b| if a < b { (a, b) } else { (b, a) };
@@ -751,7 +914,7 @@ mod tests {
             (lo, hi) = (lo.min(l), hi.max(h));
             for t in 0..mesh.triangles() {
                 let v: Vec<usize> = (3 * t..3 * t + 3).collect();
-                let top = v.iter().all(|&k| mesh.bend[k][0] == 1.0);
+                let top = mesh.parts[t] == Part::Top;
                 let ups: Vec<usize> = v
                     .iter()
                     .copied()
@@ -767,7 +930,7 @@ mod tests {
                     for e in 0..3 {
                         edges.entry(pair(k(v[e]), k(v[(e + 1) % 3]))).or_default().0 += 1;
                     }
-                } else if ups.len() == 2 {
+                } else if mesh.parts[t] == Part::Edge && ups.len() == 2 {
                     edges.entry(pair(k(ups[0]), k(ups[1]))).or_default().1 += 1;
                 }
             }
@@ -795,6 +958,88 @@ mod tests {
         assert_eq!(open, 0);
     }
 
+    /// The edge sways at its top and stands still at its foot (bend 1 at the canopy's
+    /// height, 0 in the ground, between on the shoulder), as stems' roots do; and every
+    /// stretch of edge has its fringe of stems.
+    #[test]
+    fn the_edge_bends_at_its_top_only_and_has_a_fringe_all_along() {
+        let terrain = Terrain::baked();
+        let block = richest_block(&terrain, 3);
+        let (mut feet, mut tops, mut length) = (0, 0, 0.0);
+        let mut roots: Map<(i32, i32), Vec<Vec2>> = Map::new();
+        let mut stretches = vec![];
+        let mut fringe = 0;
+        for (_, mesh) in &block {
+            for t in 0..mesh.triangles() {
+                let v = 3 * t..3 * t + 3;
+                let height = mesh.bend[v.start][1];
+                let at = |k: usize| Vec3::from_array(mesh.positions[k]);
+                let ground = |k: usize| terrain.drawn_land(at(k).x, at(k).z);
+                match mesh.parts[t] {
+                    Part::Edge => {
+                        for k in v.clone() {
+                            let (bend, y) = (mesh.bend[k][0], at(k).y - ground(k));
+                            assert!((0.0..=1.0).contains(&bend), "{bend}");
+                            if bend == 0.0 {
+                                feet += 1;
+                                assert!(y < -0.05, "a foot {y} m over the ground");
+                            } else if bend == 1.0 {
+                                tops += 1;
+                                assert!((y - height).abs() < 1e-3, "a top {y} m up");
+                            } else {
+                                assert!(y > 0.0 && y < height, "the shoulder {y} m up");
+                            }
+                        }
+                        let ups: Vec<usize> = v.filter(|&k| mesh.bend[k][0] == 1.0).collect();
+                        if ups.len() == 2 {
+                            let (a, b) = (at(ups[0]).xz(), at(ups[1]).xz());
+                            length += a.distance(b);
+                            stretches.push((a, b));
+                        }
+                    }
+                    Part::Fringe => {
+                        fringe += 1;
+                        let root: Vec<usize> = v.filter(|&k| mesh.bend[k][0] == 0.0).collect();
+                        assert_eq!(root.len(), 1);
+                        assert!(at(root[0]).y < ground(root[0]), "a root over the ground");
+                        let p = at(root[0]).xz();
+                        let cell = (p / 2.0).floor().as_ivec2();
+                        roots.entry((cell.x, cell.y)).or_default().push(p);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        println!(
+            "{feet} feet, {tops} tops, {length:.0} m of edge, {fringe} stems ({:.2} m apart)",
+            length / fringe as f32
+        );
+        assert!(feet > 100 && tops > 100);
+        // As many stems as the spacing gives, and one near every stretch longer than it.
+        let expected = length / FRINGE_SPACING;
+        assert!(
+            (fringe as f32 - expected).abs() < 0.1 * expected,
+            "{fringe}"
+        );
+        let mut bare = 0;
+        for (a, b) in stretches
+            .iter()
+            .filter(|(a, b)| a.distance(*b) > FRINGE_SPACING)
+        {
+            let middle = (*a + *b) / 2.0;
+            let cell = (middle / 2.0).floor().as_ivec2();
+            let near = (0..9).any(|d| {
+                let key = (cell.x + d % 3 - 1, cell.y + d / 3 - 1);
+                roots.get(&key).is_some_and(|ps| {
+                    ps.iter()
+                        .any(|p| p.distance(middle) < a.distance(*b) / 2.0 + SLOPE + 0.1)
+                })
+            });
+            bare += usize::from(!near);
+        }
+        assert_eq!(bare, 0, "stretches without a stem");
+    }
+
     /// What the crops cost: the share of Gerach's grain and green fields in coarse chunks,
     /// the canopy's triangles (most in a chunk, in all) and how long a chunk takes, and a
     /// tile of tufts'. `cargo test --profile release-dev crop_costs -- --ignored
@@ -805,6 +1050,7 @@ mod tests {
         let terrain = Terrain::baked();
         let mut by_step: Map<usize, (f32, usize)> = Map::new();
         let (mut most, mut total, mut slowest) = (0, 0, 0f32);
+        let mut parts = [0usize; 3];
         let mut with = 0;
         for c in 0..terrain.chunk_count() {
             let (lo, hi) = terrain.chunk_bounds(c);
@@ -826,6 +1072,9 @@ mod tests {
             let mut mesh = CropMesh::default();
             canopy(&terrain, c, &mut mesh);
             slowest = slowest.max(start.elapsed().as_secs_f32() * 1000.0);
+            if mesh.triangles() > most {
+                parts = [Part::Top, Part::Edge, Part::Fringe].map(|p| mesh.count(p));
+            }
             most = most.max(mesh.triangles());
             total += mesh.triangles();
             with += usize::from(!mesh.is_empty());
@@ -842,8 +1091,11 @@ mod tests {
         }
         println!(
             "canopy: {with} chunks, at most {most} triangles, {total} in all; slowest chunk \
-             {slowest:.2} ms ({} m chunks)",
-            terrain.chunk_cells() as f32 * terrain.cell_size()
+             {slowest:.2} ms ({} m chunks); the most: {} top, {} edge, {} fringe",
+            terrain.chunk_cells() as f32 * terrain.cell_size(),
+            parts[0],
+            parts[1],
+            parts[2]
         );
         // Roads with a crop on both sides, for shots.
         for crop in &CROPS {
