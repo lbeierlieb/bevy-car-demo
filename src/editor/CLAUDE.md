@@ -57,7 +57,9 @@ rule; after the chunks' detail is settled, as it reads land use as the game does
 a coarse chunk's class at each block's middle): trees and hedges hashed from OSM ids,
 so a re-bake is stable; tuning is a re-bake. Plants carry a kind (`PlantKind`, terrain
 file v26: bush, garden tree, broadleaf, fruit, bank), drawn by `trees::Forest`
-(`trees::Kind::Fruit`, `Kind::Bank`: rounder two-ring crowns); every tree's trunk is an
+(`trees::Kind::Fruit`, `Kind::Bank`: rounder two-ring crowns) into each chunk's trees
+mesh (`trees::TreeMesh`, swaying in the wind: see "Trees in the wind" in the `visuals`
+skill; hedges are fences and stay in the objects mesh, still); every tree's trunk is an
 obstacle, bushes aren't. Rules, in order (each tree keeps `SPACING` 3 m from any plant
 before it):
 - **Tree rows** (`natural=tree_row`): a broadleaf every 10 m; may stand in villages.

@@ -128,9 +128,14 @@ for later or a known limitation is left in; delete it when it's done.
 
 - Open country (`tools/bake/src/country.rs`, see "Map editing"): rivers mapped with a
   water area get no bank trees (the lake's ring keeps them out; trees along the area's
-  outline would do); field trees only in meadows (88 on Gerach); no seasons, no wind sway
-  for any tree; no view distance for small trees on the web (+7 % objects triangles in
-  an open-country chunk, so not needed yet).
+  outline would do); field trees only in meadows (88 on Gerach); no seasons; no view
+  distance for small trees on the web (+7 % objects triangles in an open-country chunk,
+  so not needed yet).
+- Wind (`src/wind.rs`, "Trees in the wind" in the `visuals` skill): hedges don't sway
+  (they're fences, `FenceKind::Hedge`); one direction everywhere, gusts the same over the
+  whole map (no gust fronts crossing it).
+- Crops: fields are ground colour only; growing crops that move in the wind would be a
+  plan of its own.
 - Watching another player (`src/watching.rs`): no driver's view of their car (chase only),
   none of their round's bars, menus, gates or the drag tree (the watcher gets no event
   view: sending them the watched player's, `Rounds::view_sent`, would show it all), nor

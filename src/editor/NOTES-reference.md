@@ -114,7 +114,8 @@ places dropped by keep-out: water 4120, forest 2435, edge 2299, junction 1368, v
 1319, road 884, bridge 81, crowded 59, fence 23, race 14, house 6. 12 avenues in the
 conflicts file (mostly junctions, and cycleways beside the road). Plants in the map
 14194 (5151 before: gardens'); fences 10386 (8674).
-Costs (`scenery::tests::open_country_costs`, ignored, prints them): objects mesh of the
+Costs (`scenery::tests::open_country_costs`, ignored, prints them; the trees now in a
+mesh of their own, counted with the objects): objects mesh of the
 densest chunk 12526 triangles (12496 before), of the densest village chunk 7406
 (7396), of the average open-country chunk (no houses, 7797 of them) 1111 (1043: +7 %,
 the plan's budget was +50 %); slowest chunk's objects 1.6 ms (`BUILD_BUDGET` 4 ms);

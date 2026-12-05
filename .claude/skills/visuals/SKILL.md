@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), the water's surface (src/water.rs, src/shaders/water.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl). Use when touching any of them.
+description: Graphics settings and render resolution (src/graphics.rs), post-processing and the colour grade (src/grade.rs, src/shaders/grade.wesl), day/night, lamps and night lights (src/night.rs), the sky dome (src/sky.rs), tire smoke and dirt (src/spray.rs), the water's surface (src/water.rs, src/shaders/water.wesl), trees in the wind (src/wind.rs, src/shaders/sway.wesl), wading cars' wake and wet look (src/wading.rs, src/wake.rs, src/shaders/wet.wesl). Use when touching any of them.
 ---
 
 # Visuals
@@ -23,6 +23,8 @@ motion" asking it for more, below), the clock isn't shared online.
 - tire smoke and dirt (`particles off|low|high`)
 - buildings (`buildings simple|detailed`, see "Lamps and night lights" for the houses)
 - water (`water simple|detailed`, see "Water")
+- trees in the wind (`trees_sway on|off`, menu "Trees in the wind", on by default
+  natively and on the web; see "Trees in the wind")
 - other cars' motion (`other_cars reckoned|simulated`, `OtherCars`; menu "Other cars'
   motion": "Carried on" / "Simulated (the nearest)"; default carried on everywhere):
   simulated, the game drives the nearest 6 named cars (players', AI drivers') on itself
@@ -252,6 +254,36 @@ depth plus up to 0.12 m at speed; soaked within 0.4 s, dry in 60 s standing, 40 
   meshes get theirs the same way), so no material per car per frame and cars still
   batch. The lamps are the body's children with their own
   materials, untouched.
+
+## Trees in the wind (`src/wind.rs`, `src/shaders/sway.wesl`)
+
+- One `wind::Wind` per game (`WindPlugin`, added by `SceneryPlugin`, so the editors have
+  it): from `FROM` 247.5° (west-south-west) everywhere, always; the gust (0 lull … 1 full)
+  is an Ornstein-Uhlenbeck walk around 0.5 (`GUSTS`: 6 s, deviation 0.25) smoothed over
+  0.4 s, from a fixed seed (shots with `STEP` are repeatable). Nothing goes to the
+  server; the ambience's wind and rustle take the same gust (see "Ambience").
+- Each chunk's trees and bushes (`trees::Forest`: the forest's and the bake's plants)
+  are a mesh of their own (`trees::TreeMesh`), not in the objects mesh; hedges (fences),
+  houses and fences stay still. Per vertex: UV0 = height on its tree (0 at the trunk's
+  foot and below, 1 at the top: `Kind::top` × size) and the tree's phase; UV1 = how far
+  its top sways in a full gust (`Kind::sway`, m at size 1: broadleaf 0.2, bank 0.22,
+  spruce 0.15, fruit 0.11, bush 0.05) and how quickly (Hz: 0.3, 0.35, 0.4, 0.45, 0.8,
+  ±15 % per tree).
+- `wind::SwayMaterial` (`StandardMaterial` extended by `Sway`, uniforms two `Vec4`s at
+  binding 100) has a vertex shader only, the same file for the main pass and the
+  prepass (shadows; `@if(PREPASS_PIPELINE)` picks the imports): the offset is
+  horizontal, (downwind lean + swing + shake, a little across) × reach × height², so
+  trunk feet never move. Shares of the reach (`LEAN` 0.15→0.75, `SWING` 0.08→0.3 lull to
+  gust, `SHAKE` 0.05 in a full gust): at most 1.1 of it, ~0.25–0.3 m on a big broadleaf.
+  Only per-tree values and the height move a vertex, so a tree's triangles (each with
+  its own vertices) stay joined; never feed it the vertex's world position (precision,
+  as the water's noise). Normals unchanged. It doesn't use `globals` (the prepass's view
+  layout has it at another binding): the time comes in the uniform.
+- `trees_sway off` zeroes lean, swing and shake (the shader still runs; the same mesh,
+  still). Works under WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`). Frame cost: no
+  difference measurable on lavapipe (a few `sin`s per tree vertex); nothing on the CPU
+  but one uniform a frame.
+- Shots: "Trees in the wind" in the `screenshots` skill's `recipes.md`.
 
 ## Water (`src/water.rs`, `src/shaders/water.wesl`, `src/terrain/water.rs`)
 

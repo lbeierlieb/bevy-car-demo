@@ -157,6 +157,16 @@ or `detailed` (the graphics setting, saved: pass it each time).
 - WebGL 2's limits: `WGPU_SETTINGS_PRIO=webgl2` with `view near` in the config (see the
   `visuals` skill), e.g. the pond.
 
+## Trees in the wind
+
+- A pair a second apart (the wind is seeded, so `STEP` makes it repeatable): `STEP=0.05
+  EYE="-1555,-1880,3,-1580,-1905"` (broadleaves and spruces over the forest pond, their
+  shadows on the bank), 100 and 120 frames; diff the two (Pillow:
+  `nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {};
+  python3.withPackages (p: [p.pillow])'`): crowns' and shadows' edges change, trunk feet
+  don't. WebGL 2: the same with `WGPU_SETTINGS_PRIO=webgl2` and `view near`.
+- `CAM="distance,height"` panics in its first frames (no car yet): use `EYE`.
+
 ## Lamps
 
 The time of day comes from the shot's config dir: settings/graphics.cfg with `time
