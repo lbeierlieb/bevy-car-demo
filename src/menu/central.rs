@@ -17,8 +17,8 @@ use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES};
 use crate::audio::SoundSettings;
 use crate::car::{Away, Car, DriverAids, Spectating};
 use crate::graphics::{
-    Antialiasing, Buildings, DAY_LENGTHS, FRAME_CAPS, Graphics, OtherCars, Particles, RESOLUTIONS,
-    Shadows, TimeOfDay, ViewDistance,
+    Antialiasing, Buildings, Crops, DAY_LENGTHS, FRAME_CAPS, Graphics, OtherCars, Particles,
+    RESOLUTIONS, Shadows, TimeOfDay, ViewDistance,
 };
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, Gamepads, LEAST_MAX_THROTTLE, MenuPresses, Nav,
@@ -1056,6 +1056,9 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
         w.name().into()
     });
     kit::toggle(ui, "Trees in the wind", &mut new.trees_sway);
+    kit::pick(ui, "Crops", &mut new.crops, &Crops::ALL, |c| {
+        c.name().into()
+    });
     kit::pick(
         ui,
         "Other cars' motion",

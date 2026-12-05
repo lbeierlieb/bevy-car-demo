@@ -1308,6 +1308,68 @@ impl Terrain {
         chunk.classes[local(iz) * m + local(ix)]
     }
 
+    /// The full-detail grid's cell (m).
+    pub fn cell_size(&self) -> f32 {
+        self.cell
+    }
+
+    /// A chunk's side in full-detail cells.
+    pub fn chunk_cells(&self) -> usize {
+        self.chunk_cells
+    }
+
+    /// How coarsely a chunk is drawn and its land use kept: a cell of it is this many
+    /// full-detail cells along each side (1 is full detail).
+    pub fn chunk_step(&self, index: usize) -> usize {
+        self.chunks[index].step
+    }
+
+    /// The land's height at (x, z) as its chunk's ground mesh draws it (at the chunk's
+    /// resolution, `ground_mesh`), without the roads on it.
+    pub fn drawn_land(&self, x: f32, z: f32) -> f32 {
+        let half = self.half_size();
+        let gx = ((x + half.x) / self.cell).clamp(0.0, self.cells_x as f32 - 1e-3);
+        let gz = ((z + half.y) / self.cell).clamp(0.0, self.cells_z as f32 - 1e-3);
+        let s = self.chunks[self.chunk_at(Vec2::new(x, z))].step;
+        let (ix, iz) = (gx as usize / s * s, gz as usize / s * s);
+        let (fx, fz) = ((gx - ix as f32) / s as f32, (gz - iz as f32) / s as f32);
+        let (a, b) = (self.vertex(ix, iz).y, self.vertex(ix + s, iz).y);
+        let (c, d) = (self.vertex(ix, iz + s).y, self.vertex(ix + s, iz + s).y);
+        // Each quad is split along its a-d diagonal.
+        if fx > fz {
+            a + fx * (b - a) + fz * (d - b)
+        } else {
+            a + fz * (c - a) + fx * (d - c)
+        }
+    }
+
+    /// How far `p` is from the edge of the nearest road, track, path or sidewalk on the
+    /// ground, or the reach of a waterway's bed (m; negative on it), at most `max` (at most
+    /// `JOIN_REACH`, 2 m: farther ones aren't looked at). Bridges don't count.
+    pub fn road_clearance(&self, p: Vec2, max: f32) -> f32 {
+        let max = max.min(JOIN_REACH);
+        self.road_grid
+            .near(p)
+            .iter()
+            .filter_map(|&(r, i)| {
+                let road = self.roads.get(r as usize)?;
+                if road.bridge {
+                    return None;
+                }
+                let i = i as usize;
+                let (a, b) = (road.points[i], road.points[i + 1]);
+                let length = a.distance(b).max(1e-6);
+                let t = ((p - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
+                let off = a.lerp(b, t).distance(p);
+                Some(if road.kind == RoadKind::Water {
+                    off - water::reach(road.width)
+                } else {
+                    off - road.width_at(road.along[i] + t * length) / 2.0
+                })
+            })
+            .fold(max, f32::min)
+    }
+
     /// Height and upward normal of the ground at (x, z) beneath any bridge: the roads
     /// where there are any, else the terrain.
     pub fn sample(&self, x: f32, z: f32) -> (f32, Vec3) {

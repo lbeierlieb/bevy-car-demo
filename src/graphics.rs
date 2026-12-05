@@ -186,6 +186,37 @@ impl Buildings {
     }
 }
 
+/// How much of the crops in the fields is drawn (`crops`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Crops {
+    /// The fields' ground colour only.
+    Off,
+    /// A canopy over the fields of grain and green crop, waving in the wind.
+    Canopy,
+    /// The canopy and near the camera blades and ears sticking out of it.
+    Tufts,
+}
+
+impl Crops {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Canopy, Self::Tufts];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Canopy => "Canopy",
+            Self::Tufts => "Canopy and tufts",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Canopy => "canopy",
+            Self::Tufts => "tufts",
+        }
+    }
+}
+
 /// How the other cars (players', AI drivers') move between the server's states of them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OtherCars {
@@ -265,6 +296,8 @@ pub struct Graphics {
     pub other_cars: OtherCars,
     /// The trees sway in the wind (`wind`); off they stand still.
     pub trees_sway: bool,
+    /// The crops in the fields (`crops`).
+    pub crops: Crops,
 }
 
 impl Default for Graphics {
@@ -280,6 +313,7 @@ impl Default for Graphics {
                 particles: Particles::Low,
                 buildings: Buildings::Simple,
                 water: Buildings::Simple,
+                crops: Crops::Canopy,
                 ..Self::NICEST
             }
         } else {
@@ -307,6 +341,7 @@ impl Graphics {
         water: Buildings::Detailed,
         other_cars: OtherCars::Reckoned,
         trees_sway: true,
+        crops: Crops::Tufts,
     };
 
     fn load() -> Self {
@@ -372,6 +407,11 @@ impl Graphics {
                         graphics.other_cars = o;
                     }
                 }
+                ("crops", key) => {
+                    if let Some(&c) = Crops::ALL.iter().find(|c| c.key() == key) {
+                        graphics.crops = c;
+                    }
+                }
                 ("trees_sway", "on") => graphics.trees_sway = true,
                 ("trees_sway", "off") => graphics.trees_sway = false,
                 ("vsync", "on") => graphics.vsync = true,
@@ -418,6 +458,7 @@ impl Graphics {
         let water = self.water.key();
         let others = self.other_cars.key();
         let sway = if self.trees_sway { "on" } else { "off" };
+        let crops = self.crops.key();
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
         let resolution = self
             .resolution
@@ -426,7 +467,7 @@ impl Graphics {
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\n{resolution}\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\nday_night {day_night}\n\
              time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n\
-             water {water}\nother_cars {others}\ntrees_sway {sway}\n"
+             water {water}\nother_cars {others}\ntrees_sway {sway}\ncrops {crops}\n"
         )
     }
 }
@@ -812,9 +853,16 @@ mod tests {
             water: Buildings::Simple,
             other_cars: OtherCars::Simulated,
             trees_sway: false,
+            crops: Crops::Off,
         };
         assert_eq!(Graphics::parse(&graphics.text()), graphics);
         assert_eq!(Graphics::parse(&Graphics::NICEST.text()), Graphics::NICEST);
+        // Every level of the crops reads back; natively the default is all of it.
+        assert_eq!(Graphics::NICEST.crops, Crops::Tufts);
+        for crops in Crops::ALL {
+            let graphics = Graphics { crops, ..graphics };
+            assert_eq!(Graphics::parse(&graphics.text()).crops, crops);
+        }
         assert_eq!(
             Graphics::parse("shadows purple\nnonsense"),
             Graphics::default()

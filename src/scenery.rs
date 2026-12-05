@@ -1,7 +1,7 @@
 //! Streams the map's meshes: only chunks near the camera are built and kept on the GPU,
 //! so memory stays the same however big the map is. Each loaded chunk has a few meshes:
 //! ground, road ribbons, objects (houses, fences), trees (swaying in the wind,
-//! `wind::SwayMaterial`) and water.
+//! `wind::SwayMaterial`), the crops' canopy (`crops`) and water.
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::light::NotShadowCaster;
@@ -11,7 +11,7 @@ use bevy::render::renderer::RenderDevice;
 
 use crate::buildings::{Buildings, HouseMeshes};
 use crate::fences::Fences;
-use crate::graphics::{Buildings as Detail, Graphics, ViewDistance};
+use crate::graphics::{Buildings as Detail, Crops, Graphics, ViewDistance};
 use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
 use crate::trees::{Forest, TreeMesh};
@@ -28,10 +28,14 @@ pub struct SceneryPlugin;
 
 impl Plugin for SceneryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((crate::water::WaterPlugin, crate::wind::WindPlugin))
-            .add_message::<Reload>()
-            .add_systems(Startup, setup)
-            .add_systems(PostUpdate, (reload, stream).chain());
+        app.add_plugins((
+            crate::water::WaterPlugin,
+            crate::wind::WindPlugin,
+            crate::crops::CropsPlugin,
+        ))
+        .add_message::<Reload>()
+        .add_systems(Startup, setup)
+        .add_systems(PostUpdate, (reload, stream).chain());
     }
 }
 
@@ -61,6 +65,8 @@ struct Scenery {
     detail: Detail,
     /// Whether detailed and simple houses crossfade (`crossfades`), else they switch.
     crossfade: bool,
+    /// Whether the loaded chunks have the crops' canopy.
+    canopy: bool,
     /// Entities of each loaded chunk, by chunk index.
     loaded: Vec<Option<Vec<Entity>>>,
 }
@@ -103,6 +109,7 @@ fn setup(
         window_material: window.clone(),
         detail: Detail::Detailed,
         crossfade: false,
+        canopy: true,
         loaded: vec![None; terrain.chunk_count()],
     });
 }
@@ -173,6 +180,7 @@ fn stream(
     graphics: Option<Res<Graphics>>,
     water: Option<Res<crate::water::Water>>,
     trees: Option<Res<crate::wind::TreeMaterial>>,
+    crops: Option<Res<crate::crops::CropMaterialHandle>>,
     device: Option<Res<RenderDevice>>,
 ) {
     let Ok(camera) = camera.single() else {
@@ -181,15 +189,17 @@ fn stream(
     // How far chunks are loaded and kept follows the fog (the editors see far, and their
     // houses are detailed).
     let (load, unload) = (graphics.as_ref().map_or(ViewDistance::Far, |g| g.view)).reach();
-    let detail = graphics.map_or(Detail::Detailed, |g| g.buildings);
+    let detail = graphics.as_ref().map_or(Detail::Detailed, |g| g.buildings);
+    let canopy = graphics.is_none_or(|g| g.crops != Crops::Off);
     let crossfade = device.is_some_and(|device| crossfades(&device));
-    if (scenery.detail, scenery.crossfade) != (detail, crossfade) {
-        // Every chunk again with the other houses.
+    if (scenery.detail, scenery.crossfade, scenery.canopy) != (detail, crossfade, canopy) {
+        // Every chunk again with the other houses or crops.
         for entity in scenery.loaded.iter_mut().filter_map(Option::take).flatten() {
             commands.entity(entity).despawn();
         }
         scenery.detail = detail;
         scenery.crossfade = crossfade;
+        scenery.canopy = canopy;
     }
     let eye = camera.translation().xz();
     let distance = |index: usize| {
@@ -219,6 +229,7 @@ fn stream(
         let materials = Materials {
             water: water.as_ref().map(|w| &w.0),
             trees: trees.as_ref().map(|t| &t.0),
+            crops: crops.as_ref().filter(|_| canopy).map(|c| &c.0),
         };
         let entities = build_chunk(
             &mut commands,
@@ -239,6 +250,7 @@ fn stream(
 struct Materials<'a> {
     water: Option<&'a Handle<crate::water::WaterMaterial>>,
     trees: Option<&'a Handle<crate::wind::SwayMaterial>>,
+    crops: Option<&'a Handle<crate::crops::CropMaterial>>,
 }
 
 fn build_chunk(
@@ -335,6 +347,20 @@ fn build_chunk(
             MeshMaterial3d(material.clone()),
         ));
         entities.push(entity.id());
+    }
+    // The crops' canopy, waving in the wind; it casts no shadows (its own would flicker
+    // with the waves and darken the fields), but it receives them.
+    if let Some(material) = materials.crops {
+        let mut canopy = crate::crops::CropMesh::default();
+        crate::crops::canopy(terrain, index, &mut canopy);
+        if !canopy.is_empty() {
+            let entity = commands.spawn((
+                Mesh3d(meshes.add(canopy.build())),
+                MeshMaterial3d(material.clone()),
+                NotShadowCaster,
+            ));
+            entities.push(entity.id());
+        }
     }
     // The water's surface: blended, drawn before everything else that is
     // (`water::DRAWN_FIRST`).

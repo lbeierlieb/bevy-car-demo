@@ -16,6 +16,7 @@ pub mod catalogue;
 pub mod chassis;
 pub mod chat;
 pub mod cockpit;
+pub mod crops;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod db;
 pub mod dealers;
