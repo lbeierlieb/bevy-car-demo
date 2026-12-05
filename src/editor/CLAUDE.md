@@ -22,6 +22,14 @@ checked: OSM's tags are right, keep the rules); sidewalks' slabs grip as cobbles
 tracks as asphalt; else by land use. `Terrain::flat` is
 paved, so driving tests that would leave a road use it (`flat_road` has one road).
 
+**Fields**: the bake gives farmland polygons land classes 2–5 in turn (ripe grain,
+stubble, ploughed, green crop: a patchwork; the outlines aren't shipped). The game draws
+a crop canopy over classes 2 and 5 (`crops.rs`; see "Crops" in the `visuals` skill),
+edges smoothed from the cells, `crops::KEEP_OFF` 1 m off roads, tracks, paths and
+streams (`Terrain::road_clearance`); stubble and ploughed fields are ground colour only.
+A change to the classes or the rasterising changes what grows where; only seen, the
+fields drive as `Surface::Field` whatever stands on them.
+
 **Road condition**: `relief.rs`, OSM `smoothness` to ISO 8608 roughness (waves
 0.5–20 m), features from `traffic_calming=bump|hump|table` and `hazard=pothole` nodes.
 

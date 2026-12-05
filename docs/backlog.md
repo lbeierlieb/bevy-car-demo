@@ -136,8 +136,11 @@ for later or a known limitation is left in; delete it when it's done.
 - Wind (`src/wind.rs`, "Trees in the wind" in the `visuals` skill): hedges don't sway
   (they're fences, `FenceKind::Hedge`); one direction everywhere, gusts the same over the
   whole map (no gust fronts crossing it).
-- Crops: fields are ground colour only; growing crops that move in the wind would be a
-  plan of its own.
+- Crops (`src/crops.rs`, "Crops" in the `visuals` skill): only ripe grain and green crop,
+  one look each (maize and other kinds need a kind per field in the map format); no
+  seasons or harvest; cars drive through without flattening them; edges come from the
+  2 m cells (smoothed; coarse chunks' 8 m blocks show as smoothed stairs), not the real
+  field outlines (not shipped); their rustle is heard whatever the "Crops" setting.
 - Watching another player (`src/watching.rs`): no driver's view of their car (chase only),
   none of their round's bars, menus, gates or the drag tree (the watcher gets no event
   view: sending them the watched player's, `Rounds::view_sent`, would show it all), nor

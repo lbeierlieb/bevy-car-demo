@@ -167,6 +167,20 @@ or `detailed` (the graphics setting, saved: pass it each time).
   don't. WebGL 2: the same with `WGPU_SETTINGS_PRIO=webgl2` and `view near`.
 - `CAM="distance,height"` panics in its first frames (no car yet): use `EYE`.
 
+## Crops
+
+- Ripe grain both sides of a track: `STEP=0.05 EYE="1604,-1052,2.5,1640,-1064,1"`, 100
+  frames (the edges along the verge, tufts in front); waves from 6 m up, a pair a second
+  apart: `EYE="1604,-1052,6,1660,-1020"`, 100 and 120 frames (diff them as in "Trees in
+  the wind"); from above `EYE="1560,-1100,70,1660,-1000"` (the waves' bands on several
+  fields). Green crop: `EYE="4357,-1422,2.5,4350,-1380,1"`. More spots: the ignored
+  `crops::tests::crop_costs` prints roads through each crop.
+- Settings from the config dir (its car-sim/settings/graphics.cfg): `crops off|canopy|tufts`;
+  dusk `time dusk` and `post on`; WebGL 2 `WGPU_SETTINGS_PRIO=webgl2` with `view near`
+  and `crops canopy` (the web's).
+- Frame cost: "Show frame rate" (`fps on`) shows `STEP`'s time under `STEP`: leave
+  `STEP` out to read lavapipe's.
+
 ## Lamps
 
 The time of day comes from the shot's config dir: settings/graphics.cfg with `time

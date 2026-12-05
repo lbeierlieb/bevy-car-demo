@@ -25,6 +25,8 @@ motion" asking it for more, below), the clock isn't shared online.
 - water (`water simple|detailed`, see "Water")
 - trees in the wind (`trees_sway on|off`, menu "Trees in the wind", on by default
   natively and on the web; see "Trees in the wind")
+- crops (`crops off|canopy|tufts`, `graphics::Crops`, menu "Crops": "Off", "Canopy",
+  "Canopy and tufts"; natively canopy and tufts, the web the canopy; see "Crops")
 - other cars' motion (`other_cars reckoned|simulated`, `OtherCars`; menu "Other cars'
   motion": "Carried on" / "Simulated (the nearest)"; default carried on everywhere):
   simulated, the game drives the nearest 6 named cars (players', AI drivers') on itself
@@ -284,6 +286,56 @@ depth plus up to 0.12 m at speed; soaked within 0.4 s, dry in 60 s standing, 40 
   difference measurable on lavapipe (a few `sin`s per tree vertex); nothing on the CPU
   but one uniform a frame.
 - Shots: "Trees in the wind" in the `screenshots` skill's `recipes.md`.
+
+## Crops (`src/crops.rs`, `src/shaders/crop.wesl`)
+
+Only seen: cars drive through as over any field (`Surface::Field`), nothing is
+flattened or sent. `CropsPlugin` is added by `SceneryPlugin` (the editors have it, at
+the nicest).
+- What grows: `crops::CROPS`, ripe grain on land class 2 (0.9 m, golden, a little lighter
+  than its ground) and green crop on 5 (0.6 m); stubble (3), ploughed (4) and everything
+  else none (see "Map editing"'s "Fields"). One kind per class; no seasons.
+- The canopy (`crops::canopy`, per chunk in `scenery::build_chunk`, its own entity,
+  `NotShadowCaster`, receives shadows): a surface at the crop's height over
+  `Terrain::drawn_land` (the ground as the chunk's mesh draws it, coarse chunks too),
+  with a skirt `SKIRT_BELOW` 0.15 m into the ground at every edge (darker at its foot,
+  its normal tilted up so it's lit as stalks). Marching squares over a grid at the 2 m
+  cells' middles (`Samples`), the whole map on one grid so chunks join, each chunk the
+  squares from its first middle to the next chunk's. A point's value: its crop
+  smoothed 1-2-1 over its neighbours (so a slanted field edge is a smooth line, not
+  stairs; it may cut ~1 m into the next cell), at most its `Terrain::road_clearance` less
+  `KEEP_OFF` 1 m (roads, tracks, paths, sidewalks, streams' beds; not bridges), less
+  `INSET` 0.1 m (a ripe and a green field side by side keep their skirts 0.2 m apart: no
+  z-fighting). A crossing is always found from the inside corner out, so neighbouring
+  squares get the same point to the bit (no cracks; the closed-skirt test needs it).
+  Coarse chunks (step 4: 21 % of Gerach's crop area) are sampled on the 2 m grid too;
+  their classes come in 8 m blocks, so their edges are smoothed stairs.
+- Cost: at most 5400 triangles a chunk (96 m chunks, a full one 4608 + skirts), 2991
+  chunks with crops, ~0.7 ms a chunk (up to ~3 ms seen; `crop_costs`, ignored).
+- Tufts (`crops::tufts`, `stream_tufts`, setting "Canopy and tufts"): tiles of `TILE`
+  16 m within `TUFT_FADE` 40 m of the camera (dropped beyond 56 m), built nearest first
+  within 2 ms a frame, each `TUFTS` 5 per m² on a jittered grid (hashed from the world
+  grid: the same wherever built) where the canopy's value is over 0.25 m (inside it):
+  two crossed thin triangles (`BLADE_WIDTH` 9 cm) from `TUFT_FOOT` 0.12 m under the
+  canopy's top to 0.1–0.26 m over it (grain; green 0.06–0.18), normals mostly up, culled
+  neither side. The shader folds a tip down into the canopy from 28 m to 40 m (UV1.x:
+  how far), so nothing pops. 2592 triangles and 0.25 ms a full tile; ~30 tiles in all
+  round a camera in the middle of a field. No shadows; rebuilt on `scenery::Reload`.
+- `crops::CropMaterial` (`StandardMaterial` extended by `CropLook`, three `Vec4`s at
+  binding 100, cull none; the same file for the prepass) moves vertices only: UV0 =
+  (bend share, crop height): 0 at a skirt's foot, 1 on the canopy, more up a tuft
+  (squared in the shader). Two wave trains roll downwind (`WAVELENGTHS` 12 and 19 m, the
+  second turned ~20°, the first's fronts wavering across the wind), at `SPEED` 3→5 m/s
+  lull to gust; the phases are rolled on the CPU (`crops::Waves`, wrapped to 0..1), so
+  the shader never sees a big time; the world position is fine to feed a 12 m wave.
+  The top bends downwind by lean + depth × wave (`LEAN` 0.08→0.35, `DEPTH` 0.25→0.65 of
+  `BEND` 0.25 m), dips 0.3 × that, the normal tips downwind, and the colour is shaded
+  by the wave (`SHEEN` 0.25→0.5: ×0.85..1.2 in a lull, ×0.7..1.45 in a gust), which is
+  what makes the waves show. The camera's place comes in the uniform (tufts' fold).
+- Works under WebGL 2's limits (`WGPU_SETTINGS_PRIO=webgl2`). Frame cost on lavapipe
+  (software, so every triangle counts; 6 m over a field of grain, one frame's average
+  each): off 301 ms, canopy 317 (+5 %), canopy and tufts 358 (+19 %). Shots: "Crops" in the `screenshots` skill's
+  `recipes.md`.
 
 ## Water (`src/water.rs`, `src/shaders/water.wesl`, `src/terrain/water.rs`)
 
