@@ -184,7 +184,14 @@ pub(crate) fn style(ctx: &egui::Context) {
             .collect(),
     );
     ctx.set_fonts(fonts);
-    ctx.options_mut(|options| options.zoom_with_keyboard = false);
+    ctx.options_mut(|options| {
+        options.zoom_with_keyboard = false;
+        // A click outside the focused row doesn't take its focus (the menu would give it
+        // to its first row and scroll there); text fields end typing on a press outside
+        // themselves (`nav::drop_on_press_outside`), menu rows take the focus when pressed
+        // (`nav::take_pressed`).
+        options.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never;
+    });
     ctx.all_styles_mut(|style| {
         let medium = FontFamily::Name(MEDIUM.into());
         style.text_styles = [

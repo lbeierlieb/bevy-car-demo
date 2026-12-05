@@ -137,6 +137,7 @@ fn show(
             if std::mem::take(&mut writing.focus) {
                 response.request_focus();
             }
+            crate::menu::nav::drop_on_press_outside(ui, &response);
             if response.lost_focus() {
                 if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     connection.write(&writing.text);

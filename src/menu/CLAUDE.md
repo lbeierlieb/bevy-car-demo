@@ -36,6 +36,14 @@ Rules (user's decisions):
     focus in, `claim` eats that pass's Enter: egui focuses the first row at once, and
     the Enter that opened the menu (going into a shop) chose it. Shots only show this
     from a panel's second showing (the first is an invisible sizing pass).
+  - The mouse: a widget of the menu holding the focus takes it when pressed
+    (`take_pressed`, in `kit::allocate` and the text field's row), and egui's own
+    drop-the-focus-on-a-click-elsewhere is off (`SurrenderFocusOn::Never`, set in
+    `style`). Otherwise a click left the menu without a focus and `claim` gave it to the
+    first row, scrolling the list to the top. Text fields end typing on a press outside
+    themselves (`drop_on_press_outside`: the kit's, the chat). Widgets outside
+    a claiming menu (the race bar) never take the focus: egui wants the keyboard while
+    anything has it, and the shield would keep the keys from the driving.
   - Lists scroll to a newly focused widget from inside their scroll area
     (`follow_focus`: a scroll area ignores targets set before it); the focus ring is
     drawn at the end of the pass, clipped to what's in view, not while the mouse is in

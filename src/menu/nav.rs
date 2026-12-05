@@ -143,6 +143,8 @@ struct Scopes {
     this: Vec<(u8, egui::LayerId)>,
     /// The widget that had the focus in the last pass.
     focused: Option<egui::Id>,
+    /// The menu holding the focus in this pass (the top one that claimed it so far).
+    holder: Option<egui::LayerId>,
     /// The focus moved since the last pass: scroll to it.
     scroll: bool,
     /// The device last used: no ring while it's the mouse.
@@ -212,6 +214,7 @@ pub(crate) fn hook(ctx: &egui::Context) {
             let focused = ctx.memory(|m| m.focused());
             let mut scopes: Scopes = ctx.data_mut(|d| d.get_temp(scopes_id()).unwrap_or_default());
             scopes.last = std::mem::take(&mut scopes.this);
+            scopes.holder = None;
             // A newly focused widget is scrolled into view by its menu (`claim`).
             scopes.scroll = focused != scopes.focused;
             scopes.focused = focused;
@@ -268,8 +271,11 @@ pub fn claim(ui: &egui::Ui, rank: u8) {
     let mut scopes: Scopes = ctx.data_mut(|d| d.get_temp(scopes_id()).unwrap_or_default());
     scopes.this.push((rank, layer));
     let top = scopes.last.iter().max_by_key(|(rank, _)| *rank).copied();
-    ctx.data_mut(|d| d.insert_temp(scopes_id(), scopes));
     let on_top = top.is_none_or(|(top_rank, top_layer)| top_layer == layer || rank > top_rank);
+    if on_top {
+        scopes.holder = Some(layer);
+    }
+    ctx.data_mut(|d| d.insert_temp(scopes_id(), scopes));
     if !on_top {
         return;
     }
@@ -293,6 +299,34 @@ pub fn claim(ui: &egui::Ui, rank: u8) {
     // (going into a shop's scene) would choose it too. (Not on a panel's very first
     // showing, an invisible sizing pass, but on every one after.)
     ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+}
+
+/// A widget of the menu holding the focus takes it when the mouse is pressed on it. egui
+/// gives the focus to nothing on a click (only text fields take it), so a click left the
+/// menu without a focus and `claim` gave it to the first row, scrolling the list to the
+/// top. Widgets outside a menu that claimed (the race bar while driving) never take it:
+/// a focus there would keep the keys from the driving.
+pub fn take_pressed(ui: &egui::Ui, response: &egui::Response) {
+    let ctx = ui.ctx();
+    if !response.is_pointer_button_down_on() || ctx.memory(|m| m.has_focus(response.id)) {
+        return;
+    }
+    let holder = ctx.data_mut(|d| d.get_temp::<Scopes>(scopes_id()).unwrap_or_default().holder);
+    if holder == Some(ui.layer_id()) {
+        response.request_focus();
+    }
+}
+
+/// While a text field has the focus, a press anywhere outside it ends the typing. (egui's
+/// own rule, dropping the focus on a click outside the focused widget, is off: a click on
+/// a menu's background or the world behind it took the focus from a menu's row and the
+/// menu gave it to its first row; `style` sets `SurrenderFocusOn::Never`.)
+pub fn drop_on_press_outside(ui: &egui::Ui, response: &egui::Response) {
+    let ctx = ui.ctx();
+    let focused = ctx.memory(|m| m.has_focus(response.id));
+    if focused && ctx.input(|i| i.pointer.any_pressed()) && !response.hovered() {
+        ctx.memory_mut(|m| m.surrender_focus(response.id));
+    }
 }
 
 /// Called at the start of a menu's scrolling list: a widget in it that got the focus since

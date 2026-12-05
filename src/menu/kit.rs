@@ -181,7 +181,8 @@ pub fn focused(ui: &Ui, response: &Response) -> bool {
 /// keeps a widget among the arrows' targets for as long as its id is drawn, and a
 /// disabled one can't keep the focus, so a row disabled under the menu (a button while
 /// the dyno runs) took the focus from the arrows and dropped it, and the menu gave it to
-/// its first row again: stuck there.
+/// its first row again: stuck there. Pressed with the mouse, it takes the focus
+/// (`nav::take_pressed`).
 pub fn allocate(ui: &mut Ui, size: egui::Vec2, sense: Sense) -> (Rect, Response) {
     let id = ui.next_auto_id();
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -190,7 +191,9 @@ pub fn allocate(ui: &mut Ui, size: egui::Vec2, sense: Sense) -> (Rect, Response)
     } else {
         id.with("off")
     };
-    (rect, ui.interact(rect, id, sense))
+    let response = ui.interact(rect, id, sense);
+    nav::take_pressed(ui, &response);
+    (rect, response)
 }
 
 /// The common part of a row: its rect and response (focusable), its background painted.
@@ -629,6 +632,7 @@ fn field(ui: &mut Ui, text: &mut String, hint: &str, rows: usize, secret: bool) 
                 .font(font)
                 .margin(vec2(12.0, 10.0)),
         );
+        nav::drop_on_press_outside(ui, &response);
         let escape = focused(ui, &response) && ui.input(|i| i.key_pressed(Key::Escape));
         // Enter (single line) ends it in egui; a click elsewhere too, leaving the focus
         // where it went.
@@ -652,6 +656,7 @@ fn field(ui: &mut Ui, text: &mut String, hint: &str, rows: usize, secret: bool) 
     let height = ROW + (lines - 1.0) * 20.0;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let response = ui.interact(rect, id, Sense::click());
+    nav::take_pressed(ui, &response);
     let fill = if focused(ui, &response) {
         ROW_FOCUS
     } else if response.hovered() {
@@ -878,5 +883,110 @@ mod tests {
         pass(&ctx, &[], &draw);
         assert!(field_focused());
         assert_eq!((above.get(), below.get()), (0, 1));
+    }
+
+    /// Runs a pass with the mouse at `at`, its left button pressed or let go there.
+    fn mouse(ctx: &egui::Context, at: egui::Pos2, pressed: Option<bool>, ui: &dyn Fn(&mut Ui)) {
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0))),
+            ..Default::default()
+        };
+        input.events.push(egui::Event::PointerMoved(at));
+        if let Some(pressed) = pressed {
+            input.events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        let _ = ctx.run_ui(input, |root| {
+            Panel::new("test", "Test").show(root.ctx(), ui);
+        });
+    }
+
+    #[test]
+    fn a_click_keeps_the_focus_on_the_row_clicked() {
+        let ctx = egui::Context::default();
+        super::super::style(&ctx);
+        nav::hook(&ctx);
+        let rows = std::cell::RefCell::new(Vec::new());
+        let clicked = Cell::new(None);
+        let mut on = [false; 30];
+        let on = std::cell::RefCell::new(&mut on);
+        let draw = |ui: &mut Ui| {
+            rows.borrow_mut().clear();
+            for i in 0..30 {
+                let response = toggle(ui, &format!("Row {i}"), &mut on.borrow_mut()[i]);
+                if response.clicked() {
+                    clicked.set(Some(i));
+                }
+                rows.borrow_mut().push((response.id, response.rect));
+            }
+        };
+        let away = pos2(5.0, 5.0);
+        for _ in 0..3 {
+            mouse(&ctx, away, None, &draw);
+        }
+        // The list scrolls: its last rows are out of the window.
+        assert!(rows.borrow()[29].1.top() > 720.0);
+        // Down to row 2 with the arrows, then a click on a row further down.
+        pass(&ctx, &[Key::ArrowDown], &draw);
+        pass(&ctx, &[Key::ArrowDown], &draw);
+        let (id, rect) = rows.borrow()[9];
+        mouse(&ctx, rect.center(), Some(true), &draw);
+        mouse(&ctx, rect.center(), None, &draw);
+        mouse(&ctx, rect.center(), Some(false), &draw);
+        for _ in 0..3 {
+            mouse(&ctx, rect.center(), None, &draw);
+        }
+        assert_eq!(clicked.get(), Some(9));
+        assert!(on.borrow()[9]);
+        assert_eq!(
+            ctx.memory(|m| m.focused()),
+            Some(id),
+            "the focus left the row"
+        );
+        assert_eq!(rows.borrow()[9].1, rect, "the list scrolled");
+        // A click beside the panel keeps it there too.
+        mouse(&ctx, away, Some(true), &draw);
+        mouse(&ctx, away, Some(false), &draw);
+        for _ in 0..3 {
+            mouse(&ctx, away, None, &draw);
+        }
+        assert_eq!(ctx.memory(|m| m.focused()), Some(id));
+        assert_eq!(rows.borrow()[9].1, rect);
+        // The arrows go on from there.
+        pass(&ctx, &[Key::ArrowDown], &draw);
+        pass(&ctx, &[], &draw);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(rows.borrow()[10].0));
+    }
+
+    #[test]
+    fn a_press_beside_a_text_field_ends_the_typing() {
+        let ctx = egui::Context::default();
+        super::super::style(&ctx);
+        nav::hook(&ctx);
+        let text = std::cell::RefCell::new(String::from("Keyboard"));
+        let draw = |ui: &mut Ui| {
+            button(ui, "Above");
+            text_field(ui, &mut text.borrow_mut(), "", 1);
+        };
+        let away = pos2(5.0, 5.0);
+        for _ in 0..2 {
+            mouse(&ctx, away, None, &draw);
+        }
+        pass(&ctx, &[Key::ArrowDown], &draw);
+        pass(&ctx, &[Key::Enter], &draw);
+        pass(&ctx, &[], &draw);
+        assert!(ctx.text_edit_focused());
+        mouse(&ctx, away, Some(true), &draw);
+        mouse(&ctx, away, Some(false), &draw);
+        mouse(&ctx, away, None, &draw);
+        assert!(!ctx.text_edit_focused(), "still typing");
+        assert!(
+            ctx.memory(|m| m.focused()).is_some(),
+            "the focus went nowhere"
+        );
     }
 }
