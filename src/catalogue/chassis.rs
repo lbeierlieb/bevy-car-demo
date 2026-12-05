@@ -299,6 +299,23 @@ pub fn gearboxes() -> Vec<Gearbox> {
             dogs: true,
             automatic: None,
         },
+        // The small roadster's (the N series'): the real car's close ratios, a short
+        // throw, light; made for its 1.6's torque with a margin.
+        Gearbox {
+            name: "5-speed (inline, N pattern)".into(),
+            kind: GearboxKind::Inline,
+            bellhousing: super::engines::N_BELLHOUSING.into(),
+            transfer: false,
+            gears: vec![3.136, 1.888, 1.33, 1.0, 0.814],
+            reverse: 3.76,
+            mass: 30.0,
+            clutch_torque: 200.0,
+            torque: 200.0,
+            shift_time: 0.22,
+            engage_time: 0.15,
+            dogs: false,
+            automatic: None,
+        },
     ]
 }
 
@@ -362,6 +379,7 @@ pub fn chassis() -> Vec<Chassis> {
         harlow(),
         corwin(),
         skerry(),
+        linnet(),
     ]
 }
 
@@ -1718,6 +1736,148 @@ fn skerry() -> Chassis {
     }
 }
 
+/// The small roadster: a light open two-seater of the late eighties, a 1.6 twin-cam set
+/// back along the nose, the rear wheels driven, pop-up lamps.
+fn linnet() -> Chassis {
+    Chassis {
+        name: "Linnet".into(),
+        class: "Roadster".into(),
+        about: "A small, light open two-seater of the late eighties: a 1.6 twin-cam set back \
+                along a short nose with pop-up lamps, a short-throw five-speed, the rear \
+                wheels driven, the soft top folded behind the seats; little power and \
+                nothing to carry it"
+            .into(),
+        // Without the seats (see `items`).
+        mass: 615.0,
+        mass_at: 1.15,
+        cg_height: 0.45,
+        wheelbase: 2.265,
+        track: [1.41, 1.43],
+        wheels: [wheel(14, 55, 185, 60, STREET); 2],
+        room: [
+            WheelRoom {
+                diameter: 0.62,
+                width: 215,
+                min_rim: 14,
+            },
+            WheelRoom {
+                diameter: 0.62,
+                width: 215,
+                min_rim: 14,
+            },
+        ],
+        // Without the brakes (see `items`).
+        hub: [13.0, 14.0],
+        ride: [1.45, 1.55],
+        damping: 0.3,
+        bars: [
+            bars(&[16, 18, 19, 20, 22, 24], 2, 300.0),
+            bars(&[0, 11, 13, 15, 17], 1, 250.0),
+        ],
+        camber: [-0.8, -1.2],
+        pressure: [2.25, 2.1],
+        max_steer: 0.58,
+        wheel_range: 540.0,
+        // Cd ~0.47 with the top down (0.38 with it up) on ~1.7 m², no downforce.
+        drag_area: 0.8,
+        downforce_area: [0.0, 0.0],
+        // Behind the seats, over the rear axle.
+        tank: Tank {
+            litres: 45.0,
+            at: 2.05,
+            height: 0.4,
+        },
+        // Along the nose, the engine set back behind the front axle.
+        bay: EngineBay {
+            place: "front-mid, longitudinal".into(),
+            orientation: Orientation::Longitudinal,
+            length: 0.8,
+            width: 0.9,
+            height: 0.7,
+            engine_at: 0.25,
+            gearbox_at: 0.85,
+            header_room: 0.96,
+        },
+        tunnel: Tunnel::Factory,
+        gearbox: gearbox("5-speed (inline, N pattern)"),
+        final_drive: 4.3,
+        engines: codes(&["N16"]),
+        paint: 19,
+        body: Body {
+            length: 3.95,
+            width: 1.675,
+            front_overhang: 0.85,
+            floor: 0.12,
+            // As its model (`tools/models/linnet.py`, sampled from its curves): a low nose
+            // over the bumper's mouth, the pop-up lids' panel, the short bonnet rising to
+            // the cowl, the doors' tops through the cockpit, the rear deck and the boot
+            // lid's ducktail, the tail panel down to the bumper.
+            deck: vec![
+                [0.0, 0.33],
+                [0.008, 0.39],
+                [0.025, 0.44],
+                [0.05, 0.485],
+                [0.08, 0.52],
+                [0.12, 0.55],
+                [0.17, 0.572],
+                [0.3, 0.6],
+                [0.42, 0.618],
+                [0.55, 0.636],
+                [0.75, 0.665],
+                [1.0, 0.705],
+                [1.25, 0.74],
+                [1.55, 0.78],
+                [1.62, 0.79],
+                [1.66, 0.798],
+                [2.0, 0.81],
+                [2.5, 0.82],
+                [2.85, 0.83],
+                [2.98, 0.832],
+                [3.3, 0.842],
+                [3.6, 0.852],
+                [3.78, 0.861],
+                [3.84, 0.862],
+                [3.86, 0.85],
+                [3.88, 0.81],
+                [3.9, 0.76],
+                [3.915, 0.7],
+                [3.925, 0.64],
+                [3.938, 0.58],
+                [3.945, 0.52],
+                [3.948, 0.47],
+                [3.95, 0.42],
+            ],
+            // The windscreen's foot and top: no roof.
+            cabin: vec![[1.62, 0.794], [2.02, 1.12]],
+            nose: 0.75,
+            tail: 0.85,
+            plan: vec![],
+            tumblehome: 0.9,
+            // The cockpit, from behind the windscreen's foot to behind the seats.
+            openings: vec![[1.66, 2.85, 0.6]],
+            bumpers: [0.25, 0.22],
+            bumper_top: 0.55,
+            side_pipes: false,
+            open_wheels: false,
+            model: super::models::fingerprint("linnet"),
+        },
+        eye: [2.4, 0.98, 0.33],
+        insulation: 0.15,
+        traffic: 0.5,
+        // A small boot under the lid behind the tank, and the passenger seat's place while
+        // it's out.
+        hold: Hold {
+            from: 2.1,
+            left: -0.6,
+            base: 0.2,
+            areas: vec![
+                area([9, 17], [1, 11], 2, 6, None),
+                area([0, 7], [7, 12], 0, 6, Some("Passenger seat")),
+            ],
+        },
+    }
+}
+
 fn area(along: [u8; 2], across: [u8; 2], floor: u8, ceiling: u8, seat: Option<&str>) -> Area {
     Area {
         along,
@@ -1875,6 +2035,7 @@ mod tests {
                 "10-speed automatic (inline, H/D pattern)",
                 "4-speed (inline, F pattern)",
                 "3-speed automatic (inline, F pattern)",
+                "5-speed (inline, N pattern)",
             ]
         );
         // Wider tires at the back, on 17" rims.
@@ -1891,11 +2052,11 @@ mod tests {
                 .is_err()
         );
         assert!(made.fit(&catalogue, vee).is_ok());
-        // Rare in traffic: one car in 40 to 60.
+        // Rare in traffic: one car in 40 to 70.
         let all: f32 = catalogue.chassis.iter().map(|c| c.traffic).sum();
         let one_in = all / made.traffic;
         assert!(
-            (40.0..60.0).contains(&one_in),
+            (40.0..70.0).contains(&one_in),
             "one traffic car in {one_in}"
         );
     }
@@ -2371,5 +2532,61 @@ mod corwin {
         // The manual is the chassis' stock car.
         let trim = crate::items::trim_of(&catalogue, c, 0).expect("a trim");
         assert_eq!(trim.id, "corwin.4-7");
+    }
+}
+
+#[cfg(test)]
+mod linnet {
+    use crate::car::CarSetup;
+    use crate::catalogue::{Bolting, builtin};
+    use crate::chassis::GearboxKind;
+    use crate::physics::drivetrain::{Differential, Drive};
+    use crate::physics::tire::STREET;
+
+    /// The small roadster's trim as planned ("The Linnet"): the N16 with its
+    /// five-speed and a 4.30 final drive, its full mass (kg) and front share near the real
+    /// car's, an open differential, 185/60 R14 on alloys, discs all round; rear-wheel
+    /// drive; the N16 with its long tubes fitting the bay.
+    #[test]
+    fn the_linnet_is_what_the_plan_says() {
+        let catalogue = builtin();
+        let c = catalogue
+            .find_chassis("Linnet")
+            .expect("the small roadster");
+        let made = &catalogue.chassis[c];
+        let setup = CarSetup::of_trim(&catalogue, "linnet.1-6").expect("the trim");
+        let full = setup.tank.litres;
+        let (mass, front) = (
+            setup.kerb_mass_with(full),
+            setup.kerb_front_weight_with(full),
+        );
+        println!(
+            "linnet.1-6: {mass:.0} kg full, {:.1} % front",
+            100.0 * front
+        );
+        assert!((935.0..975.0).contains(&mass), "{mass} kg");
+        assert!((0.505..0.535).contains(&front), "{front} front");
+        let parts = &setup.engine.parts;
+        assert_eq!(parts.family().versions[parts.version].code, "N16");
+        let gearbox = setup.build.gearbox();
+        assert_eq!(gearbox.name, "5-speed (inline, N pattern)");
+        assert_eq!(gearbox.kind, GearboxKind::Inline);
+        assert_eq!(setup.build.final_drive, 4.3);
+        assert_eq!(setup.engine.drive, Drive::Rear);
+        assert_eq!(setup.engine.differentials[1], Differential::OPEN);
+        let labels = setup.build.wheels.map(|w| w.tire.label());
+        assert_eq!(labels, ["185/60 R14"; 2].map(String::from));
+        assert!(setup.build.wheels.iter().all(|w| w.compound == STREET));
+        let family = catalogue.find_engine("N16").unwrap().0;
+        assert_eq!(
+            catalogue.bolting(setup.build.gearbox, family),
+            Bolting::Direct
+        );
+        // Its long tubes uncapped (960 mm).
+        let fit = made.fit(&catalogue, family).expect("it fits");
+        assert!(!fit.swap && fit.header_room >= 0.96, "{fit:?}");
+        assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.n16"));
+        let trim = crate::items::trim_of(&catalogue, c, 0).expect("a trim");
+        assert_eq!(trim.id, "linnet.1-6");
     }
 }

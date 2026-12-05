@@ -227,7 +227,7 @@ fn layout(chassis: &str) -> Layout {
     };
     match chassis {
         // An open two-seater.
-        "Merrow" => Layout {
+        "Merrow" | "Linnet" => Layout {
             lid: "Boot lid",
             spoiler: "Boot spoiler",
             rear_bench: false,
@@ -673,6 +673,7 @@ fn stock_shafts(chassis: &str) -> [f32; SHAFTS] {
         "Bothy" => [2100.0, 2100.0, 1050.0],
         "Harlow" => [0.0, 3200.0, 1800.0],
         "Corwin" => [0.0, 1900.0, 1250.0],
+        "Linnet" => [0.0, 1400.0, 700.0],
         _ => [2000.0, 2000.0, 1000.0],
     };
     [front, rear, prop]
@@ -1271,10 +1272,33 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 brake(800.0, 13, 2600.0, [12.0, 3.0], 740.0, 400.0),
             ),
         ];
+        // The small roadster's: vented discs in front and solid ones at the rear behind
+        // 14" wheels, light; a four-piston kit at tuning shops (15" wheels).
+        let small_roadster_brakes = [
+            (
+                "front-vented",
+                "Vented front disc brake",
+                8.0,
+                brake(1050.0, 14, 2800.0, [10.0, 2.4], 660.0, 380.0),
+            ),
+            (
+                "front-big",
+                "Big front brake kit, four-piston",
+                11.0,
+                brake(1400.0, 15, 4200.0, [14.0, 3.2], 720.0, 600.0),
+            ),
+            (
+                "rear-disc",
+                "Rear disc brake",
+                6.0,
+                brake(400.0, 14, 2000.0, [6.0, 1.2], 640.0, 250.0),
+            ),
+        ];
         let brakes: Vec<_> = match name.as_str() {
             "Merrow" => roadster_brakes.to_vec(),
             "Harlow" => coupe_brakes.to_vec(),
             "Corwin" => classic_brakes.to_vec(),
+            "Linnet" => small_roadster_brakes.to_vec(),
             "Vireo" => hatch_brakes.to_vec(),
             "Skerry" => formula_brakes.to_vec(),
             // The later, heavier cars': the hatch's kinds made for their weight and
@@ -2079,6 +2103,14 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
                 },
             ]
         }
+        // The 1.6 on 14" alloys, discs all round, an open differential.
+        "Linnet" => vec![TrimSpec::new(
+            "N16",
+            "1.6",
+            super::chassis::wheel(14, 55, 185, 60, STREET),
+            "rim.alloy",
+            ["front-vented", "rear-disc"],
+        )],
         _ => Vec::new(),
     }
 }

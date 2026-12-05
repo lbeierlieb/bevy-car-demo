@@ -67,6 +67,7 @@ Aldine K24 7.9, Bothy K24 8.8 (AWD 8.4), Harlow 5.0 5.6 s and 34.7 m (top speed 
   `a_factory_turbo_engine_goes_into_the_tree_whole`; ignored printer `pony_engine_curves`.
 - The Corwin: `the_corwin_is_what_the_plan_says`, `the_corwin_goes_and_stops_in_its_time`,
   `street_tires_let_go_gently_and_race_tires_drop_off` (the classic compound).
+- The Linnet: `the_linnet_is_what_the_plan_says`, `the_linnet_goes_and_stops_in_its_time`.
 - The F series: `the_classic_v8_makes_its_numbers`,
   `the_carburettor_feeds_and_fires_the_classic_v8`,
   `a_carburettor_is_jetted_and_advanced_at_the_dyno`, `the_mixture_follows_the_circuits`,
@@ -279,6 +280,27 @@ Hold: the boot behind the rear bench, the bench's and passenger seat's places.
   Held in first without traction control, the automatic's loose converter keeps its
   tires lit and the unsteered test car spins round.
 
+## The Linnet
+
+Chassis place 8: 3.95 × 1.675 m, 2.265 m wheelbase, track 1.41 / 1.43, 615 kg shell
+(without seats, centre 1.15 m behind the front axle, CG 0.45 m up), 45 L tank behind the
+seats (2.05 m behind the front axle, 0.4 up), drag area 0.8 (Cd ~0.47 top down × 1.7 m²),
+no downforce, ride 1.45 / 1.55 Hz, damping 0.3, front bars 16–24 mm (19) at 300 N·m/° per
+20 mm, rear 0–17 (11) at 250, camber −0.8 / −1.2, pressures 2.25 / 2.1, lock 0.58, hubs
+13 / 14 kg, room 215 mm (0.62 m) both ends, rims from 14". Bay: front-mid, longitudinal,
+0.8 × 0.9 × 0.7 m, engine 0.25 m and gearbox 0.85 m behind the front axle, header room
+0.96. Paint "Dove grey". Eye [2.4, 0.98, 0.33]. Hold: the boot behind the tank, the
+passenger seat's place.
+
+- Brakes (`small_roadster_brakes`): front vented 1050 N·m (14"), big four-piston kit 1400
+  (15"); rear disc 400 (480 locked a rear wheel on track springs and race tires,
+  `brakes_without_rear_lock_or_spinning`).
+- Measured (full tank): 955 kg, 52.3 % front (targets ~955, ~52).
+- 0–100 (`time_to_hundred`) 8.1 s (the maker's 8.6; road tests ~9), 100–0 with ABS, warm
+  tires 34.8 m (today's street tires), top speed 194 km/h (~195).
+- Shafts (`shaft_torques_of_the_stock_cars`): floored rear 899 N·m, prop 418; clutch dumps
+  1348 / 627 (stock 1400 / 700 hold).
+
 ## The Skerry
 
 Chassis place 7: 658 kg with the driver and a full 40 L tank (40 % front), 2.75 m
@@ -307,7 +329,8 @@ kg, 320 N·m, shifts 0.08 s), final drive 3.6, ride 3.2 / 3.6 Hz, damping 0.5.
 ## Drive shafts: stock ratings
 
 `stock_shafts`: Vireo 1400, Merrow rear 2600 / prop 1700, Skerry 2000 (the fallback), Tessel 1850, Aldine 1800,
-Bothy 2100 (rear as the front, prop half), Harlow rear 3200 / prop 1800, each ~1.2× the
+Bothy 2100 (rear as the front, prop half), Harlow rear 3200 / prop 1800, Corwin rear 1900 /
+prop 1250, Linnet rear 1400 / prop 700 (both a clutch dump's), the others each ~1.2× the
 most a factory car of the chassis passes floored.
 
 ## The rear-engine subframe

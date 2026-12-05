@@ -1045,6 +1045,22 @@ fn the_corwin_goes_and_stops_in_its_time() {
     }
 }
 
+/// The small roadster: to 100 km/h in about 8.5 s (the maker's figure; road tests took
+/// about 9), from 100 km/h stopped in 35-40 m (today's street tires), a top speed near
+/// 195 km/h.
+#[test]
+fn the_linnet_goes_and_stops_in_its_time() {
+    let catalogue = crate::catalogue::builtin();
+    let setup = || CarSetup::of_trim(&catalogue, "linnet.1-6").unwrap();
+    let hundred = time_to_hundred(setup());
+    let stop = stopping_distance(setup());
+    let top = top_speed(setup());
+    println!("linnet.1-6: 0-100 in {hundred:.1} s, 100-0 in {stop:.1} m, top speed {top:.0} km/h");
+    assert!((7.5..10.0).contains(&hundred), "{hundred}");
+    assert!((32.0..42.0).contains(&stop), "{stop} m");
+    assert!((180.0..205.0).contains(&top), "{top}");
+}
+
 /// Round a 60 m circle at about 0.5 g (as `steady_roll`), the body's roll (°, its right
 /// side down) and the rear wheels' camber against the road (°, each wheel's top out
 /// positive), averaged over the last 3 s.

@@ -32,7 +32,7 @@ model follows them. Every built-in chassis has one
   must stay byte for byte the same (`git diff` empty).
 - **Shapes** (user's decision): like a real car of its kind (the Vireo an EG hatch, the
   Tessel an EP hatch, the Merrow a Viper RT/10, the Aldine the seventh-generation Accord
-  saloon, the Bothy an Element, the Harlow the sixth-generation pony car, the Corwin the first-generation pony car's 1965–66 fastback), from public dimensions and photos (which stay out of
+  saloon, the Bothy an Element, the Harlow the sixth-generation pony car, the Corwin the first-generation pony car's 1965–66 fastback, the Linnet the first-generation small Japanese roadster), from public dimensions and photos (which stay out of
   the repo), with a nose, tail, lamps, grille and details of its own and made-up names.
   Never trace or shrinkwrap a downloaded model (their modellers own them).
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -42,7 +42,7 @@ model follows them. Every built-in chassis has one
 - `tools/models/build.sh <car> [--render DIR [--add-ons] [--views a,b]]` runs Blender
   (5.2, nixpkgs, headless; first run fetches it) and writes
   `src/catalogue/models/<car>.model` (text, millimetres; the Vireo and the Tessel
-  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB, the Aldine ~310 KiB, ~95 KiB, the Bothy ~230 KiB, ~72 KiB, the Harlow ~330 KiB, the Corwin ~265 KiB), committed with the script. A
+  ~220 KiB, ~70 KiB packed, the Merrow 265 KiB, 83 KiB, the Aldine ~310 KiB, ~95 KiB, the Bothy ~230 KiB, ~72 KiB, the Harlow ~330 KiB, the Corwin ~265 KiB, the Linnet ~235 KiB), committed with the script. A
   new model needs a line in `catalogue/models.rs`'s `MODELS` and `models::fingerprint("<car>")` as the chassis'
   `Body::model` (`catalogue/chassis.rs`). A rebuilt model is a new fingerprint, so
   players fetch it again by themselves. The build is deterministic.
@@ -60,7 +60,7 @@ model follows them. Every built-in chassis has one
 - In the game (`screenshots` skill): play alone with a fresh `XDG_CACHE_HOME` (the
   model comes from the game's own server), e.g. `CARCAM="-4.2,1.8,3.2"` (the start car
   is the Vireo; `CAR=2` the Tessel, `CAR=1` the Merrow, `CAR=3` the Aldine, `CAR=4` the
-  Bothy, `CAR=5` the Harlow, `CAR=6` the Corwin, `CAR=7` the Skerry), 150 frames (170 with `CAR`); the driver's view: keys `c`. `TRIM` and
+  Bothy, `CAR=5` the Harlow, `CAR=6` the Corwin, `CAR=7` the Skerry, `CAR=8` the Linnet), 150 frames (170 with `CAR`); the driver's view: keys `c`. `TRIM` and
   `UNFIT` dress the car the server gives (`PARKED=1`: standing, no traffic):
   the bay `PARKED=1 TRIM="0,2" UNFIT="Bonnet"
   CARCAM="-0.9,1.9,1.5,1.5"` (`TRIM="2,0"` the Tessel, `"1,0"` the Merrow, `"3,1"` the
@@ -181,6 +181,19 @@ model follows them. Every built-in chassis has one
   end): the louvred quarter (`LOUVRES`) is a dark panel with paint slats; the sails are
   paint over the rear glass's sides (`on_body`, as the Harlow's) in a chrome rim; the
   side scoop a dark decal ahead of the rear arch.
+- **A small roadster with pop-up lamps** (`linnet.py`, the Merrow's way without the
+  bulge, the gills or the sports bar): the closed lids are shut lines on the nose's top
+  between the bumper and the bonnet's edge (`LIDS`, `BONNET[0]` behind them), each edge
+  its own thin strip lifted 2 mm (a closed `strip`'s sharp corners leave spikes); the
+  bonnet's crown is `deck_points`' `g ** 1.3` with a small peak in the middle (no
+  valleys); the folded soft top is a `Trim` solid on the deck behind the tub
+  (`TOP_STOWED`, inside the first tenth of the rear deck that
+  `models_follow_their_outlines` leaves out for a bar). The only front `Lamp` faces are
+  the bumper's lamps.
+- **Dark wedges on a sloping nose in the game** (the Linnet's in front of its lids, the
+  Merrow's under its lamps) under a low sun from behind, not in the Blender renders:
+  the game's lighting of the faceted nose, not the decals (seen with no decal there);
+  the backlog.
 - **A formula car** (`skerry.py`, open wheels): no one loft but one per part: the nose
   cone (`FrontBumper`, an oval to a blunt tip), the tub (closed to the cockpit, then
   `cockpit`'s rings over the rim and down the trimmed inner wall), the sidepods (boxes

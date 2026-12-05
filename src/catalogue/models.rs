@@ -13,6 +13,7 @@ const MODELS: &[(&str, &str)] = &[
     ("bothy", include_str!("models/bothy.model")),
     ("harlow", include_str!("models/harlow.model")),
     ("corwin", include_str!("models/corwin.model")),
+    ("linnet", include_str!("models/linnet.model")),
     ("skerry", include_str!("models/skerry.model")),
 ];
 

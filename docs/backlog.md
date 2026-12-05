@@ -457,6 +457,12 @@ for later or a known limitation is left in; delete it when it's done.
 - Map: houses on their true outlines (a wall along every edge, a flat roof following
   the outline, collision per edge) instead of fitted boxes, if the bake's split boxes
   look too blocky (`tools/bake/src/split.rs`, `buildings.rs`).
+- Cars: the Linnet's pop-up lamps drawn closed (user's decision for now): working ones
+  (lids that rise with the lights, the beams from them rather than the bumper's lamps);
+  a 1.8 trim (and an N18), a limited-slip trim, a hard top, the top up ("The Linnet").
+- Looks: dark wedges on a sloping nose in the game under a low sun from behind (the
+  Linnet's in front of its lids, the Merrow's under its lamps), not in Blender's renders
+  (`tools/models/CLAUDE.md`).
 - Cars: the Corwin's other bodies (a coupé, a convertible), the six and a big-block
   trim; period options (power steering, a factory air conditioner) ("The Corwin").
 - Cars: the Corwin's name and the F-series V8's are placeholders (Claude's), not chosen

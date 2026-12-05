@@ -1827,6 +1827,7 @@ mod tests {
                 "corwin.4-7-auto",
                 "skerry.2-0",
                 "skerry.2-0s",
+                "linnet.1-6",
             ]
         );
         let rims = |car: &Item| -> Vec<String> {
@@ -1895,7 +1896,8 @@ mod tests {
                 "gearbox.6-speed-inline-h-d-pattern",
                 "gearbox.10-speed-automatic-inline-h-d-pattern",
                 "gearbox.4-speed-inline-f-pattern",
-                "gearbox.3-speed-automatic-inline-f-pattern"
+                "gearbox.3-speed-automatic-inline-f-pattern",
+                "gearbox.5-speed-inline-n-pattern"
             ]
         );
     }

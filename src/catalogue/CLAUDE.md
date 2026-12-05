@@ -558,12 +558,12 @@ Specs and outputs: the reference.
 
 `N-series four` (bellhousing `N-series`, its own: `N_BELLHOUSING`): the N16 ("1.6 DOHC
 four", 78 × 83.6, 9.4:1, fixed cams, `Head::TWIN_CAM`, no knock sensor), a small
-twin-cam set along a light roadster's nose, for the Linnet (plan: `docs/linnet.md`).
+twin-cam set along a light roadster's nose, for the Linnet (see "The Linnet").
 Its cam is abstract like the F47's (256° on a 130° lobe separation: a real cam made
 ~160 N·m, far over the 136 the real engine makes). Manifolds as the B series' without
 the 4-2-1 (`n.manifold.stock` from the factory). Specs and outputs: the reference. Sold:
-the long block and head at engine shops, its ECU, injectors and cast manifold at car
-workshops, `n.*` and (until a car has it) its ECU at tuning shops.
+the long block and head at engine shops, `engine.n16`, its ECU, injectors and cast
+manifold at car workshops, `n.*` at tuning shops.
 
 ## The K cars
 
@@ -581,7 +581,7 @@ capped):
   by name). Brakes are `scaled_brakes` of the hatch's. They don't power-slide (front
   drive).
 - Traffic weights (`Chassis::traffic`): Vireo 3.0, Aldine 2.0, Bothy 1.6, Harlow 1.0,
-  Tessel 0.8, Corwin 0.3, Merrow 0.15 (~1 in 59), Skerry 0.
+  Tessel 0.8, Linnet 0.5, Corwin 0.3, Merrow 0.15 (~1 in 62), Skerry 0.
 
 ## The Harlow
 
@@ -637,6 +637,30 @@ reference.
 - Its rear: a live axle on leaf springs (`Linkage::LiveAxle`; see "Cars").
 - Traffic weight 0.3; half its traffic cars sound like automatics (as the Harlow's).
 - Tests: `the_corwin_is_what_the_plan_says`, `the_corwin_goes_and_stops_in_its_time`.
+
+## The Linnet
+
+Chassis place 8: a small, light open two-seater of the late eighties (shaped like the
+first-generation small Japanese roadster, under a made-up name; name, engine family and
+closed pop-ups the user's decisions), class "Roadster", the N16 set back along the nose
+(bay "front-mid, longitudinal", 0.9 m wide so the N's long tubes fit uncapped), rear-wheel
+drive through "5-speed (inline, N pattern)" (`gearbox.5-speed-inline-n-pattern`; 3.136 …
+0.814, 30 kg, 200 N·m; inline, so the other rear-drive shells take it too, but it bolts
+only to the N series) on the shell's "Gearbox" slot, floor tunnel `Tunnel::Factory`, an
+open differential in its factory rear subframe. Trim `linnet.1-6` ("1.6": 4.30 final
+drive, 185/60 R14 on alloys). Its own brakes (`small_roadster_brakes`: vented front,
+solid rear discs, a four-piston front kit at tuning shops; the rear held light so the
+track springs and race tires don't lock it). Layout as the Merrow's (two seats, "Boot
+lid", no rear bench). Double wishbones all round. Traffic weight 0.5. Specs and measured
+numbers: the reference.
+- Always open: the soft top folded behind the seats is part of the model; no hard top,
+  no top up.
+- **The pop-up lamps are drawn closed** (user's decision; working ones in the backlog):
+  the head lights at night shine from the bumper's parking lamps (the model's only
+  `Lamp` faces in front; the side marker is glass so it doesn't pull their centres back).
+- Factory pressures 2.25 / 2.1 (what `factory_pressures_suit_the_tires` wants, not the
+  real car's 1.8).
+- Tests: `the_linnet_is_what_the_plan_says`, `the_linnet_goes_and_stops_in_its_time`.
 
 ## The Skerry
 
