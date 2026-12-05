@@ -78,6 +78,9 @@ const WHISTLE: f32 = 0.6;
 const LEAVES: f32 = 0.008;
 const LEAVES_BAND: (f32, f32) = (1500.0, 5000.0);
 const RUSTLE: (f32, f32) = (0.5, 0.35);
+/// Crops standing all round rustle as loud as this share of a wood's leaves (the same
+/// rustle, swelling with the gusts).
+const CROP_RUSTLE: f32 = 0.35;
 /// The birds fall silent as the darkness goes from the first to the second; the crickets
 /// start from the third to the fourth.
 const DUSK: (f32, f32) = (0.25, 0.6);
@@ -176,6 +179,8 @@ pub(super) struct Around {
     pub forest: f32,
     pub scrub: f32,
     pub field: f32,
+    /// Of the fields, those with a crop standing (`crops::CROPS`): ripe grain, green crop.
+    pub crop: f32,
     pub meadow: f32,
     pub water: f32,
     /// Gardens, yards, paved ground.
@@ -194,6 +199,7 @@ impl Around {
             (&mut self.forest, to.forest),
             (&mut self.scrub, to.scrub),
             (&mut self.field, to.field),
+            (&mut self.crop, to.crop),
             (&mut self.meadow, to.meadow),
             (&mut self.water, to.water),
             (&mut self.built, to.built),
@@ -272,7 +278,11 @@ fn around(terrain: &Terrain, places: &Places, at: Vec3) -> Around {
                 continue;
             }
             let p = centre + offset;
-            let share = match terrain.land_class(p.x, p.y) {
+            let class = terrain.land_class(p.x, p.y);
+            if crate::crops::crop_of(class).is_some() {
+                around.crop += 1.0;
+            }
+            let share = match class {
                 2..=5 => &mut around.field,
                 0 | MEADOW => &mut around.meadow,
                 SCRUB => &mut around.scrub,
@@ -288,6 +298,7 @@ fn around(terrain: &Terrain, places: &Places, at: Vec3) -> Around {
         &mut around.forest,
         &mut around.scrub,
         &mut around.field,
+        &mut around.crop,
         &mut around.meadow,
         &mut around.water,
         &mut around.built,
@@ -375,7 +386,7 @@ fn layers(around: &Around, darkness: f32) -> Layers {
     let crickets = (around.meadow + 0.6 * around.field).min(1.0) * open * night;
     Layers {
         wind: wind.min(1.0),
-        leaves: woods,
+        leaves: (woods + CROP_RUSTLE * around.crop * (1.0 - woods)).min(1.0),
         birds,
         larks,
         crickets,
@@ -1036,6 +1047,40 @@ mod tests {
         println!("wind {wind} (peak {peak}), forest {leaves}");
         assert!(wind > 0.005 && wind < 0.03 && peak < 0.2, "{wind} {peak}");
         assert!(leaves > 0.002 && leaves < wind, "{leaves}");
+    }
+
+    /// Standing crops rustle (the leaves' layer) at a share of a wood's, more the more of
+    /// them are around; bare fields don't. Read off the map: a field of ripe grain or
+    /// green crop counts, stubble doesn't.
+    #[test]
+    fn crops_rustle_in_the_wind() {
+        let bare = layers(&open_field(), 0.0);
+        let wheat = layers(
+            &Around {
+                crop: 0.7,
+                ..open_field()
+            },
+            0.0,
+        );
+        let forest = layers(&deep_forest(), 0.0);
+        println!(
+            "bare {} wheat {} forest {}",
+            bare.leaves, wheat.leaves, forest.leaves
+        );
+        assert_eq!(bare.leaves, 0.0);
+        assert!(wheat.leaves > 0.15 && wheat.leaves < 0.5 * forest.leaves);
+        assert!(wheat.wind > 0.7, "the open wind stays: {wheat:?}");
+        let terrain = Terrain::baked();
+        let around = around(
+            &terrain,
+            &Places::default(),
+            camera(&terrain, IN_THE_FIELDS),
+        );
+        println!("{around:?}");
+        assert!(
+            around.crop > 0.0 && around.crop <= around.field,
+            "{around:?}"
+        );
     }
 
     #[test]

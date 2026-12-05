@@ -137,8 +137,10 @@ synth's work. Not tuned by ear (levels: the reference; WAVs: `write_ambience_wav
   changes (a server's map).
 - What picks each layer (`layers`; darkness from `grade::Darkness`, 0 without it): wind
   (0.25 + 0.75 open) × (1 − 0.8 woods) × (1 − 0.5 village) × height; leaves = woods
-  (forest + ½ scrub); birds = (woods + 0.4 built) × day; larks = (field + meadow) ×
-  not woods × not village × day; crickets = (meadow + 0.6 field) × not woods × not
+  (forest + ½ scrub) + `CROP_RUSTLE` (0.35) × crop × (1 − woods), crop being the share of
+  fields with a crop standing (`crops::crop_of`: classes 2 and 5, as drawn; heard
+  whatever the "Crops" setting), so gusts rustle over wheat; birds = (woods + 0.4
+  built) × day; larks = (field + meadow) × not woods × not village × day; crickets = (meadow + 0.6 field) × not woods × not
   village × night; hum = the busy road's loudness, half at night (`QUIET_NIGHT`). Day
   fades out over darkness 0.25–0.6 (`DUSK`), night in over 0.4–0.8 (`NIGHT`).
 - Wind: pink noise per ear through a band 330→620 Hz (Q 0.8) as the gust rises
@@ -175,9 +177,9 @@ synth's work. Not tuned by ear (levels: the reference; WAVs: `write_ambience_wav
 - Cost: cues are read once per 64-sample block (`BLOCK`), birds and crickets with
   nothing to do in a block skip it (`idle`), silent layers and dead bell partials aren't
   worked out, tones use a quick sine (`sine`, 0.1 %). Measured: the reference.
-- Tests: `ambience::tests` (layers, map shares at Gerach spots, no clicks, silence when
-  off, cabin), `bells::tests` (15:00 three hours and four quarters, 14:30 two, nothing at
-  23:00), `birds::tests`, `crickets::tests`; ignored `write_ambience_wavs`,
+- Tests: `ambience::tests` (layers, map shares at Gerach spots, crops rustling, no
+  clicks, silence when off, cabin), `bells::tests` (15:00 three hours and four
+  quarters, 14:30 two, nothing at 23:00), `birds::tests`, `crickets::tests`; ignored `write_ambience_wavs`,
   `ambience_cost`.
 
 **Inside and outside** (`audio/paths.rs`): outside, the road's reflection of the exhaust
