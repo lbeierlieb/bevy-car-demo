@@ -323,7 +323,7 @@ pub(crate) const REVERSE_SHARE: f32 = 1.0 / 3.0;
 /// How much of each side's head and tail lamp (as seen from the front, from behind),
 /// across the car from its outer edge, is the indicator (the models have none of their
 /// own).
-pub(crate) const INDICATOR_SHARE: f32 = 0.25;
+pub(crate) const INDICATOR_SHARE: f32 = 1.0 / 3.0;
 
 /// Which way a lamp faces: the head lamps forwards (−z), the tail lamps back (+z).
 pub(crate) const FRONT: f32 = -1.0;
@@ -628,7 +628,7 @@ mod tests {
     }
 
     /// Every model's head lamps (but the Skerry's: it has none) and tail lamps have an
-    /// indicator at the outer edge on both sides, a quarter of the lamp seen from the
+    /// indicator at the outer edge on both sides, a third of the lamp seen from the
     /// front or behind.
     #[test]
     fn every_models_lamps_have_indicators_at_the_outer_edges() {

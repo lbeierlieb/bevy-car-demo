@@ -99,7 +99,7 @@ for later or a known limitation is left in; delete it when it's done.
   reverse lamps never light (see "Lamps and night lights" in the `visuals` skill).
 - Lamps: players can't work their indicators yet (no keys; `looks::Lamps::indicators`
   always off for players' cars).
-- Lamps: indicators share the lamp glass (its outer quarter), no separate amber lenses
+- Lamps: indicators share the lamp glass (its outer third), no separate amber lenses
   or side repeaters; traffic's indicators don't tick (see "Lamps and night lights" in the
   `visuals` skill).
 - Car models: the Vireo's eye sits 0.15 m further behind the front axle than the Tessel's

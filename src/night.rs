@@ -30,8 +30,8 @@ const REVERSE_GLOW: (LinearRgba, LinearRgba) = (
     LinearRgba::rgb(10.0, 10.0, 9.0),
 );
 const INDICATOR_GLOW: (LinearRgba, LinearRgba) = (
-    LinearRgba::rgb(14.0, 3.6, 0.0),
-    LinearRgba::rgb(10.0, 2.6, 0.0),
+    LinearRgba::rgb(3.5, 1.1, 0.0),
+    LinearRgba::rgb(4.0, 1.25, 0.0),
 );
 /// An indicator's blink (s): lit, then dark, about 1.4 times a second.
 const BLINK_ON: f32 = 0.4;

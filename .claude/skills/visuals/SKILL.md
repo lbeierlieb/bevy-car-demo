@@ -105,7 +105,7 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
   hidden. The brake and reverse glow blend from a day value (bright enough in the sun,
   with bloom where post-processing is on) to a night one (`BRAKE_GLOW`,
   `REVERSE_GLOW`); the brake's at night is ~4× the tail's.
-- Indicators (no amber lenses or side repeaters on the models): the outer quarter of each
+- Indicators (no amber lenses or side repeaters on the models): the outer third of each
   head lamp (seen from the front) and tail lamp (seen from behind) is cut off the same
   way (`INDICATOR_SHARE`, `split_heads`, `split_tail`, all cuts by `cuts`), a lens per
   corner (`body::model::Lamps::indicators`, front left, front right, rear left, rear
@@ -115,8 +115,12 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
   it's part of (head glow; behind, as the tail's middle part: brake or tail), swapping
   handles only on change. The blink is each game's own (`blink_lit`: `BLINK_ON` 0.4 s,
   `BLINK_OFF` 0.3 s, ~1.4 Hz; a phase per car from its entity, so a queue doesn't blink
-  in step); only on/off comes with `Motion`. Amber glow `INDICATOR_GLOW` (day brighter
-  than night, as the brake's).
+  in step); only on/off comes with `Motion`. Amber glow `INDICATOR_GLOW` (3.5, 1.1, 0
+  by day, 4, 1.25, 0 at night): brighter or with more green it washed out towards
+  white-yellow under the grade, and next to a lit brake lamp (salmon by day) it's told
+  apart by its hue. A third, not a quarter: a quarter of the tall narrow tail lamps
+  (Vireo, vans) was a sliver from behind. Shots: "Lamps" in the `screenshots` skill's
+  `recipes.md`.
 - What's lit comes from each car's `Motion::lamps` (`looks::Lamps`): our car and the
   server's (players', AI racers') from `Lamps::of` (the pedal past `BRAKE_LAMP_PEDAL`,
   not the handbrake; `Drivetrain::reversing`: gear −1 or the lever in R), traffic from

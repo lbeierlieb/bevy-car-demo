@@ -168,6 +168,10 @@ night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
   night with `CARCAM="-3,2.2,-7"` the ground behind shows lit.
 - Traffic braking: `BRAKING=1 TRAFFICCAM="9,2.6,0"`, 240 frames (follows the nearest
   traffic car with its brake lamps lit).
+- Traffic signalling: `SIGNALLING=1 TRAFFICCAM="9,2.4,0"`, 240 frames (the nearest car
+  with an indicator on: by day the roadster turning right at the junction by the
+  stream); the shot may fall in the blink's dark part (0.3 of 0.7 s): try a few frames
+  more with `STEP=0.05` (dusk config, 256 frames: a van signalling left).
 - A car drawn while a ghost (bought on the dealer's marker), then driven off it:
   `CAR=5 CARAT=185 PLACE="-1476,-1213,150;-1476,-1180,240" CARCAM="0,1.6,-7"`, 320
   frames, keys `s` or `TAPS="KeyQ@290;KeyQ@300"`.

@@ -859,7 +859,8 @@ fn proxy_cam(
 /// TRAFFICCAM="back,height[,nth]": follow the nth (default 0) nearest traffic car (sent by
 /// the server: playing alone is on the game's own) to the
 /// player from `back` m behind it and `height` m up (and a fourth number: that far to
-/// its right, looking at it). With BRAKING=1 only cars braking (their brake lamps lit).
+/// its right, looking at it). With BRAKING=1 only cars braking (their brake lamps lit),
+/// with SIGNALLING=1 only cars with an indicator on (turning, or a wreck's hazards).
 #[allow(clippy::type_complexity)]
 fn traffic_cam(
     mut cams: Query<&mut Transform, With<Camera3d>>,
@@ -881,8 +882,10 @@ fn traffic_cam(
         return;
     };
     let braking = std::env::var("BRAKING").is_ok();
+    let signalling = std::env::var("SIGNALLING").is_ok();
     let mut near: Vec<&Transform> = (traffic.iter())
         .filter(|(_, motion)| !braking || motion.lamps.braking)
+        .filter(|(_, motion)| !signalling || motion.lamps.indicators.contains(&true))
         .map(|(t, _)| t)
         .collect();
     near.sort_by(|a, b| {
