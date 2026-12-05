@@ -123,6 +123,8 @@ for later or a known limitation is left in; delete it when it's done.
 - Looks: the Skerry's air filter box (`mechanicals.rs`, placed at a third of the body's
   width beside the engine as in a road car's bay) pokes out of its left sidepod, on the
   2.0 and the 2.0S alike ("The Skerry").
+- Shots: `CAM="distance,height"` panics in its first frames, before the car exists
+  (`src/shot.rs`); `EYE` stands in (the `screenshots` skill's `recipes.md`).
 
 ## Not done yet
 
