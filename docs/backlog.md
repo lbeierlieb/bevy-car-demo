@@ -129,8 +129,8 @@ for later or a known limitation is left in; delete it when it's done.
 ## Not done yet
 
 - Gadgets ("Gadgets: sensors, gauges, the laptop"): gauges are HUD only, not drawn in the
-  cockpit or the car's model; no factory car has any (race cars could); no oil pressure,
-  boost or EGT gauges yet.
+  cockpit or the car's model; no factory car has any (race cars could); no oil pressure
+  or EGT gauges yet.
 - Laptop tuning (`laptop.rs`): a tune taken mid-drive shows as a small correction (the
   game puts it on when the server's answer comes, the server at its step); the dyno's own
   cams and boost page isn't on the laptop.

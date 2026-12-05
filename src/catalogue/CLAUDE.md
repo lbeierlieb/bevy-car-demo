@@ -445,13 +445,15 @@ workshops'.
 doesn't know (no mass in the physics, no fingerprint). Every chassis has optional slots
 for them at the end of its list (`gadget_slots`, workshop trades): "Tire temperature
 sensor, <corner>" ×4 (in `CORNERS`' order), "Tire temperature gauge", "Lambda gauge",
-"Knock light", "Laptop". Parts (tuning shops): `tire-sensor.infrared`,
-`gauge.tire-temperature`, `gauge.lambda`, `gauge.knock-light`, `laptop.tuning`. None on
+"Knock light", "Laptop", "Boost gauge". Parts (tuning shops): `tire-sensor.infrared`,
+`gauge.tire-temperature`, `gauge.lambda`, `gauge.knock-light`, `gauge.boost`, `laptop.tuning`. None on
 factory cars. `items::Gadgets::of` says what a car has; the HUD (`hud::instruments`)
 shows the tire panel only with the gauge (corners without a sensor outlined), the λ
 gauge the wideband sensor's reading (`EcuState::sensed`; needs `lambda-sensor.wideband`,
 any ECU), the knock light lit `KNOCK_FLASH` whenever the knock sensor would hear knock
-at factory sensitivity (needs the knock sensor, any ECU). Coolant and fuel always show.
+at factory sensitivity (needs the knock sensor, any ECU), the boost gauge the manifold's
+pressure over `AMBIENT_PRESSURE` in bar (`BOOST_SCALE`, needs nothing else). Coolant and
+fuel always show.
 The laptop opens the ECU tuning while driving (`laptop.rs`, see "Menus").
 
 ## ECUs

@@ -12,6 +12,7 @@ use crate::car::{Car, Spectating};
 use crate::dyno::DynoView;
 use crate::items::Gadgets;
 use crate::menu::MEDIUM;
+use crate::physics::engine::AMBIENT_PRESSURE;
 use crate::physics::engine::damage::COOLANT_LIMIT;
 use crate::physics::engine::ecu::KnockControl;
 use crate::physics::tire::{AMBIENT, Compound, RIBS};
@@ -300,6 +301,9 @@ const BLUE: Color32 = Color32::from_rgb(90, 150, 240);
 const LAMBDA_COLUMN: f32 = 36.0;
 const LAMBDA_SCALE: (f32, f32) = (0.7, 1.3);
 const KNOCK_COLUMN: f32 = 22.0;
+/// The boost gauge's column and scale (bar over the air outside: vacuum below 0).
+const BOOST_COLUMN: f32 = 36.0;
+const BOOST_SCALE: (f32, f32) = (-1.0, 2.0);
 
 /// The instruments left of the rev counter, in one box: with a tire temperature gauge the
 /// four tires seen from above (`tire_panel`), with a lambda gauge the wideband λ
@@ -317,6 +321,11 @@ fn instruments(ctx: &egui::Context, car: &Car, gadgets: Gadgets, needles: &Needl
         }
         + if gadgets.knock_light {
             KNOCK_COLUMN
+        } else {
+            0.0
+        }
+        + if gadgets.boost_gauge {
+            BOOST_COLUMN
         } else {
             0.0
         };
@@ -351,6 +360,14 @@ fn instruments(ctx: &egui::Context, car: &Car, gadgets: Gadgets, needles: &Needl
                 let reading = (build.hardware.wideband && car.drivetrain.running)
                     .then(|| car.drivetrain.engine.ecu_state().sensed());
                 lambda_gauge(painter, column(LAMBDA_COLUMN), reading);
+            }
+            if gadgets.boost_gauge {
+                let pressure = car.drivetrain.engine.intake_pressure;
+                boost_gauge(
+                    painter,
+                    column(BOOST_COLUMN),
+                    (pressure - AMBIENT_PRESSURE) / 1e5,
+                );
             }
             if gadgets.tire_gauge {
                 tire_panel(
@@ -466,6 +483,43 @@ fn lambda_gauge(painter: &egui::Painter, column: egui::Rect, reading: Option<f32
         symbol,
         Align2::CENTER_CENTER,
         format!("{lambda:.2}"),
+        FontId::proportional(11.0),
+        color,
+    );
+}
+
+/// The manifold's pressure over the air outside (`bar`: vacuum below 0) as a number on top
+/// and a pointer on a bar over `BOOST_SCALE`, 0 marked: dim in vacuum, orange on boost.
+fn boost_gauge(painter: &egui::Painter, column: egui::Rect, bar_over: f32) {
+    let (low, high) = BOOST_SCALE;
+    let (symbol, bar) = gauge_layout(
+        painter,
+        column,
+        (&format!("{high:.0}"), &format!("{low:.0}")),
+    );
+    painter.rect_filled(bar, 1.5, TRACK);
+    let y = |value: f32| {
+        let share = ((value - low) / (high - low)).clamp(0.0, 1.0);
+        bar.bottom() - share * bar.height()
+    };
+    painter.line_segment(
+        [
+            pos2(bar.right() + 1.0, y(0.0)),
+            pos2(bar.right() + 5.0, y(0.0)),
+        ],
+        Stroke::new(1.0, DIM),
+    );
+    let color = if bar_over > 0.05 { ORANGE } else { BAR };
+    let at = y(bar_over);
+    let pointer = egui::Rect::from_min_max(
+        pos2(bar.left() - 2.0, at - 1.5),
+        pos2(bar.right() + 2.0, at + 1.5),
+    );
+    painter.rect_filled(pointer, 1.0, color);
+    painter.text(
+        symbol,
+        Align2::CENTER_CENTER,
+        format!("{bar_over:+.1}"),
         FontId::proportional(11.0),
         color,
     );
