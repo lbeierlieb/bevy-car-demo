@@ -1870,6 +1870,34 @@ mod tests {
         let engine = run_flat_out(&strong, 5500.0, 20.0);
         assert!(engine.damage.worst(4) < 0.05, "{:?}", engine.damage);
     }
+    /// A turbo fitted alone (no intercooler, no diverter valve) boosts, hotter than with the
+    /// intercooler the kit's "Stock" one is, and the engine runs on.
+    #[test]
+    fn a_turbo_alone_boosts_without_an_intercooler_or_a_valve() {
+        use crate::catalogue::{DIVERTER, INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER};
+        let kitted = parts::Parts::turbo();
+        let mut alone = kitted.clone();
+        alone.chosen[INTERCOOLER] = NO_INTERCOOLER;
+        alone.chosen[DIVERTER] = NO_DIVERTER;
+        let hardware = alone.hardware();
+        assert!(hardware.intercooler.is_none());
+        assert!(
+            hardware
+                .turbo
+                .as_ref()
+                .is_some_and(|t| t.diverter.is_none())
+        );
+        let run = |parts: &parts::Parts| {
+            let build = EngineBuild::new(parts.hardware(), ecu::EcuModel::STOCK);
+            let engine = run_flat_out(&build, 5000.0, 5.0);
+            assert!(engine.torque(&build, 5000.0) > 50.0);
+            (engine.boost_pressure, engine.charge_temperature)
+        };
+        let (boost, hot) = run(&alone);
+        let (_, cooled) = run(&kitted);
+        assert!(boost > AMBIENT_PRESSURE + 0.3e5, "{boost} Pa");
+        assert!(hot > cooled + 10.0, "{hot} K against {cooled} K");
+    }
 
     #[test]
     fn an_overspun_turbo_bursts() {

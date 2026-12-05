@@ -345,19 +345,21 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   beside the intercooler, `Needs::Turbo`): "Recirculating" (stock, every turbo's,
   `diverter-valve.recirculating`, car workshops) or "Vented blow-off"
   (`diverter-valve.vented-blow-off`, tuning shops; `Effect::Vented` sets each turbo's
-  `Diverter::vents`) or "None" (`NO_DIVERTER`). Venting lets the air out to the open air instead of the
+  `Diverter::vents`) or "None" (`NO_DIVERTER`: no valve). Venting lets the air out to the open air instead of the
   compressor's inlet: the engine barely changes (a hair faster spin-down; no rich stumble,
   the ECUs are speed-density), not in the maps' fingerprint (no bake). No wear, nothing
   drawn.
   Its sound: see "Audio".
-- **Forced induction's parts on engines without** (`engines::without_forced_induction_parts`):
-  a factory engine without a turbo has "None" diverter valve, without a turbo or
-  supercharger "None" intercooler (`NO_INTERCOOLER`; it isn't harmless: it takes away a
-  turbo kit's intercooler). Fitting a part that brings a turbo (a turbo, or an engine or
-  manifold with one on) puts the stock intercooler and recirculating valve into those
-  slots where they hold "None" (`fitting::with_turbo_kit`; tests: `Parts::fit_turbo`).
-  Saved cars lose the stock ones where nothing uses them (`saved::drop_idle_charge_parts`,
-  on loading; a large intercooler or vented valve stays).
+- **Forced induction's parts are separate** (user's decision: a turbo fitted is just a
+  turbo; the intercooler and the diverter valve are fitted on their own): a factory
+  engine without a turbo has "None" diverter valve (`NO_DIVERTER`, `Effect::Remove` of
+  `Field::DiverterArea`: the turbo kit's valve taken off), without a turbo or
+  supercharger "None" intercooler (`NO_INTERCOOLER`: the kit's intercooler off;
+  `engines::without_forced_induction_parts`). So a turbo put on such an engine runs
+  without either until they're fitted ("Stock" intercooler: the kit's). Saved cars lose
+  stock ones nothing uses (`saved::drop_idle_charge_parts`, on loading; a large
+  intercooler or vented valve stays). Tests' turbo engines: `Parts::fit_turbo` (turbo,
+  stock intercooler, recirculating valve).
 - **Steering knuckles** (user's decisions: one slot per front corner beside the brake,
   two parts for any car, no subframe arms or rack slot): `Kind::Knuckle`, required slots
   "Steering knuckle, front left/right" right after the front brakes (no mount: any

@@ -119,10 +119,12 @@ pub enum Field {
     RadiatorArea,
     RadiatorEffectiveness,
     Inertia,
+    /// The turbos' diverter valve (`Effect::Remove` takes it off: no valve).
+    DiverterArea,
 }
 
 impl Field {
-    pub const ALL: [Field; 27] = [
+    pub const ALL: [Field; 28] = [
         Field::CompressionRatio,
         Field::Stroke,
         Field::RodLength,
@@ -150,6 +152,7 @@ impl Field {
         Field::RadiatorArea,
         Field::RadiatorEffectiveness,
         Field::Inertia,
+        Field::DiverterArea,
     ];
 
     /// The number in `h`, if it has it.
@@ -179,6 +182,7 @@ impl Field {
             Field::SilencerArea => h.exhaust.silencer_area.as_mut()?,
             Field::IntercoolerEffectiveness => &mut h.intercooler.as_mut()?.effectiveness,
             Field::IntercoolerArea => &mut h.intercooler.as_mut()?.area,
+            Field::DiverterArea => &mut h.turbo.as_mut()?.diverter.as_mut()?.area,
             Field::RadiatorArea => &mut h.cooling.radiator_area,
             Field::RadiatorEffectiveness => &mut h.cooling.radiator_effectiveness,
             Field::Inertia => &mut h.inertia,
@@ -356,6 +360,11 @@ impl Effect {
                 Field::CatArea => h.exhaust.cat_area = None,
                 Field::SilencerArea => h.exhaust.silencer_area = None,
                 Field::IntercoolerArea | Field::IntercoolerEffectiveness => h.intercooler = None,
+                Field::DiverterArea => {
+                    if let Some(turbo) = h.turbo.as_mut() {
+                        turbo.diverter = None;
+                    }
+                }
                 _ => {}
             },
             Effect::Regrind(regrind) => {
@@ -597,9 +606,9 @@ impl Parts {
         Self::factory("B16").expect("the 1.6 four")
     }
 
-    /// Turbo `turbo` (its place in the turbo slot; 0 none) on, with what a turbo kit
-    /// brings where those slots hold "None": the stock intercooler and a recirculating
-    /// diverter valve (as fitting a turbo at a shop does, `fitting::with_turbo_kit`).
+    /// Turbo `turbo` (its place in the turbo slot; 0 none) on, with the stock intercooler
+    /// and a recirculating diverter valve where those slots hold "None" (as a player fits
+    /// them at a shop, each a part of its own): the tests' turbo engines.
     #[cfg(test)]
     pub fn fit_turbo(&mut self, turbo: usize) {
         use crate::catalogue::{DIVERTER, INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER, TURBO};

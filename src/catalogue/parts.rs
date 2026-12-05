@@ -514,8 +514,8 @@ pub fn slots() -> Vec<Slot> {
                 vec![
                     part("Recirculating", &[]),
                     part("Vented blow-off", &[Effect::Vented]),
-                    // Without a turbo (an engine's from the factory, or after one came off).
-                    part("None", &[]),
+                    // No valve: none on an engine without a turbo, or a turbo fitted alone.
+                    part("None", &[Effect::Remove(DiverterArea)]),
                 ],
             )
         },
