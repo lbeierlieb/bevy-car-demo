@@ -263,6 +263,8 @@ pub struct Graphics {
     pub water: Buildings,
     /// How other cars move between the server's states (`OtherCars`).
     pub other_cars: OtherCars,
+    /// The trees sway in the wind (`wind`); off they stand still.
+    pub trees_sway: bool,
 }
 
 impl Default for Graphics {
@@ -304,6 +306,7 @@ impl Graphics {
         buildings: Buildings::Detailed,
         water: Buildings::Detailed,
         other_cars: OtherCars::Reckoned,
+        trees_sway: true,
     };
 
     fn load() -> Self {
@@ -369,6 +372,8 @@ impl Graphics {
                         graphics.other_cars = o;
                     }
                 }
+                ("trees_sway", "on") => graphics.trees_sway = true,
+                ("trees_sway", "off") => graphics.trees_sway = false,
                 ("vsync", "on") => graphics.vsync = true,
                 ("vsync", "off") => graphics.vsync = false,
                 ("fps", "on") => graphics.show_fps = true,
@@ -412,6 +417,7 @@ impl Graphics {
         let buildings = self.buildings.key();
         let water = self.water.key();
         let others = self.other_cars.key();
+        let sway = if self.trees_sway { "on" } else { "off" };
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
         let resolution = self
             .resolution
@@ -420,7 +426,7 @@ impl Graphics {
             "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\n{resolution}\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\nday_night {day_night}\n\
              time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n\
-             water {water}\nother_cars {others}\n"
+             water {water}\nother_cars {others}\ntrees_sway {sway}\n"
         )
     }
 }
@@ -805,6 +811,7 @@ mod tests {
             buildings: Buildings::Simple,
             water: Buildings::Simple,
             other_cars: OtherCars::Simulated,
+            trees_sway: false,
         };
         assert_eq!(Graphics::parse(&graphics.text()), graphics);
         assert_eq!(Graphics::parse(&Graphics::NICEST.text()), Graphics::NICEST);

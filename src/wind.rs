@@ -29,7 +29,7 @@ const MAX_STEP: f32 = 0.05;
 /// their crowns shake in a full gust: at most 1.1 of the reach in all.
 const LEAN: (f32, f32) = (0.15, 0.75);
 const SWING: (f32, f32) = (0.08, 0.3);
-const SHAKE: f32 = 0.06;
+const SHAKE: f32 = 0.05;
 
 pub struct WindPlugin;
 
@@ -112,13 +112,14 @@ impl SwayUniforms {
 fn sway(
     time: Res<Time>,
     wind: Res<Wind>,
+    graphics: Option<Res<crate::graphics::Graphics>>,
     material: Option<Res<TreeMaterial>>,
     mut materials: ResMut<Assets<SwayMaterial>>,
 ) {
     let Some(material) = material else {
         return;
     };
-    let moving = true;
+    let moving = graphics.is_none_or(|g| g.trees_sway);
     let uniforms = SwayUniforms::of(&wind, time.elapsed_secs(), moving);
     if materials
         .get(&material.0)
@@ -213,5 +214,28 @@ mod tests {
         assert!(jump < 0.02, "{jump}");
         // Rising and falling over seconds: not every frame, not once in five minutes.
         assert!((10..1000).contains(&crossings), "{crossings}");
+    }
+
+    /// The shader's uniforms: leaning further and swinging more in a gust than in a lull;
+    /// nothing at all with the setting off (the same mesh, still).
+    #[test]
+    fn the_trees_lean_with_the_gust_and_stand_still_when_off() {
+        let lull = Wind {
+            gust: 0.0,
+            ..default()
+        };
+        let gust = Wind {
+            gust: 1.0,
+            ..default()
+        };
+        let (a, b) = (
+            SwayUniforms::of(&lull, 3.0, true),
+            SwayUniforms::of(&gust, 3.0, true),
+        );
+        assert!(b.wind.z > 3.0 * a.wind.z && b.wind.w > 2.0 * a.wind.w && b.time.y > a.time.y);
+        // At most 1.1 of a tree's reach.
+        assert!(b.wind.z + b.wind.w + b.time.y <= 1.1 + 1e-5);
+        let off = SwayUniforms::of(&gust, 3.0, false);
+        assert_eq!((off.wind.z, off.wind.w, off.time.y), (0.0, 0.0, 0.0));
     }
 }

@@ -1055,6 +1055,7 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     kit::pick(ui, "Water", &mut new.water, &Buildings::ALL, |w| {
         w.name().into()
     });
+    kit::toggle(ui, "Trees in the wind", &mut new.trees_sway);
     kit::pick(
         ui,
         "Other cars' motion",
