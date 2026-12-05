@@ -97,14 +97,17 @@ pub struct Motion {
     pub lamps: Lamps,
 }
 
-/// A car's brake and reverse lamps (see `night`), worked out from how it's driven, not
-/// physics state: lit day or night.
+/// A car's brake and reverse lamps and its indicators (see `night`), worked out from how
+/// it's driven, not physics state: lit day or night.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lamps {
     /// The brake pedal is down (the handbrake doesn't count).
     pub braking: bool,
     /// In reverse: a manual's gear −1, an automatic's lever in R.
     pub reversing: bool,
+    /// The left and the right indicators are on (both: the hazard lights); each game
+    /// blinks them itself.
+    pub indicators: [bool; 2],
 }
 
 /// How far the brake pedal goes down before the brake lamps light (of full travel).
@@ -116,18 +119,28 @@ impl Lamps {
         Self {
             braking: car.controls.brake > BRAKE_LAMP_PEDAL,
             reversing: car.drivetrain.reversing(),
+            // Players can't work them yet.
+            indicators: [false; 2],
         }
     }
 
+    /// Both indicators on.
+    pub const HAZARDS: [bool; 2] = [true; 2];
+
     /// In one byte, for the wire.
     pub fn bits(self) -> u8 {
-        u8::from(self.braking) | u8::from(self.reversing) << 1
+        let [left, right] = self.indicators;
+        u8::from(self.braking)
+            | u8::from(self.reversing) << 1
+            | u8::from(left) << 2
+            | u8::from(right) << 3
     }
 
     pub fn from_bits(bits: u8) -> Self {
         Self {
             braking: bits & 1 != 0,
             reversing: bits & 2 != 0,
+            indicators: [bits & 4 != 0, bits & 8 != 0],
         }
     }
 }
@@ -221,7 +234,7 @@ mod tests {
             assert_eq!(after(&mut car, brake(0.02)), none, "{trim}");
             let braking = Lamps {
                 braking: true,
-                reversing: false,
+                ..default()
             };
             assert_eq!(after(&mut car, brake(0.4)), braking, "{trim}");
             let handbrake = DriverInput {
@@ -246,12 +259,17 @@ mod tests {
 
     #[test]
     fn lamps_go_in_a_byte_and_parked_cars_show_none() {
-        for braking in [false, true] {
-            for reversing in [false, true] {
-                let lamps = Lamps { braking, reversing };
-                assert_eq!(Lamps::from_bits(lamps.bits()), lamps);
-            }
+        for bits in 0..16 {
+            let lamps = Lamps::from_bits(bits);
+            assert_eq!(lamps.bits(), bits);
+            assert_eq!(Lamps::from_bits(lamps.bits()), lamps);
         }
+        let hazards = Lamps {
+            indicators: Lamps::HAZARDS,
+            ..default()
+        };
+        assert_eq!(Lamps::from_bits(hazards.bits()), hazards);
+        assert_eq!(hazards.bits(), 12);
         let mut car = standing("harlow.5-0");
         assert!(after(&mut car, brake(1.0)).braking);
         assert_eq!(Motion::parked(&car).lamps, Lamps::default());

@@ -103,6 +103,7 @@ fn motion() -> Motion {
         lamps: Lamps {
             braking: true,
             reversing: false,
+            indicators: [false, true],
         },
     }
 }

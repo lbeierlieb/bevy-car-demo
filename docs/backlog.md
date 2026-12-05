@@ -97,8 +97,11 @@ for later or a known limitation is left in; delete it when it's done.
 - Lamps: traffic's brake lamps come from its driver model (`Shifter::brakes`,
   `ENGINE_BRAKING` 0.6 m/s² guessed, not measured); traffic never reverses, so its
   reverse lamps never light (see "Lamps and night lights" in the `visuals` skill).
-- Lamps: cars have no indicators (no turn signals or hazard lights; nothing in
-  `looks::Lamps` for them).
+- Lamps: players can't work their indicators yet (no keys; `looks::Lamps::indicators`
+  always off for players' cars).
+- Lamps: indicators share the lamp glass (its outer quarter), no separate amber lenses
+  or side repeaters; traffic's indicators don't tick (see "Lamps and night lights" in the
+  `visuals` skill).
 - Car models: the Vireo's eye sits 0.15 m further behind the front axle than the Tessel's
   (0.91 m behind its windscreen's foot, like the Aldine's; the view looks right). Moving it
   forward needs a cockpit dash that ends at the windscreen instead of 0.78 m ahead of the

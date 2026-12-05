@@ -810,6 +810,7 @@ impl TrafficCar {
             lamps: Lamps {
                 braking: self.driver.as_ref().is_some_and(|d| d.braking),
                 reversing: false,
+                indicators: [false; 2],
             },
         }
     }

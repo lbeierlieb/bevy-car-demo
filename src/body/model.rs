@@ -253,12 +253,13 @@ impl Model {
     }
 
     /// The lamps' lenses a little proud of the body's (for `Body::lamps`): the head
-    /// lamps (lamp-coloured faces in the front half; behind, the number plate's), the
-    /// tail lamps split into the outer parts and the inner ones that are the reverse
-    /// lamps (`split_tail`), the head lamps' centres and the reverse lamps', one each
-    /// side.
+    /// lamps (lamp-coloured faces in the front half; behind, the number plate's) but
+    /// their outer edges, the tail lamps split into the inner parts that are the reverse
+    /// lamps, the outer edges and what's between (`split_tail`), the outer edges front
+    /// and rear by side (the indicators, `split_heads`), the head lamps' centres and the
+    /// reverse lamps', one each side.
     pub(crate) fn lamps(&self) -> Lamps {
-        let mut heads = Builder::default();
+        let mut heads = Vec::new();
         let mut tails = Vec::new();
         let mut centres = [(Vec3::ZERO, 0.0); 2];
         for piece in &self.pieces {
@@ -274,22 +275,25 @@ impl Model {
                     tails.push(proud);
                     continue;
                 }
-                heads.triangle(proud[0], proud[1], proud[2], [1.0; 3]);
+                heads.push(proud);
                 let side = &mut centres[usize::from(centroid.x > 0.0)];
                 side.0 += centroid * area(&t);
                 side.1 += area(&t);
             }
         }
-        let (outer, inner) = split_tail(&tails);
+        let (head, front) = split_heads(&heads);
+        let [tail, inner, rear] = split_tail(&tails);
         let reversing = sides(&inner).map(|side| {
             (side.iter()).fold((Vec3::ZERO, 0.0), |(sum, total), t| {
                 (sum + (t[0] + t[1] + t[2]) / 3.0 * area(t), total + area(t))
             })
         });
+        let [front, rear] = [front, rear].map(|ts: Vec<[Vec3; 3]>| sides(&ts));
         Lamps {
-            head: heads.build(),
-            tail: mesh_of(&outer),
+            head: mesh_of(&head),
+            tail: mesh_of(&tail),
             reverse: mesh_of(&inner),
+            indicators: [&front[0], &front[1], &rear[0], &rear[1]].map(|ts| mesh_of(ts)),
             heads: middles(centres),
             reversing: middles(reversing),
         }
@@ -298,11 +302,15 @@ impl Model {
 
 /// A model's lamp lenses (`Model::lamps`), in the design frame.
 pub struct Lamps {
+    /// The head lamps but their outer edges.
     pub head: Mesh,
-    /// The tail lamps but their inner parts.
+    /// The tail lamps but their inner parts and outer edges.
     pub tail: Mesh,
     /// The tail lamps' inner parts: the reverse lamps (lit like the rest otherwise).
     pub reverse: Mesh,
+    /// The lamps' outer edges, the indicators (lit like the lamp otherwise): front left,
+    /// front right, rear left, rear right (empty where there's no lamp).
+    pub indicators: [Mesh; 4],
     /// The head lamps' and the reverse lamps' centres, left first.
     pub heads: Vec<Vec3>,
     pub reversing: Vec<Vec3>,
@@ -311,6 +319,15 @@ pub struct Lamps {
 /// How much of each side's tail lamp (as seen from behind), across the car from its inner
 /// edge, is the reverse lamp (user's decision: the models have none of their own).
 pub(crate) const REVERSE_SHARE: f32 = 1.0 / 3.0;
+
+/// How much of each side's head and tail lamp (as seen from the front, from behind),
+/// across the car from its outer edge, is the indicator (the models have none of their
+/// own).
+pub(crate) const INDICATOR_SHARE: f32 = 0.25;
+
+/// Which way a lamp faces: the head lamps forwards (−z), the tail lamps back (+z).
+pub(crate) const FRONT: f32 = -1.0;
+pub(crate) const REAR: f32 = 1.0;
 
 fn area(t: &[Vec3; 3]) -> f32 {
     (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0
@@ -341,11 +358,12 @@ pub(crate) fn sides(triangles: &[[Vec3; 3]]) -> [Vec<[Vec3; 3]>; 2] {
     sides
 }
 
-/// Where each side's tail lamp is cut (the distance from the centre line, left and
-/// right): so that the inner part is `REVERSE_SHARE` of the lamp as seen from behind
-/// (a lamp wrapping round the car's side would otherwise leave a sliver).
-pub(crate) fn reverse_cuts(tails: &[[Vec3; 3]]) -> [f32; 2] {
-    sides(tails).map(|side| {
+/// Where each side's lamp facing `facing` (`FRONT`, `REAR`) is cut (the distance from the
+/// centre line, left and right): so that the inner part is `share` of the lamp as seen
+/// from there (by width, a lamp wrapping round the car's side would leave a sliver).
+pub(crate) fn cuts(lamps: &[[Vec3; 3]], share: f32, facing: f32) -> [f32; 2] {
+    let seen = |t: &[Vec3; 3]| seen(t, facing);
+    sides(lamps).map(|side| {
         let xs = side.iter().flatten().map(|v| v.x.abs());
         let (mut lo, mut hi) = xs.fold((f32::INFINITY, 0.0f32), |(lo, hi), x| {
             (lo.min(x), hi.max(x))
@@ -364,7 +382,7 @@ pub(crate) fn reverse_cuts(tails: &[[Vec3; 3]]) -> [f32; 2] {
                     part.iter().map(seen).sum::<f32>()
                 })
                 .sum();
-            if inner < REVERSE_SHARE * total {
+            if inner < share * total {
                 lo = cut;
             } else {
                 hi = cut;
@@ -374,20 +392,43 @@ pub(crate) fn reverse_cuts(tails: &[[Vec3; 3]]) -> [f32; 2] {
     })
 }
 
-/// How much of a triangle is seen from behind (m², facing +z), or its area if it faces
-/// sideways only.
-pub(crate) fn seen(t: &[Vec3; 3]) -> f32 {
+/// How much of a triangle is seen from `facing` (m², `FRONT` or `REAR`), or a little of
+/// its area if it faces sideways only.
+pub(crate) fn seen(t: &[Vec3; 3], facing: f32) -> f32 {
     let normal = (t[1] - t[0]).cross(t[2] - t[0]);
-    normal.z.max(0.0) / 2.0 + 1e-3 * normal.length()
+    (normal.z * facing).max(0.0) / 2.0 + 1e-3 * normal.length()
 }
 
-/// The tail lamps' triangles split into the outer parts and the inner ones (the reverse
-/// lamps), each side's cut across the car at `reverse_cuts`; triangles over a cut are
-/// cut in two.
-pub(crate) fn split_tail(tails: &[[Vec3; 3]]) -> (Vec<[Vec3; 3]>, Vec<[Vec3; 3]>) {
-    let cuts = reverse_cuts(tails);
+/// Where each side's tail lamp is cut for the reverse lamp (`REVERSE_SHARE` inside) and
+/// for the indicator (`INDICATOR_SHARE` outside).
+pub(crate) fn tail_cuts(tails: &[[Vec3; 3]]) -> ([f32; 2], [f32; 2]) {
+    (
+        cuts(tails, REVERSE_SHARE, REAR),
+        cuts(tails, 1.0 - INDICATOR_SHARE, REAR),
+    )
+}
+
+/// The tail lamps' triangles split into the middle parts, the inner ones (the reverse
+/// lamps) and the outer ones (the indicators), at `tail_cuts`.
+pub(crate) fn split_tail(tails: &[[Vec3; 3]]) -> [Vec<[Vec3; 3]>; 3] {
+    let (reverse, indicator) = tail_cuts(tails);
+    let (outer, inner) = split(tails, reverse);
+    let (indicator, middle) = split(&outer, indicator);
+    [middle, inner, indicator]
+}
+
+/// The head lamps' triangles split into the inner parts and the outer ones (the
+/// indicators, `INDICATOR_SHARE` of each seen from the front).
+pub(crate) fn split_heads(heads: &[[Vec3; 3]]) -> (Vec<[Vec3; 3]>, Vec<[Vec3; 3]>) {
+    let (outer, inner) = split(heads, cuts(heads, 1.0 - INDICATOR_SHARE, FRONT));
+    (inner, outer)
+}
+
+/// Triangles split into the parts outside and inside each side's cut across the car (the
+/// distance from the centre line, left and right); triangles over a cut are cut in two.
+pub(crate) fn split(triangles: &[[Vec3; 3]], cuts: [f32; 2]) -> (Vec<[Vec3; 3]>, Vec<[Vec3; 3]>) {
     let (mut outer, mut inner) = (Vec::new(), Vec::new());
-    for (side, triangles) in sides(tails).into_iter().enumerate() {
+    for (side, triangles) in sides(triangles).into_iter().enumerate() {
         let sign = if side == 0 { -1.0 } else { 1.0 };
         // How far inside the cut a point is (positive: towards the centre line).
         let inside = |v: Vec3| cuts[side] - sign * v.x;
@@ -539,30 +580,42 @@ mod tests {
                 .filter(|(_, tone)| *tone == 5)
                 .map(|(t, _)| *t)
                 .collect();
-            let cuts = reverse_cuts(&tails);
-            let (outer, inner) = split_tail(&tails);
+            let (cuts, outer_cuts) = tail_cuts(&tails);
+            let [middle, inner, outer] = split_tail(&tails);
             let sum = |ts: &[[Vec3; 3]]| ts.iter().map(area).sum::<f32>();
             // Nothing lost or made in the cutting.
             let whole = sum(&tails);
             assert!(
-                (sum(&outer) + sum(&inner) - whole).abs() < 1e-3 * whole,
+                (sum(&middle) + sum(&outer) + sum(&inner) - whole).abs() < 1e-3 * whole,
                 "{name}"
             );
-            let (inners, outers) = (sides(&inner), sides(&outer));
+            let [inners, middles, outers] = [&inner, &middle, &outer].map(|ts| sides(ts));
             for side in 0..2 {
-                let (inner, outer) = (&inners[side], &outers[side]);
-                let seen = |ts: &[[Vec3; 3]]| ts.iter().map(seen).sum::<f32>();
-                let share = seen(inner) / (seen(inner) + seen(outer));
+                let (inner, middle, outer) = (&inners[side], &middles[side], &outers[side]);
+                let seen = |ts: &[[Vec3; 3]]| ts.iter().map(|t| seen(t, REAR)).sum::<f32>();
+                let all = seen(inner) + seen(middle) + seen(outer);
+                let share = seen(inner) / all;
                 assert!(
                     (share - REVERSE_SHARE).abs() < 0.02,
                     "{name} side {side}: the reverse part is {share:.2} of the lamp"
                 );
-                let cut = cuts[side];
+                let share = seen(outer) / all;
+                assert!(
+                    (share - INDICATOR_SHARE).abs() < 0.02,
+                    "{name} side {side}: the indicator is {share:.2} of the lamp"
+                );
+                let (cut, outer_cut) = (cuts[side], outer_cuts[side]);
                 for t in inner {
                     assert!(t.iter().all(|v| v.x.abs() <= cut + 1e-4), "{name}: {t:?}");
                 }
+                for t in middle {
+                    let x = |v: &Vec3| v.x.abs();
+                    assert!(t.iter().all(|v| x(v) >= cut - 1e-4), "{name}: {t:?}");
+                    assert!(t.iter().all(|v| x(v) <= outer_cut + 1e-4), "{name}: {t:?}");
+                }
                 for t in outer {
-                    assert!(t.iter().all(|v| v.x.abs() >= cut - 1e-4), "{name}: {t:?}");
+                    let out = |v: &Vec3| v.x.abs() >= outer_cut - 1e-4;
+                    assert!(t.iter().all(out), "{name}: {t:?}");
                 }
             }
             let lamps = model.lamps();
@@ -571,6 +624,55 @@ mod tests {
                 lamps.reversing.iter().all(|c| c.z > 0.0),
                 "{name}: at the back"
             );
+        }
+    }
+
+    /// Every model's head lamps (but the Skerry's: it has none) and tail lamps have an
+    /// indicator at the outer edge on both sides, a quarter of the lamp seen from the
+    /// front or behind.
+    #[test]
+    fn every_models_lamps_have_indicators_at_the_outer_edges() {
+        for (name, text) in crate::catalogue::models::all() {
+            let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let lamps = model.lamps();
+            let triangles = |mesh: &Mesh| mesh.count_vertices() / 3;
+            for (i, indicator) in lamps.indicators.iter().enumerate() {
+                let (front, side) = (i < 2, i % 2);
+                if front && name == "skerry" {
+                    assert_eq!(triangles(indicator), 0, "{name}: no head lamps");
+                    continue;
+                }
+                assert!(triangles(indicator) > 0, "{name}: indicator {i}");
+                let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+                    indicator.attribute(Mesh::ATTRIBUTE_POSITION)
+                else {
+                    panic!("no positions");
+                };
+                let sign = if side == 0 { -1.0 } else { 1.0 };
+                let middle = positions.iter().map(|p| p[0] * sign).sum::<f32>();
+                assert!(middle > 0.0, "{name}: indicator {i} on its side");
+                let z = positions.iter().map(|p| p[2]).sum::<f32>();
+                assert_eq!(z < 0.0, front, "{name}: indicator {i} at its end");
+            }
+            let heads: Vec<[Vec3; 3]> = (model.pieces.iter())
+                .flat_map(|p| &p.triangles)
+                .filter(|(t, tone)| *tone == 4 && t[0].z + t[1].z + t[2].z < 0.0)
+                .map(|(t, _)| *t)
+                .collect();
+            let (inner, outer) = split_heads(&heads);
+            let [inners, outers] = [&inner, &outer].map(|ts| sides(ts));
+            for side in 0..2 {
+                let seen = |ts: &[[Vec3; 3]]| ts.iter().map(|t| seen(t, FRONT)).sum::<f32>();
+                let (inner, outer) = (seen(&inners[side]), seen(&outers[side]));
+                if inner + outer == 0.0 {
+                    continue;
+                }
+                let share = outer / (inner + outer);
+                assert!(
+                    (share - INDICATOR_SHARE).abs() < 0.02,
+                    "{name} side {side}: the indicator is {share:.2} of the head lamp"
+                );
+            }
         }
     }
 

@@ -97,20 +97,33 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
 - Brake and reverse lamps on every car, day or night (user's decision): the models have
   no reverse lamp, so `split_tail` cuts each side's tail lamp across the car where the
   inner part is `REVERSE_SHARE` (a third) of the lamp as seen from behind
-  (`reverse_cuts`; by width, the Tessel's wrap-round lamps left a sliver), triangles over
-  the cut cut in two; the inner part is the reverse lamp (user's decision). Both parts carry a
+  (`tail_cuts`; by width, the Tessel's wrap-round lamps left a sliver), triangles over
+  the cut cut in two; the inner part is the reverse lamp (user's decision). That part and the middle one (between it and the indicator, below) carry a
   `night::RearLamp` and take one of the shared `Glow` materials per frame
   (`light_rear_lamps`: reverse white on the inner part in reverse, else brake red
   braking, else the tail's night glow), so many traffic cars still batch; a ghost's are
   hidden. The brake and reverse glow blend from a day value (bright enough in the sun,
   with bloom where post-processing is on) to a night one (`BRAKE_GLOW`,
   `REVERSE_GLOW`); the brake's at night is ~4× the tail's.
+- Indicators (no amber lenses or side repeaters on the models): the outer quarter of each
+  head lamp (seen from the front) and tail lamp (seen from behind) is cut off the same
+  way (`INDICATOR_SHARE`, `split_heads`, `split_tail`, all cuts by `cuts`), a lens per
+  corner (`body::model::Lamps::indicators`, front left, front right, rear left, rear
+  right; the Skerry has no head lamps, so its front ones are empty) with a
+  `night::Indicator`. `light_indicators` gives it the shared amber `Glow::indicator`
+  while its side's indicator is on and lit in the blink, else the material of the lamp
+  it's part of (head glow; behind, as the tail's middle part: brake or tail), swapping
+  handles only on change. The blink is each game's own (`blink_lit`: `BLINK_ON` 0.4 s,
+  `BLINK_OFF` 0.3 s, ~1.4 Hz; a phase per car from its entity, so a queue doesn't blink
+  in step); only on/off comes with `Motion`. Amber glow `INDICATOR_GLOW` (day brighter
+  than night, as the brake's).
 - What's lit comes from each car's `Motion::lamps` (`looks::Lamps`): our car and the
   server's (players', AI racers') from `Lamps::of` (the pedal past `BRAKE_LAMP_PEDAL`,
   not the handbrake; `Drivetrain::reversing`: gear −1 or the lever in R), traffic from
   its driver (`Shifter::brakes`: slowing harder than `ENGINE_BRAKING`, or standing and
-  not pulling away), sent in `Motion` as a byte. Shop scenes' parked cars use
-  `Motion::parked` (none lit).
+  not pulling away), sent in `Motion` as a byte (bits: braking, reversing, left and
+  right indicator; both indicators are the hazard lights). Players' indicators are
+  never on (no keys yet). Shop scenes' parked cars use `Motion::parked` (none lit).
 - Houses (`buildings.rs`): walls on each outline's fitted rectangle (`Footprint`), the
   kind by the `building` tag (`BuildingKind`: house, garage, barn, shed, church, plain),
   a tagged `roof:shape` or one by rule (`Shell::of`: flat on split pieces, garages and
