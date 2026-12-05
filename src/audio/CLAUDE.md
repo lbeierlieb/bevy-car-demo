@@ -142,8 +142,10 @@ synth's work. Not tuned by ear (levels: the reference; WAVs: `write_ambience_wav
   village × night; hum = the busy road's loudness, half at night (`QUIET_NIGHT`). Day
   fades out over darkness 0.25–0.6 (`DUSK`), night in over 0.4–0.8 (`NIGHT`).
 - Wind: pink noise per ear through a band 330→620 Hz (Q 0.8) as the gust rises
-  (`WIND_BAND`), level 0.3→1 (`LULL`); gusts an Ornstein-Uhlenbeck walk over 6 s,
-  deviation 0.25 (`GUSTS`); a whistle (Q 10, 750→1300 Hz) above gust 0.65. Leaves:
+  (`WIND_BAND`), level 0.3→1 (`LULL`); the gust is the game's `wind::Wind` (the one
+  the trees sway in, sent as a cue each frame; an Ornstein-Uhlenbeck walk over 6 s,
+  deviation 0.25, `wind::GUSTS`); without it (offline renders, tests: the cue is NaN)
+  the synth walks the same way on its own; a whistle (Q 10, 750→1300 Hz) above gust 0.65. Leaves:
   white noise 1.5–5 kHz (`LEAVES_BAND`) rustling with the gust and a quicker walk.
   Level at full `WIND` 0.02, `LEAVES` 0.008.
 - Birds (`birds.rs`): up to `FOREST_BIRDS` 6 singing (the first n slots, n = birds × 6 +

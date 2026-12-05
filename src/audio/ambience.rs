@@ -8,7 +8,8 @@
 //! smoothed over a few seconds so driving past a wood swells and fades.
 //!
 //! - **Wind**: pink noise through a broad band at a few hundred Hz, two uncorrelated
-//!   noises for the two ears, in slow gusts (a random walk over several seconds) that
+//!   noises for the two ears, in slow gusts (the game's `wind::Wind`, the one the trees
+//!   sway in; a random walk of its own over several seconds where there's none) that
 //!   brighten it, with a whistle coming in on the strongest. Loudest in the open and up
 //!   high, little in the forest and between houses.
 //! - **Leaves**: in the forest, bright noise rustling with the gusts.
@@ -60,11 +61,11 @@ const SMOOTHING: f32 = 3.0;
 const HIGH: f32 = 40.0;
 
 /// The wind's level at full strength, its band's centre (Hz) in a lull and in a gust, its
-/// Q, and the gusts' random walk: how long it takes to wander (s) and how far (its
-/// standard deviation, of 1).
+/// Q. The gusts are the game's (`wind::Wind`); without one (offline renders) the synth
+/// walks as the wind does (`wind::GUSTS`).
 const WIND: f32 = 0.02;
 const WIND_BAND: (f32, f32, f32) = (330.0, 620.0, 0.8);
-const GUSTS: (f32, f32) = (6.0, 0.25);
+const GUSTS: (f32, f32) = crate::wind::GUSTS;
 /// The level in a lull, of a gust's.
 const LULL: f32 = 0.3;
 /// The whistle: from this gust on, its band (Hz in a lull and a full gust, Q), its level
@@ -121,6 +122,18 @@ struct Cues {
     strike: AtomicU32,
     /// Where it's heard from (shared with the engines).
     listener: Arc<super::paths::Listener>,
+    /// The game's gust (`wind::Wind::gust`, 0..1); NaN while there's none, and the synth
+    /// walks on its own.
+    gust: Gust,
+}
+
+/// A gust cue, none to start with.
+struct Gust(AtomicU32);
+
+impl Default for Gust {
+    fn default() -> Self {
+        Self(AtomicU32::new(f32::NAN.to_bits()))
+    }
 }
 
 impl Cues {
@@ -132,6 +145,10 @@ impl Cues {
         store(&self.larks, layers.larks);
         store(&self.crickets, layers.crickets);
         store(&self.hum[0], layers.hum);
+    }
+
+    fn set_gust(&self, gust: Option<f32>) {
+        store(&self.gust.0, gust.unwrap_or(f32::NAN));
     }
 
     fn set_hum_pan(&self, pan: f32) {
@@ -420,6 +437,7 @@ fn cue(
     away: Option<Res<crate::car::Away>>,
     terrain: Option<Res<Terrain>>,
     darkness: Option<Res<crate::grade::Darkness>>,
+    wind: Option<Res<crate::wind::Wind>>,
     mut places: ResMut<Places>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     mut state: Local<(f32, Option<Around>, Around)>,
@@ -427,6 +445,7 @@ fn cue(
 ) {
     let (since, heard, target) = &mut *state;
     let hushed = engine.hushed || away.is_some_and(|away| away.0);
+    ambience.cues.set_gust(wind.map(|wind| wind.gust));
     let volume = if hushed { 0.0 } else { sound.ambience() };
     let (Some(terrain), Ok(camera)) = (terrain, cameras.single()) else {
         ambience.cues.set(0.0, &Layers::default());
@@ -636,7 +655,8 @@ pub(super) struct AmbienceVoice {
     dull: [Smooth; 2],
     ringing: bool,
     ears: [Ear; 2],
-    /// The gusts (0 a lull, 1 a full gust), their walk, and the rustle's.
+    /// The gusts (0 a lull, 1 a full gust: the game's, or the walk's without one), their
+    /// walk, and the rustle's.
     gust: f32,
     gusts: Walk,
     rustle: Walk,
@@ -768,7 +788,13 @@ impl AmbienceVoice {
         self.read_cues();
         let step = BLOCK as f32 / SAMPLE_RATE as f32;
         let (a, b, c) = (self.noise(), self.noise(), self.noise());
-        self.gust = (0.5 + self.gusts.step(a, step, GUSTS)).clamp(0.0, 1.0);
+        let walked = (0.5 + self.gusts.step(a, step, GUSTS)).clamp(0.0, 1.0);
+        let shared = read(&self.cues.gust.0);
+        self.gust = if shared.is_nan() {
+            walked
+        } else {
+            shared.clamp(0.0, 1.0)
+        };
         self.rustle.step(b, step, RUSTLE);
         self.swell.step(c, step, SWELL);
         let cutoff = HUM_CUTOFF.0 + (HUM_CUTOFF.1 - HUM_CUTOFF.0) * self.heard.hum;
@@ -1173,6 +1199,44 @@ mod tests {
         cues.set(0.0, &layers(&open_field(), 0.0));
         run(&mut voice, 0.5);
         assert_eq!(run(&mut voice, 1.0).1, 0.0);
+    }
+
+    /// The wind blows and the leaves rustle with the game's gust (the one the trees sway
+    /// in), louder in a gust than in a lull; without one the synth walks on its own.
+    #[test]
+    fn the_ambience_follows_the_shared_gust() {
+        let mut levels = Vec::new();
+        for gust in [0.0, 1.0] {
+            let (cues, mut voice) = voice();
+            // The wind alone (no birds).
+            let wind = Layers {
+                wind: 1.0,
+                ..default()
+            };
+            cues.set(1.0, &wind);
+            cues.set_gust(Some(gust));
+            run(&mut voice, 2.0);
+            assert_eq!(voice.gust, gust);
+            assert!(
+                (voice.heard_gust - gust).abs() < 0.01,
+                "{}",
+                voice.heard_gust
+            );
+            levels.push(run(&mut voice, 2.0).0);
+        }
+        println!(
+            "wind in a lull {:.4}, in a gust {:.4}",
+            levels[0], levels[1]
+        );
+        assert!(levels[1] > 2.0 * levels[0]);
+        let (cues, mut voice) = voice();
+        cues.set(1.0, &layers(&open_field(), 0.0));
+        let mut seen = Vec::new();
+        for _ in 0..20 {
+            run(&mut voice, 1.0);
+            seen.push(voice.gust);
+        }
+        assert!(seen.iter().any(|g| (g - seen[0]).abs() > 0.05), "{seen:?}");
     }
 
     #[test]

@@ -82,6 +82,7 @@ pub mod watching;
 pub mod water;
 pub mod wheel_base;
 pub mod wheels;
+pub mod wind;
 pub mod workshop;
 
 use bevy::light::CascadeShadowConfigBuilder;

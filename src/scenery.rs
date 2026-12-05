@@ -27,7 +27,7 @@ pub struct SceneryPlugin;
 
 impl Plugin for SceneryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::water::WaterPlugin)
+        app.add_plugins((crate::water::WaterPlugin, crate::wind::WindPlugin))
             .add_message::<Reload>()
             .add_systems(Startup, setup)
             .add_systems(PostUpdate, (reload, stream).chain());
