@@ -170,7 +170,8 @@ or `detailed` (the graphics setting, saved: pass it each time).
 ## Crops
 
 - Ripe grain both sides of a track: `STEP=0.05 EYE="1604,-1052,2.5,1640,-1064,1"`, 100
-  frames (the edges along the verge, tufts in front); waves from 6 m up, a pair a second
+  frames (the edges along the verge, tufts in front; the foot on the soil close up:
+  `EYE="1610,-1050,1.3,1625,-1040,1"`); waves from 6 m up, a pair a second
   apart: `EYE="1604,-1052,6,1660,-1020"`, 100 and 120 frames (diff them as in "Trees in
   the wind"); from above `EYE="1560,-1100,70,1660,-1000"` (the waves' bands on several
   fields). Green crop: `EYE="4357,-1422,2.5,4350,-1380,1"`. More spots: the ignored

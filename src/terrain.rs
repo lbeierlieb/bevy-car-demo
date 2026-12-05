@@ -1259,7 +1259,7 @@ impl Terrain {
         Vec2::new(self.cells_x as f32, self.cells_z as f32) * self.cell / 2.0
     }
 
-    fn chunks_x(&self) -> usize {
+    pub(crate) fn chunks_x(&self) -> usize {
         self.cells_x / self.chunk_cells
     }
 
@@ -1988,8 +1988,9 @@ impl Terrain {
     }
 
     /// Flat-shaded ground of one chunk, at the chunk's resolution: every triangle gets its
-    /// own vertices, coloured by land use and slope.
-    pub fn ground_mesh(&self, index: usize, mesh: &mut FlatMesh) {
+    /// own vertices, coloured by land use and slope (with `crops` drawn, their fields as
+    /// grass: `land_color`).
+    pub fn ground_mesh(&self, index: usize, crops: bool, mesh: &mut FlatMesh) {
         let per_side = self.chunks_x();
         let chunk = &self.chunks[index];
         let s = chunk.step;
@@ -2007,7 +2008,7 @@ impl Terrain {
                     let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
                     let class = chunk.classes[jz * m + jx];
                     let up = self.bank_up(tri, normal.y);
-                    mesh.triangle(tri, land_color(class, up, ix * 31 + iz * 17));
+                    mesh.triangle(tri, land_color(class, up, ix * 31 + iz * 17, crops));
                 }
             }
         }
@@ -2798,7 +2799,7 @@ fn on_map(p: Vec2, half: Vec2) -> Result<Vec2, String> {
 }
 
 /// Accumulates flat-shaded, vertex-coloured triangles.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct FlatMesh {
     pub(crate) positions: Vec<[f32; 3]>,
     pub(crate) normals: Vec<[f32; 3]>,
@@ -2914,9 +2915,11 @@ pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
 
 /// The ground's colour as drawn in 3D: as `ground_color` (the map's), but a lake is grass
 /// (its bed under the waterline is mud, `Terrain::wet_ground`, and the water's surface is
-/// drawn over it, `water`).
-fn land_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
-    ground_color(if class == water::WATER { 0 } else { class }, up, variation)
+/// drawn over it, `water`), and where `crops` are drawn their fields are too (the soil
+/// under them out to their foot is `crops::soil`'s, which follows their outline).
+fn land_color(class: u8, up: f32, variation: usize, crops: bool) -> [f32; 4] {
+    let grass = class == water::WATER || (crops && crate::crops::crop_of(class).is_some());
+    ground_color(if grass { 0 } else { class }, up, variation)
 }
 
 /// Integer hash to [0, 1).

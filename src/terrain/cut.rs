@@ -222,11 +222,12 @@ impl Cover {
 }
 
 impl RoadRibbons {
-    /// The ground of one chunk, flat-shaded, with the roads on the ground cut out.
-    pub fn ground_mesh(&self, terrain: &Terrain, index: usize, mesh: &mut FlatMesh) {
+    /// The ground of one chunk, flat-shaded, with the roads on the ground cut out (with
+    /// `crops` drawn, their fields as grass: `land_color`).
+    pub fn ground_mesh(&self, terrain: &Terrain, index: usize, crops: bool, mesh: &mut FlatMesh) {
         let cover = self.cover(terrain, index);
         if cover.outlines.is_empty() {
-            terrain.ground_mesh(index, mesh);
+            terrain.ground_mesh(index, crops, mesh);
             return;
         }
         // The triangulation can fail on unlucky input (asserting): every chunk of the
@@ -236,22 +237,29 @@ impl RoadRibbons {
         {
             let mut cut = FlatMesh::default();
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.cut(terrain, index, &cover, &mut cut)
+                self.cut(terrain, index, crops, &cover, &mut cut)
             }));
             match done {
                 Ok(()) => mesh.append(cut),
                 Err(_) => {
                     warn!("couldn't cut the roads out of chunk {index}");
-                    terrain.ground_mesh(index, mesh);
+                    terrain.ground_mesh(index, crops, mesh);
                 }
             }
         }
         #[cfg(target_arch = "wasm32")]
-        self.cut(terrain, index, &cover, mesh);
+        self.cut(terrain, index, crops, &cover, mesh);
     }
 
     /// The ground of a chunk with roads on it (`cover`), cut along their outlines.
-    fn cut(&self, terrain: &Terrain, index: usize, cover: &Cover, mesh: &mut FlatMesh) {
+    fn cut(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        crops: bool,
+        cover: &Cover,
+        mesh: &mut FlatMesh,
+    ) {
         let chunk = &terrain.chunks[index];
         let (s, m) = (chunk.step, cover.m);
         let per_side = terrain.chunks_x();
@@ -266,6 +274,7 @@ impl RoadRibbons {
                 chunk.classes[c],
                 terrain.bank_up(tri, up),
                 ix * 31 + iz * 17,
+                crops,
             )
         };
         let touched: Vec<bool> = cover.outline_cells.iter().map(|o| !o.is_empty()).collect();
@@ -505,7 +514,7 @@ mod tests {
                 let index = z * per_side + x;
                 let mut mesh = FlatMesh::default();
                 let start = Instant::now();
-                ribbons.ground_mesh(terrain, index, &mut mesh);
+                ribbons.ground_mesh(terrain, index, false, &mut mesh);
                 let took = start.elapsed().as_secs_f64();
                 (slowest, total) = (slowest.max(took), total + took);
                 let cover = ribbons.cover(terrain, index);
@@ -606,7 +615,7 @@ mod tests {
             let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let cover = ribbons.cover(&terrain, index);
                 if !cover.outlines.is_empty() {
-                    ribbons.cut(&terrain, index, &cover, &mut FlatMesh::default());
+                    ribbons.cut(&terrain, index, false, &cover, &mut FlatMesh::default());
                 }
             }));
             if ok.is_err() {
@@ -648,7 +657,7 @@ mod tests {
             for x in mx - 1..=mx + 1 {
                 let index = z * per_side + x;
                 let (mut ground, mut roads, mut structure) = Default::default();
-                ribbons.ground_mesh(terrain, index, &mut ground);
+                ribbons.ground_mesh(terrain, index, false, &mut ground);
                 ribbons.mesh(terrain, index, &mut roads, &mut structure);
                 for mesh in [&ground, &roads] {
                     for t in mesh.positions.chunks(3) {
@@ -737,7 +746,7 @@ mod tests {
             for x in 0..3 {
                 let index = middle - per_side - 1 + z * per_side + x;
                 let (mut ground, mut roads, mut structure) = Default::default();
-                ribbons.ground_mesh(terrain, index, &mut ground);
+                ribbons.ground_mesh(terrain, index, false, &mut ground);
                 ribbons.mesh(terrain, index, &mut roads, &mut structure);
                 for mesh in [&ground, &roads, &structure] {
                     for t in mesh.positions.chunks(3) {

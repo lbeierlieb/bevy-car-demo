@@ -27,8 +27,10 @@ stubble, ploughed, green crop: a patchwork; the outlines aren't shipped). The ga
 a crop canopy over classes 2 and 5 (`crops.rs`; see "Crops" in the `visuals` skill),
 edges from the cells, straightened, at a steady verge (`crops::VERGE`, 1.5 m) along
 roads, tracks, paths and streams the field reaches within `crops::BRIDGE` of
-(`Terrain::road_edge`), never nearer than `crops::KEEP_OFF`; stubble and ploughed fields
-are ground colour only.
+(`Terrain::road_edge`), never nearer than `crops::KEEP_OFF`; with the canopy drawn
+the ground of classes 2 and 5 is grass but for soil under the crop (`crops::soil`),
+without it (and on the map, M) their cells' colours; stubble and ploughed fields are
+ground colour only.
 A change to the classes or the rasterising changes what grows where; only seen, the
 fields drive as `Surface::Field` whatever stands on them.
 

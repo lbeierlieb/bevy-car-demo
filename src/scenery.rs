@@ -65,8 +65,11 @@ struct Scenery {
     detail: Detail,
     /// Whether detailed and simple houses crossfade (`crossfades`), else they switch.
     crossfade: bool,
-    /// Whether the loaded chunks have the crops' canopy.
+    /// Whether the loaded chunks have the crops' canopy (and the soil under it).
     canopy: bool,
+    /// The crops' outlines of chunks near the loaded ones, kept for the canopy and the
+    /// ground of the chunks next to them (`crops::soil` looks into the neighbours').
+    outlines: crate::crops::Outlines,
     /// Entities of each loaded chunk, by chunk index.
     loaded: Vec<Option<Vec<Entity>>>,
 }
@@ -110,6 +113,7 @@ fn setup(
         detail: Detail::Detailed,
         crossfade: false,
         canopy: true,
+        outlines: Default::default(),
         loaded: vec![None; terrain.chunk_count()],
     });
 }
@@ -167,6 +171,7 @@ fn reload(
     scenery.buildings = Buildings::new(&terrain);
     scenery.fences = Fences::new(&terrain);
     scenery.forest = Forest::new(&terrain);
+    scenery.outlines.clear();
     scenery.loaded = vec![None; terrain.chunk_count()];
 }
 
@@ -200,6 +205,7 @@ fn stream(
         scenery.detail = detail;
         scenery.crossfade = crossfade;
         scenery.canopy = canopy;
+        scenery.outlines.clear();
     }
     let eye = camera.translation().xz();
     let distance = |index: usize| {
@@ -225,6 +231,8 @@ fn stream(
     // Load the whole first view at once, then nearest first within the frame's budget.
     let first_view = scenery.loaded.iter().all(Option::is_none);
     let start = Instant::now();
+    let mut outlines = std::mem::take(&mut scenery.outlines);
+    outlines.retain(|index| distance(index) < unload);
     for (index, _) in wanted {
         let materials = Materials {
             water: water.as_ref().map(|w| &w.0),
@@ -237,6 +245,7 @@ fn stream(
             &scenery,
             &mut meshes,
             &materials,
+            &mut outlines,
             index,
         );
         scenery.loaded[index] = Some(entities);
@@ -244,6 +253,7 @@ fn stream(
             break;
         }
     }
+    scenery.outlines = outlines;
 }
 
 /// The materials of a chunk's meshes that aren't the standard material.
@@ -259,12 +269,21 @@ fn build_chunk(
     scenery: &Scenery,
     meshes: &mut Assets<Mesh>,
     materials: &Materials,
+    outlines: &mut crate::crops::Outlines,
     index: usize,
 ) -> Vec<Entity> {
     let (mut ground, mut roads, mut objects, mut windows) = Default::default();
     let mut paint = FlatMesh::default();
     let (mut simple, mut detailed) = (FlatMesh::default(), FlatMesh::default());
-    scenery.roads.ground_mesh(terrain, index, &mut ground);
+    // Where crops are drawn, their fields are grass but for the soil under the crops,
+    // following the canopy's outline.
+    let crops = materials.crops.is_some();
+    scenery
+        .roads
+        .ground_mesh(terrain, index, crops, &mut ground);
+    if crops {
+        crate::crops::soil(terrain, index, outlines, &mut ground);
+    }
     terrain.wet_ground(&mut ground);
     scenery.roads.mesh_painted(
         terrain,
@@ -352,7 +371,7 @@ fn build_chunk(
     // with the waves and darken the fields), but it receives them.
     if let Some(material) = materials.crops {
         let mut canopy = crate::crops::CropMesh::default();
-        crate::crops::canopy(terrain, index, &mut canopy);
+        crate::crops::canopy_kept(terrain, index, outlines, &mut canopy);
         if !canopy.is_empty() {
             let entity = commands.spawn((
                 Mesh3d(meshes.add(canopy.build())),

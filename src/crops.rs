@@ -13,6 +13,8 @@
 //!   crop is inset by `INSET`, so a ripe field and a green one side by side have their
 //!   edges apart (no z-fighting). Stubble, ploughed fields and everything else: none.
 //!   Receives shadows, casts none.
+//! - The ground under and round it (`soil`): where crops are drawn their fields' ground
+//!   is grass, and soil (the stems' colour) inside each crop's foot, cut along it.
 //! - Near tufts (`TuftTiles`): within `TUFT_FADE` of the camera, tiles of `TILE` m with
 //!   thin crossed blades sticking out of the canopy, as many as `TUFTS` per m², built as
 //!   the camera moves; the shader folds them into the canopy towards the ring's edge, so
@@ -38,7 +40,7 @@ use bevy::render::render_resource::{AsBindGroup, Face, ShaderType};
 use bevy::shader::ShaderRef;
 
 use crate::graphics::{Crops, Graphics};
-use crate::terrain::{Terrain, hash};
+use crate::terrain::{FlatMesh, Terrain, hash};
 use crate::wind::Wind;
 
 /// A kind of crop: the land class it grows on, its height (m), the colour of its top, of
@@ -519,6 +521,36 @@ pub struct Outline {
     /// Per crop, per side (`side_key`) with a crossing: its point and which way the crop
     /// ends there (normalised).
     crossings: [HashMap<u32, (Vec2, Vec2)>; 2],
+    /// Every stretch of edge in the chunk with its foot (made when first asked for).
+    feet: std::sync::OnceLock<Vec<Foot>>,
+}
+
+/// A stretch of a crop's edge as the ground sees it: the canopy's edge and the foot of its
+/// slope `SLOPE` out (as `edge` draws it); the band between them is under the slope.
+#[derive(Clone, Copy)]
+struct Foot {
+    n: usize,
+    edge: [Vec2; 2],
+    foot: [Vec2; 2],
+}
+
+impl Foot {
+    /// Whether `p` is in the band under the slope.
+    fn covers(&self, p: Vec2) -> bool {
+        contains(&[self.edge[0], self.edge[1], self.foot[1], self.foot[0]], p)
+    }
+}
+
+/// Whether polygon `polygon` has `p` in it (even–odd).
+fn contains(polygon: &[Vec2], p: Vec2) -> bool {
+    let mut odd = false;
+    for k in 0..polygon.len() {
+        let (a, b) = (polygon[k], polygon[(k + 1) % polygon.len()]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) {
+            odd = !odd;
+        }
+    }
+    odd
 }
 
 impl Outline {
@@ -540,6 +572,7 @@ impl Outline {
             samples,
             cells,
             crossings: [HashMap::default(), HashMap::default()],
+            feet: Default::default(),
         };
         for n in 0..CROPS.len() {
             if outline.samples.values[n].iter().any(|&v| v > 0.0) {
@@ -613,16 +646,40 @@ impl Outline {
         }
         let pieces = self.pieces(n, g.x as usize, g.y as usize);
         Some(pieces.iter().any(|piece| {
-            let mut odd = false;
-            for k in 0..piece.len() {
-                let (a, b) = (piece[k].0, piece[(k + 1) % piece.len()].0);
-                if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)
-                {
-                    odd = !odd;
+            let points: Vec<Vec2> = piece.iter().map(|p| p.0).collect();
+            contains(&points, p)
+        }))
+    }
+
+    /// Every stretch of edge in the chunk (two crossings in a row of a piece, as the
+    /// canopy draws them) with its foot.
+    fn feet(&self) -> &[Foot] {
+        self.feet.get_or_init(|| {
+            let mut feet = Vec::new();
+            for n in 0..CROPS.len() {
+                if self.samples.values[n].iter().all(|&v| v <= 0.0) {
+                    continue;
+                }
+                for j in 0..self.cells {
+                    for i in 0..self.cells {
+                        for piece in self.pieces(n, i, j) {
+                            for k in 0..piece.len() {
+                                let ((a, a_out), (b, b_out)) =
+                                    (piece[k], piece[(k + 1) % piece.len()]);
+                                if let (Some(a_out), Some(b_out)) = (a_out, b_out) {
+                                    feet.push(Foot {
+                                        n,
+                                        edge: [a, b],
+                                        foot: [a + a_out * SLOPE, b + b_out * SLOPE],
+                                    });
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            odd
-        }))
+            feet
+        })
     }
 
     /// Crop `n`'s crossings, straightened: its edges are chained through the chunk's
@@ -827,6 +884,143 @@ pub fn canopy(terrain: &Terrain, index: usize, mesh: &mut CropMesh) {
         return;
     };
     canopy_of(terrain, index, &outline, mesh);
+}
+
+/// The canopy of chunk `index`, its outline from (or kept in) `outlines`.
+pub fn canopy_kept(terrain: &Terrain, index: usize, outlines: &mut Outlines, mesh: &mut CropMesh) {
+    if let Some(outline) = outlines.get(terrain, index) {
+        canopy_of(terrain, index, outline, mesh);
+    }
+}
+
+/// The soil under the crops in chunk `index`'s ground (`mesh`, drawn with their fields as
+/// grass, `Terrain::ground_mesh`): every ground triangle the crops' outline crosses is
+/// cut along it, and what's inside a crop's foot (its canopy and the band under its edge's
+/// slope) takes the crop's `stem` colour (as the edge's foot: dark soil and shade), what's
+/// outside stays as it was (grass, or whatever else the land is). The outlines are the
+/// canopy's own (from or kept in `outlines`, this chunk's and its neighbours').
+pub fn soil(terrain: &Terrain, index: usize, outlines: &mut Outlines, mesh: &mut FlatMesh) {
+    let per_side = terrain.chunks_x();
+    let rows = terrain.chunk_count() / per_side;
+    let (cx, cz) = (index % per_side, index / per_side);
+    let around: Vec<usize> = (cz.saturating_sub(1)..=(cz + 1).min(rows - 1))
+        .flat_map(|z| {
+            (cx.saturating_sub(1)..=(cx + 1).min(per_side - 1)).map(move |x| z * per_side + x)
+        })
+        .collect();
+    let mut any = false;
+    for &c in &around {
+        any |= outlines.get(terrain, c).is_some();
+    }
+    if !any {
+        return;
+    }
+    let outlines = &*outlines;
+    let outline = |c: usize| outlines.by_chunk.get(&c).and_then(Option::as_ref);
+    // The feet reaching into the chunk (a cell round it), per cell their boxes touch.
+    let cell = terrain.cell_size();
+    let (lo, hi) = terrain.chunk_bounds(index);
+    let lo = lo - cell;
+    let side = ((hi - lo).x / cell).ceil() as usize + 1;
+    let at = |p: Vec2| ((p - lo) / cell).floor().as_ivec2();
+    let mut buckets: Vec<Vec<Foot>> = vec![Vec::new(); side * side];
+    for &c in &around {
+        for foot in outline(c).map_or(&[][..], Outline::feet) {
+            let points = [foot.edge[0], foot.edge[1], foot.foot[0], foot.foot[1]];
+            let (a, b) = points.iter().fold((IVec2::MAX, IVec2::MIN), |(a, b), &p| {
+                (a.min(at(p)), b.max(at(p)))
+            });
+            let (a, b) = (a.max(IVec2::ZERO), b.min(IVec2::splat(side as i32 - 1)));
+            for y in a.y..=b.y {
+                for x in a.x..=b.x {
+                    buckets[y as usize * side + x as usize].push(*foot);
+                }
+            }
+        }
+    }
+    let near = |a: Vec2, b: Vec2| {
+        let (from, to) = (
+            at(a.min(b)).max(IVec2::ZERO),
+            at(a.max(b)).min(IVec2::splat(side as i32 - 1)),
+        );
+        (from.y..=to.y)
+            .flat_map(move |y| (from.x..=to.x).map(move |x| (x, y)))
+            .flat_map(|(x, y)| &buckets[y as usize * side + x as usize])
+    };
+    // Which crop's foot a point is inside, if any (kept per vertex).
+    let mut kept: HashMap<(u32, u32), Option<usize>> = HashMap::default();
+    let mut crop_at = |p: Vec2| {
+        *kept
+            .entry((p.x.to_bits(), p.y.to_bits()))
+            .or_insert_with(|| {
+                let chunk = terrain.chunk_at(p - cell / 2.0);
+                let canopy = outline(chunk)
+                    .and_then(|o| (0..CROPS.len()).find(|&n| o.inside(n, p) == Some(true)));
+                canopy.or_else(|| near(p, p).find(|f| f.covers(p)).map(|f| f.n))
+            })
+    };
+    // Where the way from `a` (inside a foot) to `b` (outside) leaves the last foot it
+    // crosses (share of the way; halfway if it crosses none).
+    let leaves = |a: Vec2, b: Vec2| {
+        let d = b - a;
+        near(a, b)
+            .filter_map(|f| {
+                let e = f.foot[1] - f.foot[0];
+                let across = d.perp_dot(e);
+                if across.abs() < 1e-9 {
+                    return None;
+                }
+                let w = f.foot[0] - a;
+                let (t, u) = (w.perp_dot(e) / across, w.perp_dot(d) / across);
+                ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some(t)
+            })
+            .fold(None, |best: Option<f32>, t| {
+                Some(best.map_or(t, |b| b.max(t)))
+            })
+            .unwrap_or(0.5)
+    };
+    let soil = |n: usize| CROPS[n].stem.extend(1.0).to_array();
+    let old = std::mem::take(mesh);
+    for t in 0..old.positions.len() / 3 {
+        let v = [0, 1, 2].map(|k| Vec3::from_array(old.positions[3 * t + k]));
+        let colors = [0, 1, 2].map(|k| Vec4::from_array(old.colors[3 * t + k]));
+        let normal = old.normals[3 * t];
+        let crops = v.map(|v| crop_at(v.xz()));
+        let mut push = |polygon: &[(Vec3, [f32; 4])]| {
+            for k in 1..polygon.len() - 1 {
+                for (p, color) in [polygon[0], polygon[k], polygon[k + 1]] {
+                    mesh.positions.push(p.to_array());
+                    mesh.normals.push(normal);
+                    mesh.colors.push(color);
+                }
+            }
+        };
+        if crops.iter().all(Option::is_none) {
+            push(&[0, 1, 2].map(|k| (v[k], colors[k].to_array())));
+            continue;
+        }
+        // Cut along the foot: the soil inside, the rest as it was.
+        let (mut inside, mut outside) = (Vec::with_capacity(4), Vec::with_capacity(4));
+        for k in 0..3 {
+            let l = (k + 1) % 3;
+            match crops[k] {
+                Some(n) => inside.push((v[k], soil(n))),
+                None => outside.push((v[k], colors[k].to_array())),
+            }
+            if crops[k].is_some() != crops[l].is_some() {
+                let (a, b) = if crops[k].is_some() { (k, l) } else { (l, k) };
+                let s = leaves(v[a].xz(), v[b].xz());
+                let p = v[a].lerp(v[b], s);
+                inside.push((p, soil(crops[a].unwrap())));
+                outside.push((p, colors[a].lerp(colors[b], s).to_array()));
+            }
+        }
+        for polygon in [inside, outside] {
+            if polygon.len() >= 3 {
+                push(&polygon);
+            }
+        }
+    }
 }
 
 /// The canopy of chunk `index` from its outline.
@@ -1110,15 +1304,29 @@ pub struct Outlines {
 }
 
 impl Outlines {
-    /// Whether `p` is inside crop `n`'s canopy (of the chunk whose squares it's in).
-    fn inside(&mut self, terrain: &Terrain, n: usize, p: Vec2) -> bool {
-        let chunk = terrain.chunk_at(p - terrain.cell_size() / 2.0);
+    /// Chunk `chunk`'s outline (made the first time), `None` if no crop grows near it.
+    fn get(&mut self, terrain: &Terrain, chunk: usize) -> Option<&Outline> {
         self.by_chunk
             .entry(chunk)
             .or_insert_with(|| Outline::new(terrain, chunk))
             .as_ref()
+    }
+
+    /// Whether `p` is inside crop `n`'s canopy (of the chunk whose squares it's in).
+    fn inside(&mut self, terrain: &Terrain, n: usize, p: Vec2) -> bool {
+        let chunk = terrain.chunk_at(p - terrain.cell_size() / 2.0);
+        self.get(terrain, chunk)
             .and_then(|o| o.inside(n, p))
             .unwrap_or(false)
+    }
+
+    /// Keeps only the outlines of the chunks `keep` says.
+    pub fn retain(&mut self, keep: impl Fn(usize) -> bool) {
+        self.by_chunk.retain(|&chunk, _| keep(chunk));
+    }
+
+    pub fn clear(&mut self) {
+        self.by_chunk.clear();
     }
 }
 
@@ -1213,6 +1421,7 @@ fn stream_tufts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terrain::{RoadRibbons, ground_color};
     use std::collections::HashMap as Map;
 
     /// A point on the map to a millimetre, for matching edges.
@@ -1708,5 +1917,110 @@ mod tests {
             tile.triangles(),
             start.elapsed().as_secs_f32() * 1000.0
         );
+        // The soil under the crops: the richest chunks' ground, their outlines made anew
+        // (the chunk's and its neighbours') and kept (as the scenery does).
+        let ribbons = RoadRibbons::new(&terrain);
+        let block = richest_block(&terrain, 3);
+        let mut outlines = Outlines::default();
+        for (c, _) in &block {
+            soil(&terrain, *c, &mut outlines, &mut FlatMesh::default());
+        }
+        let (mut fresh, mut kept, mut added) = (0f32, 0f32, 0);
+        for (c, _) in &block {
+            let mut ground = FlatMesh::default();
+            ribbons.ground_mesh(&terrain, *c, true, &mut ground);
+            let before = ground.triangles();
+            let start = Instant::now();
+            soil(&terrain, *c, &mut Outlines::default(), &mut ground.clone());
+            fresh = fresh.max(start.elapsed().as_secs_f32() * 1000.0);
+            let start = Instant::now();
+            soil(&terrain, *c, &mut outlines, &mut ground);
+            kept = kept.max(start.elapsed().as_secs_f32() * 1000.0);
+            added = added.max(ground.triangles() - before);
+        }
+        println!(
+            "soil: slowest chunk {fresh:.2} ms with its outlines made, {kept:.2} ms with them \
+             kept; at most {added} ground triangles more"
+        );
+    }
+
+    /// Whether a ground colour is a crop field's own (`ground_color` of its class, flat).
+    fn field_colour(color: [f32; 4]) -> bool {
+        CROPS.iter().any(|crop| {
+            let d = Vec4::from_array(color) - Vec4::from_array(ground_color(crop.class, 1.0, 0));
+            d.x.abs() < 0.045 && (d.x - d.y).abs() < 1e-4 && (d.x - d.z).abs() < 1e-4
+        })
+    }
+
+    /// Where crops are drawn, the ground follows their outline: every ground triangle is
+    /// soil (a crop's `stem`) where it's inside a crop's foot (the canopy and the band under
+    /// its slope) and not where it's outside, and no ground anywhere has a field's own
+    /// colour (it's grass outside the crop). Without crops the fields keep their colours
+    /// and there's no soil.
+    #[test]
+    fn the_ground_is_soil_under_the_crops_and_grass_round_them() {
+        let terrain = Terrain::baked();
+        let ribbons = RoadRibbons::new(&terrain);
+        let block = richest_block(&terrain, 3);
+        let mut outlines = Outlines::default();
+        let is_soil = |c: [f32; 4]| {
+            CROPS
+                .iter()
+                .any(|crop| crop.stem.extend(1.0).to_array() == c)
+        };
+        let (mut soil_area, mut grass_area, mut wrong_area) = (0.0, 0.0, 0.0);
+        let mut fields_without = 0;
+        for (c, _) in &block {
+            let mut plain = FlatMesh::default();
+            ribbons.ground_mesh(&terrain, *c, false, &mut plain);
+            fields_without += plain.colors.iter().filter(|&&c| field_colour(c)).count();
+            assert!(!plain.colors.iter().any(|&c| is_soil(c)));
+            let mut ground = FlatMesh::default();
+            ribbons.ground_mesh(&terrain, *c, true, &mut ground);
+            soil(&terrain, *c, &mut outlines, &mut ground);
+            for &color in &ground.colors {
+                assert!(!field_colour(color), "{color:?}");
+            }
+            // The feet round the chunk, to tell where each triangle is.
+            let (lo, hi) = terrain.chunk_bounds(*c);
+            let mut feet = Vec::new();
+            for other in 0..terrain.chunk_count() {
+                let (olo, ohi) = terrain.chunk_bounds(other);
+                if olo.cmple(hi + 1.0).all()
+                    && ohi.cmpge(lo - 1.0).all()
+                    && let Some(o) = outlines.get(&terrain, other)
+                {
+                    feet.extend_from_slice(o.feet());
+                }
+            }
+            for t in 0..ground.triangles() {
+                let v = [0, 1, 2].map(|k| Vec3::from_array(ground.positions[3 * t + k]));
+                let colors = [0, 1, 2].map(|k| ground.colors[3 * t + k]);
+                let soiled = colors.map(is_soil);
+                assert!(soiled.iter().all(|&s| s == soiled[0]), "{v:?}");
+                let middle = (v[0] + v[1] + v[2]).xz() / 3.0;
+                let inside = (0..CROPS.len()).any(|n| outlines.inside(&terrain, n, middle))
+                    || feet.iter().any(|f| f.covers(middle));
+                let area = (v[1] - v[0]).xz().perp_dot((v[2] - v[0]).xz()).abs() / 2.0;
+                if inside != soiled[0] {
+                    wrong_area += area;
+                } else if inside {
+                    soil_area += area;
+                } else {
+                    grass_area += area;
+                }
+            }
+        }
+        println!(
+            "soil {soil_area:.0} m², the rest {grass_area:.0} m², on the wrong side \
+             {wrong_area:.1} m²; {fields_without} field vertices without crops"
+        );
+        assert!(soil_area > 10_000.0);
+        // (Each ground triangle is cut straight; the foot may bend a little inside it.)
+        assert!(
+            wrong_area < 0.002 * (soil_area + grass_area),
+            "{wrong_area}"
+        );
+        assert!(fields_without > 1000);
     }
 }

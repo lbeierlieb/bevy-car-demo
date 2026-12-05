@@ -340,6 +340,18 @@ the nicest).
   square to the line. So an edge is a run of straight lines, kinked a little at chunk
   borders, and a wobble wider than a cell's side stays. `CropMesh` keeps each
   triangle's `Part` (top, edge, fringe, tuft; not drawn) for tests and counts.
+- The ground follows the crop, not the cells, wherever the canopy is drawn: the chunk's
+  ground is built with classes 2 and 5 as grass (`land_color`'s `crops`; the map's
+  `ground_color` keeps the fields' colours), then `crops::soil` cuts every ground
+  triangle the crops' feet cross along them (where each triangle side from inside to
+  outside leaves the last foot it crosses, so neighbours split at the same point) and
+  colours what's inside a foot (the canopy and the band under its slope, `Foot`) the
+  crop's `stem`, so the edge's foot runs into the soil and the verge is grass right up to
+  it. The outlines are the canopy's own, kept in `Scenery`'s `crops::Outlines` for the
+  chunks within the unload distance (a chunk's ground looks into its neighbours'; the
+  canopy reuses them), cleared on a reload or a change of setting (which rebuilds
+  every chunk, so "Off" shows the cells' colours again). Cost: ~0.7 ms a chunk with its
+  outlines kept (~5 ms if all nine are made anew), up to ~620 ground triangles more.
 - Cost: at most 7671 triangles a chunk (96 m chunks; 4790 top, 1156 edge, 1725 fringe;
   with the old vertical skirt 5400), 8.2 M in all over 2986 chunks with crops, ~0.7 ms
   a chunk (up to ~3.4 ms seen; `crop_costs`, ignored, prints the parts of the fullest).
