@@ -99,6 +99,21 @@ pub(super) fn drive(peer: &mut Peer, spec: CarSpec, baked: &mut BakedMaps) {
     }
 }
 
+/// How full a new car's tank comes (the start car, one from a car dealer): half.
+const NEW_TANK: f32 = 0.5;
+
+/// The condition a new car `spec` comes in: new parts, the tank `NEW_TANK` full of pump
+/// fuel.
+pub fn new_condition(catalogue: &Catalogue, spec: &CarSpec) -> Condition {
+    let litres = spec.build.chassis().tank.litres * NEW_TANK;
+    Condition::of_parts(
+        catalogue,
+        &spec.car,
+        litres,
+        crate::physics::fuel::PUMP_OCTANE,
+    )
+}
+
 /// The parents' gift: the server's start car, factory-built, for a player in the garage
 /// park's hall with no car at all (none driven, none in the garage), out at the garage
 /// park's marker.
@@ -117,7 +132,9 @@ fn free_car(peer: &mut Peer, catalogue: &Shared, baked: &mut BakedMaps) -> Resul
         hold: 0.0,
     });
     info!("Player {}: given the start car", peer.id);
-    drive(peer, CarSpec::of(&setup), baked);
+    let spec = CarSpec::of(&setup);
+    peer.shadow.set_condition(new_condition(catalogue, &spec));
+    drive(peer, spec, baked);
     Ok(())
 }
 
@@ -417,7 +434,8 @@ pub fn buy(
         _ => {}
     }
     let spec = CarSpec::of(&CarSetup::of_trim(catalogue, &made.id).ok_or("No such car")?);
-    bought(peer, (spec, None), catalogue, baked, trade_in)?;
+    let condition = new_condition(catalogue, &spec);
+    bought(peer, (spec, Some(condition)), catalogue, baked, trade_in)?;
     Ok(made.name.clone())
 }
 
@@ -431,7 +449,7 @@ pub(super) fn spec_of_trim(catalogue: &Shared, trim: usize, car: &Item) -> Optio
     Some(spec)
 }
 
-/// A player bought a car (`spec`, in a condition if it's not new): the one they drove goes
+/// A player bought a car (`spec`, in a condition if it's not just built): the one they drove goes
 /// into their garage, with what's in its trunk (refused if the garage is full), unless it's
 /// traded in.
 pub(super) fn bought(

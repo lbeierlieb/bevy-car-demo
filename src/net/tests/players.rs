@@ -168,3 +168,28 @@ fn a_stale_web_page_is_told_to_reload() {
     let told = answer(&mut server, protocol::PROTOCOL);
     assert!(matches!(told, protocol::ToClient::MapIs { .. }), "{told:?}");
 }
+
+/// A new player's car (the start car) comes with half a tank, here and on the server.
+#[test]
+fn a_new_car_comes_with_half_a_tank() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    // A player whose game puts no state of its own on the car (`player` does).
+    let terrain = Terrain::flat();
+    let connection = Connection::new(listener.connect(), "Anna", &terrain);
+    let mut anna = app_on(terrain);
+    anna.add_systems(Update, (crate::looks::show_cars, put_car))
+        .add_plugins((ClientPlugin, crate::sim::SimPlugin, crate::car::CarPlugin))
+        .init_resource::<crate::input::WheelInput>()
+        .insert_resource(PutCar(None))
+        .insert_resource(connection);
+    run(&mut [&mut server, &mut anna], 120);
+    let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+    let peer = peers.single(server.world()).unwrap();
+    let theirs = peer.shadow.car().expect("Anna's car on the server");
+    let half = theirs.setup.tank.litres / 2.0;
+    let theirs = theirs.fuel.litres();
+    assert!((theirs - half).abs() < 0.05, "{theirs} L on the server");
+    let ours = car(&mut anna).fuel.litres();
+    assert!((ours - half).abs() < 0.05, "{ours} L here");
+}

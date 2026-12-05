@@ -1140,7 +1140,12 @@ fn admit(
                 peer.shadow.set_condition(condition);
                 spec
             }
-            None => CarSpec::of(&CarSetup::factory_in(catalogue, catalogue.start, 0)),
+            None => {
+                let spec = CarSpec::of(&CarSetup::factory_in(catalogue, catalogue.start, 0));
+                peer.shadow
+                    .set_condition(super::stash::new_condition(catalogue, &spec));
+                spec
+            }
         };
         peer.shadow.set_spec(spec.clone(), baked);
         peer.tell(&ToClient::YourCar(Box::new(spec)));
