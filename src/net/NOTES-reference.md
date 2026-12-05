@@ -87,6 +87,21 @@ so it checks the whole snapshot every time.
   like the existing `car-sim` certificate group); `car-sim-user` for accounts.
   `checks.nixos-module` evaluates both modes. Building flake outputs here: see "Sandbox
   workflow".
+- **Running a server** (the options: `server` with a bad argument prints its usage;
+  the NixOS options are described in `nix/module.nix`):
+  - `--database`: an SQLite file (`cars.db` or `sqlite:///var/lib/car-sim/car-sim.db`),
+    `mysql://user:password@host/db` or `postgres://user:password@host/db`; tables made
+    and migrated at start; `--database-file` reads the URL from a file. Several servers
+    may share a MySQL/PostgreSQL database (a player is on one at a time). Without it
+    everyone plays by the name given and nothing is kept; `--guests on` lets in names
+    that aren't accounts. Accounts: `server --database URL user add|password|remove
+    NAME`, `user list` (the module: `sudo car-sim-user …`).
+  - `--shops`, `--events`: lists of points (`assets/shops.cfg`, `assets/events.cfg`
+    explain their lines); without them, none. `--spawn "x z [heading]"`: the paved road
+    nearest that point. Another map (`--map`) comes with its own shops, events and
+    spawn, kept outside the repo.
+  - Browsers need a real certificate (WebTransport); the module gets one from Let's
+    Encrypt and takes up renewals without dropping anyone.
 - **Telegram**: `--telegram-token-file F --telegram-chat-file F` (systemd credentials
   in the module) sends "The server started" and who joined/left (`ureq`, a thread of
   its own).
