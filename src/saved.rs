@@ -446,6 +446,52 @@ fn fill_new_slots(catalogue: &Catalogue, item: &mut Item) {
     fill_slots_in(catalogue, item, None);
 }
 
+/// An engine without forced induction has "None" for its intercooler and diverter valve
+/// (`engines::without_forced_induction_parts`); cars saved before that (and before the
+/// diverter valve had a "None") carry the stock ones, which do nothing there: out, unless
+/// a turbo (both) or a supercharger (the intercooler) is fitted. A part chosen there (the
+/// large intercooler, a vented valve) stays.
+fn drop_idle_charge_parts(catalogue: &Catalogue, car: &mut Item) {
+    use crate::catalogue::{DIVERTER, INTERCOOLER, SUPERCHARGER_SLOT};
+    let all = car.all();
+    let fitted = |wanted: &dyn Fn(Kind, usize) -> bool| {
+        all.iter().any(|item| {
+            let def = item.def(catalogue);
+            let slot = match def.does {
+                Does::EnginePart { slot, .. } => slot,
+                _ => usize::MAX,
+            };
+            !def.absent && wanted(def.kind, slot)
+        })
+    };
+    let turbo = fitted(&|kind, _| kind == Kind::Turbo);
+    let supercharger =
+        fitted(&|_, slot| (catalogue.slots.get(slot)).is_some_and(|s| s.name == SUPERCHARGER_SLOT));
+    let slots = car.def(catalogue).slots.clone();
+    for (slot, place) in slots.iter().zip(&mut car.slots) {
+        let idle = match slot.kind {
+            Kind::EnginePart(s) if s == INTERCOOLER => !turbo && !supercharger,
+            Kind::EnginePart(s) if s == DIVERTER => !turbo,
+            _ => false,
+        };
+        let Kind::EnginePart(s) = slot.kind else {
+            continue;
+        };
+        let stock = Does::EnginePart { slot: s, part: 0 };
+        if !idle
+            || !place
+                .as_ref()
+                .is_some_and(|item| item.def(catalogue).does == stock)
+        {
+            continue;
+        }
+        let none = (catalogue.defs.iter()).position(|def| def.absent && slot.takes(def));
+        if let Some(none) = none {
+            *place = Some(Item::new(catalogue, none, 0));
+        }
+    }
+}
+
 /// `fill_new_slots` in `item`, inside a long block of the engine version `engine`
 /// (family, version) if it's in one.
 fn fill_slots_in(catalogue: &Catalogue, item: &mut Item, engine: Option<(usize, usize)>) {
@@ -581,6 +627,7 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
         .next()
         .ok_or("no chassis")?;
     fill_new_slots(catalogue, &mut car);
+    drop_idle_charge_parts(catalogue, &mut car);
     let loose = |item: &Item| {
         item.def(catalogue).kind != crate::items::Kind::Chassis && item.fine(catalogue)
     };

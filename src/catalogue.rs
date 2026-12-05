@@ -42,9 +42,14 @@ mod wire;
 
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use chassis::DEFAULT_CHASSIS;
+/// The built-in catalogue's engine slots for the intercooler and the diverter valve (in the
+/// car; `fitting::with_turbo_kit` and saved cars need them on the web too).
+pub const INTERCOOLER: usize = 13;
+pub const DIVERTER: usize = 21;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use parts::{
-    DIVERTER, INJECTORS, INTERCOOLER, KNOCK_SENSOR, PISTONS, SUPERCHARGER, TURBO, injectors_part,
+    INJECTORS, KNOCK_SENSOR, NO_DIVERTER, NO_INTERCOOLER, PISTONS, SUPERCHARGER, TURBO,
+    injectors_part,
 };
 
 /// The built-in catalogue's slots for turbos (on the exhaust manifold's mounts) and for a

@@ -2037,7 +2037,7 @@ mod tests {
         build.bars = [2, 3];
         build.final_drive = 4.1;
         build.paint = 2;
-        parts.chosen[crate::catalogue::TURBO] = 2;
+        parts.fit_turbo(2);
         parts.manifold = parts.turbo_manifold().unwrap();
         parts.boost = 0.9;
         parts.ecu = (catalogue.ecus.iter())

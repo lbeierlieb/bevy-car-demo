@@ -1203,7 +1203,7 @@ mod tests {
         let car = &catalogue.trims[0].car;
         let setup = crate::car::CarSetup::factory(0, 0);
         let mut parts = setup.engine.parts.clone();
-        parts.chosen[crate::catalogue::TURBO] = 2;
+        parts.fit_turbo(2);
         parts.manifold = parts.turbo_manifold().unwrap();
         let turbo = crate::items::assemble(&catalogue, Some(car), &setup.build, &parts).unwrap();
         let manifold = turbo.find(&catalogue, Kind::Manifold).unwrap();

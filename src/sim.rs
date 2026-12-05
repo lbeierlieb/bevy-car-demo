@@ -680,7 +680,7 @@ mod tests {
         let mut parts = build
             .install(crate::physics::engine::parts::Parts::turbo())
             .unwrap();
-        parts.chosen[crate::catalogue::TURBO] = 2;
+        parts.fit_turbo(2);
         parts.boost = 1.2;
         let engine = crate::physics::engine::EngineBuild::of_parts(&parts);
         CarSetup::new(build, parts, engine)
@@ -1442,7 +1442,7 @@ mod shafts {
             parts = build
                 .install(crate::physics::engine::parts::Parts::turbo())
                 .unwrap();
-            parts.chosen[crate::catalogue::TURBO] = 2;
+            parts.fit_turbo(2);
             parts.boost = 1.2;
         }
         let engine = crate::physics::engine::EngineBuild::of_parts(&parts);

@@ -171,7 +171,7 @@ The game is about tuning every aspect of a car.
   and checks each kept file still is the car its `changed_cars` builds (by fingerprint):
   after a change to the tree, fix `changed_cars`; the kept files are rewritten only when
   `saved.rs`'s version is bumped (delete them, run it).
-- `PartDef::absent`: the "None" turbo, intercooler, catalyst: stands for nothing, put in
+- `PartDef::absent`: the "None" turbo, intercooler, catalyst, diverter valve: stands for nothing, put in
   when taken off, never kept.
 - A factory car is its trim's (`CarSetup::factory_in`, `to_look_at`, via
   `items::trim_of`), so the start car, a showroom purchase and lent cars are trims.
@@ -257,7 +257,9 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `ToClient::Owned { owned: OwnedView, why }` (`Connection::owned`, `refused`).
   `ToServer::Stash` (`Unload`, `Load`, `ShipHome`, `Ship`, `Drive`, `FreeCar`) by where
   the car stopped (`Peer::at_shop`). Buying parks the old car in the garage unless traded
-  in. The server starts its copy of a car built anew where it's to go and says so
+  in. New cars (the start car, the free car, a car dealer's) come with the tank half
+  full (`stash::new_condition`, `NEW_TANK`); a used one with `USED_TANK` (0.3). The server
+  starts its copy of a car built anew where it's to go and says so
   (`Yours::moved`); the game forgets its kept steps (`Prediction::forget`).
   `stash::belongings` saves a car being built anew from its spec and waiting condition.
 - **Only some shops keep parts** (user's decision): `ShopKind::keeps_parts`: the garage
@@ -343,11 +345,19 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   beside the intercooler, `Needs::Turbo`): "Recirculating" (stock, every turbo's,
   `diverter-valve.recirculating`, car workshops) or "Vented blow-off"
   (`diverter-valve.vented-blow-off`, tuning shops; `Effect::Vented` sets each turbo's
-  `Diverter::vents`). Venting lets the air out to the open air instead of the
+  `Diverter::vents`) or "None" (`NO_DIVERTER`). Venting lets the air out to the open air instead of the
   compressor's inlet: the engine barely changes (a hair faster spin-down; no rich stumble,
   the ECUs are speed-density), not in the maps' fingerprint (no bake). No wear, nothing
-  drawn. Saved cars from before it get the recirculating one (a new required slot is
-  filled with its first part; no `saved.rs` bump). Its sound: see "Audio".
+  drawn.
+  Its sound: see "Audio".
+- **Forced induction's parts on engines without** (`engines::without_forced_induction_parts`):
+  a factory engine without a turbo has "None" diverter valve, without a turbo or
+  supercharger "None" intercooler (`NO_INTERCOOLER`; it isn't harmless: it takes away a
+  turbo kit's intercooler). Fitting a part that brings a turbo (a turbo, or an engine or
+  manifold with one on) puts the stock intercooler and recirculating valve into those
+  slots where they hold "None" (`fitting::with_turbo_kit`; tests: `Parts::fit_turbo`).
+  Saved cars lose the stock ones where nothing uses them (`saved::drop_idle_charge_parts`,
+  on loading; a large intercooler or vented valve stays).
 - **Steering knuckles** (user's decisions: one slot per front corner beside the brake,
   two parts for any car, no subframe arms or rack slot): `Kind::Knuckle`, required slots
   "Steering knuckle, front left/right" right after the front brakes (no mount: any

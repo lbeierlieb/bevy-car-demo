@@ -11,10 +11,13 @@ pub const PISTONS: usize = 0;
 /// The turbos' slot (they go on the exhaust manifold's mounts) and the superchargers'.
 pub const TURBO: usize = 11;
 pub const SUPERCHARGER: usize = 12;
-/// The intercooler's slot: it only matters with a turbo or a supercharger.
-pub const INTERCOOLER: usize = 13;
 /// The diverter valve's slot: it only matters with a turbo.
-pub const DIVERTER: usize = 21;
+pub use super::DIVERTER;
+/// The intercooler's slot: it only matters with a turbo or a supercharger.
+pub use super::INTERCOOLER;
+/// The "None" parts of the intercooler's and the diverter valve's slots.
+pub const NO_INTERCOOLER: usize = 2;
+pub const NO_DIVERTER: usize = 2;
 /// The injectors' slot (on the intake manifold).
 pub const INJECTORS: usize = 22;
 /// The knock sensor's slot (on the block).
@@ -511,6 +514,8 @@ pub fn slots() -> Vec<Slot> {
                 vec![
                     part("Recirculating", &[]),
                     part("Vented blow-off", &[Effect::Vented]),
+                    // Without a turbo (an engine's from the factory, or after one came off).
+                    part("None", &[]),
                 ],
             )
         },

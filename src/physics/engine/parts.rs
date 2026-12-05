@@ -597,13 +597,30 @@ impl Parts {
         Self::factory("B16").expect("the 1.6 four")
     }
 
+    /// Turbo `turbo` (its place in the turbo slot; 0 none) on, with what a turbo kit
+    /// brings where those slots hold "None": the stock intercooler and a recirculating
+    /// diverter valve (as fitting a turbo at a shop does, `fitting::with_turbo_kit`).
+    #[cfg(test)]
+    pub fn fit_turbo(&mut self, turbo: usize) {
+        use crate::catalogue::{DIVERTER, INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER, TURBO};
+        self.chosen[TURBO] = turbo;
+        if turbo != 0 {
+            if self.chosen[INTERCOOLER] == NO_INTERCOOLER {
+                self.chosen[INTERCOOLER] = 0;
+            }
+            if self.chosen[DIVERTER] == NO_DIVERTER {
+                self.chosen[DIVERTER] = 0;
+            }
+        }
+    }
+
     /// The 1.6 four turbocharged: low compression pistons, the turbo manifold and the
     /// medium turbo on it (on the B16's injectors).
     #[cfg(test)]
     pub fn turbo() -> Self {
         let mut parts = Self::stock();
         parts.chosen[crate::catalogue::PISTONS] = 1;
-        parts.chosen[crate::catalogue::TURBO] = 2;
+        parts.fit_turbo(2);
         parts.manifold = parts.turbo_manifold().expect("a turbo manifold");
         parts
     }
@@ -844,7 +861,7 @@ mod tests {
         let mut parts = Parts::stock();
         let stock = parts.hardware();
         parts.chosen[1] = 2;
-        parts.chosen[TURBO] = 2;
+        parts.fit_turbo(2);
         let built = parts.hardware();
         let grown = built.displacement() / stock.displacement();
         assert!((grown - 1.07).abs() < 0.002, "{grown}");

@@ -4,7 +4,8 @@
 use std::f32::consts::PI;
 
 use super::parts::{
-    INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, SLOTS, SUPERCHARGER, TURBO, injectors_part,
+    DIVERTER, INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, NO_DIVERTER, NO_INTERCOOLER,
+    SLOTS, SUPERCHARGER, TURBO, injectors_part,
 };
 use super::{Catalogue, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
@@ -725,6 +726,23 @@ fn with_injectors(mut family: Family) -> Family {
     family
 }
 
+/// Every version's preset without an intercooler where the factory fits no turbo or
+/// supercharger, and without a diverter valve where it fits no turbo: "None" in those
+/// slots, not stock parts that would do nothing.
+fn without_forced_induction_parts(mut family: Family) -> Family {
+    for version in &mut family.versions {
+        let chosen = &mut version.preset.chosen;
+        let turbo = chosen[TURBO] != 0;
+        if !turbo && chosen[SUPERCHARGER] == 0 {
+            chosen[INTERCOOLER] = NO_INTERCOOLER;
+        }
+        if !turbo {
+            chosen[DIVERTER] = NO_DIVERTER;
+        }
+    }
+    family
+}
+
 pub fn families() -> Vec<Family> {
     [
         Family {
@@ -1111,6 +1129,7 @@ pub fn families() -> Vec<Family> {
     .map(with_factory_manifolds)
     .map(with_heads)
     .map(with_injectors)
+    .map(without_forced_induction_parts)
     .collect()
 }
 

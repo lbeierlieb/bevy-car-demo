@@ -553,6 +553,40 @@ pub struct Done {
     pub thrown: Vec<String>,
 }
 
+/// Whether `part` is a turbo or carries one (an engine or a manifold with a turbo on it).
+fn brings_turbo(catalogue: &Catalogue, part: &Item) -> bool {
+    let turbo = |item: &Item| {
+        let def = item.def(catalogue);
+        def.kind == Kind::Turbo && !def.absent
+    };
+    turbo(part) || part.find_all(catalogue, Kind::Turbo).into_iter().any(turbo)
+}
+
+/// What a turbo kit brings into `car`: the stock intercooler and a recirculating diverter
+/// valve, where the car has "None" in those slots (an engine without a turbo from the
+/// factory has; a part chosen there stays).
+pub fn with_turbo_kit(catalogue: &Catalogue, car: &mut Item) {
+    let slots = car.def(catalogue).slots.clone();
+    for (slot, place) in slots.iter().zip(&mut car.slots) {
+        let Kind::EnginePart(s) = slot.kind else {
+            continue;
+        };
+        if s != crate::catalogue::INTERCOOLER && s != crate::catalogue::DIVERTER {
+            continue;
+        }
+        if !place
+            .as_ref()
+            .is_some_and(|item| item.def(catalogue).absent)
+        {
+            continue;
+        }
+        let kit = Does::EnginePart { slot: s, part: 0 };
+        if let Some(def) = catalogue.defs.iter().position(|def| def.does == kit) {
+            *place = Some(Item::new(catalogue, def, 0));
+        }
+    }
+}
+
 impl<'a> Bench<'a> {
     pub fn new(catalogue: &'a Shared, shop: &'a Shop, spec: &CarSpec, held: &[Item]) -> Self {
         Self {
@@ -587,6 +621,10 @@ impl<'a> Bench<'a> {
                 let part = self.take(supply)?;
                 for path in &slots {
                     self.fit(path, part.clone())?;
+                }
+                // A turbo comes as a kit, with its intercooler and diverter valve.
+                if brings_turbo(catalogue, &part) {
+                    with_turbo_kit(catalogue, &mut self.car);
                 }
             }
             Work::Remove { slot } => {
@@ -2189,6 +2227,12 @@ mod tests {
         };
         let done = run(&catalogue, &tuning, &before, &[turbo_manifold, turbo]).unwrap();
         assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.medium"]);
+        // The B16 has no intercooler or diverter valve from the factory; the turbo brought
+        // them, as a kit.
+        use crate::catalogue::{DIVERTER, INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER};
+        let charge = |spec: &CarSpec| (spec.parts.chosen[INTERCOOLER], spec.parts.chosen[DIVERTER]);
+        assert_eq!(charge(&before), (NO_INTERCOOLER, NO_DIVERTER));
+        assert_eq!(charge(&done.spec), (0, 0));
         let hardware = done.spec.parts.hardware();
         assert!(hardware.turbo.is_some());
         // Until milestone 2 the B16 with the turbo manifold and the medium turbo is the

@@ -1916,7 +1916,7 @@ mod tests {
             parts.manifold = (parts.family().manifolds.iter())
                 .position(|m| m.id == id)
                 .unwrap();
-            parts.chosen[crate::catalogue::TURBO] = 2;
+            parts.fit_turbo(2);
             ExhaustSound::of(&parts.hardware()).turbos
         };
         assert_eq!(turbos("r.manifolds.turbo"), 2.0);

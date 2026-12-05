@@ -1159,7 +1159,7 @@ mod tests {
                     parts.manifold = m;
                     // No turbo without its mounts (the D23T on headers is naturally
                     // aspirated).
-                    parts.chosen[crate::catalogue::TURBO] = 0;
+                    parts.fit_turbo(0);
                     let (torque, power, at, limit) = measured(&parts);
                     let mark = if m == factory.manifold { '*' } else { ' ' };
                     println!(
@@ -1876,7 +1876,7 @@ mod tests {
         // The small turbo with its wastegate held shut to 1.5 bar: its compressor runs out
         // of breath at high rpm and spins past its limit.
         let mut parts = twin_cam_turbo();
-        parts.chosen[crate::catalogue::TURBO] = 1;
+        parts.fit_turbo(1);
         parts.boost = 1.5;
         let build = EngineBuild::new(parts.hardware(), ecu::EcuModel::STOCK);
         let engine = run_flat_out(&build, 5800.0, 10.0);
@@ -1892,7 +1892,7 @@ mod tests {
     fn twin_cam_turbo() -> parts::Parts {
         let mut parts = parts::Parts::factory("B16R").unwrap();
         parts.chosen[crate::catalogue::PISTONS] = 1;
-        parts.chosen[crate::catalogue::TURBO] = 2;
+        parts.fit_turbo(2);
         parts.manifold = parts.turbo_manifold().unwrap();
         parts
     }
@@ -1911,7 +1911,7 @@ mod tests {
             .unwrap();
         if turbo > 0 {
             parts.chosen[crate::catalogue::PISTONS] = 1;
-            parts.chosen[crate::catalogue::TURBO] = turbo;
+            parts.fit_turbo(turbo);
             parts.boost = boost;
             // (The R80's own injectors run out on boost.)
             parts.chosen[crate::catalogue::INJECTORS] =
