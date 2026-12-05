@@ -308,6 +308,13 @@ mod tests {
         }
     }
 
+    /// The chassis' last fitted part (its ECU: the gadgets' slots after it are empty).
+    fn last_fitted(spec: &mut CarSpec) -> &mut crate::items::Item {
+        (spec.car.slots.iter_mut().rev())
+            .find_map(Option::as_mut)
+            .unwrap()
+    }
+
     #[test]
     fn a_spec_out_of_range_is_refused() {
         // A knob past its range, a part that isn't in the catalogue, a part in a slot of
@@ -317,7 +324,7 @@ mod tests {
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
         let defs = CarSetup::default().build.catalogue.defs.len();
         let mut spec = CarSpec::of(&CarSetup::default());
-        spec.car.slots.last_mut().unwrap().as_mut().unwrap().def = defs;
+        last_fitted(&mut spec).def = defs;
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
         let mut spec = CarSpec::of(&CarSetup::default());
         let seat = spec
@@ -327,10 +334,11 @@ mod tests {
             .find(|i| i.slots.is_empty())
             .unwrap()
             .def;
-        spec.car.slots.last_mut().unwrap().as_mut().unwrap().def = seat;
+        last_fitted(&mut spec).def = seat;
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
         let mut spec = CarSpec::of(&CarSetup::default());
-        *spec.car.slots.last_mut().unwrap() = None;
+        let ecu = spec.car.slots.iter().rposition(Option::is_some).unwrap();
+        spec.car.slots[ecu] = None;
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
         let mut spec = CarSpec::of(&CarSetup::default());
         spec.ecu.cylinders += 1;

@@ -353,6 +353,12 @@ impl EcuState {
         self.limiter > ecu.limiter_fuel || rpm > ecu.rev_limit + 200.0
     }
 
+    /// The λ the lambda sensor has caught up with (what a wideband sensor reads, whatever
+    /// the ECU makes of it; infinite without fuel).
+    pub fn sensed(&self) -> f32 {
+        self.sensed
+    }
+
     /// Whether the fuel is cut on the overrun.
     pub fn overrun(&self) -> bool {
         self.overrun

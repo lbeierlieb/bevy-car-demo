@@ -7,7 +7,8 @@ use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
 use crate::items::{
-    Aero, Assembly, Does, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades, Trim, Wear,
+    Aero, Assembly, Does, Gadget, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades, Trim,
+    Wear,
 };
 use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::Brake;
@@ -445,6 +446,7 @@ fields!(Slot { name as LongText, about as LongText, parts, readout, needs, mount
 
 listed!(Panel, Panel::ALL);
 listed!(Seat, Seat::ALL);
+listed!(Gadget, Gadget::ALL);
 listed!(Wear, Wear::ALL);
 
 tagged!(Kind {
@@ -478,6 +480,7 @@ tagged!(Kind {
     28 => EngineMounts,
     29 => Flares,
     30 => Knuckle,
+    31 => Gadget(gadget),
 });
 
 tagged!(Does {

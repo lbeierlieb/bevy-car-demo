@@ -7,9 +7,9 @@ use super::parts::{DIVERTER, INJECTORS, KNOCK_SENSOR};
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::items::{
-    Aero, Assembly, BONNET_CUT_OUT, Does, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef, Seat,
-    SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs, damper_knobs,
-    engine_knobs, knob, spring_knobs, tire_knobs, wing_knobs,
+    Aero, Assembly, BONNET_CUT_OUT, Does, Gadget, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef,
+    Seat, SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs,
+    damper_knobs, engine_knobs, knob, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
 use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS, SHAFTS};
@@ -425,6 +425,33 @@ fn running_gear(
         slots.push(slot(&catalogue.slots[s].name, Kind::EnginePart(s), true));
     }
     slots.push(slot("ECU", Kind::Ecu, true));
+    slots.extend(gadget_slots());
+    slots
+}
+
+/// Every chassis' slots for gadgets (`Gadget`): a tire temperature sensor at each corner,
+/// a gauge of each kind on the dashboard, and the laptop. All optional, fitted by car
+/// workshops and tuning shops.
+fn gadget_slots() -> Vec<SlotDef> {
+    let mut slots: Vec<SlotDef> = (crate::items::CORNERS.iter())
+        .map(|corner| {
+            slot(
+                &format!("Tire temperature sensor, {corner}"),
+                Kind::Gadget(Gadget::TireSensor),
+                false,
+            )
+        })
+        .collect();
+    slots.extend([
+        slot(
+            "Tire temperature gauge",
+            Kind::Gadget(Gadget::TireGauge),
+            false,
+        ),
+        slot("Lambda gauge", Kind::Gadget(Gadget::LambdaGauge), false),
+        slot("Knock light", Kind::Gadget(Gadget::KnockLight), false),
+        slot("Laptop", Kind::Gadget(Gadget::Laptop), false),
+    ]);
     slots
 }
 
@@ -1416,6 +1443,53 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         [1.3, 0.6, 0.9],
         18.0,
     ));
+    // Gadgets (see `gadget_slots`): sensors, gauges and the tuning laptop.
+    for (id, name, gadget, size, mass) in [
+        (
+            "tire-sensor.infrared",
+            "Infrared tire temperature sensor",
+            Gadget::TireSensor,
+            [0.06, 0.04, 0.04],
+            0.1,
+        ),
+        (
+            "gauge.tire-temperature",
+            "Tire temperature gauge",
+            Gadget::TireGauge,
+            [0.1, 0.1, 0.08],
+            0.3,
+        ),
+        (
+            "gauge.lambda",
+            "Wideband lambda gauge",
+            Gadget::LambdaGauge,
+            [0.06, 0.06, 0.08],
+            0.2,
+        ),
+        (
+            "gauge.knock-light",
+            "Knock light",
+            Gadget::KnockLight,
+            [0.05, 0.03, 0.03],
+            0.1,
+        ),
+        (
+            "laptop.tuning",
+            "Tuning laptop",
+            Gadget::Laptop,
+            [0.35, 0.25, 0.03],
+            2.5,
+        ),
+    ] {
+        add(Def::new(
+            id,
+            name,
+            Kind::Gadget(gadget),
+            Does::Nothing,
+            size,
+            mass,
+        ));
+    }
     add(Def::new(
         "wheel",
         "Wheel",

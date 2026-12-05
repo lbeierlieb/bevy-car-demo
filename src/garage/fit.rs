@@ -212,6 +212,7 @@ fn group(kind: Kind) -> &'static str {
     match kind {
         Kind::Body(_) => "Body",
         Kind::Seat(_) => "Seats",
+        Kind::Gadget(_) => "Instruments and electronics",
         Kind::Wheel | Kind::Brake | Kind::Knuckle => "Wheels and brakes",
         Kind::Spring | Kind::Damper | Kind::AntiRollBar | Kind::FrontSubframe => "Suspension",
         Kind::Gearbox
@@ -229,7 +230,7 @@ fn group(kind: Kind) -> &'static str {
     }
 }
 
-const GROUPS: [&str; 7] = [
+const GROUPS: [&str; 8] = [
     "Engine",
     "Drivetrain",
     "Wheels and brakes",
@@ -237,6 +238,7 @@ const GROUPS: [&str; 7] = [
     "Exhaust and cooling",
     "Body",
     "Seats",
+    "Instruments and electronics",
 ];
 
 /// What a fitted part is called in a slot's row, short (a part standing for nothing:

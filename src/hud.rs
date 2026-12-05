@@ -1,6 +1,6 @@
 //! Driving HUD in the bottom right corner: speed and gear in the middle, with a rev counter
-//! arc around them, and the tires' temperatures and wear, the coolant
-//! temperature and the fuel left of it.
+//! arc around them, and left of it the instruments: the coolant temperature and the fuel,
+//! and what the car's gauges show (tire temperatures, wideband λ, the knock light).
 
 use std::f32::consts::PI;
 
@@ -10,8 +10,10 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::car::{Car, Spectating};
 use crate::dyno::DynoView;
+use crate::items::Gadgets;
 use crate::menu::MEDIUM;
 use crate::physics::engine::damage::COOLANT_LIMIT;
+use crate::physics::engine::ecu::KnockControl;
 use crate::physics::tire::{AMBIENT, Compound, RIBS};
 
 /// Gauge radius (to the middle of the rev arc) and the arc's sweep: 270°, open at the
@@ -39,6 +41,8 @@ impl Plugin for HudPlugin {
 /// like a real one, which also hides the fuel sloshing) and the coolant gauge.
 const FUEL_LAG: f32 = 2.5;
 const COOLANT_LAG: f32 = 1.2;
+/// How long the knock light stays lit after the sensor last heard knock (s).
+const KNOCK_FLASH: f32 = 0.2;
 
 /// What the fuel and coolant gauges show: their needles swing towards the car's values
 /// with a lag, and start where they belong for a car shown afresh.
@@ -47,6 +51,8 @@ struct Needles {
     car: Option<Entity>,
     fuel: f32,
     coolant: f32,
+    /// How long the knock light stays lit yet (s).
+    knock: f32,
 }
 
 impl Needles {
@@ -58,10 +64,27 @@ impl Needles {
                 car: Some(entity),
                 fuel,
                 coolant,
+                knock: 0.0,
             };
         }
         self.fuel += (fuel - self.fuel) * (1.0 - (-dt / FUEL_LAG).exp());
         self.coolant += (coolant - self.coolant) * (1.0 - (-dt / COOLANT_LAG).exp());
+    }
+
+    /// The knock light: lit for `KNOCK_FLASH` whenever the knock sensor hears knock (as a
+    /// factory knock control would set it), with both fitted.
+    fn knock_light(&mut self, car: &Car, gadgets: Gadgets, dt: f32) {
+        let build = &car.setup.engine.build;
+        let rpm = car.drivetrain.rpm;
+        let heard = gadgets.knock_light
+            && build.hardware.knock_sensor
+            && car.drivetrain.running
+            && KnockControl::FACTORY.hears(car.drivetrain.engine.knock, rpm);
+        self.knock = if heard {
+            KNOCK_FLASH
+        } else {
+            (self.knock - dt).max(0.0)
+        };
     }
 }
 
@@ -246,7 +269,9 @@ fn hud(
             }
         });
 
-    tires(contexts.ctx_mut()?, car, &needles);
+    let gadgets = Gadgets::of(&car.setup.build.catalogue, &car.setup.car);
+    needles.knock_light(car, gadgets, time.delta_secs());
+    instruments(contexts.ctx_mut()?, car, gadgets, &needles);
     Ok(())
 }
 
@@ -271,14 +296,31 @@ const COOLANT_SCALE: (f32, f32) = (313.15, 403.15);
 const COOLANT_COLD: f32 = 333.15;
 const COOLANT_HOT: f32 = 385.15;
 const BLUE: Color32 = Color32::from_rgb(90, 150, 240);
+/// The lambda gauge's column, its scale (λ, rich to lean), and the knock light's column.
+const LAMBDA_COLUMN: f32 = 36.0;
+const LAMBDA_SCALE: (f32, f32) = (0.7, 1.3);
+const KNOCK_COLUMN: f32 = 22.0;
 
-/// The four tires left of the gauge, seen from above: each rib (inside towards the car's
-/// middle) coloured by how warm its surface is against the compound's window (blue cold,
-/// green right, red overheated) with its worn share darkened from the top, the core
-/// temperature in the middle, and the pressure below. Right of them, the coolant and fuel
-/// gauges (see `coolant_gauge`, `fuel_gauge`).
-fn tires(ctx: &egui::Context, car: &Car, needles: &Needles) {
-    let size = 2.0 * TIRE + TIRE_GAP + vec2(16.0 + GAUGES_GAP + 2.0 * COLUMN, 16.0 + PRESSURE_ROW);
+/// The instruments left of the rev counter, in one box: with a tire temperature gauge the
+/// four tires seen from above (`tire_panel`), with a lambda gauge the wideband λ
+/// (`lambda_gauge`), with a knock light the lamp (`knock_lamp`), and always the coolant
+/// and fuel gauges (`coolant_gauge`, `fuel_gauge`).
+fn instruments(ctx: &egui::Context, car: &Car, gadgets: Gadgets, needles: &Needles) {
+    let tires = 2.0 * TIRE.x + TIRE_GAP.x + GAUGES_GAP;
+    let width = 16.0
+        + 2.0 * COLUMN
+        + if gadgets.tire_gauge { tires } else { 0.0 }
+        + if gadgets.lambda_gauge {
+            LAMBDA_COLUMN
+        } else {
+            0.0
+        }
+        + if gadgets.knock_light {
+            KNOCK_COLUMN
+        } else {
+            0.0
+        };
+    let size = vec2(width, 2.0 * TIRE.y + TIRE_GAP.y + 16.0 + PRESSURE_ROW);
     egui::Area::new(egui::Id::new("tires"))
         .anchor(
             Align2::RIGHT_BOTTOM,
@@ -289,60 +331,173 @@ fn tires(ctx: &egui::Context, car: &Car, needles: &Needles) {
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
             let painter = ui.painter();
             painter.rect_filled(rect, 8.0, BACKGROUND);
-            for (i, corner) in car.corners.iter().enumerate() {
-                let (column, row) = ((i % 2) as f32, (i / 2) as f32);
-                let min = rect.min + vec2(8.0, 8.0) + vec2(column, row) * (TIRE + TIRE_GAP);
-                let tire = egui::Rect::from_min_size(min, TIRE);
-                let params = &car.setup.axle(corner.front).tire;
-                let tread = corner.tread;
-                let rib_width = TIRE.x / RIBS as f32;
-                for rib in 0..RIBS {
-                    // The inside of a left tire is on its right.
-                    let place = if corner.side < 0.0 {
-                        RIBS - 1 - rib
-                    } else {
-                        rib
-                    };
-                    let x = min.x + place as f32 * rib_width;
-                    let strip = egui::Rect::from_min_size(pos2(x, min.y), vec2(rib_width, TIRE.y));
-                    let warmth = warmth_color(&params.compound, tread.surface[rib]);
-                    painter.rect_filled(strip, 1.0, warmth);
-                    let worn = vec2(rib_width, TIRE.y * tread.wear[rib]);
-                    let worn = egui::Rect::from_min_size(strip.min, worn);
-                    painter.rect_filled(worn, 1.0, Color32::from_black_alpha(150));
-                }
-                painter.rect_stroke(
-                    tire,
-                    3.0,
-                    egui::Stroke::new(1.5, BACKGROUND),
-                    egui::StrokeKind::Inside,
+            // Columns from the right: fuel, coolant, then the gadgets'.
+            let mut right = rect.right() - 8.0;
+            let mut column = |width: f32| {
+                let column = egui::Rect::from_min_max(
+                    pos2(right - width, rect.top() + 8.0),
+                    pos2(right, rect.bottom() - 8.0),
                 );
-                painter.text(
-                    tire.center(),
-                    Align2::CENTER_CENTER,
-                    format!("{:.0}", tread.core_temperature()),
-                    FontId::proportional(11.0),
-                    Color32::BLACK,
-                );
-                painter.text(
-                    pos2(tire.center().x, tire.max.y + 2.0),
-                    Align2::CENTER_TOP,
-                    format!("{:.2}", params.pressure(&tread)),
-                    FontId::proportional(10.0),
-                    Color32::WHITE,
+                right -= width;
+                column
+            };
+            fuel_gauge(painter, column(COLUMN), needles.fuel, car);
+            coolant_gauge(painter, column(COLUMN), needles.coolant);
+            if gadgets.knock_light {
+                knock_lamp(painter, column(KNOCK_COLUMN), needles.knock > 0.0);
+            }
+            if gadgets.lambda_gauge {
+                let build = &car.setup.engine.build;
+                let reading = (build.hardware.wideband && car.drivetrain.running)
+                    .then(|| car.drivetrain.engine.ecu_state().sensed());
+                lambda_gauge(painter, column(LAMBDA_COLUMN), reading);
+            }
+            if gadgets.tire_gauge {
+                tire_panel(
+                    painter,
+                    rect.min + vec2(8.0, 8.0),
+                    car,
+                    gadgets.tire_sensors,
                 );
             }
-
-            let column = |n: f32| {
-                let right = rect.right() - 8.0 - n * COLUMN;
-                egui::Rect::from_min_max(
-                    pos2(right - COLUMN, rect.top() + 8.0),
-                    pos2(right, rect.bottom() - 8.0),
-                )
-            };
-            coolant_gauge(painter, column(1.0), needles.coolant);
-            fuel_gauge(painter, column(0.0), needles.fuel, car);
         });
+}
+
+/// The four tires seen from above, from `min`: each rib (inside towards the car's middle)
+/// coloured by how warm its surface is against the compound's window (blue cold, green
+/// right, red overheated) with its worn share darkened from the top, the core temperature
+/// in the middle, and the pressure below; a corner without a sensor only outlined.
+fn tire_panel(painter: &egui::Painter, min: Pos2, car: &Car, sensors: [bool; 4]) {
+    for (i, corner) in car.corners.iter().enumerate() {
+        let (column, row) = ((i % 2) as f32, (i / 2) as f32);
+        let min = min + vec2(column, row) * (TIRE + TIRE_GAP);
+        let tire = egui::Rect::from_min_size(min, TIRE);
+        if !sensors.get(i).copied().unwrap_or(false) {
+            painter.rect_stroke(
+                tire,
+                3.0,
+                egui::Stroke::new(1.5, TRACK),
+                egui::StrokeKind::Inside,
+            );
+            continue;
+        }
+        let params = &car.setup.axle(corner.front).tire;
+        let tread = corner.tread;
+        let rib_width = TIRE.x / RIBS as f32;
+        for rib in 0..RIBS {
+            // The inside of a left tire is on its right.
+            let place = if corner.side < 0.0 {
+                RIBS - 1 - rib
+            } else {
+                rib
+            };
+            let x = min.x + place as f32 * rib_width;
+            let strip = egui::Rect::from_min_size(pos2(x, min.y), vec2(rib_width, TIRE.y));
+            let warmth = warmth_color(&params.compound, tread.surface[rib]);
+            painter.rect_filled(strip, 1.0, warmth);
+            let worn = vec2(rib_width, TIRE.y * tread.wear[rib]);
+            let worn = egui::Rect::from_min_size(strip.min, worn);
+            painter.rect_filled(worn, 1.0, Color32::from_black_alpha(150));
+        }
+        painter.rect_stroke(
+            tire,
+            3.0,
+            egui::Stroke::new(1.5, BACKGROUND),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            tire.center(),
+            Align2::CENTER_CENTER,
+            format!("{:.0}", tread.core_temperature()),
+            FontId::proportional(11.0),
+            Color32::BLACK,
+        );
+        painter.text(
+            pos2(tire.center().x, tire.max.y + 2.0),
+            Align2::CENTER_TOP,
+            format!("{:.2}", params.pressure(&tread)),
+            FontId::proportional(10.0),
+            Color32::WHITE,
+        );
+    }
+}
+
+/// The wideband λ (`reading`; none without a wideband sensor or a running engine) as a
+/// number on top and a pointer on a bar from `LAMBDA_SCALE`'s rich end (bottom) to its lean
+/// one: blue rich, green around λ 1, orange lean, red very lean.
+fn lambda_gauge(painter: &egui::Painter, column: egui::Rect, reading: Option<f32>) {
+    let (rich, lean) = LAMBDA_SCALE;
+    let (symbol, bar) = gauge_layout(
+        painter,
+        column,
+        (&format!("{lean:.1}"), &format!("{rich:.1}")),
+    );
+    painter.rect_filled(bar, 1.5, TRACK);
+    let y = |lambda: f32| {
+        let share = ((lambda - rich) / (lean - rich)).clamp(0.0, 1.0);
+        bar.bottom() - share * bar.height()
+    };
+    // λ 1 marked.
+    painter.line_segment(
+        [
+            pos2(bar.right() + 1.0, y(1.0)),
+            pos2(bar.right() + 5.0, y(1.0)),
+        ],
+        Stroke::new(1.0, DIM),
+    );
+    let Some(lambda) = reading.filter(|l| l.is_finite()) else {
+        painter.text(
+            symbol,
+            Align2::CENTER_CENTER,
+            "λ -",
+            FontId::proportional(11.0),
+            DIM,
+        );
+        return;
+    };
+    let color = lambda_color(lambda);
+    let at = y(lambda);
+    let pointer = egui::Rect::from_min_max(
+        pos2(bar.left() - 2.0, at - 1.5),
+        pos2(bar.right() + 2.0, at + 1.5),
+    );
+    painter.rect_filled(pointer, 1.0, color);
+    painter.text(
+        symbol,
+        Align2::CENTER_CENTER,
+        format!("{lambda:.2}"),
+        FontId::proportional(11.0),
+        color,
+    );
+}
+
+/// A lambda gauge's colour for `lambda`.
+fn lambda_color(lambda: f32) -> Color32 {
+    if lambda < 0.95 {
+        BLUE
+    } else if lambda <= 1.05 {
+        Color32::from_rgb(90, 200, 110)
+    } else if lambda <= 1.15 {
+        ORANGE
+    } else {
+        RED
+    }
+}
+
+/// The knock light: a lamp with "KNOCK" stacked under it, `lit` orange.
+fn knock_lamp(painter: &egui::Painter, column: egui::Rect, lit: bool) {
+    let center = pos2(column.center().x, column.top() + SYMBOL / 2.0);
+    let (fill, text) = if lit { (ORANGE, ORANGE) } else { (TRACK, DIM) };
+    painter.circle(center, 6.0, fill, Stroke::new(1.0, BACKGROUND));
+    for (k, letter) in "KNOCK".chars().enumerate() {
+        painter.text(
+            pos2(column.center().x, center.y + 14.0 + k as f32 * 11.0),
+            Align2::CENTER_TOP,
+            letter,
+            FontId::proportional(9.0),
+            text,
+        );
+    }
 }
 
 /// A gauge's column split into the symbol's place on top and the bar below it, with

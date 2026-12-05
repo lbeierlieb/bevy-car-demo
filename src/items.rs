@@ -66,6 +66,69 @@ impl Seat {
     pub const ALL: [Seat; 2] = [Seat::Front, Seat::RearBench];
 }
 
+/// Instruments and electronics in the car, which the game shows but the simulation doesn't
+/// know: tire temperature sensors (one a corner, infrared, on the body), gauges on the
+/// dashboard (each showing what its sensor reads), and the tuning laptop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gadget {
+    TireSensor,
+    TireGauge,
+    LambdaGauge,
+    KnockLight,
+    Laptop,
+}
+
+impl Gadget {
+    pub const ALL: [Gadget; 5] = [
+        Gadget::TireSensor,
+        Gadget::TireGauge,
+        Gadget::LambdaGauge,
+        Gadget::KnockLight,
+        Gadget::Laptop,
+    ];
+}
+
+/// What of the gadgets a car has (`Gadgets::of`): the HUD's gauges and the laptop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gadgets {
+    /// A tire temperature sensor at each corner (`CORNERS`' order).
+    pub tire_sensors: [bool; 4],
+    pub tire_gauge: bool,
+    pub lambda_gauge: bool,
+    pub knock_light: bool,
+    pub laptop: bool,
+}
+
+impl Gadgets {
+    /// The gadgets fitted to `car` (in the chassis' own slots).
+    pub fn of(catalogue: &Catalogue, car: &Item) -> Self {
+        let mut gadgets = Self::default();
+        let Some(def) = catalogue.defs.get(car.def) else {
+            return gadgets;
+        };
+        let mut sensors = 0;
+        for (slot, item) in def.slots.iter().zip(&car.slots) {
+            let Kind::Gadget(gadget) = slot.kind else {
+                continue;
+            };
+            let fitted = item.is_some();
+            match gadget {
+                Gadget::TireSensor => {
+                    if let Some(corner) = gadgets.tire_sensors.get_mut(sensors) {
+                        *corner = fitted;
+                    }
+                    sensors += 1;
+                }
+                Gadget::TireGauge => gadgets.tire_gauge |= fitted,
+                Gadget::LambdaGauge => gadgets.lambda_gauge |= fitted,
+                Gadget::KnockLight => gadgets.knock_light |= fitted,
+                Gadget::Laptop => gadgets.laptop |= fitted,
+            }
+        }
+        gadgets
+    }
+}
+
 /// What kind of slot a part goes into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -128,6 +191,8 @@ pub enum Kind {
     /// A front corner's steering knuckle (the upright the hub turns in and the brake's
     /// caliper bolts to): its steering arm sets how far the wheel turns.
     Knuckle,
+    /// An instrument or electronics in the car (see `Gadget`).
+    Gadget(Gadget),
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -1985,5 +2050,40 @@ mod tests {
         // The parts not changed are the same items.
         let seats = |car: &Item| car.fitted(&catalogue, Kind::Seat(Seat::Front)).count();
         assert_eq!(seats(&changed), 2);
+    }
+
+    /// Every chassis has the gadgets' slots, empty on a factory car; what's fitted is what
+    /// `Gadgets::of` finds, the tire sensors by corner.
+    #[test]
+    fn gadgets_are_found_in_their_slots() {
+        let catalogue = builtin();
+        for trim in &catalogue.trims {
+            assert_eq!(Gadgets::of(&catalogue, &trim.car), Gadgets::default());
+        }
+        let mut car = catalogue.trims[0].car.clone();
+        let slots = car.def(&catalogue).slots.clone();
+        let def = |id: &str| catalogue.defs.iter().position(|d| d.id == id).unwrap();
+        let mut sensors = 0;
+        for (slot, place) in slots.iter().zip(&mut car.slots) {
+            let id = match slot.kind {
+                // The front left and rear right only.
+                Kind::Gadget(Gadget::TireSensor) => {
+                    sensors += 1;
+                    if sensors % 3 != 1 {
+                        continue;
+                    }
+                    "tire-sensor.infrared"
+                }
+                Kind::Gadget(Gadget::LambdaGauge) => "gauge.lambda",
+                Kind::Gadget(Gadget::Laptop) => "laptop.tuning",
+                _ => continue,
+            };
+            assert!(slot.takes(&catalogue.defs[def(id)]));
+            *place = Some(Item::new(&catalogue, def(id), 0));
+        }
+        let gadgets = Gadgets::of(&catalogue, &car);
+        assert_eq!(gadgets.tire_sensors, [true, false, false, true]);
+        assert!(gadgets.lambda_gauge && gadgets.laptop);
+        assert!(!gadgets.tire_gauge && !gadgets.knock_light);
     }
 }
