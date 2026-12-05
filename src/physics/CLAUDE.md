@@ -331,7 +331,12 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     changes.
 
   - No right of way or overtaking; a wreck blocking a lane holds the queue behind it
-    until it despawns.
+    until it despawns, its hazards blinking (`TrafficCar::motion`).
+  - Drivers signal turns at junctions (`signal`, decided once per junction from
+    `SIGNAL_TIME` ahead and kept until through it, `Driver::indicators`); a short lane
+    between two close junctions is judged by where it leads. Not pulling away from a
+    stop, no lane changes. Lamps themselves: "Lamps and night lights" in the `visuals`
+    skill.
 
 ## Handling
 

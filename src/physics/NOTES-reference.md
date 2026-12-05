@@ -87,6 +87,16 @@ R80 "8.0 V10" (the Merrow's), 90°, two valves on pushrods, 101.6 × 98.6, CR 9.
     sideways) ahead, braking at 2 m/s² for them; leaders are anything reaching into the
     lane ahead (oncoming cars only with their middle within 1 m). Random way at
     junctions (wide roads likelier), U-turn at dead ends.
+  - Indicators: decided once when the corner's end (`Path::seam`) is within 3 s at the
+    speed then, at least 30 m (`SIGNAL_TIME`, `SIGNAL_LEAD`), kept until past it
+    (slowing for the turn would otherwise switch them off again). On where it could have
+    gone another way (`Network::next` gives more than one) and the way out of the corner
+    (the path over `SIGNAL_CHORD` 10 m past the seam, not into the next corner, but past
+    a stub, a leg whose straight part is under 5 m: where it leads) turns more than 30°
+    (`SIGNAL_TURN`) from the car's heading then: the side it turns to; a dead end's
+    U-turn signals left. Gerach has many stubs (dual junctions): over 14 drivers' minutes
+    about half the corners (`traffic_signals_its_turns`). A wreck shows its hazards
+    (`Lamps::HAZARDS`) until it despawns.
   - Any box contact with another car crashes it: a loose `RigidBody` on its box with
     ground and obstacle contacts, asleep once still. Spawn 260–550 m from the player
     (50 m at the start), despawn past 700 m (crashed 350 m).

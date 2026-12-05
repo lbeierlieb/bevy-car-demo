@@ -70,6 +70,13 @@ const CHORD: f32 = 5.0;
 const SAMPLE: f32 = network::LIMIT_STEP / 2.0;
 /// Corners at junctions are rounded over this much of each lane (m).
 const CORNER: f32 = 6.0;
+/// A driver signals a turn at a junction sharper than this (rad), from this long before
+/// the corner's end but at least this far (s, m), until through it; the way out of the
+/// corner is judged over this much of the path past it (m).
+const SIGNAL_TURN: f32 = 30.0 * std::f32::consts::PI / 180.0;
+const SIGNAL_TIME: f32 = 3.0;
+const SIGNAL_LEAD: f32 = 30.0;
+const SIGNAL_CHORD: f32 = 10.0;
 /// Something reaching nearer the lane than this past the car's side is in the way (m);
 /// a car coming the other way only with its middle this near (not one in the other
 /// lane, even on a narrow road).
@@ -288,6 +295,9 @@ struct Driver {
     /// On the brakes (slowing harder than the engine does, or standing still and not
     /// pulling away): its brake lamps are lit.
     braking: bool,
+    /// The left and right indicators for the junction ahead, once it's decided (coming up
+    /// to it, `signal`) until through it.
+    indicators: Option<[bool; 2]>,
 }
 
 /// The way ahead of a driver, along the lanes of its route with the corners at the
@@ -299,8 +309,10 @@ struct Path {
     limits: Vec<f32>,
     /// The speed the bend at each point allows (m/s).
     bends: Vec<f32>,
-    /// Where the second leg begins (past the corner into it), if there's one.
+    /// Where the second leg begins (past the corner into it), if there's one, and where
+    /// the corner out of it begins (or the path ends).
     seam: Option<f32>,
+    after: f32,
 }
 
 impl Path {
@@ -370,6 +382,9 @@ impl Path {
                 s = a;
                 self.push(lane.point(s), network.limit(leg, s));
             }
+            if i == 1 {
+                self.after = self.length();
+            }
             let Some(next) = next else { break };
             // A quadratic curve from the end of this lane to the start of the next one,
             // bent towards where their directions meet (the midway point when they
@@ -405,6 +420,39 @@ impl Path {
                 (CORNERING * CHORD / turn.max(1e-3)).sqrt()
             })
             .collect();
+    }
+}
+
+/// Which indicator a driver heading along `heading` and going from `leg` into `next` along
+/// `path` switches on (left, right): the side it turns to, if the way out of the corner
+/// turns more than `SIGNAL_TURN` from `heading` where it could have gone another way, and
+/// left turning round at a dead end. The way out is judged along the path over
+/// `SIGNAL_CHORD`, not into the next corner, but past a short stub (a lane between two
+/// close junctions, which may point anywhere) to where it leads.
+fn signal(network: &Network, path: &Path, heading: Vec2, leg: Leg, next: Leg) -> [bool; 2] {
+    if next.edge == leg.edge {
+        return [true, false];
+    }
+    let Some(seam) = path.seam else {
+        return [false; 2];
+    };
+    if network.next(leg).nth(1).is_none() {
+        return [false; 2];
+    }
+    let stub = path.after - seam < SIGNAL_CHORD / 2.0;
+    let to = if stub {
+        seam + SIGNAL_CHORD
+    } else {
+        (seam + SIGNAL_CHORD).min(path.after)
+    };
+    let (end, direction) = path.point(to);
+    let (u, v) = (heading, (end - path.point(seam).0).normalize_or(direction));
+    // In the xz plane seen from above (x east, z south) a positive angle turns right.
+    let turn = u.angle_to(v);
+    if turn.abs() < SIGNAL_TURN {
+        [false; 2]
+    } else {
+        [turn < 0.0, turn > 0.0]
     }
 }
 
@@ -717,6 +765,7 @@ impl TrafficCar {
             rng: Rng(seed | 1),
             path: Path::default(),
             braking: false,
+            indicators: None,
             shifter: Shifter::new(
                 // Half the cars of a chassis with automatic trims are automatics (user's
                 // decision), by a bit of the driver's seed.
@@ -806,11 +855,15 @@ impl TrafficCar {
                 || powertrain::idling(&looks.build.catalogue, self.chassis),
                 |d| d.shifter.run(),
             ),
-            // Traffic never reverses.
+            // Traffic never reverses; a wreck's hazards blink until it goes.
             lamps: Lamps {
                 braking: self.driver.as_ref().is_some_and(|d| d.braking),
                 reversing: false,
-                indicators: [false; 2],
+                indicators: match &self.driver {
+                    Some(driver) => driver.indicators.unwrap_or_default(),
+                    None if self.crashed => Lamps::HAZARDS,
+                    None => [false; 2],
+                },
             },
         }
     }
@@ -978,6 +1031,7 @@ fn drive(
         let leg = driver.route.pop_front().unwrap();
         driver.start = corner(network, leg, driver.route[0]);
         driver.along -= seam;
+        driver.indicators = None;
         driver.plan(network);
         path.build(network, &driver.route, driver.start);
     }
@@ -1077,6 +1131,16 @@ fn drive(
     driver.rear = rear;
     let yaw_rate = -old.angle_to(heading) / dt.max(1e-6);
     let steer = heading.angle_to(direction);
+    // Signalling the turn ahead from a few seconds before it (slowing down for it doesn't
+    // switch it off again) until through it.
+    let lead = (SIGNAL_TIME * driver.speed).max(SIGNAL_LEAD);
+    if driver.indicators.is_none()
+        && let Some(seam) = path.seam
+        && seam - driver.along <= lead
+    {
+        let (leg, next) = (driver.route[0], driver.route[1]);
+        driver.indicators = Some(signal(network, &path, heading, leg, next));
+    }
     let speed = driver.speed;
     let rear = driver.rear;
     driver.path = path;
@@ -1217,6 +1281,92 @@ mod tests {
         assert!(driver.speed < STANDING, "stopped: {} m/s", driver.speed);
         assert!(lamps(&follower).braking, "stands on the brake");
         assert!(!lamps(&leader).braking, "a wreck has no driver braking");
+        assert_eq!(
+            lamps(&leader).indicators,
+            Lamps::HAZARDS,
+            "a wreck's hazards"
+        );
+        assert_eq!(lamps(&follower).indicators, [false; 2], "going straight on");
+    }
+
+    /// Drivers alone on the map's roads signal a turn at a junction on the side they turn
+    /// to, from a few seconds before it until through it, and don't going straight on.
+    #[test]
+    fn traffic_signals_its_turns() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let looks = FactoryLooks::default().get(&catalogue, 0, 0);
+        let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+        let spots: Vec<_> = (Spawner::new(&network).spots.into_iter())
+            .filter(|spot| spot.2.distance(center) < 600.0)
+            .step_by(7)
+            .take(14)
+            .collect();
+        let dt = 1.0 / 60.0;
+        let (mut left, mut right, mut straight, mut stubs) = (0, 0, 0, 0);
+        for (n, &(leg, s, _)) in spots.iter().enumerate() {
+            let world = (&catalogue, &network, &terrain);
+            let mut car = TrafficCar::new(world, 0, 0, leg, s, 1.0, 11 + n as u64);
+            // What it showed coming up to the junction ahead, and the way it pointed then.
+            let mut approach: Option<([bool; 2], Vec3, Vec3)> = None;
+            for _ in 0..60 * 60 {
+                let vehicles = [Vehicle::of(&car.body, &car.hull, None)];
+                let before = (car.driver.as_ref()).map(|d| (d.route[0], d.route.get(1).copied()));
+                drive(&mut car, 0, &vehicles, &network, &terrain, dt);
+                let shown = car.motion(&looks).lamps.indicators;
+                let driver = car.driver.as_ref().unwrap();
+                let (forward, right_of) =
+                    (car.body.rotation * Vec3::NEG_Z, car.body.rotation * Vec3::X);
+                let (leg, next) = before.unwrap();
+                // Through the corner (not one it started in): did it turn the way it
+                // signalled?
+                if driver.route[0] != leg
+                    && let Some((signalled, was, side)) = approach.take()
+                {
+                    let turned = forward.dot(side).atan2(forward.dot(was));
+                    let u_turn = next.is_some_and(|next| next.edge == leg.edge);
+                    let choice = network.next(leg).nth(1).is_some();
+                    // A short lane between two close junctions (on it, or into it): the turn
+                    // is judged by where it leads, beyond what's measured here.
+                    let stub = |leg: Leg| network.lane(leg).length() < 2.0 * CORNER + SIGNAL_CHORD;
+                    if stub(leg) || next.is_some_and(stub) {
+                        stubs += 1;
+                        continue;
+                    }
+                    match signalled {
+                        [true, false] if u_turn => left += 1,
+                        [true, false] => {
+                            assert!(turned < -0.2, "signalled left, turned {turned} rad");
+                            left += 1;
+                        }
+                        [false, true] => {
+                            assert!(turned > 0.2, "signalled right, turned {turned} rad");
+                            right += 1;
+                        }
+                        [false, false] if choice => {
+                            assert!(turned.abs() < 0.9, "no signal, turned {turned} rad");
+                            straight += 1;
+                        }
+                        [false, false] => {}
+                        _ => panic!("hazards from a driver"),
+                    }
+                }
+                let lead = (SIGNAL_TIME * driver.speed).max(SIGNAL_LEAD);
+                let to_go = driver
+                    .path
+                    .seam
+                    .map_or(f32::INFINITY, |seam| seam - driver.along);
+                if to_go > lead && approach.is_none() {
+                    assert_eq!(shown, [false; 2], "{to_go} m before the corner");
+                } else if to_go <= lead || approach.is_some() {
+                    let (signalled, ..) = *approach.get_or_insert((shown, forward, right_of));
+                    assert_eq!(shown, signalled, "the same signal all the way");
+                }
+            }
+        }
+        println!("{left} left, {right} right, {straight} straight on, {stubs} by stubs");
+        assert!(left > 5 && right > 5 && straight > 5);
     }
 
     /// Drivers on the map's roads for a minute: they keep moving, stay near the limits
