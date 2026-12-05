@@ -7,9 +7,9 @@
 //!   `SHOULDER`) to a foot in the ground, darkening to the stems' colour, with a fringe of
 //!   stems standing along it (`fringe`; in the canopy, so at all distances). The edges
 //!   come from marching squares over the cells' middles (`Samples`, each point's crop
-//!   smoothed over its neighbours), so they run smoothly instead of stepping along the
-//!   cells, and keep `KEEP_OFF` from roads, tracks, paths and
-//!   streams (`Terrain::road_clearance`), interpolated, so they follow a road's edge. Each
+//!   smoothed over its neighbours), straightened into runs of lines (`Outline`), and
+//!   where a field reaches within `BRIDGE` of a road, track, path or stream they run
+//!   along it at `VERGE` (`Terrain::road_edge`), never nearer than `KEEP_OFF`. Each
 //!   crop is inset by `INSET`, so a ripe field and a green one side by side have their
 //!   edges apart (no z-fighting). Stubble, ploughed fields and everything else: none.
 //!   Receives shadows, casts none.
@@ -74,8 +74,19 @@ pub const CROPS: [Crop; 2] = [
     },
 ];
 
-/// How far crops keep from the edge of roads, tracks, paths and streams' beds (m).
+/// How far crops keep from the edge of roads, tracks, paths and streams' beds (m) at
+/// least, and where a field reaches up to one (within `BRIDGE` of its edge), how far out
+/// it ends, along it (m, the edge's foot).
 pub const KEEP_OFF: f32 = 1.0;
+pub const VERGE: f32 = 1.5;
+pub const BRIDGE: f32 = 5.0;
+/// Elsewhere edges run straight where the cells' stay within this of a line (m; in full
+/// and coarse chunks).
+pub const STRAIGHT: (f32, f32) = (1.5, 3.0);
+/// In coarse chunks (whose classes come in blocks of 8 m) a point's crop is the share of
+/// it in the square of points this far round (a box as wide as two blocks), so the
+/// blocks' stairs come out as a line.
+const COARSE_SMOOTHING: usize = 4;
 /// How far each crop's edge is drawn in from where its cells end (m).
 const INSET: f32 = 0.1;
 /// The edge slopes down over this far (m, out from the canopy's edge to its foot). With
@@ -123,6 +134,8 @@ pub const TUFT_FADE: (f32, f32) = (28.0, 40.0);
 /// A tuft's blades start this far under the canopy's top (m) and are this wide (m).
 const TUFT_FOOT: f32 = 0.12;
 const BLADE_WIDTH: f32 = 0.09;
+/// Tufts stand at least this far inside the canopy's edge (m).
+const TUFT_IN: f32 = 0.25;
 /// Tiles are built each frame until this much time has gone (s), at least one.
 const TUFT_BUDGET: f32 = 0.002;
 
@@ -344,15 +357,23 @@ impl CropMesh {
 /// How far inside each crop's canopy the points of a square grid at the full-detail cells'
 /// middles are (m, about; negative outside): what the edges are marched over. A point's
 /// crop is smoothed over its neighbours (1-2-1 each way), so an edge running across the
-/// cells at a slant comes out as a smooth line instead of stairs cut at 45°, and it keeps
-/// `KEEP_OFF` from roads, tracks, paths and streams. The canopy's edge is `SLOPE` inside
-/// where the crop ends: its edge slopes down out to there.
+/// cells at a slant comes out as a smoother line instead of stairs cut at 45°. Near a road,
+/// track, path or stream (within `BRIDGE` of its edge) a point takes the crop growing
+/// `BRIDGE` out from it if it has none of its own, and the value is at most how far it is
+/// beyond the `VERGE` (`Terrain::road_edge`): a field reaching up to the road ends along
+/// it at a steady verge, wherever its cells end. The canopy's edge is `SLOPE` inside where
+/// the crop ends: its edge slopes down out to there.
 struct Samples {
     first: Vec2,
     side: usize,
     cell: f32,
     /// Per crop (as `CROPS`), per point, row-major.
     values: [Vec<f32>; 2],
+    /// Per crop, per point: whether its value is the verge's (the road's, not the cells').
+    by_road: [Vec<bool>; 2],
+    /// Per point, how far the canopy's edge may come towards a road (m beyond `KEEP_OFF`
+    /// and the slope; negative: too near).
+    guard: Vec<f32>,
 }
 
 impl Samples {
@@ -360,42 +381,101 @@ impl Samples {
     /// near any.
     fn new(terrain: &Terrain, first: Vec2, side: usize) -> Option<Self> {
         let cell = terrain.cell_size();
-        // The classes one point further round.
-        let wide = side + 2;
-        let classes: Vec<u8> = (0..wide * wide)
-            .map(|k| {
-                let p = first + (Vec2::new((k % wide) as f32, (k / wide) as f32) - 1.0) * cell;
-                terrain.land_class(p.x, p.y)
-            })
-            .collect();
-        if !classes.iter().any(|&c| crop_of(c).is_some()) {
+        // Is any crop near enough to count (as far round as the smoothing goes, and as far
+        // as a point near a road looks out)?
+        let m = COARSE_SMOOTHING;
+        let reach = m + (BRIDGE / cell).ceil() as usize;
+        let far = side + 2 * reach;
+        let any = (0..far * far).any(|k| {
+            let p = first + (Vec2::new((k % far) as f32, (k / far) as f32) - reach as f32) * cell;
+            crop_of(terrain.land_class(p.x, p.y)).is_some()
+        });
+        if !any {
             return None;
         }
-        let mut values = [
-            vec![-2.0 - INSET - SLOPE; side * side],
-            vec![-2.0 - INSET - SLOPE; side * side],
-        ];
-        for k in 0..side * side {
-            let (i, j) = (k % side + 1, k / side + 1);
-            let mut near = [0.0f32; 2];
-            for dj in 0..3 {
-                for di in 0..3 {
-                    let weight = [1.0, 2.0, 1.0][di] * [1.0, 2.0, 1.0][dj] / 16.0;
-                    let class = classes[(j + dj - 1) * wide + i + di - 1];
-                    for (n, crop) in CROPS.iter().enumerate() {
-                        near[n] += weight * if class == crop.class { 1.0 } else { -1.0 };
-                    }
+        // The classes as far round as the smoothing goes, near roads the crop from
+        // `BRIDGE` out, and how far each point is from a road's edge.
+        let wide = side + 2 * m;
+        let (classes, clear): (Vec<u8>, Vec<f32>) = (0..wide * wide)
+            .map(|k| {
+                let p = first + (Vec2::new((k % wide) as f32, (k / wide) as f32) - m as f32) * cell;
+                let own = terrain.land_class(p.x, p.y);
+                let (clear, away) = terrain.road_edge(p, BRIDGE + 1.0);
+                if clear < BRIDGE && crop_of(own).is_none() {
+                    let q = p + away * (BRIDGE - clear);
+                    (terrain.land_class(q.x, q.y), clear)
+                } else {
+                    (own, clear)
+                }
+            })
+            .unzip();
+        // Per crop, the sums of its share (1 in it, −1 not) over the classes up to and
+        // excluding each point (summed-area tables, one row and column more).
+        let sums: [Vec<i32>; 2] = std::array::from_fn(|n| {
+            let mut sums = vec![0i32; (wide + 1) * (wide + 1)];
+            for j in 0..wide {
+                for i in 0..wide {
+                    let share = if classes[j * wide + i] == CROPS[n].class {
+                        1
+                    } else {
+                        -1
+                    };
+                    sums[(j + 1) * (wide + 1) + i + 1] =
+                        share + sums[j * (wide + 1) + i + 1] + sums[(j + 1) * (wide + 1) + i]
+                            - sums[j * (wide + 1) + i];
                 }
             }
+            sums
+        });
+        // The sum over the square of classes from (i0, j0) to (i1, j1), excluded.
+        let boxed = |n: usize, (i0, j0): (usize, usize), (i1, j1): (usize, usize)| {
+            let s = &sums[n];
+            s[j1 * (wide + 1) + i1] - s[j0 * (wide + 1) + i1] - s[j1 * (wide + 1) + i0]
+                + s[j0 * (wide + 1) + i0]
+        };
+        let outside = -2.0 - INSET - SLOPE;
+        let mut values = [vec![outside; side * side], vec![outside; side * side]];
+        let mut by_road = [vec![false; side * side], vec![false; side * side]];
+        let mut guard = vec![-1.0; side * side];
+        for k in 0..side * side {
+            let (i, j) = (k % side + m, k / side + m);
+            let clear = clear[j * wide + i];
+            guard[k] = clear - KEEP_OFF - INSET - SLOPE;
+            let p = first + Vec2::new((k % side) as f32, (k / side) as f32) * cell;
+            // Across an edge the smoothed share goes from 1 to −1 over the smoothing's
+            // width: times half that width (m), it's about metres.
+            let (near, scale) = if terrain.chunk_step(terrain.chunk_at(p)) > 1 {
+                let width = 2 * m + 1;
+                let sum = |n| boxed(n, (i - m, j - m), (i + m + 1, j + m + 1));
+                let near = [0, 1].map(|n| sum(n) as f32 / (width * width) as f32);
+                (near, width as f32 * cell / 2.0)
+            } else {
+                let mut near = [0.0f32; 2];
+                for dj in 0..3 {
+                    for di in 0..3 {
+                        let weight = [1.0, 2.0, 1.0][di] * [1.0, 2.0, 1.0][dj] / 16.0;
+                        let class = classes[(j + dj - 1) * wide + i + di - 1];
+                        for (n, crop) in CROPS.iter().enumerate() {
+                            near[n] += weight * if class == crop.class { 1.0 } else { -1.0 };
+                        }
+                    }
+                }
+                // (1-2-1: from 0.5 to −0.5 between two points, 2 m.)
+                (near, 2.0)
+            };
             if near.iter().all(|&n| n <= -1.0) {
                 continue;
             }
-            let p = first + Vec2::new((k % side) as f32, (k / side) as f32) * cell;
-            let clear = terrain.road_clearance(p, 2.0) - KEEP_OFF;
-            for (values, near) in values.iter_mut().zip(near) {
-                // Across an edge the smoothed share goes from 0.5 to −0.5 between two
-                // points (2 m): doubled, it's about metres.
-                values[k] = (2.0 * near).min(clear) - INSET - SLOPE;
+            let road = clear - VERGE - SLOPE;
+            for n in 0..CROPS.len() {
+                // All round in the crop near a road, the road alone says where it ends.
+                let cells = if near[n] >= 1.0 && clear < BRIDGE {
+                    f32::INFINITY
+                } else {
+                    scale * near[n] - INSET - SLOPE
+                };
+                values[n][k] = cells.min(road);
+                by_road[n][k] = road < cells;
             }
         }
         Some(Self {
@@ -403,6 +483,8 @@ impl Samples {
             side,
             cell,
             values,
+            by_road,
+            guard,
         })
     }
 
@@ -421,19 +503,6 @@ impl Samples {
         let v = |i: usize, j: usize| self.value(n, i, j);
         Vec2::new(v(i - 1, j) - v(i + 1, j), v(i, j - 1) - v(i, j + 1))
     }
-
-    /// `value` between the points (bilinear, as the marching squares' edges).
-    fn value_at(&self, n: usize, p: Vec2) -> f32 {
-        let g = (p - self.first) / self.cell;
-        let max = (self.side - 2) as f32;
-        let (i, j) = (g.x.floor().clamp(0.0, max), g.y.floor().clamp(0.0, max));
-        let (fx, fy) = (g.x - i, g.y - j);
-        let (i, j) = (i as usize, j as usize);
-        let v = |di: usize, dj: usize| self.value(n, i + di, j + dj);
-        let bottom = v(0, 0) + (v(1, 0) - v(0, 0)) * fx;
-        let top = v(0, 1) + (v(1, 1) - v(0, 1)) * fx;
-        bottom + (top - bottom) * fy
-    }
 }
 
 /// The crop growing on land of `class`, if any.
@@ -441,40 +510,350 @@ pub fn crop_of(class: u8) -> Option<&'static Crop> {
     CROPS.iter().find(|c| c.class == class)
 }
 
+/// A chunk's crop edges: the values over its squares (the cells' middles from its first
+/// to the next chunk's) and where each crossing (a point of an edge on a square's side)
+/// ends up once straightened (`straighten`).
+pub struct Outline {
+    samples: Samples,
+    cells: usize,
+    /// Per crop, per side (`side_key`) with a crossing: its point and which way the crop
+    /// ends there (normalised).
+    crossings: [HashMap<u32, (Vec2, Vec2)>; 2],
+}
+
+impl Outline {
+    /// Chunk `index`'s, `None` if no crop grows near it.
+    pub fn new(terrain: &Terrain, index: usize) -> Option<Self> {
+        let (lo, _) = terrain.chunk_bounds(index);
+        let cells = terrain.chunk_cells();
+        let cell = terrain.cell_size();
+        // The cells' middles of this chunk and the first row and column of the next, so the
+        // squares between them tile the map, and one more round them for the edges' ways
+        // out.
+        let samples = Samples::new(terrain, lo - cell / 2.0, cells + 3)?;
+        let tolerance = if terrain.chunk_step(index) > 1 {
+            STRAIGHT.1
+        } else {
+            STRAIGHT.0
+        };
+        let mut outline = Self {
+            samples,
+            cells,
+            crossings: [HashMap::default(), HashMap::default()],
+        };
+        for n in 0..CROPS.len() {
+            if outline.samples.values[n].iter().any(|&v| v > 0.0) {
+                outline.crossings[n] = outline.straighten(n, tolerance);
+            }
+        }
+        Some(outline)
+    }
+
+    /// Square (i, j)'s corners on the samples' grid (counter-clockwise).
+    fn corners(i: usize, j: usize) -> [(usize, usize); 4] {
+        [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)].map(|(i, j)| (i + 1, j + 1))
+    }
+
+    /// The side between two neighbouring points of the samples' grid.
+    fn side_key(&self, a: (usize, usize), b: (usize, usize)) -> u32 {
+        let (i, j) = (a.0.min(b.0), a.1.min(b.1));
+        ((j * self.samples.side + i) * 2 + usize::from(a.1 == b.1)) as u32
+    }
+
+    /// Where crop `n`'s edge crosses the side from point `a` (inside) to `b` (outside) on
+    /// the cells' values, and which way the crop ends there.
+    fn crossing(&self, n: usize, a: (usize, usize), b: (usize, usize)) -> (Vec2, Vec2) {
+        let s = &self.samples;
+        let (va, vb) = (s.value(n, a.0, a.1), s.value(n, b.0, b.1));
+        let t = va / (va - vb);
+        let out = s.out(n, a.0, a.1).lerp(s.out(n, b.0, b.1), t);
+        (
+            s.point(a.0, a.1).lerp(s.point(b.0, b.1), t),
+            out.normalize_or_zero(),
+        )
+    }
+
+    /// Crop `n`'s pieces in square (i, j) of the chunk (as `march`'s), with the
+    /// straightened crossings: each a polygon of points, those on the edge with which way
+    /// the crop ends there.
+    #[allow(clippy::type_complexity)]
+    fn pieces(&self, n: usize, i: usize, j: usize) -> Vec<Vec<(Vec2, Option<Vec2>)>> {
+        let corners = Self::corners(i, j);
+        let values = corners.map(|(i, j)| self.samples.value(n, i, j));
+        if values.iter().all(|&v| v <= 0.0) {
+            return Vec::new();
+        }
+        march(values)
+            .into_iter()
+            .map(|piece| {
+                piece
+                    .into_iter()
+                    .map(|node| match node {
+                        Node::Corner(k) => (self.samples.point(corners[k].0, corners[k].1), None),
+                        Node::Cross(a, b) => {
+                            let (a, b) = (corners[a], corners[b]);
+                            let (at, out) = self.crossings[n]
+                                .get(&self.side_key(a, b))
+                                .copied()
+                                .unwrap_or_else(|| self.crossing(n, a, b));
+                            (at, Some(out))
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Whether `p` (in this chunk's squares) is inside crop `n`'s canopy; `None` if it
+    /// isn't in them.
+    fn inside(&self, n: usize, p: Vec2) -> Option<bool> {
+        let g = ((p - self.samples.first) / self.samples.cell).floor() - 1.0;
+        if g.min_element() < 0.0 || g.max_element() >= self.cells as f32 {
+            return None;
+        }
+        let pieces = self.pieces(n, g.x as usize, g.y as usize);
+        Some(pieces.iter().any(|piece| {
+            let mut odd = false;
+            for k in 0..piece.len() {
+                let (a, b) = (piece[k].0, piece[(k + 1) % piece.len()].0);
+                if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)
+                {
+                    odd = !odd;
+                }
+            }
+            odd
+        }))
+    }
+
+    /// Crop `n`'s crossings, straightened: its edges are chained through the chunk's
+    /// squares, cut at the points that must stay where the values put them (on the chunk's
+    /// border, so neighbouring chunks agree; where the edge follows a road's verge, which is
+    /// already a smooth line), and each run between them simplified (Douglas–Peucker,
+    /// `tolerance`); the crossings between two points kept slide along their sides onto
+    /// the line between them (not past their sides' ends, nor nearer a road than
+    /// `KEEP_OFF`), and the crop ends square to it.
+    fn straighten(&self, n: usize, tolerance: f32) -> HashMap<u32, (Vec2, Vec2)> {
+        struct Cross {
+            at: Vec2,
+            out: Vec2,
+            inner: Vec2,
+            outer: Vec2,
+            /// How far along from `inner` to `outer` it may go (share).
+            reach: f32,
+            fixed: bool,
+            links: [u32; 2],
+        }
+        const NONE: u32 = u32::MAX;
+        let s = &self.samples;
+        let last = self.cells + 1;
+        let mut crosses: HashMap<u32, Cross> = HashMap::default();
+        for j in 0..self.cells {
+            for i in 0..self.cells {
+                let corners = Self::corners(i, j);
+                let values = corners.map(|(i, j)| s.value(n, i, j));
+                if values.iter().all(|&v| v <= 0.0) || values.iter().all(|&v| v > 0.0) {
+                    continue;
+                }
+                for piece in march(values) {
+                    let mut keys = Vec::with_capacity(piece.len());
+                    for node in &piece {
+                        let Node::Cross(a, b) = *node else {
+                            keys.push(NONE);
+                            continue;
+                        };
+                        let (a, b) = (corners[a], corners[b]);
+                        let key = self.side_key(a, b);
+                        keys.push(key);
+                        crosses.entry(key).or_insert_with(|| {
+                            let (at, out) = self.crossing(n, a, b);
+                            let index = |p: (usize, usize)| p.1 * s.side + p.0;
+                            let border = if a.0 == b.0 {
+                                a.0 == 1 || a.0 == last
+                            } else {
+                                a.1 == 1 || a.1 == last
+                            };
+                            let (ga, gb) = (s.guard[index(a)], s.guard[index(b)]);
+                            let reach = if gb < 0.0 { ga / (ga - gb) } else { 1.0 };
+                            Cross {
+                                at,
+                                out,
+                                inner: s.point(a.0, a.1),
+                                outer: s.point(b.0, b.1),
+                                reach: reach.min(0.98),
+                                fixed: border || (s.by_road[n][index(a)] && s.by_road[n][index(b)]),
+                                links: [NONE; 2],
+                            }
+                        });
+                    }
+                    // Two crossings in a row are a stretch of edge.
+                    for k in 0..keys.len() {
+                        let (a, b) = (keys[k], keys[(k + 1) % keys.len()]);
+                        if a == NONE || b == NONE {
+                            continue;
+                        }
+                        for (from, to) in [(a, b), (b, a)] {
+                            let links = &mut crosses.get_mut(&from).unwrap().links;
+                            let free = if links[0] == NONE { 0 } else { 1 };
+                            links[free] = to;
+                        }
+                    }
+                }
+            }
+        }
+        // The chains: from each end on the chunk's border, then the loops.
+        let mut keys: Vec<u32> = crosses.keys().copied().collect();
+        keys.sort_unstable();
+        let mut seen: HashMap<u32, ()> = HashMap::default();
+        let mut chains: Vec<(Vec<u32>, bool)> = Vec::new();
+        for open in [true, false] {
+            for &start in &keys {
+                if seen.contains_key(&start) || (open && crosses[&start].links[1] != NONE) {
+                    continue;
+                }
+                let (mut chain, mut prev, mut at) = (vec![], NONE, start);
+                let closed = loop {
+                    chain.push(at);
+                    seen.insert(at, ());
+                    let links = crosses[&at].links;
+                    let next = if links[0] == prev { links[1] } else { links[0] };
+                    if next == NONE {
+                        break false;
+                    }
+                    if next == start {
+                        break true;
+                    }
+                    (prev, at) = (at, next);
+                };
+                chains.push((chain, closed));
+            }
+        }
+        let mut done: HashMap<u32, (Vec2, Vec2)> =
+            crosses.iter().map(|(&k, c)| (k, (c.at, c.out))).collect();
+        for (mut chain, closed) in chains {
+            let mut anchors: Vec<usize> = (0..chain.len())
+                .filter(|&k| crosses[&chain[k]].fixed)
+                .collect();
+            if closed {
+                // Start at an anchor (the first point and the farthest from it if there's
+                // none) and come back to it.
+                let first = anchors.first().copied().unwrap_or(0);
+                chain.rotate_left(first);
+                chain.push(chain[0]);
+                anchors = (0..chain.len())
+                    .filter(|&k| crosses[&chain[k]].fixed)
+                    .collect();
+                if anchors.is_empty() {
+                    let at = |k: usize| crosses[&chain[k]].at;
+                    let far = (1..chain.len() - 1)
+                        .max_by(|&a, &b| at(a).distance(at(0)).total_cmp(&at(b).distance(at(0))))
+                        .unwrap_or(0);
+                    anchors = vec![0, far, chain.len() - 1];
+                }
+            } else {
+                anchors.extend([0, chain.len() - 1]);
+                anchors.sort_unstable();
+                anchors.dedup();
+            }
+            let points: Vec<Vec2> = chain.iter().map(|k| crosses[k].at).collect();
+            let mut keep = vec![false; chain.len()];
+            for pair in anchors.windows(2) {
+                simplify(&points, pair[0], pair[1], tolerance, &mut keep);
+            }
+            // Which way the crop ends square to the line from `a` to `b`, for crossing `k`.
+            let square = |a: Vec2, b: Vec2, k: u32| {
+                let c = &crosses[&k];
+                let normal = (b - a).perp().normalize_or_zero();
+                if normal.dot(c.outer - c.inner) < 0.0 {
+                    -normal
+                } else {
+                    normal
+                }
+            };
+            let kept: Vec<usize> = (0..chain.len()).filter(|&k| keep[k]).collect();
+            for pair in kept.windows(2) {
+                let (a, b) = (points[pair[0]], points[pair[1]]);
+                for k in pair[0] + 1..pair[1] {
+                    let c = &crosses[&chain[k]];
+                    let (d, e) = (b - a, c.outer - c.inner);
+                    let across = e.perp_dot(d);
+                    if across.abs() < 1e-6 {
+                        continue;
+                    }
+                    let t = ((a - c.inner).perp_dot(d) / across).clamp(0.02, c.reach.max(0.02));
+                    done.insert(chain[k], (c.inner + e * t, square(a, b, chain[k])));
+                }
+            }
+            // A corner kept (not anchored): the crop ends between its lines' ways.
+            for w in kept.windows(3) {
+                let k = chain[w[1]];
+                if !crosses[&k].fixed {
+                    let (a, m, b) = (points[w[0]], points[w[1]], points[w[2]]);
+                    let out = (square(a, m, k) + square(m, b, k)).normalize_or_zero();
+                    done.insert(k, (m, out));
+                }
+            }
+        }
+        done
+    }
+}
+
+/// Douglas–Peucker between `points[lo]` and `points[hi]`: marks in `keep` those to keep
+/// (the ends and every point further than `tolerance` from the line between those kept).
+fn simplify(points: &[Vec2], lo: usize, hi: usize, tolerance: f32, keep: &mut [bool]) {
+    keep[lo] = true;
+    keep[hi] = true;
+    if hi <= lo + 1 {
+        return;
+    }
+    let (a, b) = (points[lo], points[hi]);
+    let off = |p: Vec2| {
+        let d = b - a;
+        let t = ((p - a).dot(d) / d.length_squared().max(1e-9)).clamp(0.0, 1.0);
+        p.distance(a + d * t)
+    };
+    let (far, worst) = (lo + 1..hi)
+        .map(|k| (k, off(points[k])))
+        .max_by(|x, y| x.1.total_cmp(&y.1))
+        .unwrap();
+    if worst > tolerance {
+        simplify(points, lo, far, tolerance, keep);
+        simplify(points, far, hi, tolerance, keep);
+    }
+}
+
 /// The canopy of chunk `index` (see the module's notes).
 pub fn canopy(terrain: &Terrain, index: usize, mesh: &mut CropMesh) {
-    let (lo, _) = terrain.chunk_bounds(index);
-    let cells = terrain.chunk_cells();
-    let cell = terrain.cell_size();
-    // The cells' middles of this chunk and the first row and column of the next, so the
-    // squares between them tile the map, and one more round them for the edges' ways out.
-    let Some(samples) = Samples::new(terrain, lo - cell / 2.0, cells + 3) else {
+    let Some(outline) = Outline::new(terrain, index) else {
         return;
     };
+    canopy_of(terrain, index, &outline, mesh);
+}
+
+/// The canopy of chunk `index` from its outline.
+fn canopy_of(terrain: &Terrain, index: usize, outline: &Outline, mesh: &mut CropMesh) {
+    let (lo, _) = terrain.chunk_bounds(index);
+    let cells = outline.cells;
+    let cell = terrain.cell_size();
     let top =
         |crop: &Crop, p: Vec2| Vec3::new(p.x, terrain.drawn_land(p.x, p.y) + crop.height, p.y);
     let base = terrain.half_size() / cell;
     for (n, crop) in CROPS.iter().enumerate() {
-        if samples.values[n].iter().all(|&v| v <= 0.0) {
+        if outline.samples.values[n].iter().all(|&v| v <= 0.0) {
             continue;
         }
         for j in 0..cells {
             for i in 0..cells {
-                let corners =
-                    [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)].map(|(i, j)| (i + 1, j + 1));
-                let values = corners.map(|(i, j)| samples.value(n, i, j));
-                if values.iter().all(|&v| v <= 0.0) {
+                let pieces = outline.pieces(n, i, j);
+                if pieces.is_empty() {
                     continue;
                 }
-                let points = corners.map(|(i, j)| samples.point(i, j));
-                let outs = corners.map(|(i, j)| samples.out(n, i, j));
                 let world = (lo / cell + base).as_uvec2() + UVec2::new(i as u32, j as u32);
                 let jitter = (hash(world.x.wrapping_mul(7919) ^ world.y.wrapping_mul(104_729))
                     - 0.5)
                     * 2.0
                     * JITTER;
                 let color = crop.top + Vec3::splat(jitter);
-                for piece in march(values, points, outs) {
+                for piece in pieces {
                     // The canopy: a fan (from the middle where a saddle joins two corners).
                     let middle = piece.iter().map(|p| p.0).sum::<Vec2>() / piece.len() as f32;
                     let on_top = |p: Vec2| Corner {
@@ -619,27 +998,29 @@ fn fringe(terrain: &Terrain, crop: &Crop, stretch: &Stretch, mesh: &mut CropMesh
     }
 }
 
-/// Marching squares over one square: its corners' values (counter-clockwise), points and
-/// which way the crop ends at each (`Samples::out`). The pieces inside (value > 0), each
-/// a polygon of points, those on the edge (where the value crosses 0 along a side) with
-/// which way the crop ends there (normalised, or zero where it can't be told). Two edge
-/// points in a row are a stretch of edge. A saddle (two opposite corners inside) is one
-/// piece if the square's middle is inside, else two corners.
-#[allow(clippy::type_complexity)]
-fn march(values: [f32; 4], points: [Vec2; 4], outs: [Vec2; 4]) -> Vec<Vec<(Vec2, Option<Vec2>)>> {
+/// A point of a piece of canopy in a square: a corner (0..4, counter-clockwise) or where
+/// the edge crosses the side from corner a (inside) to b (outside).
+#[derive(Clone, Copy)]
+enum Node {
+    Corner(usize),
+    Cross(usize, usize),
+}
+
+/// Marching squares over one square, its corners' values counter-clockwise: the pieces
+/// inside (value > 0), each a polygon. Two crossings in a row are a stretch of edge. A
+/// crossing is always named from the inside corner out, so the squares either side of a
+/// side find the same point (and way out) to the bit (no cracks). A saddle (two opposite
+/// corners inside) is one piece if the square's middle is inside, else two corners.
+fn march(values: [f32; 4]) -> Vec<Vec<Node>> {
     let mut walk = Vec::with_capacity(8);
     for k in 0..4 {
         let (a, b) = (k, (k + 1) % 4);
         if values[a] > 0.0 {
-            walk.push((points[a], None));
+            walk.push(Node::Corner(a));
         }
         if (values[a] > 0.0) != (values[b] > 0.0) {
-            // Always from the inside out, so the squares either side of a side find the
-            // same point (and way out) to the bit (no cracks).
             let (i, o) = if values[a] > 0.0 { (a, b) } else { (b, a) };
-            let t = values[i] / (values[i] - values[o]);
-            let out = outs[i].lerp(outs[o], t).normalize_or_zero();
-            walk.push((points[i].lerp(points[o], t), Some(out)));
+            walk.push(Node::Cross(i, o));
         }
     }
     let inside = values.iter().filter(|&&v| v > 0.0).count();
@@ -648,7 +1029,7 @@ fn march(values: [f32; 4], points: [Vec2; 4], outs: [Vec2; 4]) -> Vec<Vec<(Vec2,
         // Each inside corner with the edge points either side of it.
         let n = walk.len();
         (0..n)
-            .filter(|&m| walk[m].1.is_none())
+            .filter(|&m| matches!(walk[m], Node::Corner(_)))
             .map(|m| vec![walk[(m + n - 1) % n], walk[m], walk[(m + 1) % n]])
             .collect()
     } else {
@@ -658,13 +1039,7 @@ fn march(values: [f32; 4], points: [Vec2; 4], outs: [Vec2; 4]) -> Vec<Vec<(Vec2,
 
 /// The tufts of the tile whose lower corner is `lo` (on the cells' grid; see the module's
 /// notes).
-pub fn tufts(terrain: &Terrain, lo: Vec2, mesh: &mut CropMesh) {
-    let cell = terrain.cell_size();
-    let cells = (TILE / cell).round() as usize;
-    // One more cell's middle round the tile, so every point in it is between four.
-    let Some(samples) = Samples::new(terrain, lo - cell / 2.0, cells + 2) else {
-        return;
-    };
+pub fn tufts(terrain: &Terrain, lo: Vec2, outlines: &mut Outlines, mesh: &mut CropMesh) {
     let spacing = TUFTS.recip().sqrt();
     let per_side = (TILE / spacing).round() as i32;
     let first = ((lo + terrain.half_size()) / spacing).round().as_ivec2();
@@ -676,7 +1051,11 @@ pub fn tufts(terrain: &Terrain, lo: Vec2, mesh: &mut CropMesh) {
             let roll = |salt: u32| hash(seed ^ salt);
             let p =
                 lo + (Vec2::new(a as f32, b as f32) + Vec2::new(roll(0x1b), roll(0x2c))) * spacing;
-            let Some(n) = (0..CROPS.len()).find(|&n| samples.value_at(n, p) > 0.25) else {
+            let Some(n) = (0..CROPS.len()).find(|&n| {
+                [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+                    .into_iter()
+                    .all(|d| outlines.inside(terrain, n, p + d * TUFT_IN))
+            }) else {
                 continue;
             };
             let crop = &CROPS[n];
@@ -724,11 +1103,31 @@ pub fn tufts(terrain: &Terrain, lo: Vec2, mesh: &mut CropMesh) {
     }
 }
 
+/// Chunks' outlines (`None`: no crop), kept while tufts near them are built.
+#[derive(Default)]
+pub struct Outlines {
+    by_chunk: HashMap<usize, Option<Outline>>,
+}
+
+impl Outlines {
+    /// Whether `p` is inside crop `n`'s canopy (of the chunk whose squares it's in).
+    fn inside(&mut self, terrain: &Terrain, n: usize, p: Vec2) -> bool {
+        let chunk = terrain.chunk_at(p - terrain.cell_size() / 2.0);
+        self.by_chunk
+            .entry(chunk)
+            .or_insert_with(|| Outline::new(terrain, chunk))
+            .as_ref()
+            .and_then(|o| o.inside(n, p))
+            .unwrap_or(false)
+    }
+}
+
 /// The tufts' tiles near the camera (an entity for every tile built, `None` if it has
 /// no crop).
 #[derive(Resource, Default)]
 struct TuftTiles {
     tiles: HashMap<IVec2, Option<Entity>>,
+    outlines: Outlines,
 }
 
 /// The lower corner of tile `tile` (on the cells' grid, from the map's corner).
@@ -758,6 +1157,7 @@ fn stream_tufts(
                 commands.entity(entity).despawn();
             }
         }
+        tiles.outlines.by_chunk.clear();
         return;
     };
     let eye = camera.translation().xz();
@@ -772,6 +1172,10 @@ fn stream_tufts(
         }
         keep
     });
+    tiles.outlines.by_chunk.retain(|&chunk, _| {
+        let (lo, hi) = terrain.chunk_bounds(chunk);
+        eye.clamp(lo, hi).distance(eye) < TUFT_FADE.1 + TILE
+    });
     let at = ((eye + terrain.half_size()) / TILE).floor().as_ivec2();
     let reach = (TUFT_FADE.1 / TILE).ceil() as i32 + 1;
     let mut wanted: Vec<(IVec2, f32)> = (-reach..=reach)
@@ -784,7 +1188,12 @@ fn stream_tufts(
     let start = Instant::now();
     for (tile, _) in wanted {
         let mut mesh = CropMesh::default();
-        tufts(&terrain, tile_corner(&terrain, tile), &mut mesh);
+        tufts(
+            &terrain,
+            tile_corner(&terrain, tile),
+            &mut tiles.outlines,
+            &mut mesh,
+        );
         let entity = (!mesh.is_empty()).then(|| {
             commands
                 .spawn((
@@ -873,11 +1282,23 @@ mod tests {
                 if mesh.parts[t] == Part::Top {
                     tops += 1;
                     let middle = v.map(|k| Vec3::from_array(mesh.positions[k])).sum::<Vec3>() / 3.0;
-                    // Smoothed edges may cut a little across the next cell.
-                    let near = (0..9).any(|d| {
-                        let off = Vec2::new((d % 3) as f32 - 1.0, (d / 3) as f32 - 1.0) * 1.2;
-                        terrain.land_class(middle.x + off.x, middle.z + off.y) == crop.class
-                    });
+                    // Smoothed edges may cut a little across the next cell (in coarse
+                    // chunks across the next block); near a road the crop from `BRIDGE`
+                    // out reaches up to the verge.
+                    let reach = if terrain.chunk_step(terrain.chunk_at(middle.xz())) > 1 {
+                        5.0
+                    } else {
+                        1.2
+                    };
+                    let grows = |p: Vec2| {
+                        (0..9).any(|d| {
+                            let off = Vec2::new((d % 3) as f32 - 1.0, (d / 3) as f32 - 1.0) * reach;
+                            terrain.land_class(p.x + off.x, p.y + off.y) == crop.class
+                        })
+                    };
+                    let (clear, away) = terrain.road_edge(middle.xz(), 6.0);
+                    let near = grows(middle.xz())
+                        || (clear < BRIDGE && grows(middle.xz() + away * (BRIDGE - clear)));
                     assert!(near, "{middle}");
                 }
             }
@@ -1040,6 +1461,151 @@ mod tests {
         assert_eq!(bare, 0, "stretches without a stem");
     }
 
+    /// The top edges of the canopy's slopes in `block`: per stretch its ends and the crop's
+    /// height.
+    fn stretches(block: &[(usize, CropMesh)]) -> Vec<(Vec2, Vec2, f32)> {
+        let mut out = vec![];
+        for (_, mesh) in block {
+            for t in 0..mesh.triangles() {
+                let v = 3 * t..3 * t + 3;
+                let ups: Vec<usize> = v.clone().filter(|&k| mesh.bend[k][0] == 1.0).collect();
+                // Each stretch has two triangles in its top ring; the one with both top
+                // corners.
+                if mesh.parts[t] == Part::Edge && ups.len() == 2 {
+                    let at = |k: usize| Vec3::from_array(mesh.positions[k]).xz();
+                    out.push((at(ups[0]), at(ups[1]), mesh.bend[v.start][1]));
+                }
+            }
+        }
+        out
+    }
+
+    /// Where a field reaches up to a road, its edge runs along it at the verge: walking
+    /// along every road's edge beside a field (the crop 3 and 5 m out and 2 m either way,
+    /// that road the nearest), the canopy starts `VERGE` + `SLOPE` out (its edge; the slope's foot at
+    /// the verge), ± 0.3 m.
+    #[test]
+    fn along_a_road_the_crop_ends_at_a_steady_verge() {
+        let terrain = Terrain::baked();
+        let block = richest_block(&terrain, 4);
+        // The canopy's tops, by the 2 m cells they touch.
+        let mut tops: Map<(i32, i32), Vec<[Vec2; 3]>> = Map::new();
+        let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+        for (c, mesh) in &block {
+            let (l, h) = terrain.chunk_bounds(*c);
+            (lo, hi) = (lo.min(l), hi.max(h));
+            for t in (0..mesh.triangles()).filter(|&t| mesh.parts[t] == Part::Top) {
+                let tri = [0, 1, 2].map(|k| Vec3::from_array(mesh.positions[3 * t + k]).xz());
+                let (a, b) = (
+                    tri[0].min(tri[1]).min(tri[2]),
+                    tri[0].max(tri[1]).max(tri[2]),
+                );
+                for z in (a.y / 2.0).floor() as i32..=(b.y / 2.0).floor() as i32 {
+                    for x in (a.x / 2.0).floor() as i32..=(b.x / 2.0).floor() as i32 {
+                        tops.entry((x, z)).or_default().push(tri);
+                    }
+                }
+            }
+        }
+        let inside = |p: Vec2| {
+            let cell = (p / 2.0).floor().as_ivec2();
+            tops.get(&(cell.x, cell.y)).is_some_and(|tris| {
+                tris.iter().any(|[a, b, c]| {
+                    let s = |u: Vec2, v: Vec2| (v - u).perp_dot(p - u);
+                    let (d1, d2, d3) = (s(*a, *b), s(*b, *c), s(*c, *a));
+                    (d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0) || (d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0)
+                })
+            })
+        };
+        let at = VERGE + SLOPE;
+        let (mut walked, mut off) = (0, 0);
+        for road in terrain.roads.iter().filter(|r| !r.bridge) {
+            for (i, pair) in road.points.windows(2).enumerate() {
+                let (a, b) = (pair[0], pair[1]);
+                let length = a.distance(b);
+                let way = (b - a) / length.max(1e-6);
+                let mut t = 0.5;
+                while t < length {
+                    let half = road.width_at(road.along[i] + t) / 2.0;
+                    let half = if road.kind == crate::terrain::RoadKind::Water {
+                        crate::terrain::water::reach(road.width)
+                    } else {
+                        half
+                    };
+                    for side in [way.perp(), -way.perp()] {
+                        let edge = a + way * t + side * half;
+                        let out = |d: f32| edge + side * d;
+                        let ours = [0.5, at, 3.0, 5.0]
+                            .into_iter()
+                            .all(|d| (terrain.road_edge(out(d), 6.0).0 - d).abs() < 0.05);
+                        // (Not within a cell of where the field ends along the road.)
+                        let field = [3.0, 5.0].into_iter().all(|d| {
+                            [-2.0, 0.0, 2.0].into_iter().all(|w| {
+                                let q = out(d) + way * w;
+                                CROPS
+                                    .iter()
+                                    .any(|c| c.class == terrain.land_class(q.x, q.y))
+                            })
+                        });
+                        let within = [0.0, 6.0].into_iter().all(|d| {
+                            let q = out(d);
+                            q.cmpgt(lo + 2.0).all() && q.cmplt(hi - 2.0).all()
+                        });
+                        if ours && field && within {
+                            walked += 1;
+                            if !inside(out(at + 0.3)) || inside(out(at - 0.3)) {
+                                off += 1;
+                                println!("off the verge at {}", out(at));
+                            }
+                        }
+                    }
+                    t += 1.0;
+                }
+            }
+        }
+        println!("{walked} m of road edge beside a field, {off} m off the verge");
+        assert!(walked > 300, "{walked}");
+        assert_eq!(off, 0);
+    }
+
+    /// Away from roads the edges run straight: between the bends (where a stretch turns
+    /// from the one before by more than 2°) there are runs of several metres, and no
+    /// point of a run is further off the line between its bends than the tolerance.
+    #[test]
+    fn edges_away_from_roads_run_straight() {
+        let terrain = Terrain::baked();
+        let block = richest_block(&terrain, 4);
+        type Key = (i64, i64, i64);
+        let key = |p: Vec2, h: f32| {
+            (
+                (p.x as f64 * 1000.0).round() as i64,
+                (p.y as f64 * 1000.0).round() as i64,
+                (h * 10.0) as i64,
+            )
+        };
+        let mut links: Map<Key, Vec<Vec2>> = Map::new();
+        for (a, b, h) in stretches(&block) {
+            links.entry(key(a, h)).or_default().push(b);
+            links.entry(key(b, h)).or_default().push(a);
+        }
+        let (mut length, mut bends) = (0.0, 0);
+        for ((x, z, _), ends) in &links {
+            let p = Vec2::new(*x as f32, *z as f32) / 1000.0;
+            if terrain.road_edge(p, 6.0).0 < BRIDGE + 1.0 {
+                continue;
+            }
+            length += ends.iter().map(|e| e.distance(p)).sum::<f32>() / 2.0;
+            if let [a, b] = ends[..] {
+                let turn = (p - a).normalize().angle_to((b - p).normalize()).abs();
+                bends += usize::from(turn > 2f32.to_radians());
+            }
+        }
+        let run = length / bends.max(1) as f32;
+        println!("{length:.0} m of edge away from roads, {bends} bends, {run:.1} m apart");
+        assert!(length > 200.0, "{length}");
+        assert!(run > 6.0, "{run}");
+    }
+
     /// What the crops cost: the share of Gerach's grain and green fields in coarse chunks,
     /// the canopy's triangles (most in a chunk, in all) and how long a chunk takes, and a
     /// tile of tufts'. `cargo test --profile release-dev crop_costs -- --ignored
@@ -1052,6 +1618,7 @@ mod tests {
         let (mut most, mut total, mut slowest) = (0, 0, 0f32);
         let mut parts = [0usize; 3];
         let mut with = 0;
+        let mut coarsest = (0.0, Vec2::ZERO);
         for c in 0..terrain.chunk_count() {
             let (lo, hi) = terrain.chunk_bounds(c);
             let mut crop = 0.0;
@@ -1064,6 +1631,11 @@ mod tests {
                     p.x += 2.0;
                 }
                 p = Vec2::new(lo.x + 1.0, p.y + 2.0);
+            }
+            // (Half crop: an edge across it.)
+            let half = (hi - lo).element_product() / 2.0;
+            if terrain.chunk_step(c) > 1 && (crop - half).abs() < (coarsest.0 - half).abs() {
+                coarsest = (crop, (lo + hi) / 2.0);
             }
             let entry = by_step.entry(terrain.chunk_step(c)).or_default();
             entry.0 += crop;
@@ -1097,6 +1669,10 @@ mod tests {
             parts[1],
             parts[2]
         );
+        println!(
+            "a coarse chunk half crop: around {:.0},{:.0} ({:.0} m²)",
+            coarsest.1.x, coarsest.1.y, coarsest.0
+        );
         // Roads with a crop on both sides, for shots.
         for crop in &CROPS {
             let mut spots = 0;
@@ -1121,7 +1697,12 @@ mod tests {
         let (lo, _) = terrain.chunk_bounds(block[0].0);
         let start = Instant::now();
         let mut tile = CropMesh::default();
-        tufts(&terrain, lo + Vec2::splat(4.0 * TILE), &mut tile);
+        tufts(
+            &terrain,
+            lo + Vec2::splat(4.0 * TILE),
+            &mut Outlines::default(),
+            &mut tile,
+        );
         println!(
             "a tile of tufts: {} triangles in {:.2} ms",
             tile.triangles(),

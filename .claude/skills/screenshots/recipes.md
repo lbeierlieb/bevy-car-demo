@@ -174,7 +174,8 @@ or `detailed` (the graphics setting, saved: pass it each time).
   apart: `EYE="1604,-1052,6,1660,-1020"`, 100 and 120 frames (diff them as in "Trees in
   the wind"); from above `EYE="1560,-1100,70,1660,-1000"` (the waves' bands on several
   fields). Green crop: `EYE="4357,-1422,2.5,4350,-1380,1"`. More spots: the ignored
-  `crops::tests::crop_costs` prints roads through each crop.
+  `crops::tests::crop_costs` prints roads through each crop and a coarse chunk half
+  crop (a coarse field from above: `EYE="4752,-260,70,4752,-144"`).
 - Settings from the config dir (its car-sim/settings/graphics.cfg): `crops off|canopy|tufts`;
   dusk `time dusk` and `post on`; WebGL 2 `WGPU_SETTINGS_PRIO=webgl2` with `view near`
   and `crops canopy` (the web's).

@@ -62,6 +62,8 @@ const ROAD_FADE: f32 = 3.0;
 /// edges (m): where two roads leaving a junction at different grades part, their edges
 /// meet at one height instead of a step, and the surface warps between them over this.
 const JOIN_REACH: f32 = 2.0;
+/// How far `Terrain::road_edge` looks (m): the road grid's cell and `JOIN_REACH`.
+const EDGE_REACH: f32 = ROAD_CELL + JOIN_REACH;
 /// A surface carries something at most this far below it (m): a car on a bridge is on the
 /// deck, one under it on the road below.
 const LEVEL_REACH: f32 = 1.0;
@@ -1370,6 +1372,32 @@ impl Terrain {
             .fold(max, f32::min)
     }
 
+    /// As `road_clearance` (at most `max`, at most `EDGE_REACH`, 6 m), and which way is
+    /// away from that nearest edge (normalised; zero where there's none or on its line).
+    pub fn road_edge(&self, p: Vec2, max: f32) -> (f32, Vec2) {
+        let mut nearest = (max.min(EDGE_REACH), Vec2::ZERO);
+        for &(r, i) in self.road_grid.around(p) {
+            let Some(road) = self.roads.get(r as usize).filter(|r| !r.bridge) else {
+                continue;
+            };
+            let i = i as usize;
+            let (a, b) = (road.points[i], road.points[i + 1]);
+            let length = a.distance(b).max(1e-6);
+            let t = ((p - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
+            let on = a.lerp(b, t);
+            let off = on.distance(p);
+            let clear = if road.kind == RoadKind::Water {
+                off - water::reach(road.width)
+            } else {
+                off - road.width_at(road.along[i] + t * length) / 2.0
+            };
+            if clear < nearest.0 {
+                nearest = (clear, (p - on).normalize_or_zero());
+            }
+        }
+        nearest
+    }
+
     /// Height and upward normal of the ground at (x, z) beneath any bridge: the roads
     /// where there are any, else the terrain.
     pub fn sample(&self, x: f32, z: f32) -> (f32, Vec3) {
@@ -2059,6 +2087,18 @@ impl RoadGrid {
             index(p.x + self.half.x, self.cells_x),
             index(p.y + self.half.y, self.cells_z),
         )
+    }
+
+    /// The entries of `p`'s cell and the eight round it: every segment whose edge comes
+    /// within `ROAD_CELL` + `JOIN_REACH` of `p` (some twice).
+    fn around(&self, p: Vec2) -> impl Iterator<Item = &(u32, u32)> {
+        let (cx, cz) = self.cell(p);
+        let (x0, x1) = (cx.saturating_sub(1), (cx + 1).min(self.cells_x - 1));
+        let (z0, z1) = (cz.saturating_sub(1), (cz + 1).min(self.cells_z - 1));
+        (z0..=z1).flat_map(move |z| {
+            let (a, b) = (z * self.cells_x + x0, z * self.cells_x + x1 + 1);
+            &self.entries[self.starts[a] as usize..self.starts[b] as usize]
+        })
     }
 
     fn near(&self, p: Vec2) -> &[(u32, u32)] {

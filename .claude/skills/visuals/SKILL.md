@@ -314,35 +314,49 @@ the nicest).
   `FRINGE_LEAN` 0.3 m and along the edge up to half that; root `Crop::stem`, tip the ear's
   colour; bend 0 at the root. Pointed down and wide at the top, so the tips break the
   edge's silhouette (pointing up they were hairs on the slope). Marching squares over a
-  grid at the 2 m
-  cells' middles (`Samples`), the whole map on one grid so chunks join, each chunk the
-  squares from its first middle to the next chunk's. A point's value: its crop
-  smoothed 1-2-1 over its neighbours (so a slanted field edge is a smooth line, not
-  stairs; it may cut ~1 m into the next cell), at most its `Terrain::road_clearance` less
-  `KEEP_OFF` 1 m (roads, tracks, paths, sidewalks, streams' beds; not bridges), less
-  `INSET` 0.1 m (a ripe and a green field side by side keep their edges 0.2 m apart: no
-  z-fighting), less `SLOPE` (the canopy's edge is that far in; the foot lands about
-  where the crop ends). `INSET + SLOPE` must not be a multiple of 0.25 m: the smoothed
-  values are, and a point's value next to 0 gives sliver triangles (0.4 + 0.1 did). A
-  crossing is always found from the inside corner out, so neighbouring squares get the
-  same point to the bit (no cracks; the closed-edge test needs it). `CropMesh` keeps
-  each triangle's `Part` (top, edge, fringe, tuft; not drawn) for tests and counts.
-  Coarse chunks (step 4: 21 % of Gerach's crop area) are sampled on the 2 m grid too;
-  their classes come in 8 m blocks, so their edges are smoothed stairs.
-- Cost: at most 7758 triangles a chunk (96 m chunks; 4826 top, 1132 edge, 1800 fringe;
-  with the old vertical skirt 5400), 8.1 M in all over 2975 chunks with crops, ~0.7 ms
-  a chunk (up to ~3 ms seen; `crop_costs`, ignored, prints the parts of the fullest).
+  grid at the 2 m cells' middles (`Samples`), the whole map on one grid so chunks join,
+  each chunk the squares from its first middle to the next chunk's (`Outline`). A
+  point's value: its crop smoothed 1-2-1 over its neighbours (in a coarse chunk, by the
+  chunk the point is in, the share in a box `COARSE_SMOOTHING` 4 points round, so the
+  8 m blocks' stairs come out as a line), scaled to about metres, less `INSET` 0.1 m (a
+  ripe and a green field side by side keep their edges 0.2 m apart: no z-fighting), less
+  `SLOPE` (the canopy's edge is that far in; the foot lands about where the crop ends).
+  Near roads (tracks, paths, sidewalks, streams' beds; not bridges): a point within
+  `BRIDGE` 5 m of an edge (`Terrain::road_edge`, which looks up to 6 m) without a crop
+  takes the class `BRIDGE` out from it, and the value is at most the clearance less
+  `VERGE` 1.5 m and `SLOPE` (all round in crop there: just that), so a field reaching
+  within 5 m of a road ends along it, its foot `VERGE` out, wherever its cells end.
+  `INSET + SLOPE` must not be a multiple of 0.25 m: the smoothed values are, and a
+  point's value next to 0 gives sliver triangles (0.4 + 0.1 did). A crossing is always
+  found from the inside corner out, so neighbouring squares get the same point to the
+  bit (no cracks; the closed-edge test needs it). Then `Outline::straighten`: per crop
+  the crossings are chained into edges through the chunk, cut at anchors (crossings on
+  the chunk's border, so both chunks agree; those between two road-driven points, the
+  verge being smooth already), each run simplified (Douglas–Peucker, `STRAIGHT` 1.5 m,
+  3 m in coarse chunks; a loop inside the chunk anchored at its first point and the one
+  farthest from it), and each crossing between two points kept slides along its square's
+  side onto the line between them (clamped to 0.02–0.98 of the side and to where the
+  canopy would come nearer a road than `KEEP_OFF` + `INSET` + `SLOPE`), the crop ending
+  square to the line. So an edge is a run of straight lines, kinked a little at chunk
+  borders, and a wobble wider than a cell's side stays. `CropMesh` keeps each
+  triangle's `Part` (top, edge, fringe, tuft; not drawn) for tests and counts.
+- Cost: at most 7671 triangles a chunk (96 m chunks; 4790 top, 1156 edge, 1725 fringe;
+  with the old vertical skirt 5400), 8.2 M in all over 2986 chunks with crops, ~0.7 ms
+  a chunk (up to ~3.4 ms seen; `crop_costs`, ignored, prints the parts of the fullest).
   Two shoulder rings and a stem every 0.2 m (9240 at most) cost the canopy +12 % of a
   lavapipe frame instead of +8 %.
 - Tufts (`crops::tufts`, `stream_tufts`, setting "Canopy and tufts"): tiles of `TILE`
   16 m within `TUFT_FADE` 40 m of the camera (dropped beyond 56 m), built nearest first
   within 2 ms a frame, each `TUFTS` 5 per m² on a jittered grid (hashed from the world
-  grid: the same wherever built) where the canopy's value is over 0.25 m (inside it):
+  grid: the same wherever built) where the straightened canopy covers the point and
+  `TUFT_IN` 0.25 m round it (`Outline::inside`; the chunks' outlines kept in
+  `crops::Outlines` while tiles near them are built):
   two crossed thin triangles (`BLADE_WIDTH` 9 cm) from `TUFT_FOOT` 0.12 m under the
   canopy's top to 0.1–0.26 m over it (grain; green 0.06–0.18), normals mostly up, culled
   neither side. The shader folds a tip down into the canopy from 28 m to 40 m (UV1.x:
-  how far), so nothing pops. 2592 triangles and 0.25 ms a full tile; ~30 tiles in all
-  round a camera in the middle of a field. No shadows; rebuilt on `scenery::Reload`.
+  how far), so nothing pops. 2592 triangles a full tile, 1.1 ms with its chunk's
+  outline built (later tiles of the chunk reuse it); ~30 tiles in all round a camera in
+  the middle of a field. No shadows; rebuilt on `scenery::Reload`.
 - `crops::CropMaterial` (`StandardMaterial` extended by `CropLook`, three `Vec4`s at
   binding 100, cull none; the same file for the prepass) moves vertices only: UV0 =
   (bend share, crop height): 0 at the edge's foot and a stem's root, 1 on the canopy,

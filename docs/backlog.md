@@ -138,9 +138,12 @@ for later or a known limitation is left in; delete it when it's done.
   whole map (no gust fronts crossing it).
 - Crops (`src/crops.rs`, "Crops" in the `visuals` skill): only ripe grain and green crop,
   one look each (maize and other kinds need a kind per field in the map format); no
-  seasons or harvest; cars drive through without flattening them; edges come from the
-  2 m cells (smoothed; coarse chunks' 8 m blocks show as smoothed stairs), not the real
-  field outlines (not shipped); their rustle is heard whatever the "Crops" setting.
+  seasons or harvest; cars drive through without flattening them; edges are recovered
+  from the 2 m cells (straightened, at a verge along roads), not the real field outlines
+  (not shipped): corners come out rounded, an edge kinks a little where it crosses a
+  chunk's border (points there aren't moved), short wobbles stay where a crossing would
+  have to move past its cell's side, and the ground under and beside the crop still
+  shows the cells' colours; their rustle is heard whatever the "Crops" setting.
 - Watching another player (`src/watching.rs`): no driver's view of their car (chase only),
   none of their round's bars, menus, gates or the drag tree (the watcher gets no event
   view: sending them the watched player's, `Rounds::view_sent`, would show it all), nor

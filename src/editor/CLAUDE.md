@@ -25,8 +25,10 @@ paved, so driving tests that would leave a road use it (`flat_road` has one road
 **Fields**: the bake gives farmland polygons land classes 2–5 in turn (ripe grain,
 stubble, ploughed, green crop: a patchwork; the outlines aren't shipped). The game draws
 a crop canopy over classes 2 and 5 (`crops.rs`; see "Crops" in the `visuals` skill),
-edges smoothed from the cells, `crops::KEEP_OFF` 1 m off roads, tracks, paths and
-streams (`Terrain::road_clearance`); stubble and ploughed fields are ground colour only.
+edges from the cells, straightened, at a steady verge (`crops::VERGE`, 1.5 m) along
+roads, tracks, paths and streams the field reaches within `crops::BRIDGE` of
+(`Terrain::road_edge`), never nearer than `crops::KEEP_OFF`; stubble and ploughed fields
+are ground colour only.
 A change to the classes or the rasterising changes what grows where; only seen, the
 fields drive as `Surface::Field` whatever stands on them.
 
