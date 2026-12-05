@@ -554,6 +554,17 @@ Its cast log manifolds
 Its cam is abstract like the R80's (290° on a 134° lobe separation: see "Engine model").
 Specs and outputs: the reference.
 
+## The N series
+
+`N-series four` (bellhousing `N-series`, its own: `N_BELLHOUSING`): the N16 ("1.6 DOHC
+four", 78 × 83.6, 9.4:1, fixed cams, `Head::TWIN_CAM`, no knock sensor), a small
+twin-cam set along a light roadster's nose, for the Linnet (plan: `docs/linnet.md`).
+Its cam is abstract like the F47's (256° on a 130° lobe separation: a real cam made
+~160 N·m, far over the 136 the real engine makes). Manifolds as the B series' without
+the 4-2-1 (`n.manifold.stock` from the factory). Specs and outputs: the reference. Sold:
+the long block and head at engine shops, its ECU, injectors and cast manifold at car
+workshops, `n.*` and (until a car has it) its ECU at tuning shops.
+
 ## The K cars
 
 Chassis places 2–4, all front-drive with transverse bays sized for a K, its gearbox and

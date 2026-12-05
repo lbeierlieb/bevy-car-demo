@@ -674,9 +674,15 @@ mod tests {
                 def.id
             );
         }
+        // Something worn in a few shops' wares (one shop's twelve may all be parts that
+        // don't wear, whichever the catalogue's parts happen to draw).
+        let worn = |wares: &[Ware]| {
+            wares.iter().any(|ware| {
+                worst_wear(&ware.item) > 0.0 || ware.item.all().iter().any(|i| worst_wear(i) > 0.0)
+            })
+        };
         assert!(
-            wares.iter().any(|ware| worst_wear(&ware.item) > 0.0
-                || ware.item.all().iter().any(|i| worst_wear(i) > 0.0)),
+            (3..8).any(|n| worn(&used_parts(&catalogue, &shop, seed("Teile", n), 100))),
             "something worn"
         );
         // Worn, cheaper.

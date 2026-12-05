@@ -510,6 +510,57 @@ fn f_manifolds() -> Vec<ManifoldDef> {
     ]
 }
 
+/// The N series' cam (duration, lobe separation), intake runners (mm), head's flow and
+/// factory manifold's primaries (mm).
+const N_DURATION: f32 = 256.0;
+const N_SEPARATION: f32 = 130.0;
+const N_RUNNER: f32 = 400.0;
+const N_FLOW: f32 = 1.0;
+const N_HEADER: f32 = 650.0;
+
+/// The N series' manifolds, as the B series': the cast 4-into-1, short and long-tube
+/// headers and a turbo manifold.
+fn n_manifolds() -> Vec<ManifoldDef> {
+    use Made::*;
+    vec![
+        manifold(
+            "n.manifold.stock",
+            "Stock cast 4-into-1 manifold",
+            N_HEADER,
+            1,
+            false,
+            Cast,
+        ),
+        manifold(
+            "n.headers.short",
+            "Short 4-into-1 headers",
+            390.0,
+            1,
+            false,
+            Tubes,
+        ),
+        manifold(
+            "n.headers.long-tube",
+            "Long-tube 4-2-1 headers",
+            960.0,
+            1,
+            false,
+            Tubes,
+        ),
+        manifold(
+            "n.manifold.turbo",
+            "Turbo manifold",
+            N_HEADER,
+            1,
+            true,
+            Cast,
+        ),
+    ]
+}
+
+/// The N series' bellhousing pattern: its own gearbox bolts to it, nothing else's.
+pub(super) const N_BELLHOUSING: &str = "N-series";
+
 /// The F series' bellhousing pattern: its own gearboxes bolt to it, nothing else's.
 pub(super) const F_BELLHOUSING: &str = "F-series";
 
@@ -1014,6 +1065,46 @@ pub fn families() -> Vec<Family> {
             manifolds: f_manifolds(),
             heads: Vec::new(),
             bellhousing: F_BELLHOUSING.into(),
+        },
+        Family {
+            name: "N-series four".into(),
+            about: "A small twin-cam four made to sit along a light roadster's nose: eager \
+                    to rev, light on torque"
+                .into(),
+            layout: Layout::Inline4,
+            length: 0.6,
+            width: 0.6,
+            height: 0.66,
+            mass: 108.0,
+            versions: vec![version(
+                "N16",
+                "1.6 DOHC four",
+                || {
+                    // Long-stroke for a twin-cam, four small valves under mild fixed cams
+                    // and long runners: it pulls evenly and keeps going to 7000, without
+                    // much torque anywhere.
+                    block(Block {
+                        cylinders: 4,
+                        bore: 78.0,
+                        stroke: 83.6,
+                        compression: 9.4,
+                        duration: N_DURATION,
+                        separation: N_SEPARATION,
+                        high: None,
+                        phaser: 0.0,
+                        exhaust_phaser: 0.0,
+                        redline: 7200.0,
+                        runner: N_RUNNER,
+                        inertia: 0.11,
+                        flow: N_FLOW,
+                        head: Head::TWIN_CAM,
+                    })
+                },
+                none,
+            )],
+            manifolds: n_manifolds(),
+            heads: Vec::new(),
+            bellhousing: N_BELLHOUSING.into(),
         },
     ]
     .into_iter()

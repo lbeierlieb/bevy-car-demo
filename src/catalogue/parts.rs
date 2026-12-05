@@ -30,7 +30,7 @@ pub const KNOCK_SENSED: [&str; 7] = ["B16R", "K20", "K20R", "K24", "K20S", "D23T
 /// Every factory version's injectors (`injectors.<code>`), by its code: their flow
 /// (cc/min), each sized so the factory engine flat out holds them open about 80 % of the
 /// time where it burns the most fuel. The carburetted F47 has none.
-pub const FACTORY_INJECTORS: [(&str, f32); 10] = [
+pub const FACTORY_INJECTORS: [(&str, f32); 11] = [
     ("B16", 138.0),
     ("B20", 166.0),
     ("B16R", 261.0),
@@ -41,6 +41,7 @@ pub const FACTORY_INJECTORS: [(&str, f32); 10] = [
     ("D23T", 625.0),
     ("H50", 345.0),
     ("K20S", 520.0),
+    ("N16", 188.0),
 ];
 /// The factory injectors' dead time (s).
 pub const FACTORY_DEAD_TIME: f32 = 0.9e-3;

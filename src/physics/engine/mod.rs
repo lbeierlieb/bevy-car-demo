@@ -1390,6 +1390,42 @@ mod tests {
         assert!(lean.lambda > 1.0 && lean.knock > 1.0, "λ {}", lean.lambda);
     }
 
+    /// The roadster's N16 curve with its own ECU.
+    /// `cargo test --profile release-dev roadster_engine_curves -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn roadster_engine_curves() {
+        factory_peaks("N16");
+        for (rpm, torque, kw, _, spark, knock) in factory_curve("N16", 250.0) {
+            println!(
+                "  {rpm:5.0} rpm {torque:4.0} N·m {kw:4.0} kW spark {spark:4.1}° knock {knock:3.1}°"
+            );
+        }
+    }
+
+    /// The roadster's N16 against the plan's targets (on 95 RON with its own ECU): within
+    /// 5 % of 136 N·m at about 5000 rpm and 85 kW at about 6500, its rev limit at the 7200
+    /// its springs are made for.
+    #[test]
+    fn the_roadster_engine_makes_its_numbers() {
+        let curve = factory_curve("N16", 250.0);
+        let torque = (curve.iter())
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|p| (p.1, p.0))
+            .unwrap();
+        let power = (curve.iter())
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|p| (p.2, p.0))
+            .unwrap();
+        let near = |value: f32, target: f32| (value - target).abs() <= 0.05 * target;
+        assert!(near(torque.0, 136.0), "{torque:?}");
+        assert!((4250.0..=5750.0).contains(&torque.1), "{torque:?}");
+        assert!(near(power.0, 85.0), "{power:?}");
+        assert!((6000.0..=7000.0).contains(&power.1), "{power:?}");
+        let parts = crate::physics::engine::parts::Parts::factory("N16").unwrap();
+        assert_eq!(EngineBuild::of_parts(&parts).ecu.rev_limit, 7200.0);
+    }
+
     /// The 60s pony car's F47 curve with its own ECU.
     /// `cargo test --profile release-dev classic_engine_curves -- --ignored --nocapture`
     #[test]

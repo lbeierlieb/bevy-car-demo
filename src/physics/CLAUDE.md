@@ -17,7 +17,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   ones; AWD with `Gearbox::transfer`), adapter plates, clutches, suspension kits, paints;
   see "The K cars" for which chassis has which engine; names made up, no real cars),
   `engines.rs` (families: B series, R-series V10, K family, D-series turbo four, H-series
-  V8, F-series V8). Tire compounds' rubber is
+  V8, F-series V8, N-series four). Tire compounds' rubber is
   `physics/tire.rs`'s `COMPOUNDS`, named in `catalogue/parts.rs`.
   `EngineHardware::default` is the W20 2-litre four everything is scaled from (a test
   engine). Tests needing another kind of car change one: `catalogue::builtin_changed`,

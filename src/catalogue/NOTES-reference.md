@@ -71,6 +71,8 @@ Aldine K24 7.9, Bothy K24 8.8 (AWD 8.4), Harlow 5.0 5.6 s and 34.7 m (top speed 
   `the_carburettor_feeds_and_fires_the_classic_v8`,
   `a_carburettor_is_jetted_and_advanced_at_the_dyno`, `the_mixture_follows_the_circuits`,
   `the_distributor_advances_with_revs_and_vacuum`; ignored printer `classic_engine_curves`.
+- The N series: `the_roadster_engine_makes_its_numbers`; ignored printer
+  `roadster_engine_curves`.
 
 ## Server binary and NixOS options for accounts
 
@@ -90,7 +92,8 @@ B `b.manifold.stock` (700 mm), `b.headers.short`, `b.headers.long-tube`,
 `d.manifold.turbo` (350 mm, cast, 1 mount: the D23T's), `d.manifold.turbo-tubes` (600 mm,
 1), `d.headers.long-tube` (900 mm); H `h.manifolds.stock` (450 mm, cast pair),
 `h.headers.long-tube` (800 mm), `h.manifolds.turbo` (450 mm, 2); F `f.manifolds.stock`
-(350 mm, cast pair: the F47's), `f.headers.tube` (760 mm, tubes).
+(350 mm, cast pair: the F47's), `f.headers.tube` (760 mm, tubes); N `n.manifold.stock`
+(650 mm: the N16's), `n.headers.short`, `n.headers.long-tube`, `n.manifold.turbo` (1).
 
 Measured: long tubes make 5–6 % more peak power than the K's cast 4-into-1, the cast
 4-2-1 between; on the 8-valve B16/B20 any header gains under 1 %.
@@ -185,6 +188,19 @@ held by `the_classic_v8_makes_its_numbers`):
     165 kW at 5000, springs good to 7000 (the carburettor's rev limit stays 5800). The
     race cam is worse (151 kW: 326° on this abstract cam is too long); jets 58 at full
     load λ 0.78, ~13 % down.
+
+## The N series
+
+Target (the plan's: a first-generation small roadster's 1.6 twin-cam) and what the N16
+makes on 95 RON with its own ECU (`roadster_engine_curves`, held by
+`the_roadster_engine_makes_its_numbers`):
+
+- **N16** (`N-series four`, 108 kg, 0.60 × 0.60 × 0.66 m): 78.0 × 83.6 (1.6 l), 9.4:1,
+  `Head::TWIN_CAM`, 256°/130° cam (abstract: 236°/112° made 162 N·m and 90 kW; the wide
+  separation's late intake closing brings the middle down), runners 400 mm, flow 1.0,
+  inertia 0.11, `n.manifold.stock` (650 mm); redline 7200; injectors 188 cc/min. Makes
+  138 N·m at 5000 (111 at 1500), 86 kW at 6500; targets ~136 N·m at 5500, ~85 kW at
+  6500. Short headers +0.5 % power, long tubes +7 % (92 kW).
 
 ## The K cars
 
