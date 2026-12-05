@@ -242,7 +242,7 @@ cars** (no simulation, traffic, HUD, sound). User's decisions:
 - Inspector: what's under the cursor (way id, tags), and the bake's conflict markers in
   3D with next/previous.
 
-Code (`src/editor/`, see its module docs and README "The map editor"): `doc.rs` (the `Osm` with node positions, ways per
+Code (`src/editor/`, see its module docs; keys in the reference): `doc.rs` (the `Osm` with node positions, ways per
 node, `Change`-based undo via `Doc::edit`), `index.rs` (`Class` of a way by tags,
 `PointKind`, 64 m grid rebuilt per revision), `overlay.rs` (gizmo lines draped 0.3 m
 above `Terrain::sample`, cached per revision; hover picks the nearest node within

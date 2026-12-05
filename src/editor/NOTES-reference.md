@@ -4,6 +4,9 @@ Reference for the notes in `src/editor/CLAUDE.md`: how the roads, curbed corners
 ground cut under the roads and the ribbon clipping are built, with every rule and the
 tests that hold them, and the kerb tests' numbers. Read it before changing road geometry in the bake
 (`tools/bake/src/roads.rs`, `profile.rs`, `corners.rs`) or the game (`src/terrain/`).
+Also the mapping guide (which OSM tags the bake reads and what each does, for editing
+`map/gerach.osm` in JOSM or the editor) and the map editor's keys: read them when
+the user asks how to map something or which key does what.
 
 ## Roads
 
@@ -134,3 +137,64 @@ road's edge, kerb bevelled 3 cm), the default car, measured:
   42 ms: a bump, not a launch.
 - Two wheels up along the kerb at 30 km/h for 5 s: rolls 0.43°, drifts 0.16 m sideways
   over 50 m.
+
+## Mapping guide: the tags the bake reads
+
+`bake import` keeps only the tags in `KEEP` (`src/osm.rs`); our own (`ele`,
+`carsim:*`, `garden=no`) are added by hand. What the bake does with them is in
+`road_style` and `land_class` (`tools/bake/src/main.rs`) and the modules named here.
+
+- **Roads**: `highway`, `width` (else guessed by kind), `surface`, `tracktype`, `lanes`,
+  `oneway`, `bridge`, `tunnel`. `smoothness` sets the bumps (`src/relief.rs`, ISO 8608):
+  `excellent`, `good` (A), `intermediate` (B), `bad` (C), `very_bad` (D), `horrible`
+  (E); untagged asphalt is `good`, stones `intermediate`, gravel between `intermediate`
+  and `bad`, dirt between `bad` and `very_bad`. To make a stretch rougher, split the way
+  and tag that part.
+- **Road features** (nodes on or beside a road): `traffic_calming=bump` (0.6 m long,
+  8 cm high), `hump` (3.7 m, 7 cm), `table` (8 m with 1 m ramps, 7 cm),
+  `hazard=pothole` (0.8 m across, 6 cm deep); `height`, `diameter`, `depth` (m)
+  override. `highway=stop|give_way` paint junction lines.
+- **Paths**: footway 2 m, cycleway 2.5 m, path and bridleway 1.5 m, pedestrian street
+  6 m (`width` wins); untagged paths and bridleways are earth. Steps aren't baked.
+- **Sidewalks**: `sidewalk=both|left|right` (or `sidewalk:left` …), 1.5 m
+  (`sidewalk:width`); `cycleway=track` (or `cycleway:left|right|both`) adds a 1.8 m
+  cycle track beyond it. `cycleway=lane` isn't drawn.
+- **Water**: `waterway=river` 6 m, `stream` and `canal` 1.5 m, `drain` and `ditch`
+  0.8 m (culverts left out), drawn downstream; `natural=water`,
+  `landuse=basin|reservoir` for lakes. All at most 0.5 m deep with gentle banks, so a
+  car always gets out. A road crossing a stream without a bridge is a ford.
+- **Buildings**: `building` (kind: garages, barns, sheds, churches, schools …),
+  `building:levels`, `roof:shape`, `roof:colour`, `building:colour`; untagged looks are
+  hashed from the id. Outlines that fill their rectangle poorly are split into
+  flat-roofed pieces (`tools/bake/src/split.rs`). `garden=no` stops a front garden.
+- **Barriers**: `barrier=fence` (`fence_type=chain_link|metal|railing|wire` thin metal,
+  `panel|concrete|palisade` boards, else wooden rails), `wall`, `hedge`,
+  `guard_rail`, `railing`, `jersey_barrier`; `height` (m). A `barrier=gate` (or
+  `lift_gate`, `swing_gate`, `entrance`, `cattle_grid` …) node opens a 3.5 m gap
+  (`width`). All solid, gates always open.
+- **Trees**: `natural=tree_row`, `landuse=orchard` (see "The open country" in the
+  notes).
+- **Ours**: `ele` on a node (m above sea level) pins the road's height there.
+  A closed way with `carsim:terrain=flatten` (to `carsim:height`), `raise` (by
+  `carsim:offset`, negative lowers), `smooth` (over `carsim:radius`, default 6 m) or
+  `slope` (a plane through its corners' `ele`), faded over `carsim:fade` (default
+  5 m) inside the outline.
+- What's left after the bake moves roads off houses (and barriers on roads, sidewalks
+  cut short by a house, thin avenues) is in `map/gerach.conflicts.gpx`, deepest first:
+  open it in JOSM as a layer beside the map, or step through it in the editor.
+
+## Map editor keys
+
+- Fly: right mouse button held to look, WASD, Q/E down and up, Shift faster, the wheel
+  sets the speed; M the map, a click there flies to that spot.
+- Tool 1, select: click a way or node (tags in the panel, `…` offers values); drag a
+  node to move it, Ctrl+click on a way adds a node, Delete removes the node (or way), X
+  splits the way at the selected node.
+- Tools 2–6 draw a road, fence, building, land-use area or terrain area: click to add
+  points (on a node joins it, on a way adds a shared node), Enter or a click on the last
+  point finishes, a click on the first closes an area, Backspace takes a point back,
+  Esc cancels.
+- Tool 7 places bumps, humps, tables, potholes, gates and height pins; Page Up/Down
+  move the selected node's pin 10 cm (Shift: 1 m).
+- Conflicts: Previous/Next fly to the bake's markers. Ctrl+Z / Ctrl+Y undo and redo,
+  Ctrl+S saves, F5 saves and bakes.
