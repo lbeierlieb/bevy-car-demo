@@ -852,7 +852,17 @@ fn results(
     }
     let mut again = false;
     let (mut hold, mut stop) = (false, false);
-    let out = back.take();
+    let mut out = back.take();
+    // Back while a block of the ECU's grid is selected or edited is the grid's.
+    let grid_back = view.tab == Tab::Ecu && view.ecu.takes_back();
+    if out && grid_back {
+        view.ecu.back();
+        out = false;
+    }
+    let back_label = grid_back
+        .then(|| view.ecu.back_label())
+        .flatten()
+        .unwrap_or("Leave");
     let ctx = contexts.ctx_mut()?;
     // A carburettor's jets and advance in place of the ECU's maps.
     let carburetted =
@@ -870,7 +880,7 @@ fn results(
     Panel::new("dyno", "Dyno")
         .place(Place::Right)
         .width(width)
-        .back(Some("Leave"))
+        .back(Some(back_label))
         .show(ctx, |ui| {
             let view = &mut *view;
             let tabs = [Tab::Runs, Tab::Ecu, Tab::Cams, Tab::Fuel];

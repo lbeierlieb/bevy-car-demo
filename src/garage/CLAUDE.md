@@ -181,7 +181,9 @@ or a wrecked engine (decided with the user).
     wheels don't turn in the simulation; strapped down its parking brake is off).
 
   Tabs: Runs (session only), ECU tune
-  (`ecu_ui::tuning`; with a carburettor "Jets and advance", `dyno::carburettor`, applied
+  (`ecu_ui::tuning`, with the injectors' figures above the maps (`ecu_ui::injector_figures`:
+  a warning and "Tell it the fitted injectors' figures" while they differ); with a
+  carburettor "Jets and advance", `dyno::carburettor`, applied
   like the cams), Cams and boost (applied to the copy, tune and wear kept: at once with
   the maps at hand, else the server's, `dyno::wait_for_maps`: "Working out the engine…
   N s" while it bakes (see "Trial bakes"), Apply greyed for what's asked, back and the

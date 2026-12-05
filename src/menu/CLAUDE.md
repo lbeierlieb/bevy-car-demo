@@ -64,8 +64,13 @@ Rules (user's decisions):
   - `choice` cuts a value too long for its row short (…) before the label.
   - Ranks (`rank::`): WINDOW 10, START (start menu) 20, CENTRAL 30, INTRO (quick start) 40.
   - Left/right on a toggle, choice or slider lock the horizontal arrows
-    (`set_focus_lock_filter`). ECU tables are one focusable widget with a cursor,
-    leaving at their top and bottom edges (`move_focus`).
+    (`set_focus_lock_filter`). ECU tables are one focusable widget with a cursor
+    (`ecu_ui::Mode`): browsing, the arrows move it and leave at the top and bottom
+    edges (`move_focus`), choose starts a block; selecting, the arrows stretch it and
+    choose closes it; editing, up/down raise/lower the block, choose keeps, back puts
+    back (then selects again; back again drops the block). While the grid has back
+    (`EcuPanel::takes_back`), the window hands it over (`EcuPanel::back`) and its prompt
+    line says what it does (`back_label`).
   - Only Enter chooses (`hand_to_egui` drops egui's Space key events; typing a space is
     text).
   - Focusable widgets go through `kit::allocate`: a disabled one gets another id, since

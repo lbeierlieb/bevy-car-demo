@@ -9,6 +9,7 @@ use bevy_egui::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, pos2, 
 use crate::car::Car;
 use crate::menu::kit;
 use crate::physics::engine::ecu::{Ecu, EcuModel};
+use crate::physics::engine::hardware::Injectors;
 use crate::physics::engine::table::Table;
 use crate::tunes;
 
@@ -24,13 +25,16 @@ pub struct EcuPanel {
     map: MapKind,
     /// Editing the second cam profile's fuel, λ and spark maps.
     high_cam: bool,
-    /// Selected cells: the first clicked and the last (shift-)clicked, as (rpm, manifold
-    /// pressure) indices.
+    /// Selected cells: two corners of the block, as (rpm, manifold pressure) indices.
     selection: Option<[(usize, usize); 2]>,
-    /// Working the grid with the arrows: the cell they're on, and where a block being
-    /// selected started (choose starts and ends one).
+    /// The cell the arrows (or the pointer, while selecting) are on.
     cursor: (usize, usize),
-    anchor: Option<(usize, usize)>,
+    /// Browsing, selecting a block or editing it (see `Mode`).
+    mode: Mode,
+    /// The grid had the focus in the last pass (then "back" is its, see `takes_back`).
+    grid_focused: bool,
+    /// "Back" handed to the grid (`back`), for its next pass.
+    cancel: bool,
     /// Value for "Set", as shown.
     value: f32,
     /// Name to save the tune under, the saved tune picked, whether "Delete" was clicked
@@ -43,6 +47,160 @@ pub struct EcuPanel {
     /// show: a log's, from the viewer.
     pub jump: Option<(f32, f32, bool)>,
     focus_grid: bool,
+}
+
+/// Working a grid with six buttons: browse (the arrows move the cursor, choose starts a
+/// block), select (the arrows stretch the block, choose closes it, back drops it), edit
+/// (up and down raise and lower every selected cell a step, shown at once; choose keeps
+/// the change, back puts the cells back and selects again).
+#[derive(Clone, PartialEq, Default, Debug)]
+enum Mode {
+    #[default]
+    Browse,
+    Selecting {
+        anchor: (usize, usize),
+    },
+    /// The selected cells as they were before the edit.
+    Editing {
+        was: Vec<([usize; 2], f32)>,
+    },
+}
+
+/// One press on the grid: a button, or the mouse on a cell.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Press {
+    Up,
+    Down,
+    Left,
+    Right,
+    Choose,
+    Back,
+    /// A click on a cell: the cursor goes there, then it's choose.
+    Click((usize, usize)),
+    /// The pointer over a cell: while selecting, the block's end follows it.
+    Hover((usize, usize)),
+}
+
+/// What a press asks of the menu around the grid.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Leave {
+    Stay,
+    Up,
+    Down,
+}
+
+impl EcuPanel {
+    /// "Back" is the grid's now: a block is being selected or edited, or one is selected
+    /// while the grid has the focus. Then back goes to `back` instead of leaving.
+    pub fn takes_back(&self) -> bool {
+        self.grid_focused && (self.mode != Mode::Browse || self.selection.is_some())
+    }
+
+    /// Hands "back" to the grid (see `takes_back`).
+    pub fn back(&mut self) {
+        self.cancel = true;
+    }
+
+    /// What "back" does now, for the prompt line (`None`: the panel's own).
+    pub fn back_label(&self) -> Option<&'static str> {
+        if !self.takes_back() {
+            return None;
+        }
+        Some(match self.mode {
+            Mode::Editing { .. } => "Discard the change",
+            Mode::Selecting { .. } => "Drop the selection",
+            Mode::Browse => "Clear the selection",
+        })
+    }
+
+    /// Ends an edit under way, keeping it (the grid lost the focus, a button acts on the
+    /// cells), and stops selecting: the block stays selected.
+    fn settle(&mut self) {
+        self.mode = Mode::Browse;
+    }
+
+    /// One press on `table` (`columns` × `rows` cells, shown as `kind`).
+    fn press(&mut self, press: Press, table: &mut Table, kind: MapKind) -> Leave {
+        let (columns, rows) = (table.axis(0).len(), table.axis(1).len());
+        let (mut i, mut j) = self.cursor;
+        let mut leave = Leave::Stay;
+        match (&self.mode, press) {
+            (Mode::Editing { .. }, Press::Up | Press::Down) => {
+                let step = if press == Press::Up {
+                    kind.step()
+                } else {
+                    -kind.step()
+                };
+                let (low, high) = kind.range();
+                if let Some(selection) = self.selection {
+                    for cell in cells(selection) {
+                        let value = (table.cell(&cell) * kind.scale() + step) / kind.scale();
+                        table.set_cell(&cell, value.clamp(low, high));
+                    }
+                }
+            }
+            (Mode::Editing { .. }, Press::Left | Press::Right | Press::Hover(_)) => {}
+            (Mode::Editing { .. }, Press::Choose | Press::Click(_)) => self.mode = Mode::Browse,
+            (Mode::Editing { was }, Press::Back) => {
+                for (cell, value) in was {
+                    table.set_cell(cell, *value);
+                }
+                let anchor = self.selection.map_or(self.cursor, |[a, _]| a);
+                self.mode = Mode::Selecting { anchor };
+            }
+            (Mode::Selecting { .. }, Press::Back) => {
+                self.selection = None;
+                self.mode = Mode::Browse;
+            }
+            (Mode::Browse, Press::Back) => self.selection = None,
+            (Mode::Selecting { .. }, Press::Choose | Press::Click(_)) => {
+                if let Press::Click(cell) = press {
+                    (i, j) = cell;
+                }
+                let anchor = match self.mode {
+                    Mode::Selecting { anchor } => anchor,
+                    _ => (i, j),
+                };
+                self.selection = Some([anchor, (i, j)]);
+                let was = cells([anchor, (i, j)])
+                    .map(|cell| (cell, table.cell(&cell)))
+                    .collect();
+                self.mode = Mode::Editing { was };
+            }
+            (Mode::Browse, Press::Choose | Press::Click(_)) => {
+                if let Press::Click(cell) = press {
+                    (i, j) = cell;
+                }
+                self.selection = Some([(i, j), (i, j)]);
+                self.mode = Mode::Selecting { anchor: (i, j) };
+            }
+            (Mode::Selecting { .. }, Press::Hover(cell)) => (i, j) = cell,
+            (Mode::Browse, Press::Hover(_)) => {}
+            (_, Press::Left) => i = i.saturating_sub(1),
+            (_, Press::Right) => i = (i + 1).min(columns - 1),
+            // Up is a higher manifold pressure (the top row). Browsing, the arrows leave
+            // at the top and bottom; selecting, they stop there.
+            (mode, Press::Up) => {
+                if j + 1 < rows {
+                    j += 1;
+                } else if *mode == Mode::Browse {
+                    leave = Leave::Up;
+                }
+            }
+            (mode, Press::Down) => {
+                if j > 0 {
+                    j -= 1;
+                } else if *mode == Mode::Browse {
+                    leave = Leave::Down;
+                }
+            }
+        }
+        self.cursor = (i, j);
+        if let Mode::Selecting { anchor } = self.mode {
+            self.selection = Some([anchor, (i, j)]);
+        }
+        leave
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -138,6 +296,8 @@ pub fn tuning(
     car: &mut Car,
     connection: &mut crate::net::Connection,
 ) {
+    // Set again by the grid, if it's drawn.
+    panel.grid_focused = false;
     readings(ui, car);
     let ecu = car.setup.engine.parts.ecu_def();
     if ecu.model.locked {
@@ -152,6 +312,7 @@ pub fn tuning(
         );
         return;
     }
+    ecu_injectors(ui, car);
     map_editor(ui, panel, car);
     settings(ui, car);
     saved_tunes(ui, panel, car, connection);
@@ -239,7 +400,6 @@ pub fn lambda_sensor(car: &Car) -> String {
 /// on a programmable ECU, telling it the injectors' flow and dead time (what's on their
 /// box).
 pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
-    use crate::physics::engine::ecu::{INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
     use crate::physics::engine::hardware::duty;
     use crate::physics::engine::parts::injectors_label;
     let def = car.setup.engine.parts.ecu_def().clone();
@@ -283,6 +443,52 @@ pub fn injectors(ui: &mut egui::Ui, car: &mut Car) {
             ),
         );
         return;
+    }
+    injector_figures(ui, build);
+}
+
+/// The injectors on the ECU's tuning page (a programmable ECU on an injected engine):
+/// what's fitted, what the ECU is told, and telling it. A swap of injectors puts the
+/// whole fuel map off until the ECU knows of them.
+fn ecu_injectors(ui: &mut egui::Ui, car: &mut Car) {
+    use crate::physics::engine::parts::injectors_label;
+    let build = &mut car.setup.engine.build;
+    if build.hardware.carburettor.is_some() {
+        return;
+    }
+    kit::section(ui, "Injectors");
+    match build.hardware.injectors {
+        Some(fitted) => kit::info(ui, "Fitted", &injectors_label(&fitted)),
+        None => kit::warning(ui, "No injectors fitted: an injected engine won't start."),
+    }
+    kit::info(
+        ui,
+        "The ECU is told",
+        &injectors_label(&build.ecu.injectors),
+    );
+    injector_figures(ui, build);
+}
+
+/// Whether the ECU is told other injectors than these (to the sliders' steps).
+fn told_otherwise(told: &Injectors, fitted: &Injectors) -> bool {
+    (told.flow - fitted.flow).abs() > 0.5 || (told.dead - fitted.dead).abs() > 0.005e-3
+}
+
+/// Telling a programmable ECU the injectors' flow and dead time, with a warning and a
+/// shortcut while it's told other figures than the fitted injectors'.
+fn injector_figures(ui: &mut egui::Ui, build: &mut crate::physics::engine::EngineBuild) {
+    use crate::physics::engine::ecu::{INJECTOR_DEAD_TIMES, INJECTOR_FLOWS};
+    if let Some(fitted) = build.hardware.injectors
+        && told_otherwise(&build.ecu.injectors, &fitted)
+    {
+        kit::warning(
+            ui,
+            "The ECU is told other injectors than the fitted ones: it works every pulse out \
+             wrong, so the mixture is off everywhere (bigger ones than it's told run rich).",
+        );
+        if kit::button(ui, "Tell it the fitted injectors' figures").clicked() {
+            build.ecu.injectors = fitted;
+        }
     }
     let ecu = &mut build.ecu;
     let (lo, hi) = (*INJECTOR_FLOWS.start(), *INJECTOR_FLOWS.end());
@@ -636,30 +842,24 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
                 .unwrap_or(0)
         };
         let cell = (nearest(table.axis(0), rpm), nearest(table.axis(1), map));
+        panel.settle();
         panel.cursor = cell;
         panel.selection = Some([cell, cell]);
-        panel.anchor = None;
         panel.focus_grid = true;
     }
-    if let Some((cell, shift, double)) = grid(ui, panel, table, kind, operating) {
-        panel.selection = match panel.selection {
-            Some([anchor, _]) if shift => Some([anchor, cell]),
-            _ => Some([cell, cell]),
-        };
-        panel.cursor = cell;
-        panel.anchor = None;
-        if double {
-            panel.value = table.cell(&[cell.0, cell.1]) * kind.scale();
-        }
+    if let Some(cell) = grid(ui, panel, table, kind, operating) {
+        panel.value = table.cell(&[cell.0, cell.1]) * kind.scale();
     }
     kit::note(
         ui,
-        "The arrows move over the cells, choose starts and ends a block; the mouse: click a \
-         cell, shift-click a block, double-click picks its value. The yellow ring is where \
-         the engine runs.",
+        "Choose (or a click) starts a block, the arrows (or the pointer) stretch it, choose \
+         closes it; then up and down raise and lower its cells, choose keeps that, back puts \
+         them back. A double click picks a cell's value for \"Set\". The yellow ring is \
+         where the engine runs.",
     );
     let selected = panel.selection;
-    let mut apply = |f: &dyn Fn(f32) -> f32| {
+    let mut apply = |panel: &mut EcuPanel, f: &dyn Fn(f32) -> f32| {
+        panel.settle();
         if let Some(selection) = selected {
             for cell in cells(selection) {
                 let value = f(table.cell(&cell) * kind.scale()) / kind.scale();
@@ -670,10 +870,10 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
     let step = kind.step();
     ui.add_enabled_ui(selected.is_some(), |ui| {
         if kit::button(ui, &format!("Raise the selected cells by {step}")).clicked() {
-            apply(&|v| v + step);
+            apply(panel, &|v| v + step);
         }
         if kit::button(ui, &format!("Lower them by {step}")).clicked() {
-            apply(&|v| v - step);
+            apply(panel, &|v| v - step);
         }
         let (lo, hi) = (low * kind.scale(), high * kind.scale());
         kit::slider(ui, "Value to set", &mut panel.value, lo..=hi, step, |v| {
@@ -681,7 +881,7 @@ fn map_editor(ui: &mut egui::Ui, panel: &mut EcuPanel, car: &mut Car) {
         });
         let value = panel.value;
         if kit::button(ui, &format!("Set them to {value:.*}", kind.decimals())).clicked() {
-            apply(&|_| value);
+            apply(panel, &|_| value);
         }
     });
     if kind == MapKind::Fuel {
@@ -716,25 +916,22 @@ fn selected(selection: Option<[(usize, usize); 2]>, cell: [usize; 2]) -> bool {
 }
 
 /// Draws the table (rpm across, manifold pressure up) coloured by value, with the selection
-/// and the operating point, and returns a clicked cell (with whether shift was held, and
-/// whether it was a double click). One widget for the focus: while it has it, the arrows
-/// move the cursor (up from the top row and down from the bottom one leave the grid) and
-/// choose starts or ends a block.
+/// and the operating point, and works it (see `Mode`): one widget for the focus, taking
+/// the arrows, choose and (while selecting or editing) back; the mouse clicks where choose
+/// would, the pointer stretches a block, a right click is back. Returns a double-clicked
+/// cell (its value for "Set").
 fn grid(
     ui: &mut egui::Ui,
     panel: &mut EcuPanel,
-    table: &Table,
+    table: &mut Table,
     kind: MapKind,
     operating: [f32; 2],
-) -> Option<((usize, usize), bool, bool)> {
-    let (rpms, maps) = (table.axis(0), table.axis(1));
-    let values = || (0..rpms.len()).flat_map(|i| (0..maps.len()).map(move |j| table.cell(&[i, j])));
-    let low = values().fold(f32::INFINITY, f32::min);
-    let high = values().fold(f32::NEG_INFINITY, f32::max);
-    let mut clicked = None;
+) -> Option<(usize, usize)> {
+    let (rpms, maps) = (table.axis(0).to_vec(), table.axis(1).to_vec());
+    let (columns, rows) = (rpms.len(), maps.len());
     let size = vec2(
-        LABEL_WIDTH + CELL.x * rpms.len() as f32,
-        CELL.y * (maps.len() + 1) as f32,
+        LABEL_WIDTH + CELL.x * columns as f32,
+        CELL.y * (rows + 1) as f32,
     );
     let (rect, response) = crate::menu::kit::allocate(ui, size, Sense::click());
     // Jumped to a point of a log: the grid in view, with the focus.
@@ -743,65 +940,92 @@ fn grid(
         response.scroll_to_me(Some(egui::Align::Center));
     }
     let origin = rect.min + vec2(LABEL_WIDTH, CELL.y);
-    // The arrows and choose, while it has the focus.
-    let (columns, rows) = (rpms.len(), maps.len());
+    let cell_at = |pointer: egui::Pos2| {
+        let i = ((pointer.x - origin.x) / CELL.x).floor();
+        let row = ((pointer.y - origin.y) / CELL.y).floor();
+        (i >= 0.0 && row >= 0.0 && (i as usize) < columns && (row as usize) < rows)
+            .then(|| (i as usize, rows - 1 - row as usize))
+    };
     panel.cursor = (
         panel.cursor.0.min(columns.saturating_sub(1)),
         panel.cursor.1.min(rows.saturating_sub(1)),
     );
-    if kit::focused(ui, &response) {
+    let cancel = std::mem::take(&mut panel.cancel);
+    let mut presses = Vec::new();
+    // The mouse: a click is choose there, a right click back.
+    let mut double = None;
+    if let Some(pointer) = response.interact_pointer_pos()
+        && let Some(cell) = cell_at(pointer)
+    {
+        if response.clicked() {
+            response.request_focus();
+            presses.push(Press::Click(cell));
+        }
+        if response.double_clicked() {
+            double = Some(cell);
+        }
+    }
+    if response.secondary_clicked() {
+        presses.push(Press::Back);
+    }
+    // Only a moving pointer: a still one left over the grid would fight the arrows.
+    let moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
+    if let Some(cell) = response.hover_pos().and_then(cell_at).filter(|_| moved) {
+        presses.push(Press::Hover(cell));
+    }
+    let focused = kit::focused(ui, &response) || response.clicked();
+    if focused {
+        ui.input(|i| {
+            for (key, press) in [
+                (egui::Key::ArrowUp, Press::Up),
+                (egui::Key::ArrowDown, Press::Down),
+                (egui::Key::ArrowLeft, Press::Left),
+                (egui::Key::ArrowRight, Press::Right),
+                (egui::Key::Enter, Press::Choose),
+            ] {
+                for _ in 0..i.num_presses(key) {
+                    presses.push(press);
+                }
+            }
+        });
+        if cancel {
+            presses.push(Press::Back);
+        }
+    } else {
+        // The focus went elsewhere (a button under the grid, another row): an edit under
+        // way is kept, the block stays selected.
+        panel.settle();
+    }
+    for press in presses {
+        match panel.press(press, table, kind) {
+            Leave::Stay => {}
+            Leave::Up => ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Up)),
+            Leave::Down => ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Down)),
+        }
+    }
+    panel.grid_focused = focused;
+    if focused {
+        // The arrows are always the grid's (it leaves at its edges itself); Esc only while
+        // back is the grid's, so egui doesn't drop the focus. Egui applies this to the next
+        // pass's keys.
+        let escape = panel.takes_back();
         ui.memory_mut(|m| {
             m.set_focus_lock_filter(
                 response.id,
                 egui::EventFilter {
                     horizontal_arrows: true,
                     vertical_arrows: true,
+                    escape,
                     ..Default::default()
                 },
             );
         });
-        let (up, down, left, right, enter) = ui.input(|i| {
-            (
-                i.key_pressed(egui::Key::ArrowUp),
-                i.key_pressed(egui::Key::ArrowDown),
-                i.key_pressed(egui::Key::ArrowLeft),
-                i.key_pressed(egui::Key::ArrowRight),
-                i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space),
-            )
-        });
-        let (mut i, mut j) = panel.cursor;
-        if left {
-            i = i.saturating_sub(1);
-        }
-        if right {
-            i = (i + 1).min(columns - 1);
-        }
-        // Up is a higher manifold pressure (the top row).
-        if up {
-            if j + 1 >= rows {
-                ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Up));
-            } else {
-                j += 1;
-            }
-        }
-        if down {
-            if j == 0 {
-                ui.memory_mut(|m| m.move_focus(egui::FocusDirection::Down));
-            } else {
-                j -= 1;
-            }
-        }
-        if enter {
-            panel.anchor = match panel.anchor {
-                Some(_) => None,
-                None => Some((i, j)),
-            };
-        }
-        if (i, j) != panel.cursor || enter || panel.selection.is_none() {
-            panel.cursor = (i, j);
-            panel.selection = Some([panel.anchor.unwrap_or((i, j)), (i, j)]);
-        }
     }
+    let shown: &Table = table;
+    let values = || (0..columns).flat_map(|i| (0..rows).map(move |j| shown.cell(&[i, j])));
+    let low = values().fold(f32::INFINITY, f32::min);
+    let high = values().fold(f32::NEG_INFINITY, f32::max);
+    let editing = matches!(panel.mode, Mode::Editing { .. });
     let painter = ui.painter_at(rect);
     let font = FontId::monospace(11.0);
     let text_color = ui.visuals().text_color();
@@ -843,14 +1067,20 @@ fn grid(
                 Color32::WHITE,
             );
             if selected(panel.selection, [i, j]) {
+                // Being edited: in the accent colour.
+                let color = if editing {
+                    crate::menu::ACCENT
+                } else {
+                    Color32::WHITE
+                };
                 painter.rect_stroke(
                     cell.shrink(1.0),
                     2.0,
-                    Stroke::new(2.0, Color32::WHITE),
+                    Stroke::new(2.0, color),
                     egui::StrokeKind::Inside,
                 );
             }
-            if kit::focused(ui, &response) && panel.cursor == (i, j) {
+            if focused && !editing && panel.cursor == (i, j) {
                 painter.rect_stroke(
                     cell,
                     2.0,
@@ -860,27 +1090,16 @@ fn grid(
             }
         }
     }
-    if let Some(pointer) = response.interact_pointer_pos()
-        && (response.clicked() || response.double_clicked())
-    {
-        let i = ((pointer.x - origin.x) / CELL.x).floor();
-        let row = ((pointer.y - origin.y) / CELL.y).floor();
-        if i >= 0.0 && row >= 0.0 && (i as usize) < columns && (row as usize) < rows {
-            let j = rows - 1 - row as usize;
-            let shift = ui.input(|input| input.modifiers.shift);
-            clicked = Some(((i as usize, j), shift, response.double_clicked()));
-        }
-    }
     // The operating point, where the lookup blends the cells.
-    let x = origin.x + (fraction(rpms, operating[0]) + 0.5) * CELL.x;
-    let y = origin.y + (maps.len() as f32 - 0.5 - fraction(maps, operating[1])) * CELL.y;
+    let x = origin.x + (fraction(&rpms, operating[0]) + 0.5) * CELL.x;
+    let y = origin.y + (maps.len() as f32 - 0.5 - fraction(&maps, operating[1])) * CELL.y;
     painter.circle(
         pos2(x, y),
         5.0,
         Color32::from_black_alpha(80),
         Stroke::new(2.0, Color32::YELLOW),
     );
-    clicked
+    double
 }
 
 /// Position of `x` along an axis in grid steps (0 at the first point), clamped to it.
@@ -922,6 +1141,91 @@ mod tests {
         assert_eq!(block, vec![[2, 1], [2, 2], [3, 1], [3, 2]]);
         assert!(selected(Some([(3, 1), (2, 2)]), [2, 2]));
         assert!(!selected(Some([(3, 1), (2, 2)]), [1, 2]));
+    }
+
+    /// A 4 × 3 spark table, every cell 10°.
+    fn spark_table() -> Table {
+        let axes = vec![
+            vec![1000.0, 2000.0, 3000.0, 4000.0],
+            vec![30e3, 60e3, 100e3],
+        ];
+        Table::bake(axes, |_| 10.0)
+    }
+
+    #[test]
+    fn a_block_is_selected_edited_and_kept_with_six_buttons() {
+        let (mut table, mut panel) = (spark_table(), EcuPanel::default());
+        let kind = MapKind::Spark;
+        // Choose starts a block, the arrows stretch it, choose closes it.
+        assert_eq!(panel.press(Press::Choose, &mut table, kind), Leave::Stay);
+        panel.press(Press::Right, &mut table, kind);
+        panel.press(Press::Up, &mut table, kind);
+        assert_eq!(panel.selection, Some([(0, 0), (1, 1)]));
+        panel.press(Press::Choose, &mut table, kind);
+        assert!(matches!(panel.mode, Mode::Editing { .. }));
+        // Up and down change every selected cell, and nothing else; the block stays.
+        panel.press(Press::Up, &mut table, kind);
+        panel.press(Press::Up, &mut table, kind);
+        panel.press(Press::Down, &mut table, kind);
+        panel.press(Press::Left, &mut table, kind);
+        assert_eq!(panel.selection, Some([(0, 0), (1, 1)]));
+        for cell in cells([(0, 0), (1, 1)]) {
+            assert_eq!(table.cell(&cell), 10.5);
+        }
+        assert_eq!(table.cell(&[2, 0]), 10.0);
+        // Choose keeps it: browsing with the block still selected, the arrows move only
+        // the cursor and leave at the edges.
+        panel.press(Press::Choose, &mut table, kind);
+        assert_eq!(panel.mode, Mode::Browse);
+        assert_eq!(table.cell(&[1, 1]), 10.5);
+        assert_eq!(panel.press(Press::Down, &mut table, kind), Leave::Stay);
+        assert_eq!(panel.press(Press::Down, &mut table, kind), Leave::Down);
+        assert_eq!(panel.selection, Some([(0, 0), (1, 1)]));
+        // Back clears it.
+        panel.grid_focused = true;
+        assert!(panel.takes_back());
+        panel.press(Press::Back, &mut table, kind);
+        assert_eq!(panel.selection, None);
+        assert!(!panel.takes_back());
+    }
+
+    #[test]
+    fn back_puts_an_edit_back_then_drops_the_block() {
+        let (mut table, mut panel) = (spark_table(), EcuPanel::default());
+        let kind = MapKind::Spark;
+        panel.press(Press::Click((2, 1)), &mut table, kind);
+        panel.press(Press::Hover((3, 2)), &mut table, kind);
+        panel.press(Press::Click((3, 2)), &mut table, kind);
+        panel.press(Press::Down, &mut table, kind);
+        assert_eq!(table.cell(&[3, 2]), 9.5);
+        // Back: the cells as they were, selecting again from the same corner.
+        panel.press(Press::Back, &mut table, kind);
+        assert_eq!(table.cell(&[3, 2]), 10.0);
+        assert_eq!(panel.mode, Mode::Selecting { anchor: (2, 1) });
+        assert_eq!(panel.selection, Some([(2, 1), (3, 2)]));
+        // Selecting, the arrows stop at the edges instead of leaving.
+        assert_eq!(panel.press(Press::Up, &mut table, kind), Leave::Stay);
+        // Back again: no selection.
+        panel.press(Press::Back, &mut table, kind);
+        assert_eq!((panel.mode.clone(), panel.selection), (Mode::Browse, None));
+    }
+
+    #[test]
+    fn injectors_told_otherwise_are_noticed_to_the_sliders_steps() {
+        let fitted = Injectors {
+            flow: 440.0,
+            dead: 1.0e-3,
+        };
+        let rounded = Injectors {
+            flow: 440.2,
+            dead: (1.0f32 * 100.0).round() / 1e5,
+        };
+        assert!(!told_otherwise(&rounded, &fitted));
+        let factory = Injectors {
+            flow: 242.0,
+            dead: 1.0e-3,
+        };
+        assert!(told_otherwise(&factory, &fitted));
     }
 
     #[test]
