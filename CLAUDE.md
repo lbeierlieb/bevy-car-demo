@@ -28,6 +28,10 @@ repo, so everything worth knowing between sessions belongs here.
   file for what applies everywhere, the topic's `CLAUDE.md` next to its code (or its
   skill) for the rest (see "Where the rest of the notes are"). Notes refer to sections
   by name (e.g. see "Helicopters"); that list says where each is.
+- The README stays brief and general (what the game is, running it, a server, the map,
+  attribution): no counts, lists of cars or shops, keys, options or how things work, so
+  a feature doesn't make it wrong. Such detail goes in the notes (or the game's own help,
+  the server's usage line, `nix/module.nix`).
 - Notes say what is true now and what to watch out for (rules, invariants, where things
   live, gotchas, commands, tuned numbers); no history or dates, git keeps those. Mark
   deliberate choices that must not be reverted "(user's decision)".
