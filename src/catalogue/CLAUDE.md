@@ -176,12 +176,13 @@ The game is about tuning every aspect of a car.
 - A factory car is its trim's (`CarSetup::factory_in`, `to_look_at`, via
   `items::trim_of`), so the start car, a showroom purchase and lent cars are trims.
 - **Wear** on items: `PartDef::wear` (`items::Wear`: pistons, rods, valves (in the head),
-  head gasket, bearings (crankshaft), turbo, tread, pads, clutch, gears, shaft),
+  scuffing (on the "Internals" part), head gasket, bearings (crankshaft), turbo, tread, pads, clutch, gears, shaft),
   `Item::wear` (a value per cylinder or rib, trailing zeros left out, at most
   `MOST_WEAR` 12). `Condition::put_on` puts a car's live `Damage` and treads on its
   parts, `of_parts` reads them back; the server does that around every shop's work
   (`stash::try_work`), so a new part is new, one taken off keeps its wear, and parked
-  cars carry it. The "Internals" slot (forged rods/pistons) carries no wear.
+  cars carry it. The "Internals" slot (forged rods/pistons) carries the pistons' scuffing
+  (`Wear::Scuff`, never from mileage), so new internals clear it.
 
 ### The Merrow
 

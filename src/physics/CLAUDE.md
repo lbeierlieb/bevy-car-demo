@@ -594,16 +594,20 @@ cam switching).
   relative to it; built-in ones in `catalogue/parts.rs`; a factory version is a block and
   a `Preset`). Cam-gear timing and wastegate spring are set in the dyno's room
   (`dyno::cams`). A new engine has no damage; the tune stays (the ECU is the car's:
-  retune at a dyno). The redline follows from the hardware (`safe_rpm`: 95 % of the
-  valve float speed, rods' pull under 70 % of their strength); the factory tune's rev
-  limit and the rev counter follow it.
+  retune at a dyno). The redline follows from the hardware (`safe_rpm`: the lowest of
+  95 % of the valve float speed, rods' pull under 70 % of their strength, and the
+  pistons' mean speed limit, `BottomEnd::piston_speed`: `PISTON_SPEED` 25 m/s cast,
+  `FORGED_PISTON_SPEED` 27 with "Forged rods and pistons"; user's decision; no factory
+  engine is held by it, `no_factory_engine_is_held_by_its_pistons`, and it's not in the
+  maps' fingerprint); the factory tune's rev limit and the rev counter follow it.
 - Chassis dyno: see "Shops". The curves are piecewise linear between the maps' 500 rpm
   grid points.
 - **Damage** (`damage.rs`; user's decision: interference engine, engine and turbo only):
-  wear 0..1 per part; per cylinder (pistons, valves, rods; up to
+  wear 0..1 per part; per cylinder (pistons, valves, rods, scuffing; up to
   `damage::MAX_CYLINDERS` 12, a fixed spread so they fail one by one) and engine-wide
-  (head gasket, bearings, turbo). A holed piston or bent valve is a dead cylinder, a
-  broken rod or spun bearing a wrecked engine, a failed turbo no boost. What wears each
+  (head gasket, bearings, turbo). A holed or seized piston or bent valve is a dead
+  cylinder, a broken rod or spun bearing a wrecked engine, a failed turbo no boost
+  (pistons scuff past their speed limit: minutes 5 % past, seconds 15 %). What wears each
   and at what loads: the reference's "Damage: details" (read it before changing damage
   or limits). The factory tune is knock-limited at boost and stays safe; factory tunes
   richen where the turbine inlet would come within `TURBINE_MARGIN` (40 K) of its limit

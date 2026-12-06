@@ -128,6 +128,11 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
+- Engine: the head's port flow (`cycle.rs`, `Cylinder::new`: `count = valves × flow`)
+  scales the valves' whole effective area, not only the port's limit, so heads flow more
+  than their valves pass (built heads most) and porting is close to a free win; fixing it
+  needs every factory head retuned and a re-bake (planned: `docs/head-geometry.md`).
+
 - Gadgets ("Gadgets: sensors, gauges, the laptop"): gauges are HUD only, not drawn in the
   cockpit or the car's model; no factory car has any (race cars could); no oil pressure
   or EGT gauges yet.

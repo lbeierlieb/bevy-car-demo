@@ -135,7 +135,11 @@ R80 "8.0 V10" (the Merrow's), 90°, two valves on pushrods, 101.6 × 98.6, CR 9.
   wear 0..1 per part. Per cylinder (a fixed spread so they fail one by one; up to 12,
   `damage::MAX_CYLINDERS`): pistons (knock ÷ `piston_toughness`; holed = dead cylinder),
   valves (float past 6 %: they meet the pistons; bent = dead cylinder), rods (fatigue
-  above 75 % of strength, `load^40` per cycle; broken = wrecked). Engine-wide: head
+  above 75 % of strength, `load^40` per cycle; broken = wrecked), scuffing (`scuff`: mean
+  piston speed past `BottomEnd::piston_speed`, `Strain::piston_speed`; 0.003/s × (overshoot
+  / 5 %)⁴: ~5 min 5 % past, ~4 s 15 % past, at once from 30 %; seized = dead cylinder;
+  scuffed rings cost efficiency as knocked ones do, the larger of the two counts; the
+  "Piston n" line shows the larger). Engine-wide: head
   gasket (coolant overheating, peak pressure with knock spikes; blown = less efficiency,
   coolant heated), bearings (oil overheating; spun = wrecked), turbo (over 520 m/s tip
   speed, bursting 12 % past it; turbine inlet over 1150 °C; failed = no boost).
