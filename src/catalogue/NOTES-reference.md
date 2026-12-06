@@ -139,13 +139,13 @@ intake phaser (`Block::phaser`, 50°), runners 350 mm, `k.manifold.4-2-1` from t
 it at 7000; forged rods alone take it to 7500, where the cast pistons reach 25 m/s on the
 long stroke; forged rods and pistons (8100, 27 m/s), short runners and long tubes 149 kW
 at 6500 (the 2.0's head chokes 2.4 litres high up), race pistons 159 at 7000. The K20R
-built for revs (`built_k20r`: forged rods and pistons, race springs, short-stroke crank,
-long rods, race cams, porting and pistons, both phasers, the open intake and exhaust,
+built for revs (`built_k20r`: forged rods and race (forged) pistons, race springs,
+short-stroke crank (on its longer rods), race cams, porting, both phasers, the open intake and exhaust,
 +1 mm bore, a programmable ECU; the ignored `built_k20r_peaks`): 216 N·m, 190 kW at
 9000, limit 10,100 (its pistons' 27 m/s on the 80 mm stroke; rods would take 12,400).
-The built N16 (`built_n16_peaks`: race pistons, stroker on long rods, forged internals,
+The built N16 (`built_n16_peaks`: race (forged) pistons, stroker on its shorter forged rods,
 race cams phased both ways, long runners, race porting, long tubes, free exhaust):
-191 N·m, 137 kW at 7500, limit 7900. K20S (the K20R's block at 10.5:1, `k_r_block`; its preset the cast
+191 N·m, 136 kW at 7500, limit 7900. K20S (the K20R's block at 10.5:1, `k_r_block`; its preset the cast
 4-2-1, the centrifugal supercharger (`CENTRIFUGAL_PART`) and the large intercooler,
 520 cc/min injectors at ~80 % flat out, a knock sensor): 278 N·m, 219 kW at 8000, 8600
 rpm, no knock (with the earlier port-flow heads `a_supercharged_k20r_by_compression`
@@ -501,8 +501,9 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   apart or made of a rim brought. Every workshop shows a part's wear ("worn 40 %",
   `fit::Bench::worn`). Paint shop: "What" picks the whole car or one body part.
 
-- Game: the Engine slot, its long block with a "Rebore" row, the internals, "Brought"
-  (`Screen::Loose`), the rebore screen (one request of two works).
+- Game: the Engine slot, its long block with a "Rebore" row, the internals (crank, rods
+  on it, pistons on them), "Brought" (`Screen::Loose`), the rebore screen (one request of
+  two works), a crank of another stroke with new rods ("Fit it with new …", two works).
 
 - **Garage park** (shop kind `garage`; `garage/park.rs`): its window and the hall 250 m
   under the marker (a bay per car, at least 3, the car driven in the first; parts on

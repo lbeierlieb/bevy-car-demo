@@ -304,7 +304,11 @@ Peaks (`factory_engines_on_their_manifolds`): B16 155 N·m, 67 kW at 4500; B20 1
 7500; K24 244, 121 at 5500; K20S 278, 219 at 8000; D23T 393, 225 at 6000 (233 at 6250);
 H50 549, 340 at 7000; F47 351, 134 at 4500; N16 137, 87 at 6500; W20 205, 117 at 6500;
 B16T 236, 106 at 5000. Built K20R 216 N·m, 190 kW at 9000 (limit 10,100); built N16 191,
-137 at 7500 (7900). Race porting on the K20 (programmable ECU): less torque at 2000, 124
+137 at 7500 (7900). With the insides as parts made per engine (no long rods: the rods'
+length from the crank; race pistons forged): built K20R unchanged (216 N·m, 190 kW at
+9000, limit 10,100: its short-stroke crank's rods come out 1.02× long instead of the
+long rods' 1.05×, and the pistons still hold it); built N16 191 N·m, 136 kW at 7500,
+limit 7900 (was 137 kW: its stroker's rods are now 0.98× instead of 1.05×). Race porting on the K20 (programmable ECU): less torque at 2000, 124
 against 117 kW. Calibration: `FLAME_TRAVEL` sets the factory four-valve heads' 10–90 %
 burn at 3000 rpm to 23–33° (B16R and H50 slowest); `MOTION_DECAY` shorter slows the low
 revs (race-ported 1500 > 4000 rpm) but took the low-rpm and idle tests with it (W20

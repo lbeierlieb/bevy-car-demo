@@ -314,7 +314,10 @@ for later or a known limitation is left in; delete it when it's done.
 - Fitting: the bay's rack and engine stand showing what's picked; removing the "None"
   parts from the catalogue; an intercooler needing a bumper opening ("Fitting at shops").
 - Engine shop: bore wear (pistons carry the knock wear); selling internals loose; a lower
-  bake priority on non-Linux.
+  bake priority on non-Linux; a bare block of another stroke offered with a crank (and
+  rods) for it, as a crank comes with rods (now it's refused: the old crank doesn't go
+  in); the crank-with-rods window not yet looked at in a screenshot ("The engine's
+  insides" in "Owning cars and parts").
 - No bake on the game's side ("Engine model", "Trial bakes"): the ECU's factory
   calibration (`Ecu::calibrated`: the dyno's factory tune button, `EngineBuild::on_maps`
   with an unlocked ECU) still runs in the game (a few ms, needs maps, doesn't bake); a

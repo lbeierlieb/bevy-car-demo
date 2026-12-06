@@ -133,7 +133,8 @@ The game is about tuning every aspect of a car.
   `ware_screen`). Factory mounts and subframes at car workshops, all mounts and engines at
   tuning shops. Their masses are in the chassis' (like the factory rear subframe's).
 - **The engine is the long block** (`Kind::LongBlock`, slot "Engine" on the mounts): its
-  insides (`LONG_BLOCK_SLOTS`) and head (`HEAD_SLOTS` inside it) are engine shop work; on
+  insides (`LONG_BLOCK_SLOTS`: the crankshaft and the head gasket; see "The engine's
+  insides") and head (`HEAD_SLOTS` inside it) are engine shop work; on
   it the flywheel (with the clutch on it, `FLYWHEEL`) and supercharger (`BLOCK_BOLT_ONS`),
   a transverse gearbox on its bellhousing (`bellhousing_mount`: the family's pattern, so a
   transverse gearbox stays with its family and comes out with the engine; user's
@@ -175,8 +176,9 @@ The game is about tuning every aspect of a car.
   when taken off, never kept.
 - A factory car is its trim's (`CarSetup::factory_in`, `to_look_at`, via
   `items::trim_of`), so the start car, a showroom purchase and lent cars are trims.
-- **Wear** on items: `PartDef::wear` (`items::Wear`: pistons, rods, valves (in the head),
-  scuffing (on the "Internals" part), head gasket, bearings (crankshaft), turbo, tread, pads, clutch, gears, shaft),
+- **Wear** on items: `PartDef::wear` (`items::Wear`: pistons and scuffing (both on the
+  pistons, user's decision), rods, valves (in the head), head gasket, bearings
+  (crankshaft), turbo, tread, pads, clutch, gears, shaft),
   `Item::wear` (a value per cylinder or rib, trailing zeros left out, at most
   `MOST_WEAR` 24). `PartDef::wear` is a list of kinds: their values lie one after another,
   each `PartDef::wear_len` long (per cylinder: `PartDef::cylinders`, the engine it's made
@@ -184,8 +186,24 @@ The game is about tuning every aspect of a car.
   Used parts are worn for their engine's cylinder count (`trade.rs`). `Condition::put_on` puts a car's live `Damage` and treads on its
   parts, `of_parts` reads them back; the server does that around every shop's work
   (`stash::try_work`), so a new part is new, one taken off keeps its wear, and parked
-  cars carry it. The "Internals" slot (forged rods/pistons) carries the pistons' scuffing
-  (`Wear::Scuff`, never from mileage), so new internals clear it.
+  cars carry it. Scuffing (`Wear::Scuff`) is never from mileage; new pistons clear it.
+- **The engine's insides** (user's decisions: nested block → crankshaft → connecting rods
+  → pistons, the long block staying the top item; rods made for their crank; pistons made
+  for their engine): `catalogue/items.rs`'s `insides`. Per family and stroke the cranks
+  (stock, short stroke, stroker: `crankshaft.<code>.<part>`, "K20 stroker crankshaft"),
+  on the block's "Crankshaft" slot's `crank_mount(family, stroke)`; each crank's rods
+  (cast, forged: `connecting-rods.<code>.<crank>.<part>`) on its `rods_mount(crank id)`;
+  per family and bore the pistons (stock, low, high compression cast and forged, race
+  forged only: `pistons.<code>.<part>`; `FORGED_PISTONS` maps each cast one to its forged
+  one), in the rods' "Pistons" slot, which offers no mount. Versions sharing a stroke
+  (bore) share cranks and rods (pistons), named by the first's code. A piston def names
+  `items::pistons_for(family, bore)` as its mount; `items::bores_mismatch` (in
+  `Item::fine`, so wire and saves too, and first in `Bench::finish` for its message)
+  refuses pistons anywhere under a block not made for it (`made_for_block`) or not its
+  oversize. `assemble` (`Settle::block`) and `fill_new_slots` pick pistons made for the
+  block. Rod length isn't a part: `Parts::hardware` works it out from the crank (see
+  "Engine model"). Factory engines: stock crank, cast rods, stock cast pistons (the
+  factory's own bottom end stays in the block's hardware).
 
 ### The Merrow
 
@@ -321,10 +339,15 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 
 **Engine shop** (`ShopKind::Engine`; the repo's "Motorenbau Mühlbach", Baunach (120, 2700)):
 - Bores: `items::OVERSIZES` (0, +0.25, +0.5, +0.75, +1.0 mm), `PartDef::bores` (long
-  blocks and the Pistons slot's parts: `variant` is the oversize step), `Parts::bore` adds
+  blocks and pistons: `variant` is the oversize step), `Parts::bore` adds
   to the hardware's bore (maps change). `Work::Rebore { at, size }` (a block, only
-  bigger); `finish` refuses pistons not the block's size (`bores_mismatch`); new blocks
-  come only with the stock bore. It holds two engines (long blocks, bare or dressed) per player
+  bigger); pistons not the block's (`bores_mismatch`) are refused; new blocks
+  come only with the stock bore. A bare block takes over the old one's crank only if
+  it's of the same stroke (its mount). The window offers only pistons made for the block
+  in its size, and a crank whose rods slot doesn't take the fitted rods with new rods of
+  their kind; fitted into a slot its holder's coming off left empty in the same works,
+  a part takes over what was in it there (`Bench::came_off`: the old rods' pistons move
+  onto the new rods). It holds two engines (long blocks, bare or dressed) per player
   (`engine_shop_takes`, also for unloading and shipping there).
 - **The server bakes** (`shadow.rs`): maps neither stock nor in `BakedMaps` bake on a
   thread at the lowest priority (`setpriority(PRIO_PROCESS, 0, 19)`, Linux; scoped worker

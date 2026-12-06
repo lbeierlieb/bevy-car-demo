@@ -133,7 +133,13 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   maps baked. Factory offerings must not be capped (a test checks), or their maps
   wouldn't be shipped (the traffic needs them: `CarSetup::shipped`).
 - **Parts are relative** to the engine they go onto (`parts.rs`: a stroker is +7 %
-  stroke, turbos sized by displacement), labels worked out from the result. The cylinder
+  stroke, turbos sized by displacement), labels worked out from the result. **Rods are
+  made for their crank** (user's decision; no rod length parts): `Parts::hardware` sets
+  the rod length to the factory's + (factory stroke − stroke) / 2, so the pistons reach the
+  same deck (a stroker's rods are shorter: more pull, a lower `safe_rpm` where the rods
+  limit); the "Connecting rods" slot reads it. The insides' slots are `PISTONS`,
+  `CRANKSHAFT`, `CONNECTING_RODS`, `HEAD_GASKET` (items made per engine and nested: see
+  "Owning cars and parts"). The cylinder
   head is a slot: its ports (`ports.rs`) are what the cycle simulation's valves breathe
   through.
 - **Bodies** (`body.rs`) are drawn from Blender models the server sends (see "Car
@@ -622,7 +628,7 @@ cam switching).
   retune at a dyno). The redline follows from the hardware (`safe_rpm`: the lowest of
   95 % of the valve float speed, rods' pull under 70 % of their strength, and the
   pistons' mean speed limit, `BottomEnd::piston_speed`: `PISTON_SPEED` 25 m/s cast,
-  `FORGED_PISTON_SPEED` 27 with "Forged rods and pistons"; user's decision; no factory
+  `FORGED_PISTON_SPEED` 27 with forged pistons; user's decision; no factory
   engine is held by it, `no_factory_engine_is_held_by_its_pistons`, and it's not in the
   maps' fingerprint); the factory tune's rev limit and the rev counter follow it.
 - Chassis dyno: see "Shops". The curves are piecewise linear between the maps' 500 rpm
