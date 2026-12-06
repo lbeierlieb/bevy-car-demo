@@ -395,7 +395,7 @@ fn harlow() -> Chassis {
                 driven"
             .into(),
         // Without the seats (see `items`).
-        mass: 1055.0,
+        mass: 962.0,
         mass_at: 1.36,
         cg_height: 0.5,
         wheelbase: 2.72,
@@ -420,7 +420,7 @@ fn harlow() -> Chassis {
             },
         ],
         // Without the brakes (see `items`).
-        hub: [15.0, 17.0],
+        hub: [12.0, 17.0],
         ride: [1.4, 1.55],
         damping: 0.3,
         // Front-biased roll stiffness, as a rear-drive car's.
@@ -597,7 +597,7 @@ fn corwin() -> Chassis {
                 drum brakes at the back and narrow tires"
             .into(),
         // Without the seats (see `items`).
-        mass: 785.0,
+        mass: 692.0,
         mass_at: 1.21,
         cg_height: 0.52,
         wheelbase: 2.74,
@@ -617,7 +617,7 @@ fn corwin() -> Chassis {
         ],
         // Without the brakes (see `items`); the rear's the live axle's beam and
         // differential, half each side.
-        hub: [16.0, 32.0],
+        hub: [13.0, 32.0],
         // Soft, and lots of body roll, as a sixties car has; no rear bar.
         ride: [1.15, 1.25],
         damping: 0.25,
@@ -762,7 +762,7 @@ fn bothy() -> Chassis {
                 tunnel for a propeller shaft"
             .into(),
         // Without the seats (see `items`).
-        mass: 1150.0,
+        mass: 1093.0,
         mass_at: 1.12,
         cg_height: 0.64,
         wheelbase: 2.575,
@@ -784,7 +784,7 @@ fn bothy() -> Chassis {
             },
         ],
         // Without the brakes (see `items`).
-        hub: [11.0, 9.0],
+        hub: [8.0, 9.0],
         ride: [1.35, 1.55],
         damping: 0.32,
         bars: [
@@ -937,7 +937,7 @@ fn aldine() -> Chassis {
                 or the torquey 2.4, through a long-legged five-speed"
             .into(),
         // Without the seats (see `items`).
-        mass: 960.0,
+        mass: 903.0,
         mass_at: 1.12,
         cg_height: 0.53,
         wheelbase: 2.74,
@@ -960,7 +960,7 @@ fn aldine() -> Chassis {
             },
         ],
         // Without the brakes (see `items`).
-        hub: [10.0, 8.0],
+        hub: [7.0, 8.0],
         ride: [1.35, 1.5],
         damping: 0.3,
         bars: [
@@ -1120,7 +1120,7 @@ fn tessel() -> Chassis {
             .into(),
         // Without the seats (see `items`: 50 kg with them, placed by the eyes, the car's centre
         // where it was).
-        mass: 820.0,
+        mass: 763.0,
         mass_at: 1.0527,
         cg_height: 0.52,
         wheelbase: 2.57,
@@ -1143,7 +1143,7 @@ fn tessel() -> Chassis {
             },
         ],
         // Without the brakes (see `items`).
-        hub: [9.0, 7.0],
+        hub: [6.0, 7.0],
         ride: [1.5, 1.7],
         damping: 0.32,
         bars: [
@@ -1293,7 +1293,7 @@ fn vireo() -> Chassis {
             .into(),
         // Without the seats (see `items`: 50 kg with them, placed by the eyes, the car's centre
         // where it was).
-        mass: 770.0,
+        mass: 713.0,
         mass_at: 1.2503,
         cg_height: 0.5,
         wheelbase: 2.57,
@@ -1316,7 +1316,7 @@ fn vireo() -> Chassis {
             },
         ],
         // Without the brakes (see `items`).
-        hub: [8.0, 6.0],
+        hub: [5.0, 6.0],
         ride: [1.5, 1.7],
         damping: 0.32,
         bars: [
@@ -1455,7 +1455,7 @@ fn merrow() -> Chassis {
                 side pipes and no roof to speak of"
             .into(),
         // Without the seats (see `items`).
-        mass: 780.0,
+        mass: 687.0,
         mass_at: 1.42,
         cg_height: 0.46,
         wheelbase: 2.44,
@@ -1477,7 +1477,7 @@ fn merrow() -> Chassis {
             },
         ],
         // Without the brakes (see `items`).
-        hub: [16.0, 20.0],
+        hub: [13.0, 20.0],
         ride: [1.45, 1.6],
         damping: 0.3,
         bars: [
@@ -1602,7 +1602,7 @@ fn skerry() -> Chassis {
                 and a shaped floor that press it onto the road harder the faster it goes"
             .into(),
         // Without the seat (see `items`): the tub, wings, floor, radiators and bodywork.
-        mass: 250.0,
+        mass: 193.0,
         mass_at: 1.5,
         cg_height: 0.3,
         wheelbase: 2.75,
@@ -1622,7 +1622,7 @@ fn skerry() -> Chassis {
             },
         ],
         // Without the brakes (see `items`).
-        hub: [9.0, 11.0],
+        hub: [6.0, 11.0],
         ride: [3.2, 3.6],
         damping: 0.5,
         bars: [
@@ -1748,7 +1748,7 @@ fn linnet() -> Chassis {
                 nothing to carry it"
             .into(),
         // Without the seats (see `items`).
-        mass: 615.0,
+        mass: 522.0,
         mass_at: 1.15,
         cg_height: 0.45,
         wheelbase: 2.265,
@@ -1767,7 +1767,7 @@ fn linnet() -> Chassis {
             },
         ],
         // Without the brakes (see `items`).
-        hub: [13.0, 14.0],
+        hub: [10.0, 14.0],
         ride: [1.45, 1.55],
         damping: 0.3,
         bars: [

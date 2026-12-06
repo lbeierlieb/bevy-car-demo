@@ -117,16 +117,12 @@ pub struct CarSetup {
     pub cargo_load: Vec<(f32, Vec3)>,
 }
 
-/// What the driveline's parts fitted to `car` (a car's tree of `build`'s chassis) weigh
-/// more than the chassis' factory ones (which its mass includes), and where: the rear
-/// subframe with what's in it at the rear axle (an engine subframe's engine mounts, engine
-/// and gearbox apart: they count where its bay has them), front drive shafts at the front
-/// axle, the
-/// prop shaft and a welded floor tunnel halfway along, a centre coupling at the gearbox. Nothing
-/// where they weigh the same (so a stock car's masses are exactly the chassis').
-fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<(f32, f32)> {
-    let chassis = build.chassis;
-    let made = &catalogue.chassis[chassis];
+/// The masses of the groups of parts hung under a car's shell (`car`, a car's tree), each
+/// part with what's in it (engine mounts, engines and gearboxes apart: they count on their
+/// own): the rear subframe, the front drive shafts, the prop shaft with a welded floor
+/// tunnel, the front subframe, the engine mounts (wherever they hang). `None` where
+/// nothing of a group is fitted.
+fn hung(catalogue: &Catalogue, car: &Item) -> [Option<f32>; 5] {
     fn tree(catalogue: &Catalogue, item: &Item) -> f32 {
         let slots = &item.def(catalogue).slots;
         let inside: f32 = (slots.iter().zip(&item.slots))
@@ -141,31 +137,91 @@ fn driveline_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> Vec<
             .sum();
         item.def(catalogue).mass + inside
     }
-    let tree = |item: &Item| tree(catalogue, item);
-    let fitted = |kind: Kind| -> f32 { car.fitted(catalogue, kind).map(tree).sum() };
-    let (subframe, prop) = crate::items::factory_rear(catalogue, chassis)
-        .map(|(subframe, prop)| (tree(&subframe), prop.as_ref().map_or(0.0, tree)))
+    let group = |items: Vec<&Item>| {
+        (!items.is_empty()).then(|| items.into_iter().map(|item| tree(catalogue, item)).sum())
+    };
+    let fitted = |kind: Kind| car.fitted(catalogue, kind).collect::<Vec<_>>();
+    // Front drive shafts moved into an engine subframe count with it at the rear, but
+    // they're still the car's: as fitted, with nothing at the front.
+    let front_shafts = fitted(Kind::DriveShafts);
+    let moved = crate::items::engine_subframe(catalogue, car).is_some_and(|(_, subframe, _)| {
+        subframe
+            .fitted(catalogue, Kind::DriveShafts)
+            .next()
+            .is_some()
+    });
+    [
+        group(fitted(Kind::RearSubframe)),
+        match group(front_shafts) {
+            None if moved => Some(0.0),
+            shafts => shafts,
+        },
+        group([fitted(Kind::PropShaft), fitted(Kind::Tunnel)].concat()),
+        group(fitted(Kind::FrontSubframe)),
+        group(car.find_all(catalogue, Kind::EngineMounts)),
+    ]
+}
+
+/// The masses of the parts hung under `car`'s shell (a car's tree of `build`'s chassis;
+/// see `hung`): what the body carries, and the rest where it is. The body is the shell
+/// (the chassis' mass) and, for each group fitted, as much as the factory's group weighs
+/// (its first trim's, `items::factory_car`): where the shell's mass is and in its box, as
+/// the chassis' mass had them before the parts carried their own, so a stock car's masses
+/// are exactly as they were. What a group weighs more or less than the factory's counts
+/// at its place: the rear subframe at the rear axle, front drive shafts and the front
+/// subframe at the front axle, the prop shaft halfway along, engine mounts where the
+/// engine is; a centre coupling at the gearbox. A group not fitted counts nothing.
+fn hung_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> (f32, Vec<(f32, f32)>) {
+    let chassis = build.chassis;
+    let made = &catalogue.chassis[chassis];
+    let factory = crate::items::factory_car(catalogue, chassis)
+        .map(|factory| hung(catalogue, factory))
         .unwrap_or_default();
+    let bay = build.bay();
+    let places = [
+        made.wheelbase,
+        0.0,
+        made.wheelbase / 2.0,
+        0.0,
+        bay.engine_at,
+    ];
+    let mut body = made.mass;
+    let mut masses = Vec::new();
+    for ((fitted, factory), at) in hung(catalogue, car).into_iter().zip(factory).zip(places) {
+        if let Some(fitted) = fitted {
+            let factory = factory.unwrap_or(0.0);
+            body += factory;
+            masses.push((fitted - factory, at));
+        }
+    }
     let centre: f32 = (crate::items::powertrain(catalogue, car).find(catalogue, Kind::Gearbox))
         .into_iter()
         .flat_map(|gearbox| gearbox.fitted(catalogue, Kind::Centre))
-        .map(tree)
+        .map(|centre| centre.def(catalogue).mass)
         .sum();
-    let middle = fitted(Kind::PropShaft) + fitted(Kind::Tunnel) - prop;
-    // The factory's front drive shafts (in the chassis' mass), where it has them.
-    let front_shafts: f32 = (crate::items::factory_car(catalogue, chassis).into_iter())
-        .flat_map(|factory| factory.fitted(catalogue, Kind::DriveShafts))
-        .map(|shafts| shafts.def(catalogue).mass)
-        .sum();
-    [
-        (fitted(Kind::RearSubframe) - subframe, made.wheelbase),
-        (fitted(Kind::DriveShafts) - front_shafts, 0.0),
-        (middle, made.wheelbase / 2.0),
-        (centre, build.bay().gearbox_at),
-    ]
-    .into_iter()
-    .filter(|(mass, _)| *mass != 0.0)
-    .collect()
+    masses.push((centre, bay.gearbox_at));
+    masses.retain(|(mass, _)| *mass != 0.0);
+    (body, masses)
+}
+
+/// What the body of a car of `chassis` as it leaves the factory carries (see
+/// `hung_masses`): the shell and the parts hung under it. Traffic's cars weigh this.
+pub fn factory_body(catalogue: &Catalogue, chassis: usize) -> f32 {
+    let factory = crate::items::factory_car(catalogue, chassis);
+    let groups = factory.map(|car| hung(catalogue, car)).unwrap_or_default();
+    (groups.into_iter().flatten()).fold(catalogue.chassis[chassis].mass, |body, mass| body + mass)
+}
+
+/// The unsprung mass of a corner of a car of `chassis` as it leaves the factory, on the
+/// factory's wheels, without the brake (kg): the hub, the knuckle at the front, the wheel.
+pub fn factory_unsprung(catalogue: &Catalogue, chassis: usize, axle: usize) -> f32 {
+    let made = &catalogue.chassis[chassis];
+    let knuckle = (crate::items::factory_car(catalogue, chassis).into_iter())
+        .flat_map(|car| car.fitted(catalogue, Kind::Knuckle))
+        .next()
+        .filter(|_| axle == 0)
+        .map_or(0.0, |knuckle| knuckle.def(catalogue).mass);
+    made.hub[axle] + knuckle + made.wheels[axle].mass()
 }
 
 impl CarSetup {
@@ -195,22 +251,24 @@ impl CarSetup {
             };
             chassis.eye[0] + behind_eyes - body.front_overhang
         };
-        // The engine and gearbox where their bay is (the chassis' own, at the front, or an
+        // The body (the shell with what it carries of the parts hung under it), the
+        // engine and gearbox where their bay is (the chassis' own, at the front, or an
         // engine subframe's).
+        let catalogue = &build.catalogue;
+        let (body_mass, hung) = hung_masses(catalogue, &car, &build);
         let bay = build.bay();
         let mut masses = vec![
-            (chassis.mass, chassis.mass_at),
+            (body_mass, chassis.mass_at),
             (engine_mass, bay.engine_at),
             (gearbox.mass, bay.gearbox_at),
         ];
-        let catalogue = &build.catalogue;
         let slots = &car.def(catalogue).slots;
         for (slot, item) in slots.iter().zip(&car.slots) {
             if let (Kind::Seat(seat), Some(item)) = (slot.kind, item) {
                 masses.push((item.def(catalogue).mass, seat_at(seat)));
             }
         }
-        masses.extend(driveline_masses(catalogue, &car, &build));
+        masses.extend(hung);
         let sprung_mass: f32 = masses.iter().map(|(mass, _)| mass).sum();
         let centre = masses.iter().map(|(mass, at)| mass * at).sum::<f32>() / sprung_mass;
         let (front_z, rear_z) = (-centre, chassis.wheelbase - centre);
@@ -226,7 +284,7 @@ impl CarSetup {
             .iter()
             .map(|(mass, at)| mass * (at - centre).powi(2))
             .sum();
-        let inertia = RigidBody::box_inertia(chassis.mass, size) + Vec3::new(spread, spread, 0.0);
+        let inertia = RigidBody::box_inertia(body_mass, size) + Vec3::new(spread, spread, 0.0);
 
         let tank = chassis.tank;
         let tank_at = Vec3::new(0.0, tank.height - chassis.cg_height, front_z + tank.at);
@@ -255,10 +313,10 @@ impl CarSetup {
             },
             None => (NO_BRAKE, 0.0),
         });
-        // The front knuckles count what they weigh more than the standard ones (in the hub).
+        // The front knuckles (the left one's mass for both), at the hub.
         let knuckles = [crate::items::knuckle_mass(catalogue, &car), 0.0];
         let unsprung =
-            |i: usize| chassis.hub[i] + build.wheels[i].mass() + brakes[i].1 + knuckles[i];
+            |i: usize| chassis.hub[i] + knuckles[i] + build.wheels[i].mass() + brakes[i].1;
         let linkages = crate::items::linkages(catalogue, &car);
         let axle = |i: usize| {
             let wheel = &build.wheels[i];
@@ -283,7 +341,7 @@ impl CarSetup {
                 roll_bar: chassis.bars[i].stiffness(build.bars[i]).to_degrees()
                     / chassis.track[i].powi(2),
                 unsprung_mass,
-                wheel_inertia: wheel.inertia() + HUB_INERTIA * chassis.hub[i],
+                wheel_inertia: wheel.inertia() + HUB_INERTIA * (chassis.hub[i] + knuckles[i]),
                 tire: TireParams {
                     inflation: build.pressure[i],
                     ..wheel.tire.params(build.rubber(i))

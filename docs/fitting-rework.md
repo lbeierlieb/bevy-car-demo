@@ -65,7 +65,7 @@ change: a part-built engine never needs maps.
 
 ## Steps (each its own commits, `check.sh` green, done one after another)
 
-1. **Part masses off the chassis.** The factory front and rear subframes, engine mounts
+1. **Part masses off the chassis** (done: `car::hung_masses`). The factory front and rear subframes, engine mounts
    and other factory parts whose masses are in `Chassis` mass get their own masses, and the
    chassis' mass drops by as much, so a bare shell weighs what a shell weighs. Stock cars
    must drive exactly as before: the fixtures' fingerprint (`catalogue/fixtures.rs`) must

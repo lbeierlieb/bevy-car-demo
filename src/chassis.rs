@@ -127,15 +127,17 @@ pub struct Chassis {
     pub name: String,
     pub class: String,
     pub about: String,
-    /// Sprung mass without engine, gearbox and seats (kg), its centre behind the front axle (m),
-    /// and the height of the whole car's centre of mass (m).
+    /// The bare shell's sprung mass (kg): without engine, gearbox, seats and the parts hung
+    /// under it (subframes, engine mounts, drive and prop shafts: they carry their own, see
+    /// `car::hung_masses`). Its centre behind the front axle (m), and the height of the
+    /// whole car's centre of mass (m).
     pub mass: f32,
     pub mass_at: f32,
     pub cg_height: f32,
     pub wheelbase: f32,
     /// Front and rear: track (m), the factory's rims and tires, the room in the wheel
-    /// wells, and the unsprung mass of a corner without its wheel and brake (hub, upright;
-    /// kg).
+    /// wells, and the unsprung mass of a corner without its wheel, brake and knuckle (the
+    /// hub and, at the rear, the upright; kg).
     pub track: [f32; 2],
     pub wheels: [Wheel; 2],
     pub room: [WheelRoom; 2],
@@ -238,12 +240,6 @@ impl Chassis {
             radius: self.wheels.map(|wheel| wheel.tire.radius()),
             width: self.wheels.map(|wheel| wheel.tire.width_m()),
         }
-    }
-
-    /// Unsprung mass of a front or rear corner (kg) on the factory's wheels, without the
-    /// brake.
-    pub fn unsprung(&self, axle: usize) -> f32 {
-        self.hub[axle] + self.wheels[axle].mass()
     }
 
     /// How an engine of `family` (in `catalogue`'s `families`) fits in its own bay (at

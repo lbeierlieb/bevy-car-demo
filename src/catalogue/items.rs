@@ -543,8 +543,7 @@ pub fn linkages(chassis: &str) -> [Linkage; 2] {
 /// How much wider tires widebody fenders and rear flares make room for (mm).
 const ARCH_WIDER: u16 = 40;
 
-/// Masses (kg) of a front subframe and of a set of engine mounts (in the chassis' mass as
-/// it leaves the factory, like the factory rear subframe's).
+/// Masses (kg) of a front subframe and of a set of engine mounts.
 const FRONT_SUBFRAME_MASS: f32 = 22.0;
 const ENGINE_MOUNTS_MASS: f32 = 5.0;
 
@@ -1550,15 +1549,14 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
     // Steering knuckles, for any car: the standard one gives the chassis' lock; the
     // modified one's steering arm is shorter (the tie rod's pickup nearer the steering
     // axis), so the same rack travel turns the wheel half as far again: more lock for
-    // drifting, and a quicker ratio. The standard one's mass is in the hub's
-    // (`items::HUB_KNUCKLE`).
+    // drifting, and a quicker ratio.
     add(Def::new(
         "knuckle.standard",
         "Standard knuckle",
         Kind::Knuckle,
         Does::Knuckle { lock: 1.0 },
         [0.35, 0.25, 0.2],
-        crate::items::HUB_KNUCKLE,
+        3.0,
     ));
     add(Def::new(
         "knuckle.modified",

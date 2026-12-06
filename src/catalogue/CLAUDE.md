@@ -131,7 +131,7 @@ The game is about tuning every aspect of a car.
   subframe's mount and carry an engine of their family (`engine_mount`). A swap to
   another family is new mounts with the engine on them (the window offers them together:
   `ware_screen`). Factory mounts and subframes at car workshops, all mounts and engines at
-  tuning shops. Their masses are in the chassis' (like the factory rear subframe's).
+  tuning shops. They carry their own masses (see "Parts with physics").
 - **The engine is the long block** (`Kind::LongBlock`, slot "Engine" on the mounts): its
   insides (`LONG_BLOCK_SLOTS`: the crankshaft and the head gasket; see "The engine's
   insides") and head (`HEAD_SLOTS` inside it) are engine shop work; on
@@ -358,6 +358,24 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 
 - **Seats' masses** count where they sit (`FRONT_SEATS`, `REAR_BENCH`); the chassis' mass
   is without them; a "Bucket seat" (6 kg).
+- **The parts hung under the shell carry their own masses** and count only when fitted:
+  `Chassis::mass` is the bare shell's (without seats, subframes, engine mounts, drive and
+  prop shafts, a welded tunnel), `Chassis::hub` the hub's without the front knuckle.
+  `car::hung_masses` groups them (`hung`: rear subframe with what's in it, front drive
+  shafts, prop shaft with a tunnel, front subframe, engine mounts wherever they hang;
+  engines and gearboxes apart). So stock cars drive to the bit as when the chassis' mass
+  held them (the fixtures' fingerprint: keep it so), a fitted group adds as much as the
+  factory's group weighs (the chassis' first trim, `items::factory_car`) to the body (at
+  `mass_at`, in its box inertia), and what it weighs more or less at its own place (rear
+  axle, front axle, halfway, the bay's `engine_at`); a group not fitted adds nothing.
+  Front drive shafts moved into an engine subframe count with it at the rear, with the
+  factory's share in the body and as much off the front axle. A centre coupling counts
+  whole at the gearbox. The front knuckle (the left one's mass, `items::knuckle_mass`)
+  is unsprung and spins with the hub (`HUB_INERTIA`); the fixtures stay exact because the
+  hub plus the standard knuckle (3 kg) is the old hub. Traffic weighs the factory car:
+  `car::factory_body`, `factory_unsprung`. Body panels, springs, dampers, anti-roll bars,
+  gadgets and the car's engine parts have masses too, but the physics doesn't count them
+  (they're in the shell's mass or the engine's `built_mass`).
 - **Aero, ride height, brakes, clutch and gearbox wear, superchargers**: how each works,
   with its constants, is in the reference's "Parts with physics: details" (read it before
   changing one). What must hold: aero is `Does::Body(Aero)`, scaled by ride height and
@@ -393,10 +411,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   knuckle fits any car). `Does::Knuckle { lock }`: "Standard knuckle"
   (`knuckle.standard`, lock 1, 3 kg; every trim's; car workshops) and "Modified knuckle"
   (`knuckle.modified`, lock 1.5, 3.5 kg; tuning shops). `CarSetup::max_steer` = the
-  chassis' × `items::knuckle_lock` (the left one); the standard one's mass is in the hub
-  (`items::HUB_KNUCKLE`), so a knuckle adds only its difference (`knuckle_mass`, front
-  unsprung) and the standard pair adds nothing: stock cars drive to the bit as without
-  knuckle parts (the fixtures' fingerprint doesn't know them: keep it so). A mixed pair doesn't make a car (`items::knuckle_misfit`, in
+  chassis' × `items::knuckle_lock` (the left one); its mass is front unsprung
+  (`knuckle_mass`; see "Parts with physics"). A mixed pair doesn't make a car (`items::knuckle_misfit`, in
   `resolve`); the fitting window fits them only as a pair ("Fit the pair",
   `fit::knuckle_pair`) and shows the lock they give, the modified one's note saying it's
   made for steering wheels. Saved cars without the slots get standard ones on loading
@@ -810,11 +826,9 @@ subframe.
   (`Driveline::problem`, via `resolve`). So a conversion goes in any order that ends with
   the prop shaft, and back by taking it off first; a new AWD gearbox comes without a
   coupling.
-- Masses: the factory rear parts' are in the chassis' mass; fitted ones count their
-  difference (`car::driveline_masses`), so stock cars drive to the bit the same. The
-  factory's are found in the chassis' first trim's tree by kind (`items::factory_car`,
-  `factory_rear`: its rear subframe with the catalogue's first differential, the open
-  one), never by id.
+- Masses: each part's own, when fitted (`car::hung_masses`, see "Parts with physics");
+  the factory's, which the body carries for a fitted group, are found in the chassis'
+  first trim's tree by kind (`items::factory_car`), never by id.
 - Shops: car workshops sell every chassis' rear parts, `centre.reactive`;
   tuning shops `centre.open`, `centre.viscous`, `differential.limited-slip`. Showrooms
   list a chassis' trims (`items::trims_of`).
@@ -847,7 +861,7 @@ rear axle as the factory's are of the front one.
 - **Where the engine is**: `items::engine_subframe` (fitted, even empty), `powertrain`
   (the subframe if it holds the engine, else the car), `rear_engine`; `resolve`,
   `driveline` (`Drive::Rear` through the gearbox's own differential and the subframe's
-  shafts, rated as rear), `car::driveline_masses` and `mechanicals` look there.
+  shafts, rated as rear), `car::hung_masses` and `mechanicals` look there.
   `CarBuild::rear_bay` (on the wire) and `CarBuild::bay()`; `Chassis::fit_in` checks
   against any bay.
 - Rules (`items::bay_problem`, in `resolve` and first in `Bench::finish`): one engine and

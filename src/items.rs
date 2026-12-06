@@ -302,10 +302,6 @@ pub enum Does {
     },
 }
 
-/// The standard knuckle's mass (kg): it's in the chassis' hub mass, so a knuckle counts
-/// only what it weighs more or less than that.
-pub const HUB_KNUCKLE: f32 = 3.0;
-
 /// The steering lock's factor a car's knuckles give (the left one counts; 1 without any).
 pub fn knuckle_lock(catalogue: &Catalogue, car: &Item) -> f32 {
     match car.fitted(catalogue, Kind::Knuckle).next() {
@@ -317,11 +313,11 @@ pub fn knuckle_lock(catalogue: &Catalogue, car: &Item) -> f32 {
     }
 }
 
-/// What the front knuckles weigh more than the standard ones, each (kg; the left one's).
+/// What a front knuckle of `car` weighs (kg; the left one's, 0 without).
 pub fn knuckle_mass(catalogue: &Catalogue, car: &Item) -> f32 {
     car.fitted(catalogue, Kind::Knuckle)
         .next()
-        .map_or(0.0, |knuckle| knuckle.def(catalogue).mass - HUB_KNUCKLE)
+        .map_or(0.0, |knuckle| knuckle.def(catalogue).mass)
 }
 
 /// Why a car's front knuckles don't go together, if they don't: both must be the same
@@ -1273,23 +1269,6 @@ pub fn shafts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [Option<&'a Item>;
 /// The tree `chassis` leaves the factory with: its first trim's.
 pub fn factory_car(catalogue: &Catalogue, chassis: usize) -> Option<&Item> {
     trims_of(catalogue, chassis).first().map(|trim| &trim.car)
-}
-
-/// The rear subframe `chassis` leaves the factory with (its first trim's) as its mass
-/// counts in the chassis', with the catalogue's first differential (an open one) in its
-/// mount if it has one, and the factory's prop shaft to it.
-pub fn factory_rear(catalogue: &Catalogue, chassis: usize) -> Option<(Item, Option<Item>)> {
-    let car = factory_car(catalogue, chassis)?;
-    let mut subframe = car.fitted(catalogue, Kind::RearSubframe).next()?.clone();
-    let open = (catalogue.defs.iter()).position(|def| def.kind == Kind::Differential);
-    let slots = subframe.def(catalogue).slots.clone();
-    for (slot, place) in slots.iter().zip(&mut subframe.slots) {
-        if slot.kind == Kind::Differential {
-            *place = open.map(|def| Item::new(catalogue, def, 0));
-        }
-    }
-    let prop = car.fitted(catalogue, Kind::PropShaft).next().cloned();
-    Some((subframe, prop))
 }
 
 /// The first part of `kind` in `item`'s tree below it (depth first), to change.
