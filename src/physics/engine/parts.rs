@@ -431,7 +431,8 @@ impl Effect {
     }
 }
 
-/// The lift the shop's flow bench reads a head at (a share of the valve's diameter).
+/// The lift the shop's flow bench reads a head at (a share of the valve's diameter), at
+/// 28 inH₂O as benches are (`ports::bench`).
 const BENCH_LIFT: f64 = 0.25;
 
 /// What a slot's part comes to on an engine, shown with its name.
@@ -517,7 +518,10 @@ impl Readout {
             Readout::Flywheel => format!("{:.2} kg·m²", h.inertia),
             Readout::FlowBench => {
                 let flow = super::ports::bench(h, BENCH_LIFT);
-                format!("{:.0} cfm a cylinder", super::ports::cfm(flow))
+                format!(
+                    "{:.0} cfm a cylinder on the flow bench",
+                    super::ports::cfm(flow)
+                )
             }
             Readout::Injectors => match h.injectors {
                 Some(injectors) => injectors_label(&injectors),
@@ -965,6 +969,31 @@ mod tests {
         // Forged internals rev higher still.
         let forged = redline(&[(cams, 1), (springs, 2), (internals, 2)]);
         assert!(forged > sprung + 1000.0, "{forged} against {sprung}");
+    }
+
+    /// The porting slot reads what the head flows on the bench: more ported, more again
+    /// with race porting and big valves.
+    #[test]
+    fn porting_reads_off_the_flow_bench() {
+        let mut parts = Parts::factory("K20").unwrap();
+        let slot = (parts.catalogue.slots.iter())
+            .position(|s| s.name == "Porting")
+            .unwrap();
+        let cfm = |parts: &Parts| {
+            let text = Readout::FlowBench.of(&parts.hardware());
+            assert!(text.ends_with("cfm a cylinder on the flow bench"), "{text}");
+            text.split(' ').next().unwrap().parse::<f32>().unwrap()
+        };
+        let stock = cfm(&parts);
+        parts.chosen[slot] = 1;
+        let ported = cfm(&parts);
+        parts.chosen[slot] = 2;
+        let race = cfm(&parts);
+        assert!((130.0..200.0).contains(&stock), "{stock}");
+        assert!(
+            ported > stock && race > 1.1 * ported,
+            "{stock} {ported} {race}"
+        );
     }
 
     #[test]
