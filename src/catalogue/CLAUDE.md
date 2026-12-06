@@ -358,24 +358,32 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 
 - **Seats' masses** count where they sit (`FRONT_SEATS`, `REAR_BENCH`); the chassis' mass
   is without them; a "Bucket seat" (6 kg).
-- **The parts hung under the shell carry their own masses** and count only when fitted:
-  `Chassis::mass` is the bare shell's (without seats, subframes, engine mounts, drive and
-  prop shafts, a welded tunnel), `Chassis::hub` the hub's without the front knuckle.
-  `car::hung_masses` groups them (`hung`: rear subframe with what's in it, front drive
-  shafts, prop shaft with a tunnel, front subframe, engine mounts wherever they hang;
-  engines and gearboxes apart). So stock cars drive to the bit as when the chassis' mass
-  held them (the fixtures' fingerprint: keep it so), a fitted group adds as much as the
+- **Every part on the shell carries its own mass** and counts only when fitted:
+  `Chassis::mass` is the bare shell's (without seats and every part on it),
+  `Chassis::hub` the hub's without the front knuckle. `car::hung` sums the tree by group
+  (`Hung`: rear subframe with what's in it, front drive shafts, prop shaft with a tunnel,
+  front subframe, engine mounts wherever they hang, and each other slot of the shell's
+  with what's in it: body panels with their add-ons, springs, dampers, bars, flares, the
+  car's engine parts, the ECU, gadgets). Counted elsewhere: seats, wheels, brakes,
+  knuckles, the engine (`built_mass`) and the gearbox (its own mass; what's in it apart
+  from a centre coupling isn't counted). An absent part ("None") weighs nothing. A
+  supercharger's intercooler is skipped (it's in `Family::built_mass`).
+  `car::hung_masses`: a fitted group adds as much as the
   factory's group weighs (the chassis' first trim, `items::factory_car`) to the body (at
-  `mass_at`, in its box inertia), and what it weighs more or less at its own place (rear
-  axle, front axle, halfway, the bay's `engine_at`); a group not fitted adds nothing.
+  `mass_at`, in its box inertia), and what it weighs more or less at its own place
+  (`car::hung_at`: axles, halfway, the nose, the front seats, the tail…; springs, dampers
+  and bars sprung, at their axle); a group not fitted adds nothing. So the first trim of
+  each chassis carries everything in its body, at `mass_at` (the numbers held by
+  `factory_bodies_weigh_what_the_shells_did`; the fixtures' fingerprint holds the
+  rest: keep both so); trims that differ from it in such parts weigh
+  differently (the Vireo 2.0's, 1.6R's and Tessel 2.0R's 2 kg rear spoiler, the
+  Harlow 5.0s without the 2.3T's intercooler and diverter valve).
   Front drive shafts moved into an engine subframe count with it at the rear, with the
   factory's share in the body and as much off the front axle. A centre coupling counts
   whole at the gearbox. The front knuckle (the left one's mass, `items::knuckle_mass`)
-  is unsprung and spins with the hub (`HUB_INERTIA`); the fixtures stay exact because the
-  hub plus the standard knuckle (3 kg) is the old hub. Traffic weighs the factory car:
-  `car::factory_body`, `factory_unsprung`. Body panels, springs, dampers, anti-roll bars,
-  gadgets and the car's engine parts have masses too, but the physics doesn't count them
-  (they're in the shell's mass or the engine's `built_mass`).
+  is unsprung and spins with the hub (`HUB_INERTIA`). Traffic weighs the factory car:
+  `car::factory_body`, `factory_unsprung`. The engine parts' masses are placeholders
+  per slot (`engine_part_size`).
 - **Aero, ride height, brakes, clutch and gearbox wear, superchargers**: how each works,
   with its constants, is in the reference's "Parts with physics: details" (read it before
   changing one). What must hold: aero is `Does::Body(Aero)`, scaled by ride height and
@@ -509,7 +517,7 @@ workshops'.
 ## Gadgets: sensors, gauges, the laptop
 
 `Kind::Gadget(Gadget)`, `Does::Nothing`: things the game shows but the simulation
-doesn't know (no mass in the physics, no fingerprint). Every chassis has optional slots
+doesn't know (only their masses count; none on factory cars, so not in the fingerprint). Every chassis has optional slots
 for them at the end of its list (`gadget_slots`, workshop trades): "Tire temperature
 sensor, <corner>" ×4 (in `CORNERS`' order), "Tire temperature gauge", "Lambda gauge",
 "Knock light", "Laptop", "Boost gauge". Parts (tuning shops): `tire-sensor.infrared`,

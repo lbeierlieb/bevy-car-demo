@@ -440,7 +440,7 @@ mod tests {
         let mut times = Vec::new();
         for (chassis, model) in catalogue.chassis.iter().enumerate() {
             let p = Powertrain::factory(&catalogue, chassis);
-            let mass = model.mass + 230.0;
+            let mass = crate::car::factory_body(&catalogue, chassis) + 230.0;
             let peak = p.torque.iter().map(|t| t.1).fold(0.0, f32::max);
             for eager in [0.0, 1.0] {
                 let run = drive(

@@ -259,6 +259,9 @@ for later or a known limitation is left in; delete it when it's done.
   `corner_loads` to follow ("The shops", "The driver").
 - Cars: ballast to move weight around (it would show on the scales); cargo isn't on
   the scales yet (`corner_loads` leaves `cargo_load` out, as `mass_with` does).
+- Catalogue: engine parts' masses are placeholders, one per slot (`engine_part_size` in
+  `catalogue/items.rs`: a large intercooler weighs as the stock one); what's in a gearbox
+  (final drive, differential, adapter plate) isn't counted ("Parts with physics").
 - Cars: a car parked empty (no driver) isn't a case: every car always carries one
   ("The driver").
 - Tires: a real bias-ply tire model (the Corwin's "Classic" compound stands in for it:
@@ -343,7 +346,7 @@ for later or a known limitation is left in; delete it when it's done.
   control has the gas shut (the test driver's launch of the Tessel 2.0R) ("Cars").
 - Cars: other suspension types; turbo kits limited by bay room; gearbox and clutch
   damage (they only wear); body damage ("Cars").
-- Cars: hollow anti-roll bars, a bar's mass ("Cars", anti-roll bars).
+- Cars: hollow anti-roll bars, a bar's mass by its size (each weighs its part's) ("Cars", anti-roll bars).
 - Traffic: right of way, overtaking.
 - Tires: not tuned by driving: heating rates, temperature windows, what overheating
   costs, wear rates, how strongly camber and pressure matter ("Handling").

@@ -117,15 +117,36 @@ pub struct CarSetup {
     pub cargo_load: Vec<(f32, Vec3)>,
 }
 
-/// The masses of the groups of parts hung under a car's shell (`car`, a car's tree), each
-/// part with what's in it (engine mounts, engines and gearboxes apart: they count on their
-/// own): the rear subframe, the front drive shafts, the prop shaft with a welded floor
-/// tunnel, the front subframe, the engine mounts (wherever they hang). `None` where
-/// nothing of a group is fitted.
-fn hung(catalogue: &Catalogue, car: &Item) -> [Option<f32>; 5] {
+/// A group of parts hung on a car's shell whose masses count together (see `hung`), in
+/// the order they're added up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Hung {
+    RearSubframe,
+    FrontShafts,
+    /// The prop shaft with a welded floor tunnel.
+    Prop,
+    FrontSubframe,
+    /// The engine mounts, wherever they hang.
+    Mounts,
+    /// The part in the shell's slot of this place, with what's in it.
+    Slot(usize),
+}
+
+/// The masses of the parts hung on a car's shell (`car`, a car's tree), by group (see
+/// `Hung`), each part with what's in it: the subframes, shafts and engine mounts, and
+/// each other slot of the shell's (body panels with their add-ons, springs, dampers,
+/// anti-roll bars, flares, the exhaust from the catalyst back, cooling, the ECU,
+/// gadgets). Counted elsewhere: seats, wheels, brakes and knuckles, and the engine and
+/// gearbox (`Family::built_mass`, the gearbox's own mass), with the intercooler where
+/// the engine's mass already has it (a supercharger's). An absent part ("None") weighs
+/// nothing. A group nothing of which is fitted isn't there.
+fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f32> {
     fn tree(catalogue: &Catalogue, item: &Item) -> f32 {
-        let slots = &item.def(catalogue).slots;
-        let inside: f32 = (slots.iter().zip(&item.slots))
+        let def = item.def(catalogue);
+        if def.absent {
+            return 0.0;
+        }
+        let inside: f32 = (def.slots.iter().zip(&item.slots))
             .filter(|(slot, _)| {
                 !matches!(
                     slot.kind,
@@ -135,63 +156,141 @@ fn hung(catalogue: &Catalogue, car: &Item) -> [Option<f32>; 5] {
             .filter_map(|(_, item)| item.as_ref())
             .map(|item| tree(catalogue, item))
             .sum();
-        item.def(catalogue).mass + inside
+        def.mass + inside
     }
-    let group = |items: Vec<&Item>| {
-        (!items.is_empty()).then(|| items.into_iter().map(|item| tree(catalogue, item)).sum())
-    };
-    let fitted = |kind: Kind| car.fitted(catalogue, kind).collect::<Vec<_>>();
+    // A supercharger's intercooler is in the engine's mass (`Family::built_mass`).
+    let charger =
+        (catalogue.slots.iter()).position(|slot| slot.name == crate::catalogue::SUPERCHARGER_SLOT);
+    let charged = charger.is_some_and(|slot| {
+        (car.find_all(catalogue, Kind::EnginePart(slot)).iter())
+            .any(|item| !item.def(catalogue).absent)
+    });
+    let mut groups = std::collections::BTreeMap::new();
+    let slots = &car.def(catalogue).slots;
+    for (place, (slot, item)) in slots.iter().zip(&car.slots).enumerate() {
+        let group = match slot.kind {
+            Kind::Seat(_) | Kind::Wheel | Kind::Brake | Kind::Knuckle | Kind::Gearbox => continue,
+            Kind::EnginePart(crate::catalogue::INTERCOOLER) if charged => continue,
+            Kind::RearSubframe => Hung::RearSubframe,
+            Kind::DriveShafts => Hung::FrontShafts,
+            Kind::PropShaft | Kind::Tunnel => Hung::Prop,
+            Kind::FrontSubframe => Hung::FrontSubframe,
+            _ => Hung::Slot(place),
+        };
+        if let Some(item) = item {
+            *groups.entry(group).or_insert(0.0) += tree(catalogue, item);
+        }
+    }
     // Front drive shafts moved into an engine subframe count with it at the rear, but
     // they're still the car's: as fitted, with nothing at the front.
-    let front_shafts = fitted(Kind::DriveShafts);
     let moved = crate::items::engine_subframe(catalogue, car).is_some_and(|(_, subframe, _)| {
         subframe
             .fitted(catalogue, Kind::DriveShafts)
             .next()
             .is_some()
     });
-    [
-        group(fitted(Kind::RearSubframe)),
-        match group(front_shafts) {
-            None if moved => Some(0.0),
-            shafts => shafts,
-        },
-        group([fitted(Kind::PropShaft), fitted(Kind::Tunnel)].concat()),
-        group(fitted(Kind::FrontSubframe)),
-        group(car.find_all(catalogue, Kind::EngineMounts)),
-    ]
+    if moved {
+        groups.entry(Hung::FrontShafts).or_insert(0.0);
+    }
+    let mounts = car.find_all(catalogue, Kind::EngineMounts);
+    if !mounts.is_empty() {
+        let mass = mounts.into_iter().map(|item| tree(catalogue, item)).sum();
+        groups.insert(Hung::Mounts, mass);
+    }
+    groups
 }
 
-/// The masses of the parts hung under `car`'s shell (a car's tree of `build`'s chassis;
-/// see `hung`): what the body carries, and the rest where it is. The body is the shell
-/// (the chassis' mass) and, for each group fitted, as much as the factory's group weighs
-/// (its first trim's, `items::factory_car`): where the shell's mass is and in its box, as
-/// the chassis' mass had them before the parts carried their own, so a stock car's masses
+/// Where a group of parts hung on the shell of `build`'s car sits, behind the front axle
+/// (m): the rear subframe and rear flares at the rear axle, front drive shafts, the front
+/// subframe and the fenders at the front axle, the prop shaft, side skirts and the exhaust
+/// from the catalyst back halfway along, engine mounts where the engine is; the front
+/// bumper and cooling at the nose, the bonnet over the shell's own engine bay, doors,
+/// mirrors, the ECU and gadgets at the front seats, rear doors at the rear bench, the lid
+/// and a spoiler on the shell halfway from the rear axle to the tail, the rear bumper and
+/// diffuser at the tail; springs, dampers and anti-roll bars at their axle (sprung: what
+/// the physics knew of them before they carried their masses was nothing unsprung).
+fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> f32 {
+    let made = build.chassis();
+    let body = &made.body;
+    let tail = body.length - body.front_overhang;
+    match group {
+        Hung::RearSubframe => made.wheelbase,
+        Hung::FrontShafts | Hung::FrontSubframe => 0.0,
+        Hung::Prop => made.wheelbase / 2.0,
+        Hung::Mounts => build.bay().engine_at,
+        Hung::Slot(place) => {
+            let slots = &car.def(catalogue).slots;
+            let kind = slots[place].kind;
+            // The axle of a corner's or an axle's part: the first ones of a kind front.
+            let before = slots[..place]
+                .iter()
+                .filter(|slot| slot.kind == kind)
+                .count();
+            let axle = |per_axle: usize| [0.0, made.wheelbase][(before / per_axle).min(1)];
+            use crate::items::Panel;
+            match kind {
+                Kind::Spring | Kind::Damper => axle(2),
+                Kind::AntiRollBar => axle(1),
+                Kind::Flares => made.wheelbase,
+                // The exhaust from the catalyst back, and cooling (in the car).
+                Kind::EnginePart(s) => {
+                    match catalogue.slots.get(s).map(|slot| slot.name.as_str()) {
+                        Some("Radiator" | "Intercooler" | "Diverter valve") => -body.front_overhang,
+                        _ => made.wheelbase / 2.0,
+                    }
+                }
+                Kind::Ecu | Kind::Gadget(_) => seat_at(made, Seat::Front),
+                Kind::Body(panel) => match panel {
+                    Panel::FrontBumper | Panel::FrontLip => -body.front_overhang,
+                    Panel::Bonnet => made.bay.engine_at,
+                    Panel::Fender => 0.0,
+                    Panel::Door | Panel::Mirror => seat_at(made, Seat::Front),
+                    Panel::RearDoor => seat_at(made, Seat::RearBench),
+                    Panel::SideSkirt => made.wheelbase / 2.0,
+                    Panel::Hatch | Panel::RearSpoiler => (made.wheelbase + tail) / 2.0,
+                    Panel::RearBumper | Panel::Diffuser => tail,
+                },
+                _ => made.mass_at,
+            }
+        }
+    }
+}
+
+/// Where a seat's mass sits in `chassis`, behind the front axle (m).
+fn seat_at(chassis: &Chassis, seat: Seat) -> f32 {
+    let behind_eyes = match seat {
+        Seat::Front => FRONT_SEATS,
+        Seat::RearBench => REAR_BENCH,
+    };
+    chassis.eye[0] + behind_eyes - chassis.body.front_overhang
+}
+
+/// The masses of the parts hung on `car`'s shell (a car's tree of `build`'s chassis; see
+/// `hung`): what the body carries, and the rest where it is. The body is the shell (the
+/// chassis' mass) and, for each group fitted, as much as the factory's group weighs (its
+/// first trim's, `items::factory_car`): where the shell's mass is and in its box, as the
+/// chassis' mass had them before the parts carried their own, so a stock car's masses
 /// are exactly as they were. What a group weighs more or less than the factory's counts
-/// at its place: the rear subframe at the rear axle, front drive shafts and the front
-/// subframe at the front axle, the prop shaft halfway along, engine mounts where the
-/// engine is; a centre coupling at the gearbox. A group not fitted counts nothing.
+/// at its place (`hung_at`); a centre coupling at the gearbox. A group not fitted counts
+/// nothing.
 fn hung_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> (f32, Vec<(f32, f32)>) {
     let chassis = build.chassis;
     let made = &catalogue.chassis[chassis];
     let factory = crate::items::factory_car(catalogue, chassis)
         .map(|factory| hung(catalogue, factory))
         .unwrap_or_default();
-    let bay = build.bay();
-    let places = [
-        made.wheelbase,
-        0.0,
-        made.wheelbase / 2.0,
-        0.0,
-        bay.engine_at,
-    ];
     let mut body = made.mass;
     let mut masses = Vec::new();
-    for ((fitted, factory), at) in hung(catalogue, car).into_iter().zip(factory).zip(places) {
-        if let Some(fitted) = fitted {
-            let factory = factory.unwrap_or(0.0);
-            body += factory;
-            masses.push((fitted - factory, at));
+    let mut shell = Vec::new();
+    for (group, fitted) in hung(catalogue, car) {
+        let factory = factory.get(&group).copied().unwrap_or(0.0);
+        body += factory;
+        let mass = (fitted - factory, hung_at(catalogue, car, build, group));
+        // The parts that carried their masses first, and the centre coupling, before the
+        // rest (the order the masses add up in).
+        match group {
+            Hung::Slot(_) => shell.push(mass),
+            _ => masses.push(mass),
         }
     }
     let centre: f32 = (crate::items::powertrain(catalogue, car).find(catalogue, Kind::Gearbox))
@@ -199,17 +298,18 @@ fn hung_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> (f32, Vec
         .flat_map(|gearbox| gearbox.fitted(catalogue, Kind::Centre))
         .map(|centre| centre.def(catalogue).mass)
         .sum();
-    masses.push((centre, bay.gearbox_at));
+    masses.push((centre, build.bay().gearbox_at));
+    masses.extend(shell);
     masses.retain(|(mass, _)| *mass != 0.0);
     (body, masses)
 }
 
 /// What the body of a car of `chassis` as it leaves the factory carries (see
-/// `hung_masses`): the shell and the parts hung under it. Traffic's cars weigh this.
+/// `hung_masses`): the shell and the parts hung on it. Traffic's cars weigh this.
 pub fn factory_body(catalogue: &Catalogue, chassis: usize) -> f32 {
     let factory = crate::items::factory_car(catalogue, chassis);
     let groups = factory.map(|car| hung(catalogue, car)).unwrap_or_default();
-    (groups.into_iter().flatten()).fold(catalogue.chassis[chassis].mass, |body, mass| body + mass)
+    (groups.into_values()).fold(catalogue.chassis[chassis].mass, |body, mass| body + mass)
 }
 
 /// The unsprung mass of a corner of a car of `chassis` as it leaves the factory, on the
@@ -244,13 +344,7 @@ impl CarSetup {
         let body = &chassis.body;
         let engine_mass = parts.family().built_mass(&engine.hardware);
         // Masses and where they are behind the front axle: the seats where they sit.
-        let seat_at = |seat: Seat| {
-            let behind_eyes = match seat {
-                Seat::Front => FRONT_SEATS,
-                Seat::RearBench => REAR_BENCH,
-            };
-            chassis.eye[0] + behind_eyes - body.front_overhang
-        };
+        let seat_at = |seat: Seat| seat_at(chassis, seat);
         // The body (the shell with what it carries of the parts hung under it), the
         // engine and gearbox where their bay is (the chassis' own, at the front, or an
         // engine subframe's).
@@ -1590,6 +1684,29 @@ pub fn sync_transforms(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The parts hung on the shell carry their own masses, and a car as it leaves the
+    /// factory carries them in its body as the chassis' mass did before (traffic weighs
+    /// this): to the bit, so stock cars drive as they did.
+    #[test]
+    fn factory_bodies_weigh_what_the_shells_did() {
+        let catalogue = crate::catalogue::builtin();
+        for (chassis, made) in catalogue.chassis.iter().enumerate() {
+            let before = match made.name.as_str() {
+                "Vireo" => 770.0,
+                "Merrow" => 780.0,
+                "Tessel" => 820.0,
+                "Aldine" => 960.0,
+                "Bothy" => 1150.0,
+                "Harlow" => 1055.0,
+                "Corwin" => 785.0,
+                "Skerry" => 250.0,
+                "Linnet" => 615.0,
+                name => panic!("{name}: no mass to hold it to"),
+            };
+            assert_eq!(factory_body(&catalogue, chassis), before, "{}", made.name);
+        }
+    }
 
     /// The game never bakes: the showroom's, the garage's and the gift scene's cars of a
     /// build whose maps aren't shipped (`looked_at`, `to_look_at`) are built without a

@@ -127,10 +127,11 @@ pub struct Chassis {
     pub name: String,
     pub class: String,
     pub about: String,
-    /// The bare shell's sprung mass (kg): without engine, gearbox, seats and the parts hung
-    /// under it (subframes, engine mounts, drive and prop shafts: they carry their own, see
-    /// `car::hung_masses`). Its centre behind the front axle (m), and the height of the
-    /// whole car's centre of mass (m).
+    /// The bare shell's sprung mass (kg): without engine, gearbox, seats and every part
+    /// hung on it (subframes, engine mounts, shafts, body panels, springs, dampers, bars,
+    /// the exhaust, cooling, the ECU: they carry their own, see `car::hung_masses`). Its
+    /// centre behind the front axle (m), and the height of the whole car's centre of mass
+    /// (m).
     pub mass: f32,
     pub mass_at: f32,
     pub cg_height: f32,

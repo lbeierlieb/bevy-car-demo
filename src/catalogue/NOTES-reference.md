@@ -241,8 +241,8 @@ makes on 95 RON with its own ECU (`roadster_engine_curves`, held by
 
 ## The Harlow
 
-Chassis place 5: 4.78 × 1.92 m, 2.72 m wheelbase, track 1.58 / 1.65, 962 kg shell
-(without seats and the 93 kg of factory parts hung under it, centre 1.36 m behind the front axle, CG 0.50 m up), 61 L tank under the
+Chassis place 5: 4.78 × 1.92 m, 2.72 m wheelbase, track 1.58 / 1.65, 816.6 kg bare shell
+(without seats and the 238.4 kg of factory parts on it: subframes, mounts and shafts 93, panels, suspension, exhaust, cooling and ECU 145.4; centre 1.36 m behind the front axle, CG 0.50 m up), 61 L tank under the
 rear bench, drag area 0.75 (Cd ~0.35 × 2.2 m²), rear downforce area 0.04 (the lid's
 lip), ride 1.4 / 1.55 Hz, bars 24–32 mm (28) front at 220 N·m/° per 20 mm, 16–24 (20)
 rear at 300, camber −0.8 / −1.0, pressures 2.4 / 2.2, room 275 mm front (0.72 m),
@@ -269,8 +269,8 @@ the bench's and passenger seat's places.
 
 ## The Corwin
 
-Chassis place 6: 4.61 × 1.73 m, 2.74 m wheelbase, track 1.43 / 1.43, 692 kg shell
-(without seats and the 93 kg of factory parts hung under it, centre 1.21 m behind the front axle, CG 0.52 m up), 61 L tank in the
+Chassis place 6: 4.61 × 1.73 m, 2.74 m wheelbase, track 1.43 / 1.43, 547 kg bare shell
+(without seats and the 238 kg of factory parts on it, centre 1.21 m behind the front axle, CG 0.52 m up), 61 L tank in the
 boot's floor (3.15 m behind the nose, 0.45 up), drag area 0.95 (Cd ~0.48 × 2.0 m²), no
 downforce, ride 1.15 / 1.25 Hz, damping 0.25, front bars 18–26 mm (20) at 550 N·m/° per
 20 mm, rear none (sizes 0, 16, 18, 20 at 250), camber −0.3 / 0, pressures 2.5 / 2.2,
@@ -295,8 +295,8 @@ Hold: the boot behind the rear bench, the bench's and passenger seat's places.
 
 ## The Linnet
 
-Chassis place 8: 3.95 × 1.675 m, 2.265 m wheelbase, track 1.41 / 1.43, 522 kg shell
-(without seats and the 93 kg of factory parts hung under it, centre 1.15 m behind the front axle, CG 0.45 m up), 45 L tank behind the
+Chassis place 8: 3.95 × 1.675 m, 2.265 m wheelbase, track 1.41 / 1.43, 382 kg bare shell
+(without seats and the 233 kg of factory parts on it, centre 1.15 m behind the front axle, CG 0.45 m up), 45 L tank behind the
 seats (2.05 m behind the front axle, 0.4 up), drag area 0.8 (Cd ~0.47 top down × 1.7 m²),
 no downforce, ride 1.45 / 1.55 Hz, damping 0.3, front bars 16–24 mm (19) at 300 N·m/° per
 20 mm, rear 0–17 (11) at 250, camber −0.8 / −1.2, pressures 2.25 / 2.1, lock 0.58, hubs

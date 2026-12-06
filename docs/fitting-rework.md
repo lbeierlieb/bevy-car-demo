@@ -70,6 +70,14 @@ change: a part-built engine never needs maps.
    chassis' mass drops by as much, so a bare shell weighs what a shell weighs. Stock cars
    must drive exactly as before: the fixtures' fingerprint (`catalogue/fixtures.rs`) must
    not change. If it moves, that's a bug, not a re-bless.
+1b. **Every other part's mass off the chassis** (done: `car::hung` walks the shell's slots
+   into groups, `car::hung_at` places them). Body panels, springs, dampers, bars, flares,
+   the car's engine parts, the ECU and gadgets carry their own masses; absent parts
+   weigh nothing; a supercharger's intercooler stays in `built_mass`. Re-blessed (user's
+   decision) only where trims differ in such parts: Vireo 2.0, 1.6R, Tessel 2.0R (+2 kg
+   spoiler), Harlow 5.0 and 5.0 Automatic (−5.4 kg), and the changed car
+   `vireo.1-6r.turbo` (+7.4 kg). Left for step 2: the engine's (`built_mass`) and the
+   gearbox's masses, and what's in the gearbox (final drive, differential, adapter).
 2. **Every slot optional, physics and rules.**
    - `Item::resolve` gives a valid `CarSetup` for any tree: per corner with or without a
      wheel, rim only, spring, damper, brake; the engine runnable or dead weight; the drive
