@@ -267,11 +267,15 @@ pub fn seed(of: &str, number: u64) -> u64 {
     hash
 }
 
-/// How many values a kind of wear has on a loose part: a four-cylinder engine's per
-/// cylinder, a tire's ribs, a gearbox's forward gears.
-fn wear_values(wear: Wear) -> usize {
+/// How many values a kind of wear has on a loose part of `def`: per cylinder of the engine
+/// it's made for (a four's where it isn't made for one), a tire's ribs, a gearbox's
+/// forward gears.
+fn wear_values(def: &crate::items::PartDef, wear: Wear) -> usize {
     match wear {
-        Wear::Pistons | Wear::Rods | Wear::Valves | Wear::Scuff => 4,
+        _ if wear.per_cylinder() => match def.cylinders {
+            0 => 4,
+            n => usize::from(n),
+        },
         Wear::Tread => crate::physics::tire::RIBS,
         Wear::Gears => 5,
         _ => 1,
@@ -297,12 +301,14 @@ fn wear_scale(wear: Wear) -> (f32, f32) {
 /// Wears every part of `item` (and what's fitted into it) that wears, about `level` (0..1)
 /// each, varying.
 pub fn wear_out(catalogue: &Catalogue, item: &mut Item, level: f32, dice: &mut Dice) {
-    if let Some(wear) = item.def(catalogue).wear {
-        let (scale, most) = wear_scale(wear);
-        let values = (0..wear_values(wear))
-            .map(|_| (level * scale * dice.within(0.6, 1.4)).clamp(0.0, most))
-            .collect();
-        item.wear = crate::saved::trimmed(values);
+    let def = item.def(catalogue);
+    if !def.wear.is_empty() {
+        item.set_wear(def, |wear| {
+            let (scale, most) = wear_scale(wear);
+            (0..wear_values(def, wear))
+                .map(|_| (level * scale * dice.within(0.6, 1.4)).clamp(0.0, most))
+                .collect()
+        });
     }
     for child in item.slots.iter_mut().flatten() {
         wear_out(catalogue, child, level, dice);
@@ -397,25 +403,29 @@ pub fn used_parts(catalogue: &Catalogue, shop: &Shop, seed: u64, first_id: u32) 
 /// then), the clutch, gears and engine by the mileage, nothing failed.
 pub fn wear_by_mileage(catalogue: &Catalogue, car: &mut Item, km: f32, dice: &mut Dice) {
     let miles = (km / 250_000.0).clamp(0.0, 1.0);
-    if let Some(wear) = car.def(catalogue).wear {
-        let (level, most) = match wear {
-            Wear::Tread | Wear::Pads => (dice.within(0.1, 0.8), 0.85),
-            Wear::Clutch => (miles * dice.within(0.6, 1.2), 0.85),
-            Wear::Gears => (miles * 0.5, 0.6),
-            Wear::Pistons | Wear::Rods | Wear::HeadGasket | Wear::Bearings => (miles * 0.4, 0.5),
-            Wear::Valves => (miles * 0.05, 0.1),
-            Wear::Turbo => (miles * 0.5, 0.6),
-            Wear::Shaft => (miles * 0.1, 0.2),
-            Wear::Scuff => (0.0, 0.0),
-        };
-        let values = (0..wear_values(wear))
-            .map(|_| match wear {
-                // A tire's ribs alike, more or less.
-                Wear::Tread => (level * dice.within(0.9, 1.1)).clamp(0.0, most),
-                _ => (level * dice.within(0.6, 1.4)).clamp(0.0, most),
-            })
-            .collect();
-        car.wear = crate::saved::trimmed(values);
+    let def = car.def(catalogue);
+    if !def.wear.is_empty() {
+        car.set_wear(def, |wear| {
+            let (level, most) = match wear {
+                Wear::Tread | Wear::Pads => (dice.within(0.1, 0.8), 0.85),
+                Wear::Clutch => (miles * dice.within(0.6, 1.2), 0.85),
+                Wear::Gears => (miles * 0.5, 0.6),
+                Wear::Pistons | Wear::Rods | Wear::HeadGasket | Wear::Bearings => {
+                    (miles * 0.4, 0.5)
+                }
+                Wear::Valves => (miles * 0.05, 0.1),
+                Wear::Turbo => (miles * 0.5, 0.6),
+                Wear::Shaft => (miles * 0.1, 0.2),
+                Wear::Scuff => (0.0, 0.0),
+            };
+            (0..wear_values(def, wear))
+                .map(|_| match wear {
+                    // A tire's ribs alike, more or less.
+                    Wear::Tread => (level * dice.within(0.9, 1.1)).clamp(0.0, most),
+                    _ => (level * dice.within(0.6, 1.4)).clamp(0.0, most),
+                })
+                .collect()
+        });
     }
     for child in car.slots.iter_mut().flatten() {
         wear_by_mileage(catalogue, child, km, dice);
@@ -746,6 +756,22 @@ mod tests {
         ] {
             assert_eq!(decode_with(&encode(&trade), None), Some(trade));
         }
+    }
+
+    /// A used V8's head is worn on all eight cylinders, not a four's.
+    #[test]
+    fn a_used_v8_part_is_worn_on_every_cylinder() {
+        let catalogue = builtin();
+        let head = by_id_in(&catalogue, "h50.head");
+        let mut item = Item::new(&catalogue, head, 0);
+        wear_out(&catalogue, &mut item, 0.8, &mut Dice::new(1));
+        let valves = item.wear_of(item.def(&catalogue), Wear::Valves);
+        assert_eq!(valves.len(), 8);
+        assert!(valves.iter().all(|&wear| wear > 0.0), "{valves:?}");
+    }
+
+    fn by_id_in(catalogue: &Catalogue, id: &str) -> usize {
+        crate::items::by_id(catalogue, id).unwrap_or_else(|| panic!("no {id}"))
     }
 
     /// A used car dealer's cars: stock cars it sells, worn by their mileage (the more, the

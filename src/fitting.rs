@@ -2413,7 +2413,7 @@ mod tests {
         // The B20 engine kept there, its rods worn.
         let mut kept = catalogue.assemblies[1].item.clone();
         let rods = (kept.slots.iter_mut().flatten())
-            .find(|item| catalogue.defs[item.def].wear == Some(crate::items::Wear::Rods))
+            .find(|item| catalogue.defs[item.def].wear == [crate::items::Wear::Rods])
             .unwrap();
         rods.wear = vec![0.5; 4];
         let (pistons, block) = in_block(&catalogue, &before.car, "pistons.race");

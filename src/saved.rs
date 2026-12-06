@@ -106,13 +106,16 @@ impl Condition {
     pub fn put_on(&self, catalogue: &Catalogue, car: &mut Item) {
         let damage = &self.damage;
         each_mut(car, &mut |item| {
-            let Some(wear) = item.def(catalogue).wear else {
+            let def = item.def(catalogue);
+            // Treads, pads and shafts by the corner or the shaft's place (below).
+            let placed = |wear: &Wear| matches!(wear, Wear::Tread | Wear::Pads | Wear::Shaft);
+            if def.wear.is_empty() || def.wear.iter().any(placed) {
                 return;
-            };
+            }
             let per = |of: fn(&crate::physics::engine::damage::CylinderWear) -> f32| {
                 damage.cylinders.iter().map(of).collect()
             };
-            let values: Vec<f32> = match wear {
+            item.set_wear(def, |wear| match wear {
                 Wear::Pistons => per(|c| c.piston),
                 Wear::Rods => per(|c| c.rod),
                 Wear::Valves => per(|c| c.valves),
@@ -122,10 +125,8 @@ impl Condition {
                 Wear::Turbo => vec![damage.turbo],
                 Wear::Clutch => vec![self.clutch],
                 Wear::Gears => self.gears.to_vec(),
-                // By the corner or the shaft's place (below).
-                Wear::Tread | Wear::Pads | Wear::Shaft => return,
-            };
-            item.wear = trimmed(values);
+                Wear::Tread | Wear::Pads | Wear::Shaft => Vec::new(),
+            });
         });
         for (corner, tire) in tires_mut(catalogue, car).into_iter().enumerate() {
             if let Some(tread) = self.treads.get(corner) {
@@ -150,27 +151,28 @@ impl Condition {
         let mut damage = Damage::default();
         let (mut clutch, mut gears) = (0.0, [0.0; MAX_GEARS]);
         for item in car.all() {
-            let Some(wear) = item.def(catalogue).wear else {
-                continue;
-            };
-            let at = |i: usize| item.wear.get(i).copied().unwrap_or(0.0);
-            for (i, cylinder) in damage.cylinders.iter_mut().enumerate() {
+            let def = item.def(catalogue);
+            for &wear in &def.wear {
+                let values = item.wear_of(def, wear);
+                let at = |i: usize| values.get(i).copied().unwrap_or(0.0);
+                for (i, cylinder) in damage.cylinders.iter_mut().enumerate() {
+                    match wear {
+                        Wear::Pistons => cylinder.piston = at(i),
+                        Wear::Rods => cylinder.rod = at(i),
+                        Wear::Valves => cylinder.valves = at(i),
+                        Wear::Scuff => cylinder.scuff = at(i),
+                        _ => {}
+                    }
+                }
                 match wear {
-                    Wear::Pistons => cylinder.piston = at(i),
-                    Wear::Rods => cylinder.rod = at(i),
-                    Wear::Valves => cylinder.valves = at(i),
-                    Wear::Scuff => cylinder.scuff = at(i),
+                    Wear::HeadGasket => damage.head_gasket = at(0),
+                    Wear::Bearings => damage.bearings = at(0),
+                    // Any turbo failed fails the boost.
+                    Wear::Turbo => damage.turbo = damage.turbo.max(at(0)),
+                    Wear::Clutch => clutch = at(0),
+                    Wear::Gears => gears = std::array::from_fn(at),
                     _ => {}
                 }
-            }
-            match wear {
-                Wear::HeadGasket => damage.head_gasket = at(0),
-                Wear::Bearings => damage.bearings = at(0),
-                // Any turbo failed fails the boost.
-                Wear::Turbo => damage.turbo = damage.turbo.max(at(0)),
-                Wear::Clutch => clutch = at(0),
-                Wear::Gears => gears = std::array::from_fn(at),
-                _ => {}
             }
         }
         let mut treads = [[0.0; RIBS]; 4];
@@ -380,7 +382,7 @@ impl Parts {
         for (name, value) in knobs.iter().filter_map(|knob| knob.split_once('=')) {
             if name == WEAR && made.knobs.iter().all(|k| k.name != WEAR) {
                 let values = value.split(',').map(|w| w.parse().unwrap_or(0.0)).collect();
-                item.wear = if made.wear.is_some() {
+                item.wear = if !made.wear.is_empty() {
                     trimmed(values)
                 } else {
                     Vec::new()

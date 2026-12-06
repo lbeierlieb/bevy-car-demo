@@ -627,7 +627,7 @@ fn slot_screen(
             "Mass",
             &format!("{:.1} kg", crate::cargo::mass(catalogue, item)),
         );
-        if item.def(catalogue).wear.is_some() {
+        if !item.def(catalogue).wear.is_empty() {
             let wear = wear_note(item).unwrap_or_else(|| "as new".into());
             kit::info(ui, "Condition", &wear);
         }

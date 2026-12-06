@@ -602,6 +602,7 @@ fields!(PartDef {
     painted,
     absent,
     wear,
+    cylinders,
     bores,
     needs,
     provides,

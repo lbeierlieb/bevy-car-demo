@@ -1,6 +1,6 @@
 # Plan: the engine's insides as a tree (crank, rods, pistons)
 
-Status: plan, waiting for the user's review.
+Status: approved by the user; being built.
 
 ## What and why
 

@@ -70,7 +70,8 @@ struct Def {
     mass: f32,
     painted: bool,
     absent: bool,
-    wear: Option<Wear>,
+    wear: Vec<Wear>,
+    cylinders: u8,
     bores: bool,
     needs: Vec<String>,
     provides: Vec<String>,
@@ -90,7 +91,8 @@ impl Def {
             mass,
             painted: false,
             absent: false,
-            wear: None,
+            wear: Vec::new(),
+            cylinders: 0,
             bores: false,
             needs: Vec::new(),
             provides: Vec::new(),
@@ -121,7 +123,13 @@ impl Def {
     }
 
     fn wears(mut self, wear: Wear) -> Self {
-        self.wear = Some(wear);
+        self.wear.push(wear);
+        self
+    }
+
+    /// Made for an engine of `cylinders` cylinders (its wear per cylinder).
+    fn for_cylinders(mut self, cylinders: usize) -> Self {
+        self.cylinders = cylinders as u8;
         self
     }
 
@@ -153,6 +161,7 @@ impl Def {
             painted: self.painted,
             absent: self.absent,
             wear: self.wear,
+            cylinders: self.cylinders,
             bores: self.bores,
             needs: self.needs,
             provides: self.provides,
@@ -1727,6 +1736,12 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             )
             .on(&head_mount(&family.name))
             .wears(Wear::Valves)
+            .for_cylinders(
+                family
+                    .versions
+                    .first()
+                    .map_or(4, |v| v.block.cylinders as usize),
+            )
             .slots(slots);
             if head.valvetrain.drive != CamDrive::Ohv {
                 def = def.provides(OVERHEAD_CAMS);
@@ -1822,7 +1837,9 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 "Crankshaft" => Some(Wear::Bearings),
                 _ if kind.mounted => Some(Wear::Turbo),
                 _ => None,
-            };
+            }
+            .into_iter()
+            .collect();
             // Pistons come in the bore sizes.
             def.bores = kind.name == "Pistons";
             // A Roots blower sticks up through the bonnet.

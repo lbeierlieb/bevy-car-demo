@@ -423,6 +423,16 @@ pub enum Wear {
 }
 
 impl Wear {
+    /// It has a value per cylinder.
+    pub fn per_cylinder(self) -> bool {
+        matches!(
+            self,
+            Wear::Pistons | Wear::Rods | Wear::Valves | Wear::Scuff
+        )
+    }
+}
+
+impl Wear {
     pub const ALL: [Wear; 12] = [
         Wear::Pistons,
         Wear::Rods,
@@ -443,8 +453,9 @@ impl Wear {
 /// sizes (`Item::variant`), which must match.
 pub const OVERSIZES: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 
-/// The most wear values an item carries (a cylinder's each, or a tire's ribs).
-pub const MOST_WEAR: usize = 12;
+/// The most wear values an item carries (a cylinder's each of two kinds of wear, or a
+/// tire's ribs).
+pub const MOST_WEAR: usize = 24;
 
 /// A setting a part has: what it's called, the range it can be set in and where it
 /// starts.
@@ -533,8 +544,12 @@ pub struct PartDef {
     /// Stands for nothing fitted, in a slot the engine needs filled (no turbo): taking a
     /// part off puts it in, and it's never sold or carried.
     pub absent: bool,
-    /// What wears on it, if anything the simulation wears.
-    pub wear: Option<Wear>,
+    /// What wears on it, the kinds the simulation wears (each kind's values one after
+    /// another in `Item::wear`, see `wear_spans`).
+    pub wear: Vec<Wear>,
+    /// How many cylinders the engine it's made for has (its per-cylinder wear's values);
+    /// 0: not made for one engine.
+    pub cylinders: u8,
     /// Comes in the bore sizes (`OVERSIZES`): a block, and the pistons for it.
     pub bores: bool,
     /// What it needs another part of the car to provide (a Roots blower, a bonnet with a
@@ -608,9 +623,54 @@ impl PartDef {
             _ => 1,
         }
     }
+
+    /// How many values its kind of wear `wear` takes in `Item::wear`: one per cylinder of
+    /// its engine (`damage::MAX_CYLINDERS` where it isn't made for one), a tire's ribs, a
+    /// gearbox's forward gears, else one.
+    pub fn wear_len(&self, wear: Wear) -> usize {
+        match wear {
+            _ if wear.per_cylinder() => match self.cylinders {
+                0 => crate::physics::engine::damage::MAX_CYLINDERS,
+                n => usize::from(n),
+            },
+            Wear::Tread => crate::physics::tire::RIBS,
+            Wear::Gears => crate::physics::drivetrain::MAX_GEARS,
+            _ => 1,
+        }
+    }
+
+    /// Where each of its kinds of wear sits in an item's `wear`, in turn.
+    pub fn wear_spans(&self) -> impl Iterator<Item = (Wear, std::ops::Range<usize>)> + '_ {
+        let mut at = 0;
+        self.wear.iter().map(move |&wear| {
+            let start = at;
+            at += self.wear_len(wear);
+            (wear, start..at)
+        })
+    }
 }
 
 impl Item {
+    /// Its wear of kind `wear` (as its definition `def` lays the kinds out), a value for
+    /// each of the kind's places (0 where none is kept); empty if it doesn't wear so.
+    pub fn wear_of(&self, def: &PartDef, wear: Wear) -> Vec<f32> {
+        (def.wear_spans().find(|(kind, _)| *kind == wear))
+            .map(|(_, span)| span.map(|i| self.wear.get(i).copied().unwrap_or(0.0)))
+            .map_or_else(Vec::new, Iterator::collect)
+    }
+
+    /// Its wear set kind by kind (as its definition `def` lays them out) to `values` of
+    /// each (cut or filled with zeros to the kind's length), trailing zeros left out.
+    pub fn set_wear(&mut self, def: &PartDef, mut values: impl FnMut(Wear) -> Vec<f32>) {
+        let mut all = Vec::new();
+        for (wear, span) in def.wear_spans() {
+            let mut some = values(wear);
+            some.resize(span.len(), 0.0);
+            all.extend(some);
+        }
+        self.wear = crate::saved::trimmed(all);
+    }
+
     /// A new item of `def` in `catalogue`: its knobs where they start, its slots empty,
     /// painted in `paint` if it's painted.
     pub fn new(catalogue: &Catalogue, def: usize, paint: usize) -> Self {
