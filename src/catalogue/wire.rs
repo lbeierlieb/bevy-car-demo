@@ -22,8 +22,10 @@ use crate::physics::engine::hardware::{
     ValveLayout, ValveTrain, Wastegate,
 };
 use crate::physics::engine::parts::{
-    Change, Effect, Field, Needs, Part, Preset, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
+    Change, Effect, Field, Needs, Part, Porting, Preset, Readout, Regrind, Slot, SuperchargerKit,
+    TurboKit,
 };
+use crate::physics::engine::ports::{Finish, Port, Ports};
 use crate::physics::fuel::Tank;
 use crate::physics::tire::Compound;
 use crate::wheels::WheelRoom;
@@ -62,6 +64,7 @@ listed!(Layout, Layout::ALL);
 listed!(CamDrive, CamDrive::ALL);
 listed!(Collector, Collector::ALL);
 listed!(Made, Made::ALL);
+listed!(Finish, Finish::ALL);
 
 fields!(Tank { litres, at, height });
 fields!(WheelRoom {
@@ -231,6 +234,28 @@ fields!(ValveLayout {
     intake_diameter,
     exhaust_diameter,
 } check |layout| layout.fine());
+// A shape a head could have.
+fields!(Port {
+    throat,
+    seat_angle,
+    area,
+    turn,
+    short_turn,
+    stem,
+    length,
+    finish,
+    shroud,
+} check |port| port.fine());
+fields!(Ports { intake, exhaust });
+fields!(Porting {
+    throat,
+    area,
+    short_turn,
+    valves,
+    finish,
+} check |p| (0.0..=0.1).contains(&p.throat)
+    && [p.area, p.short_turn].iter().all(|x| (0.5..=2.0).contains(x))
+    && (0.9..=1.2).contains(&p.valves));
 fields!(Intake {
     filter_area,
     throttle_diameter,
@@ -310,7 +335,7 @@ fields!(EngineHardware {
     exhaust_timing,
     valves,
     valvetrain,
-    port_flow,
+    ports,
     intake,
     turbo,
     turbos,
@@ -376,7 +401,7 @@ fields!(HeadDef {
     cams,
     valves,
     valvetrain,
-    port_flow,
+    ports,
     intake_phasing,
     exhaust_phasing,
 });
@@ -440,6 +465,7 @@ tagged!(Effect {
     8 => Injectors(injectors),
     9 => KnockSensor,
     10 => Intercooler(cooler),
+    11 => Porting(porting),
 });
 
 fields!(Part { name as LongText, effects });

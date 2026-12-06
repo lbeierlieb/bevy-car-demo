@@ -219,7 +219,7 @@ impl EngineMaps {
 pub fn fingerprint(hardware: &EngineHardware) -> u64 {
     let h = hardware;
     let key = format!(
-        "{} {} {} {} {} {:?} {} {} {} {} {} {} {:?} {:?} {} {} {:?}",
+        "{} {} {} {} {} {:?} {} {} {} {} {} {} {:?} {:?} {} {:?} {:?}",
         h.cylinders,
         h.bore,
         h.stroke,
@@ -235,7 +235,7 @@ pub fn fingerprint(hardware: &EngineHardware) -> u64 {
         h.exhaust.manifold.collector,
         h.exhaust.manifold.made,
         h.turbo.is_some(),
-        h.port_flow,
+        h.ports,
         h.valvetrain,
     );
     // FNV-1a over the code without its tests, and without line ends so a checkout's
@@ -244,6 +244,7 @@ pub fn fingerprint(hardware: &EngineHardware) -> u64 {
         include_str!("cycle.rs"),
         include_str!("maps.rs"),
         include_str!("maps/bake.rs"),
+        include_str!("ports.rs"),
     ]
     .map(|code| code.split("#[cfg(test)]\nmod tests").next().unwrap_or(code));
     let bytes = key

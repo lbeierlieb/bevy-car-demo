@@ -7,6 +7,7 @@
 
 use super::hardware::{CamProfile, EngineHardware, Made, Manifold, ValveLayout, ValveTrain};
 use super::parts::Preset;
+use super::ports::Ports;
 
 /// How the cylinders are arranged, which is what an engine sounds like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +124,7 @@ pub struct HeadDef {
     pub cams: Vec<CamProfile>,
     pub valves: ValveTrain,
     pub valvetrain: ValveLayout,
-    pub port_flow: f32,
+    pub ports: Ports,
     /// The range of its own cam phasers (crank degrees; intake advanced, exhaust
     /// retarded), none without: they turn its cams, so they come with it.
     pub intake_phasing: f32,
@@ -140,7 +141,7 @@ impl HeadDef {
             cams: block.cams.clone(),
             valves: block.valves,
             valvetrain: block.valvetrain,
-            port_flow: block.port_flow,
+            ports: block.ports,
             intake_phasing: block.intake_phasing,
             exhaust_phasing: block.exhaust_phasing,
         }
@@ -150,7 +151,7 @@ impl HeadDef {
     pub fn fit(&self, hardware: &mut EngineHardware) {
         hardware.cams = self.cams.clone();
         hardware.valves = self.valves;
-        hardware.port_flow = self.port_flow;
+        hardware.ports = self.ports;
         hardware.intake_phasing = self.intake_phasing;
         hardware.exhaust_phasing = self.exhaust_phasing;
         let mut layout = self.valvetrain;

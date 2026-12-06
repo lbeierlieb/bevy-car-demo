@@ -362,9 +362,9 @@ fn engine_bay(
     let block_at = |b: &mut Builder, u: f32, v: f32, w: f32, s: Vec3, color| {
         b.oriented_box(to(u, v, w), axes, s, color);
     };
-    // Red cam covers on a head that flows more than stock (ported), the throttle as wide
+    // Red cam covers on a ported head (its throats opened up), the throttle as wide
     // as it is against the stock one's.
-    let cover = if engine.ratio(|h| h.port_flow) > 1.0 {
+    let cover = if engine.ratio(|h| h.ports.intake.throat) > 1.0 {
         RED
     } else {
         COVER

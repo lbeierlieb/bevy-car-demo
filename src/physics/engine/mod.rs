@@ -21,6 +21,7 @@ pub mod families;
 pub mod hardware;
 pub mod maps;
 pub mod parts;
+pub mod ports;
 pub mod store;
 pub mod supercharger;
 pub mod table;
@@ -1301,6 +1302,32 @@ mod tests {
         assert!(unlimited.safe_rpm(usize::MAX) > limit + 1500.0);
     }
 
+    /// Race porting on the K20 (both on a programmable ECU): the bigger ports let the
+    /// charge in slower, so less torque low down, and flow more air for more power on top.
+    #[test]
+    fn race_porting_trades_low_end_for_top_end() {
+        let stock = parts::Parts::factory("K20").unwrap();
+        let mut ported = stock.clone();
+        let slot = (stock.catalogue.slots.iter())
+            .position(|s| s.name == "Porting")
+            .unwrap();
+        ported.chosen[slot] = stock.catalogue.slots[slot].parts.len() - 1;
+        let build =
+            |parts: &parts::Parts| EngineBuild::new(parts.hardware(), ecu::EcuModel::PROGRAMMABLE);
+        let (stock, ported) = (build(&stock), build(&ported));
+        let at = |build: &EngineBuild, rpm| run_flat_out(build, rpm, 3.0).torque(build, rpm);
+        let (low, low_ported) = (at(&stock, 2000.0), at(&ported, 2000.0));
+        assert!(
+            low_ported < low,
+            "{low_ported} against {low} N·m at 2000 rpm"
+        );
+        let ((_, power, _), (_, power_ported, _)) = (peaks(&stock), peaks(&ported));
+        assert!(
+            power_ported > 1.03 * power,
+            "{power_ported} against {power} kW"
+        );
+    }
+
     /// The built K20R's peaks with a programmable ECU.
     /// `cargo test --profile release-dev built_k20r_peaks -- --ignored --nocapture`
     #[test]
@@ -1741,8 +1768,9 @@ mod tests {
     /// The K20R's head on the K24's block: more torque than either at once, and more
     /// power than the K24; its revs held by the K24's rods until forged rods and pistons go
     /// in, and then by the long stroke's piston speed (under the K20R's revs); with those,
-    /// short runners and long-tube headers more power than the K20R, and more again with
-    /// pistons that give back the K20R's compression. The K20R's stock ECU runs
+    /// short runners and long-tube headers far more torque than the K20R and nearly its
+    /// power (the 2.0's head flows only so much for 2.4 litres high up), and more power
+    /// with pistons that give back the K20R's compression. The K20R's stock ECU runs
     /// 2-litre maps on it (lean flat out), the K24's doesn't switch the cams.
     #[test]
     fn the_k20r_head_on_the_k24_block_pays() {
@@ -1788,12 +1816,12 @@ mod tests {
             "{headed:?} {forged:?}"
         );
         assert!(forged.2 < k20r.2, "{forged:?}");
-        // Built: more power than the K20R, and more torque.
+        // Built: more torque than the K20R and nearly its power; with the pistons more.
         assert!(
-            forged.1 > 1.02 * k20r.1 && forged.0 > 1.05 * k20r.0,
+            forged.1 > 0.95 * k20r.1 && forged.0 > 1.05 * k20r.0,
             "{forged:?} {k20r:?}"
         );
-        assert!(pistons.1 > 1.06 * k20r.1, "{pistons:?} {k20r:?}");
+        assert!(pistons.1 > 1.02 * k20r.1, "{pistons:?} {k20r:?}");
         // Stock ECUs: the K20R's fuels a 2.0 (lean on the 2.4), the K24's stays on the
         // mild cam.
         let ecu = |code: &str| {

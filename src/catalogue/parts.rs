@@ -3,8 +3,9 @@
 use super::{CENTRIFUGAL, ROOTS, SUPERCHARGER_SLOT, TURBO_SLOT, TireCompound};
 use crate::physics::engine::hardware::{Injectors, Intercooler};
 use crate::physics::engine::parts::{
-    Change, Effect, Field, Needs, Part, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
+    Change, Effect, Field, Needs, Part, Porting, Readout, Regrind, Slot, SuperchargerKit, TurboKit,
 };
+use crate::physics::engine::ports::Finish;
 use crate::physics::tire::{CLASSIC, COMPOUNDS, RACE, SPORT, STREET, TOURING};
 
 pub const PISTONS: usize = 0;
@@ -489,12 +490,31 @@ pub fn slots() -> Vec<Slot> {
         ),
         slot(
             "Porting",
-            "Ported runners and bigger valves flow more air at high rpm",
-            Readout::PortFlow,
+            "Ported throats and smoother ports flow more air at high rpm, bigger valves more \
+             still; the air comes in slower, so less torque low down",
+            Readout::FlowBench,
             vec![
                 stock(),
-                part("Ported", &[times(PortFlow, 1.1, 0.01)]),
-                part("Race, big valves", &[times(PortFlow, 1.2, 0.01)]),
+                part(
+                    "Ported",
+                    &[Effect::Porting(Porting {
+                        throat: 0.03,
+                        area: 1.0,
+                        short_turn: 1.3,
+                        valves: 1.0,
+                        finish: Finish::Ported,
+                    })],
+                ),
+                part(
+                    "Race, big valves",
+                    &[Effect::Porting(Porting {
+                        throat: 0.04,
+                        area: 1.15,
+                        short_turn: 1.4,
+                        valves: 1.05,
+                        finish: Finish::Polished,
+                    })],
+                ),
             ],
         ),
         slot(

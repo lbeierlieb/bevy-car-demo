@@ -12,6 +12,7 @@ use super::hardware::{
     CamProfile, Compressor, Diverter, EngineHardware, Injectors, Intercooler, Turbine, Turbo,
     Wastegate,
 };
+use super::ports::Finish;
 use crate::catalogue::{Catalogue, Shared};
 
 /// A kind of part, and the parts there are of it (the first is stock).
@@ -87,6 +88,34 @@ pub enum Effect {
     Injectors(Injectors),
     /// A knock sensor on the block.
     KnockSensor,
+    /// Work on the head's ports and valves (see `Porting`).
+    Porting(Porting),
+}
+
+/// Porting both of a head's ports: `throat` added to their throats' share of the valve,
+/// their areas and short sides' radii times `area` and `short_turn`, the walls left
+/// `finish`, and the valves `valves` times as big across.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Porting {
+    pub throat: f32,
+    pub area: f32,
+    pub short_turn: f32,
+    pub valves: f32,
+    pub finish: Finish,
+}
+
+impl Porting {
+    fn apply(&self, h: &mut EngineHardware) {
+        for port in [&mut h.ports.intake, &mut h.ports.exhaust] {
+            port.throat = round_to(port.throat + self.throat, 1e-3).min(0.98);
+            port.area = round_to(port.area * self.area, 1e-3);
+            port.short_turn = round_to(port.short_turn * self.short_turn, 1e-3);
+            port.finish = self.finish;
+        }
+        let layout = &mut h.valvetrain;
+        layout.intake_diameter = round_to(layout.intake_diameter * self.valves, 1e-4);
+        layout.exhaust_diameter = round_to(layout.exhaust_diameter * self.valves, 1e-4);
+    }
 }
 
 /// A number in the hardware a part can change.
@@ -105,7 +134,6 @@ pub enum Field {
     SeatForce,
     SpringRate,
     ValveMass,
-    PortFlow,
     FilterArea,
     ThrottleDiameter,
     RunnerLength,
@@ -125,7 +153,7 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Field; 29] = [
+    pub const ALL: [Field; 28] = [
         Field::CompressionRatio,
         Field::Stroke,
         Field::RodLength,
@@ -139,7 +167,6 @@ impl Field {
         Field::SeatForce,
         Field::SpringRate,
         Field::ValveMass,
-        Field::PortFlow,
         Field::FilterArea,
         Field::ThrottleDiameter,
         Field::RunnerLength,
@@ -174,7 +201,6 @@ impl Field {
             Field::SeatForce => &mut h.valves.seat_force,
             Field::SpringRate => &mut h.valves.rate,
             Field::ValveMass => &mut h.valves.mass,
-            Field::PortFlow => &mut h.port_flow,
             Field::FilterArea => &mut h.intake.filter_area,
             Field::ThrottleDiameter => &mut h.intake.throttle_diameter,
             Field::RunnerLength => &mut h.intake.runner_length,
@@ -400,9 +426,13 @@ impl Effect {
             }
             Effect::Injectors(injectors) => h.injectors = Some(*injectors),
             Effect::KnockSensor => h.knock_sensor = true,
+            Effect::Porting(porting) => porting.apply(h),
         }
     }
 }
+
+/// The lift the shop's flow bench reads a head at (a share of the valve's diameter).
+const BENCH_LIFT: f64 = 0.25;
 
 /// What a slot's part comes to on an engine, shown with its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -420,7 +450,8 @@ pub enum Readout {
     Throttle,
     Pipe,
     Flywheel,
-    PortFlow,
+    /// The intake ports' flow on a flow bench (see `ports::bench`).
+    FlowBench,
     /// An injector's flow and dead time, as on its box.
     Injectors,
 }
@@ -440,7 +471,7 @@ impl Readout {
         Readout::Throttle,
         Readout::Pipe,
         Readout::Flywheel,
-        Readout::PortFlow,
+        Readout::FlowBench,
         Readout::Injectors,
     ];
 
@@ -484,7 +515,10 @@ impl Readout {
                 format!("{:.0} mm", diameter * 1e3)
             }
             Readout::Flywheel => format!("{:.2} kg·m²", h.inertia),
-            Readout::PortFlow => format!("{:.0} % flow", h.port_flow * 100.0),
+            Readout::FlowBench => {
+                let flow = super::ports::bench(h, BENCH_LIFT);
+                format!("{:.0} cfm a cylinder", super::ports::cfm(flow))
+            }
             Readout::Injectors => match h.injectors {
                 Some(injectors) => injectors_label(&injectors),
                 None => "none".to_string(),
@@ -836,7 +870,7 @@ mod tests {
         let b16 = Parts::stock().hardware();
         assert_eq!((swapped.bore, swapped.stroke), (own.bore, own.stroke));
         assert_eq!(swapped.cams, b16.cams);
-        assert_eq!(swapped.port_flow, b16.port_flow);
+        assert_eq!(swapped.ports, b16.ports);
         let size = |h: &EngineHardware| h.valvetrain.intake_diameter * h.bore;
         assert!((size(&swapped) - size(&b16)).abs() < 1e-5);
         assert!(size(&own) > size(&swapped));

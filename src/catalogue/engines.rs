@@ -18,6 +18,7 @@ use crate::physics::engine::hardware::{
 };
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::{Parts, Preset, round_to};
+use crate::physics::engine::ports::{Port, Ports};
 use crate::physics::fuel::PUMP_OCTANE;
 
 /// What sets one block apart from another; the rest follows from its size.
@@ -43,13 +44,14 @@ struct Block {
     runner: f32,
     /// Flywheel and crank inertia (kg·m²).
     inertia: f32,
-    /// How well the head flows (see `EngineHardware::port_flow`).
-    flow: f32,
-    /// Its valvetrain.
+    /// How much its chamber shrouds the valves (`Port::shroud`): the value its breathing is
+    /// tuned by.
+    shroud: f32,
+    /// Its valvetrain and ports.
     head: Head,
 }
 
-/// Where a block's cams are and what they move.
+/// Where a block's cams are and what they move, and the ports to its valves.
 #[derive(Clone, Copy)]
 struct Head {
     layout: ValveLayout,
@@ -60,7 +62,108 @@ struct Head {
     rollers: bool,
     /// Valve lift relative to the bore.
     lift: f32,
+    /// Its ports (their shroud is each block's own: `Block::shroud`).
+    ports: Ports,
 }
+
+/// A flat SOHC head's ports, as cast: they come in nearly level and turn hard into the
+/// valves over a tight short side, and they're long.
+const FLAT_PORTS: Ports = Ports {
+    intake: Port {
+        throat: 0.86,
+        turn: 70.0,
+        short_turn: 0.25,
+        stem: 0.17,
+        length: 1.2,
+        ..Ports::PENT_ROOF.intake
+    },
+    exhaust: Port {
+        throat: 0.84,
+        turn: 60.0,
+        short_turn: 0.25,
+        length: 0.9,
+        ..Ports::PENT_ROOF.exhaust
+    },
+};
+
+/// A good modern twin-cam's: wide throats, steep ports with a generous short side.
+const FREE_PORTS: Ports = Ports {
+    intake: Port {
+        throat: 0.9,
+        turn: 40.0,
+        short_turn: 0.6,
+        ..Ports::PENT_ROOF.intake
+    },
+    exhaust: Port {
+        throat: 0.87,
+        turn: 35.0,
+        short_turn: 0.45,
+        ..Ports::PENT_ROOF.exhaust
+    },
+};
+
+/// A sporting twin-cam's, made to rev: big throats, steep, a wide short side.
+const RACY_PORTS: Ports = Ports {
+    intake: Port {
+        throat: 0.92,
+        turn: 35.0,
+        short_turn: 0.8,
+        ..Ports::PENT_ROOF.intake
+    },
+    exhaust: Port {
+        throat: 0.88,
+        turn: 35.0,
+        short_turn: 0.5,
+        ..Ports::PENT_ROOF.exhaust
+    },
+};
+
+/// A high-revving four's: as the sporting twin-cam's, the intake ports a little narrower
+/// than the valves for the charge's speed at low revs.
+const SPORT_PORTS: Ports = Ports {
+    intake: Port {
+        area: 0.75,
+        ..RACY_PORTS.intake
+    },
+    ..RACY_PORTS
+};
+
+/// A modern pushrod head's: long ports around the pushrods, turning down into the valves.
+const PUSHROD_PORTS: Ports = Ports {
+    intake: Port {
+        throat: 0.87,
+        turn: 60.0,
+        short_turn: 0.3,
+        stem: 0.17,
+        length: 1.4,
+        ..Ports::PENT_ROOF.intake
+    },
+    exhaust: Port {
+        turn: 55.0,
+        length: 1.0,
+        ..Ports::PENT_ROOF.exhaust
+    },
+};
+
+/// A sixties small block's: long ports pinched by the pushrods, turning hard over a tight
+/// short side into valves sunk in a wedge, close to the bore's wall.
+const SMALL_PUSHROD_PORTS: Ports = Ports {
+    intake: Port {
+        throat: 0.85,
+        turn: 80.0,
+        short_turn: 0.1,
+        stem: 0.19,
+        length: 1.5,
+        ..Ports::PENT_ROOF.intake
+    },
+    exhaust: Port {
+        throat: 0.8,
+        turn: 70.0,
+        short_turn: 0.1,
+        length: 1.1,
+        ..Ports::PENT_ROOF.exhaust
+    },
+};
 
 impl Head {
     /// One cam over two valves per cylinder, working them through rockers.
@@ -75,8 +178,9 @@ impl Head {
         cam_side_mass: 0.0,
         rollers: false,
         lift: 0.11,
+        ports: FLAT_PORTS,
     };
-    /// Two cams over four big valves.
+    /// Two cams over four big valves, lifting far (about a third of their diameter).
     const BIG_VALVES: Self = Self {
         layout: ValveLayout {
             drive: CamDrive::Dohc,
@@ -84,32 +188,36 @@ impl Head {
             intake_diameter: 0.41,
             exhaust_diameter: 0.35,
         },
-        lift: 0.105,
+        lift: 0.126,
+        ports: RACY_PORTS,
         ..Self::TWIN_CAM
     };
     /// Big valves under two switching cams, the mild profile lifting very little: it
     /// runs out of breath past the middle, where the wild one takes over.
     const B_R: Self = Self {
-        lift: 0.052,
+        lift: 0.073,
+        ports: SPORT_PORTS,
         ..Self::BIG_VALVES
     };
     /// Big valves under two switching cams, the mild profile lifting little (the wild
     /// one makes up for it).
     const K_R: Self = Self {
-        lift: 0.095,
-        ..Self::BIG_VALVES
+        lift: 0.109,
+        ..Self::B_R
     };
     /// One cam in the block, hydraulic flat tappets and pushrods to 1.6:1 rockers over two
-    /// valves smaller than a modern pushrod head's (a sixties small block's).
+    /// valves smaller than a modern pushrod head's (a sixties small block's: 1.67" and
+    /// 1.45" on a 4" bore), lifting little.
     const SMALL_PUSHROD: Self = Self {
         layout: ValveLayout {
-            intake_diameter: 0.445,
+            intake_diameter: 0.417,
             exhaust_diameter: 0.36,
             ..ValveLayout::PUSHROD
         },
         cam_side_mass: 0.25,
         rollers: false,
-        lift: 0.105,
+        lift: 0.092,
+        ports: SMALL_PUSHROD_PORTS,
         ..Self::PUSHROD
     };
     /// Two cams over four valves, as on the 2-litre four.
@@ -119,6 +227,19 @@ impl Head {
         cam_side_mass: 0.0,
         rollers: false,
         lift: 0.11,
+        ports: Ports::PENT_ROOF,
+    };
+    /// The K series' plain twin-cam: the 2-litre four's valves through freer ports.
+    const K: Self = Self {
+        ports: FREE_PORTS,
+        ..Self::TWIN_CAM
+    };
+    /// A modern turbo four's twin-cam: the 2-litre four's valves lifting further, through
+    /// big-throated steep ports.
+    const TURBO_TWIN_CAM: Self = Self {
+        lift: 0.117,
+        ports: RACY_PORTS,
+        ..Self::TWIN_CAM
     };
     /// One cam in the block, hydraulic roller lifters and long pushrods to 1.6:1 rockers
     /// over two big valves.
@@ -128,6 +249,7 @@ impl Head {
         cam_side_mass: 0.2,
         rollers: true,
         lift: 0.125,
+        ports: PUSHROD_PORTS,
     };
 }
 
@@ -182,7 +304,7 @@ fn block(b: Block) -> EngineHardware {
             rollers: head.rollers,
         },
         valvetrain: head.layout,
-        port_flow: b.flow,
+        ports: head.ports.with_shroud(b.shroud),
         intake: reference.intake,
         turbo: None,
         turbos: 0,
@@ -278,9 +400,9 @@ fn k_r_block(compression: f32) -> EngineHardware {
         phaser: 50.0,
         exhaust_phaser: 0.0,
         redline: 8600.0,
-        runner: 400.0,
+        runner: 350.0,
         inertia: 0.12,
-        flow: 1.4,
+        shroud: 0.0,
         head: Head::K_R,
     })
 }
@@ -361,11 +483,10 @@ fn b_manifolds() -> Vec<ManifoldDef> {
 const K_R_HEADER: f32 = 850.0;
 
 /// The K series' cast manifold's primaries (mm), its fixed mild cams (duration, lobe
-/// separation) and its plain head's flow.
+/// separation).
 const K_HEADER: f32 = 650.0;
 const K_DURATION: f32 = 236.0;
 const K_SEPARATION: f32 = 112.0;
-const K_FLOW: f32 = 1.1;
 
 /// The K series' manifolds, as the B series': the cast 4-into-1, short and long-tube
 /// headers, a turbo manifold, and the K20R's cast 4-2-1.
@@ -482,11 +603,10 @@ fn h_manifolds() -> Vec<ManifoldDef> {
     ]
 }
 
-/// The F series' cam (duration, lobe separation), intake runners (mm) and head's flow.
+/// The F series' cam (duration, lobe separation) and intake runners (mm).
 const F_DURATION: f32 = 290.0;
 const F_SEPARATION: f32 = 134.0;
 const F_RUNNER: f32 = 510.0;
-const F_FLOW: f32 = 0.6;
 
 /// The F series' manifolds, a pair (one per bank): the factory's short cast logs, and
 /// tube headers.
@@ -512,12 +632,11 @@ fn f_manifolds() -> Vec<ManifoldDef> {
     ]
 }
 
-/// The N series' cam (duration, lobe separation), intake runners (mm), head's flow and
+/// The N series' cam (duration, lobe separation), intake runners (mm) and
 /// factory manifold's primaries (mm).
 const N_DURATION: f32 = 256.0;
 const N_SEPARATION: f32 = 130.0;
 const N_RUNNER: f32 = 400.0;
-const N_FLOW: f32 = 1.0;
 const N_HEADER: f32 = 650.0;
 
 /// The N series' manifolds, as the B series': the cast 4-into-1, short and long-tube
@@ -772,7 +891,7 @@ pub fn families() -> Vec<Family> {
                             redline: 6300.0,
                             runner: 420.0,
                             inertia: 0.13,
-                            flow: 0.93,
+                            shroud: 0.12,
                             head: Head::SINGLE_CAM,
                         })
                     },
@@ -795,7 +914,7 @@ pub fn families() -> Vec<Family> {
                             redline: 6000.0,
                             runner: 440.0,
                             inertia: 0.15,
-                            flow: 0.95,
+                            shroud: 0.1,
                             head: Head::SINGLE_CAM,
                         })
                     },
@@ -822,7 +941,7 @@ pub fn families() -> Vec<Family> {
                             redline: 8200.0,
                             runner: 300.0,
                             inertia: 0.11,
-                            flow: 1.35,
+                            shroud: 0.0,
                             head: Head::B_R,
                         })
                     },
@@ -862,7 +981,7 @@ pub fn families() -> Vec<Family> {
                         redline: 6000.0,
                         runner: 400.0,
                         inertia: 0.35,
-                        flow: 0.95,
+                        shroud: 0.12,
                         head: Head::PUSHROD,
                     })
                 },
@@ -900,8 +1019,8 @@ pub fn families() -> Vec<Family> {
                             redline: 6900.0,
                             runner: 430.0,
                             inertia: 0.13,
-                            flow: K_FLOW,
-                            head: Head::TWIN_CAM,
+                            shroud: 0.0,
+                            head: Head::K,
                         })
                     },
                     none,
@@ -932,8 +1051,8 @@ pub fn families() -> Vec<Family> {
                             redline: 6500.0,
                             runner: 450.0,
                             inertia: 0.15,
-                            flow: K_FLOW,
-                            head: Head::TWIN_CAM,
+                            shroud: 0.0,
+                            head: Head::K,
                         })
                     },
                     none,
@@ -987,8 +1106,8 @@ pub fn families() -> Vec<Family> {
                         redline: 6500.0,
                         runner: 400.0,
                         inertia: 0.14,
-                        flow: 1.15,
-                        head: Head::TWIN_CAM,
+                        shroud: 0.0,
+                        head: Head::TURBO_TWIN_CAM,
                     })
                 },
                 // From the factory: the medium turbo on its cast manifold's mount, the
@@ -1035,7 +1154,7 @@ pub fn families() -> Vec<Family> {
                         redline: 7500.0,
                         runner: 420.0,
                         inertia: 0.25,
-                        flow: 1.27,
+                        shroud: 0.0,
                         head: Head::BIG_VALVES,
                     })
                 },
@@ -1075,7 +1194,7 @@ pub fn families() -> Vec<Family> {
                         redline: 5800.0,
                         runner: F_RUNNER,
                         inertia: 0.28,
-                        flow: F_FLOW,
+                        shroud: 0.4,
                         head: Head::SMALL_PUSHROD,
                     })
                 },
@@ -1115,7 +1234,7 @@ pub fn families() -> Vec<Family> {
                         redline: 7200.0,
                         runner: N_RUNNER,
                         inertia: 0.11,
-                        flow: N_FLOW,
+                        shroud: 0.0,
                         head: Head::TWIN_CAM,
                     })
                 },

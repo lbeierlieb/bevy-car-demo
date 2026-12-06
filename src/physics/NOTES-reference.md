@@ -251,7 +251,7 @@ at 36 or at 8. The geometry: `a_live_axle_tilts_both_wheels_together` (roll cent
 
 ## Heads with a port-flow multiplier: measured
 
-The heads as they were with `port_flow` (one multiplier on the valves' whole area and the
+The heads as they were with a port-flow multiplier (one number on the valves' whole area and the
 runner's and header's), for comparing the geometry's heads against. `head_flow_bench`:
 
 | Head | mean Cf (per cam) | bench 0.1 / 0.2 / 0.3 d (cfm) | 10–90 % burn, MBT at 1500 / 3000 / 6000 rpm |

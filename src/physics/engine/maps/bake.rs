@@ -409,8 +409,8 @@ mod tests {
                 _ => panic!("tubes, cast or paired: {made}"),
             };
         }
-        if let Some(flow) = var("VE_FLOW") {
-            hardware.port_flow = flow.parse().unwrap();
+        if let Some(area) = var("VE_PORT") {
+            hardware.ports.intake.area = area.parse().unwrap();
         }
         let headers = var("VE_HEADERS").map_or_else(
             || vec![hardware.exhaust.manifold.primary_length * 1000.0],

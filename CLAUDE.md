@@ -53,7 +53,7 @@ repo, so everything worth knowing between sessions belongs here.
   needs client and server updated together.
 - Any text whose size follows the camera goes through `menu::scene_text` (egui's font
   atlas otherwise flickers).
-- After changing `cycle.rs`, `maps.rs` or `maps/bake.rs`, re-bake the stock engine maps (see "Sandbox
+- After changing `cycle.rs`, `maps.rs`, `maps/bake.rs` or `ports.rs`, re-bake the stock engine maps (see "Sandbox
   workflow"); after changing the icon's drawing (`src/icon.rs`), re-run the ignored
   `write_icon` test.
 - Names of cars, shops, places in events: made up, never a real car, business or brand.
@@ -140,7 +140,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   shields only the keyboard (its systems check the pointer themselves).
 - rustfmt (user's decision): the whole repo is rustfmt-clean (`check.sh` checks it,
   `check.sh fix` formats). A format change in the bake's code (`cycle.rs`, `maps.rs`,
-  `maps/bake.rs`) needs a re-bake.
+  `maps/bake.rs`, `ports.rs`) needs a re-bake.
 
 ## Beginner help
 
@@ -233,7 +233,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   `catalogue/engines.rs`), plus two engines tests measure against (W20,
   `EngineHardware::default`; B16T, `EngineHardware::turbo`), are baked into
   `src/physics/engine/baked/<code>.maps` (listed in `engine/store.rs`'s `BAKED`). After
-  changing `cycle.rs`, `maps.rs`, `maps/bake.rs` (outside their tests; any edit counts, their text is in
+  changing `cycle.rs`, `maps.rs`, `maps/bake.rs`, `ports.rs` (outside their tests; any edit counts, their text is in
   the fingerprint) or a factory engine's cylinder side, re-bake all of them (a few
   seconds) or `stock_maps_are_current` and the tests that expect baked maps fail:
   `nix develop -c bash -c 'CARGO_TARGET_DIR=/repo/target/sandbox cargo test --profile release-dev bake_stock_maps -- --ignored'`.

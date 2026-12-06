@@ -3,6 +3,7 @@
 use std::f32::consts::PI;
 
 use super::AMBIENT_TEMPERATURE;
+use super::ports::Ports;
 
 /// Compressor wheel tip speed it's made for (m/s).
 const TIP_SPEED_LIMIT: f32 = 520.0;
@@ -48,9 +49,8 @@ pub struct EngineHardware {
     pub valves: ValveTrain,
     /// Where the cams sit and how many valves each cylinder has, how big.
     pub valvetrain: ValveLayout,
-    /// How much the head's ports and valves flow, relative to the stock 2-litre four's
-    /// (for its bore): bigger valves and ported runners flow more.
-    pub port_flow: f32,
+    /// The head's intake and exhaust ports (`ports.rs`): how its valves flow.
+    pub ports: Ports,
     pub intake: Intake,
     /// Turbochargers between the air filter and the throttle, and in the exhaust: `turbos`
     /// alike (one on each of the manifold's branches; 0 without), each as `turbo` says.
@@ -629,7 +629,7 @@ impl Default for EngineHardware {
                 rollers: false,
             },
             valvetrain: ValveLayout::FOUR_VALVE,
-            port_flow: 1.0,
+            ports: Ports::PENT_ROOF,
             intake: Intake {
                 filter_area: 2.5e-3,
                 throttle_diameter: 0.055,

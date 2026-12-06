@@ -16,6 +16,7 @@
 use std::f64::consts::PI;
 
 use super::hardware::{CamProfile, Collector, EngineHardware, Made};
+use super::ports::{ValveFlow, lift_shape, valve_diameter};
 
 const R: f64 = 287.0;
 const STOICHIOMETRIC: f64 = 14.7;
@@ -27,13 +28,34 @@ const STEPS: usize = (720.0 / STEP) as usize;
 /// Specific heat at constant volume (J/(kg·K)): at 300 K, and its rise per kelvin.
 const CV: f64 = 718.0;
 const CV_RISE: f64 = 0.13;
-/// Share of the fuel that burns (the rest leaves unburnt).
+/// Share of the fuel that burns (the rest leaves unburnt), with the charge coming in fast
+/// enough to carry the injected fuel along as a fine mist. Slower than `MIXING_SPEED`
+/// (m/s in the intake ports) it atomises the fuel poorly: some stays on the port's walls
+/// and the mixture comes in uneven, so less of it burns, down to `SLOW_MIXING` with the air
+/// hardly moving (port injection and carburettors; Heywood, *Internal Combustion Engine
+/// Fundamentals*, §§4.9 and 7.6: 95–98 % burns in a warm engine near λ = 1).
 const COMBUSTION_EFFICIENCY: f64 = 0.97;
-/// Wiebe curve: its efficiency and form factors, and the burn duration (crank degrees, to
-/// 99.9 % burnt) at 3000 rpm, ambient density and 5 % residual gas in an 86 mm bore.
+const SLOW_MIXING: f64 = 0.94;
+const MIXING_SPEED: f64 = 18.0;
+/// Wiebe curve: its efficiency and form factors.
 const WIEBE_A: f64 = 6.9;
 const WIEBE_M: f64 = 2.0;
-const BURN_DURATION: f64 = 66.0;
+/// The flame: its laminar burning speed (m/s) in petrol and air at λ = 1, 298 K and 1 atm,
+/// and how it rises with the unburnt gas's temperature and falls with its pressure
+/// (Metghalchi and Keck, Combust. Flame 48, 1982: isooctane).
+const LAMINAR_SPEED: f64 = 0.249;
+const LAMINAR_TEMPERATURE: f64 = 2.18;
+const LAMINAR_PRESSURE: f64 = -0.16;
+/// The turbulence the intake leaves in the charge spreads the flame: the burning speed
+/// gains this share of the charge's speed through the intake valves (`Charge::motion`),
+/// as much of it as is left by the spark: it dies away over the compression with this
+/// time constant (s).
+const MOTION: f64 = 0.4;
+const MOTION_DECAY: f64 = 40e-3;
+/// How far the flame goes to burn the charge (99.9 %), in bores, over its burning speed:
+/// the burn duration (the burning speed is the unburnt gas's against the flame; the
+/// burnt gas expanding behind it pushes the front on several times faster).
+const FLAME_TRAVEL: f64 = 0.735;
 /// Burn fraction where the flame has consumed the end gas: knock after it does no harm.
 const END_GAS: f64 = 0.95;
 /// Douaud and Eyzat's ignition delay: τ = A·(ON/100)^3.402·(p/atm)^-1.7·exp(B/T), A in s.
@@ -86,6 +108,8 @@ pub struct Cylinder {
     exhaust: Valve,
     runner: Pipe,
     header: Pipe,
+    /// The intake ports' cross-section, all of them (m²).
+    intake_ports: f64,
     /// Share of the waves the header's collector sends back (see `TUBES_REFLECTION`).
     header_reflection: f64,
 }
@@ -96,8 +120,8 @@ struct Valve {
     centre: f64,
     half_duration: f64,
     lift: f64,
-    /// Diameter and number of valves.
-    diameter: f64,
+    /// One valve with its port, and how many there are.
+    flow: ValveFlow,
     count: f64,
 }
 
@@ -108,17 +132,14 @@ struct Pipe {
 }
 
 impl Valve {
-    /// Effective flow area (m²) at crank angle `angle`: the curtain area while the lift is
-    /// small, up to what the port passes.
+    /// Effective flow area (m²) of all the valves at crank angle `angle`: the curtain's
+    /// while the lift is small, up to what the throats and ports pass (`ports.rs`).
     fn area(&self, angle: f64) -> f64 {
         let x = wrap(angle - self.centre) / self.half_duration;
         if x.abs() >= 1.0 {
             return 0.0;
         }
-        let lift = self.lift * (1.0 - x * x).powf(1.5);
-        let curtain = PI * self.diameter * lift;
-        let saturation = lift / (0.225 * self.diameter);
-        self.count * 0.7 * curtain / (1.0 + saturation * saturation).sqrt()
+        self.count * self.flow.area(self.lift * lift_shape(x))
     }
 
     fn opens(&self) -> f64 {
@@ -138,8 +159,9 @@ fn wrap(angle: f64) -> f64 {
 impl Cylinder {
     /// One cylinder of `hardware` on cam profile `cam`, the phasers advancing the intake cam
     /// and retarding the exhaust cam by the given phases (crank degrees), on top of the
-    /// hardware's cam timing. Valves (as many and as big as the head's), runner and header
-    /// diameters scale with the bore, and their flow areas with the head's port flow.
+    /// hardware's cam timing. Valves (as many and as big as the head's) flow as their
+    /// ports let them (`ports.rs`); the runner and the header primary are as big as the
+    /// ports they feed and drain.
     pub fn new(hardware: &EngineHardware, cam: &CamProfile, intake: f32, exhaust: f32) -> Self {
         let manifold = hardware.exhaust.manifold;
         let bore = f64::from(hardware.bore);
@@ -149,14 +171,17 @@ impl Cylinder {
         let cr = f64::from(hardware.compression_ratio);
         let separation = f64::from(cam.lobe_separation);
         let lift = f64::from(cam.lift);
-        let flow = f64::from(hardware.port_flow);
         let layout = hardware.valvetrain;
-        // Valve sizes to a ten-thousandth of the bore (so 0.36 is 0.36 here, not the f32's
-        // nearest).
-        let diameter = |share: f32| (f64::from(share) * 1e4).round() / 1e4 * bore;
-        let pipe = |length: f32, diameter: f64| Pipe {
+        let (intakes, exhausts) = (f64::from(layout.intakes()), f64::from(layout.exhausts()));
+        let (intake_diameter, exhaust_diameter) = (
+            valve_diameter(hardware, layout.intake_diameter),
+            valve_diameter(hardware, layout.exhaust_diameter),
+        );
+        let ports = hardware.ports;
+        // A pipe as big as the ports at its end.
+        let pipe = |length: f32, area: f32, valves: f64, diameter: f64| Pipe {
             length: f64::from(length),
-            area: flow * PI / 4.0 * diameter * diameter,
+            area: f64::from(area) * valves * PI / 4.0 * diameter * diameter,
         };
         Self {
             bore,
@@ -169,18 +194,31 @@ impl Cylinder {
                 centre: -360.0 + separation - f64::from(intake + hardware.intake_timing),
                 half_duration: f64::from(cam.intake_duration) / 2.0,
                 lift,
-                diameter: diameter(layout.intake_diameter),
-                count: f64::from(layout.intakes()) * flow,
+                flow: ValveFlow::new(&ports.intake, intake_diameter, bore),
+                count: intakes,
             },
             exhaust: Valve {
                 centre: 360.0 - separation + f64::from(exhaust + hardware.exhaust_timing),
                 half_duration: f64::from(cam.exhaust_duration) / 2.0,
                 lift,
-                diameter: diameter(layout.exhaust_diameter),
-                count: f64::from(layout.exhausts()) * flow,
+                flow: ValveFlow::new(&ports.exhaust, exhaust_diameter, bore),
+                count: exhausts,
             },
-            runner: pipe(hardware.intake.runner_length, 0.45 * bore),
-            header: pipe(hardware.exhaust.manifold.primary_length, 0.42 * bore),
+            runner: pipe(
+                hardware.intake.runner_length,
+                ports.intake.area,
+                intakes,
+                intake_diameter,
+            ),
+            intake_ports: f64::from(ports.intake.area) * intakes * PI / 4.0
+                * intake_diameter
+                * intake_diameter,
+            header: pipe(
+                manifold.primary_length,
+                ports.exhaust.area,
+                exhausts,
+                exhaust_diameter,
+            ),
             header_reflection: match (manifold.collector, manifold.made) {
                 (Collector::Turbine, _) => TURBINE_REFLECTION,
                 (_, Made::Tubes) => TUBES_REFLECTION,
@@ -258,6 +296,9 @@ pub struct Charge {
     mass: f64,
     burnt: f64,
     energy: f64,
+    /// How fast it came in through the intake ports (m/s; mass-weighted over the intake):
+    /// the turbulence it brings spreads the flame.
+    motion: f64,
 }
 
 impl Charge {
@@ -281,6 +322,12 @@ impl Charge {
     fn fuel(&self) -> f64 {
         self.fresh() / (1.0 + STOICHIOMETRIC)
     }
+}
+
+/// Share of the fuel that burns in a charge that came in at `motion` (m/s in the ports).
+fn combustion_efficiency(motion: f64) -> f64 {
+    let x = (motion / MIXING_SPEED).clamp(0.0, 1.0);
+    SLOW_MIXING + (COMBUSTION_EFFICIENCY - SLOW_MIXING) * x * x * (3.0 - 2.0 * x)
 }
 
 /// Internal energy per kg (J/kg, zero at 300 K) at `temperature`.
@@ -486,17 +533,33 @@ impl CycleResult {
 }
 
 impl Cylinder {
-    /// Wiebe burn duration (crank degrees) for the charge trapped in `charge`: longer at
-    /// high rpm (in degrees), with more residual gas, thinner charge and bigger bores.
+    /// Wiebe burn duration (crank degrees, to 99.9 % burnt) for the charge trapped in
+    /// `charge`: the flame crosses the bore at its laminar speed (in the unburnt gas as
+    /// compressed to top dead centre) plus what the turbulence left from the intake adds.
+    /// At high rpm the turbulence grows with the speed, so the burn takes about as many
+    /// degrees; at low rpm it has died away by the spark and the laminar flame shows, more
+    /// so after a slow intake (big ports). A denser charge burns quicker, residual gas
+    /// slows it.
     fn burn_duration(&self, charge: &Charge, conditions: &Conditions) -> f64 {
         let (start, _) = self.closed_phase();
-        let density = charge.mass / self.volume(start);
+        let closing = self.volume(start);
+        let compression = closing / self.clearance;
+        let temperature = charge.temperature() * compression.powf(GAMMA_UNBURNT - 1.0);
+        let pressure = charge.pressure(closing) / 101_325.0 * compression.powf(GAMMA_UNBURNT);
+        let laminar = LAMINAR_SPEED
+            * (temperature / 298.0).powf(LAMINAR_TEMPERATURE)
+            * pressure.powf(LAMINAR_PRESSURE);
+        let rpm = conditions.rpm();
+        // From the intake closing to the top dead centre of firing (s).
+        let compressing = -start / (6.0 * rpm);
+        let turbulent = MOTION * charge.motion * (-compressing / MOTION_DECAY).exp();
+        let density = charge.mass / closing;
         let residual = charge.burnt / charge.mass;
-        let duration = BURN_DURATION
-            * (conditions.rpm() / 3000.0).powf(0.2)
+        let duration = FLAME_TRAVEL * self.bore / (laminar + turbulent)
+            * 6.0
+            * rpm
             * (density / 1.18).powf(-0.2)
-            * (1.0 + 2.5 * (residual - 0.05).max(-0.03))
-            * (self.bore / 0.086).sqrt();
+            * (1.0 + 2.5 * (residual - 0.05).max(-0.03));
         duration.min(150.0)
     }
 
@@ -513,7 +576,7 @@ impl Cylinder {
         let (start, end) = self.closed_phase();
         let dt = conditions.step_time();
         let duration = self.burn_duration(trapped, conditions);
-        let released = trapped.fuel() * FUEL_ENERGY * COMBUSTION_EFFICIENCY;
+        let released = trapped.fuel() * FUEL_ENERGY * combustion_efficiency(trapped.motion);
         let fresh = trapped.fresh();
         let wall = conditions.wall_temperature();
         let speed = conditions.piston_speed(self);
@@ -642,6 +705,7 @@ impl Cylinder {
             mass,
             burnt: 0.05 * mass,
             energy: mass * energy(330.0),
+            motion: 6.0 * speed,
         };
         let mut intake = Waves::new();
         let mut header = Waves::new();
@@ -669,6 +733,8 @@ impl Cylinder {
             let (mut work, mut heat) = (burn.work, burn.heat);
             let (mut exhaust, mut exhaust_heat, mut port_heat) = (0.0, 0.0, 0.0);
             let mut angle = start + closed_steps as f64 * STEP;
+            // What came in through the intake, and that times its speed in the ports.
+            let (mut came_in, mut moved) = (0.0, 0.0);
             for _ in closed_steps..STEPS {
                 let next = angle + STEP;
                 let (v, v1) = (self.volume(angle), self.volume(next));
@@ -707,6 +773,12 @@ impl Cylinder {
                 m_in += s_in * dp;
                 m_ex += s_ex * dp;
                 intake.send(wave_in - intake_port.impedance * m_in);
+                if m_in > 0.0 {
+                    let outside = intake_port.pressure - intake_port.impedance * m_in;
+                    let density = outside / (R * runner_t);
+                    came_in += m_in * dt;
+                    moved += m_in * dt * m_in / (density * self.intake_ports);
+                }
                 header.send(wave_ex - exhaust_port.impedance * m_ex);
 
                 let dw = (p + dp / 2.0) * (v1 - v);
@@ -758,6 +830,7 @@ impl Cylinder {
                 angle = next;
             }
 
+            charge.motion = if came_in > 0.0 { moved / came_in } else { 0.0 };
             let change = (charge.fresh() - trapped.fresh()).abs() / charge.mass;
             let exhaust_temperature = if exhaust > 0.0 {
                 exhaust_heat / exhaust
@@ -924,50 +997,25 @@ mod tests {
         assert!(work(mbt - 15.0) < 0.95 * work(mbt) && work(mbt + 15.0) < 0.97 * work(mbt));
     }
 
-    /// One cylinder's intake valves of `hardware` on the flow bench at lifts of 0.1, 0.2
-    /// and 0.3 × the valve's diameter: kg/s and cfm of air at 20 °C drawn through by
-    /// 28 inH₂O (6.97 kPa).
-    fn bench(hardware: &EngineHardware) -> [(f64, f64); 3] {
-        let cylinder = Cylinder::new(hardware, &hardware.cams[0], 0.0, 0.0);
-        let valve = cylinder.intake;
-        [0.1, 0.2, 0.3].map(|share| {
-            let at = Valve {
-                lift: share * valve.diameter,
-                ..valve
-            };
-            let kg = orifice(at.area(at.centre), 101_325.0, 101_325.0 - 6970.0, 293.0);
-            (kg, kg / 1.204 * 2118.88)
-        })
+    /// 10–90 % burn (crank degrees), MBT spark and the charge's intake speed (m/s) of
+    /// `hardware` on cam profile `profile` flat out at `rpm`.
+    fn burn_at(hardware: &EngineHardware, profile: usize, rpm: f64) -> (f64, f64, f64) {
+        burn_in(hardware, profile, conditions(rpm, 100e3, 105e3))
     }
 
-    /// The mean intake flow coefficient of cam profile `profile`: the valves' mean
-    /// effective area over their opening against their heads' area.
-    fn mean_flow_coefficient(hardware: &EngineHardware, profile: usize) -> f64 {
+    /// The same in `conditions`.
+    fn burn_in(
+        hardware: &EngineHardware,
+        profile: usize,
+        conditions: Conditions,
+    ) -> (f64, f64, f64) {
         let cylinder = Cylinder::new(hardware, &hardware.cams[profile], 0.0, 0.0);
-        let valve = cylinder.intake;
-        let steps = 400;
-        let sum: f64 = (0..steps)
-            .map(|i| {
-                let angle =
-                    valve.opens() + (i as f64 + 0.5) / steps as f64 * 2.0 * valve.half_duration;
-                valve.area(angle)
-            })
-            .sum();
-        let heads =
-            f64::from(hardware.valvetrain.intakes()) * PI / 4.0 * valve.diameter * valve.diameter;
-        sum / steps as f64 / heads
-    }
-
-    /// 10–90 % burn (crank degrees) and MBT spark of `hardware` on cam profile `profile`
-    /// flat out at `rpm`.
-    fn burn_at(hardware: &EngineHardware, profile: usize, rpm: f64) -> (f64, f64) {
-        let cylinder = Cylinder::new(hardware, &hardware.cams[profile], 0.0, 0.0);
-        let conditions = conditions(rpm, 100e3, 105e3);
         let result = cylinder.run(&conditions, None);
         let duration = cylinder.burn_duration(&result.trapped, &conditions);
         let at = |x: f64| (-(1.0 - x).ln() / WIEBE_A).powf(1.0 / (WIEBE_M + 1.0));
         let ten_ninety = duration * (at(0.9) - at(0.1));
-        (ten_ninety, cylinder.mbt(&result.trapped, &conditions))
+        let mbt = cylinder.mbt(&result.trapped, &conditions);
+        (ten_ninety, mbt, result.trapped.motion)
     }
 
     /// Every factory head (and the K20R's and N16's race-ported) on the flow bench, and
@@ -994,28 +1042,74 @@ mod tests {
             heads.push((format!("{code} race-ported"), parts.hardware()));
         }
         for (name, hardware) in heads {
+            use crate::physics::engine::ports;
             let coefficients: Vec<String> = (0..hardware.cams.len())
-                .map(|p| format!("{:.3}", mean_flow_coefficient(&hardware, p)))
+                .map(|p| format!("{:.3}", ports::mean_flow_coefficient(&hardware, p)))
                 .collect();
-            let bench: Vec<String> = bench(&hardware)
-                .iter()
-                .map(|(kg, cfm)| format!("{:.4} kg/s {cfm:.0} cfm", kg))
-                .collect();
+            let bench: Vec<String> = [0.1, 0.2, 0.3]
+                .map(|lift| {
+                    let kg = ports::bench(&hardware, lift);
+                    format!("{kg:.4} kg/s {:.0} cfm", ports::cfm(kg))
+                })
+                .to_vec();
             println!(
                 "{name:16} mean Cf {}; bench at 0.1/0.2/0.3 d: {}",
                 coefficients.join(" / "),
                 bench.join(", ")
             );
             for profile in 0..hardware.cams.len() {
-                let burns: Vec<String> = [1500.0, 3000.0, 6000.0]
+                let burns: Vec<String> = [1500.0, 3000.0, 4000.0, 6000.0]
                     .iter()
                     .map(|&rpm| {
-                        let (burn, mbt) = burn_at(&hardware, profile, rpm);
-                        format!("{rpm:.0} rpm {burn:.1}° MBT {mbt:.1}°")
+                        let (burn, mbt, motion) = burn_at(&hardware, profile, rpm);
+                        format!("{rpm:.0} rpm {burn:.1}° MBT {mbt:.1}° {motion:.0} m/s")
                     })
                     .collect();
-                println!("  cam {profile}: 10–90 % burn {}", burns.join(", "));
+                let (burn, mbt, motion) =
+                    burn_in(&hardware, profile, conditions(850.0, 30e3, 102e3));
+                println!(
+                    "  cam {profile}: 10–90 % burn {}; idling (850 rpm, 30 kPa) {burn:.1}° MBT \
+                     {mbt:.1}° {motion:.0} m/s",
+                    burns.join(", ")
+                );
             }
+        }
+    }
+
+    /// Every factory four-valve head burns its charge from 10 to 90 % in 18 to 35 crank
+    /// degrees at 3000 rpm flat out.
+    #[test]
+    fn factory_four_valve_heads_burn_in_their_time() {
+        use crate::physics::engine::parts::Parts;
+        let catalogue = crate::catalogue::builtin();
+        for family in &catalogue.families {
+            for version in &family.versions {
+                let hardware = Parts::factory(&version.code).unwrap().hardware();
+                if hardware.valvetrain.valves != 4 {
+                    continue;
+                }
+                let (burn, ..) = burn_at(&hardware, 0, 3000.0);
+                assert!((18.0..=35.0).contains(&burn), "{}: {burn}°", version.code);
+            }
+        }
+    }
+
+    /// Race-ported heads let the charge in slowly at low revs: little turbulence, so the
+    /// flame takes more degrees at 1500 rpm than at 4000.
+    #[test]
+    fn a_race_ported_head_burns_slowly_low_down() {
+        use crate::physics::engine::parts::Parts;
+        let catalogue = crate::catalogue::builtin();
+        let slot = (catalogue.slots.iter())
+            .position(|s| s.name == "Porting")
+            .unwrap();
+        for code in ["K20R", "N16"] {
+            let mut parts = Parts::factory(code).unwrap();
+            parts.chosen[slot] = catalogue.slots[slot].parts.len() - 1;
+            let hardware = parts.hardware();
+            let ((low, ..), (high, ..)) =
+                (burn_at(&hardware, 0, 1500.0), burn_at(&hardware, 0, 4000.0));
+            assert!(low > high, "{code}: {low}° at 1500 rpm, {high}° at 4000");
         }
     }
 }

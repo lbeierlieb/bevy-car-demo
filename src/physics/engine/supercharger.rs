@@ -153,8 +153,9 @@ mod tests {
             cool.torque(&large, rpm),
         );
         // Cooler, a little less boost for the cooler's drop, and more torque from the
-        // denser charge. The cooler charge knocks degrees later at the same load (the
-        // knock limit itself moves less: the denser charge is more load).
+        // denser charge. The cooler charge knocks degrees later at the same load; the
+        // denser charge is more load, but it still runs clear of knock at its spark (the
+        // hot one's lighter load is past where it knocks at all before MBT).
         assert!(celsius(&cool) < celsius(&hot) - 40.0);
         assert!(boost(&cool) < boost(&hot) && boost(&cool) > boost(&hot) - 0.1);
         let shift = |engine: &Engine| {
@@ -166,7 +167,7 @@ mod tests {
             )
         };
         assert!(shift(&cool) > shift(&hot) + 3.0);
-        assert!(cool_cycle.knock_limit > hot_cycle.knock_limit - 4.0);
+        assert!(cool_cycle.knock_limit > cool.actuators.spark && cool_cycle.knock == 0.0);
         assert!(cool.torque(&large, rpm) > 1.1 * hot.torque(&bare, rpm));
     }
 
