@@ -2013,7 +2013,7 @@ mod shown_tests {
                         .fold(f32::INFINITY, f32::min);
                     assert!(off <= MAP_TOLERANCE + 0.01, "{p} {off} m off");
                 }
-                assert!(bytes < 6000, "{}: {bytes} B", route.name);
+                assert!(bytes < 10000, "{}: {bytes} B", route.name);
             }
         }
     }

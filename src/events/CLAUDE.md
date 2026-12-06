@@ -224,9 +224,9 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   `GATE_IDS` + the gate's place in a lap, so passing one changes looks, not entities)
   and all the route's barriers (ids from 0); on the map the route picked (in the lobby
   too) with its barriers as small red dots and, while it runs, the next gate. A route's
-  view (objects and marks) is 0.6–2.3 kB (Geracher Dorfrunde 2.1 kB: 80 map points, 32
-  barriers; the RING 2.3 kB, 39 barriers), built in ~20 µs
-  (`a_routes_view_is_small`).
+  view (objects and marks) is 0.9–6.8 kB (Gerach-Rattelsdorf-Sprint 6.8 kB: 234 map
+  points, 110 barriers; the RING 2.6 kB, 39 barriers), built in ~10–40 µs (the first
+  build of a run longer) (`a_routes_view_is_small`, capped at 10 kB).
 - Barriers drawn (`barriers.rs`, `spawn_barrier`, for the view's `Barrier`s): two red and white
   boards (45° stripes, a texture made in code, a little emissive to read at night) on
   A-frame feet every 2.2 m at most, one mesh per barrier (the boards level with the
