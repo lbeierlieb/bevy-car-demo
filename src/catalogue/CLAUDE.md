@@ -77,8 +77,9 @@ The game is about tuning every aspect of a car.
   seats; passenger and rear seats are removable parts, giving room and saving weight);
   what's carried adds its mass where it lies. Loading and unloading at shops that keep
   parts; shipping is the paid alternative (free for now).
-- **Slots**: body parts are all optional (missing ones add drag); a car always has an
-  engine; taking an engine out is only a swap. Engines come out whole (bolt-ons on); the
+- **Slots**: every slot is optional (user's decision): no car is refused for what it
+  lacks; a car without an engine, or lacking a part it needs, doesn't run or drive
+  (see "Missing parts"); missing body parts add drag. Engines come out whole (bolt-ons on); the
   ECU, exhaust after the manifold and cooling stay with the car. Rims and tires are items
   of their own, put together only at the tire shop. Springs, dampers, brakes, wheels per
   corner (the left one counts for per-axle values). Doors are parts. Gearboxes are worked
@@ -160,9 +161,28 @@ The game is about tuning every aspect of a car.
   `CarSetup::with_car(build, parts, engine, car)` works out what `CarBuild` doesn't say
   from the tree.
 - `CarSpec` on the wire is the tree and the tune; reading checks every item
-  (`Item::fine`: in the catalogue, in a slot that takes it, required slots filled, knobs
-  in range, `items::unmet_need`, engine and drivetrain misfits; `ITEM_DEPTH` 10). Loose
-  parts may lack what their slots require.
+  (`Item::fine`: in the catalogue, in a slot that takes it, knobs in range,
+  `items::unmet_need`, `items::engine_misfit`; `ITEM_DEPTH` 10). Any slot may be empty,
+  a car's too.
+- **Missing parts** (`items::engine_lacks`, `Driveline::driven`): what can't exist is
+  still refused, by `Item::fine`, `resolve` and `Bench` (the list: "Hard refusals" in
+  `docs/fitting-rework.md` while it's built); anything else lacking or not going together
+  only keeps the car from running or driving. `resolve` always gives a `CarSetup`'s
+  build and `Parts`: `Parts::fitted` (`Fitted::Whole`, `Lacking`: in the car but lacking
+  a part it needs (a required slot in the long block's tree but the clutch's and
+  gearbox's, the car's engine part slots, the ECU), pistons not made for the block, an
+  ECU firing fewer cylinders; `Absent`: no engine, the chassis' first factory engine's
+  parts stand in). What's missing keeps the factory's figures in `Parts` and
+  `CarBuild` (gearbox, clutch, final drive). An engine that doesn't run never fires,
+  turns over on the starter (none: nothing turns), weighs `car::lacking_mass` (its parts'
+  share of the factory assembly's, times `built_mass`; absent 0), and has no maps
+  (`CarSpec::stock_maps` and `workshop::maps_for` give blank ones at once,
+  `EngineBuild::of_parts` builds it blank; trials and the dyno refuse it); its tune stays
+  as it was (`Bench::finish`, `CarSpec` reading). `items::driveline`'s `driven` (an
+  engine, clutch, gearbox that bolts on, final drive, its differential, the way to an
+  axle; front drive shafts for the front) becomes `EngineSetup::connected`: false, the
+  gearbox turns freely (`Drivetrain::drive` none, `Car::stranded`); its `problem` says
+  why (for hints). The gearbox's mass counts only when fitted. Tests: `sim/missing.rs`.
 - Tests that hold reworks of the tree to physics: `catalogue/fixtures.rs` (the
   fingerprint of what every trim and a few changed cars give the simulation, and the
   same cars as saved before in `catalogue/testdata/saved`, which must load as today's
@@ -198,9 +218,8 @@ The game is about tuning every aspect of a car.
   one), in the rods' "Pistons" slot, which offers no mount. Versions sharing a stroke
   (bore) share cranks and rods (pistons), named by the first's code. A piston def names
   `items::pistons_for(family, bore)` as its mount; `items::bores_mismatch` (in
-  `Item::fine`, so wire and saves too, and first in `Bench::finish` for its message)
-  refuses pistons anywhere under a block not made for it (`made_for_block`) or not its
-  oversize. `assemble` (`Settle::block`) and `fill_new_slots` pick pistons made for the
+  `items::engine_lacks`) keeps an engine with pistons anywhere under its block not made
+  for it (`made_for_block`) or not its oversize from running. `assemble` (`Settle::block`) and `fill_new_slots` pick pistons made for the
   block. Rod length isn't a part: `Parts::hardware` works it out from the crank (see
   "Engine model"). Factory engines: stock crank, cast rods, stock cast pistons (the
   factory's own bottom end stays in the block's hardware).
@@ -255,7 +274,9 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   survives without a bump: a definition gone or renamed takes its item and what's in it,
   a part with no slot for it where it was saved goes, a new required engine part slot in
   a long block gets the version's factory part and a new knuckle slot the standard
-  knuckle (`fill_new_slots`); every saved car is checked by a wire
+  knuckle (`fill_new_slots`, as each part is read; a required slot saved empty is
+  written `empty=<slot>` on its part's line and stays empty); every saved car is checked
+  by a wire
   round trip. The fixtures in `catalogue/testdata/saved` must keep loading.
 - Tests use `sqlite::memory:`; the other dialects only in ignored tests
   (`CAR_SIM_TEST_DB`). Server binary and NixOS options for accounts: the reference.
@@ -309,10 +330,12 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `Rebore`), `Path` = slot places from the car, or from a loose part
   (`fitting::IN_TRUNK`/`HELD`; `root_of`, `item_in`, `slot_kinds_in`; `shifted` moves a
   path's place when the part fitted comes from the same list).
-- `Bench` does works in order on a copy, all or none; `finish` checks the car (bay
-  problems first, needs, `fine`, `resolve`, every wheel against the room, brake rims, a
-  wire round trip), sets the tune's ECU model to the fitted ECU's, puts what came off into
-  the trunk, else held at the shop, else thrown away (said).
+- `Bench` does works in order on a copy, all or none; anything comes off but welded
+  parts (an absent "None" goes into a required slot that has one); `finish` checks the
+  car (needs, engine misfits, bay problems, `fine`, `resolve`, every wheel against the
+  room, brake rims, a wire round trip), sets the tune's ECU model to the fitted ECU's
+  (an engine that runs only), puts what came off into the trunk, else held at the shop,
+  else thrown away (said).
 - **Who does what is the slot's** (`SlotDef::trades`, `items::Trades`; `fits_into`):
   car workshops and tuning shops (`WORKSHOP`) the body, seats, brakes, suspension,
   drivetrain, ECU, the bolt-ons and whole engines; the chassis shop (`CHASSIS`)
@@ -341,7 +364,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - Bores: `items::OVERSIZES` (0, +0.25, +0.5, +0.75, +1.0 mm), `PartDef::bores` (long
   blocks and pistons: `variant` is the oversize step), `Parts::bore` adds
   to the hardware's bore (maps change). `Work::Rebore { at, size }` (a block, only
-  bigger); pistons not the block's (`bores_mismatch`) are refused; new blocks
+  bigger); pistons not the block's (`bores_mismatch`) leave the engine dead; new blocks
   come only with the stock bore. A bare block takes over the old one's crank only if
   it's of the same stroke (its mount). The window offers only pistons made for the block
   in its size, and a crank whose rods slot doesn't take the fitted rods with new rods of
@@ -360,7 +383,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   is without them; a "Bucket seat" (6 kg).
 - **Every part on the shell carries its own mass** and counts only when fitted:
   `Chassis::mass` is the bare shell's (without seats and every part on it),
-  `Chassis::hub` the hub's without the front knuckle. `car::hung` sums the tree by group
+  `Chassis::hub` the hub's without the front knuckle; the engine and the gearbox too (see
+  "Missing parts"). `car::hung` sums the tree by group
   (`Hung`: rear subframe with what's in it, front drive shafts, prop shaft with a tunnel,
   front subframe, engine mounts wherever they hang, and each other slot of the shell's
   with what's in it: body panels with their add-ons, springs, dampers, bars, flares, the
@@ -543,8 +567,8 @@ catalogue is built: the catalogue carries it, so the web client needn't bake),
 for up to 10 cylinders), `ecu.efi-8` ("Fuel injection conversion, programmable ECU (8
 cylinders)": the sixties V8s' restomod, tuning shops). A locked ECU runs its tune on whatever engine (`EngineBuild::of_parts`,
 `Bench::finish`, `saved::read`; `CarSpec` reading checks it); the dyno shows its readings
-but no editor; `Work::Tune` on it is refused. Fitting refuses an ECU firing fewer
-cylinders than the engine has. `Parts::is_factory` ignores the ECU. Tunes say `ecu
+but no editor; `Work::Tune` on it is refused. An ECU firing fewer cylinders than the
+engine has leaves it dead (`items::engine_lacks`). `Parts::is_factory` ignores the ECU. Tunes say `ecu
 <name>`. Lambda sensor slot: `lambda-sensor.narrowband` stock, `lambda-sensor.wideband`
 at tuning shops (`Effect::Wideband`). Programmable ECUs record logs (see "ECU logs"); stock
 ECUs and carburettors don't.
@@ -558,9 +582,8 @@ ECUs and carburettors don't.
   tune is calibrated on the preset); a programmable one's factory tune
   (`Ecu::calibrated`) takes what's fitted, a tune loaded at the dyno without an
   `injectors` line the engine's factory set; fitting new injectors keeps the tune (the ECU
-  isn't told). Fitting an injected ECU (not a carburettor) onto an engine with no
-  injectors is refused ("fit injectors first", `Bench::finish`, only when the ECU changes:
-  taking them off later is allowed, the engine won't start).
+  isn't told). An injected ECU (not a carburettor) on an engine with no injectors fits;
+  the engine gets no fuel (won't start).
 - **Knock sensors** (slot `catalogue::KNOCK_SENSOR`, "Knock sensor", on the long block
   after its gearbox slot; "None" or "Piezo", `knock-sensor.piezo`, `Effect::KnockSensor`;
   car workshops and tuning shops): fitted from the factory on `KNOCK_SENSED` (B16R, the
@@ -613,7 +636,7 @@ pattern (`H_D_BELLHOUSING`, "H/D-series"), so their engine mounts are named by f
 (`items::mounts_name`), and one gearbox bolts to both: "6-speed (inline, H/D pattern)"
 (`gearbox.6-speed-inline-h-d-pattern`; 3.66 … 0.65, 55 kg, 600 N·m, clutch 620). Inline,
 so it fits the Merrow's "Gearbox" slot too, but bolts to neither the R80 nor a K (no
-adapter plates for it), and the Merrow's gearbox not to them: a D or H goes into the Merrow
+adapter plates for it), and the Merrow's gearbox not to them: a D or H drives in the Merrow
 only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
 - **The D23T is the first factory turbo**: its preset fits `turbocharger.medium` on the
   cast `d.manifold.turbo` (the family's first manifold, with one mount),
@@ -829,11 +852,10 @@ factory gearbox is inline), and with a tunnel or kit `<id>.rear-subframe.awd`,
 `<id>.prop-shaft`, `<id>.rear-drive-shafts`, `<id>.tunnel` (Tessel, Aldine). The
 inline gearbox has no differential slot: the Merrow's limited slip is in its factory rear
 subframe.
-- Rules: a piece missing on the way to the rear leaves the rear undriven; a prop shaft
-  with nothing to turn it or nothing to drive, or a car driving no wheels, is refused
-  (`Driveline::problem`, via `resolve`). So a conversion goes in any order that ends with
-  the prop shaft, and back by taking it off first; a new AWD gearbox comes without a
-  coupling.
+- Rules: a piece missing on the way to an axle leaves it undriven; a prop shaft with
+  nothing to turn it or nothing to drive turns nothing, and a car may drive no wheels
+  (`Driveline::driven`, `problem` says why). So a conversion goes in any order; a new AWD
+  gearbox comes without a coupling.
 - Masses: each part's own, when fitted (`car::hung_masses`, see "Parts with physics");
   the factory's, which the body carries for a fitted group, are found in the chassis'
   first trim's tree by kind (`items::factory_car`), never by id.
@@ -872,10 +894,9 @@ rear axle as the factory's are of the front one.
   shafts, rated as rear), `car::hung_masses` and `mechanicals` look there.
   `CarBuild::rear_bay` (on the wire) and `CarBuild::bay()`; `Chassis::fit_in` checks
   against any bay.
-- Rules (`items::bay_problem`, in `resolve` and first in `Bench::finish`): one engine and
-  one gearbox to a car, no front drive shafts or prop shaft with the engine at the rear,
-  no rear bench with an engine subframe. `Item::fine` doesn't require the car's front
-  shafts then.
+- Rules (`items::bay_problem`, in `resolve` and `Bench::finish`): one engine and one
+  gearbox to a car, no rear bench with an engine subframe. Front drive shafts or a prop
+  shaft left with the engine at the rear turn nothing.
 - **Fitting** (`fitting::convert`, also in `with_fitted`): an engine subframe in place of
   one without takes the engine mounts off the front subframe (engine and gearbox on
   them) and the car's front drive shafts, and the rear bench comes off; the other way

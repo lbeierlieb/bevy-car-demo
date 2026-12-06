@@ -65,8 +65,12 @@ impl CarSpec {
     }
 
     /// The engine's maps, if they come with the game (a factory engine on the cylinder
-    /// side); otherwise they have to be baked (`EngineMaps::bake`, seconds).
+    /// side); otherwise they have to be baked (`EngineMaps::bake`, seconds). An engine
+    /// that can't run (`Parts::runs`) needs none: blank maps.
     pub fn stock_maps(&self) -> Option<EngineMaps> {
+        if !self.parts.runs() {
+            return Some(EngineMaps::blank());
+        }
         EngineMaps::stock(&self.parts.hardware())
     }
 
@@ -74,7 +78,10 @@ impl CarSpec {
     /// tests (the game never bakes; the server bakes on threads of its own).
     #[cfg(test)]
     pub fn setup(&self) -> CarSetup {
-        self.setup_with(EngineMaps::for_hardware(&self.parts.hardware()))
+        match self.parts.runs() {
+            true => self.setup_with(EngineMaps::for_hardware(&self.parts.hardware())),
+            false => self.setup_with(EngineMaps::blank()),
+        }
     }
 }
 
@@ -108,15 +115,17 @@ impl Wire for CarSpec {
         }) && within(build.brake_force, &BRAKE_FORCES)
             && within(build.brake_balance, &BRAKE_BALANCES)
             && within(build.final_drive, &(2.0..=6.0));
-        // A locked ECU runs its own maps; any other a tune for the engine's cylinders.
+        // A locked ECU runs its own maps; any other a tune for the engine's cylinders. An
+        // engine that can't run keeps whatever tune it had (`fitting::Bench::finish`).
         let def = parts.ecu_def();
         let cylinders = parts.hardware().cylinders;
-        let tune = ecu.model == def.model
-            && cylinders <= def.model.cylinders
-            && match &def.tune {
-                Some(tune) if def.model.locked => ecu == *tune,
-                _ => ecu.cylinders == cylinders,
-            };
+        let tune = !parts.runs()
+            || ecu.model == def.model
+                && cylinders <= def.model.cylinders
+                && match &def.tune {
+                    Some(tune) if def.model.locked => ecu == *tune,
+                    _ => ecu.cylinders == cylinders,
+                };
         let parts_fine = within(parts.intake_timing, &(-10.0..=10.0))
             && within(parts.exhaust_timing, &(-10.0..=10.0))
             && within(parts.boost, &(0.3..=1.5));
@@ -170,6 +179,7 @@ impl Wire for Parts {
             ecu: r.get()?,
             carburettor: Carburettor::from_knobs(r.get()?),
             header_room: 0.0,
+            fitted: crate::physics::engine::parts::Fitted::Whole,
         };
         let fine = (catalogue.families.get(family)).is_some_and(|f| {
             version < f.versions.len()
@@ -318,7 +328,7 @@ mod tests {
     #[test]
     fn a_spec_out_of_range_is_refused() {
         // A knob past its range, a part that isn't in the catalogue, a part in a slot of
-        // another kind, a slot that must have a part left empty.
+        // another kind.
         let mut spec = CarSpec::of(&CarSetup::default());
         spec.car.knobs[0] = 5.0;
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
@@ -337,9 +347,11 @@ mod tests {
         last_fitted(&mut spec).def = seat;
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
         let mut spec = CarSpec::of(&CarSetup::default());
+        // (A slot left empty only keeps the car from running: no ECU.)
         let ecu = spec.car.slots.iter().rposition(Option::is_some).unwrap();
         spec.car.slots[ecu] = None;
-        assert!(decode::<CarSpec>(&encode(&spec)).is_none());
+        let read = decode::<CarSpec>(&encode(&spec)).unwrap();
+        assert!(!read.parts.runs());
         let mut spec = CarSpec::of(&CarSetup::default());
         spec.ecu.cylinders += 1;
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());

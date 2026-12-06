@@ -311,12 +311,13 @@ impl Drivetrain {
         dt: f32,
     ) -> WheelDrive {
         self.clutch_pedal = None;
-        let blown = self.engine.blown(&engine.build.hardware);
+        let blown = self.dead(engine);
         if blown {
             self.running = false;
         }
         // The neutral safety switch: the starter turns it only in P or N.
-        let cranking = self.starter && !self.running && self.selector.starts();
+        let cranking =
+            self.starter && !self.running && self.selector.starts() && Self::crankable(engine);
         if cranking {
             if !self.cranking {
                 self.engine.start();

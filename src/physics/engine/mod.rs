@@ -132,8 +132,12 @@ impl EngineBuild {
     /// tune for the engine.
     /// Not on the web, which never bakes; the game only ever builds engines on maps it has
     /// (`on_maps`).
+    /// An engine that can't run (`Parts::runs`) is built on blank maps, never baked.
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn of_parts(parts: &parts::Parts) -> Self {
+        if !parts.runs() {
+            return Self::blank(parts);
+        }
         Self::on_maps(parts, EngineMaps::for_hardware(&parts.hardware()))
     }
 

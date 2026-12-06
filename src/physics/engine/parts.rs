@@ -574,6 +574,22 @@ impl Preset {
     }
 }
 
+/// Whether a car's engine is there and has every part it needs to run (see `Parts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fitted {
+    /// Every part it needs: it runs, on its maps.
+    #[default]
+    Whole,
+    /// In the car but lacking a part it needs, or with one not made for it
+    /// (`items::engine_lacks`): dead weight. It never fires, needs no maps (it's built on
+    /// blank ones) and weighs its parts; the `Parts` are what's fitted, the factory's
+    /// where something's missing.
+    Lacking,
+    /// No engine in the car: the `Parts` only stand in (the chassis' first factory
+    /// engine's), nothing of them counts.
+    Absent,
+}
+
 /// The parts an engine is built from: the factory version of an engine family it started
 /// as, a part per slot, the cam gears' timing, the wastegate's spring, and the ECU.
 #[derive(Clone, Debug, PartialEq)]
@@ -603,6 +619,8 @@ pub struct Parts {
     pub carburettor: Carburettor,
     /// Longest header primaries there's room for around the engine in its car (m).
     pub header_room: f32,
+    /// Whether the engine is there and can run (not on the wire: a car's tree says it).
+    pub fitted: Fitted,
 }
 
 impl Parts {
@@ -623,7 +641,14 @@ impl Parts {
             ecu: preset.ecu,
             carburettor: Carburettor::FACTORY,
             header_room: f32::INFINITY,
+            fitted: Fitted::Whole,
         }
+    }
+
+    /// Whether the engine is there with every part it needs (see `Fitted`): only then does
+    /// it run, and only then has it maps.
+    pub fn runs(&self) -> bool {
+        self.fitted == Fitted::Whole
     }
 
     /// The factory version with the code `code` in `catalogue`.

@@ -211,13 +211,12 @@ fn take_your_car(
     if ours.is_some_and(|(_, car)| CarSpec::of(&car.setup) == spec) {
         return;
     }
-    let hardware = spec.parts.hardware();
-    let print = crate::physics::engine::maps::fingerprint(&hardware);
-    let maps = match crate::workshop::at_hand(&hardware) {
+    let maps = match crate::workshop::maps_for(&spec.parts) {
         Some(maps) => maps,
         None => {
             // From the server; till then the car waits.
-            connection.ask_maps(print);
+            let hardware = spec.parts.hardware();
+            connection.ask_maps(crate::physics::engine::maps::fingerprint(&hardware));
             connection.your_car = Some(spec);
             return;
         }
@@ -1087,10 +1086,10 @@ fn receive(
                     if car.sim.is_none()
                         && let Some(spec) = connection.built.get(&whole.car)
                     {
-                        let hardware = spec.parts.hardware();
-                        match crate::workshop::at_hand(&hardware) {
+                        match crate::workshop::maps_for(&spec.parts) {
                             Some(maps) => car.sim = Some(Box::new(Sim::new(spec, maps))),
                             None => {
+                                let hardware = spec.parts.hardware();
                                 let print = crate::physics::engine::maps::fingerprint(&hardware);
                                 connection.ask_maps(print);
                             }

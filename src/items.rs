@@ -16,7 +16,7 @@ use crate::chassis::{
 };
 use crate::physics::drivetrain::{Differential, Drive, REAR_SHAFTS, SHAFTS};
 use crate::physics::engine::carburettor::Carburettor;
-use crate::physics::engine::parts::{Effect, Parts};
+use crate::physics::engine::parts::{Effect, Fitted, Parts};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Body panels, each painted, all optional (a missing one only adds drag, once that's
@@ -798,47 +798,65 @@ impl Item {
             return Err(Unfit(problem));
         }
         // The engine and its gearbox: in the car's own bay, or in an engine subframe's.
+        // What's missing of the drive leaves the factory's figures standing in (nothing
+        // is driven then: `driveline`).
         let holder = powertrain(catalogue, self);
         build.rear_bay = (!std::ptr::eq(holder, self)).then_some(holder.def);
-        let gearbox = holder.nth(catalogue, Kind::Gearbox, 0)?;
-        let Does::Gearbox(g) = gearbox.def(catalogue).does else {
-            return Err(Unfit("not a gearbox".into()));
-        };
-        build.gearbox = g;
-        build.final_drive = gearbox.nth(catalogue, Kind::FinalDrive, 0)?.knobs[0];
-        if let Some(problem) = driveline(catalogue, self).problem {
-            return Err(Unfit(problem));
+        if let Some(gearbox) = holder.find(catalogue, Kind::Gearbox) {
+            let Does::Gearbox(g) = gearbox.def(catalogue).does else {
+                return Err(Unfit("not a gearbox".into()));
+            };
+            build.gearbox = g;
+            if let Some(final_drive) = gearbox.find(catalogue, Kind::FinalDrive) {
+                build.final_drive = final_drive.knobs[0];
+            }
         }
-        let Does::Clutch(clutch) = self.nth(catalogue, Kind::Clutch, 0)?.def(catalogue).does else {
-            return Err(Unfit("not a clutch".into()));
+        if let Some(clutch) = self.find(catalogue, Kind::Clutch) {
+            let Does::Clutch(clutch) = clutch.def(catalogue).does else {
+                return Err(Unfit("not a clutch".into()));
+            };
+            build.clutch = clutch;
+        }
+        let Some(block) = holder.find(catalogue, Kind::LongBlock) else {
+            // No engine: the chassis' first factory engine stands in, counting for nothing.
+            let code = (made.engines.first()).ok_or_else(|| Unfit("no factory engine".into()))?;
+            let mut parts = Parts::factory_in(catalogue, code)
+                .ok_or_else(|| Unfit("no such factory engine".into()))?;
+            parts.fitted = Fitted::Absent;
+            return Ok((build, parts));
         };
-        build.clutch = clutch;
-        let Does::Ecu(ecu) = self.nth(catalogue, Kind::Ecu, 0)?.def(catalogue).does else {
-            return Err(Unfit("not an ECU".into()));
-        };
-        let block = holder.nth(catalogue, Kind::LongBlock, 0)?;
         let Does::Block { family, version } = block.def(catalogue).does else {
             return Err(Unfit("not a block".into()));
         };
-        let head = block.nth(catalogue, Kind::Head, 0)?;
-        let Does::Head {
-            family: head_family,
-            head: h,
-        } = head.def(catalogue).does
-        else {
-            return Err(Unfit("not a cylinder head".into()));
-        };
-        if head_family != family {
-            return Err(Unfit("the cylinder head is made for another engine".into()));
-        }
         let mut parts = Parts::of_version(catalogue, family, version);
-        parts.head = h;
+        // An engine lacking a part it needs is dead weight: what's there is in the parts,
+        // the factory's stands in for what isn't.
+        if engine_lacks(catalogue, self).is_some() {
+            parts.fitted = Fitted::Lacking;
+        }
+        if let Some(head) = block.find(catalogue, Kind::Head) {
+            let Does::Head {
+                family: head_family,
+                head: h,
+            } = head.def(catalogue).does
+            else {
+                return Err(Unfit("not a cylinder head".into()));
+            };
+            if head_family != family {
+                return Err(Unfit("the cylinder head is made for another engine".into()));
+            }
+            parts.head = h;
+        }
         parts.bore = block.variant.min(OVERSIZES.len() - 1);
-        parts.ecu = ecu;
-        // A carburettor's jets and advance are its knobs.
-        let ecu_item = self.nth(catalogue, Kind::Ecu, 0)?;
-        if let Ok(knobs) = <[f32; 4]>::try_from(&ecu_item.knobs[..]) {
-            parts.carburettor = Carburettor::from_knobs(knobs);
+        if let Some(ecu_item) = self.find(catalogue, Kind::Ecu) {
+            let Does::Ecu(ecu) = ecu_item.def(catalogue).does else {
+                return Err(Unfit("not an ECU".into()));
+            };
+            parts.ecu = ecu;
+            // A carburettor's jets and advance are its knobs.
+            if let Ok(knobs) = <[f32; 4]>::try_from(&ecu_item.knobs[..]) {
+                parts.carburettor = Carburettor::from_knobs(knobs);
+            }
         }
         if let [intake, exhaust, boost, ..] = block.knobs[..] {
             (parts.intake_timing, parts.exhaust_timing, parts.boost) = (intake, exhaust, boost);
@@ -846,25 +864,28 @@ impl Item {
         if let Some(why) = engine_misfit(catalogue, block) {
             return Err(Unfit(why));
         }
-        let manifold = block.nth(catalogue, Kind::Manifold, 0)?;
-        let Does::Manifold {
-            family: made_for,
-            manifold: m,
-        } = manifold.def(catalogue).does
-        else {
-            return Err(Unfit("not an exhaust manifold".into()));
-        };
-        if made_for != family {
-            return Err(Unfit(
-                "the exhaust manifold is made for another engine".into(),
-            ));
+        let manifold = block.find(catalogue, Kind::Manifold);
+        if let Some(manifold) = manifold {
+            let Does::Manifold {
+                family: made_for,
+                manifold: m,
+            } = manifold.def(catalogue).does
+            else {
+                return Err(Unfit("not an exhaust manifold".into()));
+            };
+            if made_for != family {
+                return Err(Unfit(
+                    "the exhaust manifold is made for another engine".into(),
+                ));
+            }
+            parts.manifold = m;
         }
-        parts.manifold = m;
         // The turbos on its mounts (all the same, `engine_misfit` saw to that).
-        let turbo = (manifold.find(catalogue, Kind::Turbo)).map(|turbo| &turbo.def(catalogue).does);
+        let turbo = (manifold.and_then(|manifold| manifold.find(catalogue, Kind::Turbo)))
+            .map(|turbo| &turbo.def(catalogue).does);
         // Engine parts sit wherever they hang, on the engine or in the car (the engine's
         // first), turbos on the manifold's mounts (none: the slot's first part, which
-        // stands for none).
+        // stands for none). A part missing leaves the factory's (the engine lacks it).
         for (slot, chosen) in parts.chosen.iter_mut().enumerate() {
             if catalogue.slots[slot].mounted {
                 *chosen = match turbo {
@@ -874,9 +895,10 @@ impl Item {
                 continue;
             }
             let kind = Kind::EnginePart(slot);
-            let part = (block.find(catalogue, kind))
-                .or_else(|| self.find(catalogue, kind))
-                .ok_or_else(|| Unfit(format!("no {}", catalogue.slots[slot].name)))?;
+            let Some(part) = (block.find(catalogue, kind)).or_else(|| self.find(catalogue, kind))
+            else {
+                continue;
+            };
             let Does::EnginePart { part, .. } = part.def(catalogue).does else {
                 return Err(Unfit("not an engine part".into()));
             };
@@ -961,6 +983,52 @@ pub fn engine_misfit(catalogue: &Catalogue, item: &Item) -> Option<String> {
         }
     }
     (item.slots.iter().flatten()).find_map(|child| engine_misfit(catalogue, child))
+}
+
+/// What `car`'s (a car's tree) engine lacks to run, if it lacks anything (it's then dead
+/// weight, `Fitted::Lacking`; none for a car without an engine): a part it needs (a
+/// required slot anywhere in the long block's tree but the clutch's and the gearbox's,
+/// the car's own engine part slots and the ECU), pistons not made for the block or not
+/// its oversize (`bores_mismatch`), an ECU that can't fire all its cylinders.
+pub fn engine_lacks(catalogue: &Catalogue, car: &Item) -> Option<String> {
+    fn missing<'a>(catalogue: &'a Catalogue, item: &Item) -> Option<&'a SlotDef> {
+        let def = catalogue.defs.get(item.def)?;
+        (def.slots.iter().zip(&item.slots))
+            .filter(|(slot, _)| !matches!(slot.kind, Kind::Gearbox | Kind::Clutch))
+            .find_map(|(slot, fitted)| match fitted {
+                None => slot.required.then_some(slot),
+                Some(child) => missing(catalogue, child),
+            })
+    }
+    let block = powertrain(catalogue, car).find(catalogue, Kind::LongBlock)?;
+    let shell = &car.def(catalogue).slots;
+    let own = (shell.iter().zip(&car.slots))
+        .filter(|(slot, _)| matches!(slot.kind, Kind::EnginePart(_) | Kind::Ecu))
+        .find_map(|(slot, fitted)| (slot.required && fitted.is_none()).then_some(slot));
+    if let Some(slot) = missing(catalogue, block).or(own) {
+        let name = match slot.kind {
+            Kind::Ecu => slot.name.clone(),
+            _ => slot.name.to_lowercase(),
+        };
+        return Some(format!("The engine has no {name}"));
+    }
+    if let Some(why) = bores_mismatch(catalogue, block) {
+        return Some(why);
+    }
+    let Does::Block { family, version } = block.def(catalogue).does else {
+        return None;
+    };
+    let cylinders = catalogue.families[family].versions[version].block.cylinders;
+    let ecu = car
+        .find(catalogue, Kind::Ecu)
+        .map(|ecu| &ecu.def(catalogue).does);
+    if let Some(&Does::Ecu(e)) = ecu
+        && let Some(ecu) = catalogue.ecus.get(e)
+        && cylinders > ecu.model.cylinders
+    {
+        return Some(format!("The {} can't fire {cylinders} cylinders", ecu.name));
+    }
+    None
 }
 
 /// What pistons made for a family's blocks of a bore (m) name as their mount (the slot
@@ -1116,8 +1184,13 @@ pub struct Driveline {
     /// What each front drive shaft, each rear one and the prop shaft take (N·m; infinite
     /// where none is fitted, or it says nothing).
     pub shafts: [f32; SHAFTS],
-    /// Why the parts don't make a driveline, if they don't: a prop shaft with nothing to
-    /// turn it or nothing to drive, a gearbox driving no wheels.
+    /// Whether the engine turns any wheels (`drive`'s): an engine, a clutch, a gearbox
+    /// that bolts to it with its final drive (and differential, where it has one), and
+    /// the way on to an axle.
+    pub driven: bool,
+    /// Why fitted parts of the drive turn nothing, or nothing is driven, if so: a prop
+    /// shaft with nothing to turn it or nothing to drive, a piece missing on the way to
+    /// the wheels (for hints; the car is a car all the same).
     pub problem: Option<String>,
 }
 
@@ -1130,53 +1203,86 @@ fn differential_of(catalogue: &Catalogue, item: Option<&Item>) -> Differential {
 }
 
 /// What drives `car`'s (a car's tree) wheels. A transverse gearbox drives the front axle
-/// through its own differential; one with a transfer output also the rear, through the
-/// centre coupling in it, when a prop shaft links it to a rear subframe's differential with drive
-/// shafts. An inline gearbox drives only the rear, through the prop shaft; a transaxle the
-/// rear through its own differential. A piece missing from the way to the rear leaves the
-/// rear axle undriven (honestly so: nothing turns it); a prop shaft fitted with nothing
-/// to turn it or nothing to drive, or a car with no driven wheels, is a `problem` (fitting
-/// refuses it).
+/// through its own differential and the front drive shafts; one with a transfer output
+/// also the rear, through the centre coupling in it, when a prop shaft links it to a rear
+/// subframe's differential with drive shafts. An inline gearbox drives only the rear,
+/// through the prop shaft; a transaxle the rear through its own differential. A piece
+/// missing from the way to an axle leaves that axle undriven (honestly so: nothing turns
+/// it), as does a gearbox that doesn't bolt to the engine (`drivetrain_misfit`), or no
+/// engine, clutch, gearbox or final drive: then nothing's `driven`.
 pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
     let mut line = Driveline {
         drive: Drive::Front,
         differentials: [Differential::OPEN; 2],
         centre: Differential::OPEN,
         shafts: [f32::INFINITY; SHAFTS],
+        driven: false,
         problem: None,
     };
     let holder = powertrain(catalogue, car);
+    let nothing = |mut line: Driveline, why: String| {
+        line.driven = false;
+        line.problem.get_or_insert(why);
+        line
+    };
     let Some(gearbox) = holder.find(catalogue, Kind::Gearbox) else {
-        return line;
+        return nothing(line, "There's no gearbox".into());
     };
     let Does::Gearbox(g) = gearbox.def(catalogue).does else {
         return line;
     };
     let made = &catalogue.gearboxes[g];
-    let own = differential_of(
-        catalogue,
-        gearbox.fitted(catalogue, Kind::Differential).next(),
-    );
+    let own = gearbox.fitted(catalogue, Kind::Differential).next();
+    let has_own = (gearbox.def(catalogue).slots.iter()).any(|slot| slot.kind == Kind::Differential);
+    let own = differential_of(catalogue, own);
     let takes = |item: Option<&Item>| match item.map(|item| &item.def(catalogue).does) {
         Some(Does::DriveShafts { torque } | Does::PropShaft { torque }) => *torque,
         _ => f32::INFINITY,
     };
+    // Why the gearbox turns nothing, if it doesn't: checked once the axles are worked
+    // out (the figures stay for what's fitted).
+    let gearbox_name = made.name.clone();
+    let stuck = if holder.find(catalogue, Kind::LongBlock).is_none() {
+        Some("There's no engine".to_string())
+    } else if car.find(catalogue, Kind::Clutch).is_none() {
+        Some("There's no clutch".to_string())
+    } else if gearbox.find(catalogue, Kind::FinalDrive).is_none() {
+        Some(format!("The {gearbox_name} has no final drive"))
+    } else if has_own
+        && gearbox
+            .fitted(catalogue, Kind::Differential)
+            .next()
+            .is_none()
+    {
+        Some(format!("The {gearbox_name} has no differential"))
+    } else {
+        drivetrain_misfit(catalogue, car).map(|misbolt| misbolt.why)
+    };
+    let finish = |mut line: Driveline| match stuck.clone() {
+        Some(why) => nothing(line, why),
+        None => {
+            line.driven = true;
+            line
+        }
+    };
     // An engine subframe's gearbox drives the rear axle through its own differential and
-    // the subframe's drive shafts; the front axle is undriven (`bay_problem` refuses
-    // shafts there, or a prop shaft).
+    // the subframe's drive shafts; the front axle is undriven.
     if !std::ptr::eq(holder, car) {
         let shafts = holder.fitted(catalogue, Kind::DriveShafts).next();
         line.drive = Drive::Rear;
         line.differentials[1] = own;
         line.shafts[REAR_SHAFTS] = takes(shafts);
         if shafts.is_none() {
-            line.problem = Some(format!(
-                "Nothing drives the wheels: the {} needs drive shafts from its gearbox to \
-                 the rear wheels",
-                holder.def(catalogue).name.to_lowercase()
-            ));
+            return nothing(
+                line,
+                format!(
+                    "Nothing drives the wheels: the {} needs drive shafts from its gearbox \
+                     to the rear wheels",
+                    holder.def(catalogue).name.to_lowercase()
+                ),
+            );
         }
-        return line;
+        return finish(line);
     }
     let prop = car.fitted(catalogue, Kind::PropShaft).next();
     let subframe = car.fitted(catalogue, Kind::RearSubframe).next();
@@ -1217,6 +1323,18 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
     let [front_shafts, rear_shafts, prop_shaft] = shafts(catalogue, car);
     line.shafts = [takes(front_shafts), takes(rear_shafts), takes(prop_shaft)];
     match (made.kind, rear) {
+        (GearboxKind::Transverse, rear) if front_shafts.is_none() => {
+            let why = "The front wheels aren't driven: there are no front drive shafts";
+            match rear {
+                // The centre coupling still turns the rear.
+                Some(rear) => {
+                    line.drive = Drive::Rear;
+                    line.differentials[1] = rear;
+                    line.problem.get_or_insert(why.into());
+                }
+                None => return nothing(line, why.into()),
+            }
+        }
         (GearboxKind::Transverse, None) => line.differentials[0] = own,
         (GearboxKind::Transverse, Some(rear)) => {
             let (front, coupling) = match centre.map(|centre| &centre.def(catalogue).does) {
@@ -1230,27 +1348,34 @@ pub fn driveline(catalogue: &Catalogue, car: &Item) -> Driveline {
         (GearboxKind::Inline, rear) => {
             line.drive = Drive::Rear;
             line.differentials[1] = rear.unwrap_or(Differential::OPEN);
-            if rear.is_none() && line.problem.is_none() {
-                line.problem = Some(format!(
-                    "Nothing drives the wheels: the {} turns the rear axle through a prop \
-                     shaft and a rear differential",
-                    made.name
-                ));
+            if rear.is_none() {
+                return nothing(
+                    line,
+                    format!(
+                        "Nothing drives the wheels: the {} turns the rear axle through a \
+                         prop shaft and a rear differential",
+                        made.name
+                    ),
+                );
             }
         }
         // At the rear axle, its differential turning the rear subframe's drive shafts.
         (GearboxKind::Transaxle, _) => {
             line.drive = Drive::Rear;
             line.differentials[1] = own;
-            if rear_shafts.is_none() && line.problem.is_none() {
-                line.problem = Some(format!(
-                    "Nothing drives the wheels: the {} needs drive shafts to the rear wheels",
-                    made.name
-                ));
+            if rear_shafts.is_none() {
+                return nothing(
+                    line,
+                    format!(
+                        "Nothing drives the wheels: the {} needs drive shafts to the rear \
+                         wheels",
+                        made.name
+                    ),
+                );
             }
         }
     }
-    line
+    finish(line)
 }
 
 /// A car's (a car's tree) shafts, as the simulation counts them (`drivetrain::SHAFTS`): the
@@ -1379,9 +1504,9 @@ pub fn rear_engine(catalogue: &Catalogue, car: &Item) -> Option<usize> {
 }
 
 /// Why where `car`'s (a car's tree) engine sits doesn't make a car, if it doesn't: one
-/// engine and one gearbox to a car; with the engine in an engine subframe, nothing left at
-/// the front for it to turn (front drive shafts, a prop shaft), and no rear bench where
-/// the subframe has its bay.
+/// engine and one gearbox to a car, and no rear bench where an engine subframe has its
+/// bay. (Front drive shafts or a prop shaft left with the engine at the rear turn
+/// nothing: `driveline`.)
 pub fn bay_problem(catalogue: &Catalogue, car: &Item) -> Option<String> {
     if car.find_all(catalogue, Kind::LongBlock).len() > 1 {
         return Some("One engine to a car: take the other one out first".into());
@@ -1393,16 +1518,6 @@ pub fn bay_problem(catalogue: &Catalogue, car: &Item) -> Option<String> {
     }
     let (_, subframe, _) = engine_subframe(catalogue, car)?;
     let name = subframe.def(catalogue).name.to_lowercase();
-    let has = |item: &Item, kind: Kind| item.fitted(catalogue, kind).next().is_some();
-    let rear = subframe.find(catalogue, Kind::LongBlock).is_some();
-    if rear && has(car, Kind::DriveShafts) {
-        return Some(
-            "The front drive shafts have nothing to turn them: the engine sits at the rear".into(),
-        );
-    }
-    if rear && has(car, Kind::PropShaft) {
-        return Some("The prop shaft has nothing to turn it: the engine sits at the rear".into());
-    }
     let slots = &car.def(catalogue).slots;
     if (slots.iter().zip(&car.slots))
         .any(|(slot, item)| slot.kind == Kind::Seat(Seat::RearBench) && item.is_some())

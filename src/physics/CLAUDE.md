@@ -23,7 +23,12 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   engine). Tests needing another kind of car change one: `catalogue::builtin_changed`,
   or the drive on the `CarSetup` itself (`setup.engine.drive = Drive::Rear`).
 - **A car** is a `CarBuild` (chassis, paint, gearbox, clutch, final drive, suspension, a
-  `Wheel` per axle) plus its engine's `Parts` (family, version, a part per slot, ECU).
+  `Wheel` per axle) plus its engine's `Parts` (family, version, a part per slot, ECU,
+  whether it's there and can run: `Parts::fitted`; a car lacking parts: "Missing parts"
+  in "Owning cars and parts"). `EngineSetup::can_run` false: the engine never fires
+  (`Drivetrain::dead`, `new` standing at 0 rpm), the starter turns a dead one over, none
+  turns nothing; `EngineSetup::connected` false: the gearbox turns freely. Both come
+  from the setup, so nothing new is in the snapshot.
   The drive and differentials come from the car's tree (`items::driveline`, see
   "Drivetrains made of parts"): `EngineSetup::drive`, `differentials` (front, rear; each
   counts on a driven axle, one driven only through the centre coupling too) and `centre`.
@@ -124,9 +129,10 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   (`Catalogue::adapters`, `AdapterDef`, items `Kind::Adapter`/`Does::Adapter`) in the
   gearbox's optional "Adapter plate" slot (only non-transverse gearboxes; it stays with
   the gearbox on an engine swap). One plate: `adapter-plate.k-to-r` (a K in the Merrow),
-  sold and fitted at the engine shop. `items::drivetrain_misfit` (a reason and a `Fix`)
-  is checked by `fitting::Bench::finish`; the shop window offers the part with the plate
-  (or the plate off) in one request (`fitting::with_fitted`, `adapter_slot`).
+  sold and fitted at the engine shop. `items::drivetrain_misfit` (a reason and a `Fix`):
+  a gearbox that doesn't bolt drives nothing (`Driveline::driven`, see "Missing parts");
+  the shop window offers the part with the plate (or the plate off) in one request
+  (`fitting::with_fitted`, `adapter_slot`).
 - **Headers depend on engine and chassis**: the bay's `header_room`, less when the engine
   fills the bay sideways, caps the primaries' length (`Parts::header_room`, set by
   `CarBuild::install`), so a swapped engine can differ on the cylinder side and need its

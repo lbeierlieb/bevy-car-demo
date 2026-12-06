@@ -78,7 +78,11 @@ change: a part-built engine never needs maps.
    spoiler), Harlow 5.0 and 5.0 Automatic (−5.4 kg), and the changed car
    `vireo.1-6r.turbo` (+7.4 kg). Left for step 2: the engine's (`built_mass`) and the
    gearbox's masses, and what's in the gearbox (final drive, differential, adapter).
-2. **Every slot optional, physics and rules.**
+2. **Every slot optional, physics and rules.** Split: 2a rules, engine and drivetrain
+   (done: `Parts::fitted`, `items::engine_lacks`, `Driveline::driven`,
+   `EngineSetup::connected`, `sim/missing.rs`; the dyno already refuses a car that can't
+   run or drives nothing); 2b the corners (wheels, rim without tire, spring, damper,
+   brake, knuckle, a bare shell on its body); 2c hints, sound, drawing, the shop's lift.
    - `Item::resolve` gives a valid `CarSetup` for any tree: per corner with or without a
      wheel, rim only, spring, damper, brake; the engine runnable or dead weight; the drive
      as far as the chain goes.
@@ -119,3 +123,47 @@ change: a part-built engine never needs maps.
    the user's decisions marked, open items into the backlog, this plan deleted.
 
 Bump `PROTOCOL` in every step that changes a message's content (steps 2–4, 7 at least).
+
+## Hard refusals (what can't exist; step 2a)
+
+Everything else a car lacks or that doesn't go together only keeps it from running or
+driving. Still refused (by `Item::fine` on the wire and in saves, by `resolve`, and by
+`Bench` at shops):
+- A part in a slot that doesn't take it (another kind, not made for its mount: a head or
+  manifold of another family), a definition not in the catalogue, knobs, sizes or paints
+  out of range (`Item::fine`, `items::engine_misfit`).
+- A manifold whose turbo mounts aren't all empty or all the same turbo set alike, a turbo
+  and a supercharger together (`engine_misfit`; the shops fit turbos on every mount at
+  once, so it's never reached).
+- Two engines or two gearboxes, a rear bench where an engine subframe has its bay
+  (`items::bay_problem`).
+- A part that needs another the car lacks (the Roots blower and a bonnet without a
+  cut-out: `items::unmet_need`).
+- An engine that doesn't fit its bay (`CarBuild::install`; engine mounts are only made
+  for families that fit, so it's never reached).
+- A mixed pair of front knuckles (`items::knuckle_misfit`; corners: step 2b).
+- A welded part coming off (`Work::Remove`); one item in two places can't be built.
+- Until step 2b, `resolve` still needs every corner's wheel (rim and tire), spring,
+  damper and both anti-roll bars, so those don't come off (the window hides "Take it
+  off" there: `fit::still_a_car`).
+
+No longer refused, now only a car that doesn't run or drive: any required slot empty
+(the engine itself too), pistons not made for the block or not its oversize, an ECU
+firing fewer cylinders than the engine has, an injected ECU without injectors (no fuel),
+a gearbox that doesn't bolt on, a prop shaft with nothing to turn it or nothing to
+drive, front drive shafts or a prop shaft left with the engine at the rear, a car
+driving no wheels.
+
+## Open for the user
+
+- An engine lacking a part weighs `car::lacking_mass`: its parts' share (by their
+  placeholder masses) of its factory assembly's, times `Family::built_mass`. Picked so a
+  dead engine never weighs more than a whole one; a better split by real part masses
+  would need real masses for the engine's parts.
+- The shop's refusal "fit injectors first" (an injected ECU onto an engine without
+  injectors) is gone, as the plan says only what can't exist is refused: such an engine
+  gets no fuel. A hint (step 2c) should say so.
+- Still refused at shops when an engine becomes whole: a programmable ECU's tune for
+  another number of cylinders ("The tune is for another number of cylinders"). A swap
+  across cylinder counts with a programmable ECU kept needs a new tune first; step 4
+  may want the ECU's factory tune for the new engine instead.

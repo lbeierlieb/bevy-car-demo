@@ -22,7 +22,8 @@
 //! item and what's in it are dropped), a slot gone (so is what was in it), a knob gone or
 //! new, a slot renamed (its part goes into the first free slot of its kind), a required
 //! engine part or steering knuckle slot new (`fill_new_slots`: filled with the engine
-//! version's factory part where it's in a long block, else its first part). Anything else
+//! version's factory part where it's in a long block, else its first part; a required
+//! slot left empty is saved as `empty=<slot>` on its part's line and stays empty). Anything else
 //! that changes how a car is saved bumps `VERSION`. Only that version is read: a car
 //! saved in another is refused (see `read`).
 
@@ -43,6 +44,9 @@ const VERSION: u32 = 5;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
+
+/// A required slot left empty is a field `empty=<slot>` after a part's knobs (and wear).
+const EMPTY: &str = "empty";
 
 /// Where the loose parts carried begin.
 const CARGO: &str = "cargo";
@@ -341,6 +345,8 @@ struct Read {
     slot: String,
     /// None for a part gone from the catalogue: it goes, with what's in it.
     item: Option<Item>,
+    /// Its required slots saved empty (by name): left so by `fill_new_slots`.
+    empty: Vec<String>,
 }
 
 /// Trees of parts as they're read, a line at a time.
@@ -349,6 +355,9 @@ struct Parts {
     stack: Vec<Read>,
     /// The trees read whole.
     roots: Vec<Item>,
+    /// Fill each part's required slots new since it was saved (a car's parts, not loose
+    /// ones: `fill_new_slots`).
+    fill: bool,
 }
 
 impl Parts {
@@ -366,6 +375,7 @@ impl Parts {
             depth,
             slot: slot.to_string(),
             item: None,
+            empty: Vec::new(),
         };
         let Some(def) = catalogue.defs.iter().position(|def| def.id == *id) else {
             bevy::log::warn!("A saved part {id} isn't in the catalogue any more");
@@ -380,6 +390,10 @@ impl Parts {
         });
         item.variant = variant_of(made, variant).unwrap_or(0);
         for (name, value) in knobs.iter().filter_map(|knob| knob.split_once('=')) {
+            if name == EMPTY {
+                read.empty.push(value.to_string());
+                continue;
+            }
             if name == WEAR && made.knobs.iter().all(|k| k.name != WEAR) {
                 let values = value.split(',').map(|w| w.parse().unwrap_or(0.0)).collect();
                 item.wear = if !made.wear.is_empty() {
@@ -403,9 +417,19 @@ impl Parts {
     fn settle(&mut self, catalogue: &Catalogue, depth: usize) {
         while self.stack.last().is_some_and(|read| read.depth >= depth) {
             let read = self.stack.pop().expect("a part");
-            let Some(item) = read.item else {
+            let Some(mut item) = read.item else {
                 continue;
             };
+            if self.fill {
+                // Inside the long block it's in, if any (or is).
+                let engine = (self.stack.iter().rev())
+                    .filter_map(|read| read.item.as_ref())
+                    .find_map(|item| match catalogue.defs[item.def].does {
+                        Does::Block { family, version } => Some((family, version)),
+                        _ => None,
+                    });
+                fill_new_slots(catalogue, &mut item, engine, &read.empty);
+            }
             let Some(parent) = self.stack.last_mut() else {
                 self.roots.push(item);
                 continue;
@@ -442,12 +466,20 @@ fn set_knob(catalogue: &Catalogue, item: &mut Item, name: &str, value: &str) {
     }
 }
 
-/// Every engine part slot and steering knuckle slot of `item`'s tree that must be filled
-/// and isn't (one added since the car was saved) filled: an engine part slot inside a
-/// long block with that engine version's factory part (its own injectors), one elsewhere
-/// with its first part (the stock one), a knuckle slot with the standard knuckle.
-fn fill_new_slots(catalogue: &Catalogue, item: &mut Item) {
-    fill_slots_in(catalogue, item, None);
+/// Every engine part slot and steering knuckle slot of `item` (a part read, inside a long
+/// block of the engine version `engine` (family, version) if it's in one) that must be
+/// filled and isn't, unless saved empty (named in `empty`: one added since the car was
+/// saved), filled: an engine part slot inside a long block with that engine version's
+/// factory part (its own injectors), one elsewhere with its first part (the stock one), a
+/// knuckle slot with the standard knuckle; each part put in filled so all through. Its
+/// parts already fitted were seen to as they were read.
+fn fill_new_slots(
+    catalogue: &Catalogue,
+    item: &mut Item,
+    engine: Option<(usize, usize)>,
+    empty: &[String],
+) {
+    fill_slots_in(catalogue, item, engine, empty, false);
 }
 
 /// An engine without forced induction has "None" for its intercooler and diverter valve
@@ -497,8 +529,15 @@ fn drop_idle_charge_parts(catalogue: &Catalogue, car: &mut Item) {
 }
 
 /// `fill_new_slots` in `item`, inside a long block of the engine version `engine`
-/// (family, version) if it's in one.
-fn fill_slots_in(catalogue: &Catalogue, item: &mut Item, engine: Option<(usize, usize)>) {
+/// (family, version) if it's in one, but in the slots named in `empty`; in what's fitted
+/// to it too if `deep`.
+fn fill_slots_in(
+    catalogue: &Catalogue,
+    item: &mut Item,
+    engine: Option<(usize, usize)>,
+    empty: &[String],
+    deep: bool,
+) {
     let engine = match catalogue.defs[item.def].does {
         Does::Block { family, version } => Some((family, version)),
         _ => engine,
@@ -507,9 +546,12 @@ fn fill_slots_in(catalogue: &Catalogue, item: &mut Item, engine: Option<(usize, 
     for (slot, place) in slots.iter().zip(&mut item.slots) {
         let first = match (place.as_mut(), slot.kind) {
             (Some(child), _) => {
-                fill_slots_in(catalogue, child, engine);
+                if deep {
+                    fill_slots_in(catalogue, child, engine, &[], true);
+                }
                 continue;
             }
+            _ if empty.contains(&slot.name) => continue,
             (None, Kind::EnginePart(s)) if slot.required => {
                 let factory = engine.and_then(|(family, version)| {
                     let preset = &catalogue
@@ -543,7 +585,7 @@ fn fill_slots_in(catalogue: &Catalogue, item: &mut Item, engine: Option<(usize, 
         };
         if let Some(def) = first {
             let mut new = Item::new(catalogue, def, 0);
-            fill_slots_in(catalogue, &mut new, engine);
+            fill_slots_in(catalogue, &mut new, engine, &[], true);
             *place = Some(new);
         }
     }
@@ -585,6 +627,12 @@ fn write_item(catalogue: &Catalogue, item: &Item, depth: usize, slot: &str, text
         let wear: Vec<String> = item.wear.iter().map(f32::to_string).collect();
         *text += &format!("\t{WEAR}={}", wear.join(","));
     }
+    // A required slot left empty stays so (not filled as one new since: `fill_new_slots`).
+    for (slot, fitted) in def.slots.iter().zip(&item.slots) {
+        if slot.required && fitted.is_none() {
+            *text += &format!("\t{EMPTY}={}", slot.name);
+        }
+    }
     *text += "\n";
     for (slot, fitted) in def.slots.iter().zip(&item.slots) {
         if let Some(fitted) = fitted {
@@ -611,8 +659,12 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
         ));
     }
     let mut fuel = None;
-    // The car's parts, then (from the `cargo` line on) what it carries.
-    let mut car_parts = Parts::default();
+    // The car's parts (filling slots new since), then (from the `cargo` line on) what it
+    // carries.
+    let mut car_parts = Parts {
+        fill: true,
+        ..Parts::default()
+    };
     let mut cargo_parts: Option<Parts> = None;
     for line in car_text.lines() {
         let line = line.trim_end();
@@ -642,7 +694,6 @@ pub fn read(catalogue: &Shared, text: &str) -> Result<(CarSpec, Condition), Stri
         .into_iter()
         .next()
         .ok_or("no chassis")?;
-    fill_new_slots(catalogue, &mut car);
     drop_idle_charge_parts(catalogue, &mut car);
     let loose = |item: &Item| {
         item.def(catalogue).kind != crate::items::Kind::Chassis && item.fine(catalogue)
@@ -829,11 +880,15 @@ mod tests {
         let gone = text.replace(line, &line.replace(&seat.id, "seat.gone"));
         let (read, _) = read(&catalogue, &gone).expect("still a car");
         assert!(read.car.all().len() < spec.car.all().len());
-        // An engine gone is no car.
+        // An engine gone leaves a car without one.
         let engine = text.lines().find(|l| l.contains("\tEngine\t")).unwrap();
         let id = engine.split('\t').nth(3).unwrap();
         let broken = text.replace(engine, &engine.replace(id, "engine.gone"));
-        assert!(read_err(&catalogue, &broken));
+        let (engineless, _) = super::read(&catalogue, &broken).expect("a car without an engine");
+        assert_eq!(
+            engineless.parts.fitted,
+            crate::physics::engine::parts::Fitted::Absent
+        );
     }
 
     #[test]
@@ -914,9 +969,5 @@ mod tests {
         let gone = text.replacen(&format!("\t{id}\t"), "\twheel.gone\t", 1);
         assert_ne!(gone, text);
         assert!(read_items(&catalogue, &gone).is_empty());
-    }
-
-    fn read_err(catalogue: &Shared, text: &str) -> bool {
-        read(catalogue, text).is_err()
     }
 }

@@ -11,7 +11,7 @@ use crate::physics::brakes::Brake;
 use crate::physics::collision::Obb;
 use crate::physics::drivetrain::{Drivetrain, EngineSetup, REVERSE_SPEED};
 use crate::physics::engine::EngineBuild;
-use crate::physics::engine::parts::Parts;
+use crate::physics::engine::parts::{Fitted, Parts};
 use crate::physics::fuel::{self, Fuel, Tank};
 use crate::physics::rigid_body::RigidBody;
 use crate::physics::suspension::{ArmGeometry, AxleSetup, Corner};
@@ -304,6 +304,37 @@ fn hung_masses(catalogue: &Catalogue, car: &Item, build: &CarBuild) -> (f32, Vec
     (body, masses)
 }
 
+/// What an engine lacking a part it needs weighs, its long block `block` with what's on
+/// it: as much of what the engine weighs whole (`built`, `Family::built_mass`) as its
+/// parts weigh of the factory's engine's (its version's assembly, `engine.<code>`), at
+/// most all of it (the parts' own masses are placeholders); without an assembly, its
+/// parts' masses.
+fn lacking_mass(catalogue: &Catalogue, block: &Item, built: f32) -> f32 {
+    let parts = engine_tree_mass(catalogue, block);
+    let factory = (catalogue.assemblies.iter())
+        .find(|assembly| assembly.item.def == block.def)
+        .map(|assembly| engine_tree_mass(catalogue, &assembly.item));
+    match factory {
+        Some(factory) if factory > 0.0 => built * (parts / factory).min(1.0),
+        _ => parts,
+    }
+}
+
+/// What a long block (`item`) and what's fitted to it weigh by their own masses, but the
+/// gearbox (which counts on its own) and absent parts ("None").
+fn engine_tree_mass(catalogue: &Catalogue, item: &Item) -> f32 {
+    let def = item.def(catalogue);
+    if def.absent {
+        return 0.0;
+    }
+    let inside: f32 = (def.slots.iter().zip(&item.slots))
+        .filter(|(slot, _)| slot.kind != Kind::Gearbox)
+        .filter_map(|(_, item)| item.as_ref())
+        .map(|item| engine_tree_mass(catalogue, item))
+        .sum();
+    def.mass + inside
+}
+
 /// What the body of a car of `chassis` as it leaves the factory carries (see
 /// `hung_masses`): the shell and the parts hung on it. Traffic's cars weigh this.
 pub fn factory_body(catalogue: &Catalogue, chassis: usize) -> f32 {
@@ -342,19 +373,36 @@ impl CarSetup {
         let chassis = build.chassis();
         let gearbox = build.gearbox();
         let body = &chassis.body;
-        let engine_mass = parts.family().built_mass(&engine.hardware);
+        let catalogue = &build.catalogue;
+        // The engine and the gearbox count only when fitted: a whole engine as built, one
+        // lacking a part it needs by what's fitted to its block (`lacking_mass`).
+        let holder = crate::items::powertrain(catalogue, &car);
+        let engine_mass = match parts.fitted {
+            Fitted::Whole => parts.family().built_mass(&engine.hardware),
+            Fitted::Lacking => (holder.find(catalogue, Kind::LongBlock)).map_or(0.0, |block| {
+                lacking_mass(
+                    catalogue,
+                    block,
+                    parts.family().built_mass(&engine.hardware),
+                )
+            }),
+            Fitted::Absent => 0.0,
+        };
+        let gearbox_mass = match holder.find(catalogue, Kind::Gearbox) {
+            Some(_) => gearbox.mass,
+            None => 0.0,
+        };
         // Masses and where they are behind the front axle: the seats where they sit.
         let seat_at = |seat: Seat| seat_at(chassis, seat);
         // The body (the shell with what it carries of the parts hung under it), the
         // engine and gearbox where their bay is (the chassis' own, at the front, or an
         // engine subframe's).
-        let catalogue = &build.catalogue;
         let (body_mass, hung) = hung_masses(catalogue, &car, &build);
         let bay = build.bay();
         let mut masses = vec![
             (body_mass, chassis.mass_at),
             (engine_mass, bay.engine_at),
-            (gearbox.mass, bay.gearbox_at),
+            (gearbox_mass, bay.gearbox_at),
         ];
         let slots = &car.def(catalogue).slots;
         for (slot, item) in slots.iter().zip(&car.slots) {
@@ -511,6 +559,7 @@ impl CarSetup {
                 dogs: gearbox.dogs,
                 automatic: gearbox.automatic,
                 drive: line.drive,
+                connected: line.driven,
                 differentials: line.differentials,
                 centre: line.centre,
                 shafts: line.shafts,
@@ -881,12 +930,11 @@ impl Car {
         self
     }
 
-    /// Whether it can't drive on: its engine wrecked, or its tank all but empty (what the
+    /// Whether it can't drive on: its engine wrecked or unable to run, nothing driven (no
+    /// gearbox, broken shafts…), or its tank all but empty (what the
     /// special rescue is for).
     pub fn stranded(&self) -> bool {
-        self.drivetrain
-            .engine
-            .blown(&self.setup.engine.build.hardware)
+        self.drivetrain.dead(&self.setup.engine)
             || self.fuel.litres() < STRANDED_LITRES
             || self.drivetrain.drive(&self.setup.engine).is_none()
     }

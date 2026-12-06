@@ -21,6 +21,15 @@ pub fn at_hand(hardware: &EngineHardware) -> Option<EngineMaps> {
     })
 }
 
+/// The maps an engine of `parts` runs on if they're here (see `at_hand`); one that can't
+/// run (`Parts::runs`) needs none and has blank ones at once (never asked of the server).
+pub fn maps_for(parts: &crate::physics::engine::parts::Parts) -> Option<EngineMaps> {
+    match parts.runs() {
+        true => at_hand(&parts.hardware()),
+        false => Some(EngineMaps::blank()),
+    }
+}
+
 /// Caches maps' text (`EngineMaps::to_text`) for the hardware with `fingerprint` (as the
 /// server sent them).
 pub fn keep_text(fingerprint: u64, text: &str) {

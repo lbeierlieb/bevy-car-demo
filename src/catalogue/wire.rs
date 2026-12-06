@@ -667,10 +667,12 @@ fn read_item(r: &mut Reader, depth: usize) -> Option<Item> {
 
 impl Item {
     /// Whether the tree refers only to what's in `catalogue`, with each part in a slot
-    /// of its kind (and the part a slot needs there), sizes, paints and knobs within what
-    /// there is (the chassis it's in deciding the anti-roll bars' sizes).
-    /// A loose part (not a car) goes by the chassis it's made for, if any, and may lack
-    /// parts its slots require (a gearbox without its final drive).
+    /// that takes it, sizes, paints and knobs within what there is (the chassis it's in
+    /// deciding the anti-roll bars' sizes), and nothing that can't go together
+    /// (`items::engine_misfit`, a car's `items::unmet_need`). Any slot may be empty, a
+    /// car's too (it then doesn't run or drive), and pistons not made for their block
+    /// only keep the engine from running (`items::engine_lacks`). A loose part (not a
+    /// car) goes by the chassis it's made for, if any.
     pub fn fine(&self, catalogue: &Catalogue) -> bool {
         let chassis = match catalogue.defs.get(self.def) {
             Some(PartDef {
@@ -683,7 +685,6 @@ impl Item {
         let car = (catalogue.defs.get(self.def)).is_some_and(|def| def.kind == Kind::Chassis);
         self.fine_in(catalogue, chassis, car)
             && crate::items::engine_misfit(catalogue, self).is_none()
-            && crate::items::bores_mismatch(catalogue, self).is_none()
     }
 
     fn fine_in(&self, catalogue: &Catalogue, chassis: Option<usize>, whole: bool) -> bool {
@@ -697,26 +698,14 @@ impl Item {
             Some(paint) => def.painted && paint < catalogue.paints.len(),
             None => !def.painted,
         };
-        // With the engine in an engine subframe, the car's own bay needn't have one, nor
-        // its gearbox and front drive shafts.
-        let rear = whole
-            && def.kind == Kind::Chassis
-            && crate::items::rear_engine(catalogue, self).is_some();
-        let needed = |slot: &crate::items::SlotDef| {
-            slot.required
-                && !(rear
-                    && matches!(
-                        slot.kind,
-                        Kind::LongBlock | Kind::Gearbox | Kind::DriveShafts
-                    ))
-        };
+        // Any slot may be empty (a car lacking a part it needs doesn't run or drive).
         let slots = self.slots.len() == def.slots.len()
             && (self.slots.iter().zip(&def.slots)).all(|(item, slot)| match item {
                 Some(item) => {
                     (catalogue.defs.get(item.def)).is_some_and(|d| slot.takes(d))
                         && item.fine_in(catalogue, chassis, whole)
                 }
-                None => !needed(slot) || !whole,
+                None => true,
             });
         let needs = !(whole && def.kind == Kind::Chassis)
             || crate::items::unmet_need(catalogue, self).is_none();

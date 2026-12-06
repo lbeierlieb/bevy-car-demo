@@ -327,6 +327,10 @@ pub struct EngineSetup {
     /// The torque converter and its way of shifting, if the gearbox is an automatic.
     pub automatic: Option<Automatic>,
     pub drive: Drive,
+    /// Whether the engine turns `drive`'s wheels at all: false without a clutch, a
+    /// gearbox that bolts on, a final drive or the way to an axle (`items::driveline`).
+    /// Then the gearbox turns freely (ratio 0), as beyond broken shafts.
+    pub connected: bool,
     /// The differentials in the front and the rear axle (each counts only on a driven
     /// axle), and the centre coupling between the axles with all-wheel drive.
     pub differentials: [Differential; 2],
@@ -356,6 +360,7 @@ impl Default for EngineSetup {
             dogs: false,
             automatic: None,
             drive: Drive::Rear,
+            connected: true,
             differentials: [Differential::OPEN; 2],
             centre: Differential::OPEN,
             shafts: [f32::INFINITY; SHAFTS],
@@ -365,6 +370,12 @@ impl Default for EngineSetup {
 }
 
 impl EngineSetup {
+    /// Whether the engine is there with every part it needs (`Parts::runs`): one that
+    /// isn't never fires, and its maps are blank.
+    pub fn can_run(&self) -> bool {
+        self.parts.runs()
+    }
+
     /// Overall ratio from engine to wheels for a gear (-1 reverse, 0 neutral, 1 and up).
     pub fn ratio(&self, gear: i8) -> f32 {
         match gear {
@@ -521,12 +532,18 @@ pub struct WheelDrive {
 }
 
 impl Drivetrain {
-    /// A drivetrain for `engine`'s gearbox: a manual in first, an automatic in N.
+    /// A drivetrain for `engine`'s gearbox: a manual in first, an automatic in N; the
+    /// engine running at idle, if it can run (else standing).
     pub fn new(engine: &EngineSetup) -> Self {
         let gear = if engine.automatic.is_some() { 0 } else { 1 };
+        let rpm = if engine.can_run() {
+            engine.idle_rpm()
+        } else {
+            0.0
+        };
         Self {
-            rpm: engine.idle_rpm(),
-            running: true,
+            rpm,
+            running: engine.can_run(),
             gear,
             automatic: false,
             shift: None,
@@ -550,7 +567,7 @@ impl Drivetrain {
             clutch_wear: 0.0,
             gear_wear: [0.0; MAX_GEARS],
             last_gear: gear,
-            shaft: engine.idle_rpm(),
+            shaft: rpm,
             grind: 0.0,
             shaft_wear: [0.0; SHAFTS],
             selector: Selector::Neutral,
@@ -580,6 +597,9 @@ impl Drivetrain {
     /// beyond a broken pair of drive shafts or prop shaft goes undriven; with all-wheel
     /// drive the other one takes everything): none if nothing gets to any wheel.
     pub fn drive(&self, engine: &EngineSetup) -> Option<Drive> {
+        if !engine.connected {
+            return None;
+        }
         let front = !self.broken(FRONT_SHAFTS);
         let rear = !self.broken(REAR_SHAFTS) && !self.broken(PROP_SHAFT);
         match engine.drive {
@@ -647,6 +667,18 @@ impl Drivetrain {
         self.switched_off
     }
 
+    /// Whether the engine can't fire: blown, lacking a part it needs, or not there
+    /// (`EngineSetup::can_run`).
+    pub fn dead(&self, engine: &EngineSetup) -> bool {
+        !engine.can_run() || self.engine.blown(&engine.build.hardware)
+    }
+
+    /// Whether the starter turns anything: there's an engine (a dead one turns over, it
+    /// just never fires).
+    fn crankable(engine: &EngineSetup) -> bool {
+        engine.parts.fitted != crate::physics::engine::parts::Fitted::Absent
+    }
+
     /// The starter turning the engine over.
     pub fn cranking(&self) -> bool {
         self.cranking
@@ -655,7 +687,7 @@ impl Drivetrain {
     /// Starts a stalled engine at once, unless it's blown (for tests). The driver cranks
     /// it with `starter` instead.
     pub fn start(&mut self, engine: &EngineSetup) {
-        if !self.running && !self.engine.blown(&engine.build.hardware) {
+        if !self.running && !self.dead(engine) {
             self.running = true;
             self.rpm = self.rpm.max(engine.idle_rpm());
             self.engine.start();
@@ -817,12 +849,13 @@ impl Drivetrain {
         }
         let clutch = clutch.filter(|_| !self.automatic);
         self.clutch_pedal = clutch;
-        let blown = self.engine.blown(&engine.build.hardware);
+        let blown = self.dead(engine);
         if blown {
             self.running = false;
         }
-        // The starter turns it over with the ignition on (a blown engine only turns).
-        let cranking = self.starter && !self.running;
+        // The starter turns it over with the ignition on (a blown or dead engine only
+        // turns; with no engine there's nothing to turn).
+        let cranking = self.starter && !self.running && Self::crankable(engine);
         if cranking {
             if !self.cranking {
                 self.engine.start();

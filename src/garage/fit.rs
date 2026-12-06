@@ -713,7 +713,6 @@ fn slot_screen(
                 *asks = Some(removes(&mounts));
             }
         } else if !slot.welded()
-            && (!slot.required || nothing || loose(path))
             && (loose(path) || nothing || still_a_car(bench, path))
             && kit::button(ui, "Take it off").clicked()
         {
@@ -1763,8 +1762,8 @@ fn removes(slots: &[Path]) -> Vec<Work> {
         .collect()
 }
 
-/// Whether the car is still one with the part at `path` taken off (not engine mounts with
-/// the engine on them).
+/// Whether the tree still makes a car with the part at `path` taken off (one lacking a
+/// part it needs to run or drive does; without a part of a corner it doesn't yet).
 fn still_a_car(bench: &Bench, path: &[u8]) -> bool {
     let mut after = bench.worn.clone();
     let Some((&last, holder)) = path.split_last() else {

@@ -77,6 +77,9 @@ fn answer(print: u64, baked: &BakedMaps) -> Option<ToClient> {
 /// hardware. (The header room is the car's.)
 fn trial_hardware(spec: Option<&CarSpec>, parts: &Parts) -> Result<EngineHardware, String> {
     let fitted = &spec.ok_or("There's no car to try it in.")?.parts;
+    if !fitted.runs() {
+        return Err("The engine lacks a part it needs to run.".into());
+    }
     let mut same = parts.clone();
     same.intake_timing = fitted.intake_timing;
     same.exhaust_timing = fitted.exhaust_timing;

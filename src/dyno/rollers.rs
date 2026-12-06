@@ -166,7 +166,11 @@ tagged!(DynoSaid {
 
 /// Why `car` can't have a run, if it can't.
 pub fn cannot_run(car: &Car) -> Option<&'static str> {
-    if car
+    if !car.setup.engine.can_run() {
+        Some("The engine won't run: it lacks a part it needs.")
+    } else if car.drivetrain.drive(&car.setup.engine).is_none() {
+        Some("Nothing drives the wheels.")
+    } else if car
         .drivetrain
         .engine
         .blown(&car.setup.engine.build.hardware)
