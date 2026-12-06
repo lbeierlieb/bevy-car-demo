@@ -967,6 +967,68 @@ pub fn engine_misfit(catalogue: &Catalogue, item: &Item) -> Option<String> {
     (item.slots.iter().flatten()).find_map(|child| engine_misfit(catalogue, child))
 }
 
+/// What pistons made for a family's blocks of a bore (m) name as their mount (the slot
+/// they go in on the rods offers none: `bores_mismatch` holds them to the block).
+pub fn pistons_for(family: &str, bore: f32) -> String {
+    format!("{family} pistons, {:.1} mm bore", bore * 1e3)
+}
+
+/// What pistons for the block of `def` (a long block's definition) name as their mount
+/// (`pistons_for`), if it is one.
+pub fn block_pistons(catalogue: &Catalogue, def: &PartDef) -> Option<String> {
+    let Does::Block { family, version } = def.does else {
+        return None;
+    };
+    let family = catalogue.families.get(family)?;
+    Some(pistons_for(
+        &family.name,
+        family.versions.get(version)?.block.bore,
+    ))
+}
+
+/// Whether `def` is pistons made for the block of `block` (a long block's definition):
+/// for its family and bore. Parts that don't come in bore sizes always are.
+pub fn made_for_block(catalogue: &Catalogue, def: &PartDef, block: &PartDef) -> bool {
+    !def.bores || def.kind == Kind::LongBlock || {
+        let made = block_pistons(catalogue, block);
+        made.is_some_and(|made| def.mounts.contains(&made))
+    }
+}
+
+/// Why a block in `item`'s tree has pistons (anywhere under it: on the rods on the crank)
+/// not made for it (another engine's or bore's) or of another size than its bore, if one
+/// has.
+pub fn bores_mismatch(catalogue: &Catalogue, item: &Item) -> Option<String> {
+    let def = catalogue.defs.get(item.def)?;
+    if def.kind == Kind::LongBlock && def.bores {
+        for part in item.all().into_iter().skip(1) {
+            let Some(made) = catalogue.defs.get(part.def) else {
+                continue;
+            };
+            if !made.bores {
+                continue;
+            }
+            if !made_for_block(catalogue, made, def) {
+                return Some(format!(
+                    "The {} are made for another engine than the {}",
+                    made.name.to_lowercase(),
+                    def.name
+                ));
+            }
+            if part.variant != item.variant {
+                return Some(format!(
+                    "The {} are for a {}; the block has a {}",
+                    made.name.to_lowercase(),
+                    crate::fitting::bore_name(part.variant),
+                    crate::fitting::bore_name(item.variant),
+                ));
+            }
+        }
+        return None;
+    }
+    (item.slots.iter().flatten()).find_map(|part| bores_mismatch(catalogue, part))
+}
+
 /// Why a car's gearbox doesn't bolt to its engine (`drivetrain_misfit`), and what would
 /// make it.
 #[derive(Clone, Debug, PartialEq)]
@@ -1522,6 +1584,19 @@ pub fn find(catalogue: &Catalogue, slot: &SlotDef, does: &Does) -> Option<usize>
     (catalogue.defs.iter()).position(|def| def.does == *does && slot.takes(def))
 }
 
+/// `find` for a slot in the block of `block` (a long block's definition): pistons made for
+/// it.
+fn find_in_block(
+    catalogue: &Catalogue,
+    slot: &SlotDef,
+    does: &Does,
+    block: &PartDef,
+) -> Option<usize> {
+    (catalogue.defs.iter()).position(|def| {
+        def.does == *does && slot.takes(def) && made_for_block(catalogue, def, block)
+    })
+}
+
 /// `build` and `parts` (from `resolve`, changed) put into `car`, a car's tree (of the same
 /// chassis; else its trim's): every part they say anything about is swapped for one doing
 /// that, knobs set, wherever it hangs; the rest stays (body parts, seats, brakes). A new
@@ -1547,10 +1622,15 @@ pub fn assemble(
     car.knobs[1] = build.brake_balance;
     // With the engine in an engine subframe, the car's own bay stays empty.
     let rear = rear_engine(catalogue, &car).is_some();
+    let block = Does::Block {
+        family: parts.family,
+        version: parts.version,
+    };
     let mut settle = Settle {
         catalogue,
         build,
         parts,
+        block: catalogue.defs.iter().find(|def| def.does == block),
         counts: Vec::new(),
         kept: Vec::new(),
     };
@@ -1566,6 +1646,8 @@ struct Settle<'a> {
     catalogue: &'a Catalogue,
     build: &'a CarBuild,
     parts: &'a Parts,
+    /// The definition of the engine's block (what its pistons are made for).
+    block: Option<&'a PartDef>,
     /// How many slots of each kind were settled so far (the `n`th wheel is at corner `n`).
     counts: Vec<(Kind, usize)>,
     /// The differential and centre coupling of the gearbox coming out, for a new one.
@@ -1777,8 +1859,15 @@ impl Settle<'_> {
             let n = (self.counts.iter())
                 .find(|(k, _)| *k == slot.kind)
                 .map_or(0, |(_, n)| n.saturating_sub(1));
-            let def = find(catalogue, slot, &does)
-                .ok_or_else(|| Unfit(format!("no part doing {does:?}")))?;
+            let def = match self.block {
+                Some(block) => find_in_block(catalogue, slot, &does, block),
+                None => find(catalogue, slot, &does),
+            }
+            .ok_or_else(|| Unfit(format!("no part doing {does:?}")))?;
+            let made_for_block = |old: &Item| {
+                (self.block)
+                    .is_none_or(|block| made_for_block(catalogue, &catalogue.defs[old.def], block))
+            };
             // The gearbox coming out leaves its differential and coupling for the new one.
             if slot.kind == Kind::Gearbox
                 && let Some(old) = place.as_ref()
@@ -1791,7 +1880,7 @@ impl Settle<'_> {
                 }
             }
             let mut item = match place.take() {
-                Some(old) if catalogue.defs[old.def].does == does => old,
+                Some(old) if catalogue.defs[old.def].does == does && made_for_block(&old) => old,
                 Some(old) => {
                     let mut new = Item::new(catalogue, def, paint);
                     new.variant = old.variant;

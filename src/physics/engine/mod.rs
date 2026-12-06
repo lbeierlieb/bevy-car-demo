@@ -1083,9 +1083,10 @@ mod tests {
         // (With the B16R's injectors: the B20's run out.)
         swap.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("B16R");
         let headed = measured("B20 with the B16R head", &swap);
-        swap.chosen[8] = 2;
+        // (The intake manifold's short runners.)
+        swap.chosen[7] = 2;
         let short = measured("… and short runners", &swap);
-        swap.chosen[3] = 1;
+        swap.chosen[crate::catalogue::CONNECTING_RODS] = crate::catalogue::FORGED_RODS;
         let forged = measured("… and forged rods", &swap);
         swap.manifold = 4;
         let built = measured("… and the B16R's manifold", &swap);
@@ -1236,17 +1237,16 @@ mod tests {
         parts
     }
 
-    /// The K20R built for revs: forged rods and pistons, race springs, the short-stroke
-    /// crank and the rest of the shop's parts, with a programmable ECU.
+    /// The K20R built for revs: forged rods and race pistons, race springs, the short-stroke
+    /// crank (on its longer rods) and the rest of the shop's parts, with a programmable ECU.
     fn built_k20r() -> crate::physics::engine::parts::Parts {
         built(
             "K20R",
             &[
-                ("Pistons", "Race"),
-                ("Internals", "Forged rods and pistons"),
+                ("Pistons", "Race (forged)"),
+                ("Connecting rods", "Forged"),
                 ("Valve springs", "Race, titanium retainers"),
                 ("Crankshaft", "Short stroke"),
-                ("Connecting rods", "Long"),
                 ("Camshafts", "Race"),
                 ("Porting", "Race, big valves"),
                 ("Cam phasers", "Intake and exhaust"),
@@ -1262,17 +1262,16 @@ mod tests {
         )
     }
 
-    /// The N16 built: race pistons, the stroker crank on long rods, forged internals, race
+    /// The N16 built: race pistons, the stroker crank on its (shorter) forged rods, race
     /// cams phased both ways, long runners, race porting, long-tube headers and a free
     /// exhaust.
     fn built_n16() -> crate::physics::engine::parts::Parts {
         built(
             "N16",
             &[
-                ("Pistons", "Race"),
+                ("Pistons", "Race (forged)"),
                 ("Crankshaft", "Stroker"),
-                ("Connecting rods", "Long"),
-                ("Internals", "Forged rods and pistons"),
+                ("Connecting rods", "Forged"),
                 ("Camshafts", "Race"),
                 ("Cam phasers", "Intake and exhaust"),
                 ("Intake manifold", "Long runners"),
@@ -1796,8 +1795,11 @@ mod tests {
         // The phaser comes with the head.
         assert_eq!(swap.hardware().intake_phasing, 50.0);
         let mut built = swap.clone();
-        built.chosen[3] = 2;
-        built.chosen[8] = 2;
+        use crate::catalogue::{CONNECTING_RODS, FORGED_PISTONS, FORGED_RODS, PISTONS};
+        built.chosen[CONNECTING_RODS] = FORGED_RODS;
+        built.chosen[PISTONS] = FORGED_PISTONS[built.chosen[PISTONS]];
+        // (The intake manifold's short runners.)
+        built.chosen[7] = 2;
         built.manifold = 2;
         let forged = measured("… forged, short runners,", &built);
         println!("{:30} (and long-tube headers)", "");
@@ -2032,9 +2034,13 @@ mod tests {
         let stock = build(&parts);
         let engine = run_flat_out(&stock, 5500.0, 20.0);
         assert!(engine.blown(&stock.hardware), "{:?}", engine.damage);
-        // Forged internals and a steel gasket hold it.
-        parts.chosen[3] = 2;
-        parts.chosen[4] = 1;
+        // Forged rods and pistons and a steel gasket hold it.
+        use crate::catalogue::{
+            CONNECTING_RODS, FORGED_PISTONS, FORGED_RODS, HEAD_GASKET, PISTONS,
+        };
+        parts.chosen[CONNECTING_RODS] = FORGED_RODS;
+        parts.chosen[PISTONS] = FORGED_PISTONS[parts.chosen[PISTONS]];
+        parts.chosen[HEAD_GASKET] = 1;
         let strong = build(&parts);
         let engine = run_flat_out(&strong, 5500.0, 20.0);
         assert!(engine.damage.worst(4) < 0.05, "{:?}", engine.damage);

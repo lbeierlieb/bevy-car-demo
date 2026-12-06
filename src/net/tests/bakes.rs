@@ -22,15 +22,21 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
     let tree = car(&mut anna).setup.car.clone();
     let engine = crate::fitting::path_of(&catalogue, &tree, crate::items::Kind::LongBlock).unwrap();
     let pistons = (catalogue.defs.iter())
-        .position(|def| def.id == "pistons.stock")
+        .position(|def| def.id == "pistons.b16.stock-cast")
         .unwrap() as u16;
+    let pistons_at = crate::fitting::path_of(
+        &catalogue,
+        &tree,
+        crate::items::Kind::EnginePart(crate::catalogue::PISTONS),
+    )
+    .unwrap();
     anna.world_mut().resource_mut::<Connection>().work(vec![
         crate::fitting::Work::Rebore {
             at: engine.clone(),
             size: 3,
         },
         crate::fitting::Work::Fit {
-            slots: vec![[engine.clone(), vec![0]].concat()],
+            slots: vec![pistons_at],
             supply: crate::fitting::Supply::Part {
                 def: pistons,
                 variant: 3,

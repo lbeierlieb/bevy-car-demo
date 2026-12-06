@@ -8,10 +8,21 @@ use crate::physics::engine::parts::{
 use crate::physics::engine::ports::Finish;
 use crate::physics::tire::{CLASSIC, COMPOUNDS, RACE, SPORT, STREET, TOURING};
 
+/// The engine's insides: the pistons (on the rods), the crankshaft (in the block), the
+/// connecting rods (on the crank) and the head gasket (on the block).
 pub const PISTONS: usize = 0;
+pub const CRANKSHAFT: usize = 1;
+pub const CONNECTING_RODS: usize = 2;
+pub const HEAD_GASKET: usize = 3;
+/// The pistons' parts are the cast ones (stock, low and high compression), race (forged
+/// only), then the forged stock, low and high compression ones: each of the first four's
+/// forged one, by its place.
+pub const FORGED_PISTONS: [usize; 4] = [4, 5, 6, 3];
+/// The connecting rods' parts are cast and forged.
+pub const FORGED_RODS: usize = 1;
 /// The turbos' slot (they go on the exhaust manifold's mounts) and the superchargers'.
-pub const TURBO: usize = 11;
-pub const SUPERCHARGER: usize = 12;
+pub const TURBO: usize = 10;
+pub const SUPERCHARGER: usize = 11;
 /// The diverter valve's slot: it only matters with a turbo.
 pub use super::DIVERTER;
 /// The intercooler's slot: it only matters with a turbo or a supercharger.
@@ -20,11 +31,11 @@ pub use super::INTERCOOLER;
 pub const NO_INTERCOOLER: usize = 2;
 pub const NO_DIVERTER: usize = 2;
 /// The injectors' slot (on the intake manifold).
-pub const INJECTORS: usize = 22;
+pub const INJECTORS: usize = 21;
 /// The knock sensor's slot (on the block).
-pub const KNOCK_SENSOR: usize = 23;
+pub const KNOCK_SENSOR: usize = 22;
 /// How many slots there are.
-pub const SLOTS: usize = 24;
+pub const SLOTS: usize = 23;
 
 /// The factory versions with a knock sensor (their stock ECUs do knock control): the K
 /// family, the D and H families and the B16R. The 8-valve B series, the R80 and the
@@ -200,9 +211,15 @@ const fn springs(seat_force: f32, rate: f32, mass: f32) -> [Effect; 3] {
 /// Highest mean piston speed forged pistons take (m/s; cast ones `PISTON_SPEED`).
 pub const FORGED_PISTON_SPEED: f32 = 27.0;
 
-const FORGED_RODS: [Effect; 2] = [
+const FORGED_RODS_EFFECTS: [Effect; 2] = [
     times(Field::RodStrength, 1.4, 100.0),
     times(Field::RodMass, 0.917, 1e-3),
+];
+
+const FORGED_PISTONS_EFFECTS: [Effect; 3] = [
+    times(Field::PistonMass, 0.857, 1e-3),
+    set(Field::PistonToughness, 2.0),
+    set(Field::PistonSpeed, FORGED_PISTON_SPEED),
 ];
 
 const fn turbo(
@@ -226,19 +243,48 @@ pub fn slots() -> Vec<Slot> {
     let slots = vec![
         slot(
             "Pistons",
-            "Compression ratio: more is more efficient, but knocks earlier",
+            "Made for their engine and its bore. Compression ratio: more is more \
+             efficient, but knocks earlier. Forged pistons are lighter (easing the rods), \
+             take more knock and a higher piston speed",
             Readout::Compression,
             vec![
-                stock(),
-                part("Low compression", &[compression(-1.7)]),
-                part("High compression", &[compression(1.0)]),
-                part("Race", &[compression(2.0)]),
+                part("Stock (cast)", &[]),
+                part("Low compression (cast)", &[compression(-1.7)]),
+                part("High compression (cast)", &[compression(1.0)]),
+                part(
+                    "Race (forged)",
+                    &[
+                        compression(2.0),
+                        FORGED_PISTONS_EFFECTS[0],
+                        FORGED_PISTONS_EFFECTS[1],
+                        FORGED_PISTONS_EFFECTS[2],
+                    ],
+                ),
+                part("Stock (forged)", &FORGED_PISTONS_EFFECTS),
+                part(
+                    "Low compression (forged)",
+                    &[
+                        compression(-1.7),
+                        FORGED_PISTONS_EFFECTS[0],
+                        FORGED_PISTONS_EFFECTS[1],
+                        FORGED_PISTONS_EFFECTS[2],
+                    ],
+                ),
+                part(
+                    "High compression (forged)",
+                    &[
+                        compression(1.0),
+                        FORGED_PISTONS_EFFECTS[0],
+                        FORGED_PISTONS_EFFECTS[1],
+                        FORGED_PISTONS_EFFECTS[2],
+                    ],
+                ),
             ],
         ),
         slot(
             "Crankshaft",
             "Stroke: a longer one makes a bigger engine; the pistons move faster, so it \
-             revs less",
+             revs less, and its rods are shorter (they pull harder at high rpm)",
             Readout::Crank,
             vec![
                 stock(),
@@ -248,34 +294,10 @@ pub fn slots() -> Vec<Slot> {
         ),
         slot(
             "Connecting rods",
-            "Longer rods keep the piston near top dead centre longer, with less friction",
+            "Made for their crank, as long as lets the pistons reach the deck. Forged rods \
+             take more pull at high rpm and more push under boost",
             Readout::RodLength,
-            vec![
-                stock(),
-                part("Short", &[times(RodLength, 0.95, 1e-3)]),
-                part("Long", &[times(RodLength, 1.05, 1e-3)]),
-            ],
-        ),
-        slot(
-            "Internals",
-            "Forged rods take more pull at high rpm and more push under boost; forged \
-             pistons are lighter (easing the rods), take more knock and a higher piston \
-             speed",
-            Readout::Nothing,
-            vec![
-                part("Stock (cast)", &[]),
-                part("Forged rods", &FORGED_RODS),
-                part(
-                    "Forged rods and pistons",
-                    &[
-                        FORGED_RODS[0],
-                        FORGED_RODS[1],
-                        times(PistonMass, 0.857, 1e-3),
-                        set(PistonToughness, 2.0),
-                        set(PistonSpeed, FORGED_PISTON_SPEED),
-                    ],
-                ),
-            ],
+            vec![part("Cast", &[]), part("Forged", &FORGED_RODS_EFFECTS)],
         ),
         slot(
             "Head gasket",

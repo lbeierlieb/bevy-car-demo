@@ -1008,7 +1008,8 @@ mod tests {
     #[test]
     fn switching_cams_have_maps_of_their_own() {
         let mut parts = crate::physics::engine::parts::Parts::stock();
-        parts.chosen[5] = 3;
+        // The switching camshafts.
+        parts.chosen[4] = 3;
         let hardware = parts.hardware();
         assert_eq!(hardware.cams.len(), 2);
         let build = EngineBuild::new(hardware.clone(), EcuModel::PROGRAMMABLE);

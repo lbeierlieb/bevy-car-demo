@@ -123,7 +123,6 @@ impl Porting {
 pub enum Field {
     CompressionRatio,
     Stroke,
-    RodLength,
     RodStrength,
     RodMass,
     PistonMass,
@@ -153,10 +152,9 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Field; 28] = [
+    pub const ALL: [Field; 27] = [
         Field::CompressionRatio,
         Field::Stroke,
-        Field::RodLength,
         Field::RodStrength,
         Field::RodMass,
         Field::PistonMass,
@@ -189,7 +187,6 @@ impl Field {
         Some(match self {
             Field::CompressionRatio => &mut h.compression_ratio,
             Field::Stroke => &mut h.stroke,
-            Field::RodLength => &mut h.rod_length,
             Field::RodStrength => &mut h.bottom_end.rod_strength,
             Field::RodMass => &mut h.bottom_end.rod_mass,
             Field::PistonMass => &mut h.bottom_end.piston_mass,
@@ -759,6 +756,13 @@ impl Parts {
                 effect.apply(&mut hardware);
             }
         }
+        // The rods are made for their crank: as long as lets the pistons reach the deck,
+        // so another stroke takes half its difference off them (a stroker's are shorter).
+        let stroke = version.block.stroke;
+        if hardware.stroke != stroke {
+            hardware.rod_length =
+                round_to(hardware.rod_length + (stroke - hardware.stroke) / 2.0, 1e-4);
+        }
         // A block bored over takes bigger pistons.
         if let Some(&mm) = crate::items::OVERSIZES
             .get(self.bore)
@@ -955,7 +959,8 @@ mod tests {
             }
             parts.hardware().redline()
         };
-        let (crank, internals, cams, springs) = (1, 3, 5, 6);
+        use crate::catalogue::{CONNECTING_RODS, CRANKSHAFT, FORGED_PISTONS, FORGED_RODS, PISTONS};
+        let (crank, cams, springs) = (CRANKSHAFT, 4, 5);
         assert_eq!(redline(&[]), 6300.0);
         // A wilder cam on the stock springs floats later (the longer duration eases the
         // valves' deceleration more than the lift adds), but not much.
@@ -966,9 +971,40 @@ mod tests {
         assert!(sprung > sport, "{sprung}");
         assert!(redline(&[(cams, 1), (springs, 2), (crank, 1)]) >= sprung + 300.0);
         assert!(redline(&[(cams, 1), (springs, 2), (crank, 2)]) <= sprung - 300.0);
-        // Forged internals rev higher still.
-        let forged = redline(&[(cams, 1), (springs, 2), (internals, 2)]);
+        // Forged rods and pistons rev higher still.
+        let forged = redline(&[
+            (cams, 1),
+            (springs, 2),
+            (CONNECTING_RODS, FORGED_RODS),
+            (PISTONS, FORGED_PISTONS[0]),
+        ]);
         assert!(forged > sprung + 1000.0, "{forged} against {sprung}");
+    }
+
+    /// The rods are made for the crank: a stroker's are shorter by half the extra stroke,
+    /// a short stroke's longer, and the rods' slot reads their length.
+    #[test]
+    fn a_strokers_rods_are_shorter_by_half_the_extra_stroke() {
+        use crate::catalogue::{CONNECTING_RODS, CRANKSHAFT};
+        let mut parts = Parts::factory("K20").unwrap();
+        let stock = parts.hardware();
+        for crank in [1, 2] {
+            parts.chosen[CRANKSHAFT] = crank;
+            let built = parts.hardware();
+            let shorter = stock.rod_length - built.rod_length;
+            let extra = built.stroke - stock.stroke;
+            assert!((shorter - extra / 2.0).abs() < 1e-4, "{shorter} {extra}");
+            let mm = format!("{:.0} mm", built.rod_length * 1e3);
+            assert!(
+                parts
+                    .label(CONNECTING_RODS, 0)
+                    .ends_with(&format!("({mm})"))
+            );
+        }
+        assert_ne!(
+            parts.label(CONNECTING_RODS, 0),
+            Parts::factory("K20").unwrap().label(CONNECTING_RODS, 0)
+        );
     }
 
     /// The porting slot reads what the head flows on the bench: more ported, more again

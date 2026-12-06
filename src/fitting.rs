@@ -161,24 +161,7 @@ pub fn item_in<'a>(
     item_at(root, rest)
 }
 
-/// Why a block in `item`'s tree has pistons of another size than its bore, if one has.
-pub fn bores_mismatch(catalogue: &Catalogue, item: &Item) -> Option<String> {
-    let def = item.def(catalogue);
-    if def.kind == Kind::LongBlock && def.bores {
-        for part in item.slots.iter().flatten() {
-            let made = part.def(catalogue);
-            if made.bores && part.variant != item.variant {
-                return Some(format!(
-                    "The {} are for a {}; the block has a {}",
-                    made.name.to_lowercase(),
-                    bore_name(part.variant),
-                    bore_name(item.variant),
-                ));
-            }
-        }
-    }
-    (item.slots.iter().flatten()).find_map(|part| bores_mismatch(catalogue, part))
-}
+pub use crate::items::bores_mismatch;
 
 /// A bore size, for people: "stock bore", "bore +0.50 mm".
 pub fn bore_name(size: usize) -> String {
@@ -915,12 +898,7 @@ impl<'a> Bench<'a> {
         if let Some(why) = crate::items::bay_problem(catalogue, &self.car) {
             return Err(why);
         }
-        if !self.car.fine(catalogue) {
-            return Err("That doesn't make a car".into());
-        }
-        if let Some(misbolt) = crate::items::drivetrain_misfit(catalogue, &self.car) {
-            return Err(misbolt.why);
-        }
+        // (Pistons not the block's are refused by `fine` too: say why first.)
         let trees = std::iter::once(&self.car)
             .chain(&self.cargo)
             .chain(&self.held);
@@ -929,6 +907,12 @@ impl<'a> Bench<'a> {
             .find_map(|item| bores_mismatch(catalogue, item))
         {
             return Err(why);
+        }
+        if !self.car.fine(catalogue) {
+            return Err("That doesn't make a car".into());
+        }
+        if let Some(misbolt) = crate::items::drivetrain_misfit(catalogue, &self.car) {
+            return Err(misbolt.why);
         }
         let (build, parts) = self.car.resolve(catalogue).map_err(|e| e.0)?;
         // Every wheel, not just the left ones the simulation goes by.
@@ -1958,8 +1942,8 @@ mod tests {
         let engine = slots_of(&catalogue, &before.car, Kind::LongBlock);
         let wheel = slots_of(&catalogue, &before.car, Kind::Wheel)[0];
         let pistons = Work::Fit {
-            slots: vec![under(&engine, &[0])],
-            supply: new(&catalogue, "pistons.race"),
+            slots: vec![in_block(&catalogue, &before.car, "pistons.b16.race-forged").0],
+            supply: new(&catalogue, "pistons.b16.race-forged"),
         };
         let err = run(&catalogue, &workshop, &before, &[pistons]).unwrap_err();
         assert!(err.contains("engine shop"), "{err}");
@@ -1988,7 +1972,14 @@ mod tests {
         ([block.clone(), inner].concat(), block)
     }
 
-    const ENGINE_SHOP: &[&str] = &["pistons.*", "connecting-rods.*", "b20", "camshafts.*"];
+    const ENGINE_SHOP: &[&str] = &[
+        "pistons.*",
+        "crankshaft.*",
+        "connecting-rods.*",
+        "b16",
+        "b20",
+        "camshafts.*",
+    ];
 
     #[test]
     fn phasers_and_switching_cams_need_overhead_cams() {
@@ -2037,10 +2028,10 @@ mod tests {
         condition.damage.cylinders[0].rod = 0.2;
         condition.put_on(&catalogue, &mut before.car);
         let engines = shop(ShopKind::Engine, ENGINE_SHOP);
-        let (pistons, _) = in_block(&catalogue, &before.car, "pistons.race");
+        let (pistons, _) = in_block(&catalogue, &before.car, "pistons.b16.race-forged");
         let fit = Work::Fit {
             slots: vec![pistons.clone()],
-            supply: new(&catalogue, "pistons.race"),
+            supply: new(&catalogue, "pistons.b16.race-forged"),
         };
         let done = run(&catalogue, &engines, &before, std::slice::from_ref(&fit)).unwrap();
         assert!(
@@ -2067,17 +2058,18 @@ mod tests {
             supply: new(&catalogue, "intake-manifold.long-runners"),
         };
         assert!(run(&catalogue, &all, &before, &[intake]).is_err());
-        // A long block brought in whole goes in, with the old one's insides moved over where
-        // it has none.
-        let (_, block) = in_block(&catalogue, &before.car, "pistons.race");
-        let swap = Work::Fit {
-            slots: vec![block],
-            supply: new(&catalogue, "b20"),
+        // A new long block goes in, with the old one's insides moved over where it has none
+        // (a bare block of another stroke doesn't take its crank: no car).
+        let (_, block) = in_block(&catalogue, &before.car, "pistons.b16.race-forged");
+        let swap = |id: &str| Work::Fit {
+            slots: vec![block.clone()],
+            supply: new(&catalogue, id),
         };
-        let done = run(&catalogue, &engines, &before, &[swap]).unwrap();
-        assert_eq!(done.spec.parts.version, 1);
+        let done = run(&catalogue, &engines, &before, &[swap("b16")]).unwrap();
+        assert_eq!(done.spec.cargo.len() + done.held.len(), 1);
         let swapped = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 30.0, 95.0);
         assert_eq!(swapped.damage.cylinders[0].rod, 0.2);
+        assert!(run(&catalogue, &engines, &before, &[swap("b20")]).is_err());
     }
 
     #[test]
@@ -2367,7 +2359,7 @@ mod tests {
         let catalogue = builtin();
         let before = spec(0);
         let engines = shop(ShopKind::Engine, ENGINE_SHOP);
-        let (pistons, block) = in_block(&catalogue, &before.car, "pistons.stock");
+        let (pistons, block) = in_block(&catalogue, &before.car, "pistons.b16.stock-cast");
         let rebore = Work::Rebore {
             at: block.clone(),
             size: 2,
@@ -2378,7 +2370,7 @@ mod tests {
         let oversize = Work::Fit {
             slots: vec![pistons.clone()],
             supply: Supply::Part {
-                def: def(&catalogue, "pistons.stock"),
+                def: def(&catalogue, "pistons.b16.stock-cast"),
                 variant: 2,
                 paint: 0,
             },
@@ -2412,11 +2404,9 @@ mod tests {
         let engines = shop(ShopKind::Engine, ENGINE_SHOP);
         // The B20 engine kept there, its rods worn.
         let mut kept = catalogue.assemblies[1].item.clone();
-        let rods = (kept.slots.iter_mut().flatten())
-            .find(|item| catalogue.defs[item.def].wear == [crate::items::Wear::Rods])
-            .unwrap();
-        rods.wear = vec![0.5; 4];
-        let (pistons, block) = in_block(&catalogue, &before.car, "pistons.race");
+        let (rods, block) = in_block(&catalogue, &before.car, "connecting-rods.b16.stock.cast");
+        item_mut(&mut kept, &rods[block.len()..]).unwrap().wear = vec![0.5; 4];
+        let (pistons, _) = in_block(&catalogue, &before.car, "pistons.b16.race-forged");
         let at_held = |path: &Path| {
             let mut held = vec![HELD, 0];
             held.extend_from_slice(&path[block.len()..]);
@@ -2440,7 +2430,7 @@ mod tests {
         bench
             .work(&Work::Fit {
                 slots: vec![at_held(&pistons)],
-                supply: new(&catalogue, "pistons.high-compression"),
+                supply: new(&catalogue, "pistons.b20.high-compression-cast"),
             })
             .unwrap();
         // Then swapped in: the car's engine is kept here instead.

@@ -7,11 +7,11 @@
 //!
 //! ```text
 //! # car-sim car
-//! version 4
+//! version 5
 //! fuel 31.5 96.2
 //! part 0 -  vireo  putty  0  Brake force=1 …  (tab-separated: depth, slot, id, paint,
 //! part 1 Front bumper  vireo.bumper.front …    variant, knobs as name=value, and its
-//! part 3 Pistons  pistons.stock  -  0  wear=0.1,0,0.02   wear if it has any)
+//! part 6 Pistons  pistons.b16.stock-cast  -  0  wear=0.1  wear if it has any)
 //! cargo                                      (then the loose parts it carries, each a
 //! part 0 -  silencer.stock  -  0              tree from depth 0)
 //! tune
@@ -39,7 +39,7 @@ use crate::spec::CarSpec;
 use crate::wheels::{Rim, TireSize};
 
 /// The format's version.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// Each part's wear is a field `wear=…` after its knobs.
 const WEAR: &str = "wear";
@@ -524,7 +524,17 @@ fn fill_slots_in(catalogue: &Catalogue, item: &mut Item, engine: Option<(usize, 
                     slot: s,
                     part: factory.unwrap_or(0),
                 };
-                catalogue.defs.iter().position(|def| def.does == does)
+                // Pistons made for the block.
+                let block = engine.and_then(|(family, version)| {
+                    let block = Does::Block { family, version };
+                    catalogue.defs.iter().find(|def| def.does == block)
+                });
+                (catalogue.defs.iter()).position(|def| {
+                    def.does == does
+                        && slot.takes(def)
+                        && block
+                            .is_none_or(|block| crate::items::made_for_block(catalogue, def, block))
+                })
             }
             (None, Kind::Knuckle) if slot.required => {
                 (catalogue.defs.iter()).position(|def| slot.takes(def))
@@ -532,7 +542,9 @@ fn fill_slots_in(catalogue: &Catalogue, item: &mut Item, engine: Option<(usize, 
             _ => None,
         };
         if let Some(def) = first {
-            *place = Some(Item::new(catalogue, def, 0));
+            let mut new = Item::new(catalogue, def, 0);
+            fill_slots_in(catalogue, &mut new, engine);
+            *place = Some(new);
         }
     }
 }
@@ -779,14 +791,25 @@ mod tests {
                 .map(|item| item.wear.clone())
                 .unwrap()
         };
-        assert_eq!(worn("pistons.stock"), [0.0, 0.4]);
-        assert_eq!(worn("connecting-rods.stock"), [0.0, 0.0, 0.3]);
+        // The pistons' knock damage, then their scuffing, a value for each of the four.
+        assert_eq!(
+            worn("pistons.b16.stock-cast"),
+            [0.0, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5]
+        );
+        assert_eq!(worn("connecting-rods.b16.stock.cast"), [0.0, 0.0, 0.3]);
         assert_eq!(worn("b16.head"), [0.2]);
-        assert_eq!(worn("crankshaft.stock"), [0.1]);
-        assert_eq!(worn("internals.stock-cast"), [0.0, 0.0, 0.0, 0.5]);
+        assert_eq!(worn("crankshaft.b16.stock"), [0.1]);
         assert!(worn("head-gasket.stock").is_empty());
         let back = Condition::of_parts(&catalogue, &tree, condition.fuel, condition.octane);
         assert_eq!(back, condition);
+        // Both kinds of the pistons' wear come back from a save and over the wire.
+        let (saved, read_back) = read(&catalogue, &write(&catalogue, &spec, &condition)).unwrap();
+        assert_eq!(saved.car, tree);
+        assert_eq!(read_back.damage, condition.damage);
+        let wire: Item =
+            crate::net::wire::decode_with(&crate::net::wire::encode(&tree), Some(&catalogue))
+                .unwrap();
+        assert_eq!(wire, tree);
     }
 
     #[test]

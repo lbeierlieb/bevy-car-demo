@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use super::parts::{DIVERTER, INJECTORS, KNOCK_SENSOR};
+use super::parts::{
+    CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, KNOCK_SENSOR, PISTONS,
+};
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::items::{
@@ -19,22 +21,23 @@ use crate::physics::tire::{CLASSIC, RACE, STREET};
 use crate::wheels::Wheel;
 
 /// Where the catalogue's engine slots are (by their places in `slots`): in the long block
-/// (its insides; its cylinder head a slot of its own, after them), in the head (porting,
+/// (the crankshaft, with the connecting rods on it and the pistons on them, and the head
+/// gasket; its cylinder head a slot of its own, after them), in the head (porting,
 /// cams, springs, phasers), bolted onto the block (the flywheel, with the clutch on it; a
 /// supercharger; after the gearbox's slot, the knock sensor), onto the
 /// head (the intake manifold, with the throttle body on it and the air filter on that;
 /// the exhaust manifold, a slot of its own, with the lambda sensor and turbos on it), or
 /// in the car (the exhaust from the catalyst back, cooling, the intercooler and the
 /// diverter valve).
-pub const LONG_BLOCK_SLOTS: [usize; 5] = [0, 1, 2, 3, 4];
-pub const HEAD_SLOTS: [usize; 4] = [19, 5, 6, 7];
-pub const BLOCK_BOLT_ONS: [usize; 2] = [FLYWHEEL, 12];
-pub const INTAKE_MANIFOLD: usize = 8;
-pub const THROTTLE_BODY: usize = 10;
-pub const AIR_FILTER: usize = 9;
-pub const LAMBDA_SENSOR: usize = 20;
-pub const FLYWHEEL: usize = 18;
-pub const CAR_SLOTS: [usize; 6] = [16, 14, 15, 17, 13, DIVERTER];
+pub const LONG_BLOCK_SLOTS: [usize; 2] = [CRANKSHAFT, HEAD_GASKET];
+pub const HEAD_SLOTS: [usize; 4] = [18, 4, 5, 6];
+pub const BLOCK_BOLT_ONS: [usize; 2] = [FLYWHEEL, 11];
+pub const INTAKE_MANIFOLD: usize = 7;
+pub const THROTTLE_BODY: usize = 9;
+pub const AIR_FILTER: usize = 8;
+pub const LAMBDA_SENSOR: usize = 19;
+pub const FLYWHEEL: usize = 17;
+pub const CAR_SLOTS: [usize; 6] = [15, 13, 14, 16, 12, DIVERTER];
 
 /// `catalogue` with its part definitions and trims.
 pub fn with_items(catalogue: Catalogue) -> Catalogue {
@@ -193,6 +196,16 @@ fn on(slot: SlotDef, mount: &str) -> SlotDef {
 /// `slot` fitted by the shops of `trades`.
 fn by(slot: SlotDef, trades: Trades) -> SlotDef {
     SlotDef { trades, ..slot }
+}
+
+/// The mount a family's crankshafts of a stroke (m) go on, in its blocks of that stroke.
+pub fn crank_mount(family: &str, stroke: f32) -> String {
+    format!("{family} crankshaft, {:.1} mm stroke", stroke * 1e3)
+}
+
+/// The mount the connecting rods made for a crankshaft (its id) go on, on it.
+pub fn rods_mount(crank: &str) -> String {
+    format!("{crank} rods")
 }
 
 /// The mount a family's cylinder heads go on, on its blocks, and the one its exhaust
@@ -873,13 +886,131 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
     }
 }
 
+/// What's made for each engine of `family` to go inside its blocks (`slot` makes an
+/// engine shop's slot of a catalogue engine slot): per stroke its crankshafts (stock,
+/// short stroke, stroker; on the blocks' mount for the stroke), each with its rods (cast,
+/// forged; on the crank's own mount), per bore its pistons (in the bore sizes, made for
+/// the bore: `items::pistons_for`, the rule `items::bores_mismatch` holds). Versions
+/// sharing a stroke share cranks and rods, sharing a bore pistons, named by the first's
+/// code: "K20 stroker crankshaft", "K20 forged connecting rods for the stroker crank",
+/// "K20 pistons, race (forged)".
+fn insides(
+    catalogue: &Catalogue,
+    family: &crate::physics::engine::families::Family,
+    slot: &dyn Fn(usize) -> SlotDef,
+) -> Vec<Def> {
+    let cylinders = family
+        .versions
+        .first()
+        .map_or(4, |v| v.block.cylinders as usize);
+    let mut defs = Vec::new();
+    let mut seen = Vec::new();
+    for version in &family.versions {
+        let (code, stroke) = (version.code.to_lowercase(), version.block.stroke);
+        if seen.contains(&stroke.to_bits()) {
+            continue;
+        }
+        seen.push(stroke.to_bits());
+        let (size, mass) = engine_part_size("Crankshaft");
+        let (rods_size, rods_mass) = engine_part_size("Connecting rods");
+        for (c, crank) in catalogue.slots[CRANKSHAFT].parts.iter().enumerate() {
+            let id = format!("crankshaft.{code}.{}", slug(&crank.name));
+            let made = if c == 0 {
+                String::new()
+            } else {
+                format!("{} ", crank.name.to_lowercase())
+            };
+            let rods = on(slot(CONNECTING_RODS), &rods_mount(&id));
+            defs.push(
+                Def::new(
+                    &id,
+                    &format!("{} {made}crankshaft", version.code),
+                    Kind::EnginePart(CRANKSHAFT),
+                    Does::EnginePart {
+                        slot: CRANKSHAFT,
+                        part: c,
+                    },
+                    size,
+                    mass,
+                )
+                .on(&crank_mount(&family.name, stroke))
+                .wears(Wear::Bearings)
+                .for_cylinders(cylinders)
+                .slots(vec![rods]),
+            );
+            let made_for = if c == 0 {
+                String::new()
+            } else {
+                format!(" for the {} crank", crank.name.to_lowercase())
+            };
+            for (r, rods) in catalogue.slots[CONNECTING_RODS].parts.iter().enumerate() {
+                defs.push(
+                    Def::new(
+                        &format!(
+                            "connecting-rods.{code}.{}.{}",
+                            slug(&crank.name),
+                            slug(&rods.name)
+                        ),
+                        &format!(
+                            "{} {} connecting rods{made_for}",
+                            version.code,
+                            rods.name.to_lowercase()
+                        ),
+                        Kind::EnginePart(CONNECTING_RODS),
+                        Does::EnginePart {
+                            slot: CONNECTING_RODS,
+                            part: r,
+                        },
+                        rods_size,
+                        rods_mass,
+                    )
+                    .on(&rods_mount(&id))
+                    .wears(Wear::Rods)
+                    .for_cylinders(cylinders)
+                    .slots(vec![slot(PISTONS)]),
+                );
+            }
+        }
+    }
+    let mut seen = Vec::new();
+    for version in &family.versions {
+        let (code, bore) = (version.code.to_lowercase(), version.block.bore);
+        if seen.contains(&bore.to_bits()) {
+            continue;
+        }
+        seen.push(bore.to_bits());
+        let (size, mass) = engine_part_size("Pistons");
+        for (p, pistons) in catalogue.slots[PISTONS].parts.iter().enumerate() {
+            defs.push(
+                Def::new(
+                    &format!("pistons.{code}.{}", slug(&pistons.name)),
+                    &format!("{} pistons, {}", version.code, pistons.name.to_lowercase()),
+                    Kind::EnginePart(PISTONS),
+                    Does::EnginePart {
+                        slot: PISTONS,
+                        part: p,
+                    },
+                    size,
+                    mass,
+                )
+                .on(&crate::items::pistons_for(&family.name, bore))
+                .bored()
+                .wears(Wear::Pistons)
+                .wears(Wear::Scuff)
+                .for_cylinders(cylinders),
+            );
+        }
+    }
+    defs
+}
+
 /// The box a part of the catalogue's engine slot `slot` is packed in (m) and its mass
 /// (kg), roughly.
 fn engine_part_size(name: &str) -> ([f32; 3], f32) {
     match name {
         "Pistons" => ([0.4, 0.3, 0.15], 2.0),
         "Crankshaft" => ([0.6, 0.2, 0.2], 14.0),
-        "Connecting rods" | "Internals" => ([0.4, 0.3, 0.15], 3.0),
+        "Connecting rods" => ([0.4, 0.3, 0.15], 3.0),
         "Head gasket" => ([0.5, 0.2, 0.02], 0.3),
         "Camshafts" => ([0.6, 0.1, 0.1], 4.0),
         "Valve springs" | "Cam phasers" => ([0.3, 0.2, 0.1], 1.5),
@@ -1685,7 +1816,16 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             let size = [family.length, family.width, family.height];
             // The engine: the block with its insides and head, the flywheel and a
             // supercharger on it (the head carries the rest).
-            let mut slots = LONG_BLOCK_SLOTS.map(inside).to_vec();
+            // The crankshaft (the rods on it, the pistons on them) for its stroke, the head
+            // gasket.
+            let mut slots = vec![
+                on(
+                    inside(CRANKSHAFT),
+                    &crank_mount(&family.name, version.block.stroke),
+                ),
+                inside(HEAD_GASKET),
+            ];
+            debug_assert_eq!(LONG_BLOCK_SLOTS, [CRANKSHAFT, HEAD_GASKET]);
             slots.push(by(
                 on(
                     slot("Cylinder head", Kind::Head, true),
@@ -1748,6 +1888,9 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             }
             add(def);
         }
+        for def in insides(catalogue, family, &inside) {
+            add(def);
+        }
     }
     for (f, family) in catalogue.families.iter().enumerate() {
         let cylinders = family.versions.first().map_or(4, |v| v.block.cylinders) as f32;
@@ -1784,6 +1927,10 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         }
     }
     for (s, kind) in catalogue.slots.iter().enumerate() {
+        // The pistons, cranks and rods are made per engine (`insides`).
+        if [PISTONS, CRANKSHAFT, CONNECTING_RODS].contains(&s) {
+            continue;
+        }
         let (size, mass) = engine_part_size(&kind.name);
         for (p, part) in kind.parts.iter().enumerate() {
             // Nothing on a mount is an empty mount.
@@ -1830,18 +1977,12 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             // What wears in the engine sits on the part it's in.
             def.wear = match kind.name.as_str() {
                 _ if def.absent => None,
-                "Pistons" => Some(Wear::Pistons),
-                "Connecting rods" => Some(Wear::Rods),
-                "Internals" => Some(Wear::Scuff),
                 "Head gasket" => Some(Wear::HeadGasket),
-                "Crankshaft" => Some(Wear::Bearings),
                 _ if kind.mounted => Some(Wear::Turbo),
                 _ => None,
             }
             .into_iter()
             .collect();
-            // Pistons come in the bore sizes.
-            def.bores = kind.name == "Pistons";
             // A Roots blower sticks up through the bonnet.
             if part.name == super::ROOTS {
                 def.needs.push(BONNET_CUT_OUT.into());

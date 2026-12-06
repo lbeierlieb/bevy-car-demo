@@ -683,6 +683,7 @@ impl Item {
         let car = (catalogue.defs.get(self.def)).is_some_and(|def| def.kind == Kind::Chassis);
         self.fine_in(catalogue, chassis, car)
             && crate::items::engine_misfit(catalogue, self).is_none()
+            && crate::items::bores_mismatch(catalogue, self).is_none()
     }
 
     fn fine_in(&self, catalogue: &Catalogue, chassis: Option<usize>, whole: bool) -> bool {

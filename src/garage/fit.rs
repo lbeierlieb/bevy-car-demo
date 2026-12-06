@@ -178,10 +178,31 @@ impl<'a> Bench<'a> {
         Some((slot.kind, slot))
     }
 
-    /// What the shop sells for the slot at `path` (what goes on its mount).
+    /// What the shop sells for the slot at `path` (what goes on its mount; pistons made
+    /// for the block they'd go into).
     fn wares_for(&self, path: &[u8]) -> Vec<Supply> {
-        self.kinds(path)
-            .map_or_else(Vec::new, |(_, slot)| wares(self.catalogue, self.shop, slot))
+        let catalogue = self.catalogue;
+        let Some((_, slot)) = self.kinds(path) else {
+            return Vec::new();
+        };
+        let block = self.block_above(path);
+        (wares(catalogue, self.shop, slot).into_iter())
+            .filter(|ware| match (ware, block) {
+                (Supply::Part { def, .. }, Some(block)) => crate::items::made_for_block(
+                    catalogue,
+                    &catalogue.defs[usize::from(*def)],
+                    block.def(catalogue),
+                ),
+                _ => true,
+            })
+            .collect()
+    }
+
+    /// The long block the slot at `path` is in, if it's in one.
+    fn block_above(&self, path: &[u8]) -> Option<&'a Item> {
+        (0..path.len()).rev().find_map(|n| {
+            (self.at(&path[..n])).filter(|item| item.def(self.catalogue).kind == Kind::LongBlock)
+        })
     }
 }
 
@@ -801,8 +822,9 @@ fn sizes(bench: &Bench, path: &Path, def: usize) -> Vec<usize> {
         .then(|| bench.at(&path[..path.len() - 1]))
         .flatten();
     if made.bores {
-        // Pistons the size the block is bored to; a new block comes with the stock bore.
-        return match holder.filter(|block| block.def(catalogue).kind == Kind::LongBlock) {
+        // Pistons the size the block they go into is bored to; a new block comes with the
+        // stock bore.
+        return match bench.block_above(path) {
             Some(block) if made.kind != Kind::LongBlock => vec![block.variant],
             _ => vec![0],
         };
@@ -1484,9 +1506,13 @@ fn rebore_row(ui: &mut egui::Ui, bench: &Bench, path: &Path, item: &Item, go: &m
 }
 
 /// The slot of a block's pistons (the parts that come in its bore sizes).
-fn pistons_slot(catalogue: &Catalogue, block: &Item) -> Option<usize> {
-    (block.def(catalogue).slots.iter())
-        .position(|slot| (catalogue.defs.iter()).any(|def| def.kind == slot.kind && def.bores))
+/// The path of the pistons' slot in `block`'s tree (on the rods on the crank), and their
+/// kind.
+fn pistons_slot(catalogue: &Catalogue, block: &Item) -> Option<(Path, Kind)> {
+    let kind = (catalogue.defs.iter())
+        .find(|def| def.bores && def.kind != Kind::LongBlock)?
+        .kind;
+    Some((crate::fitting::path_of(catalogue, block, kind)?, kind))
 }
 
 /// A block bored over: the oversize, then pistons of it (new from the shop, or brought).
@@ -1502,7 +1528,7 @@ fn rebore_screen(
         kit::note(ui, "That's gone.");
         return;
     };
-    let Some(slot) = pistons_slot(catalogue, block) else {
+    let Some((slot, pistons)) = pistons_slot(catalogue, block) else {
         return;
     };
     kit::section(ui, "Rebore");
@@ -1517,12 +1543,7 @@ fn rebore_screen(
     }
     kit::pick(ui, "Bored to", &mut fitter.bore, &sizes, bore_name);
     let size = fitter.bore;
-    let pistons = (block.def(catalogue).slots.get(slot)).map(|s| s.kind);
-    if pistons.is_none() {
-        return;
-    };
-    let mut pistons_path = path.clone();
-    pistons_path.push(slot as u8);
+    let pistons_path = [path.as_slice(), &slot].concat();
     let rebore = Work::Rebore {
         at: path.clone(),
         size: size as u8,
@@ -1551,7 +1572,8 @@ fn rebore_screen(
         .chain((bench.held.iter().enumerate()).map(|(i, item)| (Supply::Held(i as u16), item)));
     for (supply, item) in brought {
         let def = item.def(catalogue);
-        if Some(def.kind) == pistons && def.bores && item.variant == size {
+        let made_for = crate::items::made_for_block(catalogue, def, block.def(catalogue));
+        if def.kind == pistons && def.bores && made_for && item.variant == size {
             let label = format!("Rebore, fit {}", worn_name(catalogue, item));
             if kit::button(ui, &label).clicked() {
                 *asks = Some(vec![rebore.clone(), fit(supply)]);

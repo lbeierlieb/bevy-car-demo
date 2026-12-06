@@ -255,7 +255,8 @@ fn the_vented_diverter_valve_runs_on_the_stock_maps() {
     assert_eq!(fingerprint(&vented), fingerprint(&stock));
 }
 
-/// Writes the saved cars that have no file yet (a new trim's, a new changed car's)
+/// Writes the saved cars that have no file yet, or an empty one (a new trim's, a new
+/// changed car's)
 /// (`saved::write`). The files there are kept (they're the cars saved before that must
 /// keep loading), so one is only replaced by deleting it first. Each kept file must still
 /// be the car the printer makes (its fingerprint), or the fixtures and the printer have
@@ -268,7 +269,10 @@ fn write_saved_cars() {
     std::fs::create_dir_all(dir).unwrap();
     for (name, spec) in changed_cars(&catalogue) {
         let path = format!("{dir}/{name}.car");
-        if let Ok(kept) = std::fs::read_to_string(&path) {
+        // (An empty file is none: `include_str!` needs a file for a new car.)
+        if let Ok(kept) = std::fs::read_to_string(&path)
+            && !kept.is_empty()
+        {
             let (saved, _) = crate::saved::read(&catalogue, &kept).expect("a car");
             assert_eq!(
                 fingerprint(&setup_of(&saved)),
@@ -403,6 +407,10 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
             fit(manifold.clone(), "b.manifold.turbo"),
             fit(under(&manifold, 0), "turbocharger.medium"),
             fit(intercooler, "intercooler.large"),
+            fit(
+                at(&turbo, Kind::EnginePart(crate::catalogue::DIVERTER)),
+                "diverter-valve.recirculating",
+            ),
         ],
     );
     turbo.cargo = vec![
