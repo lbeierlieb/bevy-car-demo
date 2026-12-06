@@ -50,6 +50,9 @@ for later or a known limitation is left in; delete it when it's done.
 - Events: on the loops' grids (Grubenholz-Schleife, Geracher Dorfrunde) fences and houses
   leave no room beside a car standing on pole (within `KEEP_OFF`), so AI drivers wait
   behind it (R before the first gate puts them back on the grid) ("AI drivers").
+- Events: a car whose engine can't run (blown, or once parts are optional, missing) starts a
+  round dead and stays on the grid or start line; nothing in the events handles it (the
+  time trial's restart puts it back there). See `docs/fitting-rework.md`.
 - Events: an AI driver off a 3.5 m embankment in a race without resets never gets back.
 - Races: traffic drives through the barriers (user's decision), and so do the other
   racers' cars as our game extrapolates them (the server's states correct them); a side

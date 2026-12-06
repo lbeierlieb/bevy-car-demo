@@ -1,0 +1,113 @@
+# Plan: fitting rework (every part optional, the tree in the shop, tuning shops sell)
+
+What the user wants: swaps that can be done part by part in any order (a K20 into the
+Linnet, a K20R into the Bothy 2.4 AWD), a shop window that shows the car's tree as it
+is, a flat list of what the shop sells that fits, and tuning shops that only sell.
+
+## Why swaps fail today
+
+- Every single work must leave a complete, valid car: required slots can't be emptied
+  (`Bench::work`'s `Work::Remove`), and a part that's right only once the next part is in
+  (an adapter plate on the N gearbox while the N16 is still in) is refused by
+  `drivetrain_misfit` in `Bench::finish`.
+- A whole engine (`engine.<code>`) brings its transverse gearbox. Into a car with an inline
+  gearbox on the shell (the Linnet) that's two gearboxes (`bay_problem`); into the Bothy
+  AWD it replaces the AWD gearbox with a front-drive one, and the prop shaft has nothing
+  to turn it (`Driveline::problem`). `take_over` never keeps the car's gearbox, since the
+  assembly's slot is already full.
+- The only adapter plate is K to R (`chassis::adapters`); there's none for K to N.
+
+## Decisions (user's)
+
+- **Every slot is optional.** A bare shell lies on the ground on its body. A subframe and
+  one wheel make a car with one wheel; a rim without a tire rolls on the rim with very low
+  grip. No car is refused for what it lacks. What can't exist is still refused: two
+  engines, two gearboxes, a welded part coming off, one item in two places.
+- **Engine state:**
+  - Off when a car is put into the world afresh: joining, a new car (the start car, the
+    gift, a dealer's), and coming out of a shop (the engine goes off going in).
+  - R and the rescue helicopters (R, special rescue, the simulation-blew-up put-back)
+    change nothing about the engine: running stays running, stalled or switched off
+    stays so, blown stays blown. Today `Car::place` builds a fresh car, which runs.
+  - An event's round start: running (started as `Drivetrain::start` does; a blown engine
+    or one that can't run stays dead).
+  - The quick start then needs I (ignition) beside E/W for driving off.
+- **K to N adapter plate**: added (`adapter-plate.k-to-n`). The N gearbox's 200 N·m is
+  its limit: the K20R over it wears it.
+- **Tuning shops only sell** (car workshops fit everything, aftermarket included, and the
+  rear-engine conversion); engine, tire and chassis shops stay as they are. A part bought
+  goes into the trunk if it fits, else is held at the shop, or is shipped (free) to a
+  parts-keeping shop the player picks.
+- **The shop window**: the car's tree exactly as it is, each part with "Take off" (with
+  what's on it) and "Replace with new" (the same part, if the shop sells it); and a flat
+  list, by category, of what the shop sells that fits the car. Fitting asks where (left,
+  right, both), whether what's on the old part moves over or comes off ("move over"
+  greyed only where nothing can move; otherwise it says what stays behind), and, where
+  both the old and the new part have something in a slot, which one stays (the engine's
+  own gearbox or the car's).
+
+## What a missing part does
+
+| Missing | Then |
+|---|---|
+| Wheel (or its hub, or a front knuckle) | that corner has no contact; the body rests on the ground there |
+| Tire on a rim | contact at the rim's radius, very low grip, very stiff, no pressure |
+| Spring / damper | bump stop only / undamped |
+| Brake | that corner doesn't brake |
+| A subframe | nothing hangs there (mounts, engine, rear parts) |
+| The engine, or any part it needs to run (head, insides, manifolds, intake, injectors, flywheel, ECU, …) | dead weight: it doesn't start, a hint says what's missing |
+| Clutch, gearbox, final drive, differential, shafts, or a gearbox that doesn't bolt | the engine runs, those wheels aren't driven |
+| Driver's seat | its mass is gone; the car still drives |
+| Body parts | as today (drag) |
+
+An engine runs only with every part it needs today, so engine maps and the bake don't
+change: a part-built engine never needs maps.
+
+## Steps (each its own commits, `check.sh` green, done one after another)
+
+1. **Part masses off the chassis.** The factory front and rear subframes, engine mounts
+   and other factory parts whose masses are in `Chassis` mass get their own masses, and the
+   chassis' mass drops by as much, so a bare shell weighs what a shell weighs. Stock cars
+   must drive exactly as before: the fixtures' fingerprint (`catalogue/fixtures.rs`) must
+   not change. If it moves, that's a bug, not a re-bless.
+2. **Every slot optional, physics and rules.**
+   - `Item::resolve` gives a valid `CarSetup` for any tree: per corner with or without a
+     wheel, rim only, spring, damper, brake; the engine runnable or dead weight; the drive
+     as far as the chain goes.
+   - `Item::fine` (wire, saves) and `Bench` stop requiring required slots; the shop's
+     final check keeps refusing only what can't exist. Saves only get more lenient (no
+     version bump); `fill_new_slots` still fills slots new to a saved car.
+   - Tests: a bare shell settles on flat ground and on a slope without jitter or creep;
+     three wheels; a rim without a tire; no engine (it can be pushed); no gearbox (it
+     revs freely); a gearbox that doesn't bolt.
+   - Hints for what's missing, sound (no engine: silent), the dyno refuses a car that
+     can't run, drawing (`mechanicals.rs`, the shop's lift in `bay.rs` without wheels).
+     Traffic and lent cars stay complete trims.
+3. **Engine states** as decided above, with the quick start's I. Watch out: tests count
+   on `Drivetrain::new` running, so switch off at the places a car is put afresh rather
+   than changing `new`. The dyno's runs must start the engine they need.
+4. **Shop rules.**
+   - Parts come off freely, so a swap goes step by step.
+   - Fitting where both old and new have a part in a slot can keep either: a whole
+     engine into a car with an inline gearbox keeps the car's gearbox by default (the
+     engine's own transverse one goes into the trunk or is held); into the Bothy AWD it
+     keeps the AWD gearbox when it bolts.
+   - The K-to-N adapter plate.
+5. **The tree screen** in `garage/fit.rs`: replaces the rows by group. Expand and
+   collapse, keyboard, pad and wheel; wear shown; empty slots and misfits marked; "Take
+   off", "Replace with new".
+6. **The parts list**: the shop's wares by category that fit the car (a slot in the tree
+   takes it) or would fit once something else is in (listed greyed with what it needs,
+   e.g. "needs K-series engine mounts"). The fitting dialog: where, move over or take
+   off, which part stays in a conflicting slot.
+7. **Tuning shops only sell**: buying into the trunk, held, or shipped to a shop picked;
+   car workshops fit what's brought, aftermarket included, and do the rear-engine
+   conversion.
+8. **The swap test**: for every chassis and every family it has engine mounts for,
+   shop works give a car that runs and drives (so no swap the shops seem to offer is
+   impossible).
+9. **Notes**: what's worth knowing into the topic notes (`src/catalogue/CLAUDE.md`,
+   `src/garage/CLAUDE.md`, `src/physics/CLAUDE.md`, `/repo/CLAUDE.md`'s "Beginner help"),
+   the user's decisions marked, open items into the backlog, this plan deleted.
+
+Bump `PROTOCOL` in every step that changes a message's content (steps 2–4, 7 at least).
