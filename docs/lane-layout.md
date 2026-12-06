@@ -1,0 +1,92 @@
+# Plan: lanes from the map (turn lanes drawn and driven)
+
+Queued: starts after the fitting rework (`docs/fitting-rework.md`) is done.
+
+What the user wants: where the B 279 (and other roads) widen for a left-turn lane at a
+junction, lane lines that follow the road smoothly and say which lane is which, and
+traffic that uses the turn lane.
+
+## What we have now
+
+- A road knows only its class, `lanes` and `oneway` (`Facts` in `tools/bake/src/roads.rs`,
+  `Road::lanes` in `src/terrain.rs`). `lanes=3` makes the bake widen the road to
+  3 × 3 m + 0.5 (`tools/bake/src/main.rs`, 9.5 m against a primary's 7), and the narrower
+  road it runs into widens at its end towards it (`taper`, `Road::width_at`).
+- `markings.rs` paints a two-way road tagged `lanes ≥ 3` as that many equal lanes across
+  its width, so the pocket's lines start and stop at the way's ends: three lines that
+  switch to two at once, not following the taper, and nothing says which lane is the
+  turn lane.
+- Traffic (`traffic/network.rs`) has one lane each way per edge, at `lane_offset(width)`
+  (a quarter of the width, clamped): the lane jumps outward at the pocket's ends, and
+  nobody uses a turn lane. Drivers plan their route `LOOKAHEAD` (200 m) ahead, so they
+  know their turn before the pocket starts.
+
+## What the map data has
+
+OSM tags every turn pocket. The bake's import keeps only `osm::KEEP`'s tags, so
+`map/gerach.osm` lost them, but the retag extract in `tools/bake/cache/` has them. **Every
+two-way road on Gerach tagged with 3 lanes has them** (62 ways: B 279 23, B 4 26, BA 16 8,
+BA 37, St 2197, Gewerbepark). A typical B 279 pocket way:
+
+```
+lanes=3  lanes:forward=2  lanes:backward=1
+turn:lanes:forward=left|through          (or left|through;right)
+change:lanes:forward=not_left|yes        change:lanes:backward=no
+```
+
+- `lanes:forward` / `lanes:backward`: how many lanes each way (along the way's points /
+  against them). Which side has the pocket.
+- `turn:lanes:*`: per lane from left to right, where it goes (`left`, `through`, `right`,
+  `;` joined). The turn lane is the leftmost one, by the centre line.
+- `change:lanes:*`: per lane, whether one may cross its line to the left or right (`no`,
+  `not_left`, …). `not_left` on the turn lane and `no` on the single lane back: the centre
+  line is solid along the pocket; `yes` on the through lane: the line between turn and
+  through lane is dashed.
+- 17 one-way ways have `turn:lanes` too (approaches on dual carriageways and in town).
+- Not in the data: where exactly the pocket starts inside the way (the way is the
+  pocket's length; the widening is the taper on the road before it) or any hatched
+  island. `destination:lanes` and the like aren't needed.
+
+## Steps
+
+1. **Data in the map file.** Add `lanes:forward`, `lanes:backward`, `turn:lanes`,
+   `turn:lanes:forward`, `turn:lanes:backward`, `change:lanes`, `change:lanes:forward`,
+   `change:lanes:backward` to `osm::KEEP`; run `bake retag map/gerach.osm` against the
+   cached extract. Check that retag only adds tags to ways already there (the user's
+   edits in the editor and JOSM untouched), and that the editor keeps the tags. Commit
+   the map file.
+2. **Bake.** `Facts` and the game's `Road` gain lanes per direction and per lane its
+   turns and changes (compact: at most 8 lanes, a few bits each). For a tapered end,
+   record the road it runs into (which end, its layout there), so markings and traffic
+   can carry lines across the joint. Terrain format bumped, `assets/gerach.terrain`
+   re-baked and committed. Untagged roads keep today's rules.
+3. **A lane layout per road** (shared by markings and traffic, in the game, so rules
+   change without a re-bake): for any point along a road, its lanes in order across it
+   (offsets of every line from the centreline, each lane's direction and turns, each
+   line solid or dashed). Along a taper (the end of the road running into the pocket)
+   the lines move smoothly from the narrow road's place to the wide one's: the lines
+   either side stay at the edges, the centre line shifts, and the turn lane opens from
+   nothing between them. Tests: the line offsets are continuous along a road and across
+   every joint on Gerach; each pocket's lanes match its tags.
+4. **Markings** from the layout: lane lines that follow the taper, a solid centre line
+   along the pocket where `change:lanes` says so, the dashed line between turn and through
+   lanes (shorter dashes near the junction, German style), turn arrows on the lanes from
+   `turn:lanes` (left, through, through-right), also on the one-way roads that have them.
+   Shots of a B 279 pocket before and after (the `screenshots` skill).
+5. **Traffic.** Each leg's lane follows the layout (no outward jump at the pocket's
+   ends: drivers going through stay in the through lane, which shifts with it). A leg
+   with a turn lane has a second path; a driver whose route turns left at the end
+   junction takes the turn lane, moving over along the taper. Following counts only cars
+   in the same lane (a car waiting in the turn lane doesn't hold up the through traffic).
+   Tests: through drivers stay in the through lane, left-turners use the turn lane, no
+   kinks in the paths (the existing traffic tests stay green).
+6. **Notes**: the layout's rules and the tags into the notes (`markings.rs`' header,
+   `traffic/network.rs`, the bake's section in the README only if a command changes);
+   open items into the backlog; this plan deleted.
+
+## Assumptions
+
+- Gerach only (the repo's one map); other maps get the tags if their own retag runs.
+- Traffic doesn't wait for oncoming cars before turning left today; that stays out of
+  scope (backlog), as do hatched islands, which the data doesn't have.
+- The players' AI drivers in events follow their own racing lines and don't change.
