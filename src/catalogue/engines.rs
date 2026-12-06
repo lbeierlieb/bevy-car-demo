@@ -14,7 +14,7 @@ use crate::physics::engine::families::{
 };
 use crate::physics::engine::hardware::{
     BottomEnd, CamDrive, CamProfile, Collector, Cooling, EngineHardware, Exhaust, FLOAT_MARGIN,
-    Intake, Made, Manifold, ROD_MARGIN, ValveLayout, ValveTrain,
+    Intake, Made, Manifold, PISTON_SPEED, ROD_MARGIN, ValveLayout, ValveTrain,
 };
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::parts::{Parts, Preset, round_to};
@@ -158,6 +158,7 @@ fn block(b: Block) -> EngineHardware {
             rod_mass: round_to(0.6 * scale * scale * stroke / reference.stroke, 1e-3),
             rod_strength: 0.0,
             piston_toughness: 1.0,
+            piston_speed: PISTON_SPEED,
         },
         head_gasket: reference.head_gasket,
         cams: std::iter::once(cam)

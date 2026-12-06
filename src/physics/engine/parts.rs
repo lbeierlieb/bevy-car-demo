@@ -121,10 +121,11 @@ pub enum Field {
     Inertia,
     /// The turbos' diverter valve (`Effect::Remove` takes it off: no valve).
     DiverterArea,
+    PistonSpeed,
 }
 
 impl Field {
-    pub const ALL: [Field; 28] = [
+    pub const ALL: [Field; 29] = [
         Field::CompressionRatio,
         Field::Stroke,
         Field::RodLength,
@@ -153,6 +154,7 @@ impl Field {
         Field::RadiatorEffectiveness,
         Field::Inertia,
         Field::DiverterArea,
+        Field::PistonSpeed,
     ];
 
     /// The number in `h`, if it has it.
@@ -165,6 +167,7 @@ impl Field {
             Field::RodMass => &mut h.bottom_end.rod_mass,
             Field::PistonMass => &mut h.bottom_end.piston_mass,
             Field::PistonToughness => &mut h.bottom_end.piston_toughness,
+            Field::PistonSpeed => &mut h.bottom_end.piston_speed,
             Field::HeadGasket => &mut h.head_gasket,
             Field::IntakePhasing => &mut h.intake_phasing,
             Field::ExhaustPhasing => &mut h.exhaust_phasing,

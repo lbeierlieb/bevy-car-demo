@@ -14,6 +14,9 @@ pub const BUCKLING: f32 = 2.5;
 const PEAK_ANGLE: f32 = 12.0 * PI / 180.0;
 /// Share of the valve float speed the redline stays below.
 pub const FLOAT_MARGIN: f32 = 0.95;
+/// Highest mean piston speed cast pistons, rings and bearings take (m/s); forged ones
+/// take more (`BottomEnd::piston_speed`).
+pub const PISTON_SPEED: f32 = 25.0;
 
 /// Everything about the engine that is hardware. The cylinder side (bottom end, head,
 /// cams, runners, headers) shapes the baked maps, so changing it means baking them again;
@@ -140,6 +143,9 @@ pub struct BottomEnd {
     pub rod_strength: f32,
     /// How much more knock the pistons take than stock ones.
     pub piston_toughness: f32,
+    /// Highest mean piston speed the pistons, rings and bearings take (m/s); past it they
+    /// scuff.
+    pub piston_speed: f32,
 }
 
 /// Where the cams sit: in the block, working the valves through lifters, pushrods and
@@ -519,7 +525,13 @@ impl EngineHardware {
         let pull = self.rod_pull(1.0);
         let omega = (ROD_MARGIN * self.bottom_end.rod_strength / pull).sqrt();
         let rods = omega * 60.0 / (2.0 * PI);
-        (valves.min(rods) / 100.0).floor() * 100.0
+        let pistons = self.bottom_end.piston_speed * 60.0 / (2.0 * self.stroke);
+        (valves.min(rods).min(pistons) / 100.0).floor() * 100.0
+    }
+
+    /// Mean piston speed at `rpm` (m/s): two strokes a revolution.
+    pub fn piston_speed(&self, rpm: f32) -> f32 {
+        2.0 * self.stroke * rpm / 60.0
     }
 
     /// Mass moving up and down with each piston: the piston and about a third of the rod
@@ -595,6 +607,7 @@ impl Default for EngineHardware {
                 rod_mass: 0.6,
                 rod_strength: 30e3,
                 piston_toughness: 1.0,
+                piston_speed: PISTON_SPEED,
             },
             head_gasket: 130e5,
             cams: vec![CamProfile {

@@ -1185,6 +1185,87 @@ mod tests {
         }
     }
 
+    /// No factory engine's redline is set by its pistons' speed limit: each keeps the one
+    /// its valves and rods give it.
+    #[test]
+    fn no_factory_engine_is_held_by_its_pistons() {
+        use crate::physics::engine::parts::Parts;
+        let catalogue = crate::catalogue::builtin();
+        for family in &catalogue.families {
+            for version in &family.versions {
+                let hardware = Parts::factory(&version.code).unwrap().hardware();
+                let mut unlimited = hardware.clone();
+                unlimited.bottom_end.piston_speed = 1000.0;
+                for profile in [0, usize::MAX] {
+                    let (now, before) = (hardware.safe_rpm(profile), unlimited.safe_rpm(profile));
+                    assert_eq!(now, before, "{}", version.code);
+                }
+            }
+        }
+    }
+
+    /// The K20R built for revs: forged rods and pistons, race springs, the short-stroke
+    /// crank and the rest of the shop's parts, with a programmable ECU.
+    fn built_k20r() -> crate::physics::engine::parts::Parts {
+        let mut parts = crate::physics::engine::parts::Parts::factory("K20R").unwrap();
+        let catalogue = parts.catalogue.clone();
+        for (slot, part) in [
+            ("Pistons", "Race"),
+            ("Internals", "Forged rods and pistons"),
+            ("Valve springs", "Race, titanium retainers"),
+            ("Crankshaft", "Short stroke"),
+            ("Connecting rods", "Long"),
+            ("Camshafts", "Race"),
+            ("Porting", "Race, big valves"),
+            ("Cam phasers", "Intake and exhaust"),
+            ("Air filter", "Open cone"),
+            ("Throttle body", "Biggest"),
+            ("Catalyst", "None"),
+            ("Silencer", "None (straight pipe)"),
+            ("Exhaust pipe", "Big bore"),
+        ] {
+            let s = (catalogue.slots.iter())
+                .position(|s| s.name == slot)
+                .unwrap();
+            parts.chosen[s] = (catalogue.slots[s].parts.iter())
+                .position(|p| p.name == part)
+                .unwrap_or_else(|| panic!("{slot}: {part}"));
+        }
+        parts.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("D23T");
+        let family = &catalogue.families[parts.family];
+        parts.manifold = (family.manifolds.iter())
+            .position(|m| m.id == "k.manifold.4-2-1")
+            .unwrap();
+        parts.bore = crate::items::OVERSIZES.len() - 1;
+        parts.intake_timing = 10.0;
+        parts.exhaust_timing = 0.0;
+        parts
+    }
+
+    /// Built for revs, the K20R's pistons hold it at 27 m/s (10,100 rpm on its 80 mm
+    /// stroke), short of what its rods and valves would take.
+    #[test]
+    fn the_built_k20r_is_held_by_its_pistons() {
+        let hardware = built_k20r().hardware();
+        assert_eq!(hardware.bottom_end.piston_speed, 27.0);
+        let limit = hardware.safe_rpm(usize::MAX);
+        assert_eq!(limit, 10_100.0, "{}", hardware.stroke);
+        let mut unlimited = hardware.clone();
+        unlimited.bottom_end.piston_speed = 1000.0;
+        assert!(unlimited.safe_rpm(usize::MAX) > limit + 1500.0);
+    }
+
+    /// The built K20R's peaks with a programmable ECU.
+    /// `cargo test --profile release-dev built_k20r_peaks -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn built_k20r_peaks() {
+        let build = EngineBuild::new(built_k20r().hardware(), ecu::EcuModel::PROGRAMMABLE);
+        let (torque, power, at) = peaks(&build);
+        let limit = build.ecu.rev_limit;
+        println!("built K20R {torque:4.0} N·m {power:4.0} kW at {at} rpm, limit {limit}");
+    }
+
     /// The K series as agreed with the user (2026-11-28): the K20 about 118 kW at
     /// 6500 (limit 6900), the K20R 158 kW at 8000 (8600), the K24 120 kW at 5800 (6500)
     /// with far more torque. Only the K20R's ECU switches its cams and phases the intake.
@@ -1601,9 +1682,10 @@ mod tests {
     }
 
     /// The K20R's head on the K24's block: more torque than either at once, and more
-    /// power than the K24; its revs held by the K24's rods until forged ones go in; with
-    /// those, short runners and long-tube headers more power than the K20R, and more again
-    /// with pistons that give back the K20R's compression. The K20R's stock ECU runs
+    /// power than the K24; its revs held by the K24's rods until forged rods and pistons go
+    /// in, and then by the long stroke's piston speed (under the K20R's revs); with those,
+    /// short runners and long-tube headers more power than the K20R, and more again with
+    /// pistons that give back the K20R's compression. The K20R's stock ECU runs
     /// 2-litre maps on it (lean flat out), the K24's doesn't switch the cams.
     #[test]
     fn the_k20r_head_on_the_k24_block_pays() {
@@ -1629,10 +1711,10 @@ mod tests {
         // The phaser comes with the head.
         assert_eq!(swap.hardware().intake_phasing, 50.0);
         let mut built = swap.clone();
-        built.chosen[3] = 1;
+        built.chosen[3] = 2;
         built.chosen[8] = 2;
         built.manifold = 2;
-        let forged = measured("… forged rods, short runners,", &built);
+        let forged = measured("… forged, short runners,", &built);
         println!("{:30} (and long-tube headers)", "");
         built.chosen[crate::catalogue::PISTONS] = 3;
         let pistons = measured("… and race pistons", &built);
@@ -1642,11 +1724,13 @@ mod tests {
             "{headed:?}"
         );
         assert!(headed.1 > 1.15 * k24.1, "{headed:?}");
-        // The K24's rods hold it well under the K20R's revs; forged ones don't.
+        // The K24's rods hold it well under the K20R's revs; forged ones and pistons
+        // take it higher, to the forged pistons' speed on the long stroke.
         assert!(
-            headed.2 < k20r.2 - 500.0 && forged.2 >= k20r.2 - 100.0,
+            headed.2 < k20r.2 - 500.0 && forged.2 > headed.2 + 800.0,
             "{headed:?} {forged:?}"
         );
+        assert!(forged.2 < k20r.2, "{forged:?}");
         // Built: more power than the K20R, and more torque.
         assert!(
             forged.1 > 1.02 * k20r.1 && forged.0 > 1.05 * k20r.0,

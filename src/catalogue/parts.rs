@@ -196,6 +196,9 @@ const fn springs(seat_force: f32, rate: f32, mass: f32) -> [Effect; 3] {
     ]
 }
 
+/// Highest mean piston speed forged pistons take (m/s; cast ones `PISTON_SPEED`).
+pub const FORGED_PISTON_SPEED: f32 = 27.0;
+
 const FORGED_RODS: [Effect; 2] = [
     times(Field::RodStrength, 1.4, 100.0),
     times(Field::RodMass, 0.917, 1e-3),
@@ -255,7 +258,8 @@ pub fn slots() -> Vec<Slot> {
         slot(
             "Internals",
             "Forged rods take more pull at high rpm and more push under boost; forged \
-             pistons are lighter (easing the rods) and take more knock",
+             pistons are lighter (easing the rods), take more knock and a higher piston \
+             speed",
             Readout::Nothing,
             vec![
                 part("Stock (cast)", &[]),
@@ -267,6 +271,7 @@ pub fn slots() -> Vec<Slot> {
                         FORGED_RODS[1],
                         times(PistonMass, 0.857, 1e-3),
                         set(PistonToughness, 2.0),
+                        set(PistonSpeed, FORGED_PISTON_SPEED),
                     ],
                 ),
             ],

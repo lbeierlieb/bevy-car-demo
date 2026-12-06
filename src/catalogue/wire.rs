@@ -210,8 +210,9 @@ fields!(BottomEnd {
     piston_mass,
     rod_mass,
     rod_strength,
-    piston_toughness
-});
+    piston_toughness,
+    piston_speed,
+} check |bottom| (10.0..=40.0).contains(&bottom.piston_speed));
 // Something moves, and the rockers pass the lift on.
 fields!(ValveTrain {
     seat_force,
