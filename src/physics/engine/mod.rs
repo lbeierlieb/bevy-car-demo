@@ -1205,26 +1205,19 @@ mod tests {
         }
     }
 
-    /// The K20R built for revs: forged rods and pistons, race springs, the short-stroke
-    /// crank and the rest of the shop's parts, with a programmable ECU.
-    fn built_k20r() -> crate::physics::engine::parts::Parts {
-        let mut parts = crate::physics::engine::parts::Parts::factory("K20R").unwrap();
+    /// `code`'s factory engine with the shop's `fitted` parts (slot, part), `injectors`
+    /// (a set's name), the manifold `manifold`, the biggest bore and cam timing
+    /// `timing` (intake, exhaust).
+    fn built(
+        code: &str,
+        fitted: &[(&str, &str)],
+        injectors: &str,
+        manifold: &str,
+        timing: (f32, f32),
+    ) -> crate::physics::engine::parts::Parts {
+        let mut parts = crate::physics::engine::parts::Parts::factory(code).unwrap();
         let catalogue = parts.catalogue.clone();
-        for (slot, part) in [
-            ("Pistons", "Race"),
-            ("Internals", "Forged rods and pistons"),
-            ("Valve springs", "Race, titanium retainers"),
-            ("Crankshaft", "Short stroke"),
-            ("Connecting rods", "Long"),
-            ("Camshafts", "Race"),
-            ("Porting", "Race, big valves"),
-            ("Cam phasers", "Intake and exhaust"),
-            ("Air filter", "Open cone"),
-            ("Throttle body", "Biggest"),
-            ("Catalyst", "None"),
-            ("Silencer", "None (straight pipe)"),
-            ("Exhaust pipe", "Big bore"),
-        ] {
+        for &(slot, part) in fitted {
             let s = (catalogue.slots.iter())
                 .position(|s| s.name == slot)
                 .unwrap();
@@ -1232,15 +1225,67 @@ mod tests {
                 .position(|p| p.name == part)
                 .unwrap_or_else(|| panic!("{slot}: {part}"));
         }
-        parts.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("D23T");
+        parts.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part(injectors);
         let family = &catalogue.families[parts.family];
         parts.manifold = (family.manifolds.iter())
-            .position(|m| m.id == "k.manifold.4-2-1")
+            .position(|m| m.id == manifold)
             .unwrap();
         parts.bore = crate::items::OVERSIZES.len() - 1;
-        parts.intake_timing = 10.0;
-        parts.exhaust_timing = 0.0;
+        (parts.intake_timing, parts.exhaust_timing) = timing;
         parts
+    }
+
+    /// The K20R built for revs: forged rods and pistons, race springs, the short-stroke
+    /// crank and the rest of the shop's parts, with a programmable ECU.
+    fn built_k20r() -> crate::physics::engine::parts::Parts {
+        built(
+            "K20R",
+            &[
+                ("Pistons", "Race"),
+                ("Internals", "Forged rods and pistons"),
+                ("Valve springs", "Race, titanium retainers"),
+                ("Crankshaft", "Short stroke"),
+                ("Connecting rods", "Long"),
+                ("Camshafts", "Race"),
+                ("Porting", "Race, big valves"),
+                ("Cam phasers", "Intake and exhaust"),
+                ("Air filter", "Open cone"),
+                ("Throttle body", "Biggest"),
+                ("Catalyst", "None"),
+                ("Silencer", "None (straight pipe)"),
+                ("Exhaust pipe", "Big bore"),
+            ],
+            "D23T",
+            "k.manifold.4-2-1",
+            (10.0, 0.0),
+        )
+    }
+
+    /// The N16 built: race pistons, the stroker crank on long rods, forged internals, race
+    /// cams phased both ways, long runners, race porting, long-tube headers and a free
+    /// exhaust.
+    fn built_n16() -> crate::physics::engine::parts::Parts {
+        built(
+            "N16",
+            &[
+                ("Pistons", "Race"),
+                ("Crankshaft", "Stroker"),
+                ("Connecting rods", "Long"),
+                ("Internals", "Forged rods and pistons"),
+                ("Camshafts", "Race"),
+                ("Cam phasers", "Intake and exhaust"),
+                ("Intake manifold", "Long runners"),
+                ("Air filter", "Open cone"),
+                ("Throttle body", "Biggest"),
+                ("Catalyst", "None"),
+                ("Silencer", "None (straight pipe)"),
+                ("Exhaust pipe", "Big bore"),
+                ("Porting", "Race, big valves"),
+            ],
+            "B16R",
+            "n.headers.long-tube",
+            (6.0, 10.0),
+        )
     }
 
     /// Built for revs, the K20R's pistons hold it at 27 m/s (10,100 rpm on its 80 mm
@@ -1265,6 +1310,17 @@ mod tests {
         let (torque, power, at) = peaks(&build);
         let limit = build.ecu.rev_limit;
         println!("built K20R {torque:4.0} N·m {power:4.0} kW at {at} rpm, limit {limit}");
+    }
+
+    /// The built N16's peaks with a programmable ECU.
+    /// `cargo test --profile release-dev built_n16_peaks -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn built_n16_peaks() {
+        let build = EngineBuild::new(built_n16().hardware(), ecu::EcuModel::PROGRAMMABLE);
+        let (torque, power, at) = peaks(&build);
+        let limit = build.ecu.rev_limit;
+        println!("built N16 {torque:4.0} N·m {power:4.0} kW at {at} rpm, limit {limit}");
     }
 
     /// The K series as agreed with the user (2026-11-28): the K20 about 118 kW at

@@ -23,6 +23,10 @@ Section names match the notes'.
   revs (`VE_ENGINE`, `VE_HEADERS`, `VE_MADE`, `VE_CAMS`, `VE_FLOW`, `VE_RPM`);
   `engine::tests::factory_engines_on_their_manifolds` prints every factory engine's peaks
   on each of its family's manifolds (`MEASURE=B16,K20R`).
+- Heads: `cycle::tests::head_flow_bench` (every factory head and the race-ported K20R's
+  and N16's: the mean intake flow coefficient per cam profile, flow-bench flow at 0.1,
+  0.2 and 0.3 × the valve's diameter of lift, the 10–90 % burn and MBT spark flat out at
+  1500, 3000 and 6000 rpm); `built_k20r_peaks`, `built_n16_peaks` (the shops' builds).
 - Knock: `engine::tests::factory_power_and_knock` (every factory engine's peaks, its knock
   settled at three throttles with and without the mixture's shift, the shift flat out),
   `factory_tip_in_knock` (knock in tip-ins, with and without it, and λ against what the
@@ -244,3 +248,31 @@ alike (the outside tire squashed more); the Harlow's wishbone rear leans with it
 automatic clutch, the automatic) show no tramp: the rear loads swing 30–50 N rms at 2–7
 Hz on dumps, ~400–470 N at 3–6 Hz pulling away (the body's pitch), with the leaves' damping
 at 36 or at 8. The geometry: `a_live_axle_tilts_both_wheels_together` (roll centre ~0.29 m).
+
+## Heads with a port-flow multiplier: measured
+
+The heads as they were with `port_flow` (one multiplier on the valves' whole area and the
+runner's and header's), for comparing the geometry's heads against. `head_flow_bench`:
+
+| Head | mean Cf (per cam) | bench 0.1 / 0.2 / 0.3 d (cfm) | 10–90 % burn, MBT at 1500 / 3000 / 6000 rpm |
+|---|---|---|---|
+| B16 | 0.283 | 53 / 86 / 104 | 24.5° 12.9°, 27.2° 19.5°, 34.8° 29.3° |
+| B20 | 0.288 | 63 / 102 / 123 | 25.4° 14.5°, 28.1° 20.9°, 36.3° 31.2° |
+| B16R | 0.257 / 0.399 | 131 / 215 / 259 | 25.1° 12.2°, 28.7° 19.8°, 31.8° 25.9° (cam 1 at 6000: 30.7° 25.0°) |
+| R80 | 0.304 | 100 / 163 / 196 | 27.6° 19.1°, 30.5° 25.0°, 36.8° 33.2° |
+| K20 | 0.385 | 93 / 152 / 183 | 25.6° 14.1°, 28.6° 20.8°, 31.9° 26.8° |
+| K20R | 0.418 / 0.488 | 154 / 251 / 302 | 25.3° 12.5°, 27.8° 19.1°, 30.6° 24.8° |
+| K24 | 0.385 | 95 / 156 / 188 | 25.7° 15.0°, 28.5° 21.3°, 32.5° 27.7° |
+| D23T | 0.401 | 101 / 165 / 198 | 26.0° 15.2°, 28.8° 21.6°, 31.9° 27.2° |
+| H50 | 0.403 | 163 / 266 / 321 | 26.5° 14.2°, 29.2° 20.8°, 31.5° 26.0° |
+| F47 | 0.181 | 54 / 89 / 107 | 26.9° 17.3°, 29.7° 23.4°, 42.3° 38.0° |
+| N16 | 0.350 | 70 / 114 / 137 | 24.6° 14.1°, 27.7° 20.7°, 30.9° 26.4° |
+| K20R race-ported | 0.502 / 0.585 | 184 / 301 / 363 | as the K20R |
+| N16 race-ported | 0.420 | 83 / 137 / 164 | as the N16 |
+
+(The K20S is the K20R's head.) Peaks then (`factory_engines_on_their_manifolds`): B16
+153 N·m, 66 kW at 5000; B20 188, 79 at 4500; B16R 171, 129 at 8000; R80 633, 303 at
+5000; K20 211, 119 at 6500; K20R 225, 160 at 7500; K24 242, 122 at 5500; K20S 285, 231
+at 8500; D23T 374, 217 at 6000; H50 558, 345 at 7000; F47 352, 137 at 4500; N16 138, 86
+at 6500; W20 206, 115 at 6500; B16T 229, 106 at 5000. The built K20R 229 N·m, 221 kW at
+10,000 (limit 10,100); the built N16 197 N·m, 139 kW at 7000 (limit 7900).

@@ -923,4 +923,99 @@ mod tests {
         assert!((estimate - mbt).abs() < 3.0, "{estimate} vs {mbt}");
         assert!(work(mbt - 15.0) < 0.95 * work(mbt) && work(mbt + 15.0) < 0.97 * work(mbt));
     }
+
+    /// One cylinder's intake valves of `hardware` on the flow bench at lifts of 0.1, 0.2
+    /// and 0.3 × the valve's diameter: kg/s and cfm of air at 20 °C drawn through by
+    /// 28 inH₂O (6.97 kPa).
+    fn bench(hardware: &EngineHardware) -> [(f64, f64); 3] {
+        let cylinder = Cylinder::new(hardware, &hardware.cams[0], 0.0, 0.0);
+        let valve = cylinder.intake;
+        [0.1, 0.2, 0.3].map(|share| {
+            let at = Valve {
+                lift: share * valve.diameter,
+                ..valve
+            };
+            let kg = orifice(at.area(at.centre), 101_325.0, 101_325.0 - 6970.0, 293.0);
+            (kg, kg / 1.204 * 2118.88)
+        })
+    }
+
+    /// The mean intake flow coefficient of cam profile `profile`: the valves' mean
+    /// effective area over their opening against their heads' area.
+    fn mean_flow_coefficient(hardware: &EngineHardware, profile: usize) -> f64 {
+        let cylinder = Cylinder::new(hardware, &hardware.cams[profile], 0.0, 0.0);
+        let valve = cylinder.intake;
+        let steps = 400;
+        let sum: f64 = (0..steps)
+            .map(|i| {
+                let angle =
+                    valve.opens() + (i as f64 + 0.5) / steps as f64 * 2.0 * valve.half_duration;
+                valve.area(angle)
+            })
+            .sum();
+        let heads =
+            f64::from(hardware.valvetrain.intakes()) * PI / 4.0 * valve.diameter * valve.diameter;
+        sum / steps as f64 / heads
+    }
+
+    /// 10–90 % burn (crank degrees) and MBT spark of `hardware` on cam profile `profile`
+    /// flat out at `rpm`.
+    fn burn_at(hardware: &EngineHardware, profile: usize, rpm: f64) -> (f64, f64) {
+        let cylinder = Cylinder::new(hardware, &hardware.cams[profile], 0.0, 0.0);
+        let conditions = conditions(rpm, 100e3, 105e3);
+        let result = cylinder.run(&conditions, None);
+        let duration = cylinder.burn_duration(&result.trapped, &conditions);
+        let at = |x: f64| (-(1.0 - x).ln() / WIEBE_A).powf(1.0 / (WIEBE_M + 1.0));
+        let ten_ninety = duration * (at(0.9) - at(0.1));
+        (ten_ninety, cylinder.mbt(&result.trapped, &conditions))
+    }
+
+    /// Every factory head (and the K20R's and N16's race-ported) on the flow bench, and
+    /// their burns flat out.
+    /// `cargo test --profile release-dev head_flow_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn head_flow_bench() {
+        use crate::physics::engine::parts::Parts;
+        let catalogue = crate::catalogue::builtin();
+        let mut heads = Vec::new();
+        for family in &catalogue.families {
+            for version in &family.versions {
+                let parts = Parts::factory(&version.code).unwrap();
+                heads.push((version.code.clone(), parts.hardware()));
+            }
+        }
+        for code in ["K20R", "N16"] {
+            let mut parts = Parts::factory(code).unwrap();
+            let slot = (catalogue.slots.iter())
+                .position(|s| s.name == "Porting")
+                .unwrap();
+            parts.chosen[slot] = catalogue.slots[slot].parts.len() - 1;
+            heads.push((format!("{code} race-ported"), parts.hardware()));
+        }
+        for (name, hardware) in heads {
+            let coefficients: Vec<String> = (0..hardware.cams.len())
+                .map(|p| format!("{:.3}", mean_flow_coefficient(&hardware, p)))
+                .collect();
+            let bench: Vec<String> = bench(&hardware)
+                .iter()
+                .map(|(kg, cfm)| format!("{:.4} kg/s {cfm:.0} cfm", kg))
+                .collect();
+            println!(
+                "{name:16} mean Cf {}; bench at 0.1/0.2/0.3 d: {}",
+                coefficients.join(" / "),
+                bench.join(", ")
+            );
+            for profile in 0..hardware.cams.len() {
+                let burns: Vec<String> = [1500.0, 3000.0, 6000.0]
+                    .iter()
+                    .map(|&rpm| {
+                        let (burn, mbt) = burn_at(&hardware, profile, rpm);
+                        format!("{rpm:.0} rpm {burn:.1}° MBT {mbt:.1}°")
+                    })
+                    .collect();
+                println!("  cam {profile}: 10–90 % burn {}", burns.join(", "));
+            }
+        }
+    }
 }
