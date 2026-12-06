@@ -1121,6 +1121,70 @@ fn ware_screen(
                 }
                 return;
             }
+            // An engine part whose own slot doesn't take what's in the old one's (a crank of
+            // another stroke: rods are made for their crank) goes on with a new one for it of
+            // the same kind (cast or forged rods), what's on the old one moving over onto it
+            // (the pistons).
+            if matches!(made.kind, Kind::EnginePart(_))
+                && let Some(old) = bench.at(path)
+                && let Some((at, inner, old_inner)) =
+                    (made.slots.iter().enumerate()).find_map(|(i, slot)| {
+                        let old_inner = old.fitted(catalogue, slot.kind).next()?;
+                        (slot.mount.is_some() && !slot.takes(old_inner.def(catalogue)))
+                            .then_some((i, slot, old_inner))
+                    })
+            {
+                let does = &old_inner.def(catalogue).does;
+                let inner_at = [path.as_slice(), &[at as u8]].concat();
+                let block = bench.block_above(path).map(|block| block.def(catalogue));
+                let with = (wares(catalogue, bench.shop, inner).into_iter()).find(|ware| {
+                    matches!(ware, Supply::Part { def, .. }
+                    if catalogue.defs[usize::from(*def)].does == *does
+                        && block.is_none_or(|block| crate::items::made_for_block(
+                            catalogue,
+                            &catalogue.defs[usize::from(*def)],
+                            block,
+                        )))
+                });
+                let Some(with) = with else {
+                    kit::note(
+                        ui,
+                        &format!(
+                            "The {} fitted aren't made for it, and there are none like them \
+                             for it here.",
+                            name(catalogue, old_inner).to_lowercase()
+                        ),
+                    );
+                    return;
+                };
+                kit::note(
+                    ui,
+                    &format!(
+                        "The {} fitted are made for the old one: new {} go on with it, and \
+                         what's on the old ones moves over onto them.",
+                        name(catalogue, old_inner).to_lowercase(),
+                        ware_name(catalogue, &with).to_lowercase()
+                    ),
+                );
+                let label = ware_name(catalogue, &with);
+                if kit::button_with(ui, "Fit it with new", &label).clicked() {
+                    *asks = Some(vec![
+                        Work::Fit {
+                            slots: vec![path.clone()],
+                            supply: Supply::Part {
+                                def,
+                                variant: 0,
+                                paint: 0,
+                            },
+                        },
+                        Work::Fit {
+                            slots: vec![inner_at],
+                            supply: with,
+                        },
+                    ]);
+                }
+                return;
+            }
             if made.kind == Kind::Manifold {
                 manifold_readouts(ui, catalogue, made);
                 let mounts = (made.slots.iter())

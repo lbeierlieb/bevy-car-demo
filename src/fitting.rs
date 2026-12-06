@@ -523,6 +523,8 @@ pub struct Bench<'a> {
     pub held: Vec<Item>,
     /// What came off, to go into the trunk or be held.
     off: Vec<Item>,
+    /// Where parts came off in a fit (the path), by their places in `off`.
+    came_off: Vec<(Path, usize)>,
     /// The ECU fitted before the works (its place in the catalogue's `ecus`).
     ecu_before: usize,
 }
@@ -546,6 +548,7 @@ impl<'a> Bench<'a> {
             cargo: spec.cargo.clone(),
             held: held.to_vec(),
             off: Vec::new(),
+            came_off: Vec::new(),
             ecu_before: spec.parts.ecu,
         }
     }
@@ -871,6 +874,22 @@ impl<'a> Bench<'a> {
             let off = convert(catalogue, &mut self.car, usize::from(at), &mut part);
             self.off.extend(off);
         }
+        // Into a place left empty by its holder's coming off in these works (new rods on a
+        // new crank), it takes over what was in that slot of the old holder (the old rods'
+        // pistons, a level down).
+        if self.at(path).is_none()
+            && let Some((_, holder)) = path.split_last()
+            && let Some(&(_, i)) = (self.came_off.iter().rev()).find(|(at, _)| at == holder)
+        {
+            let old_holder = &mut self.off[i];
+            let old_slots = &catalogue.defs[old_holder.def].slots;
+            if let Some(old) = (old_slots.iter().zip(&mut old_holder.slots))
+                .find(|(s, item)| s.kind == slot.kind && item.is_some())
+                .and_then(|(_, item)| item.as_mut())
+            {
+                take_over(catalogue, &mut part, old, kind);
+            }
+        }
         let (tree, rest) = self.tree_mut(path).ok_or("No such place on the car")?;
         let place = slot_mut(tree, rest).ok_or("No such place on the car")?;
         let old = place.take().map(|mut old| {
@@ -878,6 +897,9 @@ impl<'a> Bench<'a> {
             old
         });
         *place = Some(part);
+        if old.is_some() {
+            self.came_off.push((path.to_vec(), self.off.len()));
+        }
         self.off.extend(old);
         Ok(())
     }
@@ -2395,6 +2417,73 @@ mod tests {
             size: 3,
         };
         assert_eq!(decode::<Work>(&encode(&work)), Some(work));
+    }
+
+    /// A stroker crank goes in with new rods of the old ones' kind (as the window asks):
+    /// the old pistons, with their wear, move onto the new rods; the old crank and rods go
+    /// into the trunk. Alone it leaves the block without rods: no car.
+    #[test]
+    fn a_crank_swap_ends_with_matching_rods_and_the_old_pistons_on_them() {
+        let catalogue = builtin();
+        let mut before = spec(0);
+        let mut condition = crate::saved::Condition::of_parts(&catalogue, &before.car, 30.0, 95.0);
+        condition.damage.cylinders[1].piston = 0.3;
+        condition.put_on(&catalogue, &mut before.car);
+        let engines = shop(ShopKind::Engine, ENGINE_SHOP);
+        let (crank, _) = in_block(&catalogue, &before.car, "crankshaft.b16.stroker");
+        let rods = under(&crank, &[0]);
+        let stroker = Work::Fit {
+            slots: vec![crank.clone()],
+            supply: new(&catalogue, "crankshaft.b16.stroker"),
+        };
+        let err = run(
+            &catalogue,
+            &engines,
+            &before,
+            std::slice::from_ref(&stroker),
+        );
+        assert!(err.is_err());
+        let with_rods = Work::Fit {
+            slots: vec![rods.clone()],
+            supply: new(&catalogue, "connecting-rods.b16.stroker.cast"),
+        };
+        let done = run(&catalogue, &engines, &before, &[stroker, with_rods]).unwrap();
+        let car = &done.spec.car;
+        let id = |path: &[u8]| item_at(car, path).unwrap().def(&catalogue).id.clone();
+        assert_eq!(id(&crank), "crankshaft.b16.stroker");
+        assert_eq!(id(&rods), "connecting-rods.b16.stroker.cast");
+        assert_eq!(id(&under(&rods, &[0])), "pistons.b16.stock-cast");
+        let now = crate::saved::Condition::of_parts(&catalogue, car, 30.0, 95.0);
+        assert_eq!(now.damage.cylinders[1].piston, 0.3);
+        // The old crank with its rods (no pistons) off.
+        let off: Vec<&Item> = done.spec.cargo.iter().chain(&done.held).collect();
+        assert_eq!(off.len(), 1);
+        assert_eq!(off[0].def(&catalogue).id, "crankshaft.b16.stock");
+        assert!(off[0].slots[0].as_ref().unwrap().slots[0].is_none());
+        let (was, stroked) = (before.parts.hardware(), done.spec.parts.hardware());
+        assert!(stroked.stroke > was.stroke && stroked.rod_length < was.rod_length);
+    }
+
+    /// Pistons not made for the block, anywhere under it, don't make a tree that reads:
+    /// another engine's, or another bore size's.
+    #[test]
+    fn pistons_of_another_engine_or_size_are_refused() {
+        let catalogue = builtin();
+        let before = spec(0);
+        assert!(before.car.fine(&catalogue));
+        let (pistons, _) = in_block(&catalogue, &before.car, "pistons.b16.stock-cast");
+        let with = |id: &str, variant: usize| {
+            let mut car = before.car.clone();
+            let mut item = Item::new(&catalogue, usize::from(def(&catalogue, id)), 0);
+            item.variant = variant;
+            *slot_mut(&mut car, &pistons).unwrap() = Some(item);
+            car
+        };
+        assert!(with("pistons.b16.race-forged", 0).fine(&catalogue));
+        assert!(!with("pistons.b20.race-forged", 0).fine(&catalogue));
+        assert!(!with("pistons.b16.race-forged", 1).fine(&catalogue));
+        let why = bores_mismatch(&catalogue, &with("pistons.b20.stock-cast", 0)).unwrap();
+        assert!(why.contains("another engine"), "{why}");
     }
 
     #[test]
