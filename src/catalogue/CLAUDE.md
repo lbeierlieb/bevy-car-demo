@@ -442,13 +442,25 @@ re-bake to tune. Tubes beat the cast 4-into-1, the cast 4-2-1 between
 
 A head is an item (`Kind::Head`, `Does::Head { family, head }`) in the long block's
 "Cylinder head" slot: `Family::heads` (`HeadDef`: id, name, the bore it's made for, cams,
-valve springs, valve layout, port flow, its own phasers' ranges (the "Cam phasers" parts
-only add to them)); each version's factory head is its preset's (`Preset::head`;
+valve springs, valve layout, its `Ports` (see "Engine model"), its own phasers'
+ranges (the "Cam phasers" parts only add to them)); each version's factory head is its preset's (`Preset::head`;
 built-in ones made from the versions' blocks, `<code>.head`, `engines::with_heads`).
 `HeadDef::fit` lays it over the block in `Parts::hardware` before the parts: valve sizes
 stay what they are on its own bore (a 1.6 head on a 2.0 block has small valves for its
 bore). The head holds `HEAD_SLOTS` (Porting (ids `porting.*`), Camshafts, Valve springs,
-Cam phasers), wears the valves, and provides overhead cams. Any head of a family fits any
+Cam phasers), wears the valves, and provides overhead cams. Porting is
+`Effect::Porting` (`Porting`: on both ports): "Ported" throat +0.03, short side ×1.3,
+ported walls; "Race, big valves" valves ×1.05, throat +0.04, area ×1.15, short side ×1.4,
+polished; the slot reads the bench's cfm.
+- Factory heads (`engines.rs`: a `Head` per kind with its port shapes: `FLAT_PORTS`
+  SOHC, `Ports::PENT_ROOF`, `FREE_PORTS` the K's, `RACY_PORTS` the H50's and the D23T's,
+  `SPORT_PORTS` (racy, intake area 0.75) the B16R's and K20R's, `PUSHROD_PORTS`,
+  `SMALL_PUSHROD_PORTS`). **Each block's tuning value is its `Block::shroud`** (B16 0.12,
+  B20 0.10, R80 0.12, F47 0.4, the rest 0). Where no shroud is little enough, second
+  values: the head's lift (BIG_VALVES 0.126, B_R 0.073, K_R 0.109, TURBO_TWIN_CAM 0.117,
+  SMALL_PUSHROD 0.092), the F47's valves (a sixties 289's 0.417/0.36), the K20R's runners
+  (350 mm). The F47's shroud 0.4 is a stretch (a heavily shrouded wedge): the model can't
+  hold a sixties V8 back otherwise. Any head of a family fits any
 of its blocks (`head_mount`). Engine shop work; the intake and exhaust manifolds on it are
 workshops'.
 

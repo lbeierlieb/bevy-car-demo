@@ -116,35 +116,40 @@ sprung). Trims `vireo.1-6` (B16; steel rims 185/60 R14, solid front discs, rear 
 open differential), `vireo.2-0` (B20) and `vireo.1-6r` (B16R) with 15" alloys, 195/55 R15,
 vented discs, rear discs, limited slip, roof spoiler. Its bay is 0.68 m tall (header room
 0.84).
-- B16: 1.6, SOHC, 8 valves (`Head::SINGLE_CAM`, port flow 0.93), 153 N·m, 66 kW, 6300 rpm.
-- B20: 2.0, SOHC, 188 N·m, 79 kW, 6000 rpm.
-- B16R: 1.6, DOHC (`Head::B_R`, port flow 1.35), switching cams (`Block::high`: 212°/112°
-  lifting 4.2 mm, out of breath past 6000, and 236°/108° × 1.8 lift), on
-  `b.manifold.4-2-1` (the B16 and B20 keep `b.manifold.stock`), 171 N·m, 129 kW at 8000,
-  8200 rpm; its locked ECU switches at 5500.
-- The B20 block with the B16R head: 209 N·m, 125 kW, long runners peak it at 6500; short
-  runners + forged rods (B20 rods cap at 7300) + the B16R's manifold ~134 kW at 7500;
+- B16: 1.6, SOHC, 8 valves (`Head::SINGLE_CAM`, flat ports, shroud 0.12), 155 N·m,
+  67 kW at 4500, 6300 rpm.
+- B20: 2.0, SOHC (shroud 0.10), 192 N·m, 79 kW at 4500, 6000 rpm.
+- B16R: 1.6, DOHC (`Head::B_R`, sport ports, lift 0.073 of the bore), switching cams
+  (`Block::high`: 212°/112° lifting 5.9 mm, out of breath past 6000, and 236°/108° × 1.8
+  lift, 10.6 mm), on `b.manifold.4-2-1` (the B16 and B20 keep `b.manifold.stock`),
+  171 N·m, 127 kW at 8000, 8200 rpm; its locked ECU switches at 5600.
+- The B20 block with the B16R head: 212 N·m, 123 kW, long runners peak it at 6500; short
+  runners + forged rods (B20 rods cap at 7300) + the B16R's manifold 133 kW at 7000;
   needs a programmable ECU (the B16R's runs 1.6-litre maps), torque near the stock
   5-speed's 200 N·m.
 
 ## The K family
 
-`K-series four`, 115 kg: K20 (86 × 86, 9.8:1, fixed 236°/112° cams, 211 N·m, 119 kW at
-6500, 6900 rpm), K20R (11.5:1, `Head::K_R`, cams switched at 5900 and its head's intake
-phaser (`Block::phaser`, 50°), runners 400 mm, `k.manifold.4-2-1` from the factory
-(`preset.manifold` = 4), 225 N·m, 160 kW at 7500, 8600 rpm; long tubes give it 163 kW),
-K24 (87 × 99, 9.7:1, 242 N·m, 122 kW at 5500, 6500 rpm). The K24 with the K20R head:
-260 N·m, 152 kW, rods cap it at 7000; forged rods alone take it to 7500, where the cast
-pistons reach 25 m/s on the long stroke; forged rods and pistons (8100, 27 m/s), short
-runners and long tubes 164 kW at 7500, race pistons 174 at 8000. The K20R built for revs
-(`built_k20r`: forged rods and pistons, race springs, short-stroke crank, long rods, race
-cams, porting and pistons, both phasers, the open intake and exhaust, +1 mm bore, a
-programmable ECU; the ignored `built_k20r_peaks`): 229 N·m, 221 kW at 10,000, limit
-10,100 (its pistons' 27 m/s on the 80 mm stroke; rods would take 12,400). K20S (the K20R's block at 10.5:1, `k_r_block`; its preset the cast
+`K-series four`, 115 kg: K20 (86 × 86, 9.8:1, fixed 236°/112° cams, `Head::K` (free
+ports), 211 N·m, 117 kW at 6500, 6900 rpm), K20R (11.5:1, `Head::K_R` (sport ports, lift
+0.109 of the bore: 9.4 mm, the wild cam 12.2), cams switched at 6000 and its head's
+intake phaser (`Block::phaser`, 50°), runners 350 mm, `k.manifold.4-2-1` from the factory
+(`preset.manifold` = 4), 216 N·m, 153 kW at 7500, 8600 rpm), K24 (87 × 99, 9.7:1,
+244 N·m, 121 kW at 5500, 6500 rpm). The K24 with the K20R head: 259 N·m, 142 kW, rods cap
+it at 7000; forged rods alone take it to 7500, where the cast pistons reach 25 m/s on the
+long stroke; forged rods and pistons (8100, 27 m/s), short runners and long tubes 149 kW
+at 6500 (the 2.0's head chokes 2.4 litres high up), race pistons 159 at 7000. The K20R
+built for revs (`built_k20r`: forged rods and pistons, race springs, short-stroke crank,
+long rods, race cams, porting and pistons, both phasers, the open intake and exhaust,
++1 mm bore, a programmable ECU; the ignored `built_k20r_peaks`): 216 N·m, 190 kW at
+9000, limit 10,100 (its pistons' 27 m/s on the 80 mm stroke; rods would take 12,400).
+The built N16 (`built_n16_peaks`: race pistons, stroker on long rods, forged internals,
+race cams phased both ways, long runners, race porting, long tubes, free exhaust):
+191 N·m, 137 kW at 7500, limit 7900. K20S (the K20R's block at 10.5:1, `k_r_block`; its preset the cast
 4-2-1, the centrifugal supercharger (`CENTRIFUGAL_PART`) and the large intercooler,
-520 cc/min injectors at ~80 % flat out, a knock sensor): 285 N·m, 231 kW at 8500, 8600
-rpm; 0.34 bar at 6500, 0.57 at 8500, no knock (`a_supercharged_k20r_by_compression` printed
-it at 11.5, 10.5 and 10.0:1: 283, 286, 287 N·m).
+520 cc/min injectors at ~80 % flat out, a knock sensor): 278 N·m, 219 kW at 8000, 8600
+rpm, no knock (with the earlier port-flow heads `a_supercharged_k20r_by_compression`
+printed 283, 286, 287 N·m at 11.5, 10.5 and 10.0:1).
 
 ## The D and H families
 
@@ -153,14 +158,16 @@ factory engines make on 95 RON with their locked ECUs (`pony_engine_curves`, 250
 steps):
 
 - **D23T** (`D-series turbo four`, 127 kg bare, 145 with turbo and intercooler
-  (`Family::built_mass`), 0.66 × 0.62 × 0.70 m): 87.5 × 94.0, 9.5:1, `Head::TWIN_CAM`,
-  240°/112° cams, phasers 40° intake and exhaust, runners 400 mm, flow 1.15, inertia
-  0.14; `turbocharger.medium` on `d.manifold.turbo`, `intercooler.large`, wastegate
-  1.0 bar; redline 6500. Makes 374 N·m at 3500 (about 370 from 3250 to 4000), 226 kW at
-  6250 (217 at 6000, 200 at 5500); boost 0.26 bar at 2500, 0.9 at 3000, 1.03–1.09 above.
-  Targets 475 N·m at 3000 (−21 %), 230 kW at 5500 (met, but at the top), boost in by
-  2500 (500 rpm late). Long-tube headers without the turbo: 243 N·m, 136 kW.
-  - Why (sweeps with a programmable ECU): it's knock-limited on boost. The medium turbo
+  (`Family::built_mass`), 0.66 × 0.62 × 0.70 m): 87.5 × 94.0, 9.5:1,
+  `Head::TURBO_TWIN_CAM` (the 2-litre four's valves, racy ports, lift 0.117 of the
+  bore), 240°/112° cams, phasers 40° intake and exhaust, runners 400 mm, inertia 0.14;
+  `turbocharger.medium` on `d.manifold.turbo`, `intercooler.large`, wastegate 1.0 bar;
+  redline 6500. Makes 393 N·m at 4000 (about 390 from 3500 to 4500), 233 kW at 6250
+  (225 at 6000, 214 at 5500); boost 0.26 bar at 2500, 0.91 at 3000, 1.02–1.09 above.
+  Targets 475 N·m at 3000 (−17 %), 230 kW at 5500 (met, but at the top), boost in by
+  2500 (500 rpm late). On its own injectors at 6000 it knocks lean on 310s (λ 1.16).
+  - Why (sweeps with a programmable ECU, with the earlier port-flow heads): it's
+    knock-limited on boost. The medium turbo
     at 1.0/1.2/1.4/1.6 bar: 374/371/361/360 N·m (spark −1° → −9°); the large the same
     later; 8.5:1 at 1.4 bar 386 N·m, 230 kW; 7.5:1 at 1.4 bar 413 N·m. Tuned for better
     fuel at 1.2 bar: 98 RON 437 N·m, 101 RON 479 N·m, 104 RON 512 N·m: the target needs
@@ -169,10 +176,10 @@ steps):
     (torque ±40 N·m) and it overspeeds past ~5000 rpm above 1.3 bar. Cams (228°, 118°
     separation) and phaser range changed little.
 - **H50** (`H-series V8`, 200 kg, 0.70 × 0.80 × 0.70 m): 93.0 × 92.7, 12.0:1,
-  `Head::BIG_VALVES`, 244°/112°, phasers 50° intake and exhaust, runners 420 mm, flow
-  1.27, inertia 0.25, `h.manifolds.stock`; redline 7500. Makes 558 N·m at 4500, 346 kW at
-  6750 (345 at 7000); targets 570 at 4600 (−2 %), 343 at 7000 (+1 %). Not knock-limited at
-  full load on 95. Long-tube headers (programmable ECU): 565 N·m, 368 kW.
+  `Head::BIG_VALVES` (racy ports, lift 0.126 of the bore: 11.7 mm on 38 mm valves),
+  244°/112°, phasers 50° intake and exhaust, runners 420 mm, inertia 0.25,
+  `h.manifolds.stock`; redline 7500. Makes 549 N·m at 4500, 340 kW at 7000; targets 570 at
+  4600 (−4 %), 343 at 7000 (−1 %). Not knock-limited at full load on 95.
 
 ## The F series
 
@@ -182,15 +189,16 @@ held by `the_classic_v8_makes_its_numbers`):
 
 - **F47** (`F-series V8`, 215 kg, 0.70 × 0.66 × 0.72 m): 101.6 × 72.9 (4.73 l), 10.0:1,
   `Head::SMALL_PUSHROD` (one cam in the block, hydraulic flat tappets, 1.6:1 rockers,
-  valves 0.445/0.36 of the bore), 290°/134° cam (abstract like the R80's: a period cam's
-  real 270° made far too much torque; only a late intake closing brings the low end and
-  top end down), runners 510 mm, flow 0.6, inertia 0.28, `f.manifolds.stock`; redline
-  5800. With its carburettor (factory jets and advance): 352 N·m at 3000 (290 at 1500),
-  137 kW at 4250–4500 (spark 11° at 1500, 21° at 3000, 28° from 4000); targets ~360 N·m
-  at 3200, ~135 kW at 4800 (its power peaks ~300 rpm early). Injected (`ecu.efi-8` or
-  any programmable ECU, its factory tune): 356 N·m, 140 kW (+1.8 %).
-  - The hot build from parts (a 60s high-performance V8's place; target ~170 kW):
-    sport cam, uprated springs, tube headers, ported heads and No. 52 jets: 358 N·m,
+  a 289's valves 0.417/0.36 of the bore lifting 0.092 of it, small sharp ports, shroud
+  0.4), 290°/134° cam (abstract like the R80's: a period cam's real 270° made far too
+  much torque; only a late intake closing brings the low end and top end down), runners
+  510 mm, inertia 0.28, `f.manifolds.stock`; redline 5800. With its carburettor (factory
+  jets and advance): 351 N·m at 3000 (298 at 1500), 135 kW at 4250 (spark 11° at 1500,
+  21° at 3000, 28° from 4000); targets ~360 N·m at 3200, ~135 kW at 4800 (its power peaks
+  ~500 rpm early).
+  - With the earlier port-flow heads: injected (`ecu.efi-8` or any programmable ECU,
+    its factory tune) +1.8 %; the hot build from parts (a 60s high-performance V8's
+    place; target ~170 kW): sport cam, uprated springs, tube headers, ported heads and No. 52 jets: 358 N·m,
     165 kW at 5000, springs good to 7000 (the carburettor's rev limit stays 5800). The
     race cam is worse (151 kW: 326° on this abstract cam is too long); jets 58 at full
     load λ 0.78, ~13 % down.
@@ -202,11 +210,11 @@ makes on 95 RON with its own ECU (`roadster_engine_curves`, held by
 `the_roadster_engine_makes_its_numbers`):
 
 - **N16** (`N-series four`, 108 kg, 0.60 × 0.60 × 0.66 m): 78.0 × 83.6 (1.6 l), 9.4:1,
-  `Head::TWIN_CAM`, 256°/130° cam (abstract: 236°/112° made 162 N·m and 90 kW; the wide
-  separation's late intake closing brings the middle down), runners 400 mm, flow 1.0,
-  inertia 0.11, `n.manifold.stock` (650 mm); redline 7200; injectors 188 cc/min. Makes
-  138 N·m at 5000 (111 at 1500), 86 kW at 6500; targets ~136 N·m at 5500, ~85 kW at
-  6500. Short headers +0.5 % power, long tubes +7 % (92 kW).
+  `Head::TWIN_CAM` (pent roof ports), 256°/130° cam (abstract: 236°/112° made 162 N·m
+  and 90 kW; the wide separation's late intake closing brings the middle down), runners
+  400 mm, inertia 0.11, `n.manifold.stock` (650 mm); redline 7200; injectors 188 cc/min.
+  Makes 137 N·m at 5000 (110 at 1500), 87 kW at 6500–6750; targets ~136 N·m at 5500,
+  ~85 kW at 6500.
 
 ## The K cars
 

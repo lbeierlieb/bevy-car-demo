@@ -1,7 +1,7 @@
 # Notes: Cars, handling and the engine model
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/physics/`; keep it up to date.
-Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, the automatic gearbox's and the live axle's measured numbers, and the details behind the summaries of traffic, collisions, engine damage, lambda control, injectors and knock, tire heat and relaxation.
+Reference in `src/physics/NOTES-reference.md` (read the section a task needs): the ignored tests that print every car or engine, measured costs and temperatures, the R80's specs, the automatic gearbox's and the live axle's measured numbers, and the heads on the flow bench and their burns (with and without the old port-flow multiplier), and the details behind the summaries of traffic, collisions, engine damage, lambda control, injectors and knock, tire heat and relaxation.
 
 ## Cars
 
@@ -134,7 +134,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   wouldn't be shipped (the traffic needs them: `CarSetup::shipped`).
 - **Parts are relative** to the engine they go onto (`parts.rs`: a stroker is +7 %
   stroke, turbos sized by displacement), labels worked out from the result. The cylinder
-  head (port flow) is a slot: the cycle simulation's valves and ports scale with it.
+  head is a slot: its ports (`ports.rs`) are what the cycle simulation's valves breathe
+  through.
 - **Bodies** (`body.rs`) are drawn from Blender models the server sends (see "Car
   models"; nothing until one comes, user's decision); their outlines (a deck and a
   cabin outline in metres from the nose and above the ground, plan taper or a plan
@@ -441,7 +442,8 @@ cam switching).
 - **The cycle simulation** (`cycle.rs`, in the game crate, not `tools/bake`: parts are
   swapped in the game, so any build may need baking): one cylinder, crank degree by
   crank degree: single-zone gas with fresh/burnt mixture, cam lift curves through orifice
-  valves, Wiebe burn, Woschni heat transfer, Douaud-Eyzat knock integral (constant
+  valves (each a chain of restrictions from the head's ports, see "Heads and the burn"),
+  Wiebe burn, Woschni heat transfer, Douaud-Eyzat knock integral (constant
   calibrated so the stock NA engine is knock-limited a few degrees at low rpm), intake
   runner and header primary as acoustic delay lines (wave reflected inverted after 2L/a),
   which is what tunes them. How much of the header's wave comes back depends on how the
@@ -506,10 +508,33 @@ cam switching).
     first profile, at rest.
   - Phase axes have 3 points and the ratio axis is coarser with phasers (bakes take
     longer with phasers and switching cams).
-- **Tuning cams** (printers in the reference). Lessons: port
-  flow scales runners and headers too, so a mild cam isn't choked at high revs by
-  duration; valve area saturates past about 0.225 × the valve's diameter of lift, so
-  lift chokes only below that; a longer duration moves the header's tuned speed up.
+- **Heads and the burn** (`ports.rs`, `cycle.rs`; no flow multiplier: a head flows what
+  its shape lets through). A head's `Ports` (intake and exhaust `Port`: throat, seat
+  angle, area and length relative to the valve or bore, turn, short side, stem, `Finish`,
+  `shroud`) make each valve a `ValveFlow`: curtain (discharge coefficient 0.75 at low lift
+  to 0.72 high, × (1 − shroud)), throat (0.95 × its area less the stem's) and port (area
+  over √ its bend loss (Idelchik) plus friction (Haaland)) in series, 1/A² = Σ 1/Aᵢ². A
+  good four-valve port flows a coefficient ~0.5 of its valve at a third of its diameter of
+  lift; factory heads' mean over a cam's opening 0.20 (the F47) to 0.40, none
+  past 0.45 ported (`no_head_flows_more_than_real_heads`). Runner and header primary are
+  as big as the ports they feed. `ports.rs` is built for every target (the shop's flow
+  bench, `Readout::FlowBench`, `ports::bench`) and its text is in the maps' fingerprint.
+  - The burn: the Wiebe duration is the flame crossing `FLAME_TRAVEL` bores at its
+    laminar speed (Metghalchi–Keck in the unburnt gas compressed to top dead centre) plus
+    `MOTION` × the charge's speed in the intake ports (`Charge::motion`, mass-weighted
+    over the intake), dying away over the compression with `MOTION_DECAY` (40 ms), with
+    the old density and residual terms. So big ports burn slower low down: a race-ported
+    head takes more degrees at 1500 rpm than at 4000 (`a_race_ported_head_burns_slowly_low_down`);
+    factory four-valve heads 23–33° (10–90 %) at 3000 flat out (held 18–35,
+    `factory_four_valve_heads_burn_in_their_time`). Combustion efficiency 0.97 falls to
+    `SLOW_MIXING` 0.94 with the port speed under `MIXING_SPEED` (18 m/s): part load and
+    idle only.
+  - Porting trades low end for top end (`race_porting_trades_low_end_for_top_end`).
+- **Tuning cams** (printers in the reference). Lessons: past about a third of the
+  valve's diameter of lift the throat and port set the flow, so lift chokes only below
+  that; a longer duration moves the header's tuned speed up; the model's cams are
+  abstract (shorter than real ones), which is what limits how much a real head can feed
+  a bigger or faster engine (see the backlog).
 - ECU tuning (`src/ecu_ui.rs`, a tab in the dyno's room): VE, target λ and spark grids
   with the operating point, block selection and +/-/set, "Correct VE here" (scales the
   cells around the operating point by measured/target λ), rev limiter, idle, factory

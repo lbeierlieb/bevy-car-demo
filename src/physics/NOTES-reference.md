@@ -75,9 +75,9 @@ it), on flat ground, warm tires, traction control:
 ## The R-series V10
 
 R80 "8.0 V10" (the Merrow's), 90°, two valves on pushrods, 101.6 × 98.6, CR 9.1, runners
-400 mm, headers 500, flow 0.95, a 276° cam on a 130° lobe separation, springs made for
-6000 (float 6380 rpm), flywheel 0.35; 545 N·m at 1500, ~637 N·m at 3900, peak 305 kW at
-5100, idle 850. 0.86 × 0.78 × 0.60 m, 300 kg (long block item `r80`, 210 kg).
+400 mm, headers 500, pushrod ports shrouded 0.12, a 276° cam on a 130° lobe separation,
+springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·m at
+4000, peak 303 kW at 5000, idle 850. 0.86 × 0.78 × 0.60 m, 300 kg (long block item `r80`, 210 kg).
 
 ## Traffic: details
 
@@ -276,3 +276,37 @@ runner's and header's), for comparing the geometry's heads against. `head_flow_b
 at 8500; D23T 374, 217 at 6000; H50 558, 345 at 7000; F47 352, 137 at 4500; N16 138, 86
 at 6500; W20 206, 115 at 6500; B16T 229, 106 at 5000. The built K20R 229 N·m, 221 kW at
 10,000 (limit 10,100); the built N16 197 N·m, 139 kW at 7000 (limit 7900).
+
+## Heads from their geometry: measured
+
+`head_flow_bench` with the heads' ports (`ports.rs`) and the burn from the charge's
+motion (10–90 % burn, MBT and the charge's speed in the intake ports, flat out; idling
+850 rpm at 30 kPa):
+
+| Head | mean Cf (per cam) | bench 0.1 / 0.2 / 0.3 d (cfm) | 1500 / 3000 / 6000 rpm | idling |
+|---|---|---|---|---|
+| B16 | 0.284 | 54 / 86 / 104 | 24.3° 12.7° 30 m/s, 21.6° 13.9° 58, 32.5° 27.1° 80 | 38.7° 20.4° |
+| B20 | 0.286 | 63 / 101 / 122 | 24.7° 13.8°, 22.1° 15.0°, 34.0° 29.0° | 40.1° 22.6° |
+| B16R | 0.267 / 0.387 | 105 / 171 / 208 | 36.4° 22.8° 20 m/s, 32.4° 23.4° 41, 31.5° 25.6° 76 | 51.9° 30.6° |
+| R80 | 0.302 | 99 / 162 / 197 | 26.5° 18.1°, 24.5° 19.2°, 35.2° 31.6° | 43.3° 29.1° |
+| K20 | 0.373 | 91 / 147 / 178 | 30.9° 19.2° 25 m/s, 26.2° 18.5° 52, 29.5° 24.4° 85 | 47.2° 28.2° |
+| K20R | 0.350 / 0.403 | 118 / 193 / 235 | 34.5° 21.2° 22 m/s, 29.9° 21.1° 45, 28.0° 22.3° 86 | 48.9° 28.1° |
+| K24 | 0.373 | 93 / 150 / 182 | 27.6° 16.8°, 23.4° 16.4°, 27.5° 22.8° | 43.2° 25.7° |
+| D23T | 0.392 | 95 / 155 / 189 | 29.2° 18.3°, 24.7° 17.6°, 27.5° 22.9° | 46.2° 28.3° |
+| H50 | 0.382 | 139 / 227 / 278 | 38.0° 25.1°, 32.8° 24.2°, 34.0° 28.4° | 55.6° 34.7° |
+| F47 | 0.198 | 53 / 90 / 115 | 25.8° 16.3°, 27.1° 20.9°, 51.6° 47.0° | 41.7° 26.3° |
+| N16 | 0.358 | 74 / 116 / 139 | 27.2° 16.6°, 23.5° 16.6°, 26.5° 22.1° | 41.3° 24.5° |
+| K20R race-ported | 0.353 / 0.414 | 133 / 222 / 277 | 41.7° 27.9° 17 m/s, 37.5° 28.2° 35, 34.7° 28.8° 70 (4000: 35.1°) | 55.6° 34.0° |
+| N16 race-ported | 0.370 | 83 / 135 / 165 | 33.4° 22.5°, 29.3° 22.2°, 30.7° 26.2° (4000: 28.5°) | 48.3° 30.9° |
+
+Peaks (`factory_engines_on_their_manifolds`): B16 155 N·m, 67 kW at 4500; B20 192, 79 at
+4500; B16R 171, 127 at 8000; R80 639, 303 at 5000; K20 211, 117 at 6500; K20R 216, 153 at
+7500; K24 244, 121 at 5500; K20S 278, 219 at 8000; D23T 393, 225 at 6000 (233 at 6250);
+H50 549, 340 at 7000; F47 351, 134 at 4500; N16 137, 87 at 6500; W20 205, 117 at 6500;
+B16T 236, 106 at 5000. Built K20R 216 N·m, 190 kW at 9000 (limit 10,100); built N16 191,
+137 at 7500 (7900). Race porting on the K20 (programmable ECU): less torque at 2000, 124
+against 117 kW. Calibration: `FLAME_TRAVEL` sets the factory four-valve heads' 10–90 %
+burn at 3000 rpm to 23–33° (B16R and H50 slowest); `MOTION_DECAY` shorter slows the low
+revs (race-ported 1500 > 4000 rpm) but took the low-rpm and idle tests with it (W20
+pulling away, the F47's idle, the wheel's hands-off settling): 40 ms holds both.
+

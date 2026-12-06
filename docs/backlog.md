@@ -128,10 +128,16 @@ for later or a known limitation is left in; delete it when it's done.
 
 ## Not done yet
 
-- Engine: the head's port flow (`cycle.rs`, `Cylinder::new`: `count = valves × flow`)
-  scales the valves' whole effective area, not only the port's limit, so heads flow more
-  than their valves pass (built heads most) and porting is close to a free win; fixing it
-  needs every factory head retuned and a re-bake (planned: `docs/head-geometry.md`).
+- Engine: heads flow as their shape lets them (`ports.rs`), but the model's cams are
+  abstract (shorter than real ones), so a real head feeds less than it would: the K24 with
+  the K20R head no longer out-powers the K20R until race pistons go in, and the built K20R
+  makes 190 kW (real naturally aspirated race K20s ~210–225); the F47 is held to its
+  numbers only by a heavy shroud (0.4). Real cam durations would need every factory cam
+  retuned ("Heads and the burn" in `src/physics/CLAUDE.md`).
+- Engine: Woschni's gas speed in the gas exchange and burn could use the charge's intake
+  speed (`Charge::motion`) as the burn does, instead of the piston speed alone.
+- Engine: heads have no tumble or swirl of their own: the burn knows only the port speed,
+  so small-valve heads (the B16, the F47) burn as quickly as pent roofs.
 
 - Gadgets ("Gadgets: sensors, gauges, the laptop"): gauges are HUD only, not drawn in the
   cockpit or the car's model; no factory car has any (race cars could); no oil pressure
