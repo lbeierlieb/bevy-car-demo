@@ -416,6 +416,7 @@ impl Engine {
             float: self.valve_float(hardware, rpm.abs()),
             rod: hardware.rod_load(rpm.abs(), self.peak_pressure),
             gasket: self.peak_pressure * (1.0 + KNOCK_PEAK * cycle.knock) / hardware.head_gasket,
+            piston_speed: hardware.piston_speed(rpm.abs()) / hardware.bottom_end.piston_speed,
             turbo_speed: hardware
                 .turbo
                 .map_or(0.0, |turbo| self.turbo_speed / turbo.max_speed()),

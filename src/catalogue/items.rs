@@ -1817,6 +1817,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 _ if def.absent => None,
                 "Pistons" => Some(Wear::Pistons),
                 "Connecting rods" => Some(Wear::Rods),
+                "Internals" => Some(Wear::Scuff),
                 "Head gasket" => Some(Wear::HeadGasket),
                 "Crankshaft" => Some(Wear::Bearings),
                 _ if kind.mounted => Some(Wear::Turbo),

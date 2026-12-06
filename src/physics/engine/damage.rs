@@ -1,6 +1,7 @@
 //! What wears and breaks in the engine. Each part has a wear from 0 (new) to 1 (failed).
 //! Pistons, valves and rods wear per cylinder: a holed piston or bent valves kill the
-//! cylinder, and the others run on. A blown head gasket costs compression and heats the
+//! cylinder, and the others run on; so does a piston seized by running past the piston
+//! speed limit. A blown head gasket costs compression and heats the
 //! coolant. A broken rod or a spun bearing wrecks the engine for good. A failed turbo
 //! stops spinning: no boost, and its wheels are in the way.
 
@@ -28,6 +29,13 @@ const VALVE_WEAR: f32 = 0.3;
 /// above it, it lasts load^-ROD_FATIGUE cycles (one at the breaking load).
 const ROD_ENDURANCE: f32 = 0.75;
 const ROD_FATIGUE: i32 = 40;
+/// Scuffing: wear per second at `SCUFF_REFERENCE` past the piston speed limit (relative to
+/// it), rising with the `SCUFF_POWER` of how far past; from `SCUFF_SEIZE` past the pistons
+/// seize at once. A little past lasts minutes, well past seconds.
+const SCUFF_WEAR: f32 = 0.003;
+const SCUFF_REFERENCE: f32 = 0.05;
+const SCUFF_POWER: i32 = 4;
+const SCUFF_SEIZE: f32 = 0.3;
 /// Head gasket wear per cycle per unit of peak pressure over what it seals (relative).
 const GASKET_WEAR: f32 = 0.02;
 /// Turbo: overspeed (relative to its limit) where the compressor wheel bursts at once,
@@ -54,6 +62,8 @@ pub struct CylinderWear {
     pub valves: f32,
     /// Connecting rod fatigue.
     pub rod: f32,
+    /// Pistons and rings scuffed on the bore, from running past the piston speed limit.
+    pub scuff: f32,
 }
 
 impl CylinderWear {
@@ -61,6 +71,8 @@ impl CylinderWear {
     pub fn failure(&self) -> Option<&'static str> {
         if self.rod >= 1.0 {
             Some("broken rod")
+        } else if self.scuff >= 1.0 {
+            Some("seized piston")
         } else if self.piston >= 1.0 {
             Some("holed piston")
         } else if self.valves >= 1.0 {
@@ -80,6 +92,8 @@ pub struct Strain {
     /// relative to what the head gasket seals.
     pub rod: f32,
     pub gasket: f32,
+    /// Mean piston speed relative to what the pistons take (`BottomEnd::piston_speed`).
+    pub piston_speed: f32,
     /// Turbo shaft speed relative to its limit, and the exhaust temperature at the turbine
     /// (K).
     pub turbo_speed: f32,
@@ -113,6 +127,14 @@ impl Damage {
         } else {
             0.0
         };
+        let over = strain.piston_speed - 1.0;
+        let scuffing = if over >= SCUFF_SEIZE {
+            1e9
+        } else if over > 0.0 {
+            SCUFF_WEAR * (over / SCUFF_REFERENCE).powi(SCUFF_POWER)
+        } else {
+            0.0
+        };
         let cylinders = hardware.cylinders as usize;
         for (cylinder, spread) in self.cylinders.iter_mut().zip(SPREAD).take(cylinders) {
             // A dead cylinder's piston still goes up and down on its rod.
@@ -120,6 +142,7 @@ impl Damage {
             if cylinder.failure().is_none() {
                 cylinder.piston = (cylinder.piston + knock * spread * dt).min(1.0);
                 cylinder.valves = (cylinder.valves + contact * spread * dt).min(1.0);
+                cylinder.scuff = (cylinder.scuff + scuffing * spread * dt).min(1.0);
             }
         }
         let wear = |part: &mut f32, rate: f32| *part = (*part + rate * dt).min(1.0);
@@ -173,7 +196,9 @@ impl Damage {
         let firing = self.cylinders[..cylinders.min(MAX_CYLINDERS)]
             .iter()
             .filter(|cylinder| cylinder.failure().is_none());
-        let (sum, count) = firing.fold((0.0, 0), |(sum, n), c| (sum + c.piston, n + 1));
+        // Scuffed rings leak as knocked ones do.
+        let (sum, count) =
+            firing.fold((0.0, 0), |(sum, n), c| (sum + c.piston.max(c.scuff), n + 1));
         let piston = if count > 0 { sum / count as f32 } else { 0.0 };
         let gasket = if self.gasket_blown() {
             GASKET_EFFICIENCY
@@ -199,7 +224,7 @@ impl Damage {
             .enumerate()
             .flat_map(|(i, c)| {
                 [
-                    (format!("Piston {}", i + 1), c.piston),
+                    (format!("Piston {}", i + 1), c.piston.max(c.scuff)),
                     (format!("Valves {}", i + 1), c.valves),
                     (format!("Rod {}", i + 1), c.rod),
                 ]
@@ -240,7 +265,8 @@ impl Damage {
 crate::snapshot::snapshot!(CylinderWear {
     piston,
     valves,
-    rod
+    rod,
+    scuff
 });
 crate::snapshot::snapshot!(Damage {
     cylinders,
@@ -259,6 +285,7 @@ mod tests {
             float: 0.0,
             rod: 0.5,
             gasket: 0.6,
+            piston_speed: 0.8,
             turbo_speed: 0.8,
             turbine_temperature: 1100.0,
             knock,
@@ -356,6 +383,48 @@ mod tests {
         let mut damage = Damage::default();
         damage.step(&hardware, &at(9500.0), 0.02);
         assert!(damage.wrecked(4));
+    }
+
+    #[test]
+    fn pistons_scuff_and_seize_past_their_speed() {
+        let hardware = EngineHardware::default();
+        let limit = hardware.bottom_end.piston_speed;
+        let at = |rpm: f32| Strain {
+            rpm,
+            piston_speed: hardware.piston_speed(rpm) / limit,
+            ..strain(0.0)
+        };
+        // 25 m/s on the 86 mm stroke: 8721 rpm. Within it, an hour does nothing; 5 % past,
+        // they last minutes; 15 % past, seconds.
+        let mut damage = Damage::default();
+        damage.step(&hardware, &at(8700.0), 3600.0);
+        assert_eq!(damage.worst(4), 0.0);
+        damage.step(&hardware, &at(9150.0), 10.0);
+        let wear = damage.worst(4);
+        assert!(wear > 0.0 && wear < 0.2, "{wear}");
+        assert!(damage.efficiency(4) < 1.0);
+        damage.step(&hardware, &at(10_000.0), 10.0);
+        assert!(damage.wrecked(4));
+        assert!(damage.failures(4)[0].ends_with("seized piston"));
+        // A missed shift far past seizes them at once.
+        let mut damage = Damage::default();
+        damage.step(&hardware, &at(11_500.0), 0.02);
+        assert_eq!(damage.cylinders[0].failure(), Some("seized piston"));
+    }
+
+    #[test]
+    fn the_wear_survives_a_snapshot() {
+        let mut damage = Damage::default();
+        damage.cylinders[1].scuff = 0.3;
+        damage.cylinders[2].piston = 0.2;
+        damage.cylinders[3].rod = 0.1;
+        damage.turbo = 0.4;
+        let mut back = Damage::default();
+        assert!(crate::snapshot::load(
+            &mut back,
+            &crate::snapshot::save(&damage)
+        ));
+        assert_eq!(back, damage);
     }
 
     #[test]

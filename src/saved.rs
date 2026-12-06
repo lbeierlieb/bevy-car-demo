@@ -101,7 +101,7 @@ impl Condition {
 
     /// Puts the wear on the parts of `car` (a car's tree) that carry it (`Item::wear`): the
     /// engine's on the parts of it each kind of wear is in (pistons, rods, the head's
-    /// valves, the head gasket, the crank's bearings, the turbo), each tire's tread on the
+    /// valves, the internals' scuffing, the head gasket, the crank's bearings, the turbo), each tire's tread on the
     /// tire at its corner, each shaft's on that shaft (`items::shafts`).
     pub fn put_on(&self, catalogue: &Catalogue, car: &mut Item) {
         let damage = &self.damage;
@@ -116,6 +116,7 @@ impl Condition {
                 Wear::Pistons => per(|c| c.piston),
                 Wear::Rods => per(|c| c.rod),
                 Wear::Valves => per(|c| c.valves),
+                Wear::Scuff => per(|c| c.scuff),
                 Wear::HeadGasket => vec![damage.head_gasket],
                 Wear::Bearings => vec![damage.bearings],
                 Wear::Turbo => vec![damage.turbo],
@@ -158,6 +159,7 @@ impl Condition {
                     Wear::Pistons => cylinder.piston = at(i),
                     Wear::Rods => cylinder.rod = at(i),
                     Wear::Valves => cylinder.valves = at(i),
+                    Wear::Scuff => cylinder.scuff = at(i),
                     _ => {}
                 }
             }
@@ -764,6 +766,7 @@ mod tests {
         damage.cylinders[2].rod = 0.3;
         damage.cylinders[0].valves = 0.2;
         damage.bearings = 0.1;
+        damage.cylinders[3].scuff = 0.5;
         car.corners[3].tread.wear = [0.1, 0.2, 0.3, 0.2, 0.15];
         let condition = Condition::of(&car);
         let mut tree = spec.car.clone();
@@ -778,6 +781,7 @@ mod tests {
         assert_eq!(worn("connecting-rods.stock"), [0.0, 0.0, 0.3]);
         assert_eq!(worn("b16.head"), [0.2]);
         assert_eq!(worn("crankshaft.stock"), [0.1]);
+        assert_eq!(worn("internals.stock-cast"), [0.0, 0.0, 0.0, 0.5]);
         assert!(worn("head-gasket.stock").is_empty());
         let back = Condition::of_parts(&catalogue, &tree, condition.fuel, condition.octane);
         assert_eq!(back, condition);

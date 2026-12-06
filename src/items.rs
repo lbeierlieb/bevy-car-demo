@@ -417,10 +417,13 @@ pub enum Wear {
     Gears,
     /// A pair of drive shafts' or a prop shaft's twist (torque over what it takes).
     Shaft,
+    /// Each cylinder's piston and rings scuffed on the bore (past the piston speed
+    /// limit): on the internals (the pistons' material).
+    Scuff,
 }
 
 impl Wear {
-    pub const ALL: [Wear; 11] = [
+    pub const ALL: [Wear; 12] = [
         Wear::Pistons,
         Wear::Rods,
         Wear::Valves,
@@ -432,6 +435,7 @@ impl Wear {
         Wear::Clutch,
         Wear::Gears,
         Wear::Shaft,
+        Wear::Scuff,
     ];
 }
 
