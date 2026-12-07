@@ -175,12 +175,12 @@ in the notes, but not settled with the user.
   ("Traffic").
 - Traffic: narrow parts' capacity: with queues at both ends the sides alternate car by
   car, ~4 cars a minute at the Baunach bridge, so in heavy traffic the queues grow
-  ("Traffic: details" in `src/physics/NOTES-reference.md`).
+  (`src/traffic/NOTES-reference.md`).
 - Traffic: two cars passing at a crawl in a sharp junction corner may touch and crash
   (east of the Baunach bridge; the narrow-part tests take drivers off 3 s after they're out)
   (`traffic/mod.rs`).
 - Traffic: drivers don't signal into slip lanes (they leave under `SIGNAL_TURN`, 30°)
-  ("Traffic: details").
+  (`src/traffic/NOTES-reference.md`).
 - Terrain: a fresh bake of the current code differs from the committed
   `assets/gerach.terrain` in the open country (1002 fences, 54 more plants); unexplained
   drift, not looked into (`tools/bake`).

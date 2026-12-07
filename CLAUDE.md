@@ -71,6 +71,30 @@ details behind a summary), loaded on demand: each topic note's head says what's 
 and when to read it. Put new material of that kind there, not in the topic note.
 Screenshot recipes go in the `screenshots` skill's `recipes.md`.
 
+A note loads only for files in its folder, so code flat in `src/` loads none: before
+changing one of these files, read its note (and put new code of a topic in its folder
+where it has one):
+
+- Owning cars and parts (`src/catalogue/CLAUDE.md`): `items.rs`, `fitting.rs`,
+  `owned.rs`, `saved.rs`, `db.rs`, `trade.rs`, `dealers.rs`, `trunk.rs`, `cargo.rs`,
+  `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs`,
+  `debug.rs`
+- Cars (`src/physics/CLAUDE.md`): `car.rs`, `wheels.rs`, `obstacles.rs`; Engine model
+  (`src/physics/engine/CLAUDE.md`): `spec.rs`, `tunes.rs`, `ecu_ui.rs`, `workshop.rs`
+- Shops (`src/garage/CLAUDE.md`): `shops.rs`, `gas.rs`, `paint.rs`, `alignment.rs`,
+  `scene.rs`, `looks.rs`, `dyno/`
+- Map editing (`src/editor/CLAUDE.md`): `terrain.rs`, `terrain/`, `relief.rs`,
+  `markings.rs`, `lanes.rs`, `osm.rs`, `fences.rs`, `crops.rs`
+- Server authority, Multiplayer (`src/net/CLAUDE.md`): `online.rs`, `snapshot.rs`,
+  `watching.rs`, `chat.rs`, `name_tags.rs`, `storage.rs`
+- Menus (`src/menu/CLAUDE.md`): `ui.rs`, `camera.rs`, `map.rs`
+- Wheel support (`src/input/CLAUDE.md`): `wheel_base.rs`, `rumble.rs`
+- Race editor (`src/events/CLAUDE.md`): `race_editor/`
+- Car models (`tools/models/CLAUDE.md`): `cockpit.rs`
+- the `visuals` skill: `graphics.rs`, `grade.rs`, `night.rs`, `sky.rs`, `spray.rs`,
+  `water.rs`, `wind.rs`, `wading.rs`, `wake.rs`, `blended.rs`, `buildings.rs`, `trees.rs`,
+  `scenery.rs`, `visuals.rs`
+
 - `src/menu/CLAUDE.md`: Menus
 - `src/garage/CLAUDE.md`: Shops (with "Without a car")
 - `src/events/CLAUDE.md`: Events (with "The game's side: the generic event view", "The
@@ -84,7 +108,9 @@ Screenshot recipes go in the `screenshots` skill's `recipes.md`.
   Corwin, The Linnet, The Skerry, The chassis shop,
   Drivetrains made of parts, Drive shafts, The rear-engine subframe
 - `src/input/CLAUDE.md`: Wheel support
-- `src/physics/CLAUDE.md`: Cars (with "Traffic"), Handling, Engine model
+- `src/physics/CLAUDE.md`: Cars; `src/physics/engine/CLAUDE.md`: Engine model
+- `src/sim/CLAUDE.md`: Handling
+- `src/traffic/CLAUDE.md`: Traffic
 - `src/editor/CLAUDE.md`: Map editing, Map editor
 - Lanes: the rules in the headers of `src/lanes.rs` (the lane layout), `src/markings.rs`
   and `src/traffic/network.rs`; the lane tags and their terrain fields in "Road markings"
@@ -183,6 +209,8 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 
 - Build inside the dev shell with `CARGO_TARGET_DIR=/repo/target/sandbox`, the only
   target dir in use (the shared `target/` broke; never build into plain `target/`).
+  Its `debug` and `wasm32-unknown-unknown` are clippy's (`check.sh`): keep them, or the
+  next check rebuilds them (several minutes).
   `check.sh` does so, enters the dev shell once and touches `src/main.rs` so clippy
   actually re-checks.
   In a git worktree, `check.sh`, `notes-lint.sh` and `shot.sh` work on that worktree and
