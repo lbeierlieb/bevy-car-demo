@@ -2,28 +2,37 @@
 //! (`RoadRibbons::mesh_painted`) as a mesh of its own per chunk. Only for looks: paint
 //! changes nothing for the physics, the AI or traffic.
 //!
-//! The map says what each road is (its class, `lanes`, `oneway` and its stop and give-way
-//! lines, from OSM); how it's painted is decided here, so the rules can be tuned without
-//! a re-bake. German style, roughly (RMS):
-//! - Centre line (dashed): two-way roads with a lane each way (`lane_offset`) that are
-//!   primary, secondary, tertiary (or trunk), or unclassified outside villages; not on
-//!   roads tagged `lanes=1`. 6 m dash, 12 m gap outside villages, 3 m / 6 m inside.
+//! The map says what each road is (its class, `lanes`, `oneway`, its lane tags and its
+//! stop and give-way lines, from OSM); where its lanes lie is the lane layout
+//! (`lanes::Layout`, shared with traffic); how it's painted is decided here, so the rules
+//! can be tuned without a re-bake. German style, roughly (RMS):
+//! - Lines between lanes follow the layout (a turn lane opening over a taper or inside
+//!   its pocket, the centre line shifting or swinging across): on primary, secondary,
+//!   tertiary (or trunk) roads, unclassified ones outside villages; none on single-lane
+//!   roads (`lanes=1` or narrow). Solid where the layout says (`change:lanes`), else
+//!   dashed: 6 m dash, 12 m gap outside villages, 3 m / 6 m inside; along a turn lane
+//!   (a line beside a turn-only lane) a Leitlinie of 3 m dashes and gaps, 1.5 m in the
+//!   last `TURN_NEAR` (20 m) before the junction, counted from the junction.
 //! - Edge lines (solid): those roads outside villages, and motorways (wider there),
-//!   dashed 3 m / 3 m across a side road's mouth.
-//! - One way roads: `lanes − 1` dashed lane lines and edge lines both sides; two-way roads
-//!   tagged `lanes ≥ 3` get the extra lane lines.
+//!   dashed 3 m / 3 m across a side road's mouth; on one-way roads always.
+//! - Turn arrows (`arrow`: left, through, right and their combinations, from
+//!   `turn:lanes`) on every lane tagged so, also on one-way roads: the first tip
+//!   `ARROW_FIRST` (12 m) before the junction, a second `ARROW_PITCH` (25 m) further back
+//!   where the lane is open there; 5 m long.
 //! - Stop lines (solid) and give-way lines (blocks) across the half of the road that drives
-//!   towards the junction.
-//! - The centre line stops short of junctions with roads as important or more (and of
-//!   any the road ends at), by the crossing road's half width and `JUNCTION_GAP`.
+//!   towards the junction (from the layout's centre line).
+//! - On two-way roads the lines between lanes stop short of junctions with roads as
+//!   important or more (and of any the road ends at, and where turn lanes end), by the
+//!   crossing road's half width and `JUNCTION_GAP`.
 //!
 //! "In a village" is the traffic network's built-up rule (`Houses::built_up`), judged per
 //! `BLOCK` along the road, so paint and speed limits agree.
 
 use bevy::prelude::*;
 
-use crate::terrain::{FlatMesh, Road, RoadClass, RoadKind, Strip, Terrain, uncovered};
-use crate::traffic::network::{Houses, lane_offset};
+use crate::lanes::{Layout, Layouts, LineKind, Way, turn_only};
+use crate::terrain::{FlatMesh, Road, RoadClass, RoadKind, Strip, Terrain, turn, uncovered};
+use crate::traffic::network::Houses;
 
 /// How far the paint lies above the road ribbon (m): with the material's depth bias, it
 /// stays on top at a distance.
@@ -56,12 +65,28 @@ const GIVE_WAY_GAP: f32 = 0.25;
 const JUNCTION_REACH: f32 = 30.0;
 /// ...and keeps this far off the crossing road's edge (m).
 const JUNCTION_CLEAR: f32 = 0.5;
+/// A Leitlinie along a turn lane: dashes this long with gaps as long (m)...
+const TURN_DASH: f32 = 3.0;
+/// ...and in the last this far before the junction, this long (m).
+const TURN_NEAR: f32 = 20.0;
+const TURN_NEAR_DASH: f32 = 1.5;
+/// Turn arrows: the first one's tip this far before the junction (along the lane, through
+/// the roads running on), the second this much further back where the lane is open
+/// there (m).
+const ARROW_FIRST: f32 = 12.0;
+const ARROW_PITCH: f32 = 25.0;
+/// An arrow's length (straight on), its stem's width, its head's width and length (m).
+const ARROW_LENGTH: f32 = 5.0;
+const ARROW_STEM: f32 = 0.3;
+const ARROW_HEAD: f32 = 1.0;
+const ARROW_HEAD_LENGTH: f32 = 1.7;
 /// The paint's vertex colour (linear; the material is white).
 pub const PAINT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
 
 /// The paint of every road, as painted stretches along each line.
 pub struct Markings {
     roads: Vec<Option<Paint>>,
+    layouts: Layouts,
 }
 
 /// One road's lines.
@@ -72,6 +97,17 @@ struct Paint {
     /// The width of its edge lines (m), which sets where its lanes lie.
     edge: f32,
     lines: Vec<Line>,
+    /// Flat shapes painted on the lanes (turn arrows).
+    shapes: Vec<Shape>,
+}
+
+/// A convex shape painted in a lane: its corners as (along, right of the lane's middle).
+struct Shape {
+    lane: usize,
+    corners: Vec<(f32, f32)>,
+    /// The stretch along it covers.
+    from: f32,
+    to: f32,
 }
 
 /// A line along (or a mark across) a road: where it lies across, and the stretches along
@@ -83,18 +119,28 @@ struct Line {
 
 /// Where a line's two sides lie across the road, right of the centreline (m): `q × reach +
 /// m` each, where `reach` is how far the edge lines' middles are from the centreline (it
-/// follows the road's width).
+/// follows the road's width) and `q` is given by `at`.
 #[derive(Clone, Copy, Debug)]
 struct Across {
-    q: [f32; 2],
+    at: [Pos; 2],
     m: [f32; 2],
 }
 
+/// A place across the road as a share of the reach (−1 the left edge line, 1 the right
+/// one): fixed, or a line of the road's lane layout (its offset over the half width, so the
+/// layout's edges are the edge lines), or a lane's middle.
+#[derive(Clone, Copy, Debug)]
+enum Pos {
+    Reach(f32),
+    Line(usize),
+    Lane(usize),
+}
+
 impl Across {
-    /// A line `width` wide at `q` of the reach (−1 the left edge line, 1 the right one).
-    fn line(q: f32, width: f32) -> Self {
+    /// A line `width` wide at `at`.
+    fn line(at: Pos, width: f32) -> Self {
         Self {
-            q: [q; 2],
+            at: [at; 2],
             m: [-width / 2.0, width / 2.0],
         }
     }
@@ -177,18 +223,19 @@ impl Markings {
             }
         }
         let houses = Houses::new(terrain);
-        let mut paint: Vec<Option<Paint>> = roads
-            .iter()
+        let layouts = Layouts::new(terrain);
+        let mut paint: Vec<Option<Paint>> = (roads.iter().enumerate())
             .zip(&meetings)
             .zip(&painted)
-            .map(|((road, meetings), &painted)| {
+            .map(|(((r, road), meetings), &painted)| {
                 painted.then(|| match lined(road) {
-                    true => paint(road, meetings, &houses),
+                    true => paint(road, layouts.get(r), meetings, &houses),
                     false => Paint {
                         #[cfg(test)]
                         lined: false,
                         edge: LINE,
                         lines: Vec::new(),
+                        shapes: Vec::new(),
                     },
                 })
             })
@@ -198,6 +245,7 @@ impl Markings {
             if let Some(paint) = paint[line.road].as_mut() {
                 paint.lines.extend(junction_line(
                     road,
+                    layouts.get(line.road),
                     &meetings[line.road],
                     line.along,
                     line.stop,
@@ -205,7 +253,10 @@ impl Markings {
                 ));
             }
         }
-        Self { roads: paint }
+        Self {
+            roads: paint,
+            layouts,
+        }
     }
 
     /// Whether road `r` has any paint.
@@ -241,6 +292,20 @@ impl Markings {
             }
         };
         let widths: Vec<f32> = (0..=fine).map(|k| road.width_at(row_along(k))).collect();
+        // Per row, the layout's lines as shares of the half width.
+        let layout = self.layouts.get(r);
+        let shares: Vec<Vec<f32>> = (0..=fine)
+            .map(|k| {
+                let section = layout.section(road, row_along(k));
+                let half = (widths[k] / 2.0).max(1e-3);
+                section.lines.iter().map(|l| l.offset / half).collect()
+            })
+            .collect();
+        let q = |k: usize, at: Pos| match at {
+            Pos::Reach(q) => q,
+            Pos::Line(i) => shares[k][i],
+            Pos::Lane(i) => (shares[k][i] + shares[k][i + 1]) / 2.0,
+        };
         // The point on row `k` at `x` right of the centreline, on the ribbon as drawn.
         let on_row = |k: usize, x: f32| {
             let u = (x / (widths[k] / 2.0)).clamp(-1.0, 1.0);
@@ -249,16 +314,16 @@ impl Markings {
             rows[k][j0].lerp(rows[k][j0 + 1], j - j0 as f32)
         };
         let reach = |k: usize| widths[k] / 2.0 - EDGE_GAP - paint.edge / 2.0;
-        // A line's two sides at `t` along.
-        let sides = |t: f32, line: &Across| {
+        // The point at `t` along, `m` right of `at`.
+        let point = |t: f32, at: Pos, m: f32| {
             let f = ((t - a0) / (a1 - a0) * fine as f32).clamp(0.0, fine as f32);
             let k = (f.floor() as usize).min(fine - 1);
             let w = f - k as f32;
-            [0, 1].map(|s| {
-                let x = |k: usize| line.q[s] * reach(k) + line.m[s];
-                on_row(k, x(k)).lerp(on_row(k + 1, x(k + 1)), w) + Vec3::Y * LIFT
-            })
+            let x = |k: usize| q(k, at) * reach(k) + m;
+            on_row(k, x(k)).lerp(on_row(k + 1, x(k + 1)), w) + Vec3::Y * LIFT
         };
+        // A line's two sides at `t` along.
+        let sides = |t: f32, line: &Across| [0, 1].map(|s| point(t, line.at[s], line.m[s]));
         for line in &paint.lines {
             let first = line.painted.partition_point(|p| p.1 <= a0);
             for &(from, to) in line.painted[first..].iter().take_while(|p| p.0 < a1) {
@@ -278,7 +343,50 @@ impl Markings {
                 }
             }
         }
+        // Shapes: cut at the rows, so they lie on the ribbon.
+        for shape in paint.shapes.iter().filter(|s| s.to > a0 && s.from < a1) {
+            let mut stops = vec![a0];
+            stops.extend((1..fine).map(row_along));
+            stops.push(a1);
+            for pair in stops.windows(2) {
+                let piece = clip(&shape.corners, pair[0], pair[1]);
+                if piece.len() < 3 {
+                    continue;
+                }
+                let at = Pos::Lane(shape.lane);
+                let v: Vec<Vec3> = piece.iter().map(|&(t, m)| point(t, at, m)).collect();
+                for i in 1..v.len() - 1 {
+                    uncovered([v[0], v[i], v[i + 1]], covered, |tri| {
+                        mesh.triangle(tri, PAINT)
+                    });
+                }
+            }
+        }
     }
+}
+
+/// What of a convex polygon (as (along, across)) lies between `lo` and `hi` along.
+fn clip(corners: &[(f32, f32)], lo: f32, hi: f32) -> Vec<(f32, f32)> {
+    let cut = |points: Vec<(f32, f32)>, inside: &dyn Fn(f32) -> f32| {
+        let mut out = Vec::new();
+        for i in 0..points.len() {
+            let (a, b) = (points[i], points[(i + 1) % points.len()]);
+            let (da, db) = (inside(a.0), inside(b.0));
+            if da >= 0.0 {
+                out.push(a);
+            }
+            if (da >= 0.0) != (db >= 0.0) {
+                let s = da / (da - db);
+                out.push((a.0 + (b.0 - a.0) * s, a.1 + (b.1 - a.1) * s));
+            }
+        }
+        out
+    };
+    let above = cut(corners.to_vec(), &|t| t - lo);
+    if above.len() < 3 {
+        return above;
+    }
+    cut(above, &|t| hi - t)
 }
 
 /// How another road for cars meets painted road `r` at its point `i`, if that's a
@@ -342,7 +450,7 @@ fn meeting(roads: &[Road], r: usize, i: usize, there: &[(usize, usize)]) -> Opti
 }
 
 /// The lines along a painted road.
-fn paint(road: &Road, meetings: &[Meeting], houses: &Houses) -> Paint {
+fn paint(road: &Road, layout: &Layout, meetings: &[Meeting], houses: &Houses) -> Paint {
     let length = road.along[road.along.len() - 1];
     let motorway = road.class == RoadClass::Motorway;
     let blocks = (length / BLOCK).ceil().max(1.0) as usize;
@@ -350,32 +458,20 @@ fn paint(road: &Road, meetings: &[Meeting], houses: &Houses) -> Paint {
     let village: Vec<bool> = (0..blocks)
         .map(|b| houses.built_up(point_at(road, (b as f32 + 0.5) * BLOCK)))
         .collect();
-    let lanes = usize::from(road.lanes);
-    // How many lanes, and whether the lines between them stop at junctions (two-way roads).
-    let (count, two_way) = if road.oneway != 0 {
-        (
-            if lanes > 0 {
-                lanes
-            } else if motorway {
-                2
-            } else {
-                1
-            },
-            false,
-        )
-    } else if lanes >= 3 {
-        (lanes, true)
-    } else if lanes == 1 || lane_offset(road.width).is_none() {
-        (1, true)
-    } else {
-        (2, true)
-    };
+    let two_way = road.oneway == 0;
     // Unclassified roads are painted outside villages only.
     let bare = |b: usize| village[b] && road.class == RoadClass::Unclassified;
     let edge = if motorway { MOTORWAY_EDGE } else { LINE };
     let mut lines = Vec::new();
-    // Dashed lines between the lanes.
+    // The lines between the lanes: dashed in the road's pattern, solid where the lanes
+    // say so, Leitlinien along turn lanes.
     let width = if motorway { MOTORWAY_LANE } else { LINE };
+    let unbare: Vec<(f32, f32)> = merge(
+        (0..blocks)
+            .filter(|&b| !bare(b))
+            .map(|b| (b as f32 * BLOCK, ((b + 1) as f32 * BLOCK).min(length)))
+            .collect(),
+    );
     let dashes: Vec<(f32, f32)> = (0..blocks)
         .filter(|&b| !bare(b))
         .flat_map(|b| {
@@ -392,13 +488,28 @@ fn paint(road: &Road, meetings: &[Meeting], houses: &Houses) -> Paint {
         .map(|(a, b)| (a, b.min(length)))
         .filter(|(a, b)| b > a)
         .collect();
+    // Turn lanes end at a junction at this end (0 first point, 1 last).
+    let pocket_ends = |along: f32| {
+        let end = if along < 0.5 {
+            0
+        } else if along > length - 0.5 {
+            1
+        } else {
+            return false;
+        };
+        let at = if end == 0 { 0.0 } else { length };
+        (layout.lanes.iter()).any(|l| {
+            turn_only(&l.lane) && Layout::exit(l.way) == Some(end) && l.open(at, length) > 0.5
+        })
+    };
     let gaps: Vec<(f32, f32)> = if two_way {
         meetings
             .iter()
             .flat_map(|m| {
+                let pocket = pocket_ends(m.along);
                 (m.sides.iter())
-                    .filter(|(class, ..)| {
-                        !m.continues || m.yields.is_some() || *class <= road.class
+                    .filter(move |(class, ..)| {
+                        !m.continues || m.yields.is_some() || *class <= road.class || pocket
                     })
                     .map(|&(_, half, _)| {
                         let line = m
@@ -412,16 +523,41 @@ fn paint(road: &Road, meetings: &[Meeting], houses: &Houses) -> Paint {
     } else {
         Vec::new()
     };
-    let between = cut(&dashes, &gaps);
-    for k in 1..count {
-        let q = -1.0 + 2.0 * k as f32 / count as f32;
-        lines.push(Line {
-            across: Across::line(q, width),
-            painted: between.clone(),
-        });
+    let pieces = layout.pieces();
+    for k in 1..layout.lanes.len() {
+        let (mut solid, mut dashed, mut leit) = (Vec::new(), Vec::new(), Vec::new());
+        for &(a, b) in &pieces {
+            let mid = (a + b) / 2.0;
+            let (kind, keep) = layout.line_in_piece(k, mid);
+            let Some(kind) = kind else {
+                continue;
+            };
+            let turns = |i: usize| turn_only(&layout.lanes[i].lane);
+            if keep {
+                solid.push((a, b));
+            } else if kind == LineKind::Between && (turns(k - 1) || turns(k)) {
+                leit.extend(leitlinie(layout, layout.lanes[k - 1].way, a, b));
+            } else {
+                dashed.push((a, b));
+            }
+        }
+        let painted = merge(
+            within(&dashes, &merge(dashed))
+                .into_iter()
+                .chain(within(&unbare, &merge(solid)))
+                .chain(within(&leit, &unbare))
+                .collect(),
+        );
+        let painted = cut(&painted, &gaps);
+        if !painted.is_empty() {
+            lines.push(Line {
+                across: Across::line(Pos::Line(k), width),
+                painted,
+            });
+        }
     }
     // Edge lines, outside villages and on motorways.
-    if motorway || road.oneway != 0 || count >= 2 {
+    if motorway || road.oneway != 0 || layout.centre().is_some() {
         let solid: Vec<(f32, f32)> = merge(
             (0..blocks)
                 .filter(|&b| motorway || !village[b])
@@ -463,17 +599,158 @@ fn paint(road: &Road, meetings: &[Meeting], houses: &Houses) -> Paint {
                     .collect(),
             );
             lines.push(Line {
-                across: Across::line(if right { 1.0 } else { -1.0 }, edge),
+                across: Across::line(Pos::Reach(if right { 1.0 } else { -1.0 }), edge),
                 painted,
             });
         }
     }
+    let shapes = (0..layout.lanes.len())
+        .flat_map(|k| arrows(layout, k, &unbare))
+        .collect();
     Paint {
         #[cfg(test)]
         lined: true,
         edge,
         lines,
+        shapes,
     }
+}
+
+/// A Leitlinie along a turn lane driving `way`, from `a` to `b` along the road: dashes
+/// `TURN_DASH` long with gaps as long, `TURN_NEAR_DASH` within `TURN_NEAR` of the junction
+/// ahead, counted from the junction (so the pattern runs on across the roads running on).
+fn leitlinie(layout: &Layout, way: Way, a: f32, b: f32) -> Vec<(f32, f32)> {
+    let (Some(da), Some(db)) = (layout.to_junction(way, a), layout.to_junction(way, b)) else {
+        return vec![(a, b)];
+    };
+    let (lo, hi) = (da.min(db), da.max(db));
+    // In distances to the junction.
+    let mut out = Vec::new();
+    let mut d = 0.0;
+    while d < hi {
+        let dash = if d < TURN_NEAR {
+            TURN_NEAR_DASH
+        } else {
+            TURN_DASH
+        };
+        let (from, to) = (d.max(lo), (d + dash).min(hi));
+        if to > from {
+            out.push((from, to));
+        }
+        d += 2.0 * dash;
+    }
+    // Back to along the road.
+    let t = |d: f32| a + (d - da) / (db - da) * (b - a);
+    let mut out: Vec<(f32, f32)> = (out.into_iter())
+        .map(|(x, y)| {
+            let (p, q) = (t(x), t(y));
+            (p.min(q), p.max(q))
+        })
+        .collect();
+    out.sort_by(|x, y| x.0.total_cmp(&y.0));
+    out
+}
+
+/// The turn arrows on lane `k` (from its `turn:lanes`: left, through, right and their
+/// combinations): tips `ARROW_FIRST` and `ARROW_PITCH` further before the junction it
+/// drives towards, where the lane is open all along the arrow, not where the road is bare
+/// (`unbare`: where it's painted).
+fn arrows(layout: &Layout, k: usize, unbare: &[(f32, f32)]) -> Vec<Shape> {
+    let lane = &layout.lanes[k];
+    let turns = lane.lane.turns;
+    let drawn = turn::LEFT | turn::THROUGH | turn::RIGHT;
+    if turns & drawn == 0 || turns & !drawn != 0 {
+        return Vec::new();
+    }
+    let (sign, exit_along) = match lane.way {
+        Way::Forward => (1.0, layout.length + layout.beyond[1]),
+        Way::Backward => (-1.0, -layout.beyond[0]),
+        Way::Both => return Vec::new(),
+    };
+    let length = layout.length;
+    let mut shapes = Vec::new();
+    for n in 0..2 {
+        let tip = exit_along - sign * (ARROW_FIRST + n as f32 * ARROW_PITCH);
+        let base = tip - sign * ARROW_LENGTH;
+        let (from, to) = (tip.min(base), tip.max(base));
+        if to <= 0.0 || from >= length {
+            continue;
+        }
+        // Open all along it (on this road; the rest is the next road's), and painted.
+        let open = (0..=4).all(|i| {
+            let t = (from + (to - from) * i as f32 / 4.0).clamp(0.0, length);
+            lane.open(t, length) > 0.99
+        });
+        let painted = (unbare.iter()).any(|&(a, b)| a <= from.max(0.0) && b >= to.min(length));
+        if !open || !painted {
+            continue;
+        }
+        for corners in arrow(turns) {
+            // From the arrow's (forward, right) to (along, right of the lane's middle).
+            let corners: Vec<(f32, f32)> = (corners.iter())
+                .map(|&(u, v)| (base + sign * u, sign * v))
+                .collect();
+            shapes.push(Shape {
+                lane: k,
+                from,
+                to,
+                corners: wound(corners),
+            });
+        }
+    }
+    shapes
+}
+
+/// An arrow for `turns` as convex pieces, in (forward from its base, right) (m).
+fn arrow(turns: u8) -> Vec<Vec<(f32, f32)>> {
+    let half = ARROW_STEM / 2.0;
+    let through = turns & turn::THROUGH != 0;
+    let mut pieces = Vec::new();
+    // The stem, with a head straight on.
+    let head_at = ARROW_LENGTH - ARROW_HEAD_LENGTH;
+    let stem = if through { head_at } else { head_at * 0.75 };
+    pieces.push(vec![(0.0, -half), (stem, -half), (stem, half), (0.0, half)]);
+    if through {
+        let w = ARROW_HEAD / 2.0;
+        pieces.push(vec![(head_at, -w), (ARROW_LENGTH, 0.0), (head_at, w)]);
+    }
+    // Arms to the side at 45°, each with a smaller head.
+    for (bit, side) in [(turn::LEFT, -1.0), (turn::RIGHT, 1.0)] {
+        if turns & bit == 0 {
+            continue;
+        }
+        let from = Vec2::new(if through { head_at * 0.55 } else { stem - half }, 0.0);
+        let dir = Vec2::new(1.0, side).normalize();
+        let normal = Vec2::new(-dir.y, dir.x);
+        let arm = 0.8;
+        let end = from + dir * arm;
+        let p = |v: Vec2| (v.x, v.y);
+        pieces.push(vec![
+            p(from - normal * half),
+            p(end - normal * half),
+            p(end + normal * half),
+            p(from + normal * half),
+        ]);
+        let w = ARROW_HEAD * 0.45;
+        let tip = end + dir * ARROW_HEAD_LENGTH * 0.6;
+        pieces.push(vec![p(end - normal * w), p(tip), p(end + normal * w)]);
+    }
+    pieces
+}
+
+/// A polygon (along, across) wound as the lines' triangles are.
+fn wound(mut corners: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    let n = corners.len();
+    let area: f32 = (0..n)
+        .map(|i| {
+            let (a, b) = (corners[i], corners[(i + 1) % n]);
+            a.0 * b.1 - a.1 * b.0
+        })
+        .sum();
+    if area > 0.0 {
+        corners.reverse();
+    }
+    corners
 }
 
 /// The stop or give-way line `along` road `road`, across the half that drives towards the
@@ -482,6 +759,7 @@ fn paint(road: &Road, meetings: &[Meeting], houses: &Houses) -> Paint {
 /// point the road passes through (which way is in isn't known).
 fn junction_line(
     road: &Road,
+    layout: &Layout,
     meetings: &[Meeting],
     along: f32,
     stop: bool,
@@ -516,22 +794,30 @@ fn junction_line(
     let half = STOP_WIDTH / 2.0;
     let at = at.clamp(half, (length - half).max(half));
     let painted = vec![(at - half, at + half)];
-    // Across from the centreline (one way: the other edge) to the edge on the right
+    // Across from the centre line (one way: the other edge) to the edge on the right
     // driving in, as far as the edge line's outer side.
     let outer = edge / 2.0;
-    let (q, m) = match (road.oneway != 0, ahead) {
-        (true, _) => ([-1.0, 1.0], [-outer, outer]),
-        (false, true) => ([0.0, 1.0], [0.0, outer]),
-        (false, false) => ([-1.0, 0.0], [-outer, 0.0]),
+    let centre = layout.centre().map_or(Pos::Reach(0.0), Pos::Line);
+    let (at_q, m) = match (road.oneway != 0, ahead) {
+        (true, _) => ([Pos::Reach(-1.0), Pos::Reach(1.0)], [-outer, outer]),
+        (false, true) => ([centre, Pos::Reach(1.0)], [0.0, outer]),
+        (false, false) => ([Pos::Reach(-1.0), centre], [-outer, 0.0]),
     };
     if stop {
         return vec![Line {
-            across: Across { q, m },
+            across: Across { at: at_q, m },
             painted,
         }];
     }
     // Give way: blocks from that edge in, as many as fit at the line.
-    let reach = road.width_at(at) / 2.0 - EDGE_GAP - edge / 2.0;
+    let width = road.width_at(at);
+    let reach = width / 2.0 - EDGE_GAP - edge / 2.0;
+    let section = layout.section(road, at);
+    let q = at_q.map(|p| match p {
+        Pos::Reach(q) => q,
+        Pos::Line(i) => section.lines[i].offset / (width / 2.0),
+        Pos::Lane(_) => 0.0,
+    });
     let span = (q[1] - q[0]) * reach + m[1] - m[0];
     let pitch = GIVE_WAY_BLOCK + GIVE_WAY_GAP;
     let count = ((span + GIVE_WAY_GAP) / pitch).floor() as usize;
@@ -541,12 +827,12 @@ fn junction_line(
             let inner = outer - n as f32 * pitch;
             let across = if right {
                 Across {
-                    q: [1.0; 2],
+                    at: [Pos::Reach(1.0); 2],
                     m: [inner - GIVE_WAY_BLOCK, inner],
                 }
             } else {
                 Across {
-                    q: [-1.0; 2],
+                    at: [Pos::Reach(-1.0); 2],
                     m: [-inner, -inner + GIVE_WAY_BLOCK],
                 }
             };
@@ -765,6 +1051,69 @@ mod tests {
         assert!(line.iter().all(|v| v.x > -0.07), "{line:?}");
         assert!(line.iter().any(|v| v.x > 2.5) && line.iter().any(|v| v.x < 0.6));
         assert!(line.len() >= 3 * 6 * 3);
+    }
+
+    /// The B 279's pockets: a solid centre line along them, a Leitlinie between the turn
+    /// and the through lane (dashes shorter near the junction), arrows on both lanes.
+    #[test]
+    fn pockets_are_painted_from_their_lanes() {
+        let terrain = Terrain::baked();
+        let markings = Markings::new(&terrain);
+        let mut seen = 0;
+        for (r, road) in terrain.roads.iter().enumerate() {
+            let pocket = |l: &crate::terrain::Lanes| {
+                let lanes = l.lanes();
+                lanes.len() == 2 && lanes[0].turns == turn::LEFT && lanes[1].turns != 0
+            };
+            let forward = pocket(&road.forward);
+            if road.class != RoadClass::Primary || !(forward || pocket(&road.backward)) {
+                continue;
+            }
+            let exit = if forward { 1 } else { 0 };
+            if road.runs_into[exit].is_some() || road.along[road.along.len() - 1] < 40.0 {
+                continue;
+            }
+            let layout = markings.layouts.get(r);
+            let paint = markings.roads[r].as_ref().unwrap();
+            let centre = layout.centre().unwrap();
+            // The line between the turn and the through lane.
+            let between = if forward { centre + 1 } else { centre - 1 };
+            let on = |k: usize| {
+                (paint.lines.iter())
+                    .find(|l| matches!(l.across.at[0], Pos::Line(i) if i == k))
+                    .map(|l| l.painted.clone())
+                    .unwrap_or_default()
+            };
+            // Solid: one long stretch (but for the junction's gap) over the pocket's middle.
+            let length = road.along[road.along.len() - 1];
+            let middle = length / 2.0;
+            let solid = on(centre);
+            assert!(
+                solid
+                    .iter()
+                    .any(|s| s.0 < middle - 10.0 && s.1 > middle + 10.0),
+                "road {r}: {solid:?}"
+            );
+            // Dashed: 1.5 m dashes near the junction, 3 m further back.
+            let dashes = on(between);
+            let near = |s: &(f32, f32)| {
+                let d = if forward { length - s.1 } else { s.0 };
+                d < TURN_NEAR - TURN_NEAR_DASH
+            };
+            let short = dashes.iter().filter(|s| near(s));
+            assert!(short.clone().count() >= 2, "road {r}: {dashes:?}");
+            assert!(short.into_iter().all(|s| s.1 - s.0 < TURN_NEAR_DASH + 0.01));
+            assert!(
+                (dashes.iter().filter(|s| !near(s))).any(|s| (s.1 - s.0 - TURN_DASH).abs() < 0.01),
+                "road {r}: {dashes:?}"
+            );
+            // Arrows on both lanes.
+            let lanes: std::collections::HashSet<usize> =
+                paint.shapes.iter().map(|s| s.lane).collect();
+            assert_eq!(lanes.len(), 2, "road {r}");
+            seen += 1;
+        }
+        assert!(seen >= 10, "{seen} pockets");
     }
 
     #[test]

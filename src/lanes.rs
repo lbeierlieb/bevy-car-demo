@@ -37,7 +37,8 @@
 //!   lines between lanes one way. Where a lane is closed its two lines lie on each other:
 //!   only one of them is reported (the edge where it's at an edge, else the left one),
 //!   with what it is and its style from the open lanes either side. Solid where either
-//!   lane may not cross it (`LaneChange`, as seen driving each lane); untagged: dashed.
+//!   lane may not cross it (`LaneChange`, as seen driving each lane; beside a borrowed
+//!   lane only its own tags count); untagged: dashed.
 
 use crate::terrain::{Lane, LaneChange, Road, RoadClass, Terrain, turn};
 use crate::traffic::network::lane_offset;
@@ -304,7 +305,7 @@ impl Own {
 }
 
 /// A lane only for turning (tagged, not through).
-fn turn_only(lane: &Lane) -> bool {
+pub fn turn_only(lane: &Lane) -> bool {
     lane.turns != 0 && lane.turns & (turn::THROUGH | turn::NONE) == 0
 }
 
@@ -518,7 +519,14 @@ impl Layout {
         } else {
             LineKind::Between
         };
-        (Some(kind), left.keeps(true) || right.keeps(false))
+        // Beside a borrowed lane, only its tags count (the narrow road's own describe its
+        // centre line, not the line to the pocket's lane).
+        let solid = match (left.borrowed, right.borrowed) {
+            (true, false) => left.keeps(true),
+            (false, true) => right.keeps(false),
+            _ => left.keeps(true) || right.keeps(false),
+        };
+        (Some(kind), solid)
     }
 
     /// The stretches along the road (sorted, end to end, from 0 to its length) within which

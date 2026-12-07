@@ -94,9 +94,10 @@ ribbons' union is the same); the physics' surface is the best covering road's.
 ## Road markings
 
 Measured on Gerach (`markings::tests::the_whole_map_is_painted_on_the_ribbons`, prints
-them): 287 k paint triangles over the map's 12.5 M ribbon triangles (~2 %); the chunk
-with the most paint (1.7 k triangles) builds its ribbons in 4.3 ms, 4.6 ms with the paint
-(`BUILD_BUDGET` is 4 ms a frame, at least one chunk); `Markings::new` ~30 ms at load.
+them): 297 k paint triangles over the map's 12.5 M ribbon triangles (~2 %); the chunk
+with the most paint (1.9 k triangles, a B 279 junction with pockets and arrows) builds its
+ribbons in 10.0 ms, 10.4 ms with the paint (`BUILD_BUDGET` is 4 ms a frame, at least one
+chunk); `Markings::new` (with the lane layout) ~38 ms at load.
 Vertices lie 1–10 mm over `Terrain::ground` + the asphalt's lift but for ~0.2 % (the
 ribbon itself lies off `ground` by a few mm, at junctions up to −3/+7 cm).
 Tests (`markings.rs`): dashes 6 m ± 2 % and gaps 12 m along a 150 m radius curve, edge
@@ -104,7 +105,10 @@ lines unbroken (`dashes_keep_their_length_along_a_curve`); a T junction: the min
 centre line stops short, the main road's runs through, its edge dashed across the
 mouth on that side only, the give-way blocks across the half driving in
 (`the_minor_roads_centre_line_stops_short_of_the_junction`); which roads are lined
-(`only_asphalt_main_roads_are_lined`); every painted segment of Gerach builds, inside
+(`only_asphalt_main_roads_are_lined`); the B 279's pockets: a solid centre line, the
+Leitlinie's dashes, arrows on both lanes (`pockets_are_painted_from_their_lanes`); the
+lane layout's own tests in `lanes.rs` (lines continuous along every road and across
+every joint, tagged lanes as tagged, a taper opening the turn lane); every painted segment of Gerach builds, inside
 its road. A damaged server map never panics the planning (`a_damaged_map_file_is_an_error`).
 Bake: `roads::tests::a_roads_facts_come_from_its_tags`,
 `junction_lines_lie_where_their_nodes_are` (the line's `along` is its node's point, so

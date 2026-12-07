@@ -293,6 +293,12 @@ with the lane snap, chase view `PLACE`:
   above `CAMAT="199,2545,8,35"`; down the side street `EYE="204.4,2516.6,1.3,198,2548,1"`,
   `PLACE_EXACT=1 PLACE="203.2,2516.4,20,168"` (`BUILDINGS=detailed`).
 - The motorway: `EYE="4695.18,1486.42,1.3,4667.6,1542.2,1"`, `PLACE="4695.18,1486.42,20"`.
+- B 279 turn pockets (`TRAFFIC=0`), a junction with a pocket each side at (2824, 2575):
+  from above `CAMAT="2825,2610,55,40"`; the junction close `CAMAT="2825,2590,12,45"`
+  (arrows, lines stopping short); the taper south of it (the turn lane opening, the
+  Leitlinie leaving the solid centre line) `CAMAT="2826,2650,12,45"`; driving up to it
+  `EYE="2810,2515,1.3,2822,2580,1"`. Back-to-back pockets, the centre line swinging
+  across at their joint: `CAMAT="3118,3715,12,40"`.
 
 ## Open country
 

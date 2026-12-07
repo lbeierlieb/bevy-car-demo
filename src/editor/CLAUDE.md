@@ -171,27 +171,35 @@ Gotchas to know anyway:
   of class motorway to unclassified (`lined`); residential, living streets, service,
   tracks bare. Stop and give-way lines on any asphalt road for cars (most of Gerach's
   give-way nodes are on residential streets).
-- **Rules** (German RMS, roughly; numbers are constants to tune by eye): centre line on
-  two-way roads with a lane each way (`traffic::network::lane_offset`, not `lanes=1`),
-  dashed 6/12 m outside villages, 3/6 m inside; unclassified roads only outside
-  villages. Edge lines (solid, `LINE` 0.12 m, `EDGE_GAP` 0.2 m inside the edge) on those
-  roads outside villages and on motorways (`MOTORWAY_EDGE` 0.25 m, lane lines
-  `MOTORWAY_LANE` 0.15 m), dashed 3/3 m across a side road's mouth (its half width over
-  the sine of the angle + `MOUTH_CORNER` 4 m). One way: `lanes − 1` dashed lane lines
-  (untagged: one lane, motorways two), edges both sides; two-way `lanes ≥ 3`: all lines
-  between the lanes dashed. Stop line 0.5 m solid, give-way 0.5 × 0.5 m blocks 0.25 m
-  apart, across the half driving towards the junction (one way: all of it, none if one
-  way away from it).
+- **Lanes**: where the lines lie comes from the lane layout (`src/lanes.rs`, its header
+  has the rules: untagged roads as before, turn lanes opening over the taper or inside
+  the pocket, lines solid by `change:lanes`); paint scales the layout's offsets so its
+  edges are the edge lines' middles.
+- **Rules** (German RMS, roughly; numbers are constants to tune by eye): lines between
+  lanes on two-way roads with two lanes or more (not single-lane: `lanes=1` or narrower
+  than traffic's `lane_offset`), dashed 6/12 m outside villages, 3/6 m inside, solid
+  where the lanes' `change:lanes` forbids crossing (the tagged `lanes=2` `no|no` roads and
+  pockets have solid centre lines); a Leitlinie (3/3 m, 1.5/1.5 m in the last 20 m)
+  beside turn-only lanes; unclassified roads only outside villages. Turn arrows (5 m,
+  `arrow`) on lanes with `turn:lanes`, 12 m and 37 m before the junction ahead (through
+  the roads running on). Edge lines (solid, `LINE` 0.12 m, `EDGE_GAP` 0.2 m inside the
+  edge) on those roads outside villages and on motorways (`MOTORWAY_EDGE` 0.25 m, lane
+  lines `MOTORWAY_LANE` 0.15 m), dashed 3/3 m across a side road's mouth (its half width
+  over the sine of the angle + `MOUTH_CORNER` 4 m); one way: edges both sides. Stop line
+  0.5 m solid, give-way 0.5 × 0.5 m blocks 0.25 m apart, across the half driving towards
+  the junction from the layout's centre line (one way: all of it, none if one way away
+  from it).
 - **Village** = the traffic network's built-up rule (`Houses::built_up`), judged per
   `BLOCK` (18 m) along the road; dash patterns repeat every block, so they line up where
   a village starts. Dashes count from each road's first point (they don't run on into
-  the next way's).
+  the next way's; a Leitlinie's count from the junction ahead).
 - **Junctions** (`meeting`): where another road for cars shares a point and there are 3+
-  ways out (two: a way running on into the next, no junction). The centre line stops
+  ways out (two: a way running on into the next, no junction). On two-way roads the lines
+  between lanes stop
   the crossing road's half width (over the sine) + `JUNCTION_GAP` (3 m) before the
   point where the crossing road is as important or more (by class), where the road
-  ends there (no road continuing it within 45°), or where it has a stop or give-way
-  line (then also 3 m before that line): main roads' centre lines run on past side
+  ends there (no road continuing it within 45°), where turn lanes end, or where it has a
+  stop or give-way line (then also 3 m before that line): main roads' centre lines run on past side
   roads, tracks and driveways (decided: a gap at every field track looked wrong). A
   junction line belongs to the nearest meeting within 30 m; tagged on the junction's own
   point it's moved back off the crossing road, unless the road passes through there

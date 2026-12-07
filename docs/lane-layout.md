@@ -1,6 +1,6 @@
 # Plan: lanes from the map (turn lanes drawn and driven)
 
-Steps 1 to 3 done; next step 4.
+Steps 1 to 4 done; next step 5.
 
 What the user wants: where the B 279 (and other roads) widen for a left-turn lane at a
 junction, lane lines that follow the road smoothly and say which lane is which, and
@@ -68,7 +68,7 @@ change:lanes:forward=not_left|yes        change:lanes:backward=no
    either side stay at the edges, the centre line shifts, and the turn lane opens from
    nothing between them. Tests: the line offsets are continuous along a road and across
    every joint on Gerach; each pocket's lanes match its tags.
-4. **Markings** from the layout: lane lines that follow the taper, a solid centre line
+4. **Done** (`markings.rs`' header has the rules). **Markings** from the layout: lane lines that follow the taper, a solid centre line
    along the pocket where `change:lanes` says so, the dashed line between turn and through
    lanes (shorter dashes near the junction, German style), turn arrows on the lanes from
    `turn:lanes` (left, through, through-right), also on the one-way roads that have them.
@@ -131,3 +131,13 @@ change:lanes:forward=not_left|yes        change:lanes:backward=no
   starts at a junction node but the road straight on across it already has the lane
   (pockets split at a path's node), nothing opens (`straight_on`).
 - Lines across those node joints aren't tested (only `runs_into` joints are).
+
+## Open for the user
+
+- The 77 two-way roads tagged `lanes=2` with `change:lanes=no|no` now have a solid centre
+  line all along (as tagged; before: dashed). Where a line has a lane on one side that
+  may not cross it and one that may, it's painted solid (no one-sided line).
+- Turn arrows are painted on every lane with `turn:lanes`, also on one-way motorway ways
+  near their end (German motorways rarely have arrows); easy to leave out by class.
+- Main roads' lines still run through junctions with less important roads, except where
+  a turn lane ends there (then they stop short, as at a road as important).
