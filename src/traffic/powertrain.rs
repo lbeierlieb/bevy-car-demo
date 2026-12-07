@@ -54,6 +54,9 @@ const LAUNCH: (f32, f32) = (500.0, 1100.0);
 /// The most of the engine's torque a driver uses, from the calmest to the keenest, but
 /// as much as it takes to speed up at this at least (m/s²; in weak or heavy cars).
 const POWER_SHARE: (f32, f32) = (0.45, 0.8);
+/// Aggressive drivers are keener than the keenest (`Shifter::eager` up to this): later
+/// shifts, all the engine.
+const MOST_EAGER: f32 = 1.6;
 const LEAST_PULL: f32 = 0.6;
 
 /// A chassis' factory drivetrain, as far as its sound needs.
@@ -184,7 +187,8 @@ const ENGINE_BRAKING: f32 = 0.6;
 /// A traffic driver's gear and what the engine does.
 pub struct Shifter {
     powertrain: Arc<Powertrain>,
-    /// How keen the driver is (0 to 1): shifts later, pulls away at higher rpm.
+    /// How keen the driver is (0 to 1, up to `MOST_EAGER` aggressive): shifts later, pulls
+    /// away at higher rpm, uses more of the engine (all of it at the most).
     eager: f32,
     gear: usize,
     /// Time since the last shift (s).
@@ -199,7 +203,7 @@ impl Shifter {
         Self {
             rpm: powertrain.idle,
             powertrain,
-            eager: eager.clamp(0.0, 1.0),
+            eager: eager.clamp(0.0, MOST_EAGER),
             gear: 0,
             since: SHIFT_HOLD,
             load: 0.0,
@@ -240,7 +244,7 @@ impl Shifter {
 
     /// The most of the engine's torque this driver uses.
     fn share(&self) -> f32 {
-        POWER_SHARE.0 + (POWER_SHARE.1 - POWER_SHARE.0) * self.eager
+        (POWER_SHARE.0 + (POWER_SHARE.1 - POWER_SHARE.0) * self.eager).min(1.0)
     }
 
     /// The engine's rpm pulling away in first, the clutch slipping.

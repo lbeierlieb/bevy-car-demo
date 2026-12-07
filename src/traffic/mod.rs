@@ -97,8 +97,20 @@ const COMMITTED: f32 = 0.5;
 /// A driver decides whether to go into a narrow part this much before it would start
 /// braking for a car standing at the waiting line (m).
 const DECIDE: f32 = 10.0;
-/// Some drivers keep below the limit, some go a little over.
+/// Some drivers keep below the limit, some go a little over: from the calmest to the
+/// keenest (`Temperament::keen`).
 const KEEN: (f32, f32) = (0.88, 1.1);
+/// The share of drivers that are aggressive (user's decision: some are), and how they
+/// drive (`Temperament::aggressive`): the share of the limit they go, their time gap
+/// (s), acceleration and comfortable braking (m/s²), how hard they take bends (sideways,
+/// m/s²) and how eagerly they shift (`Shifter`: late, with all the engine).
+const AGGRESSIVE: f32 = 0.12;
+const AGGRESSIVE_SPEED: (f32, f32) = (1.15, 1.35);
+const AGGRESSIVE_GAP: f32 = 0.8;
+const AGGRESSIVE_ACCELERATION: f32 = 2.8;
+const AGGRESSIVE_BRAKING: f32 = 3.0;
+const AGGRESSIVE_CORNERING: (f32, f32) = (3.5, 4.0);
+const AGGRESSIVE_EAGER: f32 = 1.6;
 /// The share of traffic cars painted at a paint shop (the rest in their factory paint).
 const PAINTED: f32 = 0.2;
 /// Masses of an engine and gearbox, added to a chassis' (kg).
@@ -303,8 +315,8 @@ struct Driver {
     /// The rear axle, dragged after the front one.
     rear: Vec2,
     speed: f32,
-    /// Share of the limit this driver likes to go.
-    keen: f32,
+    /// How it drives.
+    temper: Temperament,
     rng: Rng,
     /// The way ahead along `route` from `start`, built again only when they change.
     path: Path,
@@ -335,6 +347,109 @@ struct Approach {
     /// time it's been held (s).
     held: bool,
     waited: f32,
+}
+
+/// How a driver drives (user's decision: from calm to keen, and some aggressive ones,
+/// `AGGRESSIVE`): rolled when it appears (`Temperament::roll`).
+#[derive(Clone, Copy, Debug)]
+struct Temperament {
+    /// The share of the limit it likes to go.
+    speed: f32,
+    /// The intelligent driver model's time gap (s), acceleration and comfortable braking
+    /// (m/s²), and how hard it takes bends (sideways, m/s²).
+    time_gap: f32,
+    acceleration: f32,
+    braking: f32,
+    cornering: f32,
+    /// How eagerly it shifts (`Shifter`: 0 the calmest, 1 the keenest, more aggressive).
+    eager: f32,
+    // Read by giving way and overtaking.
+    /// Giving way at a junction: how long before someone with priority reaches where
+    /// their ways meet it must be through there (s), and the chance it goes without
+    /// looking.
+    #[allow(dead_code)]
+    gap: f32,
+    #[allow(dead_code)]
+    blind: f32,
+    /// Overtaking: a leader slower than it would go by this share (one standing or
+    /// crawling: any), followed this long (s); how much time it wants to spare before
+    /// anyone coming would reach it once back in its lane (s; aggressive ones may shave
+    /// it below what's safe).
+    #[allow(dead_code)]
+    slower: f32,
+    #[allow(dead_code)]
+    patience: f32,
+    #[allow(dead_code)]
+    care: f32,
+    #[allow(dead_code)]
+    aggressive: bool,
+}
+
+impl Temperament {
+    /// A driver from the calmest to the keenest, liking to go `speed` × the limit
+    /// (`KEEN`): all with the same intelligent driver model, the keener shifting later
+    /// and taking shorter gaps.
+    fn keen(speed: f32) -> Self {
+        let k = ((speed - KEEN.0) / (KEEN.1 - KEEN.0)).clamp(0.0, 1.0);
+        Self {
+            speed,
+            time_gap: TIME_GAP,
+            acceleration: ACCELERATION,
+            braking: COMFORT_BRAKING,
+            cornering: CORNERING,
+            eager: k,
+            gap: 2.0 - 0.6 * k,
+            blind: 0.0,
+            slower: 0.25 - 0.1 * k,
+            patience: 8.0 - 4.0 * k,
+            care: 3.0 - 1.5 * k,
+            aggressive: false,
+        }
+    }
+
+    /// An aggressive driver: faster than the limit, closer, quicker, harder in bends;
+    /// `t` (0 to 1) from the mildest to the wildest, `care` its margin overtaking (s).
+    fn aggressive(t: f32, care: f32) -> Self {
+        let lerp = |(a, b): (f32, f32)| a + (b - a) * t;
+        Self {
+            speed: lerp(AGGRESSIVE_SPEED),
+            time_gap: AGGRESSIVE_GAP,
+            acceleration: AGGRESSIVE_ACCELERATION,
+            braking: AGGRESSIVE_BRAKING,
+            cornering: lerp(AGGRESSIVE_CORNERING),
+            eager: AGGRESSIVE_EAGER,
+            gap: 0.8,
+            blind: 0.15,
+            slower: 0.08,
+            patience: 2.0,
+            care,
+            aggressive: true,
+        }
+    }
+
+    /// A driver's temperament, at random: aggressive with the chance `AGGRESSIVE`.
+    fn roll(rng: &mut Rng) -> Self {
+        if rng.next() < AGGRESSIVE {
+            let t = rng.next();
+            Self::aggressive(t, rng.range((-1.0, 1.0)))
+        } else {
+            Self::keen(rng.range(KEEN))
+        }
+    }
+
+    /// How fast it takes a bend that `bend` (m/s, at `CORNERING`) allows.
+    fn bend(&self, bend: f32) -> f32 {
+        bend * (self.cornering / CORNERING).sqrt()
+    }
+
+    /// The gap it wants to something ahead going `speed` while it goes `v` (m), as the
+    /// intelligent driver model has it.
+    fn wanted_gap(&self, v: f32, speed: f32) -> f32 {
+        STANDSTILL_GAP
+            + (v * self.time_gap
+                + v * (v - speed) / (2.0 * (self.acceleration * self.braking).sqrt()))
+            .max(0.0)
+    }
 }
 
 /// The way ahead of a driver, along the lanes of its route with the corners at the
@@ -594,11 +709,7 @@ fn approaching(
     old: Option<Approach>,
 ) -> Option<Approach> {
     let v = driver.speed;
-    let reach = (DECIDE
-        + STANDSTILL_GAP
-        + v * TIME_GAP
-        + v * v / (2.0 * (ACCELERATION * COMFORT_BRAKING).sqrt()))
-    .min(LOOKAHEAD);
+    let reach = (DECIDE + driver.temper.wanted_gap(v, 0.0)).min(LOOKAHEAD);
     let route = &driver.route;
     for i in 0..route.len().saturating_sub(1) {
         let Some(entry) = network.narrows.entry(route, i) else {
@@ -1025,10 +1136,10 @@ impl Around<'_> {
         } else {
             factory[(rng.next() * factory.len() as f32) as usize % factory.len()]
         };
-        let keen = rng.range(KEEN);
+        let temper = Temperament::roll(rng);
         let seed = rng.0;
         let cars = (catalogue, network, terrain);
-        let mut car = TrafficCar::new(cars, chassis, paint, leg, s, keen, seed);
+        let mut car = TrafficCar::new(cars, chassis, paint, leg, s, temper, seed);
         car.id = numbers.take();
         commands.spawn((
             Transform::from_translation(car.body.position).with_rotation(car.body.rotation),
@@ -1048,7 +1159,7 @@ impl TrafficCar {
         paint: usize,
         leg: Leg,
         s: f32,
-        keen: f32,
+        temper: Temperament,
         seed: u64,
     ) -> Self {
         let mut car = Self::parked(catalogue, chassis, paint);
@@ -1062,7 +1173,7 @@ impl TrafficCar {
             along: 0.0,
             rear: Vec2::ZERO,
             speed: 0.0,
-            keen,
+            temper,
             rng: Rng(seed | 1),
             path: Path::default(),
             braking: false,
@@ -1075,7 +1186,7 @@ impl TrafficCar {
                     .then(|| Powertrain::automatic(catalogue, chassis))
                     .flatten()
                     .unwrap_or_else(|| Powertrain::factory(catalogue, chassis)),
-                (keen - KEEN.0) / (KEEN.1 - KEEN.0),
+                temper.eager,
             ),
         };
         driver.plan(network);
@@ -1086,7 +1197,7 @@ impl TrafficCar {
             .take_while(|&(&at, _)| at < 150.0)
             .map(|(_, &limit)| limit)
             .fold(f32::INFINITY, f32::min);
-        driver.speed = 0.8 * keen * lowest;
+        driver.speed = 0.8 * temper.speed * lowest;
         driver.shifter.cruise(driver.speed);
         let (front, direction) = path.point(0.0);
         driver.rear = front - direction * wheels.wheelbase;
@@ -1377,14 +1488,15 @@ fn drive(
     // ahead.
     let along = driver.along;
     let first = path.at.partition_point(|&a| a <= along);
-    let mut allowed = driver.keen * path.limits[first.saturating_sub(1)];
+    let temper = driver.temper;
+    let mut allowed = temper.speed * path.limits[first.saturating_sub(1)];
     for k in first..path.points.len() {
         let d = path.at[k] - along;
         if d > LOOKAHEAD {
             break;
         }
-        let v = (driver.keen * path.limits[k]).min(path.bends[k]);
-        allowed = allowed.min((v * v + 2.0 * COMFORT_BRAKING * d).sqrt());
+        let v = (temper.speed * path.limits[k]).min(temper.bend(path.bends[k]));
+        allowed = allowed.min((v * v + 2.0 * temper.braking * d).sqrt());
     }
     // The nearest thing in the lane ahead: its gap and its speed along the lane.
     let mine = &vehicles[me];
@@ -1442,16 +1554,14 @@ fn drive(
 
     // The intelligent driver model.
     let v = driver.speed;
-    let mut acceleration = ACCELERATION * (1.0 - (v / allowed.max(0.1)).powi(4));
+    let mut acceleration = temper.acceleration * (1.0 - (v / allowed.max(0.1)).powi(4));
     // Over what's allowed, it brakes enough to get back to it quickly.
     if v > allowed {
         acceleration = acceleration.min((allowed - v) / TRACKING);
     }
     if let Some((gap, speed)) = leader {
-        let wanted = STANDSTILL_GAP
-            + (v * TIME_GAP + v * (v - speed) / (2.0 * (ACCELERATION * COMFORT_BRAKING).sqrt()))
-                .max(0.0);
-        acceleration -= ACCELERATION * (wanted / gap.max(0.1)).powi(2);
+        let wanted = temper.wanted_gap(v, speed);
+        acceleration -= temper.acceleration * (wanted / gap.max(0.1)).powi(2);
     }
     // No more than the engine gives in the gear it's in.
     let wanted = acceleration;
@@ -1583,8 +1693,8 @@ mod tests {
             .find(|&&(leg, s, _)| network.lane(leg).length() > s + 150.0)
             .expect("a long lane");
         let world = (&catalogue, &network, &terrain);
-        let mut follower = TrafficCar::new(world, 0, 0, leg, s, 1.0, 7);
-        let mut leader = TrafficCar::new(world, 0, 0, leg, s + 120.0, 1.0, 9);
+        let mut follower = TrafficCar::new(world, 0, 0, leg, s, Temperament::keen(1.0), 7);
+        let mut leader = TrafficCar::new(world, 0, 0, leg, s + 120.0, Temperament::keen(1.0), 9);
         crash(&mut leader);
         leader.body.velocity = Vec3::ZERO;
         let looks = FactoryLooks::default().get(&catalogue, 0, 0);
@@ -1651,7 +1761,8 @@ mod tests {
         let (mut left, mut right, mut straight, mut stubs) = (0, 0, 0, 0);
         for (n, &(leg, s, _)) in spots.iter().enumerate() {
             let world = (&catalogue, &network, &terrain);
-            let mut car = TrafficCar::new(world, 0, 0, leg, s, 1.0, 11 + n as u64);
+            let mut car =
+                TrafficCar::new(world, 0, 0, leg, s, Temperament::keen(1.0), 11 + n as u64);
             // What it showed coming up to the junction ahead, and the way it pointed then.
             let mut approach: Option<([bool; 2], Vec3, Vec3)> = None;
             for _ in 0..60 * 60 {
@@ -1753,9 +1864,9 @@ mod tests {
                         })
                         .unwrap();
                 }
-                let keen = rng.range(KEEN);
+                let temper = Temperament::roll(&mut rng);
                 let world = (&catalogue, &network, &terrain);
-                cars.push(TrafficCar::new(world, chassis, 0, leg, s, keen, rng.0));
+                cars.push(TrafficCar::new(world, chassis, 0, leg, s, temper, rng.0));
             }
         }
         let dt = 1.0 / 120.0;
@@ -1776,7 +1887,7 @@ mod tests {
                     };
                     travelled += driver.speed * dt;
                     let limit = network.limit(driver.route[0], driver.start + driver.along);
-                    if driver.speed > KEEN.1 * limit * 1.05 + 0.5 {
+                    if driver.speed > driver.temper.speed * limit * 1.05 + 0.5 {
                         too_fast += 1;
                     }
                 } else if !car.gone {
@@ -1824,6 +1935,66 @@ mod tests {
                 car.body.position.xz() + forward.xz().normalize() * car.wheels.wheelbase / 2.0;
             assert!(axle.distance(front) < 0.3, "{axle} {front}");
         }
+    }
+
+    /// About `AGGRESSIVE` of the drivers are aggressive; one alone on a long straight
+    /// goes faster than a calm one and pulls away quicker.
+    #[test]
+    fn aggressive_drivers_go_faster() {
+        let mut rng = Rng(0x1234_5678_9abc_def1);
+        let rolled: Vec<Temperament> = (0..2000).map(|_| Temperament::roll(&mut rng)).collect();
+        let aggressive = rolled.iter().filter(|t| t.aggressive).count() as f32 / 2000.0;
+        assert!(
+            (aggressive - AGGRESSIVE).abs() < 0.03,
+            "{aggressive} aggressive"
+        );
+        assert!(
+            rolled
+                .iter()
+                .all(|t| t.speed >= KEEN.0 && t.speed <= AGGRESSIVE_SPEED.1)
+        );
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+        let &(leg, s, _) = (Spawner::new(&network).spots.iter())
+            .filter(|spot| spot.2.distance(center) < 3000.0)
+            .find(|&&(leg, s, _)| {
+                network.lane(leg).length() > s + 400.0 && network.limit(leg, s) > 20.0
+            })
+            .expect("a long fast lane");
+        // From a standstill: the fastest each went, and how far each got in 10 s.
+        let run = |temper: Temperament| {
+            let mut car = TrafficCar::new(world, 0, 0, leg, s, temper, 3);
+            let driver = car.driver.as_mut().unwrap();
+            driver.speed = 0.0;
+            driver.shifter.cruise(0.0);
+            let (mut fastest, mut went) = (0.0f32, 0.0);
+            let dt = 1.0 / 60.0;
+            for step in 0..20 * 60 {
+                let vehicles = [Vehicle::of(&car.body, &car.hull, None)];
+                drive(&mut car, 0, &vehicles, &network, &terrain, dt);
+                let speed = car.driver.as_ref().unwrap().speed;
+                fastest = fastest.max(speed);
+                if step < 10 * 60 {
+                    went += speed * dt;
+                }
+            }
+            (fastest, went)
+        };
+        let calm = run(Temperament::keen(KEEN.0));
+        let wild = run(Temperament::aggressive(0.5, 0.0));
+        println!(
+            "{:.0} % aggressive; calm {:.0} km/h, {:.0} m in 10 s; aggressive {:.0} km/h, {:.0} m",
+            aggressive * 100.0,
+            calm.0 * 3.6,
+            calm.1,
+            wild.0 * 3.6,
+            wild.1
+        );
+        assert!(wild.0 > 1.2 * calm.0, "faster");
+        assert!(wild.1 > 1.2 * calm.1, "pulls away quicker");
     }
 
     /// A turn pocket the lane opens on over a taper (as on the B 279): the leg with the
@@ -1881,7 +2052,7 @@ mod tests {
         seed: u64,
     ) -> TrafficCar {
         let (_, network, terrain) = world;
-        let mut car = TrafficCar::new(world, 0, 0, route[0], s, 1.0, seed);
+        let mut car = TrafficCar::new(world, 0, 0, route[0], s, Temperament::keen(1.0), seed);
         let wheelbase = car.wheels.wheelbase;
         let driver = car.driver.as_mut().unwrap();
         driver.route = route.iter().copied().collect();
@@ -2551,7 +2722,8 @@ mod tests {
         let (mut ramps, mut gone, mut steps) = (0, 0, 0);
         let every = (spots.len() / 16).max(1);
         for (n, &(leg, s, _)) in spots.iter().step_by(every).enumerate() {
-            let mut car = TrafficCar::new(world, 0, 0, leg, s, 1.0, 21 + n as u64);
+            let mut car =
+                TrafficCar::new(world, 0, 0, leg, s, Temperament::keen(1.0), 21 + n as u64);
             let mut took_ramp = false;
             for _ in 0..60 * 60 {
                 let vehicles = [Vehicle::of(&car.body, &car.hull, None)];
