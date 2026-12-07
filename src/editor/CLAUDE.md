@@ -163,7 +163,9 @@ Gotchas to know anyway:
   slight/sharp folded into left/right, and its `LaneChange`; from `lanes:forward|backward`,
   `turn:lanes*`, `change:lanes*`: a one-way road's plain lists are its own way's, a
   two-way road's plain `change:lanes` lists the lanes against its points first, as seen
-  along them; terrain file v27), the road each end runs on into (see "Width changes" in
+  along them; `merge_to_left|right` and `none` have bits too; the `lanes=2` roads
+  tagged `change:lanes=no|no` read as one lane each way that may not cross; terrain
+  file v27; how Gerach's pockets lie: `src/lanes.rs`' header), the road each end runs on into (see "Width changes" in
   the reference), and `Terrain::junction_lines` from the `highway=stop|give_way` nodes on
   a road's way (terrain file v25). How it's painted is decided in the game, so the rules
   are tuned without a re-bake.

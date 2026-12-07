@@ -86,6 +86,9 @@ Screenshot recipes go in the `screenshots` skill's `recipes.md`.
 - `src/input/CLAUDE.md`: Wheel support
 - `src/physics/CLAUDE.md`: Cars (with "Traffic"), Handling, Engine model
 - `src/editor/CLAUDE.md`: Map editing, Map editor
+- Lanes: the rules in the headers of `src/lanes.rs` (the lane layout), `src/markings.rs`
+  and `src/traffic/network.rs`; the lane tags and their terrain fields in "Road markings"
+  (`src/editor/CLAUDE.md`)
 - `src/logs/CLAUDE.md`: ECU logs
 - `tools/models/CLAUDE.md`: Car models (Blender)
 - `src/audio/CLAUDE.md`: Audio (with "Ambience")

@@ -61,6 +61,24 @@ that only sell; true now and in the notes, but not settled with the user.
   squealing, the tach's "NO ENGINE" / "ENGINE INCOMPLETE", an empty engine stand
   ("Missing parts", "Audio").
 
+## Lanes: picked while the user was away, to confirm
+
+What Claude picked drawing and driving turn lanes from the map's lane tags; true now and
+in the notes, but not settled with the user.
+
+- Traffic: through lanes by turn pockets follow the lane layout averaged over 30 m
+  either way (`SMOOTH`), not its exact middle, so drivers don't brake for a taper's
+  shift; up to 0.35 m off the middle at the taper's ends (`traffic/network.rs`).
+- Road markings: the 77 two-way roads tagged `lanes=2` with `change:lanes=no|no` have a
+  solid centre line all along (as tagged); a line with a lane on one side that may not
+  cross it and one that may is painted solid (no one-sided line) (`src/lanes.rs`).
+- Road markings: turn arrows on every lane with `turn:lanes`, also on one-way motorway
+  ways near their end (German motorways rarely have them); easy to leave out by class
+  (`markings.rs`, "Road markings").
+- Road markings: main roads' lines run on through junctions with less important roads,
+  except where a turn lane ends there (then they stop short, as at a road as important)
+  ("Road markings").
+
 ## Known problems
 
 - Idle: revs falling back to idle with the throttle shut (a blip in neutral, a gear
@@ -313,12 +331,12 @@ that only sell; true now and in the notes, but not settled with the user.
   stands (only the dyno's room hushes it) ("Ambience").
 
 - Road markings: no zebra crossings (need the `crossing` tag: not in `osm::KEEP`, a
-  `bake retag` with a fresh extract), arrows, text, hatched areas, parking bays, solid
+  `bake retag` with a fresh extract), text, hatched areas (islands before pockets: not
+  in the data), parking bays, solid
   centre lines on crests, curves and before stop lines; no retroreflection at night; wet
   paint isn't slippery (no weather) ("Road markings" in `src/editor/CLAUDE.md`).
 - Road markings: dashes start afresh on each OSM way (no phase carried into the next);
-  two-way roads tagged `lanes ≥ 3` are split evenly (`lanes:forward` isn't kept); a
-  dual carriageway mapped as one line is painted as one road; a stop or give-way node
+  a dual carriageway mapped as one line is painted as one road; a stop or give-way node
   on a junction's own point that the road passes through gets no line. The looks wait
   for the user's judgement (screenshots of a country road, a village junction, the
   motorway, day and night).

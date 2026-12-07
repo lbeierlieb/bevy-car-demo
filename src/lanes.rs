@@ -29,7 +29,9 @@
 //!     swings across over twice that.
 //!   - At an end with no road running on (a junction), a two-way road's turn-only lanes
 //!     open over `OPEN` from the end its traffic enters at ("Verziehungsstrecke"; the
-//!     width itself steps out there); at the end it drives towards, they stay open.
+//!     width itself steps out there); at the end it drives towards, they stay open. Where
+//!     the road straight on across that node (`straight_on`, within 45°) already has the
+//!     lane (a pocket split at a path's node), nothing opens.
 //!   - A ramp longer than its road goes on into the road beyond (`runs_into`, as many
 //!     lanes that way); else it's cut to the road (half of it where the lane opens at
 //!     both ends).
@@ -39,6 +41,24 @@
 //!   with what it is and its style from the open lanes either side. Solid where either
 //!   lane may not cross it (`LaneChange`, as seen driving each lane; beside a borrowed
 //!   lane only its own tags count); untagged: dashed.
+//! - **Closed lanes**: a lane that opens has width 0 (`open` 0) before it; paint and
+//!   traffic treat it as not there. A borrowed lane (`LaneSpec::borrowed`) is the same
+//!   lane as the pocket's beyond the taper, so drivers move into a turn lane where it's
+//!   open: on the taper road for pockets with a taper.
+//!
+//! How Gerach's pockets lie (OSM tags every one: `lanes:forward|backward`,
+//! `turn:lanes:*`, `change:lanes:*`; see "Road markings" for how the bake reads them): the
+//! pocket way is full width (`lanes=3`: 9.5 m) along its whole length, one end at the
+//! junction's node. At its other end, about half have the 2-lane road before it widening
+//! into it over that road's last 24 m (shorter on short roads), so the widening lies
+//! entirely on the neighbour; the others have no taper: another road or a path ends at
+//! the node too (no neighbour, the width steps out), a bridge, or another 3-lane way
+//! (chained pockets, one pocket split in two ways; back-to-back pockets between two
+//! junctions, the turn lane switching direction in the middle, e.g. at (3076, 3643)).
+//! Pockets are on either side, mostly left-turn (`left|through`, `left|through;right`),
+//! some right-turn (`through|right`). The data has no pocket start inside the way and no
+//! hatched islands. Tests check lines continuous across `runs_into` joints only, not
+//! across node joints (`straight_on`).
 
 use crate::terrain::{Lane, LaneChange, Road, RoadClass, Terrain, turn};
 use crate::traffic::network::lane_offset;
