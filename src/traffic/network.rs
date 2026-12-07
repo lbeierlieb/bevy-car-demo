@@ -666,6 +666,7 @@ impl Houses {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terrain::RoadClass;
 
     #[test]
     fn the_roads_make_a_network_with_limits() {
@@ -761,5 +762,182 @@ mod tests {
         );
         assert!(joints > 50 && worst < 0.1, "{worst} m");
         assert!(left > 40 && right >= 2);
+    }
+
+    /// Where traffic's network stops though a road for cars goes on, and the single-lane
+    /// stretches (car roads under `MIN_WIDTH`, residential and up) that cause most of
+    /// those: the pinch points `docs/narrow-roads.md` is about. Prints both lists; the
+    /// Baunach bridge and Itzgrundstraße in Daschendorf are dead ends at both ends
+    /// (`PINCHES_ARE_DEAD_ENDS`, false once single-lane roads join the network).
+    #[test]
+    fn narrow_roads_and_the_dead_ends_they_leave() {
+        const PINCHES_ARE_DEAD_ENDS: bool = true;
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let frame = terrain.frame.expect("Gerach has its frame");
+        let geo = |p: Vec2| frame.to_geo((p.x as f64, p.y as f64));
+        let key = |p: Vec2| ((p.x * 100.0).round() as i32, (p.y * 100.0).round() as i32);
+        // Roads that go on: for cars, not service roads or tracks.
+        let goes_on = |road: &Road| {
+            road.for_cars() && !matches!(road.class, RoadClass::Service | RoadClass::Track)
+        };
+        let narrow = |road: &Road| {
+            road.for_cars() && road.width < MIN_WIDTH && road.class <= RoadClass::Residential
+        };
+        let mut at: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        for (r, road) in terrain.roads.iter().enumerate() {
+            if goes_on(road) {
+                for &p in &road.points {
+                    let roads = at.entry(key(p)).or_default();
+                    if roads.last() != Some(&r) {
+                        roads.push(r);
+                    }
+                }
+            }
+        }
+        let describe = |r: usize| {
+            let road = &terrain.roads[r];
+            format!(
+                "#{r} {:?} {:.1} m lanes {} oneway {}",
+                road.class, road.width, road.lanes, road.oneway
+            )
+        };
+
+        // (a) Dead ends with a road going on.
+        let mut dead_ends: Vec<Vec2> = Vec::new();
+        for (n, node) in network.nodes.iter().enumerate() {
+            let &[e] = node.edges.as_slice() else {
+                continue;
+            };
+            let edge = &network.edges[e as usize];
+            let road = &terrain.roads[edge.road as usize];
+            let end = usize::from(edge.ends[1] == n as u32);
+            let i = road.along.partition_point(|&a| a < edge.along[end] - 1e-3);
+            let p = road.points[i.min(road.points.len() - 1)];
+            let others: Vec<usize> = (at.get(&key(p)).into_iter().flatten())
+                .copied()
+                .filter(|&r| r != edge.road as usize)
+                .collect();
+            if others.is_empty() {
+                continue;
+            }
+            let (lat, lon) = geo(p);
+            eprintln!(
+                "dead end at ({:.0}, {:.0}) {lat:.5} {lon:.5}, {}; goes on: {}",
+                p.x,
+                p.y,
+                describe(edge.road as usize),
+                others
+                    .iter()
+                    .map(|&r| describe(r))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            );
+            dead_ends.push(p);
+        }
+        eprintln!("{} dead ends where a road goes on", dead_ends.len());
+
+        // (b) Single-lane stretches: narrow roads chained where exactly two of them meet.
+        let narrows: Vec<usize> = (0..terrain.roads.len())
+            .filter(|&r| narrow(&terrain.roads[r]))
+            .collect();
+        let narrow_at = |p: Vec2| -> Vec<usize> {
+            (at.get(&key(p)).into_iter().flatten())
+                .copied()
+                .filter(|&r| narrow(&terrain.roads[r]))
+                .collect()
+        };
+        let ends = |r: usize| {
+            let points = &terrain.roads[r].points;
+            [points[0], points[points.len() - 1]]
+        };
+        let mut seen = vec![false; terrain.roads.len()];
+        let mut stretches = 0;
+        for &first in &narrows {
+            if seen[first] {
+                continue;
+            }
+            // Gather the chain both ways from `first`.
+            let mut chain = vec![first];
+            seen[first] = true;
+            let mut joints_with_more = 0;
+            let mut stack = vec![first];
+            while let Some(r) = stack.pop() {
+                for p in ends(r) {
+                    let here = narrow_at(p);
+                    if here.len() != 2 {
+                        continue;
+                    }
+                    if at[&key(p)].len() > 2 {
+                        joints_with_more += 1;
+                    }
+                    for &o in &here {
+                        if !seen[o] && ends(o).iter().any(|&q| key(q) == key(p)) {
+                            seen[o] = true;
+                            chain.push(o);
+                            stack.push(o);
+                        }
+                    }
+                }
+            }
+            chain.sort();
+            let length: f32 = (chain.iter())
+                .map(|&r| *terrain.roads[r].along.last().unwrap())
+                .sum();
+            let oneway = match chain
+                .iter()
+                .filter(|&&r| terrain.roads[r].oneway != 0)
+                .count()
+            {
+                0 => "two-way",
+                n if n == chain.len() => "one-way",
+                _ => "mixed",
+            };
+            // Other car roads meeting it inside (not at its ends): a junction inside.
+            let inside = (chain.iter())
+                .flat_map(|&r| {
+                    let points = &terrain.roads[r].points;
+                    points[1..points.len() - 1].iter().copied()
+                })
+                .filter(|&p| at[&key(p)].len() > 1)
+                .count();
+            let p = terrain.roads[chain[0]].points[0];
+            let (lat, lon) = geo(p);
+            let classes: Vec<_> = chain.iter().map(|&r| terrain.roads[r].class).collect();
+            eprintln!(
+                "narrow {length:.0} m {oneway} at ({:.0}, {:.0}) {lat:.5} {lon:.5}: roads {chain:?} \
+                 {classes:?}{}{}",
+                p.x,
+                p.y,
+                if joints_with_more > 0 {
+                    ", joints with other roads"
+                } else {
+                    ""
+                },
+                if inside > 0 {
+                    ", roads meet inside"
+                } else {
+                    ""
+                },
+            );
+            stretches += 1;
+        }
+        eprintln!("{stretches} single-lane stretches");
+
+        // The pinch points: both ends of each are dead ends now.
+        for (name, lat, lon) in [
+            ("the Baunach bridge", 49.98847, 10.85255),
+            ("Itzgrundstraße in Daschendorf", 50.00456, 10.8742),
+        ] {
+            let (x, z) = frame.to_local(lat, lon);
+            let spot = Vec2::new(x as f32, z as f32);
+            let near = dead_ends.iter().filter(|p| p.distance(spot) < 60.0).count();
+            eprintln!("{name}: {near} dead ends within 60 m");
+            if PINCHES_ARE_DEAD_ENDS {
+                assert!(near >= 2, "{name}: {near} dead ends");
+            } else {
+                assert_eq!(near, 0, "{name}");
+            }
+        }
     }
 }
