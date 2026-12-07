@@ -1895,7 +1895,7 @@ impl Terrain {
     /// `count` spots on the paved road nearest the spawn point, `spacing` metres apart, as
     /// (position in xz, yaw facing along the road). The first is the closest point on the
     /// road to the spawn point, facing in the road direction closest to the spawn heading;
-    /// the others line up behind it.
+    /// the others line up behind it. On a one-way road they face its legal way.
     pub fn road_spawns(&self, spawn: &Spawn, count: usize, spacing: f32) -> Vec<(Vec2, f32)> {
         // None on a map without roads (the web's placeholder, `empty`).
         let Some((road, i, start)) = self.closest_on_road(spawn.at, |r| {
@@ -1906,6 +1906,7 @@ impl Terrain {
         // Face along the spawn heading; without one, so there's more road behind.
         let n = road.points.len();
         let forward = match spawn.direction() {
+            _ if road.oneway != 0 => road.oneway > 0,
             None => i >= n / 2,
             Some(heading) => (road.points[i + 1] - road.points[i]).dot(heading) >= 0.0,
         };
@@ -1935,8 +1936,10 @@ impl Terrain {
     }
 
     /// A spot on the drivable road closest to `p` (inside the map), as (position in xz,
-    /// yaw facing along the road in the direction closest to `heading`): in the right-hand
-    /// lane where the traffic has a lane each way, else in the middle.
+    /// yaw facing along the road in the direction closest to `heading`, on a one-way road
+    /// its legal way): in the right-hand lane where the traffic has a lane each way, on a
+    /// one-way road in its legal way's through lane (`lanes::oneway_through`: the
+    /// rightmost, the middle with one lane), else in the middle.
     pub fn drive_spot(&self, p: Vec2, heading: Vec2) -> Option<(Vec2, f32)> {
         self.drive_spot_along(p, heading, 0.0)
     }
@@ -1959,20 +1962,24 @@ impl Terrain {
             };
         }
         let along = (road.points[i + 1] - road.points[i]).normalize_or(Vec2::NEG_Y);
-        let facing = if along.dot(heading) >= 0.0 {
-            along
-        } else {
-            -along
+        let facing = match road.oneway {
+            0 if along.dot(heading) < 0.0 => -along,
+            0 => along,
+            way => f32::from(way) * along,
         };
         let right = Vec2::new(-facing.y, facing.x);
-        let lane = crate::traffic::network::lane_offset(road.width).unwrap_or(0.0);
+        let lane = (crate::lanes::oneway_through(road, road.width))
+            .or_else(|| crate::traffic::network::lane_offset(road.width))
+            .unwrap_or(0.0);
         Some((point + lane * right, (-facing.x).atan2(-facing.y)))
     }
 
-    /// The point on a paved road nearest to `p`, the road's direction there and its width.
+    /// The point on a paved road nearest to `p`, the road's direction there (on a one-way
+    /// road its legal way) and its width.
     pub fn paved_road_near(&self, p: Vec2) -> Option<(Vec2, Vec2, f32)> {
         let (road, i, point) = self.closest_on_road(p, |r| r.for_cars() && r.kind.paved())?;
-        let along = (road.points[i + 1] - road.points[i]).normalize_or(Vec2::NEG_Y);
+        let along = (road.points[i + 1] - road.points[i]).normalize_or(Vec2::NEG_Y)
+            * if road.oneway < 0 { -1.0 } else { 1.0 };
         Some((point, along, road.width))
     }
 

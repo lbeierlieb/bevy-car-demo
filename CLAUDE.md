@@ -171,7 +171,11 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   8–25 m along the road from the nearest point, either way at random
   (`rescue::ALONG_ROAD`, hashed from the step and the car's place), the other way if the
   road ends first, so a car stuck on a road isn't put back into the trap), carried there
-  by the rescue helicopter (see "Helicopters"). No map teleport (user's decision).
+  by the rescue helicopter (see "Helicopters"). On a one-way road (motorway carriageways,
+  slip roads) it faces the legal way, in that way's through lane (`lanes::oneway_through`:
+  the rightmost not only for turning, the middle with one lane), whichever way it faced;
+  `road_spawns` and `paved_road_near` (shops' kerb spots) face the legal way too. No map
+  teleport (user's decision).
 - Keys (the keyboard profile's): M map, B (held) looks back, Esc the central menu
   (mute is in it).
 

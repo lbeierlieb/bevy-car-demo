@@ -89,6 +89,20 @@ this file is deleted.
   points, -1 against). Two one-way dead ends at the map's edge: a car put near one drives
   off the map's road end.
 
+## Found in step 5
+
+- R: `Terrain::drive_spot_along` (so `drive_spot`: the rescue, `Shadow::recover`'s
+  put-back, the test drivers' aim) faces a one-way road's legal way, in its through lane
+  by `lanes::oneway_through` (the road's own lanes sharing its width equally; no lanes
+  opening or borrowed, unlike the network's `RoadLanes`). Terrain still doesn't use the
+  network. A 3-lane carriageway with an exit lane at the right (`lanes` 3, the right
+  one turn-only) gets the middle lane, as traffic does.
+- Also made legal: `road_spawns` and `paved_road_near` (so `shops::kerb`: garage exits,
+  the special rescue to a shop, event markers without a network). Join and event spots
+  (`online::lane_spots`) were already legal (`Network::legal`).
+- Test: `heli::rescue::tests::a_rescue_on_a_one_way_road_faces_the_legal_way` (12
+  carriageways, 4 one-lane one-way roads on Gerach, 16 seeds each, facing both ways).
+
 ## Decisions (user's)
 
 - Single-lane two-way stretches join the network with one shared lane on the centreline;

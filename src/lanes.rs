@@ -329,6 +329,21 @@ pub fn turn_only(lane: &Lane) -> bool {
     lane.turns != 0 && lane.turns & (turn::THROUGH | turn::NONE) == 0
 }
 
+/// On a one-way road `width` wide, the middle of the legal way's through lane (its own
+/// rightmost lane not only for turning, as traffic's `RoadLanes`; the middle with one
+/// lane), right of the centreline as seen driving the legal way, the lanes sharing the
+/// width equally (lanes opening or borrowed over a taper not counted): where R sets a
+/// car down (`Terrain::drive_spot_along`). None on a two-way road.
+pub fn oneway_through(road: &Road, width: f32) -> Option<f32> {
+    if road.oneway == 0 {
+        return None;
+    }
+    let lanes = &Own::of(road).ways[usize::from(road.oneway < 0)];
+    let n = lanes.len().max(1);
+    let k = (lanes.iter().rposition(|lane| !turn_only(lane))).unwrap_or(n - 1);
+    Some(width * ((k as f32 + 0.5) / n as f32 - 0.5))
+}
+
 /// The `extra` lanes of `lanes` (as seen driving, from the left) that open or close where
 /// fewer go on: the turn-only ones first, then from the left. Their indices, sorted.
 fn extras(lanes: &[Lane], extra: usize) -> Vec<usize> {

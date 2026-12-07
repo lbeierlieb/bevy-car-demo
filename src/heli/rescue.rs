@@ -535,6 +535,87 @@ mod tests {
         );
     }
 
+    /// On a one-way road (motorway carriageways, slip roads) R sets the car down facing
+    /// the legal way, whichever way it faced: on a carriageway in its right-hand lane, on a
+    /// slip road (one lane) in the middle.
+    #[test]
+    fn a_rescue_on_a_one_way_road_faces_the_legal_way() {
+        use crate::terrain::RoadClass;
+        use crate::traffic::network::lane_offset;
+        let terrain = Terrain::baked();
+        let length = |road: &crate::terrain::Road| road.along[road.along.len() - 1];
+        let (mut carriageways, mut slips, mut rightmost) = (0, 0, 0);
+        for road in (terrain.roads.iter()).filter(|r| r.for_cars() && r.oneway != 0) {
+            let wide = lane_offset(road.width).is_some();
+            let carriageway = road.class == RoadClass::Motorway && wide;
+            if !(carriageway || !wide) || length(road) < 80.0 {
+                continue;
+            }
+            // In the middle of the road, if that's the road nearest there (no other road
+            // crossing it there).
+            let i = (road.points.len() - 1) / 2;
+            let p = road.points[i].lerp(road.points[i + 1], 0.5);
+            let nearest = terrain.closest_on_road(p, crate::terrain::Road::for_cars);
+            if !nearest.is_some_and(|(r, _, _)| std::ptr::eq(r, road)) || !terrain.inside(p.x, p.y)
+            {
+                continue;
+            }
+            *if carriageway {
+                &mut carriageways
+            } else {
+                &mut slips
+            } += 1;
+            let legal = (road.points[i + 1] - road.points[i]).normalize() * f32::from(road.oneway);
+            for seed in 0..16 {
+                // Facing the legal way and against it.
+                let against = if seed % 2 == 0 { 1.0 } else { -1.0 };
+                let yaw = (-legal.x * against).atan2(-legal.y * against);
+                let car = Car::spawn_at(CarSetup::default(), &terrain, p.x, p.y, yaw);
+                let mut rescue = Rescue::default();
+                rescue.press(ResetRule::Road, &car, &terrain, seed);
+                let flight = rescue.flight.as_ref().unwrap();
+                let facing = Vec2::new(-flight.yaw.sin(), -flight.yaw.cos());
+                // The road's way and where it is across it at the spot.
+                let (j, on) = (road.points.windows(2).enumerate())
+                    .map(|(j, pair)| {
+                        let (a, b) = (pair[0], pair[1]);
+                        let t =
+                            ((flight.to - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+                        (j, a.lerp(b, t))
+                    })
+                    .min_by(|a, b| a.1.distance(flight.to).total_cmp(&b.1.distance(flight.to)))
+                    .unwrap();
+                let way =
+                    (road.points[j + 1] - road.points[j]).normalize() * f32::from(road.oneway);
+                assert!(
+                    facing.dot(way) > 0.99,
+                    "facing {facing} on a one-way road going {way} at {}",
+                    flight.to
+                );
+                let right = (flight.to - on).dot(Vec2::new(-way.y, way.x));
+                if carriageway {
+                    // The through lane: the rightmost, but for an exit lane at the right.
+                    let through = crate::lanes::oneway_through(road, road.width).unwrap();
+                    assert!(
+                        through >= 0.0 && (right - through).abs() < 0.1,
+                        "{right} m right of a {} m carriageway's middle at {}, its through \
+                         lane {through} m",
+                        road.width,
+                        flight.to
+                    );
+                    rightmost += usize::from(right > 0.5);
+                } else {
+                    assert!(right.abs() < 0.1, "{right} m off a slip road's middle");
+                }
+            }
+        }
+        println!(
+            "{carriageways} carriageways ({rightmost} spots right of the middle), {slips} \
+             one-lane one-way roads"
+        );
+        assert!(carriageways >= 2 && slips >= 4 && rightmost > 0);
+    }
+
     /// Called to carry a car 5 km away (the special rescue's, to a shop), it does so in
     /// `LONGEST_CARRY` (fast) and sets it down upright where it was to go.
     #[test]
