@@ -84,8 +84,12 @@ no other cars' squeal or crashes):
   `Effects::call`)
 - crashes from `Car::knocks` (body speed change from houses, trees, fences, cars, the
   ground; taken every frame by `effects::cue`): 1 m/s in a frame is a crash, 15 the
-  hardest, glass from 0.45; knocks kept up while moving scrape
-- the starter while cranking (motor geared 12:1; spins down over ~0.5 s when let go)
+  hardest, glass from 0.45; knocks kept up while moving scrape; so does a bare rim on
+  the road (`RIM_SCRAPE` of a full scrape at `SCRAPE_SPEED` and its nominal load, the
+  louder of it and the body's), which doesn't squeal
+- the starter while cranking (motor geared 12:1; spins down over ~0.5 s when let go);
+  an engine lacking a part only cranks (compressions, never firing), a car without one
+  is silent (`Drivetrain::cranking` false)
 - water (`audio/water.rs`, mixed in before the cabin): unlike the rest, every wading car
   heard (from `wading::Wade`, so other players' and AI too; nothing sent), within
   `HEARD` 80 m, as loud as ours within 6 m, falling with 1/distance, panned. A splash per

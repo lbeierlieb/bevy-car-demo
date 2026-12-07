@@ -571,7 +571,7 @@ fn dress(
     cars: Query<&crate::car::Car>,
     mut done: Local<bool>,
 ) {
-    let wanted = ["TRIM", "UNFIT", "FIT", "FITIDS"]
+    let wanted = ["TRIM", "UNFIT", "FIT", "FITIDS", "UNSLOT", "BARE"]
         .iter()
         .any(|name| std::env::var(name).is_ok());
     let (true, false, Some(mut connection), Ok(car)) = (wanted, *done, connection, cars.single())
@@ -617,8 +617,43 @@ fn dress(
     connection.say(&crate::net::protocol::ToServer::PutSpec { spec });
 }
 
-/// Dresses a car's tree `car` as UNFIT, FIT, FITPAINT, FITIDS and WING say (see `dress`).
+/// Dresses a car's tree `car` as UNFIT, FIT, FITPAINT, FITIDS and WING say (see `dress`),
+/// then empties the slots UNSLOT names anywhere in the tree (`;` apart, as the shop's
+/// window names them: UNSLOT="Wheel, front left;Engine") and takes the tires off the
+/// wheels in the shell's slots BARE names (BARE="Wheel, rear left").
 fn dress_up(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item) {
+    dress_body(catalogue, car);
+    use crate::items::Item;
+    let list = |name: &str| std::env::var(name).unwrap_or_default();
+    let (unslot, bare) = (list("UNSLOT"), list("BARE"));
+    let named = |list: &str, name: &str| list.split(';').any(|s| s == name);
+    fn empty(
+        catalogue: &crate::catalogue::Catalogue,
+        item: &mut Item,
+        wanted: &dyn Fn(&str) -> bool,
+    ) {
+        let slots = item.def(catalogue).slots.clone();
+        for (slot, place) in slots.iter().zip(&mut item.slots) {
+            if wanted(&slot.name) {
+                *place = None;
+            } else if let Some(child) = place {
+                empty(catalogue, child, wanted);
+            }
+        }
+    }
+    if !unslot.is_empty() {
+        empty(catalogue, car, &|name| named(&unslot, name));
+    }
+    let slots = car.def(catalogue).slots.clone();
+    for (slot, place) in slots.iter().zip(&mut car.slots) {
+        if let (true, Some(wheel)) = (named(&bare, &slot.name), place) {
+            empty(catalogue, wheel, &|name| name == "Tire");
+        }
+    }
+}
+
+/// Dresses a car's tree `car` as UNFIT, FIT, FITPAINT, FITIDS and WING say.
+fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item) {
     use crate::items::{Item, Kind};
     let list = |name: &str| std::env::var(name).unwrap_or_default();
     let (strip, fit) = (list("UNFIT"), list("FIT"));

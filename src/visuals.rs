@@ -94,6 +94,17 @@ struct Body;
 struct Part {
     corner: usize,
     kind: PartKind,
+    wheel: WheelLooks,
+}
+
+/// How big a corner's wheel is drawn: its rolling radius, its width, and its rim's radius
+/// with the flange (m). A tire on a rim is its axle's (as the simulation rolls it); a bare
+/// rim is its own, rolling on its flange.
+#[derive(Clone, Copy)]
+struct WheelLooks {
+    radius: f32,
+    width: f32,
+    rim: f32,
 }
 
 /// A car's meshes (its body and parts), which go when its looks change.
@@ -359,20 +370,49 @@ fn add_car_meshes(
                     MeshMaterial3d(m.of(None).clone()),
                     Transform::from_translation(looks.body_offset),
                 ));
-                for corner in 0..4 {
+                // Each corner as it is: no wheel where there's none (the upright and the
+                // arms stay), a rim without a tire bare, no coilover without a spring or
+                // a damper.
+                let parts = crate::items::corner_parts(&build.catalogue, &looks.car);
+                for (corner, fitted) in parts.iter().enumerate() {
+                    let axle = corner / 2;
+                    let size = &build.wheels[axle];
+                    let (rim, tire) = fitted.rim_and_tire(&build.catalogue);
+                    let looks_like = match (rim, tire) {
+                        (Some(rim), None) => WheelLooks {
+                            radius: rim.radius() + FLANGE,
+                            width: rim.width_inches() * 0.0254,
+                            rim: rim.radius() + FLANGE,
+                        },
+                        _ => WheelLooks {
+                            radius: looks.axles[axle].radius,
+                            width: size.tire.width_m(),
+                            rim: size.rim.radius() + FLANGE,
+                        },
+                    };
                     let mut part = |kind, mesh: &Handle<Mesh>| {
                         parent.spawn((
-                            Part { corner, kind },
+                            Part {
+                                corner,
+                                kind,
+                                wheel: looks_like,
+                            },
                             Mesh3d(mesh.clone()),
                             MeshMaterial3d(m.of(Some(kind)).clone()),
                         ));
                     };
-                    part(PartKind::Tire, &wheel);
-                    part(PartKind::Rim, &wheel);
-                    part(PartKind::Spoke(0.0), &bar);
-                    part(PartKind::Spoke(FRAC_PI_2), &bar);
+                    if tire.is_some() {
+                        part(PartKind::Tire, &wheel);
+                    }
+                    if rim.is_some() {
+                        part(PartKind::Rim, &wheel);
+                        part(PartKind::Spoke(0.0), &bar);
+                        part(PartKind::Spoke(FRAC_PI_2), &bar);
+                    }
                     part(PartKind::Upright, &bar);
-                    part(PartKind::Coilover, &bar);
+                    if fitted.spring.is_some() || fitted.damper.is_some() {
+                        part(PartKind::Coilover, &bar);
+                    }
                     for upper in [false, true] {
                         for front in [false, true] {
                             part(PartKind::ArmLink { upper, front }, &bar);
@@ -425,11 +465,7 @@ fn pose_parts(cars: Query<(&Looks, &Motion)>, mut parts: Query<(&Part, &ChildOf,
         };
         let wheel_motion = &motion.wheels[part.corner];
         let pose = looks.corner_pose(part.corner, &motion.wheels);
-        let axle = part.corner / 2;
-        let radius = looks.axles[axle].radius;
-        let wheel_size = &looks.build.wheels[axle];
-        let width = wheel_size.tire.width_m();
-        let rim = wheel_size.rim.radius() + FLANGE;
+        let WheelLooks { radius, width, rim } = part.wheel;
         // Spinning about the axle (x); a cylinder's own axis is y.
         let spinning = pose.upright
             * Quat::from_rotation_x(-wheel_motion.spin)

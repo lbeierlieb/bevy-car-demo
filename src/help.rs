@@ -8,9 +8,12 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::car::{Car, ReverseRefused};
 use crate::input::{Action, WheelConfig, WheelInput};
+use crate::items::CORNERS;
 use crate::menu::kit::{self, Panel, rank};
 use crate::menu::nav::{MenuInput, MenuSet};
 use crate::physics::drivetrain::{FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
+use crate::physics::engine::parts::Fitted;
+use crate::wheels::Rim;
 
 /// The key that brings the quick start back.
 const KEY: KeyCode = KeyCode::KeyH;
@@ -92,11 +95,16 @@ fn intro(mut contexts: EguiContexts, mut intro: ResMut<Intro>) -> Result {
 /// shown.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hint {
+    NoEngine,
+    Lacking,
     Blown,
     NoFuel,
+    Undriven,
     FrontShafts,
     RearShafts,
     PropShaft,
+    NoWheel,
+    BareRim,
     Stalled,
     Off,
     StartInGear,
@@ -111,12 +119,17 @@ enum Hint {
 }
 
 impl Hint {
-    const ALL: [Hint; 16] = [
+    const ALL: [Hint; 21] = [
+        Hint::NoEngine,
+        Hint::Lacking,
         Hint::Blown,
         Hint::NoFuel,
+        Hint::Undriven,
         Hint::FrontShafts,
         Hint::RearShafts,
         Hint::PropShaft,
+        Hint::NoWheel,
+        Hint::BareRim,
         Hint::StartInGear,
         Hint::Stalled,
         Hint::Off,
@@ -203,6 +216,13 @@ fn hints(
     // An automatic's starter only turns in P or N.
     let start_in_gear = drivetrain.starter && !running && !drivetrain.selector().starts();
     let at_limit = drivetrain.rpm >= engine.build.ecu.rev_limit - LIMITER_BAND;
+    // What the car lacks: the engine, a part the engine needs, the way to the wheels, a
+    // wheel (or what it hangs on) or a tire on a rim.
+    let trying = gas || drivetrain.starter;
+    let fitted = engine.parts.fitted;
+    let corners = &car.setup.corners;
+    let no_wheel = corners.iter().any(|corner| !corner.contact);
+    let bare_rim = (corners.iter()).any(|corner| corner.contact && Rim::is_bare(&corner.tire));
     // The brakes as hot and worn as they are, braking hard at speed.
     let braking = c.brake > 0.5 && car.forward_speed().abs() > 5.0;
     let brakes = |grip: fn(&crate::car::Car, usize) -> bool| (0..4).any(|i| grip(car, i));
@@ -234,7 +254,12 @@ fn hints(
     let broken =
         |shaft: usize, axle: usize| gas && drivetrain.broken(shaft) && engine.drive.drives(axle);
     let now = |hint: Hint| match hint {
+        Hint::NoEngine => trying && fitted == Fitted::Absent,
+        Hint::Lacking => trying && fitted == Fitted::Lacking,
         Hint::Blown => gas && blown,
+        Hint::Undriven => gas && running && !engine.connected,
+        Hint::NoWheel => gas && no_wheel,
+        Hint::BareRim => gas && bare_rim,
         Hint::FrontShafts => broken(FRONT_SHAFTS, 0),
         Hint::RearShafts => broken(REAR_SHAFTS, 1),
         Hint::PropShaft => broken(PROP_SHAFT, 1) && !drivetrain.broken(REAR_SHAFTS),
@@ -283,7 +308,8 @@ fn hints(
         (Some(hint), shown) => {
             if shown.is_none_or(|(old, _)| old != hint) {
                 let lever = automatic.then(|| drivetrain.selector().letter());
-                hints.text = text(hint, &config, &wheel, c.clutch.is_some(), lever);
+                let detail = detail(hint, car);
+                hints.text = text(hint, &config, &wheel, c.clutch.is_some(), lever, &detail);
             }
             hints.shown = Some((hint, hint.linger()));
         }
@@ -294,14 +320,82 @@ fn hints(
     }
 }
 
+/// What a hint about what the car lacks says it lacks (empty for the other hints): what
+/// part the engine needs (`items::engine_lacks`), why nothing's driven
+/// (`items::driveline`), which corners have no wheel to roll on or a bare rim.
+fn detail(hint: Hint, car: &Car) -> String {
+    let catalogue = &car.setup.build.catalogue;
+    let tree = &car.setup.car;
+    let corners = &car.setup.corners;
+    // "front left", "front left and rear right", "front left, front right and rear left".
+    let names = |corners: &[usize]| {
+        let names: Vec<&str> = corners.iter().map(|&n| CORNERS[n]).collect();
+        match names.split_last() {
+            Some((last, [])) => last.to_string(),
+            Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+            None => String::new(),
+        }
+    };
+    match hint {
+        Hint::Lacking => crate::items::engine_lacks(catalogue, tree)
+            .unwrap_or_else(|| "The engine lacks a part it needs".into()),
+        Hint::Undriven => {
+            let why = (crate::items::driveline(catalogue, tree).problem)
+                .unwrap_or_else(|| "Something is missing on the way to the wheels".into());
+            // (Said once: the hint's first line says nothing drives the wheels.)
+            match why.strip_prefix("Nothing drives the wheels: ") {
+                Some(rest) => {
+                    let mut chars = rest.chars();
+                    (chars.next().map(|c| c.to_uppercase().collect::<String>())).unwrap_or_default()
+                        + chars.as_str()
+                }
+                None => why,
+            }
+        }
+        Hint::NoWheel => {
+            // What each corner touching nothing lacks: its wheel, a front wheel's
+            // knuckle, the wheel's rim. Said for those lacking what the first one lacks.
+            let parts = crate::items::corner_parts(catalogue, tree);
+            let lacks = |n: usize| {
+                let corner = &parts[n];
+                if corner.wheel.is_none() {
+                    "wheel"
+                } else if n < 2 && corner.knuckle.is_none() {
+                    "steering knuckle"
+                } else {
+                    "rim"
+                }
+            };
+            let missing: Vec<usize> = (0..4).filter(|&n| !corners[n].contact).collect();
+            let Some(&first) = missing.first() else {
+                return String::new();
+            };
+            let same: Vec<usize> = (missing.iter().copied())
+                .filter(|&n| lacks(n) == lacks(first))
+                .collect();
+            let plural = if same.len() > 1 { "s" } else { "" };
+            format!("No {}{plural} at {}", lacks(first), names(&same))
+        }
+        Hint::BareRim => {
+            let bare: Vec<usize> = (0..4)
+                .filter(|&n| corners[n].contact && Rim::is_bare(&corners[n].tire))
+                .collect();
+            let plural = if bare.len() > 1 { "s" } else { "" };
+            format!("Bare rim{plural} at {}", names(&bare))
+        }
+        _ => String::new(),
+    }
+}
+
 /// What a hint says: what's wrong, and what to press and what that does. Keys are in
-/// [brackets], shown highlighted.
+/// [brackets], shown highlighted. `detail` is what the car lacks (see `detail`).
 fn text(
     hint: Hint,
     config: &WheelConfig,
     wheel: &WheelInput,
     pedal: bool,
     lever: Option<char>,
+    detail: &str,
 ) -> (String, String) {
     // What the profile in use has bound to an action: "[I]", "[E] or [button 4]".
     let key = |_default: &str, action| {
@@ -319,7 +413,29 @@ fn text(
     };
     let shifter = wheel.shifter.is_some();
     let clutch_first = if pedal { "press the clutch and " } else { "" };
+    // Where a car that can't drive on is taken.
+    let rescue = "The special rescue (in the menu, [Esc]) takes the car to a workshop.";
     let (what, how) = match hint {
+        Hint::NoEngine => (
+            "There's no engine".into(),
+            format!("Nothing can drive the wheels. {rescue}"),
+        ),
+        Hint::Lacking => (
+            detail.into(),
+            "It can't run without it: the starter only turns it over.".into(),
+        ),
+        Hint::Undriven => (
+            "Nothing drives the wheels".into(),
+            format!("{detail}. The engine runs, but its power goes nowhere."),
+        ),
+        Hint::NoWheel => (
+            detail.into(),
+            format!("The car rests on its body there. {rescue}"),
+        ),
+        Hint::BareRim => (
+            detail.into(),
+            "No tire on it: the rim slides on the road, barely gripping.".into(),
+        ),
         Hint::Blown => (
             "The engine is wrecked".into(),
             "It was pushed past what its parts can take.".into(),
@@ -541,5 +657,67 @@ mod tests {
         assert_eq!(job.text, "Press R now");
         assert_eq!(job.sections.len(), 3);
         assert_eq!(job.sections[1].format.color, KEY_COLOR);
+    }
+
+    /// The hatch with `change` made to its tree, built as the server builds what a game
+    /// sends, standing.
+    fn hatch(change: impl FnOnce(&crate::catalogue::Catalogue, &mut crate::items::Item)) -> Car {
+        use crate::net::wire::{decode_with, encode};
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
+        let mut spec = crate::spec::CarSpec::of(&setup);
+        change(&catalogue, &mut spec.car);
+        let spec: crate::spec::CarSpec =
+            decode_with(&encode(&spec), Some(&catalogue)).expect("a car all the same");
+        let setup = spec.setup_with(spec.stock_maps().expect("maps at hand"));
+        Car::standing(setup, &crate::terrain::Terrain::flat())
+    }
+
+    #[test]
+    fn the_hints_say_what_the_car_lacks() {
+        use crate::car::tests_with_parts::fit;
+        let stock = hatch(|_, _| {});
+        assert!(
+            stock
+                .setup
+                .corners
+                .iter()
+                .all(|c| c.contact && !Rim::is_bare(&c.tire))
+        );
+        let wheels = hatch(|catalogue, car| {
+            fit(
+                catalogue,
+                car,
+                &["Wheel, front left", "Wheel, rear right"],
+                None,
+            );
+        });
+        assert_eq!(
+            detail(Hint::NoWheel, &wheels),
+            "No wheels at front left and rear right"
+        );
+        let knuckle = hatch(|catalogue, car| {
+            fit(catalogue, car, &["Steering knuckle, front right"], None);
+        });
+        assert_eq!(
+            detail(Hint::NoWheel, &knuckle),
+            "No steering knuckle at front right"
+        );
+        let rim = hatch(|catalogue, car| {
+            let names = car.def(catalogue).slots.clone();
+            for (slot, place) in names.iter().zip(&mut car.slots) {
+                if let (true, Some(wheel)) = (slot.name == "Wheel, rear left", place) {
+                    fit(catalogue, wheel, &["Tire"], None);
+                }
+            }
+        });
+        assert_eq!(detail(Hint::BareRim, &rim), "Bare rim at rear left");
+        let head = hatch(|catalogue, car| fit(catalogue, car, &["Cylinder head"], None));
+        assert_eq!(head.setup.engine.parts.fitted, Fitted::Lacking);
+        let lacks = detail(Hint::Lacking, &head);
+        assert!(lacks.contains("cylinder head"), "{lacks}");
+        let gearbox = hatch(|catalogue, car| fit(catalogue, car, &["Gearbox"], None));
+        assert!(!gearbox.setup.engine.connected);
+        assert_eq!(detail(Hint::Undriven, &gearbox), "There's no gearbox");
     }
 }

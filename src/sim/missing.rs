@@ -86,9 +86,11 @@ fn a_car_without_an_engine_rolls_and_never_starts() {
         + stock.build.gearbox().mass;
     let lighter = stock.sprung_mass - setup.sprung_mass;
     assert!((lighter - gone).abs() < 0.01, "{lighter} {gone}");
-    // Pushed, it rolls on; the starter turns nothing.
+    // Pushed, it rolls on; the starter turns nothing, and nothing's heard of an engine.
     let (car, ran) = run(&spec, 5.0, true, 1.0, 2.0);
     assert!(!ran && car.drivetrain.rpm == 0.0);
+    assert!(!car.drivetrain.cranking());
+    assert!(!crate::audio::EngineRun::of(&car.drivetrain).running);
     assert!(car.forward_speed().abs() > 4.0, "{}", car.forward_speed());
     assert!(car.stranded());
 }
@@ -123,6 +125,9 @@ fn an_engine_without_its_head_is_dead_weight() {
     let (car, ran) = run(&spec, 0.0, true, 0.3, 3.0);
     assert!(!ran);
     assert!(car.stranded());
+    // Heard: the starter and the compressions it turns over (as cranking any engine).
+    assert!(car.drivetrain.cranking() && car.drivetrain.rpm > 0.0);
+    assert!(crate::audio::EngineRun::of(&car.drivetrain).running);
 }
 
 /// Without its gearbox the roadster's engine runs and revs freely in "first", the car

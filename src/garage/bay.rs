@@ -1,6 +1,7 @@
 //! The workshop of car workshops, tuning shops and tire shops: the car up on a two-post
 //! lift (its wheels hanging), in a bay deep under the shop, an engine like the car's on a
-//! stand in front of it (its family's size and layout, a turbo if it has one), tires like
+//! stand in front of it (its family's size and layout, a turbo if it has one; the stand
+//! empty without one), tires like
 //! the car's standing in a rack at the back, a workbench with tools on the wall, a tool
 //! chest, shelves of parts and an oil drain under the car. The window on the right is the
 //! fitting window (`fit`).
@@ -22,7 +23,7 @@ use crate::looks::{Looks, Motion};
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::physics::engine::families::Layout;
-use crate::physics::engine::parts::Parts;
+use crate::physics::engine::parts::{Fitted, Parts};
 use crate::scene::{self, InScene, Orbit, Room, Scene, Stage, Swing, Walls};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
@@ -797,8 +798,13 @@ fn build_lift(b: &mut Builder, looks: &Looks) {
 /// The engine of `parts` on a stand in front of the car: its block, heads and covers by
 /// its layout, filling its family's length, width and height, with the intake, exhaust
 /// manifolds (and a turbo if it has one), the crank pulley in front and the flywheel bolted
-/// to the stand's head at the back. The crank runs across the workshop (along x).
+/// to the stand's head at the back. The crank runs across the workshop (along x). A car
+/// without an engine leaves the stand empty.
 fn build_engine(b: &mut Builder, parts: &Parts) {
+    if parts.fitted == Fitted::Absent {
+        build_stand(b, Vec3::new(STAND.x + 0.3, 0.75, STAND.y), 0.16);
+        return;
+    }
     let kit = b.kit.clone();
     let family = parts.family();
     let hardware = parts.hardware();
@@ -900,14 +906,23 @@ fn build_engine(b: &mut Builder, parts: &Parts) {
         0.04,
         &kit.steel,
     );
-    // The stand: a head plate with four arms to the flywheel's bolts, a short arm to a
-    // post, and a T-shaped base on castors.
-    let plate = Vec3::new(back + 0.13, middle.y - 0.12 * height, middle.z);
+    build_stand(
+        b,
+        Vec3::new(back + 0.13, middle.y - 0.12 * height, middle.z),
+        flywheel,
+    );
+}
+
+/// The engine stand: a head plate at `plate` with four arms to the bolts of a flywheel of
+/// radius `flywheel` in front of it (-x), a short arm to a post, and a T-shaped base on
+/// castors.
+fn build_stand(b: &mut Builder, plate: Vec3, flywheel: f32) {
+    let kit = b.kit.clone();
     b.disc(plate, Vec3::X, 0.1, 0.03, &kit.red);
     for k in 0..4 {
         let angle = FRAC_PI_4 + k as f32 * FRAC_PI_2;
         let bolt = Vec3::new(
-            back + 0.05,
+            plate.x - 0.08,
             plate.y + angle.sin() * flywheel * 0.8,
             plate.z + angle.cos() * flywheel * 0.8,
         );

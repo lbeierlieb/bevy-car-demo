@@ -154,7 +154,11 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   for while rolling (`car::ReverseRefused`, a message from `drive`), on the rev limiter
   in first gear (only there, user's decision), gas without moving for 3 s (R). Stating
   the problem only: in neutral, stalled, wrecked engine, empty tank, a broken drive
-  shaft or prop shaft.
+  shaft or prop shaft. What the car lacks, first of all (on gas or the starter): no
+  engine, a part the engine needs (`items::engine_lacks`'s words), nothing driven
+  (`Driveline::problem`'s), a corner touching nothing ("No wheel at front left": its
+  wheel, knuckle or rim) or a bare rim; those it can't drive on with point to the special
+  rescue.
 - R (a press in the step's input, for the server) puts the car, as it is, on the nearest
   road for cars, never a path (`Terrain::drive_spot_along`: the right-hand lane on roads with traffic lanes;
   8–25 m along the road from the nearest point, either way at random

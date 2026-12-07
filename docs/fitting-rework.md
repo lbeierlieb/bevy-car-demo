@@ -78,31 +78,21 @@ change: a part-built engine never needs maps.
    spoiler), Harlow 5.0 and 5.0 Automatic (−5.4 kg), and the changed car
    `vireo.1-6r.turbo` (+7.4 kg). Left for step 2: the engine's (`built_mass`) and the
    gearbox's masses, and what's in the gearbox (final drive, differential, adapter).
-2. **Every slot optional, physics and rules.** Split: 2a rules, engine and drivetrain
-   (done: `Parts::fitted`, `items::engine_lacks`, `Driveline::driven`,
-   `EngineSetup::connected`, `sim/missing.rs`; the dyno already refuses a car that can't
-   run or drives nothing); 2b the corners (done: `CarSetup::corners`,
-   `items::corner_parts`, `Rolls`, `Rim::params`; wheels, rim without tire, spring,
-   damper, brake, knuckle, a bare shell on its body); 2c hints, sound, drawing, the
-   shop's lift.
-   - For 2c: a corner that `Rolls::Nothing` is still drawn with the axle's wheel
-     (`looks`, `visuals`, `mechanicals` go by the axle), its hub hanging on the droop stop
-     (`Corner::travel` about −0.12); a bare rim is drawn with its axle's tire. The HUD,
-     telemetry, the wheel sounds and the dyno read the axle's tire (`CarSetup::axle`),
-     not the corner's: nothing panics, but what they show is the axle's. A car missing
-     a wheel is `Car::stranded` (the special rescue is offered) and has no hint yet.
-   - `Item::resolve` gives a valid `CarSetup` for any tree: per corner with or without a
-     wheel, rim only, spring, damper, brake; the engine runnable or dead weight; the drive
-     as far as the chain goes.
-   - `Item::fine` (wire, saves) and `Bench` stop requiring required slots; the shop's
-     final check keeps refusing only what can't exist. Saves only get more lenient (no
-     version bump); `fill_new_slots` still fills slots new to a saved car.
-   - Tests: a bare shell settles on flat ground and on a slope without jitter or creep;
-     three wheels; a rim without a tire; no engine (it can be pushed); no gearbox (it
-     revs freely); a gearbox that doesn't bolt.
-   - Hints for what's missing, sound (no engine: silent), the dyno refuses a car that
-     can't run, drawing (`mechanicals.rs`, the shop's lift in `bay.rs` without wheels).
-     Traffic and lent cars stay complete trims.
+2. **Every slot optional, physics and rules** (done). 2a rules, engine and drivetrain
+   (`Parts::fitted`, `items::engine_lacks`, `Driveline::driven`, `EngineSetup::connected`,
+   `sim/missing.rs`); 2b the corners (`CarSetup::corners`, `items::corner_parts`, `Rolls`,
+   `Rim::params`; a bare shell on its body); 2c what's seen, heard and said of it (hints,
+   the HUD, telemetry, sound, `visuals` per corner, `mechanicals`, the shop's stand, the
+   dyno's reason; see "Missing parts" in `src/catalogue/CLAUDE.md`). Traffic and lent
+   cars stay complete trims. Left over, for later steps or the backlog:
+   - `mechanicals` draws a gearbox, prop shaft or transaxle shafts only with an engine
+     there (their places come from the engine's size): a gearbox alone in the bay isn't
+     drawn. A V engine's heads are drawn with its banks whether fitted or not; other
+     missing engine parts (manifolds, intake) are drawn as the family's own.
+   - The dyno's screen in the room says READY for a car that can't run (the window says
+     why not).
+   - The shop's tire rack shows the axles' tires (`CarBuild::wheels`), not what each
+     corner has.
 3. **Engine states** as decided above, with the quick start's I. Watch out: tests count
    on `Drivetrain::new` running, so switch off at the places a car is put afresh rather
    than changing `new`. The dyno's runs must start the engine they need.
@@ -184,3 +174,7 @@ driving no wheels.
   - A corner without a damper gets a little damping from its bump stops' rubber while
     past the limit (`BUMP_DAMPING`), or a hub hanging on its droop stop rings for ever;
     corners with dampers are as before.
+- What a car lacking parts says and sounds like (step 2c), picked by Claude: the hints'
+  words (`help.rs`; a car it can't drive on is pointed to the special rescue), a bare
+  rim scraping like the body (`effects::RIM_SCRAPE` 0.6 of a full scrape) and not
+  squealing, the tach's "NO ENGINE" / "ENGINE INCOMPLETE", an empty engine stand.

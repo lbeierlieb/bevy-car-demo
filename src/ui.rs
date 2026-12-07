@@ -12,6 +12,7 @@ use crate::physics::engine::AMBIENT_PRESSURE;
 use crate::physics::fuel;
 use crate::physics::tire::RIBS;
 use crate::sim::{CHASSIS_HZ, SUBSTEPS};
+use crate::wheels::Rim;
 
 const CORNER_NAMES: [&str; 4] = ["FL", "FR", "RL", "RR"];
 
@@ -261,7 +262,11 @@ fn telemetry(ui: &mut egui::Ui, car: &Car) {
             ui.label(header);
         }
         ui.end_row();
-        for (name, corner) in CORNER_NAMES.iter().zip(&car.corners) {
+        for ((name, corner), setup) in CORNER_NAMES
+            .iter()
+            .zip(&car.corners)
+            .zip(&car.setup.corners)
+        {
             let contact = corner.contact.unwrap_or_default();
             ui.label(*name);
             ui.label(format!("{:.0}", contact.load));
@@ -276,18 +281,26 @@ fn telemetry(ui: &mut egui::Ui, car: &Car) {
             ui.label(format!("{:.2}", camber.to_degrees()));
             ui.label(format!("{:.0}", corner.travel * 1000.0));
             ui.label(format!("{:.0}", corner.omega));
-            let tire = &car.setup.axle(corner.front).tire;
+            // The corner's own tire (none without a wheel to roll on; a bare rim's has no
+            // tread or pressure to speak of).
+            let tire = &setup.tire;
             let tread = &corner.tread;
             let ribs = |temperatures: [f32; RIBS]| {
                 let ribs: Vec<String> = temperatures.iter().map(|t| format!("{t:.0}")).collect();
                 ribs.join(" ")
             };
-            ui.label(ribs(tread.surface));
-            ui.label(ribs(tread.core));
-            ui.label(format!("{:.0}", tread.carcass));
-            ui.label(format!("{:.2}", tire.pressure(tread)));
-            ui.label(format!("{:.1}", tread.wear() * 100.0));
-            ui.label(format!("{:.0}", tire.condition(&corner.tread) * 100.0));
+            if setup.contact && !Rim::is_bare(tire) {
+                ui.label(ribs(tread.surface));
+                ui.label(ribs(tread.core));
+                ui.label(format!("{:.0}", tread.carcass));
+                ui.label(format!("{:.2}", tire.pressure(tread)));
+                ui.label(format!("{:.1}", tread.wear() * 100.0));
+                ui.label(format!("{:.0}", tire.condition(&corner.tread) * 100.0));
+            } else {
+                for _ in 0..6 {
+                    ui.label("–");
+                }
+            }
             ui.label(format!("{:.0}", corner.brake.temperature - 273.15));
             ui.label(format!("{:.1}", corner.brake.wear * 100.0));
             ui.end_row();

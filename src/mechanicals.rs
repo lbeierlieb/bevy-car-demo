@@ -298,6 +298,10 @@ fn engine_bay(
         },
         None => true,
     };
+    // What's drawn only when fitted: the head (on an inline engine: its cams' covers with
+    // it) and the gearbox.
+    let head = block.fitted(catalogue, Kind::Head).next().is_some();
+    let gearbox = holder.find(catalogue, Kind::Gearbox).is_some();
     let hardware = &engine.hardware;
     let charger = hardware.supercharger.map(|charger| charger.roots);
     let (roots, centrifugal) = (charger == Some(true), charger == Some(false));
@@ -486,20 +490,22 @@ fn engine_bay(
         // Oil pan, block, head and cam cover (red on a reworked head).
         block_at(b, 0.0, 0.07, 0.0, size(0.76, 0.14, 0.36), DARK);
         block_at(b, 0.0, 0.38, 0.0, size(0.84, 0.48, 0.42), CAST);
-        block_at(b, 0.0, 0.7, 0.0, size(0.86, 0.16, 0.44), ALLOY);
-        if twin_cam {
-            block_at(b, 0.0, 0.84, 0.0, size(0.8, 0.12, 0.34), cover);
-            for w in [-0.09, 0.09] {
-                block_at(b, 0.0, 0.93, w, size(0.74, 0.08, 0.1), cover);
+        if head {
+            block_at(b, 0.0, 0.7, 0.0, size(0.86, 0.16, 0.44), ALLOY);
+            if twin_cam {
+                block_at(b, 0.0, 0.84, 0.0, size(0.8, 0.12, 0.34), cover);
+                for w in [-0.09, 0.09] {
+                    block_at(b, 0.0, 0.93, w, size(0.74, 0.08, 0.1), cover);
+                }
+            } else {
+                block_at(b, 0.0, 0.84, 0.0, size(0.8, 0.12, 0.24), cover);
+                block_at(b, 0.0, 0.92, 0.0, size(0.72, 0.05, 0.16), cover);
             }
-        } else {
-            block_at(b, 0.0, 0.84, 0.0, size(0.8, 0.12, 0.24), cover);
-            block_at(b, 0.0, 0.92, 0.0, size(0.72, 0.05, 0.16), cover);
         }
         // The belt cover on the crank's far end, the flywheel's housing towards the
         // gearbox.
         block_at(b, 0.47, 0.5, 0.0, size(0.06, 0.7, 0.32), DARK);
-        if transverse {
+        if transverse && gearbox {
             let gearbox = frame.at(x + 0.04, bottom + 0.28 * height, -along / 2.0);
             b.cuboid(gearbox, Vec3::new(0.36, 0.42 * height, 0.35 * across), CAST);
         }
@@ -604,7 +610,7 @@ fn engine_bay(
     };
     // Behind a longitudinal engine its gearbox (the bell housing, then the case).
     let mut prop_from = None;
-    if !transverse {
+    if !transverse && gearbox {
         let start = x + along / 2.0;
         let end = (body.front_overhang + bay.gearbox_at + 0.35).max(start + 0.4);
         let y = bottom + 0.3 * height;
@@ -1239,6 +1245,39 @@ mod tests {
 
     /// Parts are drawn by what they do, not by their names: renamed, a car with every kind
     /// of bolt-on draws the same, and each bolt-on draws otherwise than the stock part.
+    #[test]
+    fn what_is_missing_isnt_drawn() {
+        use crate::car::tests_with_parts::fit;
+        let catalogue = crate::catalogue::builtin();
+        // A transverse inline four, a longitudinal V8 (its heads are drawn with the banks).
+        let heads: [&[&str]; 2] = [&["Cylinder head"], &[]];
+        for (trim, head) in ["vireo.1-6", "corwin.4-7"].into_iter().zip(heads) {
+            let car = &catalogue.trims.iter().find(|t| t.id == trim).unwrap().car;
+            let Does::Chassis(c) = car.def(&catalogue).does else {
+                panic!("not a car");
+            };
+            let chassis = &catalogue.chassis[c];
+            let count = |car: &Item| triangles(&mesh(&catalogue, chassis, car));
+            let whole = count(car);
+            // No engine (nor its gearbox, the radiator and battery stay), no head, no
+            // gearbox: each draws less.
+            for slots in [&["Engine"][..], head, &["Gearbox"]] {
+                if slots.is_empty() {
+                    continue;
+                }
+                let mut lacking = car.clone();
+                fit(&catalogue, &mut lacking, slots, None);
+                let fewer = count(&lacking);
+                assert!(
+                    fewer < whole,
+                    "{trim} without {slots:?}: {fewer} of {whole}"
+                );
+                assert!(fewer > 0, "{trim} without {slots:?}");
+                assert_ne!(key(&lacking), key(car));
+            }
+        }
+    }
+
     #[test]
     fn parts_are_drawn_by_what_they_do() {
         let catalogue = crate::catalogue::builtin();

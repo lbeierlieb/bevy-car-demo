@@ -136,6 +136,9 @@ const SCRAPE_GLIDE: f32 = 0.05;
 const SCRAPE_BANDS: [(f32, f32); 3] = [(650.0, 4.0), (1500.0, 5.0), (3300.0, 6.0)];
 const SCRAPE_ROUGH: (f32, f32) = (0.7, 35.0);
 const SCRAPE: f32 = 0.3;
+/// A bare rim rolling on the road scrapes too (see `cue`): this much of a full scrape at
+/// `SCRAPE_SPEED` and its tire's nominal load or more.
+const RIM_SCRAPE: f32 = 0.6;
 
 /// The starter: motor turns per engine turn (the pinion on the flywheel's ring gear), the
 /// pinion's teeth and the commutator's segments (per motor turn).
@@ -444,10 +447,24 @@ fn cue(
         Err(_) => (transform.translation(), Dir3::X),
     };
 
+    // A bare rim on the road scrapes as the body does, as loud as it rolls fast and is
+    // loaded, panned to the loudest.
+    let mut rim = (0.0f32, 0.0f32);
     for (wheel, corner) in car.corners.iter().enumerate() {
-        let tire = &car.setup.axle(corner.front).tire;
+        let tire = &car.setup.corners[wheel].tire;
+        if let Some(contact) = corner.contact.filter(|_| crate::wheels::Rim::is_bare(tire)) {
+            let rolling = corner.omega.abs() * tire.radius;
+            let speed = car.body.velocity.length().max(rolling);
+            let load = (contact.load / tire.nominal_load).min(1.0);
+            let level = RIM_SCRAPE * (speed / SCRAPE_SPEED).min(1.0) * load.sqrt();
+            if level > rim.0 {
+                let at = transform.transform_point(corner.pose.wheel_center);
+                rim = (level, 0.6 * pan(at - ear, right));
+            }
+        }
+        // (A bare rim has no rubber to squeal.)
         let (level, pitch) = match &corner.contact {
-            Some(contact) => {
+            Some(contact) if !crate::wheels::Rim::is_bare(tire) => {
                 let slip = (contact.tire.slip_angle / tire.peak_angle())
                     .hypot(contact.tire.slip_ratio / tire.compound.peak_ratio);
                 // How fast the tread slides over the road: the patch's own speed times
@@ -464,7 +481,7 @@ fn cue(
                 let load = contact.load / tire.nominal_load;
                 squeal(slip, sliding, load, contact.surface)
             }
-            None => (0.0, 1.0),
+            _ => (0.0, 1.0),
         };
         let at = transform.transform_point(corner.pose.wheel_center);
         let pan = 0.6 * pan(at - ear, right);
@@ -506,7 +523,9 @@ fn cue(
         crashes.knocks += (knock / dt - crashes.knocks) * share;
     }
     let speed = car.body.velocity.length();
-    cues.set_scrape(scrape(crashes.knocks, speed), body);
+    let body = (scrape(crashes.knocks, speed), body);
+    let (level, pan) = if rim.0 > body.0 { rim } else { body };
+    cues.set_scrape(level, pan);
 }
 
 /// One wheel's squeal.

@@ -192,6 +192,16 @@ The game is about tuning every aspect of a car.
   assembles with `items::assemble_keeping`, so what the car lacks stays lacking; only
   new parts and trims get their empty required slots filled (`assemble`). Tests:
   `sim/missing.rs`.
+  - What's seen, heard and said of it: hints (see "Beginner help"); the HUD's tach says
+    "NO ENGINE" or "ENGINE INCOMPLETE"; no engine is silent (the starter turns nothing), a
+    dead one is heard only cranking. `visuals` draws each corner by its own parts
+    (`items::corner_parts` from `Looks::car`, so other players' cars too): no wheel where
+    none is (upright and arms stay), a bare rim at its own size, no coilover without a
+    spring or damper; a corner's tire figures are `CarSetup::corners`' (`Rim::is_bare`
+    tells a bare rim's), which the telemetry, the tire panel and the squeal read (a bare
+    rim scrapes instead). `mechanicals` draws no engine, head (inline engines) or gearbox
+    that isn't there; the shop's stand is empty without an engine. The dyno says what
+    the engine lacks (`rollers::cannot_run`, `items::engine_lacks`).
 - Tests that hold reworks of the tree to physics: `catalogue/fixtures.rs` (the
   fingerprint of what every trim and a few changed cars give the simulation, and the
   same cars as saved before in `catalogue/testdata/saved`, which must load as today's

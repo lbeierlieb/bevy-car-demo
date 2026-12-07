@@ -166,7 +166,10 @@ tagged!(DynoSaid {
 
 /// Why `car` can't have a run, if it can't.
 pub fn cannot_run(car: &Car) -> Option<&'static str> {
-    if !car.setup.engine.can_run() {
+    use crate::physics::engine::parts::Fitted;
+    if car.setup.engine.parts.fitted == Fitted::Absent {
+        Some("There's no engine to run.")
+    } else if !car.setup.engine.can_run() {
         Some("The engine won't run: it lacks a part it needs.")
     } else if car.drivetrain.drive(&car.setup.engine).is_none() {
         Some("Nothing drives the wheels.")

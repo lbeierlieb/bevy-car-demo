@@ -140,7 +140,8 @@ or a wrecked engine (decided with the user).
 - **Car workshops, tuning shops, tire shops, engine and chassis shops** (`garage/bay.rs`;
   see "Owning cars and parts", the fitting window): the car on a two-post lift (`RAISE` 1.3 m, wheels hanging
   at `DROOP`) 260 m under the marker; the arms' pads go under the sills, made afresh for
-  another chassis; an engine like the car's on a stand, tires like its in a rack. The
+  another chassis; an engine like the car's on a stand (an empty stand without one),
+  tires like its axles' in a rack. The
   fitting window (`garage::fit`) on the right; rows are the car's slots by group (Engine
   first). Back steps out of a screen onto the row gone in from (`Fitter::came_from`; a
   mouse click counts as that row), and from the first screen back to the car.

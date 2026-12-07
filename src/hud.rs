@@ -15,6 +15,7 @@ use crate::menu::MEDIUM;
 use crate::physics::engine::AMBIENT_PRESSURE;
 use crate::physics::engine::damage::COOLANT_LIMIT;
 use crate::physics::engine::ecu::KnockControl;
+use crate::physics::engine::parts::Fitted;
 use crate::physics::tire::{AMBIENT, Compound, RIBS};
 
 /// Gauge radius (to the middle of the rev arc) and the arc's sweep: 270°, open at the
@@ -247,7 +248,12 @@ fn hud(
                 painter.text(
                     center + vec2(0.0, RADIUS + 4.0),
                     Align2::CENTER_CENTER,
-                    if blown {
+                    // (One lacking a part only turns over on the starter, never starting.)
+                    if engine.parts.fitted == Fitted::Absent {
+                        "NO ENGINE"
+                    } else if !engine.can_run() {
+                        "ENGINE INCOMPLETE"
+                    } else if blown {
                         "ENGINE BLOWN (R)"
                     } else if car.drivetrain.cranking() {
                         "STARTING"
@@ -389,7 +395,10 @@ fn tire_panel(painter: &egui::Painter, min: Pos2, car: &Car, sensors: [bool; 4])
         let (column, row) = ((i % 2) as f32, (i / 2) as f32);
         let min = min + vec2(column, row) * (TIRE + TIRE_GAP);
         let tire = egui::Rect::from_min_size(min, TIRE);
-        if !sensors.get(i).copied().unwrap_or(false) {
+        // Only outlined without a sensor, or without a tire there (no wheel, a bare rim).
+        let params = &car.setup.corners[i].tire;
+        let tire_there = car.setup.corners[i].contact && !crate::wheels::Rim::is_bare(params);
+        if !sensors.get(i).copied().unwrap_or(false) || !tire_there {
             painter.rect_stroke(
                 tire,
                 3.0,
@@ -398,7 +407,6 @@ fn tire_panel(painter: &egui::Painter, min: Pos2, car: &Car, sensors: [bool; 4])
             );
             continue;
         }
-        let params = &car.setup.axle(corner.front).tire;
         let tread = corner.tread;
         let rib_width = TIRE.x / RIBS as f32;
         for rib in 0..RIBS {

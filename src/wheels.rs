@@ -120,6 +120,12 @@ impl Rim {
         }
     }
 
+    /// Whether `tire` is a bare rim's (`params`: no tire's carcass is that stiff), for
+    /// what's seen, heard and said of a corner (`CarSetup::corners`).
+    pub fn is_bare(tire: &TireParams) -> bool {
+        tire.stiffness == RIM_STIFFNESS
+    }
+
     /// E.g. `16×7.0"`.
     pub fn label(&self) -> String {
         format!("{}×{:.1}\"", self.diameter, self.width_inches())

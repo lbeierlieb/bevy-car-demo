@@ -37,7 +37,7 @@ use crate::physics::engine::EngineBuild;
 use crate::physics::engine::carburettor::{self, Carburettor};
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::maps::{self, EngineMaps};
-use crate::physics::engine::parts::Parts;
+use crate::physics::engine::parts::{Fitted, Parts};
 use crate::scene::{self, InScene, Orbit, Room, Scene, Swing};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
@@ -936,7 +936,16 @@ fn results(
             });
             view.hold.throttle = percent / 100.0;
             if let Some(why) = why_not {
-                kit::warning(ui, why);
+                // What the engine lacks, where it lacks a part.
+                let lacks = (view.car.as_ref())
+                    .filter(|car| car.setup.engine.parts.fitted == Fitted::Lacking)
+                    .and_then(|car| {
+                        crate::items::engine_lacks(&car.setup.build.catalogue, &car.setup.car)
+                    });
+                match lacks {
+                    Some(lacks) => kit::warning(ui, &format!("{lacks}: it won't run.")),
+                    None => kit::warning(ui, why),
+                }
             } else if !view.refused.is_empty() {
                 kit::warning(ui, &view.refused);
             }
