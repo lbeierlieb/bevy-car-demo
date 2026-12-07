@@ -81,8 +81,16 @@ change: a part-built engine never needs maps.
 2. **Every slot optional, physics and rules.** Split: 2a rules, engine and drivetrain
    (done: `Parts::fitted`, `items::engine_lacks`, `Driveline::driven`,
    `EngineSetup::connected`, `sim/missing.rs`; the dyno already refuses a car that can't
-   run or drives nothing); 2b the corners (wheels, rim without tire, spring, damper,
-   brake, knuckle, a bare shell on its body); 2c hints, sound, drawing, the shop's lift.
+   run or drives nothing); 2b the corners (done: `CarSetup::corners`,
+   `items::corner_parts`, `Rolls`, `Rim::params`; wheels, rim without tire, spring,
+   damper, brake, knuckle, a bare shell on its body); 2c hints, sound, drawing, the
+   shop's lift.
+   - For 2c: a corner that `Rolls::Nothing` is still drawn with the axle's wheel
+     (`looks`, `visuals`, `mechanicals` go by the axle), its hub hanging on the droop stop
+     (`Corner::travel` about −0.12); a bare rim is drawn with its axle's tire. The HUD,
+     telemetry, the wheel sounds and the dyno read the axle's tire (`CarSetup::axle`),
+     not the corner's: nothing panics, but what they show is the axle's. A car missing
+     a wheel is `Car::stranded` (the special rescue is offered) and has no hint yet.
    - `Item::resolve` gives a valid `CarSetup` for any tree: per corner with or without a
      wheel, rim only, spring, damper, brake; the engine runnable or dead weight; the drive
      as far as the chain goes.
@@ -141,13 +149,11 @@ driving. Still refused (by `Item::fine` on the wire and in saves, by `resolve`, 
   cut-out: `items::unmet_need`).
 - An engine that doesn't fit its bay (`CarBuild::install`; engine mounts are only made
   for families that fit, so it's never reached).
-- A mixed pair of front knuckles (`items::knuckle_misfit`; corners: step 2b).
+- A mixed pair of front knuckles (`items::knuckle_misfit`).
 - A welded part coming off (`Work::Remove`); one item in two places can't be built.
-- Until step 2b, `resolve` still needs every corner's wheel (rim and tire), spring,
-  damper and both anti-roll bars, so those don't come off (the window hides "Take it
-  off" there: `fit::still_a_car`).
 
 No longer refused, now only a car that doesn't run or drive: any required slot empty
+(a corner's wheel, rim, tire, knuckle, spring, damper or brake, an anti-roll bar too)
 (the engine itself too), pistons not made for the block or not its oversize, an ECU
 firing fewer cylinders than the engine has, an injected ECU without injectors (no fuel),
 a gearbox that doesn't bolt on, a prop shaft with nothing to turn it or nothing to
@@ -167,3 +173,14 @@ driving no wheels.
   another number of cylinders ("The tune is for another number of cylinders"). A swap
   across cylinder counts with a programmable ECU kept needs a new tune first; step 4
   may want the ECU's factory tune for the new engine instead.
+- Corners (step 2b), all picked by Claude, not settled with the user:
+  - A bare rim grips μ 0.3 (`wheels::RIM_GRIP`, the same under any load), rolls three
+    times as hard as a tire, 1.5 MN/m stiff, on its flange's radius (bead seat + 15 mm).
+  - A front wheel without its steering knuckle hangs on nothing: it doesn't touch the
+    ground, but its mass and the brake's still count at the corner (unsprung).
+  - A wheel with a tire but no rim touches nothing (a tire alone can't carry the car).
+  - A car missing a wheel (or with one that touches nothing) is `Car::stranded`, so
+    the special rescue is offered; it may still crawl on its body.
+  - A corner without a damper gets a little damping from its bump stops' rubber while
+    past the limit (`BUMP_DAMPING`), or a hub hanging on its droop stop rings for ever;
+    corners with dampers are as before.

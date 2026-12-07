@@ -35,6 +35,26 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   A transverse gearbox drives the front through its differential; with a transfer output
   and a centre coupling also the rear, when a prop shaft links it to a rear subframe's
   differential with drive shafts; an inline gearbox the rear through the prop shaft.
+  - **Corners lacking parts** (every slot optional, see "Missing parts"): `CarSetup::front`
+    and `rear` are each axle as a whole car has it (the first corner's parts that has
+    each, `items::corner_parts`); `CarSetup::corners` (`CORNERS`' order) are what
+    `sim::step_car` and `Corner::step` use: the axle's less what the corner lacks. No
+    wheel (or no rim, or a front one without its knuckle: `items::Rolls::Nothing`):
+    `AxleSetup::contact` false, never touching the ground, the hub spinning as a wheel in
+    the air (nothing new in the snapshot), the body resting on the ground there through
+    the hull's collision. A bare rim (`Rolls::Rim`): `Rim::params` (flange radius, its
+    width, `RIM_GRIP` μ 0.3 under any load, 1.5 MN/m, rolls ×3; picked, not measured).
+    No spring: `spring_rate` 0, the bump stop holds it (the Vireo sits 12 cm down, on its
+    floor and stops); no damper: `damping` 0, and `BUMP_DAMPING` (2 kN·s/m, only for such
+    corners, only past the limit) so a hub hanging on its droop stop doesn't ring for ever
+    (it shook the bare formula shell); no bar: `roll_bar` 0; no brake: `AxleSetup::braked`
+    false, no pads or handbrake there. Unsprung mass and spin inertia are the corner's own
+    parts (a hub always). A car with a corner that touches nothing is `Car::stranded`;
+    one with none is put down on its body (`Car::spawn_at`). A live axle's end feels the
+    other end's own spring and damper (`Partner::spring_rate`). Resting on the hull is
+    steady (`sim/missing.rs`: a bare shell and three wheels on flat ground and a 0.2
+    slope, `Terrain::tilted`, under 1e-3 m/s after 30 s, no creep). The fixtures'
+    fingerprint prints an axle as before and a corner only where it differs.
   - The AWD Bothy's reactive coupling (a pressed clutch pack, like real on-demand
     couplings; share and curve picked by Claude, not settled with the user) is
     `Drive::All { front: 1.0 }` (the engine turns the fronts) with the centre

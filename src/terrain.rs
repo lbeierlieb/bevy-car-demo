@@ -1205,6 +1205,18 @@ impl Terrain {
         terrain
     }
 
+    /// `flat`, tilted: rising by `rise` (m per m) along +x, paved.
+    #[cfg(test)]
+    pub fn tilted(rise: f32) -> Self {
+        let mut terrain = Self::flat();
+        let half = terrain.half_size().x;
+        let row = terrain.cells_x + 1;
+        for (i, height) in terrain.heights.iter_mut().enumerate() {
+            *height = rise * ((i % row) as f32 * terrain.cell - half);
+        }
+        terrain
+    }
+
     /// `flat` under grass, with a waterway `width` wide along x at z = −50 whose surface is
     /// `depth` over the ground across its whole bed (no banks), for wading.
     #[cfg(test)]

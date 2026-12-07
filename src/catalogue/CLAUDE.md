@@ -153,8 +153,8 @@ The game is about tuning every aspect of a car.
   angle the wing's.
 - **The bridge**: the simulation and the shops use `CarBuild` + `Parts`; `Item::resolve`
   works them out of a tree, finding parts by kind wherever they hang
-  (`Item::find_all`, depth first: the corners in their slots' order, the left one of an
-  axle counting), `items::assemble` puts a changed `CarBuild`/`Parts` back into a tree
+  (`Item::find_all`, depth first; the corners by `items::corner_parts`, the first of an
+  axle's that has a part counting), `items::assemble` puts a changed `CarBuild`/`Parts` back into a tree
   by one walk that settles each slot by its kind (`Settle`), keeping what they don't
   say (a new paint goes on every painted part; a part that does the same as asked
   stays). `CarSetup::car` is the tree; shops rebuild with `CarSetup::changed`;
@@ -182,7 +182,16 @@ The game is about tuning every aspect of a car.
   engine, clutch, gearbox that bolts on, final drive, its differential, the way to an
   axle; front drive shafts for the front) becomes `EngineSetup::connected`: false, the
   gearbox turns freely (`Drivetrain::drive` none, `Car::stranded`); its `problem` says
-  why (for hints). The gearbox's mass counts only when fitted. Tests: `sim/missing.rs`.
+  why (for hints). The gearbox's mass counts only when fitted. Corners: any wheel, rim,
+  tire, knuckle, spring, damper, brake or bar may be missing (`items::corner_parts` finds
+  each corner's by the shell's slots, the `n`th of a kind at corner `n`; an axle's
+  figures are its first corner's that has the part, else the factory's); what it does is
+  "Corners lacking parts" in "Cars". The shop checks each fitted wheel (rim and tire)
+  against its arch and each brake against its corner's rim, whatever else the corner
+  lacks. `CarSetup::changed` (a shop's setting on the car: alignment, paint, dyno)
+  assembles with `items::assemble_keeping`, so what the car lacks stays lacking; only
+  new parts and trims get their empty required slots filled (`assemble`). Tests:
+  `sim/missing.rs`.
 - Tests that hold reworks of the tree to physics: `catalogue/fixtures.rs` (the
   fingerprint of what every trim and a few changed cars give the simulation, and the
   same cars as saved before in `catalogue/testdata/saved`, which must load as today's

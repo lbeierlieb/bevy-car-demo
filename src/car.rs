@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::catalogue::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis};
 use crate::input::WheelInput;
-use crate::items::{Aero, Does, Item, Kind, Seat};
+use crate::items::{Aero, Does, Item, Kind, PartDef, Seat};
 use crate::net::wire::{Reader, Wire, decode, encode};
 use crate::physics::brakes::Brake;
 use crate::physics::collision::Obb;
@@ -82,8 +82,13 @@ pub struct CarSetup {
     /// Axle positions along the chassis z axis (forward is -z), from the centre of mass.
     pub front_z: f32,
     pub rear_z: f32,
+    /// Each axle as its parts make it (the first corner's that has each, see
+    /// `Item::resolve`), and each corner (`items::CORNERS`' order) as the simulation steps
+    /// it: its axle's, less what it lacks (no wheel, a bare rim, no spring, damper or
+    /// brake).
     pub front: AxleSetup,
     pub rear: AxleSetup,
+    pub corners: [AxleSetup; 4],
     pub max_steer: f32,
     /// Engine, clutch, gearbox and differentials.
     pub engine: EngineSetup,
@@ -447,15 +452,24 @@ impl CarSetup {
                 1.0 - front_share
             }
         };
-        // The brakes front and rear (the left corner's, as the bridge goes).
-        let brakes = [0, 1].map(|i| match car.fitted(catalogue, Kind::Brake).nth(2 * i) {
-            Some(item) => match item.def(catalogue).does {
-                Does::Brake(brake) => (brake, item.def(catalogue).mass),
-                _ => (NO_BRAKE, 0.0),
-            },
-            None => (NO_BRAKE, 0.0),
+        // What each corner has (see `items::corner_parts`); an axle's figures are its first
+        // corner's that has the part (the left one, as the bridge goes).
+        let corners = crate::items::corner_parts(catalogue, &car);
+        let brake_of = |item: Option<&Item>| match item.map(|item| item.def(catalogue)) {
+            Some(PartDef {
+                does: Does::Brake(brake),
+                mass,
+                ..
+            }) => Some((*brake, *mass)),
+            _ => None,
+        };
+        // The brakes front and rear.
+        let brakes = [0, 1].map(|i| {
+            (corners[2 * i..2 * i + 2].iter())
+                .find_map(|corner| brake_of(corner.brake))
+                .unwrap_or((NO_BRAKE, 0.0))
         });
-        // The front knuckles (the left one's mass for both), at the hub.
+        // The front knuckles (the first one's mass for both), at the hub.
         let knuckles = [crate::items::knuckle_mass(catalogue, &car), 0.0];
         let unsprung =
             |i: usize| chassis.hub[i] + knuckles[i] + build.wheels[i].mass() + brakes[i].1;
@@ -474,20 +488,28 @@ impl CarSetup {
             // Toe-in at the rear keeps the car stable, especially off throttle (the factory's).
             geometry.static_toe = build.toe[i].to_radians();
             let unsprung_mass = unsprung(i);
+            // Rolling the body by φ moves one wheel up by track × φ against the other; no
+            // bar, nothing.
+            let roll_bar = match crate::items::bar_of(catalogue, &car, i) {
+                Some(_) => {
+                    chassis.bars[i].stiffness(build.bars[i]).to_degrees() / chassis.track[i].powi(2)
+                }
+                None => 0.0,
+            };
             let mut axle = AxleSetup {
                 lowered: -build.ride_height[i] / 1000.0,
                 geometry,
                 spring_rate: 0.0,
                 damping: 0.0,
-                // Rolling the body by φ moves one wheel up by track × φ against the other.
-                roll_bar: chassis.bars[i].stiffness(build.bars[i]).to_degrees()
-                    / chassis.track[i].powi(2),
+                roll_bar,
                 unsprung_mass,
                 wheel_inertia: wheel.inertia() + HUB_INERTIA * (chassis.hub[i] + knuckles[i]),
                 tire: TireParams {
                     inflation: build.pressure[i],
                     ..wheel.tire.params(build.rubber(i))
                 },
+                contact: true,
+                braked: true,
             };
             axle.tune(
                 chassis.ride[i] * ride,
@@ -496,8 +518,48 @@ impl CarSetup {
             );
             axle
         };
+        let axles = [axle(0), axle(1)];
+        // Each corner: its axle's, less what it lacks. No wheel touches nothing (the body
+        // rests on the ground there), a bare rim rolls hard and slippery on its flange; a
+        // missing spring, damper or brake does nothing. What isn't there weighs nothing.
+        let corner_setups: [AxleSetup; 4] = std::array::from_fn(|n| {
+            let (i, parts) = (n / 2, &corners[n]);
+            let mut corner = axles[i];
+            let knuckle = match parts.knuckle {
+                Some(knuckle) if i == 0 => knuckle.def(catalogue).mass,
+                _ => 0.0,
+            };
+            let brake = brake_of(parts.brake).map_or(0.0, |(_, mass)| mass);
+            let rolls = parts.rolls(catalogue, i == 0);
+            let (rim, tire) = parts.rim_and_tire(catalogue);
+            let (wheel_mass, wheel_inertia) = match (rolls, rim, tire) {
+                (crate::items::Rolls::Tire, _, _) => {
+                    (build.wheels[i].mass(), build.wheels[i].inertia())
+                }
+                _ => (
+                    rim.map_or(0.0, |rim| rim.mass()) + tire.map_or(0.0, |tire| tire.mass()),
+                    rim.map_or(0.0, |rim| rim.inertia()) + tire.map_or(0.0, |tire| tire.inertia()),
+                ),
+            };
+            corner.unsprung_mass = chassis.hub[i] + knuckle + wheel_mass + brake;
+            corner.wheel_inertia = wheel_inertia + HUB_INERTIA * (chassis.hub[i] + knuckle);
+            match rolls {
+                crate::items::Rolls::Tire => {}
+                crate::items::Rolls::Rim(rim) => corner.tire = rim.params(build.rubber(i)),
+                crate::items::Rolls::Nothing => corner.contact = false,
+            }
+            if parts.spring.is_none() {
+                corner.spring_rate = 0.0;
+            }
+            if parts.damper.is_none() {
+                corner.damping = 0.0;
+            }
+            corner.braked = parts.brake.is_some();
+            corner
+        });
 
-        let mass = laden + 2.0 * (unsprung(0) + unsprung(1));
+        let [a, b, c, d] = corner_setups.map(|corner| corner.unsprung_mass);
+        let mass = laden + ((a + b) + (c + d));
         // Each axle's brakes' share of the braking, and moved as the alignment shop set it.
         let [front, rear] = brakes.map(|(brake, _)| brake.torque);
         let brake_bias = (front / (front + rear).max(1.0) + build.brake_balance).clamp(0.3, 0.95);
@@ -541,8 +603,9 @@ impl CarSetup {
             tank_at,
             front_z,
             rear_z,
-            front: axle(0),
-            rear: axle(1),
+            front: axles[0],
+            rear: axles[1],
+            corners: corner_setups,
             // The chassis' lock, as far as the knuckles turn the wheels.
             max_steer: chassis.max_steer * crate::items::knuckle_lock(catalogue, &car),
             engine: EngineSetup {
@@ -566,7 +629,7 @@ impl CarSetup {
                 wheel_inertia: {
                     let shares = line.drive.shares();
                     let given: f32 = (0..4)
-                        .map(|i| shares[i] * shares[i] / axle(i / 2).wheel_inertia)
+                        .map(|i| shares[i] * shares[i] / corner_setups[i].wheel_inertia)
                         .sum();
                     1.0 / given
                 },
@@ -605,7 +668,7 @@ impl CarSetup {
     /// The car that `build` and `parts` (built as `engine`) make out of this one: the parts
     /// they say nothing about (body panels, seats…) stay as they are.
     pub fn changed(&self, build: CarBuild, parts: Parts, engine: EngineBuild) -> Self {
-        let car = crate::items::assemble(&build.catalogue, Some(&self.car), &build, &parts)
+        let car = crate::items::assemble_keeping(&build.catalogue, &self.car, &build, &parts)
             .expect("every part of a car is in its catalogue");
         let mut setup = Self::with_car(build, parts, engine, car);
         setup.set_cargo(self.cargo.clone());
@@ -876,7 +939,12 @@ pub struct Car {
 impl Car {
     /// A car at rest, slightly above the ground at (x, z), facing along `yaw`.
     pub fn spawn_at(setup: CarSetup, terrain: &Terrain, x: f32, z: f32, yaw: f32) -> Self {
-        let height = setup.build.chassis().cg_height + 0.15;
+        // A car with no wheel to stand on is put down on its body, just clear of the ground.
+        let height = if setup.corners.iter().any(|corner| corner.contact) {
+            setup.build.chassis().cg_height + 0.15
+        } else {
+            setup.hull.half.y - setup.hull.center.y + 0.01
+        };
         // On top of whatever is there (a bridge's deck).
         let position = Vec3::new(x, terrain.ground(x, z, f32::INFINITY).height + height, z);
         Self::new(setup, position, Quat::from_rotation_y(yaw))
@@ -886,11 +954,11 @@ impl Car {
     pub fn new(setup: CarSetup, position: Vec3, rotation: Quat) -> Self {
         let body = RigidBody::new(position, rotation, setup.sprung_mass, setup.inertia);
         let fuel = Fuel::new(setup.tank.litres);
-        let corners =
-            [(-1.0, true), (1.0, true), (-1.0, false), (1.0, false)].map(|(side, front)| {
-                let z = if front { setup.front_z } else { setup.rear_z };
-                Corner::new(setup.axle(front), side, z, front)
-            });
+        let corners = std::array::from_fn(|n| {
+            let (side, front) = ([-1.0, 1.0][n % 2], n < 2);
+            let z = if front { setup.front_z } else { setup.rear_z };
+            Corner::new(&setup.corners[n], side, z, front)
+        });
         Self {
             drivetrain: Drivetrain::new(&setup.engine),
             setup,
@@ -931,12 +999,13 @@ impl Car {
     }
 
     /// Whether it can't drive on: its engine wrecked or unable to run, nothing driven (no
-    /// gearbox, broken shafts…), or its tank all but empty (what the
+    /// gearbox, broken shafts…), a wheel missing, or its tank all but empty (what the
     /// special rescue is for).
     pub fn stranded(&self) -> bool {
         self.drivetrain.dead(&self.setup.engine)
             || self.fuel.litres() < STRANDED_LITRES
             || self.drivetrain.drive(&self.setup.engine).is_none()
+            || self.setup.corners.iter().any(|corner| !corner.contact)
     }
 
     /// Fills (or drains) the tank to `fill` (a share of it).
@@ -1046,10 +1115,8 @@ impl Car {
     /// Brings every tread to its compound's best temperature, as after a few laps.
     #[cfg(test)]
     pub fn warm_tires(&mut self) {
-        for corner in &mut self.corners {
-            corner
-                .tread
-                .warm(self.setup.axle(corner.front).tire.compound.best);
+        for (corner, axle) in self.corners.iter_mut().zip(&self.setup.corners) {
+            corner.tread.warm(axle.tire.compound.best);
         }
     }
 
@@ -1068,8 +1135,8 @@ impl Car {
     #[cfg(test)]
     pub fn rolling(&mut self, speed: f32) {
         self.body.velocity = self.body.rotation * Vec3::NEG_Z * speed;
-        for corner in &mut self.corners {
-            corner.omega = speed / self.setup.axle(corner.front).tire.radius;
+        for (corner, axle) in self.corners.iter_mut().zip(&self.setup.corners) {
+            corner.omega = speed / axle.tire.radius;
         }
     }
 

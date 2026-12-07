@@ -24,6 +24,12 @@ const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 const TRAVEL_LIMIT: f32 = 0.12;
 /// Bump stop stiffness, in N per metre of wheel travel past the limit.
 const BUMP_STOP: f32 = 250_000.0;
+/// A corner without a damper: its bump stops' rubber damps the wheel while it's past the
+/// limit (N·s per metre of wheel travel; about half critical for a hub's mass on the
+/// stop). Undamped, a hub hanging on its droop stop (no spring, no wheel) rang there for
+/// good and shook a light shell lying on the ground. Corners with a damper don't count it
+/// (stock cars drive as before).
+const BUMP_DAMPING: f32 = 2_000.0;
 /// A live axle's leaf winding up under the axle's torque (per side): its stiffness
 /// (N·m/rad), the housing's half's pitch inertia (kg·m²) and the leaf's damping (N·m·s,
 /// ~0.15 of critical): wound and let go it rings at ~16 Hz, the frequency of axle tramp.
@@ -314,6 +320,12 @@ pub struct AxleSetup {
     pub unsprung_mass: f32,
     pub wheel_inertia: f32,
     pub tire: TireParams,
+    /// Whether the wheel touches the ground at all (false: no wheel, or nothing for it to
+    /// hang on; the hub spins as a wheel in the air does) and whether it brakes (it has a
+    /// brake). A corner without a spring has `spring_rate` 0 (only the bump stop holds
+    /// it), without a damper `damping` 0, an axle without a bar `roll_bar` 0.
+    pub contact: bool,
+    pub braked: bool,
 }
 
 impl ArmGeometry {
@@ -581,6 +593,10 @@ pub struct Partner {
     pub theta: f32,
     pub theta_dot: f32,
     pub force: Vec3,
+    /// Its spring's rate and its damper's damping (its corner's `AxleSetup`'s: 0 where
+    /// it has none).
+    pub spring_rate: f32,
+    pub damping: f32,
 }
 
 /// How a live axle's two ends move each other: this end's hub with the other end's
@@ -796,7 +812,7 @@ impl Corner {
         } else {
             self.omega + self.drive_torque / inertia * dt
         };
-        let touching = depth.iter().any(|&d| d > 0.0);
+        let touching = axle.contact && depth.iter().any(|&d| d > 0.0);
         let patch = touching.then(|| {
             let outward = self.contact.map_or(0.0, |c| c.tire.fy) * self.side;
             let camber = -axle_dir.dot(n).clamp(-1.0, 1.0).asin();
@@ -918,8 +934,11 @@ impl Corner {
         let to_local = chassis.rotation.inverse();
         let spring = axle.spring_rate * (spring_rest_length - pose.spring_length());
         let travel = pose.wheel_center.y - axle.geometry.wheel_center.y;
-        let bump_stop =
-            -BUMP_STOP * (travel - travel.clamp(-TRAVEL_LIMIT, TRAVEL_LIMIT)) * d.center.y;
+        let past = travel - travel.clamp(-TRAVEL_LIMIT, TRAVEL_LIMIT);
+        let mut bump_stop = -BUMP_STOP * past * d.center.y;
+        if axle.damping == 0.0 && past != 0.0 {
+            bump_stop -= BUMP_DAMPING * d.center.y * d.center.y * self.theta_dot;
+        }
         let mut q = (to_local * tire_force).dot(d.contact)
             + (to_local * GRAVITY * axle.unsprung_mass).dot(d.center)
             + spring * d.length
@@ -931,8 +950,8 @@ impl Corner {
             // end's tire, spring and damper push this one through the beam.
             Some(c) => {
                 let rate = d.length * self.theta_dot + c.own_length * c.partner.theta_dot;
-                let theirs = axle.spring_rate * (spring_rest_length - c.spring_length)
-                    - axle.damping * c.spring_rate;
+                let theirs = c.partner.spring_rate * (spring_rest_length - c.spring_length)
+                    - c.partner.damping * c.spring_rate;
                 q += -axle.damping * d.length * rate
                     + theirs * c.length
                     + (to_local * c.partner.force).dot(c.contact);
@@ -1031,6 +1050,8 @@ mod tests {
             unsprung_mass: 40.0,
             wheel_inertia: 1.2,
             tire: TireParams::default(),
+            contact: true,
+            braked: true,
         }
     }
 

@@ -320,6 +320,104 @@ pub fn knuckle_mass(catalogue: &Catalogue, car: &Item) -> f32 {
         .map_or(0.0, |knuckle| knuckle.def(catalogue).mass)
 }
 
+/// The parts at one of a car's corners (see `corner_parts`), each if fitted.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CornerParts<'a> {
+    pub wheel: Option<&'a Item>,
+    pub brake: Option<&'a Item>,
+    /// A front corner's steering knuckle (none at the rear: nothing to fit there).
+    pub knuckle: Option<&'a Item>,
+    pub spring: Option<&'a Item>,
+    pub damper: Option<&'a Item>,
+}
+
+/// What a corner's wheel rolls on (see `CornerParts::rolls`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rolls {
+    /// A rim with a tire on it.
+    Tire,
+    /// A bare rim (of this size): hard and slippery.
+    Rim(Rim),
+    /// Nothing touches the ground there: no wheel, a wheel without its rim, or a front
+    /// wheel without the knuckle it turns in.
+    Nothing,
+}
+
+impl CornerParts<'_> {
+    /// What the corner's wheel rolls on (`front`: a steered corner, whose wheel hangs on
+    /// its knuckle).
+    pub fn rolls(&self, catalogue: &Catalogue, front: bool) -> Rolls {
+        let Some(wheel) = self.wheel else {
+            return Rolls::Nothing;
+        };
+        if front && self.knuckle.is_none() {
+            return Rolls::Nothing;
+        }
+        let Some(rim) =
+            (wheel.fitted(catalogue, Kind::Rim).next()).and_then(|rim| Rim::all().nth(rim.variant))
+        else {
+            return Rolls::Nothing;
+        };
+        match wheel.fitted(catalogue, Kind::Tire).next() {
+            Some(_) => Rolls::Tire,
+            None => Rolls::Rim(rim),
+        }
+    }
+
+    /// The rim and tire on the corner's wheel, each if there.
+    pub fn rim_and_tire(&self, catalogue: &Catalogue) -> (Option<Rim>, Option<TireSize>) {
+        let Some(wheel) = self.wheel else {
+            return (None, None);
+        };
+        let rim =
+            (wheel.fitted(catalogue, Kind::Rim).next()).and_then(|rim| Rim::all().nth(rim.variant));
+        let tire = (wheel.fitted(catalogue, Kind::Tire).next())
+            .and_then(|tire| TireSize::all().nth(tire.variant));
+        (rim, tire)
+    }
+}
+
+/// The parts at each of `car`'s (a car's tree) corners, in `CORNERS`' order: the shell's
+/// wheel, brake, knuckle, spring and damper slots, the `n`th slot of each kind at corner
+/// `n` (knuckles only at the front), fitted or not.
+pub fn corner_parts<'a>(catalogue: &'a Catalogue, car: &'a Item) -> [CornerParts<'a>; 4] {
+    let mut corners = [CornerParts::default(); 4];
+    let mut counts = [0usize; 5];
+    let Some(def) = catalogue.defs.get(car.def) else {
+        return corners;
+    };
+    for (slot, item) in def.slots.iter().zip(&car.slots) {
+        let kind = match slot.kind {
+            Kind::Wheel => 0,
+            Kind::Brake => 1,
+            Kind::Knuckle => 2,
+            Kind::Spring => 3,
+            Kind::Damper => 4,
+            _ => continue,
+        };
+        let n = counts[kind];
+        counts[kind] += 1;
+        let Some(corner) = corners.get_mut(n) else {
+            continue;
+        };
+        let place = match kind {
+            0 => &mut corner.wheel,
+            1 => &mut corner.brake,
+            2 => &mut corner.knuckle,
+            3 => &mut corner.spring,
+            _ => &mut corner.damper,
+        };
+        *place = item.as_ref();
+    }
+    corners
+}
+
+/// The anti-roll bar fitted to `car`'s `axle` (0 front), if there's one.
+pub fn bar_of<'a>(catalogue: &'a Catalogue, car: &'a Item, axle: usize) -> Option<&'a Item> {
+    (car.find_all(catalogue, Kind::AntiRollBar).into_iter())
+        .find(|bar| bar.def(catalogue).does_axle() == Some(axle))
+}
+
 /// Why a car's front knuckles don't go together, if they don't: both must be the same
 /// kind, or the wheels would turn by different angles.
 pub fn knuckle_misfit(catalogue: &Catalogue, car: &Item) -> Option<String> {
@@ -722,17 +820,6 @@ impl Item {
         self.find_all(catalogue, kind).into_iter().next()
     }
 
-    /// The `n`th part of `kind` in the tree below this one.
-    fn nth<'a>(
-        &'a self,
-        catalogue: &'a Catalogue,
-        kind: Kind,
-        n: usize,
-    ) -> Result<&'a Item, Unfit> {
-        (self.find_all(catalogue, kind).get(n).copied())
-            .ok_or_else(|| Unfit(format!("no {kind:?} in {}", self.def(catalogue).name)))
-    }
-
     /// Every item in the tree, this one first.
     pub fn all(&self) -> Vec<&Item> {
         let mut all = vec![self];
@@ -757,40 +844,60 @@ impl Item {
         build.paint = self.paint.unwrap_or(made.paint);
         build.brake_force = self.knobs[0];
         build.brake_balance = self.knobs[1];
+        // Each axle's wheels, alignment, ride height and bar are its first corner's that
+        // has the part (the left one, as a whole car has them); an axle with none keeps
+        // the factory's figures (what isn't there counts for nothing: `CarSetup`).
+        let corners = corner_parts(catalogue, self);
         for axle in 0..2 {
-            let wheel = self.nth(catalogue, Kind::Wheel, 2 * axle)?;
-            let rim = wheel.nth(catalogue, Kind::Rim, 0)?;
-            let tire = wheel.nth(catalogue, Kind::Tire, 0)?;
-            let Does::Tire(compound) = tire.def(catalogue).does else {
-                return Err(Unfit("not a tire".into()));
-            };
-            build.wheels[axle] = Wheel {
-                rim: Rim::all()
-                    .nth(rim.variant)
-                    .ok_or(Unfit("no such rim".into()))?,
-                tire: (TireSize::all().nth(tire.variant)).ok_or(Unfit("no such tire".into()))?,
-                compound,
-            };
-            build.pressure[axle] = tire.knobs[0];
-            let damper = self.nth(catalogue, Kind::Damper, 2 * axle)?;
-            build.camber[axle] = damper.knobs[0];
-            build.toe[axle] = damper.knobs[1];
-            let bar = (self.find_all(catalogue, Kind::AntiRollBar).into_iter())
-                .find(|bar| bar.def(catalogue).does_axle() == Some(axle))
-                .ok_or_else(|| Unfit("no anti-roll bar".into()))?;
-            build.bars[axle] = bar.variant;
-            let spring = self.nth(catalogue, Kind::Spring, 2 * axle)?;
-            build.ride_height[axle] = spring.knobs.first().copied().unwrap_or(0.0);
+            let pair = [corners[2 * axle], corners[2 * axle + 1]];
+            for corner in pair {
+                let Some(wheel) = corner.wheel else { continue };
+                let (Some(rim), Some(tire)) = (
+                    wheel.fitted(catalogue, Kind::Rim).next(),
+                    wheel.fitted(catalogue, Kind::Tire).next(),
+                ) else {
+                    continue;
+                };
+                let Does::Tire(compound) = tire.def(catalogue).does else {
+                    return Err(Unfit("not a tire".into()));
+                };
+                build.wheels[axle] = Wheel {
+                    rim: Rim::all()
+                        .nth(rim.variant)
+                        .ok_or(Unfit("no such rim".into()))?,
+                    tire: (TireSize::all().nth(tire.variant))
+                        .ok_or(Unfit("no such tire".into()))?,
+                    compound,
+                };
+                build.pressure[axle] = tire.knobs[0];
+                break;
+            }
+            if let Some(damper) = pair.iter().find_map(|corner| corner.damper) {
+                build.camber[axle] = damper.knobs[0];
+                build.toe[axle] = damper.knobs[1];
+            }
+            if let Some(bar) = bar_of(catalogue, self, axle) {
+                build.bars[axle] = bar.variant;
+            }
+            if let Some(spring) = pair.iter().find_map(|corner| corner.spring) {
+                build.ride_height[axle] = spring.knobs.first().copied().unwrap_or(0.0);
+            }
         }
         if let Some(wing) = self.find(catalogue, Kind::Body(Panel::RearSpoiler))
             && let Does::Body(Aero { wing: true, .. }) = wing.def(catalogue).does
         {
             build.wing = wing.knobs.first().copied().unwrap_or(0.0);
         }
-        let Does::Spring(kit) = self.nth(catalogue, Kind::Spring, 0)?.def(catalogue).does else {
-            return Err(Unfit("not a spring".into()));
-        };
-        build.suspension = kit;
+        // The suspension kit: the first spring's, else the first damper's.
+        let kit = (corners.iter())
+            .find_map(|corner| corner.spring)
+            .or_else(|| corners.iter().find_map(|corner| corner.damper));
+        if let Some(kit) = kit {
+            match kit.def(catalogue).does {
+                Does::Spring(kit) | Does::Damper(kit) => build.suspension = kit,
+                _ => return Err(Unfit("not a spring or a damper".into())),
+            }
+        }
         if let Some(problem) = knuckle_misfit(catalogue, self) {
             return Err(Unfit(problem));
         }
@@ -1694,15 +1801,38 @@ fn find_in_block(
 /// `build` and `parts` (from `resolve`, changed) put into `car`, a car's tree (of the same
 /// chassis; else its trim's): every part they say anything about is swapped for one doing
 /// that, knobs set, wherever it hangs; the rest stays (body parts, seats, brakes). A new
-/// paint goes on every painted part, as the paint shop does.
+/// paint goes on every painted part, as the paint shop does. Empty required slots are
+/// filled (a trim being made; see `assemble_keeping`).
 pub fn assemble(
     catalogue: &crate::catalogue::Shared,
     car: Option<&Item>,
     build: &CarBuild,
     parts: &Parts,
 ) -> Result<Item, Unfit> {
+    assemble_into(catalogue, car, build, parts, true)
+}
+
+/// `assemble`, but a car's own empty slots stay empty (it lacks those parts: a shop's
+/// setting changed on it); only a new part's, or a trim's, are filled.
+pub fn assemble_keeping(
+    catalogue: &crate::catalogue::Shared,
+    car: &Item,
+    build: &CarBuild,
+    parts: &Parts,
+) -> Result<Item, Unfit> {
+    assemble_into(catalogue, Some(car), build, parts, false)
+}
+
+fn assemble_into(
+    catalogue: &crate::catalogue::Shared,
+    car: Option<&Item>,
+    build: &CarBuild,
+    parts: &Parts,
+    fill: bool,
+) -> Result<Item, Unfit> {
     let chassis = &catalogue.chassis[build.chassis].name;
     let same = |item: &&Item| item.def(catalogue).does == Does::Chassis(build.chassis);
+    let fresh = fill || car.filter(same).is_none();
     let mut car = match car.filter(same) {
         Some(car) => car.clone(),
         None => (catalogue.trims.iter())
@@ -1728,7 +1858,7 @@ pub fn assemble(
         counts: Vec::new(),
         kept: Vec::new(),
     };
-    settle.walk(&mut car, rear)?;
+    settle.walk(&mut car, rear, fresh)?;
     if repaint {
         paint_all(&mut car, build.paint);
     }
@@ -1861,8 +1991,10 @@ impl Settle<'_> {
     }
 
     /// Settles every slot of `holder` and what's below it. `rear`: the engine sits in an
-    /// engine subframe (the car's own engine and gearbox slots stay empty).
-    fn walk(&mut self, holder: &mut Item, rear: bool) -> Result<(), Unfit> {
+    /// engine subframe (the car's own engine and gearbox slots stay empty). `fresh`: the
+    /// holder is new (or a trim's), so its empty required slots are filled; an old one's
+    /// stay empty.
+    fn walk(&mut self, holder: &mut Item, rear: bool, fresh: bool) -> Result<(), Unfit> {
         let catalogue = self.catalogue;
         let paint = self.build.paint;
         let holder_def = holder.def;
@@ -1938,7 +2070,7 @@ impl Settle<'_> {
                         None => {
                             if let Some(item) = place.as_mut() {
                                 self.set(item, kind, n)?;
-                                self.walk(item, false)?;
+                                self.walk(item, false, fresh)?;
                             }
                             continue;
                         }
@@ -1946,8 +2078,9 @@ impl Settle<'_> {
                 }
             };
             let Some(does) = does else { continue };
-            // Empty slots are filled where the car needs a part (and a gearbox's coupling).
-            if place.is_none() && !(slot.required || slot.kind == Kind::Centre) {
+            // Empty slots of a new part are filled where it needs a part (and a gearbox's
+            // coupling).
+            if place.is_none() && !(fresh && (slot.required || slot.kind == Kind::Centre)) {
                 continue;
             }
             let n = (self.counts.iter())
@@ -1973,8 +2106,10 @@ impl Settle<'_> {
                     }
                 }
             }
+            let kept = (place.as_ref())
+                .is_some_and(|old| catalogue.defs[old.def].does == does && made_for_block(old));
             let mut item = match place.take() {
-                Some(old) if catalogue.defs[old.def].does == does && made_for_block(&old) => old,
+                Some(old) if kept => old,
                 Some(old) => {
                     let mut new = Item::new(catalogue, def, paint);
                     new.variant = old.variant;
@@ -1997,7 +2132,7 @@ impl Settle<'_> {
                 None => Item::new(catalogue, def, paint),
             };
             self.set(&mut item, slot.kind, n)?;
-            self.walk(&mut item, false)?;
+            self.walk(&mut item, false, fresh || !kept)?;
             holder.slots[s] = Some(item);
         }
         Ok(())

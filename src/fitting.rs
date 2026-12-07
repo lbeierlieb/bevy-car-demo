@@ -922,25 +922,27 @@ impl<'a> Bench<'a> {
             return Err("That doesn't make a car".into());
         }
         let (build, parts) = self.car.resolve(catalogue).map_err(|e| e.0)?;
-        // Every wheel, not just the left ones the simulation goes by.
-        for (n, wheel) in self.car.fitted(catalogue, Kind::Wheel).enumerate() {
-            let wheel = wheel_of(catalogue, wheel).ok_or("A wheel is a rim and a tire")?;
-            let room = crate::items::wheel_room(catalogue, &self.car, n / 2);
-            if let Some(why) = room.misfit(&wheel) {
-                return Err(format!("{}: {why}", crate::items::CORNERS[n.min(3)]));
+        // Every wheel fitted (a rim and a tire), not just the left ones the simulation goes
+        // by, against its arch; every brake inside its corner's rim (a corner may lack
+        // either, or the tire: a bare rim rolls on).
+        for (n, corner) in crate::items::corner_parts(catalogue, &self.car)
+            .iter()
+            .enumerate()
+        {
+            if let Some(wheel) = corner.wheel.and_then(|wheel| wheel_of(catalogue, wheel)) {
+                let room = crate::items::wheel_room(catalogue, &self.car, n / 2);
+                if let Some(why) = room.misfit(&wheel) {
+                    return Err(format!("{}: {why}", crate::items::CORNERS[n]));
+                }
             }
-        }
-        // Every brake inside its wheel's rim.
-        let wheels: Vec<_> = (self.car.fitted(catalogue, Kind::Wheel))
-            .filter_map(|wheel| wheel_of(catalogue, wheel))
-            .collect();
-        for (n, brake) in self.car.fitted(catalogue, Kind::Brake).enumerate() {
-            if let (Does::Brake(brake), Some(wheel)) = (&brake.def(catalogue).does, wheels.get(n))
-                && wheel.rim.diameter < brake.min_rim
+            let (rim, _) = corner.rim_and_tire(catalogue);
+            if let (Some(Does::Brake(brake)), Some(rim)) =
+                (corner.brake.map(|brake| &brake.def(catalogue).does), rim)
+                && rim.diameter < brake.min_rim
             {
                 return Err(format!(
                     "{}: the brake needs at least {}\" rims",
-                    crate::items::CORNERS[n.min(3)],
+                    crate::items::CORNERS[n],
                     brake.min_rim
                 ));
             }

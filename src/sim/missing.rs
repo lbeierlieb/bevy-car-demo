@@ -1,8 +1,10 @@
 //! Cars lacking parts they need (every slot is optional): without an engine it rolls and
 //! never starts; an engine lacking a part is dead weight that never fires and needs no
 //! maps; without a gearbox, or with one that doesn't bolt on, the engine revs freely and
-//! nothing's driven; a prop shaft with nothing to turn it leaves the rear undriven. Each
-//! goes over the wire and is saved as it is, and its state loads to the bit.
+//! nothing's driven; a prop shaft with nothing to turn it leaves the rear undriven. A bare
+//! shell lies still on its body, three wheels and a body corner stand still, bare rims
+//! grip little, no springs sit on the bump stops, no dampers bounce on, no brakes roll on.
+//! Each goes over the wire and is saved as it is, and its state loads to the bit.
 
 use super::{STEP, step_car};
 use crate::car::tests_with_parts::fit;
@@ -14,6 +16,8 @@ use crate::physics::drivetrain::Drive;
 use crate::physics::engine::parts::Fitted;
 use crate::spec::CarSpec;
 use crate::terrain::Terrain;
+use bevy::math::{Vec3, Vec3Swizzles};
+use std::f32::consts::FRAC_PI_2;
 
 /// Trim `trim` with `change` made to its tree, as a game sends it and as it's saved: both
 /// read back as they are (no slot left empty is filled as one new since it was saved).
@@ -187,4 +191,271 @@ fn a_part_the_engine_needs_stays_off_when_saved() {
     assert_eq!(spec.parts.fitted, Fitted::Lacking);
     let why = crate::items::engine_lacks(&spec.build.catalogue, &spec.car).unwrap();
     assert!(why.contains("radiator"), "{why}");
+}
+
+/// Trim `trim` with the parts in the slots `slots` of the shell taken off (wherever they
+/// are), and the tires off the wheels in `bare` (wheel slots' names), as a game sends it and
+/// as it's saved (see `changed`).
+fn stripped(trim: &str, slots: &[&str], bare: &[&str]) -> CarSpec {
+    changed(trim, |catalogue, car| {
+        if !slots.is_empty() {
+            fit(catalogue, car, slots, None);
+        }
+        let names = car.def(catalogue).slots.clone();
+        for (slot, place) in names.iter().zip(&mut car.slots) {
+            if let (true, Some(wheel)) = (bare.contains(&slot.name.as_str()), place) {
+                fit(catalogue, wheel, &["Tire"], None);
+            }
+        }
+    })
+}
+
+/// Every slot of the trim's shell emptied: a bare shell.
+fn bare_shell(trim: &str) -> CarSpec {
+    changed(trim, |catalogue, car| {
+        car.slots.iter_mut().for_each(|place| *place = None);
+        let _ = catalogue;
+    })
+}
+
+/// How a car came to rest: the most its body moved (m/s, rad/s) and how far it went and its
+/// height changed (m) over the last 10 s of `seconds`, its speeds at the end, and the most
+/// its energy (kinetic and potential, J) grew over that of 10 s in.
+#[derive(Debug)]
+struct Rest {
+    speed: f32,
+    turning: f32,
+    crept: f32,
+    height: f32,
+    end_speed: f32,
+    end_turning: f32,
+    gained: f32,
+}
+
+/// `spec`'s car put down on `terrain` at the origin facing `yaw` (the parking brake on,
+/// in neutral), left alone for `seconds`: how it came to rest (see `Rest`).
+fn rest(spec: &CarSpec, terrain: &Terrain, yaw: f32, seconds: f32) -> (Car, Rest) {
+    let setup = spec.setup_with(spec.stock_maps().expect("maps at hand"));
+    let mut car = Car::spawn_at(setup, terrain, 0.0, 0.0, yaw);
+    // Parked: the parking brake on (as `Car::drive` pulls it for a car spawned).
+    car.controls.handbrake = 1.0;
+    let energy = |car: &Car| {
+        let body = &car.body;
+        let v = body.velocity_at(body.center_of_mass());
+        let spin = body.rotation.inverse() * body.angular_velocity;
+        0.5 * body.mass * v.length_squared()
+            + 0.5 * (body.inertia * spin * spin).element_sum()
+            + body.mass * 9.81 * body.center_of_mass().y
+    };
+    let steps = (seconds / STEP) as usize;
+    let watch = steps - (10.0 / STEP) as usize;
+    let (mut start, mut least, mut most, mut from) = (0.0, f32::MAX, f32::MIN, Vec3::ZERO);
+    let mut stats = Rest {
+        speed: 0.0,
+        turning: 0.0,
+        crept: 0.0,
+        height: 0.0,
+        end_speed: 0.0,
+        end_turning: 0.0,
+        gained: f32::MIN,
+    };
+    for step in 0..steps {
+        step_car(&mut car, terrain, STEP);
+        assert!(car.body.position.is_finite() && car.body.velocity.is_finite());
+        if step == (10.0 / STEP) as usize {
+            start = energy(&car);
+        }
+        if step > (10.0 / STEP) as usize {
+            stats.gained = stats.gained.max(energy(&car) - start);
+        }
+        if step == watch {
+            from = car.body.position;
+        }
+        if step >= watch {
+            stats.speed = stats.speed.max(car.body.velocity.length());
+            stats.turning = stats.turning.max(car.body.angular_velocity.length());
+            stats.crept = stats.crept.max(car.body.position.distance(from));
+            least = least.min(car.body.position.y);
+            most = most.max(car.body.position.y);
+        }
+    }
+    stats.height = most - least;
+    stats.end_speed = car.body.velocity.length();
+    stats.end_turning = car.body.angular_velocity.length();
+    assert!(crate::snapshot::sound(&mut car, &mut Vec::new()));
+    crate::snapshot::assert_drives_on(&car, terrain);
+    (car, stats)
+}
+
+/// Came to rest and stays there: no jitter, creep or energy coming from nowhere.
+fn assert_rests(what: &str, rest: &Rest) {
+    println!("{what}: {rest:?}");
+    assert!(rest.speed < 0.01 && rest.turning < 0.01, "{what}: {rest:?}");
+    assert!(
+        rest.crept < 0.005 && rest.height < 0.002,
+        "{what}: {rest:?}"
+    );
+    assert!(
+        rest.end_speed < 0.005 && rest.end_turning < 0.005,
+        "{what}: {rest:?}"
+    );
+    assert!(rest.gained < 1.0, "{what}: {rest:?}");
+}
+
+/// A bare shell (no subframes, wheels or anything else) lies on its body, on flat ground
+/// and across and along a slope, and stays put; it's put down just clear of the ground.
+/// Its corners weigh only their hubs and touch nothing.
+#[test]
+fn a_bare_shell_rests_on_its_body() {
+    let spec = bare_shell("vireo.1-6");
+    let setup = spec.setup();
+    for corner in &setup.corners {
+        assert!(!corner.contact && !corner.braked);
+        assert!(corner.unsprung_mass > 0.0 && corner.wheel_inertia > 0.0);
+        assert_eq!((corner.spring_rate, corner.damping), (0.0, 0.0));
+    }
+    assert_eq!((setup.front.roll_bar, setup.rear.roll_bar), (0.0, 0.0));
+    let flat = Terrain::flat();
+    let car = Car::spawn_at(setup.clone(), &flat, 0.0, 0.0, 0.0);
+    let bottom = car.setup.hull.placed(car.body.position, car.body.rotation);
+    let clear = bottom.center.y - bottom.half.y;
+    assert!(clear > 0.0 && clear < 0.02, "{clear}");
+    let (_, flat_rest) = rest(&spec, &flat, 0.0, 30.0);
+    assert_rests("flat", &flat_rest);
+    let slope = Terrain::tilted(0.2);
+    for (what, yaw) in [("across the slope", 0.0), ("along the slope", FRAC_PI_2)] {
+        let (car, stats) = rest(&spec, &slope, yaw, 30.0);
+        assert_rests(what, &stats);
+        assert!(
+            car.body.position.xz().length() < 0.3,
+            "{}",
+            car.body.position
+        );
+    }
+    // The formula car's box reaches out to its wheels and sits lowest.
+    let (_, skerry) = rest(&bare_shell("skerry.2-0"), &flat, 0.0, 30.0);
+    assert_rests("the formula car's shell, flat", &skerry);
+}
+
+/// The hatch with its rear right wheel off rests on three wheels and that corner of its
+/// body, on flat ground and on a slope; it's stranded.
+#[test]
+fn three_wheels_rest() {
+    let spec = without("vireo.1-6", &["Wheel, rear right"]);
+    let setup = spec.setup();
+    let contact = setup.corners.map(|corner| corner.contact);
+    assert_eq!(contact, [true, true, true, false]);
+    let stock = CarSetup::of_trim(&builtin(), "vireo.1-6").unwrap();
+    let gone = stock.corners[3].unsprung_mass - setup.corners[3].unsprung_mass;
+    let wheel = stock.build.wheels[1].mass();
+    assert!((gone - wheel).abs() < 1e-3, "{gone} {wheel}");
+    let (car, flat) = rest(&spec, &Terrain::flat(), 0.0, 30.0);
+    assert_rests("three wheels, flat", &flat);
+    assert!(car.stranded());
+    let (_, sloped) = rest(&spec, &Terrain::tilted(0.2), FRAC_PI_2, 30.0);
+    assert_rests("three wheels, slope", &sloped);
+    // Without its knuckle a front wheel hangs on nothing.
+    let spec = without("vireo.1-6", &["Steering knuckle, front left"]);
+    assert!(!spec.setup().corners[0].contact);
+}
+
+/// The hatch on bare front rims: they roll on their flanges, slip and grip a fraction of a
+/// tire, so it pulls away far slower than on its tires.
+#[test]
+fn bare_rims_grip_little() {
+    let stock = changed("vireo.1-6", |_, _| {});
+    let spec = stripped(
+        "vireo.1-6",
+        &[],
+        &["Wheel, front left", "Wheel, front right"],
+    );
+    let setup = spec.setup();
+    let rim = setup.build.wheels[0].rim;
+    assert!((setup.corners[0].tire.radius - rim.radius()).abs() < 0.02);
+    assert!(setup.corners[0].tire.radius < setup.front.tire.radius - 0.05);
+    assert!(setup.corners[0].unsprung_mass < setup.front.unsprung_mass);
+    let launch = |spec: &CarSpec| {
+        let terrain = Terrain::flat();
+        let mut car = Car::standing(spec.setup_with(spec.stock_maps().unwrap()), &terrain);
+        car.drivetrain.automatic = true;
+        car.drivetrain.shift_to(&car.setup.engine, 1);
+        car.controls.throttle = 1.0;
+        let mut grip: f32 = 0.0;
+        for _ in 0..(3.0 / STEP) as usize {
+            step_car(&mut car, &terrain, STEP);
+            if let Some(c) = car.corners[0].contact {
+                grip = grip.max(c.tire.fx.hypot(c.tire.fy) / c.load);
+            }
+        }
+        (car.forward_speed(), grip)
+    };
+    let (fast, tire) = launch(&stock);
+    let (slow, rims) = launch(&spec);
+    println!("3 s: {fast:.1} m/s on tires (grip {tire:.2}), {slow:.1} on rims ({rims:.2})");
+    assert!(slow < 0.5 * fast, "{slow} {fast}");
+    assert!(rims < 0.4 && tire > 0.8, "{rims} {tire}");
+}
+
+/// Without springs the hatch sits down on its bump stops (or its body); without dampers it
+/// bounces on longer than with them; without brakes it rolls on with the pedal floored.
+#[test]
+fn without_springs_dampers_or_brakes() {
+    let flat = Terrain::flat();
+    let stock = changed("vireo.1-6", |_, _| {});
+    let springs = [
+        "Spring, front left",
+        "Spring, front right",
+        "Spring, rear left",
+        "Spring, rear right",
+    ];
+    let (low, stats) = rest(&without("vireo.1-6", &springs), &flat, 0.0, 15.0);
+    assert_rests("no springs", &stats);
+    let (high, _) = rest(&stock, &flat, 0.0, 15.0);
+    let dropped = high.body.position.y - low.body.position.y;
+    let hull = low.setup.hull.placed(low.body.position, low.body.rotation);
+    let clear = hull
+        .corners()
+        .map(|p| p.y)
+        .into_iter()
+        .fold(f32::MAX, f32::min);
+    let travel = low.corners.each_ref().map(|c| c.travel);
+    println!("no springs: {dropped:.3} m lower, floor {clear:.3} m up, travel {travel:?}");
+    assert!(dropped > 0.03, "{dropped}");
+    assert!(
+        clear < 0.01 || travel.iter().all(|&t| t > 0.1),
+        "{clear} {travel:?}"
+    );
+    // Dropped from a hand's breadth up: how long until the body stays still.
+    let dampers = springs.map(|slot| slot.replace("Spring", "Damper"));
+    let undamped = without("vireo.1-6", &dampers.each_ref().map(String::as_str));
+    let settles = |spec: &CarSpec| {
+        let mut car = Car::spawn_at(spec.setup(), &flat, 0.0, 0.0, 0.0);
+        let mut last = 0.0;
+        for step in 0..(10.0 / STEP) as usize {
+            step_car(&mut car, &flat, STEP);
+            if car.body.velocity.y.abs() > 0.02 {
+                last = step as f32 * STEP;
+            }
+        }
+        last
+    };
+    let (damped, bouncing) = (settles(&stock), settles(&undamped));
+    println!("still after {damped:.2} s with dampers, {bouncing:.2} s without");
+    assert!(bouncing > 2.0 * damped, "{bouncing} {damped}");
+    // No brakes: floored, it rolls on.
+    let brakes = springs.map(|slot| slot.replace("Spring", "Brake"));
+    let spec = without("vireo.1-6", &brakes.each_ref().map(String::as_str));
+    assert!(spec.setup().corners.iter().all(|corner| !corner.braked));
+    let braking = |spec: &CarSpec| {
+        let mut car = Car::standing(spec.setup(), &flat);
+        car.rolling(10.0);
+        car.controls.brake = 1.0;
+        for _ in 0..(1.0 / STEP) as usize {
+            step_car(&mut car, &flat, STEP);
+        }
+        car.forward_speed()
+    };
+    let (stops, rolls) = (braking(&stock), braking(&spec));
+    println!("braking 1 s from 10 m/s: {stops:.1} m/s with brakes, {rolls:.1} without");
+    assert!(stops < 5.0 && rolls > 8.0, "{stops} {rolls}");
 }

@@ -193,10 +193,11 @@ pub fn step_car_among(
                 theta: other.theta,
                 theta_dot: other.theta_dot,
                 force: other.contact.map_or(Vec3::ZERO, |c| c.force),
+                spring_rate: setup.corners[i ^ 1].spring_rate,
+                damping: setup.corners[i ^ 1].damping,
             })
         });
-        for (corner, partner) in corners.iter_mut().zip(partners) {
-            let axle = setup.axle(corner.front);
+        for ((corner, partner), axle) in corners.iter_mut().zip(partners).zip(&setup.corners) {
             let rest_length = rest_length[usize::from(!corner.front)];
             corner.step(
                 h,
@@ -457,7 +458,7 @@ fn apply_controls(car: &mut Car, dt: f32) {
     for (i, corner) in corners.iter_mut().enumerate() {
         let brake = (c.brake * abs_pressure[i] + traction_brake[i]).min(1.0);
         // Rolling resistance holds each wheel back like a light brake.
-        let tire = &setup.axle(corner.front).tire;
+        let tire = &setup.corners[i].tire;
         let rolling = corner.contact.map_or(0.0, |c| {
             tire.rolling_torque(c.load, &corner.tread) * c.surface.rolling()
         });
@@ -474,6 +475,8 @@ fn apply_controls(car: &mut Car, dt: f32) {
             brake * setup.brake_torque * (1.0 - setup.brake_bias) / 2.0
                 + c.handbrake * setup.handbrake_torque
         } * grip;
+        // A corner without a brake doesn't brake.
+        let pads = if setup.corners[i].braked { pads } else { 0.0 };
         corner.brake.torque = pads;
         let pawl = if engine.drive.shares()[i] > 0.0 {
             pawl

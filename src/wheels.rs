@@ -41,6 +41,20 @@ const SIDEWALL_RELAXATION: f32 = 0.4;
 /// Moment of inertia of what spins with the wheel on the hub (brake disc, hub, half the
 /// drive shaft) per kg of the corner's unsprung mass without its wheel (m²).
 pub const HUB_INERTIA: f32 = 0.004;
+/// A bare rim rolling on the road (no tire on it): how far its flange stands out of the
+/// bead seat (m), its stiffness (N/m) and damping (N·s/m) against the road (steel or alloy
+/// on asphalt: very stiff, no pressure in it), its friction (μ ≈ 0.3, metal skidding on
+/// the road, not the rubber's grip: picked, not measured), how much later than a tire its
+/// grip peaks (a share of a tire's slip angle) and relaxes (of `RELAXATION`), and how much
+/// harder it rolls than a tire (it scrapes and bites into the surface).
+const RIM_FLANGE: f32 = 0.015;
+const RIM_STIFFNESS: f32 = 1_500_000.0;
+const RIM_DAMPING: f32 = 3_000.0;
+pub const RIM_GRIP: f32 = 0.3;
+const RIM_PEAK: f32 = 0.3;
+const RIM_RELAXATION: f32 = 0.2;
+const RIM_ROLLING: f32 = 3.0;
+
 /// The rim width that suits a tire best (inches per mm of tire width), and how far either
 /// side of it a rim still takes the tire (inches).
 const IDEAL_RIM: f32 = 0.8 / 25.4;
@@ -81,6 +95,29 @@ impl Rim {
     /// Moment of inertia about the axle (kg·m²).
     pub fn inertia(&self) -> f32 {
         RIM_INERTIA * self.mass() * self.radius().powi(2)
+    }
+
+    /// What it rolls on bare, without a tire (see `RIM_GRIP`): its flange's radius and
+    /// its width, very stiff, slippery, its grip the same under any load, no pressure.
+    /// `compound` is only for the heat (a rim has no tread to speak of).
+    pub fn params(&self, compound: &Compound) -> TireParams {
+        let width = self.width_inches() * INCH;
+        TireParams {
+            radius: self.radius() + RIM_FLANGE,
+            width,
+            stiffness: RIM_STIFFNESS,
+            damping: RIM_DAMPING,
+            compound: *compound,
+            mu: RIM_GRIP,
+            nominal_load: DESIGN_LOAD * width,
+            load_sensitivity: 0.0,
+            pneumatic_trail: 0.01,
+            sidewall: RIM_PEAK,
+            tread_area: width * std::f32::consts::TAU * self.radius(),
+            rolling: ROLLING * RIM_ROLLING,
+            relaxation: RELAXATION * RIM_RELAXATION,
+            ..TireParams::default()
+        }
     }
 
     /// E.g. `16×7.0"`.
