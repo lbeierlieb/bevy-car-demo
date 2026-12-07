@@ -150,8 +150,10 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   see "Owning cars and parts", the fitting window): the car on a two-post lift (`RAISE` 1.3 m, wheels hanging
   at `DROOP`) 260 m under the marker; the arms' pads go under the sills, made afresh for
   another chassis; an engine like the car's on a stand (an empty stand without one),
-  tires like its axles' in a rack. The
-  fitting window (`garage::fit`) on the right. Its first screen starts with "Parts sold
+  tires like its axles' in a rack (the axles', not each corner's). The
+  fitting window (`garage::fit`) on the right (user's decision: the car's tree exactly
+  as it is, each part with "Take it off" and "Replace with new", and a flat list by
+  category of what the shop sells that fits). Its first screen starts with "Parts sold
   here" (the parts list, below), then the car's tree as it
   is (`fit::tree_screen`, rows `kit::branch`): every slot a row, indented by depth, with
   what's in it ("empty"); the shop's own slots (`fits_into`) go on to the slot's screen,
@@ -163,11 +165,13 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   why: no engine, the engine's needs, a drivetrain piece while nothing's driven, a
   wheel, knuckle or rim; a tire amber), the gearbox that doesn't bolt; a closed part
   with something marked inside says so; welded parts "Welded in for good" (but at the
-  chassis shop). Above the tree: `items::engine_lacks` and `Driveline::problem`. A
+  chassis shop). Only what the car needs to run or drive is marked: missing springs,
+  dampers, brakes and seats just say "empty". Above the tree: `items::engine_lacks` and `Driveline::problem`. A
   slot's screen has "Take it off" (saying what comes off with it and where it goes:
   `coming_off`) and "Replace with new" (the same definition, if the shop sells it, size
   and paint kept where they can be, a whole engine of the same block; `choices`'
-  defaults as `keep`: `replacement`), then new wares and what's brought (each to the
+  defaults as `keep`: `replacement`; fitted at once, not through the dialog;
+  "Take it off" is gated by `still_a_car`, nearly always true now), then new wares and what's brought (each to the
   fitting dialog; into a loose part, at the engine shop, brought parts are fitted at
   once, what's on the old part moving over). After the tree:
   engines brought (engine shop), loose wheels (tire shop), then `shops::scene_rows`.
@@ -182,7 +186,8 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
     `fitting::drives_nothing`), "fitted", the slot or "N places", a short line on it
     (`about`); then, greyed, what would go into a slot of a part the car hasn't got that
     goes in now, saying "Needs …" (that part: one the shop sells and fits first, else any
-    in the catalogue; choose goes to its dialog if sold here); then "Brought"
+    in the catalogue; choose goes to its dialog if sold here; one part deep only: a part
+    needing two first, mounts then an engine, isn't listed); then "Brought"
     (`brought_rows`, not at tuning shops): parts in the trunk or held here that the shop
     fits into the car now (`brought_into`: one slot each, no turbo mount of several, no
     gearbox that drives nothing), each to the dialog as `Supply::Trunk`/`Held`. A toggle

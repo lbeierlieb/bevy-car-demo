@@ -81,8 +81,9 @@ models, parameters, purchases).
   a move. `car::Correction`: a corrected car
   is drawn where it was and glides to where it is (0.1 s; past 4 m at once); the camera
   follows the drawn car.
-- **The server alone changes a car** outside the simulation: it starts it (engine off:
-  `Shadow::start` switches every player's car started off, `Drivetrain::stop`; joining,
+- **The server alone changes a car** outside the simulation: it starts it (engine off,
+  user's decision: `Shadow::start` switches every player's car started off,
+  `Drivetrain::stop`; joining,
   a new car, a shop's work, out of the garage; not AI drivers'), moves it
   (`Shadow::put`: joining, `events::start_spot` at a round's start and a time trial's
   restart (`Spot::start`: the engine started), `events::marker_spot` when it's over; a

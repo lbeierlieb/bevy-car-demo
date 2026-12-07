@@ -517,7 +517,8 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   goes, replace with new, new from the shop, brought), the fitting dialog for a new part
   (where: a slot, both on the axle, all four, the knuckles' pair, every turbo mount;
   sizes that go with what's on the wheel and in the well; paint; what's on the old part
-  moving over or all coming off with it; what stays; the bolting; "Fit it"); the final
+  moving over or all coming off with it; what stays; the bolting; "Fit it"; at tuning
+  shops the tree only to look at and the dialog ending in "Where it goes" and "Buy it"); the final
   drive's ratio; tire shops: a new wheel, loose wheels taken
   apart or made of a rim brought. Every workshop shows a part's wear ("worn 40 %",
   `fit::Bench::worn`). Paint shop: "What" picks the whole car or one body part.

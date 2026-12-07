@@ -1,6 +1,6 @@
 # Plan: lanes from the map (turn lanes drawn and driven)
 
-Queued: starts after the fitting rework (`docs/fitting-rework.md`) is done.
+Queued: next (the fitting rework it waited for is done).
 
 What the user wants: where the B 279 (and other roads) widen for a left-turn lane at a
 junction, lane lines that follow the road smoothly and say which lane is which, and

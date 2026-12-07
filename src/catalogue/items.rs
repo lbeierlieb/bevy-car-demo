@@ -479,7 +479,7 @@ fn gadget_slots() -> Vec<SlotDef> {
 }
 
 /// The slot on engine mounts for an engine of `family` (a long block with what's on it):
-/// car workshops and tuning shops swap whole engines, engine shops too.
+/// car workshops swap whole engines, engine shops too.
 fn engine_slot(family: &str) -> SlotDef {
     by(
         on(slot("Engine", Kind::LongBlock, true), &engine_mount(family)),

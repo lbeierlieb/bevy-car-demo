@@ -5,6 +5,62 @@ repo): known problems, things not done yet, things never tried, and ideas. One l
 with a pointer to the topic note or code. Add an item when the user mentions something
 for later or a known limitation is left in; delete it when it's done.
 
+## Fitting rework: picked while the user was away, to confirm
+
+What Claude picked building every part optional, the tree in the shop and tuning shops
+that only sell; true now and in the notes, but not settled with the user.
+
+- Tuning shops: any shop may sell with `Work::Buy` (the server checks only that it sells
+  the part), but only a tuning shop's window offers it; car workshops fit their own new
+  stock at once ("Fitting at shops").
+- Tuning shops: a part bought may be shipped to the garage park too, not to the shop
+  it's bought at ("Held here" is that) nor to a shop keeping no parts; the ship-to list
+  is nearest first as the crow flies (not by road), default the trunk, else the nearest
+  car workshop; full shops aren't greyed, the server refuses and says why ("Shops").
+- Tuning shops: "Buy N" for a place of several slots (an axle's pair, all four, every
+  turbo mount) buys one part each, all to the same place ("Shops").
+- Car workshops' slot screens send what's brought to the fitting dialog too (only into a
+  loose part, at the engine shop, is it fitted at once) ("Shops").
+- Parts list: a row "Parts sold here" atop the tree screen, not tabs (left and right open
+  and close the tree's rows); groups Engine, Drivetrain, Suspension, Brakes, Wheels,
+  Body, Interior, Electronics, manifolds and turbos under Engine ("The parts list").
+- Fitting dialog: "Take everything off it" takes the old part off whole with what's on
+  it (not each piece loose: an engine's bolt-ons would fill the trunk and the shop's 20
+  places), the new part going in as it comes; "Move what's on it over" is the default
+  where anything moves ("The fitting dialog").
+- Parts list: greyed "Needs …" rows go to the needed part's dialog where the shop sells
+  it; "What stays" shows the gearbox's choice and slots where old and new differ, those
+  alike after "More…" ("The fitting dialog").
+- Tree: rows in the shell's slot order, exactly as the tree is (body panels first, the
+  engine under the front subframe and its mounts), not grouped; at first only the car's
+  slots and the way to the engine and to what's marked are open; a row's actions are on
+  its slot's screen, left and right only open and close ("Shops").
+- Swaps: "Replace with new" on a whole engine keeps the car's gearbox where it bolts;
+  "Keep the car's gearbox" is the default for every whole-engine swap where it bolts
+  (a Tessel's K20 swapped for a K20R keeps the K20's 5-speed), other slots default to
+  the new engine's; a gearbox coming on a new part stays out, no choice, where the car
+  has one elsewhere or the engine lies along the car ("Fitting at shops").
+- Swaps: the shops don't swap the ECU along with an engine; the new engine's stock ECU
+  is a separate buy at a car workshop ("Fitting at shops").
+- Engine states: the engine is switched off on every step in a shop's scene, not only
+  going in (also after a dyno run); a shop's work that leaves the engine as it was
+  (paint, alignment) still starts the car anew, so off; a change that waited for its
+  maps comes in engine off even if the player drove off meanwhile
+  (`Shadow::take_switched`); own cars given back after a round are as when lent
+  ("Shops", "Server authority").
+- Missing parts: an engine lacking a part weighs `car::lacking_mass` (its parts' share
+  of the factory assembly's by placeholder masses); real masses for the engine's parts
+  would split it better ("Missing parts").
+- Corners: a bare rim grips μ 0.3 (`wheels::RIM_GRIP`), rolls three times as hard as a
+  tire, 1.5 MN/m, on its flange's radius; a front wheel without its knuckle touches
+  nothing but its mass counts; a tire without a rim touches nothing; a car missing a
+  wheel is `Car::stranded` (special rescue offered); a corner without a damper gets
+  `BUMP_DAMPING` past its stops ("Corners lacking parts" in "Cars").
+- Missing parts: the hints' words (a car it can't drive on pointed to the special
+  rescue), a bare rim scraping at `effects::RIM_SCRAPE` (0.6 of a full scrape) and not
+  squealing, the tach's "NO ENGINE" / "ENGINE INCOMPLETE", an empty engine stand
+  ("Missing parts", "Audio").
+
 ## Known problems
 
 - Idle: revs falling back to idle with the throttle shut (a blip in neutral, a gear
@@ -52,19 +108,44 @@ for later or a known limitation is left in; delete it when it's done.
   behind it (R before the first gate puts them back on the grid) ("AI drivers").
 - Events: a car whose engine can't run (blown, or once parts are optional, missing) starts a
   round dead and stays on the grid or start line; nothing in the events handles it (the
-  time trial's restart puts it back there). See `docs/fitting-rework.md`.
+  time trial's restart puts it back there) ("Every round starts with the engine running"
+  in the Events notes).
 - Events: an AI driver off a 3.5 m embankment in a race without resets never gets back.
 - Swaps: engine mounts are made for every family that fits a bay, but 32 chassis, bay and
   family pairs have no gearbox that drives (`fitting.rs`'s `IMPOSSIBLE`, test
   `every_swap_drives`): D, H, F, N across the car (Vireo N, Tessel, Aldine, Bothy, front
   and engine subframe; their gearboxes are all inline), the B along it (Merrow, Harlow,
   Corwin, Linnet; its gearboxes are all transverse, no plate to it), anything but a K in
-  the Skerry (K transaxles only). The user decides: no mounts for those, or new gearboxes
-  or plates ("Drivetrains made of parts", `docs/fitting-rework.md`).
+  the Skerry (K transaxles only). The user decides: no mounts for those (`front_defs`
+  making mounts only where a gearbox the bay takes bolts, directly or through a plate),
+  or new gearboxes or plates, e.g. a transverse H/D box, a B-to-R plate, a plate for the
+  Skerry's transaxle ("Every swap drives or is a known gap" in "Fitting at shops").
+- Swaps: the parts list offers the `IMPOSSIBLE` pairs' engine mounts (they fit the slot)
+  and nothing says no gearbox will make that engine drive ("Fitting at shops").
 - Swaps: a K20, K20R or K20S behind the R80's heavy-duty gearbox (the K-to-R plate the
   parts list offers; Merrow, Harlow, Corwin; the K24 in the Harlow too) stalls pulling
   away with the automatic clutch: first gear too long (8.2 to 1 in the Merrow). The N
-  gearbox through the K-to-N plate drives (`fitting.rs`'s `STALLS`).
+  gearbox through the K-to-N plate drives (`fitting.rs`'s `STALLS`). Left as it is (no
+  physics change): the robot clutch could slip longer, or the window could warn.
+- Parts list: "Needs …" looks one part deep (a turbo needs a turbo manifold, an engine
+  its mounts); a part needing two first (mounts, then an engine, then its gearbox) isn't
+  listed ("The parts list" in the Shops notes).
+- Parts list: injectors have no mount (any set fits any injector slot), so a car
+  workshop's list shows other engines' injectors as fitting ("The parts list").
+- Fitting: a part brought goes into one slot only from "Brought" (no axle pair, not
+  every mount; turbos brought still go on all mounts from the slot's screen); `keep`
+  ("What stays") covers only the new part's own slots, a level down, and only a fit into
+  one place ("Fitting at shops").
+- Fitting: a programmable ECU kept through a swap to another number of cylinders is
+  refused until it has a tune for it ("The tune is for another number of cylinders");
+  the ECU's factory tune for the new engine could be put in instead ("Fitting at shops").
+- Missing parts: `mechanicals` draws a gearbox, prop shaft or transaxle shafts only with
+  an engine there (a gearbox alone in the bay isn't drawn); a V engine's heads are drawn
+  with its banks fitted or not, other missing engine parts (manifolds, intake) as the
+  family's own ("Missing parts").
+- Missing parts: the dyno's screen in the room says READY for a car that can't run (the
+  window says why not); the shop's tire rack shows the axles' tires
+  (`CarBuild::wheels`), not what each corner has ("Missing parts", "Shops").
 - Races: traffic drives through the barriers (user's decision), and so do the other
   racers' cars as our game extrapolates them (the server's states correct them); a side
   road too short to put a barrier clear of the route gets none ("Races and time trials").

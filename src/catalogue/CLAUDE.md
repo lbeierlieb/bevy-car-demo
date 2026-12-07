@@ -110,7 +110,10 @@ The game is about tuning every aspect of a car.
 - `PartDef` (string `id`, `Kind` of slot it goes in, `Does` what the game's code does
   with it, `mounts` it goes on, size box, mass, price in cents, painted, `Knob`s,
   `SlotDef`s, `wear`, `bores`, `needs`/`provides`, `absent`). `SlotDef` (name, kind,
-  required, `mount` it offers, `trades`: which shops fit it). `Item` (definition by
+  required, `mount` it offers, `trades`: which shops fit it). `required` refuses
+  nothing: a new part's or trim's empty required slots are filled (`assemble`), saves
+  fill required slots new since (`saved::fill_new_slots`), and the engine needs its
+  required slots to run (`engine_lacks`). `Item` (definition by
   place in `Catalogue::defs`, paint, `variant` (rim and tire sizes index
   `Rim::all`/`TireSize::all`, anti-roll bars the chassis' sizes, a block's oversize),
   knob values, slots, wear). `Trim` (a stock car's tree, from `trim_specs`; trims may
@@ -170,9 +173,12 @@ The game is about tuning every aspect of a car.
   `items::unmet_need`, `items::engine_misfit`; `ITEM_DEPTH` 10). Any slot may be empty,
   a car's too.
 - **Missing parts** (`items::engine_lacks`, `Driveline::driven`): what can't exist is
-  still refused, by `Item::fine`, `resolve` and `Bench` (the list: "Hard refusals" in
-  `docs/fitting-rework.md` while it's built); anything else lacking or not going together
-  only keeps the car from running or driving. `resolve` always gives a `CarSetup`'s
+  still refused (the hard refusals, below); anything else lacking or not going together
+  only keeps the car from running or driving: any slot empty (the engine too), pistons
+  not made for the block or not its oversize, an ECU firing fewer cylinders than the
+  engine has, a gearbox that doesn't bolt on, a prop shaft with nothing to turn or
+  nothing to drive, front drive shafts or a prop shaft left with the engine at the
+  rear, a car driving no wheels. `resolve` always gives a `CarSetup`'s
   build and `Parts`: `Parts::fitted` (`Fitted::Whole`, `Lacking`: in the car but lacking
   a part it needs (a required slot in the long block's tree but the clutch's and
   gearbox's, the car's engine part slots, the ECU), pistons not made for the block, an
@@ -180,7 +186,9 @@ The game is about tuning every aspect of a car.
   parts stand in). What's missing keeps the factory's figures in `Parts` and
   `CarBuild` (gearbox, clutch, final drive). An engine that doesn't run never fires,
   turns over on the starter (none: nothing turns), weighs `car::lacking_mass` (its parts'
-  share of the factory assembly's, times `built_mass`; absent 0), and has no maps
+  share of the factory assembly's, times `built_mass`; absent 0: picked so a dead engine
+  never weighs more than a whole one, as the engine parts' masses are placeholders), and
+  has no maps
   (`CarSpec::stock_maps` and `workshop::maps_for` give blank ones at once,
   `EngineBuild::of_parts` builds it blank; trials and the dyno refuse it); its tune stays
   as it was (`Bench::finish`, `CarSpec` reading). `items::driveline`'s `driven` (an
@@ -207,6 +215,18 @@ The game is about tuning every aspect of a car.
     rim scrapes instead). `mechanicals` draws no engine, head (inline engines) or gearbox
     that isn't there; the shop's stand is empty without an engine. The dyno says what
     the engine lacks (`rollers::cannot_run`, `items::engine_lacks`).
+  - **Hard refusals** (what can't exist), by `Item::fine` (on the wire and in saves),
+    `resolve` and `Bench` at shops: a part in a slot that doesn't take it (another kind,
+    not made for its mount), a definition not in the catalogue, knobs, sizes or paints
+    out of range (`Item::fine`, `items::engine_misfit`); a manifold whose turbo mounts
+    aren't all empty or all the same turbo, a turbo and a supercharger together
+    (`engine_misfit`; shops fit turbos on every mount at once, so never reached); two
+    engines or two gearboxes, a rear bench where an engine subframe has its bay
+    (`items::bay_problem`); a part needing another the car lacks (`items::unmet_need`);
+    an engine that doesn't fit its bay (`CarBuild::install`; mounts are made only for
+    families that fit, so never reached); a mixed pair of front knuckles
+    (`items::knuckle_misfit`); a welded part coming off (`Work::Remove`). Don't add
+    refusals for what a car merely lacks.
 - Tests that hold reworks of the tree to physics: `catalogue/fixtures.rs` (the
   fingerprint of what every trim and a few changed cars give the simulation, and the
   same cars as saved before in `catalogue/testdata/saved`, which must load as today's
@@ -219,7 +239,9 @@ The game is about tuning every aspect of a car.
 - `PartDef::absent`: the "None" turbo, intercooler, catalyst, diverter valve: stands for nothing, put in
   when taken off, never kept.
 - A factory car is its trim's (`CarSetup::factory_in`, `to_look_at`, via
-  `items::trim_of`), so the start car, a showroom purchase and lent cars are trims.
+  `items::trim_of`), so the start car, a showroom purchase and lent cars are trims,
+  complete (only what players do to their own cars leaves parts out; traffic is always
+  a whole trim too).
 - **Wear** on items: `PartDef::wear` (`items::Wear`: pistons and scuffing (both on the
   pistons, user's decision), rods, valves (in the head), head gasket, bearings
   (crankshaft), turbo, tread, pads, clutch, gears, shaft),
@@ -363,10 +385,12 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   (an engine that runs only), puts what came off into the trunk, else held at the shop,
   else thrown away (said).
 - **Who does what is the slot's** (`SlotDef::trades`, `items::Trades`; `fits_into`):
-  car workshops (`WORKSHOP`) the body, seats, brakes, suspension,
-  drivetrain, ECU, the bolt-ons and whole engines; the chassis shop (`CHASSIS`)
-  welded slots (`SlotDef::welded`, see "The chassis shop"); tire shops (`TIRE`) wheels and their rims and tires; engine shops (`ENGINE`) what's
-  inside the block and head, whole engines and adapter plates. A shop's window lists
+  car workshops (`WORKSHOP`) the body, seats, brakes, suspension, drivetrain, ECU, the
+  bolt-ons, engine mounts, whole engines and adapter plates; the chassis shop
+  (`CHASSIS`) welded slots (`SlotDef::welded`, see "The chassis shop"); tire shops
+  (`TIRE`) wheels and their rims and tires; engine shops (`ENGINE`) what's inside the
+  block and head, a long block alone, engine mounts, whole engines and adapter plates.
+  A shop's window lists
   the slots it works on below a part, looking through parts it doesn't
   (`fitting::worked_on`: a workshop sees the manifolds through the head). `knobs_at`
   (alignment: chassis, dampers, tires, springs, body parts; dyno: the engine; car
@@ -382,7 +406,18 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   with nothing to keep is refused. `fitting::choices` lists them for the window, each with
   its default: the car's gearbox stays when it bolts to the new engine (so the Bothy AWD
   keeps its AWD gearbox under a K20R, `a_k20r_goes_into_the_awd_bothy_keeping_its_gearbox`),
-  everything else the new part's.
+  everything else the new part's. `keep` covers only the new part's own slots (a level
+  down) and only a fit into one place (pairs, axles and every mount send none).
+- **What a swap leaves to watch**: the ECU stays with the car on a whole-engine swap (the
+  shops don't swap it along; often locked to the old engine's maps, so the new engine
+  runs on them), and the new engine's stock ECU (`ecu.<code>`) is sold at car
+  workshops; a programmable ECU kept is still refused when an engine becomes whole with
+  another number of cylinders than its tune ("The tune is for another number of
+  cylinders", `Bench::finish`). `engine.k20s` (taken from the Skerry, whose gearbox is on
+  the shell) comes without a gearbox: into the Vireo its K mounts take the B and its
+  gearbox off, so a transverse K gearbox, a final drive and a differential go in too. A
+  transverse gearbox can still be fitted on purpose onto an engine lying along the car
+  (it drives nothing; the parts list doesn't offer it, `fitting::drives_nothing`).
 - **A gearbox that came on a new part stays out** (`stays_out`, in `Bench::fit` and
   `with_fitted`) where the car has a gearbox of its own elsewhere (an inline one on the
   shell: a whole K into the Linnet, Merrow, Harlow or Corwin leaves its transverse gearbox
@@ -412,6 +447,9 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `IMPOSSIBLE` (D, H, F, N across the car, the B along it, all but the K in the Skerry),
   routes that stall pulling away in `STALLS` (a K behind the R80's gearbox); a change
   that makes one drive or breaks another fails it: update the lists (and the backlog).
+  Tests fit at a car workshop selling `*` (`shop(ShopKind::Car, &["*"])`, standing for
+  parts bought at a tuning shop and brought; helpers `with_part`, `mid_engined`): buying
+  first only changes where a part lies.
 - Protocol: `ToServer::Work { id, works }` → `YourCar`, `Owned { why }`, `Done { id }`; the
   game builds the server's car once all its requests are answered (`Connection::work`,
   `waiting`, `server_spec`); settings a shop shows on the car (alignment, paint, the
@@ -444,7 +482,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 
 - **Seats' masses** count where they sit (`FRONT_SEATS`, `REAR_BENCH`); the chassis' mass
   is without them; a "Bucket seat" (6 kg).
-- **Every part on the shell carries its own mass** and counts only when fitted:
+- **Every part on the shell carries its own mass** and counts only when fitted (user's
+  decision: a part not there weighs nothing):
   `Chassis::mass` is the bare shell's (without seats and every part on it),
   `Chassis::hub` the hub's without the front knuckle; the engine and the gearbox too (see
   "Missing parts"). `car::hung` sums the tree by group
@@ -742,7 +781,7 @@ Its cam is abstract like the F47's (256° on a 130° lobe separation: a real cam
 the 4-2-1 (`n.manifold.stock` from the factory). Specs and outputs: the reference. Sold:
 the long block and head at engine shops, `engine.n16`, its ECU, injectors and cast
 manifold at car workshops, `n.*` at tuning shops.
-- The N gearbox takes a K-series four through `adapter-plate.k-to-n` (`chassis::adapters`,
+- The N gearbox takes a K-series four through `adapter-plate.k-to-n` (user's decision; `chassis::adapters`,
   9 kg like the K-to-R plate; sold where `adapter-plate.*` is: the tuning shops and the
   engine shop). Its 200 N·m stays its limit: a K20R over it wears it (user's decision).
 
