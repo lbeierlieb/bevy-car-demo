@@ -1446,8 +1446,9 @@ pub fn read_works(r: &mut Reader) -> Option<Vec<Work>> {
     (0..n).map(|_| r.get()).collect()
 }
 
-/// `trim` with the supercharger `charger` (`turbocharger.roots-blower`, with the bonnet it
-/// needs, or `turbocharger.centrifugal-supercharger`) fitted at a car workshop as a player
+/// `trim` with the supercharger `charger` (a family's Roots blower, `h.roots-blower`, on its
+/// blower manifold with the bonnet it needs, or `turbocharger.centrifugal-supercharger`)
+/// fitted at a car workshop as a player
 /// would, a factory turbo taken off first, and the ECU `ecu` in place of its own if one is
 /// named: for tests.
 #[cfg(test)]
@@ -1485,13 +1486,33 @@ pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&
             })
             .unwrap();
     }
-    bench
-        .work(&Work::Fit {
-            slots: vec![at(Kind::EnginePart(crate::catalogue::SUPERCHARGER))],
-            supply: new(charger),
-            keep: Vec::new(),
-        })
-        .unwrap();
+    if let Some(family) = charger.strip_suffix(".roots-blower") {
+        // The family's blower manifold in place of the intake manifold (its throttle body
+        // and injectors move over), the blower on it.
+        let intake = at(Kind::EnginePart(crate::catalogue::items::INTAKE_MANIFOLD));
+        bench
+            .work(&Work::Fit {
+                slots: vec![intake.clone()],
+                supply: new(&format!("{family}.blower-manifold")),
+                keep: Vec::new(),
+            })
+            .unwrap();
+        bench
+            .work(&Work::Fit {
+                slots: vec![[intake, vec![2]].concat()],
+                supply: new(charger),
+                keep: Vec::new(),
+            })
+            .unwrap();
+    } else {
+        bench
+            .work(&Work::Fit {
+                slots: vec![at(Kind::EnginePart(crate::catalogue::SUPERCHARGER))],
+                supply: new(charger),
+                keep: Vec::new(),
+            })
+            .unwrap();
+    }
     if let Some(ecu) = ecu {
         bench
             .work(&Work::Fit {
@@ -2454,41 +2475,88 @@ mod tests {
         assert!(why.contains("crankshaft"), "{why}");
     }
 
+    /// A Roots blower goes only on its family's blower manifold, in place of the intake
+    /// manifold, and needs a bonnet with a cut-out; the manifold alone doesn't run, and
+    /// the blower doesn't go with the centrifugal supercharger.
     #[test]
-    fn a_roots_blower_needs_a_bonnet_with_a_cut_out() {
+    fn a_roots_blower_sits_on_its_blower_manifold_under_a_cut_out() {
+        use crate::catalogue::items::INTAKE_MANIFOLD;
         let catalogue = builtin();
         let before = spec(0);
-        let workshop = shop(ShopKind::Car, &["turbocharger.*", "vireo.bonnet*"]);
+        let workshop = shop(
+            ShopKind::Car,
+            &["turbocharger.*", "vireo.bonnet*", "b.*", "k.*"],
+        );
         let charger = slots_of(
             &catalogue,
             &before.car,
             Kind::EnginePart(crate::catalogue::SUPERCHARGER),
         );
-        let blower = Work::Fit {
-            slots: vec![charger.clone()],
-            supply: new(&catalogue, "turbocharger.roots-blower"),
-            keep: Vec::new(),
+        let intake = slots_of(&catalogue, &before.car, Kind::EnginePart(INTAKE_MANIFOLD));
+        let fit = |slot: &Path, id: &str, keep: Vec<u8>| Work::Fit {
+            slots: vec![slot.clone()],
+            supply: new(&catalogue, id),
+            keep,
         };
+        let manifold = fit(&intake, "b.blower-manifold", Vec::new());
+        let blower = fit(
+            &[intake.clone(), vec![2]].concat(),
+            "b.roots-blower",
+            Vec::new(),
+        );
+        let bonnet = fit(
+            &slots_of(
+                &catalogue,
+                &before.car,
+                Kind::Body(crate::items::Panel::Bonnet),
+            ),
+            "vireo.bonnet.cut-out",
+            Vec::new(),
+        );
+        // Not on the block, nor another family's manifold on the B-series head.
+        assert!(
+            run(
+                &catalogue,
+                &workshop,
+                &before,
+                &[fit(&charger, "b.roots-blower", vec![])]
+            )
+            .is_err()
+        );
+        assert!(
+            run(
+                &catalogue,
+                &workshop,
+                &before,
+                &[fit(&intake, "k.blower-manifold", vec![])]
+            )
+            .is_err()
+        );
+        // The manifold alone: no blower, no plenum, no running.
+        let bare = run(
+            &catalogue,
+            &workshop,
+            &before,
+            std::slice::from_ref(&manifold),
+        )
+        .unwrap();
+        assert!(!bare.spec.parts.runs());
+        let why = crate::items::engine_lacks(&catalogue, &bare.spec.car).unwrap();
+        assert!(why.contains("Roots blower"), "{why}");
         let err = run(
             &catalogue,
             &workshop,
             &before,
-            std::slice::from_ref(&blower),
+            &[manifold.clone(), blower.clone()],
         )
         .unwrap_err();
         assert!(err.contains("bonnet with a cut-out"), "{err}");
-        let bonnet = Work::Fit {
-            slots: vec![slots_of(
-                &catalogue,
-                &before.car,
-                Kind::Body(crate::items::Panel::Bonnet),
-            )],
-            supply: new(&catalogue, "vireo.bonnet.cut-out"),
-            keep: Vec::new(),
-        };
-        let done = run(&catalogue, &workshop, &before, &[bonnet, blower.clone()]).unwrap();
+        let works = [bonnet.clone(), manifold.clone(), blower.clone()];
+        let done = run(&catalogue, &workshop, &before, &works).unwrap();
+        assert!(done.spec.parts.runs());
         let hardware = done.spec.parts.hardware();
         assert!(hardware.supercharger.is_some_and(|s| s.roots));
+        assert!(hardware.injectors.is_some() && hardware.intake.throttle_diameter > 0.0);
         // Without a bonnet it sticks out into the open air.
         let off = Work::Remove {
             slot: slots_of(
@@ -2497,15 +2565,22 @@ mod tests {
                 Kind::Body(crate::items::Panel::Bonnet),
             ),
         };
-        let done = run(&catalogue, &workshop, &before, &[off, blower]).unwrap();
+        let works = [off, manifold.clone(), blower.clone()];
+        let done = run(&catalogue, &workshop, &before, &works).unwrap();
         assert!(done.spec.parts.hardware().supercharger.is_some());
-        // The centrifugal one goes under the plain bonnet.
-        let centrifugal = Work::Fit {
-            slots: vec![charger.clone()],
-            supply: new(&catalogue, "turbocharger.centrifugal-supercharger"),
-            keep: Vec::new(),
-        };
-        let done = run(&catalogue, &workshop, &before, &[centrifugal]).unwrap();
+        // The centrifugal one goes under the plain bonnet, but not with a Roots blower.
+        let centrifugal = fit(
+            &charger,
+            "turbocharger.centrifugal-supercharger",
+            Vec::new(),
+        );
+        let done = run(
+            &catalogue,
+            &workshop,
+            &before,
+            std::slice::from_ref(&centrifugal),
+        )
+        .unwrap();
         assert!(
             done.spec
                 .parts
@@ -2513,6 +2588,14 @@ mod tests {
                 .supercharger
                 .is_some_and(|s| !s.roots)
         );
+        let err = run(
+            &catalogue,
+            &workshop,
+            &before,
+            &[bonnet, manifold, blower, centrifugal],
+        )
+        .unwrap_err();
+        assert!(err.contains("Only one supercharger"), "{err}");
     }
 
     /// The path of the engine's exhaust manifold in `spec`'s car.

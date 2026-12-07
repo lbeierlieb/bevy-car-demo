@@ -676,8 +676,8 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
             *item = Some(Item::new(catalogue, def, paint));
         }
     }
-    // FITIDS="vireo.wing,turbocharger.roots-blower": parts by id, each into the first slot
-    // of its kind in the tree (a rear subframe as a shop fits it: "tessel.rear-subframe.engine"
+    // FITIDS="vireo.wing,b.blower-manifold,b.roots-blower": parts by id, each into the first
+    // slot of its kind in the tree, taking over what was on the part it replaces (a rear subframe as a shop fits it: "tessel.rear-subframe.engine"
     // moves the engine behind the seats) (WING="angle" sets a wing's); a turbo onto every mount of the
     // first manifold with mounts (so the manifold goes first: FITIDS="r.manifolds.turbo,
     // turbocharger.45-mm"); "knuckle.modified" into both front corners.
@@ -695,7 +695,22 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
             return true;
         }
         if let Some(place) = slots.iter().position(|slot| slot.kind == kind) {
-            item.slots[place] = Some(part.clone());
+            // What was on the part it replaces moves over where the new one takes it (a
+            // blower manifold keeps the throttle body and injectors).
+            let mut new = part.clone();
+            let left = item.slots[place]
+                .take()
+                .map(|old| old.slots)
+                .unwrap_or_default();
+            let new_slots = new.def(catalogue).slots.clone();
+            for child in left.into_iter().flatten() {
+                let free = (new_slots.iter().zip(&mut new.slots))
+                    .find(|(slot, place)| place.is_none() && slot.takes(child.def(catalogue)));
+                if let Some((_, place)) = free {
+                    *place = Some(child);
+                }
+            }
+            item.slots[place] = Some(new);
             return true;
         }
         item.slots

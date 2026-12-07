@@ -1232,15 +1232,19 @@ mod tests {
             triangles(&mesh(&catalogue, chassis, &turbo)),
         );
         assert!(boosted > plain, "{boosted} vs {plain}");
-        // So do the superchargers.
-        for part in [1, 2] {
-            let def = (catalogue.defs.iter())
-                .position(|d| d.does == Does::EnginePart { slot, part })
-                .unwrap();
-            let mut charged = car.clone();
-            swap(&mut charged, &catalogue, slot, def);
-            assert!(triangles(&mesh(&catalogue, chassis, &charged)) > plain);
-        }
+        // So do the superchargers: the centrifugal one on the block, the Roots blower on
+        // its blower manifold.
+        let def = (catalogue.defs.iter())
+            .position(|d| d.does == Does::EnginePart { slot, part: 1 })
+            .unwrap();
+        let mut charged = car.clone();
+        swap(&mut charged, &catalogue, slot, def);
+        assert!(triangles(&mesh(&catalogue, chassis, &charged)) > plain);
+        let mut parts = setup.engine.parts.clone();
+        parts.chosen[crate::catalogue::items::INTAKE_MANIFOLD] = crate::catalogue::BLOWER_MANIFOLD;
+        parts.chosen[crate::catalogue::ROOTS_BLOWER] = 1;
+        let blown = crate::items::assemble(&catalogue, Some(car), &setup.build, &parts).unwrap();
+        assert!(triangles(&mesh(&catalogue, chassis, &blown)) > plain);
     }
 
     /// Parts are drawn by what they do, not by their names: renamed, a car with every kind

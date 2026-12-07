@@ -45,7 +45,7 @@ Aldine K24 7.9, Bothy K24 8.8 (AWD 8.4), Harlow 5.0 5.6 s and 34.7 m (top speed 
   `torque_over_what_the_gearbox_takes_wears_the_gear`, `supercharger::tests`,
   `sim::blown` (`fitting::supercharged` fits one as a shop does, for tests),
   `fitting::tests::a_big_brake_needs_a_big_rim`,
-  `a_roots_blower_needs_a_bonnet_with_a_cut_out`.
+  `a_roots_blower_sits_on_its_blower_manifold_under_a_cut_out`.
 - Trading: `db::tests` (`wallet`, `market`), `trade::tests`,
   `a_used_parts_shop_sells_and_buys_parts`, `a_used_car_dealer_sells_worn_cars`,
   `players_trade_at_the_marketplace`;
@@ -635,15 +635,17 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
 - **Superchargers** (`physics/engine/supercharger.rs`): `EngineHardware::supercharger`
   (Roots' displacement per rotor turn and leak area, or a centrifugal `Compressor`; ratio;
   belt drag; bypass `Diverter`), `Effect::Supercharger(SuperchargerKit)` (scaled like a
-  turbo kit), slot `catalogue::SUPERCHARGER_SLOT` "Supercharger" (ids stay
-  `turbocharger.*`), parts `ROOTS`, `CENTRIFUGAL`. A kit is for a 2-litre engine: a Roots
+  turbo kit), slots `catalogue::SUPERCHARGER_SLOT` "Supercharger" (`CENTRIFUGAL`; ids stay
+  `turbocharger.*`) and `ROOTS_BLOWER` "Roots blower" (`ROOTS`, on its family's blower
+  manifold: see "Superchargers" in the notes). A kit is for a 2-litre engine: a Roots
   blower's displacement and leak go with the engine's size, a centrifugal one's impeller
   with its root and the gearing with one over that (`SuperchargerKit::fit`: the same tip
   speed, so about the same boost, on any engine, 0.35–0.45 bar at 85 % of the redline
   on the 1.6, the 5-litre V8 and the V10; never the same gearing for every size, the V8
   got 1.7 bar and holed its pistons in a second). The charge follows the blower's outlet
   temperature (`CHARGE_LAG`), or through an intercooler (`EngineHardware::intercooler`,
-  the "Intercooler" slot, `Needs::Compressor`: a kit comes without one, the large one
+  the "Intercooler" slot, `Needs::Compressor`: a kit comes without one (an intercooler
+  with nothing to cool is dropped in `Parts::hardware`), the large one
   takes ~60 K off the centrifugal's charge on the B16 at 6500 rpm for ~0.07 bar of drop,
   +18 % torque, `an_intercooler_cools_a_superchargers_charge`) its effectiveness with
   the turbo's heat soak (`INTERCOOLER_LAG`) and its drop on the blower's outlet; `Engine::torque` takes the drive torque off

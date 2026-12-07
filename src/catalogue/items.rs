@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use super::parts::{
-    CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, INTERCOOLER, INTERCOOLERS,
-    KNOCK_SENSOR, PISTONS, RADIATOR, RADIATORS,
+    BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, INTERCOOLER,
+    INTERCOOLERS, KNOCK_SENSOR, PISTONS, RADIATOR, RADIATORS, ROOTS_BLOWER,
 };
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
@@ -236,6 +236,17 @@ pub fn head_mount(family: &str) -> String {
 
 pub fn exhaust_mount(family: &str) -> String {
     format!("{family} exhaust ports")
+}
+
+/// The mount on a head's intake ports: the universal intake manifolds go on any, a blower
+/// manifold only on its family's.
+pub fn intake_mount(family: &str) -> String {
+    format!("{family} intake ports")
+}
+
+/// The mount on a family's blower manifold for its Roots blower.
+pub fn roots_mount(family: &str) -> String {
+    format!("{family} Roots blower")
 }
 
 /// The mount a gearbox of `kind` goes on (where a chassis' gearbox sits: across the car,
@@ -1029,6 +1040,54 @@ fn insides(
     defs
 }
 
+/// `family`'s blower manifold (`<f>.blower-manifold`, the intake manifold's part
+/// `BLOWER_MANIFOLD`, on the family's intake ports: the throttle body and injectors on it
+/// as on any, and the slot for the Roots blower) and its Roots blower (`<f>.roots-blower`,
+/// needing a bonnet with a cut-out), `<f>` the first letter of its name as its manifolds'.
+fn blower(
+    catalogue: &Catalogue,
+    family: &crate::physics::engine::families::Family,
+    bolted: &dyn Fn(usize) -> SlotDef,
+) -> Vec<Def> {
+    let short = family.name.split(' ').next().unwrap_or(&family.name);
+    let prefix = short.chars().next().unwrap_or('x').to_ascii_lowercase();
+    let intake = &catalogue.slots[INTAKE_MANIFOLD];
+    let (size, mass) = engine_part_size(&intake.name);
+    let manifold = Def::new(
+        &format!("{prefix}.blower-manifold"),
+        &format!("{short} blower manifold"),
+        Kind::EnginePart(INTAKE_MANIFOLD),
+        Does::EnginePart {
+            slot: INTAKE_MANIFOLD,
+            part: BLOWER_MANIFOLD,
+        },
+        size,
+        mass,
+    )
+    .on(&intake_mount(&family.name))
+    .slots(vec![
+        bolted(THROTTLE_BODY),
+        bolted(INJECTORS),
+        on(bolted(ROOTS_BLOWER), &roots_mount(&family.name)),
+    ]);
+    let roots = &catalogue.slots[ROOTS_BLOWER];
+    let (size, mass) = engine_part_size(&roots.name);
+    let blower = Def::new(
+        &format!("{prefix}.roots-blower"),
+        &format!("{short} {}", roots.parts[1].name),
+        Kind::EnginePart(ROOTS_BLOWER),
+        Does::EnginePart {
+            slot: ROOTS_BLOWER,
+            part: 1,
+        },
+        size,
+        mass,
+    )
+    .on(&roots_mount(&family.name))
+    .needs(BONNET_CUT_OUT);
+    vec![manifold, blower]
+}
+
 /// The box a part of the catalogue's engine slot `slot` is packed in (m) and its mass
 /// (kg), roughly.
 fn engine_part_size(name: &str) -> ([f32; 3], f32) {
@@ -1042,7 +1101,7 @@ fn engine_part_size(name: &str) -> ([f32; 3], f32) {
         "Intake manifold" => ([0.5, 0.3, 0.25], 4.0),
         "Air filter" => ([0.3, 0.3, 0.2], 1.0),
         "Throttle body" => ([0.15, 0.15, 0.15], 1.0),
-        super::TURBO_SLOT | super::SUPERCHARGER_SLOT => ([0.35, 0.3, 0.3], 9.0),
+        super::TURBO_SLOT | super::SUPERCHARGER_SLOT | super::ROOTS => ([0.35, 0.3, 0.3], 9.0),
         "Intercooler" => ([0.7, 0.2, 0.1], 5.0),
         "Diverter valve" => ([0.12, 0.1, 0.1], 0.4),
         "Catalyst" => ([0.5, 0.2, 0.2], 5.0),
@@ -1885,7 +1944,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         for (h, head) in family.heads.iter().enumerate() {
             // Its valvetrain inside, the intake and exhaust manifolds on its ports.
             let mut slots = HEAD_SLOTS.map(inside).to_vec();
-            slots.push(bolted(INTAKE_MANIFOLD));
+            slots.push(on(bolted(INTAKE_MANIFOLD), &intake_mount(&family.name)));
             slots.push(on(
                 slot("Exhaust manifold", Kind::Manifold, true),
                 &exhaust_mount(&family.name),
@@ -1913,6 +1972,9 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             add(def);
         }
         for def in insides(catalogue, family, &inside) {
+            add(def);
+        }
+        for def in blower(catalogue, family, &bolted) {
             add(def);
         }
     }
@@ -1959,6 +2021,10 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         for (p, part) in kind.parts.iter().enumerate() {
             // Nothing on a mount is an empty mount.
             if kind.mounted && p == 0 {
+                continue;
+            }
+            // The blower manifolds and Roots blowers are made per family (`blower`).
+            if (s == INTAKE_MANIFOLD && p == BLOWER_MANIFOLD) || (s == ROOTS_BLOWER && p > 0) {
                 continue;
             }
             // The turbos and superchargers keep their parts' old ids (saved cars have
@@ -2015,10 +2081,6 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             }
             .into_iter()
             .collect();
-            // A Roots blower sticks up through the bonnet.
-            if part.name == super::ROOTS {
-                def.needs.push(BONNET_CUT_OUT.into());
-            }
             // Phasers and switching cams turn or rock cams in the head.
             if moves_overhead_cams(part) {
                 def.needs.push(OVERHEAD_CAMS.into());

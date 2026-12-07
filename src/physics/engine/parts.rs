@@ -401,11 +401,8 @@ impl Effect {
             }
             Effect::Turbo(kit) => kit.fit(h),
             Effect::Supercharger(kit) => kit.fit(h),
-            Effect::Intercooler(cooler) => {
-                if h.turbo.is_some() || h.supercharger.is_some() {
-                    h.intercooler = Some(*cooler);
-                }
-            }
+            // (Taken off again where nothing compresses: `Parts::hardware`.)
+            Effect::Intercooler(cooler) => h.intercooler = Some(*cooler),
             Effect::Wideband => h.wideband = true,
             Effect::Vented => {
                 if let Some(diverter) = h.turbo.as_mut().and_then(|t| t.diverter.as_mut()) {
@@ -777,6 +774,10 @@ impl Parts {
             for effect in &part.effects {
                 effect.apply(&mut hardware);
             }
+        }
+        // An intercooler with nothing to cool does nothing.
+        if hardware.turbo.is_none() && hardware.supercharger.is_none() {
+            hardware.intercooler = None;
         }
         // The rods are made for their crank: as long as lets the pistons reach the deck,
         // so another stroke takes half its difference off them (a stroker's are shorter).

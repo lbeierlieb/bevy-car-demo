@@ -71,8 +71,12 @@ pub fn radiator_part(area: f32) -> usize {
 pub const INJECTORS: usize = 21;
 /// The knock sensor's slot (on the block).
 pub const KNOCK_SENSOR: usize = 22;
+/// The Roots blower's slot (on its family's blower manifold, `BLOWER_MANIFOLD`).
+pub const ROOTS_BLOWER: usize = 23;
 /// How many slots there are.
-pub const SLOTS: usize = 23;
+pub const SLOTS: usize = 24;
+/// The intake manifold a Roots blower sits on (each family's own), in its slot.
+pub const BLOWER_MANIFOLD: usize = 3;
 
 /// The factory versions with a knock sensor (their stock ECUs do knock control): the K
 /// family, the D and H families and the B16R. The 8-valve B series, the R80 and the
@@ -421,6 +425,8 @@ pub fn slots() -> Vec<Slot> {
                 stock(),
                 part("Long runners", &[times(RunnerLength, 1.43, 0.01)]),
                 part("Short runners", &[times(RunnerLength, 0.63, 0.01)]),
+                // (Made for each engine family: the Roots blower on it is the plenum.)
+                part("Blower manifold", &[]),
             ],
         ),
         slot(
@@ -456,23 +462,11 @@ pub fn slots() -> Vec<Slot> {
         },
         slot(
             SUPERCHARGER_SLOT,
-            "A Roots blower boosts from idle, takes power off the crank and heats the \
-             charge (it sticks up through a bonnet with a cut-out); a centrifugal \
-             supercharger's boost rises with the revs. Not with a turbo",
+            "A centrifugal supercharger on the block, belt-driven: its boost rises with \
+             the revs. Not with a turbo or a Roots blower",
             Readout::Nothing,
             vec![
                 part("None", &[]),
-                part(
-                    ROOTS,
-                    &[Effect::Supercharger(SuperchargerKit {
-                        roots: true,
-                        displacement: 0.9e-3,
-                        leak: 3e-5,
-                        impeller: 0.05,
-                        ratio: 1.5,
-                        drag: [3.0, 0.8],
-                    })],
-                ),
                 part(
                     CENTRIFUGAL,
                     &[Effect::Supercharger(SuperchargerKit {
@@ -639,6 +633,28 @@ pub fn slots() -> Vec<Slot> {
              the engine's own clatter, which grows with the revs",
             Readout::Nothing,
             vec![part("None", &[]), part("Piezo", &[Effect::KnockSensor])],
+        ),
+        slot(
+            ROOTS,
+            "A Roots blower made for its engine family, on the family's blower manifold in \
+             place of the plenum: it boosts from idle, takes power off the crank and heats \
+             the charge, and sticks up through a bonnet with a cut-out. Not with a turbo or \
+             another supercharger",
+            Readout::Nothing,
+            vec![
+                part("None", &[]),
+                part(
+                    ROOTS,
+                    &[Effect::Supercharger(SuperchargerKit {
+                        roots: true,
+                        displacement: 0.9e-3,
+                        leak: 3e-5,
+                        impeller: 0.05,
+                        ratio: 1.5,
+                        drag: [3.0, 0.8],
+                    })],
+                ),
+            ],
         ),
     ];
     debug_assert_eq!(slots.len(), SLOTS);

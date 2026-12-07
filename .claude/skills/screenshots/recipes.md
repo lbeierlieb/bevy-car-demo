@@ -34,7 +34,7 @@ must bake maps for a few seconds later).
 - A mid-engined car: `PARKED=1 TRIM=2,1 FITIDS=tessel.rear-subframe.engine` (fitted as a
   shop does, the engine moving along); into the bay `UNFIT=Hatch
   CARCAM="-1.4,2.5,-3.4,-1.0"`.
-- Supercharger, cut-out bonnet and wing: `FITIDS="vireo.bonnet.cut-out,turbocharger.roots-blower,vireo.wing"
+- Supercharger, cut-out bonnet and wing: `FITIDS="vireo.bonnet.cut-out,b.blower-manifold,b.roots-blower,vireo.wing"
   WING=12` with `PARKED=1 TRIM=1 FITPAINT=0 CARCAM="-2.4,2.3,3.2"`.
 - Manifolds: the R80 bay from behind (`PARKED=1 TRIM=1,0 UNFIT=Bonnet
   FITIDS="r.manifolds.turbo,lambda-sensor.narrowband,turbocharger.45-mm" CARCAM="0.4,2.6,-1.6,1.0"`), from the

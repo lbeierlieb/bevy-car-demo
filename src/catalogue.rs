@@ -49,8 +49,9 @@ pub const RADIATOR: usize = 16;
 pub const DIVERTER: usize = 20;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use parts::{
-    CONNECTING_RODS, CRANKSHAFT, FORGED_PISTONS, FORGED_RODS, HEAD_GASKET, INJECTORS, KNOCK_SENSOR,
-    LARGE_INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER, PISTONS, SUPERCHARGER, TURBO, injectors_part,
+    BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, FORGED_PISTONS, FORGED_RODS, HEAD_GASKET,
+    INJECTORS, KNOCK_SENSOR, LARGE_INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER, PISTONS, ROOTS_BLOWER,
+    SUPERCHARGER, TURBO, injectors_part,
 };
 
 /// The built-in catalogue's slots for turbos (on the exhaust manifold's mounts) and for a

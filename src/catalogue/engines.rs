@@ -382,7 +382,7 @@ fn version(
 fn none(_: &mut Preset) {}
 
 /// The centrifugal supercharger's place in its slot (`catalogue::CENTRIFUGAL`).
-const CENTRIFUGAL_PART: usize = 2;
+const CENTRIFUGAL_PART: usize = 1;
 
 /// The K20R's block at `compression`: a head with big valves and ports that flow under a
 /// mild cam (phased on the intake) and a wild one with far more lift switched in from the

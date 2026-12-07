@@ -11,9 +11,18 @@ use crate::terrain::Terrain;
 
 const DT: f32 = 1.0 / CHASSIS_HZ as f32;
 
-/// The catalogue's superchargers (the Roots blower is the one through the bonnet).
-const ROOTS: &str = "turbocharger.roots-blower";
+/// The catalogue's superchargers (the Roots blower is the one through the bonnet): the H
+/// family's Roots blower (on the Harlow's V8) and the centrifugal one, for any engine.
+const ROOTS: &str = "h.roots-blower";
 const CENTRIFUGAL: &str = "turbocharger.centrifugal-supercharger";
+
+/// The Roots blower made for `trim`'s engine family: `<f>.roots-blower`.
+fn roots_of(catalogue: &Shared, trim: &str) -> String {
+    let setup = CarSetup::of_trim(catalogue, trim).unwrap();
+    let family = &catalogue.families[setup.engine.parts.family].name;
+    let prefix = family.chars().next().unwrap_or('x').to_ascii_lowercase();
+    format!("{prefix}.roots-blower")
+}
 
 /// `trim` with `charger` fitted at a tuning shop, nothing else changed (its own ECU and
 /// tune, its own clutch).
@@ -273,8 +282,9 @@ fn supercharged_cars_through_the_gears() {
         // (The Roots blower only where the chassis has a bonnet with a cut-out for it.)
         let chassis = trim.split('.').next().unwrap_or_default();
         let cut_out = crate::items::by_id(&catalogue, &format!("{chassis}.bonnet.cut-out"));
-        for charger in [None, Some(ROOTS), Some(CENTRIFUGAL)] {
-            if charger == Some(ROOTS) && cut_out.is_none() {
+        let roots = roots_of(&catalogue, trim);
+        for charger in [None, Some(roots.as_str()), Some(CENTRIFUGAL)] {
+            if charger == Some(roots.as_str()) && cut_out.is_none() {
                 continue;
             }
             let setup = || match charger {
@@ -287,7 +297,11 @@ fn supercharged_cars_through_the_gears() {
                     "{trim:14} {:12} {} {:3.0} %: 100 {:5.1} s, 150 {:5.1} s, 200 {:5.1} s, \
                      {:3.0} km/h after 25 s, {:3} swings (largest {:4.0} rpm), slipped \
                      {:4.0} rpm, {:3.0} N·m on a {:3.0} N·m clutch, wear {:.3}{}",
-                    charger.map_or("stock", |c| &c[13..25]),
+                    charger.map_or("stock", |c| if c == roots {
+                        "Roots"
+                    } else {
+                        "centrifugal"
+                    }),
                     if pedal { "pedal" } else { "auto " },
                     throttle * 100.0,
                     run.marks[0],

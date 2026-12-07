@@ -110,12 +110,23 @@ mod tests {
     }
 
     fn charged_parts(name: &str) -> Parts {
+        use crate::catalogue::{
+            BLOWER_MANIFOLD, ROOTS_BLOWER, SUPERCHARGER, items::INTAKE_MANIFOLD,
+        };
         let mut parts = Parts::stock();
-        let slot = &parts.catalogue.slots[crate::catalogue::SUPERCHARGER];
-        let part = (slot.parts.iter())
-            .position(|part| part.name == name)
+        // A centrifugal one on the block, a Roots blower on its blower manifold.
+        let (slot, part) = ([SUPERCHARGER, ROOTS_BLOWER].into_iter())
+            .find_map(|s| {
+                let slot = &parts.catalogue.slots[s];
+                (slot.parts.iter())
+                    .position(|part| part.name == name)
+                    .map(|p| (s, p))
+            })
             .expect("a supercharger");
-        parts.chosen[crate::catalogue::SUPERCHARGER] = part;
+        parts.chosen[slot] = part;
+        if slot == ROOTS_BLOWER {
+            parts.chosen[INTAKE_MANIFOLD] = BLOWER_MANIFOLD;
+        }
         // (The B16's own injectors run out on boost.)
         parts.chosen[crate::catalogue::INJECTORS] = crate::catalogue::injectors_part("240 cc/min");
         parts

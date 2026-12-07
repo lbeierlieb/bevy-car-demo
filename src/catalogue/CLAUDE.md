@@ -518,8 +518,19 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   pad wear) is in the `Corner` snapshot; brake parts aren't kept apart front/rear and a
   "Big front brake kit" needs bigger rims (`fitting::finish` checks each corner);
   `Condition` has `pads`, `clutch`, `gears` (`Car::place` keeps them, `rebuilt` for the
-  same parts); the supercharger slot is `catalogue::SUPERCHARGER_SLOT` (ids stay
-  `turbocharger.*`), not in the fingerprint (no bake).
+  same parts); the superchargers are not in the fingerprint (no bake).
+- **Superchargers** (user's decision): the centrifugal one is universal, on the block's
+  slot `catalogue::SUPERCHARGER_SLOT` (`turbocharger.centrifugal-supercharger`; the
+  slot's ids stay `turbocharger.*`). The **Roots blower replaces the intake**: each
+  family has a blower manifold (`<f>.blower-manifold`, "B-series blower manifold", the
+  intake manifold slot's part `BLOWER_MANIFOLD`, on the family's `intake_mount`, which
+  the universal manifolds fit too) carrying the throttle body, the injectors and the
+  slot for its Roots blower (`<f>.roots-blower`, the catalogue's own slot
+  `ROOTS_BLOWER`, on `roots_mount`; `catalogue/items.rs`'s `blower`). So a Roots
+  blower and a normal intake can't both be there; the manifold without its blower
+  leaves the engine lacking it (dead). The kit is one, scaled to the engine's
+  displacement (`SuperchargerKit`), the family's only in the tree. A turbo with either,
+  or both superchargers, is refused (`items::engine_misfit`).
 - **Diverter valve** (slot `catalogue::DIVERTER`, in the car
   beside the intercooler, `Needs::Turbo`): "Recirculating" (stock, every turbo's,
   `diverter-valve.recirculating`, car workshops) or "Vented blow-off"
@@ -566,7 +577,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   (`saved::fill_new_slots`). No wear, nothing drawn. Physics at
   45°: see "Handling".
 
-- **Needs/provides** (tags, `items::unmet_need`, `fitting::needs_missing`): the Roots
+- **Needs/provides** (tags, `items::unmet_need`, `fitting::needs_missing`): a Roots
   blower needs `BONNET_CUT_OUT`, provided by "Bonnet with a blower cut-out"
   (`vireo.bonnet.cut-out`) and by no bonnet at all (user's decision). The cut-out's frame
   sits on the bonnet's highest point (`Body::deck_height`), a dark opening when there's no

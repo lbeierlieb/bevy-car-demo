@@ -1077,7 +1077,9 @@ pub fn engine_misfit(catalogue: &Catalogue, item: &Item) -> Option<String> {
         let turbo = (parts.iter())
             .filter_map(|part| defs(part))
             .any(|part| part.kind == Kind::Turbo);
-        let supercharger = (parts.iter()).filter_map(|part| defs(part)).any(|part| {
+        // (A Roots blower, on its blower manifold, and a centrifugal supercharger, on the
+        // block, are superchargers both.)
+        let superchargers = (parts.iter()).filter_map(|part| defs(part)).filter(|part| {
             let Does::EnginePart { slot, part } = part.does else {
                 return false;
             };
@@ -1085,8 +1087,11 @@ pub fn engine_misfit(catalogue: &Catalogue, item: &Item) -> Option<String> {
                 (part.effects.iter()).any(|effect| matches!(effect, Effect::Supercharger(_)))
             })
         });
-        if turbo && supercharger {
-            return Some("A turbo and a supercharger don't go together".into());
+        match superchargers.count() {
+            0 => {}
+            _ if turbo => return Some("A turbo and a supercharger don't go together".into()),
+            1 => {}
+            _ => return Some("Only one supercharger goes on an engine".into()),
         }
     }
     (item.slots.iter().flatten()).find_map(|child| engine_misfit(catalogue, child))
@@ -1113,8 +1118,10 @@ pub fn engine_lacks(catalogue: &Catalogue, car: &Item) -> Option<String> {
         .filter(|(slot, _)| matches!(slot.kind, Kind::EnginePart(_) | Kind::Ecu))
         .find_map(|(slot, fitted)| (slot.required && fitted.is_none()).then_some(slot));
     if let Some(slot) = missing(catalogue, block).or(own) {
+        // (The ECU and the Roots blower keep their capitals.)
         let name = match slot.kind {
             Kind::Ecu => slot.name.clone(),
+            _ if slot.name.starts_with(crate::catalogue::ROOTS) => slot.name.clone(),
             _ => slot.name.to_lowercase(),
         };
         return Some(format!("The engine has no {name}"));
