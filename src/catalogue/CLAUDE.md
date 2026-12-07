@@ -403,6 +403,15 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `a_car_workshop_fits_an_aftermarket_part_brought`,
   `a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop` (the server),
   `what_tuning_shops_sell_is_fitted_somewhere` (Gerach).
+- **Every swap drives or is a known gap**: `fitting::tests::every_swap_drives` (a test
+  per chassis, `every_chassis_is_here` keeps the list whole) swaps every factory engine
+  of every family a chassis has engine mounts for into its front bay and its engine
+  subframe's, at a car workshop selling `*` (`swapped`: mounts, engine, the adapter
+  plate or another gearbox that bolts, the engine's own ECU), and checks it pulls away
+  and that a Gerach shop sells every part. Pairs no gearbox makes drive are in
+  `IMPOSSIBLE` (D, H, F, N across the car, the B along it, all but the K in the Skerry),
+  routes that stall pulling away in `STALLS` (a K behind the R80's gearbox); a change
+  that makes one drive or breaks another fails it: update the lists (and the backlog).
 - Protocol: `ToServer::Work { id, works }` → `YourCar`, `Owned { why }`, `Done { id }`; the
   game builds the server's car once all its requests are answered (`Connection::work`,
   `waiting`, `server_spec`); settings a shop shows on the car (alignment, paint, the

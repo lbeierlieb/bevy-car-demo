@@ -185,9 +185,25 @@ change: a part-built engine never needs maps.
    - The parts list's "Needs" looks one part deep, and a part brought goes into one
      slot only (from "Brought" no axle pair or every mount; turbos brought still go on
      all mounts from the slot's screen).
-8. **The swap test**: for every chassis and every family it has engine mounts for,
-   shop works give a car that runs and drives (so no swap the shops seem to offer is
-   impossible).
+8. **The swap test** (done): `fitting::tests::every_swap_drives`, a test per chassis
+   (`every_swap_into`): every factory engine (all 12 versions) of every family the
+   chassis has engine mounts for, into the front bay and the engine subframe's
+   (`REAR_ENGINED`), at a car workshop selling `*` (`swapped`): the engine subframe, the
+   family's mounts unless fitted, the engine assembly (`choices`' defaults), the gearbox
+   of a route (0: what the swap leaves with the plate it needs; then each other gearbox
+   of the slot's kind that bolts, with a final drive and open differential where none
+   moved over), the engine's own ECU; checked by `Bench::finish` (resolve), the
+   driveline driven, the gearbox bolting, the engine running, maps (stock or
+   `bake_once`) and `pulls_away` over 5 m/s, every part sold at a Gerach shop. Routes
+   go on until one pulls away. Known gaps: `IMPOSSIBLE` (32 chassis, bay and family
+   pairs, see "Open for the user") and `STALLS` (routes made that stall pulling away);
+   the test fails if one goes or a new one appears. 83 pairs drive. For step 9:
+   - `engine.k20s` (taken from the Skerry, whose gearbox is on the shell) comes without
+     a gearbox: into the Vireo its K mounts first take the B and its gearbox off, so a
+     transverse K gearbox, a final drive and a differential go in too (into the other
+     transverse cars, on their K mounts, the car's gearbox stays).
+   - The parts list offers the `IMPOSSIBLE` pairs' mounts (they fit the slot) and
+     nothing says no gearbox will make that engine drive.
 9. **Notes**: what's worth knowing into the topic notes (`src/catalogue/CLAUDE.md`,
    `src/garage/CLAUDE.md`, `src/physics/CLAUDE.md`, `/repo/CLAUDE.md`'s "Beginner help"),
    the user's decisions marked, open items into the backlog, this plan deleted.
@@ -224,6 +240,27 @@ driving no wheels.
 
 ## Open for the user
 
+- The swap test (step 8) found swaps the shops seem to offer (the mounts are sold) that
+  can't drive, listed in `fitting.rs`'s `IMPOSSIBLE`; Claude added no parts and removed
+  no mounts (engine mounts are made for every family that fits the bay, `front_defs`):
+  - D, H, F and N engines across the car (the Vireo's N mounts, the Tessel's, Aldine's
+    and Bothy's D, H, F and N mounts, front and engine subframe): their gearboxes are
+    all inline, none goes on the bellhousing, and the shells have no inline gearbox slot.
+  - The B along the car (Merrow, Harlow, Corwin, Linnet): its gearboxes are all
+    transverse (they drive nothing there) and no adapter plate bolts an inline gearbox
+    to it.
+  - Anything but a K in the Skerry: its slot takes transaxles, both of the K pattern,
+    and adapter plates only bolt R and N gearboxes to a K.
+  Either `front_defs` makes mounts only where some gearbox the bay takes bolts (directly
+  or through a plate), or new gearboxes or plates (e.g. a transverse H/D box, a B-to-R
+  plate, a plate for the Skerry's transaxle).
+- A K20, K20R or K20S behind the R80's heavy-duty gearbox through the K-to-R plate (the
+  plate the parts list offers as the fix in the Merrow; in the Harlow and Corwin that
+  gearbox fitted with it), and the K24 in the Harlow, stall pulling away with the
+  automatic clutch: 2.66 times the final drive (8.2 to 1 in the Merrow) is too long a
+  first gear for them. The N gearbox through the K-to-N plate drives them all. Left as
+  it is (no physics change): the robot clutch could slip longer, or the window could
+  warn (`STALLS`).
 - Tuning shops only sell (step 7), picked by Claude:
   - Any shop may sell a part with `Work::Buy` (the server only checks that it sells
     it), but only a tuning shop's window offers it; car workshops still fit their new

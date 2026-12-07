@@ -28,7 +28,11 @@ Aldine K24 7.9, Bothy K24 8.8 (AWD 8.4), Harlow 5.0 5.6 s and 34.7 m (top speed 
   workshop (`a_k20_goes_into_the_linnet_a_part_at_a_time`,
   `a_k20_goes_into_the_linnet_plate_first`, `a_k20r_goes_into_the_awd_bothy_keeping_its_gearbox`,
   `the_saloon_converts_at_the_shops_and_drives_all_four`), the rear-engine conversion with a
-  subframe brought (`the_hatch_gets_its_engine_behind_the_seats`). Test helpers
+  subframe brought (`the_hatch_gets_its_engine_behind_the_seats`). Every chassis with
+  every family it has mounts for: `fitting::tests::every_swap_drives` (a test per
+  chassis; in the full run 0.5–1.5 s each, the Vireo's and Merrow's ~10 s: their bays'
+  header room (0.84, 0.8) makes the K20R and K20S other than the factory's, so they bake,
+  `bake_once`). Test helpers
   (`fitting::with_part`, `supercharged`, `mid_engined`, the fixtures' changed cars) fit
   at a car workshop selling everything.
 - Engine shop: `an_engine_shop_works_on_long_blocks_only`,

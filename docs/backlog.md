@@ -54,6 +54,17 @@ for later or a known limitation is left in; delete it when it's done.
   round dead and stays on the grid or start line; nothing in the events handles it (the
   time trial's restart puts it back there). See `docs/fitting-rework.md`.
 - Events: an AI driver off a 3.5 m embankment in a race without resets never gets back.
+- Swaps: engine mounts are made for every family that fits a bay, but 32 chassis, bay and
+  family pairs have no gearbox that drives (`fitting.rs`'s `IMPOSSIBLE`, test
+  `every_swap_drives`): D, H, F, N across the car (Vireo N, Tessel, Aldine, Bothy, front
+  and engine subframe; their gearboxes are all inline), the B along it (Merrow, Harlow,
+  Corwin, Linnet; its gearboxes are all transverse, no plate to it), anything but a K in
+  the Skerry (K transaxles only). The user decides: no mounts for those, or new gearboxes
+  or plates ("Drivetrains made of parts", `docs/fitting-rework.md`).
+- Swaps: a K20, K20R or K20S behind the R80's heavy-duty gearbox (the K-to-R plate the
+  parts list offers; Merrow, Harlow, Corwin; the K24 in the Harlow too) stalls pulling
+  away with the automatic clutch: first gear too long (8.2 to 1 in the Merrow). The N
+  gearbox through the K-to-N plate drives (`fitting.rs`'s `STALLS`).
 - Races: traffic drives through the barriers (user's decision), and so do the other
   racers' cars as our game extrapolates them (the server's states correct them); a side
   road too short to put a barrier clear of the route gets none ("Races and time trials").
