@@ -1,0 +1,888 @@
+//! The lane layout of every road: for any point along a road, its lanes in order across
+//! it (each one's direction, turns and width) and the lines between them (each one's
+//! offset from the centreline, what it is and whether it's solid). Shared by the road
+//! markings and (to come) traffic; worked out in the game from what the map has
+//! (`Road::forward`/`backward`, `lanes`, `oneway`, `runs_into`, `width_at`), so the rules
+//! change without a re-bake.
+//!
+//! - **Lanes**: a road's own lanes each way come from its lane tags (`Lanes`); a two-way
+//!   road tagged one way only gets `lanes` minus those (at least one) the other way.
+//!   Untagged roads keep the old rules: one way: `lanes` (untagged: one, motorways two);
+//!   two-way: one lane each way, `lanes ≥ 3` split half and half (the odd one along the
+//!   points), a single lane both ways (`Way::Both`) on roads tagged `lanes=1` or too narrow
+//!   for traffic (`lane_offset`).
+//! - **Widths**: the lanes share the road's width (`Road::width_at`) equally, but a lane
+//!   that opens or closes along the road counts only as far as it's open (0 to 1, a
+//!   smoothstep), so it opens from nothing between its neighbours' lines. The edges are
+//!   always at the road's edges.
+//! - **Where lanes open** (extra lanes: a direction with more lanes than what's beyond the
+//!   end; the turn-only ones first, then from the left, so a left-turn pocket's turn lane
+//!   opens by the centre line and a right-turn lane by the edge):
+//!   - At a tapered end (the narrow road widening into a pocket, `Road::ends`), the road
+//!     borrows the extra lanes of the road it runs into: they open over the taper exactly
+//!     as the road widens, so the lines either side stay at the edges, the centre line
+//!     shifts and the turn lane opens between them. The wide road then has them from its
+//!     end on.
+//!   - At a joint with no taper (`runs_into`: behind a bridge, between two pockets), the
+//!     road with more lanes opens them over `OPEN`, or over `SWING` where both roads have
+//!     extras (back-to-back pockets, the turn lane switching direction): the centre line
+//!     swings across over twice that.
+//!   - At an end with no road running on (a junction), a two-way road's turn-only lanes
+//!     open over `OPEN` from the end its traffic enters at ("Verziehungsstrecke"; the
+//!     width itself steps out there); at the end it drives towards, they stay open.
+//!   - A ramp longer than its road goes on into the road beyond (`runs_into`, as many
+//!     lanes that way); else it's cut to the road (half of it where the lane opens at
+//!     both ends).
+//! - **Lines** (`LineAt`): the edges, the centre line between the directions and the
+//!   lines between lanes one way. Where a lane is closed its two lines lie on each other:
+//!   only one of them is reported (the edge where it's at an edge, else the left one),
+//!   with what it is and its style from the open lanes either side. Solid where either
+//!   lane may not cross it (`LaneChange`, as seen driving each lane); untagged: dashed.
+
+use crate::terrain::{Lane, LaneChange, Road, RoadClass, Terrain, turn};
+use crate::traffic::network::lane_offset;
+
+/// A turn lane with nothing before it opens over this far (m): German practice's
+/// "Verziehungsstrecke" is 20–30 m on main roads.
+pub const OPEN: f32 = 25.0;
+/// Where two roads with extra lanes the opposite ways meet (back-to-back pockets), each
+/// opens its own over this far from the joint, so the centre line swings across over
+/// twice this (m).
+pub const SWING: f32 = 15.0;
+/// How many roads beyond an end `Layout::beyond` follows at most.
+const CHAIN: usize = 32;
+
+/// Which way a lane's traffic drives: along the road's points, against them, or both (a
+/// single-lane road).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    Forward,
+    Backward,
+    Both,
+}
+
+/// How a lane opens or closes at one end of a road.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Ramp {
+    /// Open all the way.
+    None,
+    /// Closed `from` metres before the end (on the roads before, 0: at the end), open
+    /// `length` from there.
+    Opens { length: f32, from: f32 },
+    /// Open at the end, closed from this far from it on (borrowed over a taper).
+    Fades(f32),
+}
+
+impl Ramp {
+    /// How open (0 to 1) `from_end` metres from its end.
+    fn open(self, from_end: f32) -> f32 {
+        let s = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        match self {
+            Ramp::None => 1.0,
+            Ramp::Opens { length, from } => s((from_end + from) / length),
+            Ramp::Fades(length) => s(1.0 - from_end / length),
+        }
+    }
+
+    /// How far from its end it ends.
+    fn reach(self) -> Option<f32> {
+        match self {
+            Ramp::None => None,
+            Ramp::Opens { length, from } => Some(length - from),
+            Ramp::Fades(length) => Some(length),
+        }
+    }
+}
+
+/// One lane of a road's layout.
+#[derive(Clone, Copy, Debug)]
+pub struct LaneSpec {
+    pub way: Way,
+    /// Its turns and lane change (untagged on untagged roads).
+    pub lane: Lane,
+    /// Borrowed from the road a tapered end runs into (it's there only over the taper).
+    pub borrowed: bool,
+    /// How it opens at the road's first and last point.
+    ramps: [Ramp; 2],
+}
+
+impl LaneSpec {
+    /// How open (0 to 1) `along` metres along a road `length` long.
+    pub fn open(&self, along: f32, length: f32) -> f32 {
+        self.ramps[0].open(along) * self.ramps[1].open(length - along)
+    }
+
+    /// Whether its traffic may not cross its line on the road's left (as seen along the
+    /// points) or its right.
+    fn keeps(&self, right: bool) -> bool {
+        let (left_side, right_side) = match self.lane.change {
+            LaneChange::No => (true, true),
+            LaneChange::NotLeft => (true, false),
+            LaneChange::NotRight => (false, true),
+            LaneChange::Yes | LaneChange::Untagged => (false, false),
+        };
+        // Driving against the points, its own left is the road's right.
+        match (self.way, right) {
+            (Way::Both, _) => false,
+            (Way::Forward, false) | (Way::Backward, true) => left_side,
+            (Way::Forward, true) | (Way::Backward, false) => right_side,
+        }
+    }
+}
+
+/// What a line between lanes is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LineKind {
+    Edge,
+    /// Between the two directions.
+    Centre,
+    /// Between two lanes the same way.
+    Between,
+}
+
+/// A line across a road at one point.
+#[derive(Clone, Copy, Debug)]
+pub struct LineAt {
+    /// Right of the centreline (m).
+    pub offset: f32,
+    /// What it is; none where it lies on another line (a closed lane's).
+    pub kind: Option<LineKind>,
+    /// Not to be crossed (edges: always).
+    pub solid: bool,
+}
+
+/// A lane across a road at one point.
+#[derive(Clone, Copy, Debug)]
+pub struct LaneAt {
+    /// Its width (m): 0 where it's closed.
+    pub width: f32,
+    /// How open it is (0 to 1).
+    pub open: f32,
+    /// Its middle, right of the centreline (m).
+    pub middle: f32,
+}
+
+/// A road across at one point: its lanes from the left edge to the right as seen along its
+/// points, and the lines (one more), the first and last the edges.
+#[derive(Clone, Debug)]
+pub struct Section {
+    pub lanes: Vec<LaneAt>,
+    pub lines: Vec<LineAt>,
+}
+
+/// One road's lanes.
+#[derive(Clone, Debug)]
+pub struct Layout {
+    /// From the left edge to the right as seen along the points: those against them
+    /// (the last first), then those along them.
+    pub lanes: Vec<LaneSpec>,
+    /// The road's length (m).
+    pub length: f32,
+    /// Per end (first point, last point): how far the roads running on from it reach
+    /// (`runs_into`, followed till a junction or a dead end; m). A lane's distance to the
+    /// junction it drives towards is its distance to the road's end plus this.
+    pub beyond: [f32; 2],
+}
+
+/// Every road's lanes (by road index).
+pub struct Layouts {
+    roads: Vec<Layout>,
+}
+
+impl Layouts {
+    pub fn new(terrain: &Terrain) -> Self {
+        let roads = &terrain.roads;
+        let own: Vec<Own> = roads.iter().map(Own::of).collect();
+        let mut layouts: Vec<Layout> = (0..roads.len())
+            .map(|r| Layout::of(roads, &own, straight_on(roads, r), r))
+            .collect();
+        // Lanes opening over more than their road's length go on opening on the road
+        // beyond, where it runs on with as many lanes that way; else they open within it
+        // (half of it where they open at both ends).
+        let mut todo: Vec<usize> = (0..roads.len()).collect();
+        while let Some(r) = todo.pop() {
+            for k in 0..layouts[r].lanes.len() {
+                for e in 0..2 {
+                    let (length, spec) = (layouts[r].length, layouts[r].lanes[k]);
+                    let Ramp::Opens { length: ramp, from } = spec.ramps[e] else {
+                        continue;
+                    };
+                    if from + length < ramp
+                        && let Some(o) = carry(roads, &mut layouts, r, k, e)
+                    {
+                        todo.push(o);
+                        continue;
+                    }
+                    let room = if spec.ramps[1 - e] == Ramp::None {
+                        length
+                    } else {
+                        length / 2.0
+                    };
+                    layouts[r].lanes[k].ramps[e] = Ramp::Opens {
+                        length: ramp.min(from + room),
+                        from,
+                    };
+                }
+            }
+        }
+        Self { roads: layouts }
+    }
+
+    pub fn get(&self, r: usize) -> &Layout {
+        &self.roads[r]
+    }
+}
+
+/// A road's own lanes each way, as seen driving that way from left to right.
+struct Own {
+    /// Along the points, against them.
+    ways: [Vec<Lane>; 2],
+    /// A single lane both ways.
+    single: bool,
+}
+
+impl Own {
+    fn of(road: &Road) -> Self {
+        let tagged = |lanes: &crate::terrain::Lanes| lanes.lanes().to_vec();
+        let untagged = |n: usize| vec![Lane::default(); n];
+        let (f, b) = (road.forward.count, road.backward.count);
+        let lanes = usize::from(road.lanes);
+        let ways = if f > 0 || b > 0 {
+            match road.oneway {
+                1 => [tagged(&road.forward), Vec::new()],
+                -1 => [Vec::new(), tagged(&road.backward)],
+                _ => {
+                    let rest = |n: u8| untagged(lanes.saturating_sub(usize::from(n)).max(1));
+                    [
+                        if f > 0 {
+                            tagged(&road.forward)
+                        } else {
+                            rest(b)
+                        },
+                        if b > 0 {
+                            tagged(&road.backward)
+                        } else {
+                            rest(f)
+                        },
+                    ]
+                }
+            }
+        } else if road.oneway != 0 {
+            let n = if lanes > 0 {
+                lanes
+            } else if road.class == RoadClass::Motorway {
+                2
+            } else {
+                1
+            };
+            match road.oneway {
+                1 => [untagged(n), Vec::new()],
+                _ => [Vec::new(), untagged(n)],
+            }
+        } else if lanes == 1 || lane_offset(road.width).is_none() {
+            return Self {
+                ways: [untagged(1), untagged(1)],
+                single: true,
+            };
+        } else if lanes >= 3 {
+            [untagged(lanes - lanes / 2), untagged(lanes / 2)]
+        } else {
+            [untagged(1), untagged(1)]
+        };
+        Self {
+            ways,
+            single: false,
+        }
+    }
+
+    fn count(&self, d: usize) -> usize {
+        self.ways[d].len()
+    }
+}
+
+/// A lane only for turning (tagged, not through).
+fn turn_only(lane: &Lane) -> bool {
+    lane.turns != 0 && lane.turns & (turn::THROUGH | turn::NONE) == 0
+}
+
+/// The `extra` lanes of `lanes` (as seen driving, from the left) that open or close where
+/// fewer go on: the turn-only ones first, then from the left. Their indices, sorted.
+fn extras(lanes: &[Lane], extra: usize) -> Vec<usize> {
+    let mut picked: Vec<usize> = (0..lanes.len())
+        .filter(|&i| turn_only(&lanes[i]))
+        .take(extra)
+        .collect();
+    for i in 0..lanes.len() {
+        if picked.len() >= extra {
+            break;
+        }
+        if !picked.contains(&i) {
+            picked.push(i);
+        }
+    }
+    picked.sort_unstable();
+    picked
+}
+
+impl Layout {
+    fn of(roads: &[Road], own: &[Own], straight_on: [Option<(usize, usize)>; 2], r: usize) -> Self {
+        let road = &roads[r];
+        let length = road.along[road.along.len() - 1];
+        let me = &own[r];
+        let beyond = [0, 1].map(|e| beyond(roads, r, e));
+        if me.single {
+            let lane = LaneSpec {
+                way: Way::Both,
+                lane: Lane::default(),
+                borrowed: false,
+                ramps: [Ramp::None; 2],
+            };
+            return Self {
+                lanes: vec![lane],
+                length,
+                beyond,
+            };
+        }
+        // Per direction (along, against), the lanes as seen driving, and which of them are
+        // the road's own (by their index among its own).
+        let mut ways: [Vec<(LaneSpec, Option<usize>)>; 2] = [0, 1].map(|d| {
+            let way = [Way::Forward, Way::Backward][d];
+            (me.ways[d].iter().enumerate())
+                .map(|(i, &lane)| {
+                    let spec = LaneSpec {
+                        way,
+                        lane,
+                        borrowed: false,
+                        ramps: [Ramp::None; 2],
+                    };
+                    (spec, Some(i))
+                })
+                .collect()
+        });
+        for e in 0..2 {
+            match road.runs_into[e] {
+                Some((o, oe)) => {
+                    let other = &own[o];
+                    // The other road's direction that is this one's `d`.
+                    let map = |d: usize| if e != oe { d } else { 1 - d };
+                    let (n, m) = (|d: usize| me.count(d), |d: usize| other.count(map(d)));
+                    if road.ends[e].1 > 0.0 {
+                        // Tapered: borrow what the wide road has more of.
+                        let taper = road.ends[e].1;
+                        for d in 0..2 {
+                            if m(d) <= n(d) || other.single {
+                                continue;
+                            }
+                            let theirs = &other.ways[map(d)];
+                            let picked = extras(theirs, m(d) - n(d));
+                            for (k, &i) in picked.iter().enumerate() {
+                                // Before the own lane that many of theirs not picked are
+                                // left of it.
+                                let before = i - k;
+                                let mut ramps = [Ramp::None; 2];
+                                ramps[e] = Ramp::Fades(taper.min(length));
+                                let spec = LaneSpec {
+                                    way: [Way::Forward, Way::Backward][d],
+                                    lane: theirs[i],
+                                    borrowed: true,
+                                    ramps,
+                                };
+                                let list = &mut ways[d];
+                                let at = (list.iter())
+                                    .position(|(_, own)| *own == Some(before))
+                                    .unwrap_or(list.len());
+                                list.insert(at, (spec, None));
+                            }
+                        }
+                    } else if roads[o].ends[oe].1 <= 0.0 && !other.single {
+                        // A joint with no taper: the road with more lanes opens them.
+                        let both = (0..2).any(|d| m(d) > n(d));
+                        for d in 0..2 {
+                            if n(d) <= m(d) {
+                                continue;
+                            }
+                            let ramp = if both { SWING } else { OPEN };
+                            for i in extras(&me.ways[d], n(d) - m(d)) {
+                                open_own(&mut ways[d], i, e, ramp);
+                            }
+                        }
+                    }
+                }
+                None if road.oneway == 0 => {
+                    // A junction: the turn lanes open from the end their traffic enters at,
+                    // unless the road straight on across it has as many lanes that way.
+                    let d = e;
+                    let lanes = &me.ways[d];
+                    let picked: Vec<usize> =
+                        (0..lanes.len()).filter(|&i| turn_only(&lanes[i])).collect();
+                    let carried = straight_on[e].is_some_and(|(o, oe)| {
+                        own[o].count(if e != oe { d } else { 1 - d }) >= lanes.len()
+                    });
+                    if picked.len() < lanes.len() && !carried {
+                        for i in picked {
+                            open_own(&mut ways[d], i, e, OPEN);
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+        let [forward, backward] = ways;
+        let lanes = (backward.into_iter().rev())
+            .chain(forward)
+            .map(|(spec, _)| spec)
+            .collect();
+        Self {
+            lanes,
+            length,
+            beyond,
+        }
+    }
+
+    /// The lanes driving `way`, as seen driving, from the left (indices into `lanes`).
+    pub fn driving(&self, way: Way) -> Vec<usize> {
+        let mut list: Vec<usize> = (0..self.lanes.len())
+            .filter(|&k| self.lanes[k].way == way)
+            .collect();
+        if way == Way::Backward {
+            list.reverse();
+        }
+        list
+    }
+
+    /// The index of the centre line (the line right of the last lane against the points),
+    /// on a two-way road with lanes both ways.
+    pub fn centre(&self) -> Option<usize> {
+        let back = (self.lanes.iter())
+            .filter(|l| l.way == Way::Backward)
+            .count();
+        (back > 0 && back < self.lanes.len()).then_some(back)
+    }
+
+    /// The road across `along` metres along (`road`: the road this is the layout of).
+    pub fn section(&self, road: &Road, along: f32) -> Section {
+        let along = along.clamp(0.0, self.length);
+        let width = road.width_at(along);
+        let open: Vec<f32> = (self.lanes.iter())
+            .map(|l| l.open(along, self.length))
+            .collect();
+        let total: f32 = open.iter().sum();
+        let scale = if total > 1e-6 { width / total } else { 0.0 };
+        let mut offset = -width / 2.0;
+        let mut lanes = Vec::with_capacity(open.len());
+        let mut offsets = vec![offset];
+        for &o in &open {
+            let w = o * scale;
+            lanes.push(LaneAt {
+                width: w,
+                open: o,
+                middle: offset + w / 2.0,
+            });
+            offset += w;
+            offsets.push(offset);
+        }
+        let n = self.lanes.len();
+        offsets[n] = width / 2.0;
+        let lines = (0..=n)
+            .map(|k| {
+                let (kind, solid) = self.line_kind(k, |i| open[i] > 0.0);
+                LineAt {
+                    offset: offsets[k],
+                    kind,
+                    solid,
+                }
+            })
+            .collect();
+        Section { lanes, lines }
+    }
+
+    /// What line `k` is and whether it's solid, given which lanes are open.
+    fn line_kind(&self, k: usize, open: impl Fn(usize) -> bool) -> (Option<LineKind>, bool) {
+        let n = self.lanes.len();
+        if k == 0 || k == n {
+            return (Some(LineKind::Edge), true);
+        }
+        // Only the left one of lines lying on each other, and none on an edge.
+        if !open(k - 1) {
+            return (None, false);
+        }
+        let Some(b) = (k..n).find(|&i| open(i)) else {
+            return (None, false);
+        };
+        let (left, right) = (&self.lanes[k - 1], &self.lanes[b]);
+        let kind = if left.way != right.way {
+            LineKind::Centre
+        } else {
+            LineKind::Between
+        };
+        (Some(kind), left.keeps(true) || right.keeps(false))
+    }
+
+    /// The stretches along the road (sorted, end to end, from 0 to its length) within which
+    /// the same lanes are open (so every line is the same kind and style).
+    pub fn pieces(&self) -> Vec<(f32, f32)> {
+        let mut breaks = vec![0.0, self.length];
+        for lane in &self.lanes {
+            for (e, ramp) in lane.ramps.iter().enumerate() {
+                if let Some(l) = ramp.reach() {
+                    breaks.push(if e == 0 { l } else { self.length - l });
+                }
+            }
+        }
+        breaks.retain(|b| (0.0..=self.length).contains(b));
+        breaks.sort_by(f32::total_cmp);
+        breaks.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+        breaks.windows(2).map(|w| (w[0], w[1])).collect()
+    }
+
+    /// What line `k` is within a piece (`pieces`) that `along` lies inside.
+    pub fn line_in_piece(&self, k: usize, along: f32) -> (Option<LineKind>, bool) {
+        self.line_kind(k, |i| self.lanes[i].open(along, self.length) > 0.0)
+    }
+
+    /// The end (0 first point, 1 last) a lane's traffic drives towards.
+    pub fn exit(way: Way) -> Option<usize> {
+        match way {
+            Way::Forward => Some(1),
+            Way::Backward => Some(0),
+            Way::Both => None,
+        }
+    }
+
+    /// How far from `along` a lane driving `way` has to the junction it drives towards
+    /// (through the roads running on, `beyond`).
+    pub fn to_junction(&self, way: Way, along: f32) -> Option<f32> {
+        Some(match Self::exit(way)? {
+            0 => along + self.beyond[0],
+            _ => self.length - along + self.beyond[1],
+        })
+    }
+}
+
+/// Carries the opening of lane `k` of road `r` at its end `e` (longer than the road) on
+/// into the road its other end runs into, if that one has the same lanes that way and no
+/// taper between: the road it went on into.
+fn carry(roads: &[Road], layouts: &mut [Layout], r: usize, k: usize, e: usize) -> Option<usize> {
+    let far = 1 - e;
+    let (o, oe) = roads[r].runs_into[far]?;
+    if roads[r].ends[far].1 > 0.0 || roads[o].ends[oe].1 > 0.0 {
+        return None;
+    }
+    let spec = layouts[r].lanes[k];
+    let way = spec.way;
+    let theirs = match (way, far != oe) {
+        (Way::Both, _) => return None,
+        (w, true) => w,
+        (Way::Forward, false) => Way::Backward,
+        (Way::Backward, false) => Way::Forward,
+    };
+    let (mine, other) = (layouts[r].driving(way), layouts[o].driving(theirs));
+    let i = mine.iter().position(|&j| j == k)?;
+    if mine.len() != other.len() {
+        return None;
+    }
+    let Ramp::Opens { length, from } = spec.ramps[e] else {
+        return None;
+    };
+    let from = from + layouts[r].length;
+    let target = &mut layouts[o].lanes[other[i]];
+    if o == r || target.ramps[oe] != Ramp::None {
+        return None;
+    }
+    target.ramps[oe] = Ramp::Opens { length, from };
+    Some(o)
+}
+
+/// Makes the own lane `i` (of a direction's `list`) open over `ramp` from end `e`.
+fn open_own(list: &mut [(LaneSpec, Option<usize>)], i: usize, e: usize, ramp: f32) {
+    if let Some((spec, _)) = list.iter_mut().find(|(_, own)| *own == Some(i)) {
+        spec.ramps[e] = Ramp::Opens {
+            length: ramp,
+            from: 0.0,
+        };
+    }
+}
+
+/// Per end of road `r` where no road runs on (`runs_into`): the road for cars that ends
+/// there too and goes on straightest (within 45°), and its end.
+fn straight_on(roads: &[Road], r: usize) -> [Option<(usize, usize)>; 2] {
+    let road = &roads[r];
+    let n = road.points.len();
+    let end = |road: &Road, e: usize| {
+        let n = road.points.len();
+        let (p, q) = if e == 0 { (0, 1) } else { (n - 1, n - 2) };
+        (
+            road.points[p],
+            (road.points[p] - road.points[q]).normalize_or_zero(),
+        )
+    };
+    [0, 1].map(|e| {
+        if road.runs_into[e].is_some() || n < 2 {
+            return None;
+        }
+        let (at, out) = end(road, e);
+        (road.meets.iter().map(|&o| o as usize))
+            .filter(|&o| o != r && roads[o].for_cars() && !roads[o].raised)
+            .flat_map(|o| [(o, 0), (o, 1)])
+            .filter(|&(o, oe)| {
+                roads[o].points.len() >= 2 && end(&roads[o], oe).0.distance(at) < 0.01
+            })
+            .map(|(o, oe)| ((o, oe), -end(&roads[o], oe).1.dot(out)))
+            .filter(|&(_, cos)| cos > std::f32::consts::FRAC_1_SQRT_2)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(end, _)| end)
+    })
+}
+
+/// How far the roads running on from road `r`'s end `e` reach (m).
+fn beyond(roads: &[Road], r: usize, e: usize) -> f32 {
+    let (mut at, mut total) = ((r, e), 0.0);
+    for _ in 0..CHAIN {
+        let Some((o, oe)) = roads[at.0].runs_into[at.1] else {
+            break;
+        };
+        if o == r {
+            break;
+        }
+        let along = &roads[o].along;
+        total += along[along.len() - 1];
+        at = (o, 1 - oe);
+    }
+    total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lines with a kind (not lying on another) across a section: offset and kind.
+    fn visible(section: &Section) -> Vec<(f32, LineKind)> {
+        (section.lines.iter())
+            .filter_map(|l| l.kind.map(|k| (l.offset, k)))
+            .collect()
+    }
+
+    /// Every road's lines run on smoothly: along each road (0.5 m apart, a line moves at
+    /// most 10 cm, more only as far as the road's own width changes: the bake's short
+    /// tapers), and across every joint of roads running into each other the same lines lie
+    /// in the same places (the edges apart by as much as the width steps there).
+    #[test]
+    fn lines_are_continuous_along_roads_and_across_joints() {
+        let terrain = Terrain::baked();
+        let layouts = Layouts::new(&terrain);
+        let roads = &terrain.roads;
+        let (mut joints, mut wrong) = (0, Vec::new());
+        for (r, road) in roads.iter().enumerate().filter(|(_, r)| r.for_cars()) {
+            let layout = layouts.get(r);
+            let steps = (layout.length / 0.5).ceil().max(1.0) as usize;
+            let mut last: Option<(f32, Section)> = None;
+            for k in 0..=steps {
+                let along = layout.length * k as f32 / steps as f32;
+                let here = layout.section(road, along);
+                let width = road.width_at(along);
+                if let Some((w, before)) = &last {
+                    let allowed = 0.1 + (width - w).abs();
+                    for (a, b) in before.lines.iter().zip(&here.lines) {
+                        let step = (a.offset - b.offset).abs();
+                        if step > allowed {
+                            wrong.push(format!("road {r} at {along}: a line moved {step}"));
+                            break;
+                        }
+                    }
+                }
+                last = Some((width, here));
+            }
+            for e in 0..2 {
+                let Some((o, oe)) = road.runs_into[e] else {
+                    continue;
+                };
+                let at = |l: &Layout, e: usize| if e == 0 { 0.0 } else { l.length };
+                let mine = visible(&layout.section(road, at(layout, e)));
+                let other = layouts.get(o);
+                let mut theirs = visible(&other.section(&roads[o], at(other, oe)));
+                if e == oe {
+                    theirs.reverse();
+                    theirs.iter_mut().for_each(|l| l.0 = -l.0);
+                }
+                // A single-lane road's centre line just ends.
+                let single = |l: &Layout| l.lanes.len() == 1;
+                if single(layout) || single(other) {
+                    continue;
+                }
+                let step = (road.width_at(at(layout, e)) - roads[o].width_at(at(other, oe))).abs();
+                let kinds = |l: &[(f32, LineKind)]| l.iter().map(|l| l.1).collect::<Vec<_>>();
+                let fits = kinds(&mine) == kinds(&theirs)
+                    && mine.iter().zip(&theirs).all(|(a, b)| {
+                        let allowed = if a.1 == LineKind::Edge {
+                            step / 2.0 + 0.02
+                        } else {
+                            0.02
+                        };
+                        (a.0 - b.0).abs() <= allowed
+                    });
+                if !fits && r < o {
+                    wrong.push(format!(
+                        "road {r} end {e} into road {o} end {oe} ({:?}, {} lanes, {:?}): {mine:?} \
+                         against {theirs:?}",
+                        road.class, road.lanes, road.oneway
+                    ));
+                }
+                joints += 1;
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} joints of {joints}:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+        assert!(joints > 1000, "{joints} joints");
+    }
+
+    /// The roads with lane tags have their lanes as tagged (their own, in order, each way)
+    /// and all open at the junction they drive towards; on the B 279's pockets the centre line
+    /// is solid and the line between the turn and the through lane dashed; no lane on a
+    /// road with lane tags is narrower than 2.5 m where it's open all the way.
+    #[test]
+    fn tagged_lanes_are_as_tagged() {
+        let terrain = Terrain::baked();
+        let layouts = Layouts::new(&terrain);
+        let (mut pockets, mut opening) = (0, 0);
+        for (r, road) in terrain
+            .roads
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.for_cars())
+        {
+            if road.forward.count == 0 && road.backward.count == 0 {
+                continue;
+            }
+            let layout = layouts.get(r);
+            for (way, tags) in [
+                (Way::Forward, &road.forward),
+                (Way::Backward, &road.backward),
+            ] {
+                if tags.count == 0 {
+                    continue;
+                }
+                // As seen driving that way, from the left.
+                let mut own: Vec<(usize, &LaneSpec)> = (layout.lanes.iter().enumerate())
+                    .filter(|(_, l)| l.way == way && !l.borrowed)
+                    .collect();
+                if way == Way::Backward {
+                    own.reverse();
+                }
+                let lanes: Vec<Lane> = own.iter().map(|(_, l)| l.lane).collect();
+                assert_eq!(lanes, tags.lanes(), "road {r} {way:?}");
+                let exit = Layout::exit(way).unwrap();
+                let end = if exit == 0 { 0.0 } else { layout.length };
+                let section = layout.section(road, end);
+                // (Where a road runs on, the lane may still be opening on into it.)
+                for (i, _) in own.iter().filter(|_| road.runs_into[exit].is_none()) {
+                    assert!(
+                        section.lanes[*i].open > 0.999,
+                        "road {r} lane {i} at its exit"
+                    );
+                }
+            }
+            for (a, b) in layout.pieces() {
+                let section = layout.section(road, (a + b) / 2.0);
+                for (lane, at) in layout.lanes.iter().zip(&section.lanes) {
+                    let full = lane.open((a + b) / 2.0, layout.length) > 0.999;
+                    opening += usize::from(!full);
+                    assert!(
+                        !full || at.width >= 2.5,
+                        "road {r}: a lane {} m wide",
+                        at.width
+                    );
+                }
+            }
+            // A pocket: a turn lane and a through lane one way, one lane the other.
+            let pocket = |w: &crate::terrain::Lanes| {
+                let lanes = w.lanes();
+                lanes.len() == 2
+                    && lanes[0].turns == turn::LEFT
+                    && lanes[0].change == LaneChange::NotLeft
+            };
+            if road.oneway == 0 && (pocket(&road.forward) || pocket(&road.backward)) {
+                pockets += 1;
+                let exit_end = if pocket(&road.forward) {
+                    layout.length - 1.0
+                } else {
+                    1.0
+                };
+                let section = layout.section(road, exit_end);
+                let kinds: Vec<(LineKind, bool)> = (section.lines.iter())
+                    .filter_map(|l| l.kind.map(|k| (k, l.solid)))
+                    .collect();
+                let (centre, between) = ((LineKind::Centre, true), (LineKind::Between, false));
+                let edge = (LineKind::Edge, true);
+                let expected = if pocket(&road.forward) {
+                    [edge, centre, between, edge]
+                } else {
+                    [edge, between, centre, edge]
+                };
+                assert_eq!(kinds, expected, "road {r}");
+            }
+        }
+        assert!(
+            pockets >= 20 && opening > 20,
+            "{pockets} pockets, {opening} opening"
+        );
+    }
+
+    /// A narrow road tapering into a pocket: its edges stay at its edges, its centre line
+    /// shifts over the taper, and the turn lane opens from nothing between them.
+    #[test]
+    fn a_taper_opens_the_turn_lane() {
+        let terrain = Terrain::baked();
+        let layouts = Layouts::new(&terrain);
+        let roads = &terrain.roads;
+        let mut seen = 0;
+        for (r, road) in roads.iter().enumerate() {
+            for e in 0..2 {
+                let (end_width, taper) = road.ends[e];
+                if taper <= 0.0 || road.lanes >= 3 || road.oneway != 0 {
+                    continue;
+                }
+                let layout = layouts.get(r);
+                let Some(t) =
+                    (layout.lanes.iter()).position(|l| l.borrowed && l.ramps[e] != Ramp::None)
+                else {
+                    continue;
+                };
+                let at = |from_end: f32| {
+                    if e == 0 {
+                        from_end
+                    } else {
+                        layout.length - from_end
+                    }
+                };
+                let (far, near) = (
+                    layout.section(road, at(taper)),
+                    layout.section(road, at(0.0)),
+                );
+                assert!(far.lanes[t].width < 1e-3, "road {r}");
+                assert!(
+                    (near.lanes[t].width - end_width / 3.0).abs() < 0.01,
+                    "road {r}"
+                );
+                let n = layout.lanes.len();
+                for (s, along) in [(&far, at(taper)), (&near, at(0.0))] {
+                    let half = road.width_at(along) / 2.0;
+                    assert!((s.lines[0].offset + half).abs() < 1e-3, "road {r}");
+                    assert!((s.lines[n].offset - half).abs() < 1e-3, "road {r}");
+                }
+                // The centre line moved by a lane's width less the narrow road's half.
+                let c = layout.centre().unwrap();
+                let moved = (near.lines[c].offset - far.lines[c].offset).abs();
+                assert!(moved > 1.0, "road {r}: the centre line moved {moved}");
+                seen += 1;
+            }
+        }
+        assert!(seen >= 15, "{seen} tapers");
+    }
+}

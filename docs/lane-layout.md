@@ -1,6 +1,6 @@
 # Plan: lanes from the map (turn lanes drawn and driven)
 
-Steps 1 and 2 done; next step 3.
+Steps 1 to 3 done; next step 4.
 
 What the user wants: where the B 279 (and other roads) widen for a left-turn lane at a
 junction, lane lines that follow the road smoothly and say which lane is which, and
@@ -60,7 +60,7 @@ change:lanes:forward=not_left|yes        change:lanes:backward=no
    record the road it runs into (which end, its layout there), so markings and traffic
    can carry lines across the joint. Terrain format bumped, `assets/gerach.terrain`
    re-baked and committed. Untagged roads keep today's rules.
-3. **A lane layout per road** (shared by markings and traffic, in the game, so rules
+3. **Done** (`src/lanes.rs`, its header has the rules). **A lane layout per road** (shared by markings and traffic, in the game, so rules
    change without a re-bake): for any point along a road, its lanes in order across it
    (offsets of every line from the centreline, each lane's direction and turns, each
    line solid or dashed). Along a taper (the end of the road running into the pocket)
@@ -113,3 +113,21 @@ change:lanes:forward=not_left|yes        change:lanes:backward=no
 - Traffic doesn't wait for oncoming cars before turning left today; that stays out of
   scope (backlog), as do hatched islands, which the data doesn't have.
 - The players' AI drivers in events follow their own racing lines and don't change.
+
+## What step 3 found (for steps 4–5)
+
+- `lanes::Layouts::new(&terrain)` (a few ms), `get(r)`: per road a `Layout` with a fixed
+  lane list (`lanes`, across from the left edge as seen along the points; `driving(way)`
+  gives one direction's in driving order), `section(road, along)` (every lane's width,
+  `open` and middle; every line's offset, kind and style), `pieces()` (stretches where
+  the same lanes are open), `centre()`, `to_junction(way, along)` (through the roads
+  running on, `beyond`).
+- A lane that opens has width 0 before it: traffic should treat a lane with `open` 0 as
+  not there, and drivers moving into a turn lane do so where it's open (on the taper road
+  for half of the pockets: its lane is `borrowed`, the same lane as the pocket's).
+- Pockets that open at a junction node or at a joint without a taper open inside the
+  pocket way over `OPEN` (25 m), back-to-back pockets over `SWING` (15 m) each side;
+  short pocket ways carry the opening on into the way beyond (`carry`). Where a pocket way
+  starts at a junction node but the road straight on across it already has the lane
+  (pockets split at a path's node), nothing opens (`straight_on`).
+- Lines across those node joints aren't tested (only `runs_into` joints are).
