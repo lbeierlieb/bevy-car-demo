@@ -23,6 +23,7 @@
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
 //! leaves the factory (`show`), so it's drawn (and sent to players) like any other car.
 
+pub mod junctions;
 pub mod network;
 mod powertrain;
 

@@ -57,6 +57,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
 
+use super::junctions::Junctions;
 use crate::lanes::{Layout, Layouts, Section, Way, turn_only};
 use crate::terrain::{Road, RoadClass, Terrain, turn};
 
@@ -478,6 +479,8 @@ pub struct Network {
     pub narrows: Narrows,
     /// Turns not taken (into, out of a junction): those slip lanes replace (`slip_turns`).
     pub dropped: HashSet<(Leg, Leg)>,
+    /// Who gives way at the junctions (`junctions.rs`).
+    pub junctions: Junctions,
 }
 
 impl Network {
@@ -651,6 +654,7 @@ impl Network {
         }
         network.narrows = Narrows::new(&network);
         network.dropped = slip_turns(&network);
+        network.junctions = Junctions::new(&network, terrain);
         network
     }
 
