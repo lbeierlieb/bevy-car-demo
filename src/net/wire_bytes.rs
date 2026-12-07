@@ -924,6 +924,31 @@ fn samples() -> Vec<Sample> {
                 size: 1,
             },
         ),
+        (
+            "Buy",
+            Work::Buy {
+                supply: Supply::Assembly(2),
+                to: crate::fitting::Dest::Ship(7),
+            },
+        ),
+        (
+            "Buy.Trunk",
+            Work::Buy {
+                supply: Supply::Part {
+                    def: 3,
+                    variant: 1,
+                    paint: 2,
+                },
+                to: crate::fitting::Dest::Trunk,
+            },
+        ),
+        (
+            "Buy.Here",
+            Work::Buy {
+                supply: Supply::Assembly(4),
+                to: crate::fitting::Dest::Here,
+            },
+        ),
     ] {
         data(
             &format!("ToServer.Work.{name}"),

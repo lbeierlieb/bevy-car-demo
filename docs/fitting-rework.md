@@ -159,9 +159,32 @@ change: a part-built engine never needs maps.
    - "Needs" looks one part deep only (a turbo needs a turbo manifold, an engine its
      mounts); a part needing two (mounts, then an engine, then its gearbox) isn't
      listed.
-7. **Tuning shops only sell**: buying into the trunk, held, or shipped to a shop picked;
-   car workshops fit what's brought, aftermarket included, and do the rear-engine
-   conversion.
+7. **Tuning shops only sell** (done): `Work::Buy { supply, to }` (`fitting::Dest`:
+   `Trunk`, `Here`, `Ship(shop)`; shipped parts come out of the bench as
+   `Done::shipped` and `stash::try_work` puts them, checked as `Stash::Ship`);
+   `fits_into` is false at tuning shops (`ONLY_SELLS`), their lists go by
+   `fitting::lists_into`; the final drive's ratio and the rear-engine conversion are car
+   workshops' only; the window's tree is to look at there, the dialog ends in "Where it
+   goes" and "Buy it" (`fit::buy_rows`); car workshops' parts list has "Brought"
+   (`brought_rows`) and the dialog takes `Supply::Trunk`/`Held` (`Bench::part`).
+   PROTOCOL 166. Tests `a_tuning_shop_sells_into_the_trunk_held_or_shipped`,
+   `a_car_workshop_fits_an_aftermarket_part_brought`,
+   `a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop`,
+   `what_tuning_shops_sell_is_fitted_somewhere`; the step 4 swap tests rewritten as
+   bought then fitted. For step 8:
+   - Tests fit at a car workshop selling `*` (`shop(ShopKind::Car, &["*"])`, the
+     helpers `with_part`, `mid_engined`): a car workshop fits every `WORKSHOP` slot,
+     whatever it sells; buying first (`Work::Buy`, then `Supply::Held`) only changes
+     where the part lies, so step 8 needn't go through it, beyond checking that a Gerach
+     shop sells what a swap needs (`what_tuning_shops_sell_is_fitted_somewhere` checks
+     the other way round).
+   - Engine mounts are `WORKSHOP`, a whole engine into them too, a long block alone
+     `ENGINE`; adapter plates are fitted by car workshops and engine shops.
+   - A swap's ECU: the car keeps its own (often locked to the old engine's maps); the
+     new engine's stock ECU is sold new at car workshops (`ecu.<code>`).
+   - The parts list's "Needs" looks one part deep, and a part brought goes into one
+     slot only (from "Brought" no axle pair or every mount; turbos brought still go on
+     all mounts from the slot's screen).
 8. **The swap test**: for every chassis and every family it has engine mounts for,
    shop works give a car that runs and drives (so no swap the shops seem to offer is
    impossible).
@@ -200,6 +223,23 @@ drive, front drive shafts or a prop shaft left with the engine at the rear, a ca
 driving no wheels.
 
 ## Open for the user
+
+- Tuning shops only sell (step 7), picked by Claude:
+  - Any shop may sell a part with `Work::Buy` (the server only checks that it sells
+    it), but only a tuning shop's window offers it; car workshops still fit their new
+    stock parts at once.
+  - A part bought may be shipped to the garage park too (into the garage), not to the
+    shop it's bought at ("Held here" is that), nor to a shop that keeps no parts.
+  - The ship-to list is every parts-keeping shop, nearest first by the buildings'
+    distance as the crow flies (not by road); the default, where it doesn't fit the
+    trunk, the nearest car workshop. Full shops aren't greyed (the server refuses and
+    says why).
+  - "Buy N" for a place of several slots (an axle's pair, all four, every turbo mount):
+    one part each, all to the same place.
+  - Car workshops' slot screens send what's brought to the fitting dialog too (only
+    into a loose part, at the engine shop, is it fitted at once as before).
+  - The tests' shops that fitted aftermarket parts ("a tuning shop selling `*`") are now
+    car workshops selling them, standing for parts bought and brought.
 
 - The parts list and fitting dialog (step 6), picked by Claude:
   - The list is a row "Parts sold here" at the top of the tree screen (not tabs: left

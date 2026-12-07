@@ -116,7 +116,7 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
         let with = server.world_mut().remove_resource::<Server>().unwrap();
         server.insert_resource(with.with_shops(shops));
     };
-    // A sport clutch fitted (where the garage was, a tuning shop for a moment): the
+    // A sport clutch fitted (where the garage was, a car workshop for a moment): the
     // stock one goes into the trunk. A garage fits nothing.
     let clutch = |anna: &mut App| {
         let car = &car(anna).setup.car;
@@ -139,10 +139,10 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
     run(&mut [&mut server, &mut anna], 30);
     assert!(trunk(&mut anna).is_empty());
     assert!(connection(&anna).refused.is_some());
-    let mut tuning = shops.clone();
-    tuning[0].kind = ShopKind::Tuning;
-    tuning[0].sells = vec!["clutch.*".into()];
-    set_shops(&mut server, tuning);
+    let mut workshop = shops.clone();
+    workshop[0].kind = ShopKind::Car;
+    workshop[0].sells = vec!["clutch.*".into()];
+    set_shops(&mut server, workshop);
     clutch(&mut anna);
     run(&mut [&mut server, &mut anna], 60);
     assert_eq!(trunk(&mut anna), ["clutch.stock"]);

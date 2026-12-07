@@ -83,9 +83,13 @@ The game is about tuning every aspect of a car.
   ECU, exhaust after the manifold and cooling stay with the car. Rims and tires are items
   of their own, put together only at the tire shop. Springs, dampers, brakes, wheels per
   corner (the left one counts for per-axle values). Doors are parts. Gearboxes are worked
-  on by car and tuning shops, not the engine shop.
-- **Shops**: car workshops sell stock parts and fit any non-long-block part; tuning shops
-  the same with aftermarket parts; tire shops wheels and tires; the engine shop works only
+  on by car workshops, not the engine shop.
+- **Shops**: car workshops sell stock parts and fit any non-long-block part, new or
+  brought (aftermarket included), and do the rear-engine conversion; **tuning shops only
+  sell** (user's decision: "You buy parts there (or win from events), go to the normal
+  shop, they install"): a part bought goes into the trunk if it fits, else is held at the
+  shop, or is shipped (free) to a parts-keeping shop the player picks; tire shops wheels
+  and tires; the engine shop works only
   on long blocks (in the car or brought), sells their internals, keeps one engine for
   you. Repairs are new parts, except the engine shop's rebore. Assortments are per shop
   (the shops file). A new body part's colour is picked when buying it.
@@ -359,14 +363,14 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   (an engine that runs only), puts what came off into the trunk, else held at the shop,
   else thrown away (said).
 - **Who does what is the slot's** (`SlotDef::trades`, `items::Trades`; `fits_into`):
-  car workshops and tuning shops (`WORKSHOP`) the body, seats, brakes, suspension,
+  car workshops (`WORKSHOP`) the body, seats, brakes, suspension,
   drivetrain, ECU, the bolt-ons and whole engines; the chassis shop (`CHASSIS`)
   welded slots (`SlotDef::welded`, see "The chassis shop"); tire shops (`TIRE`) wheels and their rims and tires; engine shops (`ENGINE`) what's
   inside the block and head, whole engines and adapter plates. A shop's window lists
   the slots it works on below a part, looking through parts it doesn't
   (`fitting::worked_on`: a workshop sees the manifolds through the head). `knobs_at`
-  (alignment: chassis, dampers, tires, springs, body parts; dyno: the engine; car/tuning:
-  the final drive), paint at paint shops (shop paints only), tunes at dynos. A new part
+  (alignment: chassis, dampers, tires, springs, body parts; dyno: the engine; car
+  workshops: the final drive), paint at paint shops (shop paints only), tunes at dynos. A new part
   is one the shop sells that the slot takes, a size it comes in, painted in a shop paint
   or the car's own (`fitting::wares`); what's fitted to the old part moves into the new
   one's empty slots that take it and that the shop works on (`take_over`; an engine shop
@@ -385,6 +389,20 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   out) or the engine lies along the car (a transverse gearbox drives nothing there); it goes
   into the trunk or is held. Two gearboxes fitted on purpose are still refused
   (`bay_problem`).
+- **Tuning shops only sell** (user's decision): `fits_into` is false for them, so every
+  `Fit` and `Remove` there is refused (`fitting::ONLY_SELLS`); their window lists what
+  they sell for the slots a car workshop fits (`fitting::lists_into`). `Work::Buy {
+  supply, to }` (a new `Part` or `Assembly` the shop sells, any shop; `Dest::Trunk`
+  refused where it doesn't fit, `Here` up to `SHOP_HOLD` and the engine shop's limit,
+  `Ship(shop)` by the server's list's place): the bench pushes a ship into
+  `Done::shipped`, and `stash::try_work` puts it where it goes after checking it as
+  `Stash::Ship` does (a shop that keeps parts, the garage park too, not this one,
+  `SHOP_HOLD`, `engine_shop_takes`, `GARAGE_PARTS`). Car workshops fit anything brought
+  (`Supply::Trunk`/`Held`), whoever sells it; their own new wares stay their stock
+  parts. Tests `a_tuning_shop_sells_into_the_trunk_held_or_shipped`,
+  `a_car_workshop_fits_an_aftermarket_part_brought`,
+  `a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop` (the server),
+  `what_tuning_shops_sell_is_fitted_somewhere` (Gerach).
 - Protocol: `ToServer::Work { id, works }` → `YourCar`, `Owned { why }`, `Done { id }`; the
   game builds the server's car once all its requests are answered (`Connection::work`,
   `waiting`, `server_spec`); settings a shop shows on the car (alignment, paint, the
@@ -814,10 +832,10 @@ numbers: the reference.
   `Lamp` faces in front; the side marker is glass so it doesn't pull their centres back).
 - Factory pressures 2.25 / 2.1 (what `factory_pressures_suit_the_tires` wants, not the
   real car's 1.8).
-- A K swap (the user's): at a tuning shop the N16 off, `linnet.engine-mounts.k-series`,
-  `engine.k20` (its transverse gearbox stays out, the trunk or held), `adapter-plate.k-to-n`
-  in any order; the N16's ECU stays (locked to its maps), the K's own is sold at car
-  workshops. Tests `a_k20_goes_into_the_linnet_a_part_at_a_time`,
+- A K swap (the user's): `linnet.engine-mounts.k-series`, `engine.k20` and
+  `adapter-plate.k-to-n` bought at a tuning shop (shipped to a car workshop), which fits
+  them with the N16 off in any order (the K's transverse gearbox stays out, the trunk or
+  held); the N16's ECU stays (locked to its maps), the K's own is sold at car workshops. Tests `a_k20_goes_into_the_linnet_a_part_at_a_time`,
   `a_k20_goes_into_the_linnet_plate_first`.
 - Tests: `the_linnet_is_what_the_plan_says`, `the_linnet_goes_and_stops_in_its_time`.
 
@@ -944,8 +962,9 @@ rear axle as the factory's are of the front one.
 - **Fitting** (`fitting::convert`, also in `with_fitted`): an engine subframe in place of
   one without takes the engine mounts off the front subframe (engine and gearbox on
   them) and the car's front drive shafts, and the rear bench comes off; the other way
-  they go back. Only tuning shops do it (car workshops' lines name exact ids); engine
-  shops work on the engine in it. The window's tree shows the powertrain where it hangs
+  they go back. Only car workshops do it, with the subframe brought (bought at a tuning
+  shop; car workshops' lines name exact stock ids) or new where one sells it; engine
+  shops work on the engine in it. Test `the_hatch_gets_its_engine_behind_the_seats`. The window's tree shows the powertrain where it hangs
   (under the engine subframe), hides the rear bench and
   the car's empty front shafts, and says what moves.
 - `fitting::mid_engined(catalogue, trim)` (tests) builds one.

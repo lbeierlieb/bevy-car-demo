@@ -78,3 +78,78 @@ fn settings_dragged_in_a_shop_are_asked_one_request_at_a_time() {
     assert!(!connection(&anna).waiting());
     assert_eq!(connection(&anna).refused, None);
 }
+
+/// At a tuning shop a part bought goes into the trunk, is held there, or is shipped to a
+/// shop that keeps parts, which then holds it for the player (the server puts it there,
+/// checking the room as `Stash::Ship` does): a car workshop far off, held up to
+/// `SHOP_HOLD`; this very shop, or one that keeps no parts, is refused.
+#[test]
+fn a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop() {
+    use crate::fitting::{Dest, Supply, Work};
+    use crate::shops::{Shop, ShopKind};
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let shop = |kind, name: &str, at| Shop {
+        kind,
+        name: name.into(),
+        at,
+        sells: vec!["clutch.*".into(), "engine.k20".into()],
+    };
+    let shops = vec![
+        shop(ShopKind::Tuning, "Teile", Vec2::ZERO),
+        shop(ShopKind::Car, "Werkstatt", Vec2::new(0.0, 900.0)),
+        shop(ShopKind::Gas, "Tanke", Vec2::new(900.0, 0.0)),
+    ];
+    let with = server.world_mut().remove_resource::<Server>().unwrap();
+    server.insert_resource(with.with_shops(shops));
+    let mut anna = driver(&listener, "Anna");
+    run(&mut [&mut server, &mut anna], 60);
+    let catalogue = car(&mut anna).setup.build.catalogue.clone();
+    let clutch = Supply::Part {
+        def: crate::items::by_id(&catalogue, "clutch.race").unwrap() as u16,
+        variant: 0,
+        paint: 0,
+    };
+    let engine = (catalogue.assemblies.iter()).position(|a| a.id == "engine.k20");
+    let engine = Supply::Assembly(engine.unwrap() as u16);
+    let mut buy = |anna: &mut App, supply: &Supply, to: Dest| {
+        let work = Work::Buy {
+            supply: supply.clone(),
+            to,
+        };
+        anna.world_mut()
+            .resource_mut::<Connection>()
+            .work(vec![work]);
+        run(&mut [&mut server, anna], 20);
+        let why = connection(anna)
+            .refused
+            .as_ref()
+            .map(|(why, _)| why.clone());
+        anna.world_mut().resource_mut::<Connection>().refused = None;
+        why
+    };
+    let held = |anna: &App, shop: usize| connection(anna).owned.held_at(shop).len();
+    assert_eq!(buy(&mut anna, &clutch, Dest::Trunk), None);
+    assert_eq!(car(&mut anna).setup.cargo.len(), 1);
+    assert_eq!(buy(&mut anna, &engine, Dest::Here), None);
+    assert_eq!(held(&anna, 0), 1);
+    assert_eq!(buy(&mut anna, &engine, Dest::Ship(1)), None);
+    assert_eq!((held(&anna, 0), held(&anna, 1)), (1, 1));
+    // The car's parts (the tires wear as it stands).
+    fn parts(item: &crate::items::Item) -> Vec<usize> {
+        let mut defs = vec![item.def];
+        defs.extend(item.slots.iter().flatten().flat_map(parts));
+        defs
+    }
+    let car_now = parts(&car(&mut anna).setup.car);
+    assert!(buy(&mut anna, &clutch, Dest::Ship(0)).is_some());
+    assert!(buy(&mut anna, &clutch, Dest::Ship(2)).is_some());
+    assert!(buy(&mut anna, &clutch, Dest::Ship(9)).is_some());
+    for _ in 1..crate::owned::SHOP_HOLD {
+        assert_eq!(buy(&mut anna, &clutch, Dest::Ship(1)), None);
+    }
+    assert_eq!(held(&anna, 1), crate::owned::SHOP_HOLD);
+    let why = buy(&mut anna, &clutch, Dest::Ship(1)).unwrap();
+    assert!(why.contains("at most"), "{why}");
+    assert_eq!(parts(&car(&mut anna).setup.car), car_now, "nothing fitted");
+}

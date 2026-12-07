@@ -21,6 +21,16 @@ Aldine K24 7.9, Bothy K24 8.8 (AWD 8.4), Harlow 5.0 5.6 s and 34.7 m (top speed 
 - Garage park: `a_player_keeps_cars_and_parts_in_their_garage`.
 - Fitting at shops: `fitting::tests`, `the_server_takes_a_car_changed_in_a_shop` (refused
   away from a paint shop), the garage test; `what_the_shops_sell_is_in_the_catalogue`.
+- Tuning shops only sell: `a_tuning_shop_sells_into_the_trunk_held_or_shipped`,
+  `a_car_workshop_fits_an_aftermarket_part_brought`,
+  `a_part_bought_at_a_tuning_shop_is_shipped_to_a_workshop` (the server's limits),
+  `what_tuning_shops_sell_is_fitted_somewhere`; the swaps bought there and fitted at a car
+  workshop (`a_k20_goes_into_the_linnet_a_part_at_a_time`,
+  `a_k20_goes_into_the_linnet_plate_first`, `a_k20r_goes_into_the_awd_bothy_keeping_its_gearbox`,
+  `the_saloon_converts_at_the_shops_and_drives_all_four`), the rear-engine conversion with a
+  subframe brought (`the_hatch_gets_its_engine_behind_the_seats`). Test helpers
+  (`fitting::with_part`, `supercharged`, `mid_engined`, the fixtures' changed cars) fit
+  at a car workshop selling everything.
 - Engine shop: `an_engine_shop_works_on_long_blocks_only`,
   `a_rebored_block_takes_pistons_of_its_size`,
   `an_engine_kept_at_the_engine_shop_is_worked_on_and_swapped_in`,

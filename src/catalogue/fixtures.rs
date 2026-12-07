@@ -376,7 +376,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     cars.push(("tessel.2-0.awd".into(), awd));
     // The Merrow with a K20 (the Aldine's engine, without its transverse gearbox) on K
     // engine mounts, bolted to the roadster's gearbox by the K-to-R adapter plate: brought
-    // to a tuning shop on its mounts and fitted with the plate.
+    // to a car workshop on its mounts and fitted with the plate.
     let merrow = trim("merrow.r80");
     let mut k20 = (catalogue.assemblies.iter())
         .find(|a| a.id == "engine.k20")
@@ -394,8 +394,8 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     );
     mounts.slots[0] = Some(k20);
     let plate = crate::fitting::adapter_slot(catalogue, &merrow.car).unwrap();
-    let tuning = shop(ShopKind::Tuning);
-    let mut bench = Bench::new(catalogue, &tuning, &merrow, std::slice::from_ref(&mounts));
+    let workshop = shop(ShopKind::Car);
+    let mut bench = Bench::new(catalogue, &workshop, &merrow, std::slice::from_ref(&mounts));
     let works = [
         Work::Fit {
             slots: vec![at(&merrow, Kind::EngineMounts)],
@@ -415,7 +415,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     let manifold = at(&turbo, Kind::Manifold);
     let intercooler = at(&turbo, Kind::EnginePart(crate::catalogue::INTERCOOLER));
     turbo = run(
-        ShopKind::Tuning,
+        ShopKind::Car,
         &turbo,
         vec![
             fit(manifold.clone(), "b.manifold.turbo"),

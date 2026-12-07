@@ -53,9 +53,11 @@ const MAP_NAMES_BELOW: f32 = 1.6;
 pub enum ShopKind {
     /// Stock cars (trims).
     Showroom,
-    /// Fits any part (but a long block's insides), selling stock parts.
+    /// Fits any part (but a long block's insides), selling stock parts; fits parts
+    /// brought too, aftermarket included.
     Car,
-    /// The same, selling tuning parts.
+    /// Sells tuning parts, fits nothing (user's decision): a part bought goes into the
+    /// trunk, is held there or shipped (`fitting::Work::Buy`), and a car workshop fits it.
     Tuning,
     /// Rims and tires: the only place a tire goes onto a rim or off it.
     Tire,
@@ -138,8 +140,8 @@ impl ShopKind {
         }
     }
 
-    /// Whether it fits parts to cars (with its own window of the car's slots, see
-    /// `fitting`).
+    /// Whether it has the fitting window of the car's slots (see `fitting`): the shops
+    /// that fit parts, and tuning shops, where the window only sells.
     pub fn fits_parts(self) -> bool {
         matches!(
             self,
@@ -887,6 +889,41 @@ mod tests {
             }
             markers.push((marker, shop.name));
         }
+    }
+
+    /// Tuning shops only sell: every part and whole engine a Gerach tuning shop sells goes
+    /// into a slot that a kind of shop Gerach has fits (car workshops the workshop's slots,
+    /// the engine shop the engine's, the chassis shop welded ones, tire shops wheels).
+    #[test]
+    fn what_tuning_shops_sell_is_fitted_somewhere() {
+        let catalogue = crate::catalogue::builtin();
+        let list = parse(LIST).unwrap();
+        let fitters: Vec<ShopKind> = (list.iter())
+            .map(|shop| shop.kind)
+            .filter(|kind| kind.fits_parts() && *kind != ShopKind::Tuning)
+            .collect();
+        let fitted = |def: &crate::items::PartDef| {
+            (catalogue.defs.iter()).any(|holder| {
+                (holder.slots.iter()).any(|slot| {
+                    slot.takes(def)
+                        && (fitters.iter()).any(|&kind| crate::fitting::fits_into(kind, slot))
+                })
+            })
+        };
+        let mut nowhere = Vec::new();
+        for shop in list.iter().filter(|shop| shop.kind == ShopKind::Tuning) {
+            for def in catalogue.defs.iter().filter(|def| shop.sells(&def.id)) {
+                if !def.absent && !fitted(def) {
+                    nowhere.push(format!("{}: {}", shop.name, def.id));
+                }
+            }
+            for assembly in catalogue.assemblies.iter().filter(|a| shop.sells(&a.id)) {
+                if !fitted(assembly.item.def(&catalogue)) {
+                    nowhere.push(format!("{}: {}", shop.name, assembly.id));
+                }
+            }
+        }
+        assert!(nowhere.is_empty(), "fitted nowhere in Gerach: {nowhere:#?}");
     }
 
     /// Every part, assembly and trim of the catalogue is sold new somewhere in Gerach, at

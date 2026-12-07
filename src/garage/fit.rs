@@ -1,5 +1,7 @@
 //! The window of car workshops, tuning shops, tire shops and engine shops (in the
-//! workshop, `bay`). Its first screen is the car's tree as it is: every slot a row, with
+//! workshop, `bay`). Tuning shops only sell (user's decision): their tree is only to look
+//! at, and their fitting dialog ends in "Buy it" (into the trunk, held there, or shipped
+//! to a shop that keeps parts). Its first screen is the car's tree as it is: every slot a row, with
 //! what's in it, parts opening and closing; the slots the shop works on go on to their
 //! screens, the others are greyed; what the car lacks to run or drive is marked. A slot's
 //! screen: what's fitted (and how worn), taking it off (with what's on it), replacing it
@@ -23,9 +25,9 @@ use bevy_egui::egui;
 use crate::car::Car;
 use crate::catalogue::Catalogue;
 use crate::fitting::{
-    HELD, IN_TRUNK, Path, Supply, Work, adapter_slot, bore_name, choices, drives_nothing,
-    engine_on, fits_into, item_in, loose, mounts, new_paints, slot_at, slot_in, wares, wares_of,
-    wheel_of, with_fitted, worked_on,
+    Dest, HELD, IN_TRUNK, Path, Supply, Work, adapter_slot, bore_name, choices, drives_nothing,
+    engine_on, fits_into, item_in, lists_into, loose, mounts, new_paints, slot_at, slot_in, wares,
+    wares_of, wheel_of, with_fitted, worked_on,
 };
 use crate::items::{Does, Fix, Item, Kind, OVERSIZES, drivetrain_misfit};
 use crate::menu::kit;
@@ -44,7 +46,8 @@ pub enum Screen {
     /// else is in).
     Parts,
     /// The fitting dialog: a new part (one of the shop's wares, as `fitting::wares` gives
-    /// it), from the slot whose screen it was picked on (none: from the parts list).
+    /// it) or one brought (`Supply::Trunk`, `Held`), from the slot whose screen it was
+    /// picked on (none: from the parts list). At a tuning shop it buys the part instead.
     Ware(Supply, Option<Path>),
     /// A new wheel, rim and tire, for a wheel's slot (tire shops).
     NewWheel(Path),
@@ -90,6 +93,8 @@ pub struct Fitter {
     more: bool,
     /// The parts list shows only what fits now.
     only_now: bool,
+    /// Where a part bought goes (a tuning shop's dialog), as picked.
+    dest: Option<Dest>,
     /// The tree's parts opened or closed by the player (by path; others as `open_at_first`).
     open: std::collections::HashMap<Path, bool>,
 }
@@ -124,6 +129,7 @@ impl Default for Fitter {
             take_off: false,
             more: false,
             only_now: false,
+            dest: None,
             open: std::collections::HashMap::new(),
         }
     }
@@ -198,6 +204,9 @@ pub struct Bench<'a> {
     /// What the shop holds for the player.
     pub held: &'a [Item],
     pub connection: &'a mut Connection,
+    /// The server's shops (where a part bought can be shipped), and this one's place.
+    pub shops: &'a [crate::shops::Placed],
+    pub here: usize,
 }
 
 impl<'a> Bench<'a> {
@@ -223,6 +232,30 @@ impl<'a> Bench<'a> {
     /// The long block the slot at `path` is in, if it's in one.
     fn block_above(&self, path: &[u8]) -> Option<&'a Item> {
         block_above(self.catalogue, self.tree(), path)
+    }
+
+    /// Whether the shop only sells (a tuning shop: its dialog buys, its tree is to look at).
+    fn sells_only(&self) -> bool {
+        self.shop.kind == ShopKind::Tuning
+    }
+
+    /// The part `supply` says: new as it comes, or brought (as worn as it is).
+    fn part(&self, supply: &Supply) -> Option<Item> {
+        match *supply {
+            Supply::Trunk(i) => self.car.setup.cargo.get(usize::from(i)).cloned(),
+            Supply::Held(i) => self.held.get(usize::from(i)).cloned(),
+            _ => ware_item(self.catalogue, supply),
+        }
+    }
+
+    /// A part's name for the dialog: a new one's, or one brought with how worn it is.
+    fn supply_name(&self, supply: &Supply) -> String {
+        match supply {
+            Supply::Trunk(_) | Supply::Held(_) => self
+                .part(supply)
+                .map_or_else(String::new, |item| worn_name(self.catalogue, &item)),
+            _ => ware_name(self.catalogue, supply),
+        }
     }
 }
 
@@ -426,6 +459,7 @@ fn pick_for(fitter: &mut Fitter, bench: &Bench, screen: &Screen) {
     fitter.brought_rim = 0;
     fitter.ratio = None;
     fitter.keep.clear();
+    fitter.dest = None;
     match screen {
         Screen::Ware(ware, from) => {
             let places = places(bench, ware, from.as_ref());
@@ -868,6 +902,11 @@ fn car_screen(
                 "Welding is for good: a part welded into the shell never comes out again, and \
                  takes the car's paint."
             }
+            ShopKind::Tuning => {
+                "Tuning shops only sell: a part bought goes into the trunk, is held here, or \
+                 is shipped to a shop that keeps parts, and a car workshop fits it. The car \
+                 is here to look at."
+            }
             ShopKind::Engine => {
                 "Only long blocks: what's inside them, rebores, and engines swapped (with an \
                  adapter plate on the gearbox where it needs one). What comes off goes into \
@@ -1080,25 +1119,30 @@ fn slot_screen(
         return;
     }
     let mut any = false;
-    for (i, item) in trunk.iter().enumerate().filter(|(_, item)| fits(item)) {
+    let trunk =
+        (trunk.iter().enumerate()).map(|(i, item)| ("In the trunk", Supply::Trunk(i as u16), item));
+    let held = (bench.held.iter().enumerate())
+        .map(|(i, item)| ("Held here", Supply::Held(i as u16), item));
+    for (place, supply, item) in trunk.chain(held).filter(|(_, _, item)| fits(item)) {
         any = true;
         let label = worn_name(catalogue, item);
-        if kit::button_with(ui, "Fit it, from the trunk", &label).clicked() {
-            *ask = Some(Work::Fit {
-                slots: vec![path.clone()],
-                supply: Supply::Trunk(i as u16),
-                keep: Vec::new(),
-            });
-        }
-    }
-    for (i, item) in bench.held.iter().enumerate().filter(|(_, item)| fits(item)) {
-        any = true;
-        if kit::button_with(ui, "Fit it, held here", &worn_name(catalogue, item)).clicked() {
-            *ask = Some(Work::Fit {
-                slots: vec![path.clone()],
-                supply: Supply::Held(i as u16),
-                keep: Vec::new(),
-            });
+        // Into a loose part (an engine brought, at the engine shop) at once, what's on the
+        // old one moving over; into the car through the fitting dialog.
+        if loose(path) {
+            let place = if place == "In the trunk" {
+                "Fit it, from the trunk"
+            } else {
+                "Fit it, held here"
+            };
+            if kit::button_with(ui, place, &label).clicked() {
+                *ask = Some(Work::Fit {
+                    slots: vec![path.clone()],
+                    supply,
+                    keep: Vec::new(),
+                });
+            }
+        } else if kit::submenu_with(ui, &label, place).clicked() {
+            *go = Some(Screen::Ware(supply, Some(path.clone())));
         }
     }
     if !any {
@@ -1321,22 +1365,24 @@ fn ware_screen(
 ) {
     let catalogue = bench.catalogue;
     let car = &bench.car.setup.car;
-    kit::section(ui, &ware_name(catalogue, ware));
+    kit::section(ui, &bench.supply_name(ware));
     let places = places(bench, ware, from);
     if places.is_empty() {
         kit::note(ui, "It doesn't go on the car as it is.");
         return;
     }
     fitter.place = fitter.place.min(places.len() - 1);
+    // A tuning shop sells it for a place (sizes go by it; one for each slot there).
+    let where_ = if bench.sells_only() { "For" } else { "Where" };
     if places.len() > 1 {
         let options: Vec<usize> = (0..places.len()).collect();
-        if kit::pick(ui, "Where", &mut fitter.place, &options, |i| {
+        if kit::pick(ui, where_, &mut fitter.place, &options, |i| {
             places[i].label.clone()
         }) {
             place_picks(fitter, bench, ware, &places[fitter.place]);
         }
     } else {
-        kit::info(ui, "Where", &places[0].label);
+        kit::info(ui, where_, &places[0].label);
     }
     let place = &places[fitter.place];
     let path = &place.slots[0];
@@ -1448,6 +1494,7 @@ fn ware_screen(
             // ones, so they're offered together with an engine for them (or alone, the
             // engine to go in later).
             if let Does::EngineMounts { family } = made.does
+                && !bench.sells_only()
                 && let Some(engine) = bench
                     .at(path)
                     .and_then(|old| old.find(catalogue, Kind::LongBlock))
@@ -1517,6 +1564,7 @@ fn ware_screen(
             // the same kind (cast or forged rods), what's on the old one moving over onto it
             // (the pistons).
             if matches!(made.kind, Kind::EnginePart(_))
+                && !bench.sells_only()
                 && let Some(old) = bench.at(path)
                 && let Some((at, inner, old_inner)) =
                     (made.slots.iter().enumerate()).find_map(|(i, slot)| {
@@ -1607,39 +1655,49 @@ fn ware_screen(
                 ui,
                 "The ECU stays with the car: tune it for the new engine at a dyno.",
             );
-            // Its gearbox stays out where the car keeps one of its own elsewhere, or the
-            // engine lies along the car (`fitting::with_fitted`).
-            let own = assembly.item.find(catalogue, Kind::Gearbox);
-            let after = with_fitted(
-                catalogue,
-                bench.worn,
-                path,
-                assembly.item.clone(),
-                bench.shop.kind,
-                &[],
+            stays_out_note(ui, bench, path, &assembly.item);
+            ware.clone()
+        }
+        Supply::Trunk(_) | Supply::Held(_) => {
+            let Some(item) = bench.part(ware) else {
+                return;
+            };
+            let place = match ware {
+                Supply::Trunk(_) => "In the trunk",
+                _ => "Held here",
+            };
+            kit::info(ui, "Brought", place);
+            kit::info(
+                ui,
+                "Mass",
+                &format!("{:.1} kg", crate::cargo::mass(catalogue, &item)),
             );
-            let fitted = after
-                .as_ref()
-                .and_then(|after| crate::fitting::item_at(after, path));
-            if let (Some(own), Some(fitted)) = (own, fitted)
-                && fitted.find(catalogue, Kind::Gearbox).is_none()
-            {
+            if !item.def(catalogue).wear.is_empty() {
+                let wear = wear_note(&item).unwrap_or_else(|| "as new".into());
+                kit::info(ui, "Condition", &wear);
+            }
+            if let Does::EngineSubframe(_) = item.def(catalogue).does {
                 kit::note(
                     ui,
-                    &format!(
-                        "Its {} doesn't go in with it (the car keeps its own gearbox, or the \
-                         engine lies along the car): it goes into the trunk or is held here.",
-                        name(catalogue, own)
-                    ),
+                    "The engine, gearbox and front drive shafts move into it, behind the \
+                     seats, and drive the rear wheels; the rear bench comes out and the bay \
+                     takes part of the hold. The radiator stays at the front.",
                 );
+            }
+            if item.def(catalogue).kind == Kind::LongBlock {
+                stays_out_note(ui, bench, path, &item);
             }
             ware.clone()
         }
         _ => return,
     };
-    let Some(part) = ware_item(catalogue, &supply) else {
+    let Some(part) = bench.part(&supply) else {
         return;
     };
+    if bench.sells_only() {
+        buy_rows(ui, fitter, bench, place, &part, supply, asks);
+        return;
+    }
     let (take_off, keep) = kit::scoped(ui, "old", |ui| old_rows(ui, fitter, bench, place, &part));
     if !made_whole(ui, bench, path, &supply) {
         return;
@@ -1675,6 +1733,158 @@ fn ware_screen(
     });
     if kit::button_with(ui, "Fit it", &place.label).clicked() {
         *asks = Some(works);
+    }
+}
+
+/// What a whole engine `engine` fitted at `path` says of its gearbox where it stays out
+/// (the car keeps one of its own elsewhere, or the engine lies along the car:
+/// `fitting::with_fitted`). Not at a tuning shop (it fits nothing).
+fn stays_out_note(ui: &mut egui::Ui, bench: &Bench, path: &[u8], engine: &Item) {
+    let catalogue = bench.catalogue;
+    let Some(own) = engine
+        .find(catalogue, Kind::Gearbox)
+        .filter(|_| !bench.sells_only())
+    else {
+        return;
+    };
+    let after = with_fitted(
+        catalogue,
+        bench.worn,
+        path,
+        engine.clone(),
+        bench.shop.kind,
+        &[],
+    );
+    let fitted = after
+        .as_ref()
+        .and_then(|after| crate::fitting::item_at(after, path));
+    if fitted.is_some_and(|fitted| fitted.find(catalogue, Kind::Gearbox).is_none()) {
+        kit::note(
+            ui,
+            &format!(
+                "Its {} doesn't go in with it (the car keeps its own gearbox, or the \
+                 engine lies along the car): it goes into the trunk or is held here.",
+                name(catalogue, own)
+            ),
+        );
+    }
+}
+
+/// Where a part bought at a tuning shop goes, and buying it (one for each slot of
+/// `place`): into the trunk where they fit, held here while there's room, or shipped
+/// (free) to a shop that keeps parts, nearest first; by default the trunk, else the
+/// nearest car workshop (which fits it), else held here.
+fn buy_rows(
+    ui: &mut egui::Ui,
+    fitter: &mut Fitter,
+    bench: &Bench,
+    place: &Place,
+    part: &Item,
+    supply: Supply,
+    asks: &mut Option<Vec<Work>>,
+) {
+    let catalogue = bench.catalogue;
+    let count = place.slots.len();
+    let car = &bench.car.setup;
+    let mut cargo = car.cargo.clone();
+    let trunk = (0..count).all(|_| {
+        let fits = crate::cargo::fits(catalogue, &car.car, &cargo, part);
+        cargo.push(part.clone());
+        fits
+    });
+    let hold = crate::owned::SHOP_HOLD;
+    let room_here = bench.held.len() + count <= hold;
+    let from = bench
+        .shops
+        .get(bench.here)
+        .map_or(Default::default(), |p| p.shop.at);
+    let mut ships: Vec<(usize, f32)> = (bench.shops.iter().enumerate())
+        .filter(|(i, placed)| *i != bench.here && placed.shop.kind.keeps_parts())
+        .map(|(i, placed)| (i, placed.shop.at.distance(from)))
+        .collect();
+    ships.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut dests = Vec::new();
+    if trunk {
+        dests.push(Dest::Trunk);
+    }
+    if room_here {
+        dests.push(Dest::Here);
+    }
+    dests.extend(ships.iter().map(|&(i, _)| Dest::Ship(i as u16)));
+    let workshop = (ships.iter())
+        .find(|(i, _)| bench.shops[*i].shop.kind == ShopKind::Car)
+        .map(|&(i, _)| Dest::Ship(i as u16));
+    let default = if trunk {
+        Some(Dest::Trunk)
+    } else {
+        workshop.or(dests.first().copied())
+    };
+    let Some(mut dest) = fitter.dest.filter(|d| dests.contains(d)).or(default) else {
+        kit::warning(ui, "There's nowhere for it to go.");
+        return;
+    };
+    let label = |dest: Dest| match dest {
+        Dest::Trunk => "Into the trunk".to_string(),
+        Dest::Here => "Held here".to_string(),
+        Dest::Ship(i) => {
+            let km = (ships.iter())
+                .find(|(s, _)| *s == usize::from(i))
+                .map_or(0.0, |(_, d)| d / 1000.0);
+            let shop = &bench.shops[usize::from(i)].shop;
+            format!("Ship to {}, {km:.1} km", shop.name)
+        }
+    };
+    kit::section(ui, "Where it goes");
+    kit::pick(ui, "To", &mut dest, &dests, label);
+    fitter.dest = Some(dest);
+    let them = if count > 1 {
+        "They don't"
+    } else {
+        "It doesn't"
+    };
+    if !trunk {
+        kit::note(ui, &format!("{them} fit in the trunk."));
+    }
+    match dest {
+        Dest::Trunk => {}
+        Dest::Here => kit::note(
+            ui,
+            &format!(
+                "{} holds it for you ({} of {hold} held now): load it into the trunk here \
+                 later, or ship it on.",
+                bench.shop.name,
+                bench.held.len()
+            ),
+        ),
+        Dest::Ship(i) => {
+            let held = bench.connection.owned.held_at(usize::from(i)).len();
+            let at = &bench.shops[usize::from(i)].shop;
+            let room = if at.kind == ShopKind::Garage {
+                format!("{held} parts in your garage")
+            } else {
+                format!("{held} of {hold} held for you there now")
+            };
+            kit::note(
+                ui,
+                &format!(
+                    "Shipping is free. {} ({}) holds it for you ({room}).",
+                    at.name,
+                    at.kind.title().to_lowercase()
+                ),
+            );
+        }
+    }
+    kit::note(
+        ui,
+        "Tuning shops only sell: a car workshop fits it (the engine shop an engine's insides, \
+         the chassis shop what's welded in).",
+    );
+    let button = match count {
+        1 => "Buy it".to_string(),
+        n => format!("Buy {n}"),
+    };
+    if kit::button_with(ui, &button, &label(dest)).clicked() {
+        *asks = Some(vec![Work::Buy { supply, to: dest }; count]);
     }
 }
 
@@ -1746,7 +1956,7 @@ fn fits_now(catalogue: &Catalogue, shop: &Shop, car: &Item) -> Vec<(Supply, Vec<
     let mut out: Vec<(Supply, Vec<Path>)> = Vec::new();
     let tree = (car, &[][..], &[][..]);
     for (path, slot, _) in all_slots(catalogue, car) {
-        if !fits_into(shop.kind, slot) {
+        if !lists_into(shop.kind, slot) {
             continue;
         }
         for ware in wares_at(catalogue, shop, tree, &path) {
@@ -1764,6 +1974,25 @@ fn fits_now(catalogue: &Catalogue, shop: &Shop, car: &Item) -> Vec<(Supply, Vec<
     out
 }
 
+/// The car's slots this shop fits the part `part` brought into (not a turbo's mount of
+/// several: turbos brought go on every mount at once, from the slot's screen; not a
+/// gearbox that would drive nothing there).
+fn brought_into(bench: &Bench, part: &Item) -> Vec<Path> {
+    let catalogue = bench.catalogue;
+    let def = part.def(catalogue);
+    if drives_nothing(catalogue, bench.worn, def) {
+        return Vec::new();
+    }
+    (all_slots(catalogue, bench.worn).into_iter())
+        .filter(|(path, slot, _)| {
+            fits_into(bench.shop.kind, slot)
+                && slot.takes(def)
+                && mounts(catalogue, bench.tree(), path).len() <= 1
+        })
+        .map(|(path, _, _)| path)
+        .collect()
+}
+
 /// Where `ware` can go in one fit (from the slot `from`'s screen, if picked there): each
 /// slot that takes it, then both on an axle and all four at the corners; a pair of front
 /// knuckles only together, a turbo on every mount of its manifold at once.
@@ -1778,9 +2007,16 @@ fn places(bench: &Bench, ware: &Supply, from: Option<&Path>) -> Vec<Place> {
             slots: vec![from.clone()],
         }];
     }
-    let mut paths: Vec<Path> = (fits_now(catalogue, bench.shop, car).into_iter())
-        .find(|(w, _)| same_ware(w, ware))
-        .map_or_else(Vec::new, |(_, paths)| paths);
+    // A part brought goes into one slot.
+    let brought = !ware.is_new();
+    let mut paths: Vec<Path> = match brought {
+        true => bench
+            .part(ware)
+            .map_or_else(Vec::new, |part| brought_into(bench, &part)),
+        false => (fits_now(catalogue, bench.shop, car).into_iter())
+            .find(|(w, _)| same_ware(w, ware))
+            .map_or_else(Vec::new, |(_, paths)| paths),
+    };
     if let Some(from) = from.filter(|from| !paths.contains(from)) {
         paths.insert(0, from.clone());
     }
@@ -1795,6 +2031,10 @@ fn places(bench: &Bench, ware: &Supply, from: Option<&Path>) -> Vec<Place> {
         }
     };
     for p in &paths {
+        if brought {
+            add(&mut singles, &slot_name(p), vec![p.clone()]);
+            continue;
+        }
         let mounts = mounts(catalogue, bench.tree(), p);
         if mounts.len() > 1 {
             let label = format!("Every mount ({})", mounts.len());
@@ -1849,7 +2089,7 @@ fn place_picks(fitter: &mut Fitter, bench: &Bench, ware: &Supply, place: &Place)
         fitter.paint = item.paint.unwrap_or(fitter.paint);
     }
     if place.slots.len() == 1
-        && let Some(part) = ware_item(catalogue, ware)
+        && let Some(part) = bench.part(ware)
     {
         fitter.keep = choices(catalogue, bench.worn, path, &part, bench.shop.kind);
     }
@@ -2097,7 +2337,7 @@ fn parts_list(catalogue: &Catalogue, shop: &Shop, car: &Item) -> Vec<Entry> {
             if into.is_empty() {
                 return None;
             }
-            let here = shop.sells(&def.id) && into.iter().any(|(_, s, _)| fits_into(shop.kind, s));
+            let here = shop.sells(&def.id) && into.iter().any(|(_, s, _)| lists_into(shop.kind, s));
             Some((i, here))
         })
         .collect();
@@ -2112,7 +2352,7 @@ fn parts_list(catalogue: &Catalogue, shop: &Shop, car: &Item) -> Vec<Entry> {
             continue;
         }
         let holds = |&&(h, _): &&(usize, bool)| {
-            (catalogue.defs[h].slots.iter()).any(|s| s.takes(def) && fits_into(shop.kind, s))
+            (catalogue.defs[h].slots.iter()).any(|s| s.takes(def) && lists_into(shop.kind, s))
         };
         let candidates: Vec<&(usize, bool)> = holders.iter().filter(holds).collect();
         let Some(&&(h, here)) = (candidates.iter().find(|(_, here)| *here)).or(candidates.first())
@@ -2249,6 +2489,58 @@ fn parts_screen(ui: &mut egui::Ui, fitter: &mut Fitter, bench: &Bench, go: &mut 
             }
         }
     }
+    brought_rows(ui, bench, go);
+}
+
+/// The parts list's "Brought": parts in the trunk or held here that this shop fits into
+/// the car now (`brought_into`), each going on to the fitting dialog. Not at a tuning
+/// shop (it fits nothing).
+fn brought_rows(ui: &mut egui::Ui, bench: &Bench, go: &mut Option<Screen>) {
+    let catalogue = bench.catalogue;
+    if bench.sells_only() {
+        return;
+    }
+    let trunk = (bench.car.setup.cargo.iter().enumerate())
+        .map(|(i, item)| ("in the trunk", Supply::Trunk(i as u16), item));
+    let held = (bench.held.iter().enumerate())
+        .map(|(i, item)| ("held here", Supply::Held(i as u16), item));
+    let rows: Vec<_> = (trunk.chain(held))
+        .map(|(place, supply, item)| (place, supply, item, brought_into(bench, item)))
+        .filter(|(.., into)| !into.is_empty())
+        .collect();
+    if rows.is_empty() {
+        return;
+    }
+    kit::section(ui, "Brought");
+    let slot_name =
+        |p: &[u8]| slot_at(catalogue, bench.worn, p).map_or(String::new(), |s| s.name.clone());
+    for (place, supply, item, into) in rows {
+        let value = match into.as_slice() {
+            [one] => slot_name(one),
+            more => format!("{} places", more.len()),
+        };
+        let key = match supply {
+            Supply::Trunk(i) => (0, i),
+            Supply::Held(i) => (1, i),
+            _ => (2, 0),
+        };
+        let why = format!("{}{}", place[..1].to_uppercase(), &place[1..]);
+        let pressed = kit::branch(
+            ui,
+            egui::Id::new(("parts brought", key)).with("on"),
+            kit::Branch {
+                depth: 0,
+                label: &worn_name(catalogue, item),
+                value: &value,
+                open: None,
+                live: true,
+                why: Some((&why, kit::Tone::Quiet)),
+            },
+        );
+        if pressed.response.clicked() {
+            *go = Some(Screen::Ware(supply, None));
+        }
+    }
 }
 
 /// The new part `supply` says (one of the shop's), as it comes.
@@ -2357,10 +2649,9 @@ fn keep_rows(
 /// nothing here.
 fn made_whole(ui: &mut egui::Ui, bench: &Bench, path: &Path, supply: &Supply) -> bool {
     let catalogue = bench.catalogue;
-    let Supply::Part { def, paint, .. } = *supply else {
+    let Some(part) = bench.part(supply) else {
         return true;
     };
-    let part = Item::new(catalogue, usize::from(def), usize::from(paint));
     let subframe = bench
         .kinds(path)
         .is_some_and(|(kind, _)| kind == Kind::RearSubframe);
@@ -2959,9 +3250,10 @@ mod tests {
         }));
     }
 
-    /// At the tuning shop south of Gerach, the K20 is listed for the Linnet greyed, needing
-    /// K-series engine mounts (sold there: choosing it goes to them), until they're on;
-    /// a transverse gearbox is never listed (the engine lies along the Linnet).
+    /// At the tuning shop south of Gerach (which only sells), the K20 is listed for the
+    /// Linnet greyed, needing K-series engine mounts (sold there: choosing it goes to
+    /// them), until they're on (bought, and fitted at a car workshop); a transverse gearbox
+    /// is never listed (the engine lies along the Linnet).
     #[test]
     fn the_k20_for_the_linnet_needs_its_engine_mounts_first() {
         use crate::fitting::{Bench, Work};
@@ -3001,10 +3293,27 @@ mod tests {
             .iter()
             .find(|e| same_ware(&e.ware, first.as_ref().unwrap()));
         let mounts = mounts.expect("the mounts are listed");
+        // Bought there (it fits nothing: they're shipped) and fitted at a car workshop.
+        let workshop = named("Werkstatt Knockäcker");
+        let shops = crate::shops::parse(crate::shops::LIST).unwrap();
+        let to = shops.iter().position(|s| s.name == workshop.name).unwrap() as u16;
         let mut bench = Bench::new(&catalogue, &shop, &spec, &[]);
+        let buy = Work::Buy {
+            supply: first.unwrap(),
+            to: crate::fitting::Dest::Ship(to),
+        };
+        bench.work(&buy).unwrap();
+        let shipped: Vec<Item> = bench
+            .finish()
+            .unwrap()
+            .shipped
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
+        let mut bench = Bench::new(&catalogue, &workshop, &spec, &shipped);
         let work = Work::Fit {
             slots: vec![mounts.fits[0].clone()],
-            supply: first.unwrap(),
+            supply: Supply::Held(0),
             keep: Vec::new(),
         };
         bench.work(&work).unwrap();

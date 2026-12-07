@@ -1105,6 +1105,8 @@ fn window(
                 worn: &worn,
                 held: &held,
                 connection: &mut connection,
+                shops: &shops.list,
+                here,
             };
             fit::window(ui, &mut bay.fitter, bench);
             kit::note(ui, "Drag to look round, the mouse wheel to go nearer.");

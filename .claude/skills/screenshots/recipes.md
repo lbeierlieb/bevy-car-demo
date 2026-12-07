@@ -80,6 +80,11 @@ must bake maps for a few seconds later).
   shop, the list, then 33 downs (3 frames apart, from 216) onto "Stock cast 4-into-1
   manifold" and Enter; the list's order: print `fit::parts_list` in a test (entries in
   the tree's slot order, what fits now first in each group).
+- A tuning shop's dialog ("Buy it", "Where it goes" with the ship-to choice): the
+  Linnet with K mounts on, the K20 (sixth in the list): `TRIM=8,0
+  FITIDS="linnet.engine-mounts.k-series" PLACE="-1950,-3160,150"`, taps
+  `Enter@200;Enter@210`, six `ArrowDown` 3 frames apart from 216, `Enter@237`, 255
+  frames: it doesn't fit the Linnet's trunk, so "To" shows the nearest car workshop.
 - The tree (below the list's row) is in the shell's slot order (body
   panels, seats, corners, bars, drive shafts, front subframe → engine mounts → engine,
   …). Its rows need taps a few frames apart (`ArrowDown*10@206` moves only ~4): build

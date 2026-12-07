@@ -355,9 +355,8 @@ fn try_work(
     catalogue: &Shared,
     baked: &mut BakedMaps,
 ) -> Result<Option<String>, String> {
-    let shop = (peer.at_shop())
-        .and_then(|i| shops.get(i))
-        .ok_or("Stop at a shop for that")?;
+    let here = peer.at_shop().filter(|&i| i < shops.len());
+    let shop = here.map(|i| &shops[i]).ok_or("Stop at a shop for that")?;
     let mut spec = peer.shadow.spec().cloned().ok_or("You have no car yet")?;
     if peer.shadow.lent() {
         return Err("Not while you drive a lent car".into());
@@ -375,7 +374,8 @@ fn try_work(
         bench.work(work)?;
     }
     let done = bench.finish()?;
-    if done.spec == spec && done.held == peer.owned.held_at(&shop.name) {
+    let shipped = shipping(&peer.owned, &done.shipped, here, shops, catalogue)?;
+    if done.spec == spec && done.held == peer.owned.held_at(&shop.name) && shipped.is_empty() {
         return Ok(None);
     }
     // The car is as worn as the parts in it now: a new part is new, one brought as worn
@@ -385,6 +385,13 @@ fn try_work(
     });
     if done.held != peer.owned.held_at(&shop.name) {
         *peer.owned.held_at_mut(&shop.name) = done.held;
+        peer.owned.touch();
+    }
+    for (to, part) in shipped {
+        match to {
+            None => peer.owned.parts.push(part),
+            Some(to) => peer.owned.held_at_mut(to).push(part),
+        }
         peer.owned.touch();
     }
     peer.shadow.set_spec(done.spec, baked);
@@ -406,6 +413,53 @@ fn try_work(
         );
     }
     Ok((!said.is_empty()).then(|| said.join(". ")))
+}
+
+/// Where parts bought to be shipped (`Dest::Ship`, from the shop `here`) go: `None` the
+/// garage, else the shop's name; or why not (not a shop that keeps parts, this very shop,
+/// no room there: the rules of `Stash::Ship`).
+fn shipping<'s>(
+    owned: &Owned,
+    shipped: &[(u16, Item)],
+    here: Option<usize>,
+    shops: &'s [Shop],
+    catalogue: &Catalogue,
+) -> Result<Vec<(Option<&'s str>, Item)>, String> {
+    let mut out: Vec<(Option<&str>, Item)> = Vec::new();
+    for (to, part) in shipped {
+        let i = usize::from(*to);
+        let to = (shops.get(i))
+            .filter(|shop| shop.kind.keeps_parts())
+            .ok_or("Parts are shipped only to shops that keep them")?;
+        if Some(i) == here {
+            return Err(format!("You're at {}: it holds it for you here", to.name));
+        }
+        if to.kind == ShopKind::Garage {
+            let going = out.iter().filter(|(at, _)| at.is_none()).count();
+            if owned.parts.len() + going >= GARAGE_PARTS {
+                return Err("Your garage is full".into());
+            }
+            out.push((None, part.clone()));
+            continue;
+        }
+        let mut there = owned.held_at(&to.name).to_vec();
+        there.extend(
+            (out.iter())
+                .filter(|(at, _)| *at == Some(to.name.as_str()))
+                .map(|(_, p)| p.clone()),
+        );
+        if there.len() >= SHOP_HOLD {
+            return Err(format!(
+                "{} holds {SHOP_HOLD} parts for you at most",
+                to.name
+            ));
+        }
+        if to.kind == ShopKind::Engine && !engine_shop_takes(catalogue, &there, part) {
+            return Err(format!("{} keeps one of those for you at most", to.name));
+        }
+        out.push((Some(to.name.as_str()), part.clone()));
+    }
+    Ok(out)
 }
 
 /// A player at a car dealer buys its trim `trim` (in the catalogue's `trims`): the car they

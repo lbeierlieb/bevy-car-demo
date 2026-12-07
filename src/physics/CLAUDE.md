@@ -646,7 +646,8 @@ cam switching).
   carburettor has none (its fuel follows the air). Measured: the reference's "Injectors
   and knock: details".
 
-- Engine parts (fitted at workshops and tuning shops, see "Owning cars and parts";
+- Engine parts (sold at workshops and tuning shops, fitted at car workshops, see
+  "Owning cars and parts";
   `engine/parts.rs`: a slot per kind, each part a list of `Effect`s on the hardware,
   relative to it; built-in ones in `catalogue/parts.rs`; a factory version is a block and
   a `Preset`). Cam-gear timing and wastegate spring are set in the dyno's room

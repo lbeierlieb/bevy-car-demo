@@ -167,8 +167,9 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   slot's screen has "Take it off" (saying what comes off with it and where it goes:
   `coming_off`) and "Replace with new" (the same definition, if the shop sells it, size
   and paint kept where they can be, a whole engine of the same block; `choices`'
-  defaults as `keep`: `replacement`), then new wares (each to the fitting dialog) and
-  what's brought (fitted at once, what's on the old part moving over). After the tree:
+  defaults as `keep`: `replacement`), then new wares and what's brought (each to the
+  fitting dialog; into a loose part, at the engine shop, brought parts are fitted at
+  once, what's on the old part moving over). After the tree:
   engines brought (engine shop), loose wheels (tire shop), then `shops::scene_rows`.
   Back steps out of a screen onto the row gone in from (`Fitter::came_from`; a
   mouse click counts as that row), and from the first screen back to the car.
@@ -181,12 +182,16 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
     `fitting::drives_nothing`), "fitted", the slot or "N places", a short line on it
     (`about`); then, greyed, what would go into a slot of a part the car hasn't got that
     goes in now, saying "Needs …" (that part: one the shop sells and fits first, else any
-    in the catalogue; choose goes to its dialog if sold here); nothing else. A toggle
+    in the catalogue; choose goes to its dialog if sold here); then "Brought"
+    (`brought_rows`, not at tuning shops): parts in the trunk or held here that the shop
+    fits into the car now (`brought_into`: one slot each, no turbo mount of several, no
+    gearbox that drives nothing), each to the dialog as `Supply::Trunk`/`Held`. A toggle
     "Only what fits now". Computed every frame (cheap enough: no `with_fitted`).
     Tests `the_parts_list_has_what_goes_on_the_car`,
     `the_k20_for_the_linnet_needs_its_engine_mounts_first`.
-  - **The fitting dialog** (`Screen::Ware(ware, from)`, `ware_screen`), from the list or a
-    slot's screen (`from`, preselecting that slot): "Where" (`fit::places`: each slot,
+  - **The fitting dialog** (`Screen::Ware(ware, from)`, `ware_screen`), for a new part or
+    one brought (`Bench::part`), from the list or a slot's screen (`from`, preselecting
+    that slot): "Where" (`fit::places`: each slot (a part brought: only single slots),
     then both on an axle and all four at corners, front knuckles only as a pair, a turbo
     on every mount at once; one place: shown as info), size and paint, what it is; where
     something's fitted, "What's on it": `kit::option` rows "Move what's on it over"
@@ -206,9 +211,21 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
     have something in a slot, "What stays" picks per slot (`Fitter::keep`, from
     `fitting::choices`; a whole engine's gearbox: "Keep the car's" / "Take the engine's
     own"), sent as `Work::Fit`'s `keep`. A whole engine whose gearbox stays out says so.
-  - Rear-engine conversions: only tuning shops fit or remove an engine subframe
-    (`fitting::convert` moves engine, gearbox and front drive shafts with it); the
-    fitting window's tree then has the engine under the engine subframe.
+  - **Tuning shops only sell** (user's decision; `fit::Bench::sells_only`): the tree is
+    to look at (every row greyed, `fits_into` is false there), the parts list is what
+    they sell for the slots a car workshop fits (`fitting::lists_into`), and the dialog
+    ("For" in place of "Where": sizes go by the place) ends in "Where it goes"
+    (`buy_rows`): "Into the trunk" (where they all fit), "Held here" (room for them
+    under `SHOP_HOLD`), "Ship to …" every other shop that keeps parts, the garage park
+    too, nearest first by the buildings' distance (km), with what's held there; by
+    default the trunk, else the nearest car workshop, else held; then "Buy it" (or
+    "Buy N": one for each slot of the place, an axle's pair, all four, every mount),
+    sent as `Work::Buy`s. The mounts' and cranks' "fit with" rows and the gearbox
+    staying out aren't shown there.
+  - Rear-engine conversions: only car workshops fit or remove an engine subframe,
+    brought or sold there (`fitting::convert` moves engine, gearbox and front drive
+    shafts with it); the fitting window's tree then has the engine under the engine
+    subframe.
 - **Dyno** (`dyno/`: `mod.rs`, `rollers.rs`, `chart.rs`): **the server runs the car**
   (user's decision: runs wear the engine and burn fuel, and that's the server's). The
   driven car stays parked on the marker, a ghost (`car::Away` holds its input and R,
