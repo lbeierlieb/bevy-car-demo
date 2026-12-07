@@ -2,10 +2,12 @@
 //!
 //! They aren't simulated like the player's car. A driver follows a route through the road
 //! network (`network.rs`), picking a way at random at each junction; the front axle runs
-//! along the lane, the rear axle is dragged after it, and the body sits on the ground
+//! along the lane (each leg's through lane, or its turn lane where the route turns that
+//! way at its end: `choices`), the rear axle is dragged after it, and the body sits on the ground
 //! under the wheels. The speed follows the limits, slowing for bends and junctions
 //! ahead, and keeps a distance to whatever is in the lane ahead (the intelligent driver
-//! model), no quicker than the engine pulls in the gear the driver's in (`powertrain.rs`,
+//! model; only what reaches into its own path counts, so a car waiting in a turn lane
+//! doesn't hold up the through lane, but one moving over follows a car already there), no quicker than the engine pulls in the gear the driver's in (`powertrain.rs`,
 //! which also runs the engine for its sound). Any knock against another car (or the player's) ends the drive: the car is a
 //! loose rigid body on its box from then on, sliding and tumbling to a stop. Cars come
 //! and go out of sight around the players: every `Anchor` (the server's players).
@@ -28,7 +30,7 @@ use crate::looks::{Lamps, Looks, Motion, WheelMotion};
 use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
 use crate::terrain::Terrain;
-use network::{Leg, Network};
+use network::{LaneChoice, Leg, Network};
 use powertrain::{Powertrain, Shifter};
 
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
@@ -362,12 +364,15 @@ impl Path {
         (a.lerp(b, t) + direction * beyond, direction)
     }
 
-    /// Builds the path along `route`, from `start` along the first leg's lane.
+    /// Builds the path along `route`, from `start` along the first leg's lane (in each
+    /// leg the lane `choices` picks).
     fn build(&mut self, network: &Network, route: &VecDeque<Leg>, start: f32) {
         self.clear();
+        let legs: Vec<Leg> = route.iter().copied().collect();
+        let lanes = choices(network, &legs);
         let mut from = start;
         for (i, &leg) in route.iter().enumerate() {
-            let lane = network.lane(leg);
+            let lane = network.lane_in(leg, lanes[i]);
             let next = route.get(i + 1).copied();
             let to = lane.length() - next.map_or(0.0, |next| corner(network, leg, next));
             // The lane's points, and more on long straights so that no change of the
@@ -389,7 +394,7 @@ impl Path {
             // A quadratic curve from the end of this lane to the start of the next one,
             // bent towards where their directions meet (the midway point when they
             // don't, going straight on or turning round).
-            let next_lane = network.lane(next);
+            let next_lane = network.lane_in(next, lanes[i + 1]);
             let into = corner(network, leg, next);
             let (p0, p2) = (lane.point(to), next_lane.point(into));
             let (u, v) = (lane.direction(to), next_lane.direction(into));
@@ -456,6 +461,73 @@ fn signal(network: &Network, path: &Path, heading: Vec2, leg: Leg, next: Leg) ->
     }
 }
 
+/// Which way a route turns at the end of its first leg (left, right; none going straight
+/// on, within `SIGNAL_TURN`): by the leg's way into the junction over its last
+/// `SIGNAL_CHORD` and the way out over the route's first `SIGNAL_CHORD` past it (its
+/// through lanes), as `signal` judges it. None at a U-turn or without a leg after it.
+fn turn_side(network: &Network, route: &[Leg]) -> Option<LaneChoice> {
+    let (&leg, rest) = route.split_first()?;
+    let next = *rest.first()?;
+    if next.edge == leg.edge {
+        return None;
+    }
+    let lane = network.lane(leg);
+    let length = lane.length();
+    let end = lane.point(length);
+    let u =
+        (end - lane.point((length - SIGNAL_CHORD).max(0.0))).normalize_or(lane.direction(length));
+    let start = network.lane(next).point(0.0);
+    let (mut left, mut out) = (SIGNAL_CHORD, start);
+    for &leg in rest {
+        let lane = network.lane(leg);
+        out = lane.point(left);
+        if lane.length() >= left {
+            break;
+        }
+        left -= lane.length();
+    }
+    let v = (out - start).normalize_or(u);
+    // In the xz plane seen from above (x east, z south) a positive angle turns right.
+    let turn = u.angle_to(v);
+    if turn.abs() < SIGNAL_TURN {
+        None
+    } else if turn < 0.0 {
+        Some(LaneChoice::Left)
+    } else {
+        Some(LaneChoice::Right)
+    }
+}
+
+/// The lane a driver takes in each leg of `route`: the turn lane to the side the route
+/// turns to at the leg's end (`turn_side`) where the leg has one; the one it goes on in
+/// after the leg, where that's open from the next leg's start and it goes on straight
+/// (or has no other way); else the through lane. The route's last leg (what comes after
+/// it isn't known yet): the through lane (`Driver::plan` plans past legs with turn lanes,
+/// so a leg's lane never changes once it's planned).
+fn choices(network: &Network, route: &[Leg]) -> Vec<LaneChoice> {
+    let mut lanes = vec![LaneChoice::Through; route.len()];
+    for i in (0..route.len().saturating_sub(1)).rev() {
+        let (leg, next) = (route[i], route[i + 1]);
+        if !network.has_turn_lanes(leg) || next.edge == leg.edge {
+            continue;
+        }
+        // Into the next leg's turn lane where it doesn't start as its through lane.
+        let on = Some(lanes[i + 1]).filter(|&c| {
+            (network.turn_lane(next, c))
+                .is_some_and(|lane| lane.points[0].distance(network.lane(next).points[0]) > 0.5)
+        });
+        let choice = network.next(leg).nth(1).is_some();
+        let wanted = match turn_side(network, &route[i..]) {
+            Some(side) if choice => Some(side),
+            _ => on,
+        };
+        if let Some(c) = wanted.filter(|&c| network.turn_lane(leg, c).is_some()) {
+            lanes[i] = c;
+        }
+    }
+    lanes
+}
+
 /// How much of each lane the corner from `leg` into `next` takes up (m).
 fn corner(network: &Network, leg: Leg, next: Leg) -> f32 {
     let a = network.lane(leg).length();
@@ -496,16 +568,30 @@ impl Rng {
 }
 
 impl Driver {
-    /// Plans the route at least `LOOKAHEAD` past the front axle: at each junction a way
-    /// at random, wide roads more likely, turning round at dead ends. Whether it planned
-    /// more.
+    /// Plans the route at least `LOOKAHEAD` past the front axle, and past the last leg
+    /// with turn lanes by `SIGNAL_CHORD` (so which lane it takes there is settled,
+    /// `choices`): at each junction a way at random, wide roads more likely, turning
+    /// round at dead ends. Whether it planned more.
     fn plan(&mut self, network: &Network) -> bool {
         let mut planned = false;
         let mut ahead = -self.start - self.along;
         for &leg in &self.route {
             ahead += network.lane(leg).length();
         }
-        while ahead < LOOKAHEAD {
+        let unsettled = |route: &VecDeque<Leg>| {
+            let mut after = 0.0;
+            for &leg in route.iter().rev() {
+                if after >= SIGNAL_CHORD {
+                    return false;
+                }
+                if network.has_turn_lanes(leg) {
+                    return true;
+                }
+                after += network.lane(leg).length();
+            }
+            false
+        };
+        while ahead < LOOKAHEAD || (unsettled(&self.route) && self.route.len() < 64) {
             let last = *self.route.back().unwrap();
             let ways: Vec<Leg> = network.next(last).collect();
             let next = if ways.is_empty() {
@@ -1479,5 +1565,326 @@ mod tests {
                 car.body.position.xz() + forward.xz().normalize() * car.wheels.wheelbase / 2.0;
             assert!(axle.distance(front) < 0.3, "{axle} {front}");
         }
+    }
+
+    /// A turn pocket the lane opens on over a taper (as on the B 279): the leg with the
+    /// taper, the pocket's leg (its left-turn lane open all along, at least 40 m), and
+    /// from its end the way to the left and the way straight on.
+    fn a_pocket(network: &Network) -> [Leg; 4] {
+        let start = |leg: Leg| network.edges[leg.edge as usize].ends[usize::from(!leg.forward)];
+        let legs = (0..network.edges.len() as u32)
+            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+        for pocket in legs {
+            let Some(turn) = network.turn_lane(pocket, LaneChoice::Left) else {
+                continue;
+            };
+            let lane = network.lane(pocket);
+            let node = start(pocket);
+            let edges = &network.nodes[node as usize].edges;
+            if lane.length() < 40.0
+                || turn.points[0].distance(lane.points[0]) < 2.0
+                || edges.len() != 2
+            {
+                continue;
+            }
+            let edge = edges.iter().copied().find(|&e| e != pocket.edge).unwrap();
+            let before = Leg {
+                edge,
+                forward: network.edges[edge as usize].ends[1] == node,
+            };
+            let Some(taper) = network.turn_lane(before, LaneChoice::Left) else {
+                continue;
+            };
+            let through = network.lane(before);
+            if through.length() < 80.0 || taper.points[0].distance(through.points[0]) > 0.01 {
+                continue;
+            }
+            let ways: Vec<Leg> = network.next(pocket).collect();
+            let long = |leg: &&Leg| network.lane(**leg).length() > 30.0;
+            let side = |c| {
+                ways.iter()
+                    .filter(long)
+                    .find(|&&way| turn_side(network, &[pocket, way]) == c)
+            };
+            if let (Some(&left), Some(&straight)) = (side(Some(LaneChoice::Left)), side(None)) {
+                return [before, pocket, left, straight];
+            }
+        }
+        panic!("no pocket with a taper");
+    }
+
+    /// A driver whose front axle is `s` along the first leg of `route` (planned on from
+    /// there).
+    fn on_route(
+        world: (&Shared, &Network, &Terrain),
+        route: &[Leg],
+        s: f32,
+        seed: u64,
+    ) -> TrafficCar {
+        let (_, network, terrain) = world;
+        let mut car = TrafficCar::new(world, 0, 0, route[0], s, 1.0, seed);
+        let wheelbase = car.wheels.wheelbase;
+        let driver = car.driver.as_mut().unwrap();
+        driver.route = route.iter().copied().collect();
+        driver.plan(network);
+        driver.path.build(network, &driver.route, driver.start);
+        let (front, direction) = driver.path.point(0.0);
+        driver.rear = front - direction * wheelbase;
+        let (rear, speed) = (driver.rear, driver.speed);
+        car.place(terrain, front, rear, speed, 0.0);
+        car
+    }
+
+    /// Where a point is across a leg's road: how far along the road and right of its
+    /// centreline (as seen driving the leg).
+    fn across(terrain: &Terrain, network: &Network, leg: Leg, p: Vec2) -> (f32, f32) {
+        let edge = &network.edges[leg.edge as usize];
+        let road = &terrain.roads[edge.road as usize];
+        let mut best = (f32::INFINITY, 0.0, 0.0);
+        for i in 0..road.points.len() - 1 {
+            let (a, b) = (road.points[i], road.points[i + 1]);
+            let d = b - a;
+            if d.length_squared() < 1e-9 {
+                continue;
+            }
+            let t = ((p - a).dot(d) / d.length_squared()).clamp(0.0, 1.0);
+            let q = a + d * t;
+            if q.distance(p) < best.0 {
+                let right = d.normalize().perp_dot(p - a);
+                best = (q.distance(p), road.along[i] + t * d.length(), right);
+            }
+        }
+        let sign = if leg.forward { 1.0 } else { -1.0 };
+        (best.1, sign * best.2)
+    }
+
+    /// The middle of a leg's road's lane (the through lane, or the turn lane to the left)
+    /// `along` the road, right of the centreline as seen driving the leg, and its width
+    /// (the lane layout).
+    fn layout_lane(
+        (terrain, network, layouts): (&Terrain, &Network, &crate::lanes::Layouts),
+        leg: Leg,
+        along: f32,
+        left: bool,
+    ) -> (f32, f32) {
+        use crate::lanes::{Way, turn_only};
+        let r = network.edges[leg.edge as usize].road as usize;
+        let layout = layouts.get(r);
+        let way = if leg.forward {
+            Way::Forward
+        } else {
+            Way::Backward
+        };
+        let list = layout.driving(way);
+        let only = |k: &&usize| turn_only(&layout.lanes[**k].lane);
+        let k = if left {
+            *list.iter().find(only).unwrap()
+        } else {
+            *list.iter().rev().find(|k| !only(k)).unwrap()
+        };
+        let sign = if leg.forward { 1.0 } else { -1.0 };
+        let lane = layout.section(&terrain.roads[r], along).lanes[k];
+        (sign * lane.middle, lane.width)
+    }
+
+    /// What a driver did in a step: the leg it's on, how far along that leg's lane, its
+    /// front axle, its speed and its indicators.
+    type Seen = (Leg, f32, Vec2, f32, [bool; 2]);
+
+    /// Drives `car` alone (or with `others` standing about) until `done`, what it did
+    /// each step.
+    fn drive_along(
+        world: (&Shared, &Network, &Terrain),
+        car: &mut TrafficCar,
+        others: &[&TrafficCar],
+        mut done: impl FnMut(&TrafficCar) -> bool,
+    ) -> Vec<Seen> {
+        let (catalogue, network, terrain) = world;
+        let looks = FactoryLooks::default().get(catalogue, 0, 0);
+        let dt = 1.0 / 60.0;
+        let mut seen = Vec::new();
+        for _ in 0..90 * 60 {
+            let vehicles: Vec<Vehicle> = (std::iter::once(&*car).chain(others.iter().copied()))
+                .map(|car| Vehicle::of(&car.body, &car.hull, None))
+                .collect();
+            drive(car, 0, &vehicles, network, terrain, dt);
+            let Some(driver) = car.driver.as_ref() else {
+                break;
+            };
+            for other in others {
+                assert!(
+                    car.placed_hull().contact(&other.placed_hull()).is_none(),
+                    "ran into a car"
+                );
+            }
+            let (front, _) = driver.path.point(driver.along);
+            let s = driver.start + driver.along;
+            let indicators = car.motion(&looks).lamps.indicators;
+            seen.push((driver.route[0], s, front, driver.speed, indicators));
+            if done(car) {
+                break;
+            }
+        }
+        seen
+    }
+
+    /// Going straight on through a turn pocket, a driver stays in the through lane: its
+    /// front axle where the lane layout has the lane's middle, all along the taper (the
+    /// lane shifting outward as the turn lane opens) and the pocket, without a kink.
+    #[test]
+    fn through_drivers_keep_to_the_through_lane_in_a_pocket() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let [before, pocket, _, straight] = a_pocket(&network);
+        let s = network.lane(before).length() - 70.0;
+        let mut car = on_route(world, &[before, pocket, straight], s, 3);
+        let seen = drive_along(world, &mut car, &[], |car| {
+            car.driver.as_ref().unwrap().route[0] == straight
+        });
+        let pocket_length = network.lane(pocket).length();
+        let layouts = crate::lanes::Layouts::new(&terrain);
+        let half_width = car.hull.half.x;
+        let (mut worst, mut kink, mut slowest, mut checked) = (0.0f32, 0.0f32, f32::INFINITY, 0);
+        let mut room = f32::INFINITY;
+        let (mut shift, mut last, mut first) = (0.0f32, None::<f32>, None);
+        for &(leg, s, front, speed, _) in &seen {
+            if leg != before && leg != pocket {
+                continue;
+            }
+            // Not in the corners at the joint and at the junction.
+            if s > network.lane(leg).length() - CORNER - 2.0 {
+                last = None;
+                continue;
+            }
+            let (along, right) = across(&terrain, &network, leg, front);
+            let (wanted, width) = layout_lane((&terrain, &network, &layouts), leg, along, false);
+            worst = worst.max((right - wanted).abs());
+            room = room.min(width / 2.0 - half_width - (right - wanted).abs());
+            if let Some(last) = last {
+                kink = kink.max((right - last).abs());
+            }
+            shift = shift.max((right - *first.get_or_insert(right)).abs());
+            last = Some(right);
+            slowest = slowest.min(speed);
+            checked += 1;
+        }
+        println!(
+            "pocket {:.0} m: {checked} steps, {worst:.3} m off the lane's middle at worst \
+             ({room:.2} m inside its lines), {kink:.3} m sideways a step at most, shifted \
+             {shift:.2} m, slowest {:.0} km/h",
+            pocket_length,
+            slowest * 3.6
+        );
+        assert!(checked > 100);
+        assert!(
+            shift > 0.5,
+            "the through lane shifts outward with the pocket"
+        );
+        assert!(worst < 0.4 && room > 0.3, "{worst} m off the through lane");
+        assert!(kink < 0.05, "{kink} m sideways in a step");
+        assert!(
+            slowest > 20.0,
+            "slowed to {slowest} m/s for the lane's shift"
+        );
+    }
+
+    /// A driver turning left at the pocket's junction moves over into the turn lane as it
+    /// opens (smoothly) and is in its middle coming up to the junction, signalling left.
+    #[test]
+    fn left_turners_take_the_turn_lane() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let [before, pocket, left, _] = a_pocket(&network);
+        let layouts = crate::lanes::Layouts::new(&terrain);
+        let s = network.lane(before).length() - 70.0;
+        let mut car = on_route(world, &[before, pocket, left], s, 5);
+        let seen = drive_along(world, &mut car, &[], |car| {
+            car.driver.as_ref().unwrap().route[0] == left
+        });
+        let (mut worst, mut kink, mut near, mut last, mut signalled) =
+            (0.0f32, 0.0f32, 0, None::<f32>, false);
+        for &(leg, s, front, _, indicators) in &seen {
+            if leg != before && leg != pocket {
+                continue;
+            }
+            // Not in the corners at the joint and at the junction.
+            let to_go = network.lane_in(leg, LaneChoice::Left).length() - s;
+            if to_go < CORNER + 2.0 {
+                last = None;
+                continue;
+            }
+            let (along, right) = across(&terrain, &network, leg, front);
+            if let Some(last) = last {
+                kink = kink.max((right - last).abs());
+            }
+            last = Some(right);
+            if leg == pocket && to_go < CORNER + 20.0 {
+                let (wanted, _) = layout_lane((&terrain, &network, &layouts), leg, along, true);
+                worst = worst.max((right - wanted).abs());
+                near += 1;
+                signalled |= indicators == [true, false];
+            }
+        }
+        println!(
+            "{near} steps near the junction, {worst:.3} m off the turn lane's middle, {kink:.3} m a step"
+        );
+        assert!(near > 10);
+        assert!(worst < 0.15, "{worst} m off the turn lane");
+        assert!(kink < 0.05, "{kink} m sideways in a step");
+        assert!(signalled, "signals left");
+    }
+
+    /// A car standing in the turn lane holds up only the drivers turning there: one going
+    /// straight on drives past it, one turning left stops behind it (moving over where
+    /// the turn lane opens, it follows the car in it), neither touches it.
+    #[test]
+    fn a_car_waiting_to_turn_holds_up_only_the_turners() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let [before, pocket, left, straight] = a_pocket(&network);
+        let s = network.lane(before).length() - 70.0;
+        // The one waiting: stopped 25 m before the junction, in the turn lane.
+        let mut waiting = on_route(world, &[before, pocket, left], s, 5);
+        let length = network.lane_in(pocket, LaneChoice::Left).length();
+        drive_along(world, &mut waiting, &[], |car| {
+            let driver = car.driver.as_ref().unwrap();
+            driver.route[0] == pocket && driver.start + driver.along > length - 25.0
+        });
+        crash(&mut waiting);
+        waiting.body.velocity = Vec3::ZERO;
+        waiting.body.angular_velocity = Vec3::ZERO;
+
+        let mut through = on_route(world, &[before, pocket, straight], s, 3);
+        let seen = drive_along(world, &mut through, &[&waiting], |car| {
+            car.driver.as_ref().unwrap().route[0] == straight
+        });
+        let slowest = (seen.iter())
+            .filter(|s| s.0 == pocket)
+            .map(|s| s.3)
+            .fold(f32::INFINITY, f32::min);
+        assert_eq!(seen.last().unwrap().0, straight, "got through");
+        assert!(
+            slowest > 5.0,
+            "slowed to {slowest} m/s beside the waiting car"
+        );
+
+        let mut turner = on_route(world, &[before, pocket, left], s, 7);
+        let seen = drive_along(world, &mut turner, &[&waiting], |car| {
+            car.driver.as_ref().unwrap().speed < STANDING
+        });
+        let &(leg, _, front, speed, _) = seen.last().unwrap();
+        let gap = front.distance(waiting.body.position.xz());
+        println!(
+            "through slowest {:.0} km/h; the turner stopped {gap:.1} m from the waiting car's middle",
+            slowest * 3.6
+        );
+        assert!(speed < STANDING && leg == pocket, "stopped in the pocket");
+        assert!(gap < 12.0, "behind the waiting car: {gap} m");
     }
 }

@@ -1,16 +1,33 @@
 //! The roads as a network the traffic drives on: stretches of road between junctions, a
-//! lane each way, and a speed limit along each stretch.
+//! lane each way (and turn lanes), and a speed limit along each stretch.
 //!
 //! OSM roads share their points where they meet, so wherever a point is on more than one
-//! road (or a road ends) there's a junction. The limits follow German defaults, judged
-//! from what the map has: the road's width (the bake set it from the road's class),
-//! whether it's paved, and how many houses are around (built-up areas).
+//! road (or a road ends) there's a junction; every road's ends are nodes too, so an edge
+//! is always part of one road. The limits follow German defaults, judged from what the
+//! map has: the road's width (the bake set it from the road's class), whether it's
+//! paved, and how many houses are around (built-up areas).
+//!
+//! Where the lanes lie (`RoadLanes`): on a two-way road whose lane layout (`lanes.rs`) has
+//! more than one lane a way, or a lane borrowed over a taper, each way's lane is the
+//! layout's through lane (the rightmost not only for turning) at its middle, so it shifts
+//! with the road's lanes over a taper or where a turn lane opens. All other roads (one-way
+//! roads too, even with `turn:lanes`) keep a single lane each way `lane_offset` right of
+//! the centreline. On roads with a layout and those within `SMOOTH` of one along joints
+//! (nodes of two edges), the through lanes' offsets are averaged over `SMOOTH` either way
+//! (`smoothed`): a taper's 24 m shift of 1.4 m would otherwise be an S-bend drivers brake
+//! to 50 km/h for; averaged they stay within 0.35 m of the middle (0.4 m inside the lines)
+//! and don't brake, and the lanes run on across width steps at joints. Each way's turn lanes
+//! (`turn_only`, left and right: the leftmost and the rightmost) that are open at the
+//! edge's end are a second path (`Edge::turns`, `Network::turn_lane`): the through lane
+//! where the turn lane is closed, moving over into its middle as it opens (`open`, so over
+//! the taper or the opening). Which lane a driver takes is `traffic.rs`' `choices`.
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use crate::terrain::Terrain;
+use crate::lanes::{Layout, Layouts, Section, Way, turn_only};
+use crate::terrain::{Road, Terrain, turn};
 
 /// Roads narrower than this (service roads, driveways, tracks) get no traffic (m).
 const MIN_WIDTH: f32 = 4.0;
@@ -18,6 +35,10 @@ const MIN_WIDTH: f32 = 4.0;
 /// two cars to pass on a narrow road and no more than a lane on a wide one (m).
 const LANE_LEAST: f32 = 1.05;
 const LANE_MOST: f32 = 2.6;
+/// Where a road's lane layout moves its lanes across, the through lanes follow it averaged
+/// over this far either way (m): so a lane shifting outward over a short taper doesn't
+/// make drivers brake for an S-bend, while they keep inside the lane.
+const SMOOTH: f32 = 30.0;
 /// Spacing of the speed limits along a stretch (m).
 pub const LIMIT_STEP: f32 = 20.0;
 /// Within this of a point on a road, this many houses make it a built-up area (m).
@@ -43,12 +64,20 @@ pub struct Edge {
     pub width: f32,
     /// Length of the centreline (m).
     pub length: f32,
-    /// The lane from `ends[0]` to `ends[1]`, and the one back.
+    /// The lane from `ends[0]` to `ends[1]`, and the one back (the through lanes).
     pub lanes: [Lane; 2],
+    /// The same ways' turn lanes to the left and to the right, where there are (open at
+    /// the edge's end that way): the through lane where the turn lane is closed, moving
+    /// over as it opens.
+    pub turns: [[Option<Lane>; 2]; 2],
     /// Speed limit (m/s) every `LIMIT_STEP` along the centreline from `ends[0]`.
     pub limits: Vec<f32>,
     /// Whether it's on a bridge.
     pub bridge: bool,
+    /// The road it's part of (in `Terrain::roads`), and how far along that road its ends
+    /// are (m).
+    pub road: u32,
+    pub along: [f32; 2],
 }
 
 impl Edge {
@@ -102,6 +131,187 @@ impl Lane {
     }
 }
 
+/// Which of a leg's lanes a driver drives in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LaneChoice {
+    #[default]
+    Through,
+    /// The turn lane to the left, or to the right (`Edge::turns`).
+    Left,
+    Right,
+}
+
+/// A road for traffic: its centreline (without repeated points), how far along the road
+/// each point is, and where its lanes are.
+struct Line {
+    road: usize,
+    unpaved: bool,
+    lanes: Option<RoadLanes>,
+    points: Vec<Vec2>,
+    along: Vec<f32>,
+}
+
+/// Which lanes of a road's layout traffic drives in, per direction (along the points,
+/// against them): the through lane, and the turn lanes to the left and to the right.
+struct RoadLanes {
+    through: [usize; 2],
+    turns: [[Option<usize>; 2]; 2],
+}
+
+impl RoadLanes {
+    /// For a two-way road whose layout has more than a lane each way or a borrowed lane
+    /// (none: a lane each way `lane_offset` right of the centreline).
+    fn of(road: &Road, layout: &Layout) -> Option<Self> {
+        let plain = layout.lanes.len() <= 2 && !layout.lanes.iter().any(|l| l.borrowed);
+        if road.oneway != 0 || plain || layout.centre().is_none() {
+            return None;
+        }
+        let ways = [Way::Forward, Way::Backward].map(|way| layout.driving(way));
+        let only = |k: usize| turn_only(&layout.lanes[k].lane);
+        let through = ways.clone().map(|list| {
+            let through = list.iter().rev().find(|&&k| !only(k));
+            *through.or(list.last()).expect("lanes both ways")
+        });
+        let turns = ways.map(|list| {
+            let to =
+                |side: u8| move |&&k: &&usize| only(k) && layout.lanes[k].lane.turns & side != 0;
+            [
+                list.iter().find(to(turn::LEFT)).copied(),
+                list.iter().rev().find(to(turn::RIGHT)).copied(),
+            ]
+        });
+        Some(Self { through, turns })
+    }
+}
+
+/// A turn lane at each point of an edge: its middle (right of the way it drives) and how
+/// open it is.
+type TurnShape = Vec<(f32, f32)>;
+
+/// An edge's centreline and where its lanes are while the network is made: per direction
+/// (along the points, against them) offsets right of the way it drives at each point, for
+/// the through lane and the turn lanes (left, right: the turn lane's middle and how open it
+/// is).
+struct Shape {
+    points: Vec<Vec2>,
+    /// Distance of each point from the first (m).
+    at: Vec<f32>,
+    through: [Vec<f32>; 2],
+    turns: [[Option<TurnShape>; 2]; 2],
+    /// On a road with a lane layout (`RoadLanes`).
+    layout: bool,
+}
+
+impl Shape {
+    /// The lane of direction `d` with these `offsets` (in the points' order).
+    fn lane(&self, d: usize, mut offsets: Vec<f32>) -> Lane {
+        if d == 0 {
+            Lane::new(offset_line(&self.points, &offsets))
+        } else {
+            offsets.reverse();
+            let back: Vec<Vec2> = self.points.iter().rev().copied().collect();
+            Lane::new(offset_line(&back, &offsets))
+        }
+    }
+
+    /// The through lane's offsets driving `leg`: (distance from the leg's start, offset).
+    fn samples(&self, leg: Leg) -> Vec<(f32, f32)> {
+        let d = usize::from(!leg.forward);
+        let length = *self.at.last().unwrap();
+        let list = self.at.iter().zip(&self.through[d]);
+        if leg.forward {
+            list.map(|(&a, &o)| (a, o)).collect()
+        } else {
+            list.rev().map(|(&a, &o)| (length - a, o)).collect()
+        }
+    }
+}
+
+/// The through lane's offsets driving `leg` (in its edge's points' order), averaged over
+/// `SMOOTH` either way (a triangle) along the legs it runs on from and into where there's
+/// no other way (beyond a junction or a dead end: as at the end); none where no road
+/// within that has a lane layout (they stay as they are).
+fn smoothed(network: &Network, shapes: &[Shape], leg: Leg) -> Option<Vec<f32>> {
+    let mut layout = shapes[leg.edge as usize].layout;
+    let own = shapes[leg.edge as usize].samples(leg);
+    let length = own.last().unwrap().0;
+    let mut samples = own.clone();
+    // On ahead.
+    let (mut at, mut on) = (length, leg);
+    while at < length + SMOOTH {
+        let mut ways = network.next(on);
+        let (Some(next), None) = (ways.next(), ways.next()) else {
+            break;
+        };
+        if next.edge == leg.edge {
+            break;
+        }
+        layout |= shapes[next.edge as usize].layout;
+        let more = shapes[next.edge as usize].samples(next);
+        samples.extend(more.iter().skip(1).map(|&(a, o)| (at + a, o)));
+        at += more.last().unwrap().0;
+        on = next;
+    }
+    // Back behind.
+    let (mut at, mut on) = (0.0, leg);
+    let mut behind = Vec::new();
+    while at > -SMOOTH {
+        let back = Leg {
+            edge: on.edge,
+            forward: !on.forward,
+        };
+        let mut ways = network.next(back);
+        let (Some(way), None) = (ways.next(), ways.next()) else {
+            break;
+        };
+        if way.edge == leg.edge {
+            break;
+        }
+        let before = Leg {
+            edge: way.edge,
+            forward: !way.forward,
+        };
+        layout |= shapes[before.edge as usize].layout;
+        let more = shapes[before.edge as usize].samples(before);
+        let span = more.last().unwrap().0;
+        behind.extend(more.iter().rev().skip(1).map(|&(a, o)| (at - span + a, o)));
+        at -= span;
+        on = before;
+    }
+    if !layout {
+        return None;
+    }
+    behind.reverse();
+    behind.extend(samples);
+    let samples = behind;
+    let value = |x: f32| {
+        let i = samples.partition_point(|&(a, _)| a <= x);
+        if i == 0 {
+            return samples[0].1;
+        }
+        if i == samples.len() {
+            return samples[i - 1].1;
+        }
+        let ((a, p), (b, q)) = (samples[i - 1], samples[i]);
+        p + (q - p) * ((x - a) / (b - a).max(1e-6))
+    };
+    let n = SMOOTH as i32;
+    let average = |x: f32| {
+        let (mut sum, mut weights) = (0.0, 0.0);
+        for j in -n..=n {
+            let w = 1.0 - j.abs() as f32 / (n + 1) as f32;
+            sum += w * value(x + j as f32);
+            weights += w;
+        }
+        sum / weights
+    };
+    let mut offsets: Vec<f32> = own.iter().map(|&(a, _)| average(a)).collect();
+    if !leg.forward {
+        offsets.reverse();
+    }
+    Some(offsets)
+}
+
 /// A junction or a dead end, and the stretches that meet there.
 pub struct Node {
     pub edges: Vec<u32>,
@@ -122,25 +332,35 @@ pub struct Network {
 
 impl Network {
     pub fn new(terrain: &Terrain) -> Self {
-        // (width, unpaved, bridge, centreline)
-        let roads: Vec<(f32, bool, bool, Vec<Vec2>)> = terrain
-            .roads
-            .iter()
-            .filter(|road| road.for_cars() && road.width >= MIN_WIDTH)
-            .map(|road| {
-                let mut points = road.points.clone();
-                points.dedup();
-                (road.width, !road.kind.paved(), road.bridge, points)
+        let layouts = Layouts::new(terrain);
+        // The roads for traffic: their centrelines, and how far along each point is.
+        let roads: Vec<Line> = (terrain.roads.iter().enumerate())
+            .filter(|(_, road)| road.for_cars() && road.width >= MIN_WIDTH)
+            .map(|(r, road)| {
+                let (mut points, mut along) = (Vec::new(), Vec::new());
+                for (&p, &a) in road.points.iter().zip(&road.along) {
+                    if points.last() != Some(&p) {
+                        points.push(p);
+                        along.push(a);
+                    }
+                }
+                Line {
+                    road: r,
+                    unpaved: !road.kind.paved(),
+                    lanes: RoadLanes::of(road, layouts.get(r)),
+                    points,
+                    along,
+                }
             })
-            .filter(|(_, _, _, points)| points.len() >= 2)
+            .filter(|line| line.points.len() >= 2)
             .collect();
 
         // Points on more than one road, or used twice, and every road's ends are nodes.
         let key = |p: Vec2| ((p.x * 100.0).round() as i32, (p.y * 100.0).round() as i32);
         let mut uses: HashMap<(i32, i32), u32> = HashMap::new();
-        for (_, _, _, points) in &roads {
-            for (i, &p) in points.iter().enumerate() {
-                let end = i == 0 || i == points.len() - 1;
+        for line in &roads {
+            for (i, &p) in line.points.iter().enumerate() {
+                let end = i == 0 || i == line.points.len() - 1;
                 *uses.entry(key(p)).or_default() += if end { 2 } else { 1 };
             }
         }
@@ -153,14 +373,19 @@ impl Network {
             })
         };
         let houses = Houses::new(terrain);
-        for &(width, unpaved, bridge, ref points) in &roads {
+        let mut shapes: Vec<Shape> = Vec::new();
+        for line in &roads {
+            let road = &terrain.roads[line.road];
+            let layout = layouts.get(line.road);
+            let (width, points) = (road.width, &line.points);
             let mut start = 0;
             for i in 1..points.len() {
                 if uses[&key(points[i])] < 2 {
                     continue;
                 }
-                let stretch = &points[start..=i];
+                let (from, to) = (start, i);
                 start = i;
+                let stretch = &points[from..=to];
                 let length: f32 = stretch.windows(2).map(|w| w[0].distance(w[1])).sum();
                 if length < 0.5 {
                     continue;
@@ -174,26 +399,122 @@ impl Network {
                 if ends[1] != ends[0] {
                     network.nodes[ends[1] as usize].edges.push(edge);
                 }
-                let offset = lane_offset(width).expect("only roads wide enough");
-                let forward = offset_line(stretch, offset);
-                let back: Vec<Vec2> = stretch.iter().rev().copied().collect();
-                let backward = offset_line(&back, offset);
-                let limits = limits(stretch, length, width, unpaved, &houses);
+                let along = &line.along[from..=to];
+                let mut at = vec![0.0];
+                for pair in stretch.windows(2) {
+                    at.push(at.last().unwrap() + pair[0].distance(pair[1]));
+                }
+                let mut shape = Shape {
+                    points: stretch.to_vec(),
+                    at,
+                    through: Default::default(),
+                    turns: Default::default(),
+                    layout: line.lanes.is_some(),
+                };
+                match &line.lanes {
+                    None => {
+                        let offset = lane_offset(width).expect("only roads wide enough");
+                        shape.through = [0, 1].map(|_| vec![offset; stretch.len()]);
+                    }
+                    Some(plan) => {
+                        let sections: Vec<Section> =
+                            along.iter().map(|&a| layout.section(road, a)).collect();
+                        // As seen driving: right of the way it drives.
+                        let sign = [1.0, -1.0];
+                        shape.through = [0, 1].map(|d| {
+                            let k = plan.through[d];
+                            (sections.iter())
+                                .map(|s| sign[d] * s.lanes[k].middle)
+                                .collect()
+                        });
+                        shape.turns = [0, 1].map(|d| {
+                            plan.turns[d].map(|k| {
+                                // Open at the leg's end, else it's not for this leg.
+                                let end = if d == 0 { sections.len() - 1 } else { 0 };
+                                let k = k.filter(|&k| sections[end].lanes[k].open > 0.5)?;
+                                Some(
+                                    (sections.iter())
+                                        .map(|s| (sign[d] * s.lanes[k].middle, s.lanes[k].open))
+                                        .collect(),
+                                )
+                            })
+                        });
+                    }
+                }
+                shapes.push(shape);
+                let limits = limits(stretch, length, width, line.unpaved, &houses);
                 network.edges.push(Edge {
                     ends,
                     width,
                     length,
-                    lanes: [Lane::new(forward), Lane::new(backward)],
+                    lanes: [Lane::new(Vec::new()), Lane::new(Vec::new())],
+                    turns: Default::default(),
                     limits,
-                    bridge,
+                    bridge: road.bridge,
+                    road: line.road as u32,
+                    along: [along[0], along[along.len() - 1]],
                 });
             }
+        }
+        // The lanes, smoothed (`SMOOTH`) on roads with a lane layout and near them.
+        let lanes: Vec<_> = (0..network.edges.len())
+            .map(|e| {
+                let shape = &shapes[e];
+                let through = [0, 1].map(|d| {
+                    let leg = Leg {
+                        edge: e as u32,
+                        forward: d == 0,
+                    };
+                    smoothed(&network, &shapes, leg).unwrap_or_else(|| shape.through[d].clone())
+                });
+                let lanes = [0, 1].map(|d| shape.lane(d, through[d].clone()));
+                let turns = [0, 1].map(|d| {
+                    shape.turns[d].each_ref().map(|turn| {
+                        turn.as_ref().map(|turn| {
+                            // The through lane where the turn lane's closed, moving over
+                            // into it as it opens.
+                            let offsets = (turn.iter().zip(&through[d]))
+                                .map(|(&(middle, open), &o)| o + (middle - o) * open)
+                                .collect();
+                            shape.lane(d, offsets)
+                        })
+                    })
+                });
+                (lanes, turns)
+            })
+            .collect();
+        for (edge, (lanes, turns)) in network.edges.iter_mut().zip(lanes) {
+            edge.lanes = lanes;
+            edge.turns = turns;
         }
         network
     }
 
+    /// A leg's through lane.
     pub fn lane(&self, leg: Leg) -> &Lane {
         &self.edges[leg.edge as usize].lanes[usize::from(!leg.forward)]
+    }
+
+    /// A leg's turn lane to the left or to the right, if it has one.
+    pub fn turn_lane(&self, leg: Leg, choice: LaneChoice) -> Option<&Lane> {
+        let turns = &self.edges[leg.edge as usize].turns[usize::from(!leg.forward)];
+        match choice {
+            LaneChoice::Through => None,
+            LaneChoice::Left => turns[0].as_ref(),
+            LaneChoice::Right => turns[1].as_ref(),
+        }
+    }
+
+    /// Whether a leg has a turn lane.
+    pub fn has_turn_lanes(&self, leg: Leg) -> bool {
+        let turns = &self.edges[leg.edge as usize].turns[usize::from(!leg.forward)];
+        turns.iter().any(Option::is_some)
+    }
+
+    /// A leg's lane `choice` (its through lane where it has no such turn lane).
+    pub fn lane_in(&self, leg: Leg, choice: LaneChoice) -> &Lane {
+        self.turn_lane(leg, choice)
+            .unwrap_or_else(|| self.lane(leg))
     }
 
     /// The speed limit `s` along a leg's lane.
@@ -227,9 +548,9 @@ impl Network {
     }
 }
 
-/// A line `offset` to the right of `points` (in the xz plane, x east and z south, seen
-/// from above with y up: right of the direction of travel).
-fn offset_line(points: &[Vec2], offset: f32) -> Vec<Vec2> {
+/// A line `offsets` (one per point) to the right of `points` (in the xz plane, x east and
+/// z south, seen from above with y up: right of the direction of travel).
+fn offset_line(points: &[Vec2], offsets: &[f32]) -> Vec<Vec2> {
     let right = |d: Vec2| Vec2::new(-d.y, d.x);
     let n = points.len();
     (0..n)
@@ -246,7 +567,7 @@ fn offset_line(points: &[Vec2], offset: f32) -> Vec<Vec2> {
             let stretch = before
                 .map(|a| 1.0 / a.dot(direction).max(0.5))
                 .unwrap_or(1.0);
-            points[i] + right(direction) * offset * stretch
+            points[i] + right(direction) * offsets[i] * stretch
         })
         .collect()
 }
@@ -386,10 +707,59 @@ mod tests {
     fn lanes_keep_right() {
         let line = [Vec2::ZERO, Vec2::new(0.0, -10.0), Vec2::new(10.0, -10.0)];
         // Heading north (-z), the right is east (+x).
-        let lane = Lane::new(offset_line(&line, 1.5));
+        let lane = Lane::new(offset_line(&line, &[1.5; 3]));
         assert!((lane.points[0] - Vec2::new(1.5, 0.0)).length() < 1e-5);
         // Turning right onto east, the right is south (+z): the inside of the corner.
         assert!((lane.points[2] - Vec2::new(10.0, -8.5)).length() < 1e-5);
         assert!((lane.point(lane.length()) - lane.points[2]).length() < 1e-5);
+    }
+
+    /// On roads with a lane layout and next to them, the through lanes run on across the
+    /// joints where two roads meet (apart only by as much as the roads bend there, as
+    /// everywhere: the lanes aren't mitred at an edge's ends), also where the width steps;
+    /// the pockets' legs have turn lanes.
+    #[test]
+    fn lanes_run_on_across_joints_by_turn_lanes() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let layouts = Layouts::new(&terrain);
+        let with_layout = |e: u32| {
+            let r = network.edges[e as usize].road as usize;
+            RoadLanes::of(&terrain.roads[r], layouts.get(r)).is_some()
+        };
+        let (mut joints, mut worst) = (0, 0.0f32);
+        for (n, node) in network.nodes.iter().enumerate() {
+            let &[a, b] = node.edges.as_slice() else {
+                continue;
+            };
+            if a == b || !(with_layout(a) || with_layout(b)) {
+                continue;
+            }
+            for forward in [true, false] {
+                let into = Leg { edge: a, forward };
+                if network.end(into) != n as u32 {
+                    continue;
+                }
+                let out = network.next(into).next().unwrap();
+                let (u, v) = (network.lane(into), network.lane(out));
+                let bend = u.direction(u.length()).angle_to(v.direction(0.0)).abs();
+                let gap = u.points.last().unwrap().distance(v.points[0]);
+                worst = worst.max(gap - 3.5 * bend);
+                joints += 1;
+            }
+        }
+        let legs = (0..network.edges.len() as u32)
+            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+        let (mut left, mut right) = (0, 0);
+        for leg in legs {
+            left += usize::from(network.turn_lane(leg, LaneChoice::Left).is_some());
+            right += usize::from(network.turn_lane(leg, LaneChoice::Right).is_some());
+        }
+        println!(
+            "{joints} joints by roads with lanes: {worst:.3} m apart at worst (beyond bends); \
+             {left} legs with a left-turn lane, {right} with a right-turn lane"
+        );
+        assert!(joints > 50 && worst < 0.1, "{worst} m");
+        assert!(left > 40 && right >= 2);
     }
 }

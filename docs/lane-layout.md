@@ -1,6 +1,6 @@
 # Plan: lanes from the map (turn lanes drawn and driven)
 
-Steps 1 to 4 done; next step 5.
+Steps 1 to 5 done; next step 6.
 
 What the user wants: where the B 279 (and other roads) widen for a left-turn lane at a
 junction, lane lines that follow the road smoothly and say which lane is which, and
@@ -73,7 +73,7 @@ change:lanes:forward=not_left|yes        change:lanes:backward=no
    lanes (shorter dashes near the junction, German style), turn arrows on the lanes from
    `turn:lanes` (left, through, through-right), also on the one-way roads that have them.
    Shots of a B 279 pocket before and after (the `screenshots` skill).
-5. **Traffic.** Each leg's lane follows the layout (no outward jump at the pocket's
+5. **Done** (`traffic/network.rs`' header has the rules). **Traffic.** Each leg's lane follows the layout (no outward jump at the pocket's
    ends: drivers going through stay in the through lane, which shifts with it). A leg
    with a turn lane has a second path; a driver whose route turns left at the end
    junction takes the turn lane, moving over along the taper. Following counts only cars
@@ -132,7 +132,32 @@ change:lanes:forward=not_left|yes        change:lanes:backward=no
   (pockets split at a path's node), nothing opens (`straight_on`).
 - Lines across those node joints aren't tested (only `runs_into` joints are).
 
+## What step 5 found (for step 6)
+
+- Network edges never span roads (every road end is a node), so each edge is part of one
+  road (`Edge::road`, `along`). Only two-way roads with a layout of more than a lane a
+  way or a borrowed lane get layout lanes; one-way roads keep the old single lane each
+  way (traffic ignores one-way altogether: backlog).
+- Following the layout's middle exactly made through drivers brake from 80 to 50 km/h
+  at every taper (a 1.4 m shift over 24 m is an S-bend of ~70 m radius; the old jump at
+  the pocket's end cost about as much). The through lanes are averaged over 30 m either
+  way (`SMOOTH`), along joints into neighbouring roads too, so they run on across width
+  steps; drivers stay 0.4 m inside the lines and don't brake.
+- Turners move over as the turn lane opens (over the taper, 24 m): a sharper move than
+  the through lane's, but they're braking for the turn by then anyway.
+- Following needed no lane ids: the leader search already counts only what reaches into
+  the driver's own path, and the lanes are a lane width apart.
+- Players build the same `Network` (join and event spots on through lanes); nothing is
+  sent, no `PROTOCOL` change.
+- Tests: `through_drivers_keep_to_the_through_lane_in_a_pocket`,
+  `left_turners_take_the_turn_lane`, `a_car_waiting_to_turn_holds_up_only_the_turners`
+  (`traffic.rs`), `lanes_run_on_across_joints_by_turn_lanes` (`network.rs`).
+
 ## Open for the user
+
+- Through lanes by turn pockets follow the lane layout averaged over 30 m either way
+  (not its exact middle), so drivers don't brake for the taper's shift; they're up to
+  0.35 m off the middle at the taper's ends.
 
 - The 77 two-way roads tagged `lanes=2` with `change:lanes=no|no` now have a solid centre
   line all along (as tagged; before: dashed). Where a line has a lane on one side that

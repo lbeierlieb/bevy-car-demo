@@ -1,7 +1,7 @@
 //! The lane layout of every road: for any point along a road, its lanes in order across
 //! it (each one's direction, turns and width) and the lines between them (each one's
 //! offset from the centreline, what it is and whether it's solid). Shared by the road
-//! markings and (to come) traffic; worked out in the game from what the map has
+//! markings and traffic (`traffic/network.rs`); worked out in the game from what the map has
 //! (`Road::forward`/`backward`, `lanes`, `oneway`, `runs_into`, `width_at`), so the rules
 //! change without a re-bake.
 //!

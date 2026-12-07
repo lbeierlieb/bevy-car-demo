@@ -368,8 +368,17 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   - Drivers signal turns at junctions (`signal`, decided once per junction from
     `SIGNAL_TIME` ahead and kept until through it, `Driver::indicators`); a short lane
     between two close junctions is judged by where it leads. Not pulling away from a
-    stop, no lane changes. Lamps themselves: "Lamps and night lights" in the `visuals`
-    skill.
+    stop. Lamps themselves: "Lamps and night lights" in the `visuals` skill.
+  - Lanes from the lane layout (`lanes.rs`; `network.rs`' header has the rules): on
+    two-way roads with turn pockets the lane is the through lane (smoothed over
+    `SMOOTH`), and legs with a turn lane open at their end have a second path
+    (`Edge::turns`). A driver takes the turn lane where its route turns that way at the
+    leg's end (`choices`, judged as `signal` does), moving over as it opens; `plan`
+    plans past such legs so a leg's lane never changes once planned. No other lane
+    changes. Following needs no lane ids: only what reaches into the driver's own path
+    counts (a car waiting in the turn lane is a lane width beside the through path).
+    Players build the same `Network` (join and event spots, `online::lane_spots`, on
+    through lanes), so it must stay a pure function of the map.
 
 ## Handling
 

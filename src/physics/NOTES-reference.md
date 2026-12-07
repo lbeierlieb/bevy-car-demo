@@ -81,8 +81,15 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
 
 ## Traffic: details
 
-  - Network: roads 4 m and wider (not water) split into edges at shared OSM points, a
-    lane each way a quarter of the width right of the centreline (1.05–2.6 m). Speed limits every 20 m, German defaults from what the map has: open
+  - Network: roads 4 m and wider (not water) split into edges at shared OSM points and
+    road ends (an edge is part of one road: `Edge::road`, `along`), a lane each way a
+    quarter of the width right of the centreline (1.05–2.6 m); on two-way roads with
+    more lanes or a borrowed one in their lane layout, the through lane's middle,
+    averaged over 30 m either way (`SMOOTH`, also on roads within 30 m along joints),
+    plus turn lanes (on Gerach 64 legs with a left one, 3 with a right one; through drivers at a B 279
+    taper ≤ 0.35 m off the middle, no braking; turners in the turn lane's middle the
+    last 20 m). Lanes at joints apart only by the bend there (no mitre at edge ends,
+    `lanes_run_on_across_joints_by_turn_lanes`). Speed limits every 20 m, German defaults from what the map has: open
     road 100 (6 m+), 80 (4.5 m+), 60; unpaved ≤ 50; 8 houses within 90 m = built-up, 50,
     or 30 under 5.5 m wide.
   - Drivers: front axle on rails along the path (lanes joined by quadratic corners),

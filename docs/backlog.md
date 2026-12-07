@@ -439,7 +439,9 @@ that only sell; true now and in the notes, but not settled with the user.
 - Cars: other suspension types; turbo kits limited by bay room; gearbox and clutch
   damage (they only wear); body damage ("Cars").
 - Cars: hollow anti-roll bars, a bar's mass by its size (each weighs its part's) ("Cars", anti-roll bars).
-- Traffic: right of way, overtaking.
+- Traffic: right of way (turning left it doesn't wait for oncoming cars), overtaking.
+  It ignores one-way roads (a lane each way on them too, motorway carriageways included),
+  so their turn lanes (`turn:lanes` on approaches) aren't driven ("Traffic").
 - Tires: not tuned by driving: heating rates, temperature windows, what overheating
   costs, wear rates, how strongly camber and pressure matter ("Handling").
 - Events: a car hunt round's own chat lines (who caught whom) ("Car Hunt").
