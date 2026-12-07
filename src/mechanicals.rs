@@ -1391,7 +1391,7 @@ mod tests {
                 if made.mounts && blown {
                     continue;
                 }
-                let turbo = made.mounts.then_some("turbocharger.medium");
+                let turbo = made.mounts.then_some("turbocharger.45-mm");
                 let car = with_manifold(&catalogue, &trim.car, &made.id, turbo);
                 let mesh = mesh(&catalogue, chassis, &car);
                 let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
@@ -1423,7 +1423,7 @@ mod tests {
             .unwrap();
         let chassis = &catalogue.chassis[1];
         let [pair, crossover] = ["r.manifolds.turbo", "r.manifold.turbo-crossover"].map(|id| {
-            let car = with_manifold(&catalogue, &merrow.car, id, Some("turbocharger.medium"));
+            let car = with_manifold(&catalogue, &merrow.car, id, Some("turbocharger.45-mm"));
             let empty = with_manifold(&catalogue, &merrow.car, id, None);
             triangles(&mesh(&catalogue, chassis, &car))
                 - triangles(&mesh(&catalogue, chassis, &empty))

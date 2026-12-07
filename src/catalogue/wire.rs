@@ -424,7 +424,8 @@ fields!(TurboKit {
     turbine,
     turbine_area,
     inertia,
-    wastegate
+    wastegate,
+    size
 });
 
 impl Wire for Change {

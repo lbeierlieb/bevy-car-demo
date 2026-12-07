@@ -230,20 +230,32 @@ const FORGED_PISTONS_EFFECTS: [Effect; 3] = [
     set(Field::PistonSpeed, FORGED_PISTON_SPEED),
 ];
 
-const fn turbo(
-    compressor: f32,
-    turbine: f32,
-    turbine_area: f32,
-    inertia: f32,
-    wastegate: f32,
-) -> Effect {
+/// The turbos' sizes: each flows √2 times the one before (`TurboKit::size`); the second
+/// is the 1.6 four's turbo (`Parts::turbo`), the third about the D23T's.
+pub const TURBO_SIZES: [f32; 6] = [0.566, 0.8, 1.131, 1.6, 2.263, 3.2];
+
+/// The turbo of size `size` (`TURBO_SIZES`): all are made alike, a 2-litre's turbo scaled.
+const fn turbo(size: f32) -> Effect {
     Effect::Turbo(TurboKit {
-        compressor,
-        turbine,
-        turbine_area,
-        inertia,
-        wastegate,
+        compressor: 0.05,
+        turbine: 0.054,
+        turbine_area: 6e-4,
+        inertia: 2.5e-5,
+        wastegate: 3e-4,
+        size,
     })
+}
+
+/// The turbos' parts: none, then each size named by its compressor wheel's diameter ("53
+/// mm").
+fn turbos() -> Vec<Part> {
+    let sized = |&size: &f32| Part {
+        name: format!("{:.0} mm", 50.0 * size.sqrt()),
+        effects: vec![turbo(size)],
+    };
+    std::iter::once(part("None", &[]))
+        .chain(TURBO_SIZES.iter().map(sized))
+        .collect()
 }
 
 pub fn slots() -> Vec<Slot> {
@@ -398,15 +410,11 @@ pub fn slots() -> Vec<Slot> {
             mounted: true,
             ..slot(
                 TURBO_SLOT,
-                "A small turbo spools early; a big one can hold more boost at high rpm. \
-                 Turbos go on a turbo manifold's mounts, the same on each",
+                "Named by its compressor wheel: a small turbo spools early; a big one can \
+                 hold more boost at high rpm. A turbo is the same on any engine, on a turbo \
+                 manifold's mounts (the same on each)",
                 Readout::Nothing,
-                vec![
-                    part("None", &[]),
-                    part("Small", &[turbo(0.044, 0.048, 4.5e-4, 1.6e-5, 6e-4)]),
-                    part("Medium", &[turbo(0.05, 0.054, 6e-4, 2.5e-5, 3e-4)]),
-                    part("Large", &[turbo(0.058, 0.062, 8e-4, 4.2e-5, 3e-4)]),
-                ],
+                turbos(),
             )
         },
         slot(

@@ -160,7 +160,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   maps baked. Factory offerings must not be capped (a test checks), or their maps
   wouldn't be shipped (the traffic needs them: `CarSetup::shipped`).
 - **Parts are relative** to the engine they go onto (`parts.rs`: a stroker is +7 %
-  stroke, turbos sized by displacement), labels worked out from the result. **Rods are
+  stroke; turbos and injectors are the exception, the same on any engine), labels worked out from the result. **Rods are
   made for their crank** (user's decision; no rod length parts): `Parts::hardware` sets
   the rod length to the factory's + (factory stroke − stroke) / 2, so the pistons reach the
   same deck (a stroker's rods are shorter: more pull, a lower `safe_rpm` where the rods

@@ -1110,14 +1110,14 @@ pub fn families() -> Vec<Family> {
                         head: Head::TURBO_TWIN_CAM,
                     })
                 },
-                // From the factory: the medium turbo on its cast manifold's mount, the
+                // From the factory: the 53 mm turbo on its cast manifold's mount, the
                 // large intercooler, the wastegate at 1.0 bar. (More boost knocks more on
-                // 95 RON at 9.5:1 and makes no more torque here; the small turbo spools
+                // 95 RON at 9.5:1 and makes no more torque here; a smaller turbo spools
                 // earlier but hunts. See the catalogue's reference, "The D and H
                 // families".)
                 |preset| {
                     preset.manifold = 0;
-                    preset.chosen[TURBO] = 2;
+                    preset.chosen[TURBO] = 3;
                     preset.chosen[INTERCOOLER] = 1;
                     preset.boost = 1.0;
                 },

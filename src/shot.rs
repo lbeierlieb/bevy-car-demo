@@ -680,7 +680,7 @@ fn dress_body(catalogue: &crate::catalogue::Shared, car: &mut crate::items::Item
     // of its kind in the tree (a rear subframe as a shop fits it: "tessel.rear-subframe.engine"
     // moves the engine behind the seats) (WING="angle" sets a wing's); a turbo onto every mount of the
     // first manifold with mounts (so the manifold goes first: FITIDS="r.manifolds.turbo,
-    // turbocharger.medium"); "knuckle.modified" into both front corners.
+    // turbocharger.45-mm"); "knuckle.modified" into both front corners.
     fn put(catalogue: &crate::catalogue::Catalogue, item: &mut Item, part: &Item) -> bool {
         let kind = part.def(catalogue).kind;
         let slots = item.def(catalogue).slots.clone();

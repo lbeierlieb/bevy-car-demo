@@ -419,7 +419,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
         &turbo,
         vec![
             fit(manifold.clone(), "b.manifold.turbo"),
-            fit(under(&manifold, 0), "turbocharger.medium"),
+            fit(under(&manifold, 0), "turbocharger.45-mm"),
             fit(intercooler, "intercooler.large"),
             fit(
                 at(&turbo, Kind::EnginePart(crate::catalogue::DIVERTER)),
@@ -430,7 +430,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     turbo.cargo = vec![
         crate::items::Item::new(
             catalogue,
-            by_id(catalogue, "turbocharger.small").unwrap(),
+            by_id(catalogue, "turbocharger.38-mm").unwrap(),
             0,
         ),
         crate::items::Item::new(catalogue, by_id(catalogue, "vireo.mirror").unwrap(), 3),

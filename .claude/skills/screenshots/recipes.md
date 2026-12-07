@@ -37,9 +37,9 @@ must bake maps for a few seconds later).
 - Supercharger, cut-out bonnet and wing: `FITIDS="vireo.bonnet.cut-out,turbocharger.roots-blower,vireo.wing"
   WING=12` with `PARKED=1 TRIM=1 FITPAINT=0 CARCAM="-2.4,2.3,3.2"`.
 - Manifolds: the R80 bay from behind (`PARKED=1 TRIM=1,0 UNFIT=Bonnet
-  FITIDS="r.manifolds.turbo,lambda-sensor.narrowband,turbocharger.medium" CARCAM="0.4,2.6,-1.6,1.0"`), from the
+  FITIDS="r.manifolds.turbo,lambda-sensor.narrowband,turbocharger.45-mm" CARCAM="0.4,2.6,-1.6,1.0"`), from the
   side (`UNFIT=Bonnet,Fender CARCAM="-1.6,0.8,-0.5,1.0"`), the Vireo's from above
-  (`TRIM=0,0 UNFIT=Bonnet FITIDS="b.manifold.turbo,lambda-sensor.narrowband,turbocharger.medium"
+  (`TRIM=0,0 UNFIT=Bonnet FITIDS="b.manifold.turbo,lambda-sensor.narrowband,turbocharger.45-mm"
   CARCAM="0.5,2.5,0.1,1.3"`).
 - Steering lock from above (the wheels turned by holding `a`): `PARKED=1 TRIM=5,1
   FITIDS=knuckle.modified UNFIT="Bonnet,Fender,FrontBumper" CARCAM="-0.3,4.5,2.6,1.4"`,
@@ -76,7 +76,7 @@ must bake maps for a few seconds later).
   group, sections not counted). The Linnet's list at the tuning shop: `TRIM=8,0
   PLACE="-1950,-3160,150" TAPS="Enter@200;Enter@210"`, 230 frames. The fitting dialog
   of a manifold swap with a turbo on: the start car with
-  `FITIDS="b.manifold.turbo,lambda-sensor.narrowband,turbocharger.medium"` at the tuning
+  `FITIDS="b.manifold.turbo,lambda-sensor.narrowband,turbocharger.45-mm"` at the tuning
   shop, the list, then 33 downs (3 frames apart, from 216) onto "Stock cast 4-into-1
   manifold" and Enter; the list's order: print `fit::parts_list` in a test (entries in
   the tree's slot order, what fits now first in each group).

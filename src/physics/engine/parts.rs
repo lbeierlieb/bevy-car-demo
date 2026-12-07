@@ -258,17 +258,17 @@ impl Regrind {
     }
 }
 
-/// What a turbo's compressor and turbine gain in efficiency per doubling of the
-/// displacement it's sized for.
+/// What a turbo's compressor and turbine gain in efficiency per doubling of its size.
 const TURBO_SCALE_EFFICIENCY: f32 = 0.02;
 
 /// A turbo kit: the turbo with compressor and turbine wheels of these diameters (m), the
 /// turbine's flow area (m²), the shaft's inertia (kg·m²) and the wastegate's flow area
 /// (m²; a small turbine needs a big one to let the excess exhaust past), a diverter valve,
-/// an intercooler (`Effect::Intercooler` changes it), and the piping to it (more volume ahead of the throttle). The numbers
-/// are for a 2-litre engine: a turbo goes on each of the exhaust manifold's branches, and
-/// is scaled to the displacement behind it (flow areas with it, so wheel diameters with
-/// its root); the intercooler, shared, to the whole engine's.
+/// an intercooler (`Effect::Intercooler` changes it), and the piping to it (more volume
+/// ahead of the throttle). The numbers are those of a turbo for a 2-litre engine, made
+/// `size` times as big (flow areas with it, so wheel diameters with its root): a turbo is
+/// the same on any engine (user's decision), one on each of the exhaust manifold's
+/// branches; the intercooler, shared, is sized to the whole engine's displacement.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TurboKit {
     pub compressor: f32,
@@ -276,13 +276,14 @@ pub struct TurboKit {
     pub turbine_area: f32,
     pub inertia: f32,
     pub wastegate: f32,
+    pub size: f32,
 }
 
 impl TurboKit {
     fn fit(&self, hardware: &mut EngineHardware) {
         let whole = relative_size(hardware);
         let turbos = hardware.exhaust.manifold.branches.max(1);
-        let size = whole / turbos as f32;
+        let size = self.size;
         let wheel = size.sqrt();
         // Bigger wheels are a little more efficient (tip clearances and the blades' edges
         // count less), smaller ones less.
@@ -934,9 +935,8 @@ mod tests {
     }
 
     #[test]
-    fn parts_are_sized_for_the_engine() {
-        // A stroker crank adds 7 % to any block, and a turbo for the bigger engine flows
-        // 7 % more, on wheels as much bigger as its flow's square root.
+    fn parts_are_sized_for_the_engine_but_turbos_are_not() {
+        // A stroker crank adds 7 % to any block; a turbo is the same on any engine.
         let mut parts = Parts::stock();
         let stock = parts.hardware();
         parts.chosen[1] = 2;
@@ -949,10 +949,19 @@ mod tests {
             built.turbo.unwrap(),
             Parts::turbo().hardware().turbo.unwrap(),
         );
-        let wheels = big.compressor.diameter / small.compressor.diameter;
-        assert!((wheels - grown.sqrt()).abs() < 0.01, "{wheels}");
+        assert_eq!(big.compressor, small.compressor);
         assert_eq!(parts.label(1, 2), "Stroker (89.5 mm, 1.7 l)");
-        assert_eq!(parts.label(TURBO, 2), "Medium");
+        assert_eq!(parts.label(TURBO, 2), "45 mm");
+        // Each size flows √2 times the one before: its wheels √√2 as big.
+        let wheel = |turbo| {
+            let mut parts = Parts::stock();
+            parts.fit_turbo(turbo);
+            parts.hardware().turbo.unwrap().compressor.diameter
+        };
+        for turbo in 1..6 {
+            let step = wheel(turbo + 1) / wheel(turbo);
+            assert!((step - 2f32.sqrt().sqrt()).abs() < 2e-3, "{turbo}: {step}");
+        }
     }
 
     #[test]

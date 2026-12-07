@@ -2400,7 +2400,7 @@ mod tests {
             "d23t",
             "gearbox.6-speed-inline-h-d-pattern",
             "d.manifold.turbo",
-            "turbocharger.medium",
+            "turbocharger.53-mm",
             "intercooler.large",
         ] {
             assert!(ids.contains(&id), "{id} in {ids:?}");

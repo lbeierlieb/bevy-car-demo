@@ -1947,9 +1947,11 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 Kind::EnginePart(s)
             };
             // A set of injectors is named by its engine's code or its flow: "B16 injectors",
-            // "440 cc/min injectors".
+            // "440 cc/min injectors"; a turbo by its compressor wheel: "53 mm turbo".
             let name = if s == INJECTORS && part.name != "None" {
                 format!("{} injectors", part.name)
+            } else if kind.mounted {
+                format!("{} turbo", part.name)
             } else {
                 format!("{} ({})", part.name, kind.name.to_lowercase())
             };

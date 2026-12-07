@@ -62,7 +62,7 @@ part	6	Throttle body	throttle-body.stock	-	0
 part	7	Air filter	air-filter.stock	-	0
 part	6	Injectors	injectors.260-cc-min	-	0
 part	5	Exhaust manifold	b.manifold.turbo	-	0
-part	6	Turbo	turbocharger.medium	-	0
+part	6	Turbo	turbocharger.45-mm	-	0
 part	6	Lambda sensor	lambda-sensor.narrowband	-	0
 part	4	Flywheel	flywheel.stock	-	0
 part	5	Clutch	clutch.stock	-	0
@@ -80,7 +80,7 @@ part	1	Intercooler	intercooler.large	-	0
 part	1	Diverter valve	diverter-valve.recirculating	-	0
 part	1	ECU	ecu.b16r	-	0
 cargo
-part	0	-	turbocharger.small	-	0
+part	0	-	turbocharger.38-mm	-	0
 part	0	-	vireo.mirror	Glacier white	0
 tune
 # car-sim ECU tune

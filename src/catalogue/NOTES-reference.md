@@ -197,7 +197,7 @@ pattern (`H_D_BELLHOUSING`, "H/D-series"), so their engine mounts are named by f
 so it fits the Merrow's "Gearbox" slot too, but bolts to neither the R80 nor a K (no
 adapter plates for it), and the Merrow's gearbox not to them: a D or H drives in the Merrow
 only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
-- **The D23T is the first factory turbo**: its preset fits `turbocharger.medium` on the
+- **The D23T is the first factory turbo**: its preset fits `turbocharger.53-mm` on the
   cast `d.manifold.turbo` (the family's first manifold, with one mount),
   `intercooler.large`, wastegate 1.0 bar. Everything factory goes through
   `Parts::hardware` of the preset (the block alone is NA): `engines::ecus` calibrates
@@ -206,7 +206,7 @@ only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
   (`a_factory_turbo_engine_goes_into_the_tree_whole`).
 - **The D23T misses its torque and spool targets** (power is met): knock-limited at 9.5:1
   on 95 RON (no direct injection, user's decision: more boost makes no more torque),
-  the medium turbo in at 3000 rpm, the small one hunting (backlog). Numbers in the
+  the 53 mm turbo in at 3000 rpm, a smaller one hunting (backlog). Numbers in the
   reference; `the_pony_engines_make_their_numbers` holds both, `pony_engine_curves`
   prints them. Accepted as it is (user's decision).
 - The automatic for both: "10-speed automatic (inline, H/D pattern)"
@@ -226,18 +226,18 @@ steps):
   (`Family::built_mass`), 0.66 × 0.62 × 0.70 m): 87.5 × 94.0, 9.5:1,
   `Head::TURBO_TWIN_CAM` (the 2-litre four's valves, racy ports, lift 0.117 of the
   bore), 240°/112° cams, phasers 40° intake and exhaust, runners 400 mm, inertia 0.14;
-  `turbocharger.medium` on `d.manifold.turbo`, `intercooler.large`, wastegate 1.0 bar;
+  `turbocharger.53-mm` on `d.manifold.turbo`, `intercooler.large`, wastegate 1.0 bar;
   redline 6500. Makes 393 N·m at 4000 (about 390 from 3500 to 4500), 233 kW at 6250
   (225 at 6000, 214 at 5500); boost 0.26 bar at 2500, 0.91 at 3000, 1.02–1.09 above.
   Targets 475 N·m at 3000 (−17 %), 230 kW at 5500 (met, but at the top), boost in by
   2500 (500 rpm late). On its own injectors at 6000 it knocks lean on 310s (λ 1.16).
   - Why (sweeps with a programmable ECU, with the earlier port-flow heads): it's
-    knock-limited on boost. The medium turbo
+    knock-limited on boost. Its turbo (then sized for its displacement, as the 53 mm now)
     at 1.0/1.2/1.4/1.6 bar: 374/371/361/360 N·m (spark −1° → −9°); the large the same
     later; 8.5:1 at 1.4 bar 386 N·m, 230 kW; 7.5:1 at 1.4 bar 413 N·m. Tuned for better
     fuel at 1.2 bar: 98 RON 437 N·m, 101 RON 479 N·m, 104 RON 512 N·m: the target needs
     about 6 RON more knock margin, about what direct injection's charge cooling gives.
-    The small turbo spools in by 2500 (0.86 bar at 2500) but its boost hunts ±0.1–0.24 bar
+    A smaller turbo (about the 45 mm) spools in by 2500 (0.86 bar at 2500) but its boost hunts ±0.1–0.24 bar
     (torque ±40 N·m) and it overspeeds past ~5000 rpm above 1.3 bar. Cams (228°, 118°
     separation) and phaser range changed little.
 - **H50** (`H-series V8`, 200 kg, 0.70 × 0.80 × 0.70 m): 93.0 × 92.7, 12.0:1,

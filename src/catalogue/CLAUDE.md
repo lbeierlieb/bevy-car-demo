@@ -587,7 +587,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 `made`), `mounts`), `Parts::manifold`/`Preset::manifold` (its place in the family's; sets
 `Exhaust::manifold` before the parts' effects). Items `Kind::Manifold` (the engine's
 "Exhaust manifold" slot on the head, on the family's `exhaust_mount`) and `Kind::Turbo`
-(`turbocharger.small|medium|large`, the catalogue's `mounted` slot `TURBO`) on its mounts.
+(`turbocharger.53-mm`, six sizes from 38 to 89 mm, the catalogue's `mounted` slot `TURBO`) on its mounts.
 - Rules in `items::engine_misfit` (every part in a slot that takes it, every mount the same turbo and knobs or none,
   no turbo with a supercharger), used by `Item::fine`, `resolve`, `Bench::finish`;
   `fitting::mounts`, `engine_on`. Turbos go on and come off every mount
@@ -598,9 +598,13 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - Physics: `EngineHardware::turbos` (`turbo_count`), each turbine and wastegate passing
   its share (`exhaust_pressure`), compressors and diverters × turbos (`tract_inflow`), one
   shaft state, one intercooler for all (`EngineHardware::intercooler`, a supercharger's
-  too); `TurboKit::fit` sizes a turbo for the displacement
-  behind its branch (efficiency +2 % per doubling, `TURBO_SCALE_EFFICIENCY`; twins spool
-  quicker by lighter shafts). The fingerprint has the primaries, the collector and `made`,
+  too). **Turbos are the same on any engine** (user's decision): `TURBO_SIZES`, each
+  flowing √2 times the one before (`TurboKit::size`, times a 2-litre's turbo; named by
+  the compressor wheel, "53 mm turbo"; efficiency +2 % per doubling,
+  `TURBO_SCALE_EFFICIENCY`). The 45 mm is the B16's test turbo (`Parts::turbo`), the 53
+  mm the D23T's. Too small a turbo for its engine creeps past its wastegate's boost and
+  overspeeds (one 89 mm on the R80's crossover, against a 75 mm on each bank:
+  `twin_turbos_hold_boost_where_one_small_turbo_cannot`). The fingerprint has the primaries, the collector and `made`,
   not the branches. The oil→coolant exchange grows with the engine (`thermal.rs`).
 - Looks: `mechanicals` (`Headers`) and `ExhaustSound::turbos`; details in the
   reference's "UI and looks details".

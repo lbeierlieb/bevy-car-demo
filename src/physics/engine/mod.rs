@@ -2080,7 +2080,7 @@ mod tests {
 
     #[test]
     fn an_overspun_turbo_bursts() {
-        // The small turbo with its wastegate held shut to 1.5 bar: its compressor runs out
+        // The smallest turbo with its wastegate held shut to 1.5 bar: its compressor runs out
         // of breath at high rpm and spins past its limit.
         let mut parts = twin_cam_turbo();
         parts.fit_turbo(1);
@@ -2103,6 +2103,11 @@ mod tests {
         parts.manifold = parts.turbo_manifold().unwrap();
         parts
     }
+
+    /// The R80's turbos (by their places in the slot) for the pair of manifolds, one on
+    /// each bank, and for the crossover, the next size up.
+    const PAIR: usize = 5;
+    const CROSSOVER: usize = 6;
 
     /// The R80 on the family's manifold `id`, with turbo `turbo` (by its place in the
     /// slot, 0 none) on every mount and low compression pistons with a turbo.
@@ -2226,49 +2231,37 @@ mod tests {
         assert!(top > middle + 0.02, "{top} at 6500 rpm, {middle} at 4500");
     }
 
-    /// The same turbo kit on the R80's pair of turbo manifolds (a turbo per bank, each
-    /// sized for 4 litres) and on the 10-into-1 (one sized for 8): the pair's smaller
-    /// shafts spool quicker; the big one, a little more efficient, holds more boost high
-    /// up where the small ones run out of breath.
+    /// The R80's pair of turbo manifolds with a 75 mm turbo per bank, and the 10-into-1
+    /// with one 89 mm turbo, the biggest there is but small for all ten cylinders: the
+    /// one spools quicker, but creeps past its wastegate's boost and, held to 1.8 bar,
+    /// spins past its limit high up, where the pair holds.
     #[test]
-    fn twin_turbos_spool_quicker_and_a_big_one_holds_boost_high() {
+    fn twin_turbos_hold_boost_where_one_small_turbo_cannot() {
         let (pair, single) = (
-            r80_on("r.manifolds.turbo", 2),
-            r80_on("r.manifold.turbo-crossover", 2),
+            r80_on("r.manifolds.turbo", PAIR),
+            r80_on("r.manifold.turbo-crossover", CROSSOVER),
         );
         assert_eq!((pair.hardware.turbos, single.hardware.turbos), (2, 1));
         let (small, big) = (pair.hardware.turbo.unwrap(), single.hardware.turbo.unwrap());
         let ratio = big.compressor.diameter / small.compressor.diameter;
-        assert!((ratio - 2f32.sqrt()).abs() < 1e-3, "{ratio}");
+        assert!((ratio - 2f32.sqrt().sqrt()).abs() < 2e-3, "{ratio}");
         for rpm in [3500.0, 4000.0] {
-            let (quick, slow) = (spool_time(&pair, rpm, 0.4), spool_time(&single, rpm, 0.4));
+            let (slow, quick) = (spool_time(&pair, rpm, 0.4), spool_time(&single, rpm, 0.4));
             assert!(quick < 0.85 * slow, "{quick} s vs {slow} s at {rpm} rpm");
         }
-        // On their springs both hold the wastegate's boost.
-        for build in [&pair, &single] {
-            let boost = mean_boost(build, 5000.0, 4.0);
-            assert!((0.62..0.76).contains(&boost), "{boost} bar");
-        }
-        // The small turbo held to 1.5 bar at the top: the pair's spin nearer their limit,
-        // and held to 1.8 bar they burst where the big one still holds.
-        let share = |build: &EngineBuild, rpm| {
-            let engine = run_flat_out(build, rpm, 5.0);
-            engine.turbo_speed / build.hardware.turbo.unwrap().max_speed()
-        };
+        // On their springs the pair holds the wastegate's boost; the one creeps past it.
+        let boost = mean_boost(&pair, 5000.0, 4.0);
+        assert!((0.62..0.76).contains(&boost), "{boost} bar");
+        let crept = mean_boost(&single, 5000.0, 4.0);
+        assert!(crept > 0.9, "{crept} bar");
+        // Held to 1.8 bar the one bursts at the top, where the pair still holds.
         let (pair, single) = (
-            r80_boosted("r.manifolds.turbo", 1, 1.5),
-            r80_boosted("r.manifold.turbo-crossover", 1, 1.5),
+            r80_boosted("r.manifolds.turbo", PAIR, 1.8),
+            r80_boosted("r.manifold.turbo-crossover", CROSSOVER, 1.8),
         );
-        let (twins, one) = (share(&pair, 5800.0), share(&single, 5800.0));
-        println!("shaft speed at 1.5 bar, 5800 rpm: pair {twins}, crossover {one} of the limit");
-        assert!(twins > one + 0.02, "{twins} vs {one}");
-        let (pair, single) = (
-            r80_boosted("r.manifolds.turbo", 1, 1.8),
-            r80_boosted("r.manifold.turbo-crossover", 1, 1.8),
-        );
-        let (burst, held) = (
-            run_flat_out(&pair, 5000.0, 5.0),
-            run_flat_out(&single, 5000.0, 5.0),
+        let (held, burst) = (
+            run_flat_out(&pair, 5800.0, 5.0),
+            run_flat_out(&single, 5800.0, 5.0),
         );
         assert!(burst.damage.turbo_failed(), "{:?}", burst.damage);
         assert!(!held.damage.turbo_failed(), "{:?}", held.damage);
@@ -2281,7 +2274,7 @@ mod tests {
     /// by the coolant as a big engine's is) holds.
     #[test]
     fn twin_turbos_last_on_the_factory_tune() {
-        let build = r80_on("r.manifolds.turbo", 2);
+        let build = r80_on("r.manifolds.turbo", 5);
         let mut engine = Engine {
             airspeed: 40.0,
             ..Engine::default()
@@ -2332,7 +2325,7 @@ mod tests {
         .to_vec();
         let b = EngineBuild::new(EngineHardware::turbo(), ecu::EcuModel::STOCK);
         println!("B16T medium: {:?}", boost_curve(&b, &rpms, 4.0));
-        for turbo in [1, 2, 3] {
+        for turbo in 1..=6 {
             for id in ["r.manifolds.turbo", "r.manifold.turbo-crossover"] {
                 let build = r80_on(id, turbo);
                 let t = build.hardware.turbo.unwrap();
@@ -2346,13 +2339,13 @@ mod tests {
             }
         }
         for id in ["r.manifolds.turbo", "r.manifold.turbo-crossover"] {
-            let build = r80_boosted(id, 1, 1.2);
+            let build = r80_boosted(id, PAIR, 1.2);
             println!(
-                "{id} small at 1.2 bar: {:?}",
+                "{id} 63 mm at 1.2 bar: {:?}",
                 boost_curve(&build, &rpms, 4.0)
             );
             for bar in [1.2, 1.5, 1.8] {
-                for turbo in [1, 2] {
+                for turbo in [PAIR, CROSSOVER] {
                     let build = r80_boosted(id, turbo, bar);
                     let means: Vec<_> = [4000.0, 5000.0, 5800.0]
                         .map(|rpm| (rpm, (mean_boost(&build, rpm, 5.0) * 100.0).round() / 100.0))
@@ -2361,7 +2354,7 @@ mod tests {
                 }
             }
         }
-        for turbo in [1, 2, 3] {
+        for turbo in 1..=6 {
             for id in ["r.manifolds.turbo", "r.manifold.turbo-crossover"] {
                 let build = r80_on(id, turbo);
                 let spool: Vec<_> = [2500.0, 3000.0, 3500.0, 4000.0]

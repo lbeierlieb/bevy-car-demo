@@ -2558,7 +2558,7 @@ mod tests {
         mount.push(0);
         let turbo = Work::Fit {
             slots: vec![mount],
-            supply: new(&catalogue, "turbocharger.medium"),
+            supply: new(&catalogue, "turbocharger.45-mm"),
             keep: Vec::new(),
         };
         assert!(run(&catalogue, &tuning, &before, &[headers, turbo.clone()]).is_err());
@@ -2568,7 +2568,7 @@ mod tests {
             keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, &[turbo_manifold, turbo]).unwrap();
-        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.medium"]);
+        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.45-mm"]);
         // The B16 has no intercooler or diverter valve from the factory, and a turbo comes
         // alone: neither until they're fitted too.
         use crate::catalogue::{DIVERTER, INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER};
@@ -2609,11 +2609,11 @@ mod tests {
         assert!(super::mounts(&catalogue, tree, &manifold).is_empty());
         let both = Work::Fit {
             slots: mounts.clone(),
-            supply: new(&catalogue, "turbocharger.small"),
+            supply: new(&catalogue, "turbocharger.38-mm"),
             keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, &[pair.clone(), both]).unwrap();
-        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.small"; 2]);
+        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.38-mm"; 2]);
         assert_eq!(done.spec.parts.chosen[crate::catalogue::TURBO], 1);
         assert!(done.spec.parts.hardware().turbo.is_some());
         // One side alone, or different turbos either side, won't do.
@@ -2626,7 +2626,7 @@ mod tests {
             &catalogue,
             &tuning,
             &before,
-            &[pair.clone(), fit(&mounts[0], "turbocharger.small")],
+            &[pair.clone(), fit(&mounts[0], "turbocharger.38-mm")],
         )
         .unwrap_err();
         assert!(one.contains("every mount"), "{one}");
@@ -2636,8 +2636,8 @@ mod tests {
             &before,
             &[
                 pair,
-                fit(&mounts[0], "turbocharger.small"),
-                fit(&mounts[1], "turbocharger.large"),
+                fit(&mounts[0], "turbocharger.38-mm"),
+                fit(&mounts[1], "turbocharger.63-mm"),
             ],
         )
         .unwrap_err();
@@ -2652,10 +2652,10 @@ mod tests {
             &catalogue,
             &tuning,
             &before,
-            &[crossover, fit(&first, "turbocharger.large")],
+            &[crossover, fit(&first, "turbocharger.63-mm")],
         )
         .unwrap();
-        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.large"]);
+        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.63-mm"]);
     }
 
     #[test]
@@ -2675,7 +2675,7 @@ mod tests {
         right.push(1);
         let pair = [
             fit("r.manifolds.turbo", vec![manifold.clone()]),
-            fit("turbocharger.small", vec![left, right]),
+            fit("turbocharger.38-mm", vec![left, right]),
         ];
         // From the pair to the 10-into-1: its one mount stays empty, the turbos on the
         // pair taken off.
@@ -2691,7 +2691,7 @@ mod tests {
         let mut works = pair.to_vec();
         works.push(fit("r.manifolds.turbo", vec![manifold]));
         let done = run(&catalogue, &tuning, &before, &works).unwrap();
-        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.small"; 2]);
+        assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.38-mm"; 2]);
     }
 
     /// A turbo manifold swapped for long tubes: the turbo can't move over (it stays on the
@@ -2713,7 +2713,7 @@ mod tests {
         };
         let turbo = [
             fit(&manifold, "b.manifold.turbo"),
-            fit(&mount, "turbocharger.medium"),
+            fit(&mount, "turbocharger.45-mm"),
         ];
         let before = run(&catalogue, &tuning, &spec(0), &turbo).unwrap().spec;
         let part = |id: &str| Item::new(&catalogue, usize::from(def(&catalogue, id)), 0);
@@ -2727,7 +2727,7 @@ mod tests {
         let (moved, left) =
             moves_over(&catalogue, &before.car, &manifold, &tubes, tuning.kind, &[]).unwrap();
         assert_eq!(ids(&moved), ["lambda-sensor.narrowband"]);
-        assert_eq!(ids(&left), ["turbocharger.medium"]);
+        assert_eq!(ids(&left), ["turbocharger.45-mm"]);
         // Without the sensor nothing moves.
         let mut bare = before.car.clone();
         let on = item_mut(&mut bare, &manifold).unwrap();
@@ -2740,13 +2740,13 @@ mod tests {
         let (moved, left) =
             moves_over(&catalogue, &bare, &manifold, &tubes, tuning.kind, &[]).unwrap();
         assert!(moved.is_empty(), "{:?}", ids(&moved));
-        assert_eq!(ids(&left), ["turbocharger.medium"]);
+        assert_eq!(ids(&left), ["turbocharger.45-mm"]);
         let other = part("b.manifold.turbo");
         let (moved, left) =
             moves_over(&catalogue, &before.car, &manifold, &other, tuning.kind, &[]).unwrap();
         assert_eq!(
             ids(&moved),
-            ["turbocharger.medium", "lambda-sensor.narrowband"]
+            ["turbocharger.45-mm", "lambda-sensor.narrowband"]
         );
         assert!(left.is_empty());
         // Everything off: onto another turbo manifold too, the turbo stays on the old one.
@@ -2766,7 +2766,7 @@ mod tests {
                 .fitted(&catalogue, Kind::Turbo)
                 .cloned()
                 .collect::<Vec<_>>()),
-            ["turbocharger.medium"]
+            ["turbocharger.45-mm"]
         );
     }
 
@@ -2791,7 +2791,7 @@ mod tests {
             },
             Work::Fit {
                 slots: vec![mount],
-                supply: new(&catalogue, "turbocharger.small"),
+                supply: new(&catalogue, "turbocharger.38-mm"),
                 keep: Vec::new(),
             },
             Work::Fit {
