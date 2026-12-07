@@ -495,12 +495,16 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
 
 ## UI and looks details
 
-- Game (`garage/fit.rs`, in the workshop scene): the car's tree as it is (every slot,
+- Game (`garage/fit.rs`, in the workshop scene): "Parts sold here" (the parts list: the
+  shop's wares by group, what fits now live, what needs another part first greyed with
+  "Needs …"), the car's tree as it is (every slot,
   collapsible; the shop's own slots live, the rest greyed; what the car lacks to run or
   drive marked), a slot's screen (fitted, take it off with what comes off and where it
-  goes, replace with new, new from the shop, brought), a ware's screen
-  (sizes that go with what's on the wheel and in the well; paint), fit here / both on the
-  axle / all four; the final drive's ratio; tire shops: a new wheel, loose wheels taken
+  goes, replace with new, new from the shop, brought), the fitting dialog for a new part
+  (where: a slot, both on the axle, all four, the knuckles' pair, every turbo mount;
+  sizes that go with what's on the wheel and in the well; paint; what's on the old part
+  moving over or all coming off with it; what stays; the bolting; "Fit it"); the final
+  drive's ratio; tire shops: a new wheel, loose wheels taken
   apart or made of a rim brought. Every workshop shows a part's wear ("worn 40 %",
   `fit::Bench::worn`). Paint shop: "What" picks the whole car or one body part.
 

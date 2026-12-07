@@ -71,12 +71,21 @@ must bake maps for a few seconds later).
 - Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200"` onto the lift, then
   `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
   `Enter@234` the rebore.
-- The fitting window's first screen is the car's tree in the shell's slot order (body
+- The fitting window's first row is "Parts sold here" (the parts list: `Enter@210`
+  after `Enter@200`; its first row the "Only what fits now" toggle, then the entries by
+  group, sections not counted). The Linnet's list at the tuning shop: `TRIM=8,0
+  PLACE="-1950,-3160,150" TAPS="Enter@200;Enter@210"`, 230 frames. The fitting dialog
+  of a manifold swap with a turbo on: the start car with
+  `FITIDS="b.manifold.turbo,lambda-sensor.narrowband,turbocharger.medium"` at the tuning
+  shop, the list, then 33 downs (3 frames apart, from 216) onto "Stock cast 4-into-1
+  manifold" and Enter; the list's order: print `fit::parts_list` in a test (entries in
+  the tree's slot order, what fits now first in each group).
+- The tree (below the list's row) is in the shell's slot order (body
   panels, seats, corners, bars, drive shafts, front subframe → engine mounts → engine,
   …). Its rows need taps a few frames apart (`ArrowDown*10@206` moves only ~4): build
-  them in a loop, `T="Enter@200"; f=206; for i in $(seq 36); do
+  them in a loop, `T="Enter@200"; f=206; for i in $(seq 37); do
   T="$T;ArrowDown@$f"; f=$((f+3)); done`. The start car's (Vireo 1.6) engine is the
-  37th row (36 downs) at the car workshop: `ArrowRight` then opens it (its parts below),
+  38th row (37 downs, the parts list's row first) at the car workshop: `ArrowRight` then opens it (its parts below),
   `Enter` goes to its screen (Take it off, Replace with new, "On it": intake manifold,
   exhaust manifold, …, then the wares). `UNSLOT="Engine"`: the same row, marked "No
   engine". Other cars' slots: count them from `the_tree_shows_the_engine_and_marks_what_is_missing`'s

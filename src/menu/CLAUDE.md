@@ -56,7 +56,8 @@ Rules (user's decisions):
     opens the central menu).
 - `kit.rs`: `Panel` (title, scrolling contents, prompt line naming the device's buttons;
   `Place::Center` or `Right`); rows `button`, `button_with`, `submenu`, `submenu_with`
-  (showing its value), `toggle`, `choice`, `pick` (any values), `slider` (left/right
+  (showing its value), `toggle`, `option` (one of a few rows, a ring filled on the
+  one picked; greyed where it can't be), `choice`, `pick` (any values), `slider` (left/right
   step), `swatches` (one widget the arrows pick in, for a picker screen of its own),
   `branch` (a tree's row with an explicit id, indented, open/closed arrow, a line of why
   under it; left/right kept for the caller: the fitting window's tree),

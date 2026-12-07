@@ -42,7 +42,7 @@
 //!   kept.
 
 use crate::catalogue::{Catalogue, Shared};
-use crate::items::{Does, Item, Kind, SlotDef, Trades};
+use crate::items::{Does, Item, Kind, PartDef, SlotDef, Trades};
 use crate::net::wire::{Reader, Wire, tagged};
 use crate::owned::{SHOP_HOLD, name};
 use crate::physics::engine::ecu::Ecu;
@@ -474,11 +474,7 @@ fn stays_out(catalogue: &Catalogue, car: &mut Item, path: &[u8]) -> Vec<Item> {
         return Vec::new();
     };
     let transverse = catalogue.gearboxes[*g].kind == crate::chassis::GearboxKind::Transverse;
-    let along = match &crate::items::powertrain(catalogue, car).def(catalogue).does {
-        Does::EngineSubframe(bay) => bay.orientation,
-        Does::Chassis(c) => catalogue.chassis[*c].bay.orientation,
-        _ => crate::chassis::Orientation::Transverse,
-    } == crate::chassis::Orientation::Longitudinal;
+    let along = lies_along(catalogue, car);
     let others = car.find_all(catalogue, Kind::Gearbox).len() > 1;
     if !others && !(transverse && along) {
         return Vec::new();
@@ -487,6 +483,55 @@ fn stays_out(catalogue: &Catalogue, car: &mut Item, path: &[u8]) -> Vec<Item> {
         .and_then(Option::take)
         .into_iter()
         .collect()
+}
+
+/// Whether the engine lies along `car` (its bay's, the engine subframe's if it has one).
+pub fn lies_along(catalogue: &Catalogue, car: &Item) -> bool {
+    let orientation = match &crate::items::powertrain(catalogue, car).def(catalogue).does {
+        Does::EngineSubframe(bay) => bay.orientation,
+        Does::Chassis(c) => catalogue.chassis[*c].bay.orientation,
+        _ => crate::chassis::Orientation::Transverse,
+    };
+    orientation == crate::chassis::Orientation::Longitudinal
+}
+
+/// Whether `def` would drive nothing anywhere in `car`: a transverse gearbox where the
+/// engine lies along the car (a shop still fits one on purpose, but doesn't offer it).
+pub fn drives_nothing(catalogue: &Catalogue, car: &Item, def: &PartDef) -> bool {
+    matches!(def.does, Does::Gearbox(g)
+        if catalogue.gearboxes[g].kind == crate::chassis::GearboxKind::Transverse)
+        && lies_along(catalogue, car)
+}
+
+/// What of the part at `path` in `car` (a car's tree) moves over onto `part` fitted there
+/// in its place as a shop of `shop` kind fits it (`take_over`, keeping the old one's in
+/// `keep`), and what stays on the old one, coming off with it: the parts on it, not
+/// those standing for nothing. None if nothing's there, or `keep` can't be.
+pub fn moves_over(
+    catalogue: &Catalogue,
+    car: &Item,
+    path: &[u8],
+    part: &Item,
+    shop: ShopKind,
+    keep: &[u8],
+) -> Option<(Vec<Item>, Vec<Item>)> {
+    let mut car = car.clone();
+    let mut part = part.clone();
+    if let [at] = *path {
+        convert(catalogue, &mut car, usize::from(at), &mut part);
+    }
+    let mut old = item_at(&car, path)?.clone();
+    let before = old.slots.clone();
+    take_over(catalogue, &mut part, &mut old, shop, keep).ok()?;
+    let real = |item: &&Item| !item.def(catalogue).absent;
+    let moved = (before.iter().zip(&old.slots))
+        .filter(|(was, now)| was.is_some() && now.is_none())
+        .filter_map(|(was, _)| was.as_ref())
+        .filter(real)
+        .cloned()
+        .collect();
+    let left = old.slots.iter().flatten().filter(real).cloned().collect();
+    Some((moved, left))
 }
 
 /// `car` (a car's tree) with `part` fitted at `path` in it as a shop of `shop` kind fits
@@ -2527,6 +2572,82 @@ mod tests {
         works.push(fit("r.manifolds.turbo", vec![manifold]));
         let done = run(&catalogue, &tuning, &before, &works).unwrap();
         assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.small"; 2]);
+    }
+
+    /// A turbo manifold swapped for long tubes: the turbo can't move over (it stays on the
+    /// old one), the lambda sensor does; without the sensor nothing moves (the window then
+    /// greys "Move what's on it over"). Onto another turbo manifold both move. "Take everything off it" (the old one off first,
+    /// then the new one in) leaves the turbo on the old manifold in the trunk or held,
+    /// and the new one bare.
+    #[test]
+    fn what_moves_over_onto_a_new_manifold_and_what_comes_off() {
+        let catalogue = builtin();
+        let tuning = shop(ShopKind::Tuning, TUNING);
+        let manifold = manifold_at(&catalogue, &spec(0));
+        let mut mount = manifold.clone();
+        mount.push(0);
+        let fit = |slot: &Path, id: &str| Work::Fit {
+            slots: vec![slot.clone()],
+            supply: new(&catalogue, id),
+            keep: Vec::new(),
+        };
+        let turbo = [
+            fit(&manifold, "b.manifold.turbo"),
+            fit(&mount, "turbocharger.medium"),
+        ];
+        let before = run(&catalogue, &tuning, &spec(0), &turbo).unwrap().spec;
+        let part = |id: &str| Item::new(&catalogue, usize::from(def(&catalogue, id)), 0);
+        let ids = |items: &[Item]| -> Vec<String> {
+            (items.iter())
+                .map(|item| item.def(&catalogue).id.clone())
+                .collect()
+        };
+        // Onto long tubes the turbo stays behind; the lambda sensor moves.
+        let tubes = part("b.headers.long-tube");
+        let (moved, left) =
+            moves_over(&catalogue, &before.car, &manifold, &tubes, tuning.kind, &[]).unwrap();
+        assert_eq!(ids(&moved), ["lambda-sensor.narrowband"]);
+        assert_eq!(ids(&left), ["turbocharger.medium"]);
+        // Without the sensor nothing moves.
+        let mut bare = before.car.clone();
+        let on = item_mut(&mut bare, &manifold).unwrap();
+        let slots = on.def(&catalogue).slots.clone();
+        for (slot, item) in slots.iter().zip(&mut on.slots) {
+            if slot.kind != Kind::Turbo {
+                *item = None;
+            }
+        }
+        let (moved, left) =
+            moves_over(&catalogue, &bare, &manifold, &tubes, tuning.kind, &[]).unwrap();
+        assert!(moved.is_empty(), "{:?}", ids(&moved));
+        assert_eq!(ids(&left), ["turbocharger.medium"]);
+        let other = part("b.manifold.turbo");
+        let (moved, left) =
+            moves_over(&catalogue, &before.car, &manifold, &other, tuning.kind, &[]).unwrap();
+        assert_eq!(
+            ids(&moved),
+            ["turbocharger.medium", "lambda-sensor.narrowband"]
+        );
+        assert!(left.is_empty());
+        // Everything off: onto another turbo manifold too, the turbo stays on the old one.
+        let off = [
+            Work::Remove {
+                slot: manifold.clone(),
+            },
+            fit(&manifold, "b.manifold.turbo"),
+        ];
+        let done = run(&catalogue, &tuning, &before, &off).unwrap();
+        assert_eq!(turbos(&catalogue, &done.spec), ["-"]);
+        let old = (done.spec.cargo.iter().chain(&done.held))
+            .find(|item| item.def(&catalogue).id == "b.manifold.turbo")
+            .expect("the old manifold comes off");
+        assert_eq!(
+            ids(&old
+                .fitted(&catalogue, Kind::Turbo)
+                .cloned()
+                .collect::<Vec<_>>()),
+            ["turbocharger.medium"]
+        );
     }
 
     #[test]

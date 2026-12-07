@@ -130,8 +130,9 @@ The game is about tuning every aspect of a car.
   families share a pattern (`d-series`, `h-series`)
   for every family that fits the shell's bay or its engine subframe's) go on the
   subframe's mount and carry an engine of their family (`engine_mount`). A swap to
-  another family is new mounts with the engine on them (the window offers them together:
-  `ware_screen`). Factory mounts and subframes at car workshops, all mounts and engines at
+  another family is new mounts with the engine on them (the fitting dialog offers them
+  together: `ware_screen`; the parts list shows an engine of another family greyed,
+  "Needs K-series engine mounts"). Factory mounts and subframes at car workshops, all mounts and engines at
   tuning shops. They carry their own masses (see "Parts with physics").
 - **The engine is the long block** (`Kind::LongBlock`, slot "Engine" on the mounts): its
   insides (`LONG_BLOCK_SLOTS`: the crankshaft and the head gasket; see "The engine's
@@ -390,8 +391,9 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   dyno's cams and tune) are asked as works too (`shops::set`, see "Shops"). `Buy { trim, trade_in }` only at a car dealer
   selling the trim (the `CAR_SIM_TRUST_PLACEMENTS` server anywhere); trading in drops the
   old car, trunk and all.
-- Game (`garage/fit.rs`, in the workshop scene): the car's tree as it is (see "Shops"),
-  a slot's and a ware's screens; every workshop shows a part's wear (`fit::Bench::worn`). The screens:
+- Game (`garage/fit.rs`, in the workshop scene): the parts list, the car's tree as it
+  is, a slot's screen and the fitting dialog (see "Shops"; "Take everything off it" is
+  a `Remove` before the `Fit`, no flag of its own); every workshop shows a part's wear (`fit::Bench::worn`). The screens:
   the reference's "UI and looks details".
 
 **Engine shop** (`ShopKind::Engine`; the repo's "Motorenbau Mühlbach", Baunach (120, 2700)):

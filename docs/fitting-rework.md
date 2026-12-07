@@ -136,10 +136,29 @@ change: a part-built engine never needs maps.
      and seats missing just say "empty".
    - `still_a_car` still gates "Take it off" (a resolve); with every slot optional it's
      nearly always true.
-6. **The parts list**: the shop's wares by category that fit the car (a slot in the tree
-   takes it) or would fit once something else is in (listed greyed with what it needs,
-   e.g. "needs K-series engine mounts"). The fitting dialog: where, move over or take
-   off, which part stays in a conflicting slot.
+6. **The parts list** (done): "Parts sold here" atop the tree screen, `fit::parts_list`
+   by group (`fits_now`; greyed "Needs …" one level deep: a part the car hasn't got
+   that goes in now and has a slot for it; no transverse gearbox where the engine lies
+   along, `fitting::drives_nothing`); the fitting dialog `Screen::Ware(ware, from)`
+   (`places`, `old_rows` with `fitting::moves_over`, folded `keep_rows`,
+   `bolting_rows`), reached from the list and a slot's screen. No protocol change:
+   "Take everything off it" is `Work::Remove` then `Work::Fit`. Tests
+   `the_parts_list_has_what_goes_on_the_car`,
+   `the_k20_for_the_linnet_needs_its_engine_mounts_first`,
+   `what_moves_over_onto_a_new_manifold_and_what_comes_off`. For later steps:
+   - Buying (step 7) starts at the dialog: a tuning shop's dialog would end in "Buy it"
+     (into the trunk, held, shipped) instead of "Fit it"; the list's `sold` and
+     `fits_now` take the shop as it is, so a list of what a tuning shop sells that fits
+     needs nothing new. The car workshop fitting what's brought: the slot screen's
+     "Brought" rows still fit at once (move over, no dialog); bringing them into the
+     dialog means a `Supply::Trunk`/`Held` ware (`places`, `ware_item` and the list
+     only know new parts and assemblies now).
+   - "Replace with new" still fits at once with `choices`' defaults (not the dialog).
+   - The list is worked out every frame (all the tree's slots × the catalogue); fine at
+     Gerach's sizes, cache it by the car's tree if it ever shows.
+   - "Needs" looks one part deep only (a turbo needs a turbo manifold, an engine its
+     mounts); a part needing two (mounts, then an engine, then its gearbox) isn't
+     listed.
 7. **Tuning shops only sell**: buying into the trunk, held, or shipped to a shop picked;
    car workshops fit what's brought, aftermarket included, and do the rear-engine
    conversion.
@@ -181,6 +200,20 @@ drive, front drive shafts or a prop shaft left with the engine at the rear, a ca
 driving no wheels.
 
 ## Open for the user
+
+- The parts list and fitting dialog (step 6), picked by Claude:
+  - The list is a row "Parts sold here" at the top of the tree screen (not tabs: left
+    and right open and close the tree's rows). Groups: Engine, Drivetrain, Suspension,
+    Brakes, Wheels, Body, Interior, Electronics (manifolds and turbos under Engine).
+  - "Take everything off it" takes the old part off whole with what's on it (the
+    turbos stay on the old manifold, into the trunk or held as one), not each part loose:
+    an engine's bolt-ons each loose would fill the trunk and the shop's 20 places. The
+    new part then goes in as it comes (a new gearbox without final drive and
+    differential). "Move what's on it over" is picked by default where anything moves.
+  - Greyed rows ("Needs …") go to the needed part's dialog on choose where the shop
+    sells it.
+  - In "What stays", the gearbox's choice and slots where old and new hold different
+    parts are shown; slots holding the same part on both are after "More…".
 
 - The tree screen (step 5), picked by Claude:
   - Rows in the shell's slot order, exactly as the tree is (body panels first, the

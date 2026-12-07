@@ -423,6 +423,20 @@ pub fn branch(ui: &mut Ui, id: egui::Id, row: Branch) -> Pressed {
     }
 }
 
+/// One of a few rows of which one is picked (a ring on the right, filled on the one
+/// picked): choose (or a click) picks it, the caller keeps which. Greyed (disabled) where
+/// it can't be picked.
+pub fn option(ui: &mut Ui, label: &str, picked: bool) -> Response {
+    let response = labelled(ui, label, "", 14.0);
+    let color = if ui.is_enabled() { ACCENT } else { WEAK };
+    let c = pos2(response.rect.right() - 24.0, response.rect.center().y);
+    ui.painter().circle_stroke(c, 8.0, Stroke::new(2.0, color));
+    if picked {
+        ui.painter().circle_filled(c, 4.5, color);
+    }
+    response
+}
+
 /// A row with a switch: choose (or a click) flips it, left turns it off, right on.
 pub fn toggle(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
     let (rect, mut response) = row(ui, ROW, Sense::click());

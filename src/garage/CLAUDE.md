@@ -151,7 +151,8 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   at `DROOP`) 260 m under the marker; the arms' pads go under the sills, made afresh for
   another chassis; an engine like the car's on a stand (an empty stand without one),
   tires like its axles' in a rack. The
-  fitting window (`garage::fit`) on the right. Its first screen is the car's tree as it
+  fitting window (`garage::fit`) on the right. Its first screen starts with "Parts sold
+  here" (the parts list, below), then the car's tree as it
   is (`fit::tree_screen`, rows `kit::branch`): every slot a row, indented by depth, with
   what's in it ("empty"); the shop's own slots (`fits_into`) go on to the slot's screen,
   the others are greyed (choose opens or closes them). Right opens a part, left closes
@@ -166,11 +167,38 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   slot's screen has "Take it off" (saying what comes off with it and where it goes:
   `coming_off`) and "Replace with new" (the same definition, if the shop sells it, size
   and paint kept where they can be, a whole engine of the same block; `choices`'
-  defaults as `keep`: `replacement`), then new wares and what's brought. After the tree:
+  defaults as `keep`: `replacement`), then new wares (each to the fitting dialog) and
+  what's brought (fitted at once, what's on the old part moving over). After the tree:
   engines brought (engine shop), loose wheels (tire shop), then `shops::scene_rows`.
   Back steps out of a screen onto the row gone in from (`Fitter::came_from`; a
   mouse click counts as that row), and from the first screen back to the car.
-  - Swaps go a part at a time (see "Fitting at shops"): a new part's screen warns
+  - **The parts list** (`Screen::Parts`, `fit::parts_list`): what the shop sells
+    (`sold`: parts and assemblies, wheels aside) by group (`fit::GROUPS`: Engine,
+    Drivetrain, Suspension, Brakes, Wheels, Body, Interior, Electronics), rows
+    `kit::branch` with ids by ware: what goes into a slot of the car now (`fits_now`:
+    every slot of the tree the shop works on, `wares_at` (pistons made for their block),
+    never a transverse gearbox where the engine lies along the car,
+    `fitting::drives_nothing`), "fitted", the slot or "N places", a short line on it
+    (`about`); then, greyed, what would go into a slot of a part the car hasn't got that
+    goes in now, saying "Needs …" (that part: one the shop sells and fits first, else any
+    in the catalogue; choose goes to its dialog if sold here); nothing else. A toggle
+    "Only what fits now". Computed every frame (cheap enough: no `with_fitted`).
+    Tests `the_parts_list_has_what_goes_on_the_car`,
+    `the_k20_for_the_linnet_needs_its_engine_mounts_first`.
+  - **The fitting dialog** (`Screen::Ware(ware, from)`, `ware_screen`), from the list or a
+    slot's screen (`from`, preselecting that slot): "Where" (`fit::places`: each slot,
+    then both on an axle and all four at corners, front knuckles only as a pair, a turbo
+    on every mount at once; one place: shown as info), size and paint, what it is; where
+    something's fitted, "What's on it": `kit::option` rows "Move what's on it over"
+    (greyed where nothing moves, `fitting::moves_over`; it says what moves and what
+    stays behind on the old part) and "Take everything off it" (sent as `Work::Remove`
+    then the `Fit`: the old part comes off whole with what's on it, the new one goes in
+    as it comes; greyed only for a rear subframe that moves the engine); with move over
+    and one place, "What stays" (`keep_rows`: the gearbox's choice and slots where the
+    two parts differ shown, those alike after "More…"); the bolting warning and "Fit it
+    with the adapter plate" (`bolting_rows`, worked out on the car as the choice leaves
+    it); "Fit it".
+  - Swaps go a part at a time (see "Fitting at shops"): a new part's dialog warns
     where the gearbox wouldn't bolt ("Fitted alone, nothing drives the wheels") and
     offers it with the adapter plate, but fitting it alone stays (`fit::bolting_rows`);
     engine mounts for another family are offered with an engine for them or alone (the
