@@ -23,6 +23,19 @@ this file is deleted.
   carriageways included (they meet the rest only at the map's edge, so traffic turns round
   there and drives back on the same carriageway).
 
+## Found in step 1 (the baked map is smaller than `map/gerach.osm`)
+
+- The roundabout lies outside the baked map (139 m beyond its last road): nothing to do
+  for it; `junction` isn't kept (no retag needed).
+- Of the 1.35 km lane only 246 m are on the map: over `LONG`, so it stays out as decided.
+- On the map: 11 motorway slip roads and 4 primary ones (not 21 and 7).
+- Motorway carriageways bake `oneway` 0: step 4 must find out why and make
+  `highway=motorway` one-way (implied in OSM) in the bake, or nothing changes there.
+- The Röderweg loop and some slip-road stretches have junctions inside: a narrow part
+  ends at a junction.
+- Test: `traffic::network::tests::narrow_roads_and_the_dead_ends_they_leave`
+  (`PINCHES_ARE_DEAD_ENDS` flips in step 2).
+
 ## Decisions (user's)
 
 - Single-lane two-way stretches join the network with one shared lane on the centreline;
@@ -89,9 +102,10 @@ say. Subagents run one after another, in `/repo`, never in parallel.
    the other passes, then the first goes), a convoy following in, taking turns, a player's
    car inside holding traffic at the line, nobody waits forever (a run of a few minutes
    at the Baunach bridge with several drivers: every driver gets through).
-4. **One-way roads one way only.** Keep `junction` in `osm::KEEP` (only
-   `junction=roundabout` matters), `bake retag` from the cached download, the bake sets
-   `oneway` 1 for roundabouts without an `oneway` tag; re-bake `assets/gerach.terrain`.
+4. **One-way roads one way only.** Find why motorway carriageways bake `oneway` 0 and
+   make the bake treat `highway=motorway` as one-way unless tagged otherwise (OSM's
+   implication); re-bake `assets/gerach.terrain`. (The roundabout is off the map: skip
+   it.)
    The network gives only the legal leg on one-way roads (`Network::next`, spawning,
    U-turns): no U-turn on a one-way road; at a one-way dead end (the map's edge) the
    driver's route ends there and it's removed at the end. Lanes on one-way roads: the
@@ -103,7 +117,7 @@ say. Subagents run one after another, in `/repo`, never in parallel.
    if nearly free (`RoadLanes::of` skips one-way roads now). Tests: no leg against a
    one-way road; motorway traffic on each carriageway all one way; a driver takes a
    motorway ramp; at Reckendorf no right turn at the main junction, the slip lane taken;
-   the roundabout driven counter-clockwise only.
+   (no roundabout on the map).
 5. **R on one-way roads.** `Terrain::drive_spot_along` (and what calls it) faces the legal
    way on a one-way road, on its right-hand lane. Test.
 6. **Notes, backlog, after screenshots.** Move what's worth knowing into the notes; take
