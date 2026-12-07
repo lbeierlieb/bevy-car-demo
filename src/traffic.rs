@@ -11,6 +11,9 @@
 //! which also runs the engine for its sound). Any knock against another car (or the player's) ends the drive: the car is a
 //! loose rigid body on its box from then on, sliding and tumbling to a stop. Cars come
 //! and go out of sight around the players: every `Anchor` (the server's players).
+//! Before a narrow part (`network::Narrows`: a single-lane stretch) a driver waits at its
+//! waiting line while someone inside comes the other way or someone at the other end came
+//! first (`approaching`, `admit`); there's no other right of way.
 //! `TrafficPlugin` is the simulation, which only a server has (alone too: the game's own,
 //! `net::local`); a player gets its cars like any other car the server sends.
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
@@ -30,7 +33,7 @@ use crate::looks::{Lamps, Looks, Motion, WheelMotion};
 use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
 use crate::terrain::Terrain;
-use network::{LaneChoice, Leg, Network};
+use network::{AtLine, LaneChoice, Leg, Network};
 use powertrain::{Powertrain, Shifter};
 
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
@@ -84,6 +87,12 @@ const SIGNAL_CHORD: f32 = 10.0;
 /// lane, even on a narrow road).
 const IN_LANE: f32 = 0.2;
 const ONCOMING: f32 = 1.0;
+/// A driver more than this past a narrow part's waiting line goes on in whatever happens
+/// (m): one held there stops with its front bumper at the line.
+const COMMITTED: f32 = 0.5;
+/// A driver decides whether to go into a narrow part this much before it would start
+/// braking for a car standing at the waiting line (m).
+const DECIDE: f32 = 10.0;
 /// Some drivers keep below the limit, some go a little over.
 const KEEN: (f32, f32) = (0.88, 1.1);
 /// The share of traffic cars painted at a paint shop (the rest in their factory paint).
@@ -300,6 +309,25 @@ struct Driver {
     /// The left and right indicators for the junction ahead, once it's decided (coming up
     /// to it, `signal`) until through it.
     indicators: Option<[bool; 2]>,
+    /// The narrow part ahead, once it's near (`approaching`) until the route goes in.
+    narrow: Option<Approach>,
+}
+
+/// A driver coming up to a narrow part (`network::Narrows`): how far its waiting line is,
+/// and whether it may go in (`admit`).
+#[derive(Clone, Copy, Debug)]
+struct Approach {
+    part: u32,
+    /// From which end (`network::Narrow::ends`).
+    end: usize,
+    /// How far the front bumper is from the waiting line (m; less than 0 past it).
+    to_line: f32,
+    /// Let in: it goes on in, and once past the line (`COMMITTED`) whatever happens.
+    go: bool,
+    /// Held: stopping at the line (as for a car standing there); since when it came, the
+    /// time it's been held (s).
+    held: bool,
+    waited: f32,
 }
 
 /// The way ahead of a driver, along the lanes of its route with the corners at the
@@ -315,6 +343,8 @@ struct Path {
     /// the corner out of it begins (or the path ends).
     seam: Option<f32>,
     after: f32,
+    /// Where each leg's lane begins on it, and how far along the lane that is (m).
+    legs: Vec<(f32, f32)>,
 }
 
 impl Path {
@@ -323,6 +353,7 @@ impl Path {
         self.at.clear();
         self.limits.clear();
         self.bends.clear();
+        self.legs.clear();
         self.seam = None;
     }
 
@@ -342,6 +373,13 @@ impl Path {
 
     fn length(&self) -> f32 {
         self.at.last().copied().unwrap_or(0.0)
+    }
+
+    /// How far along the path the point `s` along the lane of the route's leg `k` is (into
+    /// the corner before it where that's before its start).
+    fn at_lane(&self, k: usize, s: f32) -> f32 {
+        let (at, from) = self.legs[k];
+        at + s - from
     }
 
     /// The point `d` along the path (clamped to it), and the direction there.
@@ -375,6 +413,7 @@ impl Path {
             let lane = network.lane_in(leg, lanes[i]);
             let next = route.get(i + 1).copied();
             let to = lane.length() - next.map_or(0.0, |next| corner(network, leg, next));
+            self.legs.push((self.length(), from));
             // The lane's points, and more on long straights so that no change of the
             // limit goes unseen.
             let mut s = from;
@@ -535,6 +574,150 @@ fn corner(network: &Network, leg: Leg, next: Leg) -> f32 {
     CORNER.min(0.4 * a).min(0.4 * b)
 }
 
+/// The narrow part a driver's route goes into next (not the one it's in), once its
+/// waiting line is within the gap the driver wants to a car standing there (the
+/// intelligent driver model's, so it stops comfortably) and `DECIDE`: what it knew of it
+/// already (`old`), with how far its front bumper (`overhang` ahead of the front axle) is
+/// from the line now.
+fn approaching(
+    network: &Network,
+    driver: &Driver,
+    path: &Path,
+    overhang: f32,
+    old: Option<Approach>,
+) -> Option<Approach> {
+    let v = driver.speed;
+    let reach = (DECIDE
+        + STANDSTILL_GAP
+        + v * TIME_GAP
+        + v * v / (2.0 * (ACCELERATION * COMFORT_BRAKING).sqrt()))
+    .min(LOOKAHEAD);
+    let route = &driver.route;
+    for i in 0..route.len().saturating_sub(1) {
+        let Some(entry) = network.narrows.entry(route, i) else {
+            continue;
+        };
+        let line = match entry.line {
+            AtLine::Ahead(k, s) => path.at_lane(k, s),
+            AtLine::Passed => f32::NEG_INFINITY,
+            // From another narrow part: before the corner into this one.
+            AtLine::None => path.legs[i + 1].0 - 2.0 * CORNER,
+        };
+        let to_line = line - driver.along - overhang;
+        if to_line > reach {
+            return None;
+        }
+        return Some(match old {
+            Some(old) if old.part == entry.part && old.end == entry.end => {
+                Approach { to_line, ..old }
+            }
+            _ => Approach {
+                part: entry.part,
+                end: entry.end,
+                to_line,
+                go: false,
+                held: false,
+                waited: 0.0,
+            },
+        });
+    }
+    None
+}
+
+/// Who goes into the narrow parts drivers are coming up to (`network::Narrows`; user's
+/// decisions): a driver goes in unless someone inside comes the other way (traffic drivers
+/// by their route, players' cars and wrecks, `visitors` and crashed `cars`, by being inside
+/// its lane box, whichever way they point), or someone has been held at the other end since
+/// before it came; else it's held at its waiting line. Drivers going the same way follow
+/// each other in. Who came first: who's been held longer, then the lower id. Past its line
+/// a driver goes on whatever happens; before it, one let in is held again only for a
+/// player's car or a wreck inside. Each realm on its own.
+fn admit(
+    network: &Network,
+    cars: &mut [(&mut TrafficCar, Realm)],
+    visitors: &[(Vec2, Realm)],
+    dt: f32,
+) {
+    let narrows = &network.narrows;
+    let mut parts: Vec<(u32, u32)> = (cars.iter())
+        .filter_map(|(car, realm)| Some((realm.0, car.driver.as_ref()?.narrow?.part)))
+        .collect();
+    if parts.is_empty() {
+        return;
+    }
+    parts.sort_unstable();
+    parts.dedup();
+    for (realm, part) in parts {
+        let realm = Realm(realm);
+        let narrow = &narrows.parts[part as usize];
+        let ours = |r: &Realm| *r == realm;
+        // A player's car or a wreck inside.
+        let blocked = (visitors.iter().filter(|v| ours(&v.1)).map(|v| v.0))
+            .chain(
+                (cars.iter())
+                    .filter(|(car, r)| ours(r) && car.driver.is_none())
+                    .map(|(car, _)| car.body.position.xz()),
+            )
+            .any(|p| narrow.inside(network, p, 0.0));
+        // Which ways drivers are going through: those inside, those let in.
+        let mut going = [false; 2];
+        for (car, _) in cars.iter().filter(|(_, r)| ours(r)) {
+            let Some(driver) = &car.driver else {
+                continue;
+            };
+            let leg = driver.route[0];
+            if narrows.of(leg.edge) == Some(part)
+                && let Some(way) = narrow.way(leg)
+            {
+                going[way] = true;
+            }
+        }
+        // The farthest from its line of those let in that can still stop, each way.
+        let mut last_in = [f32::NEG_INFINITY; 2];
+        let mut waiting = Vec::new();
+        for (k, (car, _)) in cars.iter_mut().enumerate().filter(|(_, (_, r))| ours(r)) {
+            let id = car.id;
+            let Some(approach) = (car.driver.as_mut())
+                .and_then(|driver| driver.narrow.as_mut())
+                .filter(|approach| approach.part == part)
+            else {
+                continue;
+            };
+            if approach.to_line < -COMMITTED {
+                approach.go = true;
+            } else if blocked {
+                approach.go = false;
+            }
+            if approach.go {
+                approach.held = false;
+                going[approach.end] = true;
+                if approach.to_line >= -COMMITTED {
+                    last_in[approach.end] = last_in[approach.end].max(approach.to_line);
+                }
+            } else {
+                waiting.push((approach.waited, id, k));
+            }
+        }
+        // First come, first served.
+        waiting.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let mut came = [false; 2];
+        for (_, _, k) in waiting {
+            let approach = cars[k].0.driver.as_mut().unwrap().narrow.as_mut().unwrap();
+            let end = approach.end;
+            // One let in behind it on the same way: it goes too.
+            let followed = last_in[end] > approach.to_line;
+            approach.go = !blocked && !going[1 - end] && (followed || !came[1 - end]);
+            approach.held = !approach.go;
+            if approach.go {
+                going[end] = true;
+            } else {
+                approach.waited += dt;
+            }
+            came[end] = true;
+        }
+    }
+}
+
 /// A small xorshift generator: each driver has its own.
 #[derive(Clone, Copy)]
 struct Rng(u64);
@@ -617,7 +800,8 @@ impl Driver {
 #[derive(Resource)]
 struct Spawner {
     /// (leg, distance along its lane, position) every `SPAWN_STEP` along the roads (not
-    /// single-lane ones: someone may be coming the other way).
+    /// single-lane ones, nor between them and their waiting lines: someone may be coming
+    /// the other way).
     spots: Vec<(Leg, f32, Vec2)>,
     rng: Rng,
     /// The first cars may appear nearer, before anything is seen.
@@ -626,6 +810,23 @@ struct Spawner {
 
 impl Spawner {
     fn new(network: &Network) -> Self {
+        // Not between a narrow part and its waiting lines either (nearer its end than
+        // they are, along the road).
+        let ends: Vec<(Vec2, f32)> = (network.narrows.parts.iter())
+            .flat_map(|part| {
+                let first = network.lane(part.legs[0]).points[0];
+                let last = *network
+                    .lane(*part.legs.last().unwrap())
+                    .points
+                    .last()
+                    .unwrap();
+                [first, last].into_iter().zip(&part.ends).map(|(p, end)| {
+                    let before = end.lines.iter().map(|l| l.before).fold(0.0, f32::max);
+                    (p, before + 5.0)
+                })
+            })
+            .collect();
+        let near_narrow = |p: Vec2| ends.iter().any(|&(q, r)| p.distance(q) < r);
         let mut spots = Vec::new();
         for e in (0..network.edges.len()).filter(|&e| !network.edges[e].single) {
             for forward in [true, false] {
@@ -636,7 +837,9 @@ impl Spawner {
                 let lane = network.lane(leg);
                 let mut s = SPAWN_STEP / 2.0;
                 while s < lane.length() {
-                    spots.push((leg, s, lane.point(s)));
+                    if !near_narrow(lane.point(s)) {
+                        spots.push((leg, s, lane.point(s)));
+                    }
                     s += SPAWN_STEP;
                 }
             }
@@ -853,6 +1056,7 @@ impl TrafficCar {
             path: Path::default(),
             braking: false,
             indicators: None,
+            narrow: None,
             shifter: Shifter::new(
                 // Half the cars of a chassis with automatic trims are automatics (user's
                 // decision), by a bit of the driver's seed.
@@ -1042,6 +1246,17 @@ fn step(
         .map(|(car, realm)| Vehicle::of(&car.body, &car.hull, realm))
         .chain((visitors.iter()).map(|(v, realm)| Vehicle::of(&v.body, &v.hull, realm)))
         .collect();
+    // Who goes into the narrow parts ahead.
+    {
+        let at: Vec<(Vec2, Realm)> = (visitors.iter())
+            .map(|(v, realm)| (v.body.position.xz(), Realm::of(realm)))
+            .collect();
+        let mut cars: Vec<_> = traffic.iter_mut().collect();
+        let mut cars: Vec<(&mut TrafficCar, Realm)> = (cars.iter_mut())
+            .map(|(car, realm)| (&mut **car, Realm::of(*realm)))
+            .collect();
+        admit(&network, &mut cars, &at, dt);
+    }
     let mut contacts = Vec::new();
     for (i, (mut car, _)) in traffic.iter_mut().enumerate() {
         if car.driver.is_some() {
@@ -1126,6 +1341,10 @@ fn drive(
         path.build(network, &driver.route, driver.start);
     }
 
+    // The narrow part ahead.
+    let overhang = vehicles[me].half_length - wheelbase / 2.0;
+    driver.narrow = approaching(network, driver, &path, overhang, driver.narrow);
+
     // The fastest it can go here and still slow down in time for every bend and limit
     // ahead.
     let along = driver.along;
@@ -1184,7 +1403,14 @@ fn drive(
         }
         leader
     };
-    let leader = ahead(FOLLOW_RANGE);
+    let mut leader = ahead(FOLLOW_RANGE);
+    // Held at a narrow part's waiting line: as for a car standing with its back there.
+    if let Some(approach) = driver.narrow.filter(|approach| approach.held) {
+        let gap = approach.to_line + STANDSTILL_GAP;
+        if leader.is_none_or(|(g, _)| gap < g) {
+            leader = Some((gap, 0.0));
+        }
+    }
 
     // The intelligent driver model.
     let v = driver.speed;
@@ -1867,6 +2093,292 @@ mod tests {
         assert!(widest > 1.4, "in its lane on the wider road: {widest} m");
         assert!(kink < 0.05, "{kink} m sideways in a step");
         assert!(slowest > 5.0, "slowed to {slowest} m/s");
+    }
+
+    /// How a driver got through the Baunach bridge (`cross`): from which side (0 the
+    /// route's way, 1 back), when it came, went in and came out (s), how long it was held
+    /// at the waiting line (s), and how far from the line its front bumper stood held (m).
+    #[derive(Debug, Default, Clone)]
+    struct Crossing {
+        side: usize,
+        came: f32,
+        went_in: Option<f32>,
+        came_out: Option<f32>,
+        held: f32,
+        stood: Option<f32>,
+    }
+
+    /// Drivers coming to the Baunach bridge from both sides (`arrivals`: when, from which
+    /// side; each starts at the start of its side's route, once no car is within 20 m of
+    /// it), with a player's car standing in the middle of the bridge until `player` (s),
+    /// stepped as `step` does (who goes in, `admit`, then each driver) until all are
+    /// through (each goes 3 s after it's out) or `until` (s). No car touches another or the
+    /// player's. How each got through.
+    fn cross(arrivals: &[(f32, usize)], player: f32, until: f32) -> Vec<Crossing> {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let there = the_baunach_bridge(&terrain, &network);
+        let back: Vec<Leg> = (there.iter().rev())
+            .map(|leg| Leg {
+                edge: leg.edge,
+                forward: !leg.forward,
+            })
+            .collect();
+        let routes = [there, back];
+        let single = |leg: Leg| network.edges[leg.edge as usize].single;
+        // The player's car, in the middle of the bridge.
+        let visitor = {
+            let middle: Vec<Leg> = routes[0].iter().copied().filter(|&l| single(l)).collect();
+            let lane = network.lane(middle[middle.len() / 2]);
+            let (p, d) = (
+                lane.point(lane.length() / 2.0),
+                lane.direction(lane.length() / 2.0),
+            );
+            let mut car = TrafficCar::parked(&catalogue, 0, 0);
+            let half = car.wheels.wheelbase / 2.0;
+            car.body.position.y = f32::INFINITY;
+            car.place(&terrain, p + d * half, p - d * half, 0.0, 0.0);
+            Visitor {
+                body: car.body.clone(),
+                hull: car.hull,
+            }
+        };
+        let dt = 1.0 / 30.0;
+        let (mut cars, mut who): (Vec<TrafficCar>, Vec<usize>) = (Vec::new(), Vec::new());
+        let mut crossings: Vec<Crossing> = Vec::new();
+        let mut waiting: Vec<(f32, usize)> = arrivals.to_vec();
+        let mut time = 0.0;
+        while time < until && !(waiting.is_empty() && cars.is_empty()) {
+            // New drivers where there's room.
+            waiting.retain(|&(when, side)| {
+                if when > time {
+                    return true;
+                }
+                let start = network.lane(routes[side][0]).point(0.0);
+                if cars
+                    .iter()
+                    .any(|c| c.body.position.xz().distance(start) < 20.0)
+                {
+                    return true;
+                }
+                let mut car = on_route(world, &routes[side], 0.0, 17 + crossings.len() as u64);
+                car.id = crossings.len() as u32 + 1;
+                cars.push(car);
+                who.push(crossings.len());
+                crossings.push(Crossing {
+                    side,
+                    came: time,
+                    ..Default::default()
+                });
+                false
+            });
+            let visitors: Vec<&Visitor> = (time < player).then_some(&visitor).into_iter().collect();
+            let vehicles: Vec<Vehicle> = (cars.iter())
+                .map(|car| Vehicle::of(&car.body, &car.hull, None))
+                .chain(visitors.iter().map(|v| Vehicle::of(&v.body, &v.hull, None)))
+                .collect();
+            let at: Vec<(Vec2, Realm)> = (visitors.iter())
+                .map(|v| (v.body.position.xz(), Realm::NORMAL))
+                .collect();
+            let mut refs: Vec<(&mut TrafficCar, Realm)> =
+                cars.iter_mut().map(|car| (car, Realm::NORMAL)).collect();
+            admit(&network, &mut refs, &at, dt);
+            for (i, car) in cars.iter_mut().enumerate() {
+                drive(car, i, &vehicles, &network, &terrain, dt);
+            }
+            time += dt;
+            for i in 0..cars.len() {
+                for j in i + 1..cars.len() {
+                    let state = |car: &TrafficCar| {
+                        let d = car.driver.as_ref().unwrap();
+                        format!(
+                            "at {:.1} going {:.1} m/s on {:?}, {:?}",
+                            car.body.position.xz(),
+                            d.speed,
+                            d.route[0],
+                            d.narrow
+                        )
+                    };
+                    assert!(
+                        cars[i]
+                            .placed_hull()
+                            .contact(&cars[j].placed_hull())
+                            .is_none(),
+                        "drivers {:?} ({}) and {:?} ({}) touched at {time:.1} s",
+                        crossings[who[i]],
+                        state(&cars[i]),
+                        crossings[who[j]],
+                        state(&cars[j]),
+                    );
+                }
+                for v in &visitors {
+                    let hull = v.hull.placed(v.body.position, v.body.rotation);
+                    assert!(
+                        cars[i].placed_hull().contact(&hull).is_none(),
+                        "ran into the player's car"
+                    );
+                }
+            }
+            // What each did.
+            let mut done = Vec::new();
+            for (i, car) in cars.iter().enumerate() {
+                let seen = &mut crossings[who[i]];
+                let driver = car.driver.as_ref().expect("still driving");
+                if let Some(approach) = driver.narrow.filter(|a| a.held) {
+                    seen.held += dt;
+                    if driver.speed < STANDING {
+                        seen.stood = Some(approach.to_line);
+                    }
+                }
+                let inside = single(driver.route[0]);
+                if inside && seen.went_in.is_none() {
+                    seen.went_in = Some(time);
+                }
+                if !inside && seen.went_in.is_some() && seen.came_out.is_none() {
+                    seen.came_out = Some(time);
+                }
+                // Gone on a little way (not into the sharp corners at the junctions
+                // farther on, where two cars passing at a crawl may touch).
+                if seen.came_out.is_some_and(|out| time - out > 3.0)
+                    || driver.route[0] == *routes[seen.side].last().unwrap()
+                {
+                    done.push(i);
+                }
+            }
+            for &i in done.iter().rev() {
+                cars.remove(i);
+                who.remove(i);
+            }
+        }
+        for seen in &crossings {
+            println!("{seen:?}");
+        }
+        crossings
+    }
+
+    /// Whether a driver was held for a while, standing at its waiting line if it stopped
+    /// (it may have crept up to it slowly enough not to), or else (`stopped`) standing there.
+    fn waited_at_the_line(seen: &Crossing, stopped: bool) -> bool {
+        let at_line = |d: f32| (-COMMITTED..1.5).contains(&d);
+        seen.held > 1.0
+            && if stopped {
+                seen.stood.is_some_and(at_line)
+            } else {
+                seen.stood.is_none_or(at_line)
+            }
+    }
+
+    /// Two drivers coming to the Baunach bridge from both ends at once: one waits at its
+    /// line while the other crosses, then goes; no standoff on the bridge.
+    #[test]
+    fn two_drivers_take_turns_at_the_baunach_bridge() {
+        let seen = cross(&[(0.0, 0), (0.0, 1)], 0.0, 120.0);
+        assert!(
+            seen.iter().all(|s| s.came_out.is_some()),
+            "both got through"
+        );
+        let (waited, went): (Vec<_>, Vec<_>) = seen.iter().partition(|s| s.held > 0.0);
+        let ([waited], [went]) = (&waited[..], &went[..]) else {
+            panic!("one waited, the other didn't");
+        };
+        assert!(waited_at_the_line(waited, false));
+        assert!(waited.went_in.unwrap() >= went.came_out.unwrap());
+    }
+
+    /// Three drivers following each other to the Baunach bridge all go in; one coming the
+    /// other way after them waits until the last is out.
+    #[test]
+    fn a_convoy_follows_in_at_the_baunach_bridge() {
+        let seen = cross(&[(0.0, 0), (3.0, 0), (6.0, 0), (12.0, 1)], 0.0, 120.0);
+        assert!(seen.iter().all(|s| s.came_out.is_some()), "all got through");
+        let (convoy, other): (Vec<_>, Vec<_>) = seen.iter().partition(|s| s.side == 0);
+        assert!(convoy.iter().all(|s| s.held == 0.0), "the convoy went in");
+        let last_out = convoy
+            .iter()
+            .map(|s| s.came_out.unwrap())
+            .fold(0.0, f32::max);
+        assert!(waited_at_the_line(other[0], false));
+        assert!(other[0].went_in.unwrap() >= last_out);
+    }
+
+    /// A stream of drivers to the Baunach bridge from one side and one coming the other
+    /// way: once it waits, the stream's later drivers wait for it; it goes when those let
+    /// in before it are out, then the stream goes on.
+    #[test]
+    fn the_sides_take_turns_at_the_baunach_bridge() {
+        let mut arrivals: Vec<(f32, usize)> = (0..14).map(|k| (3.0 * k as f32, 0)).collect();
+        arrivals.insert(3, (8.0, 1));
+        let seen = cross(&arrivals, 0.0, 180.0);
+        assert!(seen.iter().all(|s| s.came_out.is_some()), "all got through");
+        let other = seen.iter().find(|s| s.side == 1).unwrap();
+        let stream: Vec<&Crossing> = seen.iter().filter(|s| s.side == 0).collect();
+        assert!(waited_at_the_line(other, false));
+        let (before, after): (Vec<&&Crossing>, Vec<&&Crossing>) =
+            (stream.iter()).partition(|s| s.went_in.unwrap() < other.went_in.unwrap());
+        println!(
+            "{} of the stream before it, {} after; it waited {:.1} s",
+            before.len(),
+            after.len(),
+            other.held
+        );
+        assert!(!before.is_empty() && after.len() >= 5, "it got a turn");
+        for s in &before {
+            assert!(s.came_out.unwrap() <= other.went_in.unwrap());
+        }
+        for s in &after {
+            assert!(s.went_in.unwrap() >= other.came_out.unwrap());
+        }
+        assert!(
+            waited_at_the_line(after[0], true),
+            "the stream waited for it"
+        );
+    }
+
+    /// A player's car standing on the Baunach bridge (pointing the way traffic goes) holds
+    /// a driver at the waiting line, not behind it on the bridge; once it's gone, the
+    /// driver crosses.
+    #[test]
+    fn a_players_car_on_the_baunach_bridge_holds_traffic_at_the_line() {
+        let seen = cross(&[(0.0, 0)], 40.0, 120.0);
+        let [seen] = &seen[..] else { unreachable!() };
+        assert!(waited_at_the_line(seen, true));
+        assert!(seen.held > 15.0, "held while the player's car was there");
+        assert!(seen.went_in.unwrap() >= 40.0);
+        assert!(seen.came_out.is_some(), "crossed once it was gone");
+    }
+
+    /// Drivers coming to the Baunach bridge from both sides for four minutes (each side
+    /// one every 15–45 s): every one gets through, none waits long. (Coming more often the
+    /// sides take turns car by car, about 15 s a car, and the queues grow.)
+    #[test]
+    fn nobody_waits_for_good_at_the_baunach_bridge() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        let mut arrivals = Vec::new();
+        for side in [0, 1] {
+            let mut time = rng.range((0.0, 10.0));
+            while time < 240.0 {
+                arrivals.push((time, side));
+                time += rng.range((15.0, 45.0));
+            }
+        }
+        arrivals.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let seen = cross(&arrivals, 0.0, 400.0);
+        let longest = seen.iter().map(|s| s.held).fold(0.0, f32::max);
+        let through = (seen.iter())
+            .map(|s| s.came_out.unwrap_or(f32::INFINITY) - s.came)
+            .fold(0.0, f32::max);
+        let waited = seen.iter().filter(|s| s.held > 0.0).count();
+        println!(
+            "{} drivers, {waited} waited, the longest {longest:.1} s; the slowest through in \
+             {through:.1} s",
+            seen.len()
+        );
+        assert_eq!(seen.len(), arrivals.len(), "all came");
+        assert!(seen.iter().all(|s| s.came_out.is_some()), "all got through");
+        assert!(waited > 3, "they met");
+        assert!(longest < 60.0, "{longest} s");
     }
 
     /// Going straight on through a turn pocket, a driver stays in the through lane: its

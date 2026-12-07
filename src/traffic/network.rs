@@ -29,10 +29,17 @@
 //! on top of `smoothed`, so the lanes meet there); at a junction they're joined by the
 //! path's corners as anywhere. One-way single-lane roads (slip roads) stay out until
 //! traffic keeps to one-way roads (`docs/narrow-roads.md`). No one spawns on a
-//! single-lane edge, nor joins there (`online::lane_spots`); drivers coming the other way
-//! inside one are leaders like any car in the lane (no waiting for it yet).
+//! single-lane edge, nor joins there (`online::lane_spots`).
+//!
+//! Each chain of single-lane edges through nodes of two edges (a junction or a dead end
+//! ends it) is a narrow part (`Narrows`, `Network::narrows`), with a waiting line on each
+//! wider leg leading in (`WaitingLine`): where the two ways' lanes are still `WAIT_APART`
+//! (2.4 m) apart, at least `WAIT_BEFORE` (5 m) before it, back across joints (the merge);
+//! where a junction cuts the merge short, on each leg into that junction instead (else
+//! the line would stand where the lanes are too close to pass, or one coming out stops
+//! for the one waiting). Who waits there is `traffic.rs`' `admit`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
 
@@ -432,6 +439,7 @@ pub struct Leg {
 pub struct Network {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    pub narrows: Narrows,
 }
 
 impl Network {
@@ -602,6 +610,7 @@ impl Network {
             edge.lanes = lanes;
             edge.turns = turns;
         }
+        network.narrows = Narrows::new(&network);
         network
     }
 
@@ -661,6 +670,316 @@ impl Network {
                 forward: self.edges[edge as usize].ends[0] == node,
             })
     }
+}
+
+/// Where the two ways' lanes before a narrow part must still be this far apart (centre to
+/// centre), for a car waiting there to let one coming out pass (m)...
+const WAIT_APART: f32 = 2.4;
+/// ... and at least this far before the narrow part (m).
+const WAIT_BEFORE: f32 = 5.0;
+
+/// The narrow parts of the network: each a chain of single-lane edges through nodes of
+/// two edges (a junction or a dead end ends it), where drivers wait for one another
+/// (`traffic.rs`' `admit`).
+#[derive(Default)]
+pub struct Narrows {
+    pub parts: Vec<Narrow>,
+    /// Which part each edge is in, if it's single-lane.
+    of: Vec<Option<u32>>,
+}
+
+/// A narrow part: its legs one way through, and where drivers wait at each end.
+pub struct Narrow {
+    /// Its legs from `ends[0]` to `ends[1]`.
+    pub legs: Vec<Leg>,
+    pub ends: [NarrowEnd; 2],
+    /// Its road's half width (m): the lane box players' cars count as inside in.
+    pub half_width: f32,
+}
+
+/// One end of a narrow part.
+pub struct NarrowEnd {
+    pub node: u32,
+    /// The waiting lines on the legs leading in there (not single-lane ones).
+    pub lines: Vec<WaitingLine>,
+}
+
+/// Where drivers wait before a narrow part: where the wider road's two ways' lanes are
+/// still `WAIT_APART` apart (or as far apart as that road's lanes are, `lane_offset`),
+/// `WAIT_BEFORE` before the narrow part or more, back along the legs leading there (across
+/// joints of two edges, as the lanes' merge, up to `MERGE` and `WAIT_BEFORE`). Where a
+/// junction comes first (the merge cut short), on each leg into that junction instead
+/// (as they would be at a narrow part starting there); with nothing behind, where they're
+/// farthest apart, nearest the narrow part.
+#[derive(Clone, Copy, Debug)]
+pub struct WaitingLine {
+    /// The leg into the narrow part's end.
+    pub into: Leg,
+    /// The leg the line is on (`into`, or this many legs before it on the way there), and
+    /// how far along its lane (m).
+    pub back: usize,
+    pub leg: Leg,
+    pub at: f32,
+    /// How far before the narrow part it is, along the lanes (m), and how far apart the
+    /// two ways' lanes are there (m).
+    pub before: f32,
+    pub apart: f32,
+}
+
+impl Narrows {
+    fn new(network: &Network) -> Self {
+        let edges = &network.edges;
+        let mut of = vec![None; edges.len()];
+        let mut parts = Vec::new();
+        let reverse = |leg: Leg| Leg {
+            edge: leg.edge,
+            forward: !leg.forward,
+        };
+        // On through a joint of two single-lane edges.
+        let on = |leg: Leg| {
+            let node = &network.nodes[network.end(leg) as usize];
+            let next = network.next(leg).next()?;
+            (node.edges.len() == 2 && edges[next.edge as usize].single).then_some(next)
+        };
+        for e in (0..edges.len()).filter(|&e| edges[e].single) {
+            if of[e].is_some() {
+                continue;
+            }
+            let n = parts.len() as u32;
+            // Back to its first leg, then on through it.
+            let mut back = Leg {
+                edge: e as u32,
+                forward: false,
+            };
+            for _ in 0..edges.len() {
+                match on(back) {
+                    Some(leg) if leg.edge != e as u32 => back = leg,
+                    _ => break,
+                }
+            }
+            let mut legs = vec![reverse(back)];
+            of[back.edge as usize] = Some(n);
+            while let Some(leg) = on(*legs.last().unwrap()) {
+                if of[leg.edge as usize].is_some() {
+                    break;
+                }
+                of[leg.edge as usize] = Some(n);
+                legs.push(leg);
+            }
+            let nodes = [network.end(back), network.end(*legs.last().unwrap())];
+            let ends = nodes.map(|node| NarrowEnd {
+                node,
+                lines: (network.nodes[node as usize].edges.iter())
+                    .filter(|&&edge| !edges[edge as usize].single)
+                    .flat_map(|&edge| {
+                        let ends = edges[edge as usize].ends;
+                        [true, false]
+                            .into_iter()
+                            .filter(move |&forward| ends[usize::from(forward)] == node)
+                            .map(move |forward| Leg { edge, forward })
+                    })
+                    .flat_map(|leg| waiting_lines(network, leg))
+                    .collect(),
+            });
+            parts.push(Narrow {
+                half_width: edges[e].width / 2.0,
+                legs,
+                ends,
+            });
+        }
+        Self { parts, of }
+    }
+
+    /// The narrow part an edge is in.
+    pub fn of(&self, edge: u32) -> Option<u32> {
+        self.of.get(edge as usize).copied().flatten()
+    }
+
+    /// Whether a driver going along `route` enters a narrow part going from its leg `i`
+    /// into the next: which, from which end, and its waiting line (`None` if it has none:
+    /// from another narrow part; `Passed` if it's behind the route's first leg).
+    pub fn entry(&self, route: &VecDeque<Leg>, i: usize) -> Option<Entry> {
+        let (leg, next) = (route[i], *route.get(i + 1)?);
+        let n = self.of(next.edge)?;
+        if self.of(leg.edge) == Some(n) {
+            return None;
+        }
+        let part = &self.parts[n as usize];
+        let end = part.way(next)?;
+        let mut line = AtLine::None;
+        for l in part.ends[end].lines.iter().filter(|l| l.into == leg) {
+            if l.back > i {
+                line = AtLine::Passed;
+            } else if route[i - l.back] == l.leg {
+                return Some(Entry {
+                    part: n,
+                    end,
+                    line: AtLine::Ahead(i - l.back, l.at),
+                });
+            }
+        }
+        Some(Entry { part: n, end, line })
+    }
+}
+
+/// A driver's way into a narrow part (`Narrows::entry`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Entry {
+    pub part: u32,
+    /// From which end (`Narrow::ends`).
+    pub end: usize,
+    pub line: AtLine,
+}
+
+/// Where a driver's waiting line is on its route.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AtLine {
+    /// On the route's leg with this index, this far along its lane (m).
+    Ahead(usize, f32),
+    /// Behind its first leg.
+    Passed,
+    /// None (coming from another narrow part).
+    None,
+}
+
+impl Narrow {
+    /// Which end a leg in it is driven from (0: from `ends[0]`).
+    pub fn way(&self, leg: Leg) -> Option<usize> {
+        let l = self.legs.iter().find(|l| l.edge == leg.edge)?;
+        Some(usize::from(l.forward != leg.forward))
+    }
+
+    /// Whether a point is inside it: within its half width (and `margin`) of its middle.
+    pub fn inside(&self, network: &Network, p: Vec2, margin: f32) -> bool {
+        let reach = self.half_width + margin;
+        self.legs.iter().any(|&leg| {
+            let points = &network.lane(leg).points;
+            points.windows(2).any(|w| {
+                let d = w[1] - w[0];
+                let t = ((p - w[0]).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                p.distance_squared(w[0] + d * t) <= reach * reach
+            })
+        })
+    }
+}
+
+/// How far the point `s` along `leg`'s lane is from the lane the other way (m).
+fn lanes_apart(network: &Network, leg: Leg, s: f32) -> f32 {
+    let p = network.lane(leg).point(s);
+    let other = &network.edges[leg.edge as usize].lanes[usize::from(leg.forward)];
+    (other.points.windows(2))
+        .map(|w| {
+            let d = w[1] - w[0];
+            let t = ((p - w[0]).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            p.distance(w[0] + d * t)
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// Where drivers coming along `into` wait before the narrow part at its end
+/// (`WaitingLine`): one line, or one on each leg into the junction behind.
+fn waiting_lines(network: &Network, into: Leg) -> Vec<WaitingLine> {
+    let reverse = |leg: Leg| Leg {
+        edge: leg.edge,
+        forward: !leg.forward,
+    };
+    let reach = MERGE + WAIT_BEFORE;
+    // The legs back from the narrow part, and how far before it each one starts.
+    let mut legs = vec![(into, network.lane(into).length())];
+    while legs.last().unwrap().1 < reach {
+        let &(leg, start) = legs.last().unwrap();
+        let mut ways = network.next(reverse(leg));
+        let (Some(way), None) = (ways.next(), ways.next()) else {
+            break;
+        };
+        let edge = &network.edges[way.edge as usize];
+        if way.edge == into.edge || edge.single || legs.iter().any(|l| l.0.edge == way.edge) {
+            break;
+        }
+        legs.push((reverse(way), start + network.lane(way).length()));
+    }
+    if let Some(line) = waiting_line(network, into, &legs, 0) {
+        return vec![line];
+    }
+    // Cut short by a junction: on the legs into it.
+    let (last, before) = *legs.last().unwrap();
+    let junction = network.end(reverse(last));
+    let ways: Vec<Leg> = (network.next(reverse(last)))
+        .filter(|way| !network.edges[way.edge as usize].single)
+        .filter(|way| legs.iter().all(|l| l.0.edge != way.edge))
+        .map(reverse)
+        .collect();
+    if network.nodes[junction as usize].edges.len() > 2 && !ways.is_empty() {
+        return (ways.into_iter())
+            .map(|way| {
+                let behind = [(way, network.lane(way).length())];
+                let mut line = waiting_line(network, into, &behind, legs.len())
+                    .or_else(|| widest(network, into, &behind, legs.len()))
+                    .unwrap();
+                line.before += before;
+                line
+            })
+            .collect();
+    }
+    widest(network, into, &legs, 0).into_iter().collect()
+}
+
+/// The line at least `WAIT_BEFORE` before a narrow part, back along `legs` (each with how
+/// far before the narrow part it starts; `back` legs before `into`), nearest the narrow
+/// part where the two ways' lanes are `WAIT_APART` apart or as far as that road's lanes
+/// are; none if they aren't within `MERGE`.
+fn waiting_line(
+    network: &Network,
+    into: Leg,
+    legs: &[(Leg, f32)],
+    back: usize,
+) -> Option<WaitingLine> {
+    lines(network, into, legs, back).find(|line| {
+        let width = network.edges[line.leg.edge as usize].width;
+        let natural = 2.0 * lane_offset(width).unwrap_or(LANE_LEAST);
+        line.apart >= WAIT_APART.min(natural - 0.05)
+    })
+}
+
+/// Where the two ways' lanes are farthest apart along `legs` (as `waiting_line`), nearest
+/// the narrow part.
+fn widest(network: &Network, into: Leg, legs: &[(Leg, f32)], back: usize) -> Option<WaitingLine> {
+    let all: Vec<WaitingLine> = lines(network, into, legs, back).collect();
+    let most = all.iter().map(|l| l.apart).fold(0.0, f32::max);
+    all.into_iter().find(|l| l.apart >= most - 0.05)
+}
+
+/// Lines every 0.25 m back along `legs` from `WAIT_BEFORE` before the narrow part (each
+/// leg with how far before the narrow part it starts) to `MERGE` beyond that, or as far as
+/// they go.
+fn lines<'a>(
+    network: &'a Network,
+    into: Leg,
+    legs: &'a [(Leg, f32)],
+    back: usize,
+) -> impl Iterator<Item = WaitingLine> + 'a {
+    let first = legs
+        .first()
+        .map_or(0.0, |l| l.1 - network.lane(l.0).length());
+    let farthest = legs.last().unwrap().1.min(first + MERGE + WAIT_BEFORE);
+    let steps = ((farthest - first - WAIT_BEFORE).max(0.0) / 0.25).ceil() as usize;
+    (0..=steps).map(move |k| {
+        let before = (first + WAIT_BEFORE + k as f32 * 0.25).min(farthest);
+        let i = legs
+            .iter()
+            .position(|l| l.1 >= before)
+            .unwrap_or(legs.len() - 1);
+        let (leg, start) = legs[i];
+        let at = (start - before).max(0.0);
+        WaitingLine {
+            into,
+            back: back + i,
+            leg,
+            at,
+            before,
+            apart: lanes_apart(network, leg, at),
+        }
+    })
 }
 
 /// A line `offsets` (one per point) to the right of `points` (in the xz plane, x east and
@@ -1101,5 +1420,80 @@ mod tests {
             "{joints} ways across joints into single-lane roads: {worst:.3} m apart at worst"
         );
         assert!(joints >= 8 && worst < 0.1, "{worst} m");
+    }
+
+    /// The narrow parts (chains of single-lane edges) and their waiting lines: each line
+    /// on the wider road leading in, where its two ways' lanes are still `WAIT_APART` apart
+    /// and `WAIT_BEFORE` before the narrow part, else as near that as the road allows
+    /// (printed: how often, and how many lines are behind a junction). Every single-lane
+    /// edge is in one part; the Baunach bridge is one part (3 edges) with lines where the
+    /// lanes are 2.4 m apart at both ends (behind a junction at one).
+    #[test]
+    fn narrow_parts_have_waiting_lines() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let narrows = &network.narrows;
+        let frame = terrain.frame.expect("Gerach has its frame");
+        let (x, z) = frame.to_local(49.98847, 10.85255);
+        let bridge = Vec2::new(x as f32, z as f32);
+        let (mut lines, mut short, mut behind, mut baunach) = (0, 0, 0, None);
+        for (n, part) in narrows.parts.iter().enumerate() {
+            let length: f32 = part.legs.iter().map(|&l| network.lane(l).length()).sum();
+            for &leg in &part.legs {
+                assert_eq!(narrows.of(leg.edge), Some(n as u32));
+                assert_eq!(part.way(leg), Some(0));
+            }
+            let degree = |end: &NarrowEnd| network.nodes[end.node as usize].edges.len();
+            let mut said = Vec::new();
+            for end in &part.ends {
+                for line in &end.lines {
+                    let proper = line.apart >= WAIT_APART - 0.01 && line.before >= WAIT_BEFORE;
+                    assert!((lanes_apart(&network, line.leg, line.at) - line.apart).abs() < 1e-3);
+                    lines += 1;
+                    short += usize::from(!proper);
+                    behind += usize::from(
+                        network.nodes[network.end(line.leg) as usize].edges.len() > 2
+                            && line.back > 0,
+                    );
+                    said.push(format!(
+                        "{:.1} m before, {} legs back, {:.2} m apart{}",
+                        line.before,
+                        line.back,
+                        line.apart,
+                        if proper { "" } else { " (not properly)" }
+                    ));
+                }
+            }
+            eprintln!(
+                "part {n}: {} legs, {length:.0} m, ends of {} and {} edges; lines: {}",
+                part.legs.len(),
+                degree(&part.ends[0]),
+                degree(&part.ends[1]),
+                said.join("; ")
+            );
+            if part.inside(&network, bridge, 0.0) {
+                baunach = Some(n);
+            }
+        }
+        let singles = network.edges.iter().filter(|e| e.single).count();
+        let covered: usize = narrows.parts.iter().map(|p| p.legs.len()).sum();
+        eprintln!(
+            "{} narrow parts of {singles} single-lane edges; {lines} waiting lines, {short} where \
+             the lanes aren't {WAIT_APART} m apart, {behind} behind a junction",
+            narrows.parts.len()
+        );
+        assert_eq!(covered, singles);
+        let part = &narrows.parts[baunach.expect("the Baunach bridge is a narrow part")];
+        assert_eq!(part.legs.len(), 3);
+        for end in &part.ends {
+            assert!(!end.lines.is_empty());
+            for line in &end.lines {
+                assert!(line.apart >= WAIT_APART - 0.01, "{line:?}");
+                assert!(
+                    (WAIT_BEFORE..2.0 * MERGE).contains(&line.before),
+                    "{line:?}"
+                );
+            }
+        }
     }
 }

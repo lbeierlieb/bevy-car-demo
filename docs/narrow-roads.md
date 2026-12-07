@@ -50,6 +50,30 @@ this file is deleted.
 - Tests: `traffic::tests::a_driver_crosses_the_baunach_bridge` (its route helper
   `the_baunach_bridge`, legs before/after ≥ 100 m, for step 3's tests).
 
+## Found in step 3
+
+- `Narrows` (`network.rs`, in `Network::narrows`): 9 narrow parts on Gerach, 21 waiting
+  lines. Two ends had their merge cut short by a junction (the Baunach bridge's west end:
+  a 28 m leg, lanes 1.3–1.9 m apart there; part 2's 16 m leg: 0.76 m, where one coming
+  out would stop for the one waiting, a standoff): their lines are on the legs into that
+  junction, 5 m before it, instead of "as far back as the leg allows". The 92 m bridge's
+  wider road has lanes 2.2 m apart at most: lines where they're widest (~46 m before).
+- Decisions in `traffic.rs`' `admit` (before the drivers each step), the stop in `drive`
+  as an IDM leader standing at the line; arrival = the time held. Saturated, the sides
+  alternate car by car (~15 s a car at the Baunach bridge, the line being 33 m back).
+- Two cars passing at a crawl in a sharp junction corner may touch (east of the Baunach
+  bridge, edges 65/1593): the tests take drivers off 3 s after they're out.
+- Step 4 (one-way roads): `Narrows` takes only `Edge::single` edges, which are two-way;
+  one-way single-lane roads need no waiting (one direction only) and must not become
+  narrow parts. `Narrows::entry` and `waiting_lines` use `Network::next`: if it drops
+  illegal legs, lines on legs into a narrow part against a one-way road go with them
+  (fine). Spawn exclusion near narrow ends is in `Spawner::new`.
+- Tests: `network::tests::narrow_parts_have_waiting_lines`; in `traffic.rs`
+  `two_drivers_take_turns_at_the_baunach_bridge`, `a_convoy_follows_in_at_the_baunach_bridge`,
+  `the_sides_take_turns_at_the_baunach_bridge`,
+  `a_players_car_on_the_baunach_bridge_holds_traffic_at_the_line`,
+  `nobody_waits_for_good_at_the_baunach_bridge` (helper `cross`).
+
 ## Decisions (user's)
 
 - Single-lane two-way stretches join the network with one shared lane on the centreline;

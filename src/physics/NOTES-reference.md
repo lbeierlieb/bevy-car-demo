@@ -88,8 +88,7 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
     road ends (an edge is part of one road: `Edge::road`, `along`), a lane each way a
     quarter of the width right of the centreline (1.05–2.6 m), on single-lane roads the
     centreline both ways (`Edge::single`; wider roads' lanes run into it over 50 m,
-    `MERGE`, a smoothstep; no spawns or join spots there; two meeting inside stop 7 m
-    apart head-on and stay); on two-way roads with
+    `MERGE`, a smoothstep; no spawns or join spots there); on two-way roads with
     more lanes or a borrowed one in their lane layout, the through lane's middle,
     averaged over 30 m either way (`SMOOTH`, also on roads within 30 m along joints),
     plus turn lanes (on Gerach 64 legs with a left one, 3 with a right one; through drivers at a B 279
@@ -104,6 +103,27 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
     sideways) ahead, braking at 2 m/s² for them; leaders are anything reaching into the
     lane ahead (oncoming cars only with their middle within 1 m). Random way at
     junctions (wide roads likelier), U-turn at dead ends.
+  - Narrow parts (`network::Narrows`; on Gerach 9 parts of the 12 single-lane edges, 21
+    waiting lines): a chain of single-lane edges through joints of two; a waiting line on
+    each wider leg leading in where its two ways' lanes are 2.4 m apart (`WAIT_APART`,
+    ~33 m before at a joint, in the merge), at least 5 m before (`WAIT_BEFORE`; at
+    junction ends, where lanes don't merge, it's 5 m); where a junction cuts the merge
+    short (the Baunach bridge's west end, the 16 m leg at part 2) lines go on the legs into
+    that junction, 5 m before it; on the 92 m single-lane bridge (part 0) the wider road's
+    lanes are never more than 2.2 m apart, its lines are where they're widest (~46 m
+    before). No spawn spots between a part and its lines. A driver tracks the next part
+    on its route (`Driver::narrow`, an `Approach`) once the line is within its IDM gap to
+    a car standing there plus 10 m (`DECIDE`); `admit` (each step before the drivers, per
+    realm and part with someone coming) lets it go unless someone inside comes the other
+    way (traffic by `route[0]`, players' cars (`Visitor`) and wrecks by their middle
+    inside the road's width of the centreline) or someone at the other end has been held
+    longer (ties: lower id); held, it stops with its bumper at the line (an IDM leader
+    standing there); let in, it counts as going in (blocking the other end); more than
+    0.5 m past the line (`COMMITTED`) it goes on whatever; before it, a player's car
+    inside takes back the go. One let in behind a held one lets that one in too (no
+    deadlock behind). Server-side only, not in a snapshot or message. Saturated (cars
+    queued at both ends) the sides alternate car by car: at the Baunach bridge ~15 s a
+    car (7.5 s across, 7–8 s from standing 33 m before), about 4 a minute.
   - Indicators: decided once when the corner's end (`Path::seam`) is within 3 s at the
     speed then, at least 30 m (`SIGNAL_TIME`, `SIGNAL_LEAD`), kept until past it
     (slowing for the turn would otherwise switch them off again). On where it could have

@@ -283,6 +283,14 @@ or `simple`:
 - Map points of OSM nodes: the frame is UTM 32 rounded to whole metres at Gerach's
   centre (`osm::Frame`); an awk port of `osm::utm` gets them within centimetres.
 
+## Traffic at the Baunach bridge
+
+The single-lane bridge (a narrow part, see "Traffic" in `src/physics/CLAUDE.md`) from
+above, the car parked out of the view: `TRAFFIC=60 STEP=0.1 PLACE="620,2560,20"
+CAMAT="547,2600,70,55" BUILDINGS=simple`, 400–800 frames. Whether someone is waiting at
+a line (~33 m before the bridge's east end, behind the junction at the west end) in the
+shot's frame is luck; the tests (`cross` in `traffic.rs`) are what show the waiting.
+
 ## Road markings
 
 90 frames each; day or night by the config dir (see "Lamps"). Driver's height `EYE`

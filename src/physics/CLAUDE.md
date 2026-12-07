@@ -363,7 +363,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     step cost 4× and a small server couldn't keep up). Only the server's `Motion`
     changes.
 
-  - No right of way or overtaking; a wreck blocking a lane holds the queue behind it
+  - No right of way or overtaking (but at narrow parts, below); a wreck blocking a lane holds the queue behind it
     until it despawns, its hazards blinking (`TrafficCar::motion`).
   - Drivers signal turns at junctions (`signal`, decided once per junction from
     `SIGNAL_TIME` ahead and kept until through it, `Driver::indicators`); a short lane
@@ -381,8 +381,12 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     through lanes), so it must stay a pure function of the map.
   - Two-way single-lane roads (under `MIN_WIDTH`, residential and up, up to `LONG`) are
     in the network with one lane on the centreline both ways (`Edge::single`); no
-    spawns or join spots on them. Drivers meeting inside one stop head-on for good:
-    `docs/narrow-roads.md` is building the waiting and one-way roads.
+    spawns or join spots on them. Each chain of them is a narrow part (`Narrows`) with
+    waiting lines; drivers take turns there (`admit`, user's decisions: first come
+    first served, no side has priority, a group from one side goes until someone waits
+    at the other end; players' cars and wrecks inside hold traffic at the line, but
+    traffic doesn't hold back for a player driving in). Details in the reference.
+    `docs/narrow-roads.md` is building one-way roads.
 
 ## Handling
 
