@@ -15,7 +15,9 @@
 //! and go out of sight around the players: every `Anchor` (the server's players).
 //! Before a narrow part (`network::Narrows`: a single-lane stretch) a driver waits at its
 //! waiting line while someone inside comes the other way or someone at the other end came
-//! first (`approaching`, `admit`); there's no other right of way.
+//! first (`approaching`, `admit`; user's decisions: no side has priority, the sides take
+//! turns, and traffic doesn't hold back for a player driving in); there's no other right
+//! of way (no give-way at roundabouts either, user's decision).
 //! `TrafficPlugin` is the simulation, which only a server has (alone too: the game's own,
 //! `net::local`); a player gets its cars like any other car the server sends.
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it

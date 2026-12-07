@@ -173,6 +173,17 @@ in the notes, but not settled with the user.
   not following geometry; not investigated ("Menus", flicker).
 - Cars: traffic wrecks blocking a lane hold the queue behind them until they despawn
   ("Traffic").
+- Traffic: narrow parts' capacity: with queues at both ends the sides alternate car by
+  car, ~4 cars a minute at the Baunach bridge, so in heavy traffic the queues grow
+  ("Traffic: details" in `src/physics/NOTES-reference.md`).
+- Traffic: two cars passing at a crawl in a sharp junction corner may touch and crash
+  (east of the Baunach bridge; the narrow-part tests take drivers off 3 s after they're out)
+  (`traffic.rs`).
+- Traffic: drivers don't signal into slip lanes (they leave under `SIGNAL_TURN`, 30°)
+  ("Traffic: details").
+- Terrain: a fresh bake of the current code differs from the committed
+  `assets/gerach.terrain` in the open country (1002 fences, 54 more plants); unexplained
+  drift, not looked into (`tools/bake`).
 - Cars, since the driver's mass ("The driver"; not retuned, user's call): the Merrow
   floored in third round `power_slide`'s left-hand circle spins with traction control
   too (caught in second); the Harlow on track springs and race tires locks a rear wheel
@@ -458,6 +469,10 @@ in the notes, but not settled with the user.
   damage (they only wear); body damage ("Cars").
 - Cars: hollow anti-roll bars, a bar's mass by its size (each weighs its part's) ("Cars", anti-roll bars).
 - Traffic: right of way (turning left it doesn't wait for oncoming cars), overtaking.
+- Traffic: give way at roundabout entries (left out by the user; Gerach has no
+  roundabout on the map) ("Traffic").
+- Traffic: single-lane stretches over `LONG` (200 m) stay out of the network: the 246 m
+  of the 1.35 km lane on the map (the rest is off it) has no traffic (`traffic/network.rs`).
   Turn lanes on one-way roads (`turn:lanes`: the motorway's exit lanes) aren't driven:
   OSM's slip roads leave from the carriageway's centreline, so exit lanes would need
   the ramps' starts moved over too ("Traffic").

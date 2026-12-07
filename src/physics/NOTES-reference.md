@@ -102,7 +102,8 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
     model towards the lowest of limit × keenness (0.88–1.1) and bend speeds (2.5 m/s²
     sideways) ahead, braking at 2 m/s² for them; leaders are anything reaching into the
     lane ahead (oncoming cars only with their middle within 1 m). Random way at
-    junctions (wide roads likelier), U-turn at dead ends.
+    junctions (wide roads likelier), U-turn at dead ends (not on one-way roads: there
+    the route ends and the car is removed at the end).
   - One-way roads: on Gerach 49 one-way edges (23 of the carriageways, 14 slip-road
     ones), all motorway carriageways along their points with the other way on their left
     (`one_way_roads_are_driven_one_way`). Two one-way dead ends, the carriageways
@@ -142,7 +143,16 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
     inside takes back the go. One let in behind a held one lets that one in too (no
     deadlock behind). Server-side only, not in a snapshot or message. Saturated (cars
     queued at both ends) the sides alternate car by car: at the Baunach bridge ~15 s a
-    car (7.5 s across, 7–8 s from standing 33 m before), about 4 a minute.
+    car (7.5 s across, 7–8 s from standing 33 m before), about 4 a minute. Two cars
+    passing at a crawl in a sharp junction corner may touch (east of the Baunach bridge),
+    so the tests take drivers off 3 s after they're out. Tests:
+    `narrow_roads_and_the_dead_ends_they_leave` (prints the network's dead ends where a
+    car road goes on and every single-lane stretch), `narrow_parts_have_waiting_lines`;
+    in `traffic.rs` `a_driver_crosses_the_baunach_bridge`,
+    `two_drivers_take_turns_at_the_baunach_bridge`,
+    `a_convoy_follows_in_at_the_baunach_bridge`, `the_sides_take_turns_at_the_baunach_bridge`,
+    `a_players_car_on_the_baunach_bridge_holds_traffic_at_the_line`,
+    `nobody_waits_for_good_at_the_baunach_bridge`; R: `a_rescue_on_a_one_way_road_faces_the_legal_way`.
   - Indicators: decided once when the corner's end (`Path::seam`) is within 3 s at the
     speed then, at least 30 m (`SIGNAL_TIME`, `SIGNAL_LEAD`), kept until past it
     (slowing for the turn would otherwise switch them off again). On where it could have

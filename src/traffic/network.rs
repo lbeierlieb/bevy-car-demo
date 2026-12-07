@@ -8,7 +8,7 @@
 //! paved, and how many houses are around (built-up areas).
 //!
 //! One-way roads (`Edge::oneway`, the map's `oneway`: motorway carriageways, slip roads,
-//! one-way streets) are driven their way only: `Network::next` gives only legal legs (and
+//! one-way streets) are driven their way only (user's decision): `Network::next` gives only legal legs (and
 //! no U-turn onto the way back, `Network::turn_back`); where one ends with nothing legal
 //! on (a dead end at the map's edge) a driver's route ends there (`traffic.rs` takes it
 //! off). Drivers spawn and players join facing the legal way (`Network::legal`). Where a
@@ -36,7 +36,8 @@
 //! the taper or the opening). Which lane a driver takes is `traffic.rs`' `choices`.
 //!
 //! Single-lane roads (`single_lane`: car roads narrower than `MIN_WIDTH`, of class
-//! residential and up; two-way ones chained end to end no longer than `LONG`, one-way ones
+//! residential and up; two-way ones chained end to end no longer than `LONG`, user's
+//! decision, one-way ones
 //! (slip roads) however long) are in the network too: both ways' lane is the centreline
 //! (`Edge::single`), the same line. A wider road's through lanes run into the middle over
 //! `MERGE` before a joint with one (a smoothstep on top of `smoothed`, so the lanes meet
@@ -1394,15 +1395,12 @@ mod tests {
 
     /// Where traffic's network stops though a road for cars goes on, and the single-lane
     /// stretches (car roads under `MIN_WIDTH`, residential and up) that cause most of
-    /// those: the pinch points `docs/narrow-roads.md` is about. Prints both lists; there
-    /// are none such dead ends, so neither the Baunach bridge and Itzgrundstraße in
-    /// Daschendorf (`PINCHES_ARE_DEAD_ENDS`: they were before single-lane roads joined the
-    /// network) nor the motorway's two-way links where slip roads go on (before one-way
-    /// ones joined). Single-lane edges have one line both ways, and the wider roads' lanes
-    /// run into it at the joints.
+    /// those (the pinch points on through roads). Prints both lists; there are none such
+    /// dead ends, neither at the Baunach bridge and Itzgrundstraße in Daschendorf nor at
+    /// the motorway's two-way links where slip roads go on. Single-lane edges have one line
+    /// both ways, and the wider roads' lanes run into it at the joints.
     #[test]
     fn narrow_roads_and_the_dead_ends_they_leave() {
-        const PINCHES_ARE_DEAD_ENDS: bool = false;
         let terrain = Terrain::baked();
         let network = Network::new(&terrain);
         let frame = terrain.frame.expect("Gerach has its frame");
@@ -1556,7 +1554,7 @@ mod tests {
         }
         eprintln!("{stretches} single-lane stretches");
 
-        // The pinch points: both ends of each are dead ends now.
+        // The pinch points: no dead end at either.
         for (name, lat, lon) in [
             ("the Baunach bridge", 49.98847, 10.85255),
             ("Itzgrundstraße in Daschendorf", 50.00456, 10.8742),
@@ -1565,11 +1563,7 @@ mod tests {
             let spot = Vec2::new(x as f32, z as f32);
             let near = dead_ends.iter().filter(|p| p.distance(spot) < 60.0).count();
             eprintln!("{name}: {near} dead ends within 60 m");
-            if PINCHES_ARE_DEAD_ENDS {
-                assert!(near >= 2, "{name}: {near} dead ends");
-            } else {
-                assert_eq!(near, 0, "{name}");
-            }
+            assert_eq!(near, 0, "{name}");
         }
 
         // Single-lane edges: one line both ways (on the centreline).
