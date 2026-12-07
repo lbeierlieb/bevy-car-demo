@@ -1016,10 +1016,12 @@ impl Car {
     }
 
     /// Puts the car at rest at (x, z) in the xz plane, facing along `yaw`, as it was: its
-    /// setup, fuel, tires and engine wear, and the driver's settings. In neutral with the
-    /// parking brake on (in gear, a clutch pedal let up would stall it at once).
+    /// setup, fuel, tires and engine wear, the engine running, stalled or switched off as
+    /// it was, and the driver's settings. In neutral with the parking brake on (in gear, a
+    /// clutch pedal let up would stall it at once).
     pub fn place(&mut self, terrain: &Terrain, p: Vec2, yaw: f32) {
         let mut placed = Self::spawn_at(self.setup.clone(), terrain, p.x, p.y, yaw);
+        placed.drivetrain.keep_engine_state(&self.drivetrain);
         placed.drivetrain.neutral();
         placed.parking_brake = true;
         placed.keep_settings(self);
@@ -1042,7 +1044,8 @@ impl Car {
     }
 
     /// The car rebuilt as `setup` where it is and as it moves; its engine keeps its
-    /// state and wear if it's still the same engine.
+    /// state (running or not) and wear if it's still the same engine, another engine is
+    /// switched off.
     pub fn rebuilt(&self, setup: CarSetup) -> Self {
         let same_engine = setup.engine.parts == self.setup.engine.parts;
         let mut car = Self::new(setup, self.body.position, self.body.rotation);
@@ -1053,6 +1056,9 @@ impl Car {
         car.keep_settings(self);
         if same_engine {
             car.drivetrain.engine = self.drivetrain.engine;
+            car.drivetrain.keep_engine_state(&self.drivetrain);
+        } else {
+            car.drivetrain.stop();
         }
         let (new, old) = (&car.setup.build, &self.setup.build);
         // The same clutch and gearbox keep their wear.
@@ -1103,6 +1109,16 @@ impl Car {
         car.load_fuel();
         car.hold = self.hold;
         car
+    }
+
+    /// The step's input from the player's own game, whose `away` is the driver in a shop's
+    /// scene: the engine is off there (switched off going in; the dyno starts it for a
+    /// run). Before `drive`, wherever the player's game or the server drives a player's
+    /// car by such an input.
+    pub fn in_scene(&mut self, away: bool) {
+        if away {
+            self.drivetrain.switch_off();
+        }
     }
 
     /// Takes the driver's settings (traction control, ABS) from the car this one replaces.
@@ -1616,9 +1632,11 @@ pub fn drive(
     mut cars: Query<&mut Car, Without<ServerDriven>>,
     mut refused: MessageWriter<ReverseRefused>,
 ) {
-    if let Ok(mut car) = cars.single_mut()
-        && car.drive(&input.input, crate::sim::STEP)
-    {
+    let Ok(mut car) = cars.single_mut() else {
+        return;
+    };
+    car.in_scene(input.input.away);
+    if car.drive(&input.input, crate::sim::STEP) {
         refused.write(ReverseRefused);
     }
 }

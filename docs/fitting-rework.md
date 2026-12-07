@@ -93,9 +93,13 @@ change: a part-built engine never needs maps.
      why not).
    - The shop's tire rack shows the axles' tires (`CarBuild::wheels`), not what each
      corner has.
-3. **Engine states** as decided above, with the quick start's I. Watch out: tests count
-   on `Drivetrain::new` running, so switch off at the places a car is put afresh rather
-   than changing `new`. The dyno's runs must start the engine they need.
+3. **Engine states** (done): `Shadow::start` switches every player's car started off
+   (`Drivetrain::stop`), `Car::in_scene` switches it off every step the player's game is
+   in a shop's scene (game, prediction replays, server by real inputs only), `Car::place`
+   keeps the engine's state (`Drivetrain::keep_engine_state`), `Car::rebuilt` too for the
+   same engine (another is off), `Spot::start` at a round's start, `Rollers::new` starts
+   it for a dyno run and `Strapped::undo` switches it off again; the quick start's I.
+   PROTOCOL 164. See "Shops" (`src/garage/CLAUDE.md`).
 4. **Shop rules.**
    - Parts come off freely, so a swap goes step by step.
    - Fitting where both old and new have a part in a slot can keep either: a whole
@@ -151,6 +155,18 @@ drive, front drive shafts or a prop shaft left with the engine at the rear, a ca
 driving no wheels.
 
 ## Open for the user
+
+- Engine states (step 3), picked by Claude:
+  - The engine is switched off on *every* step in a shop's scene, not only going in,
+    so it can't be started in a shop (the ignition does nothing while away anyway) and
+    is off after a dyno run or hold too.
+  - A shop's work that leaves the engine as it was (paint, alignment) still starts the
+    car anew on the server, so off; the player is in the shop then anyway.
+  - A change that waited for its engine's maps is started anew where the car is once
+    baked (`Shadow::take_switched`), engine off, even if the player drove off meanwhile.
+  - Own cars given back after a round are as they were when lent (running, usually).
+  - The "engine off" hint shows on gas only (as before); its words no longer point to
+    a "Start the engine" menu row, which doesn't exist.
 
 - An engine lacking a part weighs `car::lacking_mass`: its parts' share (by their
   placeholder masses) of its factory assembly's, times `Family::built_mass`. Picked so a

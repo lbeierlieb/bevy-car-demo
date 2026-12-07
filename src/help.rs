@@ -20,7 +20,11 @@ const KEY: KeyCode = KeyCode::KeyH;
 
 /// The essentials to start driving with the keyboard: (keys, what they do). The rest is
 /// in the menu (Esc), with the profile's bindings under Controls.
-pub const QUICK_START: [(&str, &str); 6] = [
+pub const QUICK_START: [(&str, &str); 7] = [
+    (
+        "I",
+        "Ignition: hold to start the engine (a car comes with it off)",
+    ),
     ("W / S", "Throttle / brake"),
     ("A / D", "Steer"),
     ("E / Q", "Shift up / down (Q in neutral, standing: reverse)"),
@@ -476,8 +480,8 @@ fn text(
         Hint::Off => (
             "The engine is off".into(),
             format!(
-                "Hold {} until it fires up: the starter turns it over (or \"Start the \
-                 engine\" in the menu, [Esc]).",
+                "Hold {} until it fires up: the starter turns it over. A car comes with \
+                 its engine off, and it goes off in a shop.",
                 key("I", Action::Ignition)
             ),
         ),

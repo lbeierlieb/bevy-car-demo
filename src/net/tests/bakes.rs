@@ -334,7 +334,8 @@ fn servers_car(
 /// A dyno run is the server's: asked for, it runs its own car on the rollers where it
 /// stands (only at a dyno), built as the room set it, and what the run wore and burnt
 /// is the car's afterwards, in the player's game too; the game's copy shows the same
-/// run. Leaving the room ends a run under way.
+/// run. Leaving the room ends a run under way. The engine is off in the room (switched
+/// off going in): a run starts it, and it's off again after.
 #[test]
 fn a_dyno_run_is_the_servers() {
     use crate::dyno::DynoView;
@@ -381,6 +382,7 @@ fn a_dyno_run_is_the_servers() {
         yaw: 0.0,
         parked: true,
         hold: 0.0,
+        start: false,
     };
     let mut peers = server.world_mut().query::<&mut crate::net::server::Peer>();
     let mut peer = peers.single_mut(server.world_mut()).unwrap();
@@ -388,6 +390,17 @@ fn a_dyno_run_is_the_servers() {
     run(&mut [&mut server, &mut anna], 60);
     into_dyno(&mut anna);
     run(&mut [&mut server, &mut anna], 30);
+    let running = |server: &mut App, anna: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        let peer = peers.single(server.world()).unwrap();
+        let theirs = peer.shadow.latest().unwrap().drivetrain.running;
+        (theirs, car(anna).drivetrain.running)
+    };
+    assert_eq!(
+        running(&mut server, &mut anna),
+        (false, false),
+        "off in the room"
+    );
     let (fuel, damage, at, _) = servers_car(&mut server);
     let limit = car(&mut anna).setup.engine.build.ecu.rev_limit - 2000.0;
     let mut dyno = anna.world_mut().resource_mut::<DynoView>();
@@ -401,6 +414,10 @@ fn a_dyno_run_is_the_servers() {
     assert_eq!(view(&anna).0, "");
     let speed = servers_car(&mut server).3.expect("on the rollers");
     assert!(speed > 1.0, "the rollers turn at {speed} m/s");
+    assert!(
+        running(&mut server, &mut anna).0,
+        "the run started the engine"
+    );
     let mut frames = 0;
     while view(&anna).1 != Some(Stage::Done) {
         run(&mut [&mut server, &mut anna], 1);
@@ -417,8 +434,13 @@ fn a_dyno_run_is_the_servers() {
     let peer = peers.single(server.world()).unwrap();
     let spec = peer.shadow.spec().unwrap();
     assert_eq!(spec.ecu.rev_limit, limit);
-    // The copy showed the same run, and the driven car is the server's (which has
-    // idled on since).
+    assert_eq!(
+        running(&mut server, &mut anna),
+        (false, false),
+        "off after the run"
+    );
+    // The copy showed the same run, and the driven car is the server's (its engine off
+    // again since, in the room).
     let dyno = anna.world().resource::<DynoView>();
     let (copy, _) = dyno.on_rollers().unwrap();
     let shown = copy.fuel.litres();
@@ -448,4 +470,9 @@ fn a_dyno_run_is_the_servers() {
     let ours = car(&mut anna);
     assert!((ours.fuel.litres() - held).abs() < 1e-3);
     assert!(ours.parking_brake && ours.drivetrain.gear == 0);
+    assert_eq!(
+        running(&mut server, &mut anna),
+        (false, false),
+        "off out of the room"
+    );
 }

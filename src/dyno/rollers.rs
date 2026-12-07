@@ -234,13 +234,18 @@ pub struct Rollers {
 pub struct Strapped {
     automatic: bool,
     parking_brake: bool,
+    /// The engine was running (else the run started it: it's off in the dyno's room).
+    running: bool,
 }
 
 impl Strapped {
     /// Off the rollers: `car` out of gear at once, with nobody at its controls, shifting
-    /// and braked as before the run.
+    /// and braked as before the run, its engine switched off again if the run started it.
     pub fn undo(self, car: &mut Car) {
         car.drivetrain.neutral();
+        if !self.running {
+            car.drivetrain.switch_off();
+        }
         car.drivetrain.automatic = self.automatic;
         car.parking_brake = self.parking_brake;
         car.controls = Default::default();
@@ -254,6 +259,7 @@ impl Rollers {
         let strapped = Strapped {
             automatic: car.drivetrain.automatic,
             parking_brake: car.parking_brake,
+            running: car.drivetrain.running,
         };
         let mut rollers = Self::new(car);
         rollers.hold = hold.map(|hold| hold.within(car));
@@ -267,8 +273,8 @@ impl Rollers {
         }
     }
 
-    /// Straps `car` onto the rollers: in neutral, idling, with the gears worked by the
-    /// dyno (not the automatic).
+    /// Straps `car` onto the rollers: in neutral, the engine started (it's off in the
+    /// dyno's room) and idling, with the gears worked by the dyno (not the automatic).
     pub fn new(car: &mut Car) -> Self {
         let setup = &car.setup;
         let engine = &setup.engine;
@@ -291,6 +297,7 @@ impl Rollers {
             GEAR_LOSS
         };
         car.drivetrain.automatic = false;
+        car.drivetrain.start(engine);
         car.drivetrain.shift_to(engine, 0);
         car.controls = Default::default();
         // Strapped down, not braked (the parked car keeps its own).

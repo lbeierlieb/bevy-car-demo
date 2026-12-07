@@ -94,6 +94,7 @@ impl Prediction {
         self.history.clear();
         for (step, input) in inputs {
             if (step.wrapping_sub(yours.step) as i32) > 0 {
+                car.in_scene(input.away);
                 car.drive(&input, STEP);
                 step_car(&mut car, terrain, STEP);
                 self.history.push_back((step, input, snapshot::save(&car)));
@@ -226,6 +227,7 @@ pub fn reconcile(
     let knocks = car.knocks;
     let heard = connection.server_time(super::stamp(&time, &fixed));
     for (step, input, kept) in prediction.history.iter_mut().skip(later) {
+        car.in_scene(input.away);
         car.drive(input, STEP);
         crate::sim::step_car_among(&mut car, &terrain, barriers.get(), STEP);
         if let Some(heard) = heard.filter(|_| !ghost) {

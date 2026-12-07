@@ -1125,6 +1125,8 @@ pub fn run_rounds(
                             // On a race's grid, the countdown holds the car.
                             parked: live.round.game.race().is_none(),
                             hold: hold.max(0.0),
+                            // A round starts with the engine running.
+                            start: true,
                         };
                         // A hunt's factory cars, or a race's trim for the players (not the
                         // AI drivers, who drive theirs).
@@ -1174,6 +1176,7 @@ pub fn run_rounds(
                             yaw,
                             parked: true,
                             hold: 0.0,
+                            start: false,
                         };
                         if let Some(own) = peer.shadow.give_back(&terrain, spot) {
                             peer.tell(&ToClient::YourCar(Box::new(own)));

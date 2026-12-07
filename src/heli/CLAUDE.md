@@ -17,7 +17,10 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
   car upright, carries it at ~10 m/s average over a lift clearing land, trees and houses,
   sets it down at the drive spot (see "Beginner help"), unhooks (`Car::place`), flies off
   8 s. ~10 s near a road (`the_helicopter_takes_the_car_to_the_road`). Neutral and
-  parking brake on from the call, also once set down. Lets go if the driver's away or the
+  parking brake on from the call, also once set down. The engine is left as it was:
+  running, stalled, switched off or blown (user's decision;
+  `a_rescue_leaves_the_engine_as_it_was`); so is it by the special rescue and the
+  simulation-blew-up put-back (`Shadow::recover`), all through `Car::place`. Lets go if the driver's away or the
   car is moved by something else: more than `LET_GO` plus what its speed takes it in a
   step (a fixed 2 m dropped fast-carried cars; a long carry at the 30 s cap peaks near
   300 m/s).

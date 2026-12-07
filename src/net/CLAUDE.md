@@ -81,9 +81,13 @@ models, parameters, purchases).
   a move. `car::Correction`: a corrected car
   is drawn where it was and glides to where it is (0.1 s; past 4 m at once); the camera
   follows the drawn car.
-- **The server alone changes a car** outside the simulation: it starts it, moves it
+- **The server alone changes a car** outside the simulation: it starts it (engine off:
+  `Shadow::start` switches every player's car started off, `Drivetrain::stop`; joining,
+  a new car, a shop's work, out of the garage; not AI drivers'), moves it
   (`Shadow::put`: joining, `events::start_spot` at a round's start and a time trial's
-  restart, `events::marker_spot` when it's over), holds it (`Car::hold`, in the
+  restart (`Spot::start`: the engine started), `events::marker_spot` when it's over; a
+  move leaves the engine as it was), switches its engine off while its driver is in a
+  shop's scene (`Car::in_scene`, see "Shops"), holds it (`Car::hold`, in the
   snapshot, set where it's put: the release is predicted exactly), rescues it (see
   "Helicopters"), fills it (`ToServer::Fill { grade, litres }`, taken only while
   `Shadow::refuel`: stopped at a gas station's marker; a move. The game's pump asks as
@@ -121,6 +125,8 @@ models, parameters, purchases).
   traffic, and traffic reacts to the server's car (`Visitor`). Contacts between players'
   cars go to `server::Contacts` (the car hunt's tag reads them). The game still pushes
   its car off remote cars, as its prediction.
+- Engine states (user's decisions): don't change `Drivetrain::new` (it runs; tests and
+  traffic count on it): a car is switched off where it's put afresh.
 - **Ghosts** by the server's word (`server::haunt`, `Peer::ghost`): rescued (not held
   while watching another), away,
   stopped on a shop's or event's marker until 9 m off it (normal world only: a round has

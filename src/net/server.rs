@@ -1106,6 +1106,7 @@ fn admit(
         yaw,
         parked: true,
         hold: 0.0,
+        start: false,
     };
     peer.shadow.put(terrain, spot);
     let car_id = peer.car;

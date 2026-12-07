@@ -563,6 +563,46 @@ mod tests {
         assert!(t < LONGEST_CARRY + 20.0, "{t} s");
     }
 
+    /// The rescue changes nothing about the engine: running, it's set down running;
+    /// stalled or switched off, it's set down so; blown, it stays blown.
+    #[test]
+    fn a_rescue_leaves_the_engine_as_it_was() {
+        let terrain = Terrain::flat();
+        let carried = |change: fn(&mut Car)| {
+            let mut car = Car::spawn_at(CarSetup::default(), &terrain, 0.0, 0.0, 0.0);
+            change(&mut car);
+            let mut rescue = Rescue::default();
+            rescue.call(&car, &terrain, Vec2::new(30.0, 0.0), 0.0);
+            let dt = 1.0 / 120.0;
+            let mut t = 0.0;
+            while rescue.has_car() {
+                let away = crate::car::DriverInput {
+                    away: true,
+                    ..default()
+                };
+                car.drive(&away, dt);
+                crate::sim::step_car(&mut car, &terrain, dt);
+                fly(&mut rescue, &mut car, &terrain, dt);
+                t += dt;
+                assert!(t < 60.0, "never let go");
+            }
+            car.drivetrain
+        };
+        let running = carried(|_| {});
+        assert!(
+            running.running && running.rpm > 500.0,
+            "{} rpm",
+            running.rpm
+        );
+        let stalled = carried(|car| car.drivetrain.running = false);
+        assert!(!stalled.running && !stalled.switched_off() && stalled.rpm == 0.0);
+        let off = carried(|car| car.drivetrain.switch_off());
+        assert!(!off.running && off.switched_off());
+        let blown = carried(|car| car.drivetrain.engine.damage.bearings = 1.0);
+        let hardware = &CarSetup::default().engine.build.hardware;
+        assert!(!blown.running && blown.engine.blown(hardware));
+    }
+
     #[test]
     fn the_helicopter_takes_the_car_to_the_road() {
         let (near, car, to, facing) = rescue(15.0);

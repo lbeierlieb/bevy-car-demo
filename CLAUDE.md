@@ -148,8 +148,11 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 
 - Quick start at every start (a `kit::Panel`, rank 40; Esc or "Let's drive" closes it, H
   reopens it; the start menu waits for it): only the essentials (`QUICK_START`): how to
-  drive off (neutral, parking brake on: E, W), W/S, A/D, E/Q, Space, R and Esc. The rest
-  is in the menu; the telemetry panel (2) is hidden by default.
+  drive off (engine off, neutral, parking brake on: I held, E, W), I, W/S, A/D, E/Q,
+  Space, R and Esc. The rest is in the menu; the telemetry panel (2) is hidden by default.
+- A car comes with its engine off (user's decision): joining, a new car, out of the
+  garage and out of any shop (see "Shops"); gas with it off
+  shows the hint to hold I. An event's round starts it.
 - Hints over the road say what's wrong, what to press and what that does: reverse asked
   for while rolling (`car::ReverseRefused`, a message from `drive`), on the rev limiter
   in first gear (only there, user's decision), gas without moving for 3 s (R). Stating
@@ -159,7 +162,8 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   (`Driveline::problem`'s), a corner touching nothing ("No wheel at front left": its
   wheel, knuckle or rim) or a bare rim; those it can't drive on with point to the special
   rescue.
-- R (a press in the step's input, for the server) puts the car, as it is, on the nearest
+- R (a press in the step's input, for the server) puts the car, as it is (the engine
+  running, stalled or off as it was), on the nearest
   road for cars, never a path (`Terrain::drive_spot_along`: the right-hand lane on roads with traffic lanes;
   8–25 m along the road from the nearest point, either way at random
   (`rescue::ALONG_ROAD`, hashed from the step and the car's place), the other way if the

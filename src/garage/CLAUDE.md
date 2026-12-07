@@ -81,9 +81,18 @@ remote ones; `push_off_remote_cars` skips ghosts; `visuals` swaps in a second, b
 material set.
 
 **R only puts the car back on the road**: `Car::place` keeps fuel, tires and engine
-wear and leaves it in neutral with the parking brake on, so a teleport (rescue, a round
-starting or over, joining) never stalls it. No hint suggests anything for an empty tank
-or a wrecked engine (decided with the user).
+wear, and the engine running, stalled or switched off as it was
+(`Drivetrain::keep_engine_state`; user's decision), and leaves it in neutral with the
+parking brake on, so a teleport (rescue, a round over) never stalls it. No hint suggests
+anything for an empty tank or a wrecked engine (decided with the user).
+
+**The engine goes off in a shop** (user's decision): every step the player's own game
+says `away` (a shop's scene, `Stage::enter`) the engine is switched off
+(`Car::in_scene`: the game's `drive`, the prediction's replays, and the server's
+`Shadow::step` by the latest input that came, never a guess: a silent player's guessed
+`away` isn't a shop). So it comes out of any shop off, and a shop's preview or work
+(`Car::rebuilt` keeps the state of the same engine, switches another off;
+`Shadow::start` switches every car started off) never brings it back running.
 
 ### The shops
 
@@ -157,9 +166,10 @@ or a wrecked engine (decided with the user).
   (`Shadow::roll`; `rollers.rs` is physics only, shared). It takes a run only stopped at
   a dyno (`Shadow::at_dyno`), the driver away, own car, fuel for it (`RUN_FUEL`), engine
   alive, none running; `ToClient::Dyno` says `Refused(why)` (shown in the window) or
-  `Started { state }`. The run over (or the driver back at the wheel: leaving ends it at
-  once), the car is off the rollers as the run left it, told as a move, which the driven
-  car takes up while away.
+  `Started { state }`. Strapping it down starts the engine (`Rollers::new`; it's off in
+  the room) and `Strapped::undo` switches it off again. The run over (or the driver back
+  at the wheel: leaving ends it at once), the car is off the rollers as the run left it,
+  told as a move, which the driven car takes up while away.
   - The car in the room 200 m under the marker is a copy, a view: `dyno::start` loads
     the server's start state into it and runs the same `Rollers` script, so screen,
     chart, sound and HUD match the server's run with no word from it meanwhile (the

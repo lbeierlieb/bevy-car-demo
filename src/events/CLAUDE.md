@@ -185,6 +185,10 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   slot (R before any gate goes back there), held (`Car::hold`) for `COUNTDOWN` (5 s),
   parking brake off, in neutral (put in gear during the countdown; user's decision); the
   clock runs from the green.
+- **Every round starts with the engine running** (user's decision; every game, a time
+  trial's restart too): `run_rounds`' start spot has `Spot::start`, so `Spot::put` starts
+  it as `Drivetrain::start` does; a blown engine or one that can't run stays dead. Put
+  back at the marker afterwards, a car is as it was (own cars given back as they were).
 - Gates (`race::checkpoint_gates`): at each checkpoint's mark, facing the line's way in
   and out over 10 m averaged; a sprint's are all checkpoints (the last the finish); a
   loop's lap is the second on, then the first (passing the first from the grid is the

@@ -228,6 +228,9 @@ pub struct Shadow {
     /// An AI driver's car: driven by inputs given each step (`drive_now`), started as soon
     /// as it's built and somewhere, never sent to anyone as theirs.
     direct: bool,
+    /// The player in a shop's scene, by their latest input that came (not a guess): the
+    /// engine is switched off (`Car::in_scene`), as their game does.
+    scene: bool,
 }
 
 /// Where the server puts a car: at rest at `at` (map x, z) facing `yaw`, with the
@@ -238,6 +241,9 @@ pub struct Spot {
     pub yaw: f32,
     pub parked: bool,
     pub hold: f32,
+    /// The engine started there if it can run (an event's round start); else it's as it
+    /// was (running, stalled or switched off).
+    pub start: bool,
 }
 
 impl Spot {
@@ -246,6 +252,9 @@ impl Spot {
         car.place(terrain, self.at, self.yaw);
         car.parking_brake = self.parked;
         car.hold = self.hold;
+        if self.start {
+            car.drivetrain.start(&car.setup.engine);
+        }
     }
 }
 
@@ -320,6 +329,7 @@ impl Shadow {
                 yaw: heading(car.body.rotation),
                 parked: car.parking_brake,
                 hold: car.hold,
+                start: false,
             });
         }
         self.built = None;
@@ -783,7 +793,10 @@ impl Shadow {
         // and the player's game takes up the server's numbering of its state.)
         let started = Instant::now();
         let input = match self.inputs.get(&step) {
-            Some(&input) => input,
+            Some(&input) => {
+                self.scene = input.away;
+                input
+            }
             None => {
                 self.report.guessed += 1;
                 let input = guess(&self.inputs, self.latest, step);
@@ -820,6 +833,7 @@ impl Shadow {
             park: input.park || self.held,
             ..input
         };
+        car.in_scene(self.scene);
         car.drive(&input, STEP);
         step_car_among(car, terrain, self.barriers.as_deref(), STEP);
         self.recover(terrain);
@@ -915,6 +929,11 @@ impl Shadow {
             return;
         }
         let mut car = self.built.take().expect("a car built");
+        // Put into the world afresh, the engine is off (an AI driver's runs: it's put on
+        // the grid).
+        if !self.direct {
+            car.drivetrain.stop();
+        }
         if let Some(spot) = self.anchor.take() {
             spot.put(&mut car, terrain);
         }
@@ -1108,6 +1127,62 @@ mod tests {
         shadow.step(3, 0.0, &terrain);
         shadow.finish_step(&terrain);
         assert!(shadow.taken(), "R was lost");
+    }
+
+    /// A car started (joining, a new car, one built anew by a shop) has its engine off;
+    /// an event's round start (a spot that starts it) runs it unless it's dead; other
+    /// moves leave it as it was.
+    #[test]
+    fn a_car_starts_off_and_a_round_start_runs_it() {
+        let terrain = Terrain::flat();
+        let mut baked = BakedMaps::default();
+        let mut shadow = Shadow::default();
+        shadow.set_spec(CarSpec::of(&CarSetup::default()), &mut baked);
+        let spot = Spot {
+            at: Vec2::ZERO,
+            yaw: 0.0,
+            parked: true,
+            hold: 0.0,
+            start: false,
+        };
+        shadow.anchor(spot);
+        shadow.take_inputs(8, &[DriverInput::default(); 8], 0);
+        shadow.update(&terrain, &mut baked, (0, 0.0), 0.0, "Anna");
+        let drivetrain = |shadow: &Shadow| shadow.latest().expect("started").drivetrain.clone();
+        let started = drivetrain(&shadow);
+        assert!(!started.running && started.switched_off() && started.rpm == 0.0);
+        // Moved elsewhere: still off.
+        shadow.put(
+            &terrain,
+            Spot {
+                at: Vec2::X,
+                ..spot
+            },
+        );
+        assert!(!drivetrain(&shadow).running);
+        // A round's start: running.
+        let round = Spot {
+            start: true,
+            ..spot
+        };
+        shadow.put(&terrain, round);
+        let running = drivetrain(&shadow);
+        assert!(running.running && !running.switched_off());
+        // Stalled, put back after the round: stalled.
+        shadow.car.as_mut().unwrap().drivetrain.running = false;
+        shadow.put(&terrain, spot);
+        assert!(!drivetrain(&shadow).running);
+        // A blown engine stays dead at a round's start.
+        shadow
+            .car
+            .as_mut()
+            .unwrap()
+            .drivetrain
+            .engine
+            .damage
+            .bearings = 1.0;
+        shadow.put(&terrain, round);
+        assert!(!drivetrain(&shadow).running);
     }
 
     #[test]

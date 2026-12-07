@@ -212,6 +212,7 @@ fn a_players_game_cant_move_their_car_but_the_server_can() {
         yaw: 0.0,
         parked: true,
         hold: 0.0,
+        start: false,
     };
     peer.shadow.put(&terrain, spot);
     run(&mut [&mut server, &mut anna], 30);
@@ -239,6 +240,7 @@ fn a_players_game_cant_move_their_car_but_the_server_can() {
         yaw: 0.0,
         parked: false,
         hold: 2.0,
+        start: false,
     };
     peer.shadow.put(&terrain, spot);
     anna.world_mut()
@@ -545,6 +547,65 @@ fn the_server_rescues_a_players_car_while_their_game_looks_on() {
     assert_eq!(after, before, "corrected after being given it back");
     assert_eq!(heli(&mut ben, None), None, "flown off");
     assert!(!scripted(&mut ben, None), "driven again");
+    // Its engine ran on through it all.
+    let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+    let theirs = (peers.iter(server.world()))
+        .find(|peer| peer.name.as_deref() == Some("Anna"))
+        .and_then(|peer| Some(peer.shadow.latest()?.drivetrain.running));
+    assert_eq!(theirs, Some(true), "the server's stopped");
+    assert!(car(&mut anna).drivetrain.running, "hers stopped");
+}
+
+/// A car put into the world afresh (joining) has its engine off, here and on the
+/// server; the driver holds I to start it. Going into a shop's scene switches it off,
+/// and it comes out off; the game predicts it as the server does it.
+#[test]
+fn a_car_comes_with_its_engine_off_and_it_goes_off_in_a_shop() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = player(&listener, "Anna", 0.0);
+    // Where the server starts it, as it starts it.
+    anna.world_mut().resource_mut::<PutCar>().0 = None;
+    run(&mut [&mut server, &mut anna], 60);
+    let running = |server: &mut App, anna: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        let peer = peers.single(server.world()).unwrap();
+        let theirs = peer.shadow.latest().expect("the server's car");
+        let ours = car(anna);
+        assert_eq!(
+            theirs.drivetrain.switched_off(),
+            ours.drivetrain.switched_off()
+        );
+        (theirs.drivetrain.running, ours.drivetrain.running)
+    };
+    assert_eq!(running(&mut server, &mut anna), (false, false), "joined");
+    assert!(car(&mut anna).drivetrain.switched_off());
+    let ignition = |anna: &mut App, held: bool| {
+        anna.world_mut()
+            .resource_mut::<crate::input::WheelInput>()
+            .ignition_held = held;
+    };
+    ignition(&mut anna, true);
+    run(&mut [&mut server, &mut anna], 120);
+    ignition(&mut anna, false);
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(running(&mut server, &mut anna), (true, true), "started");
+    // Into a shop's scene and out again.
+    anna.insert_resource(crate::car::Away(true));
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(
+        running(&mut server, &mut anna),
+        (false, false),
+        "in the shop"
+    );
+    anna.insert_resource(crate::car::Away(false));
+    run(&mut [&mut server, &mut anna], 30);
+    assert_eq!(running(&mut server, &mut anna), (false, false), "out of it");
+    assert!(car(&mut anna).drivetrain.switched_off());
+    let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+    let (corrected, compared) = prediction.corrections();
+    assert!(compared > 5, "{compared} compared");
+    assert_eq!(corrected, 0, "the server's car went its own way");
 }
 
 /// While the rescue carries our car, it's drawn in one place a frame: the server's

@@ -130,6 +130,7 @@ fn free_car(peer: &mut Peer, catalogue: &Shared, baked: &mut BakedMaps) -> Resul
         yaw,
         parked: true,
         hold: 0.0,
+        start: false,
     });
     info!("Player {}: given the start car", peer.id);
     let spec = CarSpec::of(&setup);
@@ -187,6 +188,7 @@ fn try_act(
             yaw,
             parked: true,
             hold: 0.0,
+            start: false,
         };
         peer.shadow.anchor(spot);
         peer.shadow.set_condition(picked.condition);
