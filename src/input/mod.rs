@@ -1469,7 +1469,7 @@ mod tests {
     /// its profile in use has the wheel, the pedals and a gate, and the keyboard.
     #[test]
     fn the_fake_wheels_settings_are_read() {
-        let text = include_str!("../tools/dev/wheel-config/car-sim/wheel.cfg");
+        let text = include_str!("../../tools/dev/wheel-config/car-sim/wheel.cfg");
         let config = WheelConfig::from_text(text);
         let profile = config.profile();
         for action in [

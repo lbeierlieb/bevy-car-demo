@@ -178,7 +178,7 @@ in the notes, but not settled with the user.
   ("Traffic: details" in `src/physics/NOTES-reference.md`).
 - Traffic: two cars passing at a crawl in a sharp junction corner may touch and crash
   (east of the Baunach bridge; the narrow-part tests take drivers off 3 s after they're out)
-  (`traffic.rs`).
+  (`traffic/mod.rs`).
 - Traffic: drivers don't signal into slip lanes (they leave under `SIGNAL_TURN`, 30°)
   ("Traffic: details").
 - Terrain: a fresh bake of the current code differs from the committed
@@ -500,7 +500,7 @@ in the notes, but not settled with the user.
   rpm (wished: ~2400); S beats the test bot's manual to 100 km/h by 0.8–1 s (the
   bot's launches bog; wished: within 0.5 s); not yet tried on the user's wheel
   ("Cars", the reference's "Automatic gearbox: measured").
-- Audio: nothing tuned by ear yet (constants at the top of `audio.rs`); propagation
+- Audio: nothing tuned by ear yet (constants at the top of `audio/mod.rs`); propagation
   delay and occlusion for other cars ("Audio").
 - Net: checking a client's inputs (rates; ranges are clamped by the encoding); rate
   limits on what a player sends (chat has one) ("Server authority").

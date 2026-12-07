@@ -111,7 +111,7 @@ Rules (user's decisions):
   keyboard's defaults, clear), force feedback, the fixed keys.
   - Going into a screen starts at its first row; back focuses the row gone into (rows on
     different screens share egui's automatic ids: the push clears the focus).
-- **Control profiles** (`input.rs`): keys are bindings like pad inputs
+- **Control profiles** (`input/mod.rs`): keys are bindings like pad inputs
   (`Input::Key`/`Input::Pad`); `WheelConfig::profiles` (4) and `active`. The first is
   `Profile::keyboard()` (WASD (no arrows: they're the menus'), Space, Q/E, I, R, C, B,
   M, L (ECU log), left Shift full power); the others start empty ("set one up for a gamepad, one for

@@ -188,7 +188,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     ahead of the other one (the lighter or low-grip side; `Car::traction_brake`, shares
     of the pedal, in the snapshot), one wheel at a time, so the diff's torque drives the
     gripping wheel: in at 4/s per 0.1 over, out at up to 4/s, at most 0.25 standing,
-    fading to none at 15 m/s (`TRACTION_BRAKE_*` in `sim.rs`); only with gas on, the
+    fading to none at 15 m/s (`TRACTION_BRAKE_*` in `sim/mod.rs`); only with gas on, the
     brake pedal off, in gear; not while the other wheel spins past 0.24 too (that's the
     throttle's). While it brakes a wheel the throttle goes by the other wheel's slip
     unless the braked one gets 0.4 ahead (`TRACTION_WINDOW`). Limited-slip and locked
@@ -200,7 +200,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     Aldine 2.4's launches came within 15 % of what their front shafts take
     (`factory_cars_keep_their_shafts`).
   - ABS: per wheel, eases the brake share to hold slip ratio 0.1 the same way (`ABS_*`
-    in `sim.rs`), off below 2 m/s. Without it, braking while steering locks the inside
+    in `sim/mod.rs`), off below 2 m/s. Without it, braking while steering locks the inside
     front of most cars (`abs_keeps_the_wheels_turning`).
 - **Maximum throttle** (for keyboard players): `Profile::max_throttle` (per control
   profile, 30–100 %, 100 = off and default; `wheel.cfg` `max_throttle` after the
@@ -352,7 +352,7 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   costs ~5 % of the speed over dry ground. What it looks and sounds like (wake, splashes,
   wet cars) is local: visuals skill, "Wading: wake, wet cars".
 
-- **Traffic** (`traffic.rs`, `traffic/network.rs`; user's decisions: no real physics
+- **Traffic** (`traffic/mod.rs`, `traffic/network.rs`; user's decisions: no real physics
   needed, following the roads matters, crashes at junctions are fine, 0–60 cars, default
   20 (the server's `--traffic`)).
   - Network (`traffic/network.rs`), drivers on rails with an intelligent driver model,

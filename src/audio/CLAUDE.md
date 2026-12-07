@@ -5,12 +5,12 @@ Reference in `src/audio/NOTES-reference.md`: rendering sounds to WAV and measuri
 
 ## Audio
 
-All constants are at the top of `audio.rs` (the effects', water's, helicopters' and ambience's at the
+All constants are at the top of `audio/mod.rs` (the effects', water's, helicopters' and ambience's at the
 top of their files); none are tuned by ear yet (the user judges by
 ear; levels are measured from the renders, see "Listening offline").
 
 **Engine pulses.** The layout (`families::Layout`) sets how many pulses a cycle has and
-which bank's exhaust each goes down (`audio.rs`, `sound`): a cross-plane V8's banks fire
+which bank's exhaust each goes down (`audio/mod.rs`, `sound`): a cross-plane V8's banks fire
 unevenly, a flat four's pulses bunch up through unequal headers, the odd-fire V10
 (`Layout::OddFireV10`, the R-series, common crank pins) fires 54° and 90° apart in turn
 (`Sound::late`: each firing's lateness in firing intervals); the rest fire evenly.
