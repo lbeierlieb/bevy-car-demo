@@ -656,16 +656,22 @@ fn overpass(query: &str, what: &str) -> Result<Vec<u8>, Error> {
 }
 
 /// The keys `retag` brings back: those added to `osm::KEEP` after the maps were imported
-/// (sidewalks, cycle lanes, paths' use, roofs and colours).
+/// (sidewalks, cycle lanes, paths' use, roofs and colours, lanes per direction with their
+/// turns and changes).
 const RETAG: &[&str] = &[
     "bicycle",
     "building:colour",
+    "change:lanes",
+    "change:lanes:backward",
+    "change:lanes:forward",
     "cycleway",
     "cycleway:both",
     "cycleway:left",
     "cycleway:right",
     "foot",
     "footway",
+    "lanes:backward",
+    "lanes:forward",
     "roof:colour",
     "roof:levels",
     "roof:shape",
@@ -675,6 +681,9 @@ const RETAG: &[&str] = &[
     "sidewalk:left",
     "sidewalk:right",
     "sidewalk:width",
+    "turn:lanes",
+    "turn:lanes:backward",
+    "turn:lanes:forward",
 ];
 
 /// Adds the tags in `RETAG` that the map file's roads, paths and buildings lack, from

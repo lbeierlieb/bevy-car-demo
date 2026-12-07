@@ -306185,6 +306185,7 @@
     <nd ref='25734874' />
     <nd ref='2103784131' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='70' />
@@ -306223,13 +306224,18 @@
     <nd ref='15296604' />
     <nd ref='2102380482' />
     <nd ref='28537135' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='4279508' version='1' visible='true'>
     <nd ref='1335348878' />
@@ -306315,10 +306321,13 @@
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Gewerbepark' />
     <tag k='sidewalk' v='no' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|right' />
   </way>
   <way id='4289873' version='1' visible='true'>
     <nd ref='25895390' />
@@ -306578,6 +306587,7 @@
     <nd ref='1557367675' />
     <nd ref='1557367671' />
     <nd ref='2620679862' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='2' />
     <tag k='oneway' v='no' />
@@ -306620,6 +306630,7 @@
   <way id='4296587' version='1' visible='true'>
     <nd ref='15296618' />
     <nd ref='10787369' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
@@ -306632,6 +306643,7 @@
     <nd ref='15296617' />
     <nd ref='15296618' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
@@ -307190,6 +307202,7 @@
     <nd ref='13748239130' />
     <nd ref='33546695' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -307217,6 +307230,8 @@
     <nd ref='33546680' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Gewerbepark' />
     <tag k='sidewalk' v='right' />
@@ -307230,6 +307245,8 @@
     <nd ref='25775674' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Gewerbepark' />
     <tag k='sidewalk' v='right' />
@@ -307245,6 +307262,8 @@
     <nd ref='3238951518' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Gewerbepark' />
     <tag k='sidewalk' v='no' />
@@ -307279,6 +307298,7 @@
     <nd ref='11192786' />
     <nd ref='9801304772' />
     <nd ref='2103848972' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='2' />
     <tag k='oneway' v='no' />
@@ -307286,6 +307306,7 @@
   <way id='5025981' version='1' visible='true'>
     <nd ref='33547785' />
     <nd ref='33547784' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='2' />
     <tag k='oneway' v='no' />
@@ -309158,6 +309179,7 @@
     <nd ref='3511679933' />
     <nd ref='242058544' />
     <nd ref='2133490068' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='100' />
@@ -309215,6 +309237,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|merge_to_left' />
   </way>
   <way id='22696108' version='1' visible='true'>
     <nd ref='1557367743' />
@@ -309228,6 +309251,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|slight_right' />
   </way>
   <way id='23083024' version='1' visible='true'>
     <nd ref='4278580964' />
@@ -310220,6 +310244,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|merge_to_left' />
   </way>
   <way id='24542588' version='1' visible='true'>
     <nd ref='4051286796' />
@@ -310412,6 +310437,7 @@
     <nd ref='270383643' />
     <nd ref='270383646' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
@@ -310427,6 +310453,7 @@
   <way id='24883427' version='1' visible='true'>
     <nd ref='270383646' />
     <nd ref='270383647' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
@@ -311013,6 +311040,7 @@
     <nd ref='2133392859' />
     <nd ref='252082224' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
@@ -311380,6 +311408,7 @@
     <nd ref='270383643' />
     <nd ref='5248691911' />
     <nd ref='4170589170' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='foot' v='no' />
@@ -316236,12 +316265,17 @@
   <way id='28871375' version='1' visible='true'>
     <nd ref='271903945' />
     <nd ref='12922643616' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='through|right' />
   </way>
   <way id='29242917' version='1' visible='true'>
     <nd ref='280866004' />
@@ -316549,13 +316583,18 @@
     <nd ref='1335311964' />
     <nd ref='1335312157' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Baunacher Straße' />
     <tag k='ref' v='BA 16' />
     <tag k='sidewalk' v='no' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='31308797' version='1' visible='true'>
     <nd ref='348377592' />
@@ -322075,6 +322114,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|slight_right' />
   </way>
   <way id='40742752' version='1' visible='true'>
     <nd ref='495093109' />
@@ -322087,6 +322127,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|slight_right' />
   </way>
   <way id='40742753' version='1' visible='true'>
     <nd ref='1557367670' />
@@ -322099,6 +322140,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|merge_to_left' />
   </way>
   <way id='40742754' version='1' visible='true'>
     <nd ref='495093107' />
@@ -322111,6 +322153,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|merge_to_left' />
   </way>
   <way id='40964662' version='1' visible='true'>
     <nd ref='499119099' />
@@ -322321,6 +322364,7 @@
     <nd ref='2102380484' />
     <nd ref='3998749737' />
     <nd ref='1498991467' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
@@ -323203,6 +323247,7 @@
     <nd ref='9160376192' />
     <nd ref='2103848992' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -323214,39 +323259,55 @@
     <nd ref='28537145' />
     <nd ref='415416198' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='45572729' version='1' visible='true'>
     <nd ref='308016209' />
     <nd ref='2102380496' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='45572730' version='1' visible='true'>
     <nd ref='11192788' />
     <nd ref='415416197' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='45572731' version='1' visible='true'>
     <nd ref='415416197' />
     <nd ref='2103848998' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -323650,6 +323711,7 @@
   <way id='45668524' version='1' visible='true'>
     <nd ref='15296771' />
     <nd ref='2804151598' />
+    <tag k='change:lanes' v='yes|not_right|no' />
     <tag k='highway' v='motorway' />
     <tag k='lanes' v='3' />
     <tag k='maxspeed' v='120' />
@@ -325100,6 +325162,7 @@
     <nd ref='32023821' />
     <nd ref='32023818' />
     <nd ref='2362807912' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='2' />
@@ -325115,9 +325178,12 @@
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='47308826' version='1' visible='true'>
     <nd ref='308016207' />
@@ -326444,12 +326510,17 @@
     <nd ref='242058551' />
     <nd ref='308208630' />
     <nd ref='2133490065' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='48408718' version='1' visible='true'>
     <nd ref='15296620' />
@@ -326476,6 +326547,7 @@
     <nd ref='614851805' />
     <nd ref='2133392793' />
     <nd ref='272764116' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
@@ -326489,6 +326561,7 @@
     <nd ref='12922643616' />
     <nd ref='620487397' />
     <nd ref='271905460' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='track' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='2' />
@@ -335995,14 +336068,19 @@
   <way id='52379964' version='1' visible='true'>
     <nd ref='1421241286' />
     <nd ref='2103784114' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Baunacher Straße' />
     <tag k='ref' v='BA 16' />
     <tag k='sidewalk' v='both' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='52499669' version='1' visible='true'>
     <nd ref='667259226' />
@@ -336015,12 +336093,17 @@
   <way id='53756720' version='1' visible='true'>
     <nd ref='348382452' />
     <nd ref='2163522616' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='BA 37' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='53756721' version='1' visible='true'>
     <nd ref='38886047' />
@@ -336049,13 +336132,18 @@
     <nd ref='1482070120' />
     <nd ref='2163522656' />
     <nd ref='272503360' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='53756724' version='1' visible='true'>
     <nd ref='290595203' />
@@ -336293,11 +336381,16 @@
   <way id='53832291' version='1' visible='true'>
     <nd ref='1532542875' />
     <nd ref='2139753272' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='53832292' version='1' visible='true'>
     <nd ref='1532542876' />
@@ -336329,12 +336422,17 @@
   <way id='53832369' version='1' visible='true'>
     <nd ref='1482070161' />
     <nd ref='2302703483' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Hauptstraße' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='53832635' version='1' visible='true'>
     <nd ref='1532542884' />
@@ -342123,6 +342221,7 @@
     <nd ref='602572497' />
     <nd ref='2113514314' />
     <nd ref='32023812' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='2' />
@@ -342709,14 +342808,19 @@
     <nd ref='2433745730' />
     <nd ref='1482070105' />
     <nd ref='274621817' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Haßbergstraße' />
     <tag k='ref' v='B 279' />
     <tag k='sidewalk' v='no' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='80249904' version='1' visible='true'>
     <nd ref='1493024759' />
@@ -342964,14 +343068,19 @@
     <nd ref='4513053399' />
     <nd ref='4513053395' />
     <nd ref='1421241263' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Bamberger Straße' />
     <tag k='ref' v='B 4' />
     <tag k='sidewalk' v='right' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='80399360' version='1' visible='true'>
     <nd ref='26477161' />
@@ -343026,24 +343135,34 @@
   <way id='82010990' version='1' visible='true'>
     <nd ref='270600542' />
     <nd ref='2133392857' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='82010991' version='1' visible='true'>
     <nd ref='71562020' />
     <nd ref='2804070442' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='sidewalk' v='right' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='82010992' version='1' visible='true'>
     <nd ref='270600537' />
@@ -343997,6 +344116,7 @@
     <nd ref='15296641' />
     <nd ref='976677293' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -344642,6 +344762,7 @@
   <way id='85649228' version='1' visible='true'>
     <nd ref='10787337' />
     <nd ref='3191097734' />
+    <tag k='change:lanes' v='yes|not_right|no' />
     <tag k='highway' v='motorway' />
     <tag k='lanes' v='3' />
     <tag k='maxspeed' v='120' />
@@ -353488,6 +353609,7 @@
   <way id='113987782' version='1' visible='true'>
     <nd ref='1291811068' />
     <nd ref='1913661276' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -353564,12 +353686,17 @@
   <way id='114062668' version='1' visible='true'>
     <nd ref='1291811056' />
     <nd ref='71562020' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='sidewalk' v='left' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='114502613' version='1' visible='true'>
     <nd ref='1296948829' />
@@ -385336,6 +385463,7 @@
     <nd ref='620481488' />
     <nd ref='1421222900' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='2' />
     <tag k='layer' v='1' />
@@ -385348,6 +385476,7 @@
   <way id='128651967' version='1' visible='true'>
     <nd ref='1421222900' />
     <nd ref='1421222898' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='50' />
@@ -388051,6 +388180,7 @@
     <nd ref='1482070177' />
     <nd ref='1482070176' />
     <nd ref='2302703511' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
@@ -388091,14 +388221,19 @@
     <nd ref='272503360' />
     <nd ref='272503361' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='layer' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='134870088' version='1' visible='true'>
     <nd ref='272503361' />
@@ -388106,6 +388241,7 @@
     <nd ref='1482070116' />
     <nd ref='911984281' />
     <nd ref='2163522622' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
@@ -388130,6 +388266,7 @@
     <nd ref='1482070179' />
     <nd ref='2302703492' />
     <nd ref='2302703491' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
@@ -407492,6 +407629,7 @@
   <way id='136629864' version='1' visible='true'>
     <nd ref='1498991595' />
     <nd ref='2102380484' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
@@ -407504,6 +407642,7 @@
     <nd ref='1498991632' />
     <nd ref='1498991595' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
@@ -409382,16 +409521,21 @@
   <way id='138216673' version='1' visible='true'>
     <nd ref='1515172603' />
     <nd ref='1515172654' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='BA 16' />
     <tag k='sidewalk:left' v='separate' />
     <tag k='sidewalk:right' v='no' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='138216676' version='1' visible='true'>
     <nd ref='25983762' />
@@ -409446,33 +409590,44 @@
     <nd ref='1515172603' />
     <nd ref='2365268128' />
     <nd ref='1515172651' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Zückshuter Straße' />
     <tag k='ref' v='BA 16' />
     <tag k='sidewalk:left' v='no' />
     <tag k='sidewalk:right' v='separate' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='138955899' version='1' visible='true'>
     <nd ref='1124018118' />
     <nd ref='3051326575' />
     <nd ref='15296604' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='138955903' version='1' visible='true'>
     <nd ref='10787369' />
     <nd ref='274093538' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
@@ -409487,13 +409642,18 @@
     <nd ref='911880805' />
     <nd ref='3051324323' />
     <nd ref='3051324318' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='138955931' version='1' visible='true'>
     <nd ref='1124018120' />
@@ -409501,9 +409661,14 @@
     <nd ref='2506747587' />
     <nd ref='4513053392' />
     <nd ref='15296604' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='oneway' v='no' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='139741436' version='1' visible='true'>
     <nd ref='1493309766' />
@@ -409687,14 +409852,19 @@
     <nd ref='640227460' />
     <nd ref='1532514857' />
     <nd ref='2115209704' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Haßbergstraße' />
     <tag k='ref' v='B 279' />
     <tag k='sidewalk' v='both' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='139828284' version='1' visible='true'>
     <nd ref='1532514831' />
@@ -409713,6 +409883,7 @@
     <nd ref='1532542874' />
     <nd ref='1482070177' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
     <tag k='layer' v='1' />
@@ -409731,6 +409902,7 @@
   <way id='139830553' version='1' visible='true'>
     <nd ref='1532542862' />
     <nd ref='2139753279' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='100' />
@@ -409846,12 +410018,14 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|slight_right' />
   </way>
   <way id='142289984' version='1' visible='true'>
     <nd ref='29945595' />
     <nd ref='29945593' />
     <tag k='bicycle' v='no' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -409864,6 +410038,7 @@
     <nd ref='29945593' />
     <nd ref='33547782' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -409876,6 +410051,7 @@
     <nd ref='25734874' />
     <nd ref='28537149' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='2' />
@@ -409907,6 +410083,7 @@
     <nd ref='1557367745' />
     <nd ref='1557367751' />
     <nd ref='1557367753' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='2' />
     <tag k='oneway' v='no' />
@@ -410219,6 +410396,7 @@
     <nd ref='1515172651' />
     <nd ref='2365268127' />
     <nd ref='1114181490' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='tertiary' />
@@ -412080,14 +412258,19 @@
     <nd ref='1335312157' />
     <nd ref='2103784130' />
     <nd ref='1421241300' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Baunacher Straße' />
     <tag k='ref' v='BA 16' />
     <tag k='sidewalk' v='both' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='165278402' version='1' visible='true'>
     <nd ref='25773994' />
@@ -412188,11 +412371,16 @@
     <nd ref='203681364' />
     <nd ref='1581324915' />
     <nd ref='2835955440' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='167567294' version='1' visible='true'>
     <nd ref='582490563' />
@@ -416373,17 +416561,23 @@
   <way id='200241616' version='1' visible='true'>
     <nd ref='28537133' />
     <nd ref='660064190' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='200241617' version='1' visible='true'>
     <nd ref='2102380496' />
     <nd ref='243453081' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
@@ -416396,37 +416590,52 @@
     <nd ref='660064190' />
     <nd ref='1498990837' />
     <nd ref='271903945' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='through|right' />
   </way>
   <way id='200241621' version='1' visible='true'>
     <nd ref='1557367700' />
     <nd ref='10787371' />
     <nd ref='1124018118' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='200241625' version='1' visible='true'>
     <nd ref='243453081' />
     <nd ref='989120312' />
     <nd ref='1557367700' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='200241627' version='1' visible='true'>
     <nd ref='1498991467' />
@@ -416435,14 +416644,19 @@
     <nd ref='4513053391' />
     <nd ref='271903935' />
     <nd ref='15296604' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='St 2197' />
     <tag k='smoothness' v='excellent' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='200241628' version='1' visible='true'>
     <nd ref='1557367663' />
@@ -416450,9 +416664,14 @@
     <nd ref='581106149' />
     <nd ref='15296611' />
     <nd ref='1124018120' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='oneway' v='no' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='200245574' version='1' visible='true'>
     <nd ref='2102411972' />
@@ -416489,40 +416708,56 @@
     <nd ref='9160376193' />
     <nd ref='28537145' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='foot' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='BA 16' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='200383829' version='1' visible='true'>
     <nd ref='911880815' />
     <nd ref='3951647613' />
     <nd ref='25734888' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Bamberger Straße' />
     <tag k='ref' v='B 4' />
     <tag k='sidewalk' v='both' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='200383830' version='1' visible='true'>
     <nd ref='2103784131' />
     <nd ref='1335311964' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='name' v='Baunacher Straße' />
     <tag k='ref' v='BA 16' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='200383831' version='1' visible='true'>
     <nd ref='1421241300' />
     <nd ref='1421241292' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='2' />
@@ -416540,14 +416775,19 @@
     <nd ref='1421241270' />
     <nd ref='1421241268' />
     <nd ref='1421241263' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Baunacher Straße' />
     <tag k='ref' v='BA 16' />
     <tag k='sidewalk' v='both' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='200383833' version='1' visible='true'>
     <nd ref='2103784148' />
@@ -416581,14 +416821,19 @@
     <nd ref='4513053393' />
     <nd ref='1335360946' />
     <nd ref='1421241263' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Lichtenfelser Straße' />
     <tag k='ref' v='B 4' />
     <tag k='sidewalk' v='both' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='200383837' version='1' visible='true'>
     <nd ref='2103784124' />
@@ -416653,28 +416898,39 @@
     <nd ref='13748239129' />
     <nd ref='2103848996' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='200393684' version='1' visible='true'>
     <nd ref='2103848996' />
     <nd ref='11192788' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='200393687' version='1' visible='true'>
     <nd ref='2103848992' />
     <nd ref='29945595' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -416686,6 +416942,7 @@
     <nd ref='2103848998' />
     <nd ref='2207800078' />
     <tag k='bicycle' v='no' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -416800,10 +417057,12 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|slight_right' />
   </way>
   <way id='201365182' version='1' visible='true'>
     <nd ref='15296768' />
     <nd ref='3376755546' />
+    <tag k='change:lanes' v='yes|not_right|no' />
     <tag k='highway' v='motorway' />
     <tag k='lanes' v='3' />
     <tag k='maxspeed' v='120' />
@@ -417101,10 +417360,12 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|slight_right' />
   </way>
   <way id='201365859' version='1' visible='true'>
     <nd ref='1557367732' />
     <nd ref='3376755565' />
+    <tag k='change:lanes' v='yes|not_right|no' />
     <tag k='highway' v='motorway' />
     <tag k='lanes' v='3' />
     <tag k='maxspeed' v='120' />
@@ -417121,6 +417382,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|slight_right' />
   </way>
   <way id='201365862' version='1' visible='true'>
     <nd ref='1557367604' />
@@ -417841,17 +418103,23 @@
   <way id='203323958' version='1' visible='true'>
     <nd ref='148344163' />
     <nd ref='2133392865' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:both' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='203323959' version='1' visible='true'>
     <nd ref='2133392857' />
     <nd ref='2296017488' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
@@ -417866,6 +418134,7 @@
     <nd ref='614851792' />
     <nd ref='2133392786' />
     <nd ref='2634299393' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
@@ -417879,6 +418148,7 @@
     <nd ref='2133392864' />
     <nd ref='15296622' />
     <nd ref='614851831' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
@@ -417892,41 +418162,56 @@
     <nd ref='2634299399' />
     <nd ref='2133392787' />
     <nd ref='308198090' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='203323963' version='1' visible='true'>
     <nd ref='2133392865' />
     <nd ref='614851832' />
     <nd ref='6703011789' />
     <nd ref='2133392864' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:both' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='203323964' version='1' visible='true'>
     <nd ref='272764116' />
     <nd ref='2133392789' />
     <nd ref='2133392788' />
     <nd ref='10787508' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='203323965' version='1' visible='true'>
     <nd ref='15296621' />
@@ -417934,12 +418219,17 @@
     <nd ref='2133392873' />
     <nd ref='2133392872' />
     <nd ref='148344163' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='203323966' version='1' visible='true'>
     <nd ref='148344163' />
@@ -417996,16 +418286,22 @@
     <nd ref='1913661276' />
     <nd ref='5060313348' />
     <nd ref='1291811056' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='203329817' version='1' visible='true'>
     <nd ref='1913661264' />
     <nd ref='15296641' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -418016,13 +418312,18 @@
   <way id='203334496' version='1' visible='true'>
     <nd ref='10787512' />
     <nd ref='242058551' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='203334497' version='1' visible='true'>
     <nd ref='2133490065' />
@@ -418087,62 +418388,88 @@
   <way id='203963625' version='1' visible='true'>
     <nd ref='2139753286' />
     <nd ref='1532542875' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='203963626' version='1' visible='true'>
     <nd ref='2139753290' />
     <nd ref='2139753286' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='203963627' version='1' visible='true'>
     <nd ref='2139753272' />
     <nd ref='582464410' />
     <nd ref='1532542874' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='203963628' version='1' visible='true'>
     <nd ref='1482070169' />
     <nd ref='1482070168' />
     <nd ref='2434911413' />
     <nd ref='1482070167' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='203963629' version='1' visible='true'>
     <nd ref='1482070171' />
     <nd ref='1482070170' />
     <nd ref='1482070169' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='203963630' version='1' visible='true'>
     <nd ref='1482070167' />
     <nd ref='7482805777' />
     <nd ref='2302703509' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
@@ -418197,6 +418524,7 @@
     <nd ref='2139753278' />
     <nd ref='3922336027' />
     <nd ref='1532542875' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='100' />
@@ -418224,6 +418552,7 @@
     <nd ref='31212955' />
     <nd ref='3234709079' />
     <nd ref='373095100' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='foot' v='no' />
@@ -418236,13 +418565,18 @@
   <way id='203968506' version='1' visible='true'>
     <nd ref='1125390178' />
     <nd ref='31212955' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:both' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='204525034' version='1' visible='true'>
     <nd ref='4278553951' />
@@ -418494,17 +418828,23 @@
   <way id='206345284' version='1' visible='true'>
     <nd ref='2163522659' />
     <nd ref='1482070121' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='100' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='206345285' version='1' visible='true'>
     <nd ref='2163522616' />
     <nd ref='2163522618' />
     <nd ref='3033916282' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='2' />
@@ -419056,6 +419396,7 @@
     <nd ref='2103848968' />
     <nd ref='9801304774' />
     <nd ref='33547785' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='2' />
     <tag k='oneway' v='no' />
@@ -419063,6 +419404,7 @@
   <way id='210707897' version='1' visible='true'>
     <nd ref='2103848969' />
     <nd ref='28537140' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='2' />
     <tag k='oneway' v='no' />
@@ -419080,6 +419422,7 @@
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='40' />
     <tag k='oneway' v='yes' />
+    <tag k='turn:lanes' v='left|right' />
   </way>
   <way id='210707899' version='1' visible='true'>
     <nd ref='2103848975' />
@@ -419355,6 +419698,7 @@
     <nd ref='2296017490' />
     <nd ref='2133392860' />
     <nd ref='270600542' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
@@ -419396,6 +419740,7 @@
   <way id='221218349' version='1' visible='true'>
     <nd ref='2302703496' />
     <nd ref='1482070179' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
@@ -419408,6 +419753,7 @@
     <nd ref='1334198317' />
     <nd ref='2139753299' />
     <nd ref='2139753290' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='100' />
@@ -419418,6 +419764,7 @@
     <nd ref='2302703510' />
     <nd ref='1482070172' />
     <nd ref='1482070171' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
@@ -419496,6 +419843,7 @@
     <nd ref='2302703484' />
     <nd ref='911984246' />
     <nd ref='911984254' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='2' />
@@ -419525,28 +419873,39 @@
     <nd ref='6722610682' />
     <nd ref='2667167311' />
     <nd ref='1482070159' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Hauptstraße' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through' />
   </way>
   <way id='221218360' version='1' visible='true'>
     <nd ref='1482070159' />
     <nd ref='1482070158' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Hauptstraße' />
     <tag k='ref' v='B 279' />
     <tag k='sidewalk' v='both' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through' />
   </way>
   <way id='221218361' version='1' visible='true'>
     <nd ref='2302703491' />
     <nd ref='1482070163' />
     <nd ref='1482070161' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='50' />
@@ -420724,19 +421083,25 @@
     <nd ref='2362807912' />
     <nd ref='2362807909' />
     <nd ref='270383628' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='St 2197' />
     <tag k='sidewalk' v='no' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='227626991' version='1' visible='true'>
     <nd ref='2362814267' />
     <nd ref='911922948' />
     <nd ref='2133392874' />
     <nd ref='15296621' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -420818,6 +421183,7 @@
     <nd ref='1515172654' />
     <nd ref='1515172656' />
     <nd ref='274093511' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='separate' />
     <tag k='foot' v='no' />
     <tag k='highway' v='tertiary' />
@@ -421224,6 +421590,7 @@
   <way id='228775422' version='1' visible='true'>
     <nd ref='1114181490' />
     <nd ref='620477942' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='tertiary' />
@@ -424984,6 +425351,7 @@
     <nd ref='2133392784' />
     <nd ref='15296615' />
     <nd ref='13895670387' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
@@ -430094,6 +430462,7 @@
   <way id='264061527' version='1' visible='true'>
     <nd ref='2163522660' />
     <nd ref='2163522659' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='primary' />
@@ -430139,6 +430508,7 @@
     <nd ref='1482070106' />
     <nd ref='911984276' />
     <nd ref='6041940028' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -430150,14 +430520,19 @@
     <nd ref='311163551' />
     <nd ref='911984294' />
     <nd ref='2433745730' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Haßbergstraße' />
     <tag k='ref' v='B 279' />
     <tag k='sidewalk' v='no' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='264061531' version='1' visible='true'>
     <nd ref='264083490' />
@@ -430165,6 +430540,7 @@
     <nd ref='1333732626' />
     <nd ref='2697434687' />
     <nd ref='1482070121' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='2' />
@@ -430242,6 +430618,7 @@
     <nd ref='348379026' />
     <nd ref='2697434644' />
     <nd ref='274621861' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -430257,14 +430634,19 @@
     <nd ref='911984232' />
     <nd ref='1482070104' />
     <nd ref='2697434654' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Haßbergstraße' />
     <tag k='ref' v='B 279' />
     <tag k='sidewalk' v='no' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='264486127' version='1' visible='true'>
     <nd ref='2701624402' />
@@ -431853,6 +432235,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|merge_to_left' />
   </way>
   <way id='275742557' version='1' visible='true'>
     <nd ref='13308314636' />
@@ -434719,15 +435102,21 @@
   <way id='279383073' version='1' visible='true'>
     <nd ref='2333152412' />
     <nd ref='203681364' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 279' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='279383075' version='1' visible='true'>
     <nd ref='2835955440' />
     <nd ref='264082923' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='70' />
@@ -434738,6 +435127,7 @@
     <nd ref='2835955473' />
     <nd ref='2835955471' />
     <nd ref='2333152412' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='70' />
@@ -436822,6 +437212,8 @@
     <nd ref='13748239163' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Gewerbepark' />
     <tag k='sidewalk' v='no' />
@@ -436835,6 +437227,8 @@
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Gewerbepark' />
     <tag k='sidewalk' v='left' />
@@ -438867,10 +439261,13 @@
     <tag k='foot' v='yes' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Gewerbepark' />
     <tag k='sidewalk' v='no' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|right' />
   </way>
   <way id='299175791' version='1' visible='true'>
     <nd ref='33547782' />
@@ -440783,6 +441180,7 @@
     <nd ref='5962143632' />
     <nd ref='5962143481' />
     <nd ref='348382452' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='2' />
@@ -443997,6 +444395,7 @@
   <way id='301020807' version='1' visible='true'>
     <nd ref='3051324318' />
     <nd ref='28537133' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='separate' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
@@ -444404,6 +444803,7 @@
     <nd ref='2620679862' />
     <nd ref='581106145' />
     <nd ref='1557367663' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='2' />
     <tag k='oneway' v='no' />
@@ -444830,6 +445230,7 @@
     <nd ref='574670181' />
     <nd ref='1482070126' />
     <nd ref='574670182' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
     <tag k='maxspeed' v='50' />
@@ -445562,6 +445963,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|merge_to_left' />
   </way>
   <way id='314552273' version='1' visible='true'>
     <nd ref='3205976185' />
@@ -446555,6 +446957,7 @@
   <way id='317226410' version='1' visible='true'>
     <nd ref='2139801390' />
     <nd ref='1125390178' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
@@ -448854,6 +449257,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|merge_to_left' />
   </way>
   <way id='330682510' version='1' visible='true'>
     <nd ref='3376755546' />
@@ -448868,6 +449272,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|merge_to_left' />
   </way>
   <way id='330696530' version='1' visible='true'>
     <nd ref='3376890103' />
@@ -449356,6 +449761,7 @@
     <nd ref='2103848974' />
     <nd ref='9801304771' />
     <nd ref='2103848975' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='highway' v='motorway_link' />
     <tag k='lanes' v='2' />
     <tag k='oneway' v='no' />
@@ -452094,6 +452500,7 @@
   <way id='344424463' version='1' visible='true'>
     <nd ref='3511698381' />
     <nd ref='10787512' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='foot' v='no' />
     <tag k='highway' v='primary' />
@@ -478498,6 +478905,7 @@
     <nd ref='8297340967' />
     <nd ref='5248691912' />
     <nd ref='4170589159' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='tertiary' />
     <tag k='lanes' v='2' />
@@ -672374,6 +672782,7 @@
   <way id='641603857' version='1' visible='true'>
     <nd ref='6041940028' />
     <nd ref='311163551' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='2' />
@@ -678651,12 +679060,17 @@
   <way id='664781015' version='1' visible='true'>
     <nd ref='2804070442' />
     <nd ref='1913661264' />
+    <tag k='change:lanes:backward' v='not_left|yes' />
+    <tag k='change:lanes:forward' v='no' />
     <tag k='highway' v='primary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='2' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='ref' v='B 4' />
     <tag k='sidewalk' v='right' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:backward' v='left|through;right' />
   </way>
   <way id='664785150' version='1' visible='true'>
     <nd ref='1331960857' />
@@ -719063,6 +719477,7 @@
     <tag k='oneway' v='yes' />
     <tag k='ref' v='A 73' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes' v='none|none|slight_right' />
   </way>
   <way id='698244643' version='1' visible='true'>
     <nd ref='6557454329' />
@@ -810290,14 +810705,19 @@
   <way id='1229254401' version='1' visible='true'>
     <nd ref='25734888' />
     <nd ref='746277721' />
+    <tag k='change:lanes:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|yes' />
     <tag k='cycleway:both' v='no' />
     <tag k='highway' v='secondary' />
     <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Bamberger Straße' />
     <tag k='ref' v='B 4' />
     <tag k='sidewalk' v='both' />
     <tag k='surface' v='asphalt' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
   </way>
   <way id='1229703187' version='1' visible='true'>
     <nd ref='504893852' />
@@ -816019,6 +816439,8 @@
     <tag k='foot' v='yes' />
     <tag k='highway' v='unclassified' />
     <tag k='lanes' v='2' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Gewerbepark' />
     <tag k='sidewalk' v='no' />
@@ -828208,6 +828630,7 @@
     <nd ref='2133392783' />
     <nd ref='614851787' />
     <tag k='bridge' v='yes' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />
@@ -828227,6 +828650,7 @@
     <nd ref='15296616' />
     <nd ref='2133392780' />
     <nd ref='15296617' />
+    <tag k='change:lanes' v='no|no' />
     <tag k='cycleway:left' v='no' />
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='no' />

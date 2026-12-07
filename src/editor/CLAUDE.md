@@ -9,7 +9,7 @@ The map is ours (user's decision): `map/gerach.osm` (imported from OSM once, edi
 the user in JOSM and our editor, committed; `upload='never'`) is the only input of the
 bake besides the lidar. `bake import` adds new areas without touching what's there
 (deleted elements stay in the file as `action='delete'`); `bake retag` adds the keys in
-`RETAG` (in `KEEP` since: sidewalks, cycle tracks, roofs) that an element lacks, from a
+`RETAG` (in `KEEP` since: sidewalks, cycle tracks, roofs, lanes per direction with their turns and changes) that an element lacks, from a
 fresh Overpass extract of the map's bounds (cached as `retag_*` in the bake's cache; it
 only adds, never changes a value or touches a deleted element). Tags we add go into the map
 file and `KEEP` in `src/osm.rs` (shared with the bake, see "Map editor"). The bake is
