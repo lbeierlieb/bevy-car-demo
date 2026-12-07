@@ -42,56 +42,64 @@ pub const SLOTS: usize = 23;
 /// carburetted F47 have none.
 pub const KNOCK_SENSED: [&str; 7] = ["B16R", "K20", "K20R", "K24", "K20S", "D23T", "H50"];
 
-/// Every factory version's injectors (`injectors.<code>`), by its code: their flow
-/// (cc/min), each sized so the factory engine flat out holds them open about 80 % of the
-/// time where it burns the most fuel. The carburetted F47 has none.
+/// Every factory version's injectors, by its code: the flow (cc/min) of the set it comes
+/// with (one of `INJECTOR_SETS`), the nearest to holding them open about 80 % of the time
+/// where the factory engine flat out burns the most fuel. The carburetted F47 has none.
 pub const FACTORY_INJECTORS: [(&str, f32); 11] = [
-    ("B16", 138.0),
-    ("B20", 166.0),
-    ("B16R", 261.0),
-    ("R80", 284.0),
-    ("K20", 242.0),
-    ("K20R", 311.0),
-    ("K24", 259.0),
-    ("D23T", 625.0),
-    ("H50", 345.0),
-    ("K20S", 520.0),
-    ("N16", 188.0),
+    ("B16", 140.0),
+    ("B20", 170.0),
+    ("B16R", 260.0),
+    ("R80", 290.0),
+    ("K20", 240.0),
+    ("K20R", 310.0),
+    ("K24", 260.0),
+    ("D23T", 630.0),
+    ("H50", 350.0),
+    ("K20S", 550.0),
+    ("N16", 190.0),
 ];
-/// The factory injectors' dead time (s).
-pub const FACTORY_DEAD_TIME: f32 = 0.9e-3;
-/// The sets tuning shops sell: flow (cc/min) and dead time (s), which grows a little
-/// with the size.
-pub const SHOP_INJECTORS: [(f32, f32); 7] = [
+/// The sets of injectors there are, for any engine: flow (cc/min) and dead time (s),
+/// which grows a little with the size.
+pub const INJECTOR_SETS: [(f32, f32); 14] = [
+    (140.0, 0.9e-3),
+    (170.0, 0.9e-3),
+    (190.0, 0.9e-3),
     (240.0, 0.9e-3),
+    (260.0, 0.9e-3),
+    (290.0, 0.9e-3),
     (310.0, 0.95e-3),
+    (350.0, 0.95e-3),
     (440.0, 1.0e-3),
     (550.0, 1.05e-3),
+    (630.0, 1.08e-3),
     (750.0, 1.1e-3),
     (1000.0, 1.15e-3),
     (1300.0, 1.2e-3),
 ];
 
-/// The injectors' parts: none (stock, standing for none fitted), then each factory set
-/// named by its engine's code, then the shops' named by their flow ("440 cc/min").
+/// The injectors' parts: none (stock, standing for none fitted), then each set named by
+/// its flow ("440 cc/min").
 fn injectors() -> Vec<Part> {
-    let set = |name: String, flow, dead| Part {
-        name,
+    let set = |&(flow, dead): &(f32, f32)| Part {
+        name: injectors_name(flow),
         effects: vec![Effect::Injectors(Injectors { flow, dead })],
     };
-    let factory = (FACTORY_INJECTORS.iter())
-        .map(|&(code, flow)| set(code.to_string(), flow, FACTORY_DEAD_TIME));
-    let shops =
-        (SHOP_INJECTORS.iter()).map(|&(flow, dead)| set(format!("{flow:.0} cc/min"), flow, dead));
     std::iter::once(part("None", &[]))
-        .chain(factory)
-        .chain(shops)
+        .chain(INJECTOR_SETS.iter().map(set))
         .collect()
 }
 
-/// The place in the injectors' slot of the part named `name` (an engine's code for its
-/// factory set, "440 cc/min" for a shop's), or 0 (none) if there's no such part.
+/// The name of the set of injectors flowing `flow` (cc/min): "440 cc/min".
+fn injectors_name(flow: f32) -> String {
+    format!("{flow:.0} cc/min")
+}
+
+/// The place in the injectors' slot of the part named `name` ("440 cc/min"), or of the
+/// set the factory version with the code `name` comes with, or 0 (none) if there's no
+/// such part.
 pub fn injectors_part(name: &str) -> usize {
+    let factory = (FACTORY_INJECTORS.iter()).find(|(code, _)| *code == name);
+    let name = factory.map_or(name.to_string(), |&(_, flow)| injectors_name(flow));
     (injectors().iter())
         .position(|part| part.name == name)
         .unwrap_or(0)

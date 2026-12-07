@@ -52,12 +52,12 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
 
 ## Injectors and knock: details
 
-- **Factory injectors** (`catalogue::parts::FACTORY_INJECTORS`, dead time 0.9 ms), sized
-  so the factory engine flat out holds them open 80 % where it burns the most fuel; most
-  duty flat out (`factory_engines_have_injectors_to_spare`): B16 138 cc/min 79.8 %, B20
-  166 79.9 %, B16R 261 79.4 %, R80 284 78.7 %, K20 242 80.1 %, K20R 311 80.4 %, K24 259
-  79.7 %, D23T 625 80.3 %, H50 345 80.1 %. Shops' sets: 240 (0.90 ms), 310 (0.95), 440
-  (1.00), 550 (1.05), 750 (1.10), 1000 (1.15), 1300 (1.20).
+- **Factory injectors** (`catalogue::parts::FACTORY_INJECTORS`): each version gets the set
+  of `INJECTOR_SETS` nearest to holding them open 80 % flat out where it burns the most
+  fuel (`factory_engines_have_injectors_to_spare` holds 70–86 %): B16 140, B20 170,
+  B16R 260, R80 290, K20 240, K20R 310, K24 260, D23T 630, H50 350, K20S 550, N16 190
+  cc/min. Dead time 0.90 ms up to 290, 0.95 (310, 350), 1.00 (440), 1.05 (550), 1.08
+  (630), 1.10 (750), 1.15 (1000), 1.20 (1300).
 - Measured: the B16T on the B16's 138s (ECU told) at 5000 rpm flat out: duty 130 %,
   λ 1.07, 188 N·m, 1173 °C; on 310s λ 0.82, 203 N·m, 1078 °C. The K20 on 440s with its
   stock ECU: flat out at 4000 λ 0.49 (0.88 on its own); at part throttle (10 %, 3000 rpm)

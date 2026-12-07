@@ -676,10 +676,12 @@ at tuning shops (`Effect::Wideband`). Programmable ECUs record logs (see "ECU lo
 ECUs and carburettors don't.
 - **Injectors** (slot `catalogue::INJECTORS`, "Injectors", on the intake manifold beside
   the throttle body; `Effect::Injectors`, `Readout::Injectors` "440 cc/min, 1.00 ms dead
-  time", what's on the box): "None" (absent, stock), each factory version's set
-  (`injectors.<code>`, "B16 injectors", `FACTORY_INJECTORS`, fitted by its preset; car
-  workshops) and the shops' (`SHOP_INJECTORS`, `injectors.440-cc-min`, 240 to 1300
-  cc/min; tuning shops); the F47 has none (`injectors_part` finds one by name). How they
+  time", what's on the box): "None" (absent, stock), then one list of sets for any
+  engine (`INJECTOR_SETS`, `injectors.440-cc-min`, 140 to 1300 cc/min; user's decision:
+  injectors are universal, no sets per engine). Each factory version comes with the
+  set nearest its need (`FACTORY_INJECTORS`, fitted by its preset; the factory sizes at
+  car workshops, all at tuning shops); the F47 has none (`injectors_part` finds a set by
+  its name or a version's by its code). How they
   run: see "Engine model". A stock ECU always thinks its version's set is fitted (its
   tune is calibrated on the preset); a programmable one's factory tune
   (`Ecu::calibrated`) takes what's fitted, a tune loaded at the dyno without an

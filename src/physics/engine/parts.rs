@@ -916,7 +916,7 @@ mod tests {
         let block = &builtin().families[0].versions[0].block;
         // The block and its factory injectors.
         let injectors = Injectors {
-            flow: 138.0,
+            flow: 140.0,
             dead: 0.9e-3,
         };
         assert_eq!(
