@@ -36,6 +36,20 @@ this file is deleted.
 - Test: `traffic::network::tests::narrow_roads_and_the_dead_ends_they_leave`
   (`PINCHES_ARE_DEAD_ENDS` flips in step 2).
 
+## Found in step 2
+
+- One-way single-lane roads (the slip roads) stay out of the network until step 4:
+  driven both ways, two drivers meeting on a ramp of up to 420 m stop head-on (7 m apart,
+  middle to middle) and stay, which step 3's waiting (two-way stretches only) wouldn't
+  fix. Step 4 lets them in (`single_lane` in `network.rs` drops `oneway != 0`).
+- Single-lane edges: `Edge::single`; no spawns (`Spawner`) or join spots on them. Wider
+  roads' through lanes run into the middle over `MERGE` (50 m, smoothstep) at joints
+  (`smoothed`'s `narrow_ahead`/`narrow_behind`); across a junction the path's corner
+  joins them. On Gerach 12 single-lane edges, 323 m; the Baunach chain is 3 edges
+  between joints of two. The 2.4 m waiting line of step 3 lies within the merge.
+- Tests: `traffic::tests::a_driver_crosses_the_baunach_bridge` (its route helper
+  `the_baunach_bridge`, legs before/after ≥ 100 m, for step 3's tests).
+
 ## Decisions (user's)
 
 - Single-lane two-way stretches join the network with one shared lane on the centreline;

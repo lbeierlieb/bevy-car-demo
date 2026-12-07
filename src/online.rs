@@ -278,7 +278,7 @@ fn show_on_map(
         .collect();
 }
 
-/// Up to `count` places in the lanes (not on bridges) within `range` of `start`, nearest
+/// Up to `count` places in the lanes (not on bridges or single-lane roads) within `range` of `start`, nearest
 /// first, at least `SPACING` apart, as (position in xz, yaw facing along the lane): for
 /// joining cars by the spawn point, and for an event's players by its marker.
 pub fn lane_spots(network: &Network, start: Vec2, range: f32, count: usize) -> Vec<(Vec2, f32)> {
@@ -290,7 +290,7 @@ pub fn lane_spots(network: &Network, start: Vec2, range: f32, count: usize) -> V
                 forward,
             });
             let mut s = SPACING / 2.0;
-            while s < lane.length() && !edge.bridge {
+            while s < lane.length() && !edge.bridge && !edge.single {
                 let p = lane.point(s);
                 if p.distance(start) < range {
                     let d = lane.direction(s);

@@ -81,9 +81,15 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
 
 ## Traffic: details
 
-  - Network: roads 4 m and wider (not water) split into edges at shared OSM points and
+  - Network: roads 4 m and wider (not water), and two-way single-lane roads (narrower,
+    residential and up, stretches up to 200 m, `LONG`; on Gerach 12 edges, 323 m: the
+    Baunach bridge, Itzgrundstraße in Daschendorf…; the 246 m lane and the one-way slip
+    roads stay out) split into edges at shared OSM points and
     road ends (an edge is part of one road: `Edge::road`, `along`), a lane each way a
-    quarter of the width right of the centreline (1.05–2.6 m); on two-way roads with
+    quarter of the width right of the centreline (1.05–2.6 m), on single-lane roads the
+    centreline both ways (`Edge::single`; wider roads' lanes run into it over 50 m,
+    `MERGE`, a smoothstep; no spawns or join spots there; two meeting inside stop 7 m
+    apart head-on and stay); on two-way roads with
     more lanes or a borrowed one in their lane layout, the through lane's middle,
     averaged over 30 m either way (`SMOOTH`, also on roads within 30 m along joints),
     plus turn lanes (on Gerach 64 legs with a left one, 3 with a right one; through drivers at a B 279

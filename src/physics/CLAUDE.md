@@ -379,6 +379,10 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     counts (a car waiting in the turn lane is a lane width beside the through path).
     Players build the same `Network` (join and event spots, `online::lane_spots`, on
     through lanes), so it must stay a pure function of the map.
+  - Two-way single-lane roads (under `MIN_WIDTH`, residential and up, up to `LONG`) are
+    in the network with one lane on the centreline both ways (`Edge::single`); no
+    spawns or join spots on them. Drivers meeting inside one stop head-on for good:
+    `docs/narrow-roads.md` is building the waiting and one-way roads.
 
 ## Handling
 

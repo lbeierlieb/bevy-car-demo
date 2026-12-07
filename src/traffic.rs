@@ -616,7 +616,8 @@ impl Driver {
 /// Where cars may appear, and the meshes and materials they're made of.
 #[derive(Resource)]
 struct Spawner {
-    /// (leg, distance along its lane, position) every `SPAWN_STEP` along the roads.
+    /// (leg, distance along its lane, position) every `SPAWN_STEP` along the roads (not
+    /// single-lane ones: someone may be coming the other way).
     spots: Vec<(Leg, f32, Vec2)>,
     rng: Rng,
     /// The first cars may appear nearer, before anything is seen.
@@ -626,7 +627,7 @@ struct Spawner {
 impl Spawner {
     fn new(network: &Network) -> Self {
         let mut spots = Vec::new();
-        for e in 0..network.edges.len() {
+        for e in (0..network.edges.len()).filter(|&e| !network.edges[e].single) {
             for forward in [true, false] {
                 let leg = Leg {
                     edge: e as u32,
@@ -1726,6 +1727,146 @@ mod tests {
             }
         }
         seen
+    }
+
+    /// The Baunach bridge's single-lane legs, in order, with at least 100 m of legs before
+    /// and after them on the wider road either side.
+    fn the_baunach_bridge(terrain: &Terrain, network: &Network) -> Vec<Leg> {
+        let frame = terrain.frame.expect("Gerach has its frame");
+        let (x, z) = frame.to_local(49.98847, 10.85255);
+        let spot = Vec2::new(x as f32, z as f32);
+        let near = |e: usize| {
+            let lane = &network.edges[e].lanes[0];
+            (lane.points.iter())
+                .map(|p| p.distance(spot))
+                .fold(f32::INFINITY, f32::min)
+        };
+        let first = (0..network.edges.len())
+            .filter(|&e| network.edges[e].single)
+            .min_by(|&a, &b| near(a).total_cmp(&near(b)))
+            .expect("single-lane edges");
+        assert!(near(first) < 40.0, "the bridge is single-lane");
+        let single = |leg: Leg| network.edges[leg.edge as usize].single;
+        // On from `leg` through the single-lane legs, to the wider road's leg beyond.
+        let on = |mut leg: Leg| {
+            let mut legs = Vec::new();
+            loop {
+                let ways: Vec<Leg> = network.next(leg).collect();
+                assert_eq!(ways.len(), 1, "a joint, no junction");
+                leg = ways[0];
+                legs.push(leg);
+                if !single(leg) {
+                    return legs;
+                }
+            }
+        };
+        let mut route: Vec<Leg> = on(Leg {
+            edge: first as u32,
+            forward: false,
+        })
+        .into_iter()
+        .map(|leg| Leg {
+            edge: leg.edge,
+            forward: !leg.forward,
+        })
+        .rev()
+        .collect();
+        route.push(Leg {
+            edge: first as u32,
+            forward: true,
+        });
+        route.extend(on(*route.last().unwrap()));
+        let back = |leg: Leg| Leg {
+            edge: leg.edge,
+            forward: !leg.forward,
+        };
+        let length = |legs: &[Leg]| -> f32 { legs.iter().map(|&l| network.lane(l).length()).sum() };
+        let mut before = length(&route[..1]);
+        while before < 100.0 {
+            let way = back(
+                network
+                    .next(back(route[0]))
+                    .next()
+                    .expect("the road goes on"),
+            );
+            before += network.lane(way).length();
+            route.insert(0, way);
+        }
+        let mut after = 0.0;
+        while after < 100.0 {
+            let way = network
+                .next(*route.last().unwrap())
+                .next()
+                .expect("the road goes on");
+            after += network.lane(way).length();
+            route.push(way);
+        }
+        route
+    }
+
+    /// A driver crosses the Baunach bridge (single-lane, a pinch point of a wider road):
+    /// its lane runs into the middle before the bridge without a kink or braking for it,
+    /// it drives on the centreline over the bridge and back out into its lane beyond.
+    #[test]
+    fn a_driver_crosses_the_baunach_bridge() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let route = the_baunach_bridge(&terrain, &network);
+        let after = *route.last().unwrap();
+        let mut car = on_route(world, &route, 0.0, 3);
+        let seen = drive_along(world, &mut car, &[], |car| {
+            car.driver.as_ref().unwrap().route[0] == after
+        });
+        assert_eq!(seen.last().unwrap().0, after, "got over the bridge");
+        let single = |leg: Leg| network.edges[leg.edge as usize].single;
+        // The bridge and the legs either side of it.
+        let first = route.iter().position(|&leg| single(leg)).unwrap();
+        let last_single = route.iter().rposition(|&leg| single(leg)).unwrap();
+        let near = &route[first - 1..=last_single + 1];
+        let (mut off_middle, mut kink, mut slowest, mut last) =
+            (0.0f32, 0.0f32, f32::INFINITY, None::<(Leg, f32)>);
+        let (mut on_bridge, mut widest) = (0, 0.0f32);
+        for &(leg, s, front, speed, _) in seen.iter().filter(|seen| near.contains(&seen.0)) {
+            let (_, right) = across(&terrain, &network, leg, front);
+            slowest = slowest.min(speed);
+            // Not in the corners at the joints.
+            let length = network.lane(leg).length();
+            if s < CORNER + 2.0 || s > length - CORNER - 2.0 {
+                last = None;
+                continue;
+            }
+            if let Some((was, r)) = last
+                && was == leg
+            {
+                kink = kink.max((right - r).abs());
+            }
+            last = Some((leg, right));
+            if single(leg) {
+                off_middle = off_middle.max(right.abs());
+                on_bridge += 1;
+            }
+        }
+        // In its lane on the wider road (before the merge).
+        for &(leg, _, front, _, _) in seen.iter().filter(|seen| !single(seen.0)) {
+            widest = widest.max(across(&terrain, &network, leg, front).1);
+        }
+        println!(
+            "{} legs; {on_bridge} steps on the single lane, {off_middle:.3} m off its middle at \
+             worst; {widest:.2} m right of the centreline beside it, {kink:.3} m sideways a \
+             step at most, slowest {:.0} km/h",
+            route.len(),
+            slowest * 3.6
+        );
+        assert!(on_bridge > 60);
+        assert!(
+            off_middle < 0.2,
+            "{off_middle} m off the single lane's middle"
+        );
+        assert!(widest > 1.4, "in its lane on the wider road: {widest} m");
+        assert!(kink < 0.05, "{kink} m sideways in a step");
+        assert!(slowest > 5.0, "slowed to {slowest} m/s");
     }
 
     /// Going straight on through a turn pocket, a driver stays in the through lane: its
