@@ -32,6 +32,11 @@
 //!   the adapter plate made for the two (on the gearbox, its slot; engine shops fit them
 //!   too, as they swap engines). The window asks for works that change both in one
 //!   request.
+//! - A new part in the place of one with parts on it takes over what goes into its empty
+//!   slots (`take_over`); where both have something in a slot, the player picks which
+//!   stays (`Work::Fit`'s `keep`, offered by `choices`). A gearbox that comes on a new
+//!   part (a whole engine's transverse one) stays out where the car keeps a gearbox of
+//!   its own elsewhere or the engine lies along the car (`stays_out`).
 //! - What comes off goes into the trunk while there's room, else the shop holds it (up to
 //!   `SHOP_HOLD`), else it's thrown away. A part standing for nothing (no turbo) is never
 //!   kept.
@@ -95,8 +100,15 @@ impl Supply {
 /// What a player asks done to their car.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Work {
-    /// A part into each of `slots` (several only of new parts, one each).
-    Fit { slots: Vec<Path>, supply: Supply },
+    /// A part into each of `slots` (several only of new parts, one each). `keep`: places
+    /// of the new part's slots where both it and the part it takes the place of have
+    /// something and the old part's stays, moving onto the new one; what the new part
+    /// brought there comes off (the car's gearbox kept on a new engine, `take_over`).
+    Fit {
+        slots: Vec<Path>,
+        supply: Supply,
+        keep: Vec<u8>,
+    },
     /// The part in `slot` off (an optional one, or one with a part standing for nothing).
     Remove { slot: Path },
     /// Knob `knob` of the part at `at` set to `value`.
@@ -387,10 +399,45 @@ pub fn wheel_of(catalogue: &Catalogue, wheel: &Item) -> Option<Wheel> {
 /// gearbox's final drive and differential, its adapter plate); an engine shop moves
 /// everything, so only there does a bare block get the old one's head, insides and
 /// bolt-ons. Turbos move to another manifold only all together, onto as many mounts;
-/// else they stay on the old one.
-fn take_over(catalogue: &Catalogue, part: &mut Item, old: &mut Item, shop: ShopKind) {
+/// else they stay on the old one. In the places of `part`'s slots in `keep` (see
+/// `Work::Fit`) what `old` has there that the slot takes goes in instead of what `part`
+/// brought, which is returned (it comes off); a place where that can't be is refused.
+fn take_over(
+    catalogue: &Catalogue,
+    part: &mut Item,
+    old: &mut Item,
+    shop: ShopKind,
+    keep: &[u8],
+) -> Result<Vec<Item>, String> {
     let slots = &catalogue.defs[part.def].slots;
     let old_slots = &catalogue.defs[old.def].slots;
+    // The first part fitted to `old` that `slot` takes, taken off it.
+    let take_from = |old: &mut Item, slot: &SlotDef| {
+        (old_slots.iter().zip(&mut old.slots))
+            .find(|(_, i)| (i.as_ref()).is_some_and(|i| slot.takes(i.def(catalogue))))
+            .and_then(|(_, i)| i.take())
+    };
+    let mut off = Vec::new();
+    for &place in keep {
+        let place = usize::from(place);
+        let slot = (slots.get(place))
+            .filter(|_| part.slots.get(place).is_some_and(Option::is_some))
+            .ok_or("The new part brings nothing there to leave out")?;
+        if !(fits_into(shop, slot) || shop == ShopKind::Engine) {
+            return Err(format!(
+                "A {} doesn't work on the {}",
+                shop.title().to_lowercase(),
+                slot.name.to_lowercase()
+            ));
+        }
+        let kept = take_from(old, slot).ok_or_else(|| {
+            format!(
+                "There's nothing on the old part to keep as the {}",
+                slot.name.to_lowercase()
+            )
+        })?;
+        off.extend(part.slots[place].replace(kept));
+    }
     let mounts = |slots: &[SlotDef], items: &[Option<Item>]| {
         (slots.iter().zip(items))
             .filter(|(slot, item)| slot.kind == Kind::Turbo && item.is_some())
@@ -403,33 +450,109 @@ fn take_over(catalogue: &Catalogue, part: &mut Item, old: &mut Item, shop: ShopK
         if item.is_some() || slot.kind == Kind::Turbo && !turbos_move || !works {
             continue;
         }
-        let moved = (old_slots.iter().zip(&mut old.slots))
-            .find(|(_, i)| (i.as_ref()).is_some_and(|i| slot.takes(i.def(catalogue))))
-            .and_then(|(_, i)| i.take());
-        *item = moved;
+        *item = take_from(old, slot);
     }
+    Ok(off)
+}
+
+/// What of the part just fitted at `path` in `car` (a car's tree) stays out, as a shop
+/// fits it, taken out of the car: a gearbox that came on it (a whole engine's transverse
+/// one) where the car has a gearbox of its own elsewhere (an inline one on the shell:
+/// one gearbox to a car, and the car keeps its), or a transverse one where the engine
+/// lies along the car (it would drive nothing there).
+fn stays_out(catalogue: &Catalogue, car: &mut Item, path: &[u8]) -> Vec<Item> {
+    let Some(part) = item_at(car, path).filter(|_| !loose(path)) else {
+        return Vec::new();
+    };
+    if part.def(catalogue).kind == Kind::Gearbox {
+        return Vec::new();
+    }
+    let Some(inner) = path_of(catalogue, part, Kind::Gearbox) else {
+        return Vec::new();
+    };
+    let Some(Does::Gearbox(g)) = item_at(part, &inner).map(|g| &g.def(catalogue).does) else {
+        return Vec::new();
+    };
+    let transverse = catalogue.gearboxes[*g].kind == crate::chassis::GearboxKind::Transverse;
+    let along = match &crate::items::powertrain(catalogue, car).def(catalogue).does {
+        Does::EngineSubframe(bay) => bay.orientation,
+        Does::Chassis(c) => catalogue.chassis[*c].bay.orientation,
+        _ => crate::chassis::Orientation::Transverse,
+    } == crate::chassis::Orientation::Longitudinal;
+    let others = car.find_all(catalogue, Kind::Gearbox).len() > 1;
+    if !others && !(transverse && along) {
+        return Vec::new();
+    }
+    slot_mut(car, &[path, &inner].concat())
+        .and_then(Option::take)
+        .into_iter()
+        .collect()
 }
 
 /// `car` (a car's tree) with `part` fitted at `path` in it as a shop of `shop` kind fits
-/// it (what it takes over from the part coming off included), for showing what that
-/// would make; none if there's no such place.
+/// it (what it takes over from the part coming off included, keeping the old one's in
+/// `keep`, see `Work::Fit`; what stays out, `stays_out`, left out), for showing what that
+/// would make; none if there's no such place, or nothing to keep where asked.
 pub fn with_fitted(
     catalogue: &Catalogue,
     car: &Item,
     path: &[u8],
     mut part: Item,
     shop: ShopKind,
+    keep: &[u8],
 ) -> Option<Item> {
     let mut car = car.clone();
     if let [at] = *path {
         convert(catalogue, &mut car, usize::from(at), &mut part);
     }
     let place = slot_mut(&mut car, path)?;
-    if let Some(mut old) = place.take() {
-        take_over(catalogue, &mut part, &mut old, shop);
+    match place.take() {
+        Some(mut old) => {
+            take_over(catalogue, &mut part, &mut old, shop, keep).ok()?;
+        }
+        None if !keep.is_empty() => return None,
+        None => {}
     }
     *place = Some(part);
+    stays_out(catalogue, &mut car, path);
     Some(car)
+}
+
+/// The places of `part`'s slots (`part` new, to go in at `path` in `car`, a car's tree)
+/// where both `part` and the part it takes the place of have something the slot takes,
+/// so either can stay (`Work::Fit`'s `keep`), as a shop of `shop` kind works: each with
+/// whether the old one's stays by default (a gearbox that bolts to the new engine: the
+/// car keeps its own, an AWD one with its transfer).
+pub fn choices(
+    catalogue: &Catalogue,
+    car: &Item,
+    path: &[u8],
+    part: &Item,
+    shop: ShopKind,
+) -> Vec<(u8, bool)> {
+    let Some(old) = item_at(car, path).filter(|_| !loose(path)) else {
+        return Vec::new();
+    };
+    let slots = &part.def(catalogue).slots;
+    (slots.iter().zip(&part.slots).enumerate())
+        .filter(|(_, (slot, item))| {
+            item.is_some()
+                && (fits_into(shop, slot) || shop == ShopKind::Engine)
+                && old
+                    .slots
+                    .iter()
+                    .flatten()
+                    .any(|o| slot.takes(o.def(catalogue)))
+        })
+        .map(|(place, (slot, _))| {
+            let place = place as u8;
+            let kept = slot.kind == Kind::Gearbox
+                && with_fitted(catalogue, car, path, part.clone(), shop, &[place]).is_some_and(
+                    |after| crate::items::drivetrain_misfit(catalogue, &after).is_none(),
+                );
+            (place, kept)
+        })
+        .collect()
 }
 
 /// The path of the adapter plate's slot on `car`'s gearbox, if it has one (an inline
@@ -559,7 +682,11 @@ impl<'a> Bench<'a> {
         let kind = self.shop.kind;
         let catalogue: &'a Catalogue = self.catalogue;
         match work {
-            Work::Fit { slots, supply } => {
+            Work::Fit {
+                slots,
+                supply,
+                keep,
+            } => {
                 if slots.is_empty() || slots.len() > MOST_SLOTS {
                     return Err("Fit it where?".into());
                 }
@@ -573,7 +700,7 @@ impl<'a> Bench<'a> {
                     .collect::<Result<Vec<_>, _>>()?;
                 let part = self.take(supply)?;
                 for path in &slots {
-                    self.fit(path, part.clone())?;
+                    self.fit(path, part.clone(), keep)?;
                 }
             }
             Work::Remove { slot } => {
@@ -797,8 +924,10 @@ impl<'a> Bench<'a> {
     }
 
     /// `part` into the slot at `path`; what was there comes off, but for what goes into
-    /// the new part's empty slots (a gearbox's final drive and differential).
-    fn fit(&mut self, path: &[u8], mut part: Item) -> Result<(), String> {
+    /// the new part's empty slots (a gearbox's final drive and differential) and what's
+    /// kept in place of the new part's own (`keep`, see `Work::Fit`). What came on the
+    /// new part that stays out (`stays_out`) comes off.
+    fn fit(&mut self, path: &[u8], mut part: Item, keep: &[u8]) -> Result<(), String> {
         let catalogue: &'a Catalogue = self.catalogue;
         let slot = self
             .slot_def(path)
@@ -883,20 +1012,34 @@ impl<'a> Bench<'a> {
                 .find(|(s, item)| s.kind == slot.kind && item.is_some())
                 .and_then(|(_, item)| item.as_mut())
             {
-                take_over(catalogue, &mut part, old, kind);
+                take_over(catalogue, &mut part, old, kind, &[])?;
             }
         }
         let (tree, rest) = self.tree_mut(path).ok_or("No such place on the car")?;
         let place = slot_mut(tree, rest).ok_or("No such place on the car")?;
-        let old = place.take().map(|mut old| {
-            take_over(catalogue, &mut part, &mut old, kind);
-            old
-        });
+        let mut left = Vec::new();
+        let old = match place.take() {
+            Some(mut old) => match take_over(catalogue, &mut part, &mut old, kind, keep) {
+                Ok(off) => {
+                    left = off;
+                    Some(old)
+                }
+                Err(why) => {
+                    *place = Some(old);
+                    return Err(why);
+                }
+            },
+            None if !keep.is_empty() => return Err("Nothing comes off there to keep".into()),
+            None => None,
+        };
         *place = Some(part);
         if old.is_some() {
             self.came_off.push((path.to_vec(), self.off.len()));
         }
         self.off.extend(old);
+        self.off.extend(left);
+        let out = stays_out(catalogue, &mut self.car, path);
+        self.off.extend(out);
         Ok(())
     }
 
@@ -1127,7 +1270,7 @@ fn read_supply(r: &mut Reader, depth: usize) -> Option<Supply> {
 }
 
 tagged!(Work {
-    0 => Fit { slots: read_slots, supply },
+    0 => Fit { slots: read_slots, supply, keep: read_keep },
     1 => Remove { slot: read_path },
     2 => Knob { at: read_path, knob, value },
     3 => Paint { at: read_path, paint },
@@ -1148,6 +1291,12 @@ fn read_slots(r: &mut Reader) -> Option<Vec<Path>> {
     let n: u16 = r.get()?;
     (usize::from(n) <= MOST_SLOTS).then_some(())?;
     (0..n).map(|_| read_path(r)).collect()
+}
+
+/// The places kept in a fit (`Work::Fit`'s `keep`): at most `MOST_SLOTS`.
+fn read_keep(r: &mut Reader) -> Option<Vec<u8>> {
+    let keep: Vec<u8> = r.get()?;
+    (keep.len() <= MOST_SLOTS).then_some(keep)
 }
 
 /// A request's works, at most `MOST_WORKS`.
@@ -1192,6 +1341,7 @@ pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&
             .work(&Work::Fit {
                 slots: vec![at(Kind::Body(crate::items::Panel::Bonnet))],
                 supply: new(&format!("{chassis}.bonnet.cut-out")),
+                keep: Vec::new(),
             })
             .unwrap();
     }
@@ -1199,6 +1349,7 @@ pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&
         .work(&Work::Fit {
             slots: vec![at(Kind::EnginePart(crate::catalogue::SUPERCHARGER))],
             supply: new(charger),
+            keep: Vec::new(),
         })
         .unwrap();
     if let Some(ecu) = ecu {
@@ -1206,6 +1357,7 @@ pub fn supercharged(catalogue: &Shared, trim: &str, charger: &str, ecu: Option<&
             .work(&Work::Fit {
                 slots: vec![at(Kind::Ecu)],
                 supply: new(ecu),
+                keep: Vec::new(),
             })
             .unwrap();
     }
@@ -1232,7 +1384,13 @@ pub fn with_part(catalogue: &Shared, trim: &str, kind: Kind, id: &str) -> CarSpe
     };
     let slots = vec![path_of(catalogue, &before.car, kind).expect("the slot")];
     let mut bench = Bench::new(catalogue, &shop, &before, &[]);
-    bench.work(&Work::Fit { slots, supply }).unwrap();
+    bench
+        .work(&Work::Fit {
+            slots,
+            supply,
+            keep: Vec::new(),
+        })
+        .unwrap();
     bench.finish().unwrap().spec
 }
 
@@ -1266,6 +1424,7 @@ pub fn mid_engined(catalogue: &Shared, trim: &str) -> CarSpec {
                 variant: 0,
                 paint: 0,
             },
+            keep: Vec::new(),
         })
         .unwrap();
     bench.finish().unwrap().spec
@@ -1353,6 +1512,7 @@ mod tests {
         let fit = |id: &str| Work::Fit {
             slots: vec![at.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &broken, &[fit("vireo.drive-shafts")]).unwrap();
         let now = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 40.0, 95.0);
@@ -1390,6 +1550,7 @@ mod tests {
         let fit = Work::Fit {
             slots: vec![clutch.clone()],
             supply: new(&catalogue, "clutch.race"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &before, std::slice::from_ref(&fit)).unwrap();
         assert_eq!(done.spec.build.clutch, 2);
@@ -1414,6 +1575,7 @@ mod tests {
             let work = Work::Fit {
                 slots: vec![vec![brakes[0]], vec![brakes[1]]],
                 supply: new(&catalogue, "vireo.brake.front-big"),
+                keep: Vec::new(),
             };
             run(&catalogue, &workshop, &before, &[work])
         };
@@ -1442,6 +1604,7 @@ mod tests {
         let fit = |slots: &[u8]| Work::Fit {
             slots: slots.iter().map(|&at| vec![at]).collect(),
             supply: new(&catalogue, "knuckle.modified"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, &[fit(&knuckles)]).unwrap();
         let modified = (done.spec).setup_with(crate::physics::engine::maps::EngineMaps::blank());
@@ -1469,6 +1632,7 @@ mod tests {
             &[Work::Fit {
                 slots: vec![gearbox],
                 supply: new(&catalogue, "gearbox.6-speed-close-ratio-transverse"),
+                keep: Vec::new(),
             }],
         )
         .unwrap();
@@ -1499,6 +1663,7 @@ mod tests {
         let fit = |slot: Vec<u8>, id: &str| Work::Fit {
             slots: vec![slot],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let drive = |spec: &CarSpec| crate::items::driveline(&catalogue, &spec.car).drive;
         assert_eq!(drive(&before), Drive::Front);
@@ -1594,6 +1759,7 @@ mod tests {
         let fit = |slot: Vec<u8>, id: &str| Work::Fit {
             slots: vec![slot],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let (gearbox, subframe) = (at(Kind::Gearbox), at(Kind::RearSubframe)[0]);
         let works = [
@@ -1651,6 +1817,7 @@ mod tests {
         let fit = |slot: Vec<u8>, id: &str| Work::Fit {
             slots: vec![slot],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let convert = fit(vec![subframe], "tessel.rear-subframe.engine");
         let workshop = shop(ShopKind::Car, &["*"]);
@@ -1718,6 +1885,7 @@ mod tests {
         let engine = Work::Fit {
             slots: vec![vec![subframe_at, 0, 0]],
             supply: Supply::Assembly(k20 as u16),
+            keep: Vec::new(),
         };
         let mounts = fit(vec![subframe_at, 0], "tessel.engine-mounts.k-series");
         refused(&[mounts, engine], "One engine to a car");
@@ -1791,6 +1959,7 @@ mod tests {
         let open = Work::Fit {
             slots: vec![vec![subframe, 0]],
             supply: new(&catalogue, "differential.open"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &before, &[open]).unwrap();
         let line = crate::items::driveline(&catalogue, &done.spec.car);
@@ -1809,6 +1978,7 @@ mod tests {
         let fit = |id: &str| Work::Fit {
             slots: vec![gearbox.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let err = run(
             &catalogue,
@@ -1830,6 +2000,7 @@ mod tests {
                 0,
             ),
             ShopKind::Car,
+            &[],
         )
         .unwrap();
         let misbolt = crate::items::drivetrain_misfit(&catalogue, &after).unwrap();
@@ -1865,6 +2036,7 @@ mod tests {
         let fit = |id: &str| Work::Fit {
             slots: vec![ecu_slot.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let programmable = run(&catalogue, &workshop, &before, &[fit("ecu.programmable-4")])
             .unwrap()
@@ -1879,6 +2051,7 @@ mod tests {
         let swap = Work::Fit {
             slots: vec![engine],
             supply: Supply::Assembly(1),
+            keep: Vec::new(),
         };
         let swapped = run(&catalogue, &workshop, &before, &[swap]).unwrap();
         assert_eq!(swapped.spec.parts.hardware().name, "B20 2.0 SOHC four");
@@ -1889,6 +2062,7 @@ mod tests {
         let fit_v10 = |id: &str| Work::Fit {
             slots: vec![slot.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let dead = run(
             &catalogue,
@@ -1927,6 +2101,7 @@ mod tests {
         let ecu = Work::Fit {
             slots: vec![vec![slots_of(&catalogue, &before.car, Kind::Ecu)[0]]],
             supply: new(&catalogue, "ecu.efi-8"),
+            keep: Vec::new(),
         };
         let at = slots_of(
             &catalogue,
@@ -1936,6 +2111,7 @@ mod tests {
         let fit = |id: &str| Work::Fit {
             slots: vec![at.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let dry = run(&catalogue, &tuning, &before, std::slice::from_ref(&ecu)).unwrap();
         let hardware = dry.spec.parts.hardware();
@@ -1967,18 +2143,21 @@ mod tests {
         let pistons = Work::Fit {
             slots: vec![in_block(&catalogue, &before.car, "pistons.b16.race-forged").0],
             supply: new(&catalogue, "pistons.b16.race-forged"),
+            keep: Vec::new(),
         };
         let err = run(&catalogue, &workshop, &before, &[pistons]).unwrap_err();
         assert!(err.contains("engine shop"), "{err}");
         let tire = Work::Fit {
             slots: vec![vec![wheel, 1]],
             supply: new(&catalogue, "tire.sport"),
+            keep: Vec::new(),
         };
         assert!(run(&catalogue, &workshop, &before, &[tire]).is_err());
         // The engine itself, whole, is fine, and it comes out (the car doesn't run then).
         let swap = Work::Fit {
             slots: vec![engine.clone()],
             supply: Supply::Assembly(1),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &before, &[swap]).unwrap();
         assert_eq!(done.spec.parts.hardware().name, "B20 2.0 SOHC four");
@@ -2021,6 +2200,7 @@ mod tests {
             Work::Fit {
                 slots: vec![path],
                 supply: new(catalogue, id),
+                keep: Vec::new(),
             }
         };
         for id in ["cam-phasers.intake", "camshafts.switching"] {
@@ -2062,6 +2242,7 @@ mod tests {
         let fit = Work::Fit {
             slots: vec![pistons.clone()],
             supply: new(&catalogue, "pistons.b16.race-forged"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &engines, &before, std::slice::from_ref(&fit)).unwrap();
         assert!(
@@ -2080,12 +2261,14 @@ mod tests {
         let clutch = Work::Fit {
             slots: vec![slots_of(&catalogue, &before.car, Kind::Clutch)],
             supply: new(&catalogue, "clutch.race"),
+            keep: Vec::new(),
         };
         let all = shop(ShopKind::Engine, &["*"]);
         assert!(run(&catalogue, &all, &before, &[clutch]).is_err());
         let intake = Work::Fit {
             slots: vec![in_block(&catalogue, &before.car, "intake-manifold.long-runners").0],
             supply: new(&catalogue, "intake-manifold.long-runners"),
+            keep: Vec::new(),
         };
         assert!(run(&catalogue, &all, &before, &[intake]).is_err());
         // A new long block goes in, with the old one's insides moved over where it has none
@@ -2094,6 +2277,7 @@ mod tests {
         let swap = |id: &str| Work::Fit {
             slots: vec![block.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &engines, &before, &[swap("b16")]).unwrap();
         assert_eq!(done.spec.cargo.len() + done.held.len(), 1);
@@ -2118,6 +2302,7 @@ mod tests {
         let blower = Work::Fit {
             slots: vec![charger.clone()],
             supply: new(&catalogue, "turbocharger.roots-blower"),
+            keep: Vec::new(),
         };
         let err = run(
             &catalogue,
@@ -2134,6 +2319,7 @@ mod tests {
                 Kind::Body(crate::items::Panel::Bonnet),
             )],
             supply: new(&catalogue, "vireo.bonnet.cut-out"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &before, &[bonnet, blower.clone()]).unwrap();
         let hardware = done.spec.parts.hardware();
@@ -2152,6 +2338,7 @@ mod tests {
         let centrifugal = Work::Fit {
             slots: vec![charger.clone()],
             supply: new(&catalogue, "turbocharger.centrifugal-supercharger"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &workshop, &before, &[centrifugal]).unwrap();
         assert!(
@@ -2192,6 +2379,7 @@ mod tests {
         let headers = Work::Fit {
             slots: vec![manifold.clone()],
             supply: new(&catalogue, "b.headers.long-tube"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, std::slice::from_ref(&headers)).unwrap();
         assert!(turbos(&catalogue, &done.spec).is_empty());
@@ -2206,11 +2394,13 @@ mod tests {
         let turbo = Work::Fit {
             slots: vec![mount],
             supply: new(&catalogue, "turbocharger.medium"),
+            keep: Vec::new(),
         };
         assert!(run(&catalogue, &tuning, &before, &[headers, turbo.clone()]).is_err());
         let turbo_manifold = Work::Fit {
             slots: vec![manifold],
             supply: new(&catalogue, "b.manifold.turbo"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, &[turbo_manifold, turbo]).unwrap();
         assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.medium"]);
@@ -2241,6 +2431,7 @@ mod tests {
         let pair = Work::Fit {
             slots: vec![manifold.clone()],
             supply: new(&catalogue, "r.manifolds.turbo"),
+            keep: Vec::new(),
         };
         // With the pair of turbo manifolds on, a mount is either side of it.
         let mut bench = Bench::new(&catalogue, &tuning, &before, &[]);
@@ -2254,6 +2445,7 @@ mod tests {
         let both = Work::Fit {
             slots: mounts.clone(),
             supply: new(&catalogue, "turbocharger.small"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &tuning, &before, &[pair.clone(), both]).unwrap();
         assert_eq!(turbos(&catalogue, &done.spec), ["turbocharger.small"; 2]);
@@ -2263,6 +2455,7 @@ mod tests {
         let fit = |mount: &Path, id: &str| Work::Fit {
             slots: vec![mount.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let one = run(
             &catalogue,
@@ -2288,6 +2481,7 @@ mod tests {
         let crossover = Work::Fit {
             slots: vec![manifold.clone()],
             supply: new(&catalogue, "r.manifold.turbo-crossover"),
+            keep: Vec::new(),
         };
         let done = run(
             &catalogue,
@@ -2308,6 +2502,7 @@ mod tests {
         let fit = |id: &str, slots: Vec<Path>| Work::Fit {
             slots,
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let mut left = manifold.clone();
         left.push(0);
@@ -2351,14 +2546,17 @@ mod tests {
             Work::Fit {
                 slots: vec![manifold],
                 supply: new(&catalogue, "b.manifold.turbo"),
+                keep: Vec::new(),
             },
             Work::Fit {
                 slots: vec![mount],
                 supply: new(&catalogue, "turbocharger.small"),
+                keep: Vec::new(),
             },
             Work::Fit {
                 slots: vec![charger],
                 supply: new(&catalogue, "turbocharger.centrifugal-supercharger"),
+                keep: Vec::new(),
             },
         ];
         assert!(run(&catalogue, &tuning, &before, &works[..2]).is_ok());
@@ -2375,6 +2573,7 @@ mod tests {
         let fit = |id: &str| Work::Fit {
             slots: vec![manifold.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let err = run(&catalogue, &tuning, &before, &[fit("b.manifold.stock")]).unwrap_err();
         assert!(err.contains("R80"), "{err}");
@@ -2409,6 +2608,7 @@ mod tests {
                 variant: 2,
                 paint: 0,
             },
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &engines, &before, &[rebore.clone(), oversize]).unwrap();
         let (was, now) = (before.parts.hardware(), done.spec.parts.hardware());
@@ -2448,6 +2648,7 @@ mod tests {
         let stroker = Work::Fit {
             slots: vec![crank.clone()],
             supply: new(&catalogue, "crankshaft.b16.stroker"),
+            keep: Vec::new(),
         };
         let alone = run(
             &catalogue,
@@ -2460,6 +2661,7 @@ mod tests {
         let with_rods = Work::Fit {
             slots: vec![rods.clone()],
             supply: new(&catalogue, "connecting-rods.b16.stroker.cast"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, &engines, &before, &[stroker, with_rods]).unwrap();
         let car = &done.spec.car;
@@ -2526,6 +2728,7 @@ mod tests {
             .work(&Work::Fit {
                 slots: vec![at_held(&cams)],
                 supply: new(&catalogue, "camshafts.race"),
+                keep: Vec::new(),
             })
             .unwrap();
         // Its pistons can come out (a loose engine may lack them).
@@ -2538,6 +2741,7 @@ mod tests {
             .work(&Work::Fit {
                 slots: vec![at_held(&pistons)],
                 supply: new(&catalogue, "pistons.b20.high-compression-cast"),
+                keep: Vec::new(),
             })
             .unwrap();
         // Then swapped in: the car's engine is kept here instead.
@@ -2546,6 +2750,7 @@ mod tests {
             .work(&Work::Fit {
                 slots: vec![engine],
                 supply: Supply::Held(0),
+                keep: Vec::new(),
             })
             .unwrap();
         let done = bench.finish().unwrap();
@@ -2561,6 +2766,7 @@ mod tests {
             .work(&Work::Fit {
                 slots: vec![at_held(&cams)],
                 supply: new(&catalogue, "camshafts.race"),
+                keep: Vec::new(),
             })
             .unwrap();
         assert!(bench.finish().is_err());
@@ -2617,10 +2823,12 @@ mod tests {
         let swap = Work::Fit {
             slots: vec![engine],
             supply: Supply::Held(0),
+            keep: Vec::new(),
         };
         let fit_plate = Work::Fit {
             slots: vec![plate.clone()],
             supply: new(&catalogue, "adapter-plate.k-to-r"),
+            keep: Vec::new(),
         };
         let at = |works: &[Work], spec: &CarSpec, held: &[Item]| {
             let mut bench = Bench::new(&catalogue, &engines, spec, held);
@@ -2661,6 +2869,7 @@ mod tests {
         let back = Work::Fit {
             slots: vec![slots_of(&catalogue, &before.car, Kind::EngineMounts)],
             supply: Supply::Held(v10),
+            keep: Vec::new(),
         };
         let err = undriven(
             &catalogue,
@@ -2673,7 +2882,7 @@ mod tests {
 
     /// The hatch takes a K on K engine mounts at a tuning shop, the engine's own transverse
     /// gearbox coming with it and the B with its gearbox coming off on the old mounts; the
-    /// roadster takes no transverse gearbox beside its own.
+    /// roadster keeps its own gearbox, the K's transverse one staying out.
     #[test]
     fn a_k_goes_into_the_hatch_on_its_engine_mounts() {
         use crate::physics::drivetrain::Drive;
@@ -2688,12 +2897,14 @@ mod tests {
         let engine = Work::Fit {
             slots: vec![under(&mounts, &[0])],
             supply: Supply::Assembly(k20),
+            keep: Vec::new(),
         };
         // The K doesn't go on the B's mounts.
         assert!(run(&catalogue, tuning, &before, std::slice::from_ref(&engine)).is_err());
         let k_mounts = Work::Fit {
             slots: vec![mounts.clone()],
             supply: new(&catalogue, "vireo.engine-mounts.k-series"),
+            keep: Vec::new(),
         };
         let done = run(&catalogue, tuning, &before, &[k_mounts, engine]).unwrap();
         assert_eq!(done.spec.parts.hardware().name, "K20 2.0 DOHC four");
@@ -2711,13 +2922,35 @@ mod tests {
             Work::Fit {
                 slots: vec![mounts.clone()],
                 supply: new(&catalogue, "merrow.engine-mounts.k-series"),
+                keep: Vec::new(),
             },
             Work::Fit {
                 slots: vec![under(&mounts, &[0])],
                 supply: Supply::Assembly(k20),
+                keep: Vec::new(),
             },
         ];
-        let why = run(&catalogue, tuning, &merrow, &with_box).unwrap_err();
+        let gearbox = merrow.car.find(&catalogue, Kind::Gearbox).unwrap().clone();
+        let done = run(&catalogue, tuning, &merrow, &with_box).unwrap();
+        assert_eq!(
+            done.spec.car.find_all(&catalogue, Kind::Gearbox),
+            [&gearbox]
+        );
+        let off: Vec<&str> = (done.spec.cargo.iter().chain(&done.held))
+            .map(|item| item.def(&catalogue).id.as_str())
+            .collect();
+        assert!(off.contains(&"gearbox.k-5-speed-transverse"), "{off:?}");
+        // Two gearboxes fitted on purpose are still refused.
+        let block_at = under(&mounts, &[0]);
+        let block = item_at(&done.spec.car, &block_at).unwrap();
+        let bellhousing = path_of(&catalogue, block, Kind::Gearbox).unwrap();
+        let k_box = Work::Fit {
+            slots: vec![under(&block_at, &bellhousing)],
+            supply: new(&catalogue, "gearbox.k-5-speed-transverse"),
+            keep: Vec::new(),
+        };
+        let any = shop(ShopKind::Tuning, &["*"]);
+        let why = run(&catalogue, &any, &done.spec, &[k_box]).unwrap_err();
         assert!(why.contains("One gearbox"), "{why}");
     }
     /// Why nothing drives the wheels of the car a bench's works made (which it made all the
@@ -2740,6 +2973,7 @@ mod tests {
             &engine,
             b16.clone(),
             ShopKind::Engine,
+            &[],
         )
         .unwrap();
         let why = crate::items::drivetrain_misfit(&catalogue, &after).unwrap();
@@ -2751,6 +2985,7 @@ mod tests {
             .work(&Work::Fit {
                 slots: vec![engine],
                 supply: Supply::Held(0),
+                keep: Vec::new(),
             })
             .unwrap();
         assert_eq!(undriven(&catalogue, bench.finish()), why.why);
@@ -2770,10 +3005,12 @@ mod tests {
             let swap = Work::Fit {
                 slots: vec![slots_of(&catalogue, &before.car, Kind::EngineMounts)],
                 supply: Supply::Held(0),
+                keep: Vec::new(),
             };
             let gearbox = Work::Fit {
                 slots: vec![slots_of(&catalogue, &before.car, Kind::Gearbox)],
                 supply: new(&catalogue, "gearbox.6-speed-inline-h-d-pattern"),
+                keep: Vec::new(),
             };
             let at = |works: &[Work]| {
                 let mut bench = Bench::new(&catalogue, &tuning, &before, held);
@@ -2800,12 +3037,259 @@ mod tests {
         }
     }
 
+    /// The place of the assembly `id` in the catalogue, as a supply.
+    fn assembly(catalogue: &Catalogue, id: &str) -> Supply {
+        Supply::Assembly(
+            catalogue
+                .assemblies
+                .iter()
+                .position(|a| a.id == id)
+                .unwrap() as u16,
+        )
+    }
+
+    /// The repo's shop `name` (`assets/shops.cfg`).
+    fn named(name: &str) -> Shop {
+        let shops = crate::shops::parse(crate::shops::LIST).unwrap();
+        shops.into_iter().find(|shop| shop.name == name).unwrap()
+    }
+
+    /// `works` done at `shop` on `spec` with `held` held there: the car, and what's held
+    /// after (nothing thrown away).
+    fn at_shop(
+        catalogue: &Shared,
+        shop: &Shop,
+        (spec, held): (&CarSpec, &[Item]),
+        works: &[Work],
+    ) -> (CarSpec, Vec<Item>) {
+        let mut bench = Bench::new(catalogue, shop, spec, held);
+        for work in works {
+            bench
+                .work(work)
+                .unwrap_or_else(|why| panic!("{work:?}: {why}"));
+        }
+        let done = bench.finish().unwrap();
+        assert!(done.thrown.is_empty(), "{:?}", done.thrown);
+        (done.spec, done.held)
+    }
+
+    /// The ids of what's in the trunk and held.
+    fn off_ids<'c>(catalogue: &'c Catalogue, spec: &CarSpec, held: &[Item]) -> Vec<&'c str> {
+        (spec.cargo.iter().chain(held))
+            .map(|item| item.def(catalogue).id.as_str())
+            .collect()
+    }
+
+    /// How fast (m/s) `spec`'s car goes after 6 s floored from a standstill on a flat
+    /// road, its engine running and connected to the wheels (maps baked as the server
+    /// would).
+    fn pulls_away(spec: &CarSpec) -> f32 {
+        let setup = spec.setup();
+        assert!(setup.engine.parts.runs(), "the engine doesn't run");
+        assert!(setup.engine.connected, "the engine turns no wheels");
+        let terrain = crate::terrain::Terrain::flat();
+        let mut car = crate::car::Car::spawn_at(setup, &terrain, 0.0, -400.0, 0.0);
+        car.warm_tires();
+        car.parking_brake = false;
+        car.drivetrain.automatic = true;
+        car.drivetrain.shift_to(&car.setup.engine, 1);
+        car.controls.throttle = 1.0;
+        for _ in 0..(6.0 / crate::sim::STEP) as usize {
+            crate::sim::step_car(&mut car, &terrain, crate::sim::STEP);
+        }
+        car.forward_speed().abs()
+    }
+
+    /// The Linnet, its engine and mounts' paths, its adapter plate's, its ECU's.
+    fn linnet() -> (CarSpec, Path, Path, Path, Path) {
+        let catalogue = builtin();
+        let linnet = catalogue.find_chassis("Linnet").unwrap();
+        let before = CarSpec::of(&CarSetup::factory(linnet, 0));
+        let mounts = slots_of(&catalogue, &before.car, Kind::EngineMounts);
+        let engine = under(&mounts, &[0]);
+        let plate = adapter_slot(&catalogue, &before.car).unwrap();
+        let ecu = slots_of(&catalogue, &before.car, Kind::Ecu);
+        (before, mounts, engine, plate, ecu)
+    }
+
+    /// The K20 swapped into the Linnet a part at a time, as the user tried it, at the
+    /// tuning shop south of Gerach (K engine mounts, the engine, the K-to-N plate) and the
+    /// car workshop in Reckendorf (the K20's ECU): each step leaves a car (the N16 out, the
+    /// K's mounts on empty, the K in without the plate, driving nothing), the K's own
+    /// transverse gearbox stays out (the Linnet keeps its inline one) and the end drives
+    /// its rear wheels, the N gearbox taking the K through the plate.
+    #[test]
+    fn a_k20_goes_into_the_linnet_a_part_at_a_time() {
+        use crate::physics::drivetrain::Drive;
+        let catalogue = builtin();
+        let (tuning, workshop) = (
+            named("Motorteile am Feldrand"),
+            named("Werkstatt Knockäcker"),
+        );
+        let (before, mounts, engine, plate, ecu) = linnet();
+        let fit = |slot: &Path, supply: Supply| Work::Fit {
+            slots: vec![slot.clone()],
+            supply,
+            keep: Vec::new(),
+        };
+        let original = before.car.find(&catalogue, Kind::Gearbox).unwrap().clone();
+        // The N16 out: a car without an engine.
+        let out = Work::Remove {
+            slot: engine.clone(),
+        };
+        let (spec, held) = at_shop(&catalogue, &tuning, (&before, &[]), &[out]);
+        assert!(spec.car.find(&catalogue, Kind::LongBlock).is_none());
+        assert!(off_ids(&catalogue, &spec, &held).contains(&"n16"));
+        let line = crate::items::driveline(&catalogue, &spec.car);
+        assert_eq!(line.problem.as_deref(), Some("There's no engine"));
+        // K mounts on, empty.
+        let k_mounts = fit(&mounts, new(&catalogue, "linnet.engine-mounts.k-series"));
+        let (spec, held) = at_shop(&catalogue, &tuning, (&spec, &held), &[k_mounts]);
+        assert!(off_ids(&catalogue, &spec, &held).contains(&"linnet.engine-mounts.n-series"));
+        // The K20 in: its transverse gearbox stays out, the car's inline one stays; without
+        // the plate it doesn't bolt.
+        let k20 = fit(&engine, assembly(&catalogue, "engine.k20"));
+        let (spec, held) = at_shop(&catalogue, &tuning, (&spec, &held), &[k20]);
+        assert_eq!(spec.car.find_all(&catalogue, Kind::Gearbox).len(), 1);
+        assert_eq!(spec.car.find(&catalogue, Kind::Gearbox), Some(&original));
+        let off = off_ids(&catalogue, &spec, &held);
+        assert!(off.contains(&"gearbox.k-5-speed-transverse"), "{off:?}");
+        let line = crate::items::driveline(&catalogue, &spec.car);
+        assert!(!line.driven);
+        assert!(line.problem.unwrap().contains("adapter plate"));
+        // The plate: it drives the rear wheels.
+        let plate_on = fit(&plate, new(&catalogue, "adapter-plate.k-to-n"));
+        let (spec, held) = at_shop(&catalogue, &tuning, (&spec, &held), &[plate_on]);
+        let line = crate::items::driveline(&catalogue, &spec.car);
+        assert!(line.driven, "{:?}", line.problem);
+        assert_eq!(line.drive, Drive::Rear);
+        assert_eq!(spec.parts.hardware().name, "K20 2.0 DOHC four");
+        // Its own ECU at a car workshop (the N16's, locked to its maps, went with the car).
+        let k_ecu = fit(&ecu, new(&catalogue, "ecu.k20"));
+        let (spec, _) = at_shop(&catalogue, &workshop, (&spec, &held), &[k_ecu]);
+        // Quicker than the N16 (the K20 makes more, the N gearbox's 200 N·m still taking it).
+        let (speed, stock) = (pulls_away(&spec), pulls_away(&before));
+        println!("the Linnet with a K20: {speed:.1} m/s after 6 s, with its N16 {stock:.1}");
+        assert!(speed > stock, "{speed} against {stock}");
+    }
+
+    /// The same swap in another order: the plate first (the N16 still in: it drives nothing
+    /// then), the K mounts with the N16 still on the old ones (it comes off with them), then
+    /// the K20. It ends as the other order does.
+    #[test]
+    fn a_k20_goes_into_the_linnet_plate_first() {
+        let catalogue = builtin();
+        let tuning = named("Motorteile am Feldrand");
+        let (before, mounts, engine, plate, _) = linnet();
+        let fit = |slot: &Path, supply: Supply| Work::Fit {
+            slots: vec![slot.clone()],
+            supply,
+            keep: Vec::new(),
+        };
+        let plate_on = fit(&plate, new(&catalogue, "adapter-plate.k-to-n"));
+        let (spec, held) = at_shop(&catalogue, &tuning, (&before, &[]), &[plate_on]);
+        let line = crate::items::driveline(&catalogue, &spec.car);
+        assert!(!line.driven);
+        assert!(line.problem.unwrap().contains("bolts straight"));
+        assert!(spec.parts.runs());
+        let k_mounts = fit(&mounts, new(&catalogue, "linnet.engine-mounts.k-series"));
+        let (spec, held) = at_shop(&catalogue, &tuning, (&spec, &held), &[k_mounts]);
+        assert!(spec.car.find(&catalogue, Kind::LongBlock).is_none());
+        let off = off_ids(&catalogue, &spec, &held);
+        assert!(off.contains(&"linnet.engine-mounts.n-series"), "{off:?}");
+        let k20 = fit(&engine, assembly(&catalogue, "engine.k20"));
+        let (spec, _) = at_shop(&catalogue, &tuning, (&spec, &held), &[k20]);
+        // As the other order made it (the N16's ECU still in).
+        let other = [
+            Work::Remove {
+                slot: engine.clone(),
+            },
+            fit(&mounts, new(&catalogue, "linnet.engine-mounts.k-series")),
+            fit(&engine, assembly(&catalogue, "engine.k20")),
+            fit(&plate, new(&catalogue, "adapter-plate.k-to-n")),
+        ];
+        let (first, _) = at_shop(&catalogue, &tuning, (&before, &[]), &other);
+        assert_eq!(spec.car, first.car);
+        assert!(crate::items::driveline(&catalogue, &spec.car).driven);
+        assert!(pulls_away(&spec) > 15.0);
+    }
+
+    /// The K20R into the Bothy 2.4 AWD at the tuning shop south of Gerach: the window
+    /// offers keeping the car's AWD gearbox (it bolts to the K20R: both K series) and
+    /// keeps it by default; kept, the prop shaft is still turned and all four wheels
+    /// drive, the K20R's own gearbox going into the trunk or held. Taking the engine's own
+    /// leaves the prop shaft nothing to turn (front drive only).
+    #[test]
+    fn a_k20r_goes_into_the_awd_bothy_keeping_its_gearbox() {
+        use crate::physics::drivetrain::Drive;
+        let catalogue = builtin();
+        let (tuning, workshop) = (
+            named("Motorteile am Feldrand"),
+            named("Werkstatt Knockäcker"),
+        );
+        let before = CarSpec::of(&CarSetup::of_trim(&catalogue, "bothy.2-4-awd").unwrap());
+        let awd = before.car.find(&catalogue, Kind::Gearbox).unwrap().clone();
+        let engine = under(&slots_of(&catalogue, &before.car, Kind::EngineMounts), &[0]);
+        let k20r = assembly(&catalogue, "engine.k20r");
+        let Supply::Assembly(a) = k20r else {
+            unreachable!()
+        };
+        let part = catalogue.assemblies[usize::from(a)].item.clone();
+        let offered = choices(&catalogue, &before.car, &engine, &part, ShopKind::Tuning);
+        let gearbox = (part.def(&catalogue).slots.iter())
+            .position(|slot| slot.kind == Kind::Gearbox)
+            .unwrap() as u8;
+        assert!(offered.contains(&(gearbox, true)), "{offered:?}");
+        let swap = |keep: Vec<u8>| Work::Fit {
+            slots: vec![engine.clone()],
+            supply: k20r.clone(),
+            keep,
+        };
+        // The engine's own: front drive only.
+        let (own, _) = at_shop(&catalogue, &tuning, (&before, &[]), &[swap(Vec::new())]);
+        let line = crate::items::driveline(&catalogue, &own.car);
+        assert_eq!(line.drive, Drive::Front);
+        assert!(line.problem.unwrap().contains("nothing to turn it"));
+        // The car's kept.
+        let (spec, held) = at_shop(&catalogue, &tuning, (&before, &[]), &[swap(vec![gearbox])]);
+        assert_eq!(spec.car.find(&catalogue, Kind::Gearbox), Some(&awd));
+        let block = spec.car.find(&catalogue, Kind::LongBlock).unwrap();
+        assert_eq!(block.def(&catalogue).id, "k20r");
+        let off = off_ids(&catalogue, &spec, &held);
+        assert!(off.contains(&"k24"), "{off:?}");
+        assert!(
+            (spec.cargo.iter().chain(&held)).any(|item| item.def(&catalogue).kind == Kind::Gearbox
+                && item.def(&catalogue).id != awd.def(&catalogue).id),
+            "{off:?}"
+        );
+        let line = crate::items::driveline(&catalogue, &spec.car);
+        assert!(line.driven, "{:?}", line.problem);
+        assert_eq!(line.drive, Drive::All { front: 1.0 });
+        // Nothing of the old engine's to keep where there's nothing: refused.
+        let wrong = swap(vec![gearbox, gearbox]);
+        let mut bench = Bench::new(&catalogue, &tuning, &before, &[]);
+        assert!(bench.work(&wrong).is_err());
+        // The K20R's ECU at a car workshop; it drives all four.
+        let ecu = slots_of(&catalogue, &spec.car, Kind::Ecu);
+        let k_ecu = Work::Fit {
+            slots: vec![ecu],
+            supply: new(&catalogue, "ecu.k20r"),
+            keep: Vec::new(),
+        };
+        let (spec, _) = at_shop(&catalogue, &workshop, (&spec, &held), &[k_ecu]);
+        assert_eq!(spec.parts.hardware().name, "K20R 2.0 DOHC four");
+        let speed = pulls_away(&spec);
+        println!("the Bothy AWD with a K20R: {speed:.1} m/s after 6 s");
+        assert!(speed > 15.0, "{speed}");
+    }
+
     #[test]
     fn what_a_new_part_would_make_is_seen_before() {
         let catalogue = builtin();
         let (before, k20) = roadster_with("K20");
         let engine = slots_of(&catalogue, &before.car, Kind::EngineMounts);
-        let after = with_fitted(&catalogue, &before.car, &engine, k20, ShopKind::Engine).unwrap();
+        let after =
+            with_fitted(&catalogue, &before.car, &engine, k20, ShopKind::Engine, &[]).unwrap();
         let misbolt = crate::items::drivetrain_misfit(&catalogue, &after).unwrap();
         let crate::items::Fix::Fit(plate) = misbolt.fix.unwrap() else {
             panic!("an adapter plate fixes it");
@@ -2850,6 +3334,7 @@ mod tests {
                     paint: 0,
                 }),
             ),
+            keep: Vec::new(),
         };
         let wheels = slots_of(&catalogue, &before.car, Kind::Wheel);
         let (fronts, rears) = (&wheels[..2], &wheels[2..]);
@@ -2876,12 +3361,14 @@ mod tests {
         let wide = Work::Fit {
             slots: fenders.iter().map(|&f| vec![f]).collect(),
             supply: new(&catalogue, "vireo.fender.wide"),
+            keep: Vec::new(),
         };
         let spec = run(&catalogue, &tuning, &before, &[wide]).unwrap().spec;
         let welder = shop(ShopKind::Chassis, &["vireo.flares.rear"]);
         let flares = Work::Fit {
             slots: vec![slots_of(&catalogue, &spec.car, Kind::Flares)],
             supply: new(&catalogue, "vireo.flares.rear"),
+            keep: Vec::new(),
         };
         let spec = run(&catalogue, &welder, &spec, &[flares]).unwrap().spec;
         assert_eq!(room(&spec.car, 0), front + 40);
@@ -2906,6 +3393,7 @@ mod tests {
                 variant: size,
                 paint: 0,
             },
+            keep: Vec::new(),
         };
         // The old tires are worn: they keep it, the new ones are new.
         let mut worn = before.clone();
@@ -2934,6 +3422,7 @@ mod tests {
                 variant: other,
                 paint: 0,
             },
+            keep: Vec::new(),
         };
         assert!(run(&catalogue, &tires, &before, &[wrong]).is_err());
     }
@@ -2948,6 +3437,7 @@ mod tests {
         let fit_lip = Work::Fit {
             slots: vec![lip.clone()],
             supply: new(&catalogue, "vireo.front-lip"),
+            keep: Vec::new(),
         };
         let done = run(
             &catalogue,
@@ -2965,6 +3455,7 @@ mod tests {
         let wrong = Work::Fit {
             slots: vec![vec![door, 0]],
             supply: new(&catalogue, "vireo.front-lip"),
+            keep: Vec::new(),
         };
         assert!(run(&catalogue, &workshop, &before, &[wrong]).is_err());
         // The bumper comes off with the lip on it.
@@ -3002,6 +3493,7 @@ mod tests {
         let fit = |id: &str| Work::Fit {
             slots: vec![ecu_slot.clone()],
             supply: new(&catalogue, id),
+            keep: Vec::new(),
         };
         let carb = run(&catalogue, &workshop, &before, &[fit("ecu.f47")])
             .unwrap()
@@ -3174,6 +3666,7 @@ mod tests {
             let fit = Work::Fit {
                 slots: slots.iter().map(|&w| vec![w]).collect(),
                 supply: wheel(race.clone()),
+                keep: Vec::new(),
             };
             let done = run(&catalogue, &tires, &before, &[fit]).unwrap();
             for &w in &wheels {
@@ -3193,6 +3686,7 @@ mod tests {
         let brought = Work::Fit {
             slots: wheels[..2].iter().map(|&w| vec![w]).collect(),
             supply: wheel(Supply::Trunk(0)),
+            keep: Vec::new(),
         };
         let refused = run(&catalogue, &tires, &with_tire, &[brought]).err();
         assert_eq!(

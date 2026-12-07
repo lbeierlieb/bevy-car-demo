@@ -422,6 +422,7 @@ fn fit_ecu(server: &mut App, player: &mut App, id: &str) {
                 variant: 0,
                 paint: 0,
             },
+            keep: Vec::new(),
         }]);
     run(&mut [server, player], 20);
     assert_eq!(car(player).setup.engine.parts.ecu_def().id, id);

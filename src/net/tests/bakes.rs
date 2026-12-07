@@ -42,6 +42,7 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
                 variant: 3,
                 paint: 0,
             },
+            keep: Vec::new(),
         },
     ]);
     run(&mut [&mut server, &mut anna], 10);

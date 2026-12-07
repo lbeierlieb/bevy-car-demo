@@ -185,6 +185,7 @@ fn logs(
                     variant: 0,
                     paint: 0,
                 },
+                keep: Vec::new(),
             }]);
         }
     }

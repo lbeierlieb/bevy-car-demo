@@ -154,6 +154,14 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   fitting window (`garage::fit`) on the right; rows are the car's slots by group (Engine
   first). Back steps out of a screen onto the row gone in from (`Fitter::came_from`; a
   mouse click counts as that row), and from the first screen back to the car.
+  - Swaps go a part at a time (see "Fitting at shops"): a new part's screen warns
+    where the gearbox wouldn't bolt ("Fitted alone, nothing drives the wheels") and
+    offers it with the adapter plate, but fitting it alone stays (`fit::bolting_rows`);
+    engine mounts for another family are offered with an engine for them or alone (the
+    engine there comes off with the old ones). Where the new part and the fitted one both
+    have something in a slot, "What stays" picks per slot (`Fitter::keep`, from
+    `fitting::choices`; a whole engine's gearbox: "Keep the car's" / "Take the engine's
+    own"), sent as `Work::Fit`'s `keep`. A whole engine whose gearbox stays out says so.
   - Rear-engine conversions: only tuning shops fit or remove an engine subframe
     (`fitting::convert` moves engine, gearbox and front drive shafts with it); the
     fitting window then lists the rear bay's slots "(in the rear bay)".

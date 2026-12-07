@@ -887,6 +887,7 @@ fn samples() -> Vec<Sample> {
                     variant: 1,
                     paint: 2,
                 },
+                keep: vec![5],
             },
         ),
         (
@@ -894,6 +895,7 @@ fn samples() -> Vec<Sample> {
             Work::Fit {
                 slots: vec![vec![4]],
                 supply: Supply::Wheel(Box::new(Supply::Trunk(1)), Box::new(Supply::Held(2))),
+                keep: Vec::new(),
             },
         ),
         ("Remove", Work::Remove { slot: path.clone() }),

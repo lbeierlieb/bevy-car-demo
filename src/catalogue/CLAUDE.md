@@ -344,13 +344,15 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `sells` lines (ids, `*` at the end a prefix; `Shop::sells`;
   `what_the_shops_sell_is_in_the_catalogue`). A shop sells nothing it doesn't list.
 - `fitting.rs` (shared: the server's rules, the game's previews): `Work` (`Fit { slots,
-  supply }` with `Supply` new `Part { def, variant, paint }` / `Assembly` / `Trunk` /
+  supply, keep }` with `Supply` new `Part { def, variant, paint }` / `Assembly` / `Trunk` /
   `Held` / `Wheel(rim, tire)`; `Remove`; `Knob`; `Paint`; `Tune`; `MakeWheel`; `Split`;
   `Rebore`), `Path` = slot places from the car, or from a loose part
   (`fitting::IN_TRUNK`/`HELD`; `root_of`, `item_in`, `slot_kinds_in`; `shifted` moves a
   path's place when the part fitted comes from the same list).
 - `Bench` does works in order on a copy, all or none; anything comes off but welded
-  parts (an absent "None" goes into a required slot that has one); `finish` checks the
+  parts (an absent "None" goes into a required slot that has one), so a swap goes a part
+  at a time in any order (the engine out, other mounts on empty, the engine in, the
+  adapter plate before or after it: each a car, maybe one that doesn't run or drive); `finish` checks the
   car (needs, engine misfits, bay problems, `fine`, `resolve`, every wheel against the
   room, brake rims, a wire round trip), sets the tune's ECU model to the fitted ECU's
   (an engine that runs only), puts what came off into the trunk, else held at the shop,
@@ -369,6 +371,19 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   one's empty slots that take it and that the shop works on (`take_over`; an engine shop
   moves everything, so only there does a bare block get the old one's head and
   bolt-ons).
+- **Which one stays**: where the new part and the old both have something in a slot (a
+  whole engine's gearbox and the car's), `Fit`'s `keep` lists the new part's slot places
+  where the old one's stays (moved onto the new part; the new one's comes off); a place
+  with nothing to keep is refused. `fitting::choices` lists them for the window, each with
+  its default: the car's gearbox stays when it bolts to the new engine (so the Bothy AWD
+  keeps its AWD gearbox under a K20R, `a_k20r_goes_into_the_awd_bothy_keeping_its_gearbox`),
+  everything else the new part's.
+- **A gearbox that came on a new part stays out** (`stays_out`, in `Bench::fit` and
+  `with_fitted`) where the car has a gearbox of its own elsewhere (an inline one on the
+  shell: a whole K into the Linnet, Merrow, Harlow or Corwin leaves its transverse gearbox
+  out) or the engine lies along the car (a transverse gearbox drives nothing there); it goes
+  into the trunk or is held. Two gearboxes fitted on purpose are still refused
+  (`bay_problem`).
 - Protocol: `ToServer::Work { id, works }` → `YourCar`, `Owned { why }`, `Done { id }`; the
   game builds the server's car once all its requests are answered (`Connection::work`,
   `waiting`, `server_spec`); settings a shop shows on the car (alignment, paint, the
@@ -698,6 +713,9 @@ Its cam is abstract like the F47's (256° on a 130° lobe separation: a real cam
 the 4-2-1 (`n.manifold.stock` from the factory). Specs and outputs: the reference. Sold:
 the long block and head at engine shops, `engine.n16`, its ECU, injectors and cast
 manifold at car workshops, `n.*` at tuning shops.
+- The N gearbox takes a K-series four through `adapter-plate.k-to-n` (`chassis::adapters`,
+  9 kg like the K-to-R plate; sold where `adapter-plate.*` is: the tuning shops and the
+  engine shop). Its 200 N·m stays its limit: a K20R over it wears it (user's decision).
 
 ## The K cars
 
@@ -794,6 +812,11 @@ numbers: the reference.
   `Lamp` faces in front; the side marker is glass so it doesn't pull their centres back).
 - Factory pressures 2.25 / 2.1 (what `factory_pressures_suit_the_tires` wants, not the
   real car's 1.8).
+- A K swap (the user's): at a tuning shop the N16 off, `linnet.engine-mounts.k-series`,
+  `engine.k20` (its transverse gearbox stays out, the trunk or held), `adapter-plate.k-to-n`
+  in any order; the N16's ECU stays (locked to its maps), the K's own is sold at car
+  workshops. Tests `a_k20_goes_into_the_linnet_a_part_at_a_time`,
+  `a_k20_goes_into_the_linnet_plate_first`.
 - Tests: `the_linnet_is_what_the_plan_says`, `the_linnet_goes_and_stops_in_its_time`.
 
 ## The Skerry

@@ -339,16 +339,25 @@ fn k_gearbox(name: &str, gears: &[f32], mass: f32, torque: f32) -> Gearbox {
     }
 }
 
-/// The adapter plates: for now only the one that puts a K-series four in front of the
-/// roadster's inline gearbox.
+/// The adapter plates: a K-series four in front of the Merrow's inline gearbox (R series)
+/// and the Linnet's (N series; the N gearbox's 200 N·m stays its limit, user's decision).
 pub fn adapters() -> Vec<AdapterDef> {
-    vec![AdapterDef {
-        id: "adapter-plate.k-to-r".into(),
-        name: "Adapter plate, K-series engine to R-series gearbox".into(),
-        gearbox: "R-series".into(),
-        engine: "K-series".into(),
-        mass: 9.0,
-    }]
+    vec![
+        AdapterDef {
+            id: "adapter-plate.k-to-r".into(),
+            name: "Adapter plate, K-series engine to R-series gearbox".into(),
+            gearbox: "R-series".into(),
+            engine: "K-series".into(),
+            mass: 9.0,
+        },
+        AdapterDef {
+            id: "adapter-plate.k-to-n".into(),
+            name: "Adapter plate, K-series engine to N-series gearbox".into(),
+            gearbox: super::engines::N_BELLHOUSING.into(),
+            engine: "K-series".into(),
+            mass: 9.0,
+        },
+    ]
 }
 
 pub const fn wheel(diameter: u8, rim_width: u8, width: u16, aspect: u8, compound: usize) -> Wheel {
@@ -2139,6 +2148,13 @@ mod tests {
             catalogue.bolting(roadster.gearbox, family("R80")),
             Bolting::Direct
         );
+        // The Linnet's takes it through a plate of its own.
+        let linnet = &catalogue.chassis[catalogue.find_chassis("Linnet").unwrap()];
+        let Bolting::Adapter(plate) = catalogue.bolting(linnet.gearbox, k) else {
+            panic!("an adapter plate for a K in the Linnet");
+        };
+        assert_eq!(catalogue.adapters[plate].id, "adapter-plate.k-to-n");
+        assert_eq!(catalogue.bolting(linnet.gearbox, b), Bolting::Never);
         // The D and H series share their inline gearbox: it bolts straight to both, to no
         // other family, and they to no other gearbox (no adapter plates for them yet).
         let h_d = (catalogue.gearboxes.iter())

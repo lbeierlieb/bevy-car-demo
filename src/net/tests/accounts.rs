@@ -129,6 +129,7 @@ fn a_player_keeps_cars_and_parts_in_their_garage() {
                 variant: 0,
                 paint: 0,
             },
+            keep: Vec::new(),
         };
         anna.world_mut()
             .resource_mut::<Connection>()

@@ -100,13 +100,25 @@ change: a part-built engine never needs maps.
    same engine (another is off), `Spot::start` at a round's start, `Rollers::new` starts
    it for a dyno run and `Strapped::undo` switches it off again; the quick start's I.
    PROTOCOL 164. See "Shops" (`src/garage/CLAUDE.md`).
-4. **Shop rules.**
-   - Parts come off freely, so a swap goes step by step.
-   - Fitting where both old and new have a part in a slot can keep either: a whole
-     engine into a car with an inline gearbox keeps the car's gearbox by default (the
-     engine's own transverse one goes into the trunk or is held); into the Bothy AWD it
-     keeps the AWD gearbox when it bolts.
-   - The K-to-N adapter plate.
+4. **Shop rules** (done): parts came off freely already (2a); a part that leaves the
+   gearbox not bolting is fitted alone too (the window warns, `fit::bolting_rows`), engine
+   mounts for another family alone; `Work::Fit`'s `keep` (places of the new part's slots
+   where the old one's stays; `fitting::choices` with defaults, the window's "What
+   stays"); a gearbox coming on a part stays out where the car has one elsewhere or the
+   engine lies along the car (`fitting::stays_out`); `adapter-plate.k-to-n`. PROTOCOL
+   165. Tests `a_k20_goes_into_the_linnet_a_part_at_a_time`,
+   `a_k20_goes_into_the_linnet_plate_first`,
+   `a_k20r_goes_into_the_awd_bothy_keeping_its_gearbox`. For later steps:
+   - `keep` covers only the new part's own slots (a level down), and applies to a fit of
+     one place ("Fit it here"; pairs, axles and mounts send none).
+   - The window offers a choice for every such slot the shop works on, so a K-to-K
+     swap lists the manifold, intake and the rest beside the gearbox: the tree screen
+     (step 5/6's dialog) may want to fold those.
+   - A transverse gearbox can still be fitted on purpose onto an engine lying along the
+     car (it drives nothing); the parts list (step 6) shouldn't offer it.
+   - The ECU stays with the car on a whole-engine swap: the Linnet's N16 ECU (locked)
+     runs the K20 on its own maps until the K's ECU goes in at a car workshop (tuning
+     shops don't sell stock ECUs; step 7 makes the car workshop fit what's brought).
 5. **The tree screen** in `garage/fit.rs`: replaces the rows by group. Expand and
    collapse, keyboard, pad and wheel; wear shown; empty slots and misfits marked; "Take
    off", "Replace with new".
@@ -155,6 +167,18 @@ drive, front drive shafts or a prop shaft left with the engine at the rear, a ca
 driving no wheels.
 
 ## Open for the user
+
+- Shop rules (step 4), picked by Claude:
+  - A gearbox that comes on a new part (a whole engine's) stays out by itself, no choice,
+    where the car keeps a gearbox elsewhere (inline on the shell) or where the engine lies
+    along the car (a transverse box drives nothing there), even with the car's own gearbox
+    taken off first. The window says so.
+  - "Keep the car's gearbox" is the default for *every* whole-engine swap where the car's
+    gearbox bolts to the new engine, not only the AWD Bothy: a Tessel's K20 swapped for a
+    K20R keeps the K20's 5-speed, and the K20R's close-ratio box goes into the trunk or is
+    held (one pick away). Other slots (manifold, intake, …) default to the new engine's.
+  - Swap tests end with the new engine's own stock ECU fitted at a car workshop; the
+    shops don't swap the ECU along with an engine.
 
 - Engine states (step 3), picked by Claude:
   - The engine is switched off on *every* step in a shop's scene, not only going in,

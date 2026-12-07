@@ -351,6 +351,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
     let fit = |slot: Vec<u8>, id: &str| Work::Fit {
         slots: vec![slot],
         supply: new(id),
+        keep: Vec::new(),
     };
     let gearbox = at(&tessel, Kind::Gearbox);
     let subframe = at(&tessel, Kind::RearSubframe);
@@ -399,6 +400,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
         Work::Fit {
             slots: vec![at(&merrow, Kind::EngineMounts)],
             supply: Supply::Held(0),
+            keep: Vec::new(),
         },
         fit(plate, "adapter-plate.k-to-r"),
     ];
