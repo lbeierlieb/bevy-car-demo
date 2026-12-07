@@ -4,8 +4,8 @@
 use std::f32::consts::PI;
 
 use super::parts::{
-    DIVERTER, INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, NO_DIVERTER, NO_INTERCOOLER,
-    SLOTS, SUPERCHARGER, TURBO, injectors_part,
+    DIVERTER, INJECTORS, INTERCOOLER, KNOCK_SENSED, KNOCK_SENSOR, LARGE_INTERCOOLER, NO_DIVERTER,
+    RADIATOR, SLOTS, SUPERCHARGER, TURBO, injectors_part, radiator_part,
 };
 use super::{Catalogue, EcuDef, Shared};
 use crate::physics::engine::ecu::{Ecu, EcuModel};
@@ -846,19 +846,24 @@ fn with_injectors(mut family: Family) -> Family {
     family
 }
 
-/// Every version's preset without an intercooler where the factory fits no turbo or
-/// supercharger, and without a diverter valve where it fits no turbo: "None" in those
-/// slots, not stock parts that would do nothing.
+/// Every version's preset without a diverter valve where the factory fits no turbo: "None"
+/// in that slot, not a stock part that would do nothing. (An intercooler's slot holds
+/// "None" unless the preset fits one.)
 fn without_forced_induction_parts(mut family: Family) -> Family {
     for version in &mut family.versions {
         let chosen = &mut version.preset.chosen;
-        let turbo = chosen[TURBO] != 0;
-        if !turbo && chosen[SUPERCHARGER] == 0 {
-            chosen[INTERCOOLER] = NO_INTERCOOLER;
-        }
-        if !turbo {
+        if chosen[TURBO] == 0 {
             chosen[DIVERTER] = NO_DIVERTER;
         }
+    }
+    family
+}
+
+/// Every version's preset fitting the radiator nearest its block's own (`radiator_part`):
+/// the block is made with one sized for its displacement.
+fn with_radiators(mut family: Family) -> Family {
+    for version in &mut family.versions {
+        version.preset.chosen[RADIATOR] = radiator_part(version.block.cooling.radiator_area);
     }
     family
 }
@@ -1069,7 +1074,7 @@ pub fn families() -> Vec<Family> {
                     |preset| {
                         preset.manifold = 4;
                         preset.chosen[SUPERCHARGER] = CENTRIFUGAL_PART;
-                        preset.chosen[INTERCOOLER] = 1;
+                        preset.chosen[INTERCOOLER] = LARGE_INTERCOOLER;
                     },
                 ),
             ],
@@ -1118,7 +1123,7 @@ pub fn families() -> Vec<Family> {
                 |preset| {
                     preset.manifold = 0;
                     preset.chosen[TURBO] = 3;
-                    preset.chosen[INTERCOOLER] = 1;
+                    preset.chosen[INTERCOOLER] = LARGE_INTERCOOLER;
                     preset.boost = 1.0;
                 },
             )],
@@ -1250,6 +1255,7 @@ pub fn families() -> Vec<Family> {
     .map(with_heads)
     .map(with_injectors)
     .map(without_forced_induction_parts)
+    .map(with_radiators)
     .collect()
 }
 

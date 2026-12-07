@@ -3,7 +3,9 @@
 use super::{AdapterDef, Clutch, Paint, Suspension};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
+use crate::chassis::{
+    Chassis, EngineBay, Gearbox, GearboxKind, Nose, Orientation, RollBars, Tunnel,
+};
 use crate::physics::drivetrain::Automatic;
 use crate::physics::fuel::Tank;
 use crate::physics::tire::{CLASSIC, RACE, STREET};
@@ -463,6 +465,10 @@ fn harlow() -> Chassis {
             header_room: 1.0,
         },
         tunnel: Tunnel::Factory,
+        nose: Nose {
+            intercoolers: 4,
+            radiators: 6,
+        },
         gearbox: gearbox("6-speed (inline, H/D pattern)"),
         final_drive: 3.55,
         engines: codes(&["D23T", "H50"]),
@@ -659,6 +665,10 @@ fn corwin() -> Chassis {
             header_room: 0.9,
         },
         tunnel: Tunnel::Factory,
+        nose: Nose {
+            intercoolers: 4,
+            radiators: 6,
+        },
         gearbox: gearbox("4-speed (inline, F pattern)"),
         final_drive: 3.0,
         engines: codes(&["F47"]),
@@ -823,6 +833,10 @@ fn bothy() -> Chassis {
             header_room: 1.2,
         },
         tunnel: Tunnel::Factory,
+        nose: Nose {
+            intercoolers: 3,
+            radiators: 5,
+        },
         gearbox: gearbox("K 5-speed short (transverse)"),
         final_drive: 4.76,
         engines: codes(&["K24"]),
@@ -999,6 +1013,10 @@ fn aldine() -> Chassis {
             header_room: 1.2,
         },
         tunnel: Tunnel::Kit,
+        nose: Nose {
+            intercoolers: 3,
+            radiators: 5,
+        },
         gearbox: gearbox("K 5-speed long (transverse)"),
         final_drive: 4.44,
         engines: codes(&["K20", "K24"]),
@@ -1184,6 +1202,10 @@ fn tessel() -> Chassis {
             header_room: 1.2,
         },
         tunnel: Tunnel::Kit,
+        nose: Nose {
+            intercoolers: 3,
+            radiators: 4,
+        },
         gearbox: gearbox("K 5-speed (transverse)"),
         final_drive: 4.29,
         engines: codes(&["K20", "K20R"]),
@@ -1357,6 +1379,10 @@ fn vireo() -> Chassis {
             header_room: 1.15,
         },
         tunnel: Tunnel::Never,
+        nose: Nose {
+            intercoolers: 2,
+            radiators: 4,
+        },
         gearbox: 0,
         final_drive: 4.25,
         engines: codes(&["B16", "B20", "B16R"]),
@@ -1518,6 +1544,10 @@ fn merrow() -> Chassis {
             header_room: 0.8,
         },
         tunnel: Tunnel::Factory,
+        nose: Nose {
+            intercoolers: 4,
+            radiators: 8,
+        },
         gearbox: 2,
         final_drive: 3.07,
         engines: codes(&["R80"]),
@@ -1667,6 +1697,10 @@ fn skerry() -> Chassis {
             header_room: 1.0,
         },
         tunnel: Tunnel::Never,
+        nose: Nose {
+            intercoolers: 3,
+            radiators: 4,
+        },
         gearbox: gearbox("K 6-speed close-ratio (transaxle)"),
         // The K20R's limit in sixth past where the drag stops it.
         final_drive: 3.6,
@@ -1811,6 +1845,10 @@ fn linnet() -> Chassis {
             header_room: 0.96,
         },
         tunnel: Tunnel::Factory,
+        nose: Nose {
+            intercoolers: 1,
+            radiators: 3,
+        },
         gearbox: gearbox("5-speed (inline, N pattern)"),
         final_drive: 4.3,
         engines: codes(&["N16"]),

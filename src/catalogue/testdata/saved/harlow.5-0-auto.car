@@ -74,7 +74,7 @@ part	1	Prop shaft	harlow.prop-shaft	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0
 part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0
-part	1	Radiator	radiator.stock	-	0
+part	1	Radiator	radiator.extra-large	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.h50	-	0
@@ -83,7 +83,7 @@ tune
 # car-sim ECU tune
 engine Harlow
 cylinders 8
-injectors 345 0.900
+injectors 350 0.950
 knock_control 1
 displacement 0.0050376216
 idle_rpm 850

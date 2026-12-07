@@ -32,6 +32,14 @@ pub enum Orientation {
     Longitudinal,
 }
 
+/// The room in a car's nose for what cools: how many of the catalogue's intercoolers and
+/// radiators fit there, the smallest first (the built-in's `INTERCOOLERS`, `RADIATORS`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Nose {
+    pub intercoolers: u8,
+    pub radiators: u8,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EngineBay {
     pub place: String,
@@ -165,6 +173,8 @@ pub struct Chassis {
     pub bay: EngineBay,
     /// Whether its floor has room for a prop shaft to the rear axle (see `Tunnel`).
     pub tunnel: Tunnel,
+    /// What intercoolers and radiators fit.
+    pub nose: Nose,
     /// The factory's gearbox (in the catalogue's `gearboxes`) and final drive.
     pub gearbox: usize,
     pub final_drive: f32,

@@ -381,7 +381,7 @@ in the notes, but not settled with the user.
 - Cars: ballast to move weight around (it would show on the scales); cargo isn't on
   the scales yet (`corner_loads` leaves `cargo_load` out, as `mass_with` does).
 - Catalogue: engine parts' masses are placeholders, one per slot (`engine_part_size` in
-  `catalogue/items.rs`: a large intercooler weighs as the stock one); what's in a gearbox
+  `catalogue/items.rs`: every intercooler or radiator weighs the same); what's in a gearbox
   (final drive, differential, adapter plate) isn't counted ("Parts with physics").
 - Cars: a car parked empty (no driver) isn't a case: every car always carries one
   ("The driver").

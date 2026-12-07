@@ -2578,13 +2578,39 @@ mod tests {
         let hardware = done.spec.parts.hardware();
         let turbo = hardware.turbo.as_ref().expect("a turbo");
         assert!(turbo.diverter.is_none() && hardware.intercooler.is_none());
-        // With them, the engine the old turbo slot made (the maps baked for it).
+        // With them (the small intercooler), the tests' turbo engine.
         let mut old = crate::physics::engine::parts::Parts::turbo();
         old.chosen[crate::catalogue::PISTONS] = 0;
         old.header_room = done.spec.parts.header_room;
         let mut kitted = done.spec.parts.clone();
-        (kitted.chosen[INTERCOOLER], kitted.chosen[DIVERTER]) = (0, 0);
+        (kitted.chosen[INTERCOOLER], kitted.chosen[DIVERTER]) = (NO_INTERCOOLER + 1, 0);
         assert_eq!(kitted.hardware(), old.hardware());
+    }
+
+    /// Intercoolers and radiators go into the room the car's nose has for them: the Vireo
+    /// takes the medium intercooler but not the large one, nor the huge radiator the
+    /// Merrow's V10 cools with.
+    #[test]
+    fn a_small_cars_nose_takes_no_big_intercooler_or_radiator() {
+        use crate::catalogue::{INTERCOOLER, RADIATOR};
+        let catalogue = builtin();
+        let shop = shop(ShopKind::Car, &["intercooler.*", "radiator.*"]);
+        let fits = |spec: &CarSpec, slot: usize, id: &str| {
+            let at = path_of(&catalogue, &spec.car, Kind::EnginePart(slot)).unwrap();
+            let work = Work::Fit {
+                slots: vec![at],
+                supply: new(&catalogue, id),
+                keep: Vec::new(),
+            };
+            run(&catalogue, &shop, spec, &[work]).is_ok()
+        };
+        let (vireo, merrow) = (spec(0), CarSpec::of(&CarSetup::factory(1, 0)));
+        assert!(fits(&vireo, INTERCOOLER, "intercooler.medium"));
+        assert!(!fits(&vireo, INTERCOOLER, "intercooler.large"));
+        assert!(fits(&merrow, INTERCOOLER, "intercooler.very-large"));
+        assert!(fits(&vireo, RADIATOR, "radiator.race"));
+        assert!(!fits(&vireo, RADIATOR, "radiator.huge"));
+        assert!(fits(&merrow, RADIATOR, "radiator.race-huge"));
     }
 
     #[test]

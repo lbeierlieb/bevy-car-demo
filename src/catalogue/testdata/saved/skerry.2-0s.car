@@ -68,7 +68,7 @@ part	2	Rear drive shafts	skerry.rear-drive-shafts	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0
 part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0
-part	1	Radiator	radiator.stock	-	0
+part	1	Radiator	radiator.medium	-	0
 part	1	Intercooler	intercooler.large	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.k20s	-	0
@@ -77,7 +77,7 @@ tune
 # car-sim ECU tune
 engine Skerry
 cylinders 4
-injectors 520 0.900
+injectors 550 1.050
 knock_control 1
 displacement 0.001998229
 idle_rpm 850

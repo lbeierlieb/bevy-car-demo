@@ -74,7 +74,7 @@ part	1	Prop shaft	corwin.prop-shaft	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0
 part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0
-part	1	Radiator	radiator.stock	-	0
+part	1	Radiator	radiator.extra-large	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.f47	-	0	Main jets=54	Initial advance=8	Mechanical advance=20	Advance all in by=4000

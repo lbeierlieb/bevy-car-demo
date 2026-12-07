@@ -74,7 +74,7 @@ part	1	Rear subframe	tessel.rear-subframe	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0
 part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0
-part	1	Radiator	radiator.stock	-	0
+part	1	Radiator	radiator.medium	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.k20r	-	0
@@ -83,7 +83,7 @@ tune
 # car-sim ECU tune
 engine Tessel
 cylinders 4
-injectors 311 0.900
+injectors 310 0.950
 knock_control 1
 displacement 0.001998229
 idle_rpm 850

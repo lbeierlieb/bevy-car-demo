@@ -2050,7 +2050,7 @@ mod tests {
         assert!(engine.damage.worst(4) < 0.05, "{:?}", engine.damage);
     }
     /// A turbo fitted alone (no intercooler, no diverter valve) boosts, hotter than with the
-    /// intercooler the kit's "Stock" one is, and the engine runs on.
+    /// small intercooler, and the engine runs on.
     #[test]
     fn a_turbo_alone_boosts_without_an_intercooler_or_a_valve() {
         use crate::catalogue::{DIVERTER, INTERCOOLER, NO_DIVERTER, NO_INTERCOOLER};
@@ -2124,6 +2124,8 @@ mod tests {
         if turbo > 0 {
             parts.chosen[crate::catalogue::PISTONS] = 1;
             parts.fit_turbo(turbo);
+            // (An intercooler sized for its ten cylinders.)
+            parts.chosen[crate::catalogue::INTERCOOLER] = 4;
             parts.boost = boost;
             // (The R80's own injectors run out on boost.)
             parts.chosen[crate::catalogue::INJECTORS] =

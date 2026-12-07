@@ -5,7 +5,9 @@
 use super::{AdapterDef, Catalogue, Clutch, EcuDef, Paint, Suspension, TireCompound};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
-use crate::chassis::{Chassis, EngineBay, Gearbox, GearboxKind, Orientation, RollBars, Tunnel};
+use crate::chassis::{
+    Chassis, EngineBay, Gearbox, GearboxKind, Nose, Orientation, RollBars, Tunnel,
+};
 use crate::items::{
     Aero, Assembly, Does, Gadget, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades, Trim,
     Wear,
@@ -76,6 +78,10 @@ fields!(RollBars {
     sizes,
     factory,
     rate
+});
+fields!(Nose {
+    intercoolers,
+    radiators
 });
 fields!(EngineBay {
     place as LongText,
@@ -173,6 +179,7 @@ fields!(Chassis {
     tank,
     bay,
     tunnel,
+    nose,
     gearbox,
     final_drive,
     engines,

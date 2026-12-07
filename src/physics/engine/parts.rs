@@ -75,9 +75,8 @@ pub enum Effect {
     Turbo(TurboKit),
     /// A supercharger kit (see `SuperchargerKit`).
     Supercharger(SuperchargerKit),
-    /// This intercooler in place of the compressors' own (or none), its flow area for a
-    /// 2-litre engine, scaled to the engine's displacement; nothing without a turbo or a
-    /// supercharger.
+    /// This intercooler, the same on any engine; nothing without a turbo or a
+    /// supercharger (which come without one).
     Intercooler(Intercooler),
     /// A wideband lambda sensor in place of the narrowband one.
     Wideband,
@@ -263,12 +262,11 @@ const TURBO_SCALE_EFFICIENCY: f32 = 0.02;
 
 /// A turbo kit: the turbo with compressor and turbine wheels of these diameters (m), the
 /// turbine's flow area (m²), the shaft's inertia (kg·m²) and the wastegate's flow area
-/// (m²; a small turbine needs a big one to let the excess exhaust past), a diverter valve,
-/// an intercooler (`Effect::Intercooler` changes it), and the piping to it (more volume
-/// ahead of the throttle). The numbers are those of a turbo for a 2-litre engine, made
-/// `size` times as big (flow areas with it, so wheel diameters with its root): a turbo is
-/// the same on any engine (user's decision), one on each of the exhaust manifold's
-/// branches; the intercooler, shared, is sized to the whole engine's displacement.
+/// (m²; a small turbine needs a big one to let the excess exhaust past), a diverter valve
+/// and the piping (more volume ahead of the throttle); no intercooler (`Effect::Intercooler`
+/// adds one). The numbers are those of a turbo for a 2-litre engine, made `size` times as
+/// big (flow areas with it, so wheel diameters with its root): a turbo is the same on any
+/// engine (user's decision), one on each of the exhaust manifold's branches.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TurboKit {
     pub compressor: f32,
@@ -281,7 +279,6 @@ pub struct TurboKit {
 
 impl TurboKit {
     fn fit(&self, hardware: &mut EngineHardware) {
-        let whole = relative_size(hardware);
         let turbos = hardware.exhaust.manifold.branches.max(1);
         let size = self.size;
         let wheel = size.sqrt();
@@ -290,10 +287,6 @@ impl TurboKit {
         let scale = (TURBO_SCALE_EFFICIENCY * size.log2()).clamp(-0.05, 0.05);
         hardware.intake.tract_volume *= 3.0;
         hardware.turbos = turbos;
-        hardware.intercooler = Some(Intercooler {
-            effectiveness: 0.7,
-            area: 3e-3 * whole,
-        });
         hardware.turbo = Some(Turbo {
             compressor: Compressor {
                 diameter: self.compressor * wheel,
@@ -410,10 +403,7 @@ impl Effect {
             Effect::Supercharger(kit) => kit.fit(h),
             Effect::Intercooler(cooler) => {
                 if h.turbo.is_some() || h.supercharger.is_some() {
-                    h.intercooler = Some(Intercooler {
-                        area: cooler.area * relative_size(h),
-                        ..*cooler
-                    });
+                    h.intercooler = Some(*cooler);
                 }
             }
             Effect::Wideband => h.wideband = true,
@@ -670,7 +660,7 @@ impl Parts {
         Self::factory("B16").expect("the 1.6 four")
     }
 
-    /// Turbo `turbo` (its place in the turbo slot; 0 none) on, with the stock intercooler
+    /// Turbo `turbo` (its place in the turbo slot; 0 none) on, with the small intercooler
     /// and a recirculating diverter valve where those slots hold "None" (as a player fits
     /// them at a shop, each a part of its own): the tests' turbo engines.
     #[cfg(test)]
@@ -679,7 +669,7 @@ impl Parts {
         self.chosen[TURBO] = turbo;
         if turbo != 0 {
             if self.chosen[INTERCOOLER] == NO_INTERCOOLER {
-                self.chosen[INTERCOOLER] = 0;
+                self.chosen[INTERCOOLER] = NO_INTERCOOLER + 1;
             }
             if self.chosen[DIVERTER] == NO_DIVERTER {
                 self.chosen[DIVERTER] = 0;
@@ -755,14 +745,20 @@ impl Parts {
     }
 
     /// Just as the factory builds this version (wherever it's fitted, whatever ECU runs
-    /// it).
+    /// it, whatever radiator the car has).
     pub fn is_factory(&self) -> bool {
-        let factory = Self {
+        let mut factory = Self {
             header_room: self.header_room,
             ecu: self.ecu,
             carburettor: self.carburettor,
             ..Self::of_version(&self.catalogue, self.family, self.version)
         };
+        let radiator = crate::catalogue::RADIATOR;
+        if let (Some(theirs), Some(&ours)) =
+            (factory.chosen.get_mut(radiator), self.chosen.get(radiator))
+        {
+            *theirs = ours;
+        }
         *self == factory
     }
 
@@ -915,16 +911,21 @@ mod tests {
         let stock = Parts::stock().hardware();
         assert_eq!(stock.name, "B16 1.6 SOHC four");
         let block = &builtin().families[0].versions[0].block;
-        // The block and its factory injectors.
+        // The block with its factory injectors and the small radiator (about its own).
         let injectors = Injectors {
             flow: 140.0,
             dead: 0.9e-3,
         };
+        assert!((block.cooling.radiator_area - 0.24).abs() < 1e-3);
         assert_eq!(
             stock,
             EngineHardware {
                 name: stock.name.clone(),
                 injectors: Some(injectors),
+                cooling: super::super::hardware::Cooling {
+                    radiator_area: 0.24,
+                    ..block.cooling
+                },
                 ..block.clone()
             }
         );
@@ -1100,7 +1101,9 @@ mod tests {
                             && (!parts.has_compressor() || hardware.intercooler.is_none());
                         if parts != factory && !idle {
                             assert_ne!(hardware, stock, "{what}");
-                            assert!(hardware.name.ends_with(", modified"), "{what}");
+                            // (The radiator is the car's: the engine stays the factory's.)
+                            let modified = hardware.name.ends_with(", modified");
+                            assert_eq!(modified, i != crate::catalogue::RADIATOR, "{what}");
                         }
                     }
                 }

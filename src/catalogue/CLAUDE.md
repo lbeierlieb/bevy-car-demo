@@ -532,13 +532,26 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - **Forced induction's parts are separate** (user's decision: a turbo fitted is just a
   turbo; the intercooler and the diverter valve are fitted on their own): a factory
   engine without a turbo has "None" diverter valve (`NO_DIVERTER`, `Effect::Remove` of
-  `Field::DiverterArea`: the turbo kit's valve taken off), without a turbo or
-  supercharger "None" intercooler (`NO_INTERCOOLER`: the kit's intercooler off;
-  `engines::without_forced_induction_parts`). So a turbo put on such an engine runs
-  without either until they're fitted ("Stock" intercooler: the kit's). Saved cars lose
-  stock ones nothing uses (`saved::drop_idle_charge_parts`, on loading; a large
-  intercooler or vented valve stays). Tests' turbo engines: `Parts::fit_turbo` (turbo,
-  stock intercooler, recirculating valve).
+  `Field::DiverterArea`: the turbo kit's valve taken off;
+  `engines::without_forced_induction_parts`), and the intercooler's slot holds "None"
+  (`NO_INTERCOOLER`, its first part) unless the preset fits one: a turbo or supercharger
+  comes without. So a turbo put on such an engine runs without either until they're
+  fitted. Saved cars lose a stock valve nothing uses (`saved::drop_idle_charge_parts`,
+  on loading). Tests' turbo engines: `Parts::fit_turbo` (turbo, the small intercooler,
+  recirculating valve).
+- **Intercoolers and radiators are the same on any engine** (user's decision), sized
+  absolutely (`parts::INTERCOOLERS`: Small to Very large, the D23T's and the K20S's
+  `LARGE_INTERCOOLER`; `parts::RADIATORS`: Small 0.24 m² to "Race, huge", race ones with
+  a more effective core; each factory version gets the one nearest its block's own,
+  `radiator_part`). Both are the car's (they stay on an engine swap): `Parts::is_factory`
+  ignores the radiator, so a swapped factory engine keeps its name. **The nose limits
+  their size** (user's decision): `Chassis::nose` (`Nose`: how many of the sizes fit, the
+  smallest first); the car's slot offers the mount "intercooler room 3"
+  (`room_mount`), a part of the `n`th size goes on rooms `n` and up (`room_mounts`), so a
+  part too big takes no slot there and the shop doesn't list it. Rooms: Linnet 1 / 3,
+  Vireo 2 / 4, Tessel and Skerry 3 / 4, Aldine and Bothy 3 / 5, Harlow and Corwin 4 / 6,
+  Merrow 4 / 8 (intercoolers / radiators; `a_small_cars_nose_takes_no_big_intercooler_or_radiator`).
+  A trim's parts must fit its own nose.
 - **Steering knuckles** (user's decisions: one slot per front corner beside the brake,
   two parts for any car, no subframe arms or rack slot): `Kind::Knuckle`, required slots
   "Steering knuckle, front left/right" right after the front brakes (no mount: any

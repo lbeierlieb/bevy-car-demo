@@ -420,7 +420,7 @@ fn changed_cars(catalogue: &Shared) -> Vec<(String, CarSpec)> {
         vec![
             fit(manifold.clone(), "b.manifold.turbo"),
             fit(under(&manifold, 0), "turbocharger.45-mm"),
-            fit(intercooler, "intercooler.large"),
+            fit(intercooler, "intercooler.medium"),
             fit(
                 at(&turbo, Kind::EnginePart(crate::catalogue::DIVERTER)),
                 "diverter-valve.recirculating",

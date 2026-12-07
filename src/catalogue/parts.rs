@@ -28,8 +28,45 @@ pub use super::DIVERTER;
 /// The intercooler's slot: it only matters with a turbo or a supercharger.
 pub use super::INTERCOOLER;
 /// The "None" parts of the intercooler's and the diverter valve's slots.
-pub const NO_INTERCOOLER: usize = 2;
+pub const NO_INTERCOOLER: usize = 0;
 pub const NO_DIVERTER: usize = 2;
+/// The radiator's slot (in the car).
+pub use super::RADIATOR;
+
+/// The intercoolers there are, for any engine (user's decision), the smallest first:
+/// name, effectiveness and flow area (m²). A car has room in its nose for so many of
+/// them (`Chassis::room`). Each is in the slot after "None".
+pub const INTERCOOLERS: [(&str, f32, f32); 4] = [
+    ("Small", 0.7, 2.5e-3),
+    ("Medium", 0.75, 3.5e-3),
+    ("Large", 0.8, 5e-3),
+    ("Very large", 0.85, 7e-3),
+];
+/// The large intercooler's place in its slot: the D23T's and the K20S's.
+pub const LARGE_INTERCOOLER: usize = 3;
+
+/// The radiators there are, for any engine, the smallest first: name, frontal area (m²)
+/// and effectiveness (a race radiator's aluminium core gets rid of more). A car has room
+/// for so many of them (`Chassis::room`); each factory engine comes with the one nearest
+/// its own (`radiator_part`).
+pub const RADIATORS: [(&str, f32, f32); 8] = [
+    ("Small", 0.24, 0.6),
+    ("Medium", 0.30, 0.6),
+    ("Large", 0.36, 0.6),
+    ("Race", 0.48, 0.7),
+    ("Extra large", 0.75, 0.6),
+    ("Race, extra large", 1.0, 0.7),
+    ("Huge", 1.2, 0.6),
+    ("Race, huge", 1.6, 0.7),
+];
+
+/// The radiator nearest in size to one of `area` (m²): its place in the slot.
+pub fn radiator_part(area: f32) -> usize {
+    let off = |&(_, a, _): &(&str, f32, f32)| (a - area).abs();
+    (0..RADIATORS.len())
+        .min_by(|&a, &b| off(&RADIATORS[a]).total_cmp(&off(&RADIATORS[b])))
+        .unwrap_or(0)
+}
 /// The injectors' slot (on the intake manifold).
 pub const INJECTORS: usize = 21;
 /// The knock sensor's slot (on the block).
@@ -454,19 +491,20 @@ pub fn slots() -> Vec<Slot> {
             ..slot(
                 "Intercooler",
                 "Cools the charge after the compressor (only with a turbo or a \
-                 supercharger; a turbo kit comes with one, a supercharger without)",
+                 supercharger): a bigger one cools more and holds the boost better, but \
+                 needs more room in the car's nose",
                 Readout::Nothing,
-                vec![
-                    stock(),
-                    part(
-                        "Large",
-                        &[Effect::Intercooler(Intercooler {
-                            effectiveness: 0.8,
-                            area: 4.5e-3,
-                        })],
-                    ),
-                    part("None", &[Effect::Remove(IntercoolerArea)]),
-                ],
+                std::iter::once(part("None", &[]))
+                    .chain(INTERCOOLERS.iter().map(|&(name, effectiveness, area)| {
+                        part(
+                            name,
+                            &[Effect::Intercooler(Intercooler {
+                                effectiveness,
+                                area,
+                            })],
+                        )
+                    }))
+                    .collect(),
             )
         },
         slot(
@@ -497,18 +535,20 @@ pub fn slots() -> Vec<Slot> {
         ),
         slot(
             "Radiator",
-            "How much heat the cooling system can get rid of",
+            "How much heat the cooling system can get rid of: a bigger one more, but it \
+             needs more room in the car's nose",
             Readout::Nothing,
-            vec![
-                stock(),
-                part(
-                    "Race",
-                    &[
-                        times(RadiatorArea, 4.0 / 3.0, 0.0),
-                        set(RadiatorEffectiveness, 0.7),
-                    ],
-                ),
-            ],
+            (RADIATORS.iter())
+                .map(|&(name, area, effectiveness)| {
+                    part(
+                        name,
+                        &[
+                            set(RadiatorArea, area),
+                            set(RadiatorEffectiveness, effectiveness),
+                        ],
+                    )
+                })
+                .collect(),
         ),
         slot(
             "Flywheel",

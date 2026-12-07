@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use super::parts::{
-    CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, KNOCK_SENSOR, PISTONS,
+    CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, INTERCOOLER, INTERCOOLERS,
+    KNOCK_SENSOR, PISTONS, RADIATOR, RADIATORS,
 };
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
@@ -183,6 +184,25 @@ fn slot(name: &str, kind: Kind, required: bool) -> SlotDef {
         mount: None,
         trades: Trades::WORKSHOP,
     }
+}
+
+/// The mount of a car's slot `slot` (the intercooler's or the radiator's) with room for
+/// `room` of its sizes, the smallest first: "intercooler room 3". A part of the `n`th size
+/// goes on the mounts with room for `n` or more (`room_mounts`).
+fn room_mount(slot: usize, room: u8) -> String {
+    let name = if slot == INTERCOOLER {
+        "intercooler"
+    } else {
+        "radiator"
+    };
+    format!("{name} room {room}")
+}
+
+/// The mounts with room for a part of the `size`th size (from 1) of `slot`'s, of `sizes`.
+fn room_mounts(slot: usize, size: usize, sizes: usize) -> Vec<String> {
+    (size..=sizes)
+        .map(|room| room_mount(slot, room as u8))
+        .collect()
 }
 
 /// `slot` offering the mount `mount` (see `SlotDef::mount`).
@@ -444,7 +464,13 @@ fn running_gear(
         slots.push(own("Prop shaft", Kind::PropShaft, false, "prop-shaft"));
     }
     for s in CAR_SLOTS {
-        slots.push(slot(&catalogue.slots[s].name, Kind::EnginePart(s), true));
+        let car_slot = slot(&catalogue.slots[s].name, Kind::EnginePart(s), true);
+        // The intercooler and the radiator in the room the nose has for them.
+        slots.push(match s {
+            INTERCOOLER => on(car_slot, &room_mount(s, made.nose.intercoolers)),
+            RADIATOR => on(car_slot, &room_mount(s, made.nose.radiators)),
+            _ => car_slot,
+        });
     }
     slots.push(slot("ECU", Kind::Ecu, true));
     slots.extend(gadget_slots());
@@ -1974,6 +2000,12 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             });
             // "None": no supercharger, no intercooler, no catalyst.
             def.absent = part.name == "None";
+            // Intercoolers and radiators need room in the car's nose.
+            def.mounts = match s {
+                INTERCOOLER if !def.absent => room_mounts(s, p, INTERCOOLERS.len()),
+                RADIATOR => room_mounts(s, p + 1, RADIATORS.len()),
+                _ => def.mounts,
+            };
             // What wears in the engine sits on the part it's in.
             def.wear = match kind.name.as_str() {
                 _ if def.absent => None,

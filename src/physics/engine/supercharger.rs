@@ -129,9 +129,9 @@ mod tests {
             parts.chosen[crate::catalogue::INTERCOOLER] = cooler;
             parts.hardware()
         };
-        // A supercharger comes without one; "None" leaves it without.
-        let (bare, large) = (with(0), with(1));
-        assert!(bare.intercooler.is_none() && with(2) == bare);
+        // A supercharger comes without one.
+        let (bare, large) = (with(0), with(crate::catalogue::LARGE_INTERCOOLER));
+        assert!(bare.intercooler.is_none() && Parts::stock().hardware().intercooler.is_none());
         let cooler = large.intercooler.expect("the large intercooler");
         assert_eq!(cooler.effectiveness, 0.8);
         let bare = EngineBuild::new(bare, EcuModel::STOCK);

@@ -324,7 +324,7 @@ fn a_supercharged_k20r_by_compression() {
         .position(|part| part.name == "Centrifugal supercharger")
         .expect("the centrifugal supercharger");
     parts.chosen[SUPERCHARGER] = charger;
-    parts.chosen[INTERCOOLER] = 1;
+    parts.chosen[INTERCOOLER] = crate::catalogue::LARGE_INTERCOOLER;
     parts.chosen[INJECTORS] = injectors_part("440 cc/min");
     let model = parts.ecu_model();
     for compression in [11.5, 10.5, 10.0] {

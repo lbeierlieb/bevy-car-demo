@@ -1,7 +1,7 @@
 # car-sim car
 version 5
 fuel 21.5 95
-part	0	-	vireo	Putty	0	Brake force=1	Brake balance=0
+part	0	-	vireo	Putty	0	Brake force=1	Brake balance=0	empty=Front drive shafts
 part	1	Front bumper	vireo.front-bumper	Putty	0
 part	1	Bonnet	vireo.bonnet	Putty	0
 part	1	Left fender	vireo.fender	Putty	0
@@ -72,7 +72,7 @@ part	2	Drive shafts	vireo.drive-shafts	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0
 part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0
-part	1	Radiator	radiator.stock	-	0
+part	1	Radiator	radiator.small	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.b16	-	0
@@ -81,7 +81,7 @@ tune
 # car-sim ECU tune
 engine Vireo
 cylinders 4
-injectors 138 0.900
+injectors 140 0.900
 knock_control 1
 displacement 0.0015978845
 idle_rpm 850

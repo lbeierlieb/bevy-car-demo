@@ -482,37 +482,22 @@ fn fill_new_slots(
     fill_slots_in(catalogue, item, engine, empty, false);
 }
 
-/// An engine without forced induction has "None" for its intercooler and diverter valve
-/// (`engines::without_forced_induction_parts`); cars saved before that (and before the
-/// diverter valve had a "None") carry the stock ones, which do nothing there: out, unless
-/// a turbo (both) or a supercharger (the intercooler) is fitted. A part chosen there (the
-/// large intercooler, a vented valve) stays.
+/// An engine without a turbo has "None" for its diverter valve
+/// (`engines::without_forced_induction_parts`); cars saved before the diverter valve had a
+/// "None" carry the stock one, which does nothing there: out, unless a turbo is fitted. A
+/// vented valve stays.
 fn drop_idle_charge_parts(catalogue: &Catalogue, car: &mut Item) {
-    use crate::catalogue::{DIVERTER, INTERCOOLER, SUPERCHARGER_SLOT};
-    let all = car.all();
-    let fitted = |wanted: &dyn Fn(Kind, usize) -> bool| {
-        all.iter().any(|item| {
-            let def = item.def(catalogue);
-            let slot = match def.does {
-                Does::EnginePart { slot, .. } => slot,
-                _ => usize::MAX,
-            };
-            !def.absent && wanted(def.kind, slot)
-        })
-    };
-    let turbo = fitted(&|kind, _| kind == Kind::Turbo);
-    let supercharger =
-        fitted(&|_, slot| (catalogue.slots.get(slot)).is_some_and(|s| s.name == SUPERCHARGER_SLOT));
+    use crate::catalogue::DIVERTER;
+    let turbo = (car.all().iter()).any(|item| {
+        let def = item.def(catalogue);
+        !def.absent && def.kind == Kind::Turbo
+    });
     let slots = car.def(catalogue).slots.clone();
     for (slot, place) in slots.iter().zip(&mut car.slots) {
-        let idle = match slot.kind {
-            Kind::EnginePart(s) if s == INTERCOOLER => !turbo && !supercharger,
-            Kind::EnginePart(s) if s == DIVERTER => !turbo,
-            _ => false,
-        };
         let Kind::EnginePart(s) = slot.kind else {
             continue;
         };
+        let idle = s == DIVERTER && !turbo;
         let stock = Does::EnginePart { slot: s, part: 0 };
         if !idle
             || !place

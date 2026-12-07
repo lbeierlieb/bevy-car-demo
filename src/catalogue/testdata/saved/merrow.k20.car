@@ -74,7 +74,7 @@ part	1	Prop shaft	merrow.prop-shaft	-	0
 part	1	Exhaust pipe	exhaust-pipe.stock	-	0
 part	1	Catalyst	catalyst.stock	-	0
 part	1	Silencer	silencer.stock	-	0
-part	1	Radiator	radiator.stock	-	0
+part	1	Radiator	radiator.huge	-	0
 part	1	Intercooler	intercooler.none	-	0
 part	1	Diverter valve	diverter-valve.none	-	0
 part	1	ECU	ecu.r80	-	0
@@ -83,7 +83,7 @@ tune
 # car-sim ECU tune
 engine Merrow
 cylinders 10
-injectors 284 0.900
+injectors 290 0.900
 knock_control 1
 displacement 0.007993817
 idle_rpm 850
