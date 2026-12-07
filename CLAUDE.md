@@ -119,8 +119,9 @@ where it has one):
 - `tools/models/CLAUDE.md`: Car models (Blender)
 - `src/audio/CLAUDE.md`: Audio (with "Ambience")
 - Skills (`.claude/skills/`, loaded on use): `visuals` (graphics settings,
-  post-processing, day/night, lamps and night lights, sky, tire smoke and dirt, the water's surface,
-  wading cars' wake and wet look),
+  post-processing, day/night, sky, tire smoke and dirt, trees in the wind; lamps and night
+  lights, crops, the water's surface and wading cars' wake and wet look in files of their
+  own beside its `SKILL.md`),
   `screenshots`
   (shot.sh; per-scene recipes in its `recipes.md`), `fake-wheel` (the virtual wheel), `windows-build`.
 - Open items go in `docs/backlog.md`: known bugs and limitations, what's not done yet,
