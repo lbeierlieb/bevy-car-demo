@@ -74,6 +74,21 @@ this file is deleted.
   `a_players_car_on_the_baunach_bridge_holds_traffic_at_the_line`,
   `nobody_waits_for_good_at_the_baunach_bridge` (helper `cross`).
 
+## Found in step 4
+
+- The bake already made motorways one-way (`roads::Facts::of`: `highway=motorway*`
+  without `oneway` is one way; Gerach's carriageways are tagged `oneway=yes` anyway):
+  step 1's "oneway 0" roads were `motorway_link`s tagged `oneway=no` (the two-way links
+  between the ramps and the B road). No bake change, no re-bake. A fresh bake of the
+  current code differs from `assets/gerach.terrain` in the open country (1002 fences,
+  54 more plants): left alone, not this step's.
+- The map doesn't keep `_link`: slip lanes are one-way single-lane edges (on Gerach all
+  of those are links). 6 turns dropped (notes' reference, "One-way roads").
+- Step 5 (R): `Network::legal` says a leg's legal way; a one-way road's lane is both ways'
+  through lane of the legal way (`Edge::oneway`, `Road::oneway`: 1 along the
+  points, -1 against). Two one-way dead ends at the map's edge: a car put near one drives
+  off the map's road end.
+
 ## Decisions (user's)
 
 - Single-lane two-way stretches join the network with one shared lane on the centreline;

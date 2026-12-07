@@ -278,19 +278,21 @@ fn show_on_map(
         .collect();
 }
 
-/// Up to `count` places in the lanes (not on bridges or single-lane roads) within `range` of `start`, nearest
+/// Up to `count` places in the lanes (not on bridges or single-lane roads), facing the way
+/// they may be driven, within `range` of `start`, nearest
 /// first, at least `SPACING` apart, as (position in xz, yaw facing along the lane): for
 /// joining cars by the spawn point, and for an event's players by its marker.
 pub fn lane_spots(network: &Network, start: Vec2, range: f32, count: usize) -> Vec<(Vec2, f32)> {
     let mut candidates = Vec::new();
     for (e, edge) in network.edges.iter().enumerate() {
         for forward in [true, false] {
-            let lane = network.lane(Leg {
+            let leg = Leg {
                 edge: e as u32,
                 forward,
-            });
+            };
+            let lane = network.lane(leg);
             let mut s = SPACING / 2.0;
-            while s < lane.length() && !edge.bridge && !edge.single {
+            while s < lane.length() && !edge.bridge && !edge.single && network.legal(leg) {
                 let p = lane.point(s);
                 if p.distance(start) < range {
                     let d = lane.direction(s);

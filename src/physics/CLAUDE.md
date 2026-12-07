@@ -386,7 +386,17 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     first served, no side has priority, a group from one side goes until someone waits
     at the other end; players' cars and wrecks inside hold traffic at the line, but
     traffic doesn't hold back for a player driving in). Details in the reference.
-    `docs/narrow-roads.md` is building one-way roads.
+  - One-way roads (`Edge::oneway`, the map's `oneway`; motorways one way unless tagged
+    otherwise, in the bake) are driven their way only: `Network::next` gives only legal
+    legs, no U-turn onto one (`turn_back`); spawns and join spots face the legal way
+    (`Network::legal`). Where one ends with nothing legal on (on Gerach the two
+    carriageways leaving the map) the route ends and the car goes there
+    (`TrafficCar::gone`, despawned in `step`). Lane: the legal way's through lane, the
+    middle on one lane; no turn lanes on them. One-way single-lane roads (slip roads)
+    are `Edge::single` but no narrow parts (spawns allowed, no join spots). Slip lanes
+    drop the corner turn they replace at a junction of the same two roads within
+    `SLIP_REACH` (`Network::dropped`; user's decision). `docs/narrow-roads.md` is still
+    building R on one-way roads.
 
 ## Handling
 

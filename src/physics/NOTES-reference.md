@@ -81,10 +81,10 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
 
 ## Traffic: details
 
-  - Network: roads 4 m and wider (not water), and two-way single-lane roads (narrower,
+  - Network: roads 4 m and wider (not water), two-way single-lane roads (narrower,
     residential and up, stretches up to 200 m, `LONG`; on Gerach 12 edges, 323 m: the
-    Baunach bridge, Itzgrundstraße in Daschendorf…; the 246 m lane and the one-way slip
-    roads stay out) split into edges at shared OSM points and
+    Baunach bridge, Itzgrundstraße in Daschendorf…; the 246 m lane stays out) and one-way
+    single-lane ones (slip roads, any length; 14 edges) split into edges at shared OSM points and
     road ends (an edge is part of one road: `Edge::road`, `along`), a lane each way a
     quarter of the width right of the centreline (1.05–2.6 m), on single-lane roads the
     centreline both ways (`Edge::single`; wider roads' lanes run into it over 50 m,
@@ -103,6 +103,25 @@ springs made for 6000 (float 6380 rpm), flywheel 0.35; 546 N·m at 1500, 639 N·
     sideways) ahead, braking at 2 m/s² for them; leaders are anything reaching into the
     lane ahead (oncoming cars only with their middle within 1 m). Random way at
     junctions (wide roads likelier), U-turn at dead ends.
+  - One-way roads: on Gerach 49 one-way edges (23 of the carriageways, 14 slip-road
+    ones), all motorway carriageways along their points with the other way on their left
+    (`one_way_roads_are_driven_one_way`). Two one-way dead ends, the carriageways
+    leaving the map (42 and 61 m inside its edge); no other node is left with no legal
+    way on. On a one-way road both ways' lane is the legal way's through lane (3-lane
+    motorway stretches with an exit or merge lane: the middle lane, 2-lane ones the
+    right), smoothed (`SMOOTH`) like roads with a layout; a wider road's lanes merge
+    into a slip road at joints of two (`MERGE`). Slip lanes (`slip_turns`): a one-way
+    single-lane chain from a junction on A to one on B; at another junction reached
+    from A's within `SLIP_REACH` (150 m, the shortest way, not through B's) and leading
+    to B's within it (not through A's), the turns on the slip lane's side (judged as
+    `turn_side`) are dropped unless that leaves no way on. On Gerach 6: Reckendorf 2
+    (B 279 right into either side road), Laimbach 1, B 4/BA 32 1, and the motorway's
+    B-road junction 2 (the B road right into the two-way link to the motorway, the
+    link right into the secondary: slip lanes there too); the ramps themselves meet no
+    such junction. Drivers don't signal into the slip lanes (they leave under
+    `SIGNAL_TURN`). Tests: `motorway_drivers_keep_to_their_carriageway`,
+    `a_driver_takes_a_motorway_ramp`, `right_turners_take_the_slip_lane_at_reckendorf`,
+    `a_driver_at_a_one_way_dead_end_goes`.
   - Narrow parts (`network::Narrows`; on Gerach 9 parts of the 12 single-lane edges, 21
     waiting lines): a chain of single-lane edges through joints of two; a waiting line on
     each wider leg leading in where its two ways' lanes are 2.4 m apart (`WAIT_APART`,

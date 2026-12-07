@@ -291,6 +291,13 @@ CAMAT="547,2600,70,55" BUILDINGS=simple`, 400–800 frames. Whether someone is w
 a line (~33 m before the bridge's east end, behind the junction at the west end) in the
 shot's frame is luck; the tests (`cross` in `traffic.rs`) are what show the waiting.
 
+## Traffic on slip roads
+
+`TRAFFIC=60 STEP=0.1 BUILDINGS=simple`, 500 frames: the motorway interchange and its
+B-road junction from above, `PLACE="3350,3700,20" CAMAT="3080,3720,160,190"`;
+Reckendorf's slip lanes off the B 279, `PLACE="-1450,-2050,20"
+CAMAT="-1535,-2385,70,75"`. Cars in the frame are luck.
+
 ## Road markings
 
 90 frames each; day or night by the config dir (see "Lamps"). Driver's height `EYE`

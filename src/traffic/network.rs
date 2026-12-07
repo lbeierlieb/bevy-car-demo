@@ -7,12 +7,25 @@
 //! map has: the road's width (the bake set it from the road's class), whether it's
 //! paved, and how many houses are around (built-up areas).
 //!
+//! One-way roads (`Edge::oneway`, the map's `oneway`: motorway carriageways, slip roads,
+//! one-way streets) are driven their way only: `Network::next` gives only legal legs (and
+//! no U-turn onto the way back, `Network::turn_back`); where one ends with nothing legal
+//! on (a dead end at the map's edge) a driver's route ends there (`traffic.rs` takes it
+//! off). Drivers spawn and players join facing the legal way (`Network::legal`). Where a
+//! one-way slip lane (a one-way single-lane chain, from road A into road B) cuts a corner
+//! of A and B that also meet at a junction within `SLIP_REACH`, the turn from A into B at
+//! that junction on the slip lane's side is dropped (`Network::dropped`, `slip_turns`; user's
+//! decision): turners take the slip lane; left turns and straight on stay. The map doesn't
+//! say which roads are `*_link`s; on Gerach every one-way single-lane road is one.
+//!
 //! Where the lanes lie (`RoadLanes`): on a two-way road whose lane layout (`lanes.rs`) has
 //! more than one lane a way, or a lane borrowed over a taper, each way's lane is the
 //! layout's through lane (the rightmost not only for turning) at its middle, so it shifts
-//! with the road's lanes over a taper or where a turn lane opens. All other roads (one-way
-//! roads too, even with `turn:lanes`) keep a single lane each way `lane_offset` right of
-//! the centreline. On roads with a layout and those within `SMOOTH` of one along joints
+//! with the road's lanes over a taper or where a turn lane opens. On a one-way road both
+//! ways' lane is the legal way's through lane (the middle on a road of one lane; no turn
+//! lanes: OSM's slip roads leave from the carriageway's centreline, so an exit lane's
+//! turners would cut back across). All other two-way roads keep a single lane each way
+//! `lane_offset` right of the centreline. On roads with a layout and those within `SMOOTH` of one along joints
 //! (nodes of two edges), the through lanes' offsets are averaged over `SMOOTH` either way
 //! (`smoothed`): a taper's 24 m shift of 1.4 m would otherwise be an S-bend drivers brake
 //! to 50 km/h for; averaged they stay within 0.35 m of the middle (0.4 m inside the lines)
@@ -22,24 +35,24 @@
 //! where the turn lane is closed, moving over into its middle as it opens (`open`, so over
 //! the taper or the opening). Which lane a driver takes is `traffic.rs`' `choices`.
 //!
-//! Single-lane roads (`single_lane`: two-way car roads narrower than `MIN_WIDTH`, of class
-//! residential and up, chained end to end no longer than `LONG`) are in the network too:
-//! both ways' lane is the centreline (`Edge::single`), the same line. A wider road's
-//! through lanes run into the middle over `MERGE` before a joint with one (a smoothstep
-//! on top of `smoothed`, so the lanes meet there); at a junction they're joined by the
-//! path's corners as anywhere. One-way single-lane roads (slip roads) stay out until
-//! traffic keeps to one-way roads (`docs/narrow-roads.md`). No one spawns on a
-//! single-lane edge, nor joins there (`online::lane_spots`).
+//! Single-lane roads (`single_lane`: car roads narrower than `MIN_WIDTH`, of class
+//! residential and up; two-way ones chained end to end no longer than `LONG`, one-way ones
+//! (slip roads) however long) are in the network too: both ways' lane is the centreline
+//! (`Edge::single`), the same line. A wider road's through lanes run into the middle over
+//! `MERGE` before a joint with one (a smoothstep on top of `smoothed`, so the lanes meet
+//! there); at a junction they're joined by the path's corners as anywhere. No one spawns
+//! on a two-way single-lane edge (someone may come the other way; on one-way ones they
+//! do), nor joins on any (`online::lane_spots`).
 //!
-//! Each chain of single-lane edges through nodes of two edges (a junction or a dead end
-//! ends it) is a narrow part (`Narrows`, `Network::narrows`), with a waiting line on each
+//! Each chain of two-way single-lane edges through nodes of two edges (a junction or a
+//! dead end ends it; one-way ones need no waiting) is a narrow part (`Narrows`, `Network::narrows`), with a waiting line on each
 //! wider leg leading in (`WaitingLine`): where the two ways' lanes are still `WAIT_APART`
 //! (2.4 m) apart, at least `WAIT_BEFORE` (5 m) before it, back across joints (the merge);
 //! where a junction cuts the merge short, on each leg into that junction instead (else
 //! the line would stand where the lanes are too close to pass, or one coming out stops
 //! for the one waiting). Who waits there is `traffic.rs`' `admit`.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
 
@@ -52,6 +65,9 @@ const MIN_WIDTH: f32 = 4.0;
 /// Two-way single-lane stretches (roads chained end to end) longer than this get no
 /// traffic (m): too long to wait for someone coming the other way.
 const LONG: f32 = 200.0;
+/// A slip lane drops the turn it cuts off at a junction of the roads it joins this near
+/// to both its ends (m, along the roads).
+const SLIP_REACH: f32 = 150.0;
 /// Before a single-lane road, a wider road's through lanes move into the middle over this
 /// far (m): 1.6 m over 50 m is a bend drivers take at 100 km/h.
 const MERGE: f32 = 50.0;
@@ -77,19 +93,19 @@ pub fn lane_offset(width: f32) -> Option<f32> {
     (width >= MIN_WIDTH).then(|| (width / 4.0).clamp(LANE_LEAST, LANE_MOST))
 }
 
-/// Which roads are single-lane roads for traffic: two-way car roads narrower than
-/// `MIN_WIDTH` of class residential and up (not living streets, service roads, tracks),
-/// unless chained end to end (where two of them end and no others) they make a stretch
-/// longer than `LONG`.
+/// Which roads are single-lane roads for traffic: car roads narrower than `MIN_WIDTH` of
+/// class residential and up (not living streets, service roads, tracks): one-way ones all,
+/// two-way ones unless chained end to end (where two of them end and no others) they make
+/// a stretch longer than `LONG`.
 fn single_lane(terrain: &Terrain) -> Vec<bool> {
     let roads = &terrain.roads;
-    let narrow = |road: &Road| {
+    let thin = |road: &Road| {
         road.for_cars()
             && road.width < MIN_WIDTH
             && road.class <= RoadClass::Residential
-            && road.oneway == 0
             && road.points.len() >= 2
     };
+    let narrow = |road: &Road| thin(road) && road.oneway == 0;
     let key = |p: Vec2| ((p.x * 100.0).round() as i32, (p.y * 100.0).round() as i32);
     let ends = |road: &Road| [road.points[0], road.points[road.points.len() - 1]];
     let mut at: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
@@ -98,7 +114,9 @@ fn single_lane(terrain: &Terrain) -> Vec<bool> {
             at.entry(key(p)).or_default().push(r);
         }
     }
-    let mut single = vec![false; roads.len()];
+    let mut single: Vec<bool> = (roads.iter())
+        .map(|road| thin(road) && road.oneway != 0)
+        .collect();
     let mut seen = vec![false; roads.len()];
     for first in (0..roads.len()).filter(|&r| narrow(&roads[r])) {
         if seen[first] {
@@ -152,8 +170,11 @@ pub struct Edge {
     pub limits: Vec<f32>,
     /// Whether it's on a bridge.
     pub bridge: bool,
-    /// A single-lane road: both ways' lane is the centreline.
+    /// A single-lane road: both ways' lane is the centreline (two-way ones make narrow
+    /// parts, one-way ones are slip roads).
     pub single: bool,
+    /// One way only: 1 from `ends[0]` to `ends[1]`, -1 the other way (0: both ways).
+    pub oneway: i8,
     /// The road it's part of (in `Terrain::roads`), and how far along that road its ends
     /// are (m).
     pub road: u32,
@@ -242,14 +263,28 @@ struct RoadLanes {
 
 impl RoadLanes {
     /// For a two-way road whose layout has more than a lane each way or a borrowed lane
-    /// (none: a lane each way `lane_offset` right of the centreline).
+    /// (none: a lane each way `lane_offset` right of the centreline), and any one-way road
+    /// (both ways the legal way's through lane, no turn lanes).
     fn of(road: &Road, layout: &Layout) -> Option<Self> {
+        let only = |k: usize| turn_only(&layout.lanes[k].lane);
+        if road.oneway != 0 {
+            let way = if road.oneway > 0 {
+                Way::Forward
+            } else {
+                Way::Backward
+            };
+            let list = layout.driving(way);
+            let k = *list.iter().rev().find(|&&k| !only(k)).or(list.last())?;
+            return Some(Self {
+                through: [k; 2],
+                turns: [[None; 2]; 2],
+            });
+        }
         let plain = layout.lanes.len() <= 2 && !layout.lanes.iter().any(|l| l.borrowed);
-        if road.oneway != 0 || plain || layout.centre().is_none() {
+        if plain || layout.centre().is_none() {
             return None;
         }
         let ways = [Way::Forward, Way::Backward].map(|way| layout.driving(way));
-        let only = |k: usize| turn_only(&layout.lanes[k].lane);
         let through = ways.clone().map(|list| {
             let through = list.iter().rev().find(|&&k| !only(k));
             *through.or(list.last()).expect("lanes both ways")
@@ -331,7 +366,7 @@ fn smoothed(network: &Network, shapes: &[Shape], leg: Leg) -> Option<Vec<f32>> {
     // On ahead.
     let (mut at, mut on) = (length, leg);
     while at < length + reach {
-        let mut ways = network.next(on);
+        let mut ways = network.ways(on);
         let (Some(next), None) = (ways.next(), ways.next()) else {
             break;
         };
@@ -356,7 +391,7 @@ fn smoothed(network: &Network, shapes: &[Shape], leg: Leg) -> Option<Vec<f32>> {
             edge: on.edge,
             forward: !on.forward,
         };
-        let mut ways = network.next(back);
+        let mut ways = network.ways(back);
         let (Some(way), None) = (ways.next(), ways.next()) else {
             break;
         };
@@ -429,7 +464,7 @@ pub struct Node {
 }
 
 /// One stretch driven one way: from `ends[0]` to `ends[1]` if `forward`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Leg {
     pub edge: u32,
     pub forward: bool,
@@ -440,6 +475,8 @@ pub struct Network {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub narrows: Narrows,
+    /// Turns not taken (into, out of a junction): those slip lanes replace (`slip_turns`).
+    pub dropped: HashSet<(Leg, Leg)>,
 }
 
 impl Network {
@@ -573,6 +610,7 @@ impl Network {
                     limits,
                     bridge: road.bridge,
                     single: line.single,
+                    oneway: road.oneway,
                     road: line.road as u32,
                     along: [along[0], along[along.len() - 1]],
                 });
@@ -611,6 +649,7 @@ impl Network {
             edge.turns = turns;
         }
         network.narrows = Narrows::new(&network);
+        network.dropped = slip_turns(&network);
         network
     }
 
@@ -657,9 +696,40 @@ impl Network {
         self.edges[leg.edge as usize].ends[usize::from(leg.forward)]
     }
 
-    /// The legs that leave the node `after` ends at, other than back the way it came
-    /// (a loop's way round counts once).
+    /// The node a leg starts at.
+    pub fn start(&self, leg: Leg) -> u32 {
+        self.edges[leg.edge as usize].ends[usize::from(!leg.forward)]
+    }
+
+    /// Whether a leg may be driven (not against a one-way road).
+    pub fn legal(&self, leg: Leg) -> bool {
+        match self.edges[leg.edge as usize].oneway {
+            0 => true,
+            1 => leg.forward,
+            _ => !leg.forward,
+        }
+    }
+
+    /// The legs a driver may take after `after`: those leaving the node it ends at, other
+    /// than back the way it came (a loop's way round counts once), not against a one-way
+    /// road, nor a turn a slip lane replaces (`dropped`).
     pub fn next(&self, after: Leg) -> impl Iterator<Item = Leg> + '_ {
+        (self.ways(after))
+            .filter(move |&leg| self.legal(leg) && !self.dropped.contains(&(after, leg)))
+    }
+
+    /// Back the way `after` came, at a dead end: where that's not against a one-way road.
+    pub fn turn_back(&self, after: Leg) -> Option<Leg> {
+        let back = Leg {
+            edge: after.edge,
+            forward: !after.forward,
+        };
+        self.legal(back).then_some(back)
+    }
+
+    /// All legs leaving the node `after` ends at, other than back the way it came, legal
+    /// or not: the roads as they lie (for the lanes' shapes).
+    fn ways(&self, after: Leg) -> impl Iterator<Item = Leg> + '_ {
         let node = self.end(after);
         self.nodes[node as usize]
             .edges
@@ -670,6 +740,124 @@ impl Network {
                 forward: self.edges[edge as usize].ends[0] == node,
             })
     }
+}
+
+/// The turns slip lanes replace (user's decision): for each one-way single-lane chain
+/// (through nodes of two edges) from a junction on road A to one on road B, every turn at
+/// another junction from the last leg of the shortest way there from A's junction into
+/// the first of the shortest way on to B's, each within `SLIP_REACH` along legal legs
+/// (not slip lanes, not through the other end's junction), whose side
+/// (`traffic.rs`' `turn_side`, as drivers signal it) is the side the slip lane turns to
+/// from its start to its end. Straight on and the other side stay, and so does a turn
+/// that would leave no way on.
+fn slip_turns(network: &Network) -> HashSet<(Leg, Leg)> {
+    let edges = &network.edges;
+    let slip = |e: u32| edges[e as usize].single && edges[e as usize].oneway != 0;
+    let degree = |n: u32| network.nodes[n as usize].edges.len();
+    // The legal legs (not slip lanes) leaving a node, or arriving at it.
+    let legs_at = |n: u32, leaving: bool| {
+        let node = &network.nodes[n as usize];
+        (node.edges.iter())
+            .filter(move |&&e| !slip(e))
+            .flat_map(|&e| [true, false].map(|forward| Leg { edge: e, forward }))
+            .filter(move |&leg| {
+                let at = if leaving {
+                    network.start(leg)
+                } else {
+                    network.end(leg)
+                };
+                at == n && network.legal(leg)
+            })
+    };
+    // How far each node is from `from` along the legs (or to it, against them), up to
+    // `SLIP_REACH`, not on past `past`.
+    let reach = |from: u32, forward: bool, past: u32| {
+        let mut far: HashMap<u32, f32> = HashMap::from([(from, 0.0)]);
+        let mut heap = BinaryHeap::from([(std::cmp::Reverse(0u32), from)]);
+        while let Some((std::cmp::Reverse(cm), n)) = heap.pop() {
+            let d = cm as f32 / 100.0;
+            if far.get(&n).is_some_and(|&f| f < d) || n == past {
+                continue;
+            }
+            for leg in legs_at(n, forward) {
+                let to = if forward {
+                    network.end(leg)
+                } else {
+                    network.start(leg)
+                };
+                let e = d + network.lane(leg).length();
+                if e <= SLIP_REACH && far.get(&to).is_none_or(|&f| e < f) {
+                    far.insert(to, e);
+                    heap.push((std::cmp::Reverse((e * 100.0) as u32), to));
+                }
+            }
+        }
+        far
+    };
+    let mut dropped = HashSet::new();
+    for e in (0..edges.len() as u32).filter(|&e| slip(e)) {
+        let first = Leg {
+            edge: e,
+            forward: edges[e as usize].oneway > 0,
+        };
+        let from = network.start(first);
+        if degree(from) < 3 {
+            continue;
+        }
+        // On through joints of two slip edges to its end.
+        let mut legs = vec![first];
+        while degree(network.end(*legs.last().unwrap())) == 2 && legs.len() < edges.len() {
+            match network.ways(*legs.last().unwrap()).next() {
+                Some(leg) if slip(leg.edge) && network.legal(leg) && leg.edge != e => {
+                    legs.push(leg);
+                }
+                _ => break,
+            }
+        }
+        let last = *legs.last().unwrap();
+        let to = network.end(last);
+        if degree(to) < 3 {
+            continue;
+        }
+        let (u, v) = (network.lane(first), network.lane(last));
+        // In the xz plane seen from above (x east, z south) a positive angle turns right.
+        let right = u.direction(0.0).angle_to(v.direction(v.length())) > 0.0;
+        let side = if right {
+            LaneChoice::Right
+        } else {
+            LaneChoice::Left
+        };
+        // The corner: from A's junction on to the junction (not through B's) and from it on
+        // to B's (not through A's), the turn being on both ways' shortest legs.
+        let (after, before) = (reach(from, true, to), reach(to, false, from));
+        for (&j, &there) in &after {
+            if j == from || j == to || degree(j) < 3 || !before.contains_key(&j) {
+                continue;
+            }
+            for into in legs_at(j, false) {
+                let behind = after.get(&network.start(into)).copied();
+                if behind.is_none_or(|b| b + network.lane(into).length() > there + 0.01) {
+                    continue;
+                }
+                let cut: Vec<Leg> = legs_at(j, true)
+                    .filter(|&out| out.edge != into.edge)
+                    .filter(|&out| {
+                        before
+                            .get(&network.end(out))
+                            .is_some_and(|&b| b + network.lane(out).length() <= before[&j] + 0.01)
+                    })
+                    .filter(|&out| super::turn_side(network, &[into, out]) == Some(side))
+                    .collect();
+                let left = (network.next(into))
+                    .filter(|&out| !cut.contains(&out) && !dropped.contains(&(into, out)))
+                    .count();
+                if left > 0 {
+                    dropped.extend(cut.into_iter().map(|out| (into, out)));
+                }
+            }
+        }
+    }
+    dropped
 }
 
 /// Where the two ways' lanes before a narrow part must still be this far apart (centre to
@@ -735,13 +923,15 @@ impl Narrows {
             edge: leg.edge,
             forward: !leg.forward,
         };
-        // On through a joint of two single-lane edges.
+        // Two-way single-lane edges (one-way ones need no waiting).
+        let narrow = |e: u32| edges[e as usize].single && edges[e as usize].oneway == 0;
+        // On through a joint of two of them.
         let on = |leg: Leg| {
             let node = &network.nodes[network.end(leg) as usize];
-            let next = network.next(leg).next()?;
-            (node.edges.len() == 2 && edges[next.edge as usize].single).then_some(next)
+            let next = network.ways(leg).next()?;
+            (node.edges.len() == 2 && narrow(next.edge)).then_some(next)
         };
-        for e in (0..edges.len()).filter(|&e| edges[e].single) {
+        for e in (0..edges.len()).filter(|&e| narrow(e as u32)) {
             if of[e].is_some() {
                 continue;
             }
@@ -778,6 +968,7 @@ impl Narrows {
                             .filter(move |&forward| ends[usize::from(forward)] == node)
                             .map(move |forward| Leg { edge, forward })
                     })
+                    .filter(|&leg| network.legal(leg))
                     .flat_map(|leg| waiting_lines(network, leg))
                     .collect(),
             });
@@ -888,7 +1079,7 @@ fn waiting_lines(network: &Network, into: Leg) -> Vec<WaitingLine> {
     let mut legs = vec![(into, network.lane(into).length())];
     while legs.last().unwrap().1 < reach {
         let &(leg, start) = legs.last().unwrap();
-        let mut ways = network.next(reverse(leg));
+        let mut ways = network.ways(reverse(leg));
         let (Some(way), None) = (ways.next(), ways.next()) else {
             break;
         };
@@ -904,10 +1095,11 @@ fn waiting_lines(network: &Network, into: Leg) -> Vec<WaitingLine> {
     // Cut short by a junction: on the legs into it.
     let (last, before) = *legs.last().unwrap();
     let junction = network.end(reverse(last));
-    let ways: Vec<Leg> = (network.next(reverse(last)))
+    let ways: Vec<Leg> = (network.ways(reverse(last)))
         .filter(|way| !network.edges[way.edge as usize].single)
         .filter(|way| legs.iter().all(|l| l.0.edge != way.edge))
         .map(reverse)
+        .filter(|&way| network.legal(way))
         .collect();
     if network.nodes[junction as usize].edges.len() > 2 && !ways.is_empty() {
         return (ways.into_iter())
@@ -1172,10 +1364,12 @@ mod tests {
             }
             for forward in [true, false] {
                 let into = Leg { edge: a, forward };
-                if network.end(into) != n as u32 {
+                if network.end(into) != n as u32 || !network.legal(into) {
                     continue;
                 }
-                let out = network.next(into).next().unwrap();
+                let Some(out) = network.next(into).next() else {
+                    continue;
+                };
                 let (u, v) = (network.lane(into), network.lane(out));
                 let bend = u.direction(u.length()).angle_to(v.direction(0.0)).abs();
                 let gap = u.points.last().unwrap().distance(v.points[0]);
@@ -1200,11 +1394,12 @@ mod tests {
 
     /// Where traffic's network stops though a road for cars goes on, and the single-lane
     /// stretches (car roads under `MIN_WIDTH`, residential and up) that cause most of
-    /// those: the pinch points `docs/narrow-roads.md` is about. Prints both lists; the
-    /// Baunach bridge and Itzgrundstraße in Daschendorf are no dead ends
-    /// (`PINCHES_ARE_DEAD_ENDS`: they were before single-lane roads joined the network).
-    /// Single-lane edges have one line both ways, and the wider roads' lanes run into it
-    /// at the joints.
+    /// those: the pinch points `docs/narrow-roads.md` is about. Prints both lists; there
+    /// are none such dead ends, so neither the Baunach bridge and Itzgrundstraße in
+    /// Daschendorf (`PINCHES_ARE_DEAD_ENDS`: they were before single-lane roads joined the
+    /// network) nor the motorway's two-way links where slip roads go on (before one-way
+    /// ones joined). Single-lane edges have one line both ways, and the wider roads' lanes
+    /// run into it at the joints.
     #[test]
     fn narrow_roads_and_the_dead_ends_they_leave() {
         const PINCHES_ARE_DEAD_ENDS: bool = false;
@@ -1272,6 +1467,7 @@ mod tests {
             dead_ends.push(p);
         }
         eprintln!("{} dead ends where a road goes on", dead_ends.len());
+        assert!(dead_ends.is_empty());
 
         // (b) Single-lane stretches: narrow roads chained where exactly two of them meet.
         let narrows: Vec<usize> = (0..terrain.roads.len())
@@ -1376,18 +1572,19 @@ mod tests {
             }
         }
 
-        // Single-lane edges: two-way, one line both ways (on the centreline).
+        // Single-lane edges: one line both ways (on the centreline).
         let singles: Vec<&Edge> = network.edges.iter().filter(|e| e.single).collect();
-        let length: f32 = singles.iter().map(|e| e.length).sum();
-        eprintln!("{} single-lane edges, {length:.0} m", singles.len());
-        assert!(singles.len() >= 8 && length > 300.0);
+        let two_way: Vec<&&Edge> = singles.iter().filter(|e| e.oneway == 0).collect();
+        let length: f32 = two_way.iter().map(|e| e.length).sum();
+        eprintln!(
+            "{} single-lane edges, {} two-way, {length:.0} m",
+            singles.len(),
+            two_way.len()
+        );
+        assert!(two_way.len() >= 8 && length > 300.0);
         for edge in &singles {
             let road = &terrain.roads[edge.road as usize];
-            assert!(
-                narrow(road) && road.oneway == 0,
-                "{}",
-                describe(edge.road as usize)
-            );
+            assert!(narrow(road), "{}", describe(edge.road as usize));
             let [there, back] = &edge.lanes;
             for (p, q) in there.points.iter().zip(back.points.iter().rev()) {
                 assert!(p.distance(*q) < 1e-3);
@@ -1405,10 +1602,12 @@ mod tests {
             }
             for (edge, forward) in [a, b].into_iter().flat_map(|e| [(e, true), (e, false)]) {
                 let into = Leg { edge, forward };
-                if network.end(into) != n as u32 {
+                if network.end(into) != n as u32 || !network.legal(into) {
                     continue;
                 }
-                let out = network.next(into).next().unwrap();
+                let Some(out) = network.next(into).next() else {
+                    continue;
+                };
                 let (u, v) = (network.lane(into), network.lane(out));
                 let bend = u.direction(u.length()).angle_to(v.direction(0.0)).abs();
                 let gap = u.points.last().unwrap().distance(v.points[0]);
@@ -1420,6 +1619,154 @@ mod tests {
             "{joints} ways across joints into single-lane roads: {worst:.3} m apart at worst"
         );
         assert!(joints >= 8 && worst < 0.1, "{worst} m");
+    }
+
+    /// One-way roads give only their legal legs, also where U-turns would be made; where
+    /// one ends with nothing legal on it's at the map's edge (printed: how many one-way
+    /// edges, such ends and nodes nobody may leave); the motorway's carriageways run along
+    /// their points with the other way on their left (driving on the right); every turn a
+    /// slip lane replaces (printed) is on its side, and Reckendorf's right turn from the
+    /// B 279 at the main junction is one of them.
+    #[test]
+    fn one_way_roads_are_driven_one_way() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let frame = terrain.frame.expect("Gerach has its frame");
+        let geo = |p: Vec2| frame.to_geo((p.x as f64, p.y as f64));
+        let edges = &network.edges;
+        let legs = || {
+            (0..edges.len() as u32)
+                .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }))
+        };
+        let oneway = edges.iter().filter(|e| e.oneway != 0).count();
+        let slips = edges.iter().filter(|e| e.oneway != 0 && e.single).count();
+        for (edge, e) in edges.iter().enumerate() {
+            assert_eq!(
+                e.oneway, terrain.roads[e.road as usize].oneway,
+                "edge {edge}"
+            );
+        }
+        // Nothing against a one-way road, also turning back.
+        let mut ends = Vec::new();
+        for leg in legs() {
+            assert!(network.next(leg).all(|next| network.legal(next)));
+            assert!(
+                network
+                    .turn_back(leg)
+                    .is_none_or(|back| network.legal(back))
+            );
+            if network.legal(leg)
+                && network.next(leg).next().is_none()
+                && network.turn_back(leg).is_none()
+            {
+                ends.push(leg);
+            }
+        }
+        let half = terrain.half_size();
+        for &leg in &ends {
+            let p = *network.lane(leg).points.last().unwrap();
+            let (lat, lon) = geo(p);
+            let margin = (half - p.abs()).min_element();
+            eprintln!(
+                "one-way end at ({:.0}, {:.0}) {lat:.5} {lon:.5}, {margin:.0} m in",
+                p.x, p.y
+            );
+            assert!(
+                margin < 100.0,
+                "a one-way road ends {margin} m inside the map"
+            );
+        }
+        // Nodes legal legs reach but none leaves (other than such ends) and nodes none
+        // reaches though legs leave (drivers only spawn there).
+        let (mut sinks, mut sources) = (0, 0);
+        for n in 0..network.nodes.len() as u32 {
+            let arrive = legs().any(|l| network.legal(l) && network.end(l) == n);
+            let leave = legs().any(|l| network.legal(l) && network.start(l) == n);
+            sinks += usize::from(arrive && !leave);
+            sources += usize::from(leave && !arrive);
+        }
+        eprintln!(
+            "{oneway} one-way edges ({slips} single-lane), {} ends with nothing legal on, \
+             {sinks} nodes nobody leaves, {sources} nobody reaches",
+            ends.len()
+        );
+        assert!(oneway >= 40 && slips >= 10);
+        assert_eq!(sinks, ends.len());
+
+        // The carriageways (one-way motorway edges a lane each way wide at least): the
+        // nearest one going the other way within 60 m is on the left.
+        let carriageways: Vec<usize> = (0..edges.len())
+            .filter(|&e| edges[e].oneway != 0 && !edges[e].single)
+            .filter(|&e| terrain.roads[edges[e].road as usize].class == RoadClass::Motorway)
+            .collect();
+        let legal = |e: usize| Leg {
+            edge: e as u32,
+            forward: edges[e].oneway > 0,
+        };
+        let (mut left, mut right) = (0, 0);
+        for &e in &carriageways {
+            let lane = network.lane(legal(e));
+            let (p, d) = (
+                lane.point(lane.length() / 2.0),
+                lane.direction(lane.length() / 2.0),
+            );
+            let other = (carriageways.iter())
+                .flat_map(|&o| {
+                    network
+                        .lane(legal(o))
+                        .points
+                        .windows(2)
+                        .map(|w| (w[0], w[1]))
+                })
+                .filter(|&(a, b)| (b - a).normalize_or_zero().dot(d) < -0.7)
+                .map(|(a, b)| {
+                    let t =
+                        ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                    a + (b - a) * t
+                })
+                .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+                .filter(|q| q.distance(p) < 60.0);
+            if let Some(q) = other {
+                // Seen from above (x east, z south), right of `d` is (-d.y, d.x).
+                if (q - p).dot(Vec2::new(-d.y, d.x)) > 0.0 {
+                    right += 1;
+                } else {
+                    left += 1;
+                }
+            }
+        }
+        eprintln!(
+            "{} carriageway edges: the other way on the left of {left}, on the right of {right}",
+            carriageways.len()
+        );
+        assert!(left > 20 && right == 0);
+
+        // The turns slip lanes replace.
+        let mut reckendorf = false;
+        let (x, z) = frame.to_local(50.0336, 10.8252);
+        let spot = Vec2::new(x as f32, z as f32);
+        let mut dropped: Vec<&(Leg, Leg)> = network.dropped.iter().collect();
+        dropped.sort_by_key(|(a, b)| (a.edge, b.edge));
+        for &(into, out) in dropped {
+            let p = *network.lane(into).points.last().unwrap();
+            let (lat, lon) = geo(p);
+            let road = |leg: Leg| {
+                let r = edges[leg.edge as usize].road as usize;
+                format!("#{r} {:?}", terrain.roads[r].class)
+            };
+            let side = super::super::turn_side(&network, &[into, out]);
+            eprintln!(
+                "dropped at ({:.0}, {:.0}) {lat:.5} {lon:.5}: {} into {}, {side:?}",
+                p.x,
+                p.y,
+                road(into),
+                road(out)
+            );
+            assert!(side.is_some());
+            assert!(network.next(into).next().is_some(), "a way on is left");
+            reckendorf |= p.distance(spot) < 150.0 && side == Some(LaneChoice::Right);
+        }
+        assert!(reckendorf, "Reckendorf's right turn");
     }
 
     /// The narrow parts (chains of single-lane edges) and their waiting lines: each line
@@ -1475,7 +1822,9 @@ mod tests {
                 baunach = Some(n);
             }
         }
-        let singles = network.edges.iter().filter(|e| e.single).count();
+        let singles = (network.edges.iter())
+            .filter(|e| e.single && e.oneway == 0)
+            .count();
         let covered: usize = narrows.parts.iter().map(|p| p.legs.len()).sum();
         eprintln!(
             "{} narrow parts of {singles} single-lane edges; {lines} waiting lines, {short} where \

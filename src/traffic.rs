@@ -1,7 +1,9 @@
 //! Traffic: cars driving the roads around the players' cars.
 //!
 //! They aren't simulated like the player's car. A driver follows a route through the road
-//! network (`network.rs`), picking a way at random at each junction; the front axle runs
+//! network (`network.rs`), picking a way at random at each junction (only the legal ways
+//! on one-way roads; where one ends at the map's edge its route ends and it goes there,
+//! `TrafficCar::gone`); the front axle runs
 //! along the lane (each leg's through lane, or its turn lane where the route turns that
 //! way at its end: `choices`), the rear axle is dragged after it, and the body sits on the ground
 //! under the wheels. The speed follows the limits, slowing for bends and junctions
@@ -284,6 +286,9 @@ pub struct TrafficCar {
     steer: f32,
     /// How long it's been still since it crashed (s).
     still: f32,
+    /// Its route ended (a one-way road's dead end, at the map's edge) and it's there: it
+    /// goes (`step` despawns it).
+    gone: bool,
 }
 
 struct Driver {
@@ -754,7 +759,7 @@ impl Driver {
     /// Plans the route at least `LOOKAHEAD` past the front axle, and past the last leg
     /// with turn lanes by `SIGNAL_CHORD` (so which lane it takes there is settled,
     /// `choices`): at each junction a way at random, wide roads more likely, turning
-    /// round at dead ends. Whether it planned more.
+    /// round at dead ends (the route ends at a one-way road's). Whether it planned more.
     fn plan(&mut self, network: &Network) -> bool {
         let mut planned = false;
         let mut ahead = -self.start - self.along;
@@ -778,9 +783,9 @@ impl Driver {
             let last = *self.route.back().unwrap();
             let ways: Vec<Leg> = network.next(last).collect();
             let next = if ways.is_empty() {
-                Leg {
-                    edge: last.edge,
-                    forward: !last.forward,
+                match network.turn_back(last) {
+                    Some(back) => back,
+                    None => break,
                 }
             } else {
                 let weights = ways
@@ -799,9 +804,9 @@ impl Driver {
 /// Where cars may appear, and the meshes and materials they're made of.
 #[derive(Resource)]
 struct Spawner {
-    /// (leg, distance along its lane, position) every `SPAWN_STEP` along the roads (not
-    /// single-lane ones, nor between them and their waiting lines: someone may be coming
-    /// the other way).
+    /// (leg, distance along its lane, position) every `SPAWN_STEP` along the roads the
+    /// way they may be driven (not two-way single-lane ones, nor between them and their
+    /// waiting lines: someone may be coming the other way).
     spots: Vec<(Leg, f32, Vec2)>,
     rng: Rng,
     /// The first cars may appear nearer, before anything is seen.
@@ -828,12 +833,16 @@ impl Spawner {
             .collect();
         let near_narrow = |p: Vec2| ends.iter().any(|&(q, r)| p.distance(q) < r);
         let mut spots = Vec::new();
-        for e in (0..network.edges.len()).filter(|&e| !network.edges[e].single) {
+        let edges = &network.edges;
+        for e in (0..edges.len()).filter(|&e| !edges[e].single || edges[e].oneway != 0) {
             for forward in [true, false] {
                 let leg = Leg {
                     edge: e as u32,
                     forward,
                 };
+                if !network.legal(leg) {
+                    continue;
+                }
                 let lane = network.lane(leg);
                 let mut s = SPAWN_STEP / 2.0;
                 while s < lane.length() {
@@ -1122,6 +1131,7 @@ impl TrafficCar {
             rolled: 0.0,
             steer: 0.0,
             still: 0.0,
+            gone: false,
         }
     }
 
@@ -1233,9 +1243,10 @@ impl Vehicle {
 /// Moves every traffic car on: drivers along their routes, crashed cars as loose bodies;
 /// then the cars that touch each other or a player's crash (each realm on its own).
 fn step(
+    mut commands: Commands,
     time: Res<Time>,
     (terrain, network): (Res<Terrain>, Res<Network>),
-    mut traffic: Query<(&mut TrafficCar, Option<&Realm>)>,
+    mut traffic: Query<(Entity, &mut TrafficCar, Option<&Realm>)>,
     visitors: Query<(&Visitor, Option<&Realm>)>,
     #[cfg(any(test, not(target_arch = "wasm32")))] load: Option<ResMut<crate::net::server::Load>>,
 ) {
@@ -1243,7 +1254,7 @@ fn step(
     let started = std::time::Instant::now();
     let dt = time.delta_secs();
     let vehicles: Vec<Vehicle> = (traffic.iter())
-        .map(|(car, realm)| Vehicle::of(&car.body, &car.hull, realm))
+        .map(|(_, car, realm)| Vehicle::of(&car.body, &car.hull, realm))
         .chain((visitors.iter()).map(|(v, realm)| Vehicle::of(&v.body, &v.hull, realm)))
         .collect();
     // Who goes into the narrow parts ahead.
@@ -1253,23 +1264,26 @@ fn step(
             .collect();
         let mut cars: Vec<_> = traffic.iter_mut().collect();
         let mut cars: Vec<(&mut TrafficCar, Realm)> = (cars.iter_mut())
-            .map(|(car, realm)| (&mut **car, Realm::of(*realm)))
+            .map(|(_, car, realm)| (&mut **car, Realm::of(*realm)))
             .collect();
         admit(&network, &mut cars, &at, dt);
     }
     let mut contacts = Vec::new();
-    for (i, (mut car, _)) in traffic.iter_mut().enumerate() {
+    for (i, (entity, mut car, _)) in traffic.iter_mut().enumerate() {
         if car.driver.is_some() {
             drive(&mut car, i, &vehicles, &network, &terrain, dt);
-        } else {
+        } else if !car.gone {
             tumble(&mut car, &terrain, &mut contacts, dt);
+        }
+        if car.gone {
+            commands.entity(entity).despawn();
         }
     }
 
     // Knocks between traffic cars.
     let mut pairs = traffic.iter_combinations_mut();
-    while let Some([(mut a, ra), (mut b, rb)]) = pairs.fetch_next() {
-        if Realm::of(ra) != Realm::of(rb) {
+    while let Some([(_, mut a, ra), (_, mut b, rb)]) = pairs.fetch_next() {
+        if Realm::of(ra) != Realm::of(rb) || a.gone || b.gone {
             continue;
         }
         if let Some(contact) = a.placed_hull().contact(&b.placed_hull()) {
@@ -1284,7 +1298,8 @@ fn step(
         let hull = visitor
             .hull
             .placed(visitor.body.position, visitor.body.rotation);
-        for (mut car, _) in (traffic.iter_mut()).filter(|(_, r)| Realm::of(*r) == Realm::of(realm))
+        for (_, mut car, _) in (traffic.iter_mut())
+            .filter(|(_, car, r)| Realm::of(*r) == Realm::of(realm) && !car.gone)
         {
             if let Some(contact) = car.placed_hull().contact(&hull) {
                 // (Any knock crashes a traffic car.)
@@ -1339,6 +1354,17 @@ fn drive(
         driver.indicators = None;
         driver.plan(network);
         path.build(network, &driver.route, driver.start);
+    }
+
+    // At the end of a route that ends (a one-way road's dead end): gone.
+    if driver.along >= path.length()
+        && driver.route.len() == 1
+        && network.next(driver.route[0]).next().is_none()
+        && network.turn_back(driver.route[0]).is_none()
+    {
+        car.driver = None;
+        car.gone = true;
+        return;
     }
 
     // The narrow part ahead.
@@ -1631,7 +1657,9 @@ mod tests {
                 let before = (car.driver.as_ref()).map(|d| (d.route[0], d.route.get(1).copied()));
                 drive(&mut car, 0, &vehicles, &network, &terrain, dt);
                 let shown = car.motion(&looks).lamps.indicators;
-                let driver = car.driver.as_ref().unwrap();
+                let Some(driver) = car.driver.as_ref() else {
+                    break;
+                };
                 let (forward, right_of) =
                     (car.body.rotation * Vec3::NEG_Z, car.body.rotation * Vec3::X);
                 let (leg, next) = before.unwrap();
@@ -1741,13 +1769,15 @@ mod tests {
             for (i, car) in cars.iter_mut().enumerate() {
                 if car.driver.is_some() {
                     drive(car, i, &vehicles, &network, &terrain, dt);
-                    let driver = car.driver.as_ref().unwrap();
+                    let Some(driver) = car.driver.as_ref() else {
+                        continue;
+                    };
                     travelled += driver.speed * dt;
                     let limit = network.limit(driver.route[0], driver.start + driver.along);
                     if driver.speed > KEEN.1 * limit * 1.05 + 0.5 {
                         too_fast += 1;
                     }
-                } else {
+                } else if !car.gone {
                     tumble(car, &terrain, &mut contacts, dt);
                 }
             }
@@ -1769,7 +1799,7 @@ mod tests {
                 }
             }
         }
-        let crashed = cars.iter().filter(|car| car.driver.is_none()).count();
+        let crashed = cars.iter().filter(|car| car.crashed).count();
         let average = travelled / (60.0 * cars.len() as f32);
         println!(
             "{} cars, {crashed} crashed, average {:.0} km/h, {too_fast} steps too fast, {:?} per step",
@@ -2489,6 +2519,165 @@ mod tests {
         assert!(worst < 0.15, "{worst} m off the turn lane");
         assert!(kink < 0.05, "{kink} m sideways in a step");
         assert!(signalled, "signals left");
+    }
+
+    /// Whether a leg is on a slip road (one-way, single-lane).
+    fn slip(network: &Network, leg: Leg) -> bool {
+        let edge = &network.edges[leg.edge as usize];
+        edge.single && edge.oneway != 0
+    }
+
+    /// Drivers set off on the motorway's carriageways (the way they may be driven) keep to
+    /// legal legs and take no turn a slip lane replaces; some take a ramp off, some drive
+    /// to where the carriageway leaves the map and go there.
+    #[test]
+    fn motorway_drivers_keep_to_their_carriageway() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let motorway = |leg: Leg| {
+            let edge = &network.edges[leg.edge as usize];
+            terrain.roads[edge.road as usize].class == crate::terrain::RoadClass::Motorway
+                && edge.oneway != 0
+                && !edge.single
+        };
+        let spots: Vec<_> = (Spawner::new(&network).spots.into_iter())
+            .filter(|spot| motorway(spot.0))
+            .collect();
+        assert!(spots.iter().all(|spot| network.legal(spot.0)));
+        let (mut ramps, mut gone, mut steps) = (0, 0, 0);
+        let every = (spots.len() / 16).max(1);
+        for (n, &(leg, s, _)) in spots.iter().step_by(every).enumerate() {
+            let mut car = TrafficCar::new(world, 0, 0, leg, s, 1.0, 21 + n as u64);
+            let mut took_ramp = false;
+            for _ in 0..60 * 60 {
+                let vehicles = [Vehicle::of(&car.body, &car.hull, None)];
+                drive(&mut car, 0, &vehicles, &network, &terrain, 1.0 / 60.0);
+                let Some(driver) = car.driver.as_ref() else {
+                    break;
+                };
+                steps += 1;
+                let route: Vec<Leg> = driver.route.iter().copied().collect();
+                assert!(route.iter().all(|&leg| network.legal(leg)), "{route:?}");
+                for pair in route.windows(2) {
+                    assert!(!network.dropped.contains(&(pair[0], pair[1])));
+                }
+                took_ramp |= slip(&network, route[0]);
+            }
+            ramps += usize::from(took_ramp);
+            gone += usize::from(car.gone);
+            assert!(!car.crashed);
+        }
+        println!("{ramps} drivers took a ramp, {gone} left the map, {steps} steps");
+        assert!(ramps >= 1 && gone >= 1);
+    }
+
+    /// A driver coming along a carriageway takes the slip road off it: along the ramp
+    /// without stopping and on into the road it leads to.
+    #[test]
+    fn a_driver_takes_a_motorway_ramp() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let legs = (0..network.edges.len() as u32)
+            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+        let (off, ramp) = legs
+            .filter(|&leg| network.legal(leg) && !network.edges[leg.edge as usize].single)
+            .filter(|&leg| network.lane(leg).length() > 60.0)
+            .find_map(|leg| {
+                let road = network.edges[leg.edge as usize].road as usize;
+                let class = terrain.roads[road].class;
+                let ramp = network.next(leg).find(|&next| slip(&network, next))?;
+                (class == crate::terrain::RoadClass::Motorway).then_some((leg, ramp))
+            })
+            .expect("a carriageway with a ramp off it");
+        let s = network.lane(off).length() - 60.0;
+        let mut car = on_route(world, &[off, ramp], s, 9);
+        let seen = drive_along(world, &mut car, &[], |car| {
+            car.driver.as_ref().unwrap().route[0] != off
+                && !slip(&network, car.driver.as_ref().unwrap().route[0])
+        });
+        let on_ramp: Vec<&Seen> = seen.iter().filter(|s| slip(&network, s.0)).collect();
+        let slowest = on_ramp.iter().map(|s| s.3).fold(f32::INFINITY, f32::min);
+        let (last, ..) = *seen.last().unwrap();
+        println!(
+            "{} steps on the ramp, slowest {:.0} km/h, then on #{}",
+            on_ramp.len(),
+            slowest * 3.6,
+            network.edges[last.edge as usize].road
+        );
+        assert!(!on_ramp.is_empty() && !slip(&network, last) && last != off);
+        assert!(slowest > 5.0, "slowed to {slowest} m/s on the ramp");
+    }
+
+    /// At Reckendorf the B 279's right turn at the main junction is gone (the slip lane
+    /// replaces it, `network::slip_turns`), and a driver turning off there takes the slip
+    /// lane into the road it leads to.
+    #[test]
+    fn right_turners_take_the_slip_lane_at_reckendorf() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let frame = terrain.frame.expect("Gerach has its frame");
+        let (x, z) = frame.to_local(50.03331, 10.82504);
+        let start = Vec2::new(x as f32, z as f32);
+        let legs = || {
+            (0..network.edges.len() as u32)
+                .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }))
+        };
+        let lane = legs()
+            .filter(|&leg| slip(&network, leg) && network.legal(leg))
+            .find(|&leg| network.lane(leg).points[0].distance(start) < 15.0)
+            .expect("Reckendorf's slip lane");
+        let before = legs()
+            .filter(|&leg| network.legal(leg) && !slip(&network, leg))
+            .filter(|&leg| network.lane(leg).length() > 60.0)
+            .find(|&leg| network.next(leg).any(|next| next == lane))
+            .expect("the B 279 into the slip lane");
+        // The main junction's right turn from the B 279 is dropped.
+        let dropped = (network.dropped.iter())
+            .filter(|(into, _)| network.lane(*into).points.last().unwrap().distance(start) < 100.0)
+            .count();
+        assert!(dropped >= 1);
+        let s = network.lane(before).length() - 60.0;
+        let mut car = on_route(world, &[before, lane], s, 13);
+        let seen = drive_along(world, &mut car, &[], |car| {
+            let leg = car.driver.as_ref().unwrap().route[0];
+            leg != before && !slip(&network, leg)
+        });
+        let on_lane = seen.iter().filter(|s| s.0 == lane).count();
+        let (last, ..) = *seen.last().unwrap();
+        println!("{on_lane} steps on the slip lane, {dropped} turns dropped near it");
+        assert!(on_lane > 30 && last != before && !slip(&network, last));
+    }
+
+    /// A driver reaching the end of a one-way road with nothing legal on (the motorway's
+    /// carriageway leaving the map) goes there: not turned round, not crashed.
+    #[test]
+    fn a_driver_at_a_one_way_dead_end_goes() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let end = (0..network.edges.len() as u32)
+            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }))
+            .find(|&leg| {
+                network.legal(leg)
+                    && network.next(leg).next().is_none()
+                    && network.turn_back(leg).is_none()
+            })
+            .expect("a one-way dead end");
+        let length = network.lane(end).length();
+        let mut car = on_route(world, &[end], (length - 200.0).max(0.0), 17);
+        let seen = drive_along(world, &mut car, &[], |_| false);
+        let &(leg, s, ..) = seen.last().unwrap();
+        println!("went {:.1} m before the end", length - s);
+        assert!(car.gone && !car.crashed && car.driver.is_none());
+        assert_eq!(leg, end);
+        assert!(network.lane(end).length() - s < 2.0);
     }
 
     /// A car standing in the turn lane holds up only the drivers turning there: one going

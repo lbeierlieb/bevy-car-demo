@@ -458,8 +458,9 @@ in the notes, but not settled with the user.
   damage (they only wear); body damage ("Cars").
 - Cars: hollow anti-roll bars, a bar's mass by its size (each weighs its part's) ("Cars", anti-roll bars).
 - Traffic: right of way (turning left it doesn't wait for oncoming cars), overtaking.
-  It ignores one-way roads (a lane each way on them too, motorway carriageways included),
-  so their turn lanes (`turn:lanes` on approaches) aren't driven ("Traffic").
+  Turn lanes on one-way roads (`turn:lanes`: the motorway's exit lanes) aren't driven:
+  OSM's slip roads leave from the carriageway's centreline, so exit lanes would need
+  the ramps' starts moved over too ("Traffic").
 - Tires: not tuned by driving: heating rates, temperature windows, what overheating
   costs, wear rates, how strongly camber and pressure matter ("Handling").
 - Events: a car hunt round's own chat lines (who caught whom) ("Car Hunt").
