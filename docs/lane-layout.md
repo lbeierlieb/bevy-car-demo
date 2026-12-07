@@ -1,6 +1,6 @@
 # Plan: lanes from the map (turn lanes drawn and driven)
 
-Queued: next (the fitting rework it waited for is done).
+Steps 1 and 2 done; next step 3.
 
 What the user wants: where the B 279 (and other roads) widen for a left-turn lane at a
 junction, lane lines that follow the road smoothly and say which lane is which, and
@@ -49,13 +49,13 @@ change:lanes:forward=not_left|yes        change:lanes:backward=no
 
 ## Steps
 
-1. **Data in the map file.** Add `lanes:forward`, `lanes:backward`, `turn:lanes`,
+1. **Done.** **Data in the map file.** Add `lanes:forward`, `lanes:backward`, `turn:lanes`,
    `turn:lanes:forward`, `turn:lanes:backward`, `change:lanes`, `change:lanes:forward`,
    `change:lanes:backward` to `osm::KEEP`; run `bake retag map/gerach.osm` against the
    cached extract. Check that retag only adds tags to ways already there (the user's
    edits in the editor and JOSM untouched), and that the editor keeps the tags. Commit
    the map file.
-2. **Bake.** `Facts` and the game's `Road` gain lanes per direction and per lane its
+2. **Done.** **Bake.** `Facts` and the game's `Road` gain lanes per direction and per lane its
    turns and changes (compact: at most 8 lanes, a few bits each). For a tapered end,
    record the road it runs into (which end, its layout there), so markings and traffic
    can carry lines across the joint. Terrain format bumped, `assets/gerach.terrain`
@@ -83,6 +83,29 @@ change:lanes:forward=not_left|yes        change:lanes:backward=no
 6. **Notes**: the layout's rules and the tags into the notes (`markings.rs`' header,
    `traffic/network.rs`, the bake's section in the README only if a command changes);
    open items into the backlog; this plan deleted.
+
+## What steps 1–2 found (for steps 3–5)
+
+- Retag added 424 tags: `lanes:forward`/`backward` on 70 two-way ways, `turn:lanes:*` on
+  34 forward and 30 backward lists, plain `turn:lanes` on 17 one-way motorway ways,
+  `change:lanes` on 81 (77 of them two-way roads with `lanes=2` and `no|no`: a solid
+  centre line, read as one lane each way with change `no`).
+- The data's values: turns `left`, `through`, `right`, `slight_right`, `merge_to_left`,
+  `none`; changes `yes`, `no`, `not_left`, `not_right`. Pockets are on either side:
+  about as many `lanes:backward=2` as `lanes:forward=2`, and the pocket side's turns
+  are `left|through`, `left|through;right` or, on some, `through|right` (a right-turn
+  lane, the 2-lane side's right one).
+- How pockets lie (36 primary-road pockets on Gerach, `Road::runs_into`):
+  the pocket way is full width (9.5 m) along its whole length; one end is the junction
+  node (several roads, so no neighbour). At its other end, in half of them, the 2-lane
+  road before it widens into it over its last 24 m (shorter when that road is short:
+  half its length, down to ~5 m) — the widening lies entirely **before** the pocket way,
+  on the neighbour. The others start at a node where another road or a path also ends
+  (no neighbour, no taper: the width steps out), behind a bridge (a neighbour but no
+  taper), or behind another 3-lane way: chained pockets (the same pocket split in two
+  ways) and back-to-back pockets between two junctions, where the centre lane switches
+  from one way's turn lane to the other's in the middle (e.g. two 87 m ways at
+  (3076, 3643)–(3117, 3719)), with no taper between them.
 
 ## Assumptions
 

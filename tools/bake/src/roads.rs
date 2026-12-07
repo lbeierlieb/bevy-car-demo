@@ -70,6 +70,10 @@ pub struct Road {
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one (`taper`).
     pub ends: [(f64, f64); 2],
+    /// Per end: the road and which of its ends (0 first point, 1 last) this one runs on
+    /// into, where the two are the only roads meeting there (both drivable, both paths or
+    /// neither; `taper`). Every tapered end has one.
+    pub runs_into: [Option<(usize, usize)>; 2],
     /// The width at each point (`width` but where an end tapers).
     pub widths: Vec<f64>,
     /// Smoothed centreline, at most `STEP` apart, through every mapped point.
@@ -85,8 +89,9 @@ pub struct Road {
     pub facts: Facts,
 }
 
-/// What OSM says of a road for its markings (the game decides how it's painted): its
-/// class (`highway`), `lanes` (0: untagged) and `oneway`.
+/// What OSM says of a road for its markings and traffic (the game decides how it's
+/// painted and driven): its class (`highway`), `lanes` (0: untagged), `oneway` and its
+/// lanes each way with their turns and changes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Facts {
     /// 0 motorway, 1 trunk, 2 primary, 3 secondary, 4 tertiary, 5 unclassified,
@@ -96,6 +101,10 @@ pub struct Facts {
     pub lanes: u8,
     /// 0 both ways, 1 one way along its points, 2 one way against them.
     pub oneway: u8,
+    /// The lanes going along its points (`lanes:forward`, or a one-way road's `lanes`)
+    /// and against them (`lanes:backward`).
+    pub forward: Lanes,
+    pub backward: Lanes,
 }
 
 impl Default for Facts {
@@ -104,6 +113,81 @@ impl Default for Facts {
             class: 10,
             lanes: 0,
             oneway: 0,
+            forward: Lanes::default(),
+            backward: Lanes::default(),
+        }
+    }
+}
+
+/// The most lanes one way that a road keeps.
+pub const MOST_LANES: usize = 8;
+
+/// A road's lanes one way, from left to right as seen driving that way (as OSM lists
+/// them): how many (0: untagged) and per lane its turns and change.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Lanes {
+    pub count: u8,
+    /// Per lane the `turn` bits (0: untagged).
+    pub turns: [u8; MOST_LANES],
+    /// Per lane its `change` (0: untagged).
+    pub change: [u8; MOST_LANES],
+}
+
+/// A lane's turns, as bits (`turn:lanes`; slight and sharp turns are folded into left
+/// and right). `NONE` is a lane tagged without a turn (`none` or empty).
+pub mod turn {
+    pub const LEFT: u8 = 1;
+    pub const THROUGH: u8 = 2;
+    pub const RIGHT: u8 = 4;
+    pub const REVERSE: u8 = 8;
+    pub const MERGE_TO_LEFT: u8 = 16;
+    pub const MERGE_TO_RIGHT: u8 = 32;
+    pub const NONE: u8 = 64;
+
+    /// One lane's value, e.g. `left;through`.
+    pub fn of(value: &str) -> u8 {
+        let bits = value.split(';').fold(0, |bits, v| {
+            bits | match v.trim() {
+                "left" | "slight_left" | "sharp_left" => LEFT,
+                "through" => THROUGH,
+                "right" | "slight_right" | "sharp_right" => RIGHT,
+                "reverse" => REVERSE,
+                "merge_to_left" => MERGE_TO_LEFT,
+                "merge_to_right" => MERGE_TO_RIGHT,
+                _ => 0,
+            }
+        });
+        if bits == 0 { NONE } else { bits }
+    }
+}
+
+/// Whether one may cross a lane's lines (`change:lanes`): 0 untagged, then these.
+pub mod change {
+    pub const YES: u8 = 1;
+    /// Not over its left line.
+    pub const NOT_LEFT: u8 = 2;
+    /// Not over its right line.
+    pub const NOT_RIGHT: u8 = 3;
+    pub const NO: u8 = 4;
+
+    /// One lane's value (0 for one we don't know).
+    pub fn of(value: &str) -> u8 {
+        match value.trim() {
+            "yes" => YES,
+            "not_left" => NOT_LEFT,
+            "not_right" => NOT_RIGHT,
+            "no" => NO,
+            _ => 0,
+        }
+    }
+
+    /// The same change seen from the other way (a two-way road's lane listed from the
+    /// way's direction while it runs against it).
+    pub fn mirrored(change: u8) -> u8 {
+        match change {
+            NOT_LEFT => NOT_RIGHT,
+            NOT_RIGHT => NOT_LEFT,
+            c => c,
         }
     }
 }
@@ -127,10 +211,12 @@ impl Facts {
             "track" => 9,
             _ => 10,
         };
-        let lanes = tag("lanes")
-            .and_then(|v| v.trim().parse::<u8>().ok())
-            .unwrap_or(0)
-            .min(8);
+        let count = |k: &str| {
+            tag(k)
+                .and_then(|v| v.trim().parse::<u8>().ok())
+                .map(|n| n.min(MOST_LANES as u8))
+        };
+        let lanes = count("lanes").unwrap_or(0);
         let oneway = match tag("oneway") {
             Some("yes" | "true" | "1") => 1,
             Some("-1" | "reverse") => 2,
@@ -138,10 +224,58 @@ impl Facts {
             None if class == 0 => 1,
             None => 0,
         };
+        // A list per lane, `|` between them.
+        let list = |k: &str| tag(k).map(|v| v.split('|').collect::<Vec<_>>());
+        let mut ways = [Lanes::default(); 2];
+        for (d, suffix) in [(0, "forward"), (1, "backward")] {
+            let along = oneway == d + 1;
+            let turns = list(&format!("turn:lanes:{suffix}"))
+                .or_else(|| list("turn:lanes").filter(|_| along));
+            let changes = list(&format!("change:lanes:{suffix}"))
+                .or_else(|| list("change:lanes").filter(|_| along));
+            let way = &mut ways[d as usize];
+            way.count = count(&format!("lanes:{suffix}"))
+                .or((along).then_some(lanes))
+                .filter(|&n| n > 0)
+                .or_else(|| {
+                    let n = turns.as_ref().or(changes.as_ref())?.len();
+                    Some(n.min(MOST_LANES) as u8)
+                })
+                .unwrap_or(0);
+            let n = way.count as usize;
+            for (i, v) in turns.iter().flatten().take(n).enumerate() {
+                way.turns[i] = turn::of(v);
+            }
+            for (i, v) in changes.iter().flatten().take(n).enumerate() {
+                way.change[i] = change::of(v);
+            }
+        }
+        // A two-way road's `change:lanes` lists all its lanes from left to right as seen
+        // along its points: first those against them (from the far edge in), then those
+        // along. Without counts each way, an even number is shared out half and half.
+        let shared = oneway == 0 && ways.iter().all(|w| w.count == 0) && lanes % 2 == 0;
+        let changes = list("change:lanes").filter(|l| shared && l.len() == lanes as usize);
+        if let Some(changes) = changes {
+            let half = lanes as usize / 2;
+            for way in &mut ways {
+                way.count = half as u8;
+            }
+            for (i, v) in changes.iter().enumerate() {
+                let c = change::of(v);
+                if i < half {
+                    ways[1].change[half - 1 - i] = change::mirrored(c);
+                } else {
+                    ways[0].change[i - half] = c;
+                }
+            }
+        }
+        let [forward, backward] = ways;
         Facts {
             class,
             lanes,
             oneway,
+            forward,
+            backward,
         }
     }
 }
@@ -334,6 +468,7 @@ impl Road {
             raised: false,
             kerbed: false,
             ends: [(width, 0.0); 2],
+            runs_into: [None; 2],
             widths,
             points,
             nodes,
@@ -389,7 +524,8 @@ impl Road {
 /// Where two drivable roads on the ground run on into each other end to end (the only two
 /// ends at a mapped node, no road passing through it) and differ in width, widens the
 /// narrower one's end to the wider one's width (see `TAPER_PER_METRE`), so the edge
-/// doesn't step out. Sets `ends` and `widths`.
+/// doesn't step out. Sets `ends`, `runs_into` (also where the widths are the same, or one
+/// is a bridge) and `widths`.
 pub fn taper(roads: &mut [Road]) {
     // Per mapped node: the road ends there, and whether a road passes through it.
     let mut at: BTreeMap<i64, (Vec<(usize, usize)>, bool)> = BTreeMap::new();
@@ -409,12 +545,20 @@ pub fn taper(roads: &mut [Road]) {
         }
     }
     let mut ends = Vec::new();
+    for road in roads.iter_mut() {
+        road.runs_into = [None; 2];
+    }
     for (meeting, through) in at.values() {
         if *through || meeting.len() != 2 {
             continue;
         }
         let [(a, ea), (b, eb)] = [meeting[0], meeting[1]];
-        if a == b || roads[a].bridge || roads[b].bridge || roads[a].path != roads[b].path {
+        if a == b || roads[a].path != roads[b].path {
+            continue;
+        }
+        roads[a].runs_into[ea] = Some((b, eb));
+        roads[b].runs_into[eb] = Some((a, ea));
+        if roads[a].bridge || roads[b].bridge {
             continue;
         }
         let (wa, wb) = (roads[a].width, roads[b].width);
@@ -968,6 +1112,72 @@ mod tests {
         assert_eq!(facts(&[("highway", "track"), ("lanes", "lots")]), (9, 0, 0));
     }
 
+    fn tags(tags: &[(&str, &str)]) -> crate::Tags {
+        (tags.iter())
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_turn_pockets_lanes_come_from_its_tags() {
+        // A B 279 pocket way (way 203963625).
+        let f = Facts::of(&tags(&[
+            ("highway", "primary"),
+            ("lanes", "3"),
+            ("lanes:forward", "2"),
+            ("lanes:backward", "1"),
+            ("turn:lanes:forward", "left|through;right"),
+            ("change:lanes:forward", "not_left|yes"),
+            ("change:lanes:backward", "no"),
+        ]));
+        assert_eq!((f.lanes, f.forward.count, f.backward.count), (3, 2, 1));
+        assert_eq!(
+            f.forward.turns[..2],
+            [turn::LEFT, turn::THROUGH | turn::RIGHT]
+        );
+        assert_eq!(f.forward.change[..2], [change::NOT_LEFT, change::YES]);
+        assert_eq!((f.backward.turns[0], f.backward.change[0]), (0, change::NO));
+        assert!(f.forward.turns[2..].iter().all(|&t| t == 0));
+        // A one-way road's plain lists are its own way's; slight turns count as turns.
+        let f = Facts::of(&tags(&[
+            ("highway", "motorway"),
+            ("lanes", "3"),
+            ("turn:lanes", "none|sharp_left|slight_right"),
+            ("change:lanes", "yes|not_right|no"),
+        ]));
+        assert_eq!((f.forward.count, f.backward.count), (3, 0));
+        assert_eq!(f.forward.turns[..3], [turn::NONE, turn::LEFT, turn::RIGHT]);
+        let changes = [change::YES, change::NOT_RIGHT, change::NO];
+        assert_eq!(f.forward.change[..3], changes);
+        let against = Facts::of(&tags(&[
+            ("highway", "residential"),
+            ("oneway", "-1"),
+            ("lanes", "2"),
+            ("turn:lanes", "left|right"),
+        ]));
+        assert_eq!((against.forward.count, against.backward.count), (0, 2));
+        assert_eq!(against.backward.turns[..2], [turn::LEFT, turn::RIGHT]);
+        // A two-way road's plain `change:lanes` lists the lanes against its points first,
+        // from the far edge, as seen along them.
+        let f = Facts::of(&tags(&[
+            ("highway", "secondary"),
+            ("lanes", "4"),
+            ("change:lanes", "no|not_left|yes|no"),
+        ]));
+        assert_eq!((f.forward.count, f.backward.count), (2, 2));
+        assert_eq!(f.forward.change[..2], [change::YES, change::NO]);
+        assert_eq!(f.backward.change[..2], [change::NOT_RIGHT, change::NO]);
+        // Untagged: nothing either way.
+        let f = Facts::of(&tags(&[("highway", "primary"), ("lanes", "2")]));
+        assert_eq!(
+            (f.forward, f.backward),
+            (Lanes::default(), Lanes::default())
+        );
+        // More than eight lanes are cut to eight.
+        let f = Facts::of(&tags(&[("highway", "primary"), ("lanes:forward", "12")]));
+        assert_eq!(f.forward.count, 8);
+    }
+
     #[test]
     fn junction_lines_lie_where_their_nodes_are() {
         let mut path = road(2.0, (5, (0.0, 10.0)), (2, (10.0, 0.0)));
@@ -1033,6 +1243,10 @@ mod tests {
         assert_eq!(*narrow.widths.last().unwrap(), 6.0);
         // The wide road stays as it is; three ends at a node taper nothing.
         assert!(roads[1..].iter().all(|r| r.ends.iter().all(|e| e.1 == 0.0)));
+        // Both ends of the joint know each other; three ends at a node know none.
+        assert_eq!(roads[0].runs_into, [None, Some((1, 0))]);
+        assert_eq!(roads[1].runs_into, [Some((0, 1)), None]);
+        assert!(roads[2..].iter().all(|r| r.runs_into == [None; 2]));
         assert!(roads.iter().all(|r| r.widths.len() == r.points.len()));
     }
 }

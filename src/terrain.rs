@@ -290,6 +290,69 @@ impl RoadClass {
     }
 }
 
+/// The most lanes one way a road has (more are left out by the bake).
+pub const MOST_LANES: usize = 8;
+
+/// A road's lanes one way, from OSM's `lanes:forward`/`lanes:backward` (or a one-way
+/// road's `lanes`), `turn:lanes*` and `change:lanes*`: how many (0: untagged, then today's
+/// rules from `Road::lanes` apply) and per lane, from left to right as seen driving that
+/// way, its turns and whether its lines may be crossed.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Lanes {
+    pub count: u8,
+    lanes: [Lane; MOST_LANES],
+}
+
+impl Lanes {
+    /// The lanes from left to right as seen driving that way.
+    pub fn lanes(&self) -> &[Lane] {
+        &self.lanes[..usize::from(self.count)]
+    }
+}
+
+/// One lane of a road (see `Lanes`).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Lane {
+    /// Where it goes: `turn` bits (0: untagged).
+    pub turns: u8,
+    pub change: LaneChange,
+}
+
+/// A lane's turns as bits (`turn:lanes`; slight and sharp turns count as left and right).
+/// `NONE`: tagged without a turn (no arrow).
+pub mod turn {
+    pub const LEFT: u8 = 1;
+    pub const THROUGH: u8 = 2;
+    pub const RIGHT: u8 = 4;
+    pub const REVERSE: u8 = 8;
+    pub const MERGE_TO_LEFT: u8 = 16;
+    pub const MERGE_TO_RIGHT: u8 = 32;
+    pub const NONE: u8 = 64;
+    pub const ALL: u8 = 127;
+}
+
+/// Whether one may cross a lane's lines (`change:lanes`).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum LaneChange {
+    #[default]
+    Untagged,
+    Yes,
+    /// Not over its left line.
+    NotLeft,
+    /// Not over its right line.
+    NotRight,
+    No,
+}
+
+impl LaneChange {
+    fn from_byte(byte: u8) -> Option<Self> {
+        use LaneChange::*;
+        [Untagged, Yes, NotLeft, NotRight, No]
+            .get(usize::from(byte))
+            .copied()
+    }
+}
+
 /// A stop or give-way line across a road (from a node of its way tagged so).
 #[derive(Clone, Debug)]
 pub struct JunctionLine {
@@ -323,6 +386,13 @@ pub struct Road {
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one.
     pub ends: [(f32, f32); 2],
+    /// The lanes going along its points and against them (see `Lanes`).
+    pub forward: Lanes,
+    pub backward: Lanes,
+    /// Per end (first point, last point): the road and which of its ends (0 first, 1 last)
+    /// it runs on into, where those two are the only roads there (on the ground or not,
+    /// both paths or neither). Every tapered end has one: the wider road.
+    pub runs_into: [Option<(usize, usize)>; 2],
     /// Per end: the direction (first point to last) its ribbon ends square to, where it
     /// meets another road's end at an angle (halfway between the two), so no wedge opens
     /// between them on the outside of the bend.
@@ -698,7 +768,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 26 {
+        if version != 27 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -765,8 +835,9 @@ impl Terrain {
             kind.ok_or_else(|| format!("no road is of kind {byte}"))
         };
         // A road: kind, flags (a bridge, a path), class, lanes, oneway, width, crown,
-        // roughness, its ends, then its points (at least two; each step 6 bytes).
-        let count = r.count(5 + 3 * 4 + 4 * 4 + 4 + 3 * 4 + 6)?;
+        // roughness, its ends, lanes each way, the roads its ends run on into, then its
+        // points (at least two; each step 6 bytes).
+        let count = r.count(5 + 3 * 4 + 4 * 4 + 2 + 2 * 5 + 4 + 3 * 4 + 6)?;
         let mut roads: Vec<Road> = Vec::with_capacity(count);
         for _ in 0..count {
             let byte = r.u8()?;
@@ -788,6 +859,32 @@ impl Terrain {
                 (width(&mut r)?, width(&mut r)?),
                 (width(&mut r)?, width(&mut r)?),
             ];
+            // Per lane: turns, change.
+            let mut ways = [Lanes::default(); 2];
+            for way in &mut ways {
+                way.count = r.u8()?;
+                if usize::from(way.count) > MOST_LANES {
+                    return Err(format!("a road of {} lanes one way", way.count));
+                }
+                for lane in &mut way.lanes[..usize::from(way.count)] {
+                    let (turns, byte) = (r.u8()?, r.u8()?);
+                    let change = LaneChange::from_byte(byte)
+                        .ok_or_else(|| format!("no lane change is {byte}"))?;
+                    lane.turns = turns & turn::ALL;
+                    lane.change = change;
+                }
+            }
+            let [forward, backward] = ways;
+            let mut runs_into = [None; 2];
+            for into in &mut runs_into {
+                let (road, end) = (r.u32()?, r.u8()?);
+                if road != u32::MAX {
+                    if road as usize >= count || end > 1 {
+                        return Err(format!("a road running into road {road}'s end {end}"));
+                    }
+                    *into = Some((road as usize, usize::from(end)));
+                }
+            }
             // Centimetres along, millimetres up: the first point, then steps.
             let count = r.u32()? as usize;
             if count < 2 {
@@ -826,6 +923,9 @@ impl Terrain {
                 raised,
                 kerbed,
                 ends,
+                forward,
+                backward,
+                runs_into,
                 joins: [None; 2],
                 meets: Vec::new(),
                 crown,
@@ -1043,7 +1143,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [26, cells, cells] {
+        for n in [27, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -1063,6 +1163,12 @@ impl Terrain {
         out.extend_from_slice(&[0, 0, 2, 0, 0]);
         for f in [6.0f32, 0.025, 0.0, 6.0, 0.0, 6.0, 0.0] {
             out.extend_from_slice(&f.to_le_bytes());
+        }
+        // No lanes tagged either way, neither end runs into a road.
+        out.extend_from_slice(&[0, 0]);
+        for _ in 0..2 {
+            out.extend_from_slice(&u32::MAX.to_le_bytes());
+            out.push(0);
         }
         out.extend_from_slice(&3u32.to_le_bytes());
         for v in [0i32, 10_000, 100] {
@@ -1108,6 +1214,9 @@ impl Terrain {
             raised: false,
             kerbed: false,
             ends: [(6.0, 0.0); 2],
+            forward: Lanes::default(),
+            backward: Lanes::default(),
+            runs_into: [None; 2],
             joins: [None; 2],
             meets: Vec::new(),
             crown: 0.025,
@@ -1147,6 +1256,9 @@ impl Terrain {
             raised: false,
             kerbed: false,
             ends: [(width, 0.0); 2],
+            forward: Lanes::default(),
+            backward: Lanes::default(),
+            runs_into: [None; 2],
             joins: [None; 2],
             meets: Vec::new(),
             crown: 0.025,
@@ -1178,6 +1290,9 @@ impl Terrain {
             raised: true,
             kerbed: true,
             ends: [(3.0, 0.0); 2],
+            forward: Lanes::default(),
+            backward: Lanes::default(),
+            runs_into: [None; 2],
             crown: 0.0,
             heights: vec![edge + 0.1; road.points.len()],
             points: road.points.iter().map(|p| *p + Vec2::X * 4.5).collect(),
@@ -1236,6 +1351,9 @@ impl Terrain {
             raised: false,
             kerbed: false,
             ends: [(width, 0.0); 2],
+            forward: Lanes::default(),
+            backward: Lanes::default(),
+            runs_into: [None; 2],
             joins: [None; 2],
             meets: Vec::new(),
             crown: 0.0,
@@ -3021,6 +3139,69 @@ mod tests {
             assert!(road.for_cars() && !road.raised);
             assert!((0.0..=road.along[road.along.len() - 1] + 0.01).contains(&line.along));
         }
+    }
+
+    #[test]
+    fn the_baked_map_knows_turn_pockets_and_what_road_ends_run_into() {
+        let terrain = Terrain::baked();
+        let roads = &terrain.roads;
+        for (r, road) in roads.iter().enumerate() {
+            for (end, into) in road.runs_into.iter().enumerate() {
+                // Ends that run into each other know each other.
+                if let Some((other, other_end)) = *into {
+                    assert_eq!(roads[other].runs_into[other_end], Some((r, end)));
+                }
+                // A tapered end runs into the road it widens to.
+                if road.ends[end].1 > 0.0 {
+                    let (other, _) = into.expect("a tapered end runs into a road");
+                    assert!((roads[other].width - road.ends[end].0).abs() < 0.01);
+                }
+            }
+            if road.lanes == 0 {
+                assert_eq!((road.forward.count, road.backward.count), (0, 0));
+            }
+        }
+        // The B 279's pockets (as way 203963625): two lanes one way, the left one turning
+        // left, one lane the other way; the centre line not to be crossed. Per pocket: the
+        // way with the turn lane and the end it starts at.
+        let pockets: Vec<(usize, &Lanes, &Lanes, usize)> = (roads.iter().enumerate())
+            .filter(|(_, road)| road.class == RoadClass::Primary && road.oneway == 0)
+            .flat_map(|(r, road)| {
+                [
+                    (r, &road.forward, &road.backward, 0),
+                    (r, &road.backward, &road.forward, 1),
+                ]
+            })
+            .filter(|(r, pocket, back, _)| {
+                let lanes = pocket.lanes();
+                (roads[*r].lanes, lanes.len(), back.count) == (3, 2, 1)
+                    && lanes[0].turns == turn::LEFT
+                    && lanes[1].turns & turn::THROUGH != 0
+            })
+            .collect();
+        assert!(pockets.len() >= 20, "{} pockets", pockets.len());
+        for (_, pocket, back, _) in &pockets {
+            let changes = pocket.lanes().iter().map(|l| l.change);
+            if pocket.lanes()[0].change != LaneChange::Untagged {
+                let tagged = [LaneChange::NotLeft, LaneChange::Yes];
+                assert!(changes.eq(tagged));
+                assert_eq!(back.lanes()[0].change, LaneChange::No);
+            }
+        }
+        // At half of them the narrower road before widens into it (the others start at a
+        // junction or behind another pocket).
+        let widened = (pockets.iter())
+            .filter(|(r, _, _, start)| {
+                roads[*r].runs_into[*start].is_some_and(|(other, end)| {
+                    roads[other].ends[end].1 > 0.0 && roads[other].width < roads[*r].width
+                })
+            })
+            .count();
+        assert!(
+            widened * 5 > pockets.len() * 2,
+            "{widened} of {}",
+            pockets.len()
+        );
     }
 
     #[test]

@@ -24,7 +24,10 @@ squares, block SOR over chains of roads running on into each other).
 - Width changes: where exactly two roads on the ground meet end to end (no road passing
   through the node) and differ by ≥ 0.25 m, the narrower widens to the wider over 8 m
   per metre of difference (6–30 m, at most half the road) with a smoothstep
-  (`roads::taper`, `Road::ends`, the game's `Road::width_at`).
+  (`roads::taper`, `Road::ends`, the game's `Road::width_at`). Wherever exactly two
+  road ends meet so (bridges and equal widths too; both paths or neither), each end
+  knows the other (`Road::runs_into`: road, its end), so lines can carry across the
+  joint; a third end at the node (a side road, a path's end) means none and no taper.
 - Where road ends meet at an angle, both ribbons end on the mitre (`join_ends`), so no
   wedge opens on the outside of the bend. With more than two ends it mitres the
   straightest pair of equal width (unequal widths on a mitre leave the cut open edges),

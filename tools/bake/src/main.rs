@@ -1553,6 +1553,13 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // roughness f32 (ISO 8608's displacement spectrum at 0.1 cycles/m, in 10⁻⁶ m³),
     // per end (first point, last point) the width there and the length it tapers to the
     // road's width over (0: none) f32,
+    // the lanes going along its points, then against them (`roads::Lanes`): count u8
+    // (0: untagged, at most 8), then per lane from left to right as seen driving that way
+    // its turns u8 (`roads::turn` bits: 1 left, 2 through, 4 right, 8 reverse, 16 merge to
+    // the left, 32 merge to the right, 64 none; 0 untagged) and its change u8
+    // (`roads::change`: 0 untagged, 1 yes, 2 not left, 3 not right, 4 no),
+    // per end (first point, last point) the road it runs on into u32 (`Road::runs_into`;
+    // u32::MAX: none) and which of that road's ends u8 (0 its first point, 1 its last),
     // point count u32, points (x, z in cm, height above the lowest point in mm; a
     // waterway's its water's surface): the first as i32, the others as i16 steps from the one before,
     // feature count u32, then per feature: road u32, kind u8 (0 bump, 1 hump, 2 table,
@@ -1593,7 +1600,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&26u32.to_le_bytes());
+    put(&27u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1658,6 +1665,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         for (width, length) in road.ends {
             put(&(width as f32).to_le_bytes());
             put(&(length as f32).to_le_bytes());
+        }
+        for way in [&road.facts.forward, &road.facts.backward] {
+            put(&[way.count]);
+            for i in 0..way.count as usize {
+                put(&[way.turns[i], way.change[i]]);
+            }
+        }
+        for into in road.runs_into {
+            let (other, end) = into.map_or((u32::MAX, 0), |(r, e)| (r as u32, e as u8));
+            put(&other.to_le_bytes());
+            put(&[end]);
         }
         put(&(road.points.len() as u32).to_le_bytes());
         // Centimetres along, millimetres up: the first point as is, then the steps.

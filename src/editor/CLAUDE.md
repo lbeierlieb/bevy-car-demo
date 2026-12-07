@@ -158,9 +158,15 @@ Gotchas to know anyway:
 - **Facts in the map, looks in the game**: the bake stores per road its class
   (`RoadClass`, from `highway`, links as their road's; bake `roads::Facts`), `lanes`
   (0 untagged) and `oneway` (motorways and their links one way unless `oneway=no`; some
-  links are tagged two-way), and `Terrain::junction_lines` from the `highway=stop|give_way`
-  nodes on a road's way (terrain file v25). How it's painted is decided in the game, so
-  the rules are tuned without a re-bake.
+  links are tagged two-way), its lanes each way (`Road::forward`/`backward`, `Lanes`:
+  count, 0 untagged, at most 8; per lane from left to right as driven its `turn` bits,
+  slight/sharp folded into left/right, and its `LaneChange`; from `lanes:forward|backward`,
+  `turn:lanes*`, `change:lanes*`: a one-way road's plain lists are its own way's, a
+  two-way road's plain `change:lanes` lists the lanes against its points first, as seen
+  along them; terrain file v27), the road each end runs on into (see "Width changes" in
+  the reference), and `Terrain::junction_lines` from the `highway=stop|give_way` nodes on
+  a road's way (terrain file v25). How it's painted is decided in the game, so the rules
+  are tuned without a re-bake.
 - **Which roads**: lines along only on asphalt roads for cars (not paths, sidewalks)
   of class motorway to unclassified (`lined`); residential, living streets, service,
   tracks bare. Stop and give-way lines on any asphalt road for cars (most of Gerach's
