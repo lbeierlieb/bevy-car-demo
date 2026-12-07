@@ -151,8 +151,24 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   at `DROOP`) 260 m under the marker; the arms' pads go under the sills, made afresh for
   another chassis; an engine like the car's on a stand (an empty stand without one),
   tires like its axles' in a rack. The
-  fitting window (`garage::fit`) on the right; rows are the car's slots by group (Engine
-  first). Back steps out of a screen onto the row gone in from (`Fitter::came_from`; a
+  fitting window (`garage::fit`) on the right. Its first screen is the car's tree as it
+  is (`fit::tree_screen`, rows `kit::branch`): every slot a row, indented by depth, with
+  what's in it ("empty"); the shop's own slots (`fits_into`) go on to the slot's screen,
+  the others are greyed (choose opens or closes them). Right opens a part, left closes
+  it or goes to the part it's on; what's open is `Fitter::open` by path (at first the
+  car and the way to the engine and to what's marked: `open_at_first`; going into a slot opens the
+  way to it). Row ids are by path (`row_id`), so the focus stays put as rows open and
+  close above it. Marked (`Lacks`): empty slots the car needs to run or drive (red, with
+  why: no engine, the engine's needs, a drivetrain piece while nothing's driven, a
+  wheel, knuckle or rim; a tire amber), the gearbox that doesn't bolt; a closed part
+  with something marked inside says so; welded parts "Welded in for good" (but at the
+  chassis shop). Above the tree: `items::engine_lacks` and `Driveline::problem`. A
+  slot's screen has "Take it off" (saying what comes off with it and where it goes:
+  `coming_off`) and "Replace with new" (the same definition, if the shop sells it, size
+  and paint kept where they can be, a whole engine of the same block; `choices`'
+  defaults as `keep`: `replacement`), then new wares and what's brought. After the tree:
+  engines brought (engine shop), loose wheels (tire shop), then `shops::scene_rows`.
+  Back steps out of a screen onto the row gone in from (`Fitter::came_from`; a
   mouse click counts as that row), and from the first screen back to the car.
   - Swaps go a part at a time (see "Fitting at shops"): a new part's screen warns
     where the gearbox wouldn't bolt ("Fitted alone, nothing drives the wheels") and
@@ -164,7 +180,7 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
     own"), sent as `Work::Fit`'s `keep`. A whole engine whose gearbox stays out says so.
   - Rear-engine conversions: only tuning shops fit or remove an engine subframe
     (`fitting::convert` moves engine, gearbox and front drive shafts with it); the
-    fitting window then lists the rear bay's slots "(in the rear bay)".
+    fitting window's tree then has the engine under the engine subframe.
 - **Dyno** (`dyno/`: `mod.rs`, `rollers.rs`, `chart.rs`): **the server runs the car**
   (user's decision: runs wear the engine and burn fuel, and that's the server's). The
   driven car stays parked on the marker, a ghost (`car::Away` holds its input and R,

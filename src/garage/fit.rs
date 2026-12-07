@@ -1,19 +1,22 @@
 //! The window of car workshops, tuning shops, tire shops and engine shops (in the
-//! workshop, `bay`): the car's slots the shop works on, and for each what's fitted (and how
-//! worn), taking it off, new parts the shop sells (in a size and paint), parts brought in
-//! the trunk or held here. Tire shops also make new wheels of a rim and a tire, make loose
-//! wheels and take them apart. Engine shops also work on an engine or long block brought
-//! (in the trunk or held there), and rebore blocks (with pistons of the new size). An
-//! exhaust manifold's screen says what it is (primaries, branches, collectors, mounts) and
-//! lists its mounts; turbos go on, and come off, every mount at once (new ones, or as many
-//! alike brought). A new part that would leave the gearbox not bolting to the engine says
-//! why, and is offered along with the adapter plate that makes it (or with the plate
+//! workshop, `bay`). Its first screen is the car's tree as it is: every slot a row, with
+//! what's in it, parts opening and closing; the slots the shop works on go on to their
+//! screens, the others are greyed; what the car lacks to run or drive is marked. A slot's
+//! screen: what's fitted (and how worn), taking it off (with what's on it), replacing it
+//! with the same part new, new parts the shop sells (in a size and paint), parts brought
+//! in the trunk or held here. Tire shops also make new wheels of a rim and a tire, make
+//! loose wheels and take them apart. Engine shops also work on an engine or long block
+//! brought (in the trunk or held there), and rebore blocks (with pistons of the new size).
+//! An exhaust manifold's screen says what it is (primaries, branches, collectors, mounts)
+//! and lists its mounts; turbos go on, and come off, every mount at once (new ones, or as
+//! many alike brought). A new part that would leave the gearbox not bolting to the engine
+//! says why, and is offered along with the adapter plate that makes it (or with the plate
 //! off), where the shop can do that, and alone (a swap goes a part at a time). Where the
 //! new part and the one fitted both have something in a slot, it asks which stays ("What
-//! stays": a whole engine keeps the car's gearbox by default where it bolts). An engine subframe says what moves into it (and what
-//! would be refused); with the engine in it, its engine, gearbox and drive shafts are listed
-//! with the car's slots (the rear bench and the car's empty bay slots aren't). Every change
-//! is asked of the server (`fitting::Work`), which answers with the car.
+//! stays": a whole engine keeps the car's gearbox by default where it bolts). An engine
+//! subframe says what moves into it (and what would be refused); the rear bench and the
+//! car's empty front drive shafts aren't in the tree then. Every change is asked of the
+//! server (`fitting::Work`), which answers with the car.
 
 use bevy_egui::egui;
 
@@ -74,6 +77,8 @@ pub struct Fitter {
     /// A new part's slots where it and the part it replaces both have something: each
     /// place with whether the old one's stays (`fitting::choices`).
     keep: Vec<(u8, bool)>,
+    /// The tree's parts opened or closed by the player (by path; others as `open_at_first`).
+    open: std::collections::HashMap<Path, bool>,
 }
 
 impl Default for Fitter {
@@ -102,6 +107,7 @@ impl Default for Fitter {
             ratio: None,
             bore: 1,
             keep: Vec::new(),
+            open: std::collections::HashMap::new(),
         }
     }
 }
@@ -136,6 +142,14 @@ impl Fitter {
         // A click doesn't focus: the row clicked then.
         let clicked = ctx.interaction_snapshot(|i| i.clicked);
         self.came_from.push(focused.or(clicked));
+        // Coming back, the tree shows the slot gone into.
+        if let Screen::Slot(path) = &screen
+            && !loose(path)
+        {
+            for n in 1..path.len() {
+                self.open.insert(path[..n].to_vec(), true);
+            }
+        }
         self.screens.push(screen);
         // The new screen starts at its first row (rows on different screens can share
         // egui's ids, which would keep the focus where it was).
@@ -233,40 +247,6 @@ fn worn_name(catalogue: &Catalogue, item: &Item) -> String {
         None => name,
     }
 }
-
-/// Where slots of each kind are listed on the car's screen.
-fn group(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Body(_) => "Body",
-        Kind::Seat(_) => "Seats",
-        Kind::Gadget(_) => "Instruments and electronics",
-        Kind::Wheel | Kind::Brake | Kind::Knuckle => "Wheels and brakes",
-        Kind::Spring | Kind::Damper | Kind::AntiRollBar | Kind::FrontSubframe => "Suspension",
-        Kind::Gearbox
-        | Kind::Clutch
-        | Kind::FinalDrive
-        | Kind::Differential
-        | Kind::Adapter
-        | Kind::RearSubframe
-        | Kind::PropShaft
-        | Kind::DriveShafts
-        | Kind::Centre
-        | Kind::Tunnel => "Drivetrain",
-        Kind::EnginePart(_) => "Exhaust and cooling",
-        _ => "Engine",
-    }
-}
-
-const GROUPS: [&str; 8] = [
-    "Engine",
-    "Drivetrain",
-    "Wheels and brakes",
-    "Suspension",
-    "Exhaust and cooling",
-    "Body",
-    "Seats",
-    "Instruments and electronics",
-];
 
 /// What a fitted part is called in a slot's row, short (a part standing for nothing:
 /// "none"; a wheel by its tire's size and rim; an engine by its block).
@@ -375,7 +355,7 @@ pub fn window(ui: &mut egui::Ui, fitter: &mut Fitter, bench: Bench) {
     let mut asks = None;
     let mut go = None;
     match &screen {
-        Screen::Slot(path) if path.is_empty() => car_screen(ui, &bench, &mut ask, &mut go),
+        Screen::Slot(path) if path.is_empty() => car_screen(ui, fitter, &bench, &mut ask, &mut go),
         Screen::Slot(path) => slot_screen(ui, fitter, &bench, path, &mut ask, &mut asks, &mut go),
         Screen::Ware(path, n) => ware_screen(ui, fitter, &bench, path, *n, &mut ask, &mut asks),
         Screen::NewWheel(path) => new_wheel_screen(ui, fitter, &bench, path, &mut ask),
@@ -464,96 +444,332 @@ fn pick_for(fitter: &mut Fitter, bench: &Bench, screen: &Screen) {
     }
 }
 
-/// Slots below the car's own that the car's screen lists (`DEEP`), wherever they hang,
-/// where a shop of `shop` kind works on them: path, name ("Engine (in the rear bay)" in
-/// an engine subframe) and kind, and what's in it.
-fn deep_rows<'a>(
-    catalogue: &'a Catalogue,
-    shop: ShopKind,
-    car: &'a Item,
-) -> Vec<(Path, (String, Kind), Option<&'a Item>)> {
-    const DEEP: [Kind; 5] = [
-        Kind::EngineMounts,
-        Kind::LongBlock,
-        Kind::Gearbox,
-        Kind::Clutch,
-        Kind::DriveShafts,
-    ];
-    fn walk<'a>(
-        catalogue: &'a Catalogue,
-        shop: ShopKind,
-        (item, rear): (&'a Item, bool),
-        path: &mut Path,
-        out: &mut Vec<(Path, (String, Kind), Option<&'a Item>)>,
-    ) {
-        let def = item.def(catalogue);
-        for (i, (slot, fitted)) in def.slots.iter().zip(&item.slots).enumerate() {
+/// The id of the tree's row for the slot at `path` (kept as rows open and close above it).
+fn row_id(path: &[u8]) -> egui::Id {
+    egui::Id::new(("fitting tree", path)).with("on")
+}
+
+/// Whether the part at `path` is open in the tree before the player opens or closes it:
+/// the car itself, and the parts the slots at `shown` hang on (the engine's, what's
+/// marked: so their rows are in view).
+fn open_at_first(shown: &[Path], path: &[u8]) -> bool {
+    path.is_empty() || (shown.iter()).any(|to| to.len() > path.len() && to.starts_with(path))
+}
+
+/// The path of `target` (an item in `item`'s tree, by address), if it's there.
+fn path_to(item: &Item, target: &Item, path: &mut Path) -> bool {
+    if std::ptr::eq(item, target) {
+        return true;
+    }
+    for (i, fitted) in item.slots.iter().enumerate() {
+        if let Some(fitted) = fitted {
             path.push(i as u8);
-            if path.len() > 1 && DEEP.contains(&slot.kind) && fits_into(shop, slot) {
-                let name = match rear {
-                    true => format!("{} (in the rear bay)", slot.name),
-                    false => slot.name.clone(),
-                };
-                out.push((path.clone(), (name, slot.kind), fitted.as_ref()));
-            }
-            if let Some(fitted) = fitted {
-                let rear = rear || slot.kind == Kind::RearSubframe;
-                walk(catalogue, shop, (fitted, rear), path, out);
+            if path_to(fitted, target, path) {
+                return true;
             }
             path.pop();
         }
     }
-    let mut out = Vec::new();
-    walk(catalogue, shop, (car, false), &mut Vec::new(), &mut out);
-    out
+    false
 }
 
-/// The car's slots the shop works on, by group; for a tire shop, loose wheels too.
-fn car_screen(ui: &mut egui::Ui, bench: &Bench, ask: &mut Option<Work>, go: &mut Option<Screen>) {
+/// What the car lacks to run and drive, and where: what the tree marks.
+struct Lacks<'a> {
+    /// The engine, if there's one (marks what it needs inside it).
+    block: Option<&'a Item>,
+    /// The gearbox that doesn't bolt to the engine, and why.
+    misbolt: Option<(&'a Item, String)>,
+    /// Whether the engine turns any wheels.
+    driven: bool,
+}
+
+impl<'a> Lacks<'a> {
+    fn of(catalogue: &'a Catalogue, car: &'a Item) -> Self {
+        let holder = crate::items::powertrain(catalogue, car);
+        let misbolt = drivetrain_misfit(catalogue, car)
+            .and_then(|misbolt| Some((holder.find(catalogue, Kind::Gearbox)?, misbolt.why)));
+        Self {
+            block: car.find(catalogue, Kind::LongBlock),
+            misbolt,
+            driven: crate::items::driveline(catalogue, car).driven,
+        }
+    }
+
+    /// Why the slot `slot` (holding `item`) matters to the car running or driving, if it
+    /// does: something it lacks there, a gearbox that doesn't bolt. `inside` is what it's
+    /// in: the engine, a wheel.
+    fn at(
+        &self,
+        slot: &crate::items::SlotDef,
+        item: Option<&Item>,
+        (in_engine, in_wheel, top): (bool, bool, bool),
+    ) -> Option<(String, kit::Tone)> {
+        use kit::Tone::{Alarm, Caution};
+        if let Some(item) = item {
+            return match &self.misbolt {
+                Some((gearbox, why)) if std::ptr::eq(item, *gearbox) => {
+                    Some((format!("{why} Nothing drives the wheels."), Alarm))
+                }
+                _ => None,
+            };
+        }
+        let kind = slot.kind;
+        let says = |why: &str, tone| Some((why.to_string(), tone));
+        match kind {
+            Kind::LongBlock | Kind::EngineMounts if self.block.is_none() => {
+                says("No engine: nothing drives the wheels", Alarm)
+            }
+            Kind::Wheel if top => says("The car rests on its body here", Alarm),
+            Kind::Knuckle if top => says("The wheel here hangs on nothing", Alarm),
+            Kind::Rim if in_wheel => says("The wheel touches nothing without it", Alarm),
+            Kind::Tire if in_wheel => {
+                says("It rolls on the bare rim, with hardly any grip", Caution)
+            }
+            Kind::Gearbox
+            | Kind::Clutch
+            | Kind::FinalDrive
+            | Kind::Differential
+            | Kind::DriveShafts
+            | Kind::PropShaft
+                if slot.required && !self.driven && self.block.is_some() =>
+            {
+                says("Nothing drives the wheels without it", Alarm)
+            }
+            Kind::Gearbox | Kind::Clutch => None,
+            _ if slot.required && in_engine => says("The engine can't run without it", Alarm),
+            Kind::EnginePart(_) | Kind::Ecu if slot.required && top && self.block.is_some() => {
+                says("The engine can't run without it", Alarm)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A row of the tree: a slot and what's in it.
+struct TreeRow<'a> {
+    path: Path,
+    depth: usize,
+    slot: &'a crate::items::SlotDef,
+    item: Option<&'a Item>,
+    /// Whether there are slots below it (it opens and closes).
+    branches: bool,
+    why: Option<(String, kit::Tone)>,
+    /// Whether something below it is marked (said on it while it's closed).
+    marked_below: bool,
+}
+
+/// The car's tree as it is, every slot a row (those of parts opened), with what's in it and
+/// why it matters where it lacks something.
+fn tree_rows<'a>(
+    catalogue: &'a Catalogue,
+    car: &'a Item,
+    open: &dyn Fn(&[u8]) -> bool,
+    hidden: &dyn Fn(&[u8]) -> bool,
+) -> Vec<TreeRow<'a>> {
+    let lacks = Lacks::of(catalogue, car);
+    struct Walk<'w, 'a> {
+        catalogue: &'a Catalogue,
+        lacks: &'w Lacks<'a>,
+        open: &'w dyn Fn(&[u8]) -> bool,
+        hidden: &'w dyn Fn(&[u8]) -> bool,
+        out: Vec<TreeRow<'a>>,
+    }
+    /// Walks `item`'s slots, adding the rows shown; returns whether anything below is
+    /// marked.
+    fn walk<'a>(
+        w: &mut Walk<'_, 'a>,
+        item: &'a Item,
+        path: &mut Path,
+        (in_engine, in_wheel): (bool, bool),
+        shown: bool,
+    ) -> bool {
+        let def = item.def(w.catalogue);
+        let mut any = false;
+        for (i, (slot, fitted)) in def.slots.iter().zip(&item.slots).enumerate() {
+            path.push(i as u8);
+            if (w.hidden)(path) {
+                path.pop();
+                continue;
+            }
+            let fitted = fitted.as_ref();
+            let why = w
+                .lacks
+                .at(slot, fitted, (in_engine, in_wheel, path.len() == 1));
+            any |= why
+                .as_ref()
+                .is_some_and(|(_, tone)| *tone != kit::Tone::Quiet);
+            let branches = fitted.is_some_and(|f| !f.def(w.catalogue).slots.is_empty());
+            let at = w.out.len();
+            if shown {
+                w.out.push(TreeRow {
+                    path: path.clone(),
+                    depth: path.len() - 1,
+                    slot,
+                    item: fitted,
+                    branches,
+                    why,
+                    marked_below: false,
+                });
+            }
+            if let Some(fitted) = fitted {
+                // What the engine needs to run is in its tree, but for the gearbox's and
+                // the clutch's (as `items::engine_lacks` reads it).
+                let drive = matches!(slot.kind, Kind::Gearbox | Kind::Clutch);
+                let engine =
+                    in_engine && !drive || w.lacks.block.is_some_and(|b| std::ptr::eq(b, fitted));
+                let wheel = in_wheel || fitted.def(w.catalogue).kind == Kind::Wheel;
+                let open = shown && (w.open)(path);
+                let below = walk(w, fitted, path, (engine, wheel), open);
+                any |= below;
+                if shown {
+                    w.out[at].marked_below = below;
+                }
+            }
+            path.pop();
+        }
+        any
+    }
+    let mut w = Walk {
+        catalogue,
+        lacks: &lacks,
+        open,
+        hidden,
+        out: Vec::new(),
+    };
+    walk(&mut w, car, &mut Vec::new(), (false, false), true);
+    w.out
+}
+
+/// The tree on the car's screen: every slot of the car as it is, those the shop works on
+/// going on to their screens (`Screen::Slot`), the others greyed; right opens a part, left
+/// closes it (or goes to the part it's on), choose on a greyed one opens or closes it.
+fn tree_screen(ui: &mut egui::Ui, fitter: &mut Fitter, bench: &Bench, go: &mut Option<Screen>) {
     let catalogue = bench.catalogue;
-    let car = &bench.car.setup.car;
-    let slots = &car.def(catalogue).slots;
+    let car = bench.worn;
     // With an engine subframe there's no rear bench (its place is the bay's); with the
     // engine in it, the car's empty front drive shafts go.
+    let slots = &car.def(catalogue).slots;
     let subframe = crate::items::engine_subframe(catalogue, car);
     let rear = crate::items::rear_engine(catalogue, car);
-    let hidden = |i: usize| {
-        let kind = slots[i].kind;
-        subframe.is_some() && kind == Kind::Seat(crate::items::Seat::RearBench)
-            || rear.is_some() && car.slots[i].is_none() && kind == Kind::DriveShafts
-    };
-    let mut all: Vec<(Path, String, Kind, Option<&Item>)> = (0..slots.len())
-        .filter(|&i| !hidden(i) && fits_into(bench.shop.kind, &slots[i]))
-        .map(|i| {
-            (
-                vec![i as u8],
-                slots[i].name.clone(),
-                slots[i].kind,
-                car.slots[i].as_ref(),
-            )
-        })
-        .collect();
-    // The powertrain wherever it hangs, a row each (the engine on its mounts, a gearbox on
-    // the engine, the clutch on the flywheel, an engine subframe's drive shafts), named
-    // with what it's on.
-    for (path, slot, item) in deep_rows(catalogue, bench.shop.kind, car) {
-        all.push((path, slot.0, slot.1, item));
-    }
-    for heading in GROUPS {
-        let rows: Vec<_> = (all.iter())
-            .filter(|(_, _, kind, _)| group(*kind) == heading)
-            .collect();
-        if rows.is_empty() {
-            continue;
+    let hidden = |path: &[u8]| match *path {
+        [i] => {
+            let i = usize::from(i);
+            let kind = slots[i].kind;
+            subframe.is_some() && kind == Kind::Seat(crate::items::Seat::RearBench)
+                || rear.is_some() && car.slots[i].is_none() && kind == Kind::DriveShafts
         }
-        kit::section(ui, heading);
-        for (path, name, _, item) in rows {
-            let fitted = fitted_name(catalogue, *item);
-            if kit::submenu_with(ui, name, &fitted).clicked() {
-                *go = Some(Screen::Slot(path.clone()));
+        _ => false,
+    };
+    let engine = car.find(catalogue, Kind::LongBlock).and_then(|block| {
+        let mut path = Vec::new();
+        path_to(car, block, &mut path).then_some(path)
+    });
+    // The way to the engine and to what's marked open at first.
+    let marked = tree_rows(catalogue, car, &|_| true, &hidden);
+    let shown: Vec<Path> = (marked.into_iter())
+        .filter(|row| (row.why.as_ref()).is_some_and(|(_, tone)| *tone != kit::Tone::Quiet))
+        .map(|row| row.path)
+        .chain(engine.clone())
+        .collect();
+    let opened = fitter.open.clone();
+    let open =
+        |path: &[u8]| (opened.get(path).copied()).unwrap_or_else(|| open_at_first(&shown, path));
+    kit::section(ui, &name(catalogue, car));
+    if engine.is_none() {
+        kit::warning(ui, "There's no engine.");
+    } else {
+        if let Some(why) = crate::items::engine_lacks(catalogue, car) {
+            kit::warning(ui, &format!("{why}: it can't run."));
+        }
+        if let Some(why) = crate::items::driveline(catalogue, car).problem {
+            kit::warning(ui, &why);
+        }
+    }
+    let rows = tree_rows(catalogue, car, &open, &hidden);
+    kit::scoped(ui, "tree", |ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        tree_list(ui, fitter, bench, rows, &open, go);
+    });
+}
+
+/// The tree's rows, and what pressing them does.
+fn tree_list(
+    ui: &mut egui::Ui,
+    fitter: &mut Fitter,
+    bench: &Bench,
+    rows: Vec<TreeRow>,
+    open: &dyn Fn(&[u8]) -> bool,
+    go: &mut Option<Screen>,
+) {
+    let catalogue = bench.catalogue;
+    let shop = bench.shop.kind;
+    for row in rows {
+        let live = fits_into(shop, row.slot);
+        let mut value = match row.item {
+            None => "empty".to_string(),
+            item => fitted_name(catalogue, item),
+        };
+        if live && row.item.is_none() && !bench.wares_for(&row.path).is_empty() {
+            value = "empty (sold here)".into();
+        }
+        let is_open = row.branches.then(|| open(&row.path));
+        let welded = row.slot.welded() && row.item.is_some() && shop != ShopKind::Chassis;
+        let why = match (&row.why, is_open) {
+            (Some((why, tone)), _) => Some((why.as_str(), *tone)),
+            (None, Some(false)) if row.marked_below => {
+                Some(("Something in it is missing", kit::Tone::Caution))
+            }
+            _ if welded => Some(("Welded in for good", kit::Tone::Quiet)),
+            _ => None,
+        };
+        let pressed = kit::branch(
+            ui,
+            row_id(&row.path),
+            kit::Branch {
+                depth: row.depth,
+                label: &row.slot.name,
+                value: &value,
+                open: is_open,
+                live,
+                why,
+            },
+        );
+        let toggle = |fitter: &mut Fitter, to: bool| {
+            fitter.open.insert(row.path.clone(), to);
+        };
+        match (pressed.side, is_open) {
+            (1, Some(false)) => {
+                toggle(fitter, true);
+                // What opens below it comes into view.
+                pressed.response.scroll_to_me(Some(egui::Align::Center));
+            }
+            (-1, Some(true)) => toggle(fitter, false),
+            (-1, _) if row.depth > 0 => {
+                let parent = row_id(&row.path[..row.path.len() - 1]);
+                ui.memory_mut(|m| m.request_focus(parent));
+            }
+            _ => {}
+        }
+        if pressed.response.clicked() {
+            match is_open {
+                Some(now) if pressed.arrow || !live => toggle(fitter, !now),
+                _ if live => *go = Some(Screen::Slot(row.path.clone())),
+                _ => {}
             }
         }
     }
+}
+
+/// The car's tree; for an engine shop, engines brought; for a tire shop, loose wheels too.
+fn car_screen(
+    ui: &mut egui::Ui,
+    fitter: &mut Fitter,
+    bench: &Bench,
+    ask: &mut Option<Work>,
+    go: &mut Option<Screen>,
+) {
+    let catalogue = bench.catalogue;
+    tree_screen(ui, fitter, bench, go);
     // Parts brought with slots this shop works on (an engine or long block at an engine
     // shop).
     let works_on = |item: &Item| !worked_on(catalogue, bench.shop.kind, item, &[]).is_empty();
@@ -682,10 +898,55 @@ fn slot_screen(
                 kit::info(ui, "Turbos", &on);
             }
         }
+        let nothing = catalogue.defs.iter().any(|d| d.absent && d.kind == kind);
+        let turbos = mounts_of(catalogue, item, path);
+        if kind == Kind::Manifold && item.fitted(catalogue, Kind::Turbo).next().is_some() {
+            // The turbos come off all together.
+            if kit::button(ui, "Take the turbos off").clicked() {
+                let on: Vec<Path> = turbos
+                    .into_iter()
+                    .filter(|p| bench.at(p).is_some())
+                    .collect();
+                *asks = Some(removes(&on));
+            }
+        }
+        if mounts.len() > 1 {
+            if kit::button(ui, "Take it off every mount").clicked() {
+                *asks = Some(removes(&mounts));
+            }
+        } else if !slot.welded() && (loose(path) || nothing || still_a_car(bench, path)) {
+            if kit::button(ui, "Take it off").clicked() {
+                *ask = Some(Work::Remove { slot: path.clone() });
+            }
+            if !item.def(catalogue).absent {
+                kit::note(ui, &coming_off(bench, item));
+            }
+        }
+        if mounts.len() <= 1
+            && !slot.welded()
+            && let Some((supply, keep)) = replacement(bench, path, item)
+        {
+            if kit::button_with(ui, "Replace with new", &ware_name(catalogue, &supply)).clicked() {
+                *ask = Some(Work::Fit {
+                    slots: vec![path.clone()],
+                    supply,
+                    keep,
+                });
+            }
+            kit::note(
+                ui,
+                "The same part, new. What's on it that this shop works on moves over onto \
+                 the new one; the old one goes into the trunk or is held here.",
+            );
+        }
         rebore_row(ui, bench, path, item, go);
         // What's on it that this shop works on (an engine's bolt-ons, a wheel's rim and
         // tire).
-        for (deeper, sub, on) in worked_on(catalogue, bench.shop.kind, item, path) {
+        let on_it = worked_on(catalogue, bench.shop.kind, item, path);
+        if !on_it.is_empty() {
+            kit::section(ui, "On it");
+        }
+        for (deeper, sub, on) in on_it {
             let on = fitted_name(catalogue, on);
             if kit::submenu_with(ui, &sub.name, &on).clicked() {
                 *go = Some(Screen::Slot(deeper));
@@ -707,28 +968,6 @@ fn slot_screen(
                 ui,
                 "A shorter final drive (a higher number) pulls harder and tops out sooner.",
             );
-        }
-        let nothing = catalogue.defs.iter().any(|d| d.absent && d.kind == kind);
-        let turbos = mounts_of(catalogue, item, path);
-        if kind == Kind::Manifold && item.fitted(catalogue, Kind::Turbo).next().is_some() {
-            // The turbos come off all together.
-            if kit::button(ui, "Take the turbos off").clicked() {
-                let on: Vec<Path> = turbos
-                    .into_iter()
-                    .filter(|p| bench.at(p).is_some())
-                    .collect();
-                *asks = Some(removes(&on));
-            }
-        }
-        if mounts.len() > 1 {
-            if kit::button(ui, "Take it off every mount").clicked() {
-                *asks = Some(removes(&mounts));
-            }
-        } else if !slot.welded()
-            && (loose(path) || nothing || still_a_car(bench, path))
-            && kit::button(ui, "Take it off").clicked()
-        {
-            *ask = Some(Work::Remove { slot: path.clone() });
         }
     }
     if mounts.len() > 1 {
@@ -823,6 +1062,76 @@ fn slot_screen(
     if !any {
         kit::note(ui, "Nothing for this in the trunk or held here.");
     }
+}
+
+/// What taking `item` off says: what comes off with it, and where it goes (into the
+/// trunk while there's room, else held here, else thrown away; as `fitting::Bench` puts
+/// it).
+fn coming_off(bench: &Bench, item: &Item) -> String {
+    let catalogue = bench.catalogue;
+    // What's on it first, then what's on those, and so on.
+    let mut level: Vec<&Item> = vec![item];
+    let mut on = Vec::new();
+    while !level.is_empty() {
+        level = (level.iter())
+            .flat_map(|part| part.slots.iter().flatten())
+            .collect();
+        on.extend((level.iter()).filter(|part| !part.def(catalogue).absent));
+    }
+    let on: Vec<String> = on.into_iter().map(|part| name(catalogue, part)).collect();
+    let with = match on.as_slice() {
+        [] => String::new(),
+        [one] => format!(" With it: {one}."),
+        [a, b] => format!(" With it: {a} and {b}."),
+        [a, b, rest @ ..] => format!(
+            " With it: {a}, {b} and {} more part{}.",
+            rest.len(),
+            if rest.len() > 1 { "s" } else { "" }
+        ),
+    };
+    let car = &bench.car.setup;
+    let goes = if crate::cargo::fits(catalogue, &car.car, &car.cargo, item) {
+        "It goes into the trunk."
+    } else if bench.held.len() < crate::owned::SHOP_HOLD {
+        "It doesn't fit in the trunk: it's held here for you."
+    } else {
+        "There's no room for it in the trunk or here: it's thrown away."
+    };
+    format!("{}{with}", goes)
+}
+
+/// The same part as `item` (at `path`) new, if the shop sells it (a part of the same
+/// definition, in the same size and paint where it can be; a whole engine of the same
+/// block), and the places where the old one's stays (`fitting::choices`' defaults).
+fn replacement(bench: &Bench, path: &Path, item: &Item) -> Option<(Supply, Vec<u8>)> {
+    let catalogue = bench.catalogue;
+    if item.def(catalogue).absent || item.def(catalogue).does == Does::Wheel {
+        return None;
+    }
+    let supply = (bench.wares_for(path).into_iter()).find_map(|ware| match ware {
+        Supply::Part { def, .. } if usize::from(def) == item.def => {
+            let sizes = sizes(bench, path, item.def);
+            let variant = match sizes.contains(&item.variant) {
+                true => item.variant,
+                false => *sizes.first()?,
+            };
+            let paints = new_paints(catalogue, &bench.car.setup.car);
+            let paint = (item.paint.filter(|p| paints.contains(p))).unwrap_or(paints[0]);
+            Some(Supply::Part {
+                def,
+                variant: variant as u16,
+                paint: paint as u16,
+            })
+        }
+        Supply::Assembly(a) if catalogue.assemblies[usize::from(a)].item.def == item.def => {
+            Some(ware)
+        }
+        _ => None,
+    })?;
+    let part = ware_item(catalogue, &supply)?;
+    let keep = choices(catalogue, bench.worn, path, &part, bench.shop.kind);
+    let keep = keep.into_iter().filter(|(_, kept)| *kept).map(|(p, _)| p);
+    Some((supply, keep.collect()))
 }
 
 /// The sizes a new part for the slot at `path` can have: for a rim or tire on a wheel,
@@ -1941,5 +2250,42 @@ mod tests {
         // Two mounts, two turbos: what's held first (a list of its own), then the trunk's
         // later one, so the places of the others don't move.
         assert_eq!(supplies, [Supply::Held(0), Supply::Trunk(4)]);
+    }
+
+    /// The tree at first shows the car's slots and, opened, the parts the engine hangs on
+    /// so the engine's row is in view (closed); a stock car has nothing marked, and one
+    /// without its engine has the engine's slot marked.
+    #[test]
+    fn the_tree_shows_the_engine_and_marks_what_is_missing() {
+        let catalogue = crate::catalogue::builtin();
+        let car = crate::car::CarSetup::of_trim(&catalogue, "vireo.1-6")
+            .unwrap()
+            .car;
+        let engine = crate::fitting::path_of(&catalogue, &car, Kind::LongBlock).unwrap();
+        let open = |path: &[u8]| open_at_first(std::slice::from_ref(&engine), path);
+        let rows = tree_rows(&catalogue, &car, &open, &|_| false);
+        let at = rows
+            .iter()
+            .position(|row| row.path == engine)
+            .expect("the engine's row");
+        assert_eq!(rows[at].depth, engine.len() - 1);
+        assert!(rows[at].branches);
+        // Closed: nothing of the engine's own is listed.
+        assert!(!rows.iter().any(|row| row.path.len() > engine.len()));
+        assert!(
+            rows.iter()
+                .all(|row| row.why.is_none() && !row.marked_below)
+        );
+        let mut bare = car.clone();
+        let (&last, holder) = engine.split_last().unwrap();
+        crate::fitting::item_mut(&mut bare, holder).unwrap().slots[usize::from(last)] = None;
+        let rows = tree_rows(&catalogue, &bare, &open, &|_| false);
+        let row = rows.iter().find(|row| row.path == engine).unwrap();
+        assert!(row.item.is_none());
+        assert!(
+            row.why
+                .as_ref()
+                .is_some_and(|(why, _)| why.contains("No engine"))
+        );
     }
 }

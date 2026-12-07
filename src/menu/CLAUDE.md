@@ -58,6 +58,8 @@ Rules (user's decisions):
   `Place::Center` or `Right`); rows `button`, `button_with`, `submenu`, `submenu_with`
   (showing its value), `toggle`, `choice`, `pick` (any values), `slider` (left/right
   step), `swatches` (one widget the arrows pick in, for a picker screen of its own),
+  `branch` (a tree's row with an explicit id, indented, open/closed arrow, a line of why
+  under it; left/right kept for the caller: the fitting window's tree),
   `progress`, `section`, `note`, `info`, `warning`, `text_field`.
   - The events' menus are the server's, drawn on the kit by `events::menus` (rows by
     id, see "Events").

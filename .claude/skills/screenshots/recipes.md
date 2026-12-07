@@ -71,12 +71,16 @@ must bake maps for a few seconds later).
 - Engine shop: `PLACE="120,2700,150"`, `TAPS="Enter@200"` onto the lift, then
   `ArrowDown@210;Enter@214` the engine, `ArrowDown@222;Enter@226` the long block,
   `Enter@234` the rebore.
-- Engine swap at the tuning shop (the start car): `PLACE="-1950,-3160,150"`, `TAPS="Enter@200;ArrowDown@206;Enter@210"` the engine mounts, then `ArrowDown*2@218;Enter@224` the K-series mounts with the K engines to fit with them (250 frames).
-- The fitting window's rows need taps a few frames apart (`ArrowDown*10@206` moves only
-  ~4): `ArrowDown@204;ArrowDown@207;…`. The Harlow's (`CAR=5`) steering knuckle, front
-  left, is the 11th row at the tuning shop.
-- The manifold screen at the tuning shop: `CAR=1 PLACE="-1950,-3160,150"
-  TAPS="Enter@200;ArrowDown*2@206;Enter@214;ArrowDown@222;Enter@230"` (the engine's rows: intake manifold, exhaust manifold, flywheel, …).
+- The fitting window's first screen is the car's tree in the shell's slot order (body
+  panels, seats, corners, bars, drive shafts, front subframe → engine mounts → engine,
+  …). Its rows need taps a few frames apart (`ArrowDown*10@206` moves only ~4): build
+  them in a loop, `T="Enter@200"; f=206; for i in $(seq 36); do
+  T="$T;ArrowDown@$f"; f=$((f+3)); done`. The start car's (Vireo 1.6) engine is the
+  37th row (36 downs) at the car workshop: `ArrowRight` then opens it (its parts below),
+  `Enter` goes to its screen (Take it off, Replace with new, "On it": intake manifold,
+  exhaust manifold, …, then the wares). `UNSLOT="Engine"`: the same row, marked "No
+  engine". Other cars' slots: count them from `the_tree_shows_the_engine_and_marks_what_is_missing`'s
+  `tree_rows` (print `row.path` and `row.slot.name`).
 - Garage park: `CARAT=frame` buys the `CAR` then (so the first car goes into the
   garage); `PLACE="-2680,-1793,150"`, `TAPS="Enter@200"` into the hall.
 - Dealers (300 frames): `PLACE="-2560,-1700,150"` (used parts), `"-1380,-1150,150"`

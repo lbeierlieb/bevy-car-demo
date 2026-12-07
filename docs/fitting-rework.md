@@ -119,9 +119,23 @@ change: a part-built engine never needs maps.
    - The ECU stays with the car on a whole-engine swap: the Linnet's N16 ECU (locked)
      runs the K20 on its own maps until the K's ECU goes in at a car workshop (tuning
      shops don't sell stock ECUs; step 7 makes the car workshop fit what's brought).
-5. **The tree screen** in `garage/fit.rs`: replaces the rows by group. Expand and
-   collapse, keyboard, pad and wheel; wear shown; empty slots and misfits marked; "Take
-   off", "Replace with new".
+5. **The tree screen** (done): `fit::tree_screen` replaced the rows by group: every slot
+   of the car as it is (`tree_rows`, rows `kit::branch`, ids by path), the shop's own
+   live, the rest greyed; `Fitter::open`; marks by `Lacks` (no engine, the engine's
+   needs, drivetrain pieces while nothing's driven, wheels, knuckles, rims, tires, the
+   gearbox that doesn't bolt); a slot's screen with "Take it off" (`coming_off`) and
+   "Replace with new" (`replacement`). Test
+   `the_tree_shows_the_engine_and_marks_what_is_missing`. For later steps:
+   - The tree is long (the Vireo: 55 rows, the engine 37th, the shell's slot order). The
+     parts list (step 6) is where buying starts; the tree's empty slots say
+     "empty (sold here)" where the shop has something for them, but don't list it.
+   - "Replace with new" and a slot's screen still use the old flow (`Screen::Ware`, its
+     `keep_rows`, `bolting_rows`, `fit_buttons`); step 6's fitting dialog should replace
+     `Screen::Ware` and be reachable from both the list and a slot's screen.
+   - The tree marks only what the car needs to run or drive; springs, dampers, brakes
+     and seats missing just say "empty".
+   - `still_a_car` still gates "Take it off" (a resolve); with every slot optional it's
+     nearly always true.
 6. **The parts list**: the shop's wares by category that fit the car (a slot in the tree
    takes it) or would fit once something else is in (listed greyed with what it needs,
    e.g. "needs K-series engine mounts"). The fitting dialog: where, move over or take
@@ -167,6 +181,18 @@ drive, front drive shafts or a prop shaft left with the engine at the rear, a ca
 driving no wheels.
 
 ## Open for the user
+
+- The tree screen (step 5), picked by Claude:
+  - Rows in the shell's slot order, exactly as the tree is (body panels first, the
+    engine under the front subframe and its mounts), not grouped; at first the car's
+    slots and the way down to the engine are open, everything else closed.
+  - A row's actions are on its slot's screen (choose goes in): "Take it off", "Replace
+    with new", then new wares and what's brought; left and right only open and close
+    (left on a closed row goes to the part it's on). Greyed rows (other shops' work)
+    open and close on choose.
+  - "Replace with new" on a whole engine keeps what `fitting::choices` keeps by default
+    (the car's gearbox where it bolts): the new engine's own gearbox goes into the
+    trunk or is held.
 
 - Shop rules (step 4), picked by Claude:
   - A gearbox that comes on a new part (a whole engine's) stays out by itself, no choice,

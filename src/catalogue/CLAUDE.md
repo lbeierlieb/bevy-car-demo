@@ -390,8 +390,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   dyno's cams and tune) are asked as works too (`shops::set`, see "Shops"). `Buy { trim, trade_in }` only at a car dealer
   selling the trim (the `CAR_SIM_TRUST_PLACEMENTS` server anywhere); trading in drops the
   old car, trunk and all.
-- Game (`garage/fit.rs`, in the workshop scene): the car's slots by group, a slot's and a
-  ware's screens; every workshop shows a part's wear (`fit::Bench::worn`). The screens:
+- Game (`garage/fit.rs`, in the workshop scene): the car's tree as it is (see "Shops"),
+  a slot's and a ware's screens; every workshop shows a part's wear (`fit::Bench::worn`). The screens:
   the reference's "UI and looks details".
 
 **Engine shop** (`ShopKind::Engine`; the repo's "Motorenbau Mühlbach", Baunach (120, 2700)):
@@ -943,7 +943,7 @@ rear axle as the factory's are of the front one.
   one without takes the engine mounts off the front subframe (engine and gearbox on
   them) and the car's front drive shafts, and the rear bench comes off; the other way
   they go back. Only tuning shops do it (car workshops' lines name exact ids); engine
-  shops work on the engine in it. The window lists the powertrain wherever it hangs
-  ("Engine (in the rear bay)": `fit::deep_rows`), hides the rear bench and
+  shops work on the engine in it. The window's tree shows the powertrain where it hangs
+  (under the engine subframe), hides the rear bench and
   the car's empty front shafts, and says what moves.
 - `fitting::mid_engined(catalogue, trim)` (tests) builds one.

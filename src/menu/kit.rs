@@ -297,6 +297,132 @@ pub fn submenu_with(ui: &mut Ui, label: &str, value: &str) -> Response {
     response
 }
 
+/// What a row of a tree (`branch`) shows.
+pub struct Branch<'a> {
+    /// How deep it is (0: at the root), indenting it.
+    pub depth: usize,
+    pub label: &'a str,
+    /// What's there, weaker on the right (cut short before the label).
+    pub value: &'a str,
+    /// Whether what's below it is shown, if it has anything below (else a leaf).
+    pub open: Option<bool>,
+    /// Whether it does anything (greyed when not: it still opens and closes).
+    pub live: bool,
+    /// A line under it: why it matters, and how much (a warning in red, else weaker).
+    pub why: Option<(&'a str, Tone)>,
+}
+
+/// How loud a line under a row is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tone {
+    Quiet,
+    Caution,
+    Alarm,
+}
+
+/// What a press on a tree's row was.
+pub struct Pressed {
+    pub response: Response,
+    /// Left (-1) or right (1) while it has the focus (the arrows don't move the focus
+    /// sideways there).
+    pub side: i32,
+    /// Clicked on its arrow (open or close), not the row.
+    pub arrow: bool,
+}
+
+/// A row of a tree with the id `id` (kept whatever rows come and go above it, so the
+/// focus stays on it as branches open and close): indented, an arrow when it has rows
+/// below, label and value, maybe a line under it. Left and right are kept for it (the
+/// caller opens, closes or goes to the parent).
+pub fn branch(ui: &mut Ui, id: egui::Id, row: Branch) -> Pressed {
+    let height = if row.why.is_some() { 50.0 } else { 36.0 };
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let response = ui.interact(rect, id, Sense::click());
+    nav::take_pressed(ui, &response);
+    let fill = if focused(ui, &response) {
+        ROW_FOCUS
+    } else if response.hovered() {
+        ROW_HOVER
+    } else {
+        ROW_FILL
+    };
+    let side = sideways(ui, &response);
+    let painter = ui.painter();
+    painter.rect_filled(rect, 7.0, fill);
+    let indent = rect.left() + 10.0 + 16.0 * row.depth as f32;
+    let y = rect.top() + 18.0;
+    let arrow_at = pos2(indent + 5.0, y);
+    match row.open {
+        Some(open) => {
+            let points = if open {
+                vec![
+                    arrow_at + vec2(-5.0, -3.0),
+                    arrow_at + vec2(5.0, -3.0),
+                    arrow_at + vec2(0.0, 4.0),
+                ]
+            } else {
+                vec![
+                    arrow_at + vec2(-3.0, -5.0),
+                    arrow_at + vec2(4.0, 0.0),
+                    arrow_at + vec2(-3.0, 5.0),
+                ]
+            };
+            let color = if row.live { ACCENT } else { WEAK };
+            painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+        }
+        None => {
+            painter.circle_filled(arrow_at, 2.0, Color32::from_gray(90));
+        }
+    }
+    let color = if row.live { TEXT } else { WEAK };
+    let label = painter.text(
+        pos2(indent + 16.0, y),
+        Align2::LEFT_CENTER,
+        row.label,
+        FontId::new(16.0, FontFamily::Name(MEDIUM.into())),
+        color,
+    );
+    let right = rect.right() - 12.0;
+    let room = (right - label.right() - 16.0).max(0.0);
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        row.value.to_string(),
+        FontId::proportional(14.0),
+        WEAK,
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+    let galley = painter.layout_job(job);
+    painter.galley(
+        pos2(right - galley.size().x, y - galley.size().y / 2.0),
+        galley,
+        WEAK,
+    );
+    if let Some((why, tone)) = row.why {
+        let color = match tone {
+            Tone::Quiet => WEAK,
+            Tone::Caution => ACCENT,
+            Tone::Alarm => Color32::from_rgb(255, 110, 90),
+        };
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            why.to_string(),
+            FontId::proportional(13.0),
+            color,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width(right - indent - 16.0);
+        let galley = painter.layout_job(job);
+        painter.galley(pos2(indent + 16.0, rect.top() + 30.0), galley, color);
+    }
+    // (Only a mouse click: choose pressed on the row isn't on its arrow wherever the
+    // pointer is.)
+    let arrow = response.clicked_by(egui::PointerButton::Primary)
+        && row.open.is_some()
+        && (ui.input(|i| i.pointer.interact_pos())).is_some_and(|p| p.x < indent + 14.0);
+    Pressed {
+        response,
+        side,
+        arrow,
+    }
+}
+
 /// A row with a switch: choose (or a click) flips it, left turns it off, right on.
 pub fn toggle(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
     let (rect, mut response) = row(ui, ROW, Sense::click());
