@@ -102,11 +102,11 @@ where it has one):
 - `src/heli/CLAUDE.md`: Helicopters
 - `src/net/CLAUDE.md`: Server authority, Multiplayer
 - `src/catalogue/CLAUDE.md`: Server catalogue, Owning cars and parts (with "The
-  Merrow"), Exhaust manifolds (with "How a manifold is made"), Cylinder heads, Gadgets: sensors, gauges, the laptop, ECUs, The
-  Vireo's lineup, The K family, The D and H families, The F series, The N series, The K cars, The
-  Harlow, The
-  Corwin, The Linnet, The Skerry, The chassis shop,
-  Drivetrains made of parts, Drive shafts, The rear-engine subframe
+  Merrow"), Exhaust manifolds (with "How a manifold is made"), Cylinder heads, Gadgets:
+  sensors, gauges, the laptop, ECUs, The cars and engines (an index), The chassis shop,
+  Drivetrains made of parts, Drive shafts, The rear-engine subframe; in its
+  `NOTES-reference.md`: The Vireo's lineup, The K family, The D and H families, The F
+  series, The N series, The K cars, The Harlow, The Corwin, The Linnet, The Skerry
 - `src/input/CLAUDE.md`: Wheel support
 - `src/physics/CLAUDE.md`: Cars; `src/physics/engine/CLAUDE.md`: Engine model
 - `src/sim/CLAUDE.md`: Handling

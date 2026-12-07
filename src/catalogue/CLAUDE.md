@@ -2,7 +2,7 @@
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/catalogue/`; keep it up to date.
 Screenshot recipes (cars, parts, shops, races, the rescue): the `screenshots` skill's `recipes.md`.
-Reference in `src/catalogue/NOTES-reference.md` (read the section a task needs): tests per area; the stock cars' and engines' specs and measured numbers; the built-in manifolds and shaft ratings; how trading, accounts and saving, the body pieces and the parts with physics (aero, brakes, clutch and gearbox wear, superchargers) work in detail; shop screens. Each summary below says when to read its part.
+Reference in `src/catalogue/NOTES-reference.md` (read the section a task needs): tests per area; each stock car and engine family (what it is, its trims, rules, specs and measured numbers; indexed in "The cars and engines"); the built-in manifolds and shaft ratings; how trading, accounts and saving, the body pieces and the parts with physics (aero, brakes, clutch and gearbox wear, superchargers) work in detail; shop screens. Each summary below says when to read its part.
 
 ## Server catalogue
 
@@ -704,231 +704,21 @@ ECUs and carburettors don't.
   count, and a programmable ECU fitted in its place starts from it. How it runs: see
   "Engine model".
 
-## The Vireo's lineup
+## The cars and engines
 
-Chassis place 0, an early-90s three-door. Trims `vireo.1-6` (B16, the start car: 1.6
-SOHC 8-valve), `vireo.2-0` (B20: 2.0 SOHC) and `vireo.1-6r` (B16R: 1.6 DOHC with
-switching cams, on `b.manifold.4-2-1`; the B16 and B20 keep `b.manifold.stock`). Takes
-no AWD parts (user's decision). Its bay is tall enough for a K (a swap; the K20R's long
-tubes don't fit beside it). Saved B16Rs keep the manifold fitted (no conversion). Specs,
-outputs and the B20 + B16R head build: the reference.
-- Tests that break things with a turbo on the B16 use the B16R (`twin_cam_turbo`): the
-  8-valve head doesn't breathe enough.
-- The B20 block with the B16R head needs a programmable ECU (the B16R's runs 1.6-litre
-  maps).
+What each stock car and engine family is, its trims and parts, its rules and specs:
+the reference, one section each ("The Vireo's lineup", "The K family", "The D and H
+families", "The F series", "The N series", "The K cars", "The Harlow", "The Corwin",
+"The Linnet", "The Skerry"). Read the car's or family's section before changing it or
+anything it's tested by.
 
-## The K family
-
-`K-series four`: K20 (fixed cams), K20R (`Head::K_R`, switching cams and its head's
-intake phaser, `k.manifold.4-2-1` from the factory: `preset.manifold` = 4), K24 (2.4),
-K20S (the first factory supercharged engine: the K20R's block at 10.5:1, its preset the
-4-2-1, the centrifugal supercharger and the large intercooler; listed last, so the
-others keep their places); each with its locked ECU. Saved K20Rs keep the long tubes they have (their maps aren't
-stock, so the server bakes them). The K24 with the K20R head needs a programmable ECU.
-Specs and outputs: the reference. Sold: long blocks and heads at engine shops, stock ECUs and the
-cast manifolds at car workshops, `k.*` at tuning shops.
-
-## The D and H families
-
-The Harlow's engines (see "The Harlow").
-`D-series turbo four` (D23T, 2.3, 9.5:1) and `H-series V8` (H50, 5.0 cross-plane
-`Layout::V8`, 12.0:1): twin-cam heads with intake and exhaust phasers (`Block::phaser`,
-`exhaust_phaser`), so their locked ECUs phase both cams. They share one bellhousing
-pattern (`H_D_BELLHOUSING`, "H/D-series"), so their engine mounts are named by family
-(`items::mounts_name`), and one gearbox bolts to both: "6-speed (inline, H/D pattern)"
-(`gearbox.6-speed-inline-h-d-pattern`; 3.66 … 0.65, 55 kg, 600 N·m, clutch 620). Inline,
-so it fits the Merrow's "Gearbox" slot too, but bolts to neither the R80 nor a K (no
-adapter plates for it), and the Merrow's gearbox not to them: a D or H drives in the Merrow
-only with this gearbox (`a_d_or_h_goes_into_the_roadster_with_its_own_gearbox`).
-- **The D23T is the first factory turbo**: its preset fits `turbocharger.medium` on the
-  cast `d.manifold.turbo` (the family's first manifold, with one mount),
-  `intercooler.large`, wastegate 1.0 bar. Everything factory goes through
-  `Parts::hardware` of the preset (the block alone is NA): `engines::ecus` calibrates
-  the stock ECU on it, `store.rs`'s stock maps and `is_factory` follow it, and
-  `items::assemble` puts the turbo on the mount and the intercooler in the car
-  (`a_factory_turbo_engine_goes_into_the_tree_whole`).
-- **The D23T misses its torque and spool targets** (power is met): knock-limited at 9.5:1
-  on 95 RON (no direct injection, user's decision: more boost makes no more torque),
-  the medium turbo in at 3000 rpm, the small one hunting (backlog). Numbers in the
-  reference; `the_pony_engines_make_their_numbers` holds both, `pony_engine_curves`
-  prints them. Accepted as it is (user's decision).
-- The automatic for both: "10-speed automatic (inline, H/D pattern)"
-  (`gearbox.10-speed-automatic-inline-h-d-pattern`): 4.70 … 0.64,
-  reverse 4.87, 95 kg with its fluid, 800 N·m, `Automatic` capacity 117 (stalls the H50
-  at ~2580 rpm, the D23T off boost at ~1740), multiplication 2.0, coupling 0.87, lock-up
-  900 N·m, shift 0.25 s. Its clutch torque means nothing.
-- Sold: long blocks and heads at engine shops; `engine.d23t`, `engine.h50`, the stock
-  ECUs, the cast manifolds, both gearboxes and the D23T's turbo and intercooler at car
-  workshops; `d.*`, `h.*` at tuning shops.
-
-## The F series
-
-`F-series V8` (bellhousing `F-series`, its own): the F47 ("4.7 V8", 4.73 l, 10.0:1,
-pushrods, two valves, hydraulic flat tappets: `Head::SMALL_PUSHROD`), a 60s small block
-for the Corwin (see "The Corwin"), fed by a carburettor (see "ECUs").
-Its cast log manifolds
-(`f.manifolds.stock`) from the factory, tube headers (`f.headers.tube`) at tuning shops.
-Its cam is abstract like the R80's (290° on a 134° lobe separation: see "Engine model").
-Specs and outputs: the reference.
-
-## The N series
-
-`N-series four` (bellhousing `N-series`, its own: `N_BELLHOUSING`): the N16 ("1.6 DOHC
-four", 78 × 83.6, 9.4:1, fixed cams, `Head::TWIN_CAM`, no knock sensor), a small
-twin-cam set along a light roadster's nose, for the Linnet (see "The Linnet").
-Its cam is abstract like the F47's (256° on a 130° lobe separation: a real cam made
-~160 N·m, far over the 136 the real engine makes). Manifolds as the B series' without
-the 4-2-1 (`n.manifold.stock` from the factory). Specs and outputs: the reference. Sold:
-the long block and head at engine shops, `engine.n16`, its ECU, injectors and cast
-manifold at car workshops, `n.*` at tuning shops.
-- The N gearbox takes a K-series four through `adapter-plate.k-to-n` (user's decision; `chassis::adapters`,
-  9 kg like the K-to-R plate; sold where `adapter-plate.*` is: the tuning shops and the
-  engine shop). Its 200 N·m stays its limit: a K20R over it wears it (user's decision).
-
-## The K cars
-
-Chassis places 2–4, all front-drive with transverse bays sized for a K, its gearbox and
-the K20R's 960 mm long tubes (bay 0.85–0.9 m long, header room 1.2: no factory offering
-capped):
-- **Tessel** (tall one-box three-door; `tessel.2-0` K20, `tessel.2-0r` K20R), **Aldine**
-  (four-door saloon with a boot: "Boot lid", "Boot spoiler"; `aldine.2-0` K20,
-  `aldine.2-4` K24), **Bothy** (tall box, four doors, a "Tailgate" (one part, a dark seam
-  at the belt), tall load space; `bothy.2-4` K24, `bothy.2-4-awd` with a reactive centre
-  coupling, its AWD rear subframe, rear drive shafts and prop shaft; floor tunnel
-  `Tunnel::Factory`). Specs, masses and measured times: the reference.
-- Layouts (`catalogue/items.rs`'s `layout`) say lid, spoiler, rear bench and
-  `rear_doors` (slots "Left/Right rear door", part `<chassis>.rear-door`; slot needs found
-  by name). Brakes are `scaled_brakes` of the hatch's. They don't power-slide (front
-  drive).
+- Chassis places: 0 Vireo (hatch; B16 start car, B20, B16R), 1 Merrow (see "The
+  Merrow"), 2–4 Tessel, Aldine, Bothy (the K cars, front drive), 5 Harlow (D23T, H50),
+  6 Corwin (F47), 7 Skerry (formula car, K20R, K20S), 8 Linnet (roadster, N16).
+- Families (bellhousings): B, K (K20, K20R, K24, K20S), D and H (shared: D23T, H50), F
+  (F47, carburettor), N (N16), R (the Merrow's R80).
 - Traffic weights (`Chassis::traffic`): Vireo 3.0, Aldine 2.0, Bothy 1.6, Harlow 1.0,
-  Tessel 0.8, Linnet 0.5, Corwin 0.3, Merrow 0.15 (~1 in 62), Skerry 0.
-
-## The Harlow
-
-Chassis place 5: a modern long-bonnet fastback 2+2 (shaped like the sixth-generation
-pony car), class "Coupé", rear-wheel drive
-through "6-speed (inline, H/D pattern)" (on the shell's "Gearbox" slot), floor tunnel
-`Tunnel::Factory`, the differential in its factory rear subframe. Trims `harlow.2-3t`
-(D23T, 3.31, open, 235/55 R17, vented front, solid rear discs) and `harlow.5-0` (H50,
-3.55, limited slip, 255/40 R19 / 275/40 R19, `front-vented-large` four-piston, vented
-rear). Its own brakes (`coupe_brakes` in `catalogue/items.rs`, not `scaled_brakes`:
-those are 83 % front, too much for a 52 % front car); the big six-piston kit at tuning
-shops. Struts in front, wishbones at the rear (`linkages`). "Boot lid", "Boot
-spoiler", rear bench, two doors. Specs and measured numbers: the reference.
-- **Automatic trims** `harlow.2-3t-auto` and `harlow.5-0-auto` ("Harlow 2.3T
-  Automatic", "… 5.0 Automatic"; `TrimSpec::id` sets the id where it isn't the name's
-  slug): the manual trims with `items::HARLOW_AUTOMATIC` and a 3.15 final drive, 40 kg
-  heavier by the gearbox. Listed after the manuals, so `trim_of` (a chassis' engine's
-  stock car) stays the manual. Half the traffic Harlows sound like automatics
-  (`traffic::powertrain::Powertrain::automatic`, by a bit of the driver's seed; user's
-  decision). Tests: `sim::automatic` (see "Cars" for the gearbox).
-- Accepted as they are (user's decisions): the 5.0 is ~70 kg lighter than the real one
-  (1618 kg; the trims differ only in engine, wheels and brakes, no per-trim mass), and
-  the test bot's 0–100 km/h times are ~1 s slower than the real cars'.
-- **Its body has a waist** (doors 6 cm in from the arches): `Body::plan`, a half-width
-  outline that `half_width` follows instead of the nose/tail taper (empty on every other
-  car). Its outlines (deck, cabin, plan, tumblehome) are in one block in `harlow()`;
-  a new model changes only them.
-- Bay: front, longitudinal, 1.05 m wide (the H50's 0.80 with room for its long tubes:
-  header room 1.0, the D's 900 mm and the H's 800 mm uncapped).
-- Tests: `the_harlow_is_what_the_plan_says`, `the_harlow_goes_and_stops_in_its_time`,
-  `a_power_slide_can_be_caught` (the 5.0 with traction control; without, the bot spins
-  it in second).
-
-## The Corwin
-
-Chassis place 6: a sixties long-bonnet fastback 2+2 (shaped like the first-generation
-pony car's 1965–66 fastback), class "Coupé", the F47 along the nose (its carburettor:
-see "ECUs"), rear-wheel drive through the shell's "Gearbox" slot, floor tunnel
-`Tunnel::Factory`, a limited slip in its factory rear subframe. Trims `corwin.4-7` ("4.7":
-"4-speed (inline, F pattern)", 3.00) and `corwin.4-7-auto` ("4.7 Automatic":
-`items::CORWIN_AUTOMATIC`, "3-speed automatic (inline, F pattern)", 2.80, 25 kg heavier),
-both 205/70 R14 on steel rims, the "Classic" compound (`tire::CLASSIC`), "Front disc
-brake" and "Rear drum brake" (`classic_brakes` in `catalogue/items.rs`; a four-piston
-kit and a rear disc conversion at tuning shops, both needing 15" rims). "Boot lid",
-"Boot spoiler", rear bench, two doors. No rear anti-roll bar: its rear bars' sizes start
-with 0 mm, "None" (`RollBars::label`), the factory's. Specs and measured numbers: the
-reference.
-- The F series' gearboxes (their own `F_BELLHOUSING`): the four-speed (2.78 … 1.00,
-  45 kg, 500 N·m, clutch 450) and the three-speed automatic (2.46, 1.46, 1.00, reverse
-  2.20, 70 kg, `Automatic` capacity 121 (stalls the F47 at ~2200 rpm), multiplication
-  2.1, coupling 0.85, no lock-up (`lockup` 0), shift 0.45 s). Inline, so the Merrow's and
-  the Harlow's "Gearbox" slots take them too, but they bolt to nothing else.
-- Its rear: a live axle on leaf springs (`Linkage::LiveAxle`; see "Cars").
-- Traffic weight 0.3; half its traffic cars sound like automatics (as the Harlow's).
-- Tests: `the_corwin_is_what_the_plan_says`, `the_corwin_goes_and_stops_in_its_time`.
-
-## The Linnet
-
-Chassis place 8: a small, light open two-seater of the late eighties (shaped like the
-first-generation small Japanese roadster, under a made-up name; name, engine family and
-closed pop-ups the user's decisions), class "Roadster", the N16 set back along the nose
-(bay "front-mid, longitudinal", 0.9 m wide so the N's long tubes fit uncapped), rear-wheel
-drive through "5-speed (inline, N pattern)" (`gearbox.5-speed-inline-n-pattern`; 3.136 …
-0.814, 30 kg, 200 N·m; inline, so the other rear-drive shells take it too, but it bolts
-only to the N series) on the shell's "Gearbox" slot, floor tunnel `Tunnel::Factory`, an
-open differential in its factory rear subframe. Trim `linnet.1-6` ("1.6": 4.30 final
-drive, 185/60 R14 on alloys). Its own brakes (`small_roadster_brakes`: vented front,
-solid rear discs, a four-piston front kit at tuning shops; the rear held light so the
-track springs and race tires don't lock it). Layout as the Merrow's (two seats, "Boot
-lid", no rear bench). Double wishbones all round. Traffic weight 0.5. Specs and measured
-numbers: the reference.
-- Always open: the soft top folded behind the seats is part of the model; no hard top,
-  no top up.
-- **The pop-up lamps are drawn closed** (user's decision; working ones in the backlog):
-  the head lights at night shine from the bumper's parking lamps (the model's only
-  `Lamp` faces in front; the side marker is glass so it doesn't pull their centres back).
-- Factory pressures 2.25 / 2.1 (what `factory_pressures_suit_the_tires` wants, not the
-  real car's 1.8).
-- A K swap (the user's): `linnet.engine-mounts.k-series`, `engine.k20` and
-  `adapter-plate.k-to-n` bought at a tuning shop (shipped to a car workshop), which fits
-  them with the N16 off in any order (the K's transverse gearbox stays out, the trunk or
-  held); the N16's ECU stays (locked to its maps), the K's own is sold at car workshops. Tests `a_k20_goes_into_the_linnet_a_part_at_a_time`,
-  `a_k20_goes_into_the_linnet_plate_first`.
-- Tests: `the_linnet_is_what_the_plan_says`, `the_linnet_goes_and_stops_in_its_time`.
-
-## The Skerry
-
-Chassis place 7: a single-seat formula car (F3-sized, user's decision; made up, no real
-car), class "Formula", to show aerodynamics (Gerach's roads left as they are). Trim
-`skerry.2-0`: the K20R behind the driver (bay "middle, longitudinal", width 0.92 so
-the long tubes fit: no bake), "K 6-speed close-ratio (transaxle)" (an H-pattern box with synchros, renamed from
-"sequential", user's decision; it keeps the id `gearbox.k-6-speed-sequential-transaxle`
-as saved cars have it, `items.rs`) on the shell's "Gearbox" slot with a limited slip in it, 235/40 R13 / 295/45 R13 on the race compound,
-its own brakes (`formula_brakes`). Never in traffic, no hold (nothing carried). A quick
-rack: 240° lock to lock (`wheel_range`, the road cars 540°; user's decision) for its
-21.8° (`max_steer` 0.38), 5.5:1.
-Trim `skerry.2-0s` ("2.0S", user's decision): the same with the supercharged K20S (see
-"The K family") on the dog box (`items::SKERRY_DOG_BOX`), 16 kg heavier (the
-supercharger and intercooler in `Family::built_mass`).
-- **Layout** (`Layout::formula`): body slots Nose (front bumper's panel) with the
-  Front wing on it (the lip's), Engine cover (bonnet's), Left/Right mirror, Rear wing
-  (rear spoiler's) and Diffuser on the shell; the sidepods are the shell's; one seat;
-  no fenders, doors, lid, skirts, rear bumper, flares or kits. Parts in `formula_body`:
-  both wings are `Aero::wing` with the angle knob, a "Low-drag rear wing" at tuning
-  shops, the diffuser carries the floor's ground effect. Only the stock springs, with
-  a "Ride height" knob (−20..+30 mm).
-- **The dog box** "K 6-speed dog (transaxle)" (`gearbox.k-6-speed-dog-transaxle`; see
-  "Cars", dog boxes): the close-ratio box's ratios, 400 N·m, clutch 420, 0.05 s shifts, at car
-  workshops and tuning shops (user's decision), so the 2.0 takes it too (only the
-  Skerry's bay takes a transaxle).
-- **The transaxle** (`GearboxKind::Transaxle`): its differential in it, the factory
-  rear subframe has only a "Rear drive shafts" slot (`rear_defs`), rear shafts made
-  without a tunnel (`shaft_defs`); `items::driveline` needs them ("Nothing drives the
-  wheels").
-- **Open wheels** (`Body::open_wheels`, on the wire): the tests that want the body
-  over the wheels, doors, a lid or a driver on the left take it into account; the
-  filler is on the tub over the tank (`gas::filler`), the radiators and battery in the
-  sidepods, the exhaust over the floor to the gearbox's end, the transaxle's shafts
-  drawn (`mechanicals.rs`). Its body's roll inertia is a box as wide as the track
-  (`CarSetup::new`): as wide as the tub it shook itself up standing still.
-- `Body::floor` 0.1: lower, the collision box (out to the wheels) met the road as the
-  car rolled and pumped energy into it (5 cm bounced it off the ground).
-- No head lamps: no head lights at night.
-- The rear wing's angle is `CarBuild::wing` (`assemble` sets the knob from it), so the
-  trim sets it to the knob's default; the front wing's lives only in the tree.
-- Tests: `sim::aero` (its weight on the air, more grip the faster, wings against top
-  speed, braking from 200, the floor clear at top speed); numbers in the reference.
+  Tessel 0.8, Linnet 0.5, Corwin 0.3, Merrow 0.15, Skerry 0.
 
 ## The chassis shop
 
