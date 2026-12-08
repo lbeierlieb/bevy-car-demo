@@ -32,7 +32,7 @@ macro_rules! leaf {
         }
     )*};
 }
-leaf!(u8, i8, u32, f32, f64, bool, Vec2, Vec3);
+leaf!(u8, i8, u16, u32, f32, f64, bool, Vec2, Vec3);
 
 /// A catalogue index or count (one byte).
 impl Snapshot for usize {
