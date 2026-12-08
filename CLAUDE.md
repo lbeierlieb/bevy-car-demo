@@ -51,6 +51,12 @@ repo, so everything worth knowing between sessions belongs here.
   and the server drift.
 - Bump `PROTOCOL` (`protocol.rs`) whenever a message's content changes; a physics change
   needs client and server updated together.
+- A command on an entity another system may despawn the same frame (cars above all):
+  order the systems (despawning first, e.g. after `car::Placed`) or use `try_insert`,
+  `try_remove`, `try_despawn`. Bevy panics on `insert` (and `with_children`, `queue`)
+  for an entity gone by then, with no game file in the message; `remove` and `despawn`
+  only warn. No global error handler that swallows them (it would hide real bugs). See
+  "What others see and hear" in `src/net/CLAUDE.md`.
 - Any text whose size follows the camera goes through `menu::scene_text` (egui's font
   atlas otherwise flickers).
 - After changing `cycle.rs`, `maps.rs`, `maps/bake.rs` or `ports.rs`, re-bake the stock engine maps (see "Sandbox

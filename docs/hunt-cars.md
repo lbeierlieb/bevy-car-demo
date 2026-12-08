@@ -31,5 +31,5 @@ the race window's car row (`trim_name`, `rows::CARS`), how a race lends a trim
    - An unknown trim falls back to the start car (as `known_trims`).
 2. Notes ("Car Hunt" in `src/events/CLAUDE.md`), then delete this plan.
 
-Run it after the round-end crash fix (`docs/round-end-crash.md`): lending a car
-other than the start car makes that crash more likely until it's fixed.
+The round-end crash this made likelier (a lent car told gone and back in one frame)
+is fixed: `a_hunt_ending_far_away_in_one_slow_frame` in `src/net/tests/hunt.rs`.

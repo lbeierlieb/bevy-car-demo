@@ -152,7 +152,7 @@ models, parameters, purchases).
   driven on here meanwhile (`watch` asks for none); every car seated; our gauges hidden
   (`hud`, user's decision). Tests:
   `net/tests/watching.rs` (shown ~0.107 s behind at a 0.1 s delay, smooth to 1 mm).
-- **`Peer::state`** is the server's own car (filled in `run_shadows` each frame, stamped
+- **`Peer::state`** is the server's own car (filled in `run_shadows` each frame and again by `send`, stamped
   on the server's clock): what the events, the traffic (`Visitor`, `Transform`), the map
   and sending use. A player whose inputs stopped is driven as away and shown as it
   stands.
@@ -262,6 +262,16 @@ joins the server the page came from.
     anything in `Update` that follows a car's `Transform` (the camera) goes after that
     set, not just after `sync_transforms`. Looks and tags that come before a
     car's first state wait in `Connection::known` (30 s).
+  - Systems that insert on cars run after those that despawn them (the visuals chain
+    and `cockpit`'s `add_interior` after `car::Placed`, `haunt` after `take_your_car`,
+    `move_cars` before `remove_cars`): unordered, Bevy applies their commands in either
+    order and an insert after the despawn panics. Within one `receive`, a car despawned
+    (`Gone`) is still found by the query: it keeps those entities (`gone`) and skips
+    them; a state after makes the car anew
+    (`a_car_gone_and_back_in_one_frame_is_made_anew`). The server's `send` takes every
+    car where it is now (`state_of`, not `Peer::state` from `run_shadows`): a round's
+    end moves the cars in between, and a car sent where it was went and came back
+    (`a_hunt_ending_far_away_in_one_slow_frame`, which reads two sends in one frame).
 - **Other cars driven on here** (`remote.rs`; the graphics setting "Other cars'
   motion", `Graphics::other_cars`, default carried on: `remote::DrivenHere` 0): the game
   simulates the nearest `remote::NEAREST` (6) cars within `RANGE` (120 m) that show a
