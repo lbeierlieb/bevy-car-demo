@@ -34,6 +34,10 @@ usual warnings about despawning entities that don't exist.
   4. **`move_cars` against `remove_cars`** (`client.rs` :152): not ordered with each
      other (latent: only when `GhostPlayers` flips).
 - **Server side:** a server thread's panic only drops the connection. That's not this.
+- **The user confirms** the hunt rounds used lent cars, and the other player was very
+  possibly far away: cause 1 fits the Car Hunt crashes. For the drag race the distance
+  is less sure (maybe under 600 m), so causes 2 and 3 may be what hit there: fix all
+  of them.
 
 ## Assumptions (not the user's)
 
