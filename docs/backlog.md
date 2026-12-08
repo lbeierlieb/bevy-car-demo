@@ -478,8 +478,6 @@ in the notes, but not settled with the user.
   wait at the merge lane's end; no "a little faster on the right in a queue" above
   60 km/h (left out at first, as planned); a lane that ends (more through lanes than
   beyond) is left by a move over without a look (none on Gerach) (`traffic/motorway.rs`).
-- R on the motorway sets the car in the through lane; onto the hard shoulder would be
-  nicer (`lanes::oneway_through`, also the shots' lane snap).
 - Tires: not tuned by driving: heating rates, temperature windows, what overheating
   costs, wear rates, how strongly camber and pressure matter ("Handling").
 - Events: a car hunt round's own chat lines (who caught whom) ("Car Hunt").

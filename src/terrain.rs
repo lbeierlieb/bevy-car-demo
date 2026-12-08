@@ -1996,9 +1996,11 @@ impl Terrain {
 
     /// A spot on the drivable road closest to `p` (inside the map), as (position in xz,
     /// yaw facing along the road in the direction closest to `heading`, on a one-way road
-    /// its legal way): in the right-hand lane where the traffic has a lane each way, on a
-    /// one-way road in its legal way's through lane (`lanes::oneway_through`: the
-    /// rightmost, the middle with one lane), else in the middle.
+    /// its legal way): in the right-hand lane where the traffic has a lane each way, on the
+    /// motorway's carriageways on the hard shoulder (or the merge or exit lane in its place,
+    /// `Layout::shoulder_place`), on other one-way roads in the legal way's through lane
+    /// (`lanes::oneway_through`: the rightmost, the middle with one lane), else in the
+    /// middle. Where R sets a car down.
     pub fn drive_spot(&self, p: Vec2, heading: Vec2) -> Option<(Vec2, f32)> {
         self.drive_spot_along(p, heading, 0.0)
     }
@@ -2026,6 +2028,15 @@ impl Terrain {
             0 => along,
             way => f32::from(way) * along,
         };
+        let at = road.along[i] + point.distance(road.points[i]);
+        if road.shoulder
+            && let Some(r) = self.roads.iter().position(|o| std::ptr::eq(o, road))
+            && let Some(place) = crate::lanes::Layouts::one(self, r).shoulder_place(road, at)
+        {
+            // (Right of the centreline as seen along the points.)
+            let right = Vec2::new(-along.y, along.x);
+            return Some((point + place * right, (-facing.x).atan2(-facing.y)));
+        }
         let right = Vec2::new(-facing.y, facing.x);
         let lane = (crate::lanes::oneway_through(road, road.width))
             .or_else(|| crate::traffic::network::lane_offset(road.width))

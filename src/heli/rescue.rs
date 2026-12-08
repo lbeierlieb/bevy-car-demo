@@ -466,6 +466,7 @@ fn carry(flight: &mut Flight, car: &mut Car, terrain: &Terrain, dt: f32) {
 mod tests {
     use super::*;
     use crate::car::CarSetup;
+    use crate::lanes::Kind;
     use crate::terrain::Spawn;
 
     /// Runs a rescue of a car `off` metres to the side of the road at the spawn, lying on
@@ -536,16 +537,19 @@ mod tests {
     }
 
     /// On a one-way road (motorway carriageways, slip roads) R sets the car down facing
-    /// the legal way, whichever way it faced: on a carriageway in its right-hand lane, on a
-    /// slip road (one lane) in the middle.
+    /// the legal way, whichever way it faced: on a carriageway on the hard shoulder (or the
+    /// merge or exit lane in its place), on a slip road (one lane) in the middle.
     #[test]
     fn a_rescue_on_a_one_way_road_faces_the_legal_way() {
         use crate::terrain::RoadClass;
         use crate::traffic::network::lane_offset;
         let terrain = Terrain::baked();
         let length = |road: &crate::terrain::Road| road.along[road.along.len() - 1];
-        let (mut carriageways, mut slips, mut rightmost) = (0, 0, 0);
-        for road in (terrain.roads.iter()).filter(|r| r.for_cars() && r.oneway != 0) {
+        let layouts = crate::lanes::Layouts::new(&terrain);
+        let (mut carriageways, mut slips, mut swapped) = (0, 0, 0);
+        for (r, road) in
+            (terrain.roads.iter().enumerate()).filter(|(_, r)| r.for_cars() && r.oneway != 0)
+        {
             let wide = lane_offset(road.width).is_some();
             let carriageway = road.class == RoadClass::Motorway && wide;
             if !(carriageway || !wide) || length(road) < 80.0 {
@@ -594,26 +598,38 @@ mod tests {
                 );
                 let right = (flight.to - on).dot(Vec2::new(-way.y, way.x));
                 if carriageway {
-                    // The through lane: the rightmost, but for an exit lane at the right.
-                    let through = crate::lanes::oneway_through(road, road.width).unwrap();
+                    // The shoulder's place as every road's layout has it: the middle of
+                    // the shoulder, or of the merge or exit lane in its place.
+                    let layout = layouts.get(r);
+                    let along = road.along[j] + on.distance(road.points[j]);
+                    let sign = f32::from(road.oneway);
+                    let place = sign * layout.shoulder_place(road, along).unwrap();
+                    let half = road.width_at(along) / 2.0;
                     assert!(
-                        through >= 0.0 && (right - through).abs() < 0.1,
-                        "{right} m right of a {} m carriageway's middle at {}, its through \
-                         lane {through} m",
-                        road.width,
+                        (right - place).abs() < 0.1 && right > half - 2.0,
+                        "{right} m right of a {} m carriageway's middle at {}, the shoulder's \
+                         place {place} m",
+                        2.0 * half,
                         flight.to
                     );
-                    rightmost += usize::from(right > 0.5);
+                    let section = layout.section(road, along);
+                    for (spec, lane) in layout.lanes.iter().zip(&section.lanes) {
+                        let place = spec.shoulder() || spec.kind == Kind::Swap;
+                        if place && lane.open > 0.999 {
+                            assert!((right - sign * lane.middle).abs() < 0.1);
+                            swapped += usize::from(!spec.shoulder());
+                        }
+                    }
                 } else {
                     assert!(right.abs() < 0.1, "{right} m off a slip road's middle");
                 }
             }
         }
         println!(
-            "{carriageways} carriageways ({rightmost} spots right of the middle), {slips} \
+            "{carriageways} carriageways ({swapped} spots in a merge or exit lane), {slips} \
              one-lane one-way roads"
         );
-        assert!(carriageways >= 2 && slips >= 4 && rightmost > 0);
+        assert!(carriageways >= 2 && slips >= 4);
     }
 
     /// Called to carry a car 5 km away (the special rescue's, to a shop), it does so in

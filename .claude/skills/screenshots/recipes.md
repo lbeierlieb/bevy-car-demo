@@ -308,7 +308,7 @@ with the lane snap, chase view `PLACE`:
   above `CAMAT="199,2545,8,35"`; down the side street `EYE="204.4,2516.6,1.3,198,2548,1"`,
   `PLACE_EXACT=1 PLACE="203.2,2516.4,20,168"` (`BUILDINGS=detailed`).
 - The motorway: `EYE="4695.18,1486.42,1.3,4667.6,1542.2,1"`, `PLACE="4695.18,1486.42,20"`
-  (the hard shoulder on the right). Near a ramp (`TRAFFIC=0 PLACE="3350,3700,20"`, from
+  (eye and car on the hard shoulder, as R sets cars down). Near a ramp (`TRAFFIC=0 PLACE="3350,3700,20"`, from
   above): the merge lane south of the interchange (the ramp joining, broad dashes, the
   exit lane on the other carriageway) `CAMAT="2775,3712,45,40"`; where it turns back into
   the shoulder (the edge line swinging in) `CAMAT="2560,3915,22,22"`.

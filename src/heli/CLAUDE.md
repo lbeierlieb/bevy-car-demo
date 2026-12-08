@@ -15,7 +15,8 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
   ahead of the car (where the chase camera looks), holds over the roof on a 12 m cable
   (longer to stay 4 m over trees and houses within 8 m: their `Upright::top`), lifts the
   car upright, carries it at ~10 m/s average over a lift clearing land, trees and houses,
-  sets it down at the drive spot (see "Beginner help"), unhooks (`Car::place`), flies off
+  sets it down at the drive spot (see "Beginner help"; on the motorway the hard
+  shoulder), unhooks (`Car::place`), flies off
   8 s. ~10 s near a road (`the_helicopter_takes_the_car_to_the_road`). Neutral and
   parking brake on from the call, also once set down. The engine is left as it was:
   running, stalled, switched off or blown (user's decision;

@@ -86,7 +86,9 @@ not.
   decision). Lane: the legal way's through lane (`Layout::through`: not a
   turn-only lane, not the motorway's hard shoulder nor a merge or exit lane in its place),
   the middle on one lane; their only turn lane is that merge or exit lane (below). Traffic ignores the shoulder: a car or
-  wreck standing on it is beside the through lane and holds no one. One-way single-lane roads (slip roads)
+  wreck standing on it is beside the through lane and holds no one (R sets cars down there;
+  one set down in a merge or exit lane in its place holds that lane's traffic as any car
+  standing in its path). One-way single-lane roads (slip roads)
   are `Edge::single` but no narrow parts (spawns allowed, no join spots). Slip lanes
   drop the corner turn they replace at a junction of the same two roads within
   `SLIP_REACH` (`Network::dropped`; user's decision), so right-turners take the slip

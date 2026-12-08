@@ -189,6 +189,23 @@ impl LaneSpec {
         }
     }
 
+    /// Its ramp at end `e` (an opening) cut to open within a road `length` long (half of
+    /// it where it opens at both ends).
+    fn within(&self, length: f32, e: usize) -> Ramp {
+        let Ramp::Opens { length: ramp, from } = self.ramps[e] else {
+            return self.ramps[e];
+        };
+        let room = if self.ramps[1 - e] == Ramp::None {
+            length
+        } else {
+            length / 2.0
+        };
+        Ramp::Opens {
+            length: ramp.min(from + room),
+            from,
+        }
+    }
+
     /// The hard shoulder, not a lane anyone drives along.
     pub fn shoulder(&self) -> bool {
         matches!(self.kind, Kind::Shoulder(_))
@@ -276,7 +293,7 @@ impl Layouts {
         let roads = &terrain.roads;
         let own: Vec<Own> = roads.iter().map(Own::of).collect();
         let mut layouts: Vec<Layout> = (0..roads.len())
-            .map(|r| Layout::of(roads, &own, straight_on(roads, r), r))
+            .map(|r| Layout::of(roads, &|o| own[o].clone(), straight_on(roads, r), r))
             .collect();
         // Lanes opening over more than their road's length go on opening on the road
         // beyond, where it runs on with as many lanes that way; else they open within it
@@ -295,15 +312,7 @@ impl Layouts {
                         todo.push(o);
                         continue;
                     }
-                    let room = if spec.ramps[1 - e] == Ramp::None {
-                        length
-                    } else {
-                        length / 2.0
-                    };
-                    layouts[r].lanes[k].ramps[e] = Ramp::Opens {
-                        length: ramp.min(from + room),
-                        from,
-                    };
+                    layouts[r].lanes[k].ramps[e] = spec.within(length, e);
                 }
             }
         }
@@ -318,9 +327,33 @@ impl Layouts {
     pub fn get(&self, r: usize) -> &Layout {
         &self.roads[r]
     }
+
+    /// Road `r`'s lanes as `new` has them, cheaply (that road and its neighbours only),
+    /// but for lanes opening over more than a road's length: they open within this road
+    /// (never on into the road beyond, nor on in from the road before). Good on the
+    /// motorway's carriageways, where lanes open over tapers (as
+    /// `one_layout_is_as_all_on_the_motorway` checks).
+    pub fn one(terrain: &Terrain, r: usize) -> Layout {
+        let roads = &terrain.roads;
+        let own = |o: usize| Own::of(&roads[o]);
+        let mut layout = Layout::of(roads, &own, straight_on(roads, r), r);
+        for k in 0..layout.lanes.len() {
+            for e in 0..2 {
+                let spec = layout.lanes[k];
+                if let Ramp::Opens { .. } = spec.ramps[e] {
+                    layout.lanes[k].ramps[e] = spec.within(layout.length, e);
+                }
+            }
+        }
+        if roads[r].shoulder {
+            layout.shoulder();
+        }
+        layout
+    }
 }
 
 /// A road's own lanes each way, as seen driving that way from left to right.
+#[derive(Clone)]
 struct Own {
     /// Along the points, against them.
     ways: [Vec<Lane>; 2],
@@ -395,28 +428,15 @@ pub fn turn_only(lane: &Lane) -> bool {
 /// On a one-way road `width` wide, the middle of the legal way's through lane (its own
 /// rightmost lane not only for turning, as traffic's `RoadLanes`; the middle with one
 /// lane), right of the centreline as seen driving the legal way, the lanes sharing the
-/// width equally (lanes opening or borrowed over a taper not counted; on the motorway's
-/// carriageways by the cross-section, the shoulder and a merge or exit lane in its place
-/// not taken): where R sets a car down (`Terrain::drive_spot_along`). None on a two-way
-/// road.
+/// width equally (lanes opening or borrowed over a taper not counted): where R sets a car
+/// down on one-way roads but the motorway's carriageways (`Terrain::drive_spot_along`;
+/// there it's the shoulder's place, `Layout::shoulder_place`). None on a two-way road.
 pub fn oneway_through(road: &Road, width: f32) -> Option<f32> {
     if road.oneway == 0 {
         return None;
     }
     let lanes = &Own::of(road).ways[usize::from(road.oneway < 0)];
     let n = lanes.len().max(1);
-    if road.shoulder {
-        let widths: Vec<f32> = (0..n)
-            .map(|i| if i == 0 { STRIP + FIRST_LANE } else { LANE })
-            .collect();
-        let swap = road.in_shoulder && n > 1;
-        let usable = if swap { n - 1 } else { n };
-        let k = (lanes[..usable].iter().rposition(|lane| !turn_only(lane))).unwrap_or(usable - 1);
-        let total: f32 = widths.iter().sum::<f32>() + if swap { 0.0 } else { SHOULDER };
-        let scale = width / total;
-        let before: f32 = widths[..k].iter().sum();
-        return Some(scale * (before + widths[k] / 2.0) - width / 2.0);
-    }
     let k = (lanes.iter().rposition(|lane| !turn_only(lane))).unwrap_or(n - 1);
     Some(width * ((k as f32 + 0.5) / n as f32 - 0.5))
 }
@@ -445,10 +465,17 @@ fn extras(lanes: &[Lane], extra: usize, shoulder: bool) -> Vec<usize> {
 }
 
 impl Layout {
-    fn of(roads: &[Road], own: &[Own], straight_on: [Option<(usize, usize)>; 2], r: usize) -> Self {
+    /// Road `r`'s lanes, before openings longer than a road are settled (`own`: a road's
+    /// own lanes by index).
+    fn of(
+        roads: &[Road],
+        own: &dyn Fn(usize) -> Own,
+        straight_on: [Option<(usize, usize)>; 2],
+        r: usize,
+    ) -> Self {
         let road = &roads[r];
         let length = road.along[road.along.len() - 1];
-        let me = &own[r];
+        let me = &own(r);
         let beyond = [0, 1].map(|e| beyond(roads, r, e));
         if me.single {
             let lane = LaneSpec::traffic(Way::Both, Lane::default());
@@ -469,7 +496,7 @@ impl Layout {
         for e in 0..2 {
             match road.runs_into[e].or_else(|| goes_on(roads, r, e)) {
                 Some((o, oe)) => {
-                    let other = &own[o];
+                    let other = &own(o);
                     // The other road's direction that is this one's `d`.
                     let map = |d: usize| if e != oe { d } else { 1 - d };
                     let (n, m) = (|d: usize| me.count(d), |d: usize| other.count(map(d)));
@@ -522,7 +549,7 @@ impl Layout {
                     let picked: Vec<usize> =
                         (0..lanes.len()).filter(|&i| turn_only(&lanes[i])).collect();
                     let carried = straight_on[e].is_some_and(|(o, oe)| {
-                        own[o].count(if e != oe { d } else { 1 - d }) >= lanes.len()
+                        own(o).count(if e != oe { d } else { 1 - d }) >= lanes.len()
                     });
                     if picked.len() < lanes.len() && !carried {
                         for i in picked {
@@ -608,6 +635,33 @@ impl Layout {
             !turn_only(&lane.lane) && lane.kind == Kind::Traffic
         };
         list.iter().rev().find(through).or(list.last()).copied()
+    }
+
+    /// On a motorway carriageway (`road`, this its layout), `along` metres along it: the
+    /// middle of the hard shoulder's place, right of the centreline as seen along the
+    /// points: the shoulder's middle where it's open, a merge or exit lane's where one takes
+    /// its place (`Kind::Swap`), and where the shoulder turns into one the middle of the two
+    /// (from the line inside the swap lane to the edge). Where R sets a car down there
+    /// (`Terrain::drive_spot_along`). None without a shoulder.
+    pub fn shoulder_place(&self, road: &Road, along: f32) -> Option<f32> {
+        let s = self.lanes.iter().position(LaneSpec::shoulder)?;
+        let section = self.section(road, along);
+        let swap = |k: usize| self.lanes[k].kind == Kind::Swap;
+        let (inner, outer) = if s + 1 == self.lanes.len() {
+            // At the right edge (along the points): the swap lanes left of it.
+            let mut k = s;
+            while k > 0 && swap(k - 1) {
+                k -= 1;
+            }
+            (section.lines[k].offset, section.lines[s + 1].offset)
+        } else {
+            let mut k = s;
+            while k + 1 < self.lanes.len() && swap(k + 1) {
+                k += 1;
+            }
+            (section.lines[k + 1].offset, section.lines[s].offset)
+        };
+        Some((inner + outer) / 2.0)
     }
 
     /// The index of the centre line (the line right of the last lane against the points),
@@ -1107,6 +1161,27 @@ mod tests {
         assert!(least > 1.0, "carriageways {least} m apart");
     }
 
+    /// Each motorway carriageway's layout on its own is as in every road's.
+    #[test]
+    fn one_layout_is_as_all_on_the_motorway() {
+        let terrain = Terrain::baked();
+        let layouts = Layouts::new(&terrain);
+        let mut count = 0;
+        for (r, road) in terrain.roads.iter().enumerate() {
+            if !road.shoulder {
+                continue;
+            }
+            count += 1;
+            let (one, all) = (Layouts::one(&terrain, r), layouts.get(r));
+            assert_eq!(
+                format!("{:?}", one),
+                format!("{:?}", all),
+                "road {r} on its own"
+            );
+        }
+        assert!(count > 4, "{count} carriageways");
+    }
+
     /// On the motorway the shoulder turns into the merge and exit lanes: wherever a
     /// carriageway widens into one, the swap lane opens as the shoulder closes (one
     /// smoothstep), every lane is as wide as the cross-section says as far as it's open (so
@@ -1135,19 +1210,26 @@ mod tests {
                 .filter(|&k| layout.lanes[k].kind == Kind::Swap)
                 .collect();
             swaps += swap.len();
-            // R sets cars down in the through lane, as the layout has it in the middle.
+            // R sets cars down in the shoulder's place: the middle of whichever of the
+            // shoulder and the swap lane is open, between them halfway.
             let middle = layout.length / 2.0;
-            let way = if road.oneway > 0 {
-                Way::Forward
-            } else {
-                Way::Backward
-            };
-            let through = layout.section(road, middle).lanes[layout.through(way).unwrap()];
-            let r_spot = oneway_through(road, road.width_at(middle)).unwrap();
+            let section = layout.section(road, middle);
+            let place = layout.shoulder_place(road, middle).unwrap();
+            let open: Vec<usize> = (swap.iter().chain([&right]))
+                .copied()
+                .filter(|&k| section.lanes[k].open > 0.999)
+                .collect();
+            if let [k] = open[..] {
+                assert!(
+                    (section.lanes[k].middle - place).abs() < 0.01,
+                    "road {r}: the open lane's middle at {}, R at {place}",
+                    section.lanes[k].middle
+                );
+            }
+            let edge = section.lines[if road.oneway > 0 { right + 1 } else { 0 }].offset;
             assert!(
-                (through.middle * f32::from(road.oneway) - r_spot).abs() < 0.01,
-                "road {r}: the through lane at {}, R at {r_spot}",
-                through.middle
+                place * edge > 0.0 && (edge - place).abs() < (LANE + SHOULDER) / 2.0,
+                "road {r}: R at {place}, the edge at {edge}"
             );
             let steps = (layout.length / 0.5).ceil() as usize;
             for k in 0..=steps {

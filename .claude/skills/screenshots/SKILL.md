@@ -53,8 +53,8 @@ memory and the session died. Keep shots in the scratchpad and delete them after.
   Shots get a fresh `XDG_DATA_HOME` each (`DATA=dir` keeps one).
 - `PLACE`, `FUEL` and `TOPPLE` work because `shot.sh` sets `CAR_SIM_TRUST_PLACEMENTS=1`
   (the shot sends the changed car as `ToServer::Put`, which only such a server takes
-  up). `PLACE="x,z,frame"` puts the driven car on the road nearest that map point
-  (several `;` apart, e.g. a race's grid then its first checkpoint); joined, at frame 150
+  up). `PLACE="x,z,frame"` puts the driven car on the road nearest that map point, where
+  R would (on the motorway the hard shoulder; several `;` apart, e.g. a race's grid then its first checkpoint); joined, at frame 150
   or later, or the join moves it (e.g. by a shop, `JOIN=127.0.0.1 NAME=Anna
   PLACE="-1476,-1180,150"`, 220 frames). `PLACE_EXACT=1` puts it exactly at the point
   (events' markers); a fourth value faces it that way (degrees, 0 north, 90 west, as

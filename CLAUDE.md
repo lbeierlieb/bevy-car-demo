@@ -199,9 +199,11 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   (`rescue::ALONG_ROAD`, hashed from the step and the car's place), the other way if the
   road ends first, so a car stuck on a road isn't put back into the trap), carried there
   by the rescue helicopter (see "Helicopters"). On a one-way road (motorway carriageways,
-  slip roads) it faces the legal way, in that way's through lane (`lanes::oneway_through`:
-  the rightmost not only for turning, the middle with one lane; on the motorway never the
-  hard shoulder or a merge lane), whichever way it faced;
+  slip roads) it faces the legal way, whichever way it faced: on the motorway's
+  carriageways on the hard shoulder, or the merge or exit lane where one takes its place
+  (`Layout::shoulder_place`, from that road's lane layout alone, `Layouts::one`; across
+  both where the shoulder turns into one), on other one-way roads in the through lane
+  (`lanes::oneway_through`: the rightmost not only for turning, the middle with one lane);
   `road_spawns` and `paved_road_near` (shops' kerb spots) face the legal way too. No map
   teleport (user's decision).
 - Keys (the keyboard profile's): M map, B (held) looks back, Esc the central menu
