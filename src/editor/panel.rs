@@ -7,6 +7,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
 use super::bake::Bake;
 use super::camera::{FlyCamera, look_at};
+use super::chunks::ChunkView;
 use super::conflicts::Conflicts;
 use super::doc::Doc;
 use super::index::{Class, TERRAIN};
@@ -138,6 +139,7 @@ struct State<'w, 's> {
     layers: ResMut<'w, Layers>,
     bake: ResMut<'w, Bake>,
     conflicts: ResMut<'w, Conflicts>,
+    chunks: ResMut<'w, ChunkView>,
     terrain: Res<'w, Terrain>,
     map: Res<'w, MapView>,
     cameras: Query<'w, 's, (&'static mut FlyCamera, &'static mut Transform)>,
@@ -145,7 +147,7 @@ struct State<'w, 's> {
 
 fn panel(mut contexts: EguiContexts, mut s: State) -> Result {
     let ctx = contexts.ctx_mut()?;
-    if s.map.open {
+    if s.map.open || s.chunks.open {
         return Ok(());
     }
     let height = ctx.content_rect().height() - 60.0;
@@ -231,6 +233,13 @@ fn file(ui: &mut egui::Ui, s: &mut State) {
             .clicked()
         {
             s.bake.requested = true;
+        }
+        if ui
+            .button("Chunks")
+            .on_hover_text("C: choose which chunks are on the map")
+            .clicked()
+        {
+            s.chunks.open();
         }
     });
     if let Some((elapsed, line)) = s.bake.running() {
@@ -626,6 +635,7 @@ fn help(ui: &mut egui::Ui) {
                 "WASD: move, Q/E: down/up, Shift: faster",
                 "Mouse wheel: flying speed",
                 "M: map (click to fly there)",
+                "C: chunks (which are on the map)",
                 "1–7: tools, Esc: back to Select / cancel",
                 "Delete: delete the selected node or way",
                 "X: split the way at the selected node",

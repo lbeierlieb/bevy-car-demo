@@ -27,7 +27,7 @@ use crate::traffic::network::{Leg, Network};
 /// apart, and within how far of it (m).
 const SPOTS: usize = 16;
 const SPACING: f32 = 15.0;
-const SPOT_RANGE: f32 = 400.0;
+pub const SPOT_RANGE: f32 = 400.0;
 /// The Windows build's zip, beside the web version's page (relative to it).
 #[cfg(target_arch = "wasm32")]
 const WINDOWS_ZIP: &str = "car-sim-windows.zip";

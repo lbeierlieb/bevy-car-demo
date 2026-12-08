@@ -402,3 +402,55 @@ scrolled), `bake.rs`, `conflicts.rs`.
   whenever egui is over the pointer, dropping drags): systems check `EguiWantsInput`
   themselves; only the keyboard is shielded.
 - `src/osm.rs` is `#[path]`-included by `tools/bake` (std + quick-xml only).
+
+### Chunks
+
+Which chunks are on the map (`docs/chunk-map.md` is the plan; its later steps make the
+terrain format, the edge and the bake follow the list). The list: `map/gerach.chunks`
+(`map/<name>.chunks` beside the map file; committed), rectangles of chunk indices
+`x0 z0 x1 z1` a line, inclusive, merged by `Chunks::rects` (runs per row joined down);
+`#` comments. The grid is fixed by the frame's centre: chunk (0, 0) has its corner at
+the baked rectangle's −half size (Gerach (−4800, −4224), 96 m chunks; `Grid::of`), and
+runs on any way, negative indices too, as far as `MOST_REACH` (16 km along x and z, a
+chunk wholly within). Without a list the selection is the baked rectangle. Today's
+Gerach is one line, `0 0 99 87`. Later steps must keep this grid where it is when the
+rectangle's half size goes away.
+
+**The chunk view** (`src/editor/chunks/`; C or the panel's "Chunks"; C or Esc closes):
+a full-window map, mouse first. Click a chunk: in or out; drag: add a rectangle;
+right-drag (or right-click): take away; middle-drag, Shift+drag or the arrows move;
+the wheel zooms; Ctrl+Z / Ctrl+Y undo / redo (`Chunks`' own steps, not the map file's);
+Ctrl+S or "Save" writes the list. "Import and bake" is there but disabled until the
+chunked bake comes (plan steps 3–4). While it's open the editor gets no keys (`shield`
+resets `ButtonInput<KeyCode>`; the view reads egui's keys) and the pointer is the
+view's (it covers the window).
+- **Drawn**: the baked map as the map (M) draws it (`MapView::paint_land`); under and
+  round it, greyed, the real country within 16 km (`overview`: motorways, trunk and
+  primary roads, rail, rivers, canals, lakes, town and village names; one Overpass query
+  on a thread, cached as `overview_<query hash>_<bounds>.xml` in `tools/bake/cache`,
+  each server tried once, an error page counting as busy; a note while loading or when
+  it failed, with "Try again"); chunks added but not baked green, baked but taken away
+  dark red; the selection's outline; the grid (from 6 points a chunk); the reach line.
+- **The edge as it will be** (`edge`, worked out whenever the selection changes, from
+  `Chunks::distance_out`, the distance to the nearest chunk out, looking 2 chunks
+  round): the barricades' line (`EDGE_BARRICADES`) and the rescue line (`EDGE_RESCUE`)
+  traced on a 4 m field in the chunks along the edge, and a red mark where a road for
+  cars but tracks crosses the barricades' line (the baked roads; the overview's main
+  roads outside the baked rectangle). On today's rectangle the marks are the game's
+  `edge_barricades` exactly (`gerachs_rectangle_has_the_games_barricades`). The lines
+  and marks are on the editor's map (M) too (`MapLines`/`MapMarks` key "chunk edge"); the
+  3D view shows no barricades for a selection not baked yet.
+- **Held chunks** (`protect`, worked out on first opening, Gerach only: other maps'
+  lists aren't in the repo, only their spawn): every chunk within `KEEP_IN`
+  (barricades + `SET_DOWN_IN`, 110 m) of a shop or its kerb spot (`assets/shops.cfg`),
+  an event's marker, a race's grid spots and checkpoints, its route along the roads
+  (`resolve_route`; a route that doesn't resolve keeps its points), a drag strip
+  (`assets/events.cfg`), the spawn point, and within `SPOT_RANGE` + `KEEP_IN` of the
+  road by the spawn (the join spots). Taking one away is refused saying what holds it;
+  "Held chunks" shows them, hovering names it.
+- **Status**: chunks in, km², added and taken away, the file (~0.23 MB/km²) and memory
+  (~1 MB/km²) estimates, warnings: chunks in parts under 3 chunks wide (`Chunks::narrow`,
+  yellow: the barricades from both sides meet, none inside), islands not touching the
+  largest part (`Chunks::islands`, sides only, magenta).
+- Tests: `selection::tests` (the grid, the file's round trip and merging, undo, the
+  edge distance on an L), `edge::tests`, `placed_things_hold_their_chunks`.

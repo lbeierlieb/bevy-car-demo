@@ -117,7 +117,8 @@ where it has one):
 - `src/physics/CLAUDE.md`: Cars; `src/physics/engine/CLAUDE.md`: Engine model
 - `src/sim/CLAUDE.md`: Handling
 - `src/traffic/CLAUDE.md`: Traffic
-- `src/editor/CLAUDE.md`: Map editing (with "The map's edge"), Map editor
+- `src/editor/CLAUDE.md`: Map editing (with "The map's edge"), Map editor,
+  Chunks (the chunk view and `map/gerach.chunks`)
 - Lanes: the rules in the headers of `src/lanes.rs` (the lane layout), `src/markings.rs`
   and `src/traffic/network.rs`; the lane tags and their terrain fields in "Road markings"
   (`src/editor/CLAUDE.md`)

@@ -1,0 +1,5 @@
+# The chunks on the map (written by the map editor's chunk view, C; see "Chunks" in
+# src/editor/CLAUDE.md): rectangles of chunk indices, `x0 z0 x1 z1` a line, inclusive.
+# Chunks are 96 m; chunk (0, 0) has its corner at the frame's centre minus the baked
+# rectangle's half size, and the grid runs on any way from there (negative indices too).
+0 0 99 87

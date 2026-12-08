@@ -9,10 +9,12 @@
 //! - `tools`: selecting, moving, drawing, placing, deleting, heights.
 //! - `panel`: the side panel (inspector, tags, tools, file, conflicts).
 //! - `bake`: saving, running the bake, and reloading the map.
+//! - `chunks`: the chunk view (C): which chunks are on the map (`map/<name>.chunks`).
 //! - `conflicts`: the bake's list of problems (`map/<name>.conflicts.gpx`) in 3D.
 
 pub mod bake;
 pub mod camera;
+pub mod chunks;
 pub mod conflicts;
 pub mod doc;
 pub mod index;
@@ -180,6 +182,7 @@ impl Plugin for EditorPlugin {
             panel::PanelPlugin,
             bake::BakePlugin,
             conflicts::ConflictsPlugin,
+            chunks::ChunksPlugin,
         ))
         .add_systems(PreStartup, load);
     }

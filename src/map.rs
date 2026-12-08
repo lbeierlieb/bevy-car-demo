@@ -183,6 +183,64 @@ impl MapView {
         self.center = Vec2::ZERO;
         self.scale = 0.0;
     }
+
+    /// Draws the map's land (the ground in its colours, paths, roads and, zoomed in,
+    /// houses) with `center` in the middle of `screen` at `scale` metres per point, as
+    /// the map draws it (also for the map editor's chunk view); whether it's built yet.
+    pub fn paint_land(
+        &self,
+        painter: &egui::Painter,
+        terrain: &Terrain,
+        screen: Rect,
+        center: Vec2,
+        scale: f32,
+    ) -> bool {
+        let Some(layers) = self.layers.as_ref() else {
+            return false;
+        };
+        let half = terrain.half_size();
+        let to_screen = |p: Vec2| screen.center() + vec2(p.x - center.x, p.y - center.y) / scale;
+        let visible = |lo: Vec2, hi: Vec2| {
+            let (a, b) = (to_screen(lo), to_screen(hi));
+            Rect::from_min_max(a, b).intersects(screen)
+        };
+        painter.image(
+            layers.ground.id(),
+            Rect::from_min_max(to_screen(-half), to_screen(half)),
+            Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+
+        // Paths thin and light under everything else, then streams, tracks and paved
+        // roads on top.
+        for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
+            if road.path && !road.raised && visible(lo, hi) {
+                let points = road.points.iter().map(|p| to_screen(*p)).collect();
+                painter.line(points, Stroke::new(PATH_WIDTH, PATH));
+            }
+        }
+        for kind in RoadKind::ALL {
+            let color = color32(kind.color());
+            for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
+                if road.kind != kind || road.path || !visible(lo, hi) {
+                    continue;
+                }
+                let width = (road.width / scale).max(MIN_ROAD_WIDTH);
+                let points = road.points.iter().map(|p| to_screen(*p)).collect();
+                painter.line(points, Stroke::new(width, color));
+            }
+        }
+
+        if scale < HOUSES_BELOW {
+            for house in &layers.houses {
+                if visible(house[0], house[0]) || visible(house[2], house[2]) {
+                    let points = house.iter().map(|p| to_screen(*p)).collect();
+                    painter.add(Shape::convex_polygon(points, HOUSE, Stroke::NONE));
+                }
+            }
+        }
+        true
+    }
 }
 
 /// The ground in its land use colours, a pixel per `PIXEL` metres, built row by row.
@@ -426,48 +484,9 @@ fn draw(
                 });
             let to_screen =
                 |p: Vec2| screen.center() + vec2(p.x - center.x, p.y - center.y) / scale;
-            let visible = |lo: Vec2, hi: Vec2| {
-                let (a, b) = (to_screen(lo), to_screen(hi));
-                Rect::from_min_max(a, b).intersects(screen)
-            };
             let painter = ui.painter_at(screen);
-            let layers = view.layers.as_ref().expect("map layers built by `prepare`");
             painter.rect_filled(screen, 0.0, BACKGROUND);
-            painter.image(
-                layers.ground.id(),
-                Rect::from_min_max(to_screen(-half), to_screen(half)),
-                Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
-
-            // Paths thin and light under everything else, then streams, tracks and paved
-            // roads on top.
-            for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
-                if road.path && !road.raised && visible(lo, hi) {
-                    let points = road.points.iter().map(|p| to_screen(*p)).collect();
-                    painter.line(points, Stroke::new(PATH_WIDTH, PATH));
-                }
-            }
-            for kind in RoadKind::ALL {
-                let color = color32(kind.color());
-                for (road, &(lo, hi)) in terrain.roads.iter().zip(&layers.road_bounds) {
-                    if road.kind != kind || road.path || !visible(lo, hi) {
-                        continue;
-                    }
-                    let width = (road.width / scale).max(MIN_ROAD_WIDTH);
-                    let points = road.points.iter().map(|p| to_screen(*p)).collect();
-                    painter.line(points, Stroke::new(width, color));
-                }
-            }
-
-            if scale < HOUSES_BELOW {
-                for house in &layers.houses {
-                    if visible(house[0], house[0]) || visible(house[2], house[2]) {
-                        let points = house.iter().map(|p| to_screen(*p)).collect();
-                        painter.add(Shape::convex_polygon(points, HOUSE, Stroke::NONE));
-                    }
-                }
-            }
+            view.paint_land(&painter, &terrain, screen, center, scale);
 
             for line in lines.0.values().flatten() {
                 let [r, g, b] = line.color;
@@ -579,7 +598,6 @@ fn draw(
     Ok(())
 }
 
-/// A bar of a round length (1, 2 or 5 times a power of ten metres) about 120 points long.
 /// A car pointing along `forward`, `size` points from its middle to its nose.
 fn arrow(
     painter: &egui::Painter,
@@ -605,7 +623,8 @@ fn arrow(
     painter.add(Shape::closed_line(points, Stroke::new(1.5, outline)));
 }
 
-fn scale_bar(painter: &egui::Painter, screen: Rect, scale: f32) {
+/// A bar of a round length (1, 2 or 5 times a power of ten metres) about 120 points long.
+pub(crate) fn scale_bar(painter: &egui::Painter, screen: Rect, scale: f32) {
     let target = 120.0 * scale;
     let power = 10f32.powf(target.log10().floor());
     let metres = [1.0, 2.0, 5.0, 10.0]
@@ -637,7 +656,7 @@ fn scale_bar(painter: &egui::Painter, screen: Rect, scale: f32) {
 }
 
 /// Text on a dark box, anchored at `at`.
-fn label(painter: &egui::Painter, at: Pos2, anchor: Align2, text: &str) {
+pub(crate) fn label(painter: &egui::Painter, at: Pos2, anchor: Align2, text: &str) {
     let galley = painter.layout_no_wrap(text.into(), FontId::proportional(13.0), TEXT);
     let rect = anchor.anchor_size(at, galley.size());
     painter.rect_filled(rect.expand(6.0), 4.0, PANEL);

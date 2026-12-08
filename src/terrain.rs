@@ -44,7 +44,7 @@ pub const EDGE_BARRICADES: f32 = 100.0;
 pub const EDGE_RESCUE: f32 = 20.0;
 /// A car is set down on the road (R, the rescue past the edge, spawns, shops' kerb spots)
 /// at least this far inside the barricades (m), never on the stub beyond them.
-const SET_DOWN_IN: f32 = 10.0;
+pub const SET_DOWN_IN: f32 = 10.0;
 /// Maximum spacing of road ribbon vertices, along and across the road.
 const DRAPE_STEP: f32 = 1.0;
 /// Cell size of the grid of road segments, for looking up the surface (m).
@@ -1475,6 +1475,11 @@ impl Terrain {
 
     pub fn half_size(&self) -> Vec2 {
         Vec2::new(self.cells_x as f32, self.cells_z as f32) * self.cell / 2.0
+    }
+
+    /// A chunk's side (m).
+    pub fn chunk_side(&self) -> f32 {
+        self.chunk_cells as f32 * self.cell
     }
 
     pub(crate) fn chunks_x(&self) -> usize {
