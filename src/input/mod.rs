@@ -1381,11 +1381,16 @@ impl Capturing {
     }
 }
 
-/// Steering binds to the first axis turned well away from its starting value, buttons and
-/// shifter gates to the first button (or key) pressed, once it's let go (bound while held,
-/// the press would count as one of what it was bound to: "Menu back" left the bindings at
-/// once), and pedals to the first axis pushed through most of its travel, once it's
-/// released again.
+/// How far (of an axis's -1..1) an axis must move from rest to bind steering or a pedal,
+/// and how many times as far as any other axis of its device.
+const CLEAR_PUSH: f32 = 0.5;
+const CLEAR_RATIO: f32 = 2.0;
+
+/// Steering binds to the first axis clearly pushed (`CLEAR_PUSH`, `CLEAR_RATIO`) from its
+/// starting value, buttons and shifter gates to the first button (or key) pressed, once
+/// it's let go (bound while held, the press would count as one of what it was bound to:
+/// "Menu back" left the bindings at once), and pedals to the first axis clearly pushed,
+/// once it's been pushed through and released again.
 ///
 /// Keys are read from the window's key messages, not `ButtonInput<KeyCode>`: while the
 /// menu row has egui's focus (always, while binding) `ui::ShieldPlugin` resets the keys
@@ -1457,8 +1462,9 @@ fn capture(
         }
     }
     if action.analog() && found.is_none() {
+        // Each input's value now and where it was when the capture first saw it (rest).
+        let mut moves = Vec::new();
         for (entity, name, input, value) in gamepads.values() {
-            let binding = |input, rest, full| binding(name, input, rest, full);
             let start = match capturing
                 .start
                 .iter()
@@ -1470,25 +1476,46 @@ fn capture(
                     value
                 }
             };
-            match (action, &mut capturing.pedal) {
-                // The axis centre is straight ahead; turning left (looking left or up)
-                // gives the direction.
-                (_, _) if action.whole_axis() && (value - start).abs() > 0.15 => {
-                    found = Some(binding(input, 0.0, value));
+            moves.push((entity, name, input, value, start));
+        }
+        let moved = |m: &(Entity, &Name, GamepadInput, f32, f32)| (m.3 - m.4).abs();
+        // A clear push: well away from rest, and at least twice as far as any other axis
+        // of the device (a stick pushed left drifts up or down a little, and a pedal's
+        // axis is pressed beside a stick's or the wheel's).
+        let clear = |m: &(Entity, &Name, GamepadInput, f32, f32)| {
+            moved(m) > CLEAR_PUSH
+                && moves.iter().all(|other| {
+                    other.0 != m.0
+                        || other.2 == m.2
+                        || !matches!(other.2, GamepadInput::Axis(_))
+                        || moved(m) >= CLEAR_RATIO * moved(other)
+                })
+        };
+        if action.whole_axis() {
+            // The axis centre is straight ahead; turning left (looking left or up) gives
+            // the direction.
+            if let Some(&(_, name, input, value, _)) = moves
+                .iter()
+                .find(|m| matches!(m.2, GamepadInput::Axis(_)) && clear(m))
+            {
+                found = Some(binding(name, input, 0.0, value));
+            }
+        } else {
+            if capturing.pedal.is_none() {
+                capturing.pedal = (moves.iter().filter(|m| clear(m)))
+                    .max_by(|a, b| moved(a).total_cmp(&moved(b)))
+                    .map(|&(entity, _, input, value, start)| (entity, input, start, value));
+            }
+            if let Some((e, i, rest, full)) = &mut capturing.pedal
+                && let Some(&(_, name, input, value, _)) =
+                    moves.iter().find(|m| (m.0, m.2) == (*e, *i))
+            {
+                if (value - *rest).abs() > (*full - *rest).abs() {
+                    *full = value;
                 }
-                (_, _) if action.whole_axis() => {}
-                (_, None) if (value - start).abs() > 0.5 => {
-                    capturing.pedal = Some((entity, input, start, value));
+                if (value - *rest).abs() < 0.15 * (*full - *rest).abs() {
+                    found = Some(binding(name, input, *rest, *full));
                 }
-                (_, Some((e, i, rest, full))) if (*e, *i) == (entity, input) => {
-                    if (value - *rest).abs() > (*full - *rest).abs() {
-                        *full = value;
-                    }
-                    if (value - *rest).abs() < 0.15 * (*full - *rest).abs() {
-                        found = Some(binding(input, *rest, *full));
-                    }
-                }
-                _ => {}
             }
         }
     }
@@ -1815,6 +1842,99 @@ mod tests {
         (gamepad.analog_mut()).set(GamepadInput::Button(button), value);
         let mut reported = world.resource_mut::<Reported>();
         reported.0.insert((pad, GamepadInput::Button(button)));
+    }
+
+    fn set_axis(world: &mut World, pad: Entity, axis: GamepadAxis, value: f32) {
+        let mut gamepad = world.get_mut::<Gamepad>(pad).unwrap();
+        gamepad.analog_mut().set(GamepadInput::Axis(axis), value);
+        let mut reported = world.resource_mut::<Reported>();
+        reported.0.insert((pad, GamepadInput::Axis(axis)));
+    }
+
+    /// Binds an action on one stick moved through these (x, y), from the centre.
+    fn bind_on_stick(world: &mut World, pad: Entity, action: Action, moves: &[(f32, f32)]) {
+        let stick = |world: &mut World, (x, y)| {
+            set_axis(world, pad, GamepadAxis::LeftStickX, x);
+            set_axis(world, pad, GamepadAxis::LeftStickY, y);
+        };
+        stick(world, (0.0, 0.0));
+        bind_frame(world);
+        world.insert_resource(Capture(Some(Capturing::new(action))));
+        bind_frame(world);
+        for &at in moves {
+            assert!(
+                world.resource::<Capture>().0.is_some(),
+                "{action:?} bound early"
+            );
+            stick(world, at);
+            bind_frame(world);
+        }
+        assert!(
+            world.resource::<Capture>().0.is_none(),
+            "{action:?} not bound"
+        );
+        stick(world, (0.0, 0.0));
+        bind_frame(world);
+    }
+
+    /// Gas up and brake down one stick and steering across it: each binds only on a clear
+    /// push, whichever comes first, though the stick drifts the other way a little first.
+    /// (Steering bound to the first axis moved 0.15 took the pedals' axis.)
+    #[test]
+    fn one_stick_steers_and_works_both_pedals() {
+        for steering_first in [false, true] {
+            let mut world = World::new();
+            world.insert_resource(WheelConfig {
+                active: 2,
+                ..default()
+            });
+            world.init_resource::<WheelBase>();
+            world.init_resource::<Reported>();
+            world.init_resource::<WheelInput>();
+            world.init_resource::<JustBound>();
+            world.init_resource::<Taken>();
+            world.init_resource::<Capture>();
+            world.init_resource::<ButtonInput<KeyCode>>();
+            world.init_resource::<Messages<KeyboardInput>>();
+            let pad = world.spawn((Name::new("Pad"), Gamepad::default())).id();
+            let steer = [(-0.1, 0.25), (-0.4, 0.3), (-0.7, 0.3)];
+            let throttle = [
+                (0.25, 0.1),
+                (0.3, 0.5),
+                (0.3, 0.9),
+                (0.2, 1.0),
+                (0.1, 0.4),
+                (0.0, 0.05),
+            ];
+            let brake = [
+                (0.25, -0.1),
+                (-0.3, -0.5),
+                (0.3, -0.9),
+                (0.2, -1.0),
+                (0.0, -0.05),
+            ];
+            if steering_first {
+                bind_on_stick(&mut world, pad, Action::Steer, &steer);
+            }
+            bind_on_stick(&mut world, pad, Action::Throttle, &throttle);
+            bind_on_stick(&mut world, pad, Action::Brake, &brake);
+            if !steering_first {
+                bind_on_stick(&mut world, pad, Action::Steer, &steer);
+            }
+            let profile = world.resource::<WheelConfig>().profile();
+            assert_eq!(profile.labels(Action::Throttle), ["LeftStickY up"]);
+            assert_eq!(profile.labels(Action::Brake), ["LeftStickY down"]);
+            assert_eq!(profile.labels(Action::Steer), ["LeftStickX"]);
+            assert_eq!(world.resource::<Taken>().0, None);
+            // Left and up together: steering left and gas.
+            set_axis(&mut world, pad, GamepadAxis::LeftStickX, -0.5);
+            set_axis(&mut world, pad, GamepadAxis::LeftStickY, 0.6);
+            bind_frame(&mut world);
+            let wheel = world.resource::<WheelInput>();
+            assert!(wheel.steer.is_some_and(|s| s > 0.0), "{:?}", wheel.steer);
+            assert!(wheel.throttle.is_some_and(|t| t > 0.0));
+            assert_eq!(wheel.brake, Some(0.0));
+        }
     }
 
     #[test]

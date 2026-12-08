@@ -125,6 +125,14 @@ Rules (user's decisions):
     from `Profile::bind`'s return; kept until the next binding or leaving the bindings,
     drawn in a `kit::scoped` under each row so it doesn't move the focus).
   - Clearing a row: Left on it, or a right-click (not while binding).
+  - Steering, the looks and pedals bind only on a clear push (`CLEAR_PUSH` 0.5 of an
+    axis from where it was when the capture first saw it, and `CLEAR_RATIO` 2× as far as
+    any other axis of that device), a pedal then once pushed through and released to
+    under 15 %; a whole axis binds only to an axis, never a button. With the first axis
+    past 0.15, a stick pushed left with a little up/down drift bound steering to the
+    pedals' axis and took it from them (`one_stick_steers_and_works_both_pedals`). On a
+    wheel base that's half its axis: 135° at the car's 540°, more if the game can't set
+    the base's range.
   - Only the profile in use drives (`read_wheel` turns it into `WheelInput`; `drive`, the
     camera, reset and the map read only that).
   - Steering by keys or buttons is `Action::SteerLeft`/`SteerRight` (rate-limited), by an
