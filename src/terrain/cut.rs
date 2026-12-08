@@ -18,7 +18,7 @@ use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use spade::{ConstrainedDelaunayTriangulation, HasPosition, Point2, Triangulation};
 
-use super::{FlatMesh, RoadKind, RoadRibbons, Strip, Terrain, land_color};
+use super::{FlatMesh, RoadKind, RoadRibbons, Strip, Terrain, cell_triangles, land_color};
 
 /// Points this close to a road's outline are on it (m).
 const ON_OUTLINE: f64 = 1e-4;
@@ -303,7 +303,7 @@ impl RoadRibbons {
                     v.y = on_corner(k, v.xz().as_dvec2()).unwrap_or(v.y);
                 }
             }
-            for tri in [[a, d, b], [a, cc, d]] {
+            for tri in cell_triangles([a, b, cc, d], terrain.splits_bc(ix, iz)) {
                 let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
                 let color = match part {
                     Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
@@ -336,7 +336,13 @@ impl RoadRibbons {
             let b = grid_vertex(&mut vertices, jx + 1, jz);
             let cc = grid_vertex(&mut vertices, jx, jz + 1);
             let d = grid_vertex(&mut vertices, jx + 1, jz + 1);
-            edges.extend([[a, b], [a, cc], [b, d], [cc, d], [a, d]]);
+            let (ix, iz) = corner(jx, jz);
+            let diagonal = if terrain.splits_bc(ix, iz) {
+                [b, cc]
+            } else {
+                [a, d]
+            };
+            edges.extend([[a, b], [a, cc], [b, d], [cc, d], diagonal]);
         }
         let mut cdt = ConstrainedDelaunayTriangulation::<Vertex>::bulk_load_cdt(vertices, edges)
             .expect("grid cells triangulate");

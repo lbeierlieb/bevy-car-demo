@@ -493,6 +493,10 @@ pub struct Terrain {
     /// Chunk side in cells, and the chunks, row-major in z.
     chunk_cells: usize,
     chunks: Vec<Chunk>,
+    /// Per full-detail cell (row-major in z), one bit: split along its b–c diagonal rather
+    /// than a–d (`split_bc`; cells of coarse chunks are always a–d). Every user of the
+    /// grid's triangles asks `splits_bc`, so the physics drives on what is drawn.
+    splits: Vec<u64>,
     /// Height above sea level of the map's y = 0 (its lowest point).
     pub base: f32,
     /// Where the map is on Earth: its centre and the UTM zone its x and z are aligned
@@ -1095,6 +1099,7 @@ impl Terrain {
             heights,
             chunk_cells,
             chunks,
+            splits: Vec::new(),
             base,
             frame,
             road_grid: RoadGrid::new(&roads, &corners, half),
@@ -1108,6 +1113,7 @@ impl Terrain {
             obstacles: Obstacles::default(),
             fingerprint: fingerprint(file),
         };
+        terrain.splits = terrain.quad_splits();
         terrain.settle_corners();
         Ok(terrain)
     }
@@ -1128,6 +1134,7 @@ impl Terrain {
                     classes: vec![PAVED],
                 })
                 .collect(),
+            splits: Vec::new(),
             base: 0.0,
             frame: None,
             roads: Vec::new(),
@@ -1425,12 +1432,53 @@ impl Terrain {
         let (ix, iz) = (gx as usize, gz as usize);
         let (a, b) = (self.vertex(ix, iz), self.vertex(ix + 1, iz));
         let (c, d) = (self.vertex(ix, iz + 1), self.vertex(ix + 1, iz + 1));
-        // Each quad is split along its a-d diagonal.
-        if gx.fract() > gz.fract() {
-            [a, d, b]
+        let bc = self.splits_bc(ix, iz);
+        let [first, second] = cell_triangles([a, b, c, d], bc);
+        let (u, v) = (gx.fract(), gz.fract());
+        if (bc && u + v < 1.0) || (!bc && u > v) {
+            first
         } else {
-            [a, c, d]
+            second
         }
+    }
+
+    /// Whether full-detail cell (`ix`, `iz`) is split along its b–c diagonal (from
+    /// (`ix` + 1, `iz`) to (`ix`, `iz` + 1)) rather than a–d (see `split_bc`). Always a–d in
+    /// coarse chunks (so a coarse chunk's cell, named by its lowest full-detail cell, is
+    /// a–d too).
+    pub(crate) fn splits_bc(&self, ix: usize, iz: usize) -> bool {
+        let k = iz * self.cells_x + ix;
+        self.splits
+            .get(k / 64)
+            .is_some_and(|w| w >> (k % 64) & 1 != 0)
+    }
+
+    /// Each full-detail cell's split (`split_bc` of the 4 × 4 heights around it, clamped
+    /// at the map's edge); cells of coarse chunks stay a–d: their full-detail vertices lie
+    /// on the coarse triangles (`on_coarse_grid`), which a cell split the other way would
+    /// cut across.
+    fn quad_splits(&self) -> Vec<u64> {
+        let (nx, nz, n) = (self.cells_x, self.cells_z, self.chunk_cells);
+        let mut bits = vec![0u64; (nx * nz).div_ceil(64)];
+        let h = |ix: usize, iz: usize| {
+            let (ix, iz) = (ix.saturating_sub(1).min(nx), iz.saturating_sub(1).min(nz));
+            self.heights[iz * (nx + 1) + ix]
+        };
+        for (index, _) in (self.chunks.iter().enumerate()).filter(|(_, c)| c.step == 1) {
+            let (cx, cz) = (index % self.chunks_x(), index / self.chunks_x());
+            for iz in cz * n..(cz + 1) * n {
+                for ix in cx * n..(cx + 1) * n {
+                    // `h` is one behind: (ix + i, iz + j) is (ix + i − 1, iz + j − 1).
+                    let around =
+                        std::array::from_fn(|j| std::array::from_fn(|i| h(ix + i, iz + j)));
+                    if split_bc(around) {
+                        let k = iz * nx + ix;
+                        bits[k / 64] |= 1 << (k % 64);
+                    }
+                }
+            }
+        }
+        bits
     }
 
     /// The terrain's height and upward normal at (x, z), without the roads on it.
@@ -1483,12 +1531,7 @@ impl Terrain {
         let (fx, fz) = ((gx - ix as f32) / s as f32, (gz - iz as f32) / s as f32);
         let (a, b) = (self.vertex(ix, iz).y, self.vertex(ix + s, iz).y);
         let (c, d) = (self.vertex(ix, iz + s).y, self.vertex(ix + s, iz + s).y);
-        // Each quad is split along its a-d diagonal.
-        if fx > fz {
-            a + fx * (b - a) + fz * (d - b)
-        } else {
-            a + fz * (c - a) + fx * (d - c)
-        }
+        on_cell_triangles([a, b, c, d], self.splits_bc(ix, iz), fx, fz)
     }
 
     /// How far `p` is from the edge of the nearest road, track, path or sidewalk on the
@@ -2157,7 +2200,7 @@ impl Terrain {
                 );
                 let (a, b) = (self.vertex(ix, iz), self.vertex(ix + s, iz));
                 let (c, d) = (self.vertex(ix, iz + s), self.vertex(ix + s, iz + s));
-                for tri in [[a, d, b], [a, c, d]] {
+                for tri in cell_triangles([a, b, c, d], self.splits_bc(ix, iz)) {
                     let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
                     let class = chunk.classes[jz * m + jx];
                     let up = self.bank_up(tri, normal.y);
@@ -2842,8 +2885,44 @@ fn on_coarse_grid(coarse: &[f32], m: usize, step: usize, lx: usize, lz: usize) -
     let u = (lx - ix * step) as f32 / step as f32;
     let v = (lz - iz * step) as f32 / step as f32;
     let h = |i: usize, j: usize| coarse[(iz + j) * (m + 1) + ix + i];
-    let (a, b, c, d) = (h(0, 0), h(1, 0), h(0, 1), h(1, 1));
-    if u > v {
+    on_cell_triangles([h(0, 0), h(1, 0), h(0, 1), h(1, 1)], false, u, v)
+}
+
+/// Whether a full-detail cell is split along its b–c diagonal rather than a–d, from the
+/// 4 × 4 heights around it (`around[z][x]`; the cell's corners a, b, c, d are [1][1],
+/// [1][2], [2][1], [2][2]): along the diagonal whose middle is nearer the middle of a
+/// smooth surface through them (bicubic Catmull-Rom), so ridges and valleys run along
+/// the triangles' edges instead of zigzagging across them. A tie is a–d.
+pub(crate) fn split_bc(around: [[f32; 4]; 4]) -> bool {
+    const W: [f32; 4] = [-1.0 / 16.0, 9.0 / 16.0, 9.0 / 16.0, -1.0 / 16.0];
+    let middle: f32 = (0..16)
+        .map(|k| W[k / 4] * W[k % 4] * around[k / 4][k % 4])
+        .sum();
+    let (a, b, c, d) = (around[1][1], around[1][2], around[2][1], around[2][2]);
+    (middle - (b + c) / 2.0).abs() < (middle - (a + d) / 2.0).abs()
+}
+
+/// A grid cell's two triangles from its corners (a: low x and z, b: high x, c: high z,
+/// d: high x and z), wound counter-clockwise from above: split along a–d, or with `bc`
+/// along b–c (see `split_bc`).
+pub(crate) fn cell_triangles<T: Copy>([a, b, c, d]: [T; 4], bc: bool) -> [[T; 3]; 2] {
+    if bc {
+        [[a, c, b], [b, c, d]]
+    } else {
+        [[a, d, b], [a, c, d]]
+    }
+}
+
+/// A value per corner of a grid cell (a, b, c, d as `cell_triangles`) at (`u`, `v`)
+/// across it (0..1 along x and z), on its triangles split along a–d or b–c.
+pub(crate) fn on_cell_triangles([a, b, c, d]: [f32; 4], bc: bool, u: f32, v: f32) -> f32 {
+    if bc {
+        if u + v < 1.0 {
+            a + (b - a) * u + (c - a) * v
+        } else {
+            d + (c - d) * (1.0 - u) + (b - d) * (1.0 - v)
+        }
+    } else if u > v {
         a + (b - a) * (u - v) + (d - a) * v
     } else {
         a + (c - a) * (v - u) + (d - a) * u
@@ -3519,6 +3598,88 @@ mod tests {
             wrong.len(),
             &wrong[..wrong.len().min(8)]
         );
+    }
+
+    #[test]
+    fn physics_matches_full_detail_render_triangles() {
+        let terrain = Terrain::baked();
+        let full: Vec<usize> = (0..terrain.chunks.len())
+            .filter(|&c| terrain.chunks[c].step == 1)
+            .step_by(97)
+            .collect();
+        assert!(full.len() > 10);
+        let (mut b_to_c, mut triangles) = (0, 0);
+        for index in full {
+            let mut mesh = FlatMesh::default();
+            terrain.ground_mesh(index, false, &mut mesh);
+            for tri in mesh.positions.chunks(3) {
+                let [a, b, c] = [0, 1, 2].map(|k| Vec3::from_array(tri[k]));
+                let p = (a + b * 2.0 + c * 3.0) / 6.0;
+                let normal = (b - a).cross(c - a);
+                let plane_y = a.y - (normal.x * (p.x - a.x) + normal.z * (p.z - a.z)) / normal.y;
+                let (y, up) = terrain.land(p.x, p.z);
+                // (f32 at 5 km off the middle, on slopes up to 45°: a few mm.)
+                assert!((y - plane_y).abs() < 5e-3, "{p}: {y} drawn at {plane_y}");
+                assert!(up.dot(normal.normalize()) > 0.9999, "{p}");
+                assert!((terrain.drawn_land(p.x, p.z) - plane_y).abs() < 5e-3, "{p}");
+                // A triangle with corners at both low x and high x, low z and high z
+                // isn't the b–c split's.
+                triangles += 1;
+                let (lo, hi) = (a.min(b).min(c), a.max(b).max(c));
+                let corner = |v: Vec3| v.x == lo.x && v.z == lo.z || v.x == hi.x && v.z == hi.z;
+                if !(corner(a) && corner(b) || corner(b) && corner(c) || corner(c) && corner(a)) {
+                    b_to_c += 1;
+                }
+            }
+        }
+        // Both diagonals are used.
+        assert!(
+            b_to_c * 5 > triangles && b_to_c * 5 < triangles * 4,
+            "{b_to_c} of {triangles}"
+        );
+    }
+
+    /// `flat` at full detail with its heights `height(x, z)`.
+    fn full_detail(height: impl Fn(f32, f32) -> f32) -> Terrain {
+        let mut terrain = Terrain::flat();
+        let m = terrain.chunk_cells;
+        for chunk in &mut terrain.chunks {
+            chunk.step = 1;
+            chunk.classes = vec![PAVED; m * m];
+        }
+        let (half, row, cell) = (terrain.half_size(), terrain.cells_x + 1, terrain.cell);
+        for (i, h) in terrain.heights.iter_mut().enumerate() {
+            let (ix, iz) = ((i % row) as f32, (i / row) as f32);
+            *h = height(ix * cell - half.x, iz * cell - half.y);
+        }
+        terrain.splits = terrain.quad_splits();
+        terrain
+    }
+
+    /// A ridge or valley along either of the cells' diagonals lies along the triangles'
+    /// edges: its crest is at its height all along, not cut by triangles zigzagging across.
+    #[test]
+    fn a_ridge_along_either_diagonal_is_an_edge() {
+        for along_ad in [true, false] {
+            for sign in [1.0, -1.0] {
+                let across = |x: f32, z: f32| if along_ad { x - z } else { x + z };
+                let terrain = full_detail(|x, z| 50.0 - sign * 0.4 * across(x, z).abs());
+                for k in 0..300 {
+                    let t = k as f32 * 1.37 - 205.0;
+                    let p = if along_ad {
+                        Vec2::new(t, t)
+                    } else {
+                        Vec2::new(t, -t)
+                    };
+                    let (y, _) = terrain.land(p.x, p.y);
+                    assert!(
+                        (y - 50.0).abs() < 1e-3,
+                        "a–d {along_ad}, {sign}: {y} at {p}"
+                    );
+                    assert!((terrain.drawn_land(p.x, p.y) - 50.0).abs() < 1e-3);
+                }
+            }
+        }
     }
 
     #[test]

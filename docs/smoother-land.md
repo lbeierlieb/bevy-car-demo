@@ -124,3 +124,43 @@ near roads where the ground is cut, `land` elsewhere, as fits).
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: https://claude.ai/code/session_0133eJrCGAuYNtwhgNmsB13Z
   ```
+
+## Done so far
+
+- **Step 1:** the ignored `terrain::tests::land_creases` (about 20 s, `-- --ignored
+  --nocapture`). "Near roads" is per cell (full-detail cells whose middle is within
+  20 m of a road for cars' edge), not per chunk; cells within 1.5 m of any road's edge
+  are left out. Breakovers use `land`, along 0°, 45° (along the a–d diagonals), 90° and
+  135° (across them). The max is always ~90° (walls, cut edges): read p99.9/p99.99.
+- **Step 2:** `split_bc` (4 × 4 heights, Catmull-Rom middle; b–c when its middle is
+  nearer) decides; `Terrain::splits_bc(ix, iz)` reads a bit per cell computed once in
+  `parse` (`quad_splits`; coarse chunks stay a–d). The shared helpers `cell_triangles`
+  and `on_cell_triangles` are used by `Terrain::triangle`, `drawn_land`, `ground_mesh`,
+  `on_coarse_grid` (a–d), `cut.rs` (untouched cells and the touched cells' diagonal
+  constraint) and `water.rs` (`on_cell` for lake levels and shore distances, the lake
+  cells' and the finer cells' triangles). The file format is unchanged; the bake
+  doesn't depend on the split (its `Grid::at` only samples its own grids, a–d).
+  - Found: the bake's `Grid::at` (`tools/bake/src/water.rs`) interpolates wrongly (it
+    gives a + d − b at the far corner); the game's old `on_cell` had the same formula
+    and now uses `on_cell_triangles`. Fixing the bake's changes the bake: do it with
+    step 3's re-bake if wanted.
+  - The Grubenholz-Schleife AI test counted the end of a run onto the grass that began
+    at its hairpin as off the road; such a run now counts as at the hairpin until the
+    car is back on the road.
+- Numbers (creases per km²; breakover share of samples over 5° / 10°, and p99.99):
+
+  | | km² | >5° | >10° | >15° | >20° |
+  |---|---|---|---|---|---|
+  | near roads, before | 18.5 | 78578 | 27766 | 11150 | 4616 |
+  | near roads, step 2 | 18.5 | 56896 | 17136 | 6034 | 2257 |
+  | farther, before | 41.7 | 35046 | 11316 | 4512 | 1922 |
+  | farther, step 2 | 41.7 | 24424 | 6672 | 2350 | 940 |
+  | coarse, before / step 2 | 16.8 | 8268 / 8294 | 3005 / 3019 | 1593 / 1604 | 749 / 756 |
+
+  | breakover | 0° | 45° | 90° | 135° |
+  |---|---|---|---|---|
+  | before | 5.61 / 1.50 %, 36.4° | 4.85 / 1.21 %, 33.0° | 5.61 / 1.45 %, 35.4° | 7.14 / 1.81 %, 43.8° |
+  | step 2 | 5.49 / 1.39 %, 35.2° | 5.58 / 1.37 %, 34.8° | 5.48 / 1.34 %, 33.9° | 5.31 / 1.26 %, 32.6° |
+
+  The simpler rule "b–c when |b − c| < |a − d|" (along the contour) was measured too and
+  is worse: near roads 65120 / 20482 / 7557 / 2960 creases, breakovers 5.5–5.7 % over 5°.

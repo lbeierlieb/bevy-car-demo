@@ -51,8 +51,8 @@ const FOAM_ABOVE: f32 = 2.5;
 const FOAM_BELOW: f32 = 0.5;
 const FOAM_FOOT: f32 = 0.5;
 /// Near waterways the surface's vertices are this many to a ground cell's side (so a
-/// lake's or waterway's triangles each lie within one of the ground's, which are split
-/// along the same diagonal): 1 m apart.
+/// lake's or waterway's triangles each lie within one of the ground's, the smaller cells
+/// split along the same diagonal as the ground cell they're in): 1 m apart.
 const FINE: usize = 2;
 
 /// A waterway's depth from its mapped width (as the bake's `water::depth`).
@@ -129,11 +129,12 @@ impl Terrain {
         let gx = ((x - lo.x) / self.cell).clamp(0.0, n as f32 - 1e-3);
         let gz = ((z - lo.y) / self.cell).clamp(0.0, n as f32 - 1e-3);
         let (ix, iz) = (gx as usize, gz as usize);
+        let (cx, cz) = (index % self.chunks_x(), index / self.chunks_x());
         let value = on_cell(
             values(lake),
             n + 1,
-            ix,
-            iz,
+            (ix, iz),
+            self.splits_bc(cx * n + ix, cz * n + iz),
             Vec2::new(gx.fract(), gz.fract()),
         );
         (!value.is_nan()).then_some(value)
@@ -305,10 +306,12 @@ impl Terrain {
                 })
                 .collect()
         };
+        let (cx, cz) = (index % self.chunks_x(), index / self.chunks_x());
         for j in 0..n {
             for i in 0..n {
                 let corner = lo + Vec2::new(i as f32, j as f32) * self.cell;
                 let middle = corner + self.cell / 2.0;
+                let bc = self.splits_bc(cx * n + i, cz * n + j);
                 // The waterways near enough for this cell (and its foam).
                 let near: Vec<Way> = (ways.iter())
                     .filter(|way| way.at(middle).0 > -(INTO_BANKS + self.cell * 0.71 + FOAM_ABOVE))
@@ -325,7 +328,7 @@ impl Terrain {
                     .any(|way| way.at(middle).0 > -(INTO_BANKS + self.cell * 0.71));
                 if core || !reached {
                     if let (Some(levels), Some(lake)) = (levels, lake) {
-                        self.lake_cell(lake, (i, j), corner, levels, &covered, mesh);
+                        self.lake_cell(lake, (i, j, bc), corner, levels, &covered, mesh);
                     }
                     continue;
                 }
@@ -354,7 +357,7 @@ impl Terrain {
                         if [a, b, c, d].iter().all(|v| v.color[2] < -INTO_BANKS) {
                             continue;
                         }
-                        mesh.quad([a, b, c, d], &covered);
+                        mesh.quad([a, b, c, d], bc, &covered);
                     }
                 }
             }
@@ -362,11 +365,11 @@ impl Terrain {
     }
 
     /// A cell of a lake (or its ring, away from waterways) at its corners' levels: two
-    /// triangles, if it's wet or nearly.
+    /// triangles split as the ground cell (along b–c if `bc`), if it's wet or nearly.
     fn lake_cell(
         &self,
         lake: &LakeChunk,
-        (i, j): (usize, usize),
+        (i, j, bc): (usize, usize, bool),
         corner: Vec2,
         levels: [f32; 4],
         covered: &[Vec<Vec2>],
@@ -390,7 +393,7 @@ impl Terrain {
         if vertices.iter().all(|v| v.color[3] < -DRY) {
             return;
         }
-        mesh.quad(vertices, covered);
+        mesh.quad(vertices, bc, covered);
     }
 
     /// The surface's vertex at `p` near the waterways `near` (see `water_here`; none if
@@ -479,16 +482,12 @@ struct Here {
 }
 
 /// A value per vertex of a grid `stride` vertices across, on the cell (`i`, `j`)'s
-/// triangle at `t` (0..1 across the cell; split along its low-to-high diagonal, as the
-/// ground's).
-fn on_cell(values: &[f32], stride: usize, i: usize, j: usize, t: Vec2) -> f32 {
+/// triangle at `t` (0..1 across the cell; split along its b–c diagonal if `bc`, else a–d,
+/// as the ground's: `Terrain::splits_bc`).
+fn on_cell(values: &[f32], stride: usize, (i, j): (usize, usize), bc: bool, t: Vec2) -> f32 {
     let v = |i: usize, j: usize| values[j * stride + i];
-    let (a, d) = (v(i, j), v(i + 1, j + 1));
-    if t.x > t.y {
-        a + (v(i + 1, j) - a) * (t.x - t.y) + (d - v(i + 1, j)) * t.y
-    } else {
-        a + (v(i, j + 1) - a) * (t.y - t.x) + (d - v(i, j + 1)) * t.x
-    }
+    let corners = [v(i, j), v(i + 1, j), v(i, j + 1), v(i + 1, j + 1)];
+    super::on_cell_triangles(corners, bc, t.x, t.y)
 }
 
 /// A vertex of the water's surface over land at `land`: at the water's `level`, or draped
@@ -532,8 +531,9 @@ impl WaterMesh {
     }
 
     /// A cell from its corners (low x low z, high x low z, low x high z, high x high z) as
-    /// two triangles split as the ground's, facing up, but for what roads cover.
-    fn quad(&mut self, [a, b, c, d]: [Vertex; 4], covered: &[Vec<Vec2>]) {
+    /// two triangles split as the ground's (along b–c if `bc`), facing up, but for what
+    /// roads cover.
+    fn quad(&mut self, [a, b, c, d]: [Vertex; 4], bc: bool, covered: &[Vec<Vec2>]) {
         let flat = [a, b, c, d].map(|v| v.position.xz());
         let (lo, hi) = (flat[0].min(flat[3]), flat[0].max(flat[3]));
         let touched = covered.iter().any(|q| {
@@ -542,10 +542,11 @@ impl WaterMesh {
         });
         if !touched {
             let k = [a, b, c, d].map(|v| self.push(v));
-            self.indices.extend([k[0], k[3], k[1], k[0], k[2], k[3]]);
+            self.indices
+                .extend(super::cell_triangles(k, bc).into_iter().flatten());
             return;
         }
-        for tri in [[a, d, b], [a, c, d]] {
+        for tri in super::cell_triangles([a, b, c, d], bc) {
             let positions = tri.map(|v| v.position);
             uncovered(positions, covered, |[p, mut q, mut r]| {
                 if (q - p).cross(r - p).y < 0.0 {
