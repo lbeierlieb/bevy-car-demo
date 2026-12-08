@@ -82,7 +82,7 @@ impl Bake {
 /// the time grows with the square of the roads (8733: about 2.5 min), whatever
 /// the map's area.
 fn estimate(terrain: &Terrain) -> f32 {
-    let roads = terrain.roads.iter().filter(|r| !r.path).count() as f32 / 3474.0;
+    let roads = terrain.roads.iter().filter(|r| !r.path).count() as f32 / 3548.0;
     (25.0 * roads * roads).max(5.0)
 }
 

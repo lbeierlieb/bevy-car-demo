@@ -13,6 +13,7 @@ use crate::menu::kit::{self, Panel, rank};
 use crate::menu::nav::{MenuInput, MenuSet};
 use crate::physics::drivetrain::{FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
 use crate::physics::engine::parts::Fitted;
+use crate::terrain::{EDGE_BARRICADES, Terrain};
 use crate::wheels::Rim;
 
 /// The key that brings the quick start back.
@@ -103,6 +104,7 @@ fn intro(mut contexts: EguiContexts, mut intro: ResMut<Intro>) -> Result {
 /// shown.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hint {
+    MapEdge,
     NoEngine,
     Lacking,
     Blown,
@@ -128,7 +130,8 @@ enum Hint {
 }
 
 impl Hint {
-    const ALL: [Hint; 22] = [
+    const ALL: [Hint; 23] = [
+        Hint::MapEdge,
         Hint::NoEngine,
         Hint::Lacking,
         Hint::Blown,
@@ -194,11 +197,10 @@ const LIMITER_BAND: f32 = 250.0;
 fn hints(
     time: Res<Time>,
     cars: Query<&Car>,
-    config: Res<WheelConfig>,
-    wheel: Res<WheelInput>,
     mut refused: MessageReader<ReverseRefused>,
     mut hints: ResMut<Hints>,
     spectating: Option<Res<crate::car::Spectating>>,
+    (config, wheel, terrain): (Res<WheelConfig>, Res<WheelInput>, Res<Terrain>),
 ) {
     let dt = time.delta_secs();
     let reverse = refused.read().count() > 0;
@@ -264,7 +266,10 @@ fn hints(
     // A broken shaft on the way to an axle the car drives.
     let broken =
         |shaft: usize, axle: usize| gas && drivetrain.broken(shaft) && engine.drive.drives(axle);
+    // Past the edge barricades: the server rescues the car at the rescue line.
+    let past_barricades = !terrain.within(car.body.position.xz(), EDGE_BARRICADES);
     let now = |hint: Hint| match hint {
+        Hint::MapEdge => past_barricades,
         Hint::NoEngine => trying && fitted == Fitted::Absent,
         Hint::Lacking => trying && fitted == Fitted::Lacking,
         Hint::Blown => gas && blown,
@@ -433,6 +438,10 @@ fn text(
     // Where a car that can't drive on is taken.
     let rescue = "The special rescue (in the menu, [Esc]) takes the car to a workshop.";
     let (what, how) = match hint {
+        Hint::MapEdge => (
+            "The map ends ahead".into(),
+            "You'll be taken back to the road.".into(),
+        ),
         Hint::NoEngine => (
             "There's no engine".into(),
             format!("Nothing can drive the wheels. {rescue}"),

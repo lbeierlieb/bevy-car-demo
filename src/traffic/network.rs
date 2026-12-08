@@ -63,8 +63,12 @@ use bevy::prelude::*;
 
 use super::junctions::Junctions;
 use crate::lanes::{Kind, Layout, Layouts, Section, Way, turn_only};
-use crate::terrain::{Road, RoadClass, Terrain, turn};
+use crate::terrain::{EDGE_BARRICADES, Road, RoadClass, Terrain, turn};
 
+/// The network ends this far inside the map's edge barricades (m;
+/// `terrain::EDGE_BARRICADES`): no traffic car reaches them, turning round at a dead end
+/// or taken off at a one-way road's end short of them.
+const EDGE_IN: f32 = 20.0;
 /// Roads narrower than this have no room for a lane each way (m): service roads,
 /// driveways and tracks get no traffic, other car roads a single lane (`single_lane`).
 const MIN_WIDTH: f32 = 4.0;
@@ -534,9 +538,12 @@ impl Network {
         let layouts = Layouts::new(terrain);
         let single = single_lane(terrain);
         // The roads for traffic: their centrelines, and how far along each point is.
+        // They end `EDGE_IN` inside the edge barricades: clipped there, each part inside a
+        // line of its own.
+        let inside = |p: Vec2| terrain.within(p, EDGE_BARRICADES + EDGE_IN);
         let roads: Vec<Line> = (terrain.roads.iter().enumerate())
             .filter(|&(r, road)| road.for_cars() && (road.width >= MIN_WIDTH || single[r]))
-            .map(|(r, road)| {
+            .flat_map(|(r, road)| {
                 let (mut points, mut along) = (Vec::new(), Vec::new());
                 for (&p, &a) in road.points.iter().zip(&road.along) {
                     if points.last() != Some(&p) {
@@ -544,7 +551,7 @@ impl Network {
                         along.push(a);
                     }
                 }
-                Line {
+                let line = |(points, along)| Line {
                     road: r,
                     unpaved: !road.kind.paved(),
                     single: single[r],
@@ -553,7 +560,11 @@ impl Network {
                         .flatten(),
                     points,
                     along,
-                }
+                };
+                clip_inside(&points, &along, inside)
+                    .into_iter()
+                    .map(line)
+                    .collect::<Vec<_>>()
             })
             .filter(|line| line.points.len() >= 2)
             .collect();
@@ -1411,6 +1422,62 @@ fn offset_line(points: &[Vec2], offsets: &[f32]) -> Vec<Vec2> {
         .collect()
 }
 
+/// The parts of a line (its points and how far along each is) where `inside` holds, each
+/// ending where the line leaves (found to a centimetre by halving).
+fn clip_inside(
+    points: &[Vec2],
+    along: &[f32],
+    inside: impl Fn(Vec2) -> bool,
+) -> Vec<(Vec<Vec2>, Vec<f32>)> {
+    // Between point i (inside) and j (outside): where it leaves.
+    let leaves = |i: usize, j: usize| {
+        let (mut t_in, mut t_out) = (0.0, 1.0);
+        while (t_out - t_in) * points[i].distance(points[j]) > 0.01 {
+            let t = (t_in + t_out) / 2.0;
+            if inside(points[i].lerp(points[j], t)) {
+                t_in = t;
+            } else {
+                t_out = t;
+            }
+        }
+        (
+            points[i].lerp(points[j], t_in),
+            along[i] + (along[j] - along[i]) * t_in,
+        )
+    };
+    let mut parts = Vec::new();
+    let mut part: (Vec<Vec2>, Vec<f32>) = Default::default();
+    let push = |part: &mut (Vec<Vec2>, Vec<f32>), (p, a): (Vec2, f32)| {
+        if part.0.last() != Some(&p) {
+            part.0.push(p);
+            part.1.push(a);
+        }
+    };
+    for (i, &p) in points.iter().enumerate() {
+        let now = inside(p);
+        if i > 0 && now != inside(points[i - 1]) {
+            push(
+                &mut part,
+                if now {
+                    leaves(i, i - 1)
+                } else {
+                    leaves(i - 1, i)
+                },
+            );
+            if !now {
+                parts.push(std::mem::take(&mut part));
+            }
+        }
+        if now {
+            push(&mut part, (p, along[i]));
+        }
+    }
+    if !part.0.is_empty() {
+        parts.push(part);
+    }
+    parts
+}
+
 /// The speed limits every `LIMIT_STEP` along a stretch of road.
 fn limits(points: &[Vec2], length: f32, width: f32, unpaved: bool, houses: &Houses) -> Vec<f32> {
     let count = (length / LIMIT_STEP).round() as usize + 1;
@@ -1661,6 +1728,10 @@ mod tests {
             let end = usize::from(edge.ends[1] == n as u32);
             let i = road.along.partition_point(|&a| a < edge.along[end] - 1e-3);
             let p = road.points[i.min(road.points.len() - 1)];
+            // (Where the network ends near the map's edge, it ends.)
+            if !terrain.within(p, EDGE_BARRICADES + EDGE_IN + 2.0) {
+                continue;
+            }
             let others: Vec<usize> = (at.get(&key(p)).into_iter().flatten())
                 .copied()
                 .filter(|&r| r != edge.road as usize)
@@ -1839,6 +1910,33 @@ mod tests {
     /// their points with the other way on their left (driving on the right); every turn a
     /// slip lane replaces (printed) is on its side, and Reckendorf's right turn from the
     /// B 279 at the main junction is one of them.
+    /// Traffic never reaches the map's edge barricades: every lane (turn lanes too) ends
+    /// `EDGE_IN` inside them, give or take a lane's offset.
+    #[test]
+    fn the_network_ends_short_of_the_edge_barricades() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let mut ends = 0;
+        for edge in &network.edges {
+            for lane in edge
+                .lanes
+                .iter()
+                .chain(edge.turns.iter().flatten().flatten())
+            {
+                for &p in &lane.points {
+                    assert!(
+                        terrain.within(p, EDGE_BARRICADES + EDGE_IN - 6.0),
+                        "a lane at {p}"
+                    );
+                }
+                ends +=
+                    usize::from(!terrain.within(lane.points[0], EDGE_BARRICADES + EDGE_IN + 6.0));
+            }
+        }
+        println!("{ends} lanes start where the network ends at the edge");
+        assert!(ends > 10);
+    }
+
     #[test]
     fn one_way_roads_are_driven_one_way() {
         let terrain = Terrain::baked();
@@ -1883,8 +1981,9 @@ mod tests {
                 "one-way end at ({:.0}, {:.0}) {lat:.5} {lon:.5}, {margin:.0} m in",
                 p.x, p.y
             );
+            // (Where the network ends, short of the edge barricades.)
             assert!(
-                margin < 100.0,
+                (EDGE_BARRICADES..EDGE_BARRICADES + EDGE_IN + 5.0).contains(&margin),
                 "a one-way road ends {margin} m inside the map"
             );
         }

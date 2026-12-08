@@ -810,11 +810,23 @@ impl Shadow {
         let Some(car) = &mut self.car else {
             return false;
         };
-        // R calls the rescue (as the rules say); nobody at the wheel lets it go.
+        // R calls the rescue (as the rules say), and so does a car past the rescue line
+        // near the map's edge (where the rules have none, to the road; not on a map
+        // without roads, with nowhere to take it); nobody at the wheel lets it go.
+        let pressed = car.pressed(&input).any(Button::Reset);
+        let position = car.body.position;
         if input.away {
             self.rescue.let_go();
-        } else if car.pressed(&input).any(Button::Reset) && !self.rescue.busy() && !self.held {
-            self.rescue.press(self.rule, car, terrain, step as u64);
+        } else if !self.rescue.busy() && !self.held {
+            if pressed {
+                self.rescue.press(self.rule, car, terrain, step as u64);
+            } else if !terrain.inside(position.x, position.z) && !terrain.roads.is_empty() {
+                let rule = match self.rule {
+                    ResetRule::Never => ResetRule::Road,
+                    rule => rule,
+                };
+                self.rescue.press(rule, car, terrain, step as u64);
+            }
         }
         // While the server has the car, the player's input does nothing (held, it parks
         // once it's slow).
@@ -1248,5 +1260,55 @@ mod tests {
             assert!((car.fuel.litres() - 7.0).abs() < 0.1);
             assert_eq!(shadow.yours.is_some(), !direct, "the player told at once");
         }
+    }
+
+    /// A car driven past the rescue line near the map's edge is rescued without R, by
+    /// the rules where they have a rescue, else to the road (inside the barricades).
+    #[test]
+    fn a_car_past_the_rescue_line_is_rescued() {
+        let terrain = Terrain::baked();
+        let half = terrain.half_size();
+        let spec = CarSpec::of(&CarSetup::default());
+        let mut car = spec_car(&spec, spec.stock_maps().unwrap());
+        // On the north edge's land, 15 m in: past the line, by the motorway leaving.
+        let past = Vec2::new(2300.0, half.y - 15.0);
+        car.place(&terrain, past, 0.0);
+        let spot = Vec2::new(-87.0, 2286.0);
+        for (rule, inside) in [
+            (ResetRule::Never, true),
+            (ResetRule::Spot(spot, 0.0), false),
+        ] {
+            let mut shadow = Shadow {
+                car: Some(car.clone()),
+                offset: Some(0),
+                rule,
+                ..default()
+            };
+            shadow.take_inputs(1, &[DriverInput::default()], 0);
+            shadow.step(1, 0.0, &terrain);
+            shadow.finish_step(&terrain);
+            assert!(shadow.taken(), "not rescued with {rule:?}");
+            let to = shadow.rescue.set_down_at().unwrap();
+            if inside {
+                assert!(
+                    terrain.set_down_inside(to),
+                    "set down at {to}, outside the barricades"
+                );
+                assert!(to.distance(past) < 300.0, "set down far away at {to}");
+            } else {
+                assert_eq!(to, spot);
+            }
+        }
+        // Inside the line, nothing.
+        car.place(&terrain, Vec2::new(2300.0, half.y - 30.0), 0.0);
+        let mut shadow = Shadow {
+            car: Some(car),
+            offset: Some(0),
+            ..default()
+        };
+        shadow.take_inputs(1, &[DriverInput::default()], 0);
+        shadow.step(1, 0.0, &terrain);
+        shadow.finish_step(&terrain);
+        assert!(!shadow.taken());
     }
 }

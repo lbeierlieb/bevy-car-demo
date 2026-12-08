@@ -1,4 +1,4 @@
-//! The map's houses, tree trunks, fences and bridge parapets as boxes for collisions, built once
+//! The map's houses, tree trunks, fences, bridge parapets and edge barricades as boxes for collisions, built once
 //! at startup into the terrain's grid of obstacles.
 
 use bevy::prelude::*;
@@ -81,6 +81,8 @@ pub fn build(terrain: &Terrain) -> Obstacles {
             boxes.push(fences::solid(terrain, fence, &piece));
         }
     }
+    // The barricades closing the roads near the map's edge, solid for every car.
+    boxes.extend((terrain.edge_barricades().iter()).map(|barricade| barricade.solid(terrain)));
     Obstacles::new(boxes, CELL)
 }
 

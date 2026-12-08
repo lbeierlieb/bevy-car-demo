@@ -1121,7 +1121,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!((ways.len(), swapped, tapers), (23, 15, 9));
+        assert_eq!((ways.len(), swapped, tapers), (24, 16, 10));
         // Every 5 m, the edge to the nearest edge of a carriageway the other way.
         let mut least = f32::MAX;
         for &r in &ways {

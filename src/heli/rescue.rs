@@ -170,6 +170,12 @@ impl Rescue {
         self.flight.is_some()
     }
 
+    /// Where it sets the car down, while under way.
+    #[cfg(test)]
+    pub fn set_down_at(&self) -> Option<Vec2> {
+        self.flight.as_ref().map(|flight| flight.to)
+    }
+
     /// Whether it's on its way or carrying the car (the driver's input does nothing).
     pub fn has_car(&self) -> bool {
         (self.flight.as_ref()).is_some_and(|flight| flight.leaving.is_none())
@@ -560,7 +566,8 @@ mod tests {
             let i = (road.points.len() - 1) / 2;
             let p = road.points[i].lerp(road.points[i + 1], 0.5);
             let nearest = terrain.closest_on_road(p, crate::terrain::Road::for_cars);
-            if !nearest.is_some_and(|(r, _, _)| std::ptr::eq(r, road)) || !terrain.inside(p.x, p.y)
+            if !nearest.is_some_and(|(r, _, _)| std::ptr::eq(r, road))
+                || !terrain.set_down_inside(p)
             {
                 continue;
             }

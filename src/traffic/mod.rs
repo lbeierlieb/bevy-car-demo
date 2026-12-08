@@ -4821,8 +4821,8 @@ mod tests {
 
     /// The carriageway legs back from `last` (the way they're driven, one leading into the
     /// next) at least `back` before its start, ending with it, and where on the first one's
-    /// lane that is.
-    fn upstream(network: &Network, last: Leg, back: f32) -> (Vec<Leg>, f32) {
+    /// lane that is; none if the carriageway ends before (near the map's edge).
+    fn upstream(network: &Network, last: Leg, back: f32) -> Option<(Vec<Leg>, f32)> {
         let mut route = vec![last];
         let mut far = 0.0;
         while far < back {
@@ -4836,13 +4836,12 @@ mod tests {
                     leg.edge != route[0].edge
                         && network.legal(leg)
                         && network.edges[leg.edge as usize].carriageway
-                })
-                .expect("a carriageway leading in");
+                })?;
             far += network.lane(before).length();
             route.insert(0, before);
         }
         let s = far - back;
-        (route, s)
+        Some((route, s))
     }
 
     /// A driver along `route` from `s` along its first leg's lane, in lane `lane` there,
@@ -4906,7 +4905,7 @@ mod tests {
         let temper = Temperament::keen(speed / network::MOTORWAY);
         let mut cars = vec![merger];
         for (n, &back) in stream.iter().enumerate() {
-            let (route, s) = upstream(&network, on, back);
+            let (route, s) = upstream(&network, on, back).expect("a carriageway leading in");
             let mut car = on_carriageway(world, (&route, s, 0), temper, speed, 11 + n as u64);
             if !polite {
                 car.driver.as_mut().unwrap().lanes.as_mut().unwrap().look = 1e9;
@@ -5017,11 +5016,14 @@ mod tests {
         let world = (&catalogue, &network, &terrain);
         let legs = (0..network.edges.len() as u32)
             .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
-        let (off, ramp) = legs
+        // (With 400 m of carriageway before it: not one near the map's edge.)
+        let (ramp, (mut route, s)) = legs
             .filter(|&leg| network.legal(leg) && network.edges[leg.edge as usize].carriageway)
-            .find_map(|leg| Some((leg, network.next(leg).find(|&next| slip(&network, next))?)))
+            .find_map(|leg| {
+                let ramp = network.next(leg).find(|&next| slip(&network, next))?;
+                Some((ramp, upstream(&network, leg, 400.0)?))
+            })
             .expect("a carriageway with a ramp off it");
-        let (mut route, s) = upstream(&network, off, 400.0);
         route.push(ramp);
         let temper = Temperament::keen(1.0);
         let mut car = on_carriageway(world, (&route, s, 1), temper, 36.0, 4);
@@ -5215,7 +5217,8 @@ mod tests {
             merge.1,
             spent.as_secs_f64() * 1e6 / steps as f64
         );
-        assert!(came > 100 && through > 50 && off > 5);
+        // (The network ends short of the edge barricades, the exit in the north beyond.)
+        assert!(came > 100 && through > 50 && off > 3);
         assert!(longest < 60.0, "someone stood {longest} s");
         assert!(crashes <= 4, "{crashes} crashed");
         assert!(right.1 > left.1, "keeping right");

@@ -371,6 +371,7 @@ fn build_chunk(
         crate::crops::soil(terrain, index, outlines, &mut ground);
     }
     terrain.wet_ground(&mut ground);
+    terrain.edge_skirt(index, &mut ground);
     scenery.roads.mesh_painted(
         terrain,
         index,

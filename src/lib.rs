@@ -160,7 +160,11 @@ impl Plugin for CorePlugin {
             ..default()
         })
         .add_plugins((
-            (WorldPlugin, scenery::SceneryPlugin),
+            (
+                WorldPlugin,
+                scenery::SceneryPlugin,
+                terrain::edge::EdgePlugin,
+            ),
             input::InputPlugin,
             (wheel_base::WheelBasePlugin, rumble::RumblePlugin),
             car::CarPlugin,

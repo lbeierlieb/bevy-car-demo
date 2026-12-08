@@ -44,8 +44,12 @@ const CHUNK_CELLS: usize = 48;
 /// Chunk resolutions as steps in cells: 2 m and 8 m.
 const STEP_DETAIL: usize = 1;
 const STEP_EMPTY: usize = 4;
-/// Width of the raised rim at the map edge.
+/// The open country's generation keeps this far (and 5 m more) off the map's edge (m;
+/// once a raised rim there, kept so the generated places don't move).
 const RIM: f64 = 30.0;
+/// Roads and fences are clipped this far in from the map's edge (m): a road's end is
+/// square to it, so a road crossing the edge at a slant would reach past it.
+const EDGE_CLIP: f64 = 4.0;
 /// A path's bridge or tunnel longer than this (m) is left out; shorter ones lie on the ground.
 const PATH_BRIDGE: f64 = 30.0;
 /// A house faces the nearest road for cars this near its middle (m).
@@ -537,6 +541,54 @@ struct Area {
     rings: Vec<Vec<Point>>,
 }
 
+/// The ids of the nodes made where a way is clipped at the map's edge count up from here
+/// (far from OSM's ids and the editor's negative new ones).
+const CLIPPED: i64 = i64::MIN / 2;
+
+/// The runs of a way's points (`at` gives each one's place) inside the rectangle of half
+/// sides `half` round the middle, each clipped where it crosses the rectangle's side with a
+/// point `make` makes there (from the place and the point outside). A stretch passing
+/// through between two points outside is left out.
+fn clip<T: Clone>(
+    points: &[T],
+    half: Point,
+    at: impl Fn(&T) -> Point,
+    mut make: impl FnMut(Point, &T) -> T,
+) -> Vec<Vec<T>> {
+    let inside = |(x, z): Point| x.abs() < half.0 && z.abs() < half.1;
+    // Where the segment from a (inside) to b (outside) leaves the rectangle.
+    let exit = |a: Point, b: Point| {
+        let mut t: f64 = 1.0;
+        for (from, to, h) in [(a.0, b.0, half.0), (a.1, b.1, half.1)] {
+            if to.abs() > h {
+                t = t.min((h.copysign(to) - from) / (to - from));
+            }
+        }
+        (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+    };
+    let mut runs = Vec::new();
+    let mut run: Vec<T> = Vec::new();
+    for (i, point) in points.iter().enumerate() {
+        let p = at(point);
+        let before = i.checked_sub(1).map(|j| &points[j]);
+        match (before, inside(p)) {
+            (Some(b), true) if !inside(at(b)) => run.push(make(exit(p, at(b)), b)),
+            (Some(_), false) if !run.is_empty() => {
+                run.push(make(exit(at(run.last().unwrap()), p), point));
+                runs.push(std::mem::take(&mut run));
+            }
+            _ => {}
+        }
+        if inside(p) {
+            run.push(point.clone());
+        }
+    }
+    if !run.is_empty() {
+        runs.push(run);
+    }
+    runs
+}
+
 /// A way's points in local metres (missing or deleted nodes are skipped).
 fn points(osm: &Osm, refs: &[i64], frame: &Frame) -> Vec<Point> {
     refs.iter()
@@ -851,8 +903,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .filter_map(|(&id, n)| Some((id, n.meta.tags.get("ele")?.parse().ok()?)))
         .collect();
     let on_map = |&(x, z): &Point| x.abs() < half_x && z.abs() < half_z;
-    // Roads stop where the rim starts to rise.
-    let inside = |&(x, z): &Point| x.abs() < half_x - RIM && z.abs() < half_z - RIM;
+    // Roads and fences run to the map's edge, clipped there (the clipped ends are nodes of
+    // their own, ids counting up from `CLIPPED`).
+    let clip_to = (half_x - EDGE_CLIP, half_z - EDGE_CLIP);
+    let mut clipped_ends = CLIPPED;
 
     // Building ways that are the outer ring of a building relation with courtyards.
     let with_courtyards: std::collections::HashSet<i64> = osm
@@ -896,8 +950,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     Some((p, fences::opening(&node.meta.tags)))
                 })
                 .collect();
-            for run in mapped.split(|(p, _)| !inside(p)) {
-                for points in fences::cut(run) {
+            for run in clip(&mapped, clip_to, |&(p, _)| p, |p, _| (p, None)) {
+                for points in fences::cut(&run) {
                     fence_list.push(fences::Fence {
                         way: id,
                         kind,
@@ -954,9 +1008,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     Some((*r, frame.to_local(node.lat, node.lon)))
                 })
                 .collect();
-            // Split the way wherever it leaves the map.
-            for run in mapped.split(|(_, p)| !inside(p)) {
-                let mut run = run.to_vec();
+            // Split the way wherever it leaves the map, clipped at the edge.
+            let runs = clip(
+                &mapped,
+                clip_to,
+                |&(_, p)| p,
+                |p, _| {
+                    clipped_ends += 1;
+                    (clipped_ends, p)
+                },
+            );
+            for mut run in runs {
                 run.dedup_by(|b, a| a.1 == b.1);
                 if run.len() >= 2 {
                     let mut road = Road::new(kind, width, bridge, &run);
@@ -1369,14 +1431,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         zebras.len(),
         zebra_nodes.len()
     );
-
-    // Raised rim so cars stay on the map.
-    for (i, h) in heights.iter_mut().enumerate() {
-        let edge = (grid_x(i % n).abs() - (half_x - RIM))
-            .max(grid_z(i / n).abs() - (half_z - RIM))
-            .max(0.0);
-        *h += edge * edge * 0.05;
-    }
 
     // Resolution per chunk, as a step in grid cells: full detail around buildings, roads
     // and paved areas, coarse everywhere else.
@@ -1883,4 +1937,31 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         bytes.len() / 1024
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A way leaving the map and coming back is two runs, each ending on the edge.
+    #[test]
+    fn ways_are_clipped_at_the_edge() {
+        let way = [
+            (0.0, 0.0),
+            (8.0, 0.0),
+            (12.0, 4.0),
+            (8.0, 8.0),
+            (-20.0, 8.0),
+        ];
+        let runs = clip(&way, (10.0, 10.0), |&p| p, |p, _| p);
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0], vec![(0.0, 0.0), (8.0, 0.0), (10.0, 2.0)]);
+        assert_eq!(runs[1], vec![(10.0, 6.0), (8.0, 8.0), (-10.0, 8.0)]);
+        // Wholly inside, one run as it is; wholly outside, none.
+        assert_eq!(
+            clip(&way[..2], (10.0, 10.0), |&p| p, |p, _| p),
+            vec![way[..2].to_vec()]
+        );
+        assert!(clip(&[(20.0, 0.0), (30.0, 0.0)], (10.0, 10.0), |&p| p, |p, _| p).is_empty());
+    }
 }

@@ -15,6 +15,7 @@ use crate::physics::surface::Surface;
 use crate::relief::{Feature, Waves};
 
 mod cut;
+pub mod edge;
 pub mod water;
 
 pub use water::{Water, WaterMesh};
@@ -35,8 +36,15 @@ pub const ABOUT_SAXONY: &str = "Map: Saxony. Map data © OpenStreetMap contribut
      (ODbL). Elevation: DGM1, Quelle: GeoSN, dl-de/by-2-0 (heights changed).";
 /// The built-in map's centre (latitude, longitude), as it was baked.
 pub const GERACH_CENTER: (f64, f64) = (50.0118569, 10.8455963);
-/// Width of the raised rim at the map edge (baked into the heights; roads stop before it).
-const RIM: f32 = 30.0;
+/// The map's edge (see "The map's edge" in `src/editor/CLAUDE.md`): barricades close
+/// every road for cars where it crosses the line this far in from the edge (m;
+/// `Terrain::edge_barricades`), and a car whose middle is past the line this far in is
+/// rescued (`Terrain::inside`).
+pub const EDGE_BARRICADES: f32 = 100.0;
+pub const EDGE_RESCUE: f32 = 20.0;
+/// A car is set down on the road (R, the rescue past the edge, spawns, shops' kerb spots)
+/// at least this far inside the barricades (m), never on the stub beyond them.
+const SET_DOWN_IN: f32 = 10.0;
 /// Maximum spacing of road ribbon vertices, along and across the road.
 const DRAPE_STEP: f32 = 1.0;
 /// Cell size of the grid of road segments, for looking up the surface (m).
@@ -2002,10 +2010,22 @@ impl Terrain {
         (n, spokes)
     }
 
-    /// Whether (x, z) is inside the map, away from the rim that slopes down at its edge.
+    /// Whether (x, z) is inside the rescue line (`EDGE_RESCUE` in from the map's edge):
+    /// where cars may be, trees grow and shots stand.
     pub fn inside(&self, x: f32, z: f32) -> bool {
-        let inner = self.half_size() - RIM;
-        x.abs() < inner.x && z.abs() < inner.y
+        self.within(Vec2::new(x, z), EDGE_RESCUE)
+    }
+
+    /// Whether `p` is more than `margin` in from the map's edge.
+    pub fn within(&self, p: Vec2, margin: f32) -> bool {
+        let inner = self.half_size() - margin;
+        p.x.abs() < inner.x && p.y.abs() < inner.y
+    }
+
+    /// Whether `p` is inside the edge barricades' line and `SET_DOWN_IN` more: where a car
+    /// may be set down on the road.
+    pub fn set_down_inside(&self, p: Vec2) -> bool {
+        self.within(p, EDGE_BARRICADES + SET_DOWN_IN)
     }
 
     /// `count` spots on the paved road nearest the spawn point, `spacing` metres apart, as
@@ -2014,7 +2034,7 @@ impl Terrain {
     /// the others line up behind it. On a one-way road they face its legal way.
     pub fn road_spawns(&self, spawn: &Spawn, count: usize, spacing: f32) -> Vec<(Vec2, f32)> {
         // None on a map without roads (the web's placeholder, `empty`).
-        let Some((road, i, start)) = self.closest_on_road(spawn.at, |r| {
+        let Some((road, i, start)) = self.closest_set_down(spawn.at, |r| {
             r.for_cars() && r.kind.paved() && r.width >= 5.0
         }) else {
             return Vec::new();
@@ -2051,7 +2071,7 @@ impl Terrain {
         spawns
     }
 
-    /// A spot on the drivable road closest to `p` (inside the map), as (position in xz,
+    /// A spot on the drivable road closest to `p` (inside the edge barricades), as (position in xz,
     /// yaw facing along the road in the direction closest to `heading`, on a one-way road
     /// its legal way): in the right-hand lane where the traffic has a lane each way, on the
     /// motorway's carriageways on the hard shoulder (or the merge or exit lane in its place,
@@ -2066,13 +2086,13 @@ impl Terrain {
     /// (towards its last point if positive, its first if negative; the other way if it
     /// ends before, else to its end), so a car stuck on a road isn't put back where it was.
     pub fn drive_spot_along(&self, p: Vec2, heading: Vec2, shift: f32) -> Option<(Vec2, f32)> {
-        let (road, i, point) = self.closest_on_road(p, Road::for_cars)?;
+        let (road, i, point) = self.closest_set_down(p, Road::for_cars)?;
         let (i, point) = match walk_along(&road.points, i, point, shift) {
             // The road ends before: the other way instead.
             Err(_) => walk_along(&road.points, i, point, -shift).unwrap_or_else(|end| end),
             Ok(moved) => moved,
         };
-        if !self.inside(point.x, point.y) {
+        if !self.set_down_inside(point) {
             return if shift == 0.0 {
                 None
             } else {
@@ -2104,7 +2124,7 @@ impl Terrain {
     /// The point on a paved road nearest to `p`, the road's direction there (on a one-way
     /// road its legal way) and its width.
     pub fn paved_road_near(&self, p: Vec2) -> Option<(Vec2, Vec2, f32)> {
-        let (road, i, point) = self.closest_on_road(p, |r| r.for_cars() && r.kind.paved())?;
+        let (road, i, point) = self.closest_set_down(p, |r| r.for_cars() && r.kind.paved())?;
         let along = (road.points[i + 1] - road.points[i]).normalize_or(Vec2::NEG_Y)
             * if road.oneway < 0 { -1.0 } else { 1.0 };
         Some((point, along, road.width))
@@ -2206,12 +2226,30 @@ impl Terrain {
         way
     }
 
-    /// The point closest to `p` on the roads that pass `keep`, away from the rim: (road,
-    /// segment start index, point).
-    pub(crate) fn closest_on_road(
+    /// The point closest to `p` on the roads that pass `keep`, inside the rescue line:
+    /// (road, segment start index, point).
+    pub fn closest_on_road(
         &self,
         p: Vec2,
         keep: impl Fn(&Road) -> bool,
+    ) -> Option<(&Road, usize, Vec2)> {
+        self.closest_where(p, keep, |point| self.inside(point.x, point.y))
+    }
+
+    /// The same, where a car may be set down (`set_down_inside`).
+    fn closest_set_down(
+        &self,
+        p: Vec2,
+        keep: impl Fn(&Road) -> bool,
+    ) -> Option<(&Road, usize, Vec2)> {
+        self.closest_where(p, keep, |point| self.set_down_inside(point))
+    }
+
+    fn closest_where(
+        &self,
+        p: Vec2,
+        keep: impl Fn(&Road) -> bool,
+        inside: impl Fn(Vec2) -> bool,
     ) -> Option<(&Road, usize, Vec2)> {
         self.roads
             .iter()
@@ -2224,7 +2262,7 @@ impl Terrain {
                     (r, i, a.lerp(b, t))
                 })
             })
-            .filter(|(_, _, point)| self.inside(point.x, point.y))
+            .filter(|(_, _, point)| inside(*point))
             .min_by(|a, b| a.2.distance(p).total_cmp(&b.2.distance(p)))
     }
 
