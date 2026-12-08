@@ -775,7 +775,6 @@ impl link::Link for Injecting {
 /// A car gone and back in one frame (two of the server's sends read at once): its new
 /// looks, its name and its next state make it anew.
 #[test]
-#[should_panic(expected = "Entity despawned")]
 fn a_car_gone_and_back_in_one_frame_is_made_anew() {
     use protocol::ToClient;
     let listener = LoopbackListener::default();

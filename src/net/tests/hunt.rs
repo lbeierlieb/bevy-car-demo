@@ -380,7 +380,6 @@ impl link::Link for Holding {
 /// in two of the server's sends: the other car goes (the server still has it where
 /// the round left it) and comes back at once in its own looks. That game goes on.
 #[test]
-#[should_panic(expected = "Entity despawned")]
 fn a_hunt_ending_far_away_in_one_slow_frame() {
     use crate::events::hunt::{Cars, Settings};
     use crate::events::round::{Action, Game, Phase, Play};

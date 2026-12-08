@@ -924,6 +924,10 @@ fn receive(
     // Cars new to us, with their states, spawned once everything's read (several states
     // of one can come in a frame).
     let mut fresh: Vec<(CarId, VecDeque<CarState>)> = Vec::new();
+    // Cars despawned in this call: their entities are still found till the commands
+    // run, and an insert on one then panics (a car gone and back in one frame: a state
+    // after makes it anew).
+    let mut gone: HashSet<Entity> = HashSet::new();
     while let Some(bytes) = connection.link.receive() {
         let Some(message) = decode_with::<ToClient>(&bytes, connection.catalogue.as_ref()) else {
             warn!("The server sent something unreadable");
@@ -974,8 +978,8 @@ fn receive(
             }
             ToClient::Looks { car, looks } => {
                 for (entity, remote, shown, _) in &cars {
-                    if remote.id == car && shown != Some(&*looks) {
-                        commands.entity(entity).insert((*looks).clone());
+                    if remote.id == car && shown != Some(&*looks) && !gone.contains(&entity) {
+                        commands.entity(entity).try_insert((*looks).clone());
                     }
                 }
                 let known = connection.known.entry(car).or_default();
@@ -984,12 +988,15 @@ fn receive(
             }
             ToClient::Tag { car, name } => {
                 for (entity, remote, _, shown) in &cars {
-                    if remote.id != car || shown.map(|tag| &tag.0) == name.as_ref() {
+                    if remote.id != car
+                        || shown.map(|tag| &tag.0) == name.as_ref()
+                        || gone.contains(&entity)
+                    {
                         continue;
                     }
                     match &name {
-                        Some(name) => commands.entity(entity).insert(Tag(name.clone())),
-                        None => commands.entity(entity).remove::<Tag>(),
+                        Some(name) => commands.entity(entity).try_insert(Tag(name.clone())),
+                        None => commands.entity(entity).try_remove::<Tag>(),
                     };
                 }
                 let known = connection.known.entry(car).or_default();
@@ -1016,7 +1023,8 @@ fn receive(
                     if let Some(known) = connection.known.get_mut(&id) {
                         known.heard = now;
                     }
-                    let found = cars.iter_mut().find(|(_, car, ..)| car.id == id);
+                    let found = (cars.iter_mut())
+                        .find(|(entity, car, ..)| car.id == id && !gone.contains(entity));
                     if let Some((_, mut car, ..)) = found {
                         car.heard = now;
                         if car.states.back().is_none_or(|last| state.time > last.time) {
@@ -1061,7 +1069,7 @@ fn receive(
             ToClient::Gone { car } => {
                 fresh.retain(|(id, _)| *id != car);
                 for (entity, remote, ..) in &cars {
-                    if remote.id == car {
+                    if remote.id == car && gone.insert(entity) {
                         commands.entity(entity).despawn();
                     }
                 }
@@ -1071,15 +1079,16 @@ fn receive(
             }
             ToClient::Built { car, spec } => {
                 // (A copy built otherwise is built anew with its next whole state.)
-                for (_, mut remote, ..) in &mut cars {
-                    if remote.id == car {
+                for (entity, mut remote, ..) in &mut cars {
+                    if remote.id == car && !gone.contains(&entity) {
                         remote.sim = None;
                     }
                 }
                 connection.built.insert(car, *spec);
             }
             ToClient::Whole(whole) => {
-                let found = cars.iter_mut().find(|(_, car, ..)| car.id == whole.car);
+                let found = (cars.iter_mut())
+                    .find(|(entity, car, ..)| car.id == whole.car && !gone.contains(entity));
                 if let Some((_, mut car, ..)) = found {
                     // Its copy, once its engine's maps are here (asked of the server
                     // otherwise: never baked here).
@@ -1314,7 +1323,9 @@ fn receive(
         connection.status = Status::Lost(why);
         connection.view = None;
         for (entity, ..) in &cars {
-            commands.entity(entity).despawn();
+            if gone.insert(entity) {
+                commands.entity(entity).despawn();
+            }
         }
     }
     let joined = matches!(connection.status, Status::Joined { .. });
