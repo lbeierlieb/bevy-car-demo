@@ -217,10 +217,6 @@ in the notes, but not settled with the user.
 - Lamps: traffic's brake lamps come from its driver model (`Shifter::brakes`,
   `ENGINE_BRAKING` 0.6 m/s² guessed, not measured); traffic never reverses, so its
   reverse lamps never light (see "Lamps and night lights" in the `visuals` skill).
-- Server: when a player's step offset moves back (`shadow`, inputs come late), steps
-  already driven are driven again with their inputs, so a press in them (a shift, the
-  parking brake, ignition, R) counts twice (seen in shots with `STEP`: the indicators
-  toggled off at once, before they became counters, see "Server authority").
 - Input: a saved `wheel.cfg` keeps its bindings, so actions added later (the
   indicators) start unbound for existing players (see "Wheel support").
 - Lamps: indicators share the lamp glass (its outer third), no separate amber lenses

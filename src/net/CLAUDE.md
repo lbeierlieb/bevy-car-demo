@@ -19,25 +19,42 @@ is the fallback if normal driving diverges. Cosmetics (FFB, sound, camera, smoke
 stay local. Goal: the client knows nothing of cars but generic code (the server sends
 models, parameters, purchases).
 
-- **Inputs**: `car::DriverInput` (axes, buttons pressed since the last step, `park`,
-  `away`, the driver's aids, whether gas and brake are on keys (the car ramps them); ~10
-  bytes); `DriverInput::take` passes it through its
+- **Inputs**: `car::DriverInput` (axes, buttons held, the press counters, `away`, the
+  driver's aids, whether gas and brake are on keys (the car ramps them); 7 bytes on the
+  keyboard, six more once anything was pressed, at most 20 with a wheel, clutch, lever and
+  shifter: 64 of those no longer fit a datagram and go over the stream); `DriverInput::take` passes it through its
   encoding so the game drives with exactly what the server gets. `Car::drive` applies it
   (shifting, ignition, parking brake, key steering, holds) in `FixedUpdate` before
   `simulate`; every step is exactly `sim::STEP`. `ToServer::Inputs { last, inputs }` (the
-  steps since the last message plus 12 again, at most 64). `park` is the game pulling the
-  parking brake at a shop's or event's marker (on if standing, here and on the server).
-  The indicators' presses are counters instead (`DriverInput::indicators`, 5 bits each,
-  never cleared; a byte pair after the flags once any is non-zero): the car keeps those
-  it took up (`Indicators::seen`, in `Controls`' `snapshot!` list with the rest of the
-  indicator state) and counts only ones ahead, so a step driven again or an input come
-  late can't toggle twice. The horn is held, not pressed (`DriverInput::horn`, a bit in
+  steps since the last message plus 12 again, at most 64).
+- **Presses are counters, never plain flags** (rule): every `car::Button` (the
+  indicators, the hazard switch, shift up and down, the handbrake button, ignition, R,
+  and `Park`: the game pulling the parking brake at a shop's or event's marker) goes as
+  a 5-bit counter in `DriverInput::presses` (`car::Counters`, never cleared; six bytes
+  after the flags once any is non-zero). The car keeps those it took up
+  (`Controls::counted`, in the snapshot) and counts only presses ahead (up to half the
+  range; behind is an older input: nothing), taking them up even while `away` (where
+  they count for nothing). So a step the server drives again when the offset moves back
+  (`a_press_in_a_step_driven_again_counts_once`), a guessed input that came late, or a
+  step the game drives again counts a press once (`presses_count_once`). A new button
+  is a `Button` (and `BUTTONS`), not a bool. Whatever makes inputs for a car of its
+  own (AI drivers, the dragster, tests) starts from `DriverInput::for_car` and adds
+  presses with `pressing`/`shifting`; R is read before the car is driven with
+  `Car::pressed` (it doesn't take them up). A new car counts from nought; a player's
+  car the server starts (or builds afresh in `recover`) has none taken up and takes up
+  the next input's as they are, pressing nothing; a car put somewhere (`Car::place`,
+  built anew), rebuilt, or lent in its place keeps them (`Car::keep_settings`), and the
+  own car given back takes the lent one's (`give_back`), or presses made meanwhile, far
+  ahead, would look behind and count nothing. Effects outside the car's state that
+  follow a press are only made where a step is first driven: `ReverseRefused` by the
+  game's `drive` system (`reconcile` and the remote copies drop it); the server
+  drives one step a tick whatever its number, so its per-step work (logs, drag clocks,
+  contacts) never runs twice. The horn is held, not pressed (`DriverInput::horn`, a bit in
   the pedal byte): `Car::drive` sets `Controls::horn` (in the snapshot) while held with a
   horn fitted, and every game hears it from the car's `Motion` (`Lamps::horn`, bit 4 of
   `Lamps::bits`; the lamps' byte and the flat wheels' bits go as a `u16`); traffic's
   horn the same way, and a player's horn reaches traffic as `Visitor::horn` (it may answer:
-  "Traffic"). Test `a_horn_held_is_heard_by_the_server_and_other_players`. Other presses (shifts, the parking brake, ignition, R) can
-  still count twice when the offset moves back (see the backlog).
+  "Traffic"). Test `a_horn_held_is_heard_by_the_server_and_other_players`.
 - `snapshot.rs`: `Snapshot` (save, load into a value of the same setup), the `snapshot!`
   macro listing a struct's state fields in its own module (a car ~1.1 kB; a loaded car
   drives on to the bit). Every saved state must
@@ -50,9 +67,9 @@ models, parameters, purchases).
   goes back a quarter per second (`SHRINK`, after a `WINDOW` of 120 steps).
   `ToClient::Pace { early }` 4× a second; the game's `pace` stretches its fixed timestep
   by up to 3 % on the least `early` of the last 2 s (`PACE_MEMORY`); each step still
-  simulates `sim::STEP`. A missing input is guessed (the one before without presses;
-  nobody at the wheel after `HOLD`, 120 silent steps); presses in an input that came late
-  are pressed in the next step. The game's frames may catch up 1 s of game time. Shaped by
+  simulates `sim::STEP`. A missing input is guessed (the one before, its press counters
+  too; nobody at the wheel after `HOLD`, 120 silent steps); presses in an input that came
+  late count in the next step (the next input's counters have them). The game's frames may catch up 1 s of game time. Shaped by
   bursty wifi.
 - **The server's car** (`Shadow`): built from the player's `CarSpec` (maps stock, from
   `BakedMaps`, or baked on a thread at the lowest priority), it waits until it can start:
@@ -300,8 +317,8 @@ joins the server the page came from.
     with maps `workshop::at_hand` has, else asked of the server (`ask_maps`) and dead
     reckoned till they're cached; never baked here. A whole state is loaded unless the
     copy was within `AGREES` (3 cm, 0.2 m/s) of the car's state of that time and was
-    loaded within `LOAD_EVERY` (0.5 s; presses aren't held, so a gear shifted shows at the
-    next load). It's driven with the input held (`DriverInput::held`) to the time the
+    loaded within `LOAD_EVERY` (0.5 s). It's driven with the input held (its presses
+    count once, by the copy's own counters) to the time the
     car is drawn as of (`meet_time`), and each `CarState` nudges its place along the
     ground (`Sim::correct`; nudging its velocity too made it roll in a slalom).
   - It's a view only: `RemoteCar::body` (what our car runs into, `place_bodies`,

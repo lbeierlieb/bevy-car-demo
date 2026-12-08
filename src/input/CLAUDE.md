@@ -115,7 +115,7 @@ Linux.
   degrees at the wheel: `Controls::steer` × half `wheel_range`), and the wheel is back
   within `CANCEL_MIDDLE` (20°) of the middle or past it. Not tuned by driving yet. A lane
   change (small turns both ways) and waiting with the wheel straight keep it on. The
-  presses travel as counters (`DriverInput::indicators`, see "Server authority"). A
+  presses travel as counters, like every press (`car::Counters`, see "Server authority"). A
   `wheel.cfg` saved before the actions came has them unbound (no migration): bind them,
   or restore the keyboard's defaults in Controls.
 - Horn: a bindable action `Horn` (keyboard `N`), held: `WheelInput::horn`, a bit in

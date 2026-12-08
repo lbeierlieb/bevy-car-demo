@@ -26,9 +26,10 @@ anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
   step (a fixed 2 m dropped fast-carried cars; a long carry at the 30 s cap peaks near
   300 m/s).
 - **The server's alone** (user's decision: a lean client; a later transport or reset to
-  the garage needs no client change). R is only `DriverInput::reset` (a press in an input
-  that came too late for its step is pressed in the next, `Shadow::late`, or a second R
-  gets lost at a few frames a second). `Shadow` holds the `Rescue`, calls it by its
+  the garage needs no client change). R is only `Button::Reset`'s press counter in the
+  input (`car::Counters`: one in an input that came too late for its step counts in the
+  next, and a step driven again doesn't call it again; the shadow reads it with
+  `Car::pressed` before driving the car). `Shadow` holds the `Rescue`, calls it by its
   `ResetRule` (`Round::reset_rule`, `Shadow::rule`; `Rescue::press`), drives the car as
   nobody's at the wheel while it has it, runs `rescue::fly` after the collisions
   (`Shadow::finish_step`) and ignores even a dev `Put` meanwhile.
