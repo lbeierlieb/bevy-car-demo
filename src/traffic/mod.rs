@@ -4860,4 +4860,168 @@ mod tests {
         assert_eq!(changes.iter().map(|c| c.0).collect::<Vec<_>>(), [0, -1]);
         assert!(changes.iter().all(|c| c.1 > 50.0), "in time");
     }
+
+    /// Five minutes of mixed drivers on the motorway around the interchange: cars come in
+    /// at both carriageways' ends at the map's edge (one every 3–9 s each way, in the right
+    /// lane or the left where the right one's taken) and up the ramps (one every 15–45 s
+    /// each), and go where they leave the map or off the ramps; wrecks go after 30 s.
+    /// Nobody stands for good (gridlock), few crash; prints the mean speed in each lane.
+    #[test]
+    fn a_long_run_on_the_motorway() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let edges = &network.edges;
+        let legs = || {
+            (0..edges.len() as u32)
+                .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }))
+                .filter(|&leg| network.legal(leg))
+        };
+        // Where cars come in: the carriageways' legs nothing leads into (at the map's
+        // edge), and the ramps onto a merge lane.
+        let leads_in = |leg: Leg| {
+            let node = network.start(leg);
+            (network.nodes[node as usize].edges.iter()).any(|&e| {
+                e != leg.edge
+                    && [true, false].into_iter().any(|forward| {
+                        let other = Leg { edge: e, forward };
+                        network.legal(other) && network.end(other) == node
+                    })
+            })
+        };
+        let mut entries: Vec<(Leg, bool)> = legs()
+            .filter(|&leg| edges[leg.edge as usize].carriageway && !leads_in(leg))
+            .map(|leg| (leg, false))
+            .collect();
+        assert_eq!(entries.len(), 2, "the carriageways' ends");
+        entries.extend(
+            legs()
+                .filter(|&leg| slip(&network, leg))
+                .filter_map(|ramp| {
+                    let on = network.next(ramp).next()?;
+                    (edges[on.edge as usize].carriageway && network.has_turn_lanes(on))
+                        .then_some((ramp, true))
+                }),
+        );
+        let mut rng = Rng(4242);
+        let mut next: Vec<f32> = entries.iter().map(|_| rng.next() * 5.0).collect();
+        let mut cars: Vec<TrafficCar> = Vec::new();
+        // Per car: aggressive, whether its crash was counted, how long it's stood (s), how
+        // long since it crashed (s).
+        let mut about: Vec<(bool, bool, f32, f32)> = Vec::new();
+        let (mut came, mut crashes, mut wild_crashes, mut through, mut off) = (0, 0, 0, 0, 0);
+        let mut longest: f32 = 0.0;
+        let mut lane_speeds = [(0.0f64, 0u64); 3];
+        let (mut steps, mut spent) = (0u64, std::time::Duration::ZERO);
+        let dt = 1.0 / 60.0;
+        for step in 0..300 * 60 {
+            let time = step as f32 * dt;
+            for (i, &(leg, ramp)) in entries.iter().enumerate() {
+                if time < next[i] {
+                    continue;
+                }
+                let temper = Temperament::roll(&mut rng);
+                let speed = if ramp {
+                    15.0
+                } else {
+                    temper.speed * network::MOTORWAY
+                };
+                let s = 20.0;
+                let p = network.lane(leg).point(s);
+                let room = |p: Vec2| {
+                    cars.iter()
+                        .all(|c| c.body.position.xz().distance(p) > SPAWN_TIME * speed)
+                };
+                // In the right lane, else the left one.
+                let lanes: &[i8] = if ramp { &[0] } else { &[0, 1] };
+                let Some(&lane) = lanes.iter().find(|&&lane| {
+                    let left = network.across(leg, s);
+                    let d = network.lane(leg).direction(s);
+                    room(p + overtaking::left(d) * motorway::middle(&left, lane))
+                }) else {
+                    next[i] = time + 0.5;
+                    continue;
+                };
+                let chassis = (rng.next() * catalogue.chassis.len() as f32) as usize;
+                let chassis = chassis.min(catalogue.chassis.len() - 1);
+                let seed = rng.0;
+                let mut car = TrafficCar::new(world, chassis, 0, leg, s, temper, seed);
+                if !ramp {
+                    car = on_carriageway(world, (&[leg], s, lane), temper, speed, seed);
+                    let driver = car.driver.as_mut().unwrap();
+                    driver.shifter =
+                        Shifter::new(Powertrain::factory(&catalogue, chassis), temper.eager);
+                    driver.shifter.cruise(speed);
+                }
+                cars.push(car);
+                about.push((temper.aggressive, false, 0.0, 0.0));
+                came += 1;
+                next[i] = time
+                    + if ramp {
+                        rng.range((15.0, 45.0))
+                    } else {
+                        rng.range((3.0, 9.0))
+                    };
+            }
+            let started = std::time::Instant::now();
+            step_all((&network, &terrain), &mut cars, &[], true, dt);
+            spent += started.elapsed();
+            steps += cars.len() as u64;
+            let mut k = 0;
+            while k < cars.len() {
+                let car = &cars[k];
+                let a = &mut about[k];
+                if car.crashed && !a.1 {
+                    a.1 = true;
+                    crashes += 1;
+                    wild_crashes += usize::from(a.0);
+                }
+                if car.crashed {
+                    a.3 += dt;
+                }
+                let gone = car.gone || a.3 > 30.0;
+                through += usize::from(car.gone);
+                let left = car.driver.as_ref().is_some_and(|d| {
+                    let leg = d.route[0];
+                    !edges[leg.edge as usize].carriageway && !slip(&network, leg)
+                });
+                off += usize::from(left);
+                if let Some(d) = car.driver.as_ref() {
+                    a.2 = if d.speed < CRAWLING { a.2 + dt } else { 0.0 };
+                    longest = longest.max(a.2);
+                    if let Some(l) = d.lanes.filter(|l| l.change.is_none()) {
+                        let i = (l.lane + 1).clamp(0, 2) as usize;
+                        lane_speeds[i].0 += f64::from(d.speed);
+                        lane_speeds[i].1 += 1;
+                    }
+                }
+                if gone || left {
+                    cars.swap_remove(k);
+                    about.swap_remove(k);
+                } else {
+                    k += 1;
+                }
+            }
+        }
+        let mean = |(sum, n): (f64, u64)| (sum / n.max(1) as f64 * 3.6, n as f64 / 60.0);
+        let [merge, right, left] = lane_speeds.map(mean);
+        println!(
+            "{came} cars came, {through} left the map, {off} drove off the ramps; {crashes} \
+             crashed ({wild_crashes} aggressive); the longest anyone stood {longest:.1} s; \
+             mean speeds: right lane {:.0} km/h ({:.0} car-s), left lane {:.0} ({:.0}), merge \
+             and exit lanes {:.0} ({:.0}); {:.1} µs a car a step",
+            right.0,
+            right.1,
+            left.0,
+            left.1,
+            merge.0,
+            merge.1,
+            spent.as_secs_f64() * 1e6 / steps as f64
+        );
+        assert!(came > 100 && through > 50 && off > 5);
+        assert!(longest < 60.0, "someone stood {longest} s");
+        assert!(crashes <= 4, "{crashes} crashed");
+        assert!(right.1 > left.1, "keeping right");
+    }
 }

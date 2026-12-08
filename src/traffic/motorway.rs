@@ -46,8 +46,10 @@ const LEAST_GAP: f32 = 2.0;
 const LANE_AHEAD: f32 = 4.0;
 /// A change moves over no faster than it moves on: at full pace from this speed (m/s).
 const FULL_PACE: f32 = 8.0;
-/// A car farther than this from the lanes behind a driver isn't on its carriageway (m).
+/// A car farther than this from the lanes behind a driver isn't on its carriageway (m);
+/// it's placed beside them as far as this beyond their ends too (the corner between).
 const OFF_LANE: f32 = 15.0;
+const RUN_ON: f32 = 8.0;
 /// A merge or exit lane counts as open from this much open on (0 to 1): a merging driver
 /// waits where its lane starts closing.
 const OPEN: f32 = 0.95;
@@ -211,17 +213,28 @@ impl Around {
         let centre = along - wheelbase / 2.0;
         let first = path.at.partition_point(|&a| a <= along);
         let (point, direction) = path.point(centre);
-        // Behind it, the through lanes of the leg it's on and the one before (the lanes
-        // are along them; its path may be moving over, out of a merge lane): each with
-        // how far along it the driver's middle is.
-        let leg = driver.route[0];
-        let here = driver.start + centre;
+        // Behind it, the through lanes of the leg it's on and the carriageway's legs before
+        // it as far as it looks (the lanes are along them; its path may be moving over,
+        // out of a merge lane): each with how far along it the driver's middle is.
+        let mut leg = driver.route[0];
+        let mut here = driver.start + centre;
         let mut back = vec![(network.lane(leg), here)];
-        if let Some((before, _)) = driver.came
-            && network.edges[before.edge as usize].carriageway
-        {
+        while here < SEE_BEHIND && back.len() < 8 {
+            let node = network.start(leg);
+            let Some(before) = (network.nodes[node as usize].edges.iter())
+                .filter(|&&e| e != leg.edge && network.edges[e as usize].carriageway)
+                .map(|&edge| Leg {
+                    edge,
+                    forward: network.edges[edge as usize].ends[1] == node,
+                })
+                .find(|&before| network.legal(before))
+            else {
+                break;
+            };
             let lane = network.lane(before);
-            back.push((lane, here + lane.length()));
+            here += lane.length();
+            back.push((lane, here));
+            leg = before;
         }
         let across = (path.beside(centre).0, 0.0);
         for (j, other) in vehicles.iter().enumerate() {
@@ -242,10 +255,10 @@ impl Around {
                     }
                     let d = path.points[k + 1] - path.points[k];
                     let t = (other.at - path.points[k]).dot(d) / d.length_squared().max(1e-6);
-                    if !(0.0..=1.0).contains(&t) && k + 2 < path.points.len() {
+                    let slack = 1.0 / d.length().max(1e-3);
+                    if t < -slack || t > 1.0 + slack {
                         continue;
                     }
-                    let t = t.clamp(0.0, 1.0);
                     let q = path.points[k] + d * t;
                     let x = start + t * (path.at[k + 1] - path.at[k]);
                     let side = left(d.normalize_or_zero()).dot(other.at - q);
@@ -313,13 +326,26 @@ impl Around {
     }
 }
 
-/// Where `p` is beside `lane` (projected on it, if within `OFF_LANE`): how far from it,
-/// how far along it, how far left of it (m), and the lane's direction there.
+/// Where `p` is beside `lane` (projected on it, or on it run on straight up to
+/// `RUN_ON` beyond its ends, if within `OFF_LANE`): how far from it, how far along it, how
+/// far left of it (m), and the lane's direction there.
 fn beside_lane(lane: &super::network::Lane, p: Vec2) -> Option<(f32, f32, f32, Vec2)> {
     let mut best: Option<(f32, f32, f32, Vec2)> = None;
-    for k in 0..lane.points.len().saturating_sub(1) {
+    let last = lane.points.len().saturating_sub(2);
+    for k in 0..=last {
         let d = lane.points[k + 1] - lane.points[k];
-        let t = ((p - lane.points[k]).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        let length = d.length().max(1e-3);
+        let t = (p - lane.points[k]).dot(d) / (length * length);
+        let low = if k == 0 { -RUN_ON / length } else { 0.0 };
+        let high = if k == last {
+            1.0 + RUN_ON / length
+        } else {
+            1.0
+        };
+        let slack = 1.0 / length;
+        if t < low - slack || t > high + slack {
+            continue;
+        }
         let q = lane.points[k] + d * t;
         let far = q.distance(p);
         if far < OFF_LANE && best.is_none_or(|b| far < b.0) {
