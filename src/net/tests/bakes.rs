@@ -72,20 +72,6 @@ fn the_engine_shop_bakes_a_rebored_engine_while_the_old_one_runs() {
             .packed(print)
             .is_some()
     );
-    // Ben's game, driving the cars near it on itself (`remote`), hasn't got that
-    // engine's maps: it asks the server for them too, carrying Anna's car on by dead
-    // reckoning till they're here.
-    crate::workshop::forget(&now);
-    let mut ben = player(&listener, "Ben", 10.0);
-    ben.insert_resource(remote::DrivenHere(remote::NEAREST));
-    let driven = |ben: &App| ben.world().resource::<remote::Cost>().all.0;
-    let mut frames = 0;
-    while driven(&ben) == 0 {
-        run(&mut [&mut server, &mut anna, &mut ben], 1);
-        frames += 1;
-        assert!(frames < 600, "Anna's car never driven on in Ben's game");
-    }
-    assert!(crate::workshop::at_hand(&now).is_some(), "the maps cached");
 }
 
 /// `app`'s car's engine with the intake cam advanced `degrees` (a trial at the dyno).

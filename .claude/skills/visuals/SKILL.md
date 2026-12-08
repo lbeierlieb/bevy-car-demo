@@ -5,8 +5,8 @@ description: Graphics settings and render resolution (src/graphics.rs), post-pro
 
 # Visuals
 
-All of this is local and cosmetic: nothing is sent to the server (but for "other cars'
-motion" asking it for more, below), the clock isn't shared online.
+All of this is local and cosmetic: nothing is sent to the server, the clock isn't shared
+online.
 
 In files of their own beside this one, read the one a task needs:
 
@@ -33,13 +33,6 @@ In files of their own beside this one, read the one a task needs:
   natively and on the web; see "Trees in the wind")
 - crops (`crops off|canopy|tufts`, `graphics::Crops`, menu "Crops": "Off", "Canopy",
   "Canopy and tufts"; natively canopy and tufts, the web the canopy; see "Crops")
-- other cars' motion (`other_cars reckoned|simulated`, `OtherCars`; menu "Other cars'
-  motion": "Carried on" / "Simulated (the nearest)"; default carried on everywhere):
-  simulated, the game drives the nearest 6 named cars (players', AI drivers') on itself
-  between the server's states instead of dead reckoning them, 2–3.5 % of a core each.
-  The one setting here that talks to the server (it asks for those cars' whole states);
-  still only a view. `graphics::drive_others` sets `net::remote::DrivenHere`; see "Other
-  cars driven on here" in `src/net/CLAUDE.md`.
 - natively: vsync and a frame rate limit (a sleep in `Last`)
 - "Show frame rate" (`fps on|off`, off by default): fps and ms averaged over half a
   second top right, orange under 50, red under 30; the gizmos' position goes under it.

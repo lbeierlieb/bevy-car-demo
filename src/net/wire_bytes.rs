@@ -10,7 +10,7 @@
 
 use bevy::prelude::*;
 
-use super::protocol::{CarState, MapPlayer, PROTOCOL, ToClient, ToServer, Whole, Yours};
+use super::protocol::{CarState, MapPlayer, PROTOCOL, ToClient, ToServer, Yours};
 use super::wire::{Blob, decode_with, encode};
 use crate::audio::EngineRun;
 use crate::car::{Button, CarSetup, DriverInput, Taken};
@@ -599,12 +599,6 @@ fn samples() -> Vec<Sample> {
     ] {
         up(&format!("Log.{name}"), ToServer::Log(ask));
     }
-    up(
-        "Watch",
-        ToServer::Watch {
-            cars: vec![3, 9, 70_000],
-        },
-    );
     let hold = Hold {
         rpm: 4500.0,
         throttle: 0.625,
@@ -816,15 +810,6 @@ fn samples() -> Vec<Sample> {
         },
     );
     down(
-        "Whole",
-        ToClient::Whole(Whole {
-            car: 17,
-            time: 45.5,
-            input: inputs()[1],
-            state: (0..200u8).collect(),
-        }),
-    );
-    down(
         "Dyno.Started",
         ToClient::Dyno(DynoSaid::Started {
             state: vec![1, 2, 3],
@@ -990,13 +975,6 @@ fn samples() -> Vec<Sample> {
         Message::Down(ToClient::Retuned {
             ecu: Box::new(spec.ecu.clone()),
             why: Some("There's no laptop in the car".into()),
-        }),
-    );
-    data(
-        "ToClient.Built",
-        Message::Down(ToClient::Built {
-            car: 7,
-            spec: Box::new(spec.clone()),
         }),
     );
     data(

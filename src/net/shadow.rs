@@ -577,16 +577,6 @@ impl Shadow {
         self.pending.as_ref().or(self.spec.as_ref())
     }
 
-    /// The input the car was last driven with (nobody at the wheel while the server has
-    /// it), for games that drive it on between its states (`protocol::Whole`).
-    pub fn driven_with(&self) -> Option<DriverInput> {
-        let input = *self.inputs.get(&self.done)?;
-        Some(DriverInput {
-            away: input.away || self.has_car(),
-            ..input
-        })
-    }
-
     /// What the car driving is built of (what the player's game is to build).
     pub fn driven(&self) -> Option<&CarSpec> {
         self.spec.as_ref()

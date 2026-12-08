@@ -19,7 +19,6 @@ pub mod predict;
 pub mod protocol;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quic;
-pub mod remote;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod server;
 #[cfg(any(test, not(target_arch = "wasm32")))]

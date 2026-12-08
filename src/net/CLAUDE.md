@@ -11,9 +11,9 @@ step, and requests; the server simulates every car once, forwards, never rewindi
 client predicts its own car ahead and, when the server's state for a step disagrees,
 takes it and drives its stored inputs since again (physics snaps; the drawn car and the
 force feedback smooth). Normal driving must never feel delayed; in collisions drift and
-snaps are fine. Only our own car is predicted; other cars are dead reckoned (or, as a
-graphics setting, the nearest driven on by the game as a view only: see "Other cars
-driven on here"). Small
+snaps are fine. Only our own car is predicted; other cars are dead reckoned (the one
+way: simulating the nearest here as a graphics setting was tried and removed, user's
+decision). Small
 differences (native vs wasm, libm by CPU) are tolerated, not eliminated; the `libm` crate
 is the fallback if normal driving diverges. Cosmetics (FFB, sound, camera, smoke, lamps)
 stay local. Goal: the client knows nothing of cars but generic code (the server sends
@@ -177,8 +177,8 @@ models, parameters, purchases).
   is shown late, never predicted**: `meet_time` gives `heard − delay` for every car
   while following, placed between two states (`RemoteCar::at` interpolates whenever
   the time is before the latest state); `Following::delay` (0.1–0.3 s) covers the
-  watched car's state gap and the lateness seen (up 0.2 s/s, down 0.02 s/s). No cars
-  driven on here meanwhile (`watch` asks for none); every car seated; our gauges hidden
+  watched car's state gap and the lateness seen (up 0.2 s/s, down 0.02 s/s). Every car
+  seated; our gauges hidden
   (`hud`, user's decision). Tests:
   `net/tests/watching.rs` (shown ~0.107 s behind at a 0.1 s delay, smooth to 1 mm).
 - **`Peer::state`** is the server's own car (filled in `run_shadows` each frame and again by `send`, stamped
@@ -301,39 +301,6 @@ joins the server the page came from.
     car where it is now (`state_of`, not `Peer::state` from `run_shadows`): a round's
     end moves the cars in between, and a car sent where it was went and came back
     (`a_hunt_ending_far_away_in_one_slow_frame`, which reads two sends in one frame).
-- **Other cars driven on here** (`remote.rs`; the graphics setting "Other cars'
-  motion", `Graphics::other_cars`, default carried on: `remote::DrivenHere` 0): the game
-  simulates the nearest `remote::NEAREST` (6) cars within `RANGE` (120 m) that show a
-  name itself. `client::watch` asks for them (`ToServer::Watch`, at most twice a second,
-  `MOST_WATCHED` 8 taken); the server (`send`) answers per watched car within
-  `WHOLE_RANGE` (150 m) with `ToClient::Built` (its `CarSpec`, 9 kB, once and when it
-  changes) and `ToClient::Whole` `WHOLE_RATE` (10) times a second: the car's snapshot
-  (zlib-packed on the wire, ~1.16 kB: just a datagram, see the backlog) as of its
-  `CarState`'s time, and the input it was last driven with (`Shadow::driven_with`).
-  - Only cars with a `Tag` are sent whole (players' and AI drivers' with name tags on or
-    in a round): a server without name tags sends none, so "Every car from the server
-    alike" holds (traffic has no simulated car to send). Keep it that way.
-  - The copy (`remote::Sim`, in `RemoteCar::sim`, not an entity with a `Car`): built
-    with maps `workshop::at_hand` has, else asked of the server (`ask_maps`) and dead
-    reckoned till they're cached; never baked here. A whole state is loaded unless the
-    copy was within `AGREES` (3 cm, 0.2 m/s) of the car's state of that time and was
-    loaded within `LOAD_EVERY` (0.5 s). It's driven with the input held (its presses
-    count once, by the copy's own counters) to the time the
-    car is drawn as of (`meet_time`), and each `CarState` nudges its place along the
-    ground (`Sim::correct`; nudging its velocity too made it roll in a slalom).
-  - It's a view only: `RemoteCar::body` (what our car runs into, `place_bodies`,
-    `others_at`) stays dead reckoned, the copy runs into nothing. Drawn through `Drawn`
-    as ever (`follow` with the copy's whole turning, then `Drawn::ride`: the wheels'
-    travel and the tires' clearances move as the copy's and close on them where a load
-    made them jump, seated like a dead-reckoned car), so switching between the two
-    doesn't jump.
-  - Falls back to dead reckoning per car: not watched, no name, no whole state within
-    `MOST_AHEAD` (0.8 s), no maps yet, scripted (a rescue), the setting off.
-  - Cost and worth (measured, see the reference): a step 51 µs on flat ground, ~165 µs
-    on Gerach, 125–205 steps a second a car (the more the further from the server);
-    alone the body is within 0.2–0.5° of the server's (dead reckoned 1–1.3° behind),
-    100 ms each way no better than dead reckoning, its place a little worse where the
-    driver changes what they do. Logged every 10 s (`remote::log`).
 - **Shared traffic**: one traffic world on the server, spawned 260–550 m from the
   nearest player and out of everyone's view, removed past 700 m, density per area; sent
   like any car (see "Traffic" in `src/physics/CLAUDE.md`). **Interest management**: 128 m
@@ -441,7 +408,6 @@ joins the server the page came from.
   - **Ping**: QUIC round-trip time (`Link::rtt`), `ToClient::Pings` every 2 s.
   - **Telegram** (`--telegram-token-file`, `--telegram-chat-file`): see the reference.
 - Timing logs: the server warns every 10 s when it didn't keep up; the game logs every
-  10 s how far new states of near cars landed from their prediction (and from the copy
-  of one driven on here), what driving cars on here cost, and how many of the server's
-  states of our car it corrected or didn't compare.
+  10 s how far new states of near cars landed from their prediction, and how many of
+  the server's states of our car it corrected or didn't compare.
 - Checking a deployed server from outside: `join_a_real_server` (see the reference).

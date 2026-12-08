@@ -297,9 +297,6 @@ struct Bounce {
     truly_over: (f32, f32),
     /// How far along the ground from the true car it was drawn at the most (m).
     place: f32,
-    /// With the car driven on here (`remote`): the steps that took and how long each
-    /// (µs), and how many whole states were loaded and agreed with.
-    driven: Option<(usize, f64, usize, usize)>,
     frames: usize,
     /// How long past the car's latest state it was drawn, on average (s).
     ahead: f64,
@@ -328,13 +325,6 @@ impl Bounce {
             b.truly_over.1
         );
         println!("    up to {:.3} m from its place", b.place);
-        if let Some((steps, each, loaded, agreed)) = b.driven {
-            println!(
-                "    driven on here: {steps} steps ({:.0} a second) at {each:.0} µs, \
-                 {loaded} whole states loaded, {agreed} agreed with",
-                steps as f64 / (b.frames as f64 * FRAME).max(1.0)
-            );
-        }
     }
 }
 
@@ -375,16 +365,6 @@ fn watched<L: link::Link + 'static>(
     drive: Drive,
     link: impl FnOnce(link::Loopback) -> L,
 ) -> Bounce {
-    watched_as(drive, link, false)
-}
-
-/// The same, Anna's game driving his car on itself if `driven_here` (see `remote`),
-/// else carrying it on by dead reckoning.
-fn watched_as<L: link::Link + 'static>(
-    drive: Drive,
-    link: impl FnOnce(link::Loopback) -> L,
-    driven_here: bool,
-) -> Bounce {
     let listener = LoopbackListener::default();
     let terrain = match drive {
         Drive::Gerach => Terrain::baked(),
@@ -406,9 +386,6 @@ fn watched_as<L: link::Link + 'static>(
         (side, yaw),
         terrain.clone(),
     );
-    if driven_here {
-        anna.insert_resource(remote::DrivenHere(remote::NEAREST));
-    }
     let mut ben = player_facing(listener.connect(), "Ben", (start, yaw), terrain.clone());
     teleport(&mut ben, |car| {
         let engine = car.setup.engine.clone();
@@ -434,7 +411,6 @@ fn watched_as<L: link::Link + 'static>(
         Drive::Gerach => 480,
     };
     let (mut braking, mut aim) = (false, start);
-    let settled = anna.world().resource::<remote::Cost>().all;
     for frame in 0..frames {
         let t = frame as f32 * FRAME as f32;
         let (throttle, brake, steer) = match drive {
@@ -491,12 +467,6 @@ fn watched_as<L: link::Link + 'static>(
     }
     let looks = looks.expect("Ben's car in Anna's game");
     bounce.ahead /= drawn.len() as f64;
-    if driven_here {
-        let (steps, time, loaded, agreed) = anna.world().resource::<remote::Cost>().all;
-        let (steps, time) = (steps - settled.0, time - settled.1);
-        let each = time.as_secs_f64() * 1e6 / steps.max(1) as f64;
-        bounce.driven = Some((steps, each, loaded - settled.2, agreed - settled.3));
-    }
     let wider = |range: &mut (f32, f32), value: f32| {
         *range = (range.0.min(value), range.1.max(value));
     };
@@ -590,75 +560,6 @@ fn a_watched_car_doesnt_bounce() {
     }
 }
 
-/// Driven on by the watcher's game itself (`remote`, the "Other cars' motion"
-/// setting), a car's body moves as the server's does, not late: alone it's within
-/// half a degree through a launch and hard braking (dead reckoned 1.3° behind), on
-/// the ground and in its place.
-#[test]
-fn a_car_driven_on_here_moves_as_the_servers_does() {
-    let bounce = watched_as(Drive::Straight, |link| link, true);
-    bounce.print("a launch and braking, local, driven on here");
-    let (steps, _, loaded, agreed) = bounce.driven.unwrap();
-    assert!(bounce.frames > 200, "{} frames compared", bounce.frames);
-    // A step a step of the game's own (120 a second), and few states to load: where
-    // the copy agrees with the server's car it drives on.
-    let seconds = bounce.frames as f64 * FRAME;
-    assert!(
-        (100.0..160.0).contains(&(steps as f64 / seconds)),
-        "{steps} steps in {seconds} s"
-    );
-    assert!(
-        loaded >= 1 && agreed > loaded,
-        "{loaded} loaded, {agreed} agreed"
-    );
-    let within = |(least, most): (f32, f32), bound: f32| least > -bound && most < bound;
-    assert!(within(bounce.pitch, 0.5), "pitch {:?}", bounce.pitch);
-    assert!(within(bounce.tires, 0.01), "tires {:?}", bounce.tires);
-    assert!(within(bounce.height, 0.01), "height {:?}", bounce.height);
-    assert!(bounce.place < 0.05, "{} m from its place", bounce.place);
-    // 100 ms from the server each way it can't know the driver braked for a quarter
-    // of a second: still on the ground.
-    let bounce = watched_as(Drive::Straight, |link| Slow::new(link, 6), true);
-    bounce.print("a launch and braking, 100 ms each way, driven on here");
-    assert!(bounce.driven.unwrap().0 > 0);
-    assert!(within(bounce.tires, 0.02), "tires {:?}", bounce.tires);
-}
-
-/// Only cars that show a name are sent whole (a server without name tags tells
-/// nobody which cars are players': they can hide in traffic), and only to a game that
-/// asks; the others are dead reckoned as ever.
-#[test]
-fn cars_are_driven_on_here_only_if_asked_and_named() {
-    let driven = |tags: bool, asked: bool| {
-        let listener = LoopbackListener::default();
-        let mut server = app();
-        let mut with = Server::new(listener.clone()).with_name_tags(tags);
-        with.trust_placements = true;
-        server.add_plugins(ServerPlugin).insert_resource(with);
-        let mut anna = player(&listener, "Anna", 0.0);
-        if asked {
-            anna.insert_resource(remote::DrivenHere(remote::NEAREST));
-        }
-        let mut ben = driver_at(&listener, "Ben", Vec2::new(10.0, 0.0));
-        (ben.world_mut().resource_mut::<crate::input::WheelInput>()).throttle = Some(0.3);
-        run(&mut [&mut server, &mut anna, &mut ben], 200);
-        assert_eq!(remote(&mut anna).len(), 1, "Ben's car in Anna's game");
-        let steps = anna.world().resource::<remote::Cost>().all.0;
-        // Switched off, the cars go back to dead reckoning and the server stops
-        // sending them whole.
-        anna.insert_resource(remote::DrivenHere(0));
-        run(&mut [&mut server, &mut anna, &mut ben], 60);
-        let then = anna.world().resource::<remote::Cost>().all.0;
-        run(&mut [&mut server, &mut anna, &mut ben], 60);
-        let after = anna.world().resource::<remote::Cost>().all.0;
-        assert_eq!(then, after, "driven on though switched off");
-        steps
-    };
-    assert!(driven(true, true) > 100);
-    assert_eq!(driven(true, false), 0);
-    assert_eq!(driven(false, true), 0);
-}
-
 /// The same along a road of Gerach: over hills and crowned roads, the tires are drawn
 /// on the ground as the server's car's are.
 #[test]
@@ -689,19 +590,10 @@ fn how_far_off_a_watched_car_is_drawn() {
         ("a slalom", Drive::Slalom),
         ("Gerach", Drive::Gerach),
     ] {
-        for driven in [false, true] {
-            let how = if driven {
-                "driven on here"
-            } else {
-                "dead reckoned"
-            };
-            watched_as(drive, |link| link, driven).print(&format!("{name}, local, {how}"));
-            watched_as(drive, |link| Slow::new(link, 3), driven)
-                .print(&format!("{name}, 50 ms each way, {how}"));
-            watched_as(drive, |link| Slow::new(link, 6), driven)
-                .print(&format!("{name}, 100 ms each way, {how}"));
-            watched_as(drive, Flaky::new, driven).print(&format!("{name}, bad wifi, {how}"));
-        }
+        watched(drive, |link| link).print(&format!("{name}, local"));
+        watched(drive, |link| Slow::new(link, 3)).print(&format!("{name}, 50 ms each way"));
+        watched(drive, |link| Slow::new(link, 6)).print(&format!("{name}, 100 ms each way"));
+        watched(drive, Flaky::new).print(&format!("{name}, bad wifi"));
     }
 }
 

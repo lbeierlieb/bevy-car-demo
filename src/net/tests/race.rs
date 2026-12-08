@@ -409,21 +409,8 @@ fn ai_drivers_race_from_the_grid_to_the_results() {
     // Round they go (Anna stays on the grid); the results a minute after the first
     // one's through.
     let most = ((COUNTDOWN + 60.0 + FINISH_GRACE) / FRAME) as usize;
-    // Off the grid, Anna's game drives the AI drivers' cars on itself (`remote`): the
-    // server sends them whole like any car that shows a name.
-    all[1].insert_resource(remote::DrivenHere(remote::NEAREST));
     let mut frames = (COUNTDOWN / FRAME) as usize + 120;
     run(&mut all, frames);
-    let cost = all[1].world().resource::<remote::Cost>();
-    let (steps, time, loaded, agreed) = cost.all;
-    println!(
-        "Two AI drivers' cars driven on here: {steps} steps at {:.0} µs, {loaded} whole \
-         states loaded, {agreed} agreed with",
-        time.as_secs_f64() * 1e6 / steps.max(1) as f64
-    );
-    assert!(steps > 2 * 120 * 2, "{steps} steps");
-    assert!(loaded > 0 && agreed > 0, "{loaded} loaded, {agreed} agreed");
-    all[1].insert_resource(remote::DrivenHere(0));
     let results = loop {
         run(&mut all, 60);
         frames += 60;
