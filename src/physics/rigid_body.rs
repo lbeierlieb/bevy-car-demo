@@ -133,11 +133,15 @@ impl RigidBody {
         let center_velocity =
             self.velocity + self.angular_velocity.cross(center) + self.force / self.mass * dt;
 
-        // Euler's equations in body space, including the gyroscopic term ω × Iω.
-        let w = self.rotation.inverse() * self.angular_velocity;
+        // Euler's equations in body space: the gyroscopic term ω × Iω implicitly, then the
+        // torque.
+        let w = gyroscopic(
+            self.rotation.inverse() * self.angular_velocity,
+            self.inertia,
+            dt,
+        );
         let tau = self.rotation.inverse() * (self.torque - center.cross(self.force));
-        let w_dot = (tau - w.cross(self.inertia * w)) / self.inertia;
-        self.angular_velocity = self.rotation * (w + w_dot * dt);
+        self.angular_velocity = self.rotation * (w + tau / self.inertia * dt);
 
         self.velocity = center_velocity - self.angular_velocity.cross(center);
         self.force = Vec3::ZERO;
@@ -149,6 +153,26 @@ impl RigidBody {
         self.position += self.velocity * dt;
         self.rotation = rotate_by(self.rotation, self.angular_velocity * dt);
     }
+}
+
+/// The body-space angular velocity `w` after `dt` of turning freely (I ω̇ = −ω × Iω),
+/// implicitly: one Newton step on I (ω' − ω) + dt ω' × Iω' = 0. Taken explicitly, a body
+/// spinning fast gains energy every step and can blow up (the hatch tumbling at 29 rad/s
+/// about its length: to NaN within 3 s); implicitly it loses some instead (a share of the
+/// order (ω dt)² per step: 17 % in 3 s there), next to nothing at the spins of driving.
+fn gyroscopic(w: Vec3, inertia: Vec3, dt: f32) -> Vec3 {
+    let skew = |a: Vec3| {
+        Mat3::from_cols(
+            Vec3::new(0.0, a.z, -a.y),
+            Vec3::new(-a.z, 0.0, a.x),
+            Vec3::new(a.y, -a.x, 0.0),
+        )
+    };
+    let inertia_matrix = Mat3::from_diagonal(inertia);
+    let momentum = inertia * w;
+    let residual = dt * w.cross(momentum);
+    let jacobian = inertia_matrix + (skew(w) * inertia_matrix - skew(momentum)) * dt;
+    w - jacobian.inverse() * residual
 }
 
 /// Applies a world-space rotation vector (axis × angle) to an orientation.
@@ -200,5 +224,35 @@ mod tests {
         body.add_force(Vec3::new(1000.0, 0.0, 0.0));
         body.integrate(0.01);
         assert!(body.angular_velocity.y.abs() > 1e-3);
+    }
+
+    /// Tumbling freely, a body never gains energy, however fast it spins and about whichever
+    /// axis (explicitly, the hatch's body at 29 rad/s about its length went to NaN in 3 s),
+    /// and at a spin of driving keeps nearly all of it. (Fast about its middle axis, where
+    /// it flips over and over, it loses most: 20 rad/s, 62 % in 3 s.)
+    #[test]
+    fn a_body_tumbling_freely_gains_no_energy() {
+        let inertia = Vec3::new(1283.0, 1408.0, 192.0);
+        let tumble = |spin: Vec3| {
+            let mut body = RigidBody::new(Vec3::ZERO, Quat::IDENTITY, 1060.0, inertia);
+            body.angular_velocity = spin;
+            let before = body.kinetic_energy();
+            let mut most = before;
+            for _ in 0..360 {
+                body.integrate(1.0 / 120.0);
+                most = most.max(body.kinetic_energy());
+            }
+            (before, most, body.kinetic_energy())
+        };
+        for spin in [
+            Vec3::new(-3.5, -3.3, -28.5),
+            Vec3::new(20.0, 2.0, 1.0),
+            Vec3::new(1.0, 15.0, 3.0),
+        ] {
+            let (before, most, _) = tumble(spin);
+            assert!(most <= before * 1.0001, "{spin}: {before} J, up to {most}");
+        }
+        let (before, _, after) = tumble(Vec3::new(0.3, 1.0, 0.2));
+        assert!(after > 0.999 * before, "{before} J, {after} left");
     }
 }

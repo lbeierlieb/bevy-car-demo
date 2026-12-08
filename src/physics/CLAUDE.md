@@ -200,8 +200,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     traction control); on asphalt 2.0 (2.2) (`traction_control_brakes_a_spinning_wheel`).
     The most is set by the shafts: braking a flaring wheel slows the engine's inertia
     share through its shaft (see "Drive shafts" below), and at 0.4 the Bothy 2.4's and
-    Aldine 2.4's launches came within 15 % of what their front shafts take
-    (`factory_cars_keep_their_shafts`).
+    Aldine 2.4's launches came within 13–15 % of what their front shafts take
+    (`factory_cars_keep_their_shafts` asserts 12 %: such a peak moves a few per cent
+    with any small change in the body's motion).
   - ABS: per wheel, eases the brake share to hold slip ratio 0.1 the same way (`ABS_*`
     in `sim/mod.rs`), off below 2 m/s. Without it, braking while steering locks the inside
     front of most cars (`abs_keeps_the_wheels_turning`).
