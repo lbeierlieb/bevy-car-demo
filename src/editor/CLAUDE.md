@@ -208,7 +208,10 @@ Gotchas to know anyway:
   over the sine of the angle + `MOUTH_CORNER` 4 m); one way: edges both sides. Each
   side's edge line is the layout's outermost edge line: on the motorway the right one is
   beside the hard shoulder (none beyond it) and swings out to the road's edge where a
-  merge or exit lane takes the shoulder's place; lines beside such a lane are broad
+  merge or exit lane takes the shoulder's place, but where that happens at a ramp's end
+  (`RAMP_REACH`) it stays at the road's edge instead, cut where the ramp's ribbon covers
+  it (`under_ramps`, no mouth dashes, stubs under `RAMP_STUB` dropped), so the ramp's
+  own edge lines meet it and nothing crosses the mouth; lines beside such a lane are broad
   (`BROAD` 0.3 m, "Breitstrich"), dashed 6/6 m from the road's start, solid where
   `change:lanes` says, no Leitlinie. Stop line
   0.5 m solid, give-way 0.5 × 0.5 m blocks 0.25 m apart, across the half driving towards

@@ -17,8 +17,9 @@
 //!   dashed 3 m / 3 m across a side road's mouth; on one-way roads always. Each side's
 //!   is the layout's outermost edge line, so on the motorway's carriageways the right one
 //!   lies beside the hard shoulder (none beyond it) and moves out to the road's edge as a
-//!   merge or exit lane takes the shoulder's place; beside such a lane the lane line is a
-//!   broad one (`BROAD`, "Breitstrich"), dashed 6 m / 6 m.
+//!   merge or exit lane takes the shoulder's place (at a ramp's end it stays at the road's
+//!   edge, cut where the ramp comes in, so it never crosses the ramp's mouth); beside such a
+//!   lane the lane line is a broad one (`BROAD`, "Breitstrich"), dashed 6 m / 6 m.
 //! - Turn arrows (`arrow`: left, through, right and their combinations, from
 //!   `turn:lanes`) on every lane tagged so, also on one-way roads: the first tip
 //!   `ARROW_FIRST` (12 m) before the junction, a second `ARROW_PITCH` (25 m) further back
@@ -62,6 +63,12 @@ const EDGE_GAP: f32 = 0.2;
 const MOUTH_DASH: f32 = 3.0;
 /// ...beyond the side road's edges by this much (its curbed corner).
 const MOUTH_CORNER: f32 = 4.0;
+/// A carriageway's edge is kept off a ramp's ribbon within this far of the end the ramp
+/// meets it at (m), judged every `RAMP_STEP`.
+const RAMP_REACH: f32 = 60.0;
+const RAMP_STEP: f32 = 0.5;
+/// Pieces of that edge shorter than this (m) left by a ramp aren't painted.
+const RAMP_STUB: f32 = 2.5;
 /// The centre line stops this far before a crossing road's edge (m).
 const JUNCTION_GAP: f32 = 3.0;
 /// Stop line width along the road (m); a give-way line's blocks are as long across.
@@ -165,8 +172,8 @@ struct Meeting {
     yields: Option<f32>,
     /// Per road leaving the point to the side: how important it is, half the length of its
     /// mouth along the painted road (its half width over the sine of the angle), and its
-    /// side (true: right).
-    sides: Vec<(RoadClass, f32, bool)>,
+    /// side (true: right), and the road.
+    sides: Vec<(RoadClass, f32, bool, usize)>,
 }
 
 /// Whether a road can be painted at all: asphalt, for cars (not a sidewalk). Stop and
@@ -230,6 +237,27 @@ impl Markings {
                 meeting.yields = Some(meeting.yields.unwrap_or(0.0).max(off));
             }
         }
+        // The ramps at a carriageway's ends: the other roads for cars there, but the
+        // carriageways (how far along, the road).
+        let ramps: Vec<Vec<(f32, usize)>> = (roads.iter().enumerate())
+            .map(|(r, road)| {
+                let mut ramps = Vec::new();
+                if !road.shoulder {
+                    return ramps;
+                }
+                for (i, along) in [
+                    (0, 0.0),
+                    (road.points.len() - 1, road.along[road.along.len() - 1]),
+                ] {
+                    for &(b, _) in at.get(&key(road.points[i])).into_iter().flatten() {
+                        if b != r && !roads[b].shoulder && roads[b].for_cars() {
+                            ramps.push((along, b));
+                        }
+                    }
+                }
+                ramps
+            })
+            .collect();
         let houses = Houses::new(terrain);
         let layouts = Layouts::new(terrain);
         let mut paint: Vec<Option<Paint>> = (roads.iter().enumerate())
@@ -237,7 +265,7 @@ impl Markings {
             .zip(&painted)
             .map(|(((r, road), meetings), &painted)| {
                 painted.then(|| match lined(road) {
-                    true => paint(road, layouts.get(r), meetings, &houses),
+                    true => paint(roads, r, layouts.get(r), meetings, &ramps[r], &houses),
                     false => Paint {
                         #[cfg(test)]
                         lined: false,
@@ -446,7 +474,7 @@ fn meeting(roads: &[Road], r: usize, i: usize, there: &[(usize, usize)]) -> Opti
         .map(|(_, &(b, d))| {
             let sine = ahead.perp_dot(d).abs().max(0.5);
             let half = roads[b].width / 2.0 / sine;
-            (roads[b].class, half, d.dot(right) > 0.0)
+            (roads[b].class, half, d.dot(right) > 0.0, b)
         })
         .collect();
     Some(Meeting {
@@ -458,7 +486,18 @@ fn meeting(roads: &[Road], r: usize, i: usize, there: &[(usize, usize)]) -> Opti
 }
 
 /// The lines along a painted road.
-fn paint(road: &Road, layout: &Layout, meetings: &[Meeting], houses: &Houses) -> Paint {
+/// The paint of road `r` (with its lane layout, where other roads meet it, and on a
+/// carriageway the ramps at its ends: how far along, the road).
+fn paint(
+    roads: &[Road],
+    r: usize,
+    layout: &Layout,
+    meetings: &[Meeting],
+    ramps: &[(f32, usize)],
+    houses: &Houses,
+) -> Paint {
+    let road = &roads[r];
+    let ramp = |b: usize| ramps.iter().any(|&(_, c)| c == b);
     let length = road.along[road.along.len() - 1];
     let motorway = road.class == RoadClass::Motorway;
     let blocks = (length / BLOCK).ceil().max(1.0) as usize;
@@ -519,7 +558,7 @@ fn paint(road: &Road, layout: &Layout, meetings: &[Meeting], houses: &Houses) ->
                     .filter(move |(class, ..)| {
                         !m.continues || m.yields.is_some() || *class <= road.class || pocket
                     })
-                    .map(|&(_, half, _)| {
+                    .map(|&(_, half, ..)| {
                         let line = m
                             .yields
                             .map_or(0.0, |off| off + STOP_WIDTH / 2.0 + JUNCTION_GAP);
@@ -592,8 +631,8 @@ fn paint(road: &Road, layout: &Layout, meetings: &[Meeting], houses: &Houses) ->
                     .filter(|m| m.continues)
                     .flat_map(|m| {
                         (m.sides.iter())
-                            .filter(move |s| s.2 == right)
-                            .map(|&(_, half, _)| {
+                            .filter(move |s| s.2 == right && !(right && ramp(s.3)))
+                            .map(|&(_, half, ..)| {
                                 let half = half + MOUTH_CORNER;
                                 (m.along - half, m.along + half)
                             })
@@ -631,16 +670,43 @@ fn paint(road: &Road, layout: &Layout, meetings: &[Meeting], houses: &Houses) ->
                 } else {
                     edges.next()
                 };
+                // Where a ramp joins or leaves, the shoulder turns into the merge or exit
+                // lane under the ramp's mouth: the edge stays at the road's edge (cut
+                // where the ramp comes in, below) rather than swinging across the mouth.
+                let n = layout.lanes.len();
+                let k = k.map(|k| {
+                    let shoulder = layout.lanes[n - 1].open(mid, length);
+                    let at_ramp = ramps.iter().any(|&(end, _)| (mid - end).abs() < RAMP_REACH);
+                    if right && road.shoulder && at_ramp && shoulder < 0.999 {
+                        n
+                    } else {
+                        k
+                    }
+                });
                 if let Some(k) = k {
                     at.push((k, (a, b)));
                 }
             }
+            // The road's edge isn't painted where a ramp's ribbon covers it.
+            let inside = if right {
+                under_ramps(roads, road, layout, ramps)
+            } else {
+                Vec::new()
+            };
             let mut ks: Vec<usize> = at.iter().map(|a| a.0).collect();
             ks.sort_unstable();
             ks.dedup();
             for k in ks {
                 let stretches = merge(at.iter().filter(|a| a.0 == k).map(|a| a.1).collect());
-                let painted = within(&painted, &stretches);
+                let mut painted = within(&painted, &stretches);
+                if k == layout.lanes.len() && !inside.is_empty() {
+                    // (No stubs left between a ramp's mouth and where the edge moves.)
+                    painted = cut(&painted, &inside);
+                    painted.retain(|&(a, b)| {
+                        b - a >= RAMP_STUB
+                            || ramps.iter().all(|&(end, _)| (a - end).abs() > RAMP_REACH)
+                    });
+                }
                 if !painted.is_empty() {
                     lines.push(Line {
                         across: Across::line(Pos::Line(k), edge),
@@ -899,6 +965,47 @@ fn junction_of(meetings: &[Meeting], along: f32) -> Option<usize> {
             let off = |m: usize| (meetings[m].along - along).abs();
             off(a).total_cmp(&off(b))
         })
+}
+
+/// The stretches of a carriageway along which its right edge lies on one of the ramps at
+/// its ends (on its ribbon, within `RAMP_REACH` of the end).
+fn under_ramps(
+    roads: &[Road],
+    road: &Road,
+    layout: &Layout,
+    ramps: &[(f32, usize)],
+) -> Vec<(f32, f32)> {
+    let length = road.along[road.along.len() - 1];
+    let n = layout.lanes.len();
+    let mut inside = Vec::new();
+    for &(end, b) in ramps {
+        let ramp = &roads[b];
+        let on_ramp = |p: Vec2| {
+            (0..ramp.points.len() - 1).any(|i| {
+                let (a, c) = (ramp.points[i], ramp.points[i + 1]);
+                let d = c - a;
+                let t = ((p - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                let width = ramp.width_at(ramp.along[i] + t * (ramp.along[i + 1] - ramp.along[i]));
+                p.distance(a + d * t) < width / 2.0
+            })
+        };
+        let (from, to) = ((end - RAMP_REACH).max(0.0), (end + RAMP_REACH).min(length));
+        let steps = ((to - from) / RAMP_STEP).ceil() as usize;
+        for s in 0..steps {
+            let (a, c) = (
+                from + s as f32 * RAMP_STEP,
+                (from + (s + 1) as f32 * RAMP_STEP).min(to),
+            );
+            let mid = (a + c) / 2.0;
+            let ahead = (point_at(road, mid + 0.5) - point_at(road, mid - 0.5)).normalize_or_zero();
+            let right = Vec2::new(-ahead.y, ahead.x);
+            let offset = layout.section(road, mid).lines[n].offset;
+            if on_ramp(point_at(road, mid) + right * offset) {
+                inside.push((a, c));
+            }
+        }
+    }
+    merge(inside)
 }
 
 /// The point `along` metres along a road's centreline.
@@ -1240,6 +1347,76 @@ mod tests {
         assert!(
             beside > 50 && at_edge > 20 && broad > 20,
             "{beside} beside the shoulder, {at_edge} at the edge, {broad} broad dashes"
+        );
+    }
+
+    /// Where a ramp joins or leaves the motorway, the carriageway's edge line neither
+    /// swings across the ramp's mouth nor runs over the ramp: it stays at the road's edge
+    /// and stops where the ramp comes in, so the ramp's own lines meet it.
+    #[test]
+    fn the_ramps_mouths_are_left_open() {
+        let terrain = Terrain::baked();
+        let markings = Markings::new(&terrain);
+        let roads = &terrain.roads;
+        let (mut ends, mut open) = (0, 0.0);
+        for (r, road) in roads.iter().enumerate().filter(|(_, road)| road.shoulder) {
+            let length = road.along[road.along.len() - 1];
+            let mut ramps = Vec::new();
+            for (p, end) in [
+                (road.points[0], 0.0),
+                (*road.points.last().unwrap(), length),
+            ] {
+                for (b, other) in roads.iter().enumerate() {
+                    let at = |q: Vec2| q.distance(p) < 0.01;
+                    if b != r
+                        && !other.shoulder
+                        && other.for_cars()
+                        && (at(other.points[0]) || at(*other.points.last().unwrap()))
+                    {
+                        ramps.push((end, b));
+                    }
+                }
+            }
+            if ramps.is_empty() {
+                continue;
+            }
+            ends += ramps.len();
+            let layout = markings.layouts.get(r);
+            let n = layout.lanes.len();
+            let paint = markings.roads[r].as_ref().unwrap();
+            let inside = under_ramps(roads, road, layout, &ramps);
+            // (A ramp leaving at a carriageway's end may lie over the next one only.)
+            open += inside.iter().map(|(a, b)| b - a).sum::<f32>();
+            let near = |a: f32| ramps.iter().any(|&(end, _)| (a - end).abs() < RAMP_REACH);
+            for line in paint
+                .lines
+                .iter()
+                .filter(|l| l.across.m[1] - l.across.m[0] == MOTORWAY_EDGE)
+            {
+                let Pos::Line(k) = line.across.at[0] else {
+                    continue;
+                };
+                for &(a, b) in &line.painted {
+                    if k == n {
+                        assert!(
+                            cut(&[(a, b)], &inside) == vec![(a, b)],
+                            "road {r}: edge over a ramp at {a}–{b}"
+                        );
+                    } else if k + 1 == n || k + 2 == n {
+                        // No edge line swinging out beside the shoulder near the ramp.
+                        let mid = (a + b) / 2.0;
+                        let shoulder = layout.lanes[n - 1].open(mid, length);
+                        assert!(
+                            !(near(mid) && shoulder < 0.999 && shoulder > 0.001),
+                            "road {r}: edge swings at {a}–{b}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            ends >= 8 && open > 50.0,
+            "{ends} ramp ends, {open} m of edge left open"
         );
     }
 
