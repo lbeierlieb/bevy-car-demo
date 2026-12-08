@@ -11,7 +11,7 @@ use crate::terrain::Terrain;
 /// highest vertical acceleration (m/s²), the most it rolled (rad), whether every wheel
 /// were up on the sidewalk at once, and the most any wheel was off the ground at once (s).
 #[derive(Debug)]
-struct Run {
+pub(super) struct Run {
     rise: f32,
     fall: f32,
     jolt: f32,
@@ -24,7 +24,7 @@ struct Run {
 
 /// A car rolling at `speed` (m/s) in `gear` on the road `off` m left of the kerb, heading `angle`
 /// (rad) towards it, holding that heading and speed for `seconds`.
-fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds: f32) -> Run {
+pub(super) fn drive_at_kerb(off: f32, angle: f32, speed: f32, gear: i8, seconds: f32) -> Run {
     let terrain = Terrain::flat_road_with_sidewalk();
     let kerb = terrain.roads[1].points[0].x - terrain.roads[1].width / 2.0;
     // The road runs along -z; turned by -angle it heads towards +x.

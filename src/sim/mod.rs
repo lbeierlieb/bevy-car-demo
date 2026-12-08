@@ -259,13 +259,23 @@ pub fn step_car_among(
     let hull = setup.hull.placed(body.position, body.rotation);
     let mut contacts = Vec::new();
     collision::ground_contacts(&hull, |p| terrain.ground_under(p), &mut contacts);
+    let mut touched = !contacts.is_empty();
     *knocks += collision::resolve(body, None, &contacts, GROUND, dt) / body.mass;
     contacts.clear();
     terrain.obstacles.contacts(&hull, &mut contacts);
     if let Some(barriers) = barriers {
         barriers.contacts(&hull, &mut contacts);
     }
+    touched |= !contacts.is_empty();
     *knocks += collision::resolve(body, None, &contacts, OBSTACLE, dt) / body.mass;
+    // After a hard hit the spin stays held (whatever spins it up in the air) until the car
+    // is back on its wheels for a while with its body touching nothing.
+    if body.wreck > 0.0 {
+        collision::hold_spin(body);
+        if !touched && corners.iter().any(|corner| corner.contact.is_some()) {
+            body.wreck = (body.wreck - dt).max(0.0);
+        }
+    }
     body.integrate_position(dt);
 
     // The engine drinks from the tank, and the fuel sloshes with what the car feels.

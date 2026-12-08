@@ -29,7 +29,7 @@ pub(super) fn front_axle_direction(car: &Car) -> f32 {
 }
 
 #[derive(Debug)]
-struct Slide {
+pub(super) struct Slide {
     /// Deepest body slip angle in the slide (degrees, positive towards the outside of the
     /// turn it started in).
     deepest: f32,
@@ -44,7 +44,7 @@ struct Slide {
 }
 
 impl Slide {
-    fn spun(&self) -> bool {
+    pub(super) fn spun(&self) -> bool {
         self.deepest > 75.0
     }
 }
@@ -53,7 +53,7 @@ impl Slide {
 /// until the rear steps out, and catching the slide a human's reaction time later by
 /// pointing the front wheels where the front axle goes, at a human's steering speed,
 /// easing the throttle.
-fn power_slide(setup: CarSetup, traction_control: bool, gear: i8) -> Slide {
+pub(super) fn power_slide(setup: CarSetup, traction_control: bool, gear: i8) -> Slide {
     let terrain = Terrain::flat();
     let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
     car.warm_tires();

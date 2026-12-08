@@ -2367,6 +2367,8 @@ fn tumble(car: &mut TrafficCar, terrain: &Terrain, contacts: &mut Vec<Contact>, 
     contacts.clear();
     terrain.obstacles.contacts(&hull, contacts);
     collision::resolve(body, None, contacts, OBSTACLE, dt);
+    // (A wreck has no wheels to land on: once hit hard, its spin stays held.)
+    collision::hold_spin(body);
     body.integrate_position(dt);
     let forward = body.rotation * Vec3::NEG_Z;
     car.rolled += body.velocity.dot(forward) * dt;

@@ -17,6 +17,9 @@ pub struct RigidBody {
     pub inertia: Vec3,
     /// The centre of mass, from the reference point in body space.
     pub center: Vec3,
+    /// After a hard hit, how long yet its spin stays held under `collision::MAX_SPIN` (s;
+    /// see `collision::resolve`, `hold_spin`).
+    pub wreck: f32,
     /// Forces, and torques about the reference point.
     force: Vec3,
     torque: Vec3,
@@ -32,6 +35,7 @@ impl RigidBody {
             mass,
             inertia,
             center: Vec3::ZERO,
+            wreck: 0.0,
             force: Vec3::ZERO,
             torque: Vec3::ZERO,
         }
@@ -111,6 +115,19 @@ impl RigidBody {
         0.5 * (self.mass * v.length_squared() + (self.inertia * w * w).element_sum())
     }
 
+    /// Its spin held under `max` (rad/s), its centre of mass moving on as fast; whether it
+    /// was over.
+    pub fn hold_spin(&mut self, max: f32) -> bool {
+        let spin = self.angular_velocity.length();
+        if spin <= max {
+            return false;
+        }
+        let center = self.velocity_at(self.center_of_mass());
+        self.angular_velocity *= max / spin;
+        self.velocity = center - self.angular_velocity.cross(self.rotation * self.center);
+        true
+    }
+
     /// The pose this body will have after `dt` if its velocities stay constant.
     pub fn extrapolate(&self, dt: f32) -> (Vec3, Quat) {
         (
@@ -180,13 +197,14 @@ fn rotate_by(rotation: Quat, rotation_vector: Vec3) -> Quat {
     (Quat::from_scaled_axis(rotation_vector) * rotation).normalize()
 }
 
-// The motion; the mass and its balance follow from the setup and the fuel (`Car::load_fuel`),
+// The motion and the hold on its spin; the mass and its balance follow from the setup and the fuel (`Car::load_fuel`),
 // and the forces are cleared every step.
 crate::snapshot::snapshot!(RigidBody {
     position,
     rotation,
     velocity,
-    angular_velocity
+    angular_velocity,
+    wreck
 });
 
 #[cfg(test)]

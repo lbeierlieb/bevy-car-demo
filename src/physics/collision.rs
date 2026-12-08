@@ -52,6 +52,20 @@ const BOUNCE_SPEED: f32 = 1.0;
 /// Rounds of impulses over a set of contacts.
 const ITERATIONS: usize = 6;
 
+/// Safety nets for chaotic crashes (`resolve`; they never act in driving, jumps, kerbs or
+/// slow rollovers: `crashes.rs`'s `caps_never_act_in_driving`):
+/// - a contact's change of a body's centre of mass speed (m/s) that counts as a hard hit;
+/// - the spin a body is held under after one (rad/s: two turns a second; a car tumbling
+///   at speed turns once or twice);
+/// - how long that lasts once it's back on its wheels with its body touching nothing (s;
+///   in the air or touching, it stays);
+/// - the energy a contact may make before its change is scaled back (J, and a share of
+///   what the bodies had): rounding stays under it.
+pub const HARD_HIT: f32 = 8.0;
+pub const MAX_SPIN: f32 = 12.5;
+pub const WRECK_HOLD: f32 = 1.0;
+const ROUNDING: (f32, f32) = (1.0, 1e-5);
+
 impl Obb {
     /// An upright box: `footprint` centre and length axis in the xz plane, half its length
     /// and width, from `bottom` to `top`.
@@ -238,6 +252,9 @@ struct Pending {
 /// approach only); what overlaps is pushed out by moving them, not by speeding them apart
 /// (a push left as speed made energy: up to 2 m/s every step at each deep contact, in a
 /// car wedged between others or rammed into a house).
+///
+/// Safety nets (`HARD_HIT` and on): should the impulses still make energy, their change is
+/// scaled back to none made; a hard hit holds the body's spin (`RigidBody::wreck`).
 pub fn resolve(
     body: &mut RigidBody,
     mut other: Option<&mut RigidBody>,
@@ -248,8 +265,12 @@ pub fn resolve(
     if contacts.is_empty() {
         return 0.0;
     }
-    #[cfg(test)]
-    let before = body.kinetic_energy() + other.as_ref().map_or(0.0, |b| b.kinetic_energy());
+    let energy = |body: &RigidBody, other: &Option<&mut RigidBody>| {
+        body.kinetic_energy() + other.as_ref().map_or(0.0, |b| b.kinetic_energy())
+    };
+    let before = energy(body, &other);
+    let was = Motion::of(body);
+    let other_was = other.as_deref().map(Motion::of);
     let mut pending: Vec<Pending> = contacts
         .iter()
         .map(|&contact| {
@@ -296,6 +317,45 @@ pub fn resolve(
             }
         }
     }
+    // Never more energy than before (beyond rounding): the change scaled back to where
+    // it makes none. The energy is quadratic in the share s of the change kept,
+    // E(s) = E(0) + a s + b s², so none is made at s = -a / b (or nowhere past 0 if a ≥ 0).
+    let mut kept = 1.0;
+    if energy(body, &other) > before + ROUNDING.0.max(ROUNDING.1 * before) {
+        let now = Motion::of(body);
+        let other_now = other.as_deref().map(Motion::of);
+        let (mut a, mut b) = was.terms(&now, body);
+        if let (Some(o), Some(was), Some(now)) = (other.as_deref(), &other_was, &other_now) {
+            let (oa, ob) = was.terms(now, o);
+            (a, b) = (a + oa, b + ob);
+        }
+        kept = if a < 0.0 && b > 0.0 {
+            (-a / b).min(1.0)
+        } else {
+            0.0
+        };
+        was.blend(&now, kept, body);
+        if let (Some(o), Some(was), Some(now)) = (other.as_deref_mut(), &other_was, &other_now) {
+            was.blend(now, kept, o);
+        }
+        #[cfg(test)]
+        log::count(|caps| caps.energy += 1);
+    }
+    // A hard hit: the spin is held from now on (and at once).
+    for (body, was) in [
+        (Some(&mut *body), Some(&was)),
+        (other.as_deref_mut(), other_was.as_ref()),
+    ] {
+        let (Some(body), Some(was)) = (body, was) else {
+            continue;
+        };
+        if (Motion::of(body).center - was.center).length() > HARD_HIT {
+            body.wreck = WRECK_HOLD;
+            #[cfg(test)]
+            log::count(|caps| caps.hard_hits += 1);
+        }
+        hold_spin(body);
+    }
     // The push: the same along the normals on still copies of the bodies, whose speeds
     // then move the bodies for the step.
     if pending.iter().any(|p| p.push > 0.0) {
@@ -324,12 +384,52 @@ pub fn resolve(
         }
     }
     #[cfg(test)]
-    log::record(
-        before,
-        body.kinetic_energy() + other.as_ref().map_or(0.0, |b| b.kinetic_energy()),
-        contacts,
-    );
-    pending.iter().map(|p| p.normal_impulse).sum()
+    log::record(before, energy(body, &other), contacts);
+    kept * pending.iter().map(|p| p.normal_impulse).sum::<f32>()
+}
+
+/// Holds `body`'s spin under `MAX_SPIN` while it's a wreck (see `RigidBody::wreck`).
+pub fn hold_spin(body: &mut RigidBody) {
+    if body.wreck > 0.0 && body.hold_spin(MAX_SPIN) {
+        #[cfg(test)]
+        log::count(|caps| caps.spin += 1);
+    }
+}
+
+/// A body's motion for weighing a contact's change: its centre of mass's velocity and
+/// its spin in its own axes, and its velocities as they were.
+struct Motion {
+    center: Vec3,
+    spin: Vec3,
+    velocity: Vec3,
+    angular_velocity: Vec3,
+}
+
+impl Motion {
+    fn of(body: &RigidBody) -> Self {
+        Self {
+            center: body.velocity_at(body.center_of_mass()),
+            spin: body.rotation.inverse() * body.angular_velocity,
+            velocity: body.velocity,
+            angular_velocity: body.angular_velocity,
+        }
+    }
+
+    /// The terms a and b of the energy with a share s of the change to `now` kept:
+    /// E(s) = E(0) + a s + b s².
+    fn terms(&self, now: &Motion, body: &RigidBody) -> (f32, f32) {
+        let (dv, dw) = (now.center - self.center, now.spin - self.spin);
+        (
+            body.mass * self.center.dot(dv) + (body.inertia * self.spin * dw).element_sum(),
+            0.5 * (body.mass * dv.length_squared() + (body.inertia * dw * dw).element_sum()),
+        )
+    }
+
+    /// `body` with a share `kept` of the change from this to `now`.
+    fn blend(&self, now: &Motion, kept: f32, body: &mut RigidBody) {
+        body.velocity = self.velocity.lerp(now.velocity, kept);
+        body.angular_velocity = self.angular_velocity.lerp(now.angular_velocity, kept);
+    }
 }
 
 /// What each `resolve` on this thread did, for tests looking for energy a contact made.
@@ -349,13 +449,33 @@ pub mod log {
         pub depth: f32,
     }
 
+    /// How often each safety net acted on this thread since `start`: the energy scaled
+    /// back, a hard hit, the spin held.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Caps {
+        pub energy: u32,
+        pub hard_hits: u32,
+        pub spin: u32,
+    }
+
     thread_local! {
         static LOG: RefCell<Option<Vec<Resolved>>> = const { RefCell::new(None) };
+        static CAPS: RefCell<Caps> = RefCell::new(Caps::default());
+    }
+
+    /// The safety nets' counts since `start`.
+    pub fn caps() -> Caps {
+        CAPS.with(|caps| *caps.borrow())
+    }
+
+    pub(super) fn count(change: impl FnOnce(&mut Caps)) {
+        CAPS.with(|caps| change(&mut caps.borrow_mut()));
     }
 
     /// Starts logging on this thread (dropping what was logged).
     pub fn start() {
         LOG.with(|log| *log.borrow_mut() = Some(Vec::new()));
+        CAPS.with(|caps| *caps.borrow_mut() = Caps::default());
     }
 
     /// What was logged since `start` or the last `take`.
@@ -700,5 +820,32 @@ mod tests {
         );
         assert!(b.velocity.x > a.velocity.x, "{} {}", a.velocity, b.velocity);
         assert!(b.position.x - a.position.x > 1.99);
+    }
+
+    /// Should a contact still make energy (here a bounce faster than it came), its change
+    /// is scaled back to none made: an elastic bounce.
+    #[test]
+    fn a_contact_making_energy_is_scaled_back() {
+        let mut body = RigidBody::new(
+            Vec3::new(0.0, 0.49, 0.0),
+            Quat::IDENTITY,
+            1000.0,
+            Vec3::splat(300.0),
+        );
+        body.velocity = Vec3::new(0.0, -5.0, 0.0);
+        let contacts = [Contact {
+            point: Vec3::ZERO,
+            normal: Vec3::Y,
+            depth: 0.01,
+        }];
+        let springy = Surface {
+            friction: 0.0,
+            restitution: 1.5,
+        };
+        log::start();
+        resolve(&mut body, None, &contacts, springy, 1.0 / 120.0);
+        assert_eq!(log::caps().energy, 1);
+        assert!((body.velocity.y - 5.0).abs() < 0.01, "{}", body.velocity);
+        assert!(body.angular_velocity.length() < 1e-4);
     }
 }

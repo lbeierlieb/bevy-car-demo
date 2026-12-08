@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::{STEP, collide_cars, step_car};
 use crate::car::{Car, CarSetup};
-use crate::physics::collision::{Obstacles, Upright, log};
+use crate::physics::collision::{MAX_SPIN, Obstacles, Upright, log};
 use crate::terrain::Terrain;
 
 /// What a crash did: the most energy one `resolve` made (J, and as a share of what the
@@ -18,6 +18,9 @@ struct Crash {
     besides: f32,
     spin: f32,
     speed: f32,
+    caps: log::Caps,
+    /// The fastest spin while a car's spin was held (rad/s).
+    held: f32,
 }
 
 /// A car's kinetic energy and its height's (J).
@@ -39,6 +42,9 @@ impl Crash {
         let after: f32 = cars.iter().map(|car| energy(car)).sum();
         self.besides = self.besides.max(after - before - made);
         for car in cars {
+            if car.body.wreck > 0.0 {
+                self.held = self.held.max(car.body.angular_velocity.length());
+            }
             self.spin = self.spin.max(car.body.angular_velocity.length());
             self.speed = self.speed.max(car.body.velocity.length());
         }
@@ -51,6 +57,10 @@ impl Crash {
         self.besides = self.besides.max(other.besides);
         self.spin = self.spin.max(other.spin);
         self.speed = self.speed.max(other.speed);
+        self.caps.energy += other.caps.energy;
+        self.caps.hard_hits += other.caps.hard_hits;
+        self.caps.spin += other.caps.spin;
+        self.held = self.held.max(other.held);
     }
 }
 
@@ -85,6 +95,7 @@ fn run(terrain: &Terrain, cars: &mut [Car], seconds: f32) -> Crash {
         }
         crash.watch(&cars.iter().collect::<Vec<_>>(), before);
     }
+    crash.caps = log::caps();
     crash
 }
 
@@ -182,6 +193,65 @@ fn thrown(throws: usize) -> Crash {
         crash.worst(run(&terrain, &mut [car], 3.0));
     }
     crash
+}
+
+/// After a hard hit a car's spin stays held under `MAX_SPIN` (in the air too): rammed
+/// into a house, a car came off at 15.4 rad/s, thrown at random up to 38 (before the
+/// gyroscopic term's fix, 2e18).
+#[test]
+fn after_a_hard_hit_the_spin_is_held() {
+    let mut worst = thrown(100);
+    for (_, crash) in crashes() {
+        worst.worst(crash);
+    }
+    assert!(worst.caps.hard_hits > 0 && worst.caps.spin > 0, "{worst:?}");
+    assert!(worst.held <= MAX_SPIN + 1e-3, "{worst:?}");
+    let house = into_a_house(0.0, 0.0);
+    assert!(house.spin <= MAX_SPIN + 1e-3, "{house:?}");
+}
+
+/// The safety nets never act in driving: power slides caught and spun, a drift, kerbs
+/// climbed and bumped over, a jump landing on its wheels, rolling over onto the roof.
+#[test]
+fn caps_never_act_in_driving() {
+    let catalogue = crate::catalogue::builtin();
+    log::start();
+    let merrow = CarSetup::of_trim(&catalogue, "merrow.r80").unwrap();
+    super::handling::power_slide(merrow.clone(), true, 2);
+    assert!(super::handling::power_slide(merrow, false, 2).spun());
+    super::handling::drift(CarSetup::of_trim(&catalogue, "harlow.5-0").unwrap(), 30.0);
+    super::kerbs::drive_at_kerb(1.5, 30f32.to_radians(), 1.5, 1, 6.0);
+    super::kerbs::drive_at_kerb(2.0, 20f32.to_radians(), 30.0 / 3.6, 3, 2.5);
+    super::kerbs::drive_at_kerb(2.0, 45f32.to_radians(), 50.0 / 3.6, 3, 2.5);
+    let terrain = Terrain::flat();
+    // Off a crest 2 m up at 90 km/h, nose down a little, onto its wheels.
+    let mut car = hatch(&terrain, 0.0, 0.0, 0.0);
+    car.body.position.y += 2.0;
+    car.body.rotation = Quat::from_rotation_x(-0.1) * car.body.rotation;
+    car.rolling(25.0);
+    car.body.velocity.y = -2.0;
+    for _ in 0..(3.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
+    }
+    // Rolled over slowly: tipped past its side, over its roof (and on), then one dropped
+    // onto its roof.
+    let mut car = hatch(&terrain, 0.0, 0.0, 0.0);
+    car.body.position.y += 0.6;
+    car.body.rotation = Quat::from_rotation_z(2.2) * car.body.rotation;
+    car.body.angular_velocity = Vec3::new(0.0, 0.0, 3.0);
+    let mut lowest = 1.0f32;
+    for _ in 0..(4.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
+        lowest = lowest.min((car.body.rotation * Vec3::Y).y);
+    }
+    assert!(lowest < -0.9, "didn't roll over its roof: {lowest}");
+    let mut car = hatch(&terrain, 0.0, 0.0, 0.0);
+    car.body.position.y += 2.0;
+    car.body.rotation = Quat::from_rotation_z(std::f32::consts::PI);
+    for _ in 0..(4.0 / STEP) as usize {
+        step_car(&mut car, &terrain, STEP);
+    }
+    assert_eq!(log::caps(), log::Caps::default());
 }
 
 /// A body turned as the hatch's, tumbling freely at `spin` (rad/s, body space) for 3 s:
