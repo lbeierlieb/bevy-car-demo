@@ -395,14 +395,28 @@ pub fn turn_only(lane: &Lane) -> bool {
 /// On a one-way road `width` wide, the middle of the legal way's through lane (its own
 /// rightmost lane not only for turning, as traffic's `RoadLanes`; the middle with one
 /// lane), right of the centreline as seen driving the legal way, the lanes sharing the
-/// width equally (lanes opening or borrowed over a taper not counted): where R sets a
-/// car down (`Terrain::drive_spot_along`). None on a two-way road.
+/// width equally (lanes opening or borrowed over a taper not counted; on the motorway's
+/// carriageways by the cross-section, the shoulder and a merge or exit lane in its place
+/// not taken): where R sets a car down (`Terrain::drive_spot_along`). None on a two-way
+/// road.
 pub fn oneway_through(road: &Road, width: f32) -> Option<f32> {
     if road.oneway == 0 {
         return None;
     }
     let lanes = &Own::of(road).ways[usize::from(road.oneway < 0)];
     let n = lanes.len().max(1);
+    if road.shoulder {
+        let widths: Vec<f32> = (0..n)
+            .map(|i| if i == 0 { STRIP + FIRST_LANE } else { LANE })
+            .collect();
+        let swap = road.in_shoulder && n > 1;
+        let usable = if swap { n - 1 } else { n };
+        let k = (lanes[..usable].iter().rposition(|lane| !turn_only(lane))).unwrap_or(usable - 1);
+        let total: f32 = widths.iter().sum::<f32>() + if swap { 0.0 } else { SHOULDER };
+        let scale = width / total;
+        let before: f32 = widths[..k].iter().sum();
+        return Some(scale * (before + widths[k] / 2.0) - width / 2.0);
+    }
     let k = (lanes.iter().rposition(|lane| !turn_only(lane))).unwrap_or(n - 1);
     Some(width * ((k as f32 + 0.5) / n as f32 - 0.5))
 }
@@ -1121,6 +1135,20 @@ mod tests {
                 .filter(|&k| layout.lanes[k].kind == Kind::Swap)
                 .collect();
             swaps += swap.len();
+            // R sets cars down in the through lane, as the layout has it in the middle.
+            let middle = layout.length / 2.0;
+            let way = if road.oneway > 0 {
+                Way::Forward
+            } else {
+                Way::Backward
+            };
+            let through = layout.section(road, middle).lanes[layout.through(way).unwrap()];
+            let r_spot = oneway_through(road, road.width_at(middle)).unwrap();
+            assert!(
+                (through.middle * f32::from(road.oneway) - r_spot).abs() < 0.01,
+                "road {r}: the through lane at {}, R at {r_spot}",
+                through.middle
+            );
             let steps = (layout.length / 0.5).ceil() as usize;
             for k in 0..=steps {
                 let along = layout.length * k as f32 / steps as f32;
