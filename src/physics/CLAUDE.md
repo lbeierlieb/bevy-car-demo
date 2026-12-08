@@ -341,6 +341,21 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   between players' cars in `step_shadows`; traffic has its own). Crashes feed
   `Car::knocks` (crash sounds, rumble). No body damage or wheel collisions; a crash at
   speed just stops the body (wheel spin left as it was).
+  - **No contact makes energy** (`collision::resolve`, also traffic's wrecks): the
+    velocities only stop the approach (and bounce it, restitution on the approach only);
+    overlaps are pushed out by moving the bodies (the same normal impulses on still
+    copies, their motion turned along, so the push makes no energy), never by leaving a
+    parting speed in them (that made up to 1 kJ a step in a car wedged or rammed). The
+    gyroscopic term ω × Iω is integrated implicitly (`rigid_body.rs`'s `gyroscopic`):
+    explicitly a fast tumble gained energy every step and blew up to NaN.
+  - **Safety nets** (constants in `collision.rs`; never in driving, jumps, kerbs or slow
+    rollovers: `sim/crashes.rs`'s `caps_never_act_in_driving`): a contact that still
+    makes energy (over 1 J or 1e-5 of it) has its change scaled back to none made; a hit
+    changing a body's centre of mass speed by over `HARD_HIT` (8 m/s) sets
+    `RigidBody::wreck` (`WRECK_HOLD`, 1 s; in the snapshot) and the spin is held under
+    `MAX_SPIN` (12.5 rad/s) while it's in the air or touching, running out back on its
+    wheels (`step_car_among`; a traffic wreck's never does). Tests count each net's
+    actions (`collision::log`). Numbers: the reference's "Collisions: details".
 
 - **Wading** (user's decision: water is shallow and drivable, a car slows hard and
   throws spray but always gets through; nobody gets stuck): the ground in water is its

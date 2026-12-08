@@ -175,6 +175,10 @@ in the notes, but not settled with the user.
 - Traffic: narrow parts' capacity: with queues at both ends the sides alternate car by
   car, ~4 cars a minute at the Baunach bridge, so in heavy traffic the queues grow
   (`src/traffic/NOTES-reference.md`).
+- Crashes: a car's body tumbles on the sprung box's inertia alone (the hatch 192 kg·m²
+  about its length), so a hit at an edge trips it fast (held after a hard hit by
+  `MAX_SPIN`); the suspension's arms trade ±5–10 % of a tumbling body's energy back and
+  forth (reference, "Collisions: details").
 - Traffic: two cars passing at a crawl in a sharp junction corner may touch and crash
   (east of the Baunach bridge; the narrow-part tests take drivers off 3 s after they're out)
   (`traffic/mod.rs`).

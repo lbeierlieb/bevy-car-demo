@@ -83,12 +83,28 @@ it), on flat ground, warm tires, traction control:
   tests unless set**). Box against box by separating axes (edge axes need a 5 % better
   overlap to win), the contact point by projecting back and forth between the boxes.
   Impulses (sequential, accumulated, with friction, restitution above 1 m/s, 40 % of the
-  overlap pushed out per step) between `RigidBody::integrate_velocity` and
+  overlap pushed out per step by moving the bodies) between `RigidBody::integrate_velocity` and
   `integrate_position`. Car against car is `sim::collide_cars`, over all pairs in
   `simulate` after the steps (on the server between players' cars in `step_shadows`;
   traffic has its own). Crashes feed `Car::knocks` (crash sounds, rumble). No body
   damage or wheel collisions; a crash at speed just stops the body (wheel spin left as
   it was).
+- **Hard crashes** (`sim/crashes.rs`; the ignored `hard_crashes_report` prints them):
+  a car into a house at 150 km/h, head-ons at a combined 250 km/h, on its roof against a
+  wall, wedged between two others, 200 random throws at a house. Where the energy came
+  from: the explicit gyroscopic term (a throw into the house at 38 m/s came off rolling
+  at 29 rad/s about the car's length and gained 66 kJ in 0.6 s in the air; the throws
+  reached 2e18 rad/s; free at 29 rad/s it went to NaN in 3 s, implicitly it keeps 83 %),
+  and the push left as speed (wedged from rest +990 J in a step, 7.8 times what the cars
+  had; rammed from both sides at 25 m/s +727 J; the house +184 J). Now no contact gains
+  more than rounding (under 1 J). The energy net never acts in these; the spin hold does
+  (the house leaves at 12.5 rad/s, not 15.4; the throws' fastest, before a hard hit,
+  27 rad/s, was 38).
+  - Why hits spin cars fast: the body's roll inertia is the sprung box's alone (the
+    hatch 192 kg·m² about its length, against ~1300 about the others), so a hit at a
+    roof or floor edge trips it fast. The suspension's arms aren't in the body's energy:
+    tumbling, they trade ±5–10 % with it back and forth (the throws: up to 40 kJ), no
+    net gain over seconds.
 
 ## Tire heat: details
 
