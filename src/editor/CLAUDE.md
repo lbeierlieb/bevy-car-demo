@@ -10,8 +10,10 @@ the user in JOSM and our editor, committed; `upload='never'`) is the only input 
 bake besides the lidar. `bake import` adds new areas without touching what's there
 (deleted elements stay in the file as `action='delete'`); `bake retag` adds the keys in
 `RETAG` (in `KEEP` since: sidewalks, cycle tracks and lanes, roofs, lanes per direction with their turns and changes) that an element lacks, from a
-fresh Overpass extract of the map's bounds (cached as `retag_*` in the bake's cache; it
-only adds, never changes a value or touches a deleted element). Tags we add go into the map
+fresh Overpass extract of the map's bounds (roads' and buildings' tags, crossing nodes
+whole; cached as `retag_<query hash>_<bounds>` in the bake's cache; a server answering an
+error page instead of data counts as busy; it only adds, never changes a value or touches
+a deleted element). Tags we add go into the map
 file and `KEEP` in `src/osm.rs` (shared with the bake, see "Map editor"). The bake is
 deterministic (BTreeMaps where it iterates; the same map bakes to the same bytes). The
 baked file is zlib-compressed, heights predicted from neighbours.
@@ -219,7 +221,10 @@ Gotchas to know anyway:
   one on both sides, a one-way road's on its right; exclusive by `cycleway[:side]:lane`;
   terrain file v29); how Gerach's pockets lie: `src/lanes.rs`' header), the road each end runs on into (see "Width changes" in
   the reference), and `Terrain::junction_lines` from the `highway=stop|give_way` nodes on
-  a road's way (terrain file v25). How it's painted is decided in the game, so the rules
+  a road's way (terrain file v25), and `Terrain::zebras` from zebra nodes (`roads::zebra`:
+  `crossing=zebra`, `crossing_ref=zebra`, `crossing:markings=zebra`, or
+  `crossing=uncontrolled|marked` with `crossing:markings=yes`: in Germany a marked crossing
+  without lights is a zebra; terrain file v30; traffic ignores them). How it's painted is decided in the game, so the rules
   are tuned without a re-bake.
 - **Which roads**: lines along only on asphalt roads for cars (not paths, sidewalks)
   of class motorway to unclassified (`lined`); residential, living streets, service,
@@ -235,6 +240,13 @@ Gotchas to know anyway:
   where the lanes' `change:lanes` forbids crossing (the tagged `lanes=2` `no|no` roads and
   pockets have solid centre lines); a Leitlinie (3/3 m, 1.5/1.5 m in the last 20 m)
   beside turn-only lanes; unclassified roads only outside villages.
+- **Zebras** (`zebra_bars`, on any paintable road): bars along the road `ZEBRA_BAR`
+  0.5 m wide, 0.5 m apart, across the whole road but `ZEBRA_EDGE` 0.25 m at each edge,
+  centred, 4 m long (`ZEBRA_SHORT` 3 m on residential streets and smaller); all other
+  paint on that road keeps `ZEBRA_CLEAR` 1 m off; no stop line. Gerach has one tagged
+  node, where an asphalt path crosses three tracks: baked on all three, painted on the
+  asphalt one (2 bars, at (−1536, 3869)); the other 18 `crossing=uncontrolled` nodes
+  have islands or `crossing:markings=no`, not zebras.
 - **Cycle lanes** (`cycle_lanes`, on any paintable road, lined or not): a line with its
   middle `CYCLE_LANE` 1.5 m inside the edge, a Schutzstreifen's dashed 1 m / 1 m (`LINE`
   wide, in the road's `Phase`), a Radfahrstreifen's solid `CYCLE_BROAD` 0.25 m; cut at the

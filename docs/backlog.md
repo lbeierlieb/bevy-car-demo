@@ -338,8 +338,7 @@ in the notes, but not settled with the user.
   under bridges; in a shop's scene it plays what the map has where the scene's camera
   stands (only the dyno's room hushes it) ("Ambience").
 
-- Road markings: no zebra crossings (need the `crossing` tag: not in `osm::KEEP`, a
-  `bake retag` with a fresh extract), text, hatched areas (islands before pockets: not
+- Road markings: no text, hatched areas (islands before pockets: not
   in the data), parking bays, one-sided lines (solid one way, dashed the other: where
   only one way is blind it's solid both); no retroreflection at night; wet
   paint isn't slippery (no weather) ("Road markings" in `src/editor/CLAUDE.md`).

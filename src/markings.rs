@@ -25,6 +25,8 @@
 //!   `turn:lanes`) on every lane tagged so, also on one-way roads: the first tip
 //!   `ARROW_FIRST` (12 m) before the junction, a second `ARROW_PITCH` (25 m) further back
 //!   where the lane is open there; 5 m long.
+//! - Zebras (`Terrain::zebras`): bars along the road across all of it, 4 m long (3 m on
+//!   residential streets), the other paint kept off; no stop line.
 //! - Cycle lanes (`cycleway*=lane`, `Road::cycle`): a line `CYCLE_LANE` inside each edge
 //!   that has one, dashed (a Schutzstreifen) or broad and solid (a Radfahrstreifen), where
 //!   the road leaves cars `CORE` between them.
@@ -138,6 +140,14 @@ const CYCLE_BROAD: f32 = 0.25;
 /// cars (m: German practice's "Kernfahrbahn" on a two-way road; one way: `CORE_ONE_WAY`).
 const CORE: f32 = 4.5;
 const CORE_ONE_WAY: f32 = 3.0;
+/// A zebra crossing: bars along the road this wide across it with gaps as wide (m), from
+/// this far inside its edges (m), this long along it (m; `ZEBRA_SHORT` on residential
+/// streets and smaller); other paint keeps `ZEBRA_CLEAR` off it (m). No stop line.
+const ZEBRA_BAR: f32 = 0.5;
+const ZEBRA_EDGE: f32 = 0.25;
+const ZEBRA_LENGTH: f32 = 4.0;
+const ZEBRA_SHORT: f32 = 3.0;
+const ZEBRA_CLEAR: f32 = 1.0;
 /// The centre line is solid this far before a stop or give-way line (m)...
 const YIELD_SOLID: f32 = 30.0;
 /// ...and dashed gaps shorter than this between solid stretches are solid too (m).
@@ -470,6 +480,7 @@ struct Shape {
 
 /// A line along (or a mark across) a road: where it lies across, and the stretches along
 /// the road that are painted (sorted, apart).
+#[derive(Debug)]
 struct Line {
     across: Across,
     painted: Vec<(f32, f32)>,
@@ -549,12 +560,14 @@ impl Markings {
         let roads = &terrain.roads;
         let key = |p: Vec2| (p * 100.0).round().as_ivec2();
         // The roads painted: those with lines, with cycle lanes, and those with a stop or
-        // give-way line.
+        // give-way line or a zebra.
         let mut painted: Vec<bool> = (roads.iter())
             .map(|road| lined(road) || cycled(road))
             .collect();
-        for line in &terrain.junction_lines {
-            painted[line.road] |= paintable(&roads[line.road]);
+        let marks = (terrain.junction_lines.iter().map(|l| l.road))
+            .chain(terrain.zebras.iter().map(|z| z.road));
+        for r in marks {
+            painted[r] |= paintable(&roads[r]);
         }
         // The points of the painted roads, and every road for cars through each.
         let mut at: std::collections::HashMap<IVec2, Vec<(usize, usize)>> = Default::default();
@@ -660,6 +673,16 @@ impl Markings {
                     line.stop,
                     paint.edge,
                 ));
+            }
+        }
+        for zebra in &terrain.zebras {
+            if let Some(paint) = paint[zebra.road].as_mut() {
+                let (bars, clear) = zebra_bars(&roads[zebra.road], zebra.along);
+                for line in &mut paint.lines {
+                    line.painted = cut(&line.painted, &[clear]);
+                }
+                paint.lines.retain(|l| !l.painted.is_empty());
+                paint.lines.extend(bars);
             }
         }
         Self {
@@ -1197,6 +1220,38 @@ fn cycle_lanes(road: &Road, phase: Phase, meetings: &[Meeting], edge: f32) -> Ve
         });
     }
     lines
+}
+
+/// A zebra crossing `along` a road: its bars across the whole road (as lines along it,
+/// centred), and the stretch other paint keeps off.
+fn zebra_bars(road: &Road, along: f32) -> (Vec<Line>, (f32, f32)) {
+    let length = if road.class >= RoadClass::Residential {
+        ZEBRA_SHORT
+    } else {
+        ZEBRA_LENGTH
+    };
+    let road_length = road.along[road.along.len() - 1];
+    let half = length / 2.0;
+    let along = along.clamp(half, (road_length - half).max(half));
+    let painted = vec![(along - half, along + half)];
+    let count = ((road.width_at(along) - 2.0 * ZEBRA_EDGE + ZEBRA_BAR) / (2.0 * ZEBRA_BAR))
+        .floor()
+        .max(0.0) as usize;
+    let first = -(2.0 * count as f32 - 1.0) * ZEBRA_BAR / 2.0;
+    let bars = (0..count)
+        .map(|k| {
+            let x = first + 2.0 * k as f32 * ZEBRA_BAR;
+            Line {
+                across: Across {
+                    at: [Pos::Reach(0.0); 2],
+                    m: [x, x + ZEBRA_BAR],
+                },
+                painted: painted.clone(),
+            }
+        })
+        .collect();
+    let clear = half + ZEBRA_CLEAR;
+    (bars, (along - clear, along + clear))
 }
 
 /// A Leitlinie along a turn lane driving `way`, from `a` to `b` along the road: dashes
@@ -1749,6 +1804,102 @@ mod tests {
         }
     }
 
+    /// A zebra on a residential street 6 m wide (3 m long, 6 bars) and on a secondary
+    /// road 7 m wide (4 m long, 7 bars, its centre and edge lines cut 1 m either side).
+    #[test]
+    fn zebras_are_bars_across_the_road() {
+        let points = || {
+            (0..=200)
+                .map(|k| Vec2::new(k as f32, 0.0))
+                .collect::<Vec<_>>()
+        };
+        let mut terrain = Terrain::flat()
+            .with_road(points(), 6.0, RoadClass::Residential, (0, 0))
+            .with_road(
+                points().into_iter().map(|p| p + Vec2::Y * 100.0).collect(),
+                7.0,
+                RoadClass::Secondary,
+                (0, 0),
+            );
+        for road in 0..2 {
+            terrain
+                .zebras
+                .push(crate::terrain::Zebra { road, along: 100.0 });
+        }
+        let markings = Markings::new(&terrain);
+        for (r, bars, length) in [(0, 6, ZEBRA_SHORT), (1, 7, ZEBRA_LENGTH)] {
+            let lines = &markings.roads[r].as_ref().unwrap().lines;
+            let zebra: Vec<&Line> = (lines.iter())
+                .filter(|l| matches!(l.across.at[0], Pos::Reach(q) if q == 0.0))
+                .collect();
+            assert_eq!(zebra.len(), bars, "road {r}");
+            for bar in &zebra {
+                assert!((bar.across.m[1] - bar.across.m[0] - ZEBRA_BAR).abs() < 1e-4);
+                let edge = 7.0f32.min(terrain.roads[r].width) / 2.0 - ZEBRA_EDGE;
+                assert!(
+                    bar.across.m[0] >= -edge && bar.across.m[1] <= edge,
+                    "{bar:?}"
+                );
+                assert_eq!(
+                    bar.painted,
+                    vec![(100.0 - length / 2.0, 100.0 + length / 2.0)]
+                );
+            }
+            // Centred.
+            let (lo, hi) = (zebra[0].across.m[0], zebra[bars - 1].across.m[1]);
+            assert!((lo + hi).abs() < 1e-4, "{lo} {hi}");
+            // Nothing else on it.
+            let clear = length / 2.0 + ZEBRA_CLEAR;
+            for line in lines
+                .iter()
+                .filter(|l| !zebra.iter().any(|z| std::ptr::eq(*z, *l)))
+            {
+                assert!(
+                    line.painted
+                        .iter()
+                        .all(|p| p.1 <= 100.0 - clear + 1e-3 || p.0 >= 100.0 + clear - 1e-3),
+                    "road {r}: {line:?}"
+                );
+            }
+            if r == 1 {
+                assert!(
+                    lines.len() >= bars + 3,
+                    "the centre and edge lines are there"
+                );
+            }
+        }
+        // It builds on the ribbon.
+        let (paint, ..) = paint_everywhere(&terrain);
+        assert!(paint.triangles() > 0);
+    }
+
+    /// Gerach's zebras: the one marked crossing without lights (`crossing=uncontrolled`,
+    /// `crossing:markings=yes`) is where three tracks meet, so it's baked on each and painted
+    /// on none (not asphalt).
+    #[test]
+    fn gerachs_zebras_are_painted_on_asphalt() {
+        let terrain = Terrain::baked();
+        let markings = Markings::new(&terrain);
+        let painted = (terrain.zebras.iter())
+            .filter(|z| {
+                let lines = markings.roads[z.road].as_ref().map(|p| &p.lines);
+                let bars = (lines.into_iter().flatten())
+                    .filter(|l| matches!(l.across.at[0], Pos::Reach(q) if q == 0.0))
+                    .count();
+                let road = &terrain.roads[z.road];
+                assert_eq!(bars > 0, paintable(road), "{z:?}");
+                let at = point_at(road, z.along);
+                println!(
+                    "  road {} ({:?}, {:?}) at ({:.0}, {:.0}): {bars} bars",
+                    z.road, road.class, road.kind, at.x, at.y
+                );
+                bars > 0
+            })
+            .count();
+        println!("{} zebras, {painted} painted", terrain.zebras.len());
+        assert!(!terrain.zebras.is_empty());
+    }
+
     /// The centre line is solid over the last 30 m before a give-way line.
     #[test]
     fn the_centre_line_is_solid_before_a_give_way_line() {
@@ -2151,8 +2302,11 @@ mod tests {
             "markings planned in {:.1} ms",
             start.elapsed().as_secs_f32() * 1000.0
         );
-        let with_junction_line: std::collections::HashSet<usize> =
-            terrain.junction_lines.iter().map(|l| l.road).collect();
+        // (Zebras are marks across a road as stop and give-way lines are.)
+        let with_junction_line: std::collections::HashSet<usize> = (terrain.junction_lines.iter())
+            .map(|l| l.road)
+            .chain(terrain.zebras.iter().map(|z| z.road))
+            .collect();
         let mut count = 0;
         for (r, road) in terrain.roads.iter().enumerate() {
             let main = road.class <= RoadClass::Unclassified;

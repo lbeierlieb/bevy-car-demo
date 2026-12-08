@@ -2704,6 +2704,7 @@
   <node id='271903933' version='1' visible='true' lat='49.9778908' lon='10.8879053' />
   <node id='271903934' version='1' visible='true' lat='49.9770902' lon='10.8884148' />
   <node id='271903935' version='1' visible='true' lat='49.9766583' lon='10.8886031'>
+    <tag k='crossing' v='traffic_signals' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='271903938' version='1' visible='true' lat='49.9763544' lon='10.8886631' />
@@ -4563,6 +4564,8 @@
   <node id='348408308' version='1' visible='true' lat='49.9886446' lon='10.7971051' />
   <node id='348414225' version='1' visible='true' lat='49.9773582' lon='10.8229735' />
   <node id='348414229' version='1' visible='true' lat='49.9774198' lon='10.8228566'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='348414233' version='1' visible='true' lat='49.9774359' lon='10.8223807' />
@@ -8678,6 +8681,7 @@
   <node id='614798619' version='1' visible='true' lat='49.9859144' lon='10.8503087' />
   <node id='614798620' version='1' visible='true' lat='49.9860933' lon='10.8504844' />
   <node id='614798622' version='1' visible='true' lat='49.9862453' lon='10.8505114'>
+    <tag k='crossing' v='traffic_signals' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='614798626' version='1' visible='true' lat='49.9860942' lon='10.8505489' />
@@ -9430,6 +9434,7 @@
   <node id='620487393' version='1' visible='true' lat='49.9746006' lon='10.8886376' />
   <node id='620487396' version='1' visible='true' lat='49.9745095' lon='10.8887279' />
   <node id='620487397' version='1' visible='true' lat='49.9745668' lon='10.8882352'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='620487763' version='1' visible='true' lat='49.9725291' lon='10.8882786' />
@@ -9464,6 +9469,7 @@
     <tag k='highway' v='give_way' />
   </node>
   <node id='620495041' version='1' visible='true' lat='49.9779737' lon='10.891723'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='620495509' version='1' visible='true' lat='49.9779398' lon='10.8930023' />
@@ -9557,6 +9563,7 @@
   <node id='622417004' version='1' visible='true' lat='50.0361372' lon='10.8816032' />
   <node id='622417006' version='1' visible='true' lat='50.0652736' lon='10.8677747' />
   <node id='622417021' version='1' visible='true' lat='50.0116258' lon='10.8992848'>
+    <tag k='crossing:markings' v='yes' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='622424813' version='1' visible='true' lat='49.9866744' lon='10.8709349' />
@@ -17815,6 +17822,7 @@
   <node id='1114181487' version='1' visible='true' lat='49.9709641' lon='10.8947406' />
   <node id='1114181488' version='1' visible='true' lat='49.971054' lon='10.8953567' />
   <node id='1114181490' version='1' visible='true' lat='49.9708335' lon='10.8943282'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='1114183160' version='1' visible='true' lat='49.9705192' lon='10.9005441' />
@@ -33553,6 +33561,7 @@
   <node id='1421241270' version='1' visible='true' lat='49.971577' lon='10.8856156' />
   <node id='1421241272' version='1' visible='true' lat='49.9715958' lon='10.8855287' />
   <node id='1421241281' version='1' visible='true' lat='49.9716203' lon='10.8855627'>
+    <tag k='crossing' v='traffic_signals' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='1421241283' version='1' visible='true' lat='49.9716568' lon='10.8855243'>
@@ -34505,6 +34514,7 @@
   <node id='1482070156' version='1' visible='true' lat='50.0210931' lon='10.8270028' />
   <node id='1482070157' version='1' visible='true' lat='50.0215014' lon='10.8268613' />
   <node id='1482070158' version='1' visible='true' lat='50.0220787' lon='10.826682'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='1482070159' version='1' visible='true' lat='50.0222892' lon='10.8266198' />
@@ -36726,6 +36736,7 @@
   <node id='1490165823' version='1' visible='true' lat='50.0017085' lon='10.8084233' />
   <node id='1490165824' version='1' visible='true' lat='50.0017505' lon='10.8083814' />
   <node id='1490165825' version='1' visible='true' lat='50.0017024' lon='10.8081703'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='1490165826' version='1' visible='true' lat='50.0018239' lon='10.8079279' />
@@ -43159,6 +43170,7 @@
   <node id='1514994707' version='1' visible='true' lat='49.9835494' lon='10.8457899' />
   <node id='1514994709' version='1' visible='true' lat='49.9836049' lon='10.8450185' />
   <node id='1514994710' version='1' visible='true' lat='49.9835747' lon='10.8459186'>
+    <tag k='crossing' v='traffic_signals' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='1514994711' version='1' visible='true' lat='49.9836314' lon='10.8550949' />
@@ -45164,6 +45176,7 @@
   </node>
   <node id='1940014932' version='1' visible='true' lat='49.999685' lon='10.8126363' />
   <node id='1940014933' version='1' visible='true' lat='49.9996937' lon='10.8128792'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='1940014934' version='1' visible='true' lat='49.9997441' lon='10.8093133' />
@@ -47613,6 +47626,7 @@
   <node id='2208867614' version='1' visible='true' lat='49.9898365' lon='10.8448503' />
   <node id='2208867615' version='1' visible='true' lat='49.9899836' lon='10.844969' />
   <node id='2208867651' version='1' visible='true' lat='49.9906625' lon='10.8432234'>
+    <tag k='crossing' v='unmarked' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='2208867676' version='1' visible='true' lat='49.9901443' lon='10.8442985' />
@@ -47920,6 +47934,7 @@
   <node id='2309904096' version='1' visible='true' lat='49.9838954' lon='10.8412713' />
   <node id='2309904099' version='1' visible='true' lat='49.9851567' lon='10.8407098' />
   <node id='2309914193' version='1' visible='true' lat='49.9846297' lon='10.8513733'>
+    <tag k='crossing' v='traffic_signals' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='2309914198' version='1' visible='true' lat='49.9850386' lon='10.8525984' />
@@ -48427,6 +48442,7 @@
   <node id='2374509592' version='1' visible='true' lat='49.9725898' lon='10.8932328' />
   <node id='2374509594' version='1' visible='true' lat='49.9729252' lon='10.8956217' />
   <node id='2374509595' version='1' visible='true' lat='49.9729562' lon='10.8958707'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='2374509596' version='1' visible='true' lat='49.9733834' lon='10.8960612' />
@@ -49297,6 +49313,7 @@
     <tag k='highway' v='give_way' />
   </node>
   <node id='2506749150' version='1' visible='true' lat='49.9717418' lon='10.8856583'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='2506753723' version='1' visible='true' lat='49.9840743' lon='10.8534563' />
@@ -51422,6 +51439,7 @@
   </node>
   <node id='2672565016' version='1' visible='true' lat='49.9713196' lon='10.8869349' />
   <node id='2672565018' version='1' visible='true' lat='49.9713741' lon='10.8858654'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='2672565022' version='1' visible='true' lat='49.9714847' lon='10.8857769' />
@@ -51759,6 +51777,7 @@
   <node id='2697434650' version='1' visible='true' lat='49.9903858' lon='10.8451855' />
   <node id='2697434652' version='1' visible='true' lat='49.9904033' lon='10.8454103' />
   <node id='2697434654' version='1' visible='true' lat='49.9904156' lon='10.8443089'>
+    <tag k='crossing' v='unmarked' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='2697434656' version='1' visible='true' lat='49.990443' lon='10.8450051' />
@@ -56029,6 +56048,7 @@
     <tag k='highway' v='give_way' />
   </node>
   <node id='3032886208' version='1' visible='true' lat='50.0001024' lon='10.8108229'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='3032886222' version='1' visible='true' lat='50.0015088' lon='10.8141163' />
@@ -58388,6 +58408,7 @@
   <node id='3152151810' version='1' visible='true' lat='50.0056527' lon='10.830863' />
   <node id='3152151811' version='1' visible='true' lat='50.0059696' lon='10.831085' />
   <node id='3152151812' version='1' visible='true' lat='50.0060143' lon='10.8299349'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='3152151815' version='1' visible='true' lat='50.006096' lon='10.8297628' />
@@ -60256,6 +60277,7 @@
   <node id='3395504623' version='1' visible='true' lat='49.9785252' lon='10.9230534' />
   <node id='3395504624' version='1' visible='true' lat='49.9785364' lon='10.9227886' />
   <node id='3396414707' version='1' visible='true' lat='49.9700876' lon='10.8856137'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='3396414709' version='1' visible='true' lat='49.9721456' lon='10.8864167' />
@@ -60374,6 +60396,7 @@
   <node id='3431087863' version='1' visible='true' lat='50.0099306' lon='10.9042941' />
   <node id='3431087865' version='1' visible='true' lat='50.0102878' lon='10.9045208' />
   <node id='3431087866' version='1' visible='true' lat='50.0104089' lon='10.9038498'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='3431087867' version='1' visible='true' lat='50.0104351' lon='10.9040231' />
@@ -82305,12 +82328,15 @@
     <tag k='highway' v='traffic_signals' />
   </node>
   <node id='4513053393' version='1' visible='true' lat='49.9716596' lon='10.8857664'>
+    <tag k='crossing' v='traffic_signals' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='4513053394' version='1' visible='true' lat='49.9714707' lon='10.885827'>
+    <tag k='crossing' v='traffic_signals' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='4513053395' version='1' visible='true' lat='49.9714155' lon='10.8857006'>
+    <tag k='crossing' v='traffic_signals' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='4513053396' version='1' visible='true' lat='49.9717385' lon='10.8858329' />
@@ -83726,6 +83752,7 @@
   <node id='4750242368' version='1' visible='true' lat='50.0296356' lon='10.9114573' />
   <node id='4750242369' version='1' visible='true' lat='50.0274182' lon='10.9098223' />
   <node id='4753402932' version='1' visible='true' lat='49.9728556' lon='10.8949578'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='4753402933' version='1' visible='true' lat='49.972881' lon='10.8952004'>
@@ -264810,6 +264837,8 @@
   <node id='6772890139' version='1' visible='true' lat='49.9695253' lon='10.8880873' />
   <node id='6780751140' version='1' visible='true' lat='50.0154559' lon='10.8867806' />
   <node id='6819789442' version='1' visible='true' lat='49.9879958' lon='10.8502134'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='6820221122' version='1' visible='true' lat='50.0211691' lon='10.7538691' />
@@ -280759,6 +280788,7 @@
   <node id='8079724189' version='1' visible='true' lat='49.982667' lon='10.8469379' />
   <node id='8079724190' version='1' visible='true' lat='49.9825481' lon='10.8469843' />
   <node id='8079724195' version='1' visible='true' lat='49.9819084' lon='10.8478159'>
+    <tag k='crossing' v='uncontrolled' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='8079724196' version='1' visible='true' lat='49.981672' lon='10.8469459' />
@@ -282130,6 +282160,8 @@
   <node id='8297340965' version='1' visible='true' lat='50.0014637' lon='10.9135467' />
   <node id='8297340966' version='1' visible='true' lat='50.0016156' lon='10.9133647' />
   <node id='8297340967' version='1' visible='true' lat='50.0015786' lon='10.9134403'>
+    <tag k='crossing' v='unmarked' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='8297340968' version='1' visible='true' lat='50.0025926' lon='10.9111948' />
@@ -283453,13 +283485,16 @@
   <node id='9024771667' version='1' visible='true' lat='49.9906107' lon='10.8443172' />
   <node id='9024771676' version='1' visible='true' lat='49.9901107' lon='10.8453646' />
   <node id='9024771683' version='1' visible='true' lat='49.989003' lon='10.8472587'>
+    <tag k='crossing' v='unmarked' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9024771684' version='1' visible='true' lat='49.9889677' lon='10.8474971'>
+    <tag k='crossing' v='unmarked' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9024771688' version='1' visible='true' lat='49.9886354' lon='10.8488072' />
   <node id='9024771689' version='1' visible='true' lat='49.988705' lon='10.8485835'>
+    <tag k='crossing' v='unmarked' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9024771695' version='1' visible='true' lat='49.9882631' lon='10.8519878' />
@@ -283652,21 +283687,31 @@
   <node id='9024874434' version='1' visible='true' lat='49.9849777' lon='10.8373384' />
   <node id='9024887789' version='1' visible='true' lat='49.9861244' lon='10.8502972' />
   <node id='9024887793' version='1' visible='true' lat='49.9856223' lon='10.8486279'>
+    <tag k='crossing' v='unmarked' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9024887796' version='1' visible='true' lat='49.9862155' lon='10.8475725' />
   <node id='9024887797' version='1' visible='true' lat='49.9856536' lon='10.8473495' />
   <node id='9024887798' version='1' visible='true' lat='49.9861349' lon='10.8471431'>
+    <tag k='crossing' v='unmarked' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9024887800' version='1' visible='true' lat='49.9861092' lon='10.8469175' />
   <node id='9024887802' version='1' visible='true' lat='49.9861278' lon='10.8465561'>
+    <tag k='crossing' v='unmarked' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9024887804' version='1' visible='true' lat='49.9860278' lon='10.8456447'>
+    <tag k='crossing' v='unmarked' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9024887806' version='1' visible='true' lat='49.9859307' lon='10.8447705'>
+    <tag k='crossing' v='unmarked' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9024887808' version='1' visible='true' lat='49.9857773' lon='10.843822'>
@@ -283701,14 +283746,20 @@
   <node id='9024893446' version='1' visible='true' lat='49.9839152' lon='10.8406466' />
   <node id='9024932773' version='1' visible='true' lat='49.9867824' lon='10.8538029' />
   <node id='9024932778' version='1' visible='true' lat='49.9856252' lon='10.8504434'>
+    <tag k='crossing' v='unmarked' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9025782683' version='1' visible='true' lat='49.9906238' lon='10.8563111' />
   <node id='9025782684' version='1' visible='true' lat='49.9906183' lon='10.8562383' />
   <node id='9025782685' version='1' visible='true' lat='49.990201' lon='10.8550887'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9025822360' version='1' visible='true' lat='49.9843904' lon='10.8517208'>
+    <tag k='crossing' v='unmarked' />
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='9025822379' version='1' visible='true' lat='49.984173' lon='10.8529298' />
@@ -298217,9 +298268,11 @@
   </node>
   <node id='11492918817' version='1' visible='true' lat='49.9732944' lon='10.8719323' />
   <node id='11492918818' version='1' visible='true' lat='49.9730891' lon='10.8722743'>
+    <tag k='crossing:markings' v='yes' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='11492918819' version='1' visible='true' lat='49.9732459' lon='10.8722841'>
+    <tag k='crossing:markings' v='yes' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='11492918820' version='1' visible='true' lat='49.9732885' lon='10.8722863' />

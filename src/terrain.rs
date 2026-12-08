@@ -382,6 +382,14 @@ pub struct JunctionLine {
     pub stop: bool,
 }
 
+/// A zebra crossing on a road (from a node of its way tagged so).
+#[derive(Clone, Debug)]
+pub struct Zebra {
+    pub road: usize,
+    /// How far along the road (m).
+    pub along: f32,
+}
+
 #[derive(Clone)]
 pub struct Road {
     pub kind: RoadKind,
@@ -531,6 +539,8 @@ pub struct Terrain {
     pub plants: Vec<Plant>,
     /// Stop and give-way lines across the roads.
     pub junction_lines: Vec<JunctionLine>,
+    /// The zebra crossings (painted only: traffic doesn't stop for them).
+    pub zebras: Vec<Zebra>,
     /// Per chunk, its lake's levels if a lake reaches into it (see `water`).
     lakes: Vec<Option<Box<water::LakeChunk>>>,
     /// The road segments and corners near each cell, for `surface`.
@@ -799,7 +809,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 29 {
+        if version != 30 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -1008,6 +1018,18 @@ impl Terrain {
             }
             junction_lines.push(JunctionLine { road, along, stop });
         }
+        // A zebra crossing: road, along.
+        let count = r.count(4 + 4)?;
+        let mut zebras = Vec::with_capacity(count);
+        for _ in 0..count {
+            let road = r.u32()? as usize;
+            let along = r.f32()?;
+            let length = (roads.get(road)).ok_or_else(|| format!("no road {road}"))?;
+            if !(0.0..=length.along[length.along.len() - 1] + 1.0).contains(&along) {
+                return Err(format!("a zebra {along} m along road {road}"));
+            }
+            zebras.push(Zebra { road, along });
+        }
         // A building: levels, its outline (at least three points), flat, id, kind, roof,
         // two colours, front, core.
         let count = r.count(4 + 4 + 3 * 8 + 1 + 8 + 1 + 1 + 2 * 4 + 2 * 4 + 1)?;
@@ -1136,6 +1158,7 @@ impl Terrain {
             corners,
             plants,
             junction_lines,
+            zebras,
             lakes,
             buildings,
             fences,
@@ -1170,6 +1193,7 @@ impl Terrain {
             corners: Vec::new(),
             plants: Vec::new(),
             junction_lines: Vec::new(),
+            zebras: Vec::new(),
             lakes: vec![None; chunks],
             road_grid: RoadGrid::new(&[], &[], Vec2::splat(cells as f32 * 2.0)),
             buildings: Vec::new(),
@@ -1187,7 +1211,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [29, cells, cells] {
+        for n in [30, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -1223,8 +1247,8 @@ impl Terrain {
                 out.extend_from_slice(&(v as u16).to_le_bytes());
             }
         }
-        // No features, junction lines, buildings, fences, corners, plants or lakes.
-        out.extend_from_slice(&[0; 28]);
+        // No features, junction lines, zebras, buildings, fences, corners, plants or lakes.
+        out.extend_from_slice(&[0; 32]);
         miniz_oxide::deflate::compress_to_vec_zlib(&out, 6)
     }
 
@@ -3758,11 +3782,11 @@ mod tests {
     }
 
     /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
-    /// bump on the road, a stop line, a house, a fence, a corner and a garden's tree.
+    /// bump on the road, a stop line, a zebra, a house, a fence, a corner and a garden's tree.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
-        // No features, junction lines, buildings, fences, corners, plants or lakes.
-        out.truncate(out.len() - 28);
+        // No features, junction lines, zebras, buildings, fences, corners, plants or lakes.
+        out.truncate(out.len() - 32);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -3778,6 +3802,10 @@ mod tests {
         u32s(&mut out, 0);
         out.push(1);
         floats(&mut out, &[60.0]);
+        // A zebra 80 m along it.
+        u32s(&mut out, 1);
+        u32s(&mut out, 0);
+        floats(&mut out, &[80.0]);
         u32s(&mut out, 1);
         floats(&mut out, &[2.0]);
         u32s(&mut out, 4);

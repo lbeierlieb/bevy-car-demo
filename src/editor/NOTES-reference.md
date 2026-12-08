@@ -160,7 +160,10 @@ a give-way line (`the_centre_line_is_solid_before_a_give_way_line`); cycle lanes
 inside the edges, dashed or broad, none on a road too narrow
 (`cycle_lanes_are_painted_inside_the_edges`), Gerach's three tagged ways baked but too
 narrow (`gerachs_cycle_lanes_are_painted_where_there_is_room`; bake
-`roads::tests::a_roads_cycle_lanes_come_from_its_tags`); the
+`roads::tests::a_roads_cycle_lanes_come_from_its_tags`); zebras' bars centred across the
+road, their length by class, other lines kept off (`zebras_are_bars_across_the_road`),
+Gerach's on asphalt only (`gerachs_zebras_are_painted_on_asphalt`; bake
+`roads::tests::zebras_are_known_by_their_tags`); the
 lane layout's own tests in `lanes.rs` (lines continuous along every road and across
 every joint, tagged lanes as tagged, a taper opening the turn lane); every painted segment of Gerach builds, inside
 its road. A damaged server map never panics the planning (`a_damaged_map_file_is_an_error`).

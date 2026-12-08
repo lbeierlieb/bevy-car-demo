@@ -634,8 +634,8 @@ fn fetch_osm(center: Point, (half_x, half_z): Point) -> Result<Osm, Error> {
 }
 
 /// Posts an Overpass query (about `what`, for the log) and returns the answer. The public
-/// servers answer 429, 502 or 504 when they're busy: each is tried in turn, then again
-/// after a minute, five rounds at most.
+/// servers answer 429, 502 or 504 when they're busy (or a page without data when broken):
+/// each is tried in turn, then again after a minute, five rounds at most.
 fn overpass(query: &str, what: &str) -> Result<Vec<u8>, Error> {
     for attempt in 1.. {
         for server in OVERPASS {
@@ -644,7 +644,17 @@ fn overpass(query: &str, what: &str) -> Result<Vec<u8>, Error> {
                 .header("User-Agent", USER_AGENT)
                 .send_form([("data", query)])
             {
-                Ok(response) => return read_body(response),
+                Ok(response) => {
+                    let body = read_body(response)?;
+                    // A broken server answers 200 with an error page instead of data.
+                    if !body.windows(4).any(|w| w == b"<osm") {
+                        let text = String::from_utf8_lossy(&body);
+                        let error = text.split("Error</strong>:").nth(1).unwrap_or(&text);
+                        eprintln!("  no data: {}", error.chars().take(120).collect::<String>());
+                        continue;
+                    }
+                    return Ok(body);
+                }
                 Err(ureq::Error::StatusCode(code @ (429 | 502 | 504))) => {
                     eprintln!("  busy ({code})");
                 }
@@ -661,14 +671,17 @@ fn overpass(query: &str, what: &str) -> Result<Vec<u8>, Error> {
 }
 
 /// The keys `retag` brings back: those added to `osm::KEEP` after the maps were imported
-/// (sidewalks, cycle lanes, paths' use, roofs and colours, lanes per direction with their
-/// turns and changes).
+/// (sidewalks, cycle lanes and their kinds, paths' use, roofs and colours, lanes per direction with their
+/// turns and changes, crossings: retag reads nodes too).
 const RETAG: &[&str] = &[
     "bicycle",
     "building:colour",
     "change:lanes",
     "change:lanes:backward",
     "change:lanes:forward",
+    "crossing",
+    "crossing:markings",
+    "crossing_ref",
     "cycleway",
     "cycleway:both",
     "cycleway:both:lane",
@@ -713,11 +726,20 @@ fn retag(map: &str, extract: Option<&str>) -> Result<(), Error> {
                 hi = (hi.0.max(*maxlat), hi.1.max(*maxlon));
             }
             let bbox = format!("{:.6},{:.6},{:.6},{:.6}", lo.0, lo.1, hi.0, hi.1);
+            // Ways and relations by their tags, crossing nodes whole (a node needs its
+            // place to be read).
             let query = format!(
                 "[out:xml][timeout:600];(way[\"highway\"]({bbox});way[\"building\"]({bbox});\
-                 relation[\"building\"]({bbox}););out tags;"
+                 relation[\"building\"]({bbox}););out tags;\
+                 (node[\"crossing\"]({bbox});node[\"crossing_ref\"]({bbox});\
+                 node[\"crossing:markings\"]({bbox}););out;"
             );
-            let xml = cached(&format!("retag_{bbox}.xml"), || overpass(&query, &bbox))?;
+            // (Cached by the query: a changed query fetches afresh.)
+            let hash = query.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+            });
+            let name = format!("retag_{hash:016x}_{bbox}.xml");
+            let xml = cached(&name, || overpass(&query, &bbox))?;
             Osm::parse(&String::from_utf8(xml)?)?
         }
     };
@@ -1336,6 +1358,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         junction_lines.len(),
         tagged.len()
     );
+    // Zebra crossings, the same way (a line across the road, `stop` unused).
+    let zebra_nodes: Vec<(i64, bool)> = (osm.nodes.iter())
+        .filter(|(_, n)| !n.meta.deleted() && roads::zebra(&n.meta.tags))
+        .map(|(&id, _)| (id, false))
+        .collect();
+    let zebras = roads::junction_lines(&roads, &zebra_nodes);
+    eprintln!(
+        "{} zebra crossings from {} tagged nodes",
+        zebras.len(),
+        zebra_nodes.len()
+    );
 
     // Raised rim so cars stay on the map.
     for (i, h) in heights.iter_mut().enumerate() {
@@ -1600,6 +1633,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // height (potholes: negative) f32 in metres,
     // junction line count u32, then per stop or give-way line: road u32, stop u8 (0 give
     // way, 1 stop), along the road f32 in metres,
+    // zebra crossing count u32, then per zebra: road u32, along the road f32 in metres,
     // building count u32, then per building: levels f32 (0: unknown), point count u32,
     // outline points (x, z) f32, roof u8 (0 as the game picks it, 1 flat: a piece of a
     // split outline), OSM id u64 (a relation's with bit 62 set), kind u8 (0 house, 1
@@ -1633,7 +1667,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&29u32.to_le_bytes());
+    put(&30u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1747,6 +1781,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         put(&(line.road as u32).to_le_bytes());
         put(&[line.stop as u8]);
         put(&(line.along as f32).to_le_bytes());
+    }
+    put(&(zebras.len() as u32).to_le_bytes());
+    for zebra in &zebras {
+        put(&(zebra.road as u32).to_le_bytes());
+        put(&(zebra.along as f32).to_le_bytes());
     }
     put(&(buildings.len() as u32).to_le_bytes());
     for (k, building) in buildings.iter().enumerate() {

@@ -367,6 +367,19 @@ pub fn junction_lines(roads: &[Road], tagged: &[(i64, bool)]) -> Vec<JunctionLin
     lines
 }
 
+/// Whether a node is a zebra crossing: `crossing=zebra`, `crossing_ref=zebra`,
+/// `crossing:markings=zebra`, or a marked crossing without lights (`crossing=uncontrolled`
+/// or `marked` with `crossing:markings=yes`: in Germany the only such is a zebra).
+pub fn zebra(tags: &crate::Tags) -> bool {
+    let tag = |k: &str| tags.get(k).map(String::as_str);
+    let marked = matches!(tag("crossing"), Some("uncontrolled" | "marked"))
+        && tag("crossing:markings") == Some("yes");
+    tag("crossing") == Some("zebra")
+        || tag("crossing_ref") == Some("zebra")
+        || tag("crossing:markings") == Some("zebra")
+        || marked
+}
+
 /// Roughness (see `Road::roughness`) for OSM's `smoothness`, or by surface if it isn't
 /// tagged: asphalt smooth (class A), stones a little rougher, tracks rougher still.
 pub fn roughness(kind: RoadKind, smoothness: Option<&str>) -> f64 {
@@ -1163,6 +1176,37 @@ mod tests {
         );
         assert_eq!(facts(&[("highway", "footway")]), (10, 0, 0));
         assert_eq!(facts(&[("highway", "track"), ("lanes", "lots")]), (9, 0, 0));
+    }
+
+    #[test]
+    fn zebras_are_known_by_their_tags() {
+        let zebra = |t: &[(&str, &str)]| super::zebra(&tags(t));
+        let crossing = ("highway", "crossing");
+        assert!(zebra(&[crossing, ("crossing", "zebra")]));
+        let uncontrolled = ("crossing", "uncontrolled");
+        assert!(zebra(&[crossing, uncontrolled, ("crossing_ref", "zebra")]));
+        assert!(zebra(&[crossing, ("crossing:markings", "zebra")]));
+        assert!(zebra(&[
+            crossing,
+            uncontrolled,
+            ("crossing:markings", "yes")
+        ]));
+        assert!(zebra(&[
+            crossing,
+            ("crossing", "marked"),
+            ("crossing:markings", "yes")
+        ]));
+        // An island with no markings, lights, nothing said, markings at lights.
+        assert!(!zebra(&[
+            crossing,
+            uncontrolled,
+            ("crossing:island", "yes")
+        ]));
+        assert!(!zebra(&[crossing, ("crossing", "traffic_signals")]));
+        assert!(!zebra(&[crossing, ("crossing", "unmarked")]));
+        assert!(!zebra(&[crossing]));
+        let lights = ("crossing", "traffic_signals");
+        assert!(!zebra(&[crossing, lights, ("crossing:markings", "yes")]));
     }
 
     #[test]
