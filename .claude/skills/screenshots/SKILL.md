@@ -145,7 +145,8 @@ the strip; recipes in `recipes.md`, "Drag races").
 The map editor (`BIN=editor`, hooked by `EditorShotPlugin`; the race editor `BIN=races`
 too): `EDITCAM="x,z,height,yaw,pitch"` (degrees, the first 20 frames),
 `CLICK="x,y,frame[,x2,y2]"` sets the window's cursor and holds the left button (a drag
-with x2, y2), `UICLICK` is the window-event click for egui (the map, buttons),
+with x2, y2), `UICLICK` is the window-event click for egui (the map, buttons; `x,y,frame,x2,y2[,r|m]`
+drags, with the right or middle button),
 `EDITKEYS="Digit2@25;ControlLeft+KeyS@60"` taps keys. Saving or baking in a shot writes
 the real map and terrain files: `git checkout map assets`.
 

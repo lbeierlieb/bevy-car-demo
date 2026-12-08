@@ -105,6 +105,7 @@ fn taps(
             "Comma" => (KeyCode::Comma, Key::Character(",".into())),
             "Period" => (KeyCode::Period, Key::Character(".".into())),
             "Slash" => (KeyCode::Slash, Key::Character("-".into())),
+            "Equal" => (KeyCode::Equal, Key::Character("=".into())),
             other => panic!("TAPS: unknown key {other}"),
         };
         for t in 0..times {
@@ -398,7 +399,8 @@ fn shot(
 
 /// CLICK="x,y,frame[;x,y,frame…]": move the mouse to (x, y) in the window and click there
 /// at that frame (as window events, which is what bevy_egui reads). The editor's hook reads
-/// UICLICK instead (CLICK is its 3D clicks).
+/// UICLICK instead (CLICK is its 3D clicks). `x,y,frame,x2,y2` drags to (x2, y2) over
+/// 10 frames; a sixth value `r` or `m` uses the right or middle button.
 fn click<const UI: bool>(
     mut frame: Local<u32>,
     windows: Query<Entity, With<Window>>,
@@ -410,13 +412,26 @@ fn click<const UI: bool>(
     };
     let window = windows.single().unwrap();
     for one in spec.split(';') {
-        let v: Vec<f32> = one.split(',').map(|s| s.parse().unwrap()).collect();
+        let words: Vec<&str> = one.split(',').collect();
+        let v: Vec<f32> = (words.iter().take(5)).map(|s| s.parse().unwrap()).collect();
         let at = v[2] as u32;
-        if (at..at + 6).contains(&*frame) {
+        let from = Vec2::new(v[0], v[1]);
+        let (to, end) = if v.len() >= 5 {
+            (Vec2::new(v[3], v[4]), at + 12)
+        } else {
+            (from, at + 3)
+        };
+        let button = match words.get(5).copied() {
+            Some("r") => MouseButton::Right,
+            Some("m") => MouseButton::Middle,
+            _ => MouseButton::Left,
+        };
+        if (at..end + 3).contains(&*frame) {
+            let t = ((*frame as f32 - at as f32 - 2.0) / (end - at - 2) as f32).clamp(0.0, 1.0);
             events.write(
                 CursorMoved {
                     window,
-                    position: Vec2::new(v[0], v[1]),
+                    position: from.lerp(to, t),
                     delta: None,
                 }
                 .into(),
@@ -424,14 +439,14 @@ fn click<const UI: bool>(
         }
         let state = if *frame == at + 2 {
             bevy::input::ButtonState::Pressed
-        } else if *frame == at + 3 {
+        } else if *frame == end {
             bevy::input::ButtonState::Released
         } else {
             continue;
         };
         events.write(
             bevy::input::mouse::MouseButtonInput {
-                button: MouseButton::Left,
+                button,
                 state,
                 window,
             }
@@ -1209,6 +1224,7 @@ impl Plugin for EditorShotPlugin {
             app.add_systems(PreUpdate, click::<true>.before(bevy::input::InputSystems));
             app.add_systems(PreUpdate, edit_keys.after(bevy::input::InputSystems));
             app.add_systems(PreUpdate, edit_click.after(bevy::input::InputSystems));
+            app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
         }
     }
 }
