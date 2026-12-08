@@ -225,6 +225,9 @@ impl RoadRibbons {
     /// The ground of one chunk, flat-shaded, with the roads on the ground cut out (with
     /// `crops` drawn, their fields as grass: `land_color`).
     pub fn ground_mesh(&self, terrain: &Terrain, index: usize, crops: bool, mesh: &mut FlatMesh) {
+        if !terrain.has_chunk(index) {
+            return;
+        }
         let cover = self.cover(terrain, index);
         if cover.outlines.is_empty() {
             terrain.ground_mesh(index, crops, mesh);
@@ -546,7 +549,7 @@ mod tests {
             }
         }
         let size = terrain.chunk_cells as f32 * terrain.cell;
-        let half = terrain.half_size();
+        let half = -terrain.bounds().0;
         let lo = Vec2::new((mx - radius) as f32, (mz - radius) as f32) * size - half;
         let hi = lo + size * (2 * radius + 1) as f32;
         let on_border = |p: Vec2| p.x == lo.x || p.x == hi.x || p.y == lo.y || p.y == hi.y;

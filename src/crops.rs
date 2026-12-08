@@ -1030,7 +1030,7 @@ fn canopy_of(terrain: &Terrain, index: usize, outline: &Outline, mesh: &mut Crop
     let cell = terrain.cell_size();
     let top =
         |crop: &Crop, p: Vec2| Vec3::new(p.x, terrain.drawn_land(p.x, p.y) + crop.height, p.y);
-    let base = terrain.half_size() / cell;
+    let base = (-terrain.bounds().0) / cell;
     for (n, crop) in CROPS.iter().enumerate() {
         if outline.samples.values[n].iter().all(|&v| v <= 0.0) {
             continue;
@@ -1236,7 +1236,7 @@ fn march(values: [f32; 4]) -> Vec<Vec<Node>> {
 pub fn tufts(terrain: &Terrain, lo: Vec2, outlines: &mut Outlines, mesh: &mut CropMesh) {
     let spacing = TUFTS.recip().sqrt();
     let per_side = (TILE / spacing).round() as i32;
-    let first = ((lo + terrain.half_size()) / spacing).round().as_ivec2();
+    let first = ((lo + (-terrain.bounds().0)) / spacing).round().as_ivec2();
     for b in 0..per_side {
         for a in 0..per_side {
             let id = first + IVec2::new(a, b);
@@ -1340,7 +1340,7 @@ struct TuftTiles {
 
 /// The lower corner of tile `tile` (on the cells' grid, from the map's corner).
 fn tile_corner(terrain: &Terrain, tile: IVec2) -> Vec2 {
-    tile.as_vec2() * TILE - terrain.half_size()
+    tile.as_vec2() * TILE - (-terrain.bounds().0)
 }
 
 /// Builds the tiles of tufts coming within `TUFT_FADE` of the camera, drops those well
@@ -1384,7 +1384,7 @@ fn stream_tufts(
         let (lo, hi) = terrain.chunk_bounds(chunk);
         eye.clamp(lo, hi).distance(eye) < TUFT_FADE.1 + TILE
     });
-    let at = ((eye + terrain.half_size()) / TILE).floor().as_ivec2();
+    let at = ((eye + (-terrain.bounds().0)) / TILE).floor().as_ivec2();
     let reach = (TUFT_FADE.1 / TILE).ceil() as i32 + 1;
     let mut wanted: Vec<(IVec2, f32)> = (-reach..=reach)
         .flat_map(|b| (-reach..=reach).map(move |a| at + IVec2::new(a, b)))
@@ -1448,9 +1448,7 @@ mod tests {
             }
             n
         };
-        let per_side = ((terrain.half_size().x * 2.0)
-            / (terrain.chunk_cells() as f32 * terrain.cell_size()))
-        .round() as usize;
+        let per_side = terrain.chunks_x();
         let richest = (0..terrain.chunk_count())
             .max_by_key(|&c| cells(c))
             .unwrap();

@@ -1526,10 +1526,9 @@ impl Houses {
     const CELL: f32 = 50.0;
 
     pub(crate) fn new(terrain: &Terrain) -> Self {
-        let half = terrain.half_size();
-        let origin = -half;
-        let columns = (2.0 * half.x / Self::CELL).ceil() as usize + 1;
-        let rows = (2.0 * half.y / Self::CELL).ceil() as usize + 1;
+        let (origin, hi) = terrain.bounds();
+        let columns = ((hi.x - origin.x) / Self::CELL).ceil() as usize + 1;
+        let rows = ((hi.y - origin.y) / Self::CELL).ceil() as usize + 1;
         let mut houses = Self {
             origin,
             columns,
@@ -1972,11 +1971,10 @@ mod tests {
                 ends.push(leg);
             }
         }
-        let half = terrain.half_size();
         for &leg in &ends {
             let p = *network.lane(leg).points.last().unwrap();
             let (lat, lon) = geo(p);
-            let margin = (half - p.abs()).min_element();
+            let margin = terrain.edge_distance(p);
             eprintln!(
                 "one-way end at ({:.0}, {:.0}) {lat:.5} {lon:.5}, {margin:.0} m in",
                 p.x, p.y

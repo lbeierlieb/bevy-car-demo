@@ -210,4 +210,40 @@ mod tests {
         }
         assert_eq!((edge.barricades.len(), edge.rescue.len()), (1, 1));
     }
+
+    /// The tool's edge is the game's: on a map with chunks taken away (an L with a hole),
+    /// `Chunks::distance_out` of the same selection is `Terrain::edge_distance`
+    /// everywhere, and the tool's barricade marks are the game's barricades.
+    #[test]
+    fn the_tools_edge_is_the_games_on_a_masked_map() {
+        use crate::terrain::{RoadClass, Terrain};
+        let gone = |c: IVec2| (c.x >= 50 && c.y < 44) || c == IVec2::new(20, 20);
+        let terrain = Terrain::baked().masked(|c| !gone(c));
+        let grid = Grid::of(&terrain);
+        let mut chunks = Chunks::baked(grid);
+        let (first, last) = terrain.grid_chunks();
+        chunks.set(
+            super::super::selection::rect(first, last)
+                .filter(|c| gone(*c - first))
+                .map(|c| (c, false)),
+        );
+        let (lo, hi) = terrain.bounds();
+        for k in 0..20_000u32 {
+            let t = Vec2::new(
+                crate::terrain::hash(k * 2) * 1.1 - 0.05,
+                crate::terrain::hash(k * 2 + 1) * 1.1 - 0.05,
+            );
+            let p = lo + (hi - lo) * t;
+            assert_eq!(chunks.distance_out(p), terrain.edge_distance(p), "at {p}");
+        }
+        let roads = (terrain.roads.iter())
+            .filter(|r| r.for_cars() && r.class != RoadClass::Track)
+            .map(|r| &r.points[..]);
+        let edge = Edge::new(&chunks, roads);
+        let game = terrain.edge_barricades();
+        assert_eq!(edge.marks.len(), game.len());
+        for mark in &edge.marks {
+            assert!(game.iter().any(|b| b.at.distance(*mark) < 0.1), "{mark}");
+        }
+    }
 }

@@ -273,9 +273,10 @@ fn stream(
         let (lo, hi) = terrain.chunk_bounds(index);
         eye.clamp(lo, hi).distance(eye) < NEAR_RING
     };
-    // The near ring's first, then nearest first.
+    // The near ring's first, then nearest first; chunks that aren't on the map have
+    // nothing.
     let mut wanted: Vec<(usize, bool, f32)> = (0..scenery.loaded.len())
-        .filter(|&index| scenery.loaded[index].is_none())
+        .filter(|&index| scenery.loaded[index].is_none() && terrain.has_chunk(index))
         .map(|index| (index, near(index), distance(index)))
         .filter(|&(_, _, d)| d < load)
         .collect();

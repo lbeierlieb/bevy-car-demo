@@ -64,9 +64,10 @@ pub fn draw(
     let grid = view.chunks.grid;
     if view.scale <= 0.0 {
         // The baked map and a margin round it.
-        let size = terrain.half_size() * 2.0 + 4000.0;
+        let (lo, hi) = terrain.bounds();
+        let size = hi - lo + 4000.0;
         view.scale = (size.x / screen.width()).max(size.y / screen.height());
-        view.center = Vec2::ZERO;
+        view.center = (lo + hi) / 2.0;
     }
     let most_scale = 2.5 * MOST_REACH / screen.height();
 

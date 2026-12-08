@@ -5,19 +5,12 @@
 use bevy::prelude::*;
 
 use super::protect::Protected;
-use crate::terrain::Terrain;
+pub use crate::terrain::grid::MOST_REACH;
+use crate::terrain::{Terrain, grid::LOOK};
 
-/// Chunks must lie within this far of the frame's centre along x and z (m): past that
-/// `f32` positions get too coarse for the physics at walking pace.
-pub const MOST_REACH: f32 = 16_000.0;
-
-/// How far `Chunks::distance_out` looks, in chunks (beyond it the distance is capped):
-/// enough for the barricades' line (`EDGE_BARRICADES`, 100 m) with 96 m chunks.
-const LOOK: i32 = 2;
-
-/// The chunk grid: fixed by the frame's centre, chunk (0, 0) with its corner at the baked
-/// rectangle's −half size (Gerach: (−4800, −4224)); indices run any way, negative too,
-/// as far as `MOST_REACH`.
+/// The chunk grid: fixed by the frame's centre, chunk (0, 0) with its corner where the
+/// baked map says (`Terrain::grid_origin`; Gerach: (−4800, −4224)); indices run any way,
+/// negative too, as far as `MOST_REACH`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grid {
     /// The corner of chunk (0, 0) (map x, z).
@@ -27,19 +20,23 @@ pub struct Grid {
     /// The chunks within reach: from `lo`, `size` of them along x and z.
     pub lo: IVec2,
     pub size: IVec2,
-    /// The baked rectangle: chunks (0, 0) to this one, inclusive.
+    /// The baked rectangle: chunks `baked_from` to `baked`, inclusive.
+    pub baked_from: IVec2,
     pub baked: IVec2,
 }
 
 impl Grid {
     /// The grid of a baked map: its rectangle's chunks are the baked ones.
     pub fn of(terrain: &Terrain) -> Grid {
-        let side = terrain.chunk_side();
-        let half = terrain.half_size();
-        let count = (half * 2.0 / side).round().as_ivec2();
-        Grid::new(-half, side, count - IVec2::ONE)
+        let (from, to) = terrain.grid_chunks();
+        Grid {
+            baked_from: from,
+            ..Grid::new(terrain.grid_origin(), terrain.chunk_side(), to)
+        }
     }
 
+    /// The grid with chunk (0, 0)'s corner at `origin`, the rectangle baked from it to
+    /// `baked`.
     pub fn new(origin: Vec2, side: f32, baked: IVec2) -> Grid {
         let lo = ((Vec2::splat(-MOST_REACH) - origin) / side)
             .ceil()
@@ -53,6 +50,7 @@ impl Grid {
             side,
             lo,
             size: hi - lo + IVec2::ONE,
+            baked_from: IVec2::ZERO,
             baked,
         }
     }
@@ -85,7 +83,8 @@ impl Grid {
     }
 
     pub fn baked(&self, c: IVec2) -> bool {
-        c.x >= 0 && c.y >= 0 && c.x <= self.baked.x && c.y <= self.baked.y
+        let (a, b) = (self.baked_from, self.baked);
+        c.x >= a.x && c.y >= a.y && c.x <= b.x && c.y <= b.y
     }
 
     /// The reach's corners (min, max; map x, z).
@@ -124,7 +123,8 @@ impl Chunks {
 
     /// The baked rectangle, as the map is today.
     pub fn baked(grid: Grid) -> Chunks {
-        Chunks::from_rects(grid, &[[0, 0, grid.baked.x, grid.baked.y]])
+        let (a, b) = (grid.baked_from, grid.baked);
+        Chunks::from_rects(grid, &[[a.x, a.y, b.x, b.y]])
     }
 
     /// The chunks in these rectangles (`[x0, z0, x1, z1]`, inclusive), as far as within
@@ -161,9 +161,7 @@ impl Chunks {
     /// Chunks chosen but not baked, and baked but not chosen.
     pub fn changes(&self) -> (usize, usize) {
         let added = self.iter().filter(|c| !self.grid.baked(*c)).count();
-        let b = self.grid.baked;
-        let removed = (0..=b.y)
-            .flat_map(|z| (0..=b.x).map(move |x| IVec2::new(x, z)))
+        let removed = rect(self.grid.baked_from, self.grid.baked)
             .filter(|c| self.grid.within(*c) && !self.has(*c))
             .count();
         (added, removed)
@@ -347,23 +345,10 @@ impl Chunks {
     }
 
     /// How far `p` is from the nearest chunk that's out (m; 0 in one), up to `LOOK`
-    /// chunks: farther is reported as that.
+    /// chunks: farther is reported as that. The game's measure
+    /// (`terrain::grid::distance_out`, as `Terrain::edge_distance`).
     pub fn distance_out(&self, p: Vec2) -> f32 {
-        let at = self.grid.chunk_at(p);
-        if !self.has(at) {
-            return 0.0;
-        }
-        let mut nearest = LOOK as f32 * self.grid.side;
-        for dz in -LOOK..=LOOK {
-            for dx in -LOOK..=LOOK {
-                let c = at + IVec2::new(dx, dz);
-                if !self.has(c) {
-                    let (lo, hi) = self.grid.rect(c);
-                    nearest = nearest.min((lo - p).max(p - hi).max(Vec2::ZERO).length());
-                }
-            }
-        }
-        nearest
+        crate::terrain::grid::distance_out(self.grid.origin, self.grid.side, |c| self.has(c), p)
     }
 
     /// Whether a chunk is in and has a chunk out within `LOOK` (the band along the

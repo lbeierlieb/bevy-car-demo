@@ -20,39 +20,19 @@ const SUBSOIL_COLOUR: [f32; 4] = [0.50, 0.40, 0.28, 1.0];
 const WIDER: f32 = 1.0;
 
 impl Terrain {
-    /// The face of earth where one chunk on the map's edge ends, into `mesh` (none for a
-    /// chunk inside): from the drawn ground's edge (the grid at the chunk's step) down to
-    /// `SKIRT_BELOW` under the lowest ground along the whole edge, facing out.
+    /// The face of earth where one chunk on the map's edge ends, into `mesh`: along each
+    /// of its sides with a chunk that's out beyond (the map's outline, holes' too; none
+    /// for a chunk inside), from the drawn ground's edge (the grid at the chunk's step)
+    /// down to `SKIRT_BELOW` under the lowest ground along the whole outline, facing out.
     pub fn edge_skirt(&self, index: usize, mesh: &mut FlatMesh) {
-        let (chunks_x, chunks_z) = (self.chunks_x(), self.chunks.len() / self.chunks_x());
-        let (cx, cz) = (index % chunks_x, index / chunks_x);
-        if cx != 0 && cz != 0 && cx != chunks_x - 1 && cz != chunks_z - 1 {
+        let sides = self.outer_sides(index);
+        if sides.is_empty() {
             return;
         }
-        let s = self.chunks[index].step;
-        let (n, x0, z0) = (
-            self.chunk_cells,
-            cx * self.chunk_cells,
-            cz * self.chunk_cells,
-        );
+        let s = self.chunk(index).step;
         let bottom = self.edge_low() - SKIRT_BELOW;
-        // Each side on the edge: its grid points along it, and outwards.
-        let mut sides: Vec<(Vec<(usize, usize)>, Vec3)> = Vec::new();
-        let along_x = |iz: usize| (0..=n / s).map(move |k| (x0 + k * s, iz)).collect();
-        let along_z = |ix: usize| (0..=n / s).map(move |k| (ix, z0 + k * s)).collect();
-        if cz == 0 {
-            sides.push((along_x(0), Vec3::NEG_Z));
-        }
-        if cz == chunks_z - 1 {
-            sides.push((along_x(self.cells_z), Vec3::Z));
-        }
-        if cx == 0 {
-            sides.push((along_z(0), Vec3::NEG_X));
-        }
-        if cx == chunks_x - 1 {
-            sides.push((along_z(self.cells_x), Vec3::X));
-        }
         for (points, out) in sides {
+            let points: Vec<_> = points.into_iter().step_by(s).collect();
             for pair in points.windows(2) {
                 let (a, b) = (
                     self.vertex(pair[0].0, pair[0].1),
@@ -71,28 +51,52 @@ impl Terrain {
         }
     }
 
-    /// The lowest ground on the map's edge (m).
+    /// A chunk's sides on the map's outline (a chunk that's out beyond, or the
+    /// rectangle's end): each its full-detail vertices along it (of the rectangle, in
+    /// order of x or z) and outwards. None for a chunk that's out.
+    fn outer_sides(&self, index: usize) -> Vec<(Vec<(usize, usize)>, Vec3)> {
+        if !self.has_chunk(index) {
+            return Vec::new();
+        }
+        let w = self.chunks_x();
+        let c = IVec2::new((index % w) as i32, (index / w) as i32);
+        let n = self.chunk_cells;
+        let (x0, z0) = (c.x as usize * n, c.y as usize * n);
+        // Each side: which way, and its line of vertices (along x at a z, or along z).
+        [
+            (IVec2::NEG_Y, (true, z0), Vec3::NEG_Z),
+            (IVec2::Y, (true, z0 + n), Vec3::Z),
+            (IVec2::NEG_X, (false, x0), Vec3::NEG_X),
+            (IVec2::X, (false, x0 + n), Vec3::X),
+        ]
+        .into_iter()
+        .filter(|(d, _, _)| !self.layout.has(c + *d))
+        .map(|(_, (along_x, at), out)| {
+            let points = (0..=n)
+                .map(|k| if along_x { (x0 + k, at) } else { (at, z0 + k) })
+                .collect();
+            (points, out)
+        })
+        .collect()
+    }
+
+    /// The lowest ground on the map's outline (m).
     fn edge_low(&self) -> f32 {
-        let (w, h) = (self.cells_x, self.cells_z);
-        let rows = [0, h]
-            .into_iter()
-            .flat_map(|iz| (0..=w).map(move |ix| (ix, iz)));
-        let columns = [0, w]
-            .into_iter()
-            .flat_map(|ix| (0..=h).map(move |iz| (ix, iz)));
-        (rows.chain(columns))
+        (0..self.chunk_count())
+            .filter(|&i| self.layout.edge[i] == super::NEAR_EDGE)
+            .flat_map(|i| self.outer_sides(i))
+            .flat_map(|(points, _)| points)
             .map(|(ix, iz)| self.vertex(ix, iz).y)
             .fold(f32::INFINITY, f32::min)
     }
 
     /// A barricade across every road for cars but tracks where it crosses the line
-    /// `EDGE_BARRICADES` in from the map's edge (each time it does), facing out: the
-    /// race's barrier, `WIDER` than the road there. Found from the map alone, so the
-    /// server and every game have the same.
+    /// `EDGE_BARRICADES` in from the map's edge (`edge_distance`; each time it does),
+    /// facing out: the race's barrier, `WIDER` than the road there. Found from the map
+    /// alone, so the server and every game have the same.
     pub fn edge_barricades(&self) -> Vec<Barrier> {
         let mut barricades = Vec::new();
         let inside = |p: Vec2| self.within(p, EDGE_BARRICADES);
-        let half = self.half_size() - EDGE_BARRICADES;
         for road in (self.roads.iter()).filter(|r| r.for_cars() && r.class != RoadClass::Track) {
             for (i, pair) in road.points.windows(2).enumerate() {
                 let (a, b) = (pair[0], pair[1]);
@@ -101,14 +105,17 @@ impl Terrain {
                     continue;
                 }
                 let (from, to) = if a_in { (a, b) } else { (b, a) };
-                // Where the segment crosses the line, going out.
-                let mut t: f32 = 1.0;
-                for (f, o, h) in [(from.x, to.x, half.x), (from.y, to.y, half.y)] {
-                    if o.abs() >= h {
-                        t = t.min((h.copysign(o) - f) / (o - f));
+                // Where the segment crosses the line, going out (by halving, to the float).
+                let (mut t_in, mut t_out) = (0.0f32, 1.0f32);
+                for _ in 0..40 {
+                    let t = (t_in + t_out) / 2.0;
+                    if inside(from.lerp(to, t)) {
+                        t_in = t;
+                    } else {
+                        t_out = t;
                     }
                 }
-                let at = from.lerp(to, t);
+                let at = from.lerp(to, t_out);
                 let along = road.along[i] + at.distance(a);
                 barricades.push(Barrier {
                     at,
@@ -173,9 +180,8 @@ mod tests {
     fn the_roads_out_of_gerach_are_barricaded() {
         let terrain = Terrain::baked();
         let barricades = terrain.edge_barricades();
-        let half = terrain.half_size() - EDGE_BARRICADES;
         for b in &barricades {
-            let off = (b.at.abs() - half).max_element();
+            let off = terrain.edge_distance(b.at) - EDGE_BARRICADES;
             assert!(off.abs() < 0.01, "{b:?} isn't on the line");
             assert!(
                 !terrain.within(b.at + b.out, EDGE_BARRICADES),

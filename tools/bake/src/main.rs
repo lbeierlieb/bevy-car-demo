@@ -1651,11 +1651,16 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
     }
 
-    // Write (all little-endian, and the whole file compressed with zlib): b"CSTR", version u32, cells along x and z u32, cell size f32,
-    // chunk cells u32, the lowest point's height above sea level f32 (heights are above it),
-    // the frame (`osm::Frame`): the centre's latitude and longitude f64 as given and the
-    // UTM zone u8 (x east, z south, from the centre rounded to whole metres in that zone),
-    // then per chunk (row-major, rows along z): step u8 (in cells), the chunk's
+    // Write (all little-endian, and the whole file compressed with zlib): b"CSTR", version
+    // u32, cell size f32, chunk cells u32, the lowest point's height above sea level f32
+    // (heights are above it), the frame (`osm::Frame`): the centre's latitude and longitude
+    // f64 as given and the UTM zone u8 (x east, z south, from the centre rounded to whole
+    // metres in that zone), the chunk grid's origin (the corner of its chunk (0, 0)) x, z
+    // i32 in cells from the centre, the rectangle round the map's chunks: its first chunk
+    // on that grid x, z i32 and its chunks along x and z u32, then which of the
+    // rectangle's chunks are on the map, a bit each (row-major, rows along z; bit k % 8 of
+    // byte k / 8, 1: on the map; the rest of the last byte 0),
+    // then per chunk on the map (row-major, rows along z): step u8 (in cells), the chunk's
     // (chunk cells / step + 1)² vertex heights u16 in centimetres above the lowest point
     // (row-major, each as the wrapping difference from left + above - above-left, or the
     // one neighbour at the edges, or 0; all low bytes, then all high bytes) and
@@ -1706,7 +1711,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // bush, 1 a garden's small tree, 2 a broadleaf, 3 a fruit tree, 4 a bank's alder or
     // willow), x, z, height f32,
     // lake chunk count u32, then per chunk with a lake's vertex in it (always at full
-    // detail): its index u32 (row-major), its (chunk cells + 1)² vertices' lake levels
+    // detail, on the map): its index u32 (in the rectangle, row-major), its (chunk cells + 1)² vertices' lake levels
     // u16 in centimetres above the lowest point (u16::MAX: no lake; all low bytes, then
     // all high bytes) and their distances from the shore u8 in half metres (at most 255).
     let base = heights.iter().copied().fold(f64::INFINITY, f64::min);
@@ -1721,15 +1726,28 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&30u32.to_le_bytes());
-    put(&(cells_x as u32).to_le_bytes());
-    put(&(cells_z as u32).to_le_bytes());
+    put(&31u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
     put(&frame.center.0.to_le_bytes());
     put(&frame.center.1.to_le_bytes());
     put(&[frame.zone]);
+    // The chunk grid's origin is the rectangle's corner, and every chunk of it is on the
+    // map (the chunk list comes with the chunked bake).
+    put(&(-(cells_x as i32) / 2).to_le_bytes());
+    put(&(-(cells_z as i32) / 2).to_le_bytes());
+    put(&0i32.to_le_bytes());
+    put(&0i32.to_le_bytes());
+    put(&(chunks_x as u32).to_le_bytes());
+    put(&(chunks_z as u32).to_le_bytes());
+    let count = chunks_x * chunks_z;
+    put(&(0..count.div_ceil(8))
+        .map(|byte| {
+            let bits = (count - byte * 8).min(8);
+            ((1u16 << bits) - 1) as u8
+        })
+        .collect::<Vec<_>>());
     for cz in 0..chunks_z {
         for cx in 0..chunks_x {
             let s = steps[cz * chunks_x + cx];

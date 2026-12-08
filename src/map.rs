@@ -198,7 +198,7 @@ impl MapView {
         let Some(layers) = self.layers.as_ref() else {
             return false;
         };
-        let half = terrain.half_size();
+        let (lo, hi) = terrain.bounds();
         let to_screen = |p: Vec2| screen.center() + vec2(p.x - center.x, p.y - center.y) / scale;
         let visible = |lo: Vec2, hi: Vec2| {
             let (a, b) = (to_screen(lo), to_screen(hi));
@@ -206,7 +206,7 @@ impl MapView {
         };
         painter.image(
             layers.ground.id(),
-            Rect::from_min_max(to_screen(-half), to_screen(half)),
+            Rect::from_min_max(to_screen(lo), to_screen(hi)),
             Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
             Color32::WHITE,
         );
@@ -251,7 +251,8 @@ struct GroundImage {
 
 impl GroundImage {
     fn new(terrain: &Terrain) -> Self {
-        let size = terrain.half_size() * 2.0 / PIXEL;
+        let (lo, hi) = terrain.bounds();
+        let size = (hi - lo) / PIXEL;
         let size = [size.x as usize, size.y as usize];
         Self {
             size,
@@ -266,7 +267,12 @@ impl GroundImage {
         while self.pixels.len() < w * h {
             let py = self.pixels.len() / w;
             for px in 0..w {
-                let p = (Vec2::new(px as f32, py as f32) + 0.5) * PIXEL - terrain.half_size();
+                let p = (Vec2::new(px as f32, py as f32) + 0.5) * PIXEL + terrain.bounds().0;
+                // Chunks that aren't on the map stay blank.
+                if !terrain.has(p.x, p.y) {
+                    self.pixels.push(Color32::TRANSPARENT);
+                    continue;
+                }
                 // The bare terrain's slope: the roads are drawn over it anyway, and their
                 // lookup made this three times slower.
                 let up = terrain.land(p.x, p.y).1.y;
@@ -416,8 +422,8 @@ fn draw(
     let view = &mut *view;
     let ctx = contexts.ctx_mut()?;
     let screen = ctx.content_rect();
-    let half = terrain.half_size();
-    let fit = (2.0 * half.x / screen.width()).max(2.0 * half.y / screen.height()) * 1.05;
+    let (lo, hi) = terrain.bounds();
+    let fit = ((hi.x - lo.x) / screen.width()).max((hi.y - lo.y) / screen.height()) * 1.05;
     if view.scale <= 0.0 {
         view.scale = fit;
     }
@@ -473,7 +479,7 @@ fn draw(
                 view.scale *= 2.0;
             }
             view.scale = view.scale.clamp(MIN_SCALE, fit * 1.5);
-            view.center = view.center.clamp(-half, half);
+            view.center = view.center.clamp(lo, hi);
 
             let (center, scale) = (view.center, view.scale);
             let clicked = (response.clicked() && view.click.is_some())

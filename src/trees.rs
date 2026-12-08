@@ -132,7 +132,10 @@ impl Forest {
     pub fn new(terrain: &Terrain) -> Self {
         let mut plants = vec![Vec::new(); terrain.chunk_count()];
         for (k, plant) in terrain.plants.iter().enumerate() {
-            plants[terrain.chunk_at(plant.at)].push(k);
+            let chunk = terrain.chunk_at(plant.at);
+            if terrain.has_chunk(chunk) {
+                plants[chunk].push(k);
+            }
         }
         Self {
             mask: RoadMask::new(terrain),
@@ -254,21 +257,25 @@ impl Forest {
 
     /// Positions and seeds of the trees and bushes whose grid cell lies in a chunk.
     fn positions(&self, terrain: &Terrain, index: usize) -> Vec<(Vec2, u32)> {
-        let half_size = terrain.half_size();
-        let n = (2.0 * half_size / SPACING).as_uvec2();
+        if !terrain.has_chunk(index) {
+            return Vec::new();
+        }
+        // The lattice runs from the map's rectangle's corner.
+        let (origin, end) = terrain.bounds();
+        let n = ((end - origin) / SPACING).as_uvec2();
         let (lo, hi) = terrain.chunk_bounds(index);
         // Grid cells whose corner lies in [lo, hi).
-        let range = |lo: f32, hi: f32, half: f32, n: u32| {
-            let first = ((lo + half) / SPACING).ceil() as u32;
-            let end = (((hi + half) / SPACING).ceil() as u32).min(n);
+        let range = |lo: f32, hi: f32, origin: f32, n: u32| {
+            let first = ((lo - origin) / SPACING).ceil() as u32;
+            let end = (((hi - origin) / SPACING).ceil() as u32).min(n);
             first..end
         };
         let mut out = Vec::new();
-        for gz in range(lo.y, hi.y, half_size.y, n.y) {
-            for gx in range(lo.x, hi.x, half_size.x, n.x) {
+        for gz in range(lo.y, hi.y, origin.y, n.y) {
+            for gx in range(lo.x, hi.x, origin.x, n.x) {
                 let i = gz * n.x + gx;
                 let jitter = Vec2::new(hash(i ^ 0x3a7c), hash(i ^ 0x6d2e));
-                let p = (Vec2::new(gx as f32, gz as f32) + jitter) * SPACING - half_size;
+                let p = (Vec2::new(gx as f32, gz as f32) + jitter) * SPACING + origin;
                 if !terrain.inside(p.x, p.y) || self.mask.blocked(p) {
                     continue;
                 }
@@ -343,17 +350,17 @@ impl TreeMesh {
 
 /// Cells within `CLEARANCE` of a road or stream.
 struct RoadMask {
-    half_size: Vec2,
+    lo: Vec2,
     size: UVec2,
     blocked: Vec<bool>,
 }
 
 impl RoadMask {
     fn new(terrain: &Terrain) -> Self {
-        let half_size = terrain.half_size();
-        let size = (2.0 * half_size / MASK_CELL).ceil().as_uvec2();
+        let (lo, hi) = terrain.bounds();
+        let size = ((hi - lo) / MASK_CELL).ceil().as_uvec2();
         let mut mask = Self {
-            half_size,
+            lo,
             size,
             blocked: vec![false; (size.x * size.y) as usize],
         };
@@ -364,7 +371,7 @@ impl RoadMask {
                 let (lo, hi) = (mask.cell(a.min(b) - reach), mask.cell(a.max(b) + reach));
                 for z in lo.y..=hi.y {
                     for x in lo.x..=hi.x {
-                        let p = (UVec2::new(x, z).as_vec2() + 0.5) * MASK_CELL - half_size;
+                        let p = (UVec2::new(x, z).as_vec2() + 0.5) * MASK_CELL + mask.lo;
                         let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6))
                             .clamp(0.0, 1.0);
                         // Cell centre test, widened by half a cell diagonal.
@@ -379,7 +386,7 @@ impl RoadMask {
     }
 
     fn cell(&self, p: Vec2) -> UVec2 {
-        ((p + self.half_size) / MASK_CELL)
+        ((p - self.lo) / MASK_CELL)
             .max(Vec2::ZERO)
             .as_uvec2()
             .min(self.size - 1)

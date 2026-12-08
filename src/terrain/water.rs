@@ -286,10 +286,7 @@ impl Terrain {
             let mut found: Vec<(u32, u32)> = Vec::new();
             for cz in z0..=z1 {
                 for cx in x0..=x1 {
-                    let k = cz * grid.cells_x + cx;
-                    found.extend(
-                        &grid.entries[grid.starts[k] as usize..grid.starts[k + 1] as usize],
-                    );
+                    found.extend(grid.at(cx, cz));
                 }
             }
             found.sort_unstable();

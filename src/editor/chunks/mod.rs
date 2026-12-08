@@ -232,7 +232,7 @@ fn work_out(
         .map(|r| &r.points[..]);
     let mut edge = Edge::new(chunks, baked);
     // The overview's main roads have barricades where the baked map has none of its own.
-    let (lo, hi) = (grid.rect(IVec2::ZERO).0, grid.rect(grid.baked).1);
+    let (lo, hi) = (grid.rect(grid.baked_from).0, grid.rect(grid.baked).1);
     let outside_baked = |p: &Vec2| p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y;
     for line in overview.into_iter().flat_map(|o| &o.lines) {
         use overview::Kind::*;

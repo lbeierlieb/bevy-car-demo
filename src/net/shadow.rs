@@ -1267,11 +1267,11 @@ mod tests {
     #[test]
     fn a_car_past_the_rescue_line_is_rescued() {
         let terrain = Terrain::baked();
-        let half = terrain.half_size();
+        let top = terrain.bounds().1.y;
         let spec = CarSpec::of(&CarSetup::default());
         let mut car = spec_car(&spec, spec.stock_maps().unwrap());
         // On the north edge's land, 15 m in: past the line, by the motorway leaving.
-        let past = Vec2::new(2300.0, half.y - 15.0);
+        let past = Vec2::new(2300.0, top - 15.0);
         car.place(&terrain, past, 0.0);
         let spot = Vec2::new(-87.0, 2286.0);
         for (rule, inside) in [
@@ -1300,7 +1300,7 @@ mod tests {
             }
         }
         // Inside the line, nothing.
-        car.place(&terrain, Vec2::new(2300.0, half.y - 30.0), 0.0);
+        car.place(&terrain, Vec2::new(2300.0, top - 30.0), 0.0);
         let mut shadow = Shadow {
             car: Some(car),
             offset: Some(0),

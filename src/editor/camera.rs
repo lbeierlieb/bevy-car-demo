@@ -92,7 +92,8 @@ fn teleport(
     mut cameras: Query<(&mut FlyCamera, &mut Transform)>,
 ) {
     for &MapClicked(at) in clicks.read() {
-        let at = at.clamp(-terrain.half_size(), terrain.half_size());
+        let (lo, hi) = terrain.bounds();
+        let at = at.clamp(lo, hi);
         let target = at.extend(terrain.sample(at.x, at.y).0).xzy();
         for (mut camera, mut transform) in &mut cameras {
             look_at(&mut camera, &mut transform, target, 60.0);
@@ -186,9 +187,9 @@ fn fly(
     };
     let mut position = transform.translation
         + wish.normalize_or_zero() * camera.speed() * scale.0 * fast * time.delta_secs();
-    let half = terrain.half_size();
-    position.x = position.x.clamp(-half.x, half.x);
-    position.z = position.z.clamp(-half.y, half.y);
+    let (lo, hi) = terrain.bounds();
+    position.x = position.x.clamp(lo.x, hi.x);
+    position.z = position.z.clamp(lo.y, hi.y);
     position.y = position
         .y
         .clamp(terrain.sample(position.x, position.z).0 + CLEARANCE, 3000.0);

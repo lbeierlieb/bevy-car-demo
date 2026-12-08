@@ -16,6 +16,9 @@ use crate::relief::{Feature, Waves};
 
 mod cut;
 pub mod edge;
+pub mod grid;
+#[cfg(test)]
+mod mask_tests;
 pub mod water;
 
 pub use water::{Water, WaterMesh};
@@ -522,19 +525,21 @@ pub struct Ground {
 
 #[derive(Resource, Clone)]
 pub struct Terrain {
-    /// Grid cells along x and z; each cell is two triangles.
+    /// Grid cells of the rectangle round the map's chunks along x and z; each cell is two
+    /// triangles.
     cells_x: usize,
     cells_z: usize,
     cell: f32,
-    /// Heights at the full-detail grid vertices, `(cells_x + 1)(cells_z + 1)`, row-major in z.
-    heights: Vec<f32>,
-    /// Chunk side in cells, and the chunks, row-major in z.
+    /// Chunk side in cells.
     chunk_cells: usize,
+    /// The rectangle round the map's chunks, which of them are on the map (see `has`) and
+    /// how far each is from the edge.
+    layout: Layout,
+    /// The rectangle's first chunk on the map's chunk grid (see `grid_origin`).
+    first: IVec2,
+    /// The chunks on the map (row-major in z over the rectangle), each with its heights;
+    /// `Layout::table` finds a chunk's.
     chunks: Vec<Chunk>,
-    /// Per full-detail cell (row-major in z), one bit: split along its b–c diagonal rather
-    /// than a–d (`split_bc`; cells of coarse chunks are always a–d). Every user of the
-    /// grid's triangles asks `splits_bc`, so the physics drives on what is drawn.
-    splits: Vec<u64>,
     /// Height above sea level of the map's y = 0 (its lowest point).
     pub base: f32,
     /// Where the map is on Earth: its centre and the UTM zone its x and z are aligned
@@ -566,10 +571,142 @@ pub struct Terrain {
 
 #[derive(Clone)]
 struct Chunk {
+    /// Its index in the rectangle (row-major in z).
+    index: usize,
     /// Resolution as a step in grid cells (1 is full detail).
     step: usize,
     /// Land use class per cell at that resolution, row-major in z (classes as in `tools/bake`).
     classes: Vec<u8>,
+    /// Heights at its full-detail grid vertices, `(chunk cells + 1)²`, row-major in z (a
+    /// coarse chunk's on its coarse triangles, `on_coarse_grid`). A vertex on the side
+    /// two chunks share has the same height in both (`Terrain::share_edges`).
+    heights: Vec<f32>,
+    /// Per full-detail cell (row-major in z), one bit: split along its b–c diagonal rather
+    /// than a–d (`split_bc`; empty for coarse chunks: always a–d). Every user of the
+    /// grid's triangles asks `splits_bc`, so the physics drives on what is drawn.
+    splits: Vec<u64>,
+}
+
+impl Chunk {
+    /// Whether its cell (`lx`, `lz`) (in full-detail cells from its corner) is split b–c.
+    fn splits_bc(&self, lx: usize, lz: usize, n: usize) -> bool {
+        let k = lz * n + lx;
+        self.splits
+            .get(k / 64)
+            .is_some_and(|w| w >> (k % 64) & 1 != 0)
+    }
+}
+
+/// A chunk in `Layout::edge`: off the map.
+const OUT: u8 = 0;
+/// On the map, with a chunk that's out within `grid::LOOK` chunks.
+const NEAR_EDGE: u8 = 1;
+/// On the map, farther in.
+const DEEP: u8 = 2;
+
+/// Where the map's chunks are: the rectangle round them (cells, chunks), which are on the
+/// map, and for each how near the edge it is.
+#[derive(Clone)]
+struct Layout {
+    /// The rectangle's lower corner (m from the frame's centre).
+    lo: Vec2,
+    /// A chunk's side (m).
+    side: f32,
+    chunks_x: usize,
+    chunks_z: usize,
+    /// Per chunk of the rectangle (row-major in z): `OUT`, `NEAR_EDGE` or `DEEP`.
+    edge: Vec<u8>,
+    /// Per chunk of the rectangle: its place in `Terrain::chunks`; for a chunk that's out,
+    /// the nearest chunk on the map's (what's past the edge is drawn from).
+    table: Vec<u32>,
+}
+
+impl Layout {
+    fn new(
+        lo: Vec2,
+        cell: f32,
+        chunk_cells: usize,
+        chunks_x: usize,
+        chunks_z: usize,
+        inside: &[bool],
+    ) -> Self {
+        let count = chunks_x * chunks_z;
+        let mut layout = Self {
+            lo,
+            side: chunk_cells as f32 * cell,
+            chunks_x,
+            chunks_z,
+            edge: inside.iter().map(|&i| if i { DEEP } else { OUT }).collect(),
+            table: vec![u32::MAX; count],
+        };
+        // Places of the chunks on the map, then for the others the nearest's (a search
+        // out from all of them at once).
+        let mut queue = std::collections::VecDeque::new();
+        let mut slot = 0;
+        for (i, &inside) in inside.iter().enumerate() {
+            if inside {
+                layout.table[i] = slot;
+                slot += 1;
+                queue.push_back(i);
+            }
+        }
+        let at = |i: usize| IVec2::new((i % chunks_x) as i32, (i / chunks_x) as i32);
+        while let Some(i) = queue.pop_front() {
+            for d in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+                if let Some(j) = layout.index(at(i) + d)
+                    && layout.table[j] == u32::MAX
+                {
+                    layout.table[j] = layout.table[i];
+                    queue.push_back(j);
+                }
+            }
+        }
+        let look = grid::LOOK;
+        for i in 0..count {
+            let near = inside[i]
+                && (-look..=look)
+                    .any(|dz| (-look..=look).any(|dx| !layout.has(at(i) + IVec2::new(dx, dz))));
+            if near {
+                layout.edge[i] = NEAR_EDGE;
+            }
+        }
+        layout
+    }
+
+    /// The index of chunk `c` (chunks from the rectangle's corner), if in the rectangle.
+    fn index(&self, c: IVec2) -> Option<usize> {
+        let inside =
+            c.x >= 0 && c.y >= 0 && c.x < self.chunks_x as i32 && c.y < self.chunks_z as i32;
+        inside.then(|| c.y as usize * self.chunks_x + c.x as usize)
+    }
+
+    /// Whether chunk `c` (chunks from the rectangle's corner) is on the map.
+    fn has(&self, c: IVec2) -> bool {
+        self.index(c).is_some_and(|i| self.edge[i] != OUT)
+    }
+
+    fn has_index(&self, i: usize) -> bool {
+        self.edge.get(i).is_some_and(|&e| e != OUT)
+    }
+
+    /// The rectangle's upper corner.
+    fn hi(&self) -> Vec2 {
+        self.lo + Vec2::new(self.chunks_x as f32, self.chunks_z as f32) * self.side
+    }
+
+    /// The chunk (from the rectangle's corner) `p` is in, whether in the rectangle or not.
+    fn chunk_of(&self, p: Vec2) -> IVec2 {
+        ((p - self.lo) / self.side).floor().as_ivec2()
+    }
+
+    /// How far `p` is from the nearest chunk that's out (`grid::distance_out`).
+    fn distance_out(&self, p: Vec2) -> f32 {
+        match self.index(self.chunk_of(p)).map(|i| self.edge[i]) {
+            None | Some(OUT) => 0.0,
+            Some(DEEP) => grid::LOOK as f32 * self.side,
+            Some(_) => grid::distance_out(self.lo, self.side, |c| self.has(c), p),
+        }
+    }
 }
 
 /// The inside of a turn between two roads leaving a junction, filled out to an arc: a fan
@@ -817,60 +954,91 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 30 {
+        if version != 31 {
             return Err(format!("unsupported terrain version {version}"));
         }
-        let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
         let cell = r.f32()?;
         let chunk_cells = r.u32()? as usize;
         let base = r.f32()?;
         let (lat, lon, zone) = (r.f64()?, r.f64()?, r.u8()?);
+        if !(lat.abs() <= 90.0 && lon.abs() <= 180.0 && (1..=60).contains(&zone)) {
+            return Err(format!("{lat}, {lon} (zone {zone}) isn't on Earth"));
+        }
+        // The chunk grid's origin (cells from the centre), the rectangle's first chunk on
+        // it and its size in chunks.
+        let origin = [r.u32()? as i32, r.u32()? as i32].map(i64::from);
+        let first = [r.u32()? as i32, r.u32()? as i32].map(i64::from);
+        let (chunks_x, chunks_z) = (r.u32()? as usize, r.u32()? as usize);
+        let (cells_x, cells_z) = (
+            chunks_x.saturating_mul(chunk_cells),
+            chunks_z.saturating_mul(chunk_cells),
+        );
         let shape = (1..=MOST_CHUNK).contains(&chunk_cells)
-            && cells_x > 0
-            && cells_z > 0
-            && cells_x.is_multiple_of(chunk_cells)
-            && cells_z.is_multiple_of(chunk_cells)
+            && chunks_x > 0
+            && chunks_z > 0
             && cells_x.saturating_mul(cells_z) <= MOST_CELLS;
         if !shape {
             return Err(format!(
-                "{cells_x} × {cells_z} cells in chunks of {chunk_cells} isn't a map"
+                "{chunks_x} × {chunks_z} chunks of {chunk_cells} cells isn't a map"
             ));
         }
         let size = Vec2::new(cells_x as f32, cells_z as f32) * cell;
         if !(cell > 0.0 && size.x * size.y <= MOST_AREA) {
             return Err(format!("a map of {} × {} m is too big", size.x, size.y));
         }
-        if !(lat.abs() <= 90.0 && lon.abs() <= 180.0 && (1..=60).contains(&zone)) {
-            return Err(format!("{lat}, {lon} (zone {zone}) isn't on Earth"));
+        // The rectangle's lower corner (cells from the centre), within reach.
+        let corner = [0, 1].map(|k| origin[k] + first[k] * chunk_cells as i64);
+        let reach = |c: i64, cells: usize| {
+            let (lo, hi) = (
+                c as f64 * f64::from(cell),
+                (c + cells as i64) as f64 * f64::from(cell),
+            );
+            lo >= -2.0 * f64::from(grid::MOST_REACH) && hi <= 2.0 * f64::from(grid::MOST_REACH)
+        };
+        if !(reach(corner[0], cells_x) && reach(corner[1], cells_z)) {
+            return Err(format!("a map at {corner:?} cells from its centre"));
         }
-        let half = size / 2.0;
+        let lo = Vec2::new(corner[0] as f32, corner[1] as f32) * cell;
         let frame = Some(crate::osm::Frame::in_zone(lat, lon, zone));
-        let (chunks_x, chunks_z) = (cells_x / chunk_cells, cells_z / chunk_cells);
+        let count = chunks_x * chunks_z;
+        let mask = r.take(count.div_ceil(8))?;
+        let inside: Vec<bool> = (0..count)
+            .map(|k| mask[k / 8] >> (k % 8) & 1 != 0)
+            .collect();
+        let kept = inside.iter().filter(|&&i| i).count();
+        if kept == 0 {
+            return Err("no chunk is on the map".into());
+        }
         // The least a chunk takes: its step, 2 × 2 heights of 2 bytes, a class.
-        if (chunks_x * chunks_z).saturating_mul(10) > r.0.len() {
+        if kept.saturating_mul(10) > r.0.len() {
             return Err(CUT_SHORT.into());
         }
-        let n = cells_x + 1;
-        let mut heights = vec![0.0; n * (cells_z + 1)];
-        let mut chunks = Vec::new();
-        for cz in 0..chunks_z {
-            for cx in 0..chunks_x {
-                let step = r.u8()? as usize;
-                if step == 0 || !chunk_cells.is_multiple_of(step) {
-                    return Err(format!("a chunk in steps of {step} cells"));
-                }
-                let m = chunk_cells / step;
-                let coarse = predicted_heights(&mut r, m + 1)?;
-                for lz in 0..=chunk_cells {
-                    for lx in 0..=chunk_cells {
-                        let i = (cz * chunk_cells + lz) * n + cx * chunk_cells + lx;
-                        heights[i] = on_coarse_grid(&coarse, m, step, lx, lz);
-                    }
-                }
-                let classes = r.take(m * m)?.to_vec();
-                chunks.push(Chunk { step, classes });
+        let n = chunk_cells;
+        let mut chunks = Vec::with_capacity(kept);
+        for (index, _) in inside.iter().enumerate().filter(|(_, i)| **i) {
+            let step = r.u8()? as usize;
+            if step == 0 || !chunk_cells.is_multiple_of(step) {
+                return Err(format!("a chunk in steps of {step} cells"));
             }
+            let m = chunk_cells / step;
+            let coarse = predicted_heights(&mut r, m + 1)?;
+            let mut heights = Vec::with_capacity((n + 1) * (n + 1));
+            for lz in 0..=n {
+                for lx in 0..=n {
+                    heights.push(on_coarse_grid(&coarse, m, step, lx, lz));
+                }
+            }
+            let classes = r.take(m * m)?.to_vec();
+            chunks.push(Chunk {
+                index,
+                step,
+                classes,
+                heights,
+                splits: Vec::new(),
+            });
         }
+        let layout = Layout::new(lo, cell, chunk_cells, chunks_x, chunks_z, &inside);
+        let first = IVec2::new(first[0] as i32, first[1] as i32);
         // A width (m) or a taper's length, within reason.
         let width = |r: &mut Bytes| -> Result<f32, String> {
             let width = r.f32()?;
@@ -957,7 +1125,10 @@ impl Terrain {
                         *v = v.wrapping_add(i32::from(r.u16()? as i16));
                     }
                 }
-                points.push(on_map(Vec2::new(at[0] as f32, at[1] as f32) / 100.0, half)?);
+                points.push(on_map(
+                    Vec2::new(at[0] as f32, at[1] as f32) / 100.0,
+                    &layout,
+                )?);
                 heights.push(at[2] as f32 / 1000.0);
             }
             let mut along = vec![0.0];
@@ -1049,7 +1220,7 @@ impl Terrain {
                 return Err(format!("a building of {points} points"));
             }
             let outline = (0..points)
-                .map(|_| r.point(half))
+                .map(|_| r.point(&layout))
                 .collect::<Result<_, _>>()?;
             let flat = r.u8()? == 1;
             let id = u64::from_le_bytes(r.array()?);
@@ -1090,7 +1261,7 @@ impl Terrain {
                 FenceKind::from_byte(byte).ok_or_else(|| format!("no fence is of kind {byte}"))?;
             let height = r.f32()?;
             let points = (0..r.count(8)?)
-                .map(|_| r.point(half))
+                .map(|_| r.point(&layout))
                 .collect::<Result<_, _>>()?;
             fences.push(Fence {
                 kind,
@@ -1111,7 +1282,7 @@ impl Terrain {
             }
             let points = (0..count)
                 .map(|_| {
-                    let p = r.point(half)?;
+                    let p = r.point(&layout)?;
                     Ok(Vec3::new(p.x, r.f32()?, p.y))
                 })
                 .collect::<Result<_, String>>()?;
@@ -1124,7 +1295,7 @@ impl Terrain {
             let byte = r.u8()?;
             let kind =
                 PlantKind::from_byte(byte).ok_or_else(|| format!("no plant is of kind {byte}"))?;
-            let at = r.point(half)?;
+            let at = r.point(&layout)?;
             let size = r.f32()?;
             if !(0.0..=30.0).contains(&size) {
                 return Err(format!("a plant {size} m tall"));
@@ -1135,10 +1306,11 @@ impl Terrain {
         // the base; all low bytes, then all high bytes; `u16::MAX`: none), their distances
         // from the shore (half metres).
         let side = (chunk_cells + 1) * (chunk_cells + 1);
-        let mut lakes: Vec<Option<Box<water::LakeChunk>>> = vec![None; chunks.len()];
+        let mut lakes: Vec<Option<Box<water::LakeChunk>>> = vec![None; chunks_x * chunks_z];
         for _ in 0..r.count(4 + 3 * side)? {
             let c = r.u32()? as usize;
-            if chunks.get(c).is_none_or(|chunk| chunk.step != 1) {
+            let full = (layout.has_index(c)).then(|| &chunks[layout.table[c] as usize]);
+            if full.is_none_or(|chunk| chunk.step != 1) {
                 return Err(format!("a lake in chunk {c}"));
             }
             let (low, high) = (r.take(side)?, r.take(side)?);
@@ -1155,13 +1327,13 @@ impl Terrain {
             cells_x,
             cells_z,
             cell,
-            heights,
             chunk_cells,
+            road_grid: RoadGrid::new(&roads, &corners, &layout),
+            layout,
+            first,
             chunks,
-            splits: Vec::new(),
             base,
             frame,
-            road_grid: RoadGrid::new(&roads, &corners, half),
             roads,
             corners,
             plants,
@@ -1173,7 +1345,8 @@ impl Terrain {
             obstacles: Obstacles::default(),
             fingerprint: fingerprint(file),
         };
-        terrain.splits = terrain.quad_splits();
+        terrain.share_edges();
+        terrain.find_splits();
         terrain.settle_corners();
         Ok(terrain)
     }
@@ -1181,20 +1354,27 @@ impl Terrain {
     /// A flat, empty square 1 km across at height 0, paved all over, for driving tests.
     pub fn flat() -> Self {
         let (cells, chunk_cells) = (256, 32);
-        let chunks = (cells / chunk_cells) * (cells / chunk_cells);
+        let per_side = cells / chunk_cells;
+        let count = per_side * per_side;
+        let lo = Vec2::splat(cells as f32 * -2.0);
+        let layout = Layout::new(lo, 4.0, chunk_cells, per_side, per_side, &vec![true; count]);
         Self {
             cells_x: cells,
             cells_z: cells,
             cell: 4.0,
-            heights: vec![0.0; (cells + 1) * (cells + 1)],
             chunk_cells,
-            chunks: (0..chunks)
-                .map(|_| Chunk {
+            road_grid: RoadGrid::new(&[], &[], &layout),
+            layout,
+            first: IVec2::ZERO,
+            chunks: (0..count)
+                .map(|index| Chunk {
+                    index,
                     step: chunk_cells,
                     classes: vec![PAVED],
+                    heights: vec![0.0; (chunk_cells + 1) * (chunk_cells + 1)],
+                    splits: Vec::new(),
                 })
                 .collect(),
-            splits: Vec::new(),
             base: 0.0,
             frame: None,
             roads: Vec::new(),
@@ -1202,13 +1382,37 @@ impl Terrain {
             plants: Vec::new(),
             junction_lines: Vec::new(),
             zebras: Vec::new(),
-            lakes: vec![None; chunks],
-            road_grid: RoadGrid::new(&[], &[], Vec2::splat(cells as f32 * 2.0)),
+            lakes: vec![None; count],
             buildings: Vec::new(),
             fences: Vec::new(),
             obstacles: Obstacles::default(),
             fingerprint: 0,
         }
+    }
+
+    /// This map with only the chunks `keep` says are on it (by chunk of the rectangle,
+    /// (0, 0) at its lower corner): for tests of maps of any shape. Everything else
+    /// (roads, houses, plants) stays as it is, as if the bake had left it in.
+    #[cfg(test)]
+    pub fn masked(&self, keep: impl Fn(IVec2) -> bool) -> Self {
+        let (w, h) = (self.layout.chunks_x, self.layout.chunks_z);
+        let inside: Vec<bool> = (0..w * h)
+            .map(|i| {
+                let c = IVec2::new((i % w) as i32, (i / w) as i32);
+                self.layout.has_index(i) && keep(c)
+            })
+            .collect();
+        let layout = Layout::new(self.layout.lo, self.cell, self.chunk_cells, w, h, &inside);
+        let mut terrain = self.clone();
+        terrain.chunks.retain(|c| inside[c.index]);
+        for (i, lake) in terrain.lakes.iter_mut().enumerate() {
+            if !inside[i] {
+                *lake = None;
+            }
+        }
+        terrain.road_grid = RoadGrid::new(&terrain.roads, &terrain.corners, &layout);
+        terrain.layout = layout;
+        terrain
     }
 
     /// A baked file of a tiny map (for tests of sending maps): 256 m square, flat at height 0
@@ -1219,15 +1423,23 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [30, cells, cells] {
-            out.extend_from_slice(&u32::to_le_bytes(n));
-        }
+        out.extend_from_slice(&31u32.to_le_bytes());
         out.extend_from_slice(&4f32.to_le_bytes());
         out.extend_from_slice(&chunk_cells.to_le_bytes());
         out.extend_from_slice(&f32::from(variant).to_le_bytes());
         out.extend_from_slice(&50.0f64.to_le_bytes());
         out.extend_from_slice(&10.8f64.to_le_bytes());
         out.push(32);
+        // The grid's origin a half map from the centre, the rectangle its first two by
+        // two chunks, all on the map.
+        let half = -(cells as i32) / 2;
+        for v in [half, half, 0, 0] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for n in [cells / chunk_cells; 2] {
+            out.extend_from_slice(&n.to_le_bytes());
+        }
+        out.push(0b1111);
         for _ in 0..(cells / chunk_cells).pow(2) {
             // One step across the chunk: 2 × 2 heights (low bytes, high bytes), one class.
             out.push(chunk_cells as u8);
@@ -1306,7 +1518,7 @@ impl Terrain {
             waves: Waves::new(roughness, 1),
             features: Vec::new(),
         });
-        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], terrain.half_size());
+        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], &terrain.layout);
         terrain
     }
 
@@ -1353,7 +1565,7 @@ impl Terrain {
         });
         join_ends(&mut self.roads);
         find_meetings(&mut self.roads);
-        self.road_grid = RoadGrid::new(&self.roads, &[], self.half_size());
+        self.road_grid = RoadGrid::new(&self.roads, &[], &self.layout);
         self
     }
 
@@ -1385,7 +1597,7 @@ impl Terrain {
             waves: Waves::new(0.0, 2),
             ..road
         });
-        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], terrain.half_size());
+        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], &terrain.layout);
         terrain
     }
 
@@ -1409,12 +1621,23 @@ impl Terrain {
     #[cfg(test)]
     pub fn tilted(rise: f32) -> Self {
         let mut terrain = Self::flat();
-        let half = terrain.half_size().x;
-        let row = terrain.cells_x + 1;
-        for (i, height) in terrain.heights.iter_mut().enumerate() {
-            *height = rise * ((i % row) as f32 * terrain.cell - half);
-        }
+        terrain.set_heights(|x, _| rise * x);
         terrain
+    }
+
+    /// Every vertex's height set to `height(x, z)`, the cells' splits found anew.
+    #[cfg(test)]
+    pub(crate) fn set_heights(&mut self, height: impl Fn(f32, f32) -> f32) {
+        let (n, lo, cell) = (self.chunk_cells, self.layout.lo, self.cell);
+        let corners: Vec<(usize, usize)> =
+            self.chunks.iter().map(|c| self.chunk_corner(c)).collect();
+        for (chunk, (x0, z0)) in self.chunks.iter_mut().zip(corners) {
+            for (v, h) in chunk.heights.iter_mut().enumerate() {
+                let (ix, iz) = ((x0 + v % (n + 1)) as f32, (z0 + v / (n + 1)) as f32);
+                *h = height(ix * cell + lo.x, iz * cell + lo.y);
+            }
+        }
+        self.find_splits();
     }
 
     /// `flat` under grass, with a waterway `width` wide along x at z = −50 whose surface is
@@ -1452,11 +1675,10 @@ impl Terrain {
             waves: Waves::new(0.0, 1),
             features: Vec::new(),
         });
-        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], terrain.half_size());
+        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], &terrain.layout);
         terrain
     }
 
-    /// Half the map's extent along x and z; the map is centred on the origin.
     /// The size in metres as the bake takes it ("9600x8448"): with the frame's centre, what
     /// it was baked with.
     pub fn bake_size(&self) -> String {
@@ -1473,8 +1695,39 @@ impl Terrain {
         }
     }
 
-    pub fn half_size(&self) -> Vec2 {
-        Vec2::new(self.cells_x as f32, self.cells_z as f32) * self.cell / 2.0
+    /// The rectangle round the map's chunks: its lower and upper corners (m from the
+    /// frame's centre). Not all of it need be on the map (`has`).
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        (self.layout.lo, self.layout.hi())
+    }
+
+    /// Whether (x, z) is on the map: in one of its chunks.
+    pub fn has(&self, x: f32, z: f32) -> bool {
+        self.layout.has(self.layout.chunk_of(Vec2::new(x, z)))
+    }
+
+    /// Whether chunk `index` (of the rectangle, `chunk_count`) is on the map. Chunks that
+    /// aren't have no ground, meshes or trees.
+    pub fn has_chunk(&self, index: usize) -> bool {
+        self.layout.has_index(index)
+    }
+
+    /// The corner of chunk (0, 0) of the map's chunk grid (m from the frame's centre):
+    /// fixed by the centre, whichever chunks are on the map (Gerach: (−4800, −4224)).
+    pub fn grid_origin(&self) -> Vec2 {
+        self.layout.lo - self.first.as_vec2() * self.layout.side
+    }
+
+    /// The rectangle's first chunk on the chunk grid (see `grid_origin`), and its last.
+    pub fn grid_chunks(&self) -> (IVec2, IVec2) {
+        let size = IVec2::new(self.layout.chunks_x as i32, self.layout.chunks_z as i32);
+        (self.first, self.first + size - IVec2::ONE)
+    }
+
+    /// How far `p` is from the map's edge: from the nearest chunk that's out (m; 0 off the
+    /// map), exactly (holes too), up to `grid::LOOK` chunks (farther is that).
+    pub fn edge_distance(&self, p: Vec2) -> f32 {
+        self.layout.distance_out(p)
     }
 
     /// A chunk's side (m).
@@ -1482,27 +1735,101 @@ impl Terrain {
         self.chunk_cells as f32 * self.cell
     }
 
+    /// Chunks of the rectangle along x (`chunk_count` is this times those along z).
     pub(crate) fn chunks_x(&self) -> usize {
-        self.cells_x / self.chunk_cells
+        self.layout.chunks_x
     }
 
-    fn vertex(&self, ix: usize, iz: usize) -> Vec3 {
-        Vec3::new(
-            ix as f32 * self.cell - self.half_size().x,
-            self.heights[iz * (self.cells_x + 1) + ix],
-            iz as f32 * self.cell - self.half_size().y,
+    fn chunks_z(&self) -> usize {
+        self.layout.chunks_z
+    }
+
+    /// Chunk `index`'s, or for a chunk that's out the nearest one's on the map.
+    fn chunk(&self, index: usize) -> &Chunk {
+        &self.chunks[self.layout.table[index] as usize]
+    }
+
+    /// A chunk's corner in full-detail cells of the rectangle.
+    fn chunk_corner(&self, chunk: &Chunk) -> (usize, usize) {
+        let w = self.chunks_x();
+        (
+            chunk.index % w * self.chunk_cells,
+            chunk.index / w * self.chunk_cells,
         )
+    }
+
+    /// The height of the rectangle's full-detail vertex (`ix`, `iz`) if a chunk on the map
+    /// has it.
+    fn covered(&self, ix: usize, iz: usize) -> Option<f32> {
+        let (n, w) = (self.chunk_cells, self.chunks_x());
+        let (cx, cz) = ((ix / n).min(w - 1), (iz / n).min(self.chunks_z() - 1));
+        let at = |cx: usize, cz: usize| {
+            let i = cz * w + cx;
+            self.layout.has_index(i).then(|| {
+                let chunk = &self.chunks[self.layout.table[i] as usize];
+                chunk.heights[(iz - cz * n) * (n + 1) + ix - cx * n]
+            })
+        };
+        let (left, below) = (ix == cx * n && cx > 0, iz == cz * n && cz > 0);
+        at(cx, cz)
+            .or_else(|| left.then(|| at(cx - 1, cz)).flatten())
+            .or_else(|| below.then(|| at(cx, cz - 1)).flatten())
+            .or_else(|| (left && below).then(|| at(cx - 1, cz - 1)).flatten())
+    }
+
+    /// The rectangle's full-detail vertex (`ix`, `iz`); one no chunk on the map has is
+    /// the nearest chunk's nearest.
+    fn vertex(&self, ix: usize, iz: usize) -> Vec3 {
+        let height = self.covered(ix, iz).unwrap_or_else(|| {
+            let (n, w) = (self.chunk_cells, self.chunks_x());
+            let index = (iz / n).min(self.chunks_z() - 1) * w + (ix / n).min(w - 1);
+            let chunk = self.chunk(index);
+            let (x0, z0) = self.chunk_corner(chunk);
+            let (lx, lz) = (ix.clamp(x0, x0 + n) - x0, iz.clamp(z0, z0 + n) - z0);
+            chunk.heights[lz * (n + 1) + lx]
+        });
+        Vec3::new(
+            ix as f32 * self.cell + self.layout.lo.x,
+            height,
+            iz as f32 * self.cell + self.layout.lo.y,
+        )
+    }
+
+    /// The chunk the ground at (x, z) is drawn from, and (x, z) in full-detail cells of
+    /// the rectangle, clamped to it: past the map's edge (outside the rectangle, in a
+    /// chunk that's out) the nearest chunk on the map, (x, z) clamped to its last cell, so
+    /// the ground there is the edge triangles' planes.
+    fn locate(&self, x: f32, z: f32) -> (&Chunk, f32, f32) {
+        let lo = self.layout.lo;
+        let gx = ((x - lo.x) / self.cell).clamp(0.0, self.cells_x as f32 - 1e-3);
+        let gz = ((z - lo.y) / self.cell).clamp(0.0, self.cells_z as f32 - 1e-3);
+        let n = self.chunk_cells;
+        let index = gz as usize / n * self.chunks_x() + gx as usize / n;
+        let chunk = self.chunk(index);
+        if chunk.index == index {
+            return (chunk, gx, gz);
+        }
+        let (x0, z0) = self.chunk_corner(chunk);
+        let (x0, z0, end) = (x0 as f32, z0 as f32, n as f32 - 1e-3);
+        (chunk, gx.clamp(x0, x0 + end), gz.clamp(z0, z0 + end))
     }
 
     /// The triangle of the rendered mesh that contains (x, z), wound counter-clockwise from above.
     fn triangle(&self, x: f32, z: f32) -> [Vec3; 3] {
-        let half = self.half_size();
-        let gx = ((x + half.x) / self.cell).clamp(0.0, self.cells_x as f32 - 1e-3);
-        let gz = ((z + half.y) / self.cell).clamp(0.0, self.cells_z as f32 - 1e-3);
+        let (chunk, gx, gz) = self.locate(x, z);
         let (ix, iz) = (gx as usize, gz as usize);
-        let (a, b) = (self.vertex(ix, iz), self.vertex(ix + 1, iz));
-        let (c, d) = (self.vertex(ix, iz + 1), self.vertex(ix + 1, iz + 1));
-        let bc = self.splits_bc(ix, iz);
+        let (n, lo) = (self.chunk_cells, self.layout.lo);
+        let (x0, z0) = self.chunk_corner(chunk);
+        let vertex = |ix: usize, iz: usize| {
+            Vec3::new(
+                ix as f32 * self.cell + lo.x,
+                chunk.heights[(iz - z0) * (n + 1) + ix - x0],
+                iz as f32 * self.cell + lo.y,
+            )
+        };
+        let (a, b) = (vertex(ix, iz), vertex(ix + 1, iz));
+        let (c, d) = (vertex(ix, iz + 1), vertex(ix + 1, iz + 1));
+        let bc = chunk.splits_bc(ix - x0, iz - z0, n);
         let [first, second] = cell_triangles([a, b, c, d], bc);
         let (u, v) = (gx.fract(), gz.fract());
         if (bc && u + v < 1.0) || (!bc && u > v) {
@@ -1512,43 +1839,113 @@ impl Terrain {
         }
     }
 
-    /// Whether full-detail cell (`ix`, `iz`) is split along its b–c diagonal (from
-    /// (`ix` + 1, `iz`) to (`ix`, `iz` + 1)) rather than a–d (see `split_bc`). Always a–d in
-    /// coarse chunks (so a coarse chunk's cell, named by its lowest full-detail cell, is
-    /// a–d too).
+    /// Whether full-detail cell (`ix`, `iz`) of the rectangle is split along its b–c
+    /// diagonal (from (`ix` + 1, `iz`) to (`ix`, `iz` + 1)) rather than a–d (see
+    /// `split_bc`). Always a–d in coarse chunks (so a coarse chunk's cell, named by its
+    /// lowest full-detail cell, is a–d too) and in chunks that are out.
     pub(crate) fn splits_bc(&self, ix: usize, iz: usize) -> bool {
-        let k = iz * self.cells_x + ix;
-        self.splits
-            .get(k / 64)
-            .is_some_and(|w| w >> (k % 64) & 1 != 0)
+        let n = self.chunk_cells;
+        let (cx, cz) = (ix / n, iz / n);
+        if cx >= self.chunks_x() || cz >= self.chunks_z() {
+            return false;
+        }
+        let index = cz * self.chunks_x() + cx;
+        self.has_chunk(index) && self.chunk(index).splits_bc(ix - cx * n, iz - cz * n, n)
+    }
+
+    /// Makes every vertex on a side two chunks on the map share have one height in both:
+    /// the last of them's (row-major), as when the map was one grid written chunk by chunk
+    /// (a coarse chunk beside one at full detail takes its neighbour's heights).
+    fn share_edges(&mut self) {
+        let (n, w) = (self.chunk_cells, self.chunks_x());
+        for k in 0..self.chunks.len() {
+            let index = self.chunks[k].index;
+            let c = IVec2::new((index % w) as i32, (index / w) as i32);
+            // The neighbours before it (row-major) and what they share: x and z ranges in
+            // this chunk's vertices.
+            for d in [
+                IVec2::NEG_X,
+                IVec2::NEG_Y,
+                IVec2::NEG_ONE,
+                IVec2::new(1, -1),
+            ] {
+                let Some(other) = self.layout.index(c + d).filter(|&i| self.has_chunk(i)) else {
+                    continue;
+                };
+                let span = |d: i32| match d {
+                    -1 => 0..=0,
+                    0 => 0..=n,
+                    _ => n..=n,
+                };
+                let mut shared = Vec::new();
+                for lz in span(d.y) {
+                    for lx in span(d.x) {
+                        let value = self.chunks[k].heights[lz * (n + 1) + lx];
+                        let (ox, oz) = (lx as i32 - d.x * n as i32, lz as i32 - d.y * n as i32);
+                        shared.push((oz as usize * (n + 1) + ox as usize, value));
+                    }
+                }
+                let o = self.layout.table[other] as usize;
+                for (v, value) in shared {
+                    self.chunks[o].heights[v] = value;
+                }
+            }
+        }
     }
 
     /// Each full-detail cell's split (`split_bc` of the 4 × 4 heights around it, clamped
     /// at the map's edge); cells of coarse chunks stay a–d: their full-detail vertices lie
     /// on the coarse triangles (`on_coarse_grid`), which a cell split the other way would
     /// cut across.
-    fn quad_splits(&self) -> Vec<u64> {
+    fn find_splits(&mut self) {
         let (nx, nz, n) = (self.cells_x, self.cells_z, self.chunk_cells);
-        let mut bits = vec![0u64; (nx * nz).div_ceil(64)];
-        let h = |ix: usize, iz: usize| {
-            let (ix, iz) = (ix.saturating_sub(1).min(nx), iz.saturating_sub(1).min(nz));
-            self.heights[iz * (nx + 1) + ix]
-        };
-        for (index, _) in (self.chunks.iter().enumerate()).filter(|(_, c)| c.step == 1) {
-            let (cx, cz) = (index % self.chunks_x(), index / self.chunks_x());
-            for iz in cz * n..(cz + 1) * n {
-                for ix in cx * n..(cx + 1) * n {
-                    // `h` is one behind: (ix + i, iz + j) is (ix + i − 1, iz + j − 1).
-                    let around =
-                        std::array::from_fn(|j| std::array::from_fn(|i| h(ix + i, iz + j)));
-                    if split_bc(around) {
-                        let k = iz * nx + ix;
-                        bits[k / 64] |= 1 << (k % 64);
+        let splits: Vec<Vec<u64>> = (self.chunks.iter())
+            .map(|chunk| {
+                if chunk.step != 1 {
+                    return Vec::new();
+                }
+                let (x0, z0) = self.chunk_corner(chunk);
+                // Its heights and one vertex round it (`h` is one behind: (i, j) is
+                // (x0 + i − 1, z0 + j − 1)), clamped at the rectangle's edge; past the
+                // map's edge, this chunk's own nearest vertex.
+                let p = n + 3;
+                let mut h = vec![0.0; p * p];
+                for j in 0..p {
+                    for i in 0..p {
+                        let (ix, iz) = (
+                            (x0 + i).saturating_sub(1).min(nx),
+                            (z0 + j).saturating_sub(1).min(nz),
+                        );
+                        let (lx, lz) = (ix.wrapping_sub(x0), iz.wrapping_sub(z0));
+                        h[j * p + i] = if lx <= n && lz <= n {
+                            chunk.heights[lz * (n + 1) + lx]
+                        } else {
+                            self.covered(ix, iz).unwrap_or_else(|| {
+                                let (lx, lz) =
+                                    (ix.clamp(x0, x0 + n) - x0, iz.clamp(z0, z0 + n) - z0);
+                                chunk.heights[lz * (n + 1) + lx]
+                            })
+                        };
                     }
                 }
-            }
+                let mut bits = vec![0u64; (n * n).div_ceil(64)];
+                for lz in 0..n {
+                    for lx in 0..n {
+                        let around = std::array::from_fn(|j| {
+                            std::array::from_fn(|i| h[(lz + j) * p + lx + i])
+                        });
+                        if split_bc(around) {
+                            let k = lz * n + lx;
+                            bits[k / 64] |= 1 << (k % 64);
+                        }
+                    }
+                }
+                bits
+            })
+            .collect();
+        for (chunk, splits) in self.chunks.iter_mut().zip(splits) {
+            chunk.splits = splits;
         }
-        bits
     }
 
     /// The terrain's height and upward normal at (x, z), without the roads on it.
@@ -1560,18 +1957,14 @@ impl Terrain {
         (y, normal)
     }
 
-    /// Land use class at (x, z) (classes as in `tools/bake`).
+    /// Land use class at (x, z) (classes as in `tools/bake`; past the map's edge the
+    /// nearest chunk's).
     pub fn land_class(&self, x: f32, z: f32) -> u8 {
-        let half = self.half_size();
-        let grid = |v: f32, max: usize| ((v / self.cell).max(0.0) as usize).min(max - 1);
-        let (ix, iz) = (
-            grid(x + half.x, self.cells_x),
-            grid(z + half.y, self.cells_z),
-        );
-        let chunk = &self.chunks[iz / self.chunk_cells * self.chunks_x() + ix / self.chunk_cells];
+        let (chunk, gx, gz) = self.locate(x, z);
+        let (x0, z0) = self.chunk_corner(chunk);
         let m = self.chunk_cells / chunk.step;
-        let local = |i: usize| i % self.chunk_cells / chunk.step;
-        chunk.classes[local(iz) * m + local(ix)]
+        let local = |g: f32, o: usize| (g as usize - o) / chunk.step;
+        chunk.classes[local(gz, z0) * m + local(gx, x0)]
     }
 
     /// The full-detail grid's cell (m).
@@ -1585,23 +1978,25 @@ impl Terrain {
     }
 
     /// How coarsely a chunk is drawn and its land use kept: a cell of it is this many
-    /// full-detail cells along each side (1 is full detail).
+    /// full-detail cells along each side (1 is full detail; for a chunk that's out, the
+    /// nearest one's on the map).
     pub fn chunk_step(&self, index: usize) -> usize {
-        self.chunks[index].step
+        self.chunk(index).step
     }
 
     /// The land's height at (x, z) as its chunk's ground mesh draws it (at the chunk's
     /// resolution, `ground_mesh`), without the roads on it.
     pub fn drawn_land(&self, x: f32, z: f32) -> f32 {
-        let half = self.half_size();
-        let gx = ((x + half.x) / self.cell).clamp(0.0, self.cells_x as f32 - 1e-3);
-        let gz = ((z + half.y) / self.cell).clamp(0.0, self.cells_z as f32 - 1e-3);
-        let s = self.chunks[self.chunk_at(Vec2::new(x, z))].step;
+        let (chunk, gx, gz) = self.locate(x, z);
+        let s = chunk.step;
+        let n = self.chunk_cells;
+        let (x0, z0) = self.chunk_corner(chunk);
         let (ix, iz) = (gx as usize / s * s, gz as usize / s * s);
         let (fx, fz) = ((gx - ix as f32) / s as f32, (gz - iz as f32) / s as f32);
-        let (a, b) = (self.vertex(ix, iz).y, self.vertex(ix + s, iz).y);
-        let (c, d) = (self.vertex(ix, iz + s).y, self.vertex(ix + s, iz + s).y);
-        on_cell_triangles([a, b, c, d], self.splits_bc(ix, iz), fx, fz)
+        let h = |ix: usize, iz: usize| chunk.heights[(iz - z0) * (n + 1) + ix - x0];
+        let (a, b) = (h(ix, iz), h(ix + s, iz));
+        let (c, d) = (h(ix, iz + s), h(ix + s, iz + s));
+        on_cell_triangles([a, b, c, d], chunk.splits_bc(ix - x0, iz - z0, n), fx, fz)
     }
 
     /// How far `p` is from the edge of the nearest road, track, path or sidewalk on the
@@ -1947,10 +2342,7 @@ impl Terrain {
         let (c0, c1) = (self.road_grid.cell(lo - 4.0), self.road_grid.cell(hi + 4.0));
         for cz in c0.1..=c1.1 {
             for cx in c0.0..=c1.0 {
-                let k = cz * self.road_grid.cells_x + cx;
-                let cell = &self.road_grid.entries
-                    [self.road_grid.starts[k] as usize..self.road_grid.starts[k + 1] as usize];
-                for &(r, i) in cell {
+                for &(r, i) in self.road_grid.at(cx, cz) {
                     let (r, i) = (r as usize, i as usize);
                     let keep = self
                         .roads
@@ -2021,10 +2413,10 @@ impl Terrain {
         self.within(Vec2::new(x, z), EDGE_RESCUE)
     }
 
-    /// Whether `p` is more than `margin` in from the map's edge.
+    /// Whether `p` is more than `margin` in from the map's edge (`edge_distance`; a
+    /// margin under `grid::LOOK` chunks).
     pub fn within(&self, p: Vec2, margin: f32) -> bool {
-        let inner = self.half_size() - margin;
-        p.x.abs() < inner.x && p.y.abs() < inner.y
+        self.edge_distance(p) > margin
     }
 
     /// Whether `p` is inside the edge barricades' line and `SET_DOWN_IN` more: where a car
@@ -2271,35 +2663,40 @@ impl Terrain {
             .min_by(|a, b| a.2.distance(p).total_cmp(&b.2.distance(p)))
     }
 
-    /// Number of chunks; chunks are numbered row-major in z.
+    /// Number of chunks of the rectangle round the map, numbered row-major in z; only
+    /// those `has_chunk` says are on the map.
     pub fn chunk_count(&self) -> usize {
-        self.chunks.len()
+        self.layout.edge.len()
     }
 
-    /// The chunk containing (x, z), clamped to the map.
+    /// The chunk of the rectangle containing (x, z), clamped to it (whether on the map or
+    /// not).
     pub fn chunk_at(&self, p: Vec2) -> usize {
         let size = self.chunk_cells as f32 * self.cell;
-        let (chunks_x, chunks_z) = (self.chunks_x(), self.chunks.len() / self.chunks_x());
+        let (chunks_x, chunks_z) = (self.chunks_x(), self.chunks_z());
         let index = |v: f32, count: usize| ((v / size).max(0.0) as usize).min(count - 1);
-        let half = self.half_size();
-        index(p.y + half.y, chunks_z) * chunks_x + index(p.x + half.x, chunks_x)
+        let lo = self.layout.lo;
+        index(p.y - lo.y, chunks_z) * chunks_x + index(p.x - lo.x, chunks_x)
     }
 
     /// Lower and upper corners of a chunk in the xz plane.
     pub fn chunk_bounds(&self, index: usize) -> (Vec2, Vec2) {
         let chunks_x = self.chunks_x();
         let size = self.chunk_cells as f32 * self.cell;
-        let lo = Vec2::new((index % chunks_x) as f32, (index / chunks_x) as f32) * size
-            - self.half_size();
+        let lo =
+            Vec2::new((index % chunks_x) as f32, (index / chunks_x) as f32) * size + self.layout.lo;
         (lo, lo + size)
     }
 
     /// Flat-shaded ground of one chunk, at the chunk's resolution: every triangle gets its
     /// own vertices, coloured by land use and slope (with `crops` drawn, their fields as
-    /// grass: `land_color`).
+    /// grass: `land_color`). None for a chunk that's out.
     pub fn ground_mesh(&self, index: usize, crops: bool, mesh: &mut FlatMesh) {
+        if !self.has_chunk(index) {
+            return;
+        }
         let per_side = self.chunks_x();
-        let chunk = &self.chunks[index];
+        let chunk = self.chunk(index);
         let s = chunk.step;
         let m = self.chunk_cells / s;
         let (cx, cz) = (index % per_side, index / per_side);
@@ -2323,31 +2720,64 @@ impl Terrain {
 }
 
 /// The road segments (road, segment start) whose ribbons reach into each cell of a grid
-/// over the map, and the corners ((road count + corner, 0)), in compressed rows.
+/// over the map, and the corners ((road count + corner, 0)), in compressed rows. Kept in
+/// blocks of a chunk each, only for the chunks on the map: a cell elsewhere has none.
 #[derive(Clone)]
 struct RoadGrid {
-    half: Vec2,
+    lo: Vec2,
+    /// A cell's side (m): `ROAD_CELL`, or a little more so a chunk is a whole number of
+    /// them.
+    cell: f32,
+    /// Cells along x and z of the whole rectangle, and along a block's side.
     cells_x: usize,
     cells_z: usize,
-    /// Where each cell's entries start in `entries` (one more than there are cells).
+    per_block: usize,
+    /// Blocks (chunks) along x, and per block its place among those kept (`u32::MAX`: none).
+    blocks_x: usize,
+    blocks: Vec<u32>,
+    /// Where each kept cell's entries start in `entries` (block by block, one more than
+    /// there are kept cells).
     starts: Vec<u32>,
     entries: Vec<(u32, u32)>,
 }
 
 impl RoadGrid {
-    fn new(roads: &[Road], corners: &[Corner], half: Vec2) -> Self {
-        let (cells_x, cells_z) = (
-            (2.0 * half.x / ROAD_CELL).ceil() as usize,
-            (2.0 * half.y / ROAD_CELL).ceil() as usize,
-        );
+    fn new(roads: &[Road], corners: &[Corner], layout: &Layout) -> Self {
+        let per_block = ((layout.side / ROAD_CELL).floor() as usize).max(1);
+        let cell = layout.side / per_block as f32;
+        let mut kept = 0;
+        let blocks = (layout.edge.iter())
+            .map(|&e| {
+                if e == OUT {
+                    u32::MAX
+                } else {
+                    kept += 1;
+                    kept - 1
+                }
+            })
+            .collect();
         let mut grid = Self {
-            half,
-            cells_x,
-            cells_z,
+            lo: layout.lo,
+            cell,
+            cells_x: layout.chunks_x * per_block,
+            cells_z: layout.chunks_z * per_block,
+            per_block,
+            blocks_x: layout.chunks_x,
+            blocks,
             starts: Vec::new(),
             entries: Vec::new(),
         };
-        let mut cells: Vec<Vec<(u32, u32)>> = vec![Vec::new(); cells_x * cells_z];
+        let mut cells: Vec<Vec<(u32, u32)>> =
+            vec![Vec::new(); kept as usize * per_block * per_block];
+        let mut put = |grid: &Self, (x0, z0): (usize, usize), (x1, z1): (usize, usize), entry| {
+            for cz in z0..=z1 {
+                for cx in x0..=x1 {
+                    if let Some(k) = grid.kept(cx, cz) {
+                        cells[k].push(entry);
+                    }
+                }
+            }
+        };
         for (r, road) in roads.iter().enumerate() {
             for (i, pair) in road.points.windows(2).enumerate() {
                 // A waterway as far as its bed reaches (`Terrain::water`) and its banks
@@ -2359,12 +2789,7 @@ impl RoadGrid {
                     Vec2::splat(road.widest() / 2.0 + JOIN_REACH)
                 };
                 let (lo, hi) = (pair[0].min(pair[1]) - reach, pair[0].max(pair[1]) + reach);
-                let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
-                for cz in z0..=z1 {
-                    for cx in x0..=x1 {
-                        cells[cz * cells_x + cx].push((r as u32, i as u32));
-                    }
-                }
+                put(&grid, grid.cell(lo), grid.cell(hi), (r as u32, i as u32));
             }
         }
         for (c, corner) in corners.iter().enumerate() {
@@ -2374,12 +2799,12 @@ impl RoadGrid {
                 .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
                     (lo.min(p.xz()), hi.max(p.xz()))
                 });
-            let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
-            for cz in z0..=z1 {
-                for cx in x0..=x1 {
-                    cells[cz * cells_x + cx].push(((roads.len() + c) as u32, 0));
-                }
-            }
+            put(
+                &grid,
+                grid.cell(lo),
+                grid.cell(hi),
+                ((roads.len() + c) as u32, 0),
+            );
         }
         grid.starts.push(0);
         for cell in cells {
@@ -2389,12 +2814,27 @@ impl RoadGrid {
         grid
     }
 
+    /// Cell (`cx`, `cz`)'s place among the kept cells, if its chunk is on the map.
+    fn kept(&self, cx: usize, cz: usize) -> Option<usize> {
+        let b = self.per_block;
+        let slot = self.blocks[cz / b * self.blocks_x + cx / b];
+        (slot != u32::MAX).then(|| (slot as usize * b + cz % b) * b + cx % b)
+    }
+
     fn cell(&self, p: Vec2) -> (usize, usize) {
-        let index = |v: f32, count: usize| ((v / ROAD_CELL).max(0.0) as usize).min(count - 1);
+        let index = |v: f32, count: usize| ((v / self.cell).max(0.0) as usize).min(count - 1);
         (
-            index(p.x + self.half.x, self.cells_x),
-            index(p.y + self.half.y, self.cells_z),
+            index(p.x - self.lo.x, self.cells_x),
+            index(p.y - self.lo.y, self.cells_z),
         )
+    }
+
+    /// The entries of cell (`cx`, `cz`).
+    fn at(&self, cx: usize, cz: usize) -> &[(u32, u32)] {
+        match self.kept(cx, cz) {
+            Some(k) => &self.entries[self.starts[k] as usize..self.starts[k + 1] as usize],
+            None => &[],
+        }
     }
 
     /// The entries of `p`'s cell and the eight round it: every segment whose edge comes
@@ -2403,16 +2843,12 @@ impl RoadGrid {
         let (cx, cz) = self.cell(p);
         let (x0, x1) = (cx.saturating_sub(1), (cx + 1).min(self.cells_x - 1));
         let (z0, z1) = (cz.saturating_sub(1), (cz + 1).min(self.cells_z - 1));
-        (z0..=z1).flat_map(move |z| {
-            let (a, b) = (z * self.cells_x + x0, z * self.cells_x + x1 + 1);
-            &self.entries[self.starts[a] as usize..self.starts[b] as usize]
-        })
+        (z0..=z1).flat_map(move |z| (x0..=x1).flat_map(move |x| self.at(x, z)))
     }
 
     fn near(&self, p: Vec2) -> &[(u32, u32)] {
         let (cx, cz) = self.cell(p);
-        let i = cz * self.cells_x + cx;
-        &self.entries[self.starts[i] as usize..self.starts[i + 1] as usize]
+        self.at(cx, cz)
     }
 }
 
@@ -2665,8 +3101,7 @@ impl Terrain {
         let mut found: Vec<(usize, usize)> = Vec::new();
         for cz in z0..=z1 {
             for cx in x0..=x1 {
-                let k = cz * grid.cells_x + cx;
-                for &(b, j) in &grid.entries[grid.starts[k] as usize..grid.starts[k + 1] as usize] {
+                for &(b, j) in grid.at(cx, cz) {
                     let b = b as usize;
                     if self.roads.get(b).is_some_and(level) && over(b) {
                         found.push((b, j as usize));
@@ -3126,15 +3561,16 @@ impl<'a> Bytes<'a> {
         Ok(count)
     }
 
-    /// A point in the plane, which must lie on the map or near it (`half`: half its size).
-    fn point(&mut self, half: Vec2) -> Result<Vec2, String> {
-        on_map(Vec2::new(self.f32()?, self.f32()?), half)
+    /// A point in the plane, which must lie on the map's rectangle or near it.
+    fn point(&mut self, layout: &Layout) -> Result<Vec2, String> {
+        on_map(Vec2::new(self.f32()?, self.f32()?), layout)
     }
 }
 
-/// `p`, if it lies on the map or near it (`half`: half its size).
-fn on_map(p: Vec2, half: Vec2) -> Result<Vec2, String> {
-    if p.abs().cmple(half + OFF_MAP).all() {
+/// `p`, if it lies on the map's rectangle or near it.
+fn on_map(p: Vec2, layout: &Layout) -> Result<Vec2, String> {
+    let near = |p: Vec2| p.cmpge(layout.lo - OFF_MAP).all() && p.cmple(layout.hi() + OFF_MAP).all();
+    if near(p) {
         Ok(p)
     } else {
         Err(format!("a point ({}, {}) is far off the map", p.x, p.y))
@@ -3714,8 +4150,8 @@ mod tests {
     #[test]
     fn physics_matches_full_detail_render_triangles() {
         let terrain = Terrain::baked();
-        let full: Vec<usize> = (0..terrain.chunks.len())
-            .filter(|&c| terrain.chunks[c].step == 1)
+        let full: Vec<usize> = (0..terrain.chunk_count())
+            .filter(|&c| terrain.has_chunk(c) && terrain.chunk_step(c) == 1)
             .step_by(97)
             .collect();
         assert!(full.len() > 10);
@@ -3758,12 +4194,7 @@ mod tests {
             chunk.step = 1;
             chunk.classes = vec![PAVED; m * m];
         }
-        let (half, row, cell) = (terrain.half_size(), terrain.cells_x + 1, terrain.cell);
-        for (i, h) in terrain.heights.iter_mut().enumerate() {
-            let (ix, iz) = ((i % row) as f32, (i / row) as f32);
-            *h = height(ix * cell - half.x, iz * cell - half.y);
-        }
-        terrain.splits = terrain.quad_splits();
+        terrain.set_heights(height);
         terrain
     }
 
@@ -3798,12 +4229,8 @@ mod tests {
         let terrain = Terrain::baked();
         let per_side = terrain.chunks_x();
         let mut coarse_chunks = 0;
-        for (index, chunk) in terrain
-            .chunks
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.step > 1)
-        {
+        for chunk in terrain.chunks.iter().filter(|c| c.step > 1) {
+            let index = chunk.index;
             coarse_chunks += 1;
             let s = chunk.step;
             let (ix, iz) = (
@@ -3957,7 +4384,7 @@ mod tests {
     fn land_creases() {
         let terrain = Terrain::baked();
         let (nx, nz, cell) = (terrain.cells_x, terrain.cells_z, terrain.cell);
-        let half = terrain.half_size();
+        let half = -terrain.bounds().0;
         // Per cell: how far its middle is from the nearest road for cars' edge (up to
         // `NEAR` + 1) and from any road's on the ground (up to `CLEAR` + 1).
         const NEAR: f32 = 20.0;
@@ -4003,7 +4430,7 @@ mod tests {
             let chunk = (iz / terrain.chunk_cells) * terrain.chunks_x() + ix / terrain.chunk_cells;
             if to_any[k] < CLEAR {
                 None
-            } else if terrain.chunks[chunk].step > 1 {
+            } else if terrain.chunk_step(chunk) > 1 {
                 Some(2)
             } else if to_car[k] < NEAR {
                 Some(0)

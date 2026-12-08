@@ -138,7 +138,7 @@ keep the land near roads drivable (verges, embankments, slopes beside them):
 - **Diagonal per cell**: a full-detail cell is split along b–c instead of a–d when the
   Catmull-Rom middle of its 4 × 4 heights is nearer b–c's midpoint (`split_bc`), so
   ridges and valleys run along triangle edges. Decided once in `parse` from the decoded
-  heights (`quad_splits`, a bit per cell, `Terrain::splits_bc`); no format change, the
+  heights (`find_splits`, a bit per cell in its chunk, `Terrain::splits_bc`); no format change, the
   bake doesn't depend on it. Coarse chunks stay a–d (`on_coarse_grid` fills their
   full-detail heights on the coarse triangles). Everything that knows the split goes
   through `cell_triangles` / `on_cell_triangles`: `Terrain::triangle`, `drawn_land`,
@@ -161,21 +161,57 @@ keep the land near roads drivable (verges, embankments, slopes beside them):
 - The bake's own grid sampling (`water::Grid::at`: lakes' levels, the land under
   streams) splits a–d always; it samples working grids, not the shipped surface.
 
+### The map's chunks in the terrain
+
+A baked map is the chunks on it, not a whole rectangle (`docs/chunk-map.md`; terrain
+file v31). The file has the chunk grid's origin (chunk (0, 0)'s corner, cells from the
+frame's centre: Gerach (−2400, −2112), so (−4800, −4224) m), the rectangle round the
+chunks (its first chunk on the grid, chunks along x and z), a bit per chunk of it (on
+the map or not), then only the chunks on it; a lake chunk's index is in the rectangle.
+The bake writes its whole rectangle as on the map until it reads `map/<name>.chunks`.
+- `Terrain::bounds` (the rectangle, m), `has(x, z)` (in a chunk on the map),
+  `has_chunk(index)`, `grid_origin`/`grid_chunks` (the grid stays where the centre
+  fixes it, whatever the rectangle: the chunk view's `Grid::of` comes from them),
+  `edge_distance` (below). Chunk indices (`chunk_count`, `chunk_at`, `chunk_bounds`,
+  per-chunk vectors) run over the rectangle; anything that iterates them builds nothing
+  for a chunk that's out (`ground_mesh`, the cut, trees, scenery's loading skip it).
+- Memory follows the chunks on the map (`Layout` in `terrain.rs`): each chunk keeps its
+  own (cells + 1)² heights and its splits (`Chunk`), found through `Layout::table`; a
+  vertex two chunks share has one height in both (`share_edges`: the last chunk's,
+  row-major, as when it was one grid), so a cell reads all four corners from its own
+  chunk (`triangle`, `drawn_land`). Past the edge (outside the rectangle or in a chunk
+  that's out) the ground is the nearest chunk's last triangles' planes (`locate`). The
+  road grid keeps a block per chunk on the map (`RoadGrid::at`; none elsewhere). Gerach:
+  ~190 MB as loaded (84.5 heights, 66 road grid entries), as before; without its north
+  fifth ~155 MB. The obstacle grid is sized by its boxes' extent (~5 MB).
+- Tests on maps of any shape: `Terrain::masked` (a map with chunks taken away, in
+  memory); `terrain::mask_tests` (a file of two groups of chunks, the L with a hole: `has`,
+  the edge distance, barricades, skirt, traffic's end; the ignored `terrain_memory`
+  prints memory and read time).
+
 ### The map's edge
 
-No wall (user's decision): the world ends where the map does. Code: `src/terrain/edge.rs`
-and `terrain.rs`' constants (distances in from the edge):
+No wall (user's decision): the world ends where the map does, at the outline of its
+chunks (holes too). Code: `src/terrain/edge.rs`, `src/terrain/grid.rs` and `terrain.rs`'
+constants (distances in from the edge). Every distance in from the edge is
+`Terrain::edge_distance`: to the nearest chunk that's out (or past the rectangle), exact
+(`grid::distance_out`, the nearest out chunk's square within `grid::LOOK` 2 chunks;
+farther reads as 192 m, so margins stay under that; deep chunks answer at once,
+`Layout::edge`); `within(p, margin)` is it over `margin`. The chunk view measures with
+the same function (`the_tools_edge_is_the_games_on_a_masked_map`).
 - **The bake** raises nothing at the edge; roads and mapped fences run to it, clipped
   `EDGE_CLIP` (4 m) inside it (`clip`; a clipped end is a node of its own, ids from
   `CLIPPED`). The open country's keep-out stays `RIM` + 5 m (the old rim's, so the
   generated places don't move). Buildings crossing the edge are left out, as ever.
-- **Drawn**: the ground ends in a face of earth (`Terrain::edge_skirt`, into each edge
-  chunk's ground mesh: a topsoil band, subsoil down to `SKIRT_BELOW` 20 m under the
-  edge's lowest ground); water, crops and trees stop at the grid's edge by themselves.
-  Past the grid the ground is the edge triangles' planes (`Terrain::triangle` clamps).
+- **Drawn**: the ground ends in a face of earth along every chunk side with a chunk out
+  beyond (`Terrain::edge_skirt`, into the chunk's ground mesh: a topsoil band, subsoil
+  down to `SKIRT_BELOW` 20 m under the outline's lowest ground); water, crops and trees
+  stop at the chunks on the map by themselves. Past them the ground is the nearest
+  chunk's edge triangles' planes (`Terrain::locate` clamps). The map (M) leaves chunks
+  that are out blank.
 - **Barricades** (`EDGE_BARRICADES`, 100 m): `Terrain::edge_barricades` puts the race's
   `Barrier` (its look, 1 m wider than the road) across every road for cars but tracks
-  where it crosses that line, facing out (Gerach: 45, both motorway carriageways among
+  where it crosses that line (found by halving), facing out (Gerach: 45, both motorway carriageways among
   them). Found from the map alone (server and game alike, nothing sent); solid for every
   car as part of the map's obstacles (`obstacles::build`), drawn by
   `terrain::edge::EdgePlugin` (the driving apps; the editors show none).
@@ -192,7 +228,8 @@ and `terrain.rs`' constants (distances in from the edge):
   hints "The map ends ahead" (`help.rs`).
 - Shops and events' places must be inside the barricades (`every_shop_is_by_a_road`).
 - Tests: `the_roads_out_of_gerach_are_barricaded`, `a_car_past_the_rescue_line_is_rescued`,
-  `the_network_ends_short_of_the_edge_barricades`, bake `ways_are_clipped_at_the_edge`.
+  `the_network_ends_short_of_the_edge_barricades`, bake `ways_are_clipped_at_the_edge`,
+  `a_masked_maps_edge_has_barricades_a_skirt_and_traffics_end`.
 
 ### Roads
 
@@ -409,12 +446,13 @@ Which chunks are on the map (`docs/chunk-map.md` is the plan; its later steps ma
 terrain format, the edge and the bake follow the list). The list: `map/gerach.chunks`
 (`map/<name>.chunks` beside the map file; committed), rectangles of chunk indices
 `x0 z0 x1 z1` a line, inclusive, merged by `Chunks::rects` (runs per row joined down);
-`#` comments. The grid is fixed by the frame's centre: chunk (0, 0) has its corner at
-the baked rectangle's −half size (Gerach (−4800, −4224), 96 m chunks; `Grid::of`), and
-runs on any way, negative indices too, as far as `MOST_REACH` (16 km along x and z, a
+`#` comments. The grid is fixed by the frame's centre: chunk (0, 0) has its corner where
+the baked map says (`Terrain::grid_origin`; Gerach (−4800, −4224), 96 m chunks;
+`Grid::of`, the baked rectangle `Grid::baked_from`..`baked`), and runs on any way,
+negative indices too, as far as `MOST_REACH` (`terrain::grid`; 16 km along x and z, a
 chunk wholly within). Without a list the selection is the baked rectangle. Today's
-Gerach is one line, `0 0 99 87`. Later steps must keep this grid where it is when the
-rectangle's half size goes away.
+Gerach is one line, `0 0 99 87`. The tool takes the whole baked rectangle as baked, not
+the terrain's mask (`Terrain::has_chunk`): the chunked bake must change that.
 
 **The chunk view** (`src/editor/chunks/`; C or the panel's "Chunks"; C or Esc closes):
 a full-window map, mouse first. Click a chunk: in or out; drag: add a rectangle;
@@ -433,7 +471,7 @@ view's (it covers the window).
   dark red; the selection's outline; the grid (from 6 points a chunk); the reach line.
 - **The edge as it will be** (`edge`, worked out whenever the selection changes, from
   `Chunks::distance_out`, the distance to the nearest chunk out, looking 2 chunks
-  round): the barricades' line (`EDGE_BARRICADES`) and the rescue line (`EDGE_RESCUE`)
+  round: the game's `grid::distance_out`): the barricades' line (`EDGE_BARRICADES`) and the rescue line (`EDGE_RESCUE`)
   traced on a 4 m field in the chunks along the edge, and a red mark where a road for
   cars but tracks crosses the barricades' line (the baked roads; the overview's main
   roads outside the baked rectangle). On today's rectangle the marks are the game's
