@@ -72,7 +72,7 @@ comes from the car's latest state, delay and all, never predicted (user's decisi
 real sound is late too).
 
 **Sound effects** (`audio/effects.rs`, a second synth with the same sound setting), all
-but the water's, the helicopters' and tires bursting for the driven car only (`Motion` has no slip, so
+but the water's, the helicopters', tires bursting and horns for the driven car only (`Motion` has no slip, so
 no other cars' squeal or crashes):
 - tire squeal per wheel (noise band ~780 Hz, two overtones, wobble and flutter, pitch
   rising past the peak) from combined slip relative to the peak (from 0.55, full at
@@ -122,7 +122,7 @@ no other cars' squeal or crashes):
   `its_blades_beat_at_their_rate_and_slap_when_it_descends`.
 
 - tires bursting (`audio/flats.rs`, mixed in before the cabin): every car's, ours and
-  others' (from `Motion`'s wheels' `flat`, sent as a bit each in the lamps' byte; a car
+  others' (from `Motion`'s wheels' `flat`, sent as a bit each beside the lamps' bits; a car
   first seen flat doesn't bang), within `HEARD` 200 m, as loud as ours within 6 m,
   falling with 1/distance, panned, three at once: a 1.5 ms crack of noise (`CRACK`), a
   boom 110 → 45 Hz dying over 0.09 s (`BOOM`), a hiss at 3 kHz dying over 0.35 s
@@ -131,6 +131,22 @@ no other cars' squeal or crashes):
   rumble under 160 Hz, full from 15 m/s (`FLAP` 0.25: RMS 0.058 at 20 m/s, 0.003 at 3).
   A gamepad rumbles at our burst as at a crash of 0.6 (`rumble.rs`). Test
   `a_tire_bursts_with_a_bang_and_a_flat_flaps_with_speed`.
+- horns (`audio/horns.rs`, mixed in before the cabin, so softer from the driver's seat
+  as the rest): every car honking (`Motion::lamps.horn`, our car too; its kind
+  `items::Horn::of` its `Looks`' tree, none silent), the nearest `SLOTS` (4) within
+  `HEARD` 200 m, each kept in its slot while it honks; as loud as ours within 6 m,
+  1/distance beyond (faded over the last fifth), low-pass 12 kHz × √(6/d), panned; no
+  Doppler. A tone per horn pitch: a sine driven into `tanh` (`Voice::drive`, more is
+  raspier) through the horn's resonance (`Voice::resonance`), drifting 0.4 % (`DRIFT`),
+  level roughness (`ROUGH`), the tones adding in power; attack 12 ms, release 40 ms.
+  Kinds (`voice`): single 500 Hz (resonance 2.4 kHz); dual 410 + 510 (2.1 kHz); low dual
+  350 + 440 (1.3 kHz); classic 330, rising from 0.55 of it over 0.3 s, buzzing at half
+  its pitch (`buzz`); air 330 + 415 + 494, a major chord, 1.5× louder. `LEVEL` 0.6: RMS
+  at 6 m single 0.21, dual 0.20, low dual 0.19, classic 0.24, air 0.34. Not tuned by ear.
+  Tests `each_horn_sounds_its_tones_only_while_it_honks` (Goertzel at the tones against
+  below them and 4 % off; silent after the release),
+  `a_horn_far_off_is_quieter_and_duller`; WAVs: `write_horn_wavs` (ignored,
+  `HORN_WAVS=dir`: `horn-<kind>.wav`, a toot, a long honk, at 15 m and 60 m).
 - the indicator relay (our car only, from the driver's view only: user's decision):
   `effects::relay` follows the lamps as `night` blinks them (`blink_lit` on our car's
   `Motion::lamps`), a tick (`RELAY_TICK`: 2.3, 4.7, 0.9 kHz rung) as they light, a tock

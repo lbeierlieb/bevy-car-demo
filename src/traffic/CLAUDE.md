@@ -7,7 +7,7 @@ The lane layout's rules are in the headers of `src/lanes.rs` and `network.rs`.
 ## Traffic
 
 Code: `traffic/mod.rs`, `traffic/network.rs`, `traffic/junctions.rs`,
-`traffic/overtaking.rs`, `traffic/motorway.rs`, `traffic/powertrain.rs`. User's decisions: no real
+`traffic/overtaking.rs`, `traffic/motorway.rs`, `traffic/powertrain.rs`, `traffic/horns.rs`. User's decisions: no real
 physics needed, following the roads matters, crashes at junctions are fine (a few),
 0–60 cars, default 20 (the server's `--traffic`); gridlock or anyone waiting for good is
 not.
@@ -61,6 +61,16 @@ not.
   right pulling back in (`Overtake::indicators`, over the junction's). Not pulling away
   from a stop. Traffic doesn't react to players' indicators (user's decision: not
   wanted, not a backlog item). Lamps themselves: "Lamps and night lights" in the `visuals` skill.
+- Honking (`traffic/horns.rs`; user's decisions: by temperament, the aggressive the
+  most, sometimes when made to stop or slow down; answering honks nearby, a player's too,
+  but no loop; numbers are assumptions): occasions found in `drive`
+  (`Honker::notice`), a chance per occasion by temperament (`horns::chance`), answers
+  picked in `step` (`horns::answer`). No-loop rules (keep all three): an answer is never
+  answered, a driver honks at most once in `COOLDOWN` (answers too), a honk is answered
+  by at most one car. Rolls are hashes of the driver's seed (`Honker::roll`), never its
+  `Rng`. Wrecks don't honk (no driver); AI racers and drag bots aren't traffic and never
+  honk. Its horn kind is its trim's (see "Horns" in `src/catalogue/CLAUDE.md`). Numbers
+  and tests in the reference.
 - Lanes from the lane layout (`lanes.rs`; `network.rs`' header has the rules): on
   two-way roads with turn pockets the lane is the through lane (smoothed over
   `SMOOTH`), and legs with a turn lane open at their end have a second path

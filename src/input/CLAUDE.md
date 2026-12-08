@@ -118,6 +118,10 @@ Linux.
   presses travel as counters (`DriverInput::indicators`, see "Server authority"). A
   `wheel.cfg` saved before the actions came has them unbound (no migration): bind them,
   or restore the keyboard's defaults in Controls.
+- Horn: a bindable action `Horn` (keyboard `N`), held: `WheelInput::horn`, a bit in
+  `DriverInput`'s pedal byte, `Controls::horn` (see "Server authority"); in the Bindings
+  list under "Other", not in the quick start. Saved `wheel.cfg`s have it unbound until
+  bound or the defaults restored.
 - Gamepad rumble on crashes (no settings): `rumble.rs`, bevy's `GamepadRumbleRequest`
   (bevy_gilrs plays it), on the gamepads the profile in use binds, never the force
   feedback wheel; the crash rule is the crash sound's (`effects::CrashGate`; read in

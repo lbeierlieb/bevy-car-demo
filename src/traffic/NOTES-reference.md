@@ -203,6 +203,27 @@ traffic.
   (50 m at the start), despawn past 700 m (crashed 350 m).
 - Each driver keeps its path, rebuilt only when the route changes (rebuilding every
   step cost 4× and a small server couldn't keep up).
+- Honking (`horns.rs`): occasions: braking harder than 4 m/s² (`HARD_BRAKING`; over
+  once it eases under 2) for a car ahead (a player's or traffic's, not a line or a bend,
+  so also one that pulled out in front: no separate right-of-way check); standing
+  (under `STANDING`) `WAIT` 6 s behind a car standing (under `CRAWLING`) that isn't
+  queued itself (a player's, a wreck), once per wait (a wait ends moving over
+  `CRAWLING`); held at a give-way line past `PATIENCE`, once. Chance per occasion
+  (`chance`): calm 5 % to keen 20 % (by `eager`), aggressive 60 %. A toot 0.2–0.4 s;
+  aggressive ones 30 % a long one (1 s), 30 % two toots 0.15 s apart. `COOLDOWN` 20 s
+  between honks. Answers: a honk begun this step that isn't an answer (traffic's, or a
+  player's `Visitor::horn` turning on) is heard by traffic within `ANSWER_RANGE` 40 m in
+  its realm, the nearest first; the first that rolls under half its chance answers after
+  0.5–1.5 s (`ANSWER_DELAY`), the rest don't. Tests:
+  `traffic_honks_on_occasions_at_its_temperaments_rate` (4000 seeds: 0.051, 0.202,
+  0.600), `a_wait_is_one_occasion_once_long_enough`,
+  `traffic_honks_no_more_often_than_the_cooldown`, `a_crowd_answers_a_honk_once` (30
+  aggressive drivers within 30 m, a player honking 20 times: 20 answers, one each, none
+  answered), `traffic_honking_at_each_other_never_loops` (60 aggressive drivers 9 m
+  apart, occasions about every 40 s each for 10 minutes: 395 honks, 395 answers, each
+  0.5–1.5 s after a honk within 40 m, quiet once the occasions stop),
+  `traffic_honks_at_a_car_standing_in_its_way` (11 of 20 aggressive drivers coming up
+  to a wreck honk, braking or standing; the wreck never).
 - **Engines and gears** (`traffic/powertrain.rs`: proper sound and accelerations,
   cheaply): per chassis its factory gears, final drive, driven wheels and the base
   engine's full-throttle torque curve (`Powertrain`, every 500 rpm, made when first

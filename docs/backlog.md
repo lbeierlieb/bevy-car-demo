@@ -547,6 +547,11 @@ in the notes, but not settled with the user.
 
 ## To check / never tried
 
+- Horns: tuning by ear (each kind's tones, resonance, rasp, levels against the engines;
+  `write_horn_wavs`, "Audio"); no Doppler on horns; traffic's honking rates and occasions
+  by watching (no check that the car braked for had the right of way: "Traffic"
+  reference).
+
 - Events: the view is sent whole on every change (`run_rounds`); a 16-car race's
   standing changes places often. Never measured with a full grid: if it gets large, send
   the menu, bar and objects as separate messages ("The server's side: what each game

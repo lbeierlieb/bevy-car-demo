@@ -31,7 +31,12 @@ models, parameters, purchases).
   never cleared; a byte pair after the flags once any is non-zero): the car keeps those
   it took up (`Indicators::seen`, in `Controls`' `snapshot!` list with the rest of the
   indicator state) and counts only ones ahead, so a step driven again or an input come
-  late can't toggle twice. Other presses (shifts, the parking brake, ignition, R) can
+  late can't toggle twice. The horn is held, not pressed (`DriverInput::horn`, a bit in
+  the pedal byte): `Car::drive` sets `Controls::horn` (in the snapshot) while held with a
+  horn fitted, and every game hears it from the car's `Motion` (`Lamps::horn`, bit 4 of
+  `Lamps::bits`; the lamps' byte and the flat wheels' bits go as a `u16`); traffic's
+  horn the same way, and a player's horn reaches traffic as `Visitor::horn` (it may answer:
+  "Traffic"). Test `a_horn_held_is_heard_by_the_server_and_other_players`. Other presses (shifts, the parking brake, ignition, R) can
   still count twice when the offset moves back (see the backlog).
 - `snapshot.rs`: `Snapshot` (save, load into a value of the same setup), the `snapshot!`
   macro listing a struct's state fields in its own module (a car ~1.1 kB; a loaded car

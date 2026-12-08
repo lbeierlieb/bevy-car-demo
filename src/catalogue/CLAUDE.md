@@ -676,7 +676,7 @@ workshops'.
 doesn't know (only their masses count; none on factory cars, so not in the fingerprint). Every chassis has optional slots
 for them at the end of its list (`gadget_slots`, workshop trades): "Tire temperature
 sensor, <corner>" ×4 (in `CORNERS`' order), "Tire temperature gauge", "Lambda gauge",
-"Knock light", "Laptop", "Boost gauge". Parts (tuning shops): `tire-sensor.infrared`,
+"Knock light", "Laptop", "Boost gauge" (then the horn's, see "Horns"). Parts (tuning shops): `tire-sensor.infrared`,
 `gauge.tire-temperature`, `gauge.lambda`, `gauge.knock-light`, `gauge.boost`, `laptop.tuning`. None on
 factory cars. `items::Gadgets::of` says what a car has; the HUD (`hud::instruments`)
 shows the tire panel only with the gauge (corners without a sensor outlined), the λ
@@ -686,6 +686,28 @@ at factory sensitivity (needs the knock sensor, any ECU), the boost gauge the ma
 pressure over `AMBIENT_PRESSURE` in bar (`BOOST_SCALE`, needs nothing else). Coolant and
 fuel always show.
 The laptop opens the ECU tuning while driving (`laptop.rs`, see "Menus").
+
+## Horns
+
+User's decisions: a horn slot on every car but the race car (the Skerry), several
+kinds, each stock car with one (some sharing), others swapped in; names and numbers
+below are assumptions.
+- `Kind::Horn`, `Does::Horn(Horn)` (`items::Horn`: `Single`, `Dual`, `LowDual`,
+  `Classic`, `Air`; how each sounds: "Audio"). The slot "Horn" is the shell's last
+  (after the gadgets'; `running_gear`, not on a formula layout), required (so filled in
+  trims and fresh cars, and in saved cars from before: `saved::fill_slots_in` puts in the
+  chassis' first trim's horn) but it may be empty like any slot (then the button does
+  nothing). No mount: any horn fits.
+- Parts `horn.<slug>` (`Horn::slug`): single-tone 0.4 kg, dual-tone 0.8, low dual-tone
+  1.2, classic 1.5, air 3.5; the parts list says `Horn::about`, in "Electronics". Stock
+  (`catalogue/items.rs`' `stock_horn`): single the Vireo, Tessel, Linnet; dual the Merrow,
+  Aldine, Bothy; low dual the Harlow; classic the Corwin; the air horn on none. Car
+  workshops sell `horn.*`, the tuning shop `horn.air`. The shells' `Chassis::mass` is
+  less their stock horn's, so factory cars weigh what they did (`hung_at`: the nose).
+- `Horn::of(catalogue, car)` reads the shell's slot: the car's own (`Car::drive` honks
+  only with one) and every other car's from its `Looks` (traffic's trees are their trims,
+  so traffic honks with its chassis' stock horn). Test
+  `every_road_car_has_a_horn_and_any_horn_fits`.
 
 ## ECUs
 
