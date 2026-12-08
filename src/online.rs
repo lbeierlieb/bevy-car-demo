@@ -27,6 +27,9 @@ use crate::traffic::network::{Leg, Network};
 const SPOTS: usize = 16;
 const SPACING: f32 = 15.0;
 const SPOT_RANGE: f32 = 400.0;
+/// The Windows build's zip, beside the web version's page (relative to it).
+#[cfg(target_arch = "wasm32")]
+const WINDOWS_ZIP: &str = "car-sim-windows.zip";
 
 pub struct OnlinePlugin;
 
@@ -212,6 +215,13 @@ fn menu(
         }
         if !web && kit::button(ui, "Quit").clicked() {
             exit.write(AppExit::Success);
+        }
+        // The server's web site offers the Windows build beside the page (`nix/module.nix`).
+        #[cfg(target_arch = "wasm32")]
+        if kit::button(ui, "Download the Windows build").clicked()
+            && let Some(window) = web_sys::window()
+        {
+            let _ = window.open_with_url_and_target(WINDOWS_ZIP, "_self");
         }
         if joined {
             settings.save();

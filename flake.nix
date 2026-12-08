@@ -316,6 +316,9 @@
                 certGroup = config.security.acme.certs."cars.example.org".group;
                 tcp = config.networking.firewall.allowedTCPPorts;
                 udp = config.networking.firewall.allowedUDPPorts;
+                # Whether the Windows zip is offered (its path would build it).
+                windowsZip =
+                  (config.services.nginx.virtualHosts."cars.example.org".locations or { }) ? "= /car-sim-windows.zip";
               };
             in
             pkgs.writeText "nixos-module.json" (

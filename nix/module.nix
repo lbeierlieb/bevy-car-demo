@@ -292,6 +292,17 @@ in
         defaultText = lib.literalExpression "car-sim.packages.\${system}.web";
         description = "The web build.";
       };
+
+      windows = mkOption {
+        type = types.nullOr types.package;
+        default = packages.windows or null;
+        defaultText = lib.literalExpression "car-sim.packages.\${system}.windows";
+        description = ''
+          The Windows build, its zip (`car-sim-windows.zip`) offered for download beside the
+          web version's page (the web start menu's "Download the Windows build" links to it).
+          `null` offers none.
+        '';
+      };
     };
   };
 
@@ -451,6 +462,9 @@ in
           enableACME = true;
           forceSSL = true;
           root = cfg.web.package;
+          locations."= /car-sim-windows.zip" = mkIf (cfg.web.windows != null) {
+            alias = "${cfg.web.windows}/car-sim-windows.zip";
+          };
         };
       };
       networking.firewall.allowedTCPPorts = mkIf cfg.openFirewall [
