@@ -25,7 +25,8 @@ pub struct CockpitPlugin;
 
 impl Plugin for CockpitPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (add_interior, move_dials));
+        // After the client's despawns (in `car::Placed`): `add_interior` adds to our car.
+        app.add_systems(Update, (add_interior.after(crate::car::Placed), move_dials));
     }
 }
 

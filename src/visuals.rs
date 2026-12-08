@@ -66,7 +66,9 @@ impl Plugin for VisualsPlugin {
                     pose_parts,
                 )
                     .chain()
-                    .after(crate::looks::show_cars),
+                    // After the client's despawns (in `Placed`): these insert on cars.
+                    .after(crate::looks::show_cars)
+                    .after(crate::car::Placed),
             );
     }
 }

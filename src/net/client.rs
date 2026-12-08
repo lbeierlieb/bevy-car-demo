@@ -149,7 +149,10 @@ impl Plugin for ClientPlugin {
                 pace,
                 dress_cars,
                 send,
-                (move_cars, remove_cars),
+                // (Ordered: `move_cars` makes a car a ghost or not, `remove_cars` may
+                // despawn it.)
+                move_cars,
+                remove_cars,
                 spectate,
             )
                 .chain()
@@ -163,7 +166,8 @@ impl Plugin for ClientPlugin {
         .init_resource::<GhostPlayers>()
         .init_resource::<DrivenHere>()
         .init_resource::<remote::Cost>()
-        .add_systems(Update, haunt.before(send))
+        // After `take_your_car`, which may despawn our car (the Ghost would meet it gone).
+        .add_systems(Update, haunt.after(take_your_car).before(send))
         .add_systems(PreUpdate, forget_cars)
         .add_systems(
             FixedUpdate,
