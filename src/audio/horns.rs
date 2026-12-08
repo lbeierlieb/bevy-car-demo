@@ -395,6 +395,39 @@ mod tests {
         }
     }
 
+    /// Writes a WAV of each kind (`horn-<kind>.wav`, into `HORN_WAVS` or the current
+    /// folder), for listening: a short toot, a long honk, then the long honk from 15 m on
+    /// the left and 60 m on the right.
+    #[test]
+    #[ignore]
+    fn write_horn_wavs() {
+        let dir = std::env::var("HORN_WAVS").unwrap_or(".".into());
+        let rate = SAMPLE_RATE as f32;
+        for horn in Horn::ALL {
+            let cues = Cues::default();
+            let mut voice = HornsVoice::new();
+            let mut frames = Vec::new();
+            for (on, off, distance, pan) in [
+                (0.3, 0.7, NEAR, 0.0),
+                (1.2, 0.8, NEAR, 0.0),
+                (1.2, 0.8, 15.0, -0.6),
+                (1.2, 1.0, 60.0, 0.6),
+            ] {
+                let (gain, cutoff) = heard(distance);
+                cues.set(0, Some(horn), gain, pan, cutoff);
+                frames.extend((0..(on * rate) as usize).map(|_| voice.frame(&cues)));
+                cues.set(0, None, gain, pan, cutoff);
+                frames.extend((0..(off * rate) as usize).map(|_| voice.frame(&cues)));
+            }
+            let frames: Vec<(f32, f32)> = (frames.into_iter())
+                .map(|(l, r)| (l.tanh(), r.tanh()))
+                .collect();
+            let path = format!("{dir}/horn-{}.wav", horn.slug());
+            super::super::write_wav(&path, &frames);
+            println!("{path}");
+        }
+    }
+
     #[test]
     fn a_horn_far_off_is_quieter_and_duller() {
         let (near, near_cutoff) = heard(NEAR);
