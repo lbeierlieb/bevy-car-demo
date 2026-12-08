@@ -22,9 +22,12 @@
 //! more than one lane a way, or a lane borrowed over a taper, each way's lane is the
 //! layout's through lane (the rightmost not only for turning) at its middle, so it shifts
 //! with the road's lanes over a taper or where a turn lane opens. On a one-way road both
-//! ways' lane is the legal way's through lane (the middle on a road of one lane; no turn
-//! lanes: OSM's slip roads leave from the carriageway's centreline, so an exit lane's
-//! turners would cut back across). All other two-way roads keep a single lane each way
+//! ways' lane is the legal way's through lane (the middle on a road of one lane); its only
+//! turn lane is the motorway's merge or exit lane in the shoulder's place (the turn lane
+//! to the right, open at either end of the edge). OSM's slip roads leave from and join at
+//! the carriageway's centreline: where that lane is open at the node, the ramp's lane is
+//! bent over to leave from the exit lane's end or join the merge lane's start
+//! (`join_ramps`). All other two-way roads keep a single lane each way
 //! `lane_offset` right of the centreline. On roads with a layout and those within `SMOOTH` of one along joints
 //! (nodes of two edges), the through lanes' offsets are averaged over `SMOOTH` either way
 //! (`smoothed`): a taper's 24 m shift of 1.4 m would otherwise be an S-bend drivers brake
@@ -58,7 +61,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use bevy::prelude::*;
 
 use super::junctions::Junctions;
-use crate::lanes::{Layout, Layouts, Section, Way, turn_only};
+use crate::lanes::{Kind, Layout, Layouts, Section, Way, turn_only};
 use crate::terrain::{Road, RoadClass, Terrain, turn};
 
 /// Roads narrower than this have no room for a lane each way (m): service roads,
@@ -165,8 +168,8 @@ pub struct Edge {
     /// The lane from `ends[0]` to `ends[1]`, and the one back (the through lanes).
     pub lanes: [Lane; 2],
     /// The same ways' turn lanes to the left and to the right, where there are (open at
-    /// the edge's end that way): the through lane where the turn lane is closed, moving
-    /// over as it opens.
+    /// the edge's end that way; a one-way road's merge or exit lane at either end): the
+    /// through lane where the turn lane is closed, moving over as it opens.
     pub turns: [[Option<Lane>; 2]; 2],
     /// Speed limit (m/s) every `LIMIT_STEP` along the centreline from `ends[0]`.
     pub limits: Vec<f32>,
@@ -266,7 +269,8 @@ struct RoadLanes {
 impl RoadLanes {
     /// For a two-way road whose layout has more than a lane each way or a borrowed lane
     /// (none: a lane each way `lane_offset` right of the centreline), and any one-way road
-    /// (both ways the legal way's through lane, no turn lanes).
+    /// (both ways the legal way's through lane; the only turn lane the motorway's merge or
+    /// exit lane in the shoulder's place, as the legal way's turn lane to the right).
     fn of(road: &Road, layout: &Layout) -> Option<Self> {
         let only = |k: usize| turn_only(&layout.lanes[k].lane);
         if road.oneway != 0 {
@@ -276,9 +280,13 @@ impl RoadLanes {
                 Way::Backward
             };
             let k = layout.through(way)?;
+            let swap =
+                (layout.driving(way).into_iter()).find(|&k| layout.lanes[k].kind == Kind::Swap);
+            let mut turns = [[None; 2]; 2];
+            turns[usize::from(road.oneway < 0)][1] = swap;
             return Some(Self {
                 through: [k; 2],
-                turns: [[None; 2]; 2],
+                turns,
             });
         }
         let plain = layout.lanes.len() <= 2 && !layout.lanes.iter().any(|l| l.borrowed);
@@ -588,9 +596,14 @@ impl Network {
                         });
                         shape.turns = [0, 1].map(|d| {
                             plan.turns[d].map(|k| {
-                                // Open at the leg's end, else it's not for this leg.
+                                // Open at the leg's end, else it's not for this leg; a
+                                // merge or exit lane (one-way roads) at either end.
                                 let end = if d == 0 { sections.len() - 1 } else { 0 };
-                                let k = k.filter(|&k| sections[end].lanes[k].open > 0.5)?;
+                                let start = sections.len() - 1 - end;
+                                let k = k.filter(|&k| {
+                                    let open = |i: usize| sections[i].lanes[k].open > 0.5;
+                                    open(end) || (road.oneway != 0 && open(start))
+                                })?;
                                 Some(
                                     (sections.iter())
                                         .map(|s| (sign[d] * s.lanes[k].middle, s.lanes[k].open))
@@ -649,6 +662,7 @@ impl Network {
             edge.lanes = lanes;
             edge.turns = turns;
         }
+        join_ramps(&mut network);
         network.narrows = Narrows::new(&network);
         network.dropped = slip_turns(&network);
         network.junctions = Junctions::new(&network, terrain);
@@ -741,6 +755,100 @@ impl Network {
                 edge,
                 forward: self.edges[edge as usize].ends[0] == node,
             })
+    }
+}
+
+/// A slip road's lane leaves from the exit lane or joins the merge lane over this far (m):
+/// Gerach's ramps leave the carriageway's middle at 11–13°, 4 m left of the exit lane's
+/// middle, and are clear of the carriageway after about 40 m.
+const RAMP_JOIN: f32 = 60.0;
+/// Spacing of the points where it bends over (m).
+const RAMP_STEP: f32 = 3.0;
+
+/// Where a slip road leaves a carriageway whose exit lane is open at that node (the legal
+/// way's turn lane to the right, `Edge::turns`), or joins one whose merge lane is open
+/// there, its lane starts at the exit lane's end (ends at the merge lane's start) instead
+/// of the centreline (OSM's ramps leave from and join at the carriageway's line): the
+/// exit lane run on straight blended into the ramp's lane over `RAMP_JOIN` (a smoothstep:
+/// it leaves along the exit lane and goes on along the ramp; the merge lane the same way
+/// back).
+fn join_ramps(network: &mut Network) {
+    let edges = &network.edges;
+    let carriageway = |e: u32| edges[e as usize].oneway != 0 && !edges[e as usize].single;
+    // The swap lane of a carriageway's leg arriving at (`into`) or leaving `node`, where it's
+    // open there: its point and direction there.
+    let swap = |node: u32, into: bool| {
+        (network.nodes[node as usize].edges.iter())
+            .filter(|&&e| carriageway(e))
+            .map(|&e| Leg {
+                edge: e,
+                forward: (edges[e as usize].ends[usize::from(into)] == node),
+            })
+            .filter(|&leg| network.legal(leg))
+            .find_map(|leg| {
+                let (turn, lane) = (
+                    network.turn_lane(leg, LaneChoice::Right)?,
+                    network.lane(leg),
+                );
+                let s = if into { turn.length() } else { 0.0 };
+                let t = if into { lane.length() } else { 0.0 };
+                (turn.point(s).distance(lane.point(t)) > 0.5)
+                    .then(|| (turn.point(s), turn.direction(s)))
+            })
+    };
+    let mut joined = Vec::new();
+    for e in 0..edges.len() as u32 {
+        let edge = &edges[e as usize];
+        if !edge.single || edge.oneway == 0 || edge.ends[0] == edge.ends[1] {
+            continue;
+        }
+        let leg = Leg {
+            edge: e,
+            forward: edge.oneway > 0,
+        };
+        let (from, to) = (
+            swap(network.start(leg), true),
+            swap(network.end(leg), false),
+        );
+        if from.is_none() && to.is_none() {
+            continue;
+        }
+        let lane = network.lane(leg);
+        let length = lane.length();
+        let reach = RAMP_JOIN.min(0.4 * length);
+        let mut at: Vec<f32> = lane.at.clone();
+        let steps = (reach / RAMP_STEP) as usize;
+        for i in 1..steps {
+            let a = i as f32 * RAMP_STEP;
+            at.extend([a, length - a]);
+        }
+        at.sort_by(f32::total_cmp);
+        at.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        let smooth = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let points = (at.iter())
+            .map(|&a| {
+                let mut p = lane.point(a);
+                if let Some((q, u)) = from {
+                    p = (q + u * a).lerp(p, smooth(a / reach));
+                }
+                if let Some((q, u)) = to {
+                    p = (q - u * (length - a)).lerp(p, smooth((length - a) / reach));
+                }
+                p
+            })
+            .collect();
+        joined.push((leg, Lane::new(points)));
+    }
+    // (The way back, never driven, the same line: a single-lane road's.)
+    for (leg, lane) in joined {
+        let back = Lane::new(lane.points.iter().rev().copied().collect());
+        let d = usize::from(!leg.forward);
+        let lanes = &mut network.edges[leg.edge as usize].lanes;
+        lanes[d] = lane;
+        lanes[1 - d] = back;
     }
 }
 
