@@ -48,8 +48,10 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
   not the handbrake; `Drivetrain::reversing`: gear −1 or the lever in R), traffic from
   its driver (`Shifter::brakes`: slowing harder than `ENGINE_BRAKING`, or standing and
   not pulling away), sent in `Motion` as a byte (bits: braking, reversing, left and
-  right indicator; both indicators are the hazard lights). Players' indicators are
-  never on (no keys yet). Shop scenes' parked cars use `Motion::parked` (none lit).
+  right indicator; both indicators are the hazard lights). Players' indicators come
+  from `Controls::indicators` (`car::Indicators::lamps`: the hazards both, else the side
+  on; keys in "Wheel support"); AI racers and the drag strip's bots never indicate. Our
+  car's relay ticks with the blink from the driver's seat (see "Audio"). Shop scenes' parked cars use `Motion::parked` (none lit).
 - Houses (`buildings.rs`): walls on each outline's fitted rectangle (`Footprint`), the
   kind by the `building` tag (`BuildingKind`: house, garage, barn, shed, church, plain),
   a tagged `roof:shape` or one by rule (`Shell::of`: flat on split pieces, garages and

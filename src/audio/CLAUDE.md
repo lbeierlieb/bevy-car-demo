@@ -121,6 +121,14 @@ no other cars' squeal or crashes):
   `a_helicopter_is_heard_louder_near_and_duller_far`,
   `its_blades_beat_at_their_rate_and_slap_when_it_descends`.
 
+- the indicator relay (our car only, from the driver's view only: user's decision):
+  `effects::relay` follows the lamps as `night` blinks them (`blink_lit` on our car's
+  `Motion::lamps`), a tick (`RELAY_TICK`: 2.3, 4.7, 0.9 kHz rung) as they light, a tock
+  (`RELAY_TOCK`: 1.5, 3.4, 0.65 kHz) as they go dark; it follows outside too, so taking
+  the seat doesn't click. Added after the cabin, a little left (the dash): `RELAY`
+  0.025, peak ~0.1, RMS over 50 ms ~0.008. Test
+  `the_relay_clicks_with_the_blink_only_from_the_drivers_seat`.
+
 `write_effects_wav` (ignored) renders them all (see the reference); `write_water_wav`
 (ignored, `WATER_WAV=path`) the water's: splashes from a roll-in at 2 m/s to a plunge at
 16, wading at four speeds and depths, and a stream crossed at 36 km/h.
@@ -188,8 +196,8 @@ synth's work. Not tuned by ear (levels: the reference; WAVs: `write_ambience_wav
 
 **Inside and outside** (`audio/paths.rs`): outside, the road's reflection of the exhaust
 (`ground_delay` from car and camera places, ~0.6 ms behind our car), scaled so the lows
-keep their level. From the driver's view (`ChaseCamera::driver`) every car sound but the
-trumpet goes through `Cabin` (body transmission two-pole at 450 Hz plus a 15 % leak,
+keep their level. From the driver's view (`ChaseCamera::driver`) every car sound but
+the indicator relay (only heard there) and the trumpet goes through `Cabin` (body transmission two-pole at 450 Hz plus a 15 % leak,
 three cabin modes, four early reflections per ear, narrow stereo), crossfading over
 0.3 s on an S-curve; our road reflection keeps its delay inside (dropping it clicked).
 Each car its own cabin (`CabinShape::of`): modes from the cabin outline's run, body

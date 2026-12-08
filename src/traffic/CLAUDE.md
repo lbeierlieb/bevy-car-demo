@@ -59,7 +59,8 @@ not.
   `SIGNAL_TIME` ahead and kept until through it, `Driver::indicators`); a short lane
   between two close junctions is judged by where it leads; left pulling out to pass,
   right pulling back in (`Overtake::indicators`, over the junction's). Not pulling away
-  from a stop. Lamps themselves: "Lamps and night lights" in the `visuals` skill.
+  from a stop. Traffic doesn't react to players' indicators (user's decision: not
+  wanted, not a backlog item). Lamps themselves: "Lamps and night lights" in the `visuals` skill.
 - Lanes from the lane layout (`lanes.rs`; `network.rs`' header has the rules): on
   two-way roads with turn pockets the lane is the through lane (smoothed over
   `SMOOTH`), and legs with a turn lane open at their end have a second path

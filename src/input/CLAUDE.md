@@ -105,6 +105,19 @@ Linux.
   `PARKING_SPEED`, 0.5 m/s), it goes on; pressed while driving, no toggle, it only
   brakes while held; **any gas releases it**, whatever the gear or clutch. Holding it
   until the car stops doesn't park it.
+- Indicators: three bindable actions, `IndicateLeft`, `IndicateRight`, `Hazards`
+  (keyboard `,` `.` `-` on a German layout: `KeyCode::Comma`, `Period`, `Slash`, side
+  by side right of M); in the Bindings list under "Other", not in the quick start. A
+  side's press switches it on (the other side off), again off; the hazards flash both
+  over the sides (`car::Indicators`, worked in `Car::drive`, so the server's car and the
+  prediction agree). A side cancels itself like a stalk: once the car has turned its way
+  by `CANCEL_TURN` (30°) since it went on, or the steering wheel by `CANCEL_WHEEL` (90°,
+  degrees at the wheel: `Controls::steer` × half `wheel_range`), and the wheel is back
+  within `CANCEL_MIDDLE` (20°) of the middle or past it. Not tuned by driving yet. A lane
+  change (small turns both ways) and waiting with the wheel straight keep it on. The
+  presses travel as counters (`DriverInput::indicators`, see "Server authority"). A
+  `wheel.cfg` saved before the actions came has them unbound (no migration): bind them,
+  or restore the keyboard's defaults in Controls.
 - Gamepad rumble on crashes (no settings): `rumble.rs`, bevy's `GamepadRumbleRequest`
   (bevy_gilrs plays it), on the gamepads the profile in use binds, never the force
   feedback wheel; the crash rule is the crash sound's (`effects::CrashGate`; read in

@@ -26,6 +26,12 @@ models, parameters, purchases).
   `simulate`; every step is exactly `sim::STEP`. `ToServer::Inputs { last, inputs }` (the
   steps since the last message plus 12 again, at most 64). `park` is the game pulling the
   parking brake at a shop's or event's marker (on if standing, here and on the server).
+  The indicators' presses are counters instead (`DriverInput::indicators`, 5 bits each,
+  never cleared; a byte pair after the flags once any is non-zero): the car keeps those
+  it took up (`Indicators::seen`, in `Controls`' `snapshot!` list with the rest of the
+  indicator state) and counts only ones ahead, so a step driven again or an input come
+  late can't toggle twice. Other presses (shifts, the parking brake, ignition, R) can
+  still count twice when the offset moves back (see the backlog).
 - `snapshot.rs`: `Snapshot` (save, load into a value of the same setup), the `snapshot!`
   macro listing a struct's state fields in its own module (a car ~1.1 kB; a loaded car
   drives on to the bit). Every saved state must
