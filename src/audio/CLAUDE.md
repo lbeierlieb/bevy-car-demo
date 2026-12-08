@@ -165,8 +165,8 @@ synth's work. Not tuned by ear (levels: the reference; WAVs: `write_ambience_wav
 - Bells (`bells.rs`): the nearest church (`BuildingKind::Church`) within `RANGE` 1.2 km,
   as loud as at 60 m falling with 1/distance (faded over the last fifth), low-pass
   9 kHz × √(60/d), struck late by distance/343 s (`heard`). By the local wall clock
-  (`local_time`: `localtime_r` natively, `_localtime64_s` on Windows, the browser's
-  `Date` on the web; UTC if none): `peal` gives 1–4 quarters on the high bell (392 Hz)
+  (user's decision; `local_time`: `localtime_r` natively, `_localtime64_s` on Windows,
+  the browser's `Date` on the web; UTC if none): `peal` gives 1–4 quarters on the high bell (392 Hz)
   at :15/:30/:45/:00, at the full hour the hours (1–12) on the low bell (262 Hz) after
   them, 2.5 s apart (4 s before the hours); silent 22–7 h. `due` hands out the strikes
   between two times, none if time went back or jumped over 10 s. Strikes are 10 decaying

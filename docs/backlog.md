@@ -329,9 +329,6 @@ in the notes, but not settled with the user.
 - Ambience: not tuned by ear (levels measured only; the user listens to
   `write_ambience_wavs`); the birds are a small synthesised repertoire and may sound
   like toys (recordings the fallback: a licence and wasm size question) ("Ambience").
-- Ambience: the bells strike by the local wall clock (approved as the plan's
-  assumption); the user may rather tie them to the day cycle or ring only at noon and in
-  the evening ("Ambience", `bells::peal`).
 - Ambience: the traffic hum is the one loudest busy road only, from the map's classes,
   not the traffic actually there; no echo or reverb for the bells; nothing in tunnels or
   under bridges; in a shop's scene it plays what the map has where the scene's camera
@@ -665,6 +662,6 @@ in the notes, but not settled with the user.
 - Engine: electronic boost control (the wastegate's spring is set at the dyno), launch
   control / anti-lag.
 - Audio: misfire sound for dead cylinders.
-- Audio and engine: no diverter valve at all (compressor surge, the flutter on lifting);
-  only the recirculating and vented valves exist ("Parts with physics", "Audio").
+- Audio and engine: a turbo without a diverter valve ("None", `NO_DIVERTER`) doesn't
+  surge or flutter on lifting yet ("Parts with physics", "Audio").
 - Tires: rim width affecting the sidewall; brake heat into the rim and the tire's air.
