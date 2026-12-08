@@ -293,8 +293,9 @@ fn wear_scale(wear: Wear) -> (f32, f32) {
         Wear::Tread | Wear::Pads => (1.0, 0.9),
         Wear::Clutch => (0.9, 0.85),
         Wear::Shaft => (0.3, 0.4),
-        // Only from running past the piston speed limit, never from miles.
-        Wear::Scuff => (0.0, 0.0),
+        // Only from running past the piston speed limit, never from miles; a tire on
+        // sale hasn't popped.
+        Wear::Scuff | Wear::Cords => (0.0, 0.0),
     }
 }
 
@@ -416,7 +417,7 @@ pub fn wear_by_mileage(catalogue: &Catalogue, car: &mut Item, km: f32, dice: &mu
                 Wear::Valves => (miles * 0.05, 0.1),
                 Wear::Turbo => (miles * 0.5, 0.6),
                 Wear::Shaft => (miles * 0.1, 0.2),
-                Wear::Scuff => (0.0, 0.0),
+                Wear::Scuff | Wear::Cords => (0.0, 0.0),
             };
             (0..wear_values(def, wear))
                 .map(|_| match wear {

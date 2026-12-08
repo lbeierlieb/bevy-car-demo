@@ -60,8 +60,9 @@ const TUNE: &str = "tune";
 pub struct Condition {
     pub fuel: f32,
     pub octane: f32,
-    /// Each corner's ribs' wear (0 new, 1 worn through).
+    /// Each corner's ribs' wear (0 new, 1 worn through), and its cords' (1: popped).
     pub treads: [[f32; RIBS]; 4],
+    pub cords: [f32; 4],
     pub damage: Damage,
     /// Each corner's brake pads' wear (0 new, 1 worn through).
     pub pads: [f32; 4],
@@ -78,6 +79,7 @@ impl Condition {
             fuel: car.fuel.litres(),
             octane: car.fuel.octane(),
             treads: car.corners.each_ref().map(|corner| corner.tread.wear),
+            cords: car.corners.each_ref().map(|corner| corner.tread.cords),
             damage: car.drivetrain.engine.damage,
             pads: car.corners.each_ref().map(|corner| corner.brake.wear),
             clutch: car.drivetrain.clutch_wear,
@@ -91,8 +93,9 @@ impl Condition {
         car.fuel = Fuel::with(self.fuel, self.octane);
         car.fuel.fit(&car.setup.tank);
         car.load_fuel();
-        for (corner, wear) in car.corners.iter_mut().zip(self.treads) {
+        for ((corner, wear), cords) in car.corners.iter_mut().zip(self.treads).zip(self.cords) {
             corner.tread.wear = wear;
+            corner.tread.cords = cords;
         }
         for (corner, wear) in car.corners.iter_mut().zip(self.pads) {
             corner.brake.wear = wear;
@@ -112,7 +115,8 @@ impl Condition {
         each_mut(car, &mut |item| {
             let def = item.def(catalogue);
             // Treads, pads and shafts by the corner or the shaft's place (below).
-            let placed = |wear: &Wear| matches!(wear, Wear::Tread | Wear::Pads | Wear::Shaft);
+            let placed =
+                |wear: &Wear| matches!(wear, Wear::Tread | Wear::Cords | Wear::Pads | Wear::Shaft);
             if def.wear.is_empty() || def.wear.iter().any(placed) {
                 return;
             }
@@ -129,12 +133,17 @@ impl Condition {
                 Wear::Turbo => vec![damage.turbo],
                 Wear::Clutch => vec![self.clutch],
                 Wear::Gears => self.gears.to_vec(),
-                Wear::Tread | Wear::Pads | Wear::Shaft => Vec::new(),
+                Wear::Tread | Wear::Cords | Wear::Pads | Wear::Shaft => Vec::new(),
             });
         });
         for (corner, tire) in tires_mut(catalogue, car).into_iter().enumerate() {
-            if let Some(tread) = self.treads.get(corner) {
-                tire.wear = trimmed(tread.to_vec());
+            if let (Some(tread), Some(&cords)) = (self.treads.get(corner), self.cords.get(corner)) {
+                let def = &catalogue.defs[tire.def];
+                tire.set_wear(def, |wear| match wear {
+                    Wear::Tread => tread.to_vec(),
+                    Wear::Cords => vec![cords],
+                    _ => Vec::new(),
+                });
             }
         }
         for (corner, brake) in brakes_mut(catalogue, car).into_iter().enumerate() {
@@ -179,13 +188,22 @@ impl Condition {
                 }
             }
         }
-        let mut treads = [[0.0; RIBS]; 4];
+        let (mut treads, mut cords) = ([[0.0; RIBS]; 4], [0.0; 4]);
         let mut car = car.clone();
         for (corner, tire) in tires_mut(catalogue, &mut car).into_iter().enumerate() {
+            let def = &catalogue.defs[tire.def];
             if let Some(tread) = treads.get_mut(corner) {
+                let worn = tire.wear_of(def, Wear::Tread);
                 for (rib, wear) in tread.iter_mut().enumerate() {
-                    *wear = tire.wear.get(rib).copied().unwrap_or(0.0);
+                    *wear = worn.get(rib).copied().unwrap_or(0.0);
                 }
+            }
+            if let Some(cords) = cords.get_mut(corner) {
+                *cords = tire
+                    .wear_of(def, Wear::Cords)
+                    .first()
+                    .copied()
+                    .unwrap_or(0.0);
             }
         }
         let mut pads = [0.0; 4];
@@ -203,6 +221,7 @@ impl Condition {
             fuel,
             octane,
             treads,
+            cords,
             damage,
             pads,
             clutch,
@@ -818,6 +837,9 @@ mod tests {
         damage.bearings = 0.1;
         damage.cylinders[3].scuff = 0.5;
         car.corners[3].tread.wear = [0.1, 0.2, 0.3, 0.2, 0.15];
+        // The front left tire has popped.
+        car.corners[0].tread.wear = [1.0; RIBS];
+        car.corners[0].tread.cords = 1.0;
         let condition = Condition::of(&car);
         let mut tree = spec.car.clone();
         condition.put_on(&catalogue, &mut tree);
@@ -836,12 +858,21 @@ mod tests {
         assert_eq!(worn("b16.head"), [0.2]);
         assert_eq!(worn("crankshaft.b16.stock"), [0.1]);
         assert!(worn("head-gasket.stock").is_empty());
+        let tires = tires_mut(&catalogue, &mut tree);
+        assert_eq!(tires[0].wear, [1.0; RIBS + 1]);
+        assert_eq!(tires[3].wear, [0.1, 0.2, 0.3, 0.2, 0.15]);
+        // A popped tire is worth nothing.
+        assert_eq!(crate::trade::worn_value(&catalogue, tires[0]), 0);
         let back = Condition::of_parts(&catalogue, &tree, condition.fuel, condition.octane);
         assert_eq!(back, condition);
         // Both kinds of the pistons' wear come back from a save and over the wire.
         let (saved, read_back) = read(&catalogue, &write(&catalogue, &spec, &condition)).unwrap();
         assert_eq!(saved.car, tree);
         assert_eq!(read_back.damage, condition.damage);
+        assert_eq!(read_back.cords, [1.0, 0.0, 0.0, 0.0]);
+        let mut again = Car::spawn_at(car.setup.clone(), &Terrain::flat(), 0.0, 0.0, 0.0);
+        read_back.apply(&mut again);
+        assert!(again.corners[0].tread.popped() && !again.corners[1].tread.popped());
         let wire: Item =
             crate::net::wire::decode_with(&crate::net::wire::encode(&tree), Some(&catalogue))
                 .unwrap();

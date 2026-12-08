@@ -4250,15 +4250,21 @@ mod tests {
         let mut worn = before.clone();
         let mut condition = crate::saved::Condition::of_parts(&catalogue, &worn.car, 40.0, 95.0);
         condition.treads = [[0.3; crate::physics::tire::RIBS]; 4];
+        // One has popped: the new one hasn't.
+        condition.cords = [0.0, 1.0, 0.0, 0.0];
         condition.put_on(&catalogue, &mut worn.car);
         let done = run(&catalogue, &tires, &worn, &[fit]).unwrap();
         let now = crate::saved::Condition::of_parts(&catalogue, &done.spec.car, 40.0, 95.0);
         assert_eq!(now.treads, [[0.0; crate::physics::tire::RIBS]; 4]);
+        assert_eq!(now.cords, [0.0; 4]);
         let off: Vec<&Item> = done.spec.cargo.iter().chain(&done.held).collect();
+        let popped = [0.3, 0.3, 0.3, 0.3, 0.3, 1.0];
         assert!(
-            off.iter()
-                .all(|tire| tire.wear == [0.3; crate::physics::tire::RIBS])
+            off.iter().all(|tire| {
+                tire.wear == [0.3; crate::physics::tire::RIBS] || tire.wear == popped
+            })
         );
+        assert_eq!(off.iter().filter(|tire| tire.wear == popped).count(), 1);
         assert_eq!(done.spec.build.wheels[1].compound, 2);
         // The old tires: as many as the trunk takes, the rest held.
         assert_eq!(done.spec.cargo.len() + done.held.len(), 4);

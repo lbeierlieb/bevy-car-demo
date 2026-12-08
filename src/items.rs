@@ -514,6 +514,9 @@ pub enum Wear {
     /// Each cylinder's piston and rings scuffed on the bore (past the piston speed
     /// limit): on the internals (the pistons' material).
     Scuff,
+    /// A tire's cords under its worn-through tread (`Tread::cords`): at 1 it has popped.
+    /// Never from mileage.
+    Cords,
 }
 
 impl Wear {
@@ -527,7 +530,7 @@ impl Wear {
 }
 
 impl Wear {
-    pub const ALL: [Wear; 12] = [
+    pub const ALL: [Wear; 13] = [
         Wear::Pistons,
         Wear::Rods,
         Wear::Valves,
@@ -540,6 +543,7 @@ impl Wear {
         Wear::Gears,
         Wear::Shaft,
         Wear::Scuff,
+        Wear::Cords,
     ];
 }
 

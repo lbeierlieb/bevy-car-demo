@@ -109,6 +109,7 @@ enum Hint {
     PropShaft,
     NoWheel,
     BareRim,
+    Flat,
     Stalled,
     Off,
     StartInGear,
@@ -123,7 +124,7 @@ enum Hint {
 }
 
 impl Hint {
-    const ALL: [Hint; 21] = [
+    const ALL: [Hint; 22] = [
         Hint::NoEngine,
         Hint::Lacking,
         Hint::Blown,
@@ -134,6 +135,7 @@ impl Hint {
         Hint::PropShaft,
         Hint::NoWheel,
         Hint::BareRim,
+        Hint::Flat,
         Hint::StartInGear,
         Hint::Stalled,
         Hint::Off,
@@ -227,6 +229,7 @@ fn hints(
     let corners = &car.setup.corners;
     let no_wheel = corners.iter().any(|corner| !corner.contact);
     let bare_rim = (corners.iter()).any(|corner| corner.contact && Rim::is_bare(&corner.tire));
+    let flat = car.corners.iter().any(|corner| corner.tread.popped());
     // The brakes as hot and worn as they are, braking hard at speed.
     let braking = c.brake > 0.5 && car.forward_speed().abs() > 5.0;
     let brakes = |grip: fn(&crate::car::Car, usize) -> bool| (0..4).any(|i| grip(car, i));
@@ -264,6 +267,7 @@ fn hints(
         Hint::Undriven => gas && running && !engine.connected,
         Hint::NoWheel => gas && no_wheel,
         Hint::BareRim => gas && bare_rim,
+        Hint::Flat => gas && flat,
         Hint::FrontShafts => broken(FRONT_SHAFTS, 0),
         Hint::RearShafts => broken(REAR_SHAFTS, 1),
         Hint::PropShaft => broken(PROP_SHAFT, 1) && !drivetrain.broken(REAR_SHAFTS),
@@ -387,6 +391,11 @@ fn detail(hint: Hint, car: &Car) -> String {
             let plural = if bare.len() > 1 { "s" } else { "" };
             format!("Bare rim{plural} at {}", names(&bare))
         }
+        Hint::Flat => {
+            let flat: Vec<usize> = (0..4).filter(|&n| car.corners[n].tread.popped()).collect();
+            let plural = if flat.len() > 1 { "s" } else { "" };
+            format!("Flat tire{plural} at {}", names(&flat))
+        }
         _ => String::new(),
     }
 }
@@ -439,6 +448,12 @@ fn text(
         Hint::BareRim => (
             detail.into(),
             "No tire on it: the rim slides on the road, barely gripping.".into(),
+        ),
+        Hint::Flat => (
+            detail.into(),
+            "It burst: it drags, pulls the car to its side and grips little. A tire shop \
+             puts on a new one."
+                .into(),
         ),
         Hint::Blown => (
             "The engine is wrecked".into(),
@@ -716,6 +731,13 @@ mod tests {
             }
         });
         assert_eq!(detail(Hint::BareRim, &rim), "Bare rim at rear left");
+        let mut flat = hatch(|_, _| {});
+        flat.corners[1].tread.cords = 1.0;
+        flat.corners[2].tread.cords = 1.0;
+        assert_eq!(
+            detail(Hint::Flat, &flat),
+            "Flat tires at front right and rear left"
+        );
         let head = hatch(|catalogue, car| fit(catalogue, car, &["Cylinder head"], None));
         assert_eq!(head.setup.engine.parts.fitted, Fitted::Lacking);
         let lacks = detail(Hint::Lacking, &head);

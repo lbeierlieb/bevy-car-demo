@@ -455,8 +455,11 @@ impl TireParams {
         self.compound.peak_angle * self.sidewall
     }
 
-    /// Inflation pressure (bar) with the carcass as warm as it is.
+    /// Inflation pressure (bar) with the carcass as warm as it is; none once popped.
     pub fn pressure(&self, tread: &Tread) -> f32 {
+        if tread.popped() {
+            return 0.0;
+        }
         self.inflation * (tread.carcass + 273.15) / (AMBIENT + 273.15)
     }
 

@@ -1759,6 +1759,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             8.0,
         )
         .wears(Wear::Tread)
+        .wears(Wear::Cords)
         .knobs(tire_knobs()));
     }
     for (g, gearbox) in catalogue.gearboxes.iter().enumerate() {
