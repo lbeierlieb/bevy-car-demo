@@ -3,11 +3,13 @@
 //! ground, road ribbons, objects (houses, fences), trees (swaying in the wind,
 //! `wind::SwayMaterial`), the crops' canopy (`crops`) and water.
 
-use bevy::camera::visibility::VisibilityRange;
+use bevy::asset::AssetEventSystems;
+use bevy::camera::visibility::{VisibilityRange, VisibilitySystems};
 use bevy::light::NotShadowCaster;
 use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderDevice;
+use bevy::transform::TransformSystems;
 
 use crate::buildings::{Buildings, HouseMeshes};
 use crate::fences::Fences;
@@ -16,13 +18,19 @@ use crate::markings::Markings;
 use crate::terrain::{FlatMesh, RoadRibbons, Terrain};
 use crate::trees::{Forest, TreeMesh};
 
-/// Once the first view is loaded, chunks are built each frame until this much time has
-/// gone (s), at least one: a chunk in a village with its roads cut out of the ground
-/// takes about 3.5 ms natively, one in the fields a fraction of that.
+/// Chunks are built nearest first each frame until this much time has gone (s), at least
+/// one: a chunk (about 100 m square) takes 8 ms on average in the sandbox VM, a village's
+/// with its roads cut out of the ground up to about 12 ms, one in the fields less.
 const BUILD_BUDGET: f32 = 0.004;
 /// A chunk missing this near the camera (m, to the chunk's nearest point) means a far
-/// move (a join, a race's start, a rescue across the map): the view is filling.
-const NEAR_RING: f32 = 150.0;
+/// move (a join, a race's start, a rescue across the map): every chunk missing within it
+/// is built at once, whatever the budget, so there's never a hole near the car. Up to 4
+/// chunks (the camera near a corner), about 50 ms; at 80 m it was 7 chunks, 76 ms, and
+/// 150 m about 16, 100–180 ms.
+const NEAR_RING: f32 = 50.0;
+/// The budget while the view fills after a far move (s), until nothing within the load
+/// distance is missing.
+const FILL_BUDGET: f32 = 0.012;
 /// Houses are detailed this near a chunk's middle (m), crossfading to simple over it
 /// (switching in its middle where the crossfade can't be drawn, see `crossfades`).
 const DETAILED_RANGE: std::ops::Range<f32> = 140.0..170.0;
@@ -38,7 +46,18 @@ impl Plugin for SceneryPlugin {
         ))
         .add_message::<Reload>()
         .add_systems(Startup, setup)
-        .add_systems(PostUpdate, (reload, stream).chain());
+        // After the camera's move is propagated, so a far move's near ring is built for
+        // where the camera is now, and before the new meshes' asset events, bounds and
+        // visibility are worked out, so the new chunks are drawn in this frame.
+        .add_systems(
+            PostUpdate,
+            (reload, stream)
+                .chain()
+                .after(TransformSystems::Propagate)
+                .before(AssetEventSystems)
+                .before(VisibilitySystems::CalculateBounds)
+                .before(VisibilitySystems::VisibilityPropagate),
+        );
     }
 }
 
@@ -240,18 +259,19 @@ fn stream(
         }
     }
 
-    let mut wanted: Vec<(usize, f32)> = (0..scenery.loaded.len())
-        .filter(|&index| scenery.loaded[index].is_none())
-        .map(|index| (index, distance(index)))
-        .filter(|&(_, d)| d < load)
-        .collect();
-    wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let start = Instant::now();
     let near = |index: usize| {
         let (lo, hi) = terrain.chunk_bounds(index);
         eye.clamp(lo, hi).distance(eye) < NEAR_RING
     };
-    if scenery.fill.is_none() && wanted.iter().any(|&(index, _)| near(index)) {
+    // The near ring's first, then nearest first.
+    let mut wanted: Vec<(usize, bool, f32)> = (0..scenery.loaded.len())
+        .filter(|&index| scenery.loaded[index].is_none())
+        .map(|index| (index, near(index), distance(index)))
+        .filter(|&(_, _, d)| d < load)
+        .collect();
+    wanted.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.total_cmp(&b.2)));
+    let start = Instant::now();
+    if scenery.fill.is_none() && wanted.first().is_some_and(|&(_, near, _)| near) {
         scenery.fill = Some(Fill {
             at: eye,
             since: start,
@@ -262,11 +282,18 @@ fn stream(
     }
     let wanted_count = wanted.len();
     let mut built = 0;
-    // Load the whole first view at once, then nearest first within the frame's budget.
-    let first_view = scenery.loaded.iter().all(Option::is_none);
+    let budget = if scenery.fill.is_some() {
+        FILL_BUDGET
+    } else {
+        BUILD_BUDGET
+    };
     let mut outlines = std::mem::take(&mut scenery.outlines);
     outlines.retain(|index| distance(index) < unload);
-    for (index, _) in wanted {
+    for (index, near, _) in wanted {
+        // At least one a frame.
+        if !near && built > 0 && start.elapsed().as_secs_f32() > budget {
+            break;
+        }
         let materials = Materials {
             water: water.as_ref().map(|w| &w.0),
             trees: trees.as_ref().map(|t| &t.0),
@@ -283,9 +310,6 @@ fn stream(
         );
         scenery.loaded[index] = Some(entities);
         built += 1;
-        if !first_view && start.elapsed().as_secs_f32() > BUILD_BUDGET {
-            break;
-        }
     }
     scenery.outlines = outlines;
     if let Some(fill) = &mut scenery.fill {
@@ -396,7 +420,9 @@ fn build_chunk(
             Some(range) => commands.spawn((
                 Mesh3d(meshes.add(mesh.build_around(origin))),
                 MeshMaterial3d(material.clone()),
+                // Its global one too: spawned after this frame's propagation.
                 Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
                 range,
             )),
             None => commands.spawn((
@@ -442,7 +468,9 @@ fn build_chunk(
             let entity = commands.spawn((
                 Mesh3d(meshes.add(surface.build_around(origin))),
                 MeshMaterial3d(water.clone()),
+                // Its global one too: spawned after this frame's propagation.
                 Transform::from_translation(origin),
+                GlobalTransform::from_translation(origin),
                 NotShadowCaster,
             ));
             entities.push(entity.id());
@@ -477,6 +505,74 @@ mod tests {
         assert!(near.is_visible_at_all(middle) && far.is_visible_at_all(middle));
         assert!(far.is_culled(DETAILED_RANGE.start - 1.0));
         assert!(near.is_culled(DETAILED_RANGE.end));
+    }
+
+    /// After a far move (the start's view at the spawn, then across the map), the near
+    /// ring is there in the first frame and the rest follows over the next frames. Prints
+    /// the longest frame and how long the view took (run alone to measure).
+    #[test]
+    fn a_far_move_fills_the_near_ring_at_once_and_the_rest_over_frames() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .add_message::<Reload>()
+            .insert_resource(Terrain::baked())
+            .insert_resource(crate::water::Water(Handle::default()))
+            .insert_resource(crate::wind::TreeMaterial(Handle::default()))
+            .insert_resource(crate::crops::CropMaterialHandle(Handle::default()))
+            .add_systems(Startup, setup)
+            .add_systems(PostUpdate, (reload, stream).chain());
+        // Off the map for the start (the map's setup).
+        let far_off = GlobalTransform::from_translation(Vec3::splat(1e6));
+        let camera = app.world_mut().spawn((Camera3d::default(), far_off)).id();
+        app.update();
+        // The village's spawn, then by the paint shop.
+        for eye in [Vec2::new(-2989.0, -2015.0), Vec2::new(3489.0, -76.0)] {
+            *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
+                GlobalTransform::from_translation(Vec3::new(eye.x, 0.0, eye.y));
+            let (load, _) = ViewDistance::Far.reach();
+            let missing = |app: &App, within: &dyn Fn(Vec2, Vec2) -> bool| {
+                let terrain = app.world().resource::<Terrain>();
+                let scenery = app.world().resource::<Scenery>();
+                (0..terrain.chunk_count())
+                    .filter(|&index| {
+                        let (lo, hi) = terrain.chunk_bounds(index);
+                        scenery.loaded[index].is_none() && within(lo, hi)
+                    })
+                    .count()
+            };
+            let in_view = |lo: Vec2, hi: Vec2| ((lo + hi) / 2.0).distance(eye) < load;
+            let in_ring = |lo: Vec2, hi: Vec2| eye.clamp(lo, hi).distance(eye) < NEAR_RING;
+            let terrain = app.world().resource::<Terrain>();
+            let chunks = (0..terrain.chunk_count())
+                .filter(|&index| {
+                    let (lo, hi) = terrain.chunk_bounds(index);
+                    in_view(lo, hi)
+                })
+                .count();
+            let start = std::time::Instant::now();
+            let (mut frames, mut worst) = (0, 0.0f32);
+            loop {
+                let frame = std::time::Instant::now();
+                app.update();
+                worst = worst.max(frame.elapsed().as_secs_f32());
+                frames += 1;
+                assert_eq!(missing(&app, &in_ring), 0, "a hole near the camera");
+                assert!(frames < 1000, "the view never filled");
+                if missing(&app, &in_view) == 0 {
+                    break;
+                }
+            }
+            assert!(frames > 1, "the whole view in one frame");
+            assert!(app.world().resource::<Scenery>().fill.is_none());
+            println!(
+                "view at {eye}: {chunks} chunks in {frames} frames, {:.0} ms of building, \
+                 the longest frame {:.0} ms",
+                start.elapsed().as_secs_f32() * 1000.0,
+                worst * 1000.0
+            );
+        }
     }
 
     /// What the open country's trees and hedges (the bake's `country.rs`) cost: the
