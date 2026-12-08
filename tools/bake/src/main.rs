@@ -17,6 +17,7 @@ mod country;
 mod fences;
 mod gardens;
 mod houses;
+mod motorway;
 // Shared with the game, which uses some parts the bake doesn't.
 #[allow(dead_code)]
 #[path = "../../../src/osm.rs"]
@@ -405,10 +406,13 @@ fn road_style(tags: &Tags) -> Option<(RoadKind, f64, bool)> {
         ("track", _) => 2.8,
         _ => return None,
     };
-    // Prefer explicit tags: `width` in metres (possibly with a unit), else lanes of 3 m.
+    // Prefer explicit tags: `width` in metres (possibly with a unit), else lanes of 3 m;
+    // the motorway's carriageways by their cross-section (`motorway.rs`).
     let width = number("width")
         .or_else(|| number("lanes").map(|lanes| lanes * 3.0 + 0.5))
-        .unwrap_or(default_width)
+        .unwrap_or(default_width);
+    let width = motorway::carriageway(tags)
+        .map_or(width, |(width, _)| width)
         .clamp(2.0, 15.0);
     let kind = match surface_kind(tag("surface")) {
         Some(kind) => kind,
@@ -974,6 +978,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     let mut road = Road::new(kind, width, bridge, &run);
                     road.path = path;
                     road.facts = roads::Facts::of(tags);
+                    if let Some((_, in_shoulder)) = motorway::carriageway(tags) {
+                        road.shoulder = true;
+                        road.in_shoulder = in_shoulder;
+                    }
                     road.roughness =
                         roads::roughness(kind, tags.get("smoothness").map(String::as_str));
                     roads.push(road);
@@ -1113,6 +1121,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .filter(|e| e.1 > 0.0)
         .count();
     eprintln!("tapered {tapered} road ends into wider roads");
+    // The motorway's carriageways: tapered into merge and exit lanes, moved off their OSM
+    // line (the line between their left two lanes) to the right.
+    let carriageways = motorway::widen(&mut roads);
+    eprintln!("moved {carriageways} roads with the motorway's carriageways");
 
     // Road heights: smooth profiles along the lidar; the terrain cut and filled to them
     // (not under bridges: lidar shows the ground there, and the decks span over it).
@@ -1546,7 +1558,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // road count u32, then per road: kind u8 (0 asphalt, 1 gravel, 2 water, 3 cobbles,
     // 4 dirt, 5 slabs, 6 red asphalt), flags u8 (1 a bridge, 2 a path: not a road for
     // cars, 4 raised: a sidewalk or cycle track with its road on its left, 8 its left edge
-    // is a kerb), class u8 (`roads::Facts`: 0 motorway, 1 trunk, 2 primary, 3 secondary,
+    // is a kerb, 16 a motorway carriageway with a hard shoulder on its right as driven, 32
+    // its rightmost lane is a merge or exit lane in the shoulder's place), class u8 (`roads::Facts`: 0 motorway, 1 trunk, 2 primary, 3 secondary,
     // 4 tertiary, 5 unclassified, 6 residential, 7 living street, 8 service, 9 track,
     // 10 other), lanes u8 (0: untagged), oneway u8 (0 no, 1 along its points, 2 against),
     // width f32, crown f32 (fall per metre to the edges),
@@ -1600,7 +1613,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&27u32.to_le_bytes());
+    put(&28u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1656,7 +1669,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let flags = road.bridge as u8
             | (road.path as u8) << 1
             | (road.raised as u8) << 2
-            | (road.kerbed as u8) << 3;
+            | (road.kerbed as u8) << 3
+            | (road.shoulder as u8) << 4
+            | (road.in_shoulder as u8) << 5;
         put(&[road.kind as u8, flags]);
         put(&[road.facts.class, road.facts.lanes, road.facts.oneway]);
         put(&(road.width as f32).to_le_bytes());

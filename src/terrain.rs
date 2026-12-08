@@ -383,6 +383,11 @@ pub struct Road {
     pub raised: bool,
     /// Its left edge is a kerb: bevelled (`KERB_BEVEL`), drawn with a kerb face.
     pub kerbed: bool,
+    /// A carriageway of the motorway: a hard shoulder on its right as driven, part of its
+    /// width (see `lanes.rs`)...
+    pub shoulder: bool,
+    /// ...but its rightmost lane is a merge or exit lane in the shoulder's place.
+    pub in_shoulder: bool,
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one.
     pub ends: [(f32, f32); 2],
@@ -768,7 +773,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 27 {
+        if version != 28 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -844,6 +849,7 @@ impl Terrain {
             let (kind, flags) = (kind(byte, RoadKind::from_byte(byte))?, r.u8()?);
             let (bridge, path) = (flags & 1 != 0, flags & 2 != 0);
             let (raised, kerbed) = (flags & 4 != 0, flags & 8 != 0);
+            let (shoulder, in_shoulder) = (flags & 16 != 0, flags & 32 != 0);
             let byte = r.u8()?;
             let class =
                 RoadClass::from_byte(byte).ok_or_else(|| format!("no road is of class {byte}"))?;
@@ -922,6 +928,8 @@ impl Terrain {
                 path,
                 raised,
                 kerbed,
+                shoulder,
+                in_shoulder,
                 ends,
                 forward,
                 backward,
@@ -1143,7 +1151,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [27, cells, cells] {
+        for n in [28, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -1213,6 +1221,8 @@ impl Terrain {
             path: false,
             raised: false,
             kerbed: false,
+            shoulder: false,
+            in_shoulder: false,
             ends: [(6.0, 0.0); 2],
             forward: Lanes::default(),
             backward: Lanes::default(),
@@ -1255,6 +1265,8 @@ impl Terrain {
             path: false,
             raised: false,
             kerbed: false,
+            shoulder: false,
+            in_shoulder: false,
             ends: [(width, 0.0); 2],
             forward: Lanes::default(),
             backward: Lanes::default(),
@@ -1289,6 +1301,8 @@ impl Terrain {
             path: true,
             raised: true,
             kerbed: true,
+            shoulder: false,
+            in_shoulder: false,
             ends: [(3.0, 0.0); 2],
             forward: Lanes::default(),
             backward: Lanes::default(),
@@ -1350,6 +1364,8 @@ impl Terrain {
             path: false,
             raised: false,
             kerbed: false,
+            shoulder: false,
+            in_shoulder: false,
             ends: [(width, 0.0); 2],
             forward: Lanes::default(),
             backward: Lanes::default(),
@@ -3158,9 +3174,11 @@ mod tests {
                 if let Some((other, other_end)) = *into {
                     assert_eq!(roads[other].runs_into[other_end], Some((r, end)));
                 }
-                // A tapered end runs into the road it widens to.
+                // A tapered end runs into the road it widens to (a motorway carriageway
+                // may go on into it at a ramp's node).
                 if road.ends[end].1 > 0.0 {
-                    let (other, _) = into.expect("a tapered end runs into a road");
+                    let (other, _) = (into.or_else(|| crate::lanes::goes_on(roads, r, end)))
+                        .expect("a tapered end runs into a road");
                     assert!((roads[other].width - road.ends[end].0).abs() < 0.01);
                 }
             }

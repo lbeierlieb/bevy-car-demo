@@ -70,6 +70,13 @@ pub const OPEN: f32 = 25.0;
 /// opens its own over this far from the joint, so the centre line swings across over
 /// twice this (m).
 pub const SWING: f32 = 15.0;
+/// The motorway's cross-section (`Road::shoulder`; as the bake's `motorway.rs`, which
+/// sets the carriageways' widths by it): the left edge strip, the left lane, the others,
+/// the hard shoulder (m).
+pub const STRIP: f32 = 0.75;
+pub const FIRST_LANE: f32 = 3.5;
+pub const LANE: f32 = 3.75;
+pub const SHOULDER: f32 = 2.5;
 /// How many roads beyond an end `Layout::beyond` follows at most.
 const CHAIN: usize = 32;
 
@@ -680,6 +687,27 @@ fn straight_on(roads: &[Road], r: usize) -> [Option<(usize, usize)>; 2] {
     })
 }
 
+/// Where the motorway carriageway `r`'s end `e` is a node other roads meet at too (no
+/// `runs_into`: a ramp joins or leaves there), the carriageway the traffic goes on into
+/// (or comes from) there, and its end: the bake tapers the narrower of the two into the
+/// wider (`tools/bake/src/motorway.rs`, `goes_on`).
+pub fn goes_on(roads: &[Road], r: usize, e: usize) -> Option<(usize, usize)> {
+    let road = &roads[r];
+    if !road.shoulder || road.runs_into[e].is_some() {
+        return None;
+    }
+    let end = |road: &Road, e: usize| road.points[if e == 0 { 0 } else { road.points.len() - 1 }];
+    // Traffic leaves at the last point along the points, the first against them.
+    let leaves = |road: &Road, e: usize| (e == 1) == (road.oneway > 0);
+    let at = end(road, e);
+    (0..roads.len())
+        .filter(|&o| o != r && roads[o].shoulder)
+        .flat_map(|o| [(o, 0), (o, 1)])
+        .find(|&(o, oe)| {
+            end(&roads[o], oe).distance(at) < 0.01 && leaves(&roads[o], oe) != leaves(road, e)
+        })
+}
+
 /// How far the roads running on from road `r`'s end `e` reach (m).
 fn beyond(roads: &[Road], r: usize, e: usize) -> f32 {
     let (mut at, mut total) = ((r, e), 0.0);
@@ -875,6 +903,84 @@ mod tests {
             pockets >= 20 && opening > 20,
             "{pockets} pockets, {opening} opening"
         );
+    }
+
+    /// The motorway's carriageways are as wide as their cross-section (the shoulder, or a
+    /// merge or exit lane in its place), widen into a merge or exit lane over 30 m, and
+    /// keep at least a metre off the other carriageway.
+    #[test]
+    fn the_carriageways_have_their_cross_section() {
+        let terrain = Terrain::baked();
+        let roads = &terrain.roads;
+        let ways: Vec<usize> = (0..roads.len()).filter(|&r| roads[r].shoulder).collect();
+        let (mut swapped, mut tapers) = (0, 0);
+        for &r in &ways {
+            let road = &roads[r];
+            assert!(
+                road.class == RoadClass::Motorway && road.oneway != 0,
+                "road {r}"
+            );
+            let n = f32::from(road.lanes.max(2));
+            let width = STRIP + FIRST_LANE + LANE * (n - 1.0);
+            let width = if road.in_shoulder {
+                width
+            } else {
+                width + SHOULDER
+            };
+            assert!(
+                (road.width - width).abs() < 0.01,
+                "road {r}: {}",
+                road.width
+            );
+            swapped += usize::from(road.in_shoulder);
+            for e in 0..2 {
+                let (wide, length) = road.ends[e];
+                if length > 0.0 {
+                    let (o, _) = road.runs_into[e].or_else(|| goes_on(roads, r, e)).unwrap();
+                    assert!(roads[o].shoulder && (wide - roads[o].width).abs() < 0.01);
+                    assert!((length - 30.0).abs() < 0.01, "road {r}: a {length} m taper");
+                    tapers += 1;
+                }
+            }
+        }
+        assert_eq!((ways.len(), swapped, tapers), (23, 15, 9));
+        // Every 5 m, the edge to the nearest edge of a carriageway the other way.
+        let mut least = f32::MAX;
+        for &r in &ways {
+            let road = &roads[r];
+            let length = road.along[road.along.len() - 1];
+            for k in 0..=(length / 5.0) as usize {
+                let along = k as f32 * 5.0;
+                let i = road
+                    .along
+                    .partition_point(|&a| a < along)
+                    .min(road.points.len() - 1);
+                let (p, half) = (road.points[i], road.width_at(along) / 2.0);
+                for &o in ways.iter().filter(|&&o| o != r) {
+                    let other = &roads[o];
+                    let j = (0..other.points.len())
+                        .min_by(|&a, &b| {
+                            let d = |j: usize| other.points[j].distance_squared(p);
+                            d(a).total_cmp(&d(b))
+                        })
+                        .unwrap();
+                    let (a, b) = (
+                        other.points[j.saturating_sub(1)],
+                        other.points[(j + 1).min(other.points.len() - 1)],
+                    );
+                    let mine = road.points[(i + 1).min(road.points.len() - 1)]
+                        - road.points[i.saturating_sub(1)];
+                    let facing = (b - a).dot(mine) * f32::from(road.oneway * other.oneway);
+                    if facing >= 0.0 {
+                        continue;
+                    }
+                    let gap =
+                        other.points[j].distance(p) - half - other.width_at(other.along[j]) / 2.0;
+                    least = least.min(gap);
+                }
+            }
+        }
+        assert!(least > 1.0, "carriageways {least} m apart");
     }
 
     /// A narrow road tapering into a pocket: its edges stay at its edges, its centre line

@@ -67,6 +67,11 @@ pub struct Road {
     /// left; its left edge is the kerb if `kerbed`.
     pub raised: bool,
     pub kerbed: bool,
+    /// A carriageway of the motorway, with a hard shoulder on its right as driven
+    /// (`motorway.rs`), and whether its rightmost lane is a merge or exit lane in the
+    /// shoulder's place.
+    pub shoulder: bool,
+    pub in_shoulder: bool,
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one (`taper`).
     pub ends: [(f64, f64); 2],
@@ -467,6 +472,8 @@ impl Road {
             path: false,
             raised: false,
             kerbed: false,
+            shoulder: false,
+            in_shoulder: false,
             ends: [(width, 0.0); 2],
             runs_into: [None; 2],
             widths,
