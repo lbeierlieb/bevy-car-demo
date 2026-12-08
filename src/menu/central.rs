@@ -21,7 +21,7 @@ use crate::graphics::{
 };
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, Gamepads, LEAST_MAX_THROTTLE, MenuPresses, Nav,
-    Preset, Profile, WheelConfig, action_value,
+    Preset, Profile, Taken, WheelConfig, action_value,
 };
 use crate::net::{Connection, Status};
 use crate::shops::ShopKind;
@@ -221,6 +221,7 @@ struct Settings<'w> {
 struct Wheel<'w, 's> {
     config: ResMut<'w, WheelConfig>,
     capture: ResMut<'w, Capture>,
+    taken: ResMut<'w, Taken>,
     gamepads: Gamepads<'w, 's>,
     base: Res<'w, WheelBase>,
     ffb: ResMut<'w, ForceFeedback>,
@@ -246,6 +247,10 @@ fn show(
     mut online: Online,
     mut windows: Query<&mut Window>,
 ) -> Result {
+    // What a binding took from other controls is said until the bindings are left.
+    if !matches!(menu.stack.last(), Some((Screen::Bindings, _))) && wheel.taken.0.is_some() {
+        wheel.taken.0 = None;
+    }
     let Some(&(screen, _)) = menu.stack.last() else {
         return Ok(());
     };
@@ -421,6 +426,19 @@ fn main(
 /// What the profile in use has bound to an action, for a row's right side.
 fn bound(config: &WheelConfig, action: Action) -> String {
     config.profile().labels(action).join(", ")
+}
+
+/// "N was Horn's; Horn is now unbound."
+fn taken_note(input: &str, from: &[Action]) -> String {
+    let names: Vec<String> = from.iter().map(|a| a.label()).collect();
+    match names.as_slice() {
+        [one] => format!("{input} was {one}'s; {one} is now unbound."),
+        [first @ .., last] => format!(
+            "{input} was {}'s and {last}'s; they are now unbound.",
+            first.join("'s, ")
+        ),
+        [] => String::new(),
+    }
 }
 
 /// Things to do while driving, also for a controller without the buttons: reset, the
@@ -661,6 +679,7 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
     let Wheel {
         config,
         capture,
+        taken,
         gamepads,
         base,
         ..
@@ -673,8 +692,8 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
     }
     kit::note(
         ui,
-        "Choose a row, then press the key or move the control (up to two each). Left clears \
-         a row; back cancels.",
+        "Choose a row, then press the key or move the control: it replaces what the row had. \
+         Left or a right-click clears a row; back cancels.",
     );
     if kit::button(ui, "Set up the menu buttons, one by one").clicked() {
         capture.0 = None;
@@ -703,9 +722,9 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
         }
         let detail = if listening == Some(action) {
             match action {
-                Action::Steer => "turn the wheel left…".to_string(),
-                Action::LookSide => "push the stick left…".to_string(),
-                Action::LookUp => "push the stick up…".to_string(),
+                Action::Steer => "turn the wheel or push the stick left…".to_string(),
+                Action::LookSide => "push the stick fully left…".to_string(),
+                Action::LookUp => "push the stick fully up…".to_string(),
                 Action::Gate(_) => "move the lever into the gate and out…".to_string(),
                 _ if action.analog() => "press it fully, then release…".to_string(),
                 _ => "press and release it…".to_string(),
@@ -729,12 +748,18 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
             capture.0 = Some(Capturing::new(action));
             menu.guide = None;
         }
-        if kit::focused(ui, &response)
-            && ui.input(|i| i.key_pressed(egui::Key::ArrowLeft))
-            && listening.is_none()
-        {
+        let left = kit::focused(ui, &response) && ui.input(|i| i.key_pressed(egui::Key::ArrowLeft));
+        if (left || response.secondary_clicked()) && listening.is_none() {
             config.unbind(action);
         }
+        // Scoped: the note coming and going doesn't shift the ids of the rows below.
+        kit::scoped(ui, &format!("taken {action:?}"), |ui| {
+            if let Some((bound, input, from)) = &taken.0
+                && *bound == action
+            {
+                kit::warning(ui, &taken_note(input, from));
+            }
+        });
         if action == Action::FullThrottle {
             max_throttle(ui, config);
         }

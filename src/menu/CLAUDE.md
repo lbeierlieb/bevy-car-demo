@@ -116,10 +116,15 @@ Rules (user's decisions):
   `Profile::keyboard()` (WASD (no arrows: they're the menus'), Space, Q/E, I, R, C, B,
   M, L (ECU log), left Shift full power); the others start empty ("set one up for a gamepad, one for
   a wheel").
-  - Each action takes up to `PER_ACTION` (2) inputs; binding a third drops the oldest.
-    An input belongs to one action per profile, except an axis's two halves can go to two
-    pedals (stick up throttle, down brake: `Binding::other_half`, same rest, opposite
-    `full`; `Profile::labels` adds "up"/"down").
+  - One input per action (user's decision): binding replaces what the action had (a
+    `wheel.cfg` with two on one keeps the later). An input belongs to one action per
+    profile, except an axis's two halves can go to two pedals (stick up throttle, down
+    brake: `Binding::other_half`, same rest, opposite `full`; `Profile::labels` adds
+    "up"/"down"). Binding an input another action has takes it from that one, and the
+    row bound says so in a warning ("N was Horn's; Horn is now unbound": `input::Taken`,
+    from `Profile::bind`'s return; kept until the next binding or leaving the bindings,
+    drawn in a `kit::scoped` under each row so it doesn't move the focus).
+  - Clearing a row: Left on it, or a right-click (not while binding).
   - Only the profile in use drives (`read_wheel` turns it into `WheelInput`; `drive`, the
     camera, reset and the map read only that).
   - Steering by keys or buttons is `Action::SteerLeft`/`SteerRight` (rate-limited), by an
@@ -134,6 +139,12 @@ Rules (user's decisions):
   - Keys and buttons bind when let go, and only one pressed during the binding (the
     Enter that began it isn't bound); bound on the press, it counted at once as what it
     was bound to. While a key is bound (and the frame after), egui gets no key events.
+    The capture reads keys from the window's `KeyboardInput` messages, not
+    `ButtonInput<KeyCode>`: the row has egui's focus while binding, so `ui::ShieldPlugin`
+    resets the keys every frame, and a key let go a frame or more after it went down never
+    read as released (headless shots and tests press and release in one frame, so they
+    didn't catch it; `a_key_binds_though_the_menu_resets_the_keys`). Esc isn't in `KEYS`:
+    it cancels.
   - A pad's standard buttons work the menus while one has the focus even if the profile
     drives with them; outside a menu only when it doesn't.
 - The map (M) moves with the arrow keys: `map::take_arrows` takes them before

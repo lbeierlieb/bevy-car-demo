@@ -1,7 +1,7 @@
 //! The driver's controls: keys, and steering wheel, pedals, shifter and gamepads through
 //! Bevy's gamepad input. Bindings are kept in four profiles to switch between (the first
 //! is the keyboard's defaults, the others start empty: say one for a gamepad, one for a
-//! wheel); each control takes up to two inputs (a key, or an input on a device by name).
+//! wheel); each control takes one input (a key, or an input on a device by name).
 //! The profiles and the wheel's settings are saved to a small text file, so they only
 //! have to be set up once.
 
@@ -28,6 +28,7 @@ impl Plugin for InputPlugin {
             .init_resource::<WheelInput>()
             .init_resource::<Capture>()
             .init_resource::<JustBound>()
+            .init_resource::<Taken>()
             .init_resource::<MenuPresses>()
             .init_resource::<Reported>()
             .add_systems(
@@ -398,9 +399,8 @@ impl Default for WheelConfig {
     }
 }
 
-/// How many profiles there are, and how many inputs a control takes in one.
+/// How many profiles there are.
 pub const PROFILES: usize = 4;
-pub const PER_ACTION: usize = 2;
 
 /// How a profile's inputs become steering, throttle and brake: drawn curves of the push
 /// (see `curve`). The steering's never applies to the force feedback wheel's axis (a
@@ -557,7 +557,7 @@ impl Profile {
         profiles
     }
 
-    /// The inputs bound to an action, in the order they were bound.
+    /// The input bound to an action (one at most).
     pub fn bindings_of(&self, action: Action) -> impl Iterator<Item = &Binding> {
         self.bindings
             .iter()
@@ -565,27 +565,31 @@ impl Profile {
             .map(|(_, binding)| binding)
     }
 
-    /// Adds an input to an action, taking it away from any other action (an axis's other
-    /// half stays with a pedal: see `Binding::other_half`); past `PER_ACTION` inputs, the
-    /// oldest goes.
-    pub fn bind(&mut self, action: Action, binding: Binding) {
+    /// Binds an input to an action in place of what it had, taking the input away from
+    /// any other action (an axis's other half stays with a pedal: see
+    /// `Binding::other_half`). Gives the actions it was taken from.
+    pub fn bind(&mut self, action: Action, binding: Binding) -> Vec<Action> {
+        let mut taken = Vec::new();
         self.bindings.retain(|(a, b)| {
-            (b.device.trim(), b.input) != (binding.device.trim(), binding.input)
-                || (*a != action && pedal(*a) && pedal(action) && b.other_half(&binding))
+            if *a == action {
+                return false;
+            }
+            let same = (b.device.trim(), b.input) == (binding.device.trim(), binding.input);
+            let half = pedal(*a) && pedal(action) && b.other_half(&binding);
+            if same && !half && !taken.contains(a) {
+                taken.push(*a);
+            }
+            !same || half
         });
-        if self.bindings_of(action).count() >= PER_ACTION
-            && let Some(oldest) = self.bindings.iter().position(|(a, _)| *a == action)
-        {
-            self.bindings.remove(oldest);
-        }
         self.bindings.push((action, binding));
+        taken
     }
 
     pub fn unbind(&mut self, action: Action) {
         self.bindings.retain(|(a, _)| *a != action);
     }
 
-    /// The names of an action's inputs for people: "W", "RightStickY up" (the half, when
+    /// The name of an action's input for people: "W", "RightStickY up" (the half, when
     /// the other half of the axis is bound too).
     pub fn labels(&self, action: Action) -> Vec<String> {
         self.bindings_of(action)
@@ -620,13 +624,14 @@ impl WheelConfig {
         &mut self.profiles[active]
     }
 
-    /// The first input bound to an action in the profile in use.
+    /// The input bound to an action in the profile in use.
     pub fn binding(&self, action: Action) -> Option<&Binding> {
         self.profile().bindings_of(action).next()
     }
 
-    pub fn bind(&mut self, action: Action, binding: Binding) {
-        self.profile_mut().bind(action, binding);
+    /// See `Profile::bind`.
+    pub fn bind(&mut self, action: Action, binding: Binding) -> Vec<Action> {
+        self.profile_mut().bind(action, binding)
     }
 
     pub fn unbind(&mut self, action: Action) {
@@ -735,6 +740,7 @@ impl WheelConfig {
                             rest,
                             full,
                         };
+                        // A file from when a control took two inputs keeps the later.
                         if let Some(list) = &mut profiles {
                             list[current].bind(action, binding);
                         }
@@ -1132,7 +1138,7 @@ fn binding_value(
     })
 }
 
-/// An action's value in the profile in use, the most of its inputs that pass `which`.
+/// An action's value in the profile in use, if its input passes `which`.
 fn value_of(
     config: &WheelConfig,
     gamepads: &Gamepads,
@@ -1152,7 +1158,7 @@ pub fn action_value(config: &WheelConfig, gamepads: &Gamepads, action: Action) -
     value_of(config, gamepads, action, |_| true)
 }
 
-/// How far an action's inputs are pushed, before its curve: steering -1 to 1 (the
+/// How far an action's input is pushed, before its curve: steering -1 to 1 (the
 /// wheel's axis over the game's range), pedals 0 to 1. For showing on the curve.
 pub fn push_value(config: &WheelConfig, gamepads: &Gamepads, action: Action) -> Option<f32> {
     config
@@ -1239,8 +1245,7 @@ fn read_wheel(
         let value = axis(action).filter(|_| !in_menu).unwrap_or(0.0);
         (value.abs() - LOOK_DEADZONE).max(0.0) / (1.0 - LOOK_DEADZONE) * value.signum()
     };
-    // A pedal is on keys while none of its analogue inputs is connected: with one of
-    // each, the analogue one works directly.
+    // A pedal is on keys unless its input is a connected analogue one.
     let keys = |action| {
         !(config.profile().bindings_of(action))
             .any(|b| !b.input.is_digital() && gamepads.connected(b))
@@ -1347,6 +1352,12 @@ pub struct Capture(pub Option<Capturing>);
 #[derive(Resource, Default)]
 pub struct JustBound(pub bool);
 
+/// What the last binding took away from other actions, for the menu to say: the action
+/// bound, the input's name and the actions that had it. The next binding replaces it; the
+/// menu clears it when the bindings are left.
+#[derive(Resource, Default)]
+pub struct Taken(pub Option<(Action, String, Vec<Action>)>);
+
 pub struct Capturing {
     pub action: Action,
     /// Each input's value when it was first reported during the capture: where it rests.
@@ -1385,7 +1396,7 @@ fn capture(
     mut config: ResMut<WheelConfig>,
     gamepads: Gamepads,
     mut keyboard: MessageReader<KeyboardInput>,
-    mut just: ResMut<JustBound>,
+    (mut just, mut taken): (ResMut<JustBound>, ResMut<Taken>),
 ) {
     just.0 = false;
     // Read every frame, so a capture sees only what happened since it began.
@@ -1482,7 +1493,9 @@ fn capture(
         }
     }
     if let Some(binding) = found {
-        config.bind(action, binding);
+        let label = binding.label();
+        let from = config.bind(action, binding);
+        taken.0 = (!from.is_empty()).then_some((action, label, from));
         capture.0 = None;
         just.0 = true;
     }
@@ -1539,7 +1552,8 @@ mod tests {
     }
 
     /// The virtual wheel's settings (the `fake-wheel` skill) are in the format read here:
-    /// its profile in use has the wheel, the pedals and a gate, and the keyboard.
+    /// its profile in use has the wheel, the pedals and a gate, and the keyboard's keys but
+    /// gas and brake.
     #[test]
     fn the_fake_wheels_settings_are_read() {
         let text = include_str!("../../tools/dev/wheel-config/car-sim/wheel.cfg");
@@ -1561,28 +1575,43 @@ mod tests {
         }
         let keys = Profile::keyboard();
         for (action, key) in &keys.bindings {
-            assert!(profile.bindings_of(*action).any(|b| b == key), "{action:?}");
+            if ![Action::Throttle, Action::Brake].contains(action) {
+                assert!(profile.bindings_of(*action).any(|b| b == key), "{action:?}");
+            }
         }
         assert_eq!(profile.curves, Curves::linear());
     }
 
     #[test]
-    fn a_control_takes_two_inputs_and_an_input_one_control() {
+    fn a_control_takes_one_input_and_an_input_one_control() {
         let mut profile = Profile::default();
-        let keys = [KeyCode::KeyW, KeyCode::ArrowUp, KeyCode::KeyK];
-        for key in keys {
-            profile.bind(Action::Throttle, Binding::key(key));
+        for key in [KeyCode::KeyW, KeyCode::ArrowUp, KeyCode::KeyK] {
+            assert_eq!(profile.bind(Action::Throttle, Binding::key(key)), []);
         }
-        let bound: Vec<_> = profile
-            .bindings_of(Action::Throttle)
-            .map(|b| b.input)
-            .collect();
+        assert_eq!(profile.labels(Action::Throttle), ["K"]);
+        // Bound again to the same, nothing is taken from anyone.
         assert_eq!(
-            bound,
-            [Input::Key(KeyCode::ArrowUp), Input::Key(KeyCode::KeyK)]
+            profile.bind(Action::Throttle, Binding::key(KeyCode::KeyK)),
+            []
         );
-        profile.bind(Action::Brake, Binding::key(KeyCode::KeyK));
-        assert_eq!(profile.bindings_of(Action::Throttle).count(), 1);
+        // Another control takes it, and says from whom.
+        assert_eq!(
+            profile.bind(Action::Brake, Binding::key(KeyCode::KeyK)),
+            [Action::Throttle]
+        );
+        assert_eq!(profile.bindings_of(Action::Throttle).count(), 0);
+        // Steering takes a stick's axis from both pedals on its halves.
+        let stick = |full| pad(GamepadInput::Axis(GamepadAxis::LeftStickY), 0.0, full);
+        profile.bind(Action::Throttle, stick(1.0));
+        assert_eq!(profile.bind(Action::Brake, stick(-1.0)), []);
+        assert_eq!(
+            profile.bind(Action::Steer, stick(1.0)),
+            [Action::Throttle, Action::Brake]
+        );
+        // A file from when a control took two inputs keeps the later.
+        let text = "profile 0 Old\nbind horn key:KeyN 0 1\nbind horn key:KeyJ 0 1\n";
+        let config = WheelConfig::from_text(text);
+        assert_eq!(config.profiles[0].labels(Action::Horn), ["J"]);
     }
 
     #[test]
@@ -1700,8 +1729,8 @@ mod tests {
         assert_eq!((wheel.throttle, wheel.steer_keys), (None, 0.0));
     }
 
-    /// Gas and brake are ramped (on keys) while no analogue input of theirs is connected:
-    /// a pedal bound beside the key works directly once its device is there.
+    /// Gas and brake are ramped (on keys) unless their input is a connected analogue one:
+    /// a pedal works directly once its device is there.
     #[test]
     fn pedals_on_keys_are_told_apart_from_analogue_ones() {
         use bevy::ecs::system::RunSystemOnce;
@@ -1799,6 +1828,7 @@ mod tests {
         world.init_resource::<Reported>();
         world.init_resource::<WheelInput>();
         world.init_resource::<JustBound>();
+        world.init_resource::<Taken>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<Messages<KeyboardInput>>();
         let pad = world
@@ -1835,6 +1865,7 @@ mod tests {
         world.init_resource::<Reported>();
         world.init_resource::<WheelInput>();
         world.init_resource::<JustBound>();
+        world.init_resource::<Taken>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<Messages<KeyboardInput>>();
         world.init_resource::<Capture>();
@@ -1866,7 +1897,8 @@ mod tests {
 
     /// While binding, the menu row has egui's focus, so `ui::ShieldPlugin` resets the keys
     /// after every frame: a key let go frames after it went down still binds (it did only
-    /// when both came in the same frame), and Esc, the menu's, never does.
+    /// when both came in the same frame), and Esc, the menu's, never does. Taken from
+    /// another control, the menu is told.
     #[test]
     fn a_key_binds_though_the_menu_resets_the_keys() {
         use bevy::ecs::system::RunSystemOnce;
@@ -1876,9 +1908,9 @@ mod tests {
         world.init_resource::<Reported>();
         world.init_resource::<WheelInput>();
         world.init_resource::<JustBound>();
+        world.init_resource::<Taken>();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<Messages<KeyboardInput>>();
-        world.resource_mut::<WheelConfig>().active = 2;
         world.insert_resource(Capture(Some(Capturing::new(Action::Horn))));
         let frame = |world: &mut World| {
             world.run_system_once(capture).unwrap();
@@ -1889,15 +1921,18 @@ mod tests {
         frame(&mut world);
         set_key(&mut world, KeyCode::Escape, false);
         frame(&mut world);
-        set_key(&mut world, KeyCode::KeyG, true);
+        set_key(&mut world, KeyCode::KeyM, true);
         frame(&mut world);
         frame(&mut world);
         assert!(world.resource::<Capture>().0.is_some());
-        set_key(&mut world, KeyCode::KeyG, false);
+        set_key(&mut world, KeyCode::KeyM, false);
         frame(&mut world);
         assert!(world.resource::<Capture>().0.is_none());
         let config = world.resource::<WheelConfig>();
-        assert_eq!(config.profile().labels(Action::Horn), ["G"]);
+        assert_eq!(config.profile().labels(Action::Horn), ["M"]);
+        // M was the map's: the menu says so.
+        let taken = world.resource::<Taken>().0.clone();
+        assert_eq!(taken, Some((Action::Horn, "M".into(), vec![Action::Map])));
     }
 
     #[test]

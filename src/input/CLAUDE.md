@@ -136,10 +136,9 @@ Claude, to tune by driving; no menu option). AI and test drivers set controls di
 or by analogue input and aren't affected. Tests and the printer `key_runs` (ignored,
 `TRACE=…`) in `src/sim/keys.rs`.
 
-- **Which inputs**: a pedal is "on keys" while none of its analogue bindings is
-  connected (`Input::is_digital`: a key or a button, not an axis and not a pad's
-  `LeftTrigger2`/`RightTrigger2`, which report as analogue buttons); with one of each
-  the analogue one works directly. `WheelInput::throttle_keys`/`brake_keys` travel as
+- **Which inputs**: a pedal is "on keys" unless its input is a connected analogue one
+  (`Input::is_digital`: a key or a button, not an axis and not a pad's
+  `LeftTrigger2`/`RightTrigger2`, which report as analogue buttons). `WheelInput::throttle_keys`/`brake_keys` travel as
   `DriverInput`'s (a byte of their own on the wire). Steering is on keys whenever
   `DriverInput::steer` is `None`.
 - **Pedal ramps** (`car::ramp`): gas rises at `KEY_GAS_RISE` 2.5/s (full in 0.4 s, the
