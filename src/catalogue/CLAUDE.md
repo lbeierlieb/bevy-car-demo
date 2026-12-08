@@ -244,7 +244,9 @@ The game is about tuning every aspect of a car.
   a whole trim too).
 - **Wear** on items: `PartDef::wear` (`items::Wear`: pistons and scuffing (both on the
   pistons, user's decision), rods, valves (in the head), head gasket, bearings
-  (crankshaft), turbo, tread, pads, clutch, gears, shaft),
+  (crankshaft), turbo, tread, a tire's cords (1: popped; `Condition::cords`, never from
+  mileage, so a popped tire stays so until replaced and is worth nothing), pads, clutch,
+  gears, shaft),
   `Item::wear` (a value per cylinder or rib, trailing zeros left out, at most
   `MOST_WEAR` 24). `PartDef::wear` is a list of kinds: their values lie one after another,
   each `PartDef::wear_len` long (per cylinder: `PartDef::cylinders`, the engine it's made

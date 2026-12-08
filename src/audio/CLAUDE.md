@@ -72,7 +72,7 @@ comes from the car's latest state, delay and all, never predicted (user's decisi
 real sound is late too).
 
 **Sound effects** (`audio/effects.rs`, a second synth with the same sound setting), all
-but the water's and the helicopters' for the driven car only (`Motion` has no slip, so
+but the water's, the helicopters' and tires bursting for the driven car only (`Motion` has no slip, so
 no other cars' squeal or crashes):
 - tire squeal per wheel (noise band ~780 Hz, two overtones, wobble and flutter, pitch
   rising past the peak) from combined slip relative to the peak (from 0.55, full at
@@ -121,6 +121,16 @@ no other cars' squeal or crashes):
   `a_helicopter_is_heard_louder_near_and_duller_far`,
   `its_blades_beat_at_their_rate_and_slap_when_it_descends`.
 
+- tires bursting (`audio/flats.rs`, mixed in before the cabin): every car's, ours and
+  others' (from `Motion`'s wheels' `flat`, sent as a bit each in the lamps' byte; a car
+  first seen flat doesn't bang), within `HEARD` 200 m, as loud as ours within 6 m,
+  falling with 1/distance, panned, three at once: a 1.5 ms crack of noise (`CRACK`), a
+  boom 110 → 45 Hz dying over 0.09 s (`BOOM`), a hiss at 3 kHz dying over 0.35 s
+  (`HISS`); RMS 0.12 over 0.5 s, peak 1.0. Our car driven on a flat flaps (the loudest
+  flat): a thump (85 Hz) and a slap (420 Hz) rung by a 4 ms click once a wheel turn, a
+  rumble under 160 Hz, full from 15 m/s (`FLAP` 0.25: RMS 0.058 at 20 m/s, 0.003 at 3).
+  A gamepad rumbles at our burst as at a crash of 0.6 (`rumble.rs`). Test
+  `a_tire_bursts_with_a_bang_and_a_flat_flaps_with_speed`.
 - the indicator relay (our car only, from the driver's view only: user's decision):
   `effects::relay` follows the lamps as `night` blinks them (`blink_lit` on our car's
   `Motion::lamps`), a tick (`RELAY_TICK`: 2.3, 4.7, 0.9 kHz rung) as they light, a tock

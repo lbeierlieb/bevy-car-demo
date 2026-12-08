@@ -77,4 +77,28 @@ reference).
     force and balance (`CarBuild::toe`, `brake_force`, `brake_balance`; not sent to
     others; applied live by `Car::rebuilt`).
 - The tires' heat, wear and camber/pressure numbers aren't tuned by driving yet.
+- **Tires that pop** (user's wish: too much pressure, or worn out; tests in `sim/pops.rs`;
+  numbers picked by Claude, to tune by driving): `Tread::cords` (in the snapshot and the
+  saved car) at 1 is popped (`Tread::popped`), for good until a tire shop replaces it.
+  - When: the hot pressure over `tire::BURST` (4.3 bar; `TireParams::bursts`, checked
+    each substep in `Corner::step`), or the cords worn through: once a rib's wear is at
+    1 its sliding wears the cords, lasting `CORDS` (5 %) of a rib's tread life. Reach:
+    race tires at 3.5 bar cold (the most `PRESSURES` allows) round a 40 m circle at 0.8
+    of the grip pop after ~190 s; at 2.5 bar they peak at 3.25 bar (carcass ~108 °C, the
+    hottest driving got), street at 2.5 at 3.02; 3.3 bar cold would need ~109 °C. A
+    burnout doesn't heat the carcass (78 °C). Street tires at 0.97 worn, hard round the
+    circle: through at 45 s, popped at 69 s. A bare rim (`TireParams::rim` 0) never pops.
+  - Rolling flat (`TireParams::flat`, through `Corner::rolls_on`: the corner rolls on
+    those params on a `Tread::default` whose state doesn't count; its own tread only
+    cools, never wears): radius halfway to the rim flange (`tire::flat_radius`), half
+    the stiffness, half the grip (never under `RIM_GRIP`), peaking twice as late, 3× the
+    relaxation length, 9× the rolling resistance; its pressure reads 0. The Vireo floored
+    3 s: 11.6 m/s on tires (grip 1.06), 6.2 on front flats (0.51), 3.4 on bare rims
+    (0.30); 40 mm down on its front flats; coasting 10 s from 20 m/s in neutral, 17.5 m/s
+    on tires, 8.2 on four flats; steering held straight, 20 m to the side of a front
+    flat's (0.7 m on tires).
+  - Elsewhere: the hint ("Flat tire at front left", `help.rs`), saved and sold
+    (`Wear::Cords`, see "Owning cars and parts"), heard (bang, flapping: "Audio"), drawn
+    flat for every car (`WheelMotion::flat`; `visuals.rs`'s `flat_tire_mesh`), shot with
+    `FLAT` (the `screenshots` skill). R moves the car as it is: still flat.
 

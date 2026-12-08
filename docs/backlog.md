@@ -384,6 +384,13 @@ in the notes, but not settled with the user.
   ("The driver").
 - Tires: a real bias-ply tire model (the Corwin's "Classic" compound stands in for it:
   modern radial behaviour with less grip) ("Handling").
+- Tires that pop: no punctures (kerbs, debris, a hard knock), no shredding or the tire
+  coming off the rim (a flat rolls on for ever), no slow leaks; a flat's carcass doesn't
+  bottom out on the rim (a soft spring alone); the numbers (`BURST` 4.3 bar, `CORDS`,
+  the flat's grip, drag and relaxation) are picks to tune by driving; over-pressure is
+  reachable only near 3.5 bar cold on hot tires ("Tires that pop" in "Handling").
+- Tires that pop: the flapping isn't felt in the wheel's force feedback (gamepads rumble
+  at the burst only) nor heard from other cars (only their bang) ("Audio").
 - Brakes: brake fade on the Corwin's drums isn't its own (drums heat like the other
   brakes, no fade by temperature beyond `fade`) ("Parts with physics").
 - Cars: axle tramp doesn't emerge from the live axle's leaf wind-up in launches (the

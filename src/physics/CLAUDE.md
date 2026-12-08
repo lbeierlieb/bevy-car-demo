@@ -45,6 +45,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     the air (nothing new in the snapshot), the body resting on the ground there through
     the hull's collision. A bare rim (`Rolls::Rim`): `Rim::params` (flange radius, its
     width, `RIM_GRIP` μ 0.3 under any load, 1.5 MN/m, rolls ×3; picked, not measured).
+    A popped tire rolls between a tire and a bare rim (`TireParams::flat`: "Tires that
+    pop" in `src/sim/CLAUDE.md`); a bare rim never pops (`TireParams::rim` 0).
     No spring: `spring_rate` 0, the bump stop holds it (the Vireo sits 12 cm down, on its
     floor and stops); no damper: `damping` 0, and `BUMP_DAMPING` (2 kN·s/m, only for such
     corners, only past the limit) so a hub hanging on its droop stop doesn't ring for ever
