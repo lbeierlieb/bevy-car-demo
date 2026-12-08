@@ -19,7 +19,8 @@
 //!   lies beside the hard shoulder (none beyond it) and moves out to the road's edge as a
 //!   merge or exit lane takes the shoulder's place (at a ramp's end it stays at the road's
 //!   edge, cut where the ramp comes in, so it never crosses the ramp's mouth); beside such a
-//!   lane the lane line is a broad one (`BROAD`, "Breitstrich"), dashed 6 m / 6 m.
+//!   lane the lane line is a broad one (`BROAD`, "Breitstrich"), dashed 6 m / 6 m all along
+//!   (also where `change:lanes` says no change).
 //! - Turn arrows (`arrow`: left, through, right and their combinations, from
 //!   `turn:lanes`) on every lane tagged so, also on one-way roads: the first tip
 //!   `ARROW_FIRST` (12 m) before the junction, a second `ARROW_PITCH` (25 m) further back
@@ -592,7 +593,9 @@ fn paint(
             let beside_swap = motorway && (swap(k - 1) || next.is_some_and(swap));
             broad |= beside_swap;
             let turns = |i: usize| turn_only(&layout.lanes[i].lane);
-            if keep {
+            // Beside a merge or exit lane always dashed, whatever `change:lanes` says (on
+            // Gerach it marks the merge lanes' first stretch no-change).
+            if keep && !beside_swap {
                 solid.push((a, b));
             } else if kind == LineKind::Between && !beside_swap && (turns(k - 1) || turns(k)) {
                 leit.extend(leitlinie(layout, layout.lanes[k - 1].way, a, b));
@@ -1333,9 +1336,8 @@ mod tests {
             for k in 1..n - 1 {
                 for line in lines(k).filter(|l| (width(l) - BROAD).abs() < 1e-4) {
                     // (Cut short where the merge lane starts to open.)
-                    // (Solid where the lanes may not be changed.)
-                    let dashed = |p: &&(f32, f32)| !layout.line_in_piece(k, (p.0 + p.1) / 2.0).1;
-                    for p in line.painted.iter().filter(dashed) {
+                    // (Dashed even where the lanes may not be changed.)
+                    for p in &line.painted {
                         let on = |a: f32| (a / (2.0 * BROAD_DASH)).fract() < 1e-3;
                         assert!(p.1 - p.0 < BROAD_DASH + 0.01, "road {r}: {p:?}");
                         assert!(on(p.0) || on(p.1 - BROAD_DASH), "road {r}: {p:?}");

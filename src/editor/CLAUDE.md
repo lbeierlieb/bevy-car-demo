@@ -212,8 +212,9 @@ Gotchas to know anyway:
   (`RAMP_REACH`) it stays at the road's edge instead, cut where the ramp's ribbon covers
   it (`under_ramps`, no mouth dashes, stubs under `RAMP_STUB` dropped), so the ramp's
   own edge lines meet it and nothing crosses the mouth; lines beside such a lane are broad
-  (`BROAD` 0.3 m, "Breitstrich"), dashed 6/6 m from the road's start, solid where
-  `change:lanes` says, no Leitlinie. Stop line
+  (`BROAD` 0.3 m, "Breitstrich"), dashed 6/6 m from the road's start, never solid
+  (user's decision: Gerach's entries tag the merge lane's first stretch
+  `change:lanes` no-change, which painted it solid), no Leitlinie. Stop line
   0.5 m solid, give-way 0.5 × 0.5 m blocks 0.25 m apart, across the half driving towards
   the junction from the layout's centre line (one way: all of it, none if one way away
   from it).
