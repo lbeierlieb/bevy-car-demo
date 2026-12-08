@@ -223,8 +223,8 @@ fn a_hunter_tags_the_hunted() {
 }
 
 /// A player's game in a car hunt: stopping on the marker goes in, the round lends
-/// the cars it says, holds the hunters for the head start and sets what R does; at
-/// the end everyone has their own car back, as it was.
+/// the trim it says (not the start car's) to everyone, holds the hunters for the head
+/// start and sets what R does; at the end everyone has their own car back, as it was.
 #[test]
 fn a_hunt_lends_cars_and_gives_them_back() {
     use crate::car::{Held, ResetRule};
@@ -238,6 +238,10 @@ fn a_hunt_lends_cars_and_gives_them_back() {
     let mut all = [&mut server, &mut anna, &mut ben];
     run(&mut all, 30);
     let annas_fuel = car(all[1]).fuel.litres();
+    let annas = crate::spec::CarSpec::of(&car(all[1]).setup);
+    let catalogue = crate::catalogue::builtin();
+    let merrow = crate::spec::CarSpec::of(&CarSetup::of_trim(&catalogue, "merrow.r80").unwrap());
+    assert_ne!(annas, merrow);
     run(&mut all, 60);
     let lobby = round(all[1]).expect("in the lobby by stopping on the marker");
     assert_eq!(lobby.players.len(), 2);
@@ -254,13 +258,34 @@ fn a_hunt_lends_cars_and_gives_them_back() {
     let settings = Settings {
         head_start: 2,
         hunters_reset: false,
-        cars: Cars::Factory,
+        cars: Cars::Trim(trim("merrow.r80")),
         traffic: false,
         ..Settings::default()
     };
     act(all[h], Action::Game(Game::Hunt(settings)));
+    run(&mut all, 5);
+    assert_eq!(
+        round(all[k]).unwrap().game,
+        Game::Hunt(settings),
+        "the hunter sees it"
+    );
     act(all[h], Action::Start);
     run(&mut all, 10);
+    // Both lent the roadster, on the server too.
+    for i in [1, 2] {
+        assert_eq!(crate::spec::CarSpec::of(&car(all[i]).setup), merrow, "lent");
+    }
+    let specs = |server: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        (peers.iter(server.world()))
+            .map(|peer| peer.shadow.spec().cloned())
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        specs(all[0])
+            .iter()
+            .all(|spec| spec.as_ref() == Some(&merrow))
+    );
     // Lent cars come full.
     let full = car(all[1]).setup.tank.litres;
     let fuel = |app: &mut App| car(app).fuel.litres();
@@ -314,6 +339,16 @@ fn a_hunt_lends_cars_and_gives_them_back() {
     assert!(
         (car(all[1]).fuel.litres() - annas_fuel).abs() < 0.01,
         "Anna's own"
+    );
+    assert_eq!(
+        crate::spec::CarSpec::of(&car(all[1]).setup),
+        annas,
+        "as it was"
+    );
+    assert!(
+        specs(all[0])
+            .iter()
+            .all(|spec| spec.as_ref() != Some(&merrow))
     );
     assert_eq!(rule(all[0], all[h]), ResetRule::Road);
 }
@@ -398,7 +433,7 @@ fn a_hunt_ending_far_away_in_one_slow_frame() {
     let mut ben = hunter(&listener, "Ben", 3.0);
     let mut all = [&mut server, &mut anna, &mut ben];
     run(&mut all, 30);
-    // Ben's own car looks other than the factory car lent him.
+    // Ben's own car looks other than the start car lent him.
     let spec = Box::new(crate::spec::CarSpec::of(&CarSetup::factory(0, 1)));
     (all[2].world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::PutSpec { spec });
     run(&mut all, 60);
@@ -409,7 +444,7 @@ fn a_hunt_ending_far_away_in_one_slow_frame() {
         .unwrap();
     let settings = Settings {
         head_start: 0,
-        cars: Cars::Factory,
+        cars: Cars::Trim(crate::events::ai::start_trim(&crate::catalogue::builtin())),
         traffic: false,
         ..Settings::default()
     };

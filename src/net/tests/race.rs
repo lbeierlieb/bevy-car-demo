@@ -276,13 +276,6 @@ fn has_barriers(server: &App, player: &App) -> bool {
         .expect("the player on the server")
 }
 
-/// The trim with `id` in the built-in catalogue, by its place.
-fn trim(id: &str) -> u16 {
-    (crate::catalogue::builtin().trims.iter())
-        .position(|trim| trim.id == id)
-        .unwrap() as u16
-}
-
 /// The race's settings in the lobby a player is in.
 fn race_settings(app: &App) -> crate::events::race::Settings {
     round(app).unwrap().game.race().unwrap().clone()

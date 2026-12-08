@@ -185,16 +185,19 @@ impl Round {
         }
     }
 
-    /// The chassis (its place in `catalogue`) lent to `player` for the round, with its
-    /// base engine, if it lends cars ("factory cars": everyone the start car).
-    pub fn lent_chassis(
-        &self,
-        catalogue: &crate::catalogue::Catalogue,
-        _player: PlayerId,
-    ) -> Option<usize> {
-        match &self.game {
-            Game::Hunt(settings) if settings.cars == hunt::Cars::Factory => Some(catalogue.start),
-            _ => None,
+    /// The trim (its place in the server's catalogue) lent to the round's players (not
+    /// to AI drivers, who drive their own), if it lends one: a hunt's, race's or drag
+    /// race's `Cars::Trim`.
+    pub fn lent_trim(&self) -> Option<u16> {
+        let cars = match &self.game {
+            Game::Hunt(settings) => settings.cars,
+            Game::Race(settings) => settings.cars,
+            Game::Drag(settings) => settings.cars,
+            Game::Trial(_) => return None,
+        };
+        match cars {
+            race::Cars::Trim(trim) => Some(trim),
+            race::Cars::Own => None,
         }
     }
 

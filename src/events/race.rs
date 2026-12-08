@@ -694,14 +694,13 @@ pub mod shown {
             ids: (u16, u16),
             list: &mut Vec<Row>,
         ) {
-            let options = std::iter::once("Their own cars".to_string())
-                .chain((0..catalogue.trims.len() as u16).map(|trim| trim_name(catalogue, trim)))
-                .collect();
-            let index = match cars {
-                Cars::Own => 0,
-                Cars::Trim(trim) => usize::from(trim) + 1,
-            };
-            list.push(Row::choice(ids.0, "Players drive", options, index));
+            list.push(cars_row(
+                ids.0,
+                "Players drive",
+                "Their own cars",
+                cars,
+                catalogue,
+            ));
             if cars != Cars::Own {
                 list.push(Row::note(
                     ids.1,
@@ -711,7 +710,26 @@ pub mod shown {
             }
         }
 
-        /// The players' cars chosen in the row `players_cars` made (its option `index`).
+        /// The choice of the players' cars (a race's, drag race's or hunt's), `own` their
+        /// own and then the catalogue's trims; `cars_chosen` reads it back.
+        pub fn cars_row(
+            id: u16,
+            label: &str,
+            own: &str,
+            cars: Cars,
+            catalogue: &crate::catalogue::Catalogue,
+        ) -> Row {
+            let options = std::iter::once(own.to_string())
+                .chain((0..catalogue.trims.len() as u16).map(|trim| trim_name(catalogue, trim)))
+                .collect();
+            let index = match cars {
+                Cars::Own => 0,
+                Cars::Trim(trim) => usize::from(trim) + 1,
+            };
+            Row::choice(id, label, options, index)
+        }
+
+        /// The players' cars chosen in the row `cars_row` made (its option `index`).
         pub fn cars_chosen(index: u16) -> Cars {
             match index {
                 0 => Cars::Own,

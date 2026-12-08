@@ -5,7 +5,7 @@
 //! A race's AI drivers (`race::Settings::ai`, set in the lobby) are spawned at its start
 //! as players of their own (`Peer::bot`), on the grid after the players, and despawned
 //! once it's over. A race set to one trim for everyone (`race::Settings::cars`) lends
-//! the players a stock car of it at the start, as a hunt's "factory cars" are, and gives
+//! the players a stock car of it at the start, as a hunt can, and gives
 //! them their own back once it's over for them.
 
 use std::collections::{HashMap, HashSet};
@@ -496,7 +496,9 @@ pub fn run_rounds(
                         .map_or(0, |event| event.routes.len());
                     let humans = live.round.players.len();
                     live.round.game = match game {
-                        Game::Hunt(settings) => Game::Hunt(settings.clamped()),
+                        Game::Hunt(settings) => {
+                            Game::Hunt(settings.clamped(catalogue.trims.len(), start_trim))
+                        }
                         Game::Race(settings) => {
                             // AI drivers on the grid's spots the players leave, as many as
                             // the server takes.
@@ -894,33 +896,25 @@ pub fn run_rounds(
             continue;
         }
         // The trims its AI drivers drive, and the one lent to its players.
-        let (drivers, cars): (Vec<u16>, race::Cars) = match &mut live.round.game {
+        let lent = live.round.lent_trim();
+        let drivers: Vec<u16> = match &mut live.round.game {
             Game::Race(settings) => {
                 if settings.ai.len() + humans > spots {
                     settings.ai.truncate(spots.saturating_sub(humans));
                     live.changed = true;
                 }
-                (
-                    settings.ai.iter().map(|driver| driver.trim).collect(),
-                    settings.cars,
-                )
+                settings.ai.iter().map(|driver| driver.trim).collect()
             }
             Game::Drag(settings) => {
                 if humans > 1 && settings.ai.take().is_some() {
                     live.changed = true;
                 }
-                (
-                    settings.ai.iter().map(|driver| driver.trim).collect(),
-                    settings.cars,
-                )
+                settings.ai.iter().map(|driver| driver.trim).collect()
             }
-            _ => continue,
+            Game::Hunt(_) => Vec::new(),
+            Game::Trial(_) => continue,
         };
         let mut preparing = false;
-        let lent = match cars {
-            race::Cars::Trim(trim) => Some(trim),
-            race::Cars::Own => None,
-        };
         for trim in drivers.into_iter().chain(lent) {
             let Some((_, hardware, print)) = trim_car(&mut rounds.trims, &catalogue.0, trim) else {
                 continue;
@@ -1128,25 +1122,12 @@ pub fn run_rounds(
                             // A round starts with the engine running.
                             start: true,
                         };
-                        // A hunt's factory cars, or a race's trim for the players (not the
-                        // AI drivers, who drive theirs).
-                        let lent = match &live.round.game {
-                            Game::Race(race::Settings { cars, .. })
-                            | Game::Drag(drag::Settings { cars, .. })
-                                if !live.bots.contains(&peer.id) =>
-                            {
-                                match *cars {
-                                    race::Cars::Trim(trim) => {
-                                        trim_car(&mut rounds.trims, &catalogue.0, trim)
-                                            .map(|(spec, ..)| spec.clone())
-                                    }
-                                    race::Cars::Own => None,
-                                }
-                            }
-                            _ => (live.round.lent_chassis(&catalogue, peer.id)).map(|chassis| {
-                                CarSpec::of(&CarSetup::factory_in(&catalogue, chassis, 0))
-                            }),
-                        };
+                        // The trim lent to the players (not the AI drivers, who drive
+                        // theirs).
+                        let lent = (live.round.lent_trim())
+                            .filter(|_| !live.bots.contains(&peer.id))
+                            .and_then(|trim| trim_car(&mut rounds.trims, &catalogue.0, trim))
+                            .map(|(spec, ..)| spec.clone());
                         match lent {
                             Some(spec) => {
                                 if let Some(lent) = peer.shadow.lend(spec, &baked, &terrain, spot) {

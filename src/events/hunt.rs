@@ -16,25 +16,9 @@ pub const CAUGHT_TIME: f64 = 10.0;
 pub const HEAD_START: (u16, u16) = (0, 120);
 pub const DURATION: (u16, u16) = (60, 3600);
 
-/// Which cars are driven.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cars {
-    /// Everyone their own.
-    Own,
-    /// Everyone a factory-new start car, full and on fresh tires (lent for the round).
-    Factory,
-}
-
-impl Cars {
-    pub const ALL: [Cars; 2] = [Self::Own, Self::Factory];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Own => "Player cars",
-            Self::Factory => "Factory cars",
-        }
-    }
-}
+/// Which cars are driven: everyone their own, or everyone lent a stock car of one trim
+/// (a race's choice).
+pub use super::race::Cars;
 
 /// How the hunters catch the hunted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,11 +84,15 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Within what can be set.
-    pub fn clamped(self) -> Self {
+    /// Within what can be set, the lent car one of the catalogue's `trims` (`start`, the
+    /// start car's, instead of one that isn't).
+    pub fn clamped(self, trims: usize, start: u16) -> Self {
+        let mut cars = self.cars;
+        super::race::known_trims([], &mut cars, trims, start);
         Self {
             head_start: self.head_start.clamp(HEAD_START.0, HEAD_START.1),
             duration: self.duration.clamp(DURATION.0, DURATION.1),
+            cars,
             ..self
         }
     }
@@ -155,6 +143,7 @@ impl Outcome {
 /// What a player in a car hunt is shown (the server's: see `views`), a part each; each
 /// builder's own helpers go beside it, its imports inside it.
 pub mod shown {
+    use crate::events::race::shown::menus as race;
     use crate::events::round::{Action, Round};
     use crate::events::view::*;
     use crate::events::views::Viewer;
@@ -185,6 +174,7 @@ pub mod shown {
             pub const CATCH: u16 = 15;
             pub const CARS: u16 = 16;
             pub const WHO_SETS: u16 = 17;
+            pub const LENT: u16 = 18;
             pub const PLAYER_ROWS: u16 = 0x4000;
         }
 
@@ -276,6 +266,29 @@ pub mod shown {
                     })
                 );
                 assert_eq!(on(rows::RULE, Act::Press), None);
+                // The cars: player cars, then every trim of the catalogue, lent to all.
+                let RowKind::Choice { options, index, .. } = &hunted.row(rows::CARS).unwrap().kind
+                else {
+                    panic!("a choice of cars");
+                };
+                assert_eq!((options.len(), *index), (catalogue.trims.len() + 1, 0));
+                assert_eq!(options[0], "Player cars");
+                assert!(hunted.row(rows::LENT).is_none());
+                let lent = Settings {
+                    cars: crate::events::race::Cars::Trim(2),
+                    ..Settings::default()
+                };
+                assert_eq!(on(rows::CARS, Act::Choose(3)), changed(lent));
+                // A trim the catalogue doesn't have: the start car's.
+                let unknown = Settings {
+                    cars: crate::events::race::Cars::Trim(u16::MAX),
+                    ..Settings::default()
+                };
+                assert_eq!(
+                    unknown.clamped(catalogue.trims.len(), 7).cars,
+                    crate::events::race::Cars::Trim(7)
+                );
+                assert_eq!(lent.clamped(catalogue.trims.len(), 7), lent);
             }
         }
     }
@@ -307,6 +320,8 @@ pub mod shown {
         } else if round.players.len() < 2 {
             let text = "Waiting for a hunter: anyone stopping on the marker joins.";
             list.push(Row::note(rows::WAITING, text));
+        } else if round.preparing {
+            list.push(Row::note(rows::WAITING, "Preparing the cars…"));
         } else {
             list.push(Row::button(rows::START, "Start the hunt"));
         }
@@ -368,17 +383,22 @@ pub mod shown {
                     .position(|&c| c == settings.catch)
                     .unwrap_or(0),
             ),
-            Row::choice(
+            race::cars_row(
                 rows::CARS,
                 "Cars",
-                names(&Cars::ALL.map(Cars::title)),
-                Cars::ALL
-                    .iter()
-                    .position(|&c| c == settings.cars)
-                    .unwrap_or(0),
+                "Player cars",
+                settings.cars,
+                viewer.catalogue,
             ),
         ];
         list.extend(settings_rows.map(|row| row.enabled(hosting)));
+        if settings.cars != Cars::Own {
+            list.push(Row::note(
+                rows::LENT,
+                "Everyone is lent this car for the hunt: stock, full and on fresh tires. \
+                 Your own comes back afterwards as it was.",
+            ));
+        }
         if !hosting {
             list.push(Row::note(rows::WHO_SETS, format!("{hunted} sets these.")));
         }
@@ -405,7 +425,7 @@ pub mod shown {
         act: &MenuAct,
         _catalogue: &crate::catalogue::Shared,
     ) -> Option<Action> {
-        use super::{Cars, Catch};
+        use super::Catch;
         use crate::events::round::Game;
         use menus::{player_row, rows};
         if act.menu != menus::LOBBY {
@@ -419,7 +439,7 @@ pub mod shown {
             (rows::TRAFFIC, Act::Toggle(on)) => settings.traffic = on,
             (rows::RESETS, Act::Toggle(on)) => settings.hunters_reset = on,
             (rows::CATCH, Act::Choose(i)) => settings.catch = *Catch::ALL.get(usize::from(i))?,
-            (rows::CARS, Act::Choose(i)) => settings.cars = *Cars::ALL.get(usize::from(i))?,
+            (rows::CARS, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
             (row, Act::Press) => {
                 let other = (round.players.iter()).find(|&&p| player_row(p) == row)?;
                 return Some(Action::Host(*other));

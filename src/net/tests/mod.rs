@@ -50,6 +50,13 @@ fn app_on(terrain: Terrain) -> App {
     app
 }
 
+/// The trim with `id` in the built-in catalogue, by its place.
+fn trim(id: &str) -> u16 {
+    (crate::catalogue::builtin().trims.iter())
+        .position(|trim| trim.id == id)
+        .unwrap() as u16
+}
+
 fn server(listener: &LoopbackListener) -> App {
     let mut app = app();
     // Players' cars start at the origin, unless a test puts them elsewhere.
