@@ -479,3 +479,9 @@ in the notes, but not settled with the user.
 - Audio and engine: a turbo without a diverter valve ("None", `NO_DIVERTER`) doesn't
   surge or flutter on lifting yet ("Parts with physics", "Audio").
 - Tires: rim width affecting the sidewall; brake heat into the rim and the tire's air.
+- Graphics presets: Low and Medium were picked by frame times on lavapipe (software, MSAA
+  most of the cost, shadows little); never measured on a real GPU or in a browser
+  ("Presets" in the `visuals` skill).
+- Quit to the start menu: never tried on the web (the browser's WebTransport closing and
+  joining again) nor against a real server; playing alone, leaving holds the frame
+  until the game's own server has saved (up to 4 s, `local::LAST_SAVE`).
