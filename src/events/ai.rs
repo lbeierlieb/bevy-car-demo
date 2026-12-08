@@ -2393,10 +2393,12 @@ mod tests {
         /// The same at hairpins tighter than its lock turns.
         hairpin: (f32, Vec2),
         /// Steps its middle was off the road's surface (not at such hairpins), where it
-        /// first was, and steps it was at hairpins.
+        /// first was, and steps it was at hairpins (or still off since one: going wide
+        /// there runs on until it's back on the road).
         off_road: u32,
         off_road_at: Option<(Vec2, f32)>,
         off_at_hairpins: u32,
+        wide_from_hairpin: bool,
         touched: u32,
         touched_at: Option<(Vec2, f32)>,
     }
@@ -2413,6 +2415,7 @@ mod tests {
                 off_road: 0,
                 off_road_at: None,
                 off_at_hairpins: 0,
+                wide_from_hairpin: false,
                 touched: 0,
                 touched_at: None,
             }
@@ -2456,11 +2459,13 @@ mod tests {
             // Its middle off the road's surface (a junction's paving counts as road).
             use crate::physics::surface::Surface;
             let surface = terrain.surface(p.x, p.z);
-            if !matches!(
+            let off = !matches!(
                 surface,
                 Surface::Asphalt | Surface::Cobbles | Surface::Gravel | Surface::Dirt
-            ) {
-                if hairpin {
+            );
+            self.wide_from_hairpin = off && (hairpin || self.wide_from_hairpin);
+            if off {
+                if self.wide_from_hairpin {
                     self.off_at_hairpins += 1;
                 } else {
                     self.off_road += 1;

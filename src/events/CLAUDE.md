@@ -317,7 +317,9 @@ road and may use both lanes.
   has none). Reference laps per route and car: the reference.
 - The Grubenholz-Schleife's hairpin near (−3291, −1511) is too tight for any car in its
   lane: every bot runs wide onto the grass there, and the route test allows it ("at
-  hairpins"). The route file is the user's: see the backlog.
+  hairpins", and the rest of that run onto the grass until its middle is back on the
+  road: where it ends depends on the land there). The route file is the user's: see the
+  backlog.
 
 ### Drag races
 
