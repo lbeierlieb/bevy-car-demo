@@ -24,6 +24,7 @@
 //!   pitch and a vibrato that sets in late. Two players a few cents apart per note.
 //!
 //! - **Flats**: any car's tire bursting, ours flapping on its flat (`flats`).
+//! - **Horns**: every car honking around, ours too (`horns`).
 //! - **Water**: splashes and the rush of wading, ours and the cars around (`water`).
 //! - **Helicopters**: rotors, tail rotor and turbine of every helicopter around (`heli`).
 //!
@@ -240,6 +241,8 @@ struct Cues {
     heli: super::heli::Cues,
     /// Tires bursting, our flats flapping.
     flats: super::flats::Cues,
+    /// The horns honking around.
+    horns: super::horns::Cues,
 }
 
 impl Cues {
@@ -326,6 +329,10 @@ impl Effects {
     pub(super) fn flats(&self) -> &super::flats::Cues {
         &self.cues.flats
     }
+
+    pub(super) fn horns(&self) -> &super::horns::Cues {
+        &self.cues.horns
+    }
 }
 
 #[derive(Asset, TypePath, Clone)]
@@ -352,6 +359,7 @@ pub(super) fn build(app: &mut App) {
                 super::water::cue,
                 super::heli::cue,
                 super::flats::cue,
+                super::horns::cue,
             )
                 .after(bevy::transform::TransformSystems::Propagate),
         );
@@ -781,6 +789,7 @@ struct EffectsVoice {
     water: super::water::WaterVoice,
     heli: super::heli::HeliVoice,
     flats: super::flats::FlatsVoice,
+    horns: super::horns::HornsVoice,
     seed: u32,
     right: Option<f32>,
 }
@@ -895,6 +904,7 @@ impl EffectsVoice {
             relay: Relay::new(cues.relay.load(Ordering::Relaxed)),
             heli: super::heli::HeliVoice::new(),
             flats: super::flats::FlatsVoice::new(&cues.flats),
+            horns: super::horns::HornsVoice::new(),
             cues,
             cabin: super::paths::Cabin::new(),
             volume: 0.0,
@@ -1207,6 +1217,9 @@ impl EffectsVoice {
         let (flats_left, flats_right) = self.flats.frame(&self.cues.flats);
         left += flats_left;
         right += flats_right;
+        let (horns_left, horns_right) = self.horns.frame(&self.cues.horns);
+        left += horns_left;
+        right += horns_right;
 
         // The car's own sounds through the cabin from the driver's seat; the trumpet is
         // the race's, heard as it is, and the relay is in the cabin (it's only heard

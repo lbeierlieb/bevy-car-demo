@@ -48,6 +48,7 @@ mod ambience;
 pub mod effects;
 mod flats;
 mod heli;
+mod horns;
 mod paths;
 mod water;
 

@@ -1,0 +1,406 @@
+//! Horns: part of the effects' synth (`effects`), heard through the cabin from the driver's
+//! seat as the car's other sounds.
+//!
+//! Every car honking around, ours too (`Motion`'s lamps say it honks, `Horn::of` its
+//! `Looks`' tree which horn; a car without one is silent): the nearest few, each in a slot
+//! of its own while it honks, placed as the other effects (panned from the camera,
+//! quieter and duller with distance).
+//!
+//! A horn is a diaphragm driven against a stop: a tone rich in harmonics at its pitch
+//! (a sine driven into a soft clip, harder for the raspier ones) through the horn's own
+//! resonance (the disc's, or a trumpet's bell). Each kind's tones (`Voice`) sound
+//! together, each drifting a little in pitch, with a little roughness in its level; a
+//! quick attack and release. The classic horn's vibrator rises to its pitch as it starts
+//! and buzzes (its tone pulses at a subharmonic).
+
+use std::f32::consts::{PI, TAU};
+use std::sync::atomic::AtomicU32;
+
+use bevy::prelude::*;
+
+use super::{Resonator, SAMPLE_RATE, read, store};
+use crate::items::Horn;
+use crate::looks::{Looks, Motion};
+
+/// Horns heard at once (the nearest), and how far (m) one is heard; as loud as our own
+/// car's within `NEAR` (m), falling with the distance beyond (faded out over the last
+/// fifth), duller with distance (a low-pass from `NEAR_CUTOFF` Hz at `NEAR`, falling with
+/// the square root of the distance).
+pub(super) const SLOTS: usize = 4;
+pub(super) const HEARD: f32 = 200.0;
+const NEAR: f32 = 6.0;
+const NEAR_CUTOFF: f32 = 12_000.0;
+/// How loud a horn is at `NEAR` (before its kind's own `Voice::level`).
+const LEVEL: f32 = 0.6;
+/// Attack and release (s): how long a horn takes to sound and to die.
+const ATTACK: f32 = 0.012;
+const RELEASE: f32 = 0.04;
+/// How quickly gain and pan follow their cues (s).
+const GLIDE: f32 = 0.02;
+/// Pitch drift: depth (share) and how quickly it wanders (Hz); level roughness: depth and
+/// its band (Hz).
+const DRIFT: (f32, f32) = (0.004, 3.0);
+const ROUGH: (f32, f32) = (0.12, 60.0);
+
+/// How a kind of horn sounds.
+pub(super) struct Voice {
+    /// Its tones (Hz), sounding together.
+    pub(super) tones: &'static [f32],
+    /// How hard each tone's sine is driven into the clip (more: more harmonics, raspier).
+    drive: f32,
+    /// The horn's resonance (Hz, Q) and how much of the tone goes through it (the rest
+    /// straight).
+    resonance: (f32, f32, f32),
+    /// Its loudness against the others.
+    level: f32,
+    /// The classic horn's vibrator: it starts at this share of its pitch and rises over
+    /// the time (s); it buzzes at its pitch over this (a subharmonic pulse of this depth).
+    rise: (f32, f32),
+    buzz: (f32, f32),
+}
+
+/// Each kind's voice.
+pub(super) fn voice(horn: Horn) -> &'static Voice {
+    match horn {
+        // One disc, bright.
+        Horn::Single => &Voice {
+            tones: &[500.0],
+            drive: 4.0,
+            resonance: (2400.0, 2.5, 0.7),
+            level: 1.0,
+            rise: (1.0, 0.0),
+            buzz: (1.0, 0.0),
+        },
+        // Two discs a major third apart: the usual car horn.
+        Horn::Dual => &Voice {
+            tones: &[410.0, 510.0],
+            drive: 3.5,
+            resonance: (2100.0, 2.0, 0.6),
+            level: 0.8,
+            rise: (1.0, 0.0),
+            buzz: (1.0, 0.0),
+        },
+        // Two trumpets, lower and fuller: the bells ring lower, less of the bright edge.
+        Horn::LowDual => &Voice {
+            tones: &[350.0, 440.0],
+            drive: 2.5,
+            resonance: (1300.0, 1.6, 0.75),
+            level: 0.9,
+            rise: (1.0, 0.0),
+            buzz: (1.0, 0.0),
+        },
+        // An electro-mechanical vibrator: rises to its pitch, raspy, buzzing.
+        Horn::Classic => &Voice {
+            tones: &[330.0],
+            drive: 7.0,
+            resonance: (1100.0, 3.0, 0.8),
+            level: 0.9,
+            rise: (0.55, 0.3),
+            buzz: (2.0, 0.5),
+        },
+        // Three trumpets on a compressor: a major chord, loud.
+        Horn::Air => &Voice {
+            tones: &[330.0, 415.3, 493.9],
+            drive: 3.0,
+            resonance: (1500.0, 1.8, 0.7),
+            level: 1.5,
+            rise: (0.92, 0.08),
+            buzz: (1.0, 0.0),
+        },
+    }
+}
+
+/// What each slot plays: the horn (its place in `Horn::ALL` + 1; 0 silent), its gain (the
+/// distance's volume) and pan, and its low-pass (Hz). Shared with the audio thread.
+#[derive(Default)]
+pub(super) struct Cues {
+    slots: [[AtomicU32; 4]; SLOTS],
+}
+
+impl Cues {
+    /// Slot `slot` honking with `horn` (none: silent) at `gain` from `pan` (-1..1), dulled
+    /// to `cutoff` (Hz).
+    pub(super) fn set(&self, slot: usize, horn: Option<Horn>, gain: f32, pan: f32, cutoff: f32) {
+        let kind = horn.map_or(0.0, |horn| {
+            (Horn::ALL.iter().position(|&h| h == horn).unwrap_or(0) + 1) as f32
+        });
+        for (atomic, value) in self.slots[slot].iter().zip([kind, gain, pan, cutoff]) {
+            store(atomic, value);
+        }
+    }
+}
+
+/// How loud a horn is from `distance` (m) away, and how dull (the low-pass, Hz).
+pub(super) fn heard(distance: f32) -> (f32, f32) {
+    let fade = ((HEARD - distance) / (0.2 * HEARD)).clamp(0.0, 1.0);
+    let near = NEAR / distance.max(NEAR);
+    (near * fade, NEAR_CUTOFF * near.sqrt())
+}
+
+/// Every car honking within `HEARD` of the camera, the nearest `SLOTS`: each keeps its
+/// slot while it honks.
+pub(super) fn cue(
+    effects: Res<super::effects::Effects>,
+    (engine, sound): (Res<super::EngineAudio>, Res<super::SoundSettings>),
+    cameras: Query<&GlobalTransform, With<Camera3d>>,
+    cars: Query<(Entity, &Looks, &Motion, &GlobalTransform)>,
+    mut playing: Local<[Option<Entity>; SLOTS]>,
+) {
+    let cues = effects.horns();
+    let camera = cameras.single().ok();
+    let quiet = sound.master() == 0.0 || engine.hushed;
+    let mut honking: Vec<(Entity, Horn, f32, Vec3)> = Vec::new();
+    if let (Some(camera), false) = (camera, quiet) {
+        for (entity, looks, motion, transform) in &cars {
+            if !motion.lamps.horn {
+                continue;
+            }
+            let Some(horn) = Horn::of(&looks.build.catalogue, &looks.car) else {
+                continue;
+            };
+            let at = transform.translation();
+            let distance = at.distance(camera.translation());
+            if distance < HEARD {
+                honking.push((entity, horn, distance, at));
+            }
+        }
+    }
+    honking.sort_by(|a, b| a.2.total_cmp(&b.2));
+    honking.truncate(SLOTS);
+    // Those still honking keep their slots; the rest take the free ones.
+    for slot in playing.iter_mut() {
+        if slot.is_some_and(|entity| !honking.iter().any(|h| h.0 == entity)) {
+            *slot = None;
+        }
+    }
+    for &(entity, ..) in &honking {
+        if !playing.contains(&Some(entity))
+            && let Some(free) = playing.iter_mut().find(|slot| slot.is_none())
+        {
+            *free = Some(entity);
+        }
+    }
+    for (s, slot) in playing.iter().enumerate() {
+        let found = slot.and_then(|entity| honking.iter().find(|h| h.0 == entity));
+        match (found, camera) {
+            (Some(&(_, horn, distance, at)), Some(camera)) => {
+                let (gain, cutoff) = heard(distance);
+                let pan = 0.6 * super::pan(at - camera.translation(), camera.right());
+                cues.set(s, Some(horn), gain, pan, cutoff);
+            }
+            _ => {
+                // Silent, keeping where it was (its release dies there).
+                let [_, gain, pan, cutoff] = cues.slots[s].each_ref().map(read);
+                cues.set(s, None, gain, pan, cutoff);
+            }
+        }
+    }
+}
+
+/// One slot's horn sounding.
+#[derive(Clone, Copy, Default)]
+struct Sounding {
+    /// The kind playing (or dying), and its envelope (0..1).
+    horn: Option<Horn>,
+    envelope: f32,
+    /// How long since it started (s).
+    age: f32,
+    /// Each tone's phase (turns) and drift (a walk, -1..1); the buzz's phase.
+    phases: [f32; 3],
+    drift: [f32; 3],
+    buzz: f32,
+    /// The roughness's low-passed noise.
+    rough: f32,
+    gain: f32,
+    pan: f32,
+    resonance: Resonator,
+    /// The distance's low-pass.
+    dull: f32,
+}
+
+/// The horns' synth, in stereo.
+pub(super) struct HornsVoice {
+    slots: [Sounding; SLOTS],
+    seed: u32,
+}
+
+impl HornsVoice {
+    pub(super) fn new() -> Self {
+        Self {
+            slots: [Sounding::default(); SLOTS],
+            seed: 0x2f6b_4e1d,
+        }
+    }
+
+    /// Uniform noise from -1 to 1 (xorshift).
+    fn noise(&mut self) -> f32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 17;
+        self.seed ^= self.seed << 5;
+        self.seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+    }
+
+    /// Advances by one sample, returning the left and right outputs.
+    pub(super) fn frame(&mut self, cues: &Cues) -> (f32, f32) {
+        let dt = 1.0 / SAMPLE_RATE as f32;
+        let (mut left, mut right) = (0.0, 0.0);
+        for s in 0..SLOTS {
+            let [kind, gain, pan, cutoff] = cues.slots[s].each_ref().map(read);
+            let asked = (kind >= 1.0)
+                .then(|| Horn::ALL.get(kind as usize - 1).copied())
+                .flatten();
+            let slot = &mut self.slots[s];
+            if asked.is_none() && slot.envelope <= 0.0 {
+                slot.horn = None;
+                continue;
+            }
+            // A new horn (or another kind) starts afresh.
+            if let Some(horn) = asked
+                && (slot.horn != Some(horn) || slot.envelope <= 0.0)
+            {
+                let voice = voice(horn);
+                let mut resonance = Resonator::default();
+                resonance.tune(voice.resonance.0, voice.resonance.1);
+                *slot = Sounding {
+                    horn: Some(horn),
+                    gain: gain.clamp(0.0, 1.0),
+                    pan: pan.clamp(-1.0, 1.0),
+                    resonance,
+                    ..default()
+                };
+            }
+            let Some(horn) = slot.horn else { continue };
+            let voice = voice(horn);
+            let share = dt / GLIDE;
+            slot.gain += (gain.clamp(0.0, 1.0) - slot.gain) * share;
+            slot.pan += (pan.clamp(-1.0, 1.0) - slot.pan) * share;
+            slot.envelope = if asked.is_some() {
+                (slot.envelope + dt / ATTACK).min(1.0)
+            } else {
+                (slot.envelope - dt / RELEASE).max(0.0)
+            };
+            slot.age += dt;
+            let rise = voice.rise.0
+                + (1.0 - voice.rise.0) * (slot.age / voice.rise.1.max(1e-6)).min(1.0).powf(0.7);
+            let mut tone = 0.0;
+            let noises = [self.noise(), self.noise(), self.noise(), self.noise()];
+            let slot = &mut self.slots[s];
+            for (i, &pitch) in voice.tones.iter().enumerate() {
+                // A walk in pitch, held within its depth.
+                let walk = &mut slot.drift[i];
+                *walk += (noises[i] * 0.5 - *walk) * TAU * DRIFT.1 * dt * 4.0;
+                let frequency = pitch * rise * (1.0 + DRIFT.0 * *walk + 0.0006 * i as f32);
+                slot.phases[i] = (slot.phases[i] + frequency * dt).fract();
+                let x = (TAU * slot.phases[i]).sin();
+                tone += (voice.drive * x).tanh() / voice.drive.tanh();
+            }
+            // Tones apart add up in power.
+            tone /= (voice.tones.len() as f32).sqrt();
+            // The classic horn's buzz: its tone pulsing at a subharmonic.
+            if voice.buzz.1 > 0.0 {
+                let frequency = voice.tones[0] * rise / voice.buzz.0;
+                slot.buzz = (slot.buzz + frequency * dt).fract();
+                let pulse = 0.5 + 0.5 * (TAU * slot.buzz).cos();
+                tone *= 1.0 - voice.buzz.1 + voice.buzz.1 * pulse * 2.0;
+            }
+            slot.rough += (noises[3] - slot.rough) * TAU * ROUGH.1 * dt;
+            tone *= 1.0 + ROUGH.0 * slot.rough * 3.0;
+            let (_, q, through) = voice.resonance;
+            let rung = slot.resonance.process(tone) * q.sqrt();
+            let shaped = through * rung + (1.0 - through) * tone;
+            let k = (TAU * cutoff.clamp(200.0, 20_000.0) * dt).min(1.0);
+            slot.dull += (shaped - slot.dull) * k;
+            let out = LEVEL * voice.level * slot.envelope * slot.gain * slot.dull;
+            let angle = (slot.pan + 1.0) * PI / 4.0;
+            left += out * angle.cos() * 2f32.sqrt();
+            right += out * angle.sin() * 2f32.sqrt();
+        }
+        (left, right)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The voice playing `horn` for `on` seconds then silent for `off`, near: the frames.
+    fn render(horn: Horn, on: f32, off: f32) -> Vec<(f32, f32)> {
+        let cues = Cues::default();
+        let mut voice = HornsVoice::new();
+        let mut frames = Vec::new();
+        cues.set(0, Some(horn), 1.0, 0.0, NEAR_CUTOFF);
+        for _ in 0..(on * SAMPLE_RATE as f32) as usize {
+            frames.push(voice.frame(&cues));
+        }
+        cues.set(0, None, 1.0, 0.0, NEAR_CUTOFF);
+        for _ in 0..(off * SAMPLE_RATE as f32) as usize {
+            frames.push(voice.frame(&cues));
+        }
+        frames
+    }
+
+    /// The level of `frequency` (Hz) in `samples` (Goertzel, normalised to an amplitude).
+    fn level_at(samples: &[f32], frequency: f32) -> f32 {
+        let w = TAU * frequency / SAMPLE_RATE as f32;
+        let (mut s1, mut s2) = (0.0f64, 0.0f64);
+        let c = 2.0 * (w as f64).cos();
+        for &x in samples {
+            let s = x as f64 + c * s1 - s2;
+            s2 = s1;
+            s1 = s;
+        }
+        let power = s1 * s1 + s2 * s2 - c * s1 * s2;
+        (2.0 * power.sqrt() / samples.len() as f64) as f32
+    }
+
+    fn rms(frames: &[(f32, f32)]) -> f32 {
+        let sum: f32 = frames.iter().map(|(l, r)| l * l + r * r).sum();
+        (sum / (2 * frames.len()).max(1) as f32).sqrt()
+    }
+
+    #[test]
+    fn each_horn_sounds_its_tones_only_while_it_honks() {
+        let rate = SAMPLE_RATE as f32;
+        for horn in Horn::ALL {
+            let frames = render(horn, 1.0, 0.5);
+            // Settled (the classic's rise done): its tones stand out of the spectrum, below
+            // them (away from the classic's buzz an octave down) hardly anything.
+            let mono: Vec<f32> = frames[(0.5 * rate) as usize..(1.0 * rate) as usize]
+                .iter()
+                .map(|(l, r)| l + r)
+                .collect();
+            let tones = voice(horn).tones;
+            let lowest = tones.iter().copied().fold(f32::MAX, f32::min);
+            let floor = level_at(&mono, lowest * 0.62).max(level_at(&mono, lowest * 0.77));
+            for &tone in tones {
+                let peak = level_at(&mono, tone);
+                println!(
+                    "{}: {tone} Hz {peak:.4}, floor {floor:.5}, RMS {:.3}",
+                    horn.slug(),
+                    rms(&frames[..rate as usize])
+                );
+                assert!(
+                    peak > 8.0 * floor,
+                    "{horn:?} at {tone} Hz: {peak} vs {floor}"
+                );
+                // Off by 4 %, much less.
+                let off = level_at(&mono, tone * 1.04).max(level_at(&mono, tone * 0.96));
+                assert!(peak > 3.0 * off, "{horn:?} at {tone} Hz: {peak} vs {off}");
+            }
+            // Loud while held, silent within the release after.
+            let held = rms(&frames[(0.2 * rate) as usize..rate as usize]);
+            assert!(held > 0.05, "{horn:?}: {held}");
+            let after = &frames[(1.0 * rate + 6.0 * RELEASE * rate) as usize..];
+            assert!(after.iter().all(|&(l, r)| l == 0.0 && r == 0.0), "{horn:?}");
+        }
+    }
+
+    #[test]
+    fn a_horn_far_off_is_quieter_and_duller() {
+        let (near, near_cutoff) = heard(NEAR);
+        let (far, far_cutoff) = heard(100.0);
+        assert_eq!(near, 1.0);
+        assert!(far < 0.1 && far_cutoff < 0.3 * near_cutoff);
+        assert_eq!(heard(HEARD).0, 0.0);
+    }
+}
