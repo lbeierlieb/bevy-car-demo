@@ -1060,7 +1060,7 @@ impl Narrow {
 }
 
 /// How far the point `s` along `leg`'s lane is from the lane the other way (m).
-fn lanes_apart(network: &Network, leg: Leg, s: f32) -> f32 {
+pub fn lanes_apart(network: &Network, leg: Leg, s: f32) -> f32 {
     let p = network.lane(leg).point(s);
     let other = &network.edges[leg.edge as usize].lanes[usize::from(leg.forward)];
     (other.points.windows(2))

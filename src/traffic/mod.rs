@@ -28,6 +28,7 @@
 
 pub mod junctions;
 pub mod network;
+mod overtaking;
 mod powertrain;
 
 use std::collections::{HashMap, VecDeque};
@@ -127,6 +128,8 @@ const CLEAR_BEHIND: f32 = 1.0;
 const CRAWLING: f32 = 1.0;
 const MOVING: f32 = 3.0;
 const MERGE_TIME: f32 = 1.0;
+/// A driver following something within the gap it wants and this is held up in a queue (m).
+const QUEUED: f32 = 10.0;
 /// Some drivers keep below the limit, some go a little over: from the calmest to the
 /// keenest (`Temperament::keen`).
 const KEEN: (f32, f32) = (0.88, 1.1);
@@ -364,6 +367,14 @@ struct Driver {
     crossings: Vec<JunctionAhead>,
     /// The junction ahead where it gives way, once it's near (`yielding`) until through.
     give: Option<Yielding>,
+    /// Passing something (`overtaking`); how long it's followed something slow it might
+    /// pass (s), and how long until it looks whether to pass again (s).
+    overtake: Option<overtaking::Overtake>,
+    behind: f32,
+    rest: f32,
+    /// Following something near (within the gap it wants and `QUEUED`) or held at a line:
+    /// held up (nobody passes it alone).
+    blocked: bool,
 }
 
 /// A junction on a driver's route (`network::Network::junctions`): which, the way it
@@ -423,7 +434,6 @@ struct Temperament {
     cornering: f32,
     /// How eagerly it shifts (`Shifter`: 0 the calmest, 1 the keenest, more aggressive).
     eager: f32,
-    // Read by giving way and overtaking.
     /// Giving way at a junction: how long before someone with priority reaches where
     /// their ways meet it must be through there (s), and the chance it goes without
     /// looking.
@@ -433,13 +443,11 @@ struct Temperament {
     /// crawling: any), followed this long (s); how much time it wants to spare before
     /// anyone coming would reach it once back in its lane (s; aggressive ones may shave
     /// it below what's safe).
-    #[allow(dead_code)]
     slower: f32,
-    #[allow(dead_code)]
     patience: f32,
-    #[allow(dead_code)]
     care: f32,
-    #[allow(dead_code)]
+    /// (Only tests tell them apart by this.)
+    #[cfg_attr(not(test), allow(dead_code))]
     aggressive: bool,
 }
 
@@ -1212,6 +1220,14 @@ impl Rng {
 }
 
 impl Driver {
+    /// Where its front axle is on `path` (beside it, passing), and the path's direction
+    /// there.
+    fn front(&self, path: &Path) -> (Vec2, Vec2) {
+        let (point, direction) = path.point(self.along);
+        let offset = self.overtake.map_or(0.0, |o| o.offset);
+        (point + overtaking::left(direction) * offset, direction)
+    }
+
     /// Plans the route at least `LOOKAHEAD` past the front axle, and past the last leg
     /// with turn lanes by `SIGNAL_CHORD` (so which lane it takes there is settled,
     /// `choices`): at each junction a way at random, wide roads more likely, turning
@@ -1524,6 +1540,10 @@ impl TrafficCar {
             narrow: None,
             crossings: Vec::new(),
             give: None,
+            overtake: None,
+            behind: 0.0,
+            rest: 0.0,
+            blocked: false,
             shifter: Shifter::new(
                 // Half the cars of a chassis with automatic trims are automatics (user's
                 // decision), by a bit of the driver's seed.
@@ -1622,7 +1642,9 @@ impl TrafficCar {
                 braking: self.driver.as_ref().is_some_and(|d| d.braking),
                 reversing: false,
                 indicators: match &self.driver {
-                    Some(driver) => driver.indicators.unwrap_or_default(),
+                    Some(driver) => (driver.overtake.and_then(|o| o.indicators()))
+                        .or(driver.indicators)
+                        .unwrap_or_default(),
                     None if self.crashed => Lamps::HAZARDS,
                     None => [false; 2],
                 },
@@ -1683,11 +1705,16 @@ struct Vehicle {
     half_length: f32,
     half_width: f32,
     realm: Realm,
+    /// A traffic driver held up in a queue (`Driver::blocked`), or passing something.
+    queued: bool,
+    passing: bool,
 }
 
 impl Vehicle {
     fn of(body: &RigidBody, hull: &Obb, realm: Option<&Realm>) -> Self {
         Self {
+            queued: false,
+            passing: false,
             realm: Realm::of(realm),
             at: body.position.xz(),
             velocity: body.velocity.xz(),
@@ -1695,6 +1722,19 @@ impl Vehicle {
             half_length: hull.half.z,
             half_width: hull.half.x,
         }
+    }
+}
+
+impl TrafficCar {
+    /// What's on the road for others: where it is, and whether its driver is held up or
+    /// passing.
+    fn vehicle(&self, realm: Option<&Realm>) -> Vehicle {
+        let mut vehicle = Vehicle::of(&self.body, &self.hull, realm);
+        if let Some(driver) = &self.driver {
+            vehicle.queued = driver.blocked;
+            vehicle.passing = driver.overtake.is_some();
+        }
+        vehicle
     }
 }
 
@@ -1712,7 +1752,7 @@ fn step(
     let started = std::time::Instant::now();
     let dt = time.delta_secs();
     let vehicles: Vec<Vehicle> = (traffic.iter())
-        .map(|(_, car, realm)| Vehicle::of(&car.body, &car.hull, realm))
+        .map(|(_, car, realm)| car.vehicle(realm))
         .chain((visitors.iter()).map(|(v, realm)| Vehicle::of(&v.body, &v.hull, realm)))
         .collect();
     // Who goes into the narrow parts ahead.
@@ -1791,6 +1831,62 @@ fn crash(car: &mut TrafficCar) {
     car.still = 0.0;
 }
 
+/// The nearest thing ahead of `vehicles[me]` reaching into its way along `path` (from its
+/// front axle `along` it; `offset` left of it, passing) within `range`: which, its gap
+/// (from the front bumper, the front axle `wheelbase` / 2 ahead of the middle, to its back)
+/// and its speed along the way. A car coming the other way only counts once it's on the
+/// way (its middle within `ONCOMING`).
+fn ahead(
+    path: &Path,
+    along: f32,
+    (vehicles, me): (&[Vehicle], usize),
+    wheelbase: f32,
+    offset: f32,
+    range: f32,
+) -> Option<(usize, f32, f32)> {
+    let mine = &vehicles[me];
+    let first = path.at.partition_point(|&a| a <= along);
+    let mut leader: Option<(usize, f32, f32)> = None;
+    for (j, other) in vehicles.iter().enumerate() {
+        if j == me
+            || other.realm != mine.realm
+            || other.at.distance_squared(mine.at) > (range + 10.0).powi(2)
+        {
+            continue;
+        }
+        for k in first.saturating_sub(1)..path.points.len().saturating_sub(1) {
+            let start = path.at[k] - along;
+            if start > range {
+                break;
+            }
+            let d = path.points[k + 1] - path.points[k];
+            let direction = d.normalize_or_zero();
+            let a = path.points[k] + overtaking::left(direction) * offset;
+            let t = ((other.at - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            // How far it reaches across the way; a car coming the other way only counts
+            // once it's on it.
+            let across = other.half_length * other.forward.perp_dot(direction).abs()
+                + other.half_width * other.forward.dot(direction).abs();
+            let coming = other.velocity.dot(direction) < -1.0;
+            let width = if coming {
+                ONCOMING
+            } else {
+                mine.half_width + across + IN_LANE
+            };
+            if other.at.distance_squared(a + d * t) > width * width {
+                continue;
+            }
+            let to = start + t * (path.at[k + 1] - path.at[k]);
+            let gap = to - other.half_length - (mine.half_length - wheelbase / 2.0);
+            if to > -0.5 * mine.half_length && leader.is_none_or(|(_, g, _)| gap < g) {
+                leader = Some((j, gap, other.velocity.dot(direction).max(0.0)));
+            }
+            break;
+        }
+    }
+    leader
+}
+
 /// A driver's step: plan, choose a speed, move along the path.
 fn drive(
     car: &mut TrafficCar,
@@ -1858,52 +1954,32 @@ fn drive(
         let v = (temper.speed * path.limits[k]).min(temper.bend(path.bends[k]));
         allowed = allowed.min((v * v + 2.0 * temper.braking * d).sqrt());
     }
-    // The nearest thing in the lane ahead: its gap and its speed along the lane.
-    let mine = &vehicles[me];
-    let ahead = |range: f32| {
-        let mut leader: Option<(f32, f32)> = None;
-        for (j, other) in vehicles.iter().enumerate() {
-            if j == me
-                || other.realm != mine.realm
-                || other.at.distance_squared(mine.at) > (range + 10.0).powi(2)
-            {
-                continue;
-            }
-            for k in first.saturating_sub(1)..path.points.len().saturating_sub(1) {
-                let start = path.at[k] - along;
-                if start > range {
-                    break;
-                }
-                let d = path.points[k + 1] - path.points[k];
-                let direction = d.normalize_or_zero();
-                let a = path.points[k];
-                let t = ((other.at - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
-                // How far it reaches across the lane; a car coming the other way only
-                // counts once it's in this lane.
-                let across = other.half_length * other.forward.perp_dot(direction).abs()
-                    + other.half_width * other.forward.dot(direction).abs();
-                let coming = other.velocity.dot(direction) < -1.0;
-                let width = if coming {
-                    ONCOMING
-                } else {
-                    mine.half_width + across + IN_LANE
-                };
-                if other.at.distance_squared(a + d * t) > width * width {
-                    continue;
-                }
-                // From the front bumper (the front axle is half a wheelbase ahead of the
-                // middle) to the other's back.
-                let to = start + t * (path.at[k + 1] - path.at[k]);
-                let gap = to - other.half_length - (mine.half_length - wheelbase / 2.0);
-                if to > -0.5 * mine.half_length && leader.is_none_or(|(g, _)| gap < g) {
-                    leader = Some((gap, other.velocity.dot(direction).max(0.0)));
-                }
-                break;
-            }
-        }
+    // Passing something: on a line beside the path.
+    let offset = driver.overtake.map_or(0.0, |o| o.offset);
+    let leader = ahead(
+        &path,
+        along,
+        (vehicles, me),
+        wheelbase,
+        offset,
+        FOLLOW_RANGE,
+    );
+    let cap = overtaking::overtaking(network, driver, &path, vehicles, me, leader, allowed, dt);
+    let allowed = cap.map_or(allowed, |cap| allowed.min(cap));
+    let offset = driver.overtake.map_or(0.0, |o| o.offset);
+    let leader = if driver.overtake.is_some() {
+        ahead(
+            &path,
+            along,
+            (vehicles, me),
+            wheelbase,
+            offset,
+            FOLLOW_RANGE,
+        )
+    } else {
         leader
     };
-    let mut leader = ahead(FOLLOW_RANGE);
+    let mut leader = leader.map(|(_, gap, speed)| (gap, speed));
     // Held at a narrow part's waiting line: as for a car standing with its back there.
     // Or where it gives way at a junction.
     let lines = [
@@ -1924,9 +2000,11 @@ fn drive(
     if v > allowed {
         acceleration = acceleration.min((allowed - v) / TRACKING);
     }
+    driver.blocked = false;
     if let Some((gap, speed)) = leader {
         let wanted = temper.wanted_gap(v, speed);
         acceleration -= temper.acceleration * (wanted / gap.max(0.1)).powi(2);
+        driver.blocked = gap < wanted + QUEUED;
     }
     // No more than the engine gives in the gear it's in.
     let wanted = acceleration;
@@ -1939,12 +2017,12 @@ fn drive(
         (driver.shifter).brakes(mass, driver.speed, acceleration, grade)
     };
     (driver.shifter).step(mass, driver.speed, (acceleration, wanted), grade, dt);
-    let (front, direction) = path.point(driver.along);
+    let (front, direction) = driver.front(&path);
     let old = (front - driver.rear).normalize_or(direction);
     driver.along += driver.speed * dt;
 
-    // The front axle on the path, the rear dragged after it.
-    let (front, direction) = path.point(driver.along);
+    // The front axle on the path (or beside it, passing), the rear dragged after it.
+    let (front, direction) = driver.front(&path);
     let rear = front - (front - driver.rear).normalize_or(-direction) * wheelbase;
     let heading = (front - rear).normalize_or(direction);
     driver.rear = rear;
@@ -2062,6 +2140,8 @@ mod tests {
         let mut leader = TrafficCar::new(world, 0, 0, leg, s + 120.0, Temperament::keen(1.0), 9);
         crash(&mut leader);
         leader.body.velocity = Vec3::ZERO;
+        // Not passing it (as it would, a wreck standing in its lane).
+        follower.driver.as_mut().unwrap().rest = f32::INFINITY;
         let looks = FactoryLooks::default().get(&catalogue, 0, 0);
         let lamps = |car: &TrafficCar| car.motion(&looks).lamps;
         let dt = 1.0 / 120.0;
@@ -2069,7 +2149,7 @@ mod tests {
         for step in 0..30 * 120 {
             let vehicles: Vec<Vehicle> = [&follower, &leader]
                 .iter()
-                .map(|car| Vehicle::of(&car.body, &car.hull, None))
+                .map(|car| car.vehicle(None))
                 .collect();
             drive(&mut follower, 0, &vehicles, &network, &terrain, dt);
             let speed = follower.driver.as_ref().unwrap().speed;
@@ -2131,7 +2211,7 @@ mod tests {
             // What it showed coming up to the junction ahead, and the way it pointed then.
             let mut approach: Option<([bool; 2], Vec3, Vec3)> = None;
             for _ in 0..60 * 60 {
-                let vehicles = [Vehicle::of(&car.body, &car.hull, None)];
+                let vehicles = [car.vehicle(None)];
                 let before = (car.driver.as_ref()).map(|d| (d.route[0], d.route.get(1).copied()));
                 drive(&mut car, 0, &vehicles, &network, &terrain, dt);
                 let shown = car.motion(&looks).lamps.indicators;
@@ -2240,10 +2320,7 @@ mod tests {
         let mut too_fast = 0;
         let start = std::time::Instant::now();
         for _ in 0..60 * 120 {
-            let vehicles: Vec<Vehicle> = cars
-                .iter()
-                .map(|car| Vehicle::of(&car.body, &car.hull, None))
-                .collect();
+            let vehicles: Vec<Vehicle> = cars.iter().map(|car| car.vehicle(None)).collect();
             for (i, car) in cars.iter_mut().enumerate() {
                 if car.driver.is_some() {
                     drive(car, i, &vehicles, &network, &terrain, dt);
@@ -2294,7 +2371,7 @@ mod tests {
             let driver = car.driver.as_ref().unwrap();
             let mut path = Path::default();
             path.build(&network, &driver.route, driver.start);
-            let (front, _) = path.point(driver.along);
+            let (front, _) = driver.front(&path);
             let forward = car.body.rotation * Vec3::NEG_Z;
             let axle =
                 car.body.position.xz() + forward.xz().normalize() * car.wheels.wheelbase / 2.0;
@@ -2338,7 +2415,7 @@ mod tests {
             let (mut fastest, mut went) = (0.0f32, 0.0);
             let dt = 1.0 / 60.0;
             for step in 0..20 * 60 {
-                let vehicles = [Vehicle::of(&car.body, &car.hull, None)];
+                let vehicles = [car.vehicle(None)];
                 drive(&mut car, 0, &vehicles, &network, &terrain, dt);
                 let speed = car.driver.as_ref().unwrap().speed;
                 fastest = fastest.max(speed);
@@ -2500,7 +2577,7 @@ mod tests {
         let mut seen = Vec::new();
         for _ in 0..90 * 60 {
             let vehicles: Vec<Vehicle> = (std::iter::once(&*car).chain(others.iter().copied()))
-                .map(|car| Vehicle::of(&car.body, &car.hull, None))
+                .map(|car| car.vehicle(None))
                 .collect();
             drive(car, 0, &vehicles, network, terrain, dt);
             let Some(driver) = car.driver.as_ref() else {
@@ -2744,7 +2821,7 @@ mod tests {
             });
             let visitors: Vec<&Visitor> = (time < player).then_some(&visitor).into_iter().collect();
             let vehicles: Vec<Vehicle> = (cars.iter())
-                .map(|car| Vehicle::of(&car.body, &car.hull, None))
+                .map(|car| car.vehicle(None))
                 .chain(visitors.iter().map(|v| Vehicle::of(&v.body, &v.hull, None)))
                 .collect();
             let at: Vec<(Vec2, Realm)> = (visitors.iter())
@@ -3091,7 +3168,7 @@ mod tests {
                 TrafficCar::new(world, 0, 0, leg, s, Temperament::keen(1.0), 21 + n as u64);
             let mut took_ramp = false;
             for _ in 0..60 * 60 {
-                let vehicles = [Vehicle::of(&car.body, &car.hull, None)];
+                let vehicles = [car.vehicle(None)];
                 drive(&mut car, 0, &vehicles, &network, &terrain, 1.0 / 60.0);
                 let Some(driver) = car.driver.as_ref() else {
                     break;
@@ -3280,7 +3357,7 @@ mod tests {
         dt: f32,
     ) -> usize {
         let vehicles: Vec<Vehicle> = (cars.iter())
-            .map(|car| Vehicle::of(&car.body, &car.hull, None))
+            .map(|car| car.vehicle(None))
             .chain(visitors.iter().map(|v| Vehicle::of(&v.body, &v.hull, None)))
             .collect();
         let at: Vec<(Vec2, Realm)> = (visitors.iter())
@@ -3629,5 +3706,311 @@ mod tests {
         );
         assert!(with < without);
         assert!(km > 0.8 * km_without, "kept moving");
+    }
+
+    /// A straight stretch of a two-way road with a lane each way, `length` long within one
+    /// edge (no junction on it), its limit no more than `top` (m/s): its leg, where it
+    /// starts along its lane, and which way it goes.
+    fn a_straight(network: &Network, length: f32, top: f32) -> (Leg, f32, Vec2) {
+        let legs = (0..network.edges.len() as u32)
+            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+        for leg in legs {
+            let edge = &network.edges[leg.edge as usize];
+            let lane = network.lane(leg);
+            if edge.oneway != 0 || edge.single || lane.length() < length + 60.0 {
+                continue;
+            }
+            let mut s = 30.0;
+            while s + length < lane.length() - 30.0 {
+                let (a, b) = (lane.point(s), lane.point(s + length));
+                let direction = (b - a).normalize();
+                let straight = (lane.points.iter().zip(&lane.at))
+                    .filter(|(_, at)| (s..s + length).contains(*at))
+                    .all(|(p, _)| direction.perp_dot(*p - a).abs() < 2.0);
+                let slow = (0..=(length / 20.0) as usize)
+                    .all(|k| network.limit(leg, s + 20.0 * k as f32) <= top);
+                if straight && slow {
+                    return (leg, s, direction);
+                }
+                s += 50.0;
+            }
+        }
+        panic!("no straight {length} m long");
+    }
+
+    /// A driver set off `s` along `leg`'s lane with `temper`, going `speed`.
+    fn set_off(
+        world: (&Shared, &Network, &Terrain),
+        leg: Leg,
+        s: f32,
+        temper: Temperament,
+        speed: f32,
+        seed: u64,
+    ) -> TrafficCar {
+        let mut car = on_route(world, &[leg], s, seed);
+        let driver = car.driver.as_mut().unwrap();
+        driver.temper = temper;
+        driver.speed = speed;
+        driver.shifter.cruise(speed);
+        car
+    }
+
+    /// The other way along a leg.
+    fn reverse(leg: Leg) -> Leg {
+        Leg {
+            edge: leg.edge,
+            forward: !leg.forward,
+        }
+    }
+
+    /// A slow driver (going under half the limit) on a straight, a keen one behind it: it
+    /// pulls out signalling left, passes, pulls back in signalling right, and is ahead of
+    /// it; nobody touches anyone.
+    #[test]
+    fn a_driver_passes_a_slow_driver_on_a_straight() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let (leg, s, direction) = a_straight(&network, 400.0, 100.0 / 3.6);
+        let limit = network.limit(leg, s);
+        let slow = Temperament::keen(0.45);
+        let mut cars = vec![
+            set_off(world, leg, s + 25.0, slow, 0.45 * limit, 3),
+            set_off(world, leg, s, Temperament::keen(KEEN.1), 0.45 * limit, 5),
+        ];
+        let looks = FactoryLooks::default().get(&catalogue, 0, 0);
+        let (mut left, mut right, mut passed_at) = (false, false, None);
+        let dt = 1.0 / 60.0;
+        for step in 0..40 * 60 {
+            assert_eq!(step_all((&network, &terrain), &mut cars, &[], true, dt), 0);
+            let shown = cars[1].motion(&looks).lamps.indicators;
+            left |= shown == [true, false];
+            right |= shown == [false, true];
+            let ahead = (cars[1].body.position - cars[0].body.position)
+                .xz()
+                .dot(direction);
+            if ahead > 10.0 && passed_at.is_none() {
+                passed_at = Some(step as f32 * dt);
+            }
+            if passed_at.is_some() && cars[1].driver.as_ref().unwrap().overtake.is_none() {
+                break;
+            }
+        }
+        println!(
+            "{:.0} km/h limit: passed after {passed_at:?} s",
+            limit * 3.6
+        );
+        assert!(passed_at.is_some(), "got past");
+        assert!(left && right, "signalled out and back in");
+        assert!(
+            cars[1].driver.as_ref().unwrap().overtake.is_none(),
+            "back in its lane"
+        );
+    }
+
+    /// How a driver of `temper` behind a slow one on a straight did with another coming
+    /// the other way from `coming` m ahead: whether it pulled out while that one was still
+    /// ahead of it, and whether it got past the slow one; and whether anyone crashed.
+    fn with_one_coming(temper: Temperament, coming: f32) -> (bool, bool, bool) {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let (leg, s, direction) = a_straight(&network, 400.0, 100.0 / 3.6);
+        let limit = network.limit(leg, s);
+        let back = network.lane(reverse(leg)).length() - s - coming;
+        let mut cars = vec![
+            set_off(
+                world,
+                leg,
+                s + 20.0,
+                Temperament::keen(0.45),
+                0.45 * limit,
+                3,
+            ),
+            set_off(world, leg, s, temper, 0.45 * limit, 5),
+            set_off(world, reverse(leg), back, Temperament::keen(1.0), limit, 7),
+        ];
+        let (mut early, mut crashed) = (false, false);
+        let dt = 1.0 / 60.0;
+        for _ in 0..40 * 60 {
+            crashed |= step_all((&network, &terrain), &mut cars, &[], true, dt) > 0;
+            if crashed {
+                break;
+            }
+            let ahead = |a: &TrafficCar, b: &TrafficCar| {
+                (a.body.position - b.body.position).xz().dot(direction)
+            };
+            let out = cars[1]
+                .driver
+                .as_ref()
+                .is_some_and(|d| d.overtake.is_some());
+            early |= out && ahead(&cars[2], &cars[1]) > 0.0;
+        }
+        let past = (cars[1].body.position - cars[0].body.position)
+            .xz()
+            .dot(direction)
+            > 0.0;
+        (early, past, crashed)
+    }
+
+    /// Behind a slow driver with one coming the other way, a calm driver doesn't pull out
+    /// before it's gone by; an aggressive one pulls out at once and gets past.
+    #[test]
+    fn aggressive_drivers_pass_where_calm_ones_dont() {
+        let calm = with_one_coming(Temperament::keen(0.92), 400.0);
+        let wild = with_one_coming(Temperament::aggressive(0.5, -1.0), 400.0);
+        println!("calm (out early, past, crashed): {calm:?}; aggressive: {wild:?}");
+        assert!(!calm.0 && !calm.2, "calm: {calm:?}");
+        assert!(wild.0 && wild.1, "aggressive: {wild:?}");
+    }
+
+    /// Drivers behind slow ones along a long winding road: whenever one pulls out, the
+    /// lane ahead runs straight (within 6 m of straight ahead) for 150 m.
+    #[test]
+    fn nobody_passes_into_a_bend() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        // The longest straight on a lane: the farthest it stays within 2 m of where it
+        // heads, from anywhere on it.
+        let straight = |leg: Leg| {
+            let lane = network.lane(leg);
+            let mut best = 0.0f32;
+            let mut s = 0.0;
+            while s < lane.length() {
+                let (a, d) = (lane.point(s), lane.direction(s));
+                let far = (lane.points.iter().zip(&lane.at))
+                    .find(|(p, at)| **at > s && d.perp_dot(**p - a).abs() > 2.0)
+                    .map_or(lane.length() - s, |(_, at)| at - s);
+                best = best.max(far);
+                s += 20.0;
+            }
+            best
+        };
+        // Two-way legs over 1 km long without a straight of 200 m.
+        let legs: Vec<Leg> = (0..network.edges.len() as u32)
+            .map(|edge| Leg {
+                edge,
+                forward: true,
+            })
+            .filter(|&leg| {
+                let edge = &network.edges[leg.edge as usize];
+                edge.oneway == 0
+                    && !edge.single
+                    && network.lane(leg).length() > 1000.0
+                    && straight(leg) < 200.0
+            })
+            .collect();
+        assert!(!legs.is_empty(), "a long winding road");
+        let (mut starts, mut steps) = (0, 0);
+        for (n, &leg) in legs.iter().enumerate() {
+            let lane = network.lane(leg);
+            let limit = network.limit(leg, 30.0);
+            let mut cars = vec![
+                set_off(
+                    world,
+                    leg,
+                    50.0,
+                    Temperament::keen(0.45),
+                    0.45 * limit,
+                    3 + n as u64,
+                ),
+                set_off(
+                    world,
+                    leg,
+                    20.0,
+                    Temperament::keen(1.0),
+                    0.45 * limit,
+                    5 + n as u64,
+                ),
+            ];
+            let dt = 1.0 / 60.0;
+            while cars
+                .iter()
+                .all(|c| c.driver.as_ref().is_some_and(|d| d.route[0] == leg))
+            {
+                let was = cars[1].driver.as_ref().unwrap().overtake.is_some();
+                step_all((&network, &terrain), &mut cars, &[], true, dt);
+                steps += 1;
+                let driver = cars[1].driver.as_ref().unwrap();
+                if driver.overtake.is_some() && !was {
+                    starts += 1;
+                    let s = driver.start + driver.along;
+                    let (a, d) = (lane.point(s), lane.direction(s));
+                    for k in 0..15 {
+                        let p = lane.point(s + 10.0 * k as f32);
+                        assert!(d.perp_dot(p - a).abs() < 6.0, "pulled out into a bend");
+                    }
+                }
+            }
+        }
+        println!(
+            "{} winding legs, {steps} steps behind slow ones, {starts} pulled out",
+            legs.len()
+        );
+        assert!(steps > 60 * 60);
+    }
+
+    /// A player's car standing in the lane on a straight: the queue of drivers coming up
+    /// behind it gets past it, one after another, at a walk; nobody touches anyone.
+    #[test]
+    fn a_queue_gets_past_a_players_car_standing_in_the_lane() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let (leg, s, direction) = a_straight(&network, 400.0, 100.0 / 3.6);
+        let lane = network.lane(leg);
+        let visitor = {
+            let at = s + 150.0;
+            let (p, d) = (lane.point(at), lane.direction(at));
+            let mut car = TrafficCar::parked(&catalogue, 0, 0);
+            let half = car.wheels.wheelbase / 2.0;
+            car.body.position.y = f32::NEG_INFINITY;
+            car.place(&terrain, p + d * half, p - d * half, 0.0, 0.0);
+            Visitor {
+                body: car.body.clone(),
+                hull: car.hull,
+            }
+        };
+        let limit = network.limit(leg, s);
+        let mut cars: Vec<TrafficCar> = (0..3)
+            .map(|k| {
+                let temper = Temperament::keen(0.9 + 0.1 * k as f32);
+                set_off(
+                    world,
+                    leg,
+                    s + 40.0 - 30.0 * k as f32,
+                    temper,
+                    0.5 * limit,
+                    3 + k,
+                )
+            })
+            .collect();
+        let at = visitor.body.position.xz();
+        let dt = 1.0 / 60.0;
+        let mut time = 0.0;
+        while time < 90.0 {
+            let crashed = step_all(
+                (&network, &terrain),
+                &mut cars,
+                std::slice::from_ref(&visitor),
+                true,
+                dt,
+            );
+            assert_eq!(crashed, 0, "touched at {time:.1} s");
+            time += dt;
+            if cars
+                .iter()
+                .all(|c| (c.body.position.xz() - at).dot(direction) > 20.0)
+            {
+                break;
+            }
+        }
+        println!("all three past the player's car after {time:.1} s");
+        assert!(time < 90.0, "all got past");
     }
 }
