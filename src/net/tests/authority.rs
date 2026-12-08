@@ -737,3 +737,38 @@ fn carried_at(rate: f64) {
         }
     }
 }
+
+/// Anna's horn held is her car's on the server and in Ben's view of it; let go, it stops.
+#[test]
+fn a_horn_held_is_heard_by_the_server_and_other_players() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = driver(&listener, "Anna");
+    let mut ben = player(&listener, "Ben", 30.0);
+    run(&mut [&mut server, &mut anna, &mut ben], 60);
+    let honking = |server: &mut App, ben: &mut App| {
+        let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+        let on_server = (peers.iter(server.world()))
+            .find(|peer| peer.name.as_deref() == Some("Anna"))
+            .and_then(|peer| Some(peer.shadow.car()?.controls.horn))
+            .expect("Anna's car on the server");
+        let seen: Vec<bool> = (ben.world_mut().query::<(&RemoteCar, &Motion)>())
+            .iter(ben.world())
+            .map(|(_, motion)| motion.lamps.horn)
+            .collect();
+        assert_eq!(seen.len(), 1, "Ben sees Anna's car");
+        (on_server, seen[0])
+    };
+    assert_eq!(honking(&mut server, &mut ben), (false, false));
+    anna.world_mut()
+        .resource_mut::<crate::input::WheelInput>()
+        .horn = true;
+    run(&mut [&mut server, &mut anna, &mut ben], 30);
+    assert!(car(&mut anna).controls.horn, "her own car");
+    assert_eq!(honking(&mut server, &mut ben), (true, true));
+    anna.world_mut()
+        .resource_mut::<crate::input::WheelInput>()
+        .horn = false;
+    run(&mut [&mut server, &mut anna, &mut ben], 30);
+    assert_eq!(honking(&mut server, &mut ben), (false, false));
+}

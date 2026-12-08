@@ -38,7 +38,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 179;
+pub const PROTOCOL: u32 = 180;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -572,28 +572,28 @@ fields!(HeliPose {
     hooked,
 } check |pose| pose.cable >= 0.0 && pose.cable < 100.0);
 
-/// The wheels, the engine, then the lamps' bits (the low four) with which wheels are flat
-/// (a bit each above them) in a byte.
+/// The wheels, the engine, then the lamps' and the horn's bits (`Lamps::bits`) in the low
+/// byte of a `u16`, which wheels are flat (a bit each) in the high one.
 impl Wire for Motion {
     fn put(&self, out: &mut Vec<u8>) {
         self.wheels.put(out);
         self.engine.put(out);
-        let flats = (self.wheels.iter().enumerate()).fold(0u8, |bits, (i, wheel)| {
-            bits | u8::from(wheel.flat) << (4 + i)
+        let flats = (self.wheels.iter().enumerate()).fold(0u16, |bits, (i, wheel)| {
+            bits | u16::from(wheel.flat) << (8 + i)
         });
-        (self.lamps.bits() | flats).put(out);
+        (u16::from(self.lamps.bits()) | flats).put(out);
     }
     fn get(r: &mut Reader) -> Option<Self> {
         let mut wheels: [WheelMotion; 4] = r.get()?;
         let engine = r.get()?;
-        let bits: u8 = r.get()?;
+        let bits: u16 = r.get()?;
         for (i, wheel) in wheels.iter_mut().enumerate() {
-            wheel.flat = bits & 1 << (4 + i) != 0;
+            wheel.flat = bits & 1 << (8 + i) != 0;
         }
         Some(Self {
             wheels,
             engine,
-            lamps: Lamps::from_bits(bits & 0xf),
+            lamps: Lamps::from_bits(bits as u8),
         })
     }
 }
@@ -863,7 +863,7 @@ mod tests {
         };
         let message = ToClient::Cars(vec![(7, state)]);
         let bytes = encode(&message);
-        assert!(bytes.len() < 190, "{} bytes", bytes.len());
+        assert!(bytes.len() < 192, "{} bytes", bytes.len());
         assert_eq!(decode::<ToClient>(&bytes), Some(message));
         let message = ToClient::Heli(heli);
         assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));

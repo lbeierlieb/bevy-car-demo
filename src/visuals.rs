@@ -633,6 +633,7 @@ mod tests {
                 braking: true,
                 reversing: true,
                 indicators: [true, false],
+                horn: false,
             };
             pass(&mut world);
             let solid = (vec![true], vec![true; 2], vec![true; 4]);

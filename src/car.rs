@@ -895,6 +895,8 @@ pub struct Controls {
     pub handbrake: f32,
     /// The indicators and the hazard lights (worked by `Car::drive`).
     pub indicators: Indicators,
+    /// The horn sounds: its button held and a horn fitted (`items::Horn::of`).
+    pub horn: bool,
 }
 
 /// The indicator stalk and the hazard switch: a side's press switches it on (the other
@@ -1301,7 +1303,8 @@ crate::snapshot::snapshot!(Controls {
     clutch,
     steer,
     handbrake,
-    indicators
+    indicators,
+    horn
 });
 
 /// The car's state as it drives (see `snapshot`); its setup stays, and the body's mass
@@ -1566,6 +1569,8 @@ pub struct DriverInput {
     /// The ignition button pressed since the last step, and held.
     pub ignition: bool,
     pub ignition_held: bool,
+    /// The horn's button held.
+    pub horn: bool,
     /// R (reset) pressed since the last step.
     pub reset: bool,
     /// The game pulled the parking brake on since the last step (stopped at a shop's or
@@ -1614,6 +1619,7 @@ impl DriverInput {
             shift: presses.shift,
             ignition: presses.ignition,
             ignition_held: wheel.ignition_held,
+            horn: wheel.horn,
             reset: presses.reset,
             park: presses.park,
             away: false,
@@ -1644,7 +1650,7 @@ fn get_share(r: &mut Reader) -> Option<f32> {
 }
 
 /// About ten bytes: which of the optional ones there are and the buttons as bits (16,
-/// then a byte of pedals on keys), the
+/// then a byte of pedals on keys and the horn), the
 /// axes in 16 bits (steering signed), the shifter's gate and the shifts, and the
 /// indicators' press counters when not all nought (the last flag says so).
 impl Wire for DriverInput {
@@ -1669,7 +1675,8 @@ impl Wire for DriverInput {
         ];
         let flags = (bits.iter().enumerate()).fold(0u16, |f, (i, &b)| f | (u16::from(b) << i));
         flags.put(out);
-        (u8::from(self.throttle_keys) | u8::from(self.brake_keys) << 1).put(out);
+        (u8::from(self.throttle_keys) | u8::from(self.brake_keys) << 1 | u8::from(self.horn) << 2)
+            .put(out);
         if let Some(steer) = self.steer {
             ((steer.clamp(-1.0, 1.0) * 32767.0).round() as i16).put(out);
         }
@@ -1694,7 +1701,7 @@ impl Wire for DriverInput {
         let flags: u16 = r.get()?;
         let bit = |i: u32| flags & (1 << i) != 0;
         let keys: u8 = r.get()?;
-        if keys > 0b11 {
+        if keys > 0b111 {
             return None;
         }
         let steer = bit(0)
@@ -1733,6 +1740,7 @@ impl Wire for DriverInput {
             brake,
             throttle_keys: keys & 1 != 0,
             brake_keys: keys & 2 != 0,
+            horn: keys & 4 != 0,
             clutch,
             handbrake,
             handbrake_toggle: bit(4),
@@ -1864,6 +1872,7 @@ impl Car {
             *switching_off = true;
         }
         drivetrain.starter = input.ignition_held && !*switching_off;
+        c.horn = input.horn && crate::items::Horn::of(&setup.build.catalogue, &setup.car).is_some();
         let gear = drivetrain.selected_gear();
         let shift = input.shift;
         let shares = setup.engine.drive.shares();
@@ -2223,6 +2232,7 @@ mod tests {
             traction_control: false,
             abs: true,
             indicators: 0b00010_00000_00001,
+            horn: true,
         };
         let sent = input.sent();
         assert!((sent.steer.unwrap() - input.steer.unwrap()).abs() < 1e-4);
@@ -2231,6 +2241,7 @@ mod tests {
         let bytes = encode(&sent).len();
         assert!(bytes <= 15, "{bytes} bytes");
         assert_eq!(sent.indicators, 0b00010_00000_00001);
+        assert!(sent.horn);
         assert_eq!(
             DriverInput::default().sent(),
             DriverInput::default(),
@@ -2353,6 +2364,56 @@ mod tests {
         // Waiting to turn, the wheel straight.
         steps(&mut ind, 500, 0.0, 0.0);
         assert_eq!(ind.lamps(), LEFT);
+    }
+
+    /// The horn sounds while its button is held, travels in the car's state and its
+    /// lamps' bits; without a horn in the slot nothing sounds; away from the wheel, none.
+    #[test]
+    fn the_horn_sounds_while_held_and_only_with_a_horn() {
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let honk = DriverInput {
+            horn: true,
+            ..default()
+        };
+        car.drive(&honk, crate::sim::STEP);
+        let lamps = crate::looks::Lamps::of(&car);
+        assert!(lamps.horn);
+        assert!(crate::looks::Lamps::from_bits(lamps.bits()).horn);
+        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        assert!(crate::snapshot::load(
+            &mut other,
+            &crate::snapshot::save(&car)
+        ));
+        assert!(other.controls.horn, "in the snapshot");
+        car.drive(&honk.held(), crate::sim::STEP);
+        assert!(car.controls.horn, "held on");
+        car.drive(&DriverInput::default(), crate::sim::STEP);
+        assert!(!crate::looks::Lamps::of(&car).horn, "let go");
+        car.drive(&honk, crate::sim::STEP);
+        car.drive(
+            &DriverInput {
+                away: true,
+                horn: true,
+                ..default()
+            },
+            crate::sim::STEP,
+        );
+        assert!(!car.controls.horn, "nobody at the wheel");
+        // The horn taken off: silent.
+        let catalogue = car.setup.build.catalogue.clone();
+        let mut tree = car.setup.car.clone();
+        let slots = tree.def(&catalogue).slots.clone();
+        for (slot, place) in slots.iter().zip(&mut tree.slots) {
+            if slot.kind == crate::items::Kind::Horn {
+                *place = None;
+            }
+        }
+        let setup = CarSetup::looked_at(&catalogue, &tree, &[]).expect("a car");
+        assert_eq!(crate::items::Horn::of(&catalogue, &setup.car), None);
+        let mut bare = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
+        bare.drive(&honk, crate::sim::STEP);
+        assert!(!crate::looks::Lamps::of(&bare).horn);
     }
 
     #[test]

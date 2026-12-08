@@ -97,8 +97,8 @@ pub struct Motion {
     pub lamps: Lamps,
 }
 
-/// A car's brake and reverse lamps and its indicators (see `night`), worked out from how
-/// it's driven, not physics state: lit day or night.
+/// A car's brake and reverse lamps and its indicators (see `night`), and its horn, worked
+/// out from how it's driven, not physics state: lit day or night.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lamps {
     /// The brake pedal is down (the handbrake doesn't count).
@@ -108,6 +108,8 @@ pub struct Lamps {
     /// The left and the right indicators are on (both: the hazard lights); each game
     /// blinks them itself.
     pub indicators: [bool; 2],
+    /// The horn sounds (heard by every game near: `audio::horns`).
+    pub horn: bool,
 }
 
 /// How far the brake pedal goes down before the brake lamps light (of full travel).
@@ -120,6 +122,7 @@ impl Lamps {
             braking: car.controls.brake > BRAKE_LAMP_PEDAL,
             reversing: car.drivetrain.reversing(),
             indicators: car.controls.indicators.lamps(),
+            horn: car.controls.horn,
         }
     }
 
@@ -133,6 +136,7 @@ impl Lamps {
             | u8::from(self.reversing) << 1
             | u8::from(left) << 2
             | u8::from(right) << 3
+            | u8::from(self.horn) << 4
     }
 
     pub fn from_bits(bits: u8) -> Self {
@@ -140,6 +144,7 @@ impl Lamps {
             braking: bits & 1 != 0,
             reversing: bits & 2 != 0,
             indicators: [bits & 4 != 0, bits & 8 != 0],
+            horn: bits & 16 != 0,
         }
     }
 }

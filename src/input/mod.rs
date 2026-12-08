@@ -83,6 +83,8 @@ pub enum Action {
     IndicateLeft,
     IndicateRight,
     Hazards,
+    /// The horn, held to honk (see `items::Horn`).
+    Horn,
     /// A menu button: opening the central menu, or moving and choosing in menus.
     Menu(Nav),
 }
@@ -136,7 +138,7 @@ impl Nav {
 }
 
 impl Action {
-    pub const ALL: [Action; 35] = [
+    pub const ALL: [Action; 36] = [
         Action::Steer,
         Action::SteerLeft,
         Action::SteerRight,
@@ -165,6 +167,7 @@ impl Action {
         Action::IndicateLeft,
         Action::IndicateRight,
         Action::Hazards,
+        Action::Horn,
         Action::Menu(Nav::Open),
         Action::Menu(Nav::Up),
         Action::Menu(Nav::Down),
@@ -200,6 +203,7 @@ impl Action {
             Action::IndicateLeft => "indicate_left".into(),
             Action::IndicateRight => "indicate_right".into(),
             Action::Hazards => "hazards".into(),
+            Action::Horn => "horn".into(),
             Action::Menu(nav) => nav.key().into(),
         }
     }
@@ -229,6 +233,7 @@ impl Action {
             Action::IndicateLeft => "Indicator left".into(),
             Action::IndicateRight => "Indicator right".into(),
             Action::Hazards => "Hazard lights".into(),
+            Action::Horn => "Horn".into(),
             Action::Menu(nav) => nav.label().into(),
         }
     }
@@ -528,6 +533,7 @@ impl Profile {
             (Action::IndicateLeft, Comma),
             (Action::IndicateRight, Period),
             (Action::Hazards, Slash),
+            (Action::Horn, KeyN),
         ];
         Self {
             name: "Keyboard".into(),
@@ -1004,6 +1010,8 @@ pub struct WheelInput {
     pub indicate_left: bool,
     pub indicate_right: bool,
     pub hazards: bool,
+    /// The horn's button held.
+    pub horn: bool,
     /// With an H-shifter bound: the gate the lever is in, or neutral (0) between gates.
     pub shifter: Option<i8>,
     /// Buttons held last frame, to find presses.
@@ -1268,6 +1276,7 @@ fn read_wheel(
         indicate_left: pressed(Action::IndicateLeft),
         indicate_right: pressed(Action::IndicateRight),
         hazards: pressed(Action::Hazards),
+        horn: down(Action::Horn),
         shifter,
         held,
     };

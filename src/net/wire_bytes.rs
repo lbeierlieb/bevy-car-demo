@@ -105,6 +105,7 @@ fn motion() -> Motion {
             braking: true,
             reversing: false,
             indicators: [false, true],
+            horn: true,
         },
     }
 }
@@ -151,6 +152,7 @@ fn inputs() -> Vec<DriverInput> {
             traction_control: true,
             abs: false,
             indicators: 0b00001_00011_00010,
+            horn: true,
         },
     ]
 }

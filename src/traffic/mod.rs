@@ -1800,6 +1800,7 @@ impl TrafficCar {
                     None if self.crashed => Lamps::HAZARDS,
                     None => [false; 2],
                 },
+                horn: false,
             },
         }
     }

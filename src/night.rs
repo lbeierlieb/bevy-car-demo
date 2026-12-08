@@ -365,6 +365,7 @@ mod tests {
             braking,
             reversing,
             indicators: [false; 2],
+            horn: false,
         };
         let of = |l, inner| rear_material(&glow, l, inner).clone();
         assert_eq!(of(lamps(false, false), true), glow.tail);
@@ -393,6 +394,7 @@ mod tests {
             braking,
             reversing: true,
             indicators,
+            horn: false,
         };
         let of = |l, corner, lit| indicator_material(&glow, l, corner, lit).clone();
         let left = [true, false];
