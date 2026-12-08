@@ -1,7 +1,8 @@
 //! Playing alone or on a server: the start menu (name, password, server address, "Play
 //! alone", "Join server"; on the web only the name, password and "Join", for the server the
 //! page came from; the password is an account's on the server, none for a guest, and never
-//! kept; alone is joining the game's own server, `net::local`), what's shown while
+//! kept; alone is joining the game's own server, `net::local`; natively "Quit game"),
+//! what's shown while
 //! joining or when it fails (the players and leaving are in
 //! the central menu), name tags (`name_tags`), and the players the
 //! server puts on the map (`MapCars`), and the chat (`chat`). Joined, the car is put in a lane near the spawn
@@ -44,8 +45,18 @@ impl Plugin for OnlinePlugin {
                 password: String::new(),
             })
             .add_systems(Update, show_on_map)
-            .add_systems(EguiPrimaryContextPass, menu);
+            .add_systems(EguiPrimaryContextPass, menu)
+            .add_systems(
+                net::client::Leave,
+                back_to_start.in_set(net::client::Leaving::Reset),
+            );
     }
+}
+
+/// Off the server: the start menu, as at the start.
+fn back_to_start(mut menu: ResMut<Menu>) {
+    menu.open = true;
+    menu.alone = false;
 }
 
 /// The start menu.
@@ -127,7 +138,7 @@ fn menu(
     mut contexts: EguiContexts,
     mut menu: ResMut<Menu>,
     terrain: Res<Terrain>,
-    connection: Option<ResMut<Connection>>,
+    connection: Option<Res<Connection>>,
     intro: Option<Res<Intro>>,
     mut exit: MessageWriter<AppExit>,
 ) -> Result {
@@ -142,7 +153,7 @@ fn menu(
             .width(460.0)
             .back(None)
     };
-    if let Some(mut connection) = connection {
+    if let Some(connection) = connection {
         match connection.status.clone() {
             Status::Joined { .. } => {}
             Status::Joining => {
@@ -167,9 +178,7 @@ fn menu(
                         Some(Progress::Loading) => kit::note(ui, "Loading the map …"),
                     }
                     if kit::button(ui, "Cancel").clicked() {
-                        connection.close();
-                        commands.remove_resource::<Connection>();
-                        menu.open = true;
+                        net::client::leave(&mut commands);
                     }
                 });
             }
@@ -177,8 +186,7 @@ fn menu(
                 panel("Not on the server").show(ctx, |ui| {
                     kit::note(ui, &why);
                     if kit::button(ui, "Back").clicked() {
-                        commands.remove_resource::<Connection>();
-                        menu.open = true;
+                        net::client::leave(&mut commands);
                     }
                 });
             }
@@ -213,7 +221,7 @@ fn menu(
         if !can_join {
             kit::note(ui, "Give your name and a server's address to join it.");
         }
-        if !web && kit::button(ui, "Quit").clicked() {
+        if !web && kit::button(ui, "Quit game").clicked() {
             exit.write(AppExit::Success);
         }
         // The server's web site offers the Windows build beside the page (`nix/module.nix`).

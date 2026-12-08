@@ -232,6 +232,30 @@ joins the server the page came from.
   player, SQLite at `storage::data_dir()/alone.db` as the default user; the `LocalLink`
   stops it when dropped (waiting up to 4 s for saves). `online::Menu::alone` says it's
   the game's own (the central menu then offers "Join a server" instead of the players).
+- **Leaving** (user's decision: the central menu's Quit goes back to the start menu with
+  the server selection, natively and on the web; natively the start menu's "Quit game"
+  closes the game): every way off a server (Quit, "Leave the server", "Join a server"
+  playing alone, Cancel while joining, Back after a refusal) is `client::leave`, which
+  runs the `client::Leave` schedule at the start of the next frame (`run_leave` in
+  `First`: no command pending, every system after sees the world without the session).
+  Its sets in order: `Leaving::Shop` (`AtShop`, `Offer` reset), `Leaving::Out` (each
+  shop scene's `leave_when_gone`, the dyno's, the gift's `done`: they still have the
+  car and the connection), `Leaving::Gone` (`drop_session`: the `Connection` dropped,
+  so the game's own server stops after saving; our car and the remote cars despawned;
+  `Current` removed), `Leaving::Reset` (`client::reset::<T>` for every session resource:
+  the prediction, inputs, ghosts, `Held`, `Barriers`, events' state and menus, the dyno's
+  runs, the laptop, deals, logs, chat, hints; `Garage` removed; the start menu opened;
+  natively the built-in map read back on a thread if the server's was another,
+  `map_file::Homecoming`, put in place only if no join started meanwhile). Markers,
+  the event view's things, name tags and voices go by their own systems seeing no
+  connection. **A plugin with state of a session adds its reset to `Leave`**; never
+  despawn there what a system keeps the entity of (`events::objects`' `Shown`: it
+  despawns its own). Tests: `net/tests/leaving.rs` (leave and join three times on a
+  server and alone, before joining, the map back; the test apps only have cars as
+  entities); the whole app by `shot`'s `LEAVE` and `CENSUS` (entities by kind,
+  `client::census`): after each leave the same kinds and counts, as a never-joined
+  start but for scenery chunks (where the camera was), also left from a shop's scene and
+  a time trial.
 - Players never simulate traffic (`traffic::TrafficPlugin` is the server's; players have
   `NetworkPlugin`: the road network and `FactoryLooks`).
 - No hosting from the game: a dedicated server (`src/bin/server.rs`, headless:

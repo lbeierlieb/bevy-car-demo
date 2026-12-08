@@ -4,7 +4,6 @@
 //! controls and bindings, force feedback, sound, display, the players online, help.
 //! The game goes on while it's open.
 
-use bevy::app::AppExit;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, WindowMode};
@@ -246,7 +245,6 @@ fn show(
     mut wheel: Wheel,
     mut online: Online,
     mut windows: Query<&mut Window>,
-    mut exit: MessageWriter<AppExit>,
 ) -> Result {
     let Some(&(screen, _)) = menu.stack.last() else {
         return Ok(());
@@ -273,7 +271,7 @@ fn show(
         .width(width)
         .back(Some(back))
         .show(ctx, |ui| match screen {
-            Screen::Main => go = main(ui, &mut menu, &mut online, &mut commands, &mut exit),
+            Screen::Main => go = main(ui, &mut menu, &mut online, &mut commands),
             Screen::Actions => {
                 go = actions(ui, &mut menu, &mut driving, &wheel.config, &mut online)
             }
@@ -326,7 +324,6 @@ fn main(
     menu: &mut CentralMenu,
     online: &mut Online,
     commands: &mut Commands,
-    exit: &mut MessageWriter<AppExit>,
 ) -> Option<Screen> {
     let mut go = None;
     // Watching another player: back to our car first.
@@ -392,12 +389,11 @@ fn main(
     {
         kit::section(ui, "Online");
         if kit::button(ui, "Join a server").clicked() {
-            if let Some(connection) = &mut online.connection {
-                connection.close();
-                commands.remove_resource::<Connection>();
+            if online.connection.is_some() {
+                crate::net::client::leave(commands);
+            } else {
+                start.open = true;
             }
-            start.alone = false;
-            start.open = true;
             menu.close();
         }
     }
@@ -414,8 +410,10 @@ fn main(
         .map(crate::terrain::Terrain::about);
     kit::note(ui, about.unwrap_or(crate::terrain::ABOUT_GERACH));
     ui.add_space(8.0);
-    if !cfg!(target_arch = "wasm32") && kit::button(ui, "Quit").clicked() {
-        exit.write(AppExit::Success);
+    // Back to the start menu (the game is closed from there).
+    if online.connection.is_some() && kit::button(ui, "Quit").clicked() {
+        crate::net::client::leave(commands);
+        menu.close();
     }
     go
 }
@@ -1165,11 +1163,7 @@ fn online_screen(
     }
     ui.add_space(8.0);
     if kit::button(ui, "Leave the server").clicked() {
-        connection.close();
-        commands.remove_resource::<Connection>();
-        if let Some(start) = &mut online.start {
-            start.open = true;
-        }
+        crate::net::client::leave(commands);
         return true;
     }
     false

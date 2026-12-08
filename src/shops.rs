@@ -286,6 +286,14 @@ pub struct ShopsPlugin;
 
 impl Plugin for ShopsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            (
+                crate::net::client::reset::<AtShop>,
+                crate::net::client::reset::<Offer>,
+            )
+                .in_set(crate::net::client::Leaving::Shop),
+        );
         app.init_resource::<Shops>()
             .init_resource::<AtShop>()
             .init_resource::<Offer>()

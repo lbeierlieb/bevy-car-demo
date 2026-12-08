@@ -70,6 +70,12 @@ impl Prediction {
         self.history.clear();
     }
 
+    /// As it starts (off a server: see `client::Leave`).
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(crate) fn is_fresh(&self) -> bool {
+        self.history.is_empty() && self.yours.is_none() && self.moved == 0
+    }
+
     /// Whether the server's state of our car is here to be taken up.
     pub(super) fn told(&self) -> bool {
         self.yours.is_some()

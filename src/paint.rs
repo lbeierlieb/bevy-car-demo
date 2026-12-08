@@ -56,6 +56,10 @@ pub struct PaintPlugin;
 
 impl Plugin for PaintPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            scene::leave_when_gone::<Booth>.in_set(crate::net::client::Leaving::Out),
+        );
         app.init_resource::<Booth>()
             .add_systems(
                 Update,

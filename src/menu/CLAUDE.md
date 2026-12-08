@@ -105,7 +105,7 @@ Rules (user's decisions):
   `Rules::leave` calls it), "Stop watching NAME" first while watching another
   player, online players (each a row choosing them to watch, disabled with the reason in
   a round, a shop or without a car: `watching::why_not`)/leave or join, help
-  and credits, quit. No "Back to driving" row (the prompt line says how), no engine or
+  and credits, Quit (back to the start menu, `client::leave`; shown while on a server). No "Back to driving" row (the prompt line says how), no engine or
   parking brake rows, no fullscreen on Main (user's decisions). Controls: the profile in
   use (a choice), its name, its bindings (guided setup of the menu buttons, fill with the
   keyboard's defaults, clear), force feedback, the fixed keys.

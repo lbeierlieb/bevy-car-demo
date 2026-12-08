@@ -24,6 +24,10 @@ pub struct ChatPlugin;
 
 impl Plugin for ChatPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            crate::net::client::reset::<Writing>.in_set(crate::net::client::Leaving::Reset),
+        );
         app.init_resource::<Writing>()
             .add_systems(Update, open)
             .add_systems(EguiPrimaryContextPass, show);

@@ -40,6 +40,10 @@ pub struct HelpPlugin;
 
 impl Plugin for HelpPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            crate::net::client::reset::<Hints>.in_set(crate::net::client::Leaving::Reset),
+        );
         app.insert_resource(Intro { open: true })
             .init_resource::<Hints>()
             .add_systems(Update, (toggle.in_set(MenuSet::Top), hints))

@@ -125,6 +125,10 @@ the strip; recipes in `recipes.md`, "Drag races").
   `FRAMETIMES=from` logs the frames' average and longest real time from that frame to the
   shot's (a warning line "FRAMETIMES …"), for comparing settings (see "Presets" in the
   `visuals` skill).
+- `LEAVE="leave,join[;leave,join…]"` leaves the server at the first frame (as the central
+  menu's Quit) and plays alone again at the second; `CENSUS="frame[;frame…]"` logs the
+  entities by kind at those frames (warning lines "CENSUS frame count kind"): diff two
+  frames' lines to see what leaving left (see "Leaving" in `src/net/CLAUDE.md`).
 - `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
   m up; `CAM="distance,height"` at the forest edge nearest the spawn (see `src/shot.rs`).
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from

@@ -73,6 +73,10 @@ pub struct ShowroomPlugin;
 
 impl Plugin for ShowroomPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            scene::leave_when_gone::<Hall>.in_set(crate::net::client::Leaving::Out),
+        );
         app.init_resource::<Hall>()
             .add_systems(
                 Update,

@@ -26,6 +26,10 @@ pub struct LobbyPlugin;
 
 impl Plugin for LobbyPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            crate::net::client::reset::<EventState>.in_set(crate::net::client::Leaving::Reset),
+        );
         app.init_resource::<EventState>()
             .init_resource::<GhostPlayers>()
             .init_resource::<crate::shops::Offer>()

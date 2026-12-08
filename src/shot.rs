@@ -24,7 +24,8 @@ impl Plugin for ShotPlugin {
                 (start_online, say, topple, drain, pop, look, logs),
             );
             app.add_systems(PreUpdate, (preset, buildings_detail, water_detail).chain());
-            app.add_systems(Last, frame_times);
+            app.add_systems(Last, (frame_times, census));
+            app.add_systems(PreUpdate, rejoin);
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             app.add_systems(Update, ghost.after(crate::shops::arrive));
             // STEP="seconds[,seconds@frame…]": every frame moves the game on by exactly that
@@ -297,6 +298,46 @@ fn start_online(
         };
         let traffic = std::env::var("TRAFFIC").map_or(usual, |n| n.parse().unwrap());
         crate::online::play_alone_with(&mut commands, &mut menu, &terrain, traffic);
+    }
+}
+
+/// LEAVE="leave,join[;leave,join…]": leaves the server at the first frame (as the central
+/// menu's Quit does) and plays alone again at the second (`TRAFFIC` as at the start).
+fn rejoin(
+    mut commands: Commands,
+    mut frame: Local<u32>,
+    menu: Option<ResMut<crate::online::Menu>>,
+    terrain: Res<crate::terrain::Terrain>,
+) {
+    let (Ok(spec), Some(mut menu)) = (std::env::var("LEAVE"), menu) else {
+        return;
+    };
+    *frame += 1;
+    for pair in spec.split(';') {
+        let (leave, join) = pair.split_once(',').expect("LEAVE: leave,join");
+        if *frame == leave.parse::<u32>().unwrap() {
+            info!("Shot: leaving at frame {}", *frame);
+            crate::net::client::leave(&mut commands);
+        }
+        if *frame == join.parse::<u32>().unwrap() {
+            let traffic =
+                std::env::var("TRAFFIC").map_or(crate::net::local::TRAFFIC, |n| n.parse().unwrap());
+            crate::online::play_alone_with(&mut commands, &mut menu, &terrain, traffic);
+        }
+    }
+}
+
+/// CENSUS="frame[;frame…]": logs how many entities of each kind there are at those
+/// frames (`net::client::census`), to tell what leaving left behind.
+fn census(world: &mut World, mut frame: Local<u32>) {
+    let Ok(spec) = std::env::var("CENSUS") else {
+        return;
+    };
+    *frame += 1;
+    if spec.split(';').any(|f| f.parse() == Ok(*frame)) {
+        for (kind, count) in crate::net::client::census(world) {
+            warn!("CENSUS {} {count} {kind}", *frame);
+        }
     }
 }
 

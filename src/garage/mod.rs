@@ -23,6 +23,11 @@ pub struct GaragePlugin;
 
 impl Plugin for GaragePlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            (|mut commands: Commands| commands.remove_resource::<Garage>())
+                .in_set(crate::net::client::Leaving::Reset),
+        );
         app.add_plugins((
             bay::BayPlugin,
             showroom::ShowroomPlugin,

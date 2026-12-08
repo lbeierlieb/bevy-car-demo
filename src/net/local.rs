@@ -51,6 +51,7 @@ pub fn start(traffic: usize) -> LocalLink {
     let thread = std::thread::Builder::new()
         .name("local server".into())
         .spawn(move || {
+            RUNNING.fetch_add(1, Ordering::Relaxed);
             // The built-in map, which the game has too (it never downloads this one).
             let file = Terrain::built_in();
             let terrain = Terrain::parse(&file).expect("the built-in map is broken");
@@ -90,6 +91,7 @@ pub fn start(traffic: usize) -> LocalLink {
                 },
             );
             run_server(app);
+            RUNNING.fetch_sub(1, Ordering::Relaxed);
         })
         .expect("a thread for the game's own server");
     LocalLink {
@@ -97,6 +99,13 @@ pub fn start(traffic: usize) -> LocalLink {
         stop,
         thread: Some(thread),
     }
+}
+
+/// How many of the game's own servers run (for the tests: a link dropped stops its own).
+static RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn running() -> usize {
+    RUNNING.load(Ordering::Relaxed)
 }
 
 /// The events of the game's own server, their routes found on `terrain`.

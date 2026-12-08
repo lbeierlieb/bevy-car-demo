@@ -85,6 +85,10 @@ pub struct DealersPlugin;
 
 impl Plugin for DealersPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            crate::net::client::reset::<Deals>.in_set(crate::net::client::Leaving::Reset),
+        );
         app.init_resource::<Deals>().add_systems(
             EguiPrimaryContextPass,
             (used_parts, used_cars, market, screens),

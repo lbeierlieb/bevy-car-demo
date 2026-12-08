@@ -181,7 +181,114 @@ impl Plugin for ClientPlugin {
             FixedLast,
             super::predict::note_step.run_if(resource_exists::<Connection>),
         );
+        app.init_schedule(Leave)
+            .configure_sets(
+                Leave,
+                (Leaving::Shop, Leaving::Out, Leaving::Gone, Leaving::Reset).chain(),
+            )
+            .add_systems(First, run_leave)
+            .add_systems(Leave, drop_session.in_set(Leaving::Gone))
+            .add_systems(
+                Leave,
+                (
+                    reset::<Prediction>,
+                    reset::<StepInput>,
+                    reset::<WantsGhost>,
+                    reset::<GhostPlayers>,
+                    reset::<Spectating>,
+                    reset::<crate::car::Held>,
+                    reset::<crate::car::Presses>,
+                    reset::<crate::car::Correction>,
+                    reset::<crate::sim::Barriers>,
+                )
+                    .in_set(Leaving::Reset),
+            );
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(Leave, super::map_file::go_home.in_set(Leaving::Reset))
+            .add_systems(Update, super::map_file::come_home);
     }
+}
+
+/// Leaving the server: the central menu's Quit, "Join a server" playing alone, giving up
+/// joining. Everything of the session goes in one go, at the start of the frame after
+/// `leave` asked for it (`run_leave`, in `First`): no command of any system is pending
+/// then, and every system after sees the world without it, so nothing touches an entity
+/// gone (see "Server authority"). The plugins add what they hold to this schedule:
+/// `Leaving::Shop` out of the shop we were at, `Leaving::Out` what needs the connection or
+/// our car to go (the shops' scenes left),
+/// `Leaving::Gone` the connection (the game's own server stops with it) and the cars
+/// (`drop_session`), `Leaving::Reset` the resources put back as before the first join
+/// (`reset`), natively the built-in map back (`map_file::Homecoming`). What isn't reset is what the start had too or what systems clear without
+/// a connection (the shops' and events' markers, the event view's things, name tags).
+#[derive(bevy::ecs::schedule::ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Leave;
+
+/// The order within `Leave`.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Leaving {
+    Shop,
+    Out,
+    Gone,
+    Reset,
+}
+
+/// `leave` was asked for.
+#[derive(Resource)]
+struct LeaveAsked;
+
+/// Leaves the server at the start of the next frame (see `Leave`).
+pub fn leave(commands: &mut Commands) {
+    commands.insert_resource(LeaveAsked);
+}
+
+fn run_leave(world: &mut World) {
+    if world.remove_resource::<LeaveAsked>().is_some() {
+        world.run_schedule(Leave);
+    }
+}
+
+/// Off the server: the connection closed (dropped, the game's own server stops, after
+/// saving), our car and the cars it sent gone, its catalogue forgotten.
+fn drop_session(world: &mut World) {
+    if let Some(mut connection) = world.remove_resource::<Connection>() {
+        connection.close();
+        info!("Left the server");
+    }
+    let cars: Vec<Entity> = (world.query_filtered::<Entity, Or<(With<Car>, With<RemoteCar>)>>())
+        .iter(world)
+        .collect();
+    for car in cars {
+        world.despawn(car);
+    }
+    world.remove_resource::<crate::catalogue::Current>();
+}
+
+/// Puts a resource back as it starts, if it's there (in `Leave`).
+pub fn reset<T: Resource<Mutability = bevy::ecs::component::Mutable> + Default>(
+    resource: Option<ResMut<T>>,
+) {
+    if let Some(mut resource) = resource {
+        *resource = T::default();
+    }
+}
+
+/// How many entities there are of each kind (the names of their components, sorted;
+/// resources, which are entities too, left out): for telling that leaving left nothing
+/// behind (the tests, `shot`'s `CENSUS`).
+pub fn census(world: &World) -> BTreeMap<String, usize> {
+    let mut kinds = BTreeMap::new();
+    for archetype in world.archetypes().iter().filter(|a| !a.is_empty()) {
+        let mut names: Vec<String> = (archetype.components().iter())
+            .filter_map(|&id| world.components().get_name(id))
+            .map(|name| name.shortname().to_string())
+            .collect();
+        if names.iter().any(|name| name == "IsResource") {
+            continue;
+        }
+        names.sort();
+        *kinds.entry(names.join(" ")).or_default() += archetype.len() as usize;
+    }
+    kinds
 }
 
 /// Builds the car the server said ours is now: in place of the car we have (where it is,

@@ -24,6 +24,17 @@ pub struct LogsPlugin;
 
 impl Plugin for LogsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            (
+                crate::net::client::reset::<Said>,
+                crate::net::client::reset::<DynoLog>,
+                crate::net::client::reset::<Saving>,
+                crate::net::client::reset::<Viewer>,
+                crate::net::client::reset::<SaveShown>,
+            )
+                .in_set(crate::net::client::Leaving::Reset),
+        );
         app.init_resource::<Said>()
             .init_resource::<DynoLog>()
             .init_resource::<Viewer>()

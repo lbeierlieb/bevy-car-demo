@@ -262,6 +262,55 @@ pub(super) fn fetch_map(
     connection.fetch = Some(fetch);
 }
 
+/// Off a server on another map (natively): the built-in map back, read on a thread
+/// (`go_home`, in `client::Leave`), put in place once read (`come_home`) unless a server
+/// is being joined by then (that join goes its own map's way).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Resource)]
+pub(super) struct Homecoming(Task<Option<Result<Loaded, String>>>);
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn go_home(
+    mut commands: Commands,
+    terrain: Res<Terrain>,
+    sources: Option<Res<MapSources>>,
+) {
+    if !sources
+        .map_or_else(MapSources::default, |s| s.clone())
+        .built_in
+    {
+        return;
+    }
+    let print = terrain.fingerprint;
+    commands.insert_resource(Homecoming(Task::spawn(move || {
+        let bytes = Terrain::built_in();
+        (fingerprint(&bytes) != print).then(|| load(&bytes))
+    })));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn come_home(
+    mut commands: Commands,
+    home: Option<ResMut<Homecoming>>,
+    connection: Option<Res<Connection>>,
+) {
+    let Some(mut home) = home else {
+        return;
+    };
+    let Some(done) = home.0.poll() else {
+        return;
+    };
+    commands.remove_resource::<Homecoming>();
+    if connection.is_some() {
+        return;
+    }
+    match done {
+        Ok(Some(Ok(loaded))) => commands.queue(move |world: &mut World| switch(world, loaded)),
+        Ok(None) => {}
+        Ok(Some(Err(why))) | Err(why) => warn!("Back on the built-in map: {why}"),
+    }
+}
+
 /// The server's map, read, with what's built from it once.
 pub struct Loaded {
     terrain: Terrain,

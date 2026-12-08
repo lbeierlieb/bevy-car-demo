@@ -25,6 +25,10 @@ pub struct MenusPlugin;
 
 impl Plugin for MenusPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            crate::net::client::reset::<Opened>.in_set(crate::net::client::Leaving::Reset),
+        );
         app.init_resource::<Opened>()
             .add_systems(
                 Update,

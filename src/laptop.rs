@@ -23,6 +23,10 @@ pub struct LaptopPlugin;
 
 impl Plugin for LaptopPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            crate::net::client::reset::<Laptop>.in_set(crate::net::client::Leaving::Reset),
+        );
         app.init_resource::<Laptop>()
             .add_systems(Update, back.in_set(MenuSet::Top))
             .add_systems(EguiPrimaryContextPass, window);

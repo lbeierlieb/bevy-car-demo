@@ -63,6 +63,10 @@ pub struct GasPlugin;
 
 impl Plugin for GasPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            scene::leave_when_gone::<Station>.in_set(crate::net::client::Leaving::Out),
+        );
         app.init_resource::<Station>()
             .add_systems(
                 Update,

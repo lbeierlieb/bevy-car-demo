@@ -65,6 +65,10 @@ pub struct BayPlugin;
 
 impl Plugin for BayPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            scene::leave_when_gone::<Bay>.in_set(crate::net::client::Leaving::Out),
+        );
         app.init_resource::<Bay>()
             .add_systems(
                 Update,

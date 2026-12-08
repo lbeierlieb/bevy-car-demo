@@ -78,6 +78,15 @@ pub struct DynoPlugin;
 
 impl Plugin for DynoPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            (
+                leave_when_gone
+                    .run_if(in_room)
+                    .in_set(crate::net::client::Leaving::Out),
+                crate::net::client::reset::<DynoView>.in_set(crate::net::client::Leaving::Reset),
+            ),
+        );
         app.init_resource::<DynoView>()
             .add_systems(
                 Update,

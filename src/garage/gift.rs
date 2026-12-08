@@ -54,6 +54,11 @@ pub struct GiftPlugin;
 
 impl Plugin for GiftPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            crate::net::client::Leave,
+            done.run_if(scene::inside::<Gift>)
+                .in_set(crate::net::client::Leaving::Out),
+        );
         app.init_resource::<Gift>()
             .add_systems(
                 Update,
