@@ -83,8 +83,10 @@ not.
   (`Network::legal`). Where one ends with nothing legal on (on Gerach the two
   carriageways leaving the map) the route ends and the car is removed there
   (`TrafficCar::gone`, despawned in `step`; no turning round on a one-way road, user's
-  decision). Lane: the legal way's through lane, the
-  middle on one lane; no turn lanes on them. One-way single-lane roads (slip roads)
+  decision). Lane: the legal way's through lane (`Layout::through`: not a
+  turn-only lane, not the motorway's hard shoulder nor a merge or exit lane in its place),
+  the middle on one lane; no turn lanes on them. Traffic ignores the shoulder: a car or
+  wreck standing on it is beside the through lane and holds no one. One-way single-lane roads (slip roads)
   are `Edge::single` but no narrow parts (spawns allowed, no join spots). Slip lanes
   drop the corner turn they replace at a junction of the same two roads within
   `SLIP_REACH` (`Network::dropped`; user's decision), so right-turners take the slip

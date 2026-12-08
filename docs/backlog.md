@@ -484,8 +484,14 @@ in the notes, but not settled with the user.
 - Traffic: single-lane stretches over `LONG` (200 m) stay out of the network: the 246 m
   of the 1.35 km lane on the map (the rest is off it) has no traffic (`traffic/network.rs`).
   Turn lanes on one-way roads (`turn:lanes`: the motorway's exit lanes) aren't driven:
-  OSM's slip roads leave from the carriageway's centreline, so exit lanes would need
-  the ramps' starts moved over too ("Traffic").
+  OSM's slip roads leave from the carriageway's centreline (the bake moves their ends
+  with the carriageway, to its middle, not to the merge lane), so exit lanes would need
+  the ramps' starts moved over too (`docs/motorway-traffic.md`, "Traffic").
+- Road markings: where a ramp joins or leaves the motorway its lines run on across the
+  carriageway's lanes (both are class motorway, neither covers the other's paint)
+  ("Road markings").
+- R on the motorway sets the car in the through lane; onto the hard shoulder would be
+  nicer (`lanes::oneway_through`, also the shots' lane snap).
 - Tires: not tuned by driving: heating rates, temperature windows, what overheating
   costs, wear rates, how strongly camber and pressure matter ("Handling").
 - Events: a car hunt round's own chat lines (who caught whom) ("Car Hunt").

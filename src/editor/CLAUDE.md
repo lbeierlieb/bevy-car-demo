@@ -37,6 +37,24 @@ fields drive as `Surface::Field` whatever stands on them.
 **Road condition**: `relief.rs`, OSM `smoothness` to ISO 8608 roughness (waves
 0.5–20 m), features from `traffic_calming=bump|hump|table` and `hazard=pothole` nodes.
 
+**The motorway** (`tools/bake/src/motorway.rs`, after `roads::taper`): its carriageways
+(`highway=motorway`, one way; not links) are wider and have a hard shoulder on the right
+(user's decision): left edge strip 0.75 m, left lane 3.5 m, the others 3.75 m, shoulder
+2.5 m (2 lanes: 10.5 m); where the rightmost of 3+ lanes is a merge or exit lane
+(`turn:lanes` merge or right, `change:lanes` no or not_left) it takes the shoulder's place
+(11.75 m; all of Gerach's 3-lane ways are such). `width` tags on them are ignored. Their
+OSM lines lie on the line between the left two lanes (the carriageways' lines are only
+9.7–11.9 m apart: centred they'd overlap), so each point moves right as driven by half
+its width less 4.25 m (the left edge stays; medians 1.3 m and up); points shared with
+ramps move too, the ramp following over 30 m. Carriageways widen into merge and exit
+lanes over `SWAP` (30 m), also where one ends at a ramp's node and the next starts there
+(`motorway::goes_on`, the game's `lanes::goes_on`). Terrain file v28: road flags 16 (a
+carriageway, `Road::shoulder`) and 32 (its rightmost lane in the shoulder's place,
+`Road::in_shoulder`). The game's lane constants (`lanes::STRIP`, `FIRST_LANE`, `LANE`,
+`SHOULDER`) must match the bake's (`the_carriageways_have_their_cross_section`). How
+the shoulder turns into merge lanes: `src/lanes.rs`' header. The survey that decided
+the offset: the ignored `lanes::survey::motorway_survey` (prints every carriageway).
+
 **Roads off buildings**: bake `clearance.rs` moves roads sideways (≤ 2 m, tapered,
 shared points pinned) and writes what's left to `map/<name>.conflicts.gpx`
 (gitignored), for JOSM and the editor's conflict markers. Many remaining overlaps are
@@ -165,7 +183,7 @@ Gotchas to know anyway:
   two-way road's plain `change:lanes` lists the lanes against its points first, as seen
   along them; `merge_to_left|right` and `none` have bits too; the `lanes=2` roads
   tagged `change:lanes=no|no` read as one lane each way that may not cross; terrain
-  file v27; how Gerach's pockets lie: `src/lanes.rs`' header), the road each end runs on into (see "Width changes" in
+  file v27, v28 adds the motorway's shoulder flags; how Gerach's pockets lie: `src/lanes.rs`' header), the road each end runs on into (see "Width changes" in
   the reference), and `Terrain::junction_lines` from the `highway=stop|give_way` nodes on
   a road's way (terrain file v25). How it's painted is decided in the game, so the rules
   are tuned without a re-bake.
@@ -187,7 +205,12 @@ Gotchas to know anyway:
   the roads running on). Edge lines (solid, `LINE` 0.12 m, `EDGE_GAP` 0.2 m inside the
   edge) on those roads outside villages and on motorways (`MOTORWAY_EDGE` 0.25 m, lane
   lines `MOTORWAY_LANE` 0.15 m), dashed 3/3 m across a side road's mouth (its half width
-  over the sine of the angle + `MOUTH_CORNER` 4 m); one way: edges both sides. Stop line
+  over the sine of the angle + `MOUTH_CORNER` 4 m); one way: edges both sides. Each
+  side's edge line is the layout's outermost edge line: on the motorway the right one is
+  beside the hard shoulder (none beyond it) and swings out to the road's edge where a
+  merge or exit lane takes the shoulder's place; lines beside such a lane are broad
+  (`BROAD` 0.3 m, "Breitstrich"), dashed 6/6 m from the road's start, solid where
+  `change:lanes` says, no Leitlinie. Stop line
   0.5 m solid, give-way 0.5 × 0.5 m blocks 0.25 m apart, across the half driving towards
   the junction from the layout's centre line (one way: all of it, none if one way away
   from it).
