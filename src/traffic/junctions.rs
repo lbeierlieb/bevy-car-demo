@@ -17,9 +17,12 @@
 //! yields`).
 //!
 //! Each pair of turns through a junction from different legs whose ways cross or merge
-//! (go on into the same leg) is a `Conflict`, with where along each (from the end of its
-//! leg in, along the lanes, without the path's rounded corners). Who waits and who goes
-//! is `traffic/mod.rs`' `give_way`.
+//! (go on into the same leg), or, one of them turning, pass nearer than `NEAR_PASS` inside
+//! it (the path's rounded corners bring cars that near together), is a `Conflict`, with
+//! where along each (from the end of its leg in, along the lanes, without the rounded
+//! corners). Who waits and who goes is `traffic/mod.rs`' `give_way`.
+
+use std::collections::VecDeque;
 
 use bevy::prelude::*;
 
@@ -44,6 +47,9 @@ const REACH: f32 = 15.0;
 const CLEAR: f32 = 1.0;
 const LEAST_WAIT: f32 = 3.0;
 const WAIT_SHORT: f32 = 3.0;
+/// Ways from different legs, one turning, that pass nearer than this inside a junction
+/// (centre to centre) meet there (m): two cars that wide, their corners rounded.
+const NEAR_PASS: f32 = 1.9;
 /// No wait farther back than this before the end of the leg's lane (m).
 const MOST_WAIT: f32 = 15.0;
 
@@ -116,6 +122,8 @@ pub struct Conflict {
     pub turns: [usize; 2],
     /// Where along each, from the end of its entrance's lane (m).
     pub at: [f32; 2],
+    /// Where that is.
+    pub point: Vec2,
     /// They go on into the same leg (rather than cross).
     pub merge: bool,
     /// Which of the two gives way to the other (0, 1), if either.
@@ -178,7 +186,12 @@ impl Junctions {
     /// Where `route` goes through a junction from its leg `i` into the next: which
     /// junction, and which of its turns (if `route[i]` leads into one and the route is
     /// planned through it).
-    pub fn crossing(&self, network: &Network, route: &[Leg], i: usize) -> Option<(u32, usize)> {
+    pub fn crossing(
+        &self,
+        network: &Network,
+        route: &VecDeque<Leg>,
+        i: usize,
+    ) -> Option<(u32, usize)> {
         let leg = *route.get(i)?;
         if self.inside(network, leg) {
             return None;
@@ -186,9 +199,11 @@ impl Junctions {
         let j = self.of(network.end(leg))?;
         let junction = &self.list[j as usize];
         let entrance = junction.entrances.iter().position(|e| e.leg == leg)?;
-        let rest = &route[i + 1..];
+        let rest = route.len() - i - 1;
         let turn = (junction.turns.iter()).position(|t| {
-            t.entrance == entrance && rest.len() >= t.legs.len() && rest[..t.legs.len()] == t.legs
+            t.entrance == entrance
+                && rest >= t.legs.len()
+                && route.iter().skip(i + 1).zip(&t.legs).all(|(a, b)| a == b)
         })?;
         Some((j, turn))
     }
@@ -235,9 +250,9 @@ fn way(network: &Network, entrance: Leg, legs: &[Leg]) -> (Vec<Vec2>, Vec<f32>) 
     (points, at)
 }
 
-/// The first point where two ways cross: how far along each.
-fn crossing(a: &(Vec<Vec2>, Vec<f32>), b: &(Vec<Vec2>, Vec<f32>)) -> Option<[f32; 2]> {
-    let mut best: Option<[f32; 2]> = None;
+/// The first point where two ways cross: how far along each, and where.
+fn crossing(a: &(Vec<Vec2>, Vec<f32>), b: &(Vec<Vec2>, Vec<f32>)) -> Option<([f32; 2], Vec2)> {
+    let mut best: Option<([f32; 2], Vec2)> = None;
     for i in 0..a.0.len().saturating_sub(1) {
         let (p, r) = (a.0[i], a.0[i + 1] - a.0[i]);
         for k in 0..b.0.len().saturating_sub(1) {
@@ -253,9 +268,33 @@ fn crossing(a: &(Vec<Vec2>, Vec<f32>), b: &(Vec<Vec2>, Vec<f32>)) -> Option<[f32
                     a.1[i] + t * (a.1[i + 1] - a.1[i]),
                     b.1[k] + u * (b.1[k + 1] - b.1[k]),
                 ];
-                if best.is_none_or(|best| along[0] < best[0]) {
-                    best = Some(along);
+                if best.is_none_or(|best| along[0] < best.0[0]) {
+                    best = Some((along, p + r * t));
                 }
+            }
+        }
+    }
+    best
+}
+
+/// Where two ways come nearest inside a junction (past where their legs in end, before
+/// `REACH` into the legs out): how near, how far along each, and where (on `a`).
+fn nearest(a: &(Vec<Vec2>, Vec<f32>), b: &(Vec<Vec2>, Vec<f32>)) -> Option<(f32, [f32; 2], Vec2)> {
+    let mut best: Option<(f32, [f32; 2], Vec2)> = None;
+    let inside =
+        |way: &(Vec<Vec2>, Vec<f32>), i: usize| way.1[i] >= -1.0 && way.1[i] <= REACH / 2.0;
+    for i in (0..a.0.len()).filter(|&i| inside(a, i)) {
+        let p = a.0[i];
+        for k in 0..b.0.len().saturating_sub(1) {
+            if !inside(b, k) && !inside(b, k + 1) {
+                continue;
+            }
+            let (q, s) = (b.0[k], b.0[k + 1] - b.0[k]);
+            let t = ((p - q).dot(s) / s.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            let d = p.distance(q + s * t);
+            if best.is_none_or(|best| d < best.0) {
+                let along = b.1[k] + t * (b.1[k + 1] - b.1[k]);
+                best = Some((d, [a.1[i], along], p));
             }
         }
     }
@@ -363,17 +402,13 @@ impl Junction {
                 let shared = (ta.legs.iter().enumerate())
                     .find_map(|(i, l)| Some((i, tb.legs.iter().position(|m| m == l)?)));
                 let merge = shared.map(|(i, k)| {
+                    // The start of its leg `i` on the way: where its lane begins.
                     let start = |turn: &Turn, i: usize, way: &(Vec<Vec2>, Vec<f32>)| {
-                        if i == 0 {
-                            0.0
-                        } else {
-                            // The start of its leg `i` on the way: where its lane begins.
-                            let p = network.lane(turn.legs[i]).points[0];
-                            let n = (way.0.iter())
-                                .position(|q| q.distance(p) < 1e-3)
-                                .unwrap_or(way.0.len() - 1);
-                            way.1[n]
-                        }
+                        let p = network.lane(turn.legs[i]).points[0];
+                        let n = (way.0.iter())
+                            .position(|q| q.distance(p) < 1e-3)
+                            .unwrap_or(way.0.len() - 1);
+                        way.1[n]
                     };
                     let at_a = if i + 1 == ta.legs.len() {
                         ta.length
@@ -385,19 +420,33 @@ impl Junction {
                     } else {
                         start(tb, k, &ways[b])
                     };
-                    [at_a, at_b]
+                    ([at_a, at_b], network.lane(ta.legs[i]).points[0])
                 });
-                let cross = crossing(&ways[a], &ways[b])
-                    .filter(|c| merge.is_none_or(|m| c[0] < m[0] - 0.5 && c[1] < m[1] - 0.5));
-                let (at, merge) = match (cross, merge) {
-                    (Some(at), _) => (at, false),
-                    (None, Some(at)) => (at, true),
-                    (None, None) => continue,
+                let cross = crossing(&ways[a], &ways[b]).filter(|(c, _)| {
+                    merge.is_none_or(|(m, _)| c[0] < m[0] - 0.5 && c[1] < m[1] - 0.5)
+                });
+                // Turning past each other too near (the corners rounded, the cars as wide
+                // as they are): where they're nearest.
+                let near = || {
+                    if ta.side == 0 && tb.side == 0 {
+                        return None;
+                    }
+                    let (d, along, point) = nearest(&ways[a], &ways[b])?;
+                    (d < NEAR_PASS).then_some((along, point))
+                };
+                let ((at, point), merge) = match (cross, merge) {
+                    (Some(c), _) => (c, false),
+                    (None, Some(m)) => (m, true),
+                    (None, None) => match near() {
+                        Some(n) => (n, false),
+                        None => continue,
+                    },
                 };
                 let yields = yields(&entrances, ta, tb);
                 conflicts.push(Conflict {
                     turns: [a, b],
                     at,
+                    point,
                     merge,
                     yields,
                 });
@@ -432,6 +481,14 @@ impl Junction {
             turns,
             conflicts,
         }
+    }
+}
+
+impl Junction {
+    /// Whether `turn`'s way meets another's there (or it stops first).
+    pub fn meets(&self, turn: usize) -> bool {
+        self.entrances[self.turns[turn].entrance].rule == Rule::Stop
+            || self.conflicts.iter().any(|c| c.turns.contains(&turn))
     }
 }
 
