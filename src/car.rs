@@ -1440,10 +1440,16 @@ impl Plugin for CarPlugin {
     }
 }
 
-/// How fast the keys turn the front wheels towards full lock, in full locks per second.
-const KEY_STEER_RATE: f32 = 1.0;
-/// How fast they come back towards the middle (released, or steering the other way).
-const KEY_STEER_RETURN_RATE: f32 = 2.5;
+/// How fast the keys turn the front wheels towards full lock, in full locks per second,
+/// standing; falling with the speed, to half at `KEY_STEER_HALF` (m/s): a tap at speed
+/// only nudges the wheels.
+pub const KEY_STEER_RATE: f32 = 1.0;
+pub const KEY_STEER_HALF: f32 = 15.0;
+/// How fast they come back towards the middle (released, or steering the other way),
+/// falling less with the speed (half at `KEY_RETURN_HALF`), so letting go straightens the
+/// car quickly.
+pub const KEY_STEER_RETURN_RATE: f32 = 2.5;
+pub const KEY_RETURN_HALF: f32 = 30.0;
 /// Gas on a key or button comes in gradually, as key steering turns the wheels: rising at
 /// this rate (pedal travel per second: full in 0.4 s; the profile's `max_throttle` sooner)
 /// and falling at `KEY_GAS_FALL` (off in 0.12 s). An analogue pedal works directly.
@@ -1918,15 +1924,18 @@ impl Car {
             // A steering wheel turns the front wheels directly, at a fixed ratio.
             c.steer = steer;
         } else {
-            // Keys steer less at speed, and are rate-limited like turning a real wheel.
-            // Turning in is slow so a tap only nudges the wheels; letting go (or steering
-            // the other way) brings them back to the middle faster.
+            // Keys steer less at speed, and are rate-limited like turning a real wheel, the
+            // slower the faster the car goes. Turning in is slow so a tap only nudges the
+            // wheels; letting go (or steering the other way) brings them back to the
+            // middle faster.
             let target = input.steer_keys / (1.0 + speed.abs() * 0.04);
             let towards_middle = (target - c.steer) * c.steer < 0.0;
+            // (A car whose simulation blew up has no speed to go by.)
+            let speed = speed.abs().min(500.0);
             let rate = if towards_middle {
-                KEY_STEER_RETURN_RATE
+                KEY_STEER_RETURN_RATE / (1.0 + speed / KEY_RETURN_HALF)
             } else {
-                KEY_STEER_RATE
+                KEY_STEER_RATE / (1.0 + speed / KEY_STEER_HALF)
             };
             let max_delta = rate * dt;
             c.steer += (target - c.steer).clamp(-max_delta, max_delta);

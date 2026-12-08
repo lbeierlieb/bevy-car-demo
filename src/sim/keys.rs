@@ -111,3 +111,34 @@ fn a_launch_on_keys_spins_less() {
         assert!(went_ramped > 0.95 * went_at_once);
     }
 }
+
+/// The Vireo moving at `speed` (m/s) straight on, its controls driven but not the car (the
+/// keys' rates only look at the speed): the front wheels (share of full lock) after a
+/// tap of the left key for `tap` s, and `back` s after it's let go.
+fn tapped(speed: f32, tap: f32, back: f32) -> (f32, f32) {
+    let terrain = Terrain::flat();
+    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
+    let keys = |left| DriverInput {
+        steer_keys: left,
+        ..default()
+    };
+    drive(&mut car, keys(1.0), (tap / STEP).round() as usize);
+    let turned = car.controls.steer;
+    drive(&mut car, keys(0.0), (back / STEP).round() as usize);
+    (turned, car.controls.steer)
+}
+
+/// A tap of 0.1 s at 30 m/s turns the wheels about a third as far as at walking pace, and
+/// letting go brings them back about as quickly as it put them there.
+#[test]
+fn the_keys_steer_slower_at_speed() {
+    let (walking, _) = tapped(1.4, 0.1, 0.0);
+    let (fast, back) = tapped(30.0, 0.1, 0.03);
+    println!("0.1 s tap: {walking:.4} walking, {fast:.4} at 30 m/s, {back:.4} 0.03 s after");
+    assert!(
+        (fast / walking - 0.36).abs() < 0.02,
+        "{fast} against {walking}"
+    );
+    assert!(back < 0.01, "{back}: back in 0.03 s");
+}
