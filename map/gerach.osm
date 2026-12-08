@@ -84661,8 +84661,8 @@
   <node id='5131629037' version='1' visible='true' lat='49.9886391' lon='10.8762405' />
   <node id='5131629038' version='1' visible='true' lat='49.9886826' lon='10.8761803' />
   <node id='5131629039' version='1' visible='true' lat='49.9886559' lon='10.8760427' />
-  <node id='5131634710' version='1' visible='true' lat='50.0020122' lon='10.8777181' />
-  <node id='5131634711' version='1' visible='true' lat='50.0019873' lon='10.8777145' />
+  <node id='5131634710' action='modify' version='1' visible='true' lat='50.0020101' lon='10.8777517' />
+  <node id='5131634711' action='modify' version='1' visible='true' lat='50.0019854' lon='10.8777507' />
   <node id='5131634712' version='1' visible='true' lat='50.0019815' lon='10.8778122' />
   <node id='5131634713' version='1' visible='true' lat='50.0020064' lon='10.8778157' />
   <node id='5131653338' version='1' visible='true' lat='50.0121422' lon='10.8884355' />
