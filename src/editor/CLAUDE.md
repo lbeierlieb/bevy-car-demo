@@ -251,8 +251,11 @@ Gotchas to know anyway:
   from it).
 - **Village** = the traffic network's built-up rule (`Houses::built_up`), judged per
   `BLOCK` (18 m) along the road; dash patterns repeat every block, so they line up where
-  a village starts. Dashes count from each road's first point (they don't run on into
-  the next way's; a Leitlinie's count from the junction ahead).
+  a village starts. Dashes and blocks count along a chain of roads running on into each
+  other (`runs_into`, a carriageway past a ramp's node: `goes_on`; `Phase`), from its
+  first end (a junction or a dead end), so they run on across joints without a short dash
+  or a long gap; a Leitlinie's count from the junction ahead, mouth dashes from the road's
+  first point.
 - **Junctions** (`meeting`): where another road for cars shares a point and there are 3+
   ways out (two: a way running on into the next, no junction). On two-way roads the lines
   between lanes stop

@@ -32,11 +32,12 @@
 //!   crossing road's half width and `JUNCTION_GAP`.
 //!
 //! "In a village" is the traffic network's built-up rule (`Houses::built_up`), judged per
-//! `BLOCK` along the road, so paint and speed limits agree.
+//! `BLOCK` along the road, so paint and speed limits agree. Blocks and dashes count along
+//! a chain of roads running on into each other (`Phase`), so they run on across joints.
 
 use bevy::prelude::*;
 
-use crate::lanes::{Kind, Layout, Layouts, LineKind, Way, turn_only};
+use crate::lanes::{Kind, Layout, Layouts, LineKind, Way, goes_on, turn_only};
 use crate::terrain::{FlatMesh, Road, RoadClass, RoadKind, Strip, Terrain, turn, uncovered};
 use crate::traffic::network::Houses;
 
@@ -103,6 +104,90 @@ pub const PAINT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
 pub struct Markings {
     roads: Vec<Option<Paint>>,
     layouts: Layouts,
+    #[cfg(test)]
+    phases: Vec<Phase>,
+}
+
+/// Where a road's dash patterns stand: the patterns run along `s`, which is `offset +
+/// sign × along` the road. A road running on into the next (`runs_into`, a carriageway
+/// going on past a ramp's node: `goes_on`) carries `s` on, so the dashes run on across the
+/// joint; a chain of such roads starts at 0 at its first end (a junction or a dead end).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Phase {
+    offset: f32,
+    sign: f32,
+}
+
+impl Phase {
+    /// The stretch along the road (sorted) of the stretch `(a, b)` of `s`.
+    fn along(self, (a, b): (f32, f32)) -> (f32, f32) {
+        let (p, q) = ((a - self.offset) * self.sign, (b - self.offset) * self.sign);
+        (p.min(q), p.max(q))
+    }
+
+    /// The stretches along a road `length` long of a pattern repeating every `period` of
+    /// `s`, painted over `(from, to)` of each period: sorted, cut to the road.
+    fn pattern(self, length: f32, period: f32, (from, to): (f32, f32)) -> Vec<(f32, f32)> {
+        let (s0, s1) = (self.offset, self.offset + self.sign * length);
+        let (lo, hi) = (s0.min(s1), s0.max(s1));
+        let mut out: Vec<(f32, f32)> = ((lo / period).floor() as i64..=(hi / period).ceil() as i64)
+            .map(|n| n as f32 * period)
+            .map(|start| self.along((start + from, start + to)))
+            .map(|(a, b)| (a.max(0.0), b.min(length)))
+            .filter(|(a, b)| b - a > 1e-4)
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    }
+}
+
+/// The road (and its end) road `r`'s end `e` runs on into, the dashes carrying on.
+fn joint(roads: &[Road], r: usize, e: usize) -> Option<(usize, usize)> {
+    roads[r].runs_into[e].or_else(|| goes_on(roads, r, e))
+}
+
+/// Every road's `Phase`: along each chain of roads running on into each other, `s` counts
+/// from the chain's first end.
+fn phases(roads: &[Road]) -> Vec<Phase> {
+    let length = |r: usize| roads[r].along[roads[r].along.len() - 1];
+    let mut phases: Vec<Option<Phase>> = vec![None; roads.len()];
+    for r in 0..roads.len() {
+        if phases[r].is_some() {
+            continue;
+        }
+        // Back to the chain's first end (once round, if it's a ring).
+        let (mut c, mut out) = (r, 0);
+        let mut walked = vec![r];
+        while let Some((o, oe)) = joint(roads, c, out) {
+            if walked.contains(&o) || phases[o].is_some() {
+                break;
+            }
+            walked.push(o);
+            (c, out) = (o, 1 - oe);
+        }
+        // Then along it: `s` is 0 at end `out` of road `c`.
+        let (mut entered, mut s) = (out, 0.0);
+        loop {
+            let len = length(c);
+            phases[c] = Some(if entered == 0 {
+                Phase {
+                    offset: s,
+                    sign: 1.0,
+                }
+            } else {
+                Phase {
+                    offset: s + len,
+                    sign: -1.0,
+                }
+            });
+            s += len;
+            match joint(roads, c, 1 - entered) {
+                Some((o, oe)) if phases[o].is_none() => (c, entered) = (o, oe),
+                _ => break,
+            }
+        }
+    }
+    phases.into_iter().map(Option::unwrap).collect()
 }
 
 /// One road's lines.
@@ -261,12 +346,21 @@ impl Markings {
             .collect();
         let houses = Houses::new(terrain);
         let layouts = Layouts::new(terrain);
+        let phases = phases(roads);
         let mut paint: Vec<Option<Paint>> = (roads.iter().enumerate())
             .zip(&meetings)
             .zip(&painted)
             .map(|(((r, road), meetings), &painted)| {
                 painted.then(|| match lined(road) {
-                    true => paint(roads, r, layouts.get(r), meetings, &ramps[r], &houses),
+                    true => paint(
+                        roads,
+                        r,
+                        layouts.get(r),
+                        phases[r],
+                        meetings,
+                        &ramps[r],
+                        &houses,
+                    ),
                     false => Paint {
                         #[cfg(test)]
                         lined: false,
@@ -293,6 +387,8 @@ impl Markings {
         Self {
             roads: paint,
             layouts,
+            #[cfg(test)]
+            phases,
         }
     }
 
@@ -486,13 +582,13 @@ fn meeting(roads: &[Road], r: usize, i: usize, there: &[(usize, usize)]) -> Opti
     })
 }
 
-/// The lines along a painted road.
-/// The paint of road `r` (with its lane layout, where other roads meet it, and on a
-/// carriageway the ramps at its ends: how far along, the road).
+/// The paint of road `r` (with its lane layout, where its dash patterns stand, where other
+/// roads meet it, and on a carriageway the ramps at its ends: how far along, the road).
 fn paint(
     roads: &[Road],
     r: usize,
     layout: &Layout,
+    phase: Phase,
     meetings: &[Meeting],
     ramps: &[(f32, usize)],
     houses: &Houses,
@@ -501,11 +597,13 @@ fn paint(
     let ramp = |b: usize| ramps.iter().any(|&(_, c)| c == b);
     let length = road.along[road.along.len() - 1];
     let motorway = road.class == RoadClass::Motorway;
-    let blocks = (length / BLOCK).ceil().max(1.0) as usize;
-    // Per block, whether it's in a village.
-    let village: Vec<bool> = (0..blocks)
-        .map(|b| houses.built_up(point_at(road, (b as f32 + 0.5) * BLOCK)))
+    // The blocks (along the road, sorted) and whether each is in a village (judged at its
+    // middle).
+    let block: Vec<(f32, f32)> = phase.pattern(length, BLOCK, (0.0, BLOCK));
+    let village: Vec<bool> = (block.iter())
+        .map(|&(a, b)| houses.built_up(point_at(road, (a + b) / 2.0)))
         .collect();
+    let blocks = 0..block.len();
     let two_way = road.oneway == 0;
     // Unclassified roads are painted outside villages only.
     let bare = |b: usize| village[b] && road.class == RoadClass::Unclassified;
@@ -515,27 +613,34 @@ fn paint(
     // say so, Leitlinien along turn lanes.
     let width = if motorway { MOTORWAY_LANE } else { LINE };
     let unbare: Vec<(f32, f32)> = merge(
-        (0..blocks)
+        blocks
+            .clone()
             .filter(|&b| !bare(b))
-            .map(|b| (b as f32 * BLOCK, ((b + 1) as f32 * BLOCK).min(length)))
+            .map(|b| block[b])
             .collect(),
     );
-    let dashes: Vec<(f32, f32)> = (0..blocks)
-        .filter(|&b| !bare(b))
-        .flat_map(|b| {
-            let start = b as f32 * BLOCK;
-            if village[b] && !motorway {
-                vec![
-                    (start, start + VILLAGE_DASH),
-                    (start + BLOCK / 2.0, start + BLOCK / 2.0 + VILLAGE_DASH),
-                ]
-            } else {
-                vec![(start, start + RURAL_DASH)]
-            }
-        })
-        .map(|(a, b)| (a, b.min(length)))
-        .filter(|(a, b)| b > a)
-        .collect();
+    // Dashes at the start of each block (in `s`).
+    let rural = phase.pattern(length, BLOCK, (0.0, RURAL_DASH));
+    let in_village = merge(
+        [0.0, BLOCK / 2.0]
+            .into_iter()
+            .flat_map(|at| phase.pattern(length, BLOCK, (at, at + VILLAGE_DASH)))
+            .collect(),
+    );
+    let dashes: Vec<(f32, f32)> = merge(
+        blocks
+            .clone()
+            .filter(|&b| !bare(b))
+            .flat_map(|b| {
+                let pattern = if village[b] && !motorway {
+                    &in_village
+                } else {
+                    &rural
+                };
+                within(pattern, &[block[b]])
+            })
+            .collect(),
+    );
     // Turn lanes end at a junction at this end (0 first point, 1 last).
     let pocket_ends = |along: f32| {
         let end = if along < 0.5 {
@@ -573,11 +678,7 @@ fn paint(
     };
     let pieces = layout.pieces();
     // Beside a merge or exit lane in the shoulder's place: broad dashes.
-    let broad_dashes: Vec<(f32, f32)> = (0..(length / (2.0 * BROAD_DASH)).ceil() as usize)
-        .map(|i| i as f32 * 2.0 * BROAD_DASH)
-        .map(|a| (a, (a + BROAD_DASH).min(length)))
-        .filter(|(a, b)| b > a)
-        .collect();
+    let broad_dashes = phase.pattern(length, 2.0 * BROAD_DASH, (0.0, BROAD_DASH));
     for k in 1..layout.lanes.len() {
         let (mut solid, mut dashed, mut leit) = (Vec::new(), Vec::new(), Vec::new());
         let mut broad = false;
@@ -622,9 +723,10 @@ fn paint(
     // Edge lines, outside villages and on motorways.
     if motorway || road.oneway != 0 || layout.centre().is_some() {
         let solid: Vec<(f32, f32)> = merge(
-            (0..blocks)
+            blocks
+                .clone()
                 .filter(|&b| motorway || !village[b])
-                .map(|b| (b as f32 * BLOCK, ((b + 1) as f32 * BLOCK).min(length)))
+                .map(|b| block[b])
                 .collect(),
         );
         for right in [false, true] {
@@ -1116,16 +1218,8 @@ mod tests {
                 pieces.push((lo, hi));
             }
         }
-        // Joined where they touch (a dash is several quads).
         pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut out: Vec<(f32, f32)> = Vec::new();
-        for (a, b) in pieces {
-            match out.last_mut() {
-                Some(last) if a <= last.1 + 1e-3 => last.1 = last.1.max(b),
-                _ => out.push((a, b)),
-            }
-        }
-        out
+        merge_touching(pieces)
     }
 
     #[test]
@@ -1148,6 +1242,73 @@ mod tests {
             assert_eq!(edge.len(), 1, "{edge:?}");
             assert!((edge[0].1 - edge[0].0 - 400.0).abs() < 0.5, "{edge:?}");
         }
+    }
+
+    /// Two ways of a secondary road along x, joined end to end at x = 0 (`runs_into`): the
+    /// first 100 m from x = −100, the second 200 m long, its points running back from
+    /// x = 200 to the joint.
+    #[test]
+    fn dashes_run_on_across_a_joint() {
+        let first = (0..=100)
+            .map(|k| Vec2::new(k as f32 - 100.0, 0.0))
+            .collect();
+        let second = (0..=200)
+            .map(|k| Vec2::new(200.0 - k as f32, 0.0))
+            .collect();
+        let mut terrain = Terrain::flat()
+            .with_road(first, 6.5, RoadClass::Secondary, (0, 0))
+            .with_road(second, 6.5, RoadClass::Secondary, (0, 0));
+        terrain.roads[0].runs_into[1] = Some((1, 1));
+        terrain.roads[1].runs_into[1] = Some((0, 1));
+        let markings = Markings::new(&terrain);
+        assert_eq!(
+            markings.phases[0],
+            Phase {
+                offset: 0.0,
+                sign: 1.0
+            }
+        );
+        assert_eq!(
+            markings.phases[1],
+            Phase {
+                offset: 300.0,
+                sign: -1.0
+            }
+        );
+        let (paint, ..) = paint_everywhere(&terrain);
+        // The centre line's dashes, by x, joined across the joint.
+        let mut pieces: Vec<(f32, f32)> = (paint.positions.chunks(3))
+            .filter(|t| t.iter().all(|p| p[2].abs() < 0.1))
+            .map(|t| (t.iter()).fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[0]), h.max(p[0]))))
+            .collect();
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let dashes = merge_touching(pieces);
+        assert!(dashes.len() >= 15, "{dashes:?}");
+        for d in &dashes[..dashes.len() - 1] {
+            assert!((d.1 - d.0 - RURAL_DASH).abs() < 0.05, "{d:?} in {dashes:?}");
+        }
+        for pair in dashes.windows(2) {
+            let gap = pair[1].0 - pair[0].1;
+            assert!((gap - (BLOCK - RURAL_DASH)).abs() < 0.05, "{pair:?}");
+        }
+        // The first way's last dash is 90 to 96 m along it, the second's first 8 m past
+        // the joint (starting afresh, it would be at the joint).
+        assert!(
+            dashes.iter().any(|d| (d.0 + 10.0).abs() < 0.05),
+            "{dashes:?}"
+        );
+    }
+
+    /// Stretches joined where they touch (a dash is several quads).
+    fn merge_touching(pieces: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+        let mut out: Vec<(f32, f32)> = Vec::new();
+        for (a, b) in pieces {
+            match out.last_mut() {
+                Some(last) if a <= last.1 + 1e-3 => last.1 = last.1.max(b),
+                _ => out.push((a, b)),
+            }
+        }
+        out
     }
 
     /// A secondary road along x and a tertiary leaving it southwards at x = 0, with a
@@ -1338,9 +1499,16 @@ mod tests {
                     // (Cut short where the merge lane starts to open.)
                     // (Dashed even where the lanes may not be changed.)
                     for p in &line.painted {
-                        let on = |a: f32| (a / (2.0 * BROAD_DASH)).fract() < 1e-3;
+                        // (Counted in the road's `s`, running on from the way before.)
+                        let on = |a: f32| {
+                            let f = (a / (2.0 * BROAD_DASH)).rem_euclid(1.0);
+                            f < 1e-3 || f > 1.0 - 1e-3
+                        };
+                        let phase = markings.phases[r];
+                        let s = |a: f32| phase.offset + phase.sign * a;
+                        let (s0, s1) = (s(p.0).min(s(p.1)), s(p.0).max(s(p.1)));
                         assert!(p.1 - p.0 < BROAD_DASH + 0.01, "road {r}: {p:?}");
-                        assert!(on(p.0) || on(p.1 - BROAD_DASH), "road {r}: {p:?}");
+                        assert!(on(s0) || on(s1 - BROAD_DASH), "road {r}: {p:?}");
                         broad += usize::from((p.1 - p.0 - BROAD_DASH).abs() < 0.01);
                     }
                 }

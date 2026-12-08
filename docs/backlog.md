@@ -343,8 +343,7 @@ in the notes, but not settled with the user.
   in the data), parking bays, solid
   centre lines on crests, curves and before stop lines; no retroreflection at night; wet
   paint isn't slippery (no weather) ("Road markings" in `src/editor/CLAUDE.md`).
-- Road markings: dashes start afresh on each OSM way (no phase carried into the next);
-  a dual carriageway mapped as one line is painted as one road; a stop or give-way node
+- Road markings: a dual carriageway mapped as one line is painted as one road; a stop or give-way node
   on a junction's own point that the road passes through gets no line. The looks wait
   for the user's judgement (screenshots of a country road, a village junction, the
   motorway, day and night).
