@@ -257,6 +257,12 @@ opens with the focus on "Leave".
   barrier at the left away (a cross and "Open") and puts one by hand on that side road
   further up (pink disc, "Barrier", outlined as selected).
 
+## Car hunt
+
+`PLACE_EXACT=1 PLACE="-87,2286,150" TAPS="Enter@194"` opens the lobby alone (focus on
+"Leave"), 230 frames. The cars row is six rows down: `ArrowDown*6@200` then
+`ArrowRight@210` and so on choose a trim (one per press, 4 frames apart), 250 frames.
+
 ## Drag races
 
 `PLACE_EXACT=1 PLACE="-222.8,2086.7,150,10"` puts the car on the marker facing down the
