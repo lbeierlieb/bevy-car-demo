@@ -1,7 +1,7 @@
 # Notes: Map editing
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/editor/`; keep it up to date.
-Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut and ribbon clipping are built (read it before changing road geometry), the road markings' and the open country's trees' costs, counts and tests.
+Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the ground cut and ribbon clipping are built (read it before changing road geometry), the road markings' and the open country's trees' costs, counts and tests; the land's measured creases and breakovers ("The land").
 
 ## Map editing
 
@@ -127,6 +127,37 @@ before it):
 - Tests: bake `country::tests` (keep-outs, determinism, the orchard grid, sides); game
   `trees::tests::the_open_countrys_trees_keep_out_and_are_obstacles` (Gerach). Counts
   and costs: reference, "The open country".
+
+### The land
+
+The physics drives on exactly the drawn grid triangles (2 m cells, 8 m in coarse chunks:
+`STEP_EMPTY` in `tools/bake/src/main.rs`), so every triangle edge is a crease. Two rules
+keep the land near roads drivable (verges, embankments, slopes beside them):
+- **Diagonal per cell**: a full-detail cell is split along b–c instead of a–d when the
+  Catmull-Rom middle of its 4 × 4 heights is nearer b–c's midpoint (`split_bc`), so
+  ridges and valleys run along triangle edges. Decided once in `parse` from the decoded
+  heights (`quad_splits`, a bit per cell, `Terrain::splits_bc`); no format change, the
+  bake doesn't depend on it. Coarse chunks stay a–d (`on_coarse_grid` fills their
+  full-detail heights on the coarse triangles). Everything that knows the split goes
+  through `cell_triangles` / `on_cell_triangles`: `Terrain::triangle`, `drawn_land`,
+  `ground_mesh`, `cut.rs`, `water.rs`. A new place that interpolates within a cell must
+  use them, or physics and drawing disagree.
+- **Softer lidar near roads** (bake `tools/bake/src/smooth.rs`): everywhere the lidar is
+  box-filtered over 3 × 3 m; within `smooth::NEAR` (25 m) of a road for cars' edge it is
+  a Gaussian of σ `smooth::SIGMA` (1.75 m, on the 1 m lattice, cut at 3σ) instead,
+  fading back to the box over `smooth::FADE` (10 m). It runs before terrain areas and
+  the road fitting (`roads::conform`), so the bake's cuts, fills and shoulders keep their
+  shape; road profiles sample the raw lidar. Tuned by the measurement: σ 1.5 m halved the
+  creases near roads, 2 m cut a little more but flattens small real ditches further (a
+  2 m wide ditch keeps about 38 % of its depth at σ 2 m, 43 % at 1.75 m, 49 % at 1.5 m,
+  two thirds with the box); the most changed land is the motorway's cutting edges
+  (rounded by up to ~0.5 m). Costs ~2 s of the bake (~40 s for Gerach).
+- The measurement is the ignored `terrain::tests::land_creases` (about 20 s, `--
+  --ignored --nocapture`): creases per km² near roads / farther / coarse, and breakovers
+  over a 2.5 m wheelbase near roads. Re-run it after changing either rule or the bake's
+  heights; numbers in the reference.
+- The bake's own grid sampling (`water::Grid::at`: lakes' levels, the land under
+  streams) splits a–d always; it samples working grids, not the shipped surface.
 
 ### Roads
 
@@ -275,7 +306,7 @@ cars** (no simulation, traffic, HUD, sound). User's decisions:
   from the baked file, so a new map is baked by hand once (README); there are no
   per-map constants. Other maps live outside the repo (user's decision): only Gerach is
   checked, and the bake isn't guaranteed to keep baking them the same way. `shot.sh` passes `ARGS` to the app.
-- **Re-bake on F5**: save, run the full bake (~25 s for Gerach, minutes for a map with thousands of paths,
+- **Re-bake on F5**: save, run the full bake (~40 s for Gerach, minutes for a map with thousands of paths,
   progress shown: the bar expects the map's last bake's time, kept in
   `~/.cache/car-sim/bake-times/<name>.seconds`, else a guess from its count of roads (not
   paths, so a first bake of a map with many paths runs past the bar),

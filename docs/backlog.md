@@ -520,6 +520,10 @@ in the notes, but not settled with the user.
   limits on what a player sends (chat has one) ("Server authority").
 - Map editing: tunnels, piers; junction middles as one mesh; the ground isn't cut under
   bridges and waterways ("Roads").
+- Terrain: a 1 m grid near roads (smoother verges and slopes than the 2 m cells with the
+  per-cell diagonal and the softer lidar); needs the full-detail `heights` stored per
+  chunk (memory, the web build); the user decides after driving the current land ("The
+  land" in `src/editor/CLAUDE.md`).
 - Tire smoke and dirt: tuning by playing, soft particles (puffs cut hard into the
   ground), dirt left on the cars, tire marks (`visuals` skill).
 - Tests on engines no car has (the user's call): `EngineSetup::default()`,

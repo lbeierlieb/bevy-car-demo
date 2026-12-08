@@ -271,7 +271,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   are baked and kept outside it; the repo, its tests and `check.sh` only check Gerach,
   and the bake code isn't guaranteed to keep other maps baking the same way.
 - Terrain bake tool: `cd tools/bake; nix develop /repo -c cargo build --release; ./target/release/bake …`
-  (commands in README, "The map and baking it"; a bake takes about 20 s). The native
+  (commands in README, "The map and baking it"; a bake takes about 40 s). The native
   apps load `assets/gerach.terrain` at startup, so they see a re-bake at once (tests use
   the embedded copy, `Terrain::baked`, the fallback otherwise); commit the re-baked file.
 - Engine maps of every factory engine of the built-in catalogue (see

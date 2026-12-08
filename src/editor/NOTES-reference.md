@@ -2,11 +2,48 @@
 
 Reference for the notes in `src/editor/CLAUDE.md`: how the roads, curbed corners, the
 ground cut under the roads and the ribbon clipping are built, with every rule and the
-tests that hold them, and the kerb tests' numbers. Read it before changing road geometry in the bake
+tests that hold them, the kerb tests' numbers, and the land's measured creases ("The
+land": read it before tuning the diagonal rule or the bake's filter). Read it before changing road geometry in the bake
 (`tools/bake/src/roads.rs`, `profile.rs`, `corners.rs`) or the game (`src/terrain/`).
 Also the mapping guide (which OSM tags the bake reads and what each does, for editing
 `map/gerach.osm` in JOSM or the editor) and the map editor's keys: read them when
 the user asks how to map something or which key does what.
+
+## The land
+
+`terrain::tests::land_creases` (ignored). Creases per km² (the angle between the normals
+of two triangles sharing an edge; cells within 1.5 m of any road's edge left out; "near"
+= full-detail cells whose middle is within 20 m of a road for cars' edge). Breakovers:
+the change in slope between consecutive 1.25 m halves of a 2.5 m wheelbase on `land`,
+along 0°, 45° (along a–d), 90° and 135° to the grid near roads; the max is always ~90°
+(walls, cut edges), read p99.9 / p99.99.
+
+| creases per km² | km² | >5° | >10° | >15° | >20° |
+|---|---|---|---|---|---|
+| near roads, fixed a–d diagonal | 18.5 | 78578 | 27766 | 11150 | 4616 |
+| near roads, diagonal per cell | 18.5 | 56910 | 17145 | 6045 | 2259 |
+| near roads, + filter σ 1.5 m | 18.5 | 34726 | 8594 | 2896 | 1141 |
+| near roads, + filter σ 1.75 m (shipped) | 18.5 | 28915 | 7017 | 2474 | 993 |
+| near roads, + filter σ 2 m | 18.5 | 24616 | 6081 | 2206 | 901 |
+| farther, fixed a–d | 41.7 | 35046 | 11316 | 4512 | 1922 |
+| farther, diagonal per cell | 41.7 | 24430 | 6679 | 2353 | 943 |
+| farther, + filter σ 1.75 m (fade zone only) | 41.7 | 21249 | 5603 | 1990 | 818 |
+| coarse (8 m), any | 16.8 | ~8290 | ~3017 | ~1603 | ~755 |
+
+| breakover (share > 5° / > 10°, p99.99) | 0° | 45° | 90° | 135° |
+|---|---|---|---|---|
+| fixed a–d | 5.61 / 1.50 %, 36.4° | 4.85 / 1.21 %, 33.0° | 5.61 / 1.45 %, 35.4° | 7.14 / 1.81 %, 43.8° |
+| diagonal per cell | 5.49 / 1.39 %, 35.2° | 5.58 / 1.38 %, 34.8° | 5.48 / 1.34 %, 33.9° | 5.31 / 1.26 %, 32.6° |
+| + filter σ 1.5 m | 3.23 / 0.67 %, 32.1° | 3.28 / 0.66 %, 32.0° | 3.15 / 0.65 %, 30.5° | 3.09 / 0.57 %, 30.4° |
+| + filter σ 1.75 m | 2.63 / 0.54 %, 31.3° | 2.67 / 0.53 %, 31.4° | 2.56 / 0.53 %, 29.8° | 2.50 / 0.45 %, 29.9° |
+| + filter σ 2 m | 2.20 / 0.46 %, 30.5° | 2.23 / 0.45 %, 30.9° | 2.14 / 0.45 %, 29.4° | 2.06 / 0.39 %, 29.3° |
+
+- The simpler diagonal rule "b–c when |b − c| < |a − d|" (along the contour) is worse:
+  near roads 65120 / 20482 / 7557 / 2960 creases, breakovers 5.5–5.7 % over 5°.
+- The filter's change to the land where it's fully on (6.7 M vertices), σ 1.75 m:
+  median 1.3 cm, p90 8 cm, p99 21 cm, p99.99 0.7 m, max 2.0 m (σ 1.5 m: p99 16 cm,
+  max 1.6 m; σ 2 m: p99 27 cm, max 2.4 m). The most changed blocks are the
+  motorway's cutting and embankment edges (around 3800..4400, 2200..2950).
 
 ## Roads
 
