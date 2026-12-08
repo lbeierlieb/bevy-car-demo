@@ -354,8 +354,7 @@ in the notes, but not settled with the user.
 ## To check / never tried
 
 - Map's edge: from inside, the face of earth isn't seen (the land just ends against the
-  sky, in the fog with far view); other maps (Dresden) re-baked get the same edge, not
-  checked; the Tankstelle Breitengüßbach was moved inside the barricades (2266, 4070,
+  sky, in the fog with far view); the Tankstelle Breitengüßbach was moved inside the barricades (2266, 4070,
   by the road 157 m north of where it was, on the map's edge): the user may want
   another place ("The map's edge").
 - Horns: tuning by ear (each kind's tones, resonance, rasp, levels against the engines;
@@ -388,8 +387,7 @@ in the notes, but not settled with the user.
   measured (visuals skill, "Water", "Wading: wake, wet cars").
 - Water: lakes take the lidar's surface inside them as their level; a drained pond in the
   lidar sits low under its banks (`tools/bake/src/water.rs`). Gerach's biggest water
-  (the Main and its gravel lakes) looks right; other maps' rivers mapped as areas not
-  seen.
+  (the Main and its gravel lakes) looks right.
 
 - Web: Detailed houses (abrupt switch at 155 m, no crossfade on WebGL 2) only tried
   natively with `WGPU_SETTINGS_PRIO=webgl2`, never in a browser (visuals skill,
