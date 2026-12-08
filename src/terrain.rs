@@ -3669,4 +3669,187 @@ mod tests {
             assert!(errors.contains(why), "{errors:?}");
         }
     }
+
+    /// The land's creases and breakovers (about 20 s): per kind of land, the creases (the
+    /// angle between the normals of the triangles either side of an edge) over 5°, 10°,
+    /// 15° and 20° per km², and near roads the breakover over a wheelbase (2.5 m: the
+    /// change in slope between its 1.25 m halves) along the grid (0°, 90°) and across it
+    /// (45° along the cells' a–d diagonals, 135° across them). Ground within 1.5 m of a
+    /// road's edge (the road's own surface, its cut edge) isn't counted.
+    #[test]
+    #[ignore]
+    fn land_creases() {
+        let terrain = Terrain::baked();
+        let (nx, nz, cell) = (terrain.cells_x, terrain.cells_z, terrain.cell);
+        let half = terrain.half_size();
+        // Per cell: how far its middle is from the nearest road for cars' edge (up to
+        // `NEAR` + 1) and from any road's on the ground (up to `CLEAR` + 1).
+        const NEAR: f32 = 20.0;
+        const CLEAR: f32 = 1.5;
+        let mut to_car = vec![f32::INFINITY; nx * nz];
+        let mut to_any = vec![f32::INFINITY; nx * nz];
+        for road in terrain
+            .roads
+            .iter()
+            .filter(|r| !r.bridge && r.kind != RoadKind::Water)
+        {
+            let reach = road.widest() / 2.0 + if road.for_cars() { NEAR } else { CLEAR } + 1.0;
+            for (i, pair) in road.points.windows(2).enumerate() {
+                let (a, b) = (pair[0], pair[1]);
+                let (lo, hi) = (a.min(b) - reach, a.max(b) + reach);
+                let index =
+                    |v: f32, h: f32, n: usize| ((v + h) / cell).clamp(0.0, n as f32 - 1.0) as usize;
+                let length = a.distance(b).max(1e-6);
+                for iz in index(lo.y, half.y, nz)..=index(hi.y, half.y, nz) {
+                    for ix in index(lo.x, half.x, nx)..=index(hi.x, half.x, nx) {
+                        let p = (Vec2::new(ix as f32, iz as f32) + 0.5) * cell - half;
+                        let t = ((p - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
+                        let off = a.lerp(b, t).distance(p)
+                            - road.width_at(road.along[i] + t * length) / 2.0;
+                        let k = iz * nx + ix;
+                        to_any[k] = to_any[k].min(off);
+                        if road.for_cars() {
+                            to_car[k] = to_car[k].min(off);
+                        }
+                    }
+                }
+            }
+        }
+        let cell_of = |p: Vec2| {
+            let g = (p + half) / cell;
+            (g.x >= 0.0 && g.y >= 0.0 && g.x < nx as f32 && g.y < nz as f32)
+                .then(|| g.y as usize * nx + g.x as usize)
+        };
+        // 0: full detail near roads for cars, 1: other full detail, 2: coarse; None: by a
+        // road (not counted).
+        let kind = |k: usize| {
+            let (ix, iz) = (k % nx, k / nx);
+            let chunk = (iz / terrain.chunk_cells) * terrain.chunks_x() + ix / terrain.chunk_cells;
+            if to_any[k] < CLEAR {
+                None
+            } else if terrain.chunks[chunk].step > 1 {
+                Some(2)
+            } else if to_car[k] < NEAR {
+                Some(0)
+            } else {
+                Some(1)
+            }
+        };
+        let kinds: Vec<Option<usize>> = (0..nx * nz).map(kind).collect();
+        let normal = |p: Vec2| terrain.land(p.x, p.y).1;
+        let angle = |a: Vec3, b: Vec3| a.dot(b).clamp(-1.0, 1.0).acos().to_degrees();
+        const OVER: [f32; 4] = [5.0, 10.0, 15.0, 20.0];
+        let mut creases = [[0u64; 4]; 3];
+        let mut cells = [0u64; 3];
+        let e = 0.01 * cell;
+        for iz in 0..nz {
+            for ix in 0..nx {
+                let k = iz * nx + ix;
+                let Some(kind) = kinds[k] else { continue };
+                cells[kind] += 1;
+                let o = Vec2::new(ix as f32, iz as f32) * cell - half;
+                let at = |x: f32, z: f32| o + Vec2::new(x, z) * cell;
+                // Its own diagonal (whichever it is), its low-z and low-x sides.
+                let mut pairs = vec![(at(0.25, 0.5), at(0.75, 0.5))];
+                if iz > 0 && kinds[k - nx].is_some() {
+                    pairs.push((at(0.5, 0.0) + Vec2::Y * e, at(0.5, 0.0) - Vec2::Y * e));
+                }
+                if ix > 0 && kinds[k - 1].is_some() {
+                    pairs.push((at(0.0, 0.5) + Vec2::X * e, at(0.0, 0.5) - Vec2::X * e));
+                }
+                for (p, q) in pairs {
+                    let a = angle(normal(p), normal(q));
+                    for (n, over) in OVER.iter().enumerate() {
+                        if a > *over {
+                            creases[kind][n] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        println!("creases per km² (cells within {CLEAR} m of a road's edge left out)");
+        println!(
+            "{:<30} {:>9} {:>8} {:>8} {:>8} {:>8}",
+            "", "km²", ">5°", ">10°", ">15°", ">20°"
+        );
+        for (kind, name) in [
+            "full detail, ≤ 20 m of a road",
+            "full detail, farther",
+            "coarse (8 m)",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let km2 = cells[kind] as f64 * (cell as f64).powi(2) / 1e6;
+            let per = creases[kind].map(|c| c as f64 / km2);
+            println!(
+                "{name:<30} {km2:>9.2} {:>8.0} {:>8.0} {:>8.0} {:>8.0}",
+                per[0], per[1], per[2], per[3]
+            );
+        }
+        // Breakovers near roads: four starts per cell, hashed within it, each way.
+        let hash = |k: u64| {
+            let mut h = k.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            h ^= h >> 29;
+            h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            (
+                (h >> 40) as f32 / (1u64 << 24) as f32,
+                ((h >> 16) & 0xff_ffff) as f32 / (1u64 << 24) as f32,
+            )
+        };
+        let ways = [0.0f32, 45.0, 90.0, 135.0];
+        let mut histograms = vec![vec![0u64; 901]; ways.len()];
+        for k in (0..nx * nz).filter(|&k| kinds[k] == Some(0)) {
+            let o = Vec2::new((k % nx) as f32, (k / nx) as f32) * cell - half;
+            for s in 0..4u64 {
+                let (u, v) = hash(k as u64 * 4 + s);
+                let p = o + Vec2::new(u, v) * cell;
+                for (w, way) in ways.iter().enumerate() {
+                    let d = Vec2::from_angle(way.to_radians());
+                    let ps = [p, p + d * 1.25, p + d * 2.5];
+                    if ps
+                        .iter()
+                        .any(|&q| cell_of(q).is_none_or(|c| kinds[c] != Some(0)))
+                    {
+                        continue;
+                    }
+                    let h = ps.map(|q| terrain.land(q.x, q.y).0);
+                    let slope = |a: f32, b: f32| ((b - a) / 1.25).atan().to_degrees();
+                    let change = (slope(h[1], h[2]) - slope(h[0], h[1])).abs();
+                    histograms[w][((change * 10.0) as usize).min(900)] += 1;
+                }
+            }
+        }
+        println!("breakover over 2.5 m near roads (degrees; share of samples over 5°, 10°, 15°)");
+        println!(
+            "{:<6} {:>9} {:>6} {:>6} {:>7} {:>6} {:>8} {:>8} {:>8}",
+            "way", "samples", "p99", "p99.9", "p99.99", "max", ">5°", ">10°", ">15°"
+        );
+        for (w, way) in ways.iter().enumerate() {
+            let histogram = &histograms[w];
+            let total: u64 = histogram.iter().sum();
+            let quantile = |q: f64| {
+                let mut seen = 0;
+                for (bin, &n) in histogram.iter().enumerate() {
+                    seen += n;
+                    if seen as f64 >= q * total as f64 {
+                        return bin as f32 / 10.0;
+                    }
+                }
+                90.0
+            };
+            let over = |deg: usize| histogram[deg * 10..].iter().sum::<u64>() as f64 / total as f64;
+            let max = histogram.iter().rposition(|&n| n > 0).unwrap_or(0) as f32 / 10.0;
+            println!(
+                "{:<6} {total:>9} {:>6.1} {:>6.1} {:>7.1} {max:>6.1} {:>7.3}% {:>7.3}% {:>7.4}%",
+                format!("{way}°"),
+                quantile(0.99),
+                quantile(0.999),
+                quantile(0.9999),
+                over(5) * 100.0,
+                over(10) * 100.0,
+                over(15) * 100.0,
+            );
+        }
+    }
 }
