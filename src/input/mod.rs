@@ -6,10 +6,12 @@
 //! have to be set up once.
 
 use bevy::ecs::system::SystemParam;
+use bevy::input::ButtonState;
 use bevy::input::gamepad::{
     AxisSettings, ButtonAxisSettings, GamepadInput, GamepadSettings, RawGamepadAxisChangedEvent,
     RawGamepadButtonChangedEvent,
 };
+use bevy::input::keyboard::KeyboardInput;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
@@ -1373,13 +1375,25 @@ impl Capturing {
 /// the press would count as one of what it was bound to: "Menu back" left the bindings at
 /// once), and pedals to the first axis pushed through most of its travel, once it's
 /// released again.
+///
+/// Keys are read from the window's key messages, not `ButtonInput<KeyCode>`: while the
+/// menu row has egui's focus (always, while binding) `ui::ShieldPlugin` resets the keys
+/// every frame, and a key let go in a later frame than it went down then never reads as
+/// released there.
 fn capture(
     mut capture: ResMut<Capture>,
     mut config: ResMut<WheelConfig>,
     gamepads: Gamepads,
+    mut keyboard: MessageReader<KeyboardInput>,
     mut just: ResMut<JustBound>,
 ) {
     just.0 = false;
+    // Read every frame, so a capture sees only what happened since it began.
+    let keys: Vec<(KeyCode, ButtonState)> = keyboard
+        .read()
+        .filter(|k| KEYS.contains(&k.key_code))
+        .map(|k| (k.key_code, k.state))
+        .collect();
     let Some(capturing) = &mut capture.0 else {
         return;
     };
@@ -1393,19 +1407,17 @@ fn capture(
     let mut found = None;
     // Any control but one taking a whole axis takes a key.
     if !action.whole_axis() {
-        for &key in gamepads
-            .keys
-            .get_just_pressed()
-            .filter(|k| KEYS.contains(k))
-        {
-            capturing.pressed.push((None, Input::Key(key)));
-        }
-        let released = |&(entity, input): &(Option<Entity>, Input)| match input {
-            Input::Key(key) => entity.is_none() && gamepads.keys.just_released(key),
-            Input::Pad(_) => false,
-        };
-        if let Some(&(_, Input::Key(key))) = capturing.pressed.iter().find(|p| released(p)) {
-            found = Some(Binding::key(key));
+        for (key, state) in keys {
+            let pressed = (None, Input::Key(key));
+            match state {
+                ButtonState::Pressed if !capturing.pressed.contains(&pressed) => {
+                    capturing.pressed.push(pressed);
+                }
+                ButtonState::Released if capturing.pressed.contains(&pressed) => {
+                    found = found.or(Some(Binding::key(key)));
+                }
+                _ => {}
+            }
         }
     }
     // A handbrake can be a lever (an axis) or a button.
@@ -1731,11 +1743,36 @@ mod tests {
         let back = world.resource::<WheelInput>().nav_held(Nav::Back);
         // The frame's presses and releases are over.
         world.resource_mut::<ButtonInput<KeyCode>>().clear();
+        world.resource_mut::<Messages<KeyboardInput>>().clear();
         let mut pads = world.query::<&mut Gamepad>();
         for mut pad in pads.iter_mut(world) {
             pad.digital_mut().clear();
         }
         back
+    }
+
+    /// A key goes down or up, as the window tells it: a key message, and the keys' state.
+    fn set_key(world: &mut World, key: KeyCode, down: bool) {
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        if down {
+            keys.press(key);
+        } else {
+            keys.release(key);
+        }
+        world.write_message(KeyboardInput {
+            key_code: key,
+            logical_key: bevy::input::keyboard::Key::Unidentified(
+                bevy::input::keyboard::NativeKey::Unidentified,
+            ),
+            state: if down {
+                ButtonState::Pressed
+            } else {
+                ButtonState::Released
+            },
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
     }
 
     fn set_button(world: &mut World, pad: Entity, button: GamepadButton, down: bool) {
@@ -1763,6 +1800,7 @@ mod tests {
         world.init_resource::<WheelInput>();
         world.init_resource::<JustBound>();
         world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<Messages<KeyboardInput>>();
         let pad = world
             .spawn((Name::new("Fake Wheel"), Gamepad::default()))
             .id();
@@ -1798,32 +1836,25 @@ mod tests {
         world.init_resource::<WheelInput>();
         world.init_resource::<JustBound>();
         world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<Messages<KeyboardInput>>();
         world.init_resource::<Capture>();
         let pad = world.spawn((Name::new("Pad"), Gamepad::default())).id();
         // South (choose) and a key, pressed before the capture: the press that began it.
         set_button(&mut world, pad, GamepadButton::South, true);
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyJ);
+        set_key(&mut world, KeyCode::KeyJ, true);
         bind_frame(&mut world);
         world.insert_resource(Capture(Some(Capturing::new(Action::View))));
         bind_frame(&mut world);
         set_button(&mut world, pad, GamepadButton::South, false);
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::KeyJ);
+        set_key(&mut world, KeyCode::KeyJ, false);
         bind_frame(&mut world);
         assert!(world.resource::<Capture>().0.is_some());
         // A key pressed and let go in the capture is bound, on its release.
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyK);
+        set_key(&mut world, KeyCode::KeyK, true);
         bind_frame(&mut world);
         assert!(world.resource::<Capture>().0.is_some());
         assert!(!world.resource::<WheelInput>().view);
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::KeyK);
+        set_key(&mut world, KeyCode::KeyK, false);
         bind_frame(&mut world);
         assert!(world.resource::<Capture>().0.is_none());
         assert!(!world.resource::<WheelInput>().view);
@@ -1831,6 +1862,42 @@ mod tests {
         let views: Vec<_> = config.profile().bindings_of(Action::View).collect();
         assert!(views.iter().any(|b| b.input == Input::Key(KeyCode::KeyK)));
         assert!(!views.iter().any(|b| b.input == Input::Key(KeyCode::KeyJ)));
+    }
+
+    /// While binding, the menu row has egui's focus, so `ui::ShieldPlugin` resets the keys
+    /// after every frame: a key let go frames after it went down still binds (it did only
+    /// when both came in the same frame), and Esc, the menu's, never does.
+    #[test]
+    fn a_key_binds_though_the_menu_resets_the_keys() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(WheelConfig::default());
+        world.init_resource::<WheelBase>();
+        world.init_resource::<Reported>();
+        world.init_resource::<WheelInput>();
+        world.init_resource::<JustBound>();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<Messages<KeyboardInput>>();
+        world.resource_mut::<WheelConfig>().active = 2;
+        world.insert_resource(Capture(Some(Capturing::new(Action::Horn))));
+        let frame = |world: &mut World| {
+            world.run_system_once(capture).unwrap();
+            world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+            world.resource_mut::<Messages<KeyboardInput>>().clear();
+        };
+        set_key(&mut world, KeyCode::Escape, true);
+        frame(&mut world);
+        set_key(&mut world, KeyCode::Escape, false);
+        frame(&mut world);
+        set_key(&mut world, KeyCode::KeyG, true);
+        frame(&mut world);
+        frame(&mut world);
+        assert!(world.resource::<Capture>().0.is_some());
+        set_key(&mut world, KeyCode::KeyG, false);
+        frame(&mut world);
+        assert!(world.resource::<Capture>().0.is_none());
+        let config = world.resource::<WheelConfig>();
+        assert_eq!(config.profile().labels(Action::Horn), ["G"]);
     }
 
     #[test]
