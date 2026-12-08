@@ -76,6 +76,9 @@ impl Plugin for VisualsPlugin {
 #[derive(Clone, Copy)]
 enum PartKind {
     Tire,
+    /// The tire popped, drawn flattened at the bottom (shown instead of the tire while
+    /// `WheelMotion::flat`).
+    FlatTire,
     Rim,
     /// One of the rim's two crossed spokes, at this angle around the axle.
     Spoke(f32),
@@ -109,6 +112,31 @@ struct WheelLooks {
     rim: f32,
 }
 
+/// How far down a popped tire reaches, as a share of its radius: to where it rolls flat
+/// (`tire::flat_radius`) less what its carcass gives under the car, never into the rim.
+const FLAT_GIVES: f32 = 0.025;
+/// How much wider than the tire a flat's squashed bottom bulges.
+const FLAT_BULGE: f32 = 0.25;
+
+/// The tire's mesh popped: the shared wheel's cylinder (axis y, radius 1, `bottom` the
+/// share of the radius left under the axle) cut flat at the bottom, bulging out there.
+/// Posed as the tire is, unspun (the local -x is down), so the flat stays on the road.
+fn flat_tire_mesh(bottom: f32) -> Mesh {
+    use bevy::mesh::VertexAttributeValues;
+    let mut mesh = Cylinder::new(1.0, 1.0).mesh().resolution(36).build();
+    if let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+    {
+        for p in positions.iter_mut() {
+            // Down from the bottom's height to the tire's: 0 to 1.
+            let squashed = ((-p[0] - (bottom - 0.15)) / (1.15 - bottom)).clamp(0.0, 1.0);
+            p[1] *= 1.0 + FLAT_BULGE * squashed;
+            p[0] = p[0].max(-bottom);
+        }
+    }
+    mesh
+}
+
 /// A car's meshes (its body and parts), which go when its looks change.
 type CarMeshes = Or<(With<Body>, With<Part>)>;
 
@@ -137,6 +165,8 @@ struct Shared {
     materials: HashMap<Finish, Materials>,
     wheel: Handle<Mesh>,
     bar: Handle<Mesh>,
+    /// Flat tires' meshes by how far down they reach (hundredths of the radius).
+    flats: HashMap<u32, Handle<Mesh>>,
     /// By catalogue, chassis and `Dress::key` (only once the game has the model).
     bodies: HashMap<(u64, usize, u64), Handle<Mesh>>,
     /// What's under each body (see `mechanicals`), made once per chassis and tree.
@@ -249,7 +279,7 @@ impl Materials {
     fn of(&self, part: Option<PartKind>) -> &Handle<CarMaterial> {
         match part {
             None => &self.paint,
-            Some(PartKind::Tire) => &self.rubber,
+            Some(PartKind::Tire | PartKind::FlatTire) => &self.rubber,
             Some(PartKind::Rim) => &self.alloy,
             Some(PartKind::Spoke(_)) => &self.dark,
             Some(PartKind::Coilover) => &self.spring,
@@ -335,6 +365,18 @@ fn add_car_meshes(
             Some(lenses)
         });
         let (wheel, bar) = (shared.wheel.clone(), shared.bar.clone());
+        // Each axle's tire popped.
+        let flats = [0, 1].map(|axle| {
+            let size = &build.wheels[axle];
+            let radius = looks.axles[axle].radius;
+            let rim = size.rim.radius();
+            let bottom = crate::physics::tire::flat_radius(radius, rim) - FLAT_GIVES;
+            let bottom = (bottom.max(rim + FLANGE + 0.005) / radius).min(1.0);
+            (shared.flats)
+                .entry((bottom * 100.0).round() as u32)
+                .or_insert_with(|| meshes.add(flat_tire_mesh(bottom)))
+                .clone()
+        });
         let m = shared.materials(&mut materials, Finish::of(ghost, None));
         // Dressed as it should be by `refinish`.
         commands
@@ -405,6 +447,7 @@ fn add_car_meshes(
                     };
                     if tire.is_some() {
                         part(PartKind::Tire, &wheel);
+                        part(PartKind::FlatTire, &flats[axle]);
                     }
                     if rim.is_some() {
                         part(PartKind::Rim, &wheel);
@@ -460,8 +503,11 @@ fn refinish(
 }
 
 /// Parts are children of the car, so they're posed directly in the chassis frame.
-fn pose_parts(cars: Query<(&Looks, &Motion)>, mut parts: Query<(&Part, &ChildOf, &mut Transform)>) {
-    for (part, child_of, mut transform) in &mut parts {
+fn pose_parts(
+    cars: Query<(&Looks, &Motion)>,
+    mut parts: Query<(&Part, &ChildOf, &mut Transform, &mut Visibility)>,
+) {
+    for (part, child_of, mut transform, mut visibility) in &mut parts {
         let Ok((looks, motion)) = cars.get(child_of.parent()) else {
             continue;
         };
@@ -477,8 +523,23 @@ fn pose_parts(cars: Query<(&Looks, &Motion)>, mut parts: Query<(&Part, &ChildOf,
             rotation,
             scale,
         };
+        // A tire popped is drawn flat instead.
+        let shown = match part.kind {
+            PartKind::Tire => !wheel_motion.flat,
+            PartKind::FlatTire => wheel_motion.flat,
+            _ => true,
+        };
+        visibility.set_if_neq(if shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
         *transform = match part.kind {
             PartKind::Tire => wheel(spinning, Vec3::new(radius, width, radius)),
+            PartKind::FlatTire => wheel(
+                pose.upright * Quat::from_rotation_z(FRAC_PI_2),
+                Vec3::new(radius, width, radius),
+            ),
             // The rim and its spokes stand a little proud of the tire's sides.
             PartKind::Rim => wheel(spinning, Vec3::new(rim, width + 0.01, rim)),
             PartKind::Spoke(angle) => wheel(

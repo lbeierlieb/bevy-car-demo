@@ -418,6 +418,12 @@ impl Tread {
     }
 }
 
+/// The radius (m) a tire of `radius` on a rim of `rim` (its bead seat's radius) rolls on
+/// once popped (`TireParams::flat`), unloaded.
+pub fn flat_radius(radius: f32, rim: f32) -> f32 {
+    radius - FLAT_DROP * (radius - rim - RIM_FLANGE).max(0.0)
+}
+
 /// The pure-slip Magic Formula (with `E = 0`): `D · sin(C · atan(B · s))`.
 fn magic_formula(slip: f32, b: f32, c: f32, d: f32) -> f32 {
     d * (c * (b * slip).atan()).sin()
@@ -781,9 +787,8 @@ impl TireParams {
     /// pressure and no heat or wear of its own to speak of: it rolls on `Tread::default`
     /// (`Corner::rolls_on`), and its rubber grips alike at any temperature.
     pub fn flat(&self) -> TireParams {
-        let flange = self.rim + RIM_FLANGE;
         TireParams {
-            radius: self.radius - FLAT_DROP * (self.radius - flange).max(0.0),
+            radius: flat_radius(self.radius, self.rim),
             stiffness: self.stiffness * FLAT_STIFFNESS,
             compound: Compound {
                 cold: 1.0,
