@@ -144,10 +144,16 @@ fn hunt_server(listener: &LoopbackListener) -> App {
 
 /// A player's game with the events' lobby, the car hunt at the origin on its map.
 fn hunter(listener: &LoopbackListener, name: &str, x: f32) -> App {
+    let mut app = player(listener, name, x);
+    hunter_of(&mut app);
+    app
+}
+
+/// Makes a player's game a hunter's (`hunter`).
+fn hunter_of(app: &mut App) {
     use crate::car::Held;
     use crate::events::{Events, Placed, lobby::LobbyPlugin};
     let event = crate::events::parse("hunt 0 0 Hunt").unwrap().remove(0);
-    let mut app = player(listener, name, x);
     app.add_plugins(LobbyPlugin)
         .init_resource::<Held>()
         .insert_resource(choosing())
@@ -157,7 +163,6 @@ fn hunter(listener: &LoopbackListener, name: &str, x: f32) -> App {
                 marker: Vec2::ZERO,
             }],
         });
-    app
 }
 
 /// Tagging: a hunter's car touching the hunted's ends the round at once.
@@ -344,4 +349,117 @@ fn a_lobby_sends_its_view_once_and_none_after_leaving() {
     assert_eq!(connection(all[1]).view, None, "none after leaving");
     assert_eq!(sent(all[0]), 2);
     assert!(all[0].world().resource::<Rounds>().view_sent(you).is_none());
+}
+
+/// A link whose incoming messages wait while `held` (a game frame too slow for the
+/// server's sends), then all come in one frame.
+struct Holding {
+    link: link::Loopback,
+    held: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl link::Link for Holding {
+    fn send(&mut self, reliable: bool, message: Vec<u8>) {
+        self.link.send(reliable, message);
+    }
+    fn receive(&mut self) -> Option<Vec<u8>> {
+        if self.held.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        self.link.receive()
+    }
+    fn is_open(&self) -> bool {
+        self.link.is_open()
+    }
+    fn close(&mut self) {
+        self.link.close();
+    }
+}
+
+/// A hunt ending far from its marker, with lent cars, seen by a game whose frame took
+/// in two of the server's sends: the other car goes (the server still has it where
+/// the round left it) and comes back at once in its own looks. That game goes on.
+#[test]
+#[should_panic(expected = "Entity despawned")]
+fn a_hunt_ending_far_away_in_one_slow_frame() {
+    use crate::events::hunt::{Cars, Settings};
+    use crate::events::round::{Action, Game, Phase, Play};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let listener = LoopbackListener::default();
+    let mut server = hunt_server(&listener);
+    let held = Arc::new(AtomicBool::new(false));
+    let link = Holding {
+        link: listener.connect(),
+        held: held.clone(),
+    };
+    let mut anna = player_over(link, "Anna", Vec2::ZERO, Terrain::flat());
+    hunter_of(&mut anna);
+    let mut ben = hunter(&listener, "Ben", 3.0);
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 30);
+    // Ben's own car looks other than the factory car lent him.
+    let spec = Box::new(crate::spec::CarSpec::of(&CarSetup::factory(0, 1)));
+    (all[2].world_mut().resource_mut::<Connection>()).say(&protocol::ToServer::PutSpec { spec });
+    run(&mut all, 60);
+    let lobby = round(all[1]).expect("in the lobby by stopping on the marker");
+    assert_eq!(lobby.players.len(), 2);
+    let host = (1..=2)
+        .find(|&i| joined(all[i]) == Some(lobby.host))
+        .unwrap();
+    let settings = Settings {
+        head_start: 0,
+        cars: Cars::Factory,
+        traffic: false,
+        ..Settings::default()
+    };
+    act(all[host], Action::Game(Game::Hunt(settings)));
+    act(all[host], Action::Start);
+    run(&mut all, 30);
+    assert!(round(all[1]).unwrap().running());
+    // Both far from the marker, side by side, standing: the hunted is caught there.
+    for i in [1, 2] {
+        all[i].world_mut().resource_mut::<WantsGhost>().0 = false;
+    }
+    teleport(all[1], |car| {
+        car.body.position = Vec3::new(1000.0, 0.0, 0.0)
+    });
+    teleport(all[2], |car| {
+        car.body.position = Vec3::new(1004.0, 0.0, 0.0)
+    });
+    run(&mut all, 60);
+    assert_eq!(remote(all[1]).len(), 1, "Anna sees Ben's car");
+    // Anna's game stalls over the end (from 0.1 s before) and takes in everything sent
+    // meanwhile at once.
+    let mut frames = 0;
+    while round(all[1]).unwrap().running() {
+        let now = all[0].world().resource::<Time<Real>>().elapsed_secs_f64();
+        if let Phase::Running {
+            play: Play::Hunt { slow: Some(since) },
+            ..
+        } = round(all[1]).unwrap().phase
+            && now > since + crate::events::hunt::CAUGHT_TIME - 0.1
+        {
+            held.store(true, Ordering::Relaxed);
+        }
+        if held.load(Ordering::Relaxed) {
+            // A send every frame meanwhile, so one comes right after the round's end (as
+            // every other frame at the server's 60 updates a second).
+            all[0].world_mut().resource_mut::<Server>().sent = f64::NEG_INFINITY;
+        }
+        run(&mut all, 1);
+        frames += 1;
+        assert!(frames < 60 * 15, "the hunted wasn't caught");
+    }
+    assert!(held.load(Ordering::Relaxed));
+    run(&mut all, 10);
+    held.store(false, Ordering::Relaxed);
+    run(&mut all, 10);
+    let seen = remote(all[1]);
+    assert_eq!(seen.len(), 1, "Ben's car, back at the marker");
+    assert!(seen[0].1.xz().length() < 50.0, "{:?}", seen[0].1);
+    let own = Looks::of(&CarSetup::factory(0, 1));
+    assert_eq!(
+        seen[0].2.as_ref().map(|looks| &looks.build),
+        Some(&own.build)
+    );
 }

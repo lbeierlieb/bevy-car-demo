@@ -749,3 +749,70 @@ fn a_long_frame_doesnt_make_states_look_late() {
         after * 1000.0
     );
 }
+
+/// A link that hands over, after what came in, messages a test slipped in.
+struct Injecting {
+    link: link::Loopback,
+    extra: Arc<Mutex<std::collections::VecDeque<protocol::ToClient>>>,
+}
+
+impl link::Link for Injecting {
+    fn send(&mut self, reliable: bool, message: Vec<u8>) {
+        self.link.send(reliable, message);
+    }
+    fn receive(&mut self) -> Option<Vec<u8>> {
+        (self.link.receive())
+            .or_else(|| Some(wire::encode(&self.extra.lock().unwrap().pop_front()?)))
+    }
+    fn is_open(&self) -> bool {
+        self.link.is_open()
+    }
+    fn close(&mut self) {
+        self.link.close();
+    }
+}
+
+/// A car gone and back in one frame (two of the server's sends read at once): its new
+/// looks, its name and its next state make it anew.
+#[test]
+#[should_panic(expected = "Entity despawned")]
+fn a_car_gone_and_back_in_one_frame_is_made_anew() {
+    use protocol::ToClient;
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = player(&listener, "Anna", 0.0);
+    let extra = Arc::new(Mutex::new(Default::default()));
+    let link = Injecting {
+        link: listener.connect(),
+        extra: extra.clone(),
+    };
+    let mut ben = player_over(link, "Ben", Vec2::new(30.0, 0.0), Terrain::flat());
+    let mut all = [&mut server, &mut anna, &mut ben];
+    run(&mut all, 60);
+    let (car, mut state) = {
+        let mut cars = all[2].world_mut().query::<&RemoteCar>();
+        let remote = cars.single(all[2].world()).expect("Anna's car");
+        (remote.id, *remote.latest().unwrap())
+    };
+    state.time += 0.01;
+    let looks = Looks::of(&CarSetup::factory(0, 1));
+    assert_ne!(remote(all[2])[0].2.as_ref(), Some(&looks));
+    extra.lock().unwrap().extend([
+        ToClient::Gone { car },
+        ToClient::Looks {
+            car,
+            looks: Box::new(looks.clone()),
+        },
+        ToClient::Tag {
+            car,
+            name: Some("Anna".to_string()),
+        },
+        ToClient::Cars(vec![(car, state)]),
+    ]);
+    run(&mut all, 1);
+    let seen = remote(all[2]);
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, car);
+    assert_eq!(seen[0].2.as_ref(), Some(&looks), "the new looks");
+    assert_eq!(seen[0].3.as_deref(), Some("Anna"));
+}

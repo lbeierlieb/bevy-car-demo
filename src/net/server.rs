@@ -188,7 +188,7 @@ pub struct Server {
     /// for them (with the locks' refresh): its answer counts only if that's still so.
     asked_money: HashMap<AccountId, u32>,
     /// When states, and the map's players, were last sent (s).
-    sent: f64,
+    pub(super) sent: f64,
     map_sent: f64,
     pings_sent: f64,
     /// Whether a player's game may put its car anywhere (`ToServer::Put`) and build it of
