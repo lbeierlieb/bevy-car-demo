@@ -131,9 +131,9 @@ ribbons' union is the same); the physics' surface is the best covering road's.
 ## Road markings
 
 Measured on Gerach (`markings::tests::the_whole_map_is_painted_on_the_ribbons`, prints
-them): 297 k paint triangles over the map's 12.5 M ribbon triangles (~2 %); the chunk
+them): 349 k paint triangles (297 k before the solid centre lines) over the map's 12.5 M ribbon triangles (~2 %); the chunk
 with the most paint (1.9 k triangles, a B 279 junction with pockets and arrows) builds its
-ribbons in 10.0 ms, 10.4 ms with the paint (`BUILD_BUDGET` is 4 ms a frame, at least one
+ribbons in 11.3 ms, 11.8 ms with the paint (`BUILD_BUDGET` is 4 ms a frame, at least one
 chunk); `Markings::new` (with the lane layout) ~38 ms at load, ~130 ms with the sight
 distances (`blind`: ~90 ms).
 No overtaking on Gerach (`gerachs_centre_lines_are_solid_where_blind` prints it and the

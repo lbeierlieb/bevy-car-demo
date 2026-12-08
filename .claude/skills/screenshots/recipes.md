@@ -329,6 +329,12 @@ with the lane snap, chase view `PLACE`:
   Leitlinie leaving the solid centre line) `CAMAT="2826,2650,12,45"`; driving up to it
   `EYE="2810,2515,1.3,2822,2580,1"`. Back-to-back pockets, the centre line swinging
   across at their joint: `CAMAT="3118,3715,12,40"`.
+- Dashes running on across a `runs_into` joint (primary, a bridge): `TRAFFIC=0
+  CAMAT="3247,62,22,14"` (the joint at (3245.6, 61.8)).
+- Solid centre line for want of sight: a sharp bend and the 240 m straight after it
+  (`TRAFFIC=0 CAMAT="1960,-450,45,55"`).
+- Gerach's only zebra (2 bars on an asphalt track's mouth, a path crossing):
+  `TRAFFIC=0 CAMAT="-1536,3869,10,12"`. No cycle lane is painted on Gerach.
 
 ## Open country
 
