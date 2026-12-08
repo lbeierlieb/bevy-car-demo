@@ -16,6 +16,9 @@
 //!   crumpling metal ringing the panels' resonances, longer the harder) and, hard enough,
 //!   shatters glass (bright pings scattered over most of a second). Pushed or sliding
 //!   along something, the body scrapes (a rough band of noise).
+//! - **Indicator relay**: our car's indicator ticks as its lamps light and tocks as they go
+//!   dark, quietly from the dash, heard only from the driver's seat (user's decision). A
+//!   click rings a few small resonances: brighter closing, duller opening.
 //! - **Trumpet**: a band-limited sawtooth through a low-pass that opens as the note
 //!   swells (brass gets brighter the louder it plays), a lip that scoops up into the
 //!   pitch and a vibrato that sets in late. Two players a few cents apart per note.
@@ -168,6 +171,14 @@ const CLUNK: (f32, f32) = (0.6, 0.3);
 /// Level of the starter's whine.
 const STARTER: f32 = 0.1;
 
+/// The indicator relay: its resonances (Hz, Q, gain) closing (the tick, as the lamps
+/// light) and opening (the tock), and its level.
+const RELAY_TICK: [(f32, f32, f32); 3] =
+    [(2300.0, 30.0, 1.0), (4700.0, 40.0, 0.5), (900.0, 12.0, 0.4)];
+const RELAY_TOCK: [(f32, f32, f32); 3] =
+    [(1500.0, 22.0, 1.0), (3400.0, 30.0, 0.4), (650.0, 10.0, 0.5)];
+const RELAY: f32 = 0.025;
+
 /// The trumpet's notes: the countdown's (Hz) and "Go!"'s chord.
 const COUNT_NOTE: f32 = 392.0;
 const GO_CHORD: [f32; 4] = [523.25, 659.26, 783.99, 1046.5];
@@ -212,6 +223,9 @@ struct Cues {
     crash: AtomicU32,
     /// Scraping: level (0..1) and pan.
     scrape: [AtomicU32; 2],
+    /// The indicator relay's clicks: a counter (above the lowest bit) and whether the
+    /// latest closed it.
+    relay: AtomicU32,
     /// The starter: engaged (0 or 1), the motor's turning (Hz) and the engine's
     /// compressions (Hz).
     starter: [AtomicU32; 3],
@@ -245,6 +259,12 @@ impl Cues {
         let strength = (strength.clamp(0.0, 1.0) * 255.0).round() as u32;
         let count = (self.crash.load(Ordering::Relaxed) >> 8).wrapping_add(1);
         self.crash.store(count << 8 | strength, Ordering::Relaxed);
+    }
+
+    fn click_relay(&self, closed: bool) {
+        let count = (self.relay.load(Ordering::Relaxed) >> 1).wrapping_add(1);
+        self.relay
+            .store(count << 1 | u32::from(closed), Ordering::Relaxed);
     }
 
     fn set_scrape(&self, level: f32, pan: f32) {
@@ -319,7 +339,7 @@ pub(super) fn build(app: &mut App) {
         .add_systems(Startup, start)
         .add_systems(
             PostUpdate,
-            (cue, super::water::cue, super::heli::cue)
+            (cue, relay, super::water::cue, super::heli::cue)
                 .after(bevy::transform::TransformSystems::Propagate),
         );
 }
@@ -528,6 +548,73 @@ fn cue(
     cues.set_scrape(level, pan);
 }
 
+/// Our car's indicator relay: closed while an indicator is on and lit in its blink (as
+/// `night` lights the lamps), so it clicks in step with them; heard only from the driver's
+/// seat.
+fn relay(
+    (time, effects): (Res<Time>, Res<Effects>),
+    (engine, sound, spectating): (Res<EngineAudio>, Res<super::SoundSettings>, Res<Spectating>),
+    cars: Query<(Entity, &crate::looks::Motion), With<Car>>,
+    chase: Query<&crate::camera::ChaseCamera>,
+    mut closed: Local<bool>,
+) {
+    let heard =
+        sound.master() > 0.0 && !engine.hushed && spectating.0.is_none() && super::inside(&chase);
+    let now = time.elapsed_secs_wrapped();
+    let lit = cars.single().is_ok_and(|(car, motion)| {
+        motion.lamps.indicators.contains(&true) && crate::night::blink_lit(now, car)
+    });
+    if let Some(closing) = relay_click(&mut closed, lit, heard) {
+        effects.cues.click_relay(closing);
+    }
+}
+
+/// The relay's click as it closes (true) or opens (false), if it's heard; it follows the
+/// lamps heard or not, so taking the driver's seat doesn't click.
+fn relay_click(closed: &mut bool, lit: bool, heard: bool) -> Option<bool> {
+    let changed = *closed != lit;
+    *closed = lit;
+    (changed && heard).then_some(lit)
+}
+
+/// The relay's sound: its resonances rung by each click.
+struct Relay {
+    rings: [[Resonator; 3]; 2],
+    gains: [[f32; 3]; 2],
+    /// The last click counter seen.
+    seen: u32,
+}
+
+impl Relay {
+    fn new(seen: u32) -> Self {
+        let mut rings = [[Resonator::default(); 3]; 2];
+        let mut gains = [[0.0; 3]; 2];
+        for (side, tuning) in [RELAY_TICK, RELAY_TOCK].iter().enumerate() {
+            for (i, &(frequency, q, gain)) in tuning.iter().enumerate() {
+                rings[side][i].tune(frequency, q);
+                // A band-pass rings at about its `b0` from a click.
+                gains[side][i] = gain / rings[side][i].b0;
+            }
+        }
+        Self { rings, gains, seen }
+    }
+
+    fn next(&mut self, cue: u32) -> f32 {
+        let mut kick = [0.0; 2];
+        if cue != self.seen {
+            self.seen = cue;
+            kick[usize::from(cue & 1 == 0)] = 1.0;
+        }
+        let mut out = 0.0;
+        for ((rings, gains), kick) in self.rings.iter_mut().zip(&self.gains).zip(kick) {
+            for (ring, gain) in rings.iter_mut().zip(gains) {
+                out += gain * ring.process(kick);
+            }
+        }
+        RELAY * out
+    }
+}
+
 /// One wheel's squeal.
 #[derive(Default)]
 struct Squeal {
@@ -677,6 +764,7 @@ struct EffectsVoice {
     scrape_gains: [f32; 3],
     rough: f32,
     starter: Starter,
+    relay: Relay,
     water: super::water::WaterVoice,
     heli: super::heli::HeliVoice,
     seed: u32,
@@ -790,6 +878,7 @@ impl EffectsVoice {
         }
         Self {
             water: super::water::WaterVoice::new(&cues.water),
+            relay: Relay::new(cues.relay.load(Ordering::Relaxed)),
             heli: super::heli::HeliVoice::new(),
             cues,
             cabin: super::paths::Cabin::new(),
@@ -1102,14 +1191,16 @@ impl EffectsVoice {
         right += heli_right;
 
         // The car's own sounds through the cabin from the driver's seat; the trumpet is
-        // the race's, heard as it is.
+        // the race's, heard as it is, and the relay is in the cabin (it's only heard
+        // there), a little left of the middle with the dash.
         let car = (left + grind + starter, right + grind + starter);
         let (inside, shape) = self.cues.listener.get();
         let (left, right) = self.cabin.process(car, inside, &shape);
+        let relay = self.relay.next(self.cues.relay.load(Ordering::Relaxed));
         let volume = self.volume;
         (
-            (volume * (left + brass)).tanh(),
-            (volume * (right + brass)).tanh(),
+            (volume * (left + brass + 1.1 * relay)).tanh(),
+            (volume * (right + brass + 0.9 * relay)).tanh(),
         )
     }
 }
@@ -1318,6 +1409,52 @@ mod tests {
     }
 
     #[test]
+    fn the_relay_clicks_with_the_blink_only_from_the_drivers_seat() {
+        // An indicator on over two seconds of frames: a click each time the lamps light
+        // or go dark, closing as they light.
+        let car = Entity::from_raw_u32(7).unwrap();
+        let frames = (0..120).map(|frame| frame as f32 / 60.0);
+        let blinks = |on: bool, heard: bool| {
+            let mut closed = false;
+            frames
+                .clone()
+                .filter_map(|t| {
+                    let lit = on && crate::night::blink_lit(t, car);
+                    relay_click(&mut closed, lit, heard).map(|closing| (t, closing, lit))
+                })
+                .collect::<Vec<_>>()
+        };
+        let clicks = blinks(true, true);
+        let changes = frames
+            .clone()
+            .zip(frames.clone().skip(1))
+            .filter(|&(a, b)| crate::night::blink_lit(a, car) != crate::night::blink_lit(b, car))
+            .count();
+        assert!(clicks.len() >= 5, "{clicks:?}");
+        assert!(clicks.len().abs_diff(changes) <= 1, "{clicks:?} {changes}");
+        assert!(clicks.iter().all(|&(_, closing, lit)| closing == lit));
+        // Outside the car, or with no indicator on, nothing.
+        assert!(blinks(true, false).is_empty());
+        assert!(blinks(false, true).is_empty());
+        // Taking the seat mid-blink doesn't click by itself.
+        let mut closed = false;
+        relay_click(&mut closed, true, false);
+        assert_eq!(relay_click(&mut closed, true, true), None);
+        assert_eq!(relay_click(&mut closed, false, true), Some(false));
+
+        // Each click is short and quiet, the tick brighter than the tock.
+        let (cues, mut voice) = voice();
+        run(&mut voice, 0.2);
+        cues.click_relay(true);
+        let (tick, tick_peak) = run(&mut voice, 0.05);
+        assert!(run(&mut voice, 0.1).1 < 1e-3, "rung out");
+        cues.click_relay(false);
+        let (tock, tock_peak) = run(&mut voice, 0.05);
+        assert!(tick > 0.004 && tick_peak < 0.12, "{tick} {tick_peak}");
+        assert!(tock > 0.004 && tock_peak < 0.12, "{tock} {tock_peak}");
+    }
+
+    #[test]
     fn the_trumpet_plays_its_calls_and_stops() {
         let (cues, mut voice) = voice();
         let effects = Effects { cues: cues.clone() };
@@ -1399,6 +1536,13 @@ mod tests {
             play(&mut voice, seconds);
             cues.set_starter(false, 0.0, 0.0);
             play(&mut voice, 1.0);
+        }
+        // The indicator relay: four blinks.
+        for _ in 0..4 {
+            cues.click_relay(true);
+            play(&mut voice, 0.4);
+            cues.click_relay(false);
+            play(&mut voice, 0.3);
         }
         crate::audio::write_wav(path, &frames);
     }

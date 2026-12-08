@@ -1343,7 +1343,7 @@ fn start_engine(
 }
 
 /// Whether the camera is in the driver's seat.
-fn inside(chase: &Query<&ChaseCamera>) -> bool {
+pub(super) fn inside(chase: &Query<&ChaseCamera>) -> bool {
     chase.iter().any(ChaseCamera::driver)
 }
 
