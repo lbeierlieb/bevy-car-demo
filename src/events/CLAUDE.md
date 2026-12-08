@@ -133,8 +133,10 @@ shown end to end). Shops aren't done this way yet (user's decision).
   joining. If the hunted leaves, the round ends.
 - Options: head start (10 s), time until the hunted wins (10 min), traffic (on),
   "hunters can reset" (on; R calls the rescue helicopter, whose time is the penalty; the
-  hunted can never reset), cars ("player cars" or "factory cars": everyone is lent the
-  start car, factory-built, full, fresh tires), how hunters win (`Catch`: "Tag them"
+  hunted can never reset), cars (the race's `race::Cars`: "Player cars" or one stock
+  trim of the server's catalogue lent to everyone, hunted and hunters, full, fresh tires,
+  own cars back afterwards as they were; `Round::lent_trim`, the start car's for an
+  unknown one; the start waits for its maps, "Preparing the cars…"), how hunters win (`Catch`: "Tag them"
   (default) or "Stop them"; user: with one or two hunters stopping is near impossible).
 - Everyone starts near the marker; hunters are held for the head start.
 - Hunters win when the hunted's car is under 10 km/h for 10 s anywhere (after the head
@@ -179,7 +181,7 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   traffic still collides), racers can reset (on; R: `ResetRule::Spot`, the rescue
   helicopter to the last gate passed, right half of the road; time trials never reset,
   "Start again" (`Action::Restart`) instead), cars (`race::Cars`: "Their own cars" or one
-  trim lent to every player, as a hunt's factory cars; time trials in one's own), AI
+  trim lent to every player, as a hunt's; time trials in one's own), AI
   drivers.
 - Running (`race.rs`: `Course` = a route with laps): each racer on their grid spot by
   slot (R before any gate goes back there), held (`Car::hold`) for `COUNTDOWN` (5 s),
