@@ -1,5 +1,7 @@
 # Graphics presets, one way to show other cars, Quit to the start, the Windows download
 
+**Done already:** the Windows download (commit 6444116: `services.car-sim.web.windows`, the web start menu's button). Skip its parts below (step 4), except a line in the notes if missing.
+
 The user's wishes:
 - **Graphics presets** Lowest, Low, Medium, High. Lowest has everything off and renders
   at 50 %. Native defaults to High.
