@@ -17,8 +17,8 @@ use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES};
 use crate::audio::SoundSettings;
 use crate::car::{Away, Car, DriverAids, Spectating};
 use crate::graphics::{
-    Antialiasing, Buildings, Crops, DAY_LENGTHS, FRAME_CAPS, Graphics, Particles, RESOLUTIONS,
-    Shadows, TimeOfDay, ViewDistance,
+    Antialiasing, Buildings, Crops, DAY_LENGTHS, FRAME_CAPS, Graphics, Particles,
+    Preset as GraphicsPreset, RESOLUTIONS, Shadows, TimeOfDay, ViewDistance,
 };
 use crate::input::{
     self, Action, Capture, Capturing, CurveKind, Gamepads, LEAST_MAX_THROTTLE, MenuPresses, Nav,
@@ -1000,6 +1000,19 @@ fn display(ui: &mut egui::Ui, settings: &mut Settings, windows: &mut Query<&mut 
 
 fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
     let mut new = **graphics;
+    // The presets, and "Custom" while the settings are at none of them.
+    let mut preset = GraphicsPreset::of(&new);
+    let mut presets: Vec<Option<GraphicsPreset>> =
+        GraphicsPreset::ALL.into_iter().map(Some).collect();
+    if preset.is_none() {
+        presets.push(None);
+    }
+    if kit::pick(ui, "Preset", &mut preset, &presets, |p| {
+        p.map_or("Custom", GraphicsPreset::name).into()
+    }) && let Some(preset) = preset
+    {
+        new = preset.applied(new);
+    }
     kit::pick(
         ui,
         "Shadows",
@@ -1041,16 +1054,13 @@ fn graphics(ui: &mut egui::Ui, graphics: &mut ResMut<Graphics>) {
             .into()
         },
     );
-    let mut resolution = new.resolution.unwrap_or(100);
-    if kit::pick(
+    kit::pick(
         ui,
         "Render resolution",
-        &mut resolution,
+        &mut new.resolution,
         &RESOLUTIONS,
-        |p| format!("{p} %"),
-    ) {
-        new.resolution = Some(resolution);
-    }
+        |p| p.map_or("By the display".into(), |p| format!("{p} %")),
+    );
     kit::pick(
         ui,
         "Tire smoke and dirt",

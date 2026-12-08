@@ -23,7 +23,8 @@ impl Plugin for ShotPlugin {
                 PreUpdate,
                 (start_online, say, topple, drain, pop, look, logs),
             );
-            app.add_systems(PreUpdate, (buildings_detail, water_detail));
+            app.add_systems(PreUpdate, (preset, buildings_detail, water_detail).chain());
+            app.add_systems(Last, frame_times);
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             app.add_systems(Update, ghost.after(crate::shops::arrive));
             // STEP="seconds[,seconds@frame…]": every frame moves the game on by exactly that
@@ -1289,6 +1290,43 @@ fn look(mut cams: Query<&mut crate::camera::ChaseCamera>) {
     let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
     for mut camera in &mut cams {
         camera.look(v[0].to_radians(), v[1].to_radians());
+    }
+}
+
+/// PRESET="lowest|low|medium|high": the graphics preset (before `BUILDINGS`, `WATER`).
+fn preset(graphics: Option<ResMut<crate::graphics::Graphics>>) {
+    use crate::graphics::Preset;
+    let (Ok(spec), Some(mut graphics)) = (std::env::var("PRESET"), graphics) else {
+        return;
+    };
+    let preset = (Preset::ALL.into_iter())
+        .find(|p| p.name().eq_ignore_ascii_case(&spec))
+        .expect("PRESET: lowest, low, medium or high");
+    let wanted = preset.applied(*graphics);
+    if *graphics != wanted {
+        *graphics = wanted;
+    }
+}
+
+/// FRAMETIMES="from": logs the frames' average and longest time (real time) from that
+/// frame to the shot's, for comparing settings (lavapipe draws on the CPU).
+fn frame_times(time: Res<Time<Real>>, mut frame: Local<u32>, mut times: Local<Vec<f32>>) {
+    let Ok(from) = std::env::var("FRAMETIMES") else {
+        return;
+    };
+    let from: u32 = from.parse().unwrap();
+    let at: u32 = std::env::var("FRAMES").map_or(120, |f| f.parse().unwrap());
+    *frame += 1;
+    if *frame > from && *frame <= at {
+        times.push(time.delta_secs() * 1000.0);
+    }
+    if *frame == at && !times.is_empty() {
+        let mean = times.iter().sum::<f32>() / times.len() as f32;
+        let most = times.iter().copied().fold(0.0, f32::max);
+        warn!(
+            "FRAMETIMES {} frames: {mean:.1} ms on average, the longest {most:.1} ms",
+            times.len()
+        );
     }
 }
 

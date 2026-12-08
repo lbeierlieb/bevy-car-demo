@@ -47,7 +47,7 @@ impl Plugin for GraphicsPlugin {
                 EguiPrimaryContextPass,
                 frame_rate.run_if(|graphics: Res<Graphics>| graphics.show_fps),
             )
-            .add_systems(Update, (settle_resolution, size_view).chain())
+            .add_systems(Update, size_view)
             .add_systems(PostUpdate, (apply, save));
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(PostUpdate, present)
@@ -217,14 +217,125 @@ impl Crops {
     }
 }
 
+/// The graphics presets: each sets everything that costs frames (shadows, antialiasing,
+/// view distance, resolution, post-processing, tire smoke, buildings, water, crops, trees
+/// in the wind), none of what's taste (vsync, the frame rate limit and showing it, day
+/// and night, the time of day, a day's length).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Preset {
+    Lowest,
+    Low,
+    Medium,
+    High,
+}
+
+impl Preset {
+    pub const ALL: [Self; 4] = [Self::Lowest, Self::Low, Self::Medium, Self::High];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lowest => "Lowest",
+            Self::Low => "Low",
+            Self::Medium => "Medium",
+            Self::High => "High",
+        }
+    }
+
+    /// `graphics` with what the preset sets set so.
+    pub fn applied(self, graphics: Graphics) -> Graphics {
+        let (shadows, antialiasing, view, resolution) = match self {
+            Self::Lowest => (
+                Shadows::Off,
+                Antialiasing::Off,
+                ViewDistance::Near,
+                Some(50),
+            ),
+            Self::Low => (Shadows::Low, Antialiasing::Fxaa, ViewDistance::Near, None),
+            Self::Medium => (
+                Shadows::High,
+                Antialiasing::Fxaa,
+                ViewDistance::Far,
+                Some(100),
+            ),
+            Self::High => (
+                Shadows::High,
+                Antialiasing::Msaa,
+                ViewDistance::Far,
+                Some(100),
+            ),
+        };
+        let (post, particles, buildings, water, crops, trees_sway) = match self {
+            Self::Lowest => (
+                false,
+                Particles::Off,
+                Buildings::Simple,
+                Buildings::Simple,
+                Crops::Off,
+                false,
+            ),
+            Self::Low => (
+                false,
+                Particles::Low,
+                Buildings::Simple,
+                Buildings::Simple,
+                Crops::Canopy,
+                true,
+            ),
+            Self::Medium => (
+                true,
+                Particles::Low,
+                Buildings::Detailed,
+                Buildings::Simple,
+                Crops::Canopy,
+                true,
+            ),
+            Self::High => (
+                true,
+                Particles::High,
+                Buildings::Detailed,
+                Buildings::Detailed,
+                Crops::Tufts,
+                true,
+            ),
+        };
+        Graphics {
+            shadows,
+            antialiasing,
+            view,
+            resolution,
+            post,
+            particles,
+            buildings,
+            water,
+            crops,
+            trees_sway,
+            ..graphics
+        }
+    }
+
+    /// The preset `graphics` are at, if any (else they're custom).
+    pub fn of(graphics: &Graphics) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|preset| preset.applied(*graphics) == *graphics)
+    }
+}
+
 /// The lengths of a day in the cycle offered (minutes).
 pub const DAY_LENGTHS: [u32; 5] = [4, 12, 24, 48, 96];
 
 /// The frame rate limits offered (frames per second; none: as fast as it goes).
 pub const FRAME_CAPS: [Option<u32>; 6] = [None, Some(30), Some(60), Some(90), Some(120), Some(144)];
 
-/// The render resolutions offered (% of the window's pixels each way).
-pub const RESOLUTIONS: [u32; 3] = [50, 75, 100];
+/// The render resolutions offered (% of the window's pixels each way; none: by the
+/// display, `by_display`).
+pub const RESOLUTIONS: [Option<u32>; 4] = [None, Some(50), Some(75), Some(100)];
+
+/// The render resolution "by the display": 75 % on a high-density one (scale factor 1.5
+/// or more), else 100 %.
+pub fn by_display(scale_factor: f32) -> u32 {
+    if scale_factor >= 1.5 { 75 } else { 100 }
+}
 
 /// The graphics settings.
 #[derive(Resource, Clone, Copy, PartialEq, Debug)]
@@ -232,8 +343,8 @@ pub struct Graphics {
     pub shadows: Shadows,
     pub antialiasing: Antialiasing,
     pub view: ViewDistance,
-    /// The 3D view's resolution (% of the window's pixels each way); none until the window
-    /// is known on the web (75 on a high-density display, else 100).
+    /// The 3D view's resolution (% of the window's pixels each way); none: by the display
+    /// (`by_display`).
     pub resolution: Option<u32>,
     /// Native only (the browser paces the page itself): wait for the display's refresh.
     pub vsync: bool,
@@ -262,21 +373,10 @@ pub struct Graphics {
 }
 
 impl Default for Graphics {
-    /// Quick on the web, nice natively.
+    /// Low on the web, High natively.
     fn default() -> Self {
         if cfg!(target_arch = "wasm32") {
-            Self {
-                shadows: Shadows::Low,
-                antialiasing: Antialiasing::Fxaa,
-                view: ViewDistance::Near,
-                resolution: None,
-                post: false,
-                particles: Particles::Low,
-                buildings: Buildings::Simple,
-                water: Buildings::Simple,
-                crops: Crops::Canopy,
-                ..Self::NICEST
-            }
+            Preset::Low.applied(Self::NICEST)
         } else {
             Self::NICEST
         }
@@ -284,7 +384,7 @@ impl Default for Graphics {
 }
 
 impl Graphics {
-    /// What the editors draw with, and native's default.
+    /// What the editors draw with, and native's default: the High preset.
     pub const NICEST: Self = Self {
         shadows: Shadows::High,
         antialiasing: Antialiasing::Msaa,
@@ -324,9 +424,10 @@ impl Graphics {
                 ("antialiasing", "msaa") => graphics.antialiasing = Antialiasing::Msaa,
                 ("view", "near") => graphics.view = ViewDistance::Near,
                 ("view", "far") => graphics.view = ViewDistance::Far,
+                ("resolution", "display") => graphics.resolution = None,
                 ("resolution", percent) => {
                     if let Ok(percent) = percent.parse()
-                        && RESOLUTIONS.contains(&percent)
+                        && RESOLUTIONS.contains(&Some(percent))
                     {
                         graphics.resolution = Some(percent);
                     }
@@ -414,11 +515,9 @@ impl Graphics {
         let sway = if self.trees_sway { "on" } else { "off" };
         let crops = self.crops.key();
         let cap = self.frame_cap.map_or("off".into(), |fps| fps.to_string());
-        let resolution = self
-            .resolution
-            .map_or(String::new(), |p| format!("resolution {p}\n"));
+        let resolution = self.resolution.map_or("display".into(), |p| p.to_string());
         format!(
-            "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\n{resolution}\
+            "shadows {shadows}\nantialiasing {antialiasing}\nview {view}\nresolution {resolution}\n\
              vsync {vsync}\nframe_cap {cap}\nfps {fps}\npost {post}\nday_night {day_night}\n\
              time {time}\nday_length {day}\nparticles {particles}\nbuildings {buildings}\n\
              water {water}\ntrees_sway {sway}\ncrops {crops}\n"
@@ -474,23 +573,6 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     });
 }
 
-/// The web's default resolution, once the window's pixel density is known.
-fn settle_resolution(mut graphics: ResMut<Graphics>, windows: Query<&Window, With<PrimaryWindow>>) {
-    if graphics.resolution.is_some() {
-        return;
-    }
-    let Ok(window) = windows.single() else {
-        return;
-    };
-    if window.resolution.physical_width() > 1 {
-        graphics.resolution = Some(if window.scale_factor() >= 1.5 {
-            75
-        } else {
-            100
-        });
-    }
-}
-
 /// Keeps the 3D view's image the window's size times the resolution, the 3D camera
 /// drawing into it, and egui knowing it.
 #[allow(clippy::too_many_arguments)]
@@ -516,7 +598,8 @@ fn size_view(
         *view.texture.lock().unwrap() = Some(id);
         *added = true;
     }
-    let scale = graphics.resolution.unwrap_or(100) as f32 / 100.0;
+    let percent = (graphics.resolution).unwrap_or_else(|| by_display(window.scale_factor()));
+    let scale = percent as f32 / 100.0;
     let size = UVec2::new(
         window.resolution.physical_width(),
         window.resolution.physical_height(),
@@ -792,5 +875,95 @@ mod tests {
             Graphics::parse("shadows purple\nnonsense"),
             Graphics::default()
         );
+        // "By the display" reads back too; an old file's `other_cars` line is ignored.
+        let by_display = Graphics {
+            resolution: None,
+            ..graphics
+        };
+        assert_eq!(Graphics::parse(&by_display.text()), by_display);
+        let old = graphics.text() + "other_cars simulated\n";
+        assert_eq!(Graphics::parse(&old), graphics);
+    }
+
+    /// A preset sets everything that costs frames and nothing that's taste; settings at a
+    /// preset read back as it, anything changed after as none (custom).
+    #[test]
+    fn presets_set_what_they_cover() {
+        assert_eq!(Preset::of(&Graphics::NICEST), Some(Preset::High));
+        assert_eq!(
+            Preset::of(&Graphics::default()),
+            Some(if cfg!(target_arch = "wasm32") {
+                Preset::Low
+            } else {
+                Preset::High
+            })
+        );
+        let taste = Graphics {
+            vsync: false,
+            frame_cap: Some(60),
+            show_fps: true,
+            day_night: false,
+            time_of_day: TimeOfDay::Dusk,
+            day_minutes: 96,
+            ..Graphics::NICEST
+        };
+        for preset in Preset::ALL {
+            let graphics = preset.applied(taste);
+            assert_eq!(Preset::of(&graphics), Some(preset), "{preset:?}");
+            assert_eq!(Preset::of(&Graphics::parse(&graphics.text())), Some(preset));
+            // Taste stays as it was.
+            let back = Graphics {
+                vsync: false,
+                frame_cap: Some(60),
+                show_fps: true,
+                day_night: false,
+                time_of_day: TimeOfDay::Dusk,
+                day_minutes: 96,
+                ..graphics
+            };
+            assert_eq!(back, graphics, "{preset:?} changed a matter of taste");
+            // Any other preset applied over it gives that one, whatever was before.
+            for other in Preset::ALL {
+                assert_eq!(Preset::of(&other.applied(graphics)), Some(other));
+            }
+            // One setting changed: custom.
+            let changed = Graphics {
+                trees_sway: !graphics.trees_sway,
+                ..graphics
+            };
+            assert_eq!(Preset::of(&changed), None, "{preset:?}");
+        }
+        // Lowest: everything off, at half the resolution.
+        let lowest = Preset::Lowest.applied(taste);
+        assert_eq!(
+            (
+                lowest.shadows,
+                lowest.antialiasing,
+                lowest.view,
+                lowest.resolution
+            ),
+            (
+                Shadows::Off,
+                Antialiasing::Off,
+                ViewDistance::Near,
+                Some(50)
+            )
+        );
+        assert_eq!(
+            (
+                lowest.post,
+                lowest.particles,
+                lowest.buildings,
+                lowest.water
+            ),
+            (false, Particles::Off, Buildings::Simple, Buildings::Simple)
+        );
+        assert_eq!((lowest.crops, lowest.trees_sway), (Crops::Off, false));
+        // The presets are all different.
+        for (i, a) in Preset::ALL.iter().enumerate() {
+            for b in &Preset::ALL[i + 1..] {
+                assert_ne!(a.applied(taste), b.applied(taste));
+            }
+        }
     }
 }

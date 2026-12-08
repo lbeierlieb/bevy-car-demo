@@ -121,6 +121,10 @@ the strip; recipes in `recipes.md`, "Drag races").
   lane (a view down a street; recipes in `recipes.md`, "Villages").
 - `BUILDINGS="simple|detailed"` sets the houses' level of detail (the graphics setting,
   which is saved: pass it in every village shot).
+- `PRESET="lowest|low|medium|high"` sets the graphics preset (before `BUILDINGS`, `WATER`).
+  `FRAMETIMES=from` logs the frames' average and longest real time from that frame to the
+  shot's (a warning line "FRAMETIMES …"), for comparing settings (see "Presets" in the
+  `visuals` skill).
 - `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
   m up; `CAM="distance,height"` at the forest edge nearest the spawn (see `src/shot.rs`).
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from

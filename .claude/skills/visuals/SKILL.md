@@ -17,14 +17,15 @@ In files of their own beside this one, read the one a task needs:
 ## Graphics settings (`src/graphics.rs`)
 
 `GraphicsPlugin` is in `CorePlugin`; the editors don't have it and draw at the nicest.
-`Graphics` (`graphics.cfg`), all applied live, no presets (user's decision):
+`Graphics` (`graphics.cfg`), all applied live:
 
 - shadows: off; low (1 cascade, 1024², 60 m); high (4 cascades (WebGL 2 has only the
   first), 2048², 120 m)
 - antialiasing: off, FXAA, MSAA 4×
 - view distance: near (fog 120–320 m), far (180–480 m); `scenery` loads chunks to the
   fog's end + 80 m and drops them past + 180 m (streaming: see `scenery.rs`'s header)
-- render resolution: 50/75/100 %
+- render resolution: by the display (`resolution display`, `graphics::by_display`: 75 %
+  at a scale factor of 1.5 or more, else 100 %), 50/75/100 %
 - post-processing and the time of day (see below)
 - tire smoke and dirt (`particles off|low|high`)
 - buildings (`buildings simple|detailed`, see "Lamps and night lights" for the houses)
@@ -44,9 +45,27 @@ draw can't make every start crash: the next start is on the defaults.
 Vsync, the limit and "Show frame rate" are on the central menu's Display screen but kept
 in `Graphics` (user's decision).
 
-Defaults: web low/FXAA/near/75 % on a display with scale factor ≥ 1.5 (else 100;
-settled once the window is known), post off, particles low; native high/MSAA/far/100 %,
-post on, particles high; buildings and water simple on the web, detailed natively.
+**Presets** (user's decision: Lowest, Low, Medium, High; Lowest everything off at 50 %;
+native defaults to High): `graphics::Preset`, the "Preset" row at the top of the
+Graphics screen, "Custom" added (and shown) while the settings are at none
+(`Preset::of`). A preset sets everything that costs frames (shadows, antialiasing, view,
+resolution, post, particles, buildings, water, crops, trees in the wind), none of the
+taste (vsync, the frame cap, showing it, day and night, the time of day, a day's length).
+Nothing about the preset is saved: a file reads back as whatever preset it matches.
+
+| | shadows | AA | view | resolution | post | particles | buildings | water | crops | sway |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Lowest | off | off | near | 50 % | off | off | simple | simple | off | off |
+| Low | low | FXAA | near | by the display | off | low | simple | simple | canopy | on |
+| Medium | high | FXAA | far | 100 % | on | low | detailed | simple | canopy | on |
+| High (`Graphics::NICEST`) | high | MSAA | far | 100 % | on | high | detailed | detailed | tufts | on |
+
+Measured at the village spawn (`PARKED=1`, 20 traffic, 1280×720, lavapipe on 16 cores,
+`PRESET=… FRAMETIMES=60` in shots, 140 frames): Lowest 54 ms, Low 83, Medium 159, High
+456. MSAA is most of High's cost there (High with FXAA 154 ms; with low shadows 437):
+on lavapipe the shadows cost little, on a real GPU the ratios differ.
+
+Defaults: native High; the web Low (so 75 % on a high-density display, else 100 %).
 
 Render resolution: the 3D camera (`ChaseCamera`) always draws into an image (`View`,
 window size × resolution; `ImageRenderTarget::scale_factor` = window scale × resolution,
