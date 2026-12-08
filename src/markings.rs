@@ -14,7 +14,11 @@
 //!   (a line beside a turn-only lane) a Leitlinie of 3 m dashes and gaps, 1.5 m in the
 //!   last `TURN_NEAR` (20 m) before the junction, counted from the junction.
 //! - Edge lines (solid): those roads outside villages, and motorways (wider there),
-//!   dashed 3 m / 3 m across a side road's mouth; on one-way roads always.
+//!   dashed 3 m / 3 m across a side road's mouth; on one-way roads always. Each side's
+//!   is the layout's outermost edge line, so on the motorway's carriageways the right one
+//!   lies beside the hard shoulder (none beyond it) and moves out to the road's edge as a
+//!   merge or exit lane takes the shoulder's place; beside such a lane the lane line is a
+//!   broad one (`BROAD`, "Breitstrich"), dashed 6 m / 6 m.
 //! - Turn arrows (`arrow`: left, through, right and their combinations, from
 //!   `turn:lanes`) on every lane tagged so, also on one-way roads: the first tip
 //!   `ARROW_FIRST` (12 m) before the junction, a second `ARROW_PITCH` (25 m) further back
@@ -30,7 +34,7 @@
 
 use bevy::prelude::*;
 
-use crate::lanes::{Layout, Layouts, LineKind, Way, turn_only};
+use crate::lanes::{Kind, Layout, Layouts, LineKind, Way, turn_only};
 use crate::terrain::{FlatMesh, Road, RoadClass, RoadKind, Strip, Terrain, turn, uncovered};
 use crate::traffic::network::Houses;
 
@@ -48,6 +52,10 @@ const VILLAGE_DASH: f32 = 3.0;
 const LINE: f32 = 0.12;
 const MOTORWAY_EDGE: f32 = 0.25;
 const MOTORWAY_LANE: f32 = 0.15;
+/// Beside a motorway's merge or exit lane: a broad line ("Breitstrich", m), dashed this
+/// long with gaps as long (m), counted from the road's first point.
+const BROAD: f32 = 0.3;
+const BROAD_DASH: f32 = 6.0;
 /// The edge line's outer side lies this far inside the road's edge (m).
 const EDGE_GAP: f32 = 0.2;
 /// Across a side road's mouth the edge line is dashes this long with gaps as long (m)...
@@ -524,25 +532,38 @@ fn paint(road: &Road, layout: &Layout, meetings: &[Meeting], houses: &Houses) ->
         Vec::new()
     };
     let pieces = layout.pieces();
+    // Beside a merge or exit lane in the shoulder's place: broad dashes.
+    let broad_dashes: Vec<(f32, f32)> = (0..(length / (2.0 * BROAD_DASH)).ceil() as usize)
+        .map(|i| i as f32 * 2.0 * BROAD_DASH)
+        .map(|a| (a, (a + BROAD_DASH).min(length)))
+        .filter(|(a, b)| b > a)
+        .collect();
     for k in 1..layout.lanes.len() {
         let (mut solid, mut dashed, mut leit) = (Vec::new(), Vec::new(), Vec::new());
+        let mut broad = false;
         for &(a, b) in &pieces {
             let mid = (a + b) / 2.0;
             let (kind, keep) = layout.line_in_piece(k, mid);
-            let Some(kind) = kind else {
+            // (Edges, also beside a shoulder, are painted below.)
+            let Some(kind) = kind.filter(|&kind| kind != LineKind::Edge) else {
                 continue;
             };
+            let swap = |i: usize| layout.lanes[i].kind == Kind::Swap;
+            let next = (k..layout.lanes.len()).find(|&i| layout.lanes[i].open(mid, length) > 0.0);
+            let beside_swap = motorway && (swap(k - 1) || next.is_some_and(swap));
+            broad |= beside_swap;
             let turns = |i: usize| turn_only(&layout.lanes[i].lane);
             if keep {
                 solid.push((a, b));
-            } else if kind == LineKind::Between && (turns(k - 1) || turns(k)) {
+            } else if kind == LineKind::Between && !beside_swap && (turns(k - 1) || turns(k)) {
                 leit.extend(leitlinie(layout, layout.lanes[k - 1].way, a, b));
             } else {
                 dashed.push((a, b));
             }
         }
+        let pattern = if broad { &broad_dashes } else { &dashes };
         let painted = merge(
-            within(&dashes, &merge(dashed))
+            within(pattern, &merge(dashed))
                 .into_iter()
                 .chain(within(&unbare, &merge(solid)))
                 .chain(within(&leit, &unbare))
@@ -551,7 +572,7 @@ fn paint(road: &Road, layout: &Layout, meetings: &[Meeting], houses: &Houses) ->
         let painted = cut(&painted, &gaps);
         if !painted.is_empty() {
             lines.push(Line {
-                across: Across::line(Pos::Line(k), width),
+                across: Across::line(Pos::Line(k), if broad { BROAD } else { width }),
                 painted,
             });
         }
@@ -598,10 +619,35 @@ fn paint(road: &Road, layout: &Layout, meetings: &[Meeting], houses: &Houses) ->
                     .chain(within(&mouth_dashes, &solid))
                     .collect(),
             );
-            lines.push(Line {
-                across: Across::line(Pos::Reach(if right { 1.0 } else { -1.0 }), edge),
-                painted,
-            });
+            // Which line is the edge: the outermost edge of the layout that side (on the
+            // motorway the line beside the shoulder where it's open).
+            let mut at: Vec<(usize, (f32, f32))> = Vec::new();
+            for &(a, b) in &pieces {
+                let mid = (a + b) / 2.0;
+                let mut edges = (0..=layout.lanes.len())
+                    .filter(|&k| layout.line_in_piece(k, mid).0 == Some(LineKind::Edge));
+                let k = if right {
+                    edges.next_back()
+                } else {
+                    edges.next()
+                };
+                if let Some(k) = k {
+                    at.push((k, (a, b)));
+                }
+            }
+            let mut ks: Vec<usize> = at.iter().map(|a| a.0).collect();
+            ks.sort_unstable();
+            ks.dedup();
+            for k in ks {
+                let stretches = merge(at.iter().filter(|a| a.0 == k).map(|a| a.1).collect());
+                let painted = within(&painted, &stretches);
+                if !painted.is_empty() {
+                    lines.push(Line {
+                        across: Across::line(Pos::Line(k), edge),
+                        painted,
+                    });
+                }
+            }
         }
     }
     let shapes = (0..layout.lanes.len())
@@ -1114,6 +1160,87 @@ mod tests {
             seen += 1;
         }
         assert!(seen >= 10, "{seen} pockets");
+    }
+
+    /// The motorway's carriageways: a broad edge line beside the hard shoulder and none
+    /// beyond it, at the road's edge where a merge or exit lane has taken its place, and
+    /// broad dashes (6 m, 6 m apart) between the through lane and the merge or exit lane;
+    /// the left edge at the left edge.
+    #[test]
+    fn the_motorway_is_painted_with_its_shoulder() {
+        let terrain = Terrain::baked();
+        let markings = Markings::new(&terrain);
+        let (mut beside, mut at_edge, mut broad) = (0, 0, 0);
+        for (r, road) in terrain.roads.iter().enumerate() {
+            if !road.shoulder {
+                continue;
+            }
+            let layout = markings.layouts.get(r);
+            let paint = markings.roads[r].as_ref().unwrap();
+            let n = layout.lanes.len();
+            assert_eq!(
+                road.oneway, 1,
+                "road {r}: the test reads lanes along the points"
+            );
+            let lines = |k: usize| {
+                (paint.lines.iter())
+                    .filter(move |l| matches!(l.across.at[0], Pos::Line(i) if i == k))
+            };
+            let width = |l: &Line| l.across.m[1] - l.across.m[0];
+            let length = layout.length;
+            for line in lines(0) {
+                assert!((width(line) - MOTORWAY_EDGE).abs() < 1e-4, "road {r}");
+            }
+            // The shoulder's inner side is the edge where it's open (its middle third,
+            // say), the road's edge where it's closed.
+            let shoulder_open = |a: f32| layout.lanes[n - 1].open(a, length);
+            // An edge line painted there.
+            let painted = |k: usize, a: f32| {
+                lines(k).any(|l| {
+                    (width(l) - MOTORWAY_EDGE).abs() < 1e-4
+                        && l.painted.iter().any(|p| p.0 <= a && a <= p.1)
+                })
+            };
+            for i in 1..20 {
+                let a = length * i as f32 / 20.0;
+                let section = layout.section(road, a);
+                let edge = (0..=n)
+                    .rfind(|&k| section.lines[k].kind == Some(LineKind::Edge))
+                    .unwrap();
+                if !painted(edge, a) {
+                    continue;
+                }
+                let open = shoulder_open(a);
+                if open > 0.99 {
+                    assert!(edge < n, "road {r} at {a}");
+                    assert!(
+                        !painted(n, a),
+                        "road {r} at {a}: a line beyond the shoulder"
+                    );
+                    beside += 1;
+                } else if open < 0.01 {
+                    assert_eq!(edge, n, "road {r} at {a}");
+                    at_edge += 1;
+                }
+            }
+            for k in 1..n - 1 {
+                for line in lines(k).filter(|l| (width(l) - BROAD).abs() < 1e-4) {
+                    // (Cut short where the merge lane starts to open.)
+                    // (Solid where the lanes may not be changed.)
+                    let dashed = |p: &&(f32, f32)| !layout.line_in_piece(k, (p.0 + p.1) / 2.0).1;
+                    for p in line.painted.iter().filter(dashed) {
+                        let on = |a: f32| (a / (2.0 * BROAD_DASH)).fract() < 1e-3;
+                        assert!(p.1 - p.0 < BROAD_DASH + 0.01, "road {r}: {p:?}");
+                        assert!(on(p.0) || on(p.1 - BROAD_DASH), "road {r}: {p:?}");
+                        broad += usize::from((p.1 - p.0 - BROAD_DASH).abs() < 0.01);
+                    }
+                }
+            }
+        }
+        assert!(
+            beside > 50 && at_edge > 20 && broad > 20,
+            "{beside} beside the shoulder, {at_edge} at the edge, {broad} broad dashes"
+        );
     }
 
     #[test]
