@@ -11,10 +11,22 @@
 //!   two-way: one lane each way, `lanes ≥ 3` split half and half (the odd one along the
 //!   points), a single lane both ways (`Way::Both`) on roads tagged `lanes=1` or too narrow
 //!   for traffic (`lane_offset`).
-//! - **Widths**: the lanes share the road's width (`Road::width_at`) equally, but a lane
-//!   that opens or closes along the road counts only as far as it's open (0 to 1, a
-//!   smoothstep), so it opens from nothing between its neighbours' lines. The edges are
-//!   always at the road's edges.
+//! - **Widths**: the lanes share the road's width (`Road::width_at`) equally (on the
+//!   motorway in proportion to their widths, `LaneSpec::width`), but a lane that opens or
+//!   closes along the road counts only as far as it's open (0 to 1, a smoothstep), so it
+//!   opens from nothing between its neighbours' lines. The edges are always at the road's
+//!   edges.
+//! - **The motorway** (`Road::shoulder`: its carriageways): the left lane is `STRIP` +
+//!   `FIRST_LANE` wide (the strip left of the edge line in it), the others `LANE`, and a
+//!   hard shoulder (`Kind::Shoulder`, `SHOULDER`) right of them as driven, a lane nobody
+//!   drives along (not in `driving`). Merge and exit lanes are the rightmost (`extras`)
+//!   and take the shoulder's place (`Kind::Swap`): the shoulder is open where the swap
+//!   lane isn't (one smoothstep for both), so where a carriageway widens into a merge or
+//!   exit lane (the bake's `SWAP`, 30 m) the shoulder turns into it and the lanes fill the
+//!   width exactly. Where a carriageway ends at a ramp's node and the next one starts
+//!   there (`goes_on`), it borrows the next one's lanes as at a joint; one borrowed at
+//!   both ends is one lane. The line between a lane and the shoulder is the edge
+//!   (`LineKind::Edge`), and there's none beyond an open shoulder.
 //! - **Where lanes open** (extra lanes: a direction with more lanes than what's beyond the
 //!   end; the turn-only ones first, then from the left, so a left-turn pocket's turn lane
 //!   opens by the centre line and a right-turn lane by the edge):
@@ -91,7 +103,7 @@ pub enum Way {
 
 /// How a lane opens or closes at one end of a road.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Ramp {
+pub enum Ramp {
     /// Open all the way.
     None,
     /// Closed `from` metres before the end (on the roads before, 0: at the end), open
@@ -133,14 +145,53 @@ pub struct LaneSpec {
     pub lane: Lane,
     /// Borrowed from the road a tapered end runs into (it's there only over the taper).
     pub borrowed: bool,
+    /// What it is: a lane for traffic, the motorway's hard shoulder, or a merge or exit
+    /// lane in the shoulder's place.
+    pub kind: Kind,
+    /// Its width where the road is as wide as its open lanes' (m; 1 on roads whose lanes
+    /// share the width equally): the lanes share the road's width in proportion.
+    pub width: f32,
     /// How it opens at the road's first and last point.
     ramps: [Ramp; 2],
 }
 
+/// What a lane is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Traffic,
+    /// A merge or exit lane in the hard shoulder's place: where it's open, the shoulder
+    /// isn't.
+    Swap,
+    /// The motorway's hard shoulder, open where the swap lanes aren't (their ramps,
+    /// copied: one at each end at most).
+    Shoulder([Option<[Ramp; 2]>; 2]),
+}
+
 impl LaneSpec {
+    /// A lane for traffic sharing the width equally, open all the way.
+    fn traffic(way: Way, lane: Lane) -> Self {
+        LaneSpec {
+            way,
+            lane,
+            borrowed: false,
+            kind: Kind::Traffic,
+            width: 1.0,
+            ramps: [Ramp::None; 2],
+        }
+    }
+
     /// How open (0 to 1) `along` metres along a road `length` long.
     pub fn open(&self, along: f32, length: f32) -> f32 {
-        self.ramps[0].open(along) * self.ramps[1].open(length - along)
+        let open = |ramps: &[Ramp; 2]| ramps[0].open(along) * ramps[1].open(length - along);
+        match &self.kind {
+            Kind::Shoulder(swaps) => swaps.iter().flatten().map(|s| 1.0 - open(s)).product(),
+            _ => open(&self.ramps),
+        }
+    }
+
+    /// The hard shoulder, not a lane anyone drives along.
+    pub fn shoulder(&self) -> bool {
+        matches!(self.kind, Kind::Shoulder(_))
     }
 
     /// Whether its traffic may not cross its line on the road's left (as seen along the
@@ -256,6 +307,11 @@ impl Layouts {
                 }
             }
         }
+        for (road, layout) in roads.iter().zip(&mut layouts) {
+            if road.shoulder {
+                layout.shoulder();
+            }
+        }
         Self { roads: layouts }
     }
 
@@ -352,8 +408,12 @@ pub fn oneway_through(road: &Road, width: f32) -> Option<f32> {
 }
 
 /// The `extra` lanes of `lanes` (as seen driving, from the left) that open or close where
-/// fewer go on: the turn-only ones first, then from the left. Their indices, sorted.
-fn extras(lanes: &[Lane], extra: usize) -> Vec<usize> {
+/// fewer go on: the turn-only ones first, then from the left; on the motorway's
+/// carriageways (`shoulder`) the rightmost (merge and exit lanes). Their indices, sorted.
+fn extras(lanes: &[Lane], extra: usize, shoulder: bool) -> Vec<usize> {
+    if shoulder {
+        return (lanes.len().saturating_sub(extra)..lanes.len()).collect();
+    }
     let mut picked: Vec<usize> = (0..lanes.len())
         .filter(|&i| turn_only(&lanes[i]))
         .take(extra)
@@ -377,12 +437,7 @@ impl Layout {
         let me = &own[r];
         let beyond = [0, 1].map(|e| beyond(roads, r, e));
         if me.single {
-            let lane = LaneSpec {
-                way: Way::Both,
-                lane: Lane::default(),
-                borrowed: false,
-                ramps: [Ramp::None; 2],
-            };
+            let lane = LaneSpec::traffic(Way::Both, Lane::default());
             return Self {
                 lanes: vec![lane],
                 length,
@@ -394,19 +449,11 @@ impl Layout {
         let mut ways: [Vec<(LaneSpec, Option<usize>)>; 2] = [0, 1].map(|d| {
             let way = [Way::Forward, Way::Backward][d];
             (me.ways[d].iter().enumerate())
-                .map(|(i, &lane)| {
-                    let spec = LaneSpec {
-                        way,
-                        lane,
-                        borrowed: false,
-                        ramps: [Ramp::None; 2],
-                    };
-                    (spec, Some(i))
-                })
+                .map(|(i, &lane)| (LaneSpec::traffic(way, lane), Some(i)))
                 .collect()
         });
         for e in 0..2 {
-            match road.runs_into[e] {
+            match road.runs_into[e].or_else(|| goes_on(roads, r, e)) {
                 Some((o, oe)) => {
                     let other = &own[o];
                     // The other road's direction that is this one's `d`.
@@ -420,7 +467,7 @@ impl Layout {
                                 continue;
                             }
                             let theirs = &other.ways[map(d)];
-                            let picked = extras(theirs, m(d) - n(d));
+                            let picked = extras(theirs, m(d) - n(d), road.shoulder);
                             for (k, &i) in picked.iter().enumerate() {
                                 // Before the own lane that many of theirs not picked are
                                 // left of it.
@@ -428,10 +475,9 @@ impl Layout {
                                 let mut ramps = [Ramp::None; 2];
                                 ramps[e] = Ramp::Fades(taper.min(length));
                                 let spec = LaneSpec {
-                                    way: [Way::Forward, Way::Backward][d],
-                                    lane: theirs[i],
                                     borrowed: true,
                                     ramps,
+                                    ..LaneSpec::traffic([Way::Forward, Way::Backward][d], theirs[i])
                                 };
                                 let list = &mut ways[d];
                                 let at = (list.iter())
@@ -448,7 +494,7 @@ impl Layout {
                                 continue;
                             }
                             let ramp = if both { SWING } else { OPEN };
-                            for i in extras(&me.ways[d], n(d) - m(d)) {
+                            for i in extras(&me.ways[d], n(d) - m(d), road.shoulder) {
                                 open_own(&mut ways[d], i, e, ramp);
                             }
                         }
@@ -473,6 +519,34 @@ impl Layout {
                 None => {}
             }
         }
+        if road.shoulder {
+            // The cross-section's widths, the swap lane (the rightmost, where it opens or
+            // closes or the map says it's in the shoulder's place) and the shoulder.
+            let (d, way) = if road.oneway < 0 {
+                (1, Way::Backward)
+            } else {
+                (0, Way::Forward)
+            };
+            let list = &mut ways[d];
+            for (i, (spec, _)) in list.iter_mut().enumerate() {
+                spec.width = if i == 0 { STRIP + FIRST_LANE } else { LANE };
+            }
+            // (Borrowed at both ends, the swap lanes are two.)
+            let own = list.iter().filter(|(_, own)| own.is_some()).count();
+            for (i, (spec, mine)) in list.iter_mut().enumerate() {
+                let rightmost = mine.is_some() && i + 1 == own && own > 1;
+                let opens = spec.ramps != [Ramp::None; 2];
+                if spec.borrowed || (rightmost && (road.in_shoulder || opens)) {
+                    spec.kind = Kind::Swap;
+                }
+            }
+            let shoulder = LaneSpec {
+                kind: Kind::Shoulder([None; 2]),
+                width: SHOULDER,
+                ..LaneSpec::traffic(way, Lane::default())
+            };
+            list.push((shoulder, None));
+        }
         let [forward, backward] = ways;
         let lanes = (backward.into_iter().rev())
             .chain(forward)
@@ -485,15 +559,41 @@ impl Layout {
         }
     }
 
-    /// The lanes driving `way`, as seen driving, from the left (indices into `lanes`).
+    /// Copies the swap lane's ramps (as they are once every opening is settled) to the
+    /// shoulder, which is open where the swap lane isn't.
+    fn shoulder(&mut self) {
+        let mut swaps = (self.lanes.iter())
+            .filter(|l| l.kind == Kind::Swap)
+            .map(|l| l.ramps);
+        let swaps = [swaps.next(), swaps.next()];
+        for lane in &mut self.lanes {
+            if lane.shoulder() {
+                lane.kind = Kind::Shoulder(swaps);
+            }
+        }
+    }
+
+    /// The lanes driving `way`, as seen driving, from the left (indices into `lanes`; not
+    /// the shoulder).
     pub fn driving(&self, way: Way) -> Vec<usize> {
         let mut list: Vec<usize> = (0..self.lanes.len())
-            .filter(|&k| self.lanes[k].way == way)
+            .filter(|&k| self.lanes[k].way == way && !self.lanes[k].shoulder())
             .collect();
         if way == Way::Backward {
             list.reverse();
         }
         list
+    }
+
+    /// The through lane driving `way`: its rightmost lane not only for turning, nor a merge
+    /// or exit lane in the shoulder's place (`Kind::Swap`); else its last.
+    pub fn through(&self, way: Way) -> Option<usize> {
+        let list = self.driving(way);
+        let through = |&&k: &&usize| {
+            let lane = &self.lanes[k];
+            !turn_only(&lane.lane) && lane.kind == Kind::Traffic
+        };
+        list.iter().rev().find(through).or(list.last()).copied()
     }
 
     /// The index of the centre line (the line right of the last lane against the points),
@@ -512,13 +612,15 @@ impl Layout {
         let open: Vec<f32> = (self.lanes.iter())
             .map(|l| l.open(along, self.length))
             .collect();
-        let total: f32 = open.iter().sum();
+        let total: f32 = (open.iter().zip(&self.lanes))
+            .map(|(o, l)| o * l.width)
+            .sum();
         let scale = if total > 1e-6 { width / total } else { 0.0 };
         let mut offset = -width / 2.0;
         let mut lanes = Vec::with_capacity(open.len());
         let mut offsets = vec![offset];
-        for &o in &open {
-            let w = o * scale;
+        for (&o, lane) in open.iter().zip(&self.lanes) {
+            let w = o * lane.width * scale;
             lanes.push(LaneAt {
                 width: w,
                 open: o,
@@ -546,6 +648,11 @@ impl Layout {
     fn line_kind(&self, k: usize, open: impl Fn(usize) -> bool) -> (Option<LineKind>, bool) {
         let n = self.lanes.len();
         if k == 0 || k == n {
+            // None beyond an open shoulder: the edge line is on its inner side.
+            let outer = if k == 0 { 0 } else { n - 1 };
+            if self.lanes[outer].shoulder() && open(outer) {
+                return (None, false);
+            }
             return (Some(LineKind::Edge), true);
         }
         // Only the left one of lines lying on each other, and none on an edge.
@@ -556,6 +663,9 @@ impl Layout {
             return (None, false);
         };
         let (left, right) = (&self.lanes[k - 1], &self.lanes[b]);
+        if left.shoulder() || right.shoulder() {
+            return (Some(LineKind::Edge), true);
+        }
         let kind = if left.way != right.way {
             LineKind::Centre
         } else {
@@ -841,7 +951,7 @@ mod tests {
                 }
                 // As seen driving that way, from the left.
                 let mut own: Vec<(usize, &LaneSpec)> = (layout.lanes.iter().enumerate())
-                    .filter(|(_, l)| l.way == way && !l.borrowed)
+                    .filter(|(_, l)| l.way == way && !l.borrowed && !l.shoulder())
                     .collect();
                 if way == Way::Backward {
                     own.reverse();
@@ -862,7 +972,7 @@ mod tests {
             for (a, b) in layout.pieces() {
                 let section = layout.section(road, (a + b) / 2.0);
                 for (lane, at) in layout.lanes.iter().zip(&section.lanes) {
-                    let full = lane.open((a + b) / 2.0, layout.length) > 0.999;
+                    let full = lane.open((a + b) / 2.0, layout.length) > 0.999 && !lane.shoulder();
                     opening += usize::from(!full);
                     assert!(
                         !full || at.width >= 2.5,
@@ -981,6 +1091,88 @@ mod tests {
             }
         }
         assert!(least > 1.0, "carriageways {least} m apart");
+    }
+
+    /// On the motorway the shoulder turns into the merge and exit lanes: wherever a
+    /// carriageway widens into one, the swap lane opens as the shoulder closes (one
+    /// smoothstep), every lane is as wide as the cross-section says as far as it's open (so
+    /// the lanes fill the width exactly), and halfway the lines are the edges, the lane line
+    /// and two lines either side of the half-open swap lane, the outer one the edge.
+    #[test]
+    fn the_shoulder_turns_into_merge_and_exit_lanes() {
+        let terrain = Terrain::baked();
+        let layouts = Layouts::new(&terrain);
+        let (mut swaps, mut halfway) = (0, 0);
+        for (r, road) in terrain.roads.iter().enumerate() {
+            if !road.shoulder {
+                continue;
+            }
+            let layout = layouts.get(r);
+            let shoulders: Vec<usize> = (0..layout.lanes.len())
+                .filter(|&k| layout.lanes[k].shoulder())
+                .collect();
+            let right = if road.oneway > 0 {
+                layout.lanes.len() - 1
+            } else {
+                0
+            };
+            assert_eq!(shoulders, [right], "road {r}: its shoulder on the right");
+            let swap: Vec<usize> = (0..layout.lanes.len())
+                .filter(|&k| layout.lanes[k].kind == Kind::Swap)
+                .collect();
+            swaps += swap.len();
+            let steps = (layout.length / 0.5).ceil() as usize;
+            for k in 0..=steps {
+                let along = layout.length * k as f32 / steps as f32;
+                let section = layout.section(road, along);
+                for (spec, lane) in layout.lanes.iter().zip(&section.lanes) {
+                    let wanted = spec.width * lane.open;
+                    assert!(
+                        (lane.width - wanted).abs() < 0.02,
+                        "road {r} at {along}: a lane {} m wide, not {wanted}",
+                        lane.width
+                    );
+                }
+                let open = |k: usize| section.lanes[k].open;
+                let swapped: f32 = swap.iter().map(|&k| open(k)).sum();
+                assert!(
+                    (swapped + open(right) - 1.0).abs() < 1e-3,
+                    "road {r} at {along}: the swap lanes {swapped} open, the shoulder {}",
+                    open(right)
+                );
+                if road.in_shoulder {
+                    assert!(
+                        open(right) < 1e-3,
+                        "road {r}: a shoulder beside its merge lane"
+                    );
+                }
+                if (0.4..0.6).contains(&swapped) {
+                    halfway += 1;
+                    let kinds: Vec<LineKind> = visible(&section).iter().map(|l| l.1).collect();
+                    use LineKind::*;
+                    assert_eq!(
+                        kinds,
+                        [Edge, Between, Between, Edge,],
+                        "road {r} at {along}"
+                    );
+                    let edges: Vec<f32> = (section.lines.iter())
+                        .filter(|l| l.kind == Some(Edge))
+                        .map(|l| l.offset)
+                        .collect();
+                    let half = road.width_at(along) / 2.0;
+                    let inner = if road.oneway > 0 { edges[1] } else { -edges[0] };
+                    let shoulder = section.lanes[right].width;
+                    assert!(
+                        (half - inner - shoulder).abs() < 0.01,
+                        "road {r} at {along}"
+                    );
+                }
+            }
+        }
+        assert!(
+            swaps >= 9 && halfway >= 9 * 3,
+            "{swaps} swap lanes, {halfway} halfway"
+        );
     }
 
     /// A narrow road tapering into a pocket: its edges stay at its edges, its centre line

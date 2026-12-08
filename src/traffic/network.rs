@@ -275,8 +275,7 @@ impl RoadLanes {
             } else {
                 Way::Backward
             };
-            let list = layout.driving(way);
-            let k = *list.iter().rev().find(|&&k| !only(k)).or(list.last())?;
+            let k = layout.through(way)?;
             return Some(Self {
                 through: [k; 2],
                 turns: [[None; 2]; 2],
@@ -287,10 +286,8 @@ impl RoadLanes {
             return None;
         }
         let ways = [Way::Forward, Way::Backward].map(|way| layout.driving(way));
-        let through = ways.clone().map(|list| {
-            let through = list.iter().rev().find(|&&k| !only(k));
-            *through.or(list.last()).expect("lanes both ways")
-        });
+        let through =
+            [Way::Forward, Way::Backward].map(|way| layout.through(way).expect("lanes both ways"));
         let turns = ways.map(|list| {
             let to =
                 |side: u8| move |&&k: &&usize| only(k) && layout.lanes[k].lane.turns & side != 0;
