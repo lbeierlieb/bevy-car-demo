@@ -5,7 +5,8 @@
 //! that high, on a 16" rim. A rim is a diameter and a width (in inches). Each axle of a car
 //! has its own rims and tires, of a compound in the catalogue's `compounds`.
 
-use crate::physics::tire::{Compound, GRIP, RELAXATION, ROLLING, TireParams};
+pub use crate::physics::tire::RIM_GRIP;
+use crate::physics::tire::{Compound, GRIP, RELAXATION, RIM_FLANGE, ROLLING, TireParams};
 
 /// Metres in an inch.
 const INCH: f32 = 0.0254;
@@ -41,16 +42,14 @@ const SIDEWALL_RELAXATION: f32 = 0.4;
 /// Moment of inertia of what spins with the wheel on the hub (brake disc, hub, half the
 /// drive shaft) per kg of the corner's unsprung mass without its wheel (m²).
 pub const HUB_INERTIA: f32 = 0.004;
-/// A bare rim rolling on the road (no tire on it): how far its flange stands out of the
-/// bead seat (m), its stiffness (N/m) and damping (N·s/m) against the road (steel or alloy
-/// on asphalt: very stiff, no pressure in it), its friction (μ ≈ 0.3, metal skidding on
-/// the road, not the rubber's grip: picked, not measured), how much later than a tire its
+/// A bare rim rolling on the road (no tire on it) on its flange (`tire::RIM_FLANGE`): its
+/// stiffness (N/m) and damping (N·s/m) against the road (steel or alloy on asphalt: very
+/// stiff, no pressure in it), its friction (`RIM_GRIP`, μ ≈ 0.3, metal skidding on the
+/// road, not the rubber's grip: picked, not measured), how much later than a tire its
 /// grip peaks (a share of a tire's slip angle) and relaxes (of `RELAXATION`), and how much
 /// harder it rolls than a tire (it scrapes and bites into the surface).
-const RIM_FLANGE: f32 = 0.015;
 const RIM_STIFFNESS: f32 = 1_500_000.0;
 const RIM_DAMPING: f32 = 3_000.0;
-pub const RIM_GRIP: f32 = 0.3;
 const RIM_PEAK: f32 = 0.3;
 const RIM_RELAXATION: f32 = 0.2;
 const RIM_ROLLING: f32 = 3.0;
@@ -116,6 +115,7 @@ impl Rim {
             tread_area: width * std::f32::consts::TAU * self.radius(),
             rolling: ROLLING * RIM_ROLLING,
             relaxation: RELAXATION * RIM_RELAXATION,
+            rim: 0.0,
             ..TireParams::default()
         }
     }
@@ -193,6 +193,7 @@ impl TireSize {
             tread_area: self.areas().0,
             rolling: ROLLING * compound.rolling * wider.sqrt(),
             relaxation: RELAXATION * taller.powf(SIDEWALL_RELAXATION),
+            rim: self.rim_radius(),
             ..TireParams::default()
         }
     }

@@ -102,6 +102,28 @@ const ROLL_UNDER: f32 = 0.04;
 /// Camber thrust: a leaning wheel pushes towards the side it leans to as if it slipped
 /// sideways by this share of the lean.
 const CAMBER_SLIP: f32 = 0.06;
+/// The hot pressure (bar) a tire pops at: a tire set to the most `chassis::PRESSURES` lets
+/// it be (3.5 bar cold) pops when its carcass gets very hot; one at a normal pressure never
+/// does (see `TireParams::bursts`).
+pub const BURST: f32 = 4.3;
+/// How long the cords under a rib worn through last, as a share of that rib's tread life:
+/// sliding on them wears them through, and then the tire pops.
+const CORDS: f32 = 0.05;
+/// A popped tire (`TireParams::flat`) rolling on its flattened carcass: its radius this
+/// share of the way from the tire's to the rim flange's, its carcass this much of the
+/// tire's stiffness, its grip this much of the tire's (never below a bare rim's), peaking
+/// this much later, building its sideways force over this many times the tire's
+/// relaxation length, and rolling this much harder.
+const FLAT_DROP: f32 = 0.5;
+const FLAT_STIFFNESS: f32 = 0.5;
+const FLAT_GRIP: f32 = 0.5;
+const FLAT_PEAK: f32 = 2.0;
+const FLAT_RELAXATION: f32 = 3.0;
+const FLAT_ROLLING: f32 = 9.0;
+/// How far a rim's flange stands out of its bead seat (m).
+pub const RIM_FLANGE: f32 = 0.015;
+/// A bare rim's friction (see `wheels::Rim::params`): a flat tire never grips less.
+pub const RIM_GRIP: f32 = 0.3;
 
 /// A tire's rubber and construction.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -250,6 +272,9 @@ pub struct TireParams {
     pub inflation: f32,
     /// Relaxation length under the design load at the design pressure (m).
     pub relaxation: f32,
+    /// Radius of the rim's bead seat (m) the tire sits on; 0 for a bare rim, which has no
+    /// tire to pop.
+    pub rim: f32,
 }
 
 impl Default for TireParams {
@@ -269,6 +294,7 @@ impl Default for TireParams {
             rolling: ROLLING,
             inflation: DESIGN_PRESSURE,
             relaxation: RELAXATION,
+            rim: 0.233,
         }
     }
 }
@@ -326,6 +352,10 @@ pub struct Tread {
     pub carcass: f32,
     /// How far each rib is worn, from 0 (new) to 1 (worn through).
     pub wear: [f32; RIBS],
+    /// How far the cords under the ribs worn through are worn, from 0 to 1: at 1 the tire
+    /// has popped (by them, or at once by its pressure: see `TireParams::bursts`). It stays
+    /// popped until the tire is replaced.
+    pub cords: f32,
 }
 
 impl Default for Tread {
@@ -342,7 +372,13 @@ impl Tread {
             core: [temperature; RIBS],
             carcass: temperature,
             wear: [0.0; RIBS],
+            cords: 0.0,
         }
+    }
+
+    /// The tire has popped: it rolls flat (`TireParams::flat`).
+    pub fn popped(&self) -> bool {
+        self.cords >= 1.0
     }
 
     /// The tread's average core temperature (°C).
@@ -720,10 +756,43 @@ impl TireParams {
             tread.core[rib] += (flexed + soaked - lost + neighbours) * dt / core_capacity;
             let rate = self.compound.wear_rate(surface);
             tread.wear[rib] = (old.wear[rib] + rubbed * rate * dt / life).min(1.0);
+            // Worn through, it slides on the cords.
+            if old.wear[rib] >= 1.0 {
+                tread.cords = (tread.cords + rubbed * rate * dt / (CORDS * life)).min(1.0);
+            }
         }
         let cooled = (CARCASS_AIR + CARCASS_AIR_SPEED * speed.sqrt()) * size;
         let carcass = into_carcass - cooled * (old.carcass - AMBIENT);
         tread.carcass += carcass * dt / (CARCASS_CAPACITY * size);
+    }
+
+    /// Whether the tire pops with its tread as it is: its hot pressure over `BURST`, or its
+    /// cords worn through. A bare rim has nothing to pop.
+    pub fn bursts(&self, tread: &Tread) -> bool {
+        self.rim > 0.0 && (tread.popped() || self.pressure(tread) > BURST)
+    }
+
+    /// The tire popped, rolling on its flattened carcass (between the tire and a bare
+    /// rim): lower, a soft spring, about half the grip (never less than a bare rim's),
+    /// peaking late and slow to build its sideways force, rolling heavily. It has no
+    /// pressure and no heat or wear of its own to speak of: it rolls on `Tread::default`
+    /// (`Corner::rolls_on`), and its rubber grips alike at any temperature.
+    pub fn flat(&self) -> TireParams {
+        let flange = self.rim + RIM_FLANGE;
+        TireParams {
+            radius: self.radius - FLAT_DROP * (self.radius - flange).max(0.0),
+            stiffness: self.stiffness * FLAT_STIFFNESS,
+            compound: Compound {
+                cold: 1.0,
+                ..self.compound
+            },
+            mu: (self.mu * FLAT_GRIP).max(RIM_GRIP),
+            sidewall: self.sidewall * FLAT_PEAK,
+            rolling: self.rolling * FLAT_ROLLING,
+            relaxation: self.relaxation * FLAT_RELAXATION,
+            inflation: DESIGN_PRESSURE,
+            ..*self
+        }
     }
 
     /// The tread's area relative to the reference tread's.
@@ -736,7 +805,8 @@ crate::snapshot::snapshot!(Tread {
     surface,
     core,
     carcass,
-    wear
+    wear,
+    cords
 });
 crate::snapshot::snapshot!(Patch {
     loads,

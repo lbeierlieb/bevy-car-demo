@@ -458,9 +458,9 @@ fn apply_controls(car: &mut Car, dt: f32) {
     for (i, corner) in corners.iter_mut().enumerate() {
         let brake = (c.brake * abs_pressure[i] + traction_brake[i]).min(1.0);
         // Rolling resistance holds each wheel back like a light brake.
-        let tire = &setup.corners[i].tire;
+        let (tire, tread) = corner.rolls_on(&setup.corners[i].tire);
         let rolling = corner.contact.map_or(0.0, |c| {
-            tire.rolling_torque(c.load, &corner.tread) * c.surface.rolling()
+            tire.rolling_torque(c.load, &tread) * c.surface.rolling()
         });
         corner.drive_torque = torque[i];
         corner.drive_inertia = shares[i] * drive.inertia;
@@ -1203,6 +1203,8 @@ mod handling;
 mod kerbs;
 #[cfg(test)]
 mod missing;
+#[cfg(test)]
+mod pops;
 #[cfg(test)]
 mod shifting;
 #[cfg(test)]

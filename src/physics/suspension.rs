@@ -748,6 +748,16 @@ impl Corner {
         }
     }
 
+    /// The tire the corner rolls on (`tire` its axle's) and the tread it rolls on: its own,
+    /// or once popped flat (`TireParams::flat`) on a tread whose state doesn't count.
+    pub fn rolls_on(&self, tire: &TireParams) -> (TireParams, Tread) {
+        if self.tread.popped() {
+            (tire.flat(), Tread::default())
+        } else {
+            (*tire, self.tread)
+        }
+    }
+
     /// Advances the corner by `dt` against a frozen chassis, adding the force it exerts on the
     /// chassis (and the torque of that force about `chassis.position`) to `force`/`torque`.
     /// A live axle's end takes the other end (`partner`) as it was when the substep began.
@@ -763,6 +773,20 @@ impl Corner {
         force: &mut Vec3,
         torque: &mut Vec3,
     ) {
+        // A popped tire rolls flat, on a tread whose state doesn't count; its own tread
+        // only cools.
+        let own = axle.tire;
+        let popped = self.tread.popped();
+        let flat;
+        let (axle, tread) = if popped {
+            flat = AxleSetup {
+                tire: own.flat(),
+                ..*axle
+            };
+            (&flat, Tread::default())
+        } else {
+            (axle, self.tread)
+        };
         let tire = &axle.tire;
         let (theta, steer, side, z) = (self.theta, self.steer, self.side, self.axle_z);
         let (d, coupling) = match partner {
@@ -816,13 +840,13 @@ impl Corner {
         let patch = touching.then(|| {
             let outward = self.contact.map_or(0.0, |c| c.tire.fy) * self.side;
             let camber = -axle_dir.dot(n).clamp(-1.0, 1.0).asin();
-            let mut patch = tire.patch(depth, -hub_velocity.dot(n), outward, camber, &self.tread);
+            let mut patch = tire.patch(depth, -hub_velocity.dot(n), outward, camber, &tread);
             patch.grip = patch.grip.map(|g| g * surface.grip());
             let forward = n.cross(axle_dir).normalize();
             let right = forward.cross(n);
             let (vx, vy) = (hub_velocity.dot(forward), hub_velocity.dot(right));
             // The carcass flexes and the patch takes up the slips as it rolls.
-            let relaxation = tire.relaxation(&patch, &self.tread, self.slips);
+            let relaxation = tire.relaxation(&patch, &tread, self.slips);
             let slips = self.slips;
             let force = |omega| {
                 let slips = tire.relax(slips, vx, vy, omega, &relaxation, dt);
@@ -856,7 +880,7 @@ impl Corner {
         else {
             // Off the ground, the carcass springs back.
             self.slips = [0.0; 2];
-            tire.heat(&mut self.tread, None, 0.0, 0.0, speed, dt);
+            own.heat(&mut self.tread, None, 0.0, 0.0, speed, dt);
             self.contact = None;
             return self.finish(
                 dt,
@@ -874,14 +898,22 @@ impl Corner {
         // The rubber slides at the difference between the wheel's rim and the road along,
         // and at the sideways speed across.
         let slide_x = omega * tire.radius - vx;
-        tire.heat(
-            &mut self.tread,
-            Some((&tire_force, &patch)),
-            slide_x,
-            vy,
-            vx,
-            dt,
-        );
+        if popped {
+            own.heat(&mut self.tread, None, 0.0, 0.0, speed, dt);
+        } else {
+            tire.heat(
+                &mut self.tread,
+                Some((&tire_force, &patch)),
+                slide_x,
+                vy,
+                vx,
+                dt,
+            );
+            // Too much pressure, or the cords worn through: it pops.
+            if tire.bursts(&self.tread) {
+                self.tread.cords = 1.0;
+            }
+        }
         let load = patch.load();
         // The patch's centre: the ribs' points on the road, by their load.
         let point = (0..RIBS)

@@ -502,7 +502,7 @@ fn two_cars_collide() {
 }
 
 /// The car's peak sideways grip at rest (g): its tires' friction under their loads.
-fn grip_at_rest(setup: &CarSetup) -> f32 {
+pub(super) fn grip_at_rest(setup: &CarSetup) -> f32 {
     let axle = |front: bool| {
         let tire = &setup.axle(front).tire;
         let load = (setup.corner_mass(front) + setup.axle(front).unsprung_mass) * 9.81;
@@ -516,9 +516,25 @@ fn grip_at_rest(setup: &CarSetup) -> f32 {
 /// to the yaw rate the circle needs, starting on cold tires: the outside treads' core
 /// temperatures (front, rear; °C) at the end.
 fn cornering_heat(setup: CarSetup, radius: f32, share: f32, seconds: f32) -> [f32; 2] {
+    let car = cornering_heat_with(setup, radius, share, seconds, |_| {}, |_, _| {});
+    // Turning left, the right-hand tires are on the outside.
+    [1, 3].map(|i| car.corners[i].tread.core_temperature())
+}
+
+/// The car `cornering_heat` drives (changed by `start` first), `each` step (seconds in,
+/// the car) and at the end.
+pub(super) fn cornering_heat_with(
+    setup: CarSetup,
+    radius: f32,
+    share: f32,
+    seconds: f32,
+    start: impl FnOnce(&mut Car),
+    mut each: impl FnMut(f32, &Car),
+) -> Car {
     let terrain = Terrain::flat();
     let speed = (share * grip_at_rest(&setup) * 9.81 * radius).sqrt();
     let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
+    start(&mut car);
     car.drivetrain.gear = 2;
     let dt = 1.0 / CHASSIS_HZ as f32;
     let mut t = 0.0;
@@ -531,9 +547,9 @@ fn cornering_heat(setup: CarSetup, radius: f32, share: f32, seconds: f32) -> [f3
         c.throttle = (0.3 + 0.5 * (speed - forward)).clamp(0.0, 1.0);
         step_car(&mut car, &terrain, dt);
         t += dt;
+        each(t, &car);
     }
-    // Turning left, the right-hand tires are on the outside.
-    [1, 3].map(|i| car.corners[i].tread.core_temperature())
+    car
 }
 
 /// Light, middling and heavy cars on the same compound heat their tires alike at the same
