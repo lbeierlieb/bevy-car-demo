@@ -104,6 +104,13 @@ impl RigidBody {
         self.velocity = center_velocity - self.angular_velocity.cross(center - self.position);
     }
 
+    /// Its kinetic energy (J): the centre of mass's motion and the spin about it.
+    pub fn kinetic_energy(&self) -> f32 {
+        let w = self.rotation.inverse() * self.angular_velocity;
+        let v = self.velocity_at(self.center_of_mass());
+        0.5 * (self.mass * v.length_squared() + (self.inertia * w * w).element_sum())
+    }
+
     /// The pose this body will have after `dt` if its velocities stay constant.
     pub fn extrapolate(&self, dt: f32) -> (Vec3, Quat) {
         (

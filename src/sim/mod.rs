@@ -1198,6 +1198,8 @@ mod automatic;
 #[cfg(test)]
 mod blown;
 #[cfg(test)]
+mod crashes;
+#[cfg(test)]
 mod handling;
 #[cfg(test)]
 mod kerbs;

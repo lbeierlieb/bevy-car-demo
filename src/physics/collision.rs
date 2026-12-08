@@ -240,6 +240,8 @@ pub fn resolve(
     if contacts.is_empty() {
         return 0.0;
     }
+    #[cfg(test)]
+    let before = body.kinetic_energy() + other.as_ref().map_or(0.0, |b| b.kinetic_energy());
     let relative = |a: &RigidBody, b: &Option<&mut RigidBody>, p: Vec3| {
         a.velocity_at(p) - b.as_ref().map_or(Vec3::ZERO, |b| b.velocity_at(p))
     };
@@ -287,7 +289,63 @@ pub fn resolve(
             }
         }
     }
+    #[cfg(test)]
+    log::record(
+        before,
+        body.kinetic_energy() + other.as_ref().map_or(0.0, |b| b.kinetic_energy()),
+        contacts,
+    );
     pending.iter().map(|p| p.normal_impulse).sum()
+}
+
+/// What each `resolve` on this thread did, for tests looking for energy a contact made.
+#[cfg(test)]
+pub mod log {
+    use std::cell::RefCell;
+
+    use super::Contact;
+
+    /// One `resolve`: the kinetic energy before and after (J), its contacts' count and
+    /// their deepest overlap (m).
+    #[derive(Clone, Copy, Debug)]
+    pub struct Resolved {
+        pub before: f32,
+        pub after: f32,
+        pub contacts: usize,
+        pub depth: f32,
+    }
+
+    thread_local! {
+        static LOG: RefCell<Option<Vec<Resolved>>> = const { RefCell::new(None) };
+    }
+
+    /// Starts logging on this thread (dropping what was logged).
+    pub fn start() {
+        LOG.with(|log| *log.borrow_mut() = Some(Vec::new()));
+    }
+
+    /// What was logged since `start` or the last `take`.
+    pub fn take() -> Vec<Resolved> {
+        LOG.with(|log| {
+            log.borrow_mut()
+                .as_mut()
+                .map(std::mem::take)
+                .unwrap_or_default()
+        })
+    }
+
+    pub(super) fn record(before: f32, after: f32, contacts: &[Contact]) {
+        LOG.with(|log| {
+            if let Some(log) = log.borrow_mut().as_mut() {
+                log.push(Resolved {
+                    before,
+                    after,
+                    contacts: contacts.len(),
+                    depth: contacts.iter().map(|c| c.depth).fold(0.0, f32::max),
+                });
+            }
+        });
+    }
 }
 
 /// How much an impulse along `n` at `point` changes how fast the two bodies part there.
