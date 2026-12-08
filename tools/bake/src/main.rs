@@ -671,8 +671,12 @@ const RETAG: &[&str] = &[
     "change:lanes:forward",
     "cycleway",
     "cycleway:both",
+    "cycleway:both:lane",
+    "cycleway:lane",
     "cycleway:left",
+    "cycleway:left:lane",
     "cycleway:right",
+    "cycleway:right:lane",
     "foot",
     "footway",
     "lanes:backward",
@@ -1576,6 +1580,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // its rightmost lane is a merge or exit lane in the shoulder's place), class u8 (`roads::Facts`: 0 motorway, 1 trunk, 2 primary, 3 secondary,
     // 4 tertiary, 5 unclassified, 6 residential, 7 living street, 8 service, 9 track,
     // 10 other), lanes u8 (0: untagged), oneway u8 (0 no, 1 along its points, 2 against),
+    // cycle lanes u8 (`Facts::cycle`: bits 0–1 the left side's as seen along the points,
+    // 2–3 the right's; 0 none, 1 a lane cars may use, 2 an exclusive one),
     // width f32, crown f32 (fall per metre to the edges),
     // roughness f32 (ISO 8608's displacement spectrum at 0.1 cycles/m, in 10⁻⁶ m³),
     // per end (first point, last point) the width there and the length it tapers to the
@@ -1627,7 +1633,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&28u32.to_le_bytes());
+    put(&29u32.to_le_bytes());
     put(&(cells_x as u32).to_le_bytes());
     put(&(cells_z as u32).to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
@@ -1688,6 +1694,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             | (road.in_shoulder as u8) << 5;
         put(&[road.kind as u8, flags]);
         put(&[road.facts.class, road.facts.lanes, road.facts.oneway]);
+        put(&[road.facts.cycle[0] | road.facts.cycle[1] << 2]);
         put(&(road.width as f32).to_le_bytes());
         put(&(road.crown() as f32).to_le_bytes());
         put(&(road.roughness as f32).to_le_bytes());

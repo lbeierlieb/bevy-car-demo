@@ -156,7 +156,11 @@ mouth on that side only, the give-way blocks across the half driving in
 Leitlinie's dashes, arrows on both lanes (`pockets_are_painted_from_their_lanes`); the
 centre line solid round a 150 m bend and over a crest, dashed on a flat straight and a
 1500 m curve (`the_centre_line_is_solid_where_one_cant_see_to_overtake`), over 30 m before
-a give-way line (`the_centre_line_is_solid_before_a_give_way_line`); the
+a give-way line (`the_centre_line_is_solid_before_a_give_way_line`); cycle lanes 1.5 m
+inside the edges, dashed or broad, none on a road too narrow
+(`cycle_lanes_are_painted_inside_the_edges`), Gerach's three tagged ways baked but too
+narrow (`gerachs_cycle_lanes_are_painted_where_there_is_room`; bake
+`roads::tests::a_roads_cycle_lanes_come_from_its_tags`); the
 lane layout's own tests in `lanes.rs` (lines continuous along every road and across
 every joint, tagged lanes as tagged, a taper opening the turn lane); every painted segment of Gerach builds, inside
 its road. A damaged server map never panics the planning (`a_damaged_map_file_is_an_error`).

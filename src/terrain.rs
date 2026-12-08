@@ -331,6 +331,26 @@ pub mod turn {
     pub const ALL: u8 = 127;
 }
 
+/// A cycle lane along one side of a road (`cycleway*=lane`), painted only: traffic keeps
+/// to its lanes.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum CycleLane {
+    #[default]
+    None,
+    /// A "Schutzstreifen": cars may use it when they must (a narrow dashed line).
+    Advisory,
+    /// A "Radfahrstreifen" (`:lane=exclusive`): a broad solid line.
+    Exclusive,
+}
+
+impl CycleLane {
+    fn from_bits(bits: u8) -> Option<Self> {
+        [Self::None, Self::Advisory, Self::Exclusive]
+            .get(usize::from(bits))
+            .copied()
+    }
+}
+
 /// Whether one may cross a lane's lines (`change:lanes`).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum LaneChange {
@@ -388,6 +408,8 @@ pub struct Road {
     pub shoulder: bool,
     /// ...but its rightmost lane is a merge or exit lane in the shoulder's place.
     pub in_shoulder: bool,
+    /// Its cycle lanes, left and right as seen along its points.
+    pub cycle: [CycleLane; 2],
     /// Per end (first point, last point): the width there and the length it tapers to
     /// `width` over (0: no taper), where the road runs on into a wider one.
     pub ends: [(f32, f32); 2],
@@ -777,7 +799,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 28 {
+        if version != 29 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let (cells_x, cells_z) = (r.u32()? as usize, r.u32()? as usize);
@@ -843,10 +865,10 @@ impl Terrain {
         let kind = |byte: u8, kind: Option<RoadKind>| {
             kind.ok_or_else(|| format!("no road is of kind {byte}"))
         };
-        // A road: kind, flags (a bridge, a path), class, lanes, oneway, width, crown,
-        // roughness, its ends, lanes each way, the roads its ends run on into, then its
+        // A road: kind, flags (a bridge, a path), class, lanes, oneway, cycle lanes,
+        // width, crown, roughness, its ends, lanes each way, the roads its ends run on into, then its
         // points (at least two; each step 6 bytes).
-        let count = r.count(5 + 3 * 4 + 4 * 4 + 2 + 2 * 5 + 4 + 3 * 4 + 6)?;
+        let count = r.count(6 + 3 * 4 + 4 * 4 + 2 + 2 * 5 + 4 + 3 * 4 + 6)?;
         let mut roads: Vec<Road> = Vec::with_capacity(count);
         for _ in 0..count {
             let byte = r.u8()?;
@@ -864,6 +886,12 @@ impl Terrain {
                 2 => -1,
                 byte => return Err(format!("a road one way by {byte}")),
             };
+            let byte = r.u8()?;
+            let cycle = [byte & 3, byte >> 2 & 3].map(CycleLane::from_bits);
+            let [Some(left), Some(right)] = cycle else {
+                return Err(format!("cycle lanes {byte}"));
+            };
+            let cycle = [left, right];
             let (width_here, crown, roughness) = (width(&mut r)?, r.f32()?, r.f32()?);
             let ends = [
                 (width(&mut r)?, width(&mut r)?),
@@ -934,6 +962,7 @@ impl Terrain {
                 kerbed,
                 shoulder,
                 in_shoulder,
+                cycle,
                 ends,
                 forward,
                 backward,
@@ -1158,7 +1187,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        for n in [28, cells, cells] {
+        for n in [29, cells, cells] {
             out.extend_from_slice(&u32::to_le_bytes(n));
         }
         out.extend_from_slice(&4f32.to_le_bytes());
@@ -1174,8 +1203,8 @@ impl Terrain {
             out.push(PAVED);
         }
         out.extend_from_slice(&1u32.to_le_bytes());
-        // Asphalt, no flags, a primary road both ways, lanes untagged.
-        out.extend_from_slice(&[0, 0, 2, 0, 0]);
+        // Asphalt, no flags, a primary road both ways, lanes untagged, no cycle lanes.
+        out.extend_from_slice(&[0, 0, 2, 0, 0, 0]);
         for f in [6.0f32, 0.025, 0.0, 6.0, 0.0, 6.0, 0.0] {
             out.extend_from_slice(&f.to_le_bytes());
         }
@@ -1230,6 +1259,7 @@ impl Terrain {
             kerbed: false,
             shoulder: false,
             in_shoulder: false,
+            cycle: Default::default(),
             ends: [(6.0, 0.0); 2],
             forward: Lanes::default(),
             backward: Lanes::default(),
@@ -1274,6 +1304,7 @@ impl Terrain {
             kerbed: false,
             shoulder: false,
             in_shoulder: false,
+            cycle: Default::default(),
             ends: [(width, 0.0); 2],
             forward: Lanes::default(),
             backward: Lanes::default(),
@@ -1310,6 +1341,7 @@ impl Terrain {
             kerbed: true,
             shoulder: false,
             in_shoulder: false,
+            cycle: Default::default(),
             ends: [(3.0, 0.0); 2],
             forward: Lanes::default(),
             backward: Lanes::default(),
@@ -1373,6 +1405,7 @@ impl Terrain {
             kerbed: false,
             shoulder: false,
             in_shoulder: false,
+            cycle: Default::default(),
             ends: [(width, 0.0); 2],
             forward: Lanes::default(),
             backward: Lanes::default(),

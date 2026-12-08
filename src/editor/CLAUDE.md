@@ -9,7 +9,7 @@ The map is ours (user's decision): `map/gerach.osm` (imported from OSM once, edi
 the user in JOSM and our editor, committed; `upload='never'`) is the only input of the
 bake besides the lidar. `bake import` adds new areas without touching what's there
 (deleted elements stay in the file as `action='delete'`); `bake retag` adds the keys in
-`RETAG` (in `KEEP` since: sidewalks, cycle tracks, roofs, lanes per direction with their turns and changes) that an element lacks, from a
+`RETAG` (in `KEEP` since: sidewalks, cycle tracks and lanes, roofs, lanes per direction with their turns and changes) that an element lacks, from a
 fresh Overpass extract of the map's bounds (cached as `retag_*` in the bake's cache; it
 only adds, never changes a value or touches a deleted element). Tags we add go into the map
 file and `KEEP` in `src/osm.rs` (shared with the bake, see "Map editor"). The bake is
@@ -214,7 +214,10 @@ Gotchas to know anyway:
   two-way road's plain `change:lanes` lists the lanes against its points first, as seen
   along them; `merge_to_left|right` and `none` have bits too; the `lanes=2` roads
   tagged `change:lanes=no|no` read as one lane each way that may not cross; terrain
-  file v27, v28 adds the motorway's shoulder flags; how Gerach's pockets lie: `src/lanes.rs`' header), the road each end runs on into (see "Width changes" in
+  file v27, v28 adds the motorway's shoulder flags; its cycle lanes per side
+  (`Road::cycle`, `CycleLane`: from `cycleway`, `cycleway:both|left|right` = `lane`, a plain
+  one on both sides, a one-way road's on its right; exclusive by `cycleway[:side]:lane`;
+  terrain file v29); how Gerach's pockets lie: `src/lanes.rs`' header), the road each end runs on into (see "Width changes" in
   the reference), and `Terrain::junction_lines` from the `highway=stop|give_way` nodes on
   a road's way (terrain file v25). How it's painted is decided in the game, so the rules
   are tuned without a re-bake.
@@ -232,6 +235,13 @@ Gotchas to know anyway:
   where the lanes' `change:lanes` forbids crossing (the tagged `lanes=2` `no|no` roads and
   pockets have solid centre lines); a Leitlinie (3/3 m, 1.5/1.5 m in the last 20 m)
   beside turn-only lanes; unclassified roads only outside villages.
+- **Cycle lanes** (`cycle_lanes`, on any paintable road, lined or not): a line with its
+  middle `CYCLE_LANE` 1.5 m inside the edge, a Schutzstreifen's dashed 1 m / 1 m (`LINE`
+  wide, in the road's `Phase`), a Radfahrstreifen's solid `CYCLE_BROAD` 0.25 m; cut at the
+  mouths of side roads on its side and before a junction the road ends at. Only where they
+  leave the cars `CORE` 4.5 m between them (one way `CORE_ONE_WAY` 3 m; `cycled`): Gerach's
+  three tagged ways are 3.5 m service roads, so none is painted. No symbols; traffic
+  ignores them.
 - **No overtaking** (`blind`; paint only: traffic keeps its own sight check and doesn't
   read the paint, making it respect solid lines is the user's call): a two-way road's
   dashed centre line is solid where one can't see `SIGHT` (250 m) ahead or back with a

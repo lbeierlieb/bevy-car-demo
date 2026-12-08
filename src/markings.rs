@@ -25,6 +25,9 @@
 //!   `turn:lanes`) on every lane tagged so, also on one-way roads: the first tip
 //!   `ARROW_FIRST` (12 m) before the junction, a second `ARROW_PITCH` (25 m) further back
 //!   where the lane is open there; 5 m long.
+//! - Cycle lanes (`cycleway*=lane`, `Road::cycle`): a line `CYCLE_LANE` inside each edge
+//!   that has one, dashed (a Schutzstreifen) or broad and solid (a Radfahrstreifen), where
+//!   the road leaves cars `CORE` between them.
 //! - No overtaking: a two-way road's dashed centre line is solid where one can't see far
 //!   enough ahead or back to overtake (`SIGHT` with a 100 km/h limit, less by the limit:
 //!   over the road's heights, past its bends as far as forest, scrub or rising land beside
@@ -45,7 +48,9 @@ use bevy::prelude::*;
 
 use crate::lanes::straight_on;
 use crate::lanes::{Kind, Layout, Layouts, LineKind, Way, goes_on, turn_only};
-use crate::terrain::{FlatMesh, Road, RoadClass, RoadKind, Strip, Terrain, turn, uncovered};
+use crate::terrain::{
+    CycleLane, FlatMesh, Road, RoadClass, RoadKind, Strip, Terrain, turn, uncovered,
+};
 use crate::traffic::network::{self, Houses};
 
 /// How far the paint lies above the road ribbon (m): with the material's depth bias, it
@@ -123,6 +128,16 @@ const SCRUB: u8 = 7;
 const FOREST: u8 = 8;
 /// The road's line is looked along in steps this long (m), from eyes twice as far apart.
 const SIGHT_STEP: f32 = 2.0;
+/// A cycle lane's line has its middle this far inside the road's edge (m): a
+/// Schutzstreifen's `LINE` wide, dashes this long with gaps as long (m), a
+/// Radfahrstreifen's solid, this wide (m).
+const CYCLE_LANE: f32 = 1.5;
+const CYCLE_DASH: f32 = 1.0;
+const CYCLE_BROAD: f32 = 0.25;
+/// Cycle lanes are painted only where they leave this much of the road between them for
+/// cars (m: German practice's "Kernfahrbahn" on a two-way road; one way: `CORE_ONE_WAY`).
+const CORE: f32 = 4.5;
+const CORE_ONE_WAY: f32 = 3.0;
 /// The centre line is solid this far before a stop or give-way line (m)...
 const YIELD_SOLID: f32 = 30.0;
 /// ...and dashed gaps shorter than this between solid stretches are solid too (m).
@@ -516,6 +531,14 @@ fn lined(road: &Road) -> bool {
     paintable(road) && road.class <= RoadClass::Unclassified
 }
 
+/// Whether a road's cycle lanes are painted: a paintable road tagged with some, wide enough
+/// to leave its cars `CORE` between them.
+fn cycled(road: &Road) -> bool {
+    let sides = road.cycle.iter().filter(|c| **c != CycleLane::None).count() as f32;
+    let core = if road.oneway == 0 { CORE } else { CORE_ONE_WAY };
+    paintable(road) && sides > 0.0 && road.width - sides * CYCLE_LANE >= core
+}
+
 /// A road for cars that makes a junction where it meets another.
 fn joins(road: &Road) -> bool {
     road.for_cars() && !road.raised
@@ -525,8 +548,11 @@ impl Markings {
     pub fn new(terrain: &Terrain) -> Self {
         let roads = &terrain.roads;
         let key = |p: Vec2| (p * 100.0).round().as_ivec2();
-        // The roads painted: those with lines, and those with a stop or give-way line.
-        let mut painted: Vec<bool> = roads.iter().map(lined).collect();
+        // The roads painted: those with lines, with cycle lanes, and those with a stop or
+        // give-way line.
+        let mut painted: Vec<bool> = (roads.iter())
+            .map(|road| lined(road) || cycled(road))
+            .collect();
         for line in &terrain.junction_lines {
             painted[line.road] |= paintable(&roads[line.road]);
         }
@@ -617,6 +643,12 @@ impl Markings {
                 })
             })
             .collect();
+        for (r, paint) in paint.iter_mut().enumerate() {
+            if let Some(paint) = paint.as_mut().filter(|_| cycled(&roads[r])) {
+                let lanes = cycle_lanes(&roads[r], phases[r], &meetings[r], paint.edge);
+                paint.lines.extend(lanes);
+            }
+        }
         for line in &terrain.junction_lines {
             let road = &roads[line.road];
             if let Some(paint) = paint[line.road].as_mut() {
@@ -1115,6 +1147,58 @@ fn paint(
     }
 }
 
+/// The lines of a road's cycle lanes (`Road::cycle`): `CYCLE_LANE` inside its edges (with
+/// edge lines `edge` wide), dashed (counted in its `phase`) or solid, not across the mouths
+/// of side roads on their side nor into a junction the road ends at.
+fn cycle_lanes(road: &Road, phase: Phase, meetings: &[Meeting], edge: f32) -> Vec<Line> {
+    let length = road.along[road.along.len() - 1];
+    let mut lines = Vec::new();
+    for (right, lane) in [false, true].into_iter().zip(road.cycle) {
+        let (width, painted) = match lane {
+            CycleLane::None => continue,
+            CycleLane::Advisory => (
+                LINE,
+                phase.pattern(length, 2.0 * CYCLE_DASH, (0.0, CYCLE_DASH)),
+            ),
+            CycleLane::Exclusive => (CYCLE_BROAD, vec![(0.0, length)]),
+        };
+        let gaps: Vec<(f32, f32)> = (meetings.iter())
+            .flat_map(|m| {
+                (m.sides.iter())
+                    .filter(move |side| !m.continues || side.2 == right)
+                    .map(move |&(_, half, ..)| {
+                        let half = half
+                            + if m.continues {
+                                MOUTH_CORNER
+                            } else {
+                                JUNCTION_GAP
+                            };
+                        (m.along - half, m.along + half)
+                    })
+            })
+            .collect();
+        let painted = cut(&painted, &gaps);
+        if painted.is_empty() {
+            continue;
+        }
+        // From the edge line's middle out to the road's edge, then in.
+        let m = EDGE_GAP + edge / 2.0 - CYCLE_LANE;
+        let (at, m) = if right {
+            (Pos::Reach(1.0), m)
+        } else {
+            (Pos::Reach(-1.0), -m)
+        };
+        lines.push(Line {
+            across: Across {
+                at: [at; 2],
+                m: [m - width / 2.0, m + width / 2.0],
+            },
+            painted,
+        });
+    }
+    lines
+}
+
 /// A Leitlinie along a turn lane driving `way`, from `a` to `b` along the road: dashes
 /// `TURN_DASH` long with gaps as long, `TURN_NEAR_DASH` within `TURN_NEAR` of the junction
 /// ahead, counted from the junction (so the pattern runs on across the roads running on).
@@ -1585,6 +1669,86 @@ mod tests {
         assert!(line.len() > 50 && dashed(&line), "{line:?}");
     }
 
+    /// A cycle lane each side of a service road (bare but for them), 8 m wide: on the left
+    /// a Schutzstreifen (dashed 1 m, 1 m), on the right a Radfahrstreifen (broad, solid),
+    /// both with their middle 1.5 m inside the edge.
+    #[test]
+    fn cycle_lanes_are_painted_inside_the_edges() {
+        let points = (0..=100).map(|k| Vec2::new(k as f32, 0.0)).collect();
+        let mut terrain = Terrain::flat().with_road(points, 8.0, RoadClass::Service, (0, 0));
+        terrain.roads[0].cycle = [CycleLane::Advisory, CycleLane::Exclusive];
+        let (paint, ..) = paint_everywhere(&terrain);
+        // Along x, z = 0 the middle: the left side (as along the points) is −z.
+        let along = |z: f32, width: f32| {
+            let mut pieces: Vec<(f32, f32)> = (paint.positions.chunks(3))
+                .filter(|t| {
+                    let (lo, hi) = (t.iter())
+                        .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[2]), h.max(p[2])));
+                    lo > z - width / 2.0 - 0.01 && hi < z + width / 2.0 + 0.01
+                })
+                .map(|t| {
+                    (t.iter()).fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[0]), h.max(p[0])))
+                })
+                .collect();
+            pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+            merge_touching(pieces)
+        };
+        let left = along(-2.5, LINE);
+        assert_eq!(left.len(), 50, "{left:?}");
+        assert!(left.iter().all(|p| (p.1 - p.0 - CYCLE_DASH).abs() < 0.01));
+        let right = along(2.5, CYCLE_BROAD);
+        assert_eq!(right.len(), 1, "{right:?}");
+        assert!(right[0].1 - right[0].0 > 99.9, "{right:?}");
+        // Nothing else: a service road has no lines of its own.
+        assert!(along(0.0, 3.0).is_empty());
+        // A road 7 m wide leaves too little between them: none.
+        terrain.roads[0].width = 7.0;
+        assert!(!Markings::new(&terrain).paints(0));
+    }
+
+    /// Gerach's cycle lanes are in the map (three ways of a service road tagged
+    /// `cycleway=lane`) and painted where the road is wide enough (none: those are 3.5 m).
+    #[test]
+    fn gerachs_cycle_lanes_are_painted_where_there_is_room() {
+        let terrain = Terrain::baked();
+        let markings = Markings::new(&terrain);
+        let with: Vec<usize> = (0..terrain.roads.len())
+            .filter(|&r| terrain.roads[r].cycle != [CycleLane::None; 2])
+            .collect();
+        assert!(with.len() >= 3, "{with:?}");
+        let painted = with.iter().filter(|&&r| cycled(&terrain.roads[r])).count();
+        println!("{} roads with cycle lanes, {painted} painted", with.len());
+        for &r in &with {
+            let road = &terrain.roads[r];
+            let Some(paint) = markings.roads[r].as_ref() else {
+                assert!(!cycled(road), "road {r}");
+                continue;
+            };
+            let lines = &paint.lines;
+            let sides = if cycled(road) {
+                road.cycle.iter().filter(|c| **c != CycleLane::None).count()
+            } else {
+                0
+            };
+            let cycle = (lines.iter())
+                .filter(|l| matches!(l.across.at[0], Pos::Reach(q) if q.abs() == 1.0))
+                .filter(|l| l.across.m[0].abs() > 1.0 && l.painted.iter().any(|p| p.1 - p.0 > 0.9))
+                .count();
+            assert_eq!(
+                cycle,
+                sides,
+                "road {r} ({:?}, {} m wide, {} m long): {:?}",
+                road.points[0],
+                road.width,
+                road.along[road.along.len() - 1],
+                lines
+                    .iter()
+                    .map(|l| (l.across, l.painted.len()))
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
     /// The centre line is solid over the last 30 m before a give-way line.
     #[test]
     fn the_centre_line_is_solid_before_a_give_way_line() {
@@ -1996,7 +2160,12 @@ mod tests {
             let lined = markings.roads[r].as_ref().is_some_and(|p| p.lined);
             assert_eq!(lined, main && ok, "road {r}");
             let junction = with_junction_line.contains(&r);
-            assert_eq!(markings.paints(r), ok && (main || junction), "road {r}");
+            let cycle = cycled(road);
+            assert_eq!(
+                markings.paints(r),
+                ok && (main || junction || cycle),
+                "road {r}"
+            );
             count += usize::from(lined);
         }
         assert!(count > 300, "{count}");

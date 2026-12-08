@@ -110,6 +110,10 @@ pub struct Facts {
     /// and against them (`lanes:backward`).
     pub forward: Lanes,
     pub backward: Lanes,
+    /// The cycle lanes painted along it (`cycleway*=lane`): per side (left, right as seen
+    /// along its points) 0 none, 1 a "Schutzstreifen" (cars may use it), 2 a
+    /// "Radfahrstreifen" (`:lane=exclusive`).
+    pub cycle: [u8; 2],
 }
 
 impl Default for Facts {
@@ -120,8 +124,49 @@ impl Default for Facts {
             oneway: 0,
             forward: Lanes::default(),
             backward: Lanes::default(),
+            cycle: [0; 2],
         }
     }
+}
+
+/// A road's cycle lanes (`Facts::cycle`) from its tags (`oneway`: as in `Facts`): a plain
+/// `cycleway=lane` is on both sides of a two-way road, on the right as driven of a one-way
+/// one; `cycleway:both|left|right` set sides; a lane is exclusive where its side's
+/// `:lane` (or the plain `cycleway:lane`) says so.
+fn cycle_lanes(tags: &crate::Tags, oneway: u8) -> [u8; 2] {
+    let tag = |k: &str| tags.get(k).map(String::as_str);
+    let mut lane = [false; 2];
+    if tag("cycleway") == Some("lane") {
+        lane = match oneway {
+            1 => [false, true],
+            2 => [true, false],
+            _ => [true, true],
+        };
+    }
+    if let Some(v) = tag("cycleway:both") {
+        lane = [v == "lane"; 2];
+    }
+    for (s, side) in ["left", "right"].into_iter().enumerate() {
+        if let Some(v) = tag(&format!("cycleway:{side}")) {
+            lane[s] = v == "lane";
+        }
+    }
+    [0, 1].map(|s| {
+        let side = ["left", "right"][s];
+        let exclusive = [
+            format!("cycleway:{side}:lane"),
+            "cycleway:both:lane".into(),
+            "cycleway:lane".into(),
+        ]
+        .iter()
+        .find_map(|k| tag(k))
+            == Some("exclusive");
+        match (lane[s], exclusive) {
+            (false, _) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+        }
+    })
 }
 
 /// The most lanes one way that a road keeps.
@@ -281,6 +326,7 @@ impl Facts {
             oneway,
             forward,
             backward,
+            cycle: cycle_lanes(tags, oneway),
         }
     }
 }
@@ -1117,6 +1163,35 @@ mod tests {
         );
         assert_eq!(facts(&[("highway", "footway")]), (10, 0, 0));
         assert_eq!(facts(&[("highway", "track"), ("lanes", "lots")]), (9, 0, 0));
+    }
+
+    #[test]
+    fn a_roads_cycle_lanes_come_from_its_tags() {
+        let cycle = |t: &[(&str, &str)]| Facts::of(&tags(t)).cycle;
+        let road = ("highway", "tertiary");
+        assert_eq!(cycle(&[road]), [0, 0]);
+        assert_eq!(cycle(&[road, ("cycleway", "lane")]), [1, 1]);
+        assert_eq!(cycle(&[road, ("cycleway", "track")]), [0, 0]);
+        let one_way = [road, ("cycleway", "lane"), ("oneway", "yes")];
+        assert_eq!(cycle(&one_way), [0, 1]);
+        let against = [road, ("cycleway", "lane"), ("oneway", "-1")];
+        assert_eq!(cycle(&against), [1, 0]);
+        assert_eq!(cycle(&[road, ("cycleway:both", "lane")]), [1, 1]);
+        let mixed = [
+            road,
+            ("cycleway:left", "lane"),
+            ("cycleway:right", "lane"),
+            ("cycleway:right:lane", "exclusive"),
+        ];
+        assert_eq!(cycle(&mixed), [1, 2]);
+        let both = [
+            road,
+            ("cycleway:both", "lane"),
+            ("cycleway:both:lane", "exclusive"),
+        ];
+        assert_eq!(cycle(&both), [2, 2]);
+        let one = [road, ("cycleway", "lane"), ("cycleway:left", "no")];
+        assert_eq!(cycle(&one), [0, 1]);
     }
 
     fn tags(tags: &[(&str, &str)]) -> crate::Tags {

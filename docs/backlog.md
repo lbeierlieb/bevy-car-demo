@@ -350,8 +350,9 @@ in the notes, but not settled with the user.
   on a junction's own point that the road passes through gets no line. The looks wait
   for the user's judgement (screenshots of a country road, a village junction, the
   motorway, day and night).
-- Villages: `cycleway=lane` isn't drawn (doable now: a line `markings.rs` paints, the
-  tag is in `osm::KEEP`); steps aren't baked; back gardens (OSM has no parcels here), street furniture (lamp posts,
+- Villages: Gerach's only cycle lanes (three ways of the service road Bahnhofstraße,
+  `cycleway=lane`) aren't painted: baked 3.5 m wide (no `width` tag), too narrow to leave
+  cars their core ("Road markings"); steps aren't baked; back gardens (OSM has no parcels here), street furniture (lamp posts,
   benches, bins, post boxes) and parked cars in villages don't exist ("Map editing").
 - Villages: sidewalks run round curbed corners without a crossing (no lowered kerb at a
   corner, only where a road, driveway or path cuts them); a path's bridge or tunnel over
