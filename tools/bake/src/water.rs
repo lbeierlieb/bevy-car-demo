@@ -132,9 +132,11 @@ impl Grid {
         let v = |i: usize, j: usize| values[j * n + i];
         let (a, d) = (v(i, j), v(i + 1, j + 1));
         if tx > tz {
-            a + (v(i + 1, j) - a) * (tx - tz) + (d - v(i + 1, j)) * tz
+            let b = v(i + 1, j);
+            a + (b - a) * tx + (d - b) * tz
         } else {
-            a + (v(i, j + 1) - a) * (tz - tx) + (d - v(i, j + 1)) * tx
+            let c = v(i, j + 1);
+            a + (c - a) * tz + (d - c) * tx
         }
     }
 
@@ -700,6 +702,35 @@ fn downhill(heights: &mut [f64]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_values_are_linear_on_the_cells_triangles() {
+        let grid = Grid {
+            cells_x: 2,
+            cells_z: 2,
+            cell: 2.0,
+        };
+        // A plane, and a bump in the middle vertex: both exact at the corners, the
+        // plane everywhere.
+        let plane: Vec<f64> = (0..9)
+            .map(|v| (v % 3) as f64 * 0.5 + (v / 3) as f64)
+            .collect();
+        let mut bump = vec![0.0; 9];
+        bump[4] = 1.0;
+        for (k, (x, z)) in [
+            (0, (-2.0, -2.0)),
+            (4, (0.0, 0.0)),
+            (8, (1.999999, 1.999999)),
+        ] {
+            assert!((grid.at(&bump, (x, z)) - bump[k]).abs() < 1e-5, "{k}");
+        }
+        for (x, z) in [(-1.5, -0.5), (-0.5, -1.5), (0.7, 1.3), (1.9, 0.1)] {
+            let expected = (x + 2.0) / 2.0 * 0.5 + (z + 2.0) / 2.0;
+            assert!((grid.at(&plane, (x, z)) - expected).abs() < 1e-9);
+        }
+        // Approaching the far corner (1, 1) of the first cell: its own value.
+        assert!((grid.at(&bump, (-1e-9, -1e-9)) - 1.0).abs() < 1e-6);
+    }
 
     #[test]
     fn waterways_are_shallow_with_gentle_banks() {
