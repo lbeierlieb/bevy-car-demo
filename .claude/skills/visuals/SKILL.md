@@ -23,7 +23,7 @@ In files of their own beside this one, read the one a task needs:
   first), 2048², 120 m)
 - antialiasing: off, FXAA, MSAA 4×
 - view distance: near (fog 120–320 m), far (180–480 m); `scenery` loads chunks to the
-  fog's end + 80 m and drops them past + 180 m
+  fog's end + 80 m and drops them past + 180 m (streaming: see `scenery.rs`'s header)
 - render resolution: 50/75/100 %
 - post-processing and the time of day (see below)
 - tire smoke and dirt (`particles off|low|high`)

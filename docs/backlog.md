@@ -236,10 +236,10 @@ in the notes, but not settled with the user.
 - Engine: the ECU's intake model (transient fuelling, see "Engine model") knows no
   compressor, so the D23T's tip-ins run up to 15 % rich for a step or two (λ 0.85 of
   what it means; NA engines within 7 %; the reference's "Injectors and knock: details").
-- Scenery: a far move (a race's start, `PLACE`) unloads every chunk, so `scenery::stream`
-  builds the whole new view in one frame ("first view": 108–112 chunks, 0.47–0.55 s in
-  the sandbox, ~0.3 s at startup): a hitch at every race start. Building nearest first
-  over a few frames (a bigger budget while the view is empty) would spread it.
+- Scenery: a chunk takes ~8 ms to build (up to ~12 ms in a village), so a far move's
+  first frame (the near ring, up to 4 chunks) is ~50 ms and driving frames that build one
+  go past `BUILD_BUDGET`; building the meshes on a task pool (natively; the web build is
+  single-threaded) would smooth both (`scenery.rs`'s header).
 - Looks: the Skerry's air filter box (`mechanicals.rs`, placed at a third of the body's
   width beside the engine as in a road car's bay) pokes out of its left sidepod, on the
   2.0 and the 2.0S alike ("The Skerry").

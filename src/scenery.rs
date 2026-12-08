@@ -2,6 +2,16 @@
 //! so memory stays the same however big the map is. Each loaded chunk has a few meshes:
 //! ground, road ribbons, objects (houses, fences), trees (swaying in the wind,
 //! `wind::SwayMaterial`), the crops' canopy (`crops`) and water.
+//!
+//! Streaming (`stream`): chunks whose middle is within the view distance's reach
+//! (`ViewDistance::reach`) are built nearest first, within `BUILD_BUDGET` a frame (at
+//! least one chunk). After a far move (a join, a race's start, a rescue, a shot's
+//! `PLACE`) every chunk missing within `NEAR_RING` of the camera is built at once,
+//! whatever the budget, and the rest within `FILL_BUDGET` a frame until nothing in reach
+//! is missing (about 110 chunks over ~45 frames, the longest ~50 ms; it logs "View at …
+//! filled"). It runs after the camera's move is propagated and before the asset events
+//! and visibility, so the new chunks are drawn in the frame the move lands; meshes placed
+//! at a chunk's middle get their `GlobalTransform` at spawn for that.
 
 use bevy::asset::AssetEventSystems;
 use bevy::camera::visibility::{VisibilityRange, VisibilitySystems};
