@@ -90,7 +90,7 @@ fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) 
             clutch: pedal.then_some(0.0),
             traction_control: true,
             abs: true,
-            ..default()
+            ..DriverInput::for_car(&car)
         };
         if time < 0.5 {
             // Standing in first, the clutch floored.
@@ -112,7 +112,7 @@ fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) 
             && car.drivetrain.rpm > shift_at
             && gear < engine.top_gear()
         {
-            input.shift = 1;
+            input = input.shifting(1);
             shifting = if pedal { 0.3 } else { 0.0 };
             since = 0.0;
             if pedal {
@@ -219,11 +219,11 @@ fn the_game_predicts_a_supercharged_car_as_the_server_drives_it() {
             throttle: 1.0,
             // First, then third from 3 s on: floored there, the clutch slips.
             clutch: Some(if (360..400).contains(&i) { 1.0 } else { 0.0 }),
-            shift: if i == 370 { 2 } else { 0 },
             traction_control: true,
             abs: true,
             ..default()
-        };
+        }
+        .shifting(if i >= 370 { 2 } else { 0 });
         for car in [&mut server, &mut game] {
             car.drive(&input, DT);
             step_car(car, &terrain, DT);

@@ -145,7 +145,7 @@ pub(super) fn arrive(
     // Stopped on a marker, the parking brake goes on (asked for in the input).
     let mut park = || {
         if let Some(presses) = presses.as_deref_mut() {
-            presses.park = true;
+            presses.counters.press(crate::car::Button::Park);
         }
     };
     // (Nor while the server has the car: its markers offer nothing.)

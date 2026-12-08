@@ -384,7 +384,7 @@ pub fn arrive(
     // car does it too).
     let mut park = || {
         if let Some(presses) = presses.as_deref_mut() {
-            presses.park = true;
+            presses.counters.press(crate::car::Button::Park);
         }
     };
     // Out of a shop's scene: out of the shop, back to the prompt.

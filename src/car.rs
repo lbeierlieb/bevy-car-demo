@@ -897,16 +897,16 @@ pub struct Controls {
     pub indicators: Indicators,
     /// The horn sounds: its button held and a horn fitted (`items::Horn::of`).
     pub horn: bool,
+    /// The driver's press counters taken up, the farthest ahead each (see `Counters`). A
+    /// new car counts from nought; none: the next input's are taken up as they are,
+    /// pressing nothing (a player's car the server starts, or puts back afresh, whose
+    /// player has pressed on for a while).
+    pub counted: Option<Counters>,
 }
 
 /// The indicator stalk and the hazard switch: a side's press switches it on (the other
 /// side off), another press switches it off; the hazard switch flashes both, over the
 /// sides. A side cancels itself like a real stalk (`Indicators::step`).
-///
-/// The presses come as counters (`DriverInput::indicators`), not as presses: a step the
-/// server drives again (its numbering of the player's steps moved back, so that older
-/// inputs come again after newer ones) or an input that came late can't count a press
-/// twice or lose it, as a toggle would. Only counters ahead of those taken up count.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Indicators {
     /// The left and the right side switched on (at most one).
@@ -916,28 +916,140 @@ pub struct Indicators {
     pub turned: f32,
     /// The most the steering wheel was turned towards it since (degrees).
     pub steered: f32,
-    /// The press counters taken up, the farthest ahead each (none yet: the first are
-    /// taken up as they are).
-    pub seen: Option<u16>,
 }
 
-/// Bits of each of the indicators' press counters in `DriverInput::indicators`: the left
-/// side's lowest, then the right's, then the hazard switch's. A counter counts on from
-/// the one taken up by up to half its range; the rest is behind it.
-const COUNTER_BITS: usize = 5;
-const COUNTER: u16 = (1 << COUNTER_BITS) - 1;
-
-/// `seen` with the counter `which` taken from `counters`.
-fn count_to(seen: u16, which: usize, counters: u16) -> u16 {
-    let mask = COUNTER << (COUNTER_BITS * which);
-    seen & !mask | counters & mask
+/// A button the driver presses, rather than holds: its presses go to the car as a counter
+/// (`Counters`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    IndicateLeft,
+    IndicateRight,
+    Hazards,
+    ShiftUp,
+    ShiftDown,
+    /// The handbrake button: the parking brake on or off (`parking_brake_rule`).
+    Handbrake,
+    /// The ignition button: pressed with the engine running, it switches it off.
+    Ignition,
+    /// R: the rescue (the server's business, `net::shadow`).
+    Reset,
+    /// The game pulls the parking brake on (stopped at a shop's or an event's marker): on
+    /// if the car is standing, whatever it was.
+    Park,
 }
 
-/// The counters with a press of `which` (0 left, 1 right, 2 the hazard switch) counted.
-pub fn count_press(counters: u16, which: usize) -> u16 {
-    let shift = COUNTER_BITS * which;
-    let count = ((counters >> shift) + 1) & COUNTER;
-    counters & !(COUNTER << shift) | count << shift
+/// How many `Button`s there are.
+const BUTTONS: usize = 9;
+
+/// The driver's presses of each `Button`, counted (`COUNTER_BITS` each, in the buttons'
+/// order from the lowest bits), never cleared. A step's input carries them as they are
+/// then, and the car counts only the presses ahead of those it took up
+/// (`Controls::counted`, in its snapshot): a step the server drives again (its numbering
+/// of the player's steps moved back, so that older inputs come again after newer ones),
+/// an input guessed and then come late, or a step the game drives again after taking up
+/// the server's state counts a press once, never twice and never none. Presses are never
+/// plain flags in an input (see "Server authority").
+///
+/// A counter counts on from the one taken up by up to half its range; the rest is behind
+/// it (an older input: nothing). Anything making inputs for a car of its own (AI
+/// drivers, tests) starts from the car's (`DriverInput::for_car`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counters(u64);
+
+const COUNTER_BITS: u32 = 5;
+const COUNTER: u64 = (1 << COUNTER_BITS) - 1;
+/// The bits the counters take.
+const COUNTERS: u64 = (1 << (COUNTER_BITS * BUTTONS as u32)) - 1;
+
+impl Counters {
+    fn shift(button: Button) -> u32 {
+        COUNTER_BITS * button as u32
+    }
+
+    fn of(self, button: Button) -> u64 {
+        self.0 >> Self::shift(button) & COUNTER
+    }
+
+    /// `button` pressed once more.
+    pub fn press(&mut self, button: Button) {
+        *self = self.pressed(button, 1);
+    }
+
+    /// The counters with `button` pressed `n` times more (wrapping).
+    pub fn pressed(self, button: Button, n: u8) -> Self {
+        let shift = Self::shift(button);
+        let count = (self.of(button) + u64::from(n)) & COUNTER;
+        Self(self.0 & !(COUNTER << shift) | count << shift)
+    }
+
+    /// How many presses of `button` these are ahead of `seen` (none if behind it).
+    fn ahead(self, seen: Self, button: Button) -> Option<u8> {
+        let ahead = self.of(button).wrapping_sub(seen.of(button)) & COUNTER;
+        (ahead <= COUNTER / 2).then_some(ahead as u8)
+    }
+
+    /// The presses these are ahead of those taken up (`seen`), which take them up (none
+    /// taken up yet: these are, pressing nothing). A counter behind counts nothing and
+    /// isn't taken up.
+    pub fn count(self, seen: &mut Option<Counters>) -> Pressed {
+        let mut taken = seen.unwrap_or(self);
+        let mut pressed = Pressed::default();
+        for (i, presses) in pressed.0.iter_mut().enumerate() {
+            let button = Button::ALL[i];
+            if let Some(ahead) = self.ahead(taken, button) {
+                *presses = ahead;
+                taken = taken.pressed(button, ahead);
+            }
+        }
+        *seen = Some(taken);
+        pressed
+    }
+}
+
+impl Button {
+    pub const ALL: [Button; BUTTONS] = [
+        Button::IndicateLeft,
+        Button::IndicateRight,
+        Button::Hazards,
+        Button::ShiftUp,
+        Button::ShiftDown,
+        Button::Handbrake,
+        Button::Ignition,
+        Button::Reset,
+        Button::Park,
+    ];
+}
+
+/// The counters as they are (checked when loaded).
+impl crate::snapshot::Snapshot for Counters {
+    fn save(&self, out: &mut Vec<u8>) {
+        self.0.put(out);
+    }
+    fn load(&mut self, r: &mut Reader) -> Option<()> {
+        let bits: u64 = r.get()?;
+        (bits & !COUNTERS == 0).then(|| *self = Self(bits))
+    }
+}
+
+/// The presses of each `Button` in a step (`Counters::count`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pressed([u8; BUTTONS]);
+
+impl Pressed {
+    /// How many times `button` was pressed.
+    pub fn of(self, button: Button) -> u8 {
+        self.0[button as usize]
+    }
+
+    /// Whether it was.
+    pub fn any(self, button: Button) -> bool {
+        self.of(button) > 0
+    }
+
+    /// Shifts up less shifts down.
+    pub fn shift(self) -> i8 {
+        (i16::from(self.of(Button::ShiftUp)) - i16::from(self.of(Button::ShiftDown))) as i8
+    }
 }
 
 /// A side cancels itself once the car has turned its way by this much (rad) since it
@@ -951,23 +1063,6 @@ impl Indicators {
     /// Which lamps flash: the left and the right.
     pub fn lamps(&self) -> [bool; 2] {
         if self.hazards { [true; 2] } else { self.sides }
-    }
-
-    /// A step with the driver's press `counters` (see `count_press`): the presses since
-    /// the last counted, then `step`.
-    pub fn drive(&mut self, counters: u16, yaw: f32, wheel: f32) {
-        let mut seen = self.seen.unwrap_or(counters);
-        let mut presses = [0; 3];
-        for (which, presses) in presses.iter_mut().enumerate() {
-            let shift = COUNTER_BITS * which;
-            let ahead = (counters >> shift).wrapping_sub(seen >> shift) & COUNTER;
-            if ahead <= COUNTER / 2 {
-                *presses = ahead as u8;
-                seen = count_to(seen, which, counters);
-            }
-        }
-        self.seen = Some(seen);
-        self.step([presses[0], presses[1]], presses[2], yaw, wheel);
     }
 
     /// A step: the presses (`sides`: left, right; `hazards`; how many each), how far the
@@ -994,7 +1089,6 @@ impl Indicators {
         if turned && wheel * towards < CANCEL_MIDDLE {
             *self = Self {
                 hazards: self.hazards,
-                seen: self.seen,
                 ..default()
             };
         }
@@ -1005,8 +1099,7 @@ crate::snapshot::snapshot!(Indicators {
     sides,
     hazards,
     turned,
-    steered,
-    seen
+    steered
 });
 
 /// Which way `Car::standing` faces (yaw, rad).
@@ -1080,7 +1173,12 @@ impl Car {
             setup,
             body,
             corners,
-            controls: Controls::default(),
+            // (Counting from nought: a player's car started for counters it never saw takes
+            // them up afresh, `Controls::counted`.)
+            controls: Controls {
+                counted: Some(Counters::default()),
+                ..default()
+            },
             rack: Default::default(),
             traction_control: true,
             traction: 1.0,
@@ -1237,11 +1335,13 @@ impl Car {
         }
     }
 
-    /// Takes the driver's settings (traction control, ABS) from the car this one replaces.
-    /// (The active car gets them from `DriverAids` anyway.)
+    /// Takes the driver's settings (traction control, ABS) from the car this one replaces
+    /// (the active car gets them from `DriverAids` anyway), and the presses it counted
+    /// (`Controls::counted`: the driver's counters go on).
     pub fn keep_settings(&mut self, old: &Car) {
         self.traction_control = old.traction_control;
         self.abs = old.abs;
+        self.controls.counted = old.controls.counted;
     }
 
     /// Brings every tread to its compound's best temperature, as after a few laps.
@@ -1304,7 +1404,8 @@ crate::snapshot::snapshot!(Controls {
     steer,
     handbrake,
     indicators,
-    horn
+    horn,
+    counted
 });
 
 /// The car's state as it drives (see `snapshot`); its setup stays, and the body's mass
@@ -1540,8 +1641,8 @@ pub enum ResetRule {
     Never,
 }
 
-/// What the driver does in one simulation step: the wheel's and pedals' positions, and
-/// the buttons pressed since the step before (see `DriverInput::take`). A car's own rules
+/// What the driver does in one simulation step: the wheel's and pedals' positions, the
+/// buttons held, and the presses counted so far (see `DriverInput::take`, `Counters`). A car's own rules
 /// turn it into controls (`Car::drive`), the same way wherever it's simulated, so a
 /// step's input is all that has to go to the server for it to drive the car alike.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1559,50 +1660,55 @@ pub struct DriverInput {
     pub clutch: Option<f32>,
     /// A handbrake lever's travel, if it's a lever.
     pub handbrake: Option<f32>,
-    /// A handbrake button pressed since the last step, and held.
-    pub handbrake_toggle: bool,
+    /// A handbrake button held (its presses are `Button::Handbrake`'s).
     pub handbrake_held: bool,
     /// With an H-shifter: the gate the lever is in (0 between gates).
     pub shifter: Option<i8>,
-    /// Shifts up less shifts down pressed since the last step.
-    pub shift: i8,
-    /// The ignition button pressed since the last step, and held.
-    pub ignition: bool,
+    /// The ignition button held: the starter (its presses are `Button::Ignition`'s).
     pub ignition_held: bool,
     /// The horn's button held.
     pub horn: bool,
-    /// R (reset) pressed since the last step.
-    pub reset: bool,
-    /// The game pulled the parking brake on since the last step (stopped at a shop's or
-    /// an event's marker): on if the car is standing, whatever it was.
-    pub park: bool,
     /// Nobody's at the wheel (away in a shop's room): all brakes, nothing else.
     pub away: bool,
     /// The driver's aids (`DriverAids`).
     pub traction_control: bool,
     pub abs: bool,
-    /// The left and the right indicator's and the hazard switch's presses, counted (see
-    /// `count_press`; they're held on, not cleared after a step).
-    pub indicators: u16,
+    /// Every button's presses so far, counted (held on, never cleared).
+    pub presses: Counters,
 }
 
 impl DriverInput {
-    /// The same held on for another step: nothing pressed anew (presses count once).
-    pub fn held(self) -> Self {
+    /// An input for `car` pressing nothing: its counters as the car took them up (for
+    /// inputs made for a car of one's own, an AI driver's or a test's).
+    pub fn for_car(car: &Car) -> Self {
         Self {
-            handbrake_toggle: false,
-            shift: 0,
-            ignition: false,
-            reset: false,
-            park: false,
+            presses: car.controls.counted.unwrap_or_default(),
+            ..default()
+        }
+    }
+
+    /// The same with `button` pressed `n` times more.
+    pub fn pressing(self, button: Button, n: u8) -> Self {
+        Self {
+            presses: self.presses.pressed(button, n),
             ..self
         }
     }
 
-    /// Takes this step's input: the wheel as it is now, and the presses gathered since the
-    /// last step (which are then cleared, so each counts once however many steps a frame
-    /// runs, and none is lost when a frame runs none). As precise as it goes over the
-    /// network: the car is driven by exactly what the server is sent.
+    /// The same with `n` shifts up (down if negative) more.
+    pub fn shifting(self, n: i8) -> Self {
+        let button = if n < 0 {
+            Button::ShiftDown
+        } else {
+            Button::ShiftUp
+        };
+        self.pressing(button, n.unsigned_abs())
+    }
+
+    /// Takes this step's input: the wheel as it is now, and the presses counted so far
+    /// (`Counters`: each counts once however many steps a frame runs, none is lost when a
+    /// frame runs none, and a step driven again counts none again). As precise as it
+    /// goes over the network: the car is driven by exactly what the server is sent.
     pub fn take(wheel: &WheelInput, presses: &mut Presses) -> Self {
         let input = Self {
             steer: wheel.steer,
@@ -1613,23 +1719,14 @@ impl DriverInput {
             brake_keys: wheel.brake_keys,
             clutch: wheel.clutch,
             handbrake: wheel.handbrake,
-            handbrake_toggle: presses.handbrake,
             handbrake_held: wheel.handbrake_held,
             shifter: wheel.shifter,
-            shift: presses.shift,
-            ignition: presses.ignition,
             ignition_held: wheel.ignition_held,
             horn: wheel.horn,
-            reset: presses.reset,
-            park: presses.park,
             away: false,
             traction_control: true,
             abs: true,
-            indicators: presses.indicators,
-        };
-        *presses = Presses {
-            indicators: presses.indicators,
-            ..default()
+            presses: presses.counters,
         };
         input.sent()
     }
@@ -1649,10 +1746,10 @@ fn get_share(r: &mut Reader) -> Option<f32> {
     Some(f32::from(r.get::<u16>()?) / 65535.0)
 }
 
-/// About ten bytes: which of the optional ones there are and the buttons as bits (16,
-/// then a byte of pedals on keys and the horn), the
-/// axes in 16 bits (steering signed), the shifter's gate and the shifts, and the
-/// indicators' press counters when not all nought (the last flag says so).
+/// About ten bytes: which of the optional ones there are and the buttons held as bits (16,
+/// then a byte of pedals on keys and the horn), the axes in 16 bits (steering signed), the
+/// shifter's gate, and the press counters in six bytes when not all nought (the last flag
+/// says so).
 impl Wire for DriverInput {
     fn put(&self, out: &mut Vec<u8>) {
         let bits = [
@@ -1660,18 +1757,18 @@ impl Wire for DriverInput {
             self.clutch.is_some(),
             self.handbrake.is_some(),
             self.shifter.is_some(),
-            self.handbrake_toggle,
+            false,
             self.handbrake_held,
-            self.ignition,
+            false,
             self.ignition_held,
             self.away,
-            self.reset,
+            false,
             self.steer_keys > 0.0,
             self.steer_keys < 0.0,
             self.traction_control,
             self.abs,
-            self.park,
-            self.indicators != 0,
+            false,
+            self.presses != Counters::default(),
         ];
         let flags = (bits.iter().enumerate()).fold(0u16, |f, (i, &b)| f | (u16::from(b) << i));
         flags.put(out);
@@ -1691,15 +1788,20 @@ impl Wire for DriverInput {
         if let Some(gate) = self.shifter {
             gate.put(out);
         }
-        self.shift.put(out);
-        if self.indicators != 0 {
-            self.indicators.put(out);
+        if self.presses != Counters::default() {
+            let bits = self.presses.0;
+            (bits as u32).put(out);
+            ((bits >> 32) as u16).put(out);
         }
     }
 
     fn get(r: &mut Reader) -> Option<Self> {
         let flags: u16 = r.get()?;
         let bit = |i: u32| flags & (1 << i) != 0;
+        // (Bits 4, 6, 9 and 14 are unused.)
+        if [4, 6, 9, 14].into_iter().any(bit) {
+            return None;
+        }
         let keys: u8 = r.get()?;
         if keys > 0b111 {
             return None;
@@ -1728,9 +1830,14 @@ impl Wire for DriverInput {
         } else {
             None
         };
-        let shift = r.get()?;
-        let indicators: u16 = if bit(15) { r.get()? } else { 0 };
-        if bit(15) && !(1..1 << (3 * COUNTER_BITS)).contains(&indicators) {
+        let presses = if bit(15) {
+            let low: u32 = r.get()?;
+            let high: u16 = r.get()?;
+            u64::from(low) | u64::from(high) << 32
+        } else {
+            0
+        };
+        if bit(15) && !(1..=COUNTERS).contains(&presses) {
             return None;
         }
         Some(Self {
@@ -1743,33 +1850,22 @@ impl Wire for DriverInput {
             horn: keys & 4 != 0,
             clutch,
             handbrake,
-            handbrake_toggle: bit(4),
             handbrake_held: bit(5),
             shifter,
-            shift,
-            ignition: bit(6),
             ignition_held: bit(7),
             away: bit(8),
             traction_control: bit(12),
             abs: bit(13),
-            reset: bit(9),
-            park: bit(14),
-            indicators,
+            presses: Counters(presses),
         })
     }
 }
 
-/// The buttons pressed since the last simulation step (frames and steps don't line up).
+/// The buttons pressed, counted for the next simulation step's input (frames and steps
+/// don't line up; never cleared, see `Counters`). The game presses `Button::Park` itself.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct Presses {
-    pub shift: i8,
-    pub ignition: bool,
-    pub handbrake: bool,
-    pub reset: bool,
-    /// The game parks the car (see `DriverInput::park`).
-    pub park: bool,
-    /// The indicators' press counters (`DriverInput::indicators`), never cleared.
-    pub indicators: u16,
+    pub counters: Counters,
 }
 
 /// The simulation step under way (or the last), numbered from the start, and the driver's
@@ -1782,15 +1878,18 @@ pub struct StepInput {
 
 /// Gathers the presses of this frame for the next simulation step.
 fn gather_presses(wheel: Res<WheelInput>, mut presses: ResMut<Presses>) {
-    presses.shift = presses
-        .shift
-        .saturating_add(wheel.shift_up as i8 - wheel.shift_down as i8);
-    presses.ignition |= wheel.ignition;
-    presses.handbrake |= wheel.handbrake_toggle;
-    presses.reset |= wheel.reset;
-    let pressed = [wheel.indicate_left, wheel.indicate_right, wheel.hazards];
-    for (which, _) in pressed.iter().enumerate().filter(|(_, on)| **on) {
-        presses.indicators = count_press(presses.indicators, which);
+    let pressed = [
+        (wheel.indicate_left, Button::IndicateLeft),
+        (wheel.indicate_right, Button::IndicateRight),
+        (wheel.hazards, Button::Hazards),
+        (wheel.shift_up, Button::ShiftUp),
+        (wheel.shift_down, Button::ShiftDown),
+        (wheel.handbrake_toggle, Button::Handbrake),
+        (wheel.ignition, Button::Ignition),
+        (wheel.reset, Button::Reset),
+    ];
+    for (_, button) in pressed.into_iter().filter(|(on, _)| *on) {
+        presses.counters.press(button);
     }
 }
 
@@ -1826,6 +1925,20 @@ pub fn drive(
 }
 
 impl Car {
+    /// The presses `input` would count, without taking them up (R, which the server
+    /// acts on before the car is driven).
+    pub fn pressed(&self, input: &DriverInput) -> Pressed {
+        input.presses.count(&mut self.controls.counted.clone())
+    }
+
+    /// The parking brake on, if the car is standing (`Button::Park`; the server's own
+    /// while it holds the car).
+    pub fn park(&mut self) {
+        if self.forward_speed().abs() < PARKING_SPEED {
+            self.parking_brake = true;
+        }
+    }
+
     /// The driver's `input` for a step of `dt` to the car's controls, by the car's rules:
     /// Q/E (or the paddles, or an H-shifter) change gear, the ignition button held runs
     /// the starter and pressed while running switches the engine off, keys steer
@@ -1836,14 +1949,17 @@ impl Car {
         self.abs = input.abs;
         let held = self.hold > 0.0;
         self.hold = (self.hold - dt).max(0.0);
-        if input.park && self.forward_speed().abs() < PARKING_SPEED {
-            self.parking_brake = true;
+        // (Taken up whatever: presses while nobody's at the wheel count for nothing.)
+        let pressed = input.presses.count(&mut self.controls.counted);
+        if pressed.any(Button::Park) {
+            self.park();
         }
         if input.away {
             self.controls = Controls {
                 brake: 1.0,
                 handbrake: 1.0,
                 indicators: self.controls.indicators,
+                counted: self.controls.counted,
                 ..default()
             };
             self.drivetrain.grinding = None;
@@ -1867,14 +1983,14 @@ impl Car {
             *switching_off = false;
         }
         c.clutch = input.clutch;
-        if input.ignition && drivetrain.running {
+        if pressed.any(Button::Ignition) && drivetrain.running {
             drivetrain.switch_off();
             *switching_off = true;
         }
         drivetrain.starter = input.ignition_held && !*switching_off;
         c.horn = input.horn && crate::items::Horn::of(&setup.build.catalogue, &setup.car).is_some();
         let gear = drivetrain.selected_gear();
-        let shift = input.shift;
+        let shift = pressed.shift();
         let shares = setup.engine.drive.shares();
         let wheel_omega = (0..4).map(|i| shares[i] * corners[i].omega).sum();
         let refused = if setup.engine.automatic.is_some() {
@@ -1920,7 +2036,7 @@ impl Car {
         let pull;
         (*parking_brake, pull) = parking_brake_rule(
             *parking_brake,
-            input.handbrake_toggle,
+            pressed.of(Button::Handbrake) % 2 == 1,
             input.handbrake_held,
             go,
             speed,
@@ -1960,7 +2076,9 @@ impl Car {
         }
         let yaw = body.angular_velocity.dot(body.rotation * Vec3::Y) * dt;
         let wheel = c.steer * setup.build.chassis().wheel_range / 2.0;
-        c.indicators.drive(input.indicators, yaw, wheel);
+        let sides = [Button::IndicateLeft, Button::IndicateRight].map(|b| pressed.of(b));
+        c.indicators
+            .step(sides, pressed.of(Button::Hazards), yaw, wheel);
         refused
     }
 }
@@ -2141,14 +2259,14 @@ mod tests {
                 throttle: (0.5 + 0.5 * (t * 0.5).sin()).clamp(0.0, 1.0),
                 brake: (2.0 * ((t * 0.9 + 3.0).sin() - 0.7)).max(0.0),
                 handbrake_held: (t % 7.0) < 0.3,
-                // Up at 1.5 s, 3 s, down at 6.5 s, every 8 s.
-                shift: match ((t % 8.0) / dt) as usize {
-                    180 | 360 => 1,
-                    780 => -1,
-                    _ => 0,
-                },
-                ..default()
-            };
+                ..DriverInput::for_car(car)
+            }
+            // Up at 1.5 s, 3 s, down at 6.5 s, every 8 s.
+            .shifting(match ((t % 8.0) / dt) as usize {
+                180 | 360 => 1,
+                780 => -1,
+                _ => 0,
+            });
             car.drive(&input, dt);
             crate::sim::step_car(car, terrain, dt);
         }
@@ -2220,27 +2338,26 @@ mod tests {
             brake_keys: true,
             clutch: Some(0.25),
             handbrake: None,
-            handbrake_toggle: true,
             handbrake_held: false,
             shifter: Some(-1),
-            shift: 2,
-            ignition: false,
             ignition_held: true,
-            reset: true,
-            park: true,
             away: false,
             traction_control: false,
             abs: true,
-            indicators: 0b00010_00000_00001,
             horn: true,
-        };
+            presses: Button::ALL
+                .iter()
+                .fold(Counters::default(), |c, &b| c.pressed(b, b as u8 + 1)),
+        }
+        .pressing(Button::Park, 22);
         let sent = input.sent();
         assert!((sent.steer.unwrap() - input.steer.unwrap()).abs() < 1e-4);
         assert!((sent.throttle - 0.7).abs() < 1e-4);
         assert_eq!(sent.sent(), sent, "sent twice, the same");
         let bytes = encode(&sent).len();
-        assert!(bytes <= 15, "{bytes} bytes");
-        assert_eq!(sent.indicators, 0b00010_00000_00001);
+        assert!(bytes <= 18, "{bytes} bytes");
+        assert_eq!(sent.presses, input.presses);
+        assert_eq!(sent.presses.of(Button::Park), 31, "the last counter whole");
         assert!(sent.horn);
         assert_eq!(
             DriverInput::default().sent(),
@@ -2386,7 +2503,7 @@ mod tests {
             &crate::snapshot::save(&car)
         ));
         assert!(other.controls.horn, "in the snapshot");
-        car.drive(&honk.held(), crate::sim::STEP);
+        car.drive(&honk, crate::sim::STEP);
         assert!(car.controls.horn, "held on");
         car.drive(&DriverInput::default(), crate::sim::STEP);
         assert!(!crate::looks::Lamps::of(&car).horn, "let go");
@@ -2420,10 +2537,10 @@ mod tests {
     fn the_driver_works_the_indicators_and_the_lamps_show_them() {
         let terrain = Terrain::flat();
         let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
-        let mut counters = 0;
-        let drive = |car: &mut Car, counters: u16, steer_keys: f32, away: bool| {
+        let mut counters = Counters::default();
+        let drive = |car: &mut Car, counters: Counters, steer_keys: f32, away: bool| {
             let input = DriverInput {
-                indicators: counters,
+                presses: counters,
                 steer_keys,
                 away,
                 ..default()
@@ -2431,7 +2548,7 @@ mod tests {
             car.drive(&input, crate::sim::STEP);
         };
         drive(&mut car, counters, 0.0, false);
-        counters = count_press(counters, 0);
+        counters.press(Button::IndicateLeft);
         drive(&mut car, counters, 0.0, false);
         assert_eq!(crate::looks::Lamps::of(&car).indicators, LEFT);
         // The same counters again (a step driven twice, a late input): no press.
@@ -2447,39 +2564,97 @@ mod tests {
         }
         let lamps = car.controls.indicators.lamps();
         assert_eq!(lamps, NONE, "off back in the middle");
-        // Hazards survive the driver being away (a guess's counters are nought), and
-        // travel in the car's state.
-        counters = count_press(counters, 2);
+        // Hazards survive the driver being away, and travel in the car's state.
+        counters.press(Button::Hazards);
         drive(&mut car, counters, 0.0, false);
-        drive(&mut car, 0, 0.0, true);
+        drive(&mut car, counters, 0.0, true);
         drive(&mut car, counters, 0.0, false);
         let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
         let state = crate::snapshot::save(&car);
         assert!(crate::snapshot::load(&mut other, &state));
         assert_eq!(crate::looks::Lamps::of(&other).indicators, [true; 2]);
-        // A car new to the driver takes up the counters as they are, pressing nothing.
-        let mut new = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
-        drive(&mut new, counters, 0.0, false);
-        assert_eq!(new.controls.indicators.lamps(), NONE);
-        // Older inputs again after newer ones (the server's numbering moved back): they
-        // count nothing, and the newer ones nothing again.
+    }
+
+    /// The counters: a press counts once however often its input is driven, older inputs
+    /// after newer ones count nothing, they wrap, a car new to the driver takes them up as
+    /// they are, and a car's taken-up counters travel in its state.
+    #[test]
+    fn presses_count_once() {
+        let mut seen = None;
+        let mut counters = Counters::default();
+        assert_eq!(counters.count(&mut seen), Pressed::default(), "none yet");
+        counters.press(Button::ShiftUp);
+        counters.press(Button::ShiftUp);
+        counters.press(Button::Reset);
+        let pressed = counters.count(&mut seen);
+        assert_eq!((pressed.shift(), pressed.of(Button::Reset)), (2, 1));
+        assert_eq!(counters.count(&mut seen), Pressed::default(), "again: none");
+        // Older inputs again after newer ones: nothing, and the newer ones nothing again.
         let older = counters;
-        counters = count_press(counters, 0);
-        drive(&mut car, counters, 0.0, false);
-        assert_eq!(car.controls.indicators.sides, LEFT);
-        drive(&mut car, older, 0.0, false);
-        drive(&mut car, counters, 0.0, false);
-        assert_eq!(car.controls.indicators.sides, LEFT);
+        counters.press(Button::ShiftDown);
+        assert_eq!(counters.count(&mut seen).shift(), -1);
+        assert_eq!(older.count(&mut seen), Pressed::default());
+        assert_eq!(counters.count(&mut seen), Pressed::default());
+        // A counter behind isn't taken up; one ahead in the same input still counts.
+        let mixed = older.pressed(Button::Park, 1);
+        assert_eq!(mixed.count(&mut seen).of(Button::Park), 1);
+        assert_eq!(mixed.count(&mut seen), Pressed::default());
         // The counters wrap.
-        let mut counters = 0;
+        let mut wrapped = Counters::default();
         for _ in 0..=COUNTER {
-            counters = count_press(counters, 1);
+            wrapped.press(Button::Park);
         }
-        assert_eq!(counters, 0);
-        let mut ind = Indicators::default();
-        ind.drive(COUNTER << COUNTER_BITS, 0.0, 0.0);
-        ind.drive(0, 0.0, 0.0);
-        assert_eq!(ind.sides, RIGHT, "on, counted past the wrap");
+        assert_eq!(wrapped, Counters::default());
+        let mut seen = Some(Counters::default().pressed(Button::Park, COUNTER as u8));
+        let pressed = Counters::default()
+            .pressed(Button::Park, 2)
+            .count(&mut seen);
+        assert_eq!(pressed.of(Button::Park), 3, "counted past the wrap");
+        // Every button through a car: once each, however often the step is driven.
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        car.drive(&DriverInput::for_car(&car), crate::sim::STEP);
+        let gear = car.drivetrain.selected_gear();
+        let input = DriverInput::for_car(&car)
+            .shifting(1)
+            .pressing(Button::IndicateRight, 1)
+            .pressing(Button::Handbrake, 1);
+        let parked = car.parking_brake;
+        assert!(car.pressed(&input).any(Button::Handbrake), "seen ahead");
+        for _ in 0..3 {
+            car.drive(&input, crate::sim::STEP);
+        }
+        assert_eq!(car.drivetrain.selected_gear(), gear + 1);
+        assert_eq!(car.controls.indicators.sides, RIGHT);
+        assert_eq!(car.parking_brake, !parked);
+        assert_eq!(car.pressed(&input), Pressed::default(), "taken up");
+        // A car loaded from its state has them taken up as the saved one did.
+        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        assert!(crate::snapshot::load(
+            &mut other,
+            &crate::snapshot::save(&car)
+        ));
+        assert_eq!(other.controls.counted, car.controls.counted);
+        // A player's car new to the driver (none taken up) takes up the counters as they
+        // are, pressing nothing.
+        let mut new = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        new.controls.counted = None;
+        let new_gear = new.drivetrain.selected_gear();
+        new.drive(&input, crate::sim::STEP);
+        assert_eq!(new.drivetrain.selected_gear(), new_gear);
+        assert_eq!(new.controls.indicators.lamps(), NONE);
+        // Presses while nobody's at the wheel count for nothing, then or after.
+        let away = DriverInput {
+            away: true,
+            ..input.shifting(1)
+        };
+        car.drive(&away, crate::sim::STEP);
+        let back = DriverInput {
+            away: false,
+            ..away
+        };
+        car.drive(&back, crate::sim::STEP);
+        assert_eq!(car.drivetrain.selected_gear(), gear + 1);
     }
 }
 

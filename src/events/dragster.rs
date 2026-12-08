@@ -226,7 +226,7 @@ impl Driver {
         let mut input = DriverInput {
             traction_control: true,
             abs: true,
-            ..default()
+            ..DriverInput::for_car(car)
         };
         self.since_shift += STEP;
         if !car.drivetrain.running {
@@ -268,7 +268,7 @@ impl Driver {
             Phase::Staged => {
                 // In gear (an automatic in D), held; a manual's clutch down and the revs up.
                 if gear <= 0 && car.hold <= 0.0 && self.since_shift >= SHIFT_AGAIN {
-                    input.shift = car.drivetrain.presses_to(engine, 1);
+                    input = input.shifting(car.drivetrain.presses_to(engine, 1));
                     self.since_shift = 0.0;
                 }
                 if automatic {
@@ -325,7 +325,7 @@ impl Driver {
                 let time = time + STEP;
                 let moves = !moved && time >= level.shift_time / 2.0;
                 if moves {
-                    input.shift = 1;
+                    input = input.shifting(1);
                 }
                 self.phase = if time >= level.shift_time {
                     Phase::Run

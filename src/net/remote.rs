@@ -50,8 +50,7 @@ const MOST_AHEAD: f64 = 0.8;
 /// again.
 const AGREES: (f32, f32) = (0.03, 0.2);
 /// A copy that agreed is loaded all the same once its last load is this old (s): what
-/// doesn't show in where it is (the gear a driver shifted into: presses aren't held) is
-/// taken up then.
+/// doesn't show in where it is (the engine's and the gearbox's state) is taken up then.
 const LOAD_EVERY: f64 = 0.5;
 /// A copy further than this from a state of the server's car (m) isn't nudged to it
 /// (`Sim::correct`): the next whole state puts it right.
@@ -130,7 +129,7 @@ impl Sim {
             return true;
         }
         self.heard = whole.time;
-        self.input = whole.input.held();
+        self.input = whole.input;
         let fresh = whole.time - self.loaded < LOAD_EVERY;
         let agrees = self.was(whole.time).zip(state).is_some_and(|(was, state)| {
             was.0.distance(state.position) < AGREES.0 && was.1.distance(state.velocity) < AGREES.1

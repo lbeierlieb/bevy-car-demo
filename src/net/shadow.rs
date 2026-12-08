@@ -10,8 +10,9 @@
 //! worst (or much too early). How early they come is told back to the player
 //! (`ToClient::Pace`), whose game then runs its clock a little faster or slower to keep
 //! them coming just in time. An input that isn't there in time is guessed (the one
-//! before, with nothing pressed); the buttons pressed in it, if it comes after all, are
-//! pressed in the next step (R, a shift: none is lost).
+//! before); the presses in it, if it comes after all, count in the next step (they're
+//! counters, `car::Counters`: none is lost, and a step driven again when the offset
+//! moves back counts none again).
 //!
 //! The server alone puts the car anywhere: it starts every car built (on joining, from a
 //! shop's work, out of the garage) where the game's rules say (`anchor`: the spot by the
@@ -34,14 +35,14 @@
 //! on as it was (`pending`), and the player is told the new one once it's built
 //! (`take_switched`); the maps are kept by their fingerprint and given to games that ask.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 
 use super::protocol::Yours;
-use crate::car::{Car, DriverInput, ResetRule, Taken, heading};
+use crate::car::{Button, Car, DriverInput, ResetRule, Taken, heading};
 use crate::dyno::rollers::{self, DynoAsk, DynoSaid, Hold, Rollers, Stage, Strapped};
 use crate::heli::HeliPose;
 use crate::heli::rescue::{Rescue, fly};
@@ -176,10 +177,6 @@ pub struct Shadow {
     inputs: BTreeMap<u32, DriverInput>,
     /// The latest step an input came for.
     latest: Option<u32>,
-    /// The steps driven with a guess for their input, and the buttons pressed in ones that
-    /// came after all, for the next step.
-    guesses: BTreeSet<u32>,
-    late: DriverInput,
     /// When the step under way began (between `step` and `finish_step`).
     started: Option<Instant>,
     /// The car's state when it was last checked (`recover`), and a buffer for the check.
@@ -393,9 +390,6 @@ impl Shadow {
         let first = last.wrapping_sub(inputs.len() as u32 - 1);
         for (i, input) in inputs.iter().enumerate() {
             let step = first.wrapping_add(i as u32);
-            if self.guesses.remove(&step) {
-                press_later(&mut self.late, input);
-            }
             self.inputs.insert(step, *input);
         }
         // The first step new in this message (none: nothing new).
@@ -723,6 +717,7 @@ impl Shadow {
             return None;
         };
         let mut lent = spec_car(&spec, maps);
+        // (Counting the player's presses on from where theirs is, too.)
         lent.keep_settings(&own);
         self.own = Some((self.spec.replace(spec.clone()), own));
         // (A change waiting for its maps is dropped: none is made away from a shop.)
@@ -737,10 +732,15 @@ impl Shadow {
     /// Gives the player their own car back at `spot`, as it was when the lent one came;
     /// without one lent, only puts theirs there.
     pub fn give_back(&mut self, terrain: &Terrain, spot: Spot) -> Option<CarSpec> {
-        let given = self.own.take().map(|(spec, own)| {
+        let given = self.own.take().map(|(spec, mut own)| {
             self.spec = spec;
             self.baking = None;
             self.built = None;
+            // (It goes on counting presses where the lent car left off: those meanwhile
+            // were the lent car's, and far ahead they'd look behind and count nothing.)
+            if let Some(lent) = &self.car {
+                own.controls.counted = lent.controls.counted;
+            }
             self.car = Some(own);
             self.spec.clone()
         });
@@ -801,18 +801,18 @@ impl Shadow {
                 self.report.guessed += 1;
                 let input = guess(&self.inputs, self.latest, step);
                 self.inputs.insert(step, input);
-                self.guesses.insert(step);
                 input
             }
         };
-        // What was pressed in steps that had to be guessed.
-        let mut input = input;
-        press_later(&mut input, &std::mem::take(&mut self.late));
         self.done = step;
         self.time = time;
         self.started = Some(started);
         // On a dyno's rollers, the car isn't driven on the road.
         if self.roll(input.away) {
+            // (Presses meanwhile count for nothing, as away from the wheel.)
+            if let Some(car) = &mut self.car {
+                input.presses.count(&mut car.controls.counted);
+            }
             self.rescue.let_go();
             self.recover(terrain);
             return true;
@@ -823,18 +823,20 @@ impl Shadow {
         // R calls the rescue (as the rules say); nobody at the wheel lets it go.
         if input.away {
             self.rescue.let_go();
-        } else if input.reset && !self.rescue.busy() && !self.held {
+        } else if car.pressed(&input).any(Button::Reset) && !self.rescue.busy() && !self.held {
             self.rescue.press(self.rule, car, terrain, step as u64);
         }
         // While the server has the car, the player's input does nothing (held, it parks
         // once it's slow).
         let input = DriverInput {
             away: input.away || self.rescue.has_car() || self.held,
-            park: input.park || self.held,
             ..input
         };
         car.in_scene(self.scene);
         car.drive(&input, STEP);
+        if self.held {
+            car.park();
+        }
         step_car_among(car, terrain, self.barriers.as_deref(), STEP);
         self.recover(terrain);
         true
@@ -856,6 +858,7 @@ impl Shadow {
             // (Never checked: poisoned as it started. A new car of its build, there.)
             let setup = car.setup.clone();
             *car = Car::spawn_at(setup, terrain, 0.0, 0.0, 0.0);
+            car.controls.counted = None;
         }
         if let Some((_, strapped)) = self.run.take() {
             strapped.undo(car);
@@ -896,7 +899,6 @@ impl Shadow {
         report.time += started.elapsed();
         self.inputs
             .retain(|&kept, _| after(step, kept) < KEPT as i32);
-        self.guesses.retain(|&kept| after(step, kept) < KEPT as i32);
     }
 
     /// Between server frames, `tick` the last server step (ending at `time`): finishes
@@ -933,6 +935,8 @@ impl Shadow {
         // the grid).
         if !self.direct {
             car.drivetrain.stop();
+            // (The player's presses so far aren't this car's: taken up as they come.)
+            car.controls.counted = None;
         }
         if let Some(spot) = self.anchor.take() {
             spot.put(&mut car, terrain);
@@ -1023,28 +1027,19 @@ impl Shadow {
     }
 }
 
-/// Adds the buttons pressed in `from` to `to`.
-fn press_later(to: &mut DriverInput, from: &DriverInput) {
-    to.reset |= from.reset;
-    to.park |= from.park;
-    to.ignition |= from.ignition;
-    to.handbrake_toggle |= from.handbrake_toggle;
-    // (The indicators' presses are counters, which the later input has: see
-    // `car::Indicators`.)
-    to.shift = to.shift.saturating_add(from.shift);
-}
-
-/// A stand-in for the input of `step`, which didn't come in time: the one before, with
-/// nothing pressed (presses count once); nobody at the wheel if the player's been silent.
+/// A stand-in for the input of `step`, which didn't come in time: the one before (its
+/// press counters too, so nothing's pressed anew); nobody at the wheel if the player's
+/// been silent.
 fn guess(inputs: &BTreeMap<u32, DriverInput>, latest: Option<u32>, step: u32) -> DriverInput {
     let silent = latest.is_none_or(|latest| after(step, latest) > HOLD as i32);
     let before = inputs.range(..step).next_back().map(|(_, &input)| input);
     match before {
-        Some(input) if !silent => input.held(),
+        Some(input) if !silent => input,
         Some(input) => DriverInput {
             away: true,
             traction_control: input.traction_control,
             abs: input.abs,
+            presses: input.presses,
             ..default()
         },
         None => DriverInput {
@@ -1114,18 +1109,16 @@ mod tests {
             ..default()
         };
         shadow.take_inputs(1, &[DriverInput::default()], 0);
-        // Step 2's input isn't there in time: guessed, without R.
+        // Step 2's input isn't there in time: guessed, without R (the counters of step
+        // 1's).
         for tick in 1..=2 {
             shadow.step(tick, 0.0, &terrain);
             shadow.finish_step(&terrain);
         }
         assert!(!shadow.taken());
-        // It comes after all, R pressed: pressed in step 3.
-        let pressed = DriverInput {
-            reset: true,
-            ..default()
-        };
-        shadow.take_inputs(3, &[pressed, DriverInput::default()], 2);
+        // It comes after all, R pressed (counted on in step 3's): pressed in step 3.
+        let pressed = DriverInput::default().pressing(Button::Reset, 1);
+        shadow.take_inputs(3, &[pressed, pressed], 2);
         shadow.step(3, 0.0, &terrain);
         shadow.finish_step(&terrain);
         assert!(shadow.taken(), "R was lost");
@@ -1134,7 +1127,6 @@ mod tests {
     /// When an input comes late the offset moves back and steps already driven are driven
     /// again with their inputs: a press in them mustn't count again.
     #[test]
-    #[should_panic(expected = "the shift counted twice")]
     fn a_press_in_a_step_driven_again_counts_once() {
         let terrain = Terrain::flat();
         let setup = CarSetup::default();
@@ -1146,10 +1138,7 @@ mod tests {
         };
         // Steps 1 to 10 come in time, a shift up pressed in step 8.
         let inputs: Vec<DriverInput> = (1..=10)
-            .map(|step| DriverInput {
-                shift: i8::from(step == 8),
-                ..default()
-            })
+            .map(|step| DriverInput::default().shifting(i8::from(step >= 8)))
             .collect();
         shadow.take_inputs(10, &inputs, 0);
         let gear = |shadow: &Shadow| shadow.latest().unwrap().drivetrain.selected_gear();

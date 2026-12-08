@@ -228,8 +228,8 @@ mod tests {
         DriverInput { brake, ..default() }
     }
 
-    fn shift(shift: i8) -> DriverInput {
-        DriverInput { shift, ..default() }
+    fn shift(car: &Car, shift: i8) -> DriverInput {
+        DriverInput::for_car(car).shifting(shift)
     }
 
     #[test]
@@ -253,15 +253,14 @@ mod tests {
             // Into reverse: a manual's gear −1, an automatic's lever back to R.
             let presses = car.drivetrain.presses_to(&car.setup.engine, -1);
             assert_ne!(presses, 0, "{trim}");
-            let lamps = after(&mut car, shift(presses));
+            let input = shift(&car, presses);
+            let lamps = after(&mut car, input);
             assert!(lamps.reversing && !lamps.braking, "{trim}: {lamps:?}");
             let lamps = after(&mut car, brake(1.0));
             assert!(lamps.reversing && lamps.braking, "{trim}: {lamps:?}");
             // Out of reverse again.
-            assert!(
-                !after(&mut car, shift(-presses.signum())).reversing,
-                "{trim}"
-            );
+            let input = shift(&car, -presses.signum());
+            assert!(!after(&mut car, input).reversing, "{trim}");
         }
     }
 

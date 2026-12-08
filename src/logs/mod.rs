@@ -860,9 +860,9 @@ mod tests {
     fn pull(step: usize) -> crate::car::DriverInput {
         crate::car::DriverInput {
             throttle: 1.0,
-            shift: i8::from(step == 240),
             ..Default::default()
         }
+        .shifting(i8::from(step >= 240))
     }
 
     /// `car` driven `steps` steps of `pull` on flat ground, recorded if `recorder`.

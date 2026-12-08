@@ -88,10 +88,10 @@ fn out_of_gear(
             &mut car,
             &terrain,
             DriverInput {
-                shift,
                 shifter: lever(gear),
                 ..pressed
-            },
+            }
+            .shifting(shift),
         );
     }
     // The clutch comes up, the wheels bring the engine to their speed.
@@ -118,7 +118,7 @@ fn out_of_gear(
         ..free
     };
     let shift = if how == Out::Press { -gear } else { 0 };
-    step(&mut car, &terrain, DriverInput { shift, ..out });
+    step(&mut car, &terrain, out.shifting(shift));
     let gear = car.drivetrain.gear;
     let mut lowest = car.drivetrain.rpm;
     for _ in 0..300 {
@@ -226,14 +226,7 @@ fn first_goes_in_at_idle_without_pulling_the_revs_down() {
                 ..default()
             };
             let press = |shift: i8| if gate { 0 } else { shift };
-            step(
-                &mut car,
-                &terrain,
-                DriverInput {
-                    shift: press(-1),
-                    ..neutral
-                },
-            );
+            step(&mut car, &terrain, neutral.shifting(press(-1)));
             let mut band = (f32::MAX, 0.0f32);
             for i in 0..600 {
                 step(&mut car, &terrain, neutral);
@@ -249,14 +242,7 @@ fn first_goes_in_at_idle_without_pulling_the_revs_down() {
                 shifter: gate.then_some(1),
                 ..neutral
             };
-            step(
-                &mut car,
-                &terrain,
-                DriverInput {
-                    shift: press(1),
-                    ..first
-                },
-            );
+            step(&mut car, &terrain, first.shifting(press(1)));
             let mut lowest = f32::MAX;
             for _ in 0..360 {
                 step(&mut car, &terrain, first);
@@ -324,13 +310,13 @@ fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Fla
             clutch: pedal.then_some(((1.0 - time) / 0.8).clamp(0.0, 1.0)),
             traction_control: true,
             abs: true,
-            ..default()
+            ..DriverInput::for_car(&car)
         };
         let gear = car.drivetrain.gear;
         // (Not before the clutch is up after pulling away.)
         let up = time > 1.5 && since > 0.5 && car.drivetrain.rpm > shift_at;
         if up && gear >= 1 && gear < engine.top_gear() {
-            input.shift = 1;
+            input = input.shifting(1);
             since = 0.0;
         }
         car.drive(&input, DT);
@@ -469,16 +455,17 @@ fn the_game_predicts_dog_box_shifts_as_the_server_drives_them() {
     let mut game = spawn(built.clone());
     let mut shifts = 0;
     for i in 0..(10.0 / DT) as usize {
+        shifts += usize::from(i > 180 && i % 150 == 0);
+        // (The shifts' counter held on, as a player's game sends it.)
         let input = DriverInput {
             steer: Some(crate::sim::steer_straight(&server, 0.0)),
             throttle: 1.0,
             clutch: Some(((120.0 - i as f32) / 96.0).clamp(0.0, 1.0)),
-            shift: (i > 180 && i % 150 == 0) as i8,
             traction_control: true,
             abs: true,
             ..default()
-        };
-        shifts += input.shift as usize;
+        }
+        .shifting(shifts as i8);
         for car in [&mut server, &mut game] {
             car.drive(&input, DT);
             step_car(car, &terrain, DT);

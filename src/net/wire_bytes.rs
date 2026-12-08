@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use super::protocol::{CarState, MapPlayer, PROTOCOL, ToClient, ToServer, Whole, Yours};
 use super::wire::{Blob, decode_with, encode};
 use crate::audio::EngineRun;
-use crate::car::{CarSetup, DriverInput, Taken};
+use crate::car::{Button, CarSetup, DriverInput, Taken};
 use crate::catalogue::builtin;
 use crate::dyno::rollers::{DynoAsk, DynoSaid, Hold};
 use crate::events::view::{
@@ -140,20 +140,22 @@ fn inputs() -> Vec<DriverInput> {
             brake_keys: false,
             clutch: Some(0.625),
             handbrake: Some(0.875),
-            handbrake_toggle: true,
             handbrake_held: false,
             shifter: Some(-1),
-            shift: 1,
-            ignition: true,
             ignition_held: false,
-            reset: true,
-            park: false,
             away: true,
             traction_control: true,
             abs: false,
-            indicators: 0b00001_00011_00010,
             horn: true,
-        },
+            ..default()
+        }
+        .pressing(Button::IndicateLeft, 2)
+        .pressing(Button::IndicateRight, 3)
+        .pressing(Button::Hazards, 1)
+        .pressing(Button::ShiftUp, 1)
+        .pressing(Button::Handbrake, 1)
+        .pressing(Button::Reset, 1)
+        .pressing(Button::Park, 30),
     ]
 }
 

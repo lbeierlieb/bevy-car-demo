@@ -21,7 +21,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use super::race::Course;
-use crate::car::{Car, CarSetup, DriverInput};
+use crate::car::{Button, Car, CarSetup, DriverInput};
 use crate::physics::collision::Obb;
 use crate::physics::rigid_body::RigidBody;
 use crate::sim::STEP;
@@ -1301,7 +1301,7 @@ impl Brain {
         let mut input = DriverInput {
             traction_control: true,
             abs: true,
-            ..default()
+            ..DriverInput::for_car(car)
         };
         if sense.taken {
             // The helicopter has the car: nothing to do (its place is found afresh once
@@ -1361,7 +1361,7 @@ impl Brain {
             && car.hold < IN_GEAR_BEFORE
             && self.since_shift >= SHIFT_AGAIN
         {
-            input.shift = car.drivetrain.presses_to(&car.setup.engine, 1);
+            input = input.shifting(car.drivetrain.presses_to(&car.setup.engine, 1));
             self.since_shift = 0.0;
         }
         if !car.drivetrain.running {
@@ -1623,7 +1623,9 @@ impl Brain {
         self.throttle = input.throttle;
         match self.recovery {
             Some(Recovery::Reset(t)) => {
-                input.reset = t == 0.0;
+                if t == 0.0 {
+                    input = input.pressing(Button::Reset, 1);
+                }
                 input.throttle = 0.0;
                 input.brake = 1.0;
                 self.recovery = Some(Recovery::Reset(t + dt));
@@ -1667,7 +1669,8 @@ impl Brain {
                         input.brake = 1.0;
                         waited += dt;
                         if speed.abs() < REVERSE_SPEED_SHIFT && self.since_shift >= SHIFT_AGAIN {
-                            input.shift = car.drivetrain.presses_to(&car.setup.engine, -1);
+                            let presses = car.drivetrain.presses_to(&car.setup.engine, -1);
+                            input = input.shifting(presses);
                             self.since_shift = 0.0;
                         }
                     } else {
@@ -2581,7 +2584,7 @@ mod tests {
             let mut inputs = Vec::new();
             for (i, racer) in field.iter_mut().enumerate() {
                 if racer.parked {
-                    inputs.push(DriverInput::default());
+                    inputs.push(DriverInput::for_car(&racer.car));
                     continue;
                 }
                 Brain::prepare(&mut racer.car);
@@ -2603,7 +2606,7 @@ mod tests {
             }
             let befores: Vec<Vec2> = field.iter().map(|r| r.car.body.position.xz()).collect();
             for (racer, input) in field.iter_mut().zip(inputs) {
-                if input.reset && !racer.rescue.busy() {
+                if racer.car.pressed(&input).any(Button::Reset) && !racer.rescue.busy() {
                     let rule = if resets {
                         let (p, yaw) = course.reset_spot(racer.passed, racer.slot);
                         ResetRule::Spot(p, yaw)
