@@ -1,8 +1,9 @@
 # Reference: traffic
 
 Reference for the notes in `src/traffic/CLAUDE.md`: the details behind its summary (the
-network, drivers on rails, crashes and spawning, engines and gears), with their numbers.
-Read it before changing traffic.
+network, drivers on rails, temperaments, junctions and giving way, overtaking, crashes and
+spawning, engines and gears), with their numbers and tests. Read it before changing
+traffic.
 
 ## Traffic
 
@@ -29,6 +30,73 @@ Read it before changing traffic.
   lane ahead (oncoming cars only with their middle within 1 m). Random way at
   junctions (wide roads likelier), U-turn at dead ends (not on one-way roads: there
   the route ends and the car is removed at the end).
+- Temperaments (`Temperament`, `Temperament::roll`): 88 % calm to keen, liking 0.88–1.1 ×
+  the limit (`KEEN`), all with the same intelligent driver model (1.4 s time gap, 1.4 m/s²,
+  2 m/s² comfortable braking, 2.5 m/s² in bends), keenness (0–1) setting the shifter,
+  a junction gap of 1.5–1.0 s, overtaking a leader slower by 25–15 % after 8–4 s with a
+  care of 3–1.5 s. 12 % aggressive (`AGGRESSIVE`): 1.15–1.35 × the limit, 0.8 s time gap,
+  2.8 m/s², 3 m/s² braking, 3.5–4 m/s² in bends (`Temperament::bend` scales the path's
+  bend speeds by the square root), shifter eagerness 1.6 (`MOST_EAGER`: shifting up at
+  0.59 of the band, launching at idle + 1460 rpm, all the engine), 0.5 s junction gap,
+  15 % going through without looking, overtaking a leader 8 % slower after 2 s with a care
+  of −1 to 1 s. Alone from a standstill on a 100 km/h straight a calm driver makes 66 km/h,
+  62 m in 10 s, an aggressive one 105 km/h, 123 m (`aggressive_drivers_go_faster`).
+- Junctions (`junctions.rs`): on Gerach 575 (28 of several nodes: nodes of three or more
+  edges joined by edges up to 12 m, `CLUSTER`), legs in: 1164 right before left, 365
+  priority, 229 give way, 10 stop; 3807 ways through, 8584 conflicts (2511 merging, 847
+  with nobody giving way: mostly near passes and two left turns). A stop or give-way line
+  counts on the leg in when it lies on it within 30 m of its end (`LINE_REACH`), nearer
+  that end than the other and not on the node itself (then it would be on every leg of
+  its road). Through: a leg in going on within 35° (`THROUGH`) into a leg of its class.
+  Turn sides by 30° (`TURNING`). Ways are the lanes over 15 m either side (`REACH`); a
+  near pass is under 1.9 m centre to centre inside (`NEAR_PASS`). Drivers wait the road
+  crossed's half width + 1 m before their lane's end, at least 3 m and 3 m before where
+  their way first meets another's, at most 15 m (`Entrance::wait`). Building them adds
+  ~40 ms to `Network::new`. Tests: `junctions_have_rules_and_conflicts`,
+  `a_side_road_with_a_give_way_line_gives_way` (49.98886, 10.84716),
+  `a_village_crossing_is_right_before_left` (49.98381, 10.85183),
+  `a_split_junction_is_one` (50.01801, 10.88660).
+- Giving way (`give_way`, `may_go`): drivers look 150 m ahead for junctions (`SEE`) and
+  decide from `DECIDE` + the IDM gap to a car standing where they'd wait. One giving way
+  needs to be through each point (its back 1 m past, `CLEAR_BEHIND`) its gap (+1 s where
+  ways merge, `MERGE_TIME`) before anyone with priority gets there: faster than 3 m/s
+  (`MOVING`) at their speed, slower speeding up at their acceleration from where they
+  are. One with priority waits for one going if it would get there less than 1 s
+  (`LET_THROUGH`, +1 s merging) after that one's through. A driver counts as standing
+  under 1 m/s (`CRAWLING`); standing ones count only within 8 m (`STANDING_NEAR`); after
+  15 s (`PATIENCE`) not those who can stop (their braking distance + 1 s, `REACTION`, + 1
+  m). A stop: standing still within 3 m of the line (`STOPPED_AT`). Players' cars count
+  when heading within 4 m of a point (`PLAYER_MISS`). Forty drivers near the spawn for
+  three minutes: 0 crashes giving way against 4 without, 64 km driven against 52, ~276 µs
+  a step against ~290 (`giving_way_makes_fewer_junction_crashes`). A village crossing
+  fed a car every 8–20 s from each side for three minutes: 54 drivers, 44 waited, the
+  longest 25 s, none crashed (`nobody_waits_for_good_at_a_busy_junction`). Also
+  `a_side_road_waits_for_a_passing_stream`, `a_left_turner_waits_for_oncoming_traffic`.
+- Overtaking (`overtaking.rs`): a leader within 1.5 × the wanted gap + 10 m, slower by
+  the temperament's share (or under 1 m/s), not queued (`Driver::blocked`: following
+  within the wanted gap + 10 m, `QUEUED`, or held at a line) nor passing, followed for the
+  temperament's patience (standing: at most 3 s, `STANDING_PATIENCE`); looked at again
+  every 0.5 s (`LOOK_AGAIN`), not for 5 s after a pass (`REST`), none out over 30 s
+  (`LONGEST`). Distance needed: at its own speed, the gap + both lengths + 4 m + 0.6 s of
+  the leader's speed back in (`BACK_GAP`, `BACK_TIME`) gained at the speed difference,
+  + 2 s pulling out and in (`PULL_TIME`); standing: that + 10 m. The two-way road must
+  go on that far + 10 m, no junction within it (nor one it's in, up to 20 m past), no
+  narrow part near; sight: the path within 6 m of straight ahead (`SIGHT_WIDTH`) for that
+  + care × 1.1 × the limit; cars seen along the path, beyond it straight ahead up to 400 m
+  (8 m wide) if the path runs straight to its end; anything within 2.5 m of the oncoming
+  line (`IN_THE_WAY`) standing or going its way within the distance + 10 m, or coming
+  that gets there before it's back with its care to spare, stops it. Out: the other way's
+  lane (`network::lanes_apart`, at least 2 m), or for something standing its far side +
+  half the car + 0.6 m (`ROOM`); sideways at 0.15 × the speed, at least 0.4 m/s; past
+  standing things at 6 m/s (`PASS_SLOW`) from 5 m before (`SLOW_BEFORE`). On Gerach's
+  100 km/h straights (the longest 625 m within one edge) a keen driver passed one at 45 %
+  of the limit in 13 s (`a_driver_passes_a_slow_driver_on_a_straight`); with one coming
+  from 400 m a calm driver waited until it had gone by, an aggressive one pulled out at
+  once and got past (`aggressive_drivers_pass_where_calm_ones_dont`); three drivers got
+  past a player's car standing in their lane in 36 s
+  (`a_queue_gets_past_a_players_car_standing_in_the_lane`); on the two winding legs over
+  1 km (no 200 m straight) drivers pulled out 3 times, each with 150 m of straight lane
+  ahead (`nobody_passes_into_a_bend`). Overtaking costs ~0.8 µs a driver a step.
 - One-way roads: on Gerach 49 one-way edges (23 of the carriageways, 14 slip-road
   ones), all motorway carriageways along their points with the other way on their left
   (`one_way_roads_are_driven_one_way`). Two one-way dead ends, the carriageways

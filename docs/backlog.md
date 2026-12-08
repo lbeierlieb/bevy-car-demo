@@ -171,8 +171,9 @@ in the notes, but not settled with the user.
   turns) (`ai.rs`).
 - Menus: in Firefox (wasm) black rectangles flickered over the lower half of the screen,
   not following geometry; not investigated ("Menus", flicker).
-- Cars: traffic wrecks blocking a lane hold the queue behind them until they despawn
-  ("Traffic").
+- Cars: traffic wrecks (and players' cars) standing in a lane of a one-way road (the
+  motorway, slip roads) or a single-lane one hold the queue behind them until they
+  despawn: overtaking is only on two-way roads with a lane each way ("Traffic").
 - Traffic: narrow parts' capacity: with queues at both ends the sides alternate car by
   car, ~4 cars a minute at the Baunach bridge, so in heavy traffic the queues grow
   (`src/traffic/NOTES-reference.md`).
@@ -468,7 +469,16 @@ in the notes, but not settled with the user.
 - Cars: other suspension types; turbo kits limited by bay room; gearbox and clutch
   damage (they only wear); body damage ("Cars").
 - Cars: hollow anti-roll bars, a bar's mass by its size (each weighs its part's) ("Cars", anti-roll bars).
-- Traffic: right of way (turning left it doesn't wait for oncoming cars), overtaking.
+- Traffic: overtaking judges the view only along the planned path (~200 m) and straight
+  ahead beyond it, so calm and keen drivers seldom pass at 100 km/h; an oncoming car
+  unseen when one pulled out that meets it alongside makes both stop face to face, and
+  nothing resolves that until they despawn (never seen in tests) (`traffic/overtaking.rs`).
+- Traffic: on very narrow streets (lanes ~2.1 m apart) a car leaving a junction can
+  touch one standing at its line on the leg it turns into; the near-pass conflicts
+  (`junctions.rs`, `NEAR_PASS`) only cover ways through the junction ("Traffic").
+- Traffic: at a busy right-before-left crossing (a car every 8-20 s from each side) waits
+  reach ~25 s; heavier, the side with the busiest road on its right is let in only by the
+  courtesy after `PATIENCE` (`traffic/mod.rs`, `give_way`).
 - Traffic: give way at roundabout entries (left out by the user; Gerach has no
   roundabout on the map) ("Traffic").
 - Traffic: single-lane stretches over `LONG` (200 m) stay out of the network: the 246 m

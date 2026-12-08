@@ -6,9 +6,11 @@ The lane layout's rules are in the headers of `src/lanes.rs` and `network.rs`.
 
 ## Traffic
 
-Code: `traffic/mod.rs`, `traffic/network.rs`, `traffic/powertrain.rs`. User's decisions: no real
-physics needed, following the roads matters, crashes at junctions are fine, 0–60 cars,
-default 20 (the server's `--traffic`).
+Code: `traffic/mod.rs`, `traffic/network.rs`, `traffic/junctions.rs`,
+`traffic/overtaking.rs`, `traffic/powertrain.rs`. User's decisions: no real
+physics needed, following the roads matters, crashes at junctions are fine (a few),
+0–60 cars, default 20 (the server's `--traffic`); gridlock or anyone waiting for good is
+not.
 
 - Network (`traffic/network.rs`), drivers on rails with an intelligent driver model,
   crashes and spawning, engines and gears (`traffic/powertrain.rs`): how each works,
@@ -18,19 +20,53 @@ default 20 (the server's `--traffic`).
   step cost 4× and a small server couldn't keep up). Only the server's `Motion`
   changes.
 
-- No right of way or overtaking (but at narrow parts, below); a wreck blocking a lane holds the queue behind it
-  until it despawns, its hazards blinking (`TrafficCar::motion`).
+- Temperaments (user's decision): drivers from calm to keen and some aggressive ones
+  (`Temperament`, rolled at spawn, `AGGRESSIVE` 12 %): faster, closer, quicker, harder in
+  bends, later shifts with all the engine, shorter gaps at junctions, sometimes not
+  looking at a give-way, passing eagerly and with less care (they may misjudge and crash:
+  fine, user's decision). Numbers in the reference. The `blind` roll is a hash of the
+  driver's generator state and the junction, not a number taken from its `Rng`: taking
+  one changes the ways it picks (tests rely on the ways seeded drivers take).
+- Right of way (`traffic/junctions.rs`, part of `Network`, so a pure function of the
+  map): junction nodes joined by edges up to `CLUSTER` 12 m are one junction (Gerach's
+  split junctions: nobody waits inside one); each leg in has a `Rule` (stop and give-way
+  lines, then road class, right before left among equal classes from unclassified down,
+  roads going through over those ending; motorways none); each pair of ways through
+  from different legs that cross, merge or (one turning) pass within `NEAR_PASS` is a
+  `Conflict` saying who gives way. German rules are an assumption, not the user's.
+  No give-way at roundabout entries (user's decision; Gerach has no roundabout on the
+  map).
+- Giving way (`yielding`, `give_way`, `may_go`, each step before the drivers, like
+  `admit`): every driver near a junction where its way meets others' is in it
+  (`Driver::give`, a `Yielding`); held, it stops where it waits (`Entrance::wait`) as for
+  a car standing there. Traffic gives way to players' cars whatever the rules (never
+  counts on a player giving way). Each of the no-gridlock rules prevents a deadlock or
+  starvation the tests hit without it: a held driver able to stop isn't coming; "going" means past
+  the line or let go and unable to stop comfortably (one let go but standing in a queue,
+  or still far, isn't); standing ones farther back than `STANDING_NEAR` don't count;
+  after `PATIENCE` those who can still stop let the waiting one in; who's held longer
+  decides first. Past its line (`COMMITTED`) a driver's give state moves on to the next
+  junction; others see it going by where it is.
+- Overtaking (`traffic/overtaking.rs`; user's decisions: every driver goes round
+  something standing or crawling, a player's car or a wreck, so nothing holds traffic for
+  good; calm ones only with a clear view and nothing coming): only on two-way roads with
+  a lane each way. The offset goes on top of the path (`Driver::front`, the path isn't
+  rebuilt), `ahead` follows along the offset line (oncoming cars too). A driver held up
+  in a queue (`Driver::blocked`, sent as `Vehicle::queued`) isn't passed, so a queue
+  behind a wreck goes round it one by one. On one-way and single-lane roads a wreck
+  still holds the queue until it despawns, its hazards blinking (`TrafficCar::motion`).
 - Drivers signal turns at junctions (`signal`, decided once per junction from
   `SIGNAL_TIME` ahead and kept until through it, `Driver::indicators`); a short lane
-  between two close junctions is judged by where it leads. Not pulling away from a
-  stop. Lamps themselves: "Lamps and night lights" in the `visuals` skill.
+  between two close junctions is judged by where it leads; left pulling out to pass,
+  right pulling back in (`Overtake::indicators`, over the junction's). Not pulling away
+  from a stop. Lamps themselves: "Lamps and night lights" in the `visuals` skill.
 - Lanes from the lane layout (`lanes.rs`; `network.rs`' header has the rules): on
   two-way roads with turn pockets the lane is the through lane (smoothed over
   `SMOOTH`), and legs with a turn lane open at their end have a second path
   (`Edge::turns`). A driver takes the turn lane where its route turns that way at the
   leg's end (`choices`, judged as `signal` does), moving over as it opens; `plan`
   plans past such legs so a leg's lane never changes once planned. No other lane
-  changes. Following needs no lane ids: only what reaches into the driver's own path
+  changes but passing. Following needs no lane ids: only what reaches into the driver's own path
   counts (a car waiting in the turn lane is a lane width beside the through path).
   Players build the same `Network` (join and event spots, `online::lane_spots`, on
   through lanes), so it must stay a pure function of the map.

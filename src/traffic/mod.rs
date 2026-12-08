@@ -21,6 +21,8 @@
 //! waits where it would until it's through before anyone with priority gets there (and
 //! any player's car: traffic never counts on a player giving way); no give-way at
 //! roundabouts (user's decision).
+//! Drivers come in temperaments (`Temperament`: calm to keen, some aggressive) and pass
+//! slower ones and anything standing in their lane on two-way roads (`overtaking.rs`).
 //! `TrafficPlugin` is the simulation, which only a server has (alone too: the game's own,
 //! `net::local`); a player gets its cars like any other car the server sends.
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
