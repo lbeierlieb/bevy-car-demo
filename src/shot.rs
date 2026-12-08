@@ -97,6 +97,9 @@ fn taps(
             "KeyQ" => (KeyCode::KeyQ, Key::Character("q".into())),
             "KeyM" => (KeyCode::KeyM, Key::Character("m".into())),
             "KeyR" => (KeyCode::KeyR, Key::Character("r".into())),
+            "Comma" => (KeyCode::Comma, Key::Character(",".into())),
+            "Period" => (KeyCode::Period, Key::Character(".".into())),
+            "Slash" => (KeyCode::Slash, Key::Character("-".into())),
             other => panic!("TAPS: unknown key {other}"),
         };
         for t in 0..times {
