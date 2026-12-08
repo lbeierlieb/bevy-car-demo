@@ -225,11 +225,19 @@ struct Pending {
     target: f32,
     normal_impulse: f32,
     friction_impulse: Vec3,
+    /// How fast the overlap is pushed out (m/s), and the push's impulse so far.
+    push: f32,
+    push_impulse: f32,
 }
 
 /// Resolves `contacts` between `body` and something that doesn't move (the ground, a
 /// house), or `other` body, whose contacts point out of `other` into `body`. Gives the
 /// impulse it took along the normals (N·s).
+///
+/// The velocities change by what stops the bodies meeting (and bounces them, on the
+/// approach only); what overlaps is pushed out by moving them, not by speeding them apart
+/// (a push left as speed made energy: up to 2 m/s every step at each deep contact, in a
+/// car wedged between others or rammed into a house).
 pub fn resolve(
     body: &mut RigidBody,
     mut other: Option<&mut RigidBody>,
@@ -242,9 +250,6 @@ pub fn resolve(
     }
     #[cfg(test)]
     let before = body.kinetic_energy() + other.as_ref().map_or(0.0, |b| b.kinetic_energy());
-    let relative = |a: &RigidBody, b: &Option<&mut RigidBody>, p: Vec3| {
-        a.velocity_at(p) - b.as_ref().map_or(Vec3::ZERO, |b| b.velocity_at(p))
-    };
     let mut pending: Vec<Pending> = contacts
         .iter()
         .map(|&contact| {
@@ -258,9 +263,11 @@ pub fn resolve(
             let push = CORRECTION * (contact.depth - SLOP).max(0.0) / dt;
             Pending {
                 contact,
-                target: bounce.max(push.min(2.0)),
+                target: bounce,
                 normal_impulse: 0.0,
                 friction_impulse: Vec3::ZERO,
+                push: push.min(2.0),
+                push_impulse: 0.0,
             }
         })
         .collect();
@@ -287,6 +294,33 @@ pub fn resolve(
                 p.friction_impulse = total;
                 apply(body, &mut other, impulse, point);
             }
+        }
+    }
+    // The push: the same along the normals on still copies of the bodies, whose speeds
+    // then move the bodies for the step.
+    if pending.iter().any(|p| p.push > 0.0) {
+        let still = |b: &RigidBody| {
+            let mut b = b.clone();
+            (b.velocity, b.angular_velocity) = (Vec3::ZERO, Vec3::ZERO);
+            b
+        };
+        let mut pushed = still(body);
+        let mut pushed_other = other.as_deref().map(still);
+        for _ in 0..ITERATIONS {
+            for p in &mut pending {
+                let Contact { point, normal, .. } = p.contact;
+                let mut others = pushed_other.as_mut();
+                let v = relative(&pushed, &others, point).dot(normal);
+                let wanted = (p.push - v) / inverse_mass(&pushed, &others, point, normal);
+                let total = (p.push_impulse + wanted).max(0.0);
+                let impulse = total - p.push_impulse;
+                p.push_impulse = total;
+                apply(&mut pushed, &mut others, normal * impulse, point);
+            }
+        }
+        nudge(body, &mut pushed, dt);
+        if let (Some(other), Some(pushed)) = (other.as_mut(), pushed_other.as_mut()) {
+            nudge(other, pushed, dt);
         }
     }
     #[cfg(test)]
@@ -346,6 +380,24 @@ pub mod log {
             }
         });
     }
+}
+
+/// How fast `a` moves at `p` relative to `b` (or to the world).
+fn relative(a: &RigidBody, b: &Option<&mut RigidBody>, p: Vec3) -> Vec3 {
+    a.velocity_at(p) - b.as_ref().map_or(Vec3::ZERO, |b| b.velocity_at(p))
+}
+
+/// Moves `body` as far as its still copy `pushed` was pushed to move in `dt`, its
+/// motion turned with it (the same spin about its own axes, its centre of mass as fast:
+/// the push makes no energy).
+fn nudge(body: &mut RigidBody, pushed: &mut RigidBody, dt: f32) {
+    let center = body.velocity_at(body.center_of_mass());
+    pushed.integrate_position(dt);
+    let turn = pushed.rotation * body.rotation.inverse();
+    body.position = pushed.position;
+    body.rotation = pushed.rotation;
+    body.angular_velocity = turn * body.angular_velocity;
+    body.velocity = center - body.angular_velocity.cross(body.rotation * body.center);
 }
 
 /// How much an impulse along `n` at `point` changes how fast the two bodies part there.

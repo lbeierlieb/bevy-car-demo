@@ -199,14 +199,9 @@ fn free_tumble(spin: Vec3) -> (f32, f32) {
     (before, body.kinetic_energy())
 }
 
-/// Prints what the hard crashes do.
-#[test]
-#[ignore]
-fn hard_crashes_report() {
-    for spin in [Vec3::new(-3.5, -3.3, -28.5), Vec3::new(1.0, 6.0, 0.5)] {
-        println!("tumbling freely at {spin}: {:?}", free_tumble(spin));
-    }
-    for (name, crash) in [
+/// The crashes, by name.
+fn crashes() -> [(&'static str, Crash); 8] {
+    [
         ("house, straight", into_a_house(0.0, 0.0)),
         ("house, askew at its corner", into_a_house(0.1, -4.0)),
         ("head-on", head_on(0.0)),
@@ -221,8 +216,37 @@ fn hard_crashes_report() {
         ),
         ("wedged, driven into", wedged(25.0)),
         ("wedged, overlapping", wedged(0.0)),
-        ("thrown", thrown(200)),
-    ] {
+    ]
+}
+
+/// No contact leaves the bodies with more energy than they had, beyond rounding (pushing
+/// out overlaps as speed made up to 1 kJ per contact; that and the gyroscopic term made
+/// the random throws blow up to 2e18 rad/s).
+#[test]
+fn hard_crashes_make_no_energy() {
+    for (name, crash) in crashes() {
+        assert!(
+            crash.gained < 1.0 && crash.share < 1e-5,
+            "{name}: {crash:?}"
+        );
+    }
+}
+
+#[test]
+fn cars_thrown_at_a_house_make_no_energy() {
+    let crash = thrown(200);
+    assert!(crash.gained < 2.0 && crash.share < 1e-5, "{crash:?}");
+    assert!(crash.spin < 50.0 && crash.speed < 41.0, "{crash:?}");
+}
+
+/// Prints what the hard crashes do.
+#[test]
+#[ignore]
+fn hard_crashes_report() {
+    for spin in [Vec3::new(-3.5, -3.3, -28.5), Vec3::new(1.0, 6.0, 0.5)] {
+        println!("tumbling freely at {spin}: {:?}", free_tumble(spin));
+    }
+    for (name, crash) in crashes().into_iter().chain([("thrown", thrown(200))]) {
         println!("{name}: {crash:?}");
     }
 }
