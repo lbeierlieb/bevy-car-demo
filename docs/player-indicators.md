@@ -30,10 +30,14 @@ From the backlog: players can't work their indicators.
     the game's prediction and the server agree. It is not decided on the game's side
     alone.
 - **AI racers and the drag strip's bots:** unchanged (never indicate).
-- **Traffic doesn't react** to a player's indicator (e.g. letting them in). That would
-  be its own plan; note it in the backlog.
-- **Sound:** a quiet relay tick while an indicator is on, in our own car only, if the
-  audio has a cheap place for it (`src/audio/`). Otherwise leave it as a backlog item.
+- **Traffic doesn't react** to a player's indicator (user's decision: not wanted, not
+  a backlog item). Say so in the traffic notes.
+- **Sound (user's decision: part of this plan, heard only inside the car):** a relay
+  tick and tock with the blink (on and off), from the driver's view only
+  (`ChaseCamera::driver`; see "Inside and outside" in the audio notes), our own car
+  only, quiet, from the dash. Made in the audio's own synthesis like the other clicks
+  (no sample files unless the audio already uses them). In step with the lamps' blink
+  (`night`), which each game blinks itself.
 
 ## Steps (a commit each, `bash tools/dev/check.sh` before each)
 
@@ -45,11 +49,12 @@ From the backlog: players can't work their indicators.
 2. **Screenshots:** our car with an indicator on, from behind, at night and by day
    (`screenshots` skill; one shot at a time). Another player's car blinking, if a
    two-player shot is cheap.
-3. **Optional:** the tick sound.
+3. **The tick sound** (driver's view only), with a test that it ticks only from the
+   driver's view and only while an indicator is on, in step with the blink.
 4. **Notes:**
    - Keys in the input notes (`src/input/CLAUDE.md`).
    - The rule in the `visuals` skill's `night.md` (drop "Players' indicators are never
      on").
    - The controls field where `snapshot!` lists are described.
    - Delete the backlog item ("Lamps: players can't work their indicators yet …"),
-     add "traffic doesn't react to players' indicators", and delete this plan.
+     and delete this plan. The sound in the audio notes.
