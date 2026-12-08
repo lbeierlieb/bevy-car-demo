@@ -1646,6 +1646,7 @@ fn step_shadows(
         finishing += finish.elapsed();
         if let (Some(mut visitor), Some(car)) = (visitor, peer.shadow.car()) {
             visitor.body = car.body.clone();
+            visitor.horn = car.controls.horn;
         }
     }
     let collisions = stepped.elapsed().saturating_sub(finishing);
@@ -1706,6 +1707,7 @@ fn run_shadows(
             commands.entity(entity).insert(Visitor {
                 body: car.body.clone(),
                 hull: car.setup.hull,
+                horn: car.controls.horn,
             });
         }
         if peer.shadow.take_switched()

@@ -30,6 +30,7 @@
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
 //! leaves the factory (`show`), so it's drawn (and sent to players) like any other car.
 
+mod horns;
 pub mod junctions;
 mod motorway;
 pub mod network;
@@ -266,6 +267,8 @@ impl Plugin for TrafficPlugin {
 pub struct Visitor {
     pub body: RigidBody,
     pub hull: Obb,
+    /// Its horn sounds (traffic may answer: `horns`).
+    pub horn: bool,
 }
 
 /// Numbers for the cars: one counter for the traffic and (on the server) the players'
@@ -406,6 +409,8 @@ struct Driver {
     lanes: Option<motorway::Lanes>,
     /// On a slip road onto a carriageway's merge lane.
     joining: bool,
+    /// Its horn (`horns`).
+    honker: horns::Honker,
 }
 
 /// A junction on a driver's route (`network::Network::junctions`): which, the way it
@@ -487,8 +492,7 @@ struct Temperament {
     threshold: f32,
     keep: f32,
     change: f32,
-    /// (Only tests tell them apart by this.)
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Aggressive (they honk the most: `horns::chance`).
     aggressive: bool,
 }
 
@@ -1688,6 +1692,7 @@ impl TrafficCar {
             came: None,
             lanes: None,
             joining: false,
+            honker: horns::Honker::new(seed),
             shifter: Shifter::new(
                 // Half the cars of a chassis with automatic trims are automatics (user's
                 // decision), by a bit of the driver's seed.
@@ -1800,7 +1805,7 @@ impl TrafficCar {
                     None if self.crashed => Lamps::HAZARDS,
                     None => [false; 2],
                 },
-                horn: false,
+                horn: self.driver.as_ref().is_some_and(|d| d.honker.honking()),
             },
         }
     }
@@ -1905,12 +1910,17 @@ impl TrafficCar {
 
 /// Moves every traffic car on: drivers along their routes, crashed cars as loose bodies;
 /// then the cars that touch each other or a player's crash (each realm on its own).
+#[allow(clippy::type_complexity)]
 fn step(
     mut commands: Commands,
     time: Res<Time>,
     (terrain, network): (Res<Terrain>, Res<Network>),
     mut traffic: Query<(Entity, &mut TrafficCar, Option<&Realm>)>,
-    visitors: Query<(&Visitor, Option<&Realm>)>,
+    (visitors, honking): (
+        Query<(&Visitor, Option<&Realm>)>,
+        Query<(Entity, &Visitor, Option<&Realm>)>,
+    ),
+    mut honked: Local<std::collections::HashSet<Entity>>,
     #[cfg(any(test, not(target_arch = "wasm32")))] load: Option<ResMut<crate::net::server::Load>>,
 ) {
     #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -1948,6 +1958,37 @@ fn step(
         if car.gone {
             commands.entity(entity).despawn();
         }
+    }
+    // Honks begun this step, traffic's (not answers) and players', answered.
+    {
+        let mut honks = Vec::new();
+        let mut listeners = Vec::new();
+        for (_, car, realm) in &mut traffic {
+            let at = car.body.position.xz();
+            let car = car.into_inner();
+            if let Some(driver) = car.driver.as_mut() {
+                if driver.honker.started && !driver.honker.answer {
+                    honks.push((at, Realm::of(realm), Some(listeners.len())));
+                }
+                listeners.push(horns::Listener {
+                    at,
+                    realm: Realm::of(realm),
+                    honker: &mut driver.honker,
+                    temper: driver.temper,
+                });
+            }
+        }
+        let mut still = std::collections::HashSet::new();
+        for (entity, visitor, realm) in &honking {
+            if visitor.horn {
+                still.insert(entity);
+                if !honked.contains(&entity) {
+                    honks.push((visitor.body.position.xz(), Realm::of(realm), None));
+                }
+            }
+        }
+        *honked = still;
+        horns::answer(&honks, &mut listeners);
     }
 
     // Knocks between traffic cars.
@@ -2068,6 +2109,7 @@ fn drive(
     let Some(driver) = car.driver.as_mut() else {
         return;
     };
+    driver.honker.step(dt);
     let mut path = std::mem::take(&mut driver.path);
     if driver.plan(network) || path.points.is_empty() {
         path.build(network, &driver.route, driver.start, driver.came);
@@ -2197,6 +2239,8 @@ fn drive(
     } else {
         leader
     };
+    // The car it follows (which, how fast), for honking at.
+    let car_ahead = leader.map(|(j, _, speed)| (j, speed));
     let mut leader = leader.map(|(_, gap, speed)| (gap, speed));
     // No passing on the right (above `motorway::V_CRIT`): one slower in the lane to the
     // left is kept a distance to as a leader.
@@ -2214,10 +2258,12 @@ fn drive(
         driver.give.filter(|g| g.held).map(|g| g.to_line),
         merge_line,
     ];
+    let mut by_line = false;
     for to_line in lines.into_iter().flatten() {
         let gap = to_line + STANDSTILL_GAP;
         if leader.is_none_or(|(g, _)| gap < g) {
             leader = Some((gap, 0.0));
+            by_line = true;
         }
     }
 
@@ -2247,6 +2293,20 @@ fn drive(
     acceleration -= behind;
     // No more than the engine gives in the gear it's in.
     let wanted = acceleration;
+    // Made to brake hard for a car, to stand behind one standing for no reason it sees
+    // (not queued itself: a player's, a wreck), or held at a give-way line: it may honk.
+    let car_ahead = car_ahead.filter(|_| !by_line);
+    let behind_standing = v < STANDING
+        && driver.blocked
+        && car_ahead.is_some_and(|(j, speed)| speed < CRAWLING && !vehicles[j].queued);
+    driver.honker.notice(
+        &temper,
+        (wanted, car_ahead.is_some() || left_leader.is_some()),
+        behind_standing,
+        driver.give.filter(|g| g.held).map(|g| g.waited),
+        v > CRAWLING,
+        dt,
+    );
     let acceleration = acceleration.min(driver.shifter.most_acceleration(mass, v, grade));
     driver.speed = (v + acceleration.max(-HARDEST_BRAKING) * dt).max(0.0);
     let acceleration = (driver.speed - v) / dt.max(1e-6);
@@ -2425,6 +2485,57 @@ mod tests {
             "a wreck's hazards"
         );
         assert_eq!(lamps(&follower).indicators, [false; 2], "going straight on");
+    }
+
+    /// Aggressive drivers coming up to a wreck standing in their lane (not passing it)
+    /// honk braking for it or standing behind it, about with their temperament's chance
+    /// (11 of 20), as the server sends their lamps; the wreck never does.
+    #[test]
+    fn traffic_honks_at_a_car_standing_in_its_way() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+        let &(leg, s, _) = (Spawner::new(&network).spots.iter())
+            .filter(|spot| spot.2.distance(center) < 800.0)
+            .find(|&&(leg, s, _)| network.lane(leg).length() > s + 150.0)
+            .expect("a long lane");
+        let world = (&catalogue, &network, &terrain);
+        let looks = FactoryLooks::default().get(&catalogue, 0, 0);
+        let dt = 1.0 / 120.0;
+        let mut honked = 0;
+        let drivers = 20u64;
+        for seed in 0..drivers {
+            let temper = Temperament::aggressive(0.5, 0.0);
+            let mut follower = TrafficCar::new(world, 0, 0, leg, s, temper, 1000 + seed);
+            let mut wreck = TrafficCar::new(world, 0, 0, leg, s + 120.0, temper, 7);
+            crash(&mut wreck);
+            wreck.body.velocity = Vec3::ZERO;
+            follower.driver.as_mut().unwrap().rest = f32::INFINITY;
+            let mut toots = 0;
+            let mut was = false;
+            for _ in 0..40 * 120 {
+                let vehicles: Vec<Vehicle> = [&follower, &wreck]
+                    .iter()
+                    .map(|car| car.vehicle(None))
+                    .collect();
+                drive(&mut follower, 0, &vehicles, &network, &terrain, dt);
+                let lamps = follower.motion(&looks).lamps;
+                let driver = follower.driver.as_ref().unwrap();
+                assert_eq!(lamps.horn, driver.honker.honking());
+                if lamps.horn && !was {
+                    toots += 1;
+                    assert!(driver.braking, "honked braking or standing");
+                }
+                was = lamps.horn;
+                assert!(!wreck.motion(&looks).lamps.horn, "a wreck doesn't honk");
+            }
+            // At most a hard stop's honk and a wait's (twice each).
+            assert!(toots <= 4, "{toots} toots");
+            honked += u64::from(toots > 0);
+        }
+        println!("{honked} of {drivers} aggressive drivers honked");
+        assert!(honked >= drivers / 3, "{honked}");
     }
 
     /// Drivers alone on the map's roads signal a turn at a junction on the side they turn
@@ -3029,6 +3140,7 @@ mod tests {
             Visitor {
                 body: car.body.clone(),
                 hull: car.hull,
+                horn: false,
             }
         };
         let dt = 1.0 / 30.0;
@@ -4392,6 +4504,7 @@ mod tests {
             Visitor {
                 body: car.body.clone(),
                 hull: car.hull,
+                horn: false,
             }
         };
         let limit = network.limit(leg, s);
@@ -4561,6 +4674,7 @@ mod tests {
             let visitor = Visitor {
                 body: player.body.clone(),
                 hull: player.hull,
+                horn: false,
             };
             let crashed = step_all(
                 (&network, &terrain),
@@ -4602,6 +4716,7 @@ mod tests {
         let visitor = Visitor {
             body: player.body.clone(),
             hull: player.hull,
+            horn: false,
         };
         let mut cars: Vec<TrafficCar> = (0..3)
             .map(|k| {
