@@ -79,6 +79,21 @@ Waits for `docs/traffic-drivers.md` to be done: both touch `lanes.rs` and
    lane instead of the centreline (the backlog's exit-lane item), and R onto the
    shoulder.
 
+## Survey (step 1, `lanes::survey::motorway_survey`)
+
+- 23 carriageway roads (`lanes` 2 or 3, one way), 2-lane ones 6.5 m, 3-lane 9.5 m. Every
+  3-lane stretch is 2 lanes + a merge or exit lane: they start or end at a ramp's node
+  (the 2-lane way going on there too, three roads: no `runs_into`) or run into a 2-lane
+  way (tapered 24 m on the 2-lane one); the 3-lane ways have `turn:lanes`
+  `none|none|merge_to_left|slight_right` or `change:lanes=yes|not_right|no`.
+- Centreline to the other carriageway's centreline: min 9.7 m, 5 % 10.2, median 11.2,
+  95 % 11.9. Symmetric 10.5 m (11.75 m) carriageways would overlap in places (the gap
+  is the distance less the width): **offset**. The OSM line is taken as the line between
+  the left and the second lane (strip 0.75 + 3.5 m to the left edge): the median then
+  is 1.2–3.4 m.
+- Bridges: the motorway's four (3-lane, ~50–60 m) over a primary road and tracks; none
+  over it. No houses or plants within 8 m of today's edges; guard rails 0.4–4.7 m off.
+
 ## Watch out for
 
 - A re-bake changes the terrain everything is tested on: run the whole `check.sh`,

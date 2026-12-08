@@ -929,3 +929,213 @@ mod tests {
         assert!(seen >= 15, "{seen} tapers");
     }
 }
+
+/// The motorway as it lies in the map, for planning its cross-section: prints each
+/// carriageway (lanes, width, length, where it runs on), the distance from its centreline
+/// to the other carriageway's (min, median), which roads join at its 3-lane stretches'
+/// ends, bridges over and under it, and houses, trees and fences near its edge.
+#[cfg(test)]
+mod survey {
+    use super::*;
+    use bevy::prelude::Vec2;
+
+    /// Distance from `p` to road `road`'s centreline, and its direction there.
+    fn to_line(road: &Road, p: Vec2) -> (f32, Vec2) {
+        let mut best = (f32::MAX, Vec2::X);
+        for w in road.points.windows(2) {
+            let d = w[1] - w[0];
+            let t = ((p - w[0]).dot(d) / d.length_squared().max(1e-9)).clamp(0.0, 1.0);
+            let dist = p.distance(w[0] + d * t);
+            if dist < best.0 {
+                best = (dist, d.normalize_or_zero());
+            }
+        }
+        best
+    }
+
+    #[test]
+    #[ignore]
+    fn motorway_survey() {
+        let terrain = Terrain::baked();
+        let roads = &terrain.roads;
+        let frame = terrain.frame.expect("Gerach has its frame");
+        let geo = |p: Vec2| {
+            let (lat, lon) = frame.to_geo((p.x as f64, p.y as f64));
+            format!("({lat:.5}, {lon:.5}) [{:.0}, {:.0}]", p.x, p.y)
+        };
+        let carriageway = |road: &Road| {
+            road.class == RoadClass::Motorway && road.oneway != 0 && road.lanes >= 2 && !road.raised
+        };
+        let ways: Vec<usize> = (0..roads.len())
+            .filter(|&r| carriageway(&roads[r]))
+            .collect();
+        let describe = |r: usize| {
+            let road = &roads[r];
+            format!(
+                "#{r} {:?} {:.1} m lanes {} oneway {} {}",
+                road.class,
+                road.width,
+                road.lanes,
+                road.oneway,
+                if road.for_cars() { "" } else { "(path)" }
+            )
+        };
+        println!("{} carriageway roads", ways.len());
+        let mut all_gaps = Vec::new();
+        for &r in &ways {
+            let road = &roads[r];
+            let length = road.along[road.along.len() - 1];
+            let lanes = |l: &crate::terrain::Lanes| {
+                (l.lanes().iter())
+                    .map(|l| format!("{}/{:?}", l.turns, l.change))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            // The other carriageway: the nearest motorway way going the other way.
+            let mut gaps = Vec::new();
+            let mut along = 0.0;
+            while along <= length {
+                let i = road
+                    .along
+                    .partition_point(|&a| a < along)
+                    .min(road.points.len() - 1);
+                let j = i.max(1);
+                let p = road.points[i];
+                let dir = (road.points[j] - road.points[j - 1]).normalize_or_zero()
+                    * f32::from(road.oneway);
+                let other = (ways.iter())
+                    .filter(|&&o| o != r)
+                    .map(|&o| {
+                        let (d, odir) = to_line(&roads[o], p);
+                        (d, odir * f32::from(roads[o].oneway))
+                    })
+                    .filter(|(_, odir)| odir.dot(dir) < -0.7)
+                    .map(|(d, _)| d)
+                    .fold(f32::MAX, f32::min);
+                if other < 60.0 {
+                    gaps.push(other);
+                }
+                along += 5.0;
+            }
+            gaps.sort_by(f32::total_cmp);
+            let (min, median) = if gaps.is_empty() {
+                (f32::NAN, f32::NAN)
+            } else {
+                (gaps[0], gaps[gaps.len() / 2])
+            };
+            all_gaps.extend(gaps.iter().copied());
+            println!(
+                "{} {:.0} m{} from {} to {}; ends {:?} runs_into {:?}; lanes [{}] [{}]; \
+                 to the other carriageway min {min:.1} median {median:.1}",
+                describe(r),
+                length,
+                if road.bridge { " bridge" } else { "" },
+                geo(road.points[0]),
+                geo(road.points[road.points.len() - 1]),
+                road.ends,
+                road.runs_into,
+                lanes(&road.forward),
+                lanes(&road.backward),
+            );
+            if road.lanes >= 3 {
+                for e in 0..2 {
+                    let at = road.points[if e == 0 { 0 } else { road.points.len() - 1 }];
+                    let joins: Vec<String> = (0..roads.len())
+                        .filter(|&o| o != r && roads[o].for_cars())
+                        .filter(|&o| roads[o].points.iter().any(|q| q.distance(at) < 0.05))
+                        .map(describe)
+                        .collect();
+                    println!("    end {e} meets: {}", joins.join("; "));
+                }
+            }
+        }
+        all_gaps.sort_by(f32::total_cmp);
+        let pct = |q: f32| all_gaps[((all_gaps.len() - 1) as f32 * q) as usize];
+        println!(
+            "centreline to the other carriageway's: min {:.1}, 5 % {:.1}, median {:.1}, 95 % {:.1}",
+            pct(0.0),
+            pct(0.05),
+            pct(0.5),
+            pct(0.95)
+        );
+        // Bridges over and under: a bridge road crossing a carriageway within its width
+        // (or a carriageway's bridge crossing a road).
+        for (o, other) in roads.iter().enumerate() {
+            if ways.contains(&o) || other.raised {
+                continue;
+            }
+            for &r in &ways {
+                let road = &roads[r];
+                if !(road.bridge || other.bridge) {
+                    continue;
+                }
+                let hit = other
+                    .points
+                    .iter()
+                    .find(|&&p| to_line(road, p).0 < road.width / 2.0);
+                if let Some(&p) = hit {
+                    let what = if road.bridge { "under" } else { "over" };
+                    println!("bridge: {} {what} #{r} at {}", describe(o), geo(p));
+                }
+            }
+        }
+        // Near the edge: houses, trees, fences within 8 m of today's edge (and how near).
+        let near = |p: Vec2| {
+            (ways.iter())
+                .map(|&r| (to_line(&roads[r], p).0 - roads[r].width / 2.0, r))
+                .fold((f32::MAX, 0), |a, b| if b.0 < a.0 { b } else { a })
+        };
+        for b in &terrain.buildings {
+            let (d, r) = b
+                .outline
+                .iter()
+                .map(|&p| near(p))
+                .fold((f32::MAX, 0), |a, b| if b.0 < a.0 { b } else { a });
+            if d < 8.0 {
+                println!(
+                    "house {} {:.1} m off #{r}'s edge at {}",
+                    b.id,
+                    d,
+                    geo(b.outline[0])
+                );
+            }
+        }
+        let mut plants = Vec::new();
+        for p in &terrain.plants {
+            let (d, r) = near(p.at);
+            if d < 8.0 {
+                plants.push(d);
+                if d < 4.0 {
+                    println!(
+                        "plant {:?} {:.1} m off #{r}'s edge at {}",
+                        p.kind,
+                        d,
+                        geo(p.at)
+                    );
+                }
+            }
+        }
+        plants.sort_by(f32::total_cmp);
+        println!(
+            "{} plants within 8 m of the edge: {plants:.1?}",
+            plants.len()
+        );
+        for f in &terrain.fences {
+            let mut best = ((f32::MAX, 0), Vec2::ZERO);
+            for &p in &f.points {
+                if near(p).0 < best.0.0 {
+                    best = (near(p), p);
+                }
+            }
+            let ((d, r), p) = best;
+            if d < 8.0 {
+                println!(
+                    "fence {:?} {:.1} m off #{r}'s edge at {}",
+                    f.kind,
+                    d,
+                    geo(p)
+                );
+            }
+        }
+    }
+}
