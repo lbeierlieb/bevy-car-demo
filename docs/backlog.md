@@ -171,9 +171,9 @@ in the notes, but not settled with the user.
   turns) (`ai.rs`).
 - Menus: in Firefox (wasm) black rectangles flickered over the lower half of the screen,
   not following geometry; not investigated ("Menus", flicker).
-- Cars: traffic wrecks (and players' cars) standing in a lane of a one-way road (the
-  motorway, slip roads) or a single-lane one hold the queue behind them until they
-  despawn: overtaking is only on two-way roads with a lane each way ("Traffic").
+- Cars: traffic wrecks (and players' cars) standing on a slip road or a single-lane road
+  hold the queue behind them until they despawn: overtaking is only on two-way roads with
+  a lane each way, lane changes only on the motorway's carriageways ("Traffic").
 - Traffic: narrow parts' capacity: with queues at both ends the sides alternate car by
   car, ~4 cars a minute at the Baunach bridge, so in heavy traffic the queues grow
   (`src/traffic/NOTES-reference.md`).
@@ -483,13 +483,15 @@ in the notes, but not settled with the user.
   roundabout on the map) ("Traffic").
 - Traffic: single-lane stretches over `LONG` (200 m) stay out of the network: the 246 m
   of the 1.35 km lane on the map (the rest is off it) has no traffic (`traffic/network.rs`).
-  Turn lanes on one-way roads (`turn:lanes`: the motorway's exit lanes) aren't driven:
-  OSM's slip roads leave from the carriageway's centreline (the bake moves their ends
-  with the carriageway, to its middle, not to the merge lane), so exit lanes would need
-  the ramps' starts moved over too (`docs/motorway-traffic.md`, "Traffic").
 - Road markings: where a ramp joins or leaves the motorway its lines run on across the
-  carriageway's lanes (both are class motorway, neither covers the other's paint)
-  ("Road markings").
+  carriageway's lanes (both are class motorway, neither covers the other's paint; the
+  ramps still meet the carriageway's middle in the map, traffic's lanes are bent over in
+  the game, `network::join_ramps`) ("Road markings").
+- Traffic on the motorway: drivers come off Gerach's entry ramps slow (their last bends,
+  ~35 km/h) onto merge lanes of ~200 m, so they merge at ~70 km/h and in a dense stream
+  wait at the merge lane's end; no "a little faster on the right in a queue" above
+  60 km/h (left out at first, as planned); a lane that ends (more through lanes than
+  beyond) is left by a move over without a look (none on Gerach) (`traffic/motorway.rs`).
 - R on the motorway sets the car in the through lane; onto the hard shoulder would be
   nicer (`lanes::oneway_through`, also the shots' lane snap).
 - Tires: not tuned by driving: heating rates, temperature windows, what overheating

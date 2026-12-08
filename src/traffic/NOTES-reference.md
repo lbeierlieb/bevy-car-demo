@@ -1,8 +1,8 @@
 # Reference: traffic
 
 Reference for the notes in `src/traffic/CLAUDE.md`: the details behind its summary (the
-network, drivers on rails, temperaments, junctions and giving way, overtaking, crashes and
-spawning, engines and gears), with their numbers and tests. Read it before changing
+network, drivers on rails, temperaments, junctions and giving way, overtaking, the
+motorway, crashes and spawning, engines and gears), with their numbers and tests. Read it before changing
 traffic.
 
 ## Traffic
@@ -22,7 +22,8 @@ traffic.
   last 20 m). Lanes at joints apart only by the bend there (no mitre at edge ends,
   `lanes_run_on_across_joints_by_turn_lanes`). Speed limits every 20 m, German defaults from what the map has: open
   road 100 (6 m+), 80 (4.5 m+), 60; unpaved ≤ 50; 8 houses within 90 m = built-up, 50,
-  or 30 under 5.5 m wide.
+  or 30 under 5.5 m wide; the motorway's carriageways none, 130 advised (`MOTORWAY`; its
+  ramps by their width, 60).
 - Drivers: front axle on rails along the path (lanes joined by quadratic corners),
   rear axle dragged, body set on the ground under the axles. Speed: intelligent driver
   model towards the lowest of limit × keenness (0.88–1.1) and bend speeds (2.5 m/s²
@@ -103,7 +104,7 @@ traffic.
   leaving the map (42 and 61 m inside its edge); no other node is left with no legal
   way on. On a one-way road both ways' lane is the legal way's through lane (3-lane
   motorway stretches with an exit or merge lane: the middle lane, 2-lane ones the
-  right), smoothed (`SMOOTH`) like roads with a layout; a wider road's lanes merge
+  right; the exit or merge lane its turn lane to the right), smoothed (`SMOOTH`) like roads with a layout; a wider road's lanes merge
   into a slip road at joints of two (`MERGE`). Slip lanes (`slip_turns`): a one-way
   single-lane chain from a junction on A to one on B; at another junction reached
   from A's within `SLIP_REACH` (150 m, the shortest way, not through B's) and leading
@@ -156,6 +157,47 @@ traffic.
   U-turn signals left. Gerach has many stubs (dual junctions): over 14 drivers' minutes
   about half the corners (`traffic_signals_its_turns`). A wreck shows its hazards
   (`Lamps::HAZARDS`) until it despawns.
+- The motorway (`motorway.rs`): lanes beside the through lane per point of a
+  carriageway's lane (`Across`: up to `MOST_LEFT` lanes to the left, their middles'
+  offsets; the swap lane's path offset and how open; Gerach: the left lane 4.0 m left
+  of the right one, the strip counted in its width). MOBIL per temperament
+  (`Temperament`): politeness 0.5 → 0.3 calm to keen, aggressive 0.05; the braking it
+  lets the new follower need at most (`safe`) 2 → 3 m/s², aggressive 3 to 6 (4.5 −
+  1.5 × its overtaking care); threshold 0.2 → 0.1, aggressive 0.05; keep right 0.3
+  (`KEEP_RIGHT`), aggressive 0.2; moving over 4 → 3.5 s, aggressive 2.5 s (eased, at
+  full pace from 8 m/s, a tenth of it standing). Others in MOBIL drive as a middling
+  driver (`Temperament::keen(1.0)`). Looks every 0.5 s (`LOOK`), 3 s after a change
+  (`SETTLE`); cars in a lane within 2.2 m of its middle (`BAND`), 150 m ahead, 120 m
+  behind; at least 2 m gap either side; the lane must go on 4 s ahead. Merging and
+  exits are a must (+2 m/s², `MUST`); merging it speeds up at 2.5 m/s² at least with
+  all the engine, waits where the merge lane is under 95 % open (`OPEN`), its safe
+  braking up by its own value every 10 s waited (`MERGE_PATIENCE`); courtesy for
+  politeness 0.4 and up, someone merging up to 80 m ahead and 40 m to the right, as a
+  gain of 0.6 m/s²; exits from 1 km, safe braking doubled in the last 150 m, forced in
+  the last 40 m. Ramps' lanes bend over within 60 m of the carriageway (`RAMP_JOIN`,
+  points every 3 m; Gerach's ramps leave at 11–13°, the exit lane's middle 4 m right of
+  their start). Tests (Gerach): `a_driver_takes_a_motorway_ramp` (in the exit lane
+  within 0.07 m, 36 km/h on the ramp at the slowest: its own bends);
+  `a_driver_joins_the_motorway_in_the_merge_lane` (both ramps: in the merge lane's
+  middle, later the through lane's within 0.1 m; 32 and 36 km/h at the join, the ramps'
+  last bends; 22 km/h without the bend-over); `motorway_drivers_settle_at_their_speeds`
+  (114–176 km/h, kept within 2 %, the wildest's car regains 175 slowly after a bend);
+  `a_fast_driver_passes_a_slow_one_on_the_left` (143 behind 91 km/h: out, back, never
+  below 128); `nobody_passes_on_the_right` (behind a player's car at 100 km/h in the
+  left lane, at least 54 m behind it); `a_calm_driver_doesnt_cut_in_front_of_a_faster_one`
+  (out 19 m behind the aggressive one gone by, which braked at most 0.4 m/s²);
+  `drivers_go_round_a_car_standing_on_the_motorway` (three past in 25 s);
+  `a_driver_merges_into_a_stream_with_gaps` (one every 5.4 s at 120 km/h: in without
+  waiting, the stream braking at most 0.7 m/s²); `a_driver_waits_at_the_merge_lanes_end_for_a_gap`
+  (one every 1.6 s: waits 1.5 s below 3 m/s at the end, in behind all eight, braking
+  at most 1.4 m/s²); `a_polite_driver_moves_over_for_one_merging`; `a_driver_leaves_at_its_exit`
+  (from the left lane 400 m before: right lane 524 m before the exit, exit lane 203 m
+  before); `a_long_run_on_the_motorway` (five minutes, a car every 3–9 s at each
+  carriageway's end, every 15–45 s up each ramp, temperaments rolled: 114 came, none
+  crashed, nobody stood; right lane 121 km/h for 6580 car-seconds, left lane 129 for
+  1652, merge and exit lanes 69 for 116; 8.2 µs a car a step). Off the motorway the
+  lane machinery costs ~5 % (`drivers_follow_the_roads` 190 → 200 µs a step for 30
+  cars).
 - Any box contact with another car crashes it: a loose `RigidBody` on its box with
   ground and obstacle contacts, asleep once still. Spawn 260–550 m from the player
   (50 m at the start), despawn past 700 m (crashed 350 m).

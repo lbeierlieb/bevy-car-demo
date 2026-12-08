@@ -22,7 +22,9 @@
 //! any player's car: traffic never counts on a player giving way); no give-way at
 //! roundabouts (user's decision).
 //! Drivers come in temperaments (`Temperament`: calm to keen, some aggressive) and pass
-//! slower ones and anything standing in their lane on two-way roads (`overtaking.rs`).
+//! slower ones and anything standing in their lane on two-way roads (`overtaking.rs`). On
+//! the motorway they keep right, change lanes to pass, merge and leave by the ramps
+//! (`motorway.rs`).
 //! `TrafficPlugin` is the simulation, which only a server has (alone too: the game's own,
 //! `net::local`); a player gets its cars like any other car the server sends.
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
@@ -2002,7 +2004,7 @@ fn ahead(
     along: f32,
     (vehicles, me): (&[Vehicle], usize),
     wheelbase: f32,
-    offset: &dyn Fn(usize) -> f32,
+    offset: impl Fn(usize) -> f32,
     range: f32,
 ) -> Option<(usize, f32, f32)> {
     let mine = &vehicles[me];
@@ -2169,13 +2171,27 @@ fn drive(
             }
             leader
         }
-        None => follow(&|_| offset),
+        None => ahead(
+            &path,
+            along,
+            (vehicles, me),
+            wheelbase,
+            |_| offset,
+            FOLLOW_RANGE,
+        ),
     };
     let cap = overtaking::overtaking(network, driver, &path, vehicles, me, leader, allowed, dt);
     let allowed = cap.map_or(allowed, |cap| allowed.min(cap));
     let offset = driver.overtake.map_or(0.0, |o| o.offset);
     let leader = if driver.overtake.is_some() {
-        follow(&|_| offset)
+        ahead(
+            &path,
+            along,
+            (vehicles, me),
+            wheelbase,
+            |_| offset,
+            FOLLOW_RANGE,
+        )
     } else {
         leader
     };
@@ -4563,6 +4579,67 @@ mod tests {
         );
         assert!(behind > 5.0, "passed on the right");
         assert!(driver.speed < speed + 1.0);
+    }
+
+    /// Drivers coming up to a player's car standing in the right lane of the motorway go
+    /// round it in the left lane (nothing holds the carriageway for good).
+    #[test]
+    fn drivers_go_round_a_car_standing_on_the_motorway() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let leg = a_carriageway(&network);
+        let lane = network.lane(leg);
+        let at = 600.0;
+        let mut player = TrafficCar::parked(&catalogue, 0, 0);
+        player.body.position.y = f32::NEG_INFINITY;
+        let half = player.wheels.wheelbase / 2.0;
+        let (p, d) = (lane.point(at), lane.direction(at));
+        player.place(&terrain, p + d * half, p - d * half, 0.0, 0.0);
+        let visitor = Visitor {
+            body: player.body.clone(),
+            hull: player.hull,
+        };
+        let mut cars: Vec<TrafficCar> = (0..3)
+            .map(|k| {
+                let temper = Temperament::keen(0.9 + 0.1 * k as f32);
+                let speed = temper.speed * network::MOTORWAY;
+                in_lane(
+                    world,
+                    (leg, 300.0 - 60.0 * k as f32, 0),
+                    temper,
+                    speed,
+                    5 + k as u64,
+                )
+            })
+            .collect();
+        let mut time = 0.0;
+        while time < 60.0 {
+            let crashed = step_all(
+                (&network, &terrain),
+                &mut cars,
+                std::slice::from_ref(&visitor),
+                false,
+                1.0 / 60.0,
+            );
+            assert_eq!(crashed, 0);
+            time += 1.0 / 60.0;
+            if cars
+                .iter()
+                .all(|car| along_lane(&network, leg, car) > at + 20.0)
+            {
+                break;
+            }
+        }
+        let slowest = (cars.iter())
+            .map(|car| car.driver.as_ref().unwrap().speed)
+            .fold(f32::INFINITY, f32::min);
+        println!(
+            "all three past the standing car after {time:.1} s, the slowest going {:.0} km/h by then",
+            slowest * 3.6
+        );
+        assert!(time < 60.0, "all got past");
     }
 
     /// A calm driver behind a slow one doesn't pull out in front of an aggressive one

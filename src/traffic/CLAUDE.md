@@ -7,7 +7,7 @@ The lane layout's rules are in the headers of `src/lanes.rs` and `network.rs`.
 ## Traffic
 
 Code: `traffic/mod.rs`, `traffic/network.rs`, `traffic/junctions.rs`,
-`traffic/overtaking.rs`, `traffic/powertrain.rs`. User's decisions: no real
+`traffic/overtaking.rs`, `traffic/motorway.rs`, `traffic/powertrain.rs`. User's decisions: no real
 physics needed, following the roads matters, crashes at junctions are fine (a few),
 0–60 cars, default 20 (the server's `--traffic`); gridlock or anyone waiting for good is
 not.
@@ -66,7 +66,7 @@ not.
   (`Edge::turns`). A driver takes the turn lane where its route turns that way at the
   leg's end (`choices`, judged as `signal` does), moving over as it opens; `plan`
   plans past such legs so a leg's lane never changes once planned. No other lane
-  changes but passing. Following needs no lane ids: only what reaches into the driver's own path
+  changes but passing and on the motorway's carriageways (below). Following needs no lane ids: only what reaches into the driver's own path
   counts (a car waiting in the turn lane is a lane width beside the through path).
   Players build the same `Network` (join and event spots, `online::lane_spots`, on
   through lanes), so it must stay a pure function of the map.
@@ -85,11 +85,43 @@ not.
   (`TrafficCar::gone`, despawned in `step`; no turning round on a one-way road, user's
   decision). Lane: the legal way's through lane (`Layout::through`: not a
   turn-only lane, not the motorway's hard shoulder nor a merge or exit lane in its place),
-  the middle on one lane; no turn lanes on them. Traffic ignores the shoulder: a car or
+  the middle on one lane; their only turn lane is that merge or exit lane (below). Traffic ignores the shoulder: a car or
   wreck standing on it is beside the through lane and holds no one. One-way single-lane roads (slip roads)
   are `Edge::single` but no narrow parts (spawns allowed, no join spots). Slip lanes
   drop the corner turn they replace at a junction of the same two roads within
   `SLIP_REACH` (`Network::dropped`; user's decision), so right-turners take the slip
   lane. No give-way at roundabout entries (user's decision; Gerach has no roundabout on
   the map). R on a one-way road faces its legal way (see "Beginner help").
-
+- The motorway (`traffic/motorway.rs`, `network.rs`; user's decisions: drivers merge
+  from the merge lane, drive their speed in the right lane, overtake a slower one in
+  the lane to its left and go back right; German rules, MOBIL and the rest below are
+  assumptions, not the user's):
+  - Speed: carriageways (`Edge::carriageway`, the map's `Road::shoulder`) have no limit,
+    drivers aim at the advised 130 km/h × their share (`network::MOTORWAY`; aggressive
+    ones up to 175); they appear there at that speed with `SPAWN_TIME` of room, and
+    judge its bends over `LONG_CHORD` (the map's 1–2° kinks aren't sharp bends).
+  - Ramps: the merge or exit lane is a carriageway leg's turn lane to the right
+    (`Edge::turns`, open at either end of the leg). `choices` takes it into a slip road
+    (exit) and off one (merge, on in it to where it closes into the through lane; it
+    needs the leg before the route, `Driver::came`). OSM's ramps meet the carriageway's
+    middle: `network::join_ramps` bends the ramp's lane over to the exit lane's end or
+    the merge lane's start (the map and paint stay as they are).
+  - Lanes: on a carriageway a driver is in a lane (`motorway::Lanes`: -1 the merge or
+    exit lane's path, 0 the right one, 1 and on to the left), an offset on top of its
+    path (as overtaking's; `Driver::front`) worked out from the lanes beside the path at
+    each point (`Path::beside`, from `network::Across`). Changes by MOBIL (Kesting et al.
+    2007, asymmetric: keeping right a bias) with the IDM, every `LOOK`, eased over the
+    temperament's time, signalling; numbers in the reference. No passing on the right
+    above `V_CRIT` 60 km/h (`left_leader` in `drive`). Others are placed in lanes by
+    where they are: ahead along the path, behind against the carriageway's lanes as far
+    back as it looks (an arc guessed from the path ahead misplaced them by metres), a
+    car changing lanes counts in the one it's moving to too (`Vehicle::changing`).
+  - Merging: in the merge lane it floors it (`MERGE_ACCELERATION`,
+    `Shifter::floored`), moves over once safe, and stops before the merge lane narrows
+    if no gap comes (only once it would have to brake for that); the longer it waits,
+    the harder it lets the new follower brake (nobody waits for good). Polite drivers in
+    the right lane move left for one merging or coming up a ramp (`COURTESY`).
+  - Exits: from `EXIT_REACH` (1 km) before its exit a driver keeps right and moves into
+    the exit lane once it's open; at the last moment (`FORCE_EXIT`) whatever.
+  - Players' cars count by place and velocity; nobody counts on them braking (a change
+    in front of one only if it needn't brake more than 1 m/s²).
