@@ -1202,6 +1202,8 @@ mod handling;
 #[cfg(test)]
 mod kerbs;
 #[cfg(test)]
+mod keys;
+#[cfg(test)]
 mod missing;
 #[cfg(test)]
 mod pops;

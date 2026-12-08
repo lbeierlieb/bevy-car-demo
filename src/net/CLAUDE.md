@@ -20,7 +20,7 @@ stay local. Goal: the client knows nothing of cars but generic code (the server 
 models, parameters, purchases).
 
 - **Inputs**: `car::DriverInput` (axes, buttons pressed since the last step, `park`,
-  `away`, the driver's aids; ~10 bytes); `DriverInput::take` passes it through its
+  `away`, the driver's aids, whether gas and brake are on keys (the car ramps them); ~10 bytes); `DriverInput::take` passes it through its
   encoding so the game drives with exactly what the server gets. `Car::drive` applies it
   (shifting, ignition, parking brake, key steering, holds) in `FixedUpdate` before
   `simulate`; every step is exactly `sim::STEP`. `ToServer::Inputs { last, inputs }` (the

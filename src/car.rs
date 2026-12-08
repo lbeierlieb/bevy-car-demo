@@ -1444,6 +1444,24 @@ impl Plugin for CarPlugin {
 const KEY_STEER_RATE: f32 = 1.0;
 /// How fast they come back towards the middle (released, or steering the other way).
 const KEY_STEER_RETURN_RATE: f32 = 2.5;
+/// Gas on a key or button comes in gradually, as key steering turns the wheels: rising at
+/// this rate (pedal travel per second: full in 0.4 s; the profile's `max_throttle` sooner)
+/// and falling at `KEY_GAS_FALL` (off in 0.12 s). An analogue pedal works directly.
+pub const KEY_GAS_RISE: f32 = 2.5;
+pub const KEY_GAS_FALL: f32 = 8.0;
+/// The brake on a key or button: full in a quarter second, off in a tenth.
+pub const KEY_BRAKE_RISE: f32 = 4.0;
+pub const KEY_BRAKE_FALL: f32 = 10.0;
+
+/// A pedal's position `now` one step of `dt` on towards `to`: on keys, rising at `rise`
+/// and falling at `fall` (per second); otherwise there at once.
+fn ramp(now: f32, to: f32, keys: bool, rise: f32, fall: f32, dt: f32) -> f32 {
+    if keys {
+        now + (to - now).clamp(-fall * dt, rise * dt)
+    } else {
+        to
+    }
+}
 
 /// The driver asked for reverse while the car was rolling (`drive` refused it).
 #[derive(Message)]
@@ -1523,6 +1541,9 @@ pub struct DriverInput {
     pub steer_keys: f32,
     pub throttle: f32,
     pub brake: f32,
+    /// Gas and brake come from keys or buttons: the car ramps them (`KEY_GAS_RISE`).
+    pub throttle_keys: bool,
+    pub brake_keys: bool,
     /// Clutch pedal travel, if there's a pedal.
     pub clutch: Option<f32>,
     /// A handbrake lever's travel, if it's a lever.
@@ -1575,6 +1596,8 @@ impl DriverInput {
             steer_keys: wheel.steer_keys,
             throttle: wheel.throttle.unwrap_or(0.0),
             brake: wheel.brake.unwrap_or(0.0),
+            throttle_keys: wheel.throttle_keys,
+            brake_keys: wheel.brake_keys,
             clutch: wheel.clutch,
             handbrake: wheel.handbrake,
             handbrake_toggle: presses.handbrake,
@@ -1612,7 +1635,8 @@ fn get_share(r: &mut Reader) -> Option<f32> {
     Some(f32::from(r.get::<u16>()?) / 65535.0)
 }
 
-/// About ten bytes: which of the optional ones there are and the buttons as bits, the
+/// About ten bytes: which of the optional ones there are and the buttons as bits (16,
+/// then a byte of pedals on keys), the
 /// axes in 16 bits (steering signed), the shifter's gate and the shifts, and the
 /// indicators' press counters when not all nought (the last flag says so).
 impl Wire for DriverInput {
@@ -1637,6 +1661,7 @@ impl Wire for DriverInput {
         ];
         let flags = (bits.iter().enumerate()).fold(0u16, |f, (i, &b)| f | (u16::from(b) << i));
         flags.put(out);
+        (u8::from(self.throttle_keys) | u8::from(self.brake_keys) << 1).put(out);
         if let Some(steer) = self.steer {
             ((steer.clamp(-1.0, 1.0) * 32767.0).round() as i16).put(out);
         }
@@ -1660,6 +1685,10 @@ impl Wire for DriverInput {
     fn get(r: &mut Reader) -> Option<Self> {
         let flags: u16 = r.get()?;
         let bit = |i: u32| flags & (1 << i) != 0;
+        let keys: u8 = r.get()?;
+        if keys > 0b11 {
+            return None;
+        }
         let steer = bit(0)
             .then(|| Some(f32::from(r.get::<i16>()?) / 32767.0))
             .flatten();
@@ -1694,6 +1723,8 @@ impl Wire for DriverInput {
             steer_keys: f32::from(i8::from(bit(10)) - i8::from(bit(11))),
             throttle,
             brake,
+            throttle_keys: keys & 1 != 0,
+            brake_keys: keys & 2 != 0,
             clutch,
             handbrake,
             handbrake_toggle: bit(4),
@@ -1851,7 +1882,24 @@ impl Car {
             wants_reverse && drivetrain.selected_gear() >= 0 && speed.abs() >= REVERSE_SPEED
         };
         let (go, stop) = (input.throttle, input.brake);
-        (c.throttle, c.brake) = if go > 0.0 { (go, stop) } else { (0.0, stop) };
+        // On keys the pedals ramp (the full power button lifts the limit: the gas rises on
+        // at the same rate).
+        c.throttle = ramp(
+            c.throttle,
+            go,
+            input.throttle_keys,
+            KEY_GAS_RISE,
+            KEY_GAS_FALL,
+            dt,
+        );
+        c.brake = ramp(
+            c.brake,
+            stop,
+            input.brake_keys,
+            KEY_BRAKE_RISE,
+            KEY_BRAKE_FALL,
+            dt,
+        );
         let pull;
         (*parking_brake, pull) = parking_brake_rule(
             *parking_brake,
@@ -2098,6 +2146,8 @@ mod tests {
             steer_keys: -1.0,
             throttle: 0.7,
             brake: 1.0,
+            throttle_keys: false,
+            brake_keys: true,
             clutch: Some(0.25),
             handbrake: None,
             handbrake_toggle: true,

@@ -263,6 +263,19 @@ impl Input {
     pub fn is_axis(self) -> bool {
         matches!(self, Input::Pad(GamepadInput::Axis(_)))
     }
+
+    /// Only ever on or off: a key or a button, not an axis or a trigger (which some pads
+    /// report as an analogue button).
+    pub fn is_digital(self) -> bool {
+        match self {
+            Input::Key(_) => true,
+            Input::Pad(GamepadInput::Button(button)) => !matches!(
+                button,
+                GamepadButton::LeftTrigger2 | GamepadButton::RightTrigger2
+            ),
+            Input::Pad(_) => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -959,6 +972,10 @@ pub struct WheelInput {
     pub angle: Option<f32>,
     pub throttle: Option<f32>,
     pub brake: Option<f32>,
+    /// Gas and brake come from keys or buttons only (no analogue input of theirs is
+    /// connected): the car ramps them (see `car::KEY_GAS_RISE`).
+    pub throttle_keys: bool,
+    pub brake_keys: bool,
     /// Clutch pedal travel: 0 released, 1 pressed.
     pub clutch: Option<f32>,
     /// A handbrake lever's travel (`None` when the handbrake is a button).
@@ -1212,6 +1229,12 @@ fn read_wheel(
         let value = axis(action).filter(|_| !in_menu).unwrap_or(0.0);
         (value.abs() - LOOK_DEADZONE).max(0.0) / (1.0 - LOOK_DEADZONE) * value.signum()
     };
+    // A pedal is on keys while none of its analogue inputs is connected: with one of
+    // each, the analogue one works directly.
+    let keys = |action| {
+        !(config.profile().bindings_of(action))
+            .any(|b| !b.input.is_digital() && gamepads.connected(b))
+    };
     let steer_keys = f32::from(u8::from(down(Action::SteerLeft)))
         - f32::from(u8::from(down(Action::SteerRight)));
     *wheel = WheelInput {
@@ -1226,6 +1249,8 @@ fn read_wheel(
             )
         }),
         brake: value(Action::Brake),
+        throttle_keys: keys(Action::Throttle),
+        brake_keys: keys(Action::Brake),
         clutch: value(Action::Clutch),
         handbrake: axis(Action::Handbrake),
         handbrake_toggle: pressed(Action::Handbrake),
@@ -1638,6 +1663,7 @@ mod tests {
         let wheel = world.resource::<WheelInput>();
         assert_eq!((wheel.throttle, wheel.steer_keys), (Some(1.0), 1.0));
         assert_eq!(wheel.brake, Some(0.0));
+        assert!(wheel.throttle_keys && wheel.brake_keys, "keys are ramped");
         // While a menu has the focus, no key reaches the driving.
         world.insert_resource(crate::menu::nav::MenuFocus {
             active: true,
@@ -1651,6 +1677,41 @@ mod tests {
         world.run_system_once(read_wheel).unwrap();
         let wheel = world.resource::<WheelInput>();
         assert_eq!((wheel.throttle, wheel.steer_keys), (None, 0.0));
+    }
+
+    /// Gas and brake are ramped (on keys) while no analogue input of theirs is connected:
+    /// a pedal bound beside the key works directly once its device is there.
+    #[test]
+    fn pedals_on_keys_are_told_apart_from_analogue_ones() {
+        use bevy::ecs::system::RunSystemOnce;
+        assert!(Input::Key(KeyCode::KeyW).is_digital());
+        assert!(Input::Pad(GamepadInput::Button(GamepadButton::South)).is_digital());
+        assert!(!Input::Pad(GamepadInput::Button(GamepadButton::RightTrigger2)).is_digital());
+        assert!(!Input::Pad(GamepadInput::Axis(GamepadAxis::LeftZ)).is_digital());
+        let mut world = World::new();
+        let mut config = WheelConfig::default();
+        config.bind(
+            Action::Throttle,
+            pad(GamepadInput::Axis(GamepadAxis::LeftZ), -1.0, 1.0),
+        );
+        world.insert_resource(config);
+        world.init_resource::<WheelBase>();
+        world.init_resource::<Reported>();
+        world.init_resource::<WheelInput>();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.run_system_once(read_wheel).unwrap();
+        let wheel = world.resource::<WheelInput>();
+        assert!(
+            wheel.throttle_keys && wheel.brake_keys,
+            "the pedal isn't there"
+        );
+        world.spawn((Name::new("FANATEC CSL DD"), Gamepad::default()));
+        world.run_system_once(read_wheel).unwrap();
+        let wheel = world.resource::<WheelInput>();
+        assert!(
+            !wheel.throttle_keys && wheel.brake_keys,
+            "the pedal is there"
+        );
     }
 
     /// A frame of binding: the capture, then the wheel read as the game does.
