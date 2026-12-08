@@ -182,9 +182,6 @@ in the notes, but not settled with the user.
   (`traffic/mod.rs`).
 - Traffic: drivers don't signal into slip lanes (they leave under `SIGNAL_TURN`, 30°)
   (`src/traffic/NOTES-reference.md`).
-- Terrain: a fresh bake of the current code differs from the committed
-  `assets/gerach.terrain` in the open country (1002 fences, 54 more plants); unexplained
-  drift, not looked into (`tools/bake`).
 - Cars, since the driver's mass ("The driver"; not retuned, user's call): the Merrow
   floored in third round `power_slide`'s left-hand circle spins with traction control
   too (caught in second); the Harlow on track springs and race tires locks a rear wheel
