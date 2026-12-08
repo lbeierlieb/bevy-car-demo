@@ -449361,7 +449361,7 @@
     <tag k='barrier' v='guard_rail' />
     <tag k='layer' v='1' />
   </way>
-  <way id='330696534' version='1' visible='true'>
+  <way id='330696534' action='delete' version='1' visible='true'>
     <nd ref='3376887155' />
     <nd ref='3376887156' />
     <tag k='barrier' v='guard_rail' />
