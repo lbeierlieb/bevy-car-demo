@@ -19,7 +19,10 @@ impl Plugin for ShotPlugin {
                 PreUpdate,
                 (pick_car, dress, park, line_up, place_car).chain(),
             );
-            app.add_systems(PreUpdate, (start_online, say, topple, drain, look, logs));
+            app.add_systems(
+                PreUpdate,
+                (start_online, say, topple, drain, pop, look, logs),
+            );
             app.add_systems(PreUpdate, (buildings_detail, water_detail));
             app.add_systems(PreUpdate, taps.before(bevy::input::InputSystems));
             app.add_systems(Update, ghost.after(crate::shops::arrive));
@@ -1062,6 +1065,31 @@ fn drain(
     if let Ok(mut car) = cars.single_mut() {
         car.fuel = crate::physics::fuel::Fuel::new(spec.parse().unwrap());
         car.load_fuel();
+        tell_server(&car, connection);
+    }
+}
+
+/// FLAT="front left;rear right": the driven car's tires at those corners (`items::CORNERS`'
+/// names) pop at frame `FLATAT` (default 160, after a join and `PLACE`).
+fn pop(
+    mut cars: Query<&mut crate::car::Car>,
+    mut frame: Local<u32>,
+    connection: Option<ResMut<crate::net::Connection>>,
+) {
+    *frame += 1;
+    let Ok(spec) = std::env::var("FLAT") else {
+        return;
+    };
+    let at = std::env::var("FLATAT").map_or(160, |at| at.parse().unwrap());
+    if *frame != at {
+        return;
+    }
+    if let Ok(mut car) = cars.single_mut() {
+        for (corner, name) in crate::items::CORNERS.iter().enumerate() {
+            if spec.split(';').any(|s| s.trim() == *name) {
+                car.corners[corner].tread.cords = 1.0;
+            }
+        }
         tell_server(&car, connection);
     }
 }

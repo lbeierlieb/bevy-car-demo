@@ -48,6 +48,8 @@ must bake maps for a few seconds later).
   (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 PARKED=1
   TAPS="KeyE@30"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
   floored from the spawn without `STEP` runs onto a meadow by frame 150.
+- A flat tire (popped: drawn flat, the car down on that corner): `PARKED=1 STEP=0.05
+  FLAT="front left" CARCAM="-3.2,0.5,0,1.3"`, 260 frames (it pops at frame 160).
 
 ## Shops
 

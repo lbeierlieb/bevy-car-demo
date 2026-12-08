@@ -111,7 +111,9 @@ the strip; recipes in `recipes.md`, "Drag races").
   throttle body, then the filter), or the car doesn't resolve and the shot panics;
   `WING=12` the wing's angle. Taking parts off: `UNSLOT="Engine;Wheel, front left"`
   empties the slots of those names anywhere in the tree (`;` apart, as the shop's window
-  names them), `BARE="Wheel, rear left"` takes the tire off that wheel (a bare rim). `TRIM` and the dressing go to the server as a whole car
+  names them), `BARE="Wheel, rear left"` takes the tire off that wheel (a bare rim).
+  `FLAT="front left;rear right"` pops the tires at those corners (`items::CORNERS`'
+  names) at frame `FLATAT` (default 160; sent as `ToServer::Put`, as `FUEL`). `TRIM` and the dressing go to the server as a whole car
   (`ToServer::PutSpec`, which only a server trusting placements takes, as `Put`): it
   builds the car, also one no shop would, and gives it like any car.
 - `EYE="x,z,height,tx,tz[,1]"`: from (x, z), `height` m above the ground, looking at
