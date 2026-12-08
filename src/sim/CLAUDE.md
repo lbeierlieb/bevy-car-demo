@@ -41,8 +41,9 @@ reference).
   with the modified ones it catches sooner but then snaps back the other way.
 - Keys and pads with modified knuckles (not tuned for, user's decision: drifting is for
   wheels; the ignored `keys_and_pads_with_knuckles`, Harlow at 90 km/h): the same input
-  turns the wheels further, a key lane change yaws ~30 % harder (47 against 36 °/s), a
-  quarter stick ~40 %; both still settle. Half a stick spins it either way.
+  turns the wheels further, a key lane change yaws ~40 % harder (36 against 25 °/s), a
+  quarter stick ~40 %; both still settle. Half a stick spins it either way. How keys
+  steer (the slip window, the rates): "Keys and buttons" (`src/input/CLAUDE.md`).
 - With the bot, mid- and rear-engined cars spin without traction control (plausible);
   `a_power_slide_can_be_caught` asserts the Merrow is caught with it (see "The Merrow").
 - Tire compounds (`tire::COMPOUNDS`): touring (least grip, best at 55 °C, lasts longest,

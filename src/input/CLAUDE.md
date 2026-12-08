@@ -124,6 +124,51 @@ Linux.
   `Update`, before `effects::cue` clears the knocks); not while away, held or while the
   server has the car; native only. Strengths (`WEAK`, `LENGTH`) are a first guess.
 
+### Keys and buttons
+
+Gas, brake and steering on keys or buttons are smoothed in `Car::drive` (every fixed
+step, so the server and replays see the same controls; user's wishes, numbers picked by
+Claude, to tune by driving; no menu option). AI and test drivers set controls directly
+or by analogue input and aren't affected. Tests and the printer `key_runs` (ignored,
+`TRACE=…`) in `src/sim/keys.rs`.
+
+- **Which inputs**: a pedal is "on keys" while none of its analogue bindings is
+  connected (`Input::is_digital`: a key or a button, not an axis and not a pad's
+  `LeftTrigger2`/`RightTrigger2`, which report as analogue buttons); with one of each
+  the analogue one works directly. `WheelInput::throttle_keys`/`brake_keys` travel as
+  `DriverInput`'s (a byte of their own on the wire). Steering is on keys whenever
+  `DriverInput::steer` is `None`.
+- **Pedal ramps** (`car::ramp`): gas rises at `KEY_GAS_RISE` 2.5/s (full in 0.4 s, the
+  profile's `max_throttle` sooner; the full power button lifts the limit and it rises
+  on) and falls at `KEY_GAS_FALL` 8/s; the brake rises at `KEY_BRAKE_RISE` 4/s, falls at
+  `KEY_BRAKE_FALL` 10/s. The ramped values are `Controls::throttle`/`brake` (already in
+  the snapshot). Launching the Harlow 5.0 with traction control on spins the wheels
+  1.3 m instead of 3.2 m in 1.5 s; off, 17.7 m instead of 22.3 m (a 0.4 s ramp doesn't
+  stop a burnout).
+- **Steering rate by speed**: turning in at `KEY_STEER_RATE` (1 lock/s standing) /
+  (1 + v/`KEY_STEER_HALF` 15 m/s); back towards the middle (or the window's middle) at
+  `KEY_STEER_RETURN_RATE` (2.5) / (1 + v/`KEY_RETURN_HALF` 30). A 0.1 s tap at 30 m/s
+  turns the wheels 0.36 as far as at walking pace.
+- **Slip window** (`car::key_window`, agreed with the user; replaced an angle cap that
+  fell with speed): the front wheels stay within a window around the way the front axle
+  goes (its velocity, yaw rate included; reversing, the line it moves along). Half-width
+  with a key held: `KEY_SLIP` (1.0) × the front tires' `peak_angle` (10–11° on street
+  tires, so the plan's 7° became the tire's own peak); with no key held `KEY_FREE_SLIP`
+  (0.25 of that). Under `KEY_WINDOW_SPEED` (3 m/s) the window opens by a radian per m/s,
+  so full lock works when slow.
+  - Held key at 100 km/h: the wheels settle at the peak slip (Vireo 0.30 of the lock,
+    where the old cap gave 0.47), 0.9 g, 2.7° body slip, no spin.
+  - Let go, the wheels follow where the axle goes, so they countersteer by themselves.
+    With the window's full width when let go (the plan's first idea), they stayed at the
+    peak slip *into* the slide: the Harlow and the Merrow spun after a 0.2 s handbrake
+    and the Harlow on a key lane change at 130 km/h. At 0.25: a 0.3 s handbrake in a
+    0.65–0.7 g bend at 80 km/h is caught alone (Harlow 16°, Merrow 27° deepest, one swing
+    back of 0.3–1.2°); a yaw kick at 130 km/h hands off dies out without a swing. At 0
+    (wheels exactly where the axle goes, a caster's zero slip) it catches even more
+    (7–8°) but swings twice and takes over the keys' catching altogether. No extra
+    damping was needed; a faster catch-up rate than the return rate made no difference.
+- Drifting on keys isn't a goal (drifting is for wheels, see "Handling").
+
 What's still to check on the real wheel (force direction, default strengths, setting
 the rotation range) is in `docs/backlog.md`.
 

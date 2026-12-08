@@ -113,7 +113,7 @@ where it has one):
   Drivetrains made of parts, Drive shafts, The rear-engine subframe; in its
   `NOTES-reference.md`: The Vireo's lineup, The K family, The D and H families, The F
   series, The N series, The K cars, The Harlow, The Corwin, The Linnet, The Skerry
-- `src/input/CLAUDE.md`: Wheel support
+- `src/input/CLAUDE.md`: Wheel support (with "Keys and buttons")
 - `src/physics/CLAUDE.md`: Cars; `src/physics/engine/CLAUDE.md`: Engine model
 - `src/sim/CLAUDE.md`: Handling
 - `src/traffic/CLAUDE.md`: Traffic
