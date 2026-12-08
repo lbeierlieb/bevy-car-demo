@@ -210,6 +210,9 @@ night` (or `day`) and `post on`, e.g. `XDG_CONFIG_HOME=<scratch>/cfg-night`.
   is there, by frame ~30);
   each chassis from behind `PARKED=1 TRIM="c,0" CARCAM="0,1.5,-5.5"`, 60 frames; at
   night with `CARCAM="-3,2.2,-7"` the ground behind shows lit.
+- Our car's indicator: `PARKED=1 CARCAM="0,1.6,-7" STEP=0.05 TAPS="Period@40"` (right;
+  `Comma` left, `Slash` the hazards), about 70 frames; the blink is 14 frames at
+  `STEP=0.05`, 6 of them dark: if it's dark, a few frames more or less.
 - Traffic braking: `BRAKING=1 TRAFFICCAM="9,2.6,0"`, 240 frames (follows the nearest
   traffic car with its brake lamps lit).
 - Traffic signalling: `SIGNALLING=1 TRAFFICCAM="9,2.4,0"`, 240 frames (the nearest car
