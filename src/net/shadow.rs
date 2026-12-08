@@ -1131,6 +1131,48 @@ mod tests {
         assert!(shadow.taken(), "R was lost");
     }
 
+    /// When an input comes late the offset moves back and steps already driven are driven
+    /// again with their inputs: a press in them mustn't count again.
+    #[test]
+    #[should_panic(expected = "the shift counted twice")]
+    fn a_press_in_a_step_driven_again_counts_once() {
+        let terrain = Terrain::flat();
+        let setup = CarSetup::default();
+        let spec = CarSpec::of(&setup);
+        let mut shadow = Shadow {
+            car: Some(spec_car(&spec, spec.stock_maps().unwrap())),
+            offset: Some(0),
+            ..default()
+        };
+        // Steps 1 to 10 come in time, a shift up pressed in step 8.
+        let inputs: Vec<DriverInput> = (1..=10)
+            .map(|step| DriverInput {
+                shift: i8::from(step == 8),
+                ..default()
+            })
+            .collect();
+        shadow.take_inputs(10, &inputs, 0);
+        let gear = |shadow: &Shadow| shadow.latest().unwrap().drivetrain.selected_gear();
+        let first = gear(&shadow);
+        for tick in 1..=10 {
+            shadow.step(tick, 0.0, &terrain);
+            shadow.finish_step(&terrain);
+        }
+        assert_eq!(gear(&shadow), first + 1);
+        // Step 11's comes late: the offset moves back, steps 7 on are driven again.
+        shadow.take_inputs(11, &[inputs[9]], 12);
+        let done = shadow.done();
+        for tick in 12..=20 {
+            shadow.step(tick, 0.0, &terrain);
+            shadow.finish_step(&terrain);
+        }
+        assert!(
+            done == 10 && shadow.done() < 20,
+            "driven again from step {done}"
+        );
+        assert_eq!(gear(&shadow), first + 1, "the shift counted twice");
+    }
+
     /// A car started (joining, a new car, one built anew by a shop) has its engine off;
     /// an event's round start (a spot that starts it) runs it unless it's dead; other
     /// moves leave it as it was.
