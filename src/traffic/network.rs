@@ -5,7 +5,8 @@
 //! road (or a road ends) there's a junction; every road's ends are nodes too, so an edge
 //! is always part of one road. The limits follow German defaults, judged from what the
 //! map has: the road's width (the bake set it from the road's class), whether it's
-//! paved, and how many houses are around (built-up areas).
+//! paved, and how many houses are around (built-up areas); the motorway's carriageways
+//! have none (`MOTORWAY`: the advised 130 km/h).
 //!
 //! One-way roads (`Edge::oneway`, the map's `oneway`: motorway carriageways, slip roads,
 //! one-way streets) are driven their way only (user's decision): `Network::next` gives only legal legs (and
@@ -84,6 +85,9 @@ const LANE_MOST: f32 = 2.6;
 /// over this far either way (m): so a lane shifting outward over a short taper doesn't
 /// make drivers brake for an S-bend, while they keep inside the lane.
 const SMOOTH: f32 = 30.0;
+/// What drivers aim at on the motorway's carriageways (m/s): German motorways have no
+/// limit where none is signed, 130 km/h is the advised speed (Richtgeschwindigkeit).
+pub const MOTORWAY: f32 = kmh(130.0);
 /// Spacing of the speed limits along a stretch (m).
 pub const LIMIT_STEP: f32 = 20.0;
 /// Within this of a point on a road, this many houses make it a built-up area (m).
@@ -180,6 +184,8 @@ pub struct Edge {
     pub single: bool,
     /// One way only: 1 from `ends[0]` to `ends[1]`, -1 the other way (0: both ways).
     pub oneway: i8,
+    /// A motorway carriageway (`Road::shoulder`): one way, two lanes or more.
+    pub carriageway: bool,
     /// The road it's part of (in `Terrain::roads`), and how far along that road its ends
     /// are (m).
     pub road: u32,
@@ -614,7 +620,11 @@ impl Network {
                     }
                 }
                 shapes.push(shape);
-                let limits = limits(stretch, length, width, line.unpaved, &houses);
+                let limits = if road.shoulder {
+                    vec![MOTORWAY; (length / LIMIT_STEP).round() as usize + 1]
+                } else {
+                    limits(stretch, length, width, line.unpaved, &houses)
+                };
                 network.edges.push(Edge {
                     ends,
                     width,
@@ -625,6 +635,7 @@ impl Network {
                     bridge: road.bridge,
                     single: line.single,
                     oneway: road.oneway,
+                    carriageway: road.shoulder && road.oneway != 0,
                     road: line.road as u32,
                     along: [along[0], along[along.len() - 1]],
                 });

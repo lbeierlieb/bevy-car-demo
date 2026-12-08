@@ -59,8 +59,10 @@ const SPAWN_FIRST: f32 = 50.0;
 const SPAWN_FAR: f32 = 550.0;
 const DESPAWN: f32 = 700.0;
 const DESPAWN_CRASHED: f32 = 350.0;
-/// No car appears closer than this to another (m).
+/// No car appears closer than this to another (m)...
 const SPAWN_GAP: f32 = 30.0;
+/// ... nor on the motorway closer than it goes in this long (s).
+const SPAWN_TIME: f32 = 2.5;
 /// Where cars may appear: a spot every so far along the roads (m).
 const SPAWN_STEP: f32 = 30.0;
 
@@ -82,6 +84,10 @@ const STANDSTILL_GAP: f32 = 2.5;
 /// How hard drivers take bends (sideways, m/s²), and over how far they judge a bend (m).
 const CORNERING: f32 = 2.5;
 const CHORD: f32 = 5.0;
+/// On the motorway's carriageways over this far (m): their lines are long straights
+/// with kinks of a degree or two at the map's points, gentle bends a short chord would
+/// take for sharp ones.
+const LONG_CHORD: f32 = 25.0;
 /// The path has a point at least this often, for the limits along it (m).
 const SAMPLE: f32 = network::LIMIT_STEP / 2.0;
 /// Corners at junctions are rounded over this much of each lane (m).
@@ -610,6 +616,9 @@ impl Path {
         self.clear();
         let legs: Vec<Leg> = route.iter().copied().collect();
         let lanes = choices(network, &legs, came);
+        // Which points are on a carriageway (bends judged over `LONG_CHORD`).
+        let mut wide = Vec::new();
+        let carriageway = |leg: Leg| network.edges[leg.edge as usize].carriageway;
         let mut from = start;
         for (i, &leg) in route.iter().enumerate() {
             let lane = network.lane_in(leg, lanes[i]);
@@ -628,6 +637,7 @@ impl Path {
                 s = a;
                 self.push(lane.point(s), network.limit(leg, s));
             }
+            wide.resize(self.points.len(), carriageway(leg));
             if i == 1 {
                 self.after = self.length();
             }
@@ -652,6 +662,7 @@ impl Path {
                 self.push(p, limit);
             }
             self.push(p2, network.limit(next, into));
+            wide.resize(self.points.len(), carriageway(leg) && carriageway(next));
             if i == 0 {
                 self.seam = Some(self.length());
             }
@@ -659,11 +670,16 @@ impl Path {
         }
         self.bends = (0..self.points.len())
             .map(|k| {
-                let (back, _) = self.point(self.at[k] - CHORD);
-                let (ahead, _) = self.point(self.at[k] + CHORD);
+                let chord = if wide.get(k) == Some(&true) {
+                    LONG_CHORD
+                } else {
+                    CHORD
+                };
+                let (back, _) = self.point(self.at[k] - chord);
+                let (ahead, _) = self.point(self.at[k] + chord);
                 let p = self.points[k];
                 let turn = (p - back).angle_to(ahead - p).abs();
-                (CORNERING * CHORD / turn.max(1e-3)).sqrt()
+                (CORNERING * chord / turn.max(1e-3)).sqrt()
             })
             .collect();
         self.choices = lanes;
@@ -1503,6 +1519,15 @@ impl Around<'_> {
         } else {
             SPAWN_FIRST
         };
+        // On the motorway room for the speed (`SPAWN_TIME`).
+        let gap = |i: usize| {
+            let (leg, s, _) = spawner.spots[i];
+            if network.edges[leg.edge as usize].carriageway {
+                SPAWN_GAP.max(SPAWN_TIME * network.limit(leg, s))
+            } else {
+                SPAWN_GAP
+            }
+        };
         let taken: Vec<Vec2> = (kept.iter().map(|&(_, p)| p))
             .chain(centres.iter().copied())
             .collect();
@@ -1512,7 +1537,7 @@ impl Around<'_> {
                 p.distance(center) < SPAWN_FAR
                     && nearest(p) > near
                     && terrain.inside(p.x, p.y)
-                    && taken.iter().all(|t| t.distance(p) > SPAWN_GAP)
+                    && taken.iter().all(|t| t.distance(p) > gap(i))
             })
             .collect();
         if free.is_empty() {
@@ -1603,7 +1628,13 @@ impl TrafficCar {
             .take_while(|&(&at, _)| at < 150.0)
             .map(|(_, &limit)| limit)
             .fold(f32::INFINITY, f32::min);
-        driver.speed = 0.8 * temper.speed * lowest;
+        // On the motorway at the speed it likes (it's in a stream there).
+        let share = if network.edges[leg.edge as usize].carriageway {
+            1.0
+        } else {
+            0.8
+        };
+        driver.speed = share * temper.speed * lowest;
         driver.shifter.cruise(driver.speed);
         let (front, direction) = path.point(0.0);
         driver.rear = front - direction * wheels.wheelbase;
@@ -3366,6 +3397,80 @@ mod tests {
             assert!(joining > 7.0, "slowed to {joining} m/s joining");
         }
         assert!(joins >= 2, "{joins} ramps onto a merge lane");
+    }
+
+    /// The longest leg of a motorway carriageway, the way it's driven.
+    fn a_carriageway(network: &Network) -> Leg {
+        let edge = (0..network.edges.len())
+            .filter(|&e| network.edges[e].carriageway)
+            .max_by(|&a, &b| network.edges[a].length.total_cmp(&network.edges[b].length))
+            .expect("a carriageway");
+        Leg {
+            edge: edge as u32,
+            forward: network.edges[edge].oneway > 0,
+        }
+    }
+
+    /// Drivers on the motorway appear at the speed they like (`network::MOTORWAY`, the
+    /// advised 130 km/h, × their share) and keep it on an open stretch.
+    #[test]
+    fn motorway_drivers_settle_at_their_speeds() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let leg = a_carriageway(&network);
+        let tempers = [
+            Temperament::keen(KEEN.0),
+            Temperament::keen(1.0),
+            Temperament::keen(KEEN.1),
+            Temperament::aggressive(0.0, 0.0),
+            Temperament::aggressive(1.0, 0.0),
+        ];
+        for (n, temper) in tempers.into_iter().enumerate() {
+            let mut car = TrafficCar::new(world, 0, 0, leg, 50.0, temper, 3 + n as u64);
+            let first = car.driver.as_ref().unwrap().speed;
+            // Its speed each step, and whether no bend ahead slows it.
+            let mut speeds = Vec::new();
+            for _ in 0..40 * 60 {
+                let vehicles = [car.vehicle(None)];
+                drive(&mut car, 0, &vehicles, &network, &terrain, 1.0 / 60.0);
+                let Some(driver) = car.driver.as_ref() else {
+                    break;
+                };
+                // Not where it slows for a bend (some of the motorway's take a keen
+                // driver below 140 km/h).
+                let wanted = temper.speed * network::MOTORWAY;
+                let path = &driver.path;
+                let k = path.at.partition_point(|&a| a <= driver.along);
+                let bend = (k..path.points.len())
+                    .take_while(|&k| path.at[k] < driver.along + 2.0 * LOOKAHEAD)
+                    .map(|k| temper.bend(path.bends[k]))
+                    .fold(f32::INFINITY, f32::min);
+                speeds.push((driver.speed, bend > wanted));
+            }
+            let wanted = temper.speed * network::MOTORWAY;
+            let (low, high) = (speeds.iter())
+                .skip(10 * 60)
+                .filter(|s| s.1)
+                .fold((f32::INFINITY, 0.0f32), |(l, h), &(v, _)| {
+                    (l.min(v), h.max(v))
+                });
+            println!(
+                "liking {:.0} km/h: appeared at {:.0}, then {:.0}-{:.0} km/h (not slowing for \
+                 a bend) over {:.0} s",
+                wanted * 3.6,
+                first * 3.6,
+                low * 3.6,
+                high * 3.6,
+                speeds.len() as f32 / 60.0
+            );
+            assert!((first - wanted).abs() < 1.0);
+            assert!(speeds.len() > 20 * 60);
+            // (The wildest, back up towards 175 km/h after a bend, gains slowly: its car has
+            // little more to give there.)
+            assert!(low > 0.92 * wanted && high < 1.03 * wanted);
+        }
     }
 
     /// At Reckendorf the B 279's right turn at the main junction is gone (the slip lane
