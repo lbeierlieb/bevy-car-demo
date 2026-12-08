@@ -115,7 +115,7 @@ before it):
   the backlog).
 - **Field trees**: one candidate per 200 m square of the map, kept in a meadow 15 m
   inside its outline: broadleaf 12–15 m.
-- **Keep-outs** (`Country::why_not`, all rules): the map's rim; lakes and the cells by
+- **Keep-outs** (`Country::why_not`, all rules): the map's edge (`RIM` + 5 m); lakes and the cells by
   their ring, land class water, forest, scrub (the game's own trees grow there);
   outside-village rules also residential, paved, lawn, yard and built up (8 houses
   within 90 m, the traffic network's rule); roads for cars by edge + `ROAD_EDGE` 2.5 m,
@@ -160,6 +160,39 @@ keep the land near roads drivable (verges, embankments, slopes beside them):
   heights; numbers in the reference.
 - The bake's own grid sampling (`water::Grid::at`: lakes' levels, the land under
   streams) splits a–d always; it samples working grids, not the shipped surface.
+
+### The map's edge
+
+No wall (user's decision): the world ends where the map does. Code: `src/terrain/edge.rs`
+and `terrain.rs`' constants (distances in from the edge):
+- **The bake** raises nothing at the edge; roads and mapped fences run to it, clipped
+  `EDGE_CLIP` (4 m) inside it (`clip`; a clipped end is a node of its own, ids from
+  `CLIPPED`). The open country's keep-out stays `RIM` + 5 m (the old rim's, so the
+  generated places don't move). Buildings crossing the edge are left out, as ever.
+- **Drawn**: the ground ends in a face of earth (`Terrain::edge_skirt`, into each edge
+  chunk's ground mesh: a topsoil band, subsoil down to `SKIRT_BELOW` 20 m under the
+  edge's lowest ground); water, crops and trees stop at the grid's edge by themselves.
+  Past the grid the ground is the edge triangles' planes (`Terrain::triangle` clamps).
+- **Barricades** (`EDGE_BARRICADES`, 100 m): `Terrain::edge_barricades` puts the race's
+  `Barrier` (its look, 1 m wider than the road) across every road for cars but tracks
+  where it crosses that line, facing out (Gerach: 45, both motorway carriageways among
+  them). Found from the map alone (server and game alike, nothing sent); solid for every
+  car as part of the map's obstacles (`obstacles::build`), drawn by
+  `terrain::edge::EdgePlugin` (the driving apps; the editors show none).
+- **Traffic**'s network ends `network::EDGE_IN` (20 m) inside the barricades (lines
+  clipped, `clip_inside`): dead ends there, one-way roads' routes end (the car is taken
+  off) short of them.
+- **The rescue line** (`EDGE_RESCUE`, 20 m; `Terrain::inside`): the server rescues a car
+  whose middle is past it as if R were pressed (`Shadow::step`): the round's rule, else
+  (`Never`, also the hunted) to the road. Not on a map without roads (`Terrain::flat`,
+  the web's placeholder: nowhere to take it, and tests put cars at Gerach's spawn on it).
+  Cars are set down on the road (R, spawns, shops' kerb spots, `drive_spot_along`,
+  `road_spawns`, `paved_road_near`) only `SET_DOWN_IN` (10 m) inside the barricades
+  (`Terrain::set_down_inside`), never on the stubs beyond. Past the barricades the game
+  hints "The map ends ahead" (`help.rs`).
+- Shops and events' places must be inside the barricades (`every_shop_is_by_a_road`).
+- Tests: `the_roads_out_of_gerach_are_barricaded`, `a_car_past_the_rescue_line_is_rescued`,
+  `the_network_ends_short_of_the_edge_barricades`, bake `ways_are_clipped_at_the_edge`.
 
 ### Roads
 

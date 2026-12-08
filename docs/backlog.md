@@ -81,6 +81,9 @@ in the notes, but not settled with the user.
 
 ## Known problems
 
+- Map's edge: a lake or stream reaching the edge has no face of its own (the skirt is the
+  ground's; the water's surface ends flush); a road clipped at the edge at a slant pokes
+  its ribbon's corner up to half its width past `EDGE_CLIP` ("The map's edge").
 - Idle: revs falling back to idle with the throttle shut (a blip in neutral, a gear
   taken out) undershoot it by 150–330 rpm for about a second before settling (the Vireo
   to ~700, the Corwin to ~545 of 875): the idle valve is shut above idle and only opens
@@ -350,6 +353,11 @@ in the notes, but not settled with the user.
 
 ## To check / never tried
 
+- Map's edge: from inside, the face of earth isn't seen (the land just ends against the
+  sky, in the fog with far view); other maps (Dresden) re-baked get the same edge, not
+  checked; the Tankstelle Breitengüßbach was moved inside the barricades (2266, 4070,
+  by the road 157 m north of where it was, on the map's edge): the user may want
+  another place ("The map's edge").
 - Horns: tuning by ear (each kind's tones, resonance, rasp, levels against the engines;
   `write_horn_wavs`, "Audio"); no Doppler on horns; traffic's honking rates and occasions
   by watching (no check that the car braked for had the right of way: "Traffic"

@@ -11,7 +11,8 @@ dead reckoned from their latest `HeliPose`; never fogged, drawn at 900 m shrunk 
 as big when farther, beacons at least ~0.004 rad across, so the hunt's is seen from
 anywhere; `Chase`, the hunt's flight) and `rescue.rs`.
 
-- **Rescue** (R with `ResetRule::Road`, also a hunter's in a hunt): flies in from 140 m
+- **Rescue** (R with `ResetRule::Road`, also a hunter's in a hunt; also a car past the
+  rescue line near the map's edge, see "The map's edge" in `src/editor/CLAUDE.md`): flies in from 140 m
   ahead of the car (where the chase camera looks), holds over the roof on a 12 m cable
   (longer to stay 4 m over trees and houses within 8 m: their `Upright::top`), lifts the
   car upright, carries it at ~10 m/s average over a lift clearing land, trees and houses,

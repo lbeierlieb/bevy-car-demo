@@ -91,8 +91,9 @@ not.
 - One-way roads (`Edge::oneway`, the map's `oneway`; motorways one way unless tagged
   otherwise, in the bake) are driven their way only (user's decision): `Network::next` gives only legal
   legs, no U-turn onto one (`turn_back`); spawns and join spots face the legal way
-  (`Network::legal`). Where one ends with nothing legal on (on Gerach the two
-  carriageways leaving the map) the route ends and the car is removed there
+  (`Network::legal`). Where one ends with nothing legal on (where the network ends short
+  of the map's edge barricades, `network::EDGE_IN`; on Gerach the two carriageways
+  leaving the map) the route ends and the car is removed there
   (`TrafficCar::gone`, despawned in `step`; no turning round on a one-way road, user's
   decision). Lane: the legal way's through lane (`Layout::through`: not a
   turn-only lane, not the motorway's hard shoulder nor a merge or exit lane in its place),

@@ -211,7 +211,10 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   drives through): `sim::step_car_among` runs a car into `race::barrier_obstacles`
   besides `Terrain::obstacles`. The server sets `Shadow::barriers` every step from the
   race running in the car's realm (`Rounds::course_in`, `Lines::barriers`); the game
-  sets `sim::Barriers` for our predicted car and its replays (`lobby::barriers`).
+  sets `sim::Barriers` for our predicted car and its replays (`lobby::barriers`). The
+  map's edge barricades are the same `Barrier` (`Barrier::solid`, `spawn_barrier`), but
+  part of the map's obstacles, solid for everyone (see "The map's edge" in
+  `src/editor/CLAUDE.md`).
   Remote cars' extrapolation and `Prediction::start` don't use them.
 - Standing (`Racer`), the server's, judged on every gate. First one through: the rest
   have `FINISH_GRACE` (60 s); results (`race::Results`) in the lobby. Leaving mid-race

@@ -117,7 +117,7 @@ where it has one):
 - `src/physics/CLAUDE.md`: Cars; `src/physics/engine/CLAUDE.md`: Engine model
 - `src/sim/CLAUDE.md`: Handling
 - `src/traffic/CLAUDE.md`: Traffic
-- `src/editor/CLAUDE.md`: Map editing, Map editor
+- `src/editor/CLAUDE.md`: Map editing (with "The map's edge"), Map editor
 - Lanes: the rules in the headers of `src/lanes.rs` (the lane layout), `src/markings.rs`
   and `src/traffic/network.rs`; the lane tags and their terrain fields in "Road markings"
   (`src/editor/CLAUDE.md`)
@@ -191,7 +191,8 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   shows the hint to hold I. An event's round starts it.
 - Hints over the road say what's wrong, what to press and what that does: reverse asked
   for while rolling (`car::ReverseRefused`, a message from `drive`), on the rev limiter
-  in first gear (only there, user's decision), gas without moving for 3 s (R). Stating
+  in first gear (only there, user's decision), gas without moving for 3 s (R), past the
+  map's edge barricades ("The map ends ahead": the server rescues the car at the line). Stating
   the problem only: in neutral, stalled, wrecked engine, empty tank, a broken drive
   shaft or prop shaft, a flat tire ("Flat tire at front left"). What the car lacks, first of all (on gas or the starter): no
   engine, a part the engine needs (`items::engine_lacks`'s words), nothing driven
@@ -200,7 +201,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   rescue.
 - R (a press in the step's input, for the server) puts the car, as it is (the engine
   running, stalled or off as it was), on the nearest
-  road for cars, never a path (`Terrain::drive_spot_along`: the right-hand lane on roads with traffic lanes;
+  road for cars inside the map's edge barricades (see "The map's edge"), never a path (`Terrain::drive_spot_along`: the right-hand lane on roads with traffic lanes;
   8–25 m along the road from the nearest point, either way at random
   (`rescue::ALONG_ROAD`, hashed from the step and the car's place), the other way if the
   road ends first, so a car stuck on a road isn't put back into the trap), carried there
