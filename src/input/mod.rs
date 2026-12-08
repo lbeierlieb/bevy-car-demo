@@ -79,6 +79,10 @@ pub enum Action {
     Map,
     /// Starts or stops recording an ECU log (see `logs`).
     Log,
+    /// The indicator stalk, left and right, and the hazard switch (see `car::Indicators`).
+    IndicateLeft,
+    IndicateRight,
+    Hazards,
     /// A menu button: opening the central menu, or moving and choosing in menus.
     Menu(Nav),
 }
@@ -132,7 +136,7 @@ impl Nav {
 }
 
 impl Action {
-    pub const ALL: [Action; 32] = [
+    pub const ALL: [Action; 35] = [
         Action::Steer,
         Action::SteerLeft,
         Action::SteerRight,
@@ -158,6 +162,9 @@ impl Action {
         Action::LookUp,
         Action::Map,
         Action::Log,
+        Action::IndicateLeft,
+        Action::IndicateRight,
+        Action::Hazards,
         Action::Menu(Nav::Open),
         Action::Menu(Nav::Up),
         Action::Menu(Nav::Down),
@@ -190,6 +197,9 @@ impl Action {
             Action::LookUp => "look_up".into(),
             Action::Map => "map".into(),
             Action::Log => "log".into(),
+            Action::IndicateLeft => "indicate_left".into(),
+            Action::IndicateRight => "indicate_right".into(),
+            Action::Hazards => "hazards".into(),
             Action::Menu(nav) => nav.key().into(),
         }
     }
@@ -216,6 +226,9 @@ impl Action {
             Action::LookUp => "Look up/down (stick)".into(),
             Action::Map => "Map".into(),
             Action::Log => "ECU log start/stop".into(),
+            Action::IndicateLeft => "Indicator left".into(),
+            Action::IndicateRight => "Indicator right".into(),
+            Action::Hazards => "Hazard lights".into(),
             Action::Menu(nav) => nav.label().into(),
         }
     }
@@ -498,6 +511,10 @@ impl Profile {
             (Action::LookBack, KeyB),
             (Action::Map, KeyM),
             (Action::Log, KeyL),
+            // Side by side right of M on a German keyboard: , . -
+            (Action::IndicateLeft, Comma),
+            (Action::IndicateRight, Period),
+            (Action::Hazards, Slash),
         ];
         Self {
             name: "Keyboard".into(),
@@ -966,6 +983,10 @@ pub struct WheelInput {
     pub map: bool,
     /// Start or stop an ECU log (see `logs`).
     pub log: bool,
+    /// The indicators and the hazard switch pressed this frame.
+    pub indicate_left: bool,
+    pub indicate_right: bool,
+    pub hazards: bool,
     /// With an H-shifter bound: the gate the lever is in, or neutral (0) between gates.
     pub shifter: Option<i8>,
     /// Buttons held last frame, to find presses.
@@ -1219,6 +1240,9 @@ fn read_wheel(
         ignition_held: down(Action::Ignition),
         map: pressed(Action::Map),
         log: pressed(Action::Log),
+        indicate_left: pressed(Action::IndicateLeft),
+        indicate_right: pressed(Action::IndicateRight),
+        hazards: pressed(Action::Hazards),
         shifter,
         held,
     };
@@ -1260,6 +1284,9 @@ fn press_from_menus(
             Action::View => wheel.view = true,
             Action::Map => wheel.map = true,
             Action::Log => wheel.log = true,
+            Action::IndicateLeft => wheel.indicate_left = true,
+            Action::IndicateRight => wheel.indicate_right = true,
+            Action::Hazards => wheel.hazards = true,
             _ => {}
         }
     }

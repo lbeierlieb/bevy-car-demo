@@ -119,8 +119,7 @@ impl Lamps {
         Self {
             braking: car.controls.brake > BRAKE_LAMP_PEDAL,
             reversing: car.drivetrain.reversing(),
-            // Players can't work them yet.
-            indicators: [false; 2],
+            indicators: car.controls.indicators.lamps(),
         }
     }
 

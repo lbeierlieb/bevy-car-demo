@@ -1029,6 +1029,9 @@ fn press_later(to: &mut DriverInput, from: &DriverInput) {
     to.park |= from.park;
     to.ignition |= from.ignition;
     to.handbrake_toggle |= from.handbrake_toggle;
+    to.indicate[0] |= from.indicate[0];
+    to.indicate[1] |= from.indicate[1];
+    to.hazards |= from.hazards;
     to.shift = to.shift.saturating_add(from.shift);
 }
 

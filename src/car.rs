@@ -891,7 +891,70 @@ pub struct Controls {
     pub steer: f32,
     /// 0 to 1.
     pub handbrake: f32,
+    /// The indicators and the hazard lights (worked by `Car::drive`).
+    pub indicators: Indicators,
 }
+
+/// The indicator stalk and the hazard switch: a side's press switches it on (the other
+/// side off), another press switches it off; the hazard switch flashes both, over the
+/// sides. A side cancels itself like a real stalk (`Indicators::step`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Indicators {
+    /// The left and the right side switched on (at most one).
+    pub sides: [bool; 2],
+    pub hazards: bool,
+    /// How far the car has turned towards the side on since it went on (rad).
+    pub turned: f32,
+    /// The most the steering wheel was turned towards it since (degrees).
+    pub steered: f32,
+}
+
+/// A side cancels itself once the car has turned its way by this much (rad) since it
+/// went on, or the steering wheel was turned its way by `CANCEL_WHEEL` (degrees), and the
+/// wheel is back within `CANCEL_MIDDLE` (degrees) of the middle (or past it).
+pub const CANCEL_TURN: f32 = 30.0 * std::f32::consts::PI / 180.0;
+pub const CANCEL_WHEEL: f32 = 90.0;
+pub const CANCEL_MIDDLE: f32 = 20.0;
+
+impl Indicators {
+    /// Which lamps flash: the left and the right.
+    pub fn lamps(&self) -> [bool; 2] {
+        if self.hazards { [true; 2] } else { self.sides }
+    }
+
+    /// A step: the presses (`side`: left, right; `hazards`), how far the car turned left
+    /// in it (rad) and where the steering wheel is (degrees, positive left).
+    pub fn step(&mut self, side: [bool; 2], hazards: bool, yaw: f32, wheel: f32) {
+        self.hazards ^= hazards;
+        for (i, _) in side.iter().enumerate().filter(|(_, pressed)| **pressed) {
+            let on = !self.sides[i];
+            self.sides = [false; 2];
+            self.sides[i] = on;
+            self.turned = 0.0;
+            self.steered = 0.0;
+        }
+        let Some(i) = self.sides.iter().position(|&on| on) else {
+            return;
+        };
+        let towards = if i == 0 { 1.0 } else { -1.0 };
+        self.turned += yaw * towards;
+        self.steered = self.steered.max(wheel * towards);
+        let turned = self.turned > CANCEL_TURN || self.steered > CANCEL_WHEEL;
+        if turned && wheel * towards < CANCEL_MIDDLE {
+            *self = Self {
+                hazards: self.hazards,
+                ..default()
+            };
+        }
+    }
+}
+
+crate::snapshot::snapshot!(Indicators {
+    sides,
+    hazards,
+    turned,
+    steered
+});
 
 /// Which way `Car::standing` faces (yaw, rad).
 #[cfg(test)]
@@ -1186,7 +1249,8 @@ crate::snapshot::snapshot!(Controls {
     brake,
     clutch,
     steer,
-    handbrake
+    handbrake,
+    indicators
 });
 
 /// The car's state as it drives (see `snapshot`); its setup stays, and the body's mass
@@ -1434,6 +1498,9 @@ pub struct DriverInput {
     /// The driver's aids (`DriverAids`).
     pub traction_control: bool,
     pub abs: bool,
+    /// The left and the right indicator and the hazard switch pressed since the last step.
+    pub indicate: [bool; 2],
+    pub hazards: bool,
 }
 
 impl DriverInput {
@@ -1445,6 +1512,8 @@ impl DriverInput {
             ignition: false,
             reset: false,
             park: false,
+            indicate: [false; 2],
+            hazards: false,
             ..self
         }
     }
@@ -1472,6 +1541,8 @@ impl DriverInput {
             away: false,
             traction_control: true,
             abs: true,
+            indicate: presses.indicate,
+            hazards: presses.hazards,
         };
         *presses = Presses::default();
         input.sent()
@@ -1493,7 +1564,8 @@ fn get_share(r: &mut Reader) -> Option<f32> {
 }
 
 /// About ten bytes: which of the optional ones there are and the buttons as bits, the
-/// axes in 16 bits (steering signed), the shifter's gate and the shifts.
+/// axes in 16 bits (steering signed), the shifter's gate and the shifts, and a byte of the
+/// indicators' presses when there are any (the last flag says so).
 impl Wire for DriverInput {
     fn put(&self, out: &mut Vec<u8>) {
         let bits = [
@@ -1512,6 +1584,7 @@ impl Wire for DriverInput {
             self.traction_control,
             self.abs,
             self.park,
+            self.indicate != [false; 2] || self.hazards,
         ];
         let flags = (bits.iter().enumerate()).fold(0u16, |f, (i, &b)| f | (u16::from(b) << i));
         flags.put(out);
@@ -1530,6 +1603,10 @@ impl Wire for DriverInput {
             gate.put(out);
         }
         self.shift.put(out);
+        if self.indicate != [false; 2] || self.hazards {
+            let [left, right] = self.indicate;
+            (u8::from(left) | u8::from(right) << 1 | u8::from(self.hazards) << 2).put(out);
+        }
     }
 
     fn get(r: &mut Reader) -> Option<Self> {
@@ -1559,6 +1636,11 @@ impl Wire for DriverInput {
         } else {
             None
         };
+        let shift = r.get()?;
+        let lamps: u8 = if bit(15) { r.get()? } else { 0 };
+        if bit(15) && !(1..8).contains(&lamps) {
+            return None;
+        }
         Some(Self {
             steer: steer.map(|s| s.clamp(-1.0, 1.0)),
             steer_keys: f32::from(i8::from(bit(10)) - i8::from(bit(11))),
@@ -1569,7 +1651,7 @@ impl Wire for DriverInput {
             handbrake_toggle: bit(4),
             handbrake_held: bit(5),
             shifter,
-            shift: r.get()?,
+            shift,
             ignition: bit(6),
             ignition_held: bit(7),
             away: bit(8),
@@ -1577,6 +1659,8 @@ impl Wire for DriverInput {
             abs: bit(13),
             reset: bit(9),
             park: bit(14),
+            indicate: [lamps & 1 != 0, lamps & 2 != 0],
+            hazards: lamps & 4 != 0,
         })
     }
 }
@@ -1590,6 +1674,8 @@ pub struct Presses {
     pub reset: bool,
     /// The game parks the car (see `DriverInput::park`).
     pub park: bool,
+    pub indicate: [bool; 2],
+    pub hazards: bool,
 }
 
 /// The simulation step under way (or the last), numbered from the start, and the driver's
@@ -1608,6 +1694,9 @@ fn gather_presses(wheel: Res<WheelInput>, mut presses: ResMut<Presses>) {
     presses.ignition |= wheel.ignition;
     presses.handbrake |= wheel.handbrake_toggle;
     presses.reset |= wheel.reset;
+    presses.indicate[0] |= wheel.indicate_left;
+    presses.indicate[1] |= wheel.indicate_right;
+    presses.hazards |= wheel.hazards;
 }
 
 /// This step's input from the wheel, and whether the driver is at it.
@@ -1645,8 +1734,8 @@ impl Car {
     /// The driver's `input` for a step of `dt` to the car's controls, by the car's rules:
     /// Q/E (or the paddles, or an H-shifter) change gear, the ignition button held runs
     /// the starter and pressed while running switches the engine off, keys steer
-    /// rate-limited, the handbrake button works the parking brake (`parking_brake_rule`).
-    /// Says whether reverse was asked for while rolling (and refused).
+    /// rate-limited, the handbrake button works the parking brake (`parking_brake_rule`),
+    /// the indicators cancel themselves (`Indicators::step`). Says whether reverse was asked for while rolling (and refused).
     pub fn drive(&mut self, input: &DriverInput, dt: f32) -> bool {
         self.traction_control = input.traction_control;
         self.abs = input.abs;
@@ -1659,6 +1748,7 @@ impl Car {
             self.controls = Controls {
                 brake: 1.0,
                 handbrake: 1.0,
+                indicators: self.controls.indicators,
                 ..default()
             };
             self.drivetrain.grinding = None;
@@ -1668,6 +1758,7 @@ impl Car {
         let speed = self.forward_speed();
         let Car {
             setup,
+            body,
             corners,
             drivetrain,
             controls: c,
@@ -1744,6 +1835,9 @@ impl Car {
             let max_delta = rate * dt;
             c.steer += (target - c.steer).clamp(-max_delta, max_delta);
         }
+        let yaw = body.angular_velocity.dot(body.rotation * Vec3::Y) * dt;
+        let wheel = c.steer * setup.build.chassis().wheel_range / 2.0;
+        c.indicators.step(input.indicate, input.hazards, yaw, wheel);
         refused
     }
 }
@@ -1969,13 +2063,16 @@ mod tests {
             away: false,
             traction_control: false,
             abs: true,
+            indicate: [true, false],
+            hazards: true,
         };
         let sent = input.sent();
         assert!((sent.steer.unwrap() - input.steer.unwrap()).abs() < 1e-4);
         assert!((sent.throttle - 0.7).abs() < 1e-4);
         assert_eq!(sent.sent(), sent, "sent twice, the same");
         let bytes = encode(&sent).len();
-        assert!(bytes <= 14, "{bytes} bytes");
+        assert!(bytes <= 15, "{bytes} bytes");
+        assert_eq!((sent.indicate, sent.hazards), ([true, false], true));
         assert_eq!(
             DriverInput::default().sent(),
             DriverInput::default(),
@@ -2014,6 +2111,137 @@ mod tests {
             DriverAids::from_text("abs maybe\ntraction_control false\nautomatic true\n"),
             aids
         );
+    }
+
+    const LEFT: [bool; 2] = [true, false];
+    const RIGHT: [bool; 2] = [false, true];
+    const NONE: [bool; 2] = [false; 2];
+
+    #[test]
+    fn a_side_goes_on_and_off_and_the_other_side_takes_over() {
+        let mut ind = Indicators::default();
+        ind.step(LEFT, false, 0.0, 0.0);
+        assert_eq!(ind.lamps(), LEFT);
+        ind.step(NONE, false, 0.0, 0.0);
+        assert_eq!(ind.lamps(), LEFT, "stays on");
+        ind.step(RIGHT, false, 0.0, 0.0);
+        assert_eq!(ind.lamps(), RIGHT, "the other side switches the first off");
+        ind.step(RIGHT, false, 0.0, 0.0);
+        assert_eq!(ind.lamps(), NONE, "pressed again, off");
+    }
+
+    #[test]
+    fn hazards_flash_both_over_the_sides() {
+        let mut ind = Indicators::default();
+        ind.step(LEFT, true, 0.0, 0.0);
+        assert_eq!(ind.lamps(), [true; 2]);
+        ind.step(NONE, true, 0.0, 0.0);
+        assert_eq!(ind.lamps(), LEFT, "hazards off, the side is still on");
+        ind.step(LEFT, true, 0.0, 0.0);
+        assert_eq!(ind.lamps(), [true; 2]);
+        ind.step(NONE, true, 0.0, 0.0);
+        assert_eq!(ind.lamps(), NONE);
+    }
+
+    /// Drives `ind` through steps of the wheel at `wheel` degrees, turning `yaw` rad
+    /// each.
+    fn steps(ind: &mut Indicators, n: usize, yaw: f32, wheel: f32) {
+        for _ in 0..n {
+            ind.step(NONE, false, yaw, wheel);
+        }
+    }
+
+    #[test]
+    fn a_side_cancels_after_a_turn_its_way_once_the_wheel_is_back() {
+        let degree = 1f32.to_radians();
+        // Turning right at a junction: 90° of heading with the wheel at 120°.
+        let mut ind = Indicators::default();
+        ind.step(RIGHT, false, 0.0, 0.0);
+        steps(&mut ind, 90, -degree, -120.0);
+        assert_eq!(ind.lamps(), RIGHT, "on while the wheel is still turned");
+        steps(&mut ind, 1, -degree, -40.0);
+        assert_eq!(ind.lamps(), RIGHT, "on while the wheel comes back");
+        steps(&mut ind, 1, 0.0, -10.0);
+        assert_eq!(ind.lamps(), NONE, "off near the middle");
+        // A wide bend: 35° of heading with the wheel at only 30° cancels too.
+        ind.step(LEFT, false, 0.0, 0.0);
+        steps(&mut ind, 35, degree, 30.0);
+        steps(&mut ind, 1, 0.0, 5.0);
+        assert_eq!(ind.lamps(), NONE);
+        // The wheel to lock and back standing still (no heading) cancels.
+        ind.step(LEFT, false, 0.0, 0.0);
+        steps(&mut ind, 1, 0.0, 270.0);
+        steps(&mut ind, 1, 0.0, 0.0);
+        assert_eq!(ind.lamps(), NONE);
+    }
+
+    #[test]
+    fn a_side_stays_on_through_a_lane_change_and_a_turn_the_other_way() {
+        let degree = 1f32.to_radians();
+        // A lane change to the left: a little heading out and back, the wheel at 30°.
+        let mut ind = Indicators::default();
+        ind.step(LEFT, false, 0.0, 0.0);
+        steps(&mut ind, 8, degree, 30.0);
+        steps(&mut ind, 8, -degree, -30.0);
+        steps(&mut ind, 1, 0.0, 0.0);
+        assert_eq!(ind.lamps(), LEFT);
+        // A bend the other way.
+        steps(&mut ind, 60, -degree, -100.0);
+        steps(&mut ind, 1, 0.0, 0.0);
+        assert_eq!(ind.lamps(), LEFT);
+        // Waiting to turn, the wheel straight.
+        steps(&mut ind, 500, 0.0, 0.0);
+        assert_eq!(ind.lamps(), LEFT);
+    }
+
+    #[test]
+    fn the_driver_works_the_indicators_and_the_lamps_show_them() {
+        let terrain = Terrain::flat();
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+        let press = DriverInput {
+            indicate: LEFT,
+            ..default()
+        };
+        car.drive(&press, crate::sim::STEP);
+        assert_eq!(crate::looks::Lamps::of(&car).indicators, LEFT);
+        // Keys to full lock and back, standing: the stalk cancels.
+        let left = DriverInput {
+            steer_keys: 1.0,
+            ..default()
+        };
+        for _ in 0..200 {
+            car.drive(&left, crate::sim::STEP);
+        }
+        assert_eq!(car.controls.indicators.lamps(), LEFT, "on at lock");
+        for _ in 0..200 {
+            car.drive(&DriverInput::default(), crate::sim::STEP);
+        }
+        assert_eq!(
+            car.controls.indicators.lamps(),
+            NONE,
+            "off back in the middle"
+        );
+        // Hazards survive the driver being away, and travel in the car's state.
+        car.drive(
+            &DriverInput {
+                hazards: true,
+                ..default()
+            },
+            crate::sim::STEP,
+        );
+        car.drive(
+            &DriverInput {
+                away: true,
+                ..default()
+            },
+            crate::sim::STEP,
+        );
+        let mut other = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 5.0, 0.0, 0.0);
+        assert!(crate::snapshot::load(
+            &mut other,
+            &crate::snapshot::save(&car)
+        ));
+        assert_eq!(crate::looks::Lamps::of(&other).indicators, [true; 2]);
     }
 }
 

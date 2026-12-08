@@ -147,6 +147,8 @@ fn inputs() -> Vec<DriverInput> {
             away: true,
             traction_control: true,
             abs: false,
+            indicate: [false, true],
+            hazards: true,
         },
     ]
 }
