@@ -836,7 +836,7 @@ fn open_own(list: &mut [(LaneSpec, Option<usize>)], i: usize, e: usize, ramp: f3
 
 /// Per end of road `r` where no road runs on (`runs_into`): the road for cars that ends
 /// there too and goes on straightest (within 45°), and its end.
-fn straight_on(roads: &[Road], r: usize) -> [Option<(usize, usize)>; 2] {
+pub(crate) fn straight_on(roads: &[Road], r: usize) -> [Option<(usize, usize)>; 2] {
     let road = &roads[r];
     let n = road.points.len();
     let end = |road: &Road, e: usize| {

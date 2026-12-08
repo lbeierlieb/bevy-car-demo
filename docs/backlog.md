@@ -340,9 +340,12 @@ in the notes, but not settled with the user.
 
 - Road markings: no zebra crossings (need the `crossing` tag: not in `osm::KEEP`, a
   `bake retag` with a fresh extract), text, hatched areas (islands before pockets: not
-  in the data), parking bays, solid
-  centre lines on crests, curves and before stop lines; no retroreflection at night; wet
+  in the data), parking bays, one-sided lines (solid one way, dashed the other: where
+  only one way is blind it's solid both); no retroreflection at night; wet
   paint isn't slippery (no weather) ("Road markings" in `src/editor/CLAUDE.md`).
+- Road markings: traffic overtakes across solid centre lines (its own sight check in
+  `traffic/overtaking.rs`, the paint is looks only); making calm drivers respect them is
+  the user's call ("Road markings").
 - Road markings: a dual carriageway mapped as one line is painted as one road; a stop or give-way node
   on a junction's own point that the road passes through gets no line. The looks wait
   for the user's judgement (screenshots of a country road, a village junction, the

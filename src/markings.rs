@@ -25,6 +25,12 @@
 //!   `turn:lanes`) on every lane tagged so, also on one-way roads: the first tip
 //!   `ARROW_FIRST` (12 m) before the junction, a second `ARROW_PITCH` (25 m) further back
 //!   where the lane is open there; 5 m long.
+//! - No overtaking: a two-way road's dashed centre line is solid where one can't see far
+//!   enough ahead or back to overtake (`SIGHT` with a 100 km/h limit, less by the limit:
+//!   over the road's heights, past its bends as far as forest, scrub or rising land beside
+//!   it lets one see: `Beside`), over the last `YIELD_SOLID` before a stop or give-way
+//!   line, and in dashed gaps shorter than `SOLID_FILL` between such stretches (`blind`).
+//!   Paint only: traffic doesn't read it.
 //! - Stop lines (solid) and give-way lines (blocks) across the half of the road that drives
 //!   towards the junction (from the layout's centre line).
 //! - On two-way roads the lines between lanes stop short of junctions with roads as
@@ -37,9 +43,10 @@
 
 use bevy::prelude::*;
 
+use crate::lanes::straight_on;
 use crate::lanes::{Kind, Layout, Layouts, LineKind, Way, goes_on, turn_only};
 use crate::terrain::{FlatMesh, Road, RoadClass, RoadKind, Strip, Terrain, turn, uncovered};
-use crate::traffic::network::Houses;
+use crate::traffic::network::{self, Houses};
 
 /// How far the paint lies above the road ribbon (m): with the material's depth bias, it
 /// stays on top at a distance.
@@ -99,6 +106,27 @@ const ARROW_HEAD: f32 = 1.0;
 const ARROW_HEAD_LENGTH: f32 = 1.7;
 /// The paint's vertex colour (linear; the material is white).
 pub const PAINT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
+/// A two-way road's dashed centre line is solid where one can't see this far along the
+/// road (m) to overtake, with a 100 km/h limit; proportionally less by the road's limit
+/// (`network::limit`)...
+const SIGHT: f32 = 250.0;
+/// ...from an eye this high over the centreline to an oncoming car as high (m), over the
+/// road's own heights...
+const EYE: f32 = 1.0;
+/// ...and past its bends, as far as what's beside it lets one see (`Beside`): up to this far
+/// from the centreline (m), looked at every `CLEAR_STEP` (m) out at every `CLEAR_EVERY`th
+/// point. Land classes that block it: scrub and forest (the bake's).
+const SIGHT_CLEAR: f32 = 40.0;
+const CLEAR_STEP: f32 = 4.0;
+const CLEAR_EVERY: usize = 4;
+const SCRUB: u8 = 7;
+const FOREST: u8 = 8;
+/// The road's line is looked along in steps this long (m), from eyes twice as far apart.
+const SIGHT_STEP: f32 = 2.0;
+/// The centre line is solid this far before a stop or give-way line (m)...
+const YIELD_SOLID: f32 = 30.0;
+/// ...and dashed gaps shorter than this between solid stretches are solid too (m).
+const SOLID_FILL: f32 = 100.0;
 
 /// The paint of every road, as painted stretches along each line.
 pub struct Markings {
@@ -144,6 +172,216 @@ impl Phase {
 /// The road (and its end) road `r`'s end `e` runs on into, the dashes carrying on.
 fn joint(roads: &[Road], r: usize, e: usize) -> Option<(usize, usize)> {
     roads[r].runs_into[e].or_else(|| goes_on(roads, r, e))
+}
+
+/// What one sees past beside the roads: per road, per point, how far from its centreline
+/// the line of sight may pass on either side (`[left, right]` as seen along its points),
+/// up to `SIGHT_CLEAR`: it stops at forest or scrub, or land rising above it (a cutting,
+/// a hillside). Worked out for a road when first asked.
+struct Beside<'a> {
+    terrain: &'a Terrain,
+    roads: Vec<std::cell::OnceCell<Vec<[f32; 2]>>>,
+}
+
+impl<'a> Beside<'a> {
+    fn new(terrain: &'a Terrain) -> Self {
+        Self {
+            terrain,
+            roads: (0..terrain.roads.len())
+                .map(|_| Default::default())
+                .collect(),
+        }
+    }
+
+    /// Road `r`'s clearances, per point (each `CLEAR_EVERY`th looked at, the rest copied).
+    fn of(&self, r: usize) -> &[[f32; 2]] {
+        self.roads[r].get_or_init(|| {
+            let road = &self.terrain.roads[r];
+            let n = road.points.len();
+            let mut last = [0.0; 2];
+            (0..n)
+                .map(|i| {
+                    if i % CLEAR_EVERY == 0 {
+                        last = self.at(road, i);
+                    }
+                    last
+                })
+                .collect()
+        })
+    }
+
+    /// The clearances beside a road's point `i`.
+    fn at(&self, road: &Road, i: usize) -> [f32; 2] {
+        let terrain = self.terrain;
+        let n = road.points.len();
+        let ahead = road.points[(i + 1).min(n - 1)] - road.points[i.saturating_sub(1)];
+        let left = ahead.normalize_or_zero().perp();
+        let (at, top) = (road.points[i], road.heights[i] + EYE);
+        [1.0, -1.0].map(|side| {
+            let mut d = road.width / 2.0 + 1.0;
+            while d < SIGHT_CLEAR {
+                let p = at + left * side * d;
+                if !terrain.inside(p.x, p.y)
+                    || matches!(terrain.land_class(p.x, p.y), SCRUB | FOREST)
+                    || terrain.land(p.x, p.y).0 > top
+                {
+                    return d;
+                }
+                d += CLEAR_STEP;
+            }
+            SIGHT_CLEAR
+        })
+    }
+}
+
+/// Where one can't see far enough along road `r` to overtake (`SIGHT` by its limit, both
+/// ways: over its heights, past its bends as far as what's `beside` lets one see), as
+/// stretches along it, short gaps between them filled (`SOLID_FILL`). The line of sight
+/// runs on into the roads beyond its ends (running on, or straight on across a node:
+/// `straight_on`), and the road's stretch is judged as part of what's beyond it, so roads
+/// running on agree where they meet.
+fn blind(roads: &[Road], r: usize, houses: &Houses, beside: &Beside) -> Vec<(f32, f32)> {
+    let road = &roads[r];
+    let length = road.along[road.along.len() - 1];
+    let reach = SIGHT + SOLID_FILL;
+    // Points: where, their height, the clearances either side as seen along the line.
+    type Point = (Vec2, f32, [f32; 2]);
+    // The points beyond end `e`, going away from it, as far as `reach`.
+    let beyond = |e: usize| {
+        let mut out: Vec<Point> = Vec::new();
+        let (mut at, mut total, mut walked) = ((r, e), 0.0, vec![r]);
+        while total < reach {
+            let Some((o, oe)) = joint(roads, at.0, at.1).or_else(|| straight_on(roads, at.0)[at.1])
+            else {
+                break;
+            };
+            if walked.contains(&o) {
+                break;
+            }
+            walked.push(o);
+            let (other, clear) = (&roads[o], beside.of(o));
+            let n = other.points.len();
+            let point = |i: usize| (other.points[i], other.heights[i], clear[i]);
+            // (Going away from `e` means along the points from their first, else against.)
+            if oe == 0 {
+                out.extend((1..n).map(point));
+            } else {
+                out.extend((0..n - 1).rev().map(|i| {
+                    let (p, h, [l, r]) = point(i);
+                    (p, h, [r, l])
+                }));
+            }
+            total += other.along[n - 1];
+            at = (o, 1 - oe);
+        }
+        out
+    };
+    // The line from beyond the first end to beyond the last, along the points.
+    let mut line: Vec<Point> = beyond(0);
+    for p in &mut line {
+        p.2 = [p.2[1], p.2[0]];
+    }
+    line.reverse();
+    let start = line.len();
+    let clear = beside.of(r);
+    line.extend((0..road.points.len()).map(|i| (road.points[i], road.heights[i], clear[i])));
+    line.extend(beyond(1));
+    let mut at = vec![0.0f32];
+    for pair in line.windows(2) {
+        at.push(at[at.len() - 1] + pair[0].0.distance(pair[1].0));
+    }
+    let (from, to) = (at[start] - SOLID_FILL, at[start] + length + SOLID_FILL);
+    // The line resampled every `SIGHT_STEP`.
+    let first = at[0];
+    let count = ((at[at.len() - 1] - first) / SIGHT_STEP).floor() as usize + 1;
+    let mut k = 0;
+    let samples: Vec<Point> = (0..count)
+        .map(|i| {
+            let t = first + i as f32 * SIGHT_STEP;
+            while k + 2 < at.len() && at[k + 1] < t {
+                k += 1;
+            }
+            let w = ((t - at[k]) / (at[k + 1] - at[k]).max(1e-6)).clamp(0.0, 1.0);
+            let (a, b) = (line[k], line[k + 1]);
+            let clear = [0, 1].map(|s| a.2[s].min(b.2[s]));
+            (a.0.lerp(b.0, w), a.1 + (b.1 - a.1) * w, clear)
+        })
+        .collect();
+    let full = network::limit(f32::INFINITY, false, false);
+    // How far one sees from sample `i` along the samples `dir` (±1), up to `need`.
+    let sees = |i: usize, dir: isize, need: f32| {
+        let (eye, height, _) = samples[i];
+        let (mut slope, mut j, mut cone): (f32, isize, Option<(Vec2, Vec2)>) =
+            (f32::NEG_INFINITY, i as isize, None);
+        loop {
+            j += dir;
+            let Some(&(p, h, clear)) = samples.get(j as usize).filter(|_| j >= 0) else {
+                return f32::INFINITY;
+            };
+            let dist = (j - i as isize).unsigned_abs() as f32 * SIGHT_STEP;
+            if dist > need {
+                return f32::INFINITY;
+            }
+            // Over the road's heights: the car's top over every point before it, seen
+            // from the eye.
+            if (h - height) / dist < slope - 1e-6 {
+                return dist;
+            }
+            slope = slope.max((h - height - EYE) / dist);
+            // Past its bends: the car within the cone of directions that pass every point
+            // before it within its clearances (`perp` of the way looked first).
+            let v = p - eye;
+            if let Some((right, left)) = cone
+                && (right.perp_dot(v) < 0.0 || v.perp_dot(left) < 0.0)
+            {
+                return dist;
+            }
+            let (len, dir_v) = (v.length(), v.normalize_or_zero());
+            let [l, r] = if dir > 0 { clear } else { [clear[1], clear[0]] };
+            let turn = |c: f32, sign: f32| {
+                let sin = (c / len.max(1e-3)).min(1.0);
+                Vec2::new((1.0 - sin * sin).sqrt(), sign * sin).rotate(dir_v)
+            };
+            let (r, l) = (turn(r, -1.0), turn(l, 1.0));
+            cone = Some(match cone {
+                None => (r, l),
+                Some((right, left)) => (
+                    if right.perp_dot(r) > 0.0 { r } else { right },
+                    if l.perp_dot(left) > 0.0 { l } else { left },
+                ),
+            });
+        }
+    };
+    let mut blind = Vec::new();
+    let mut village = (f32::NEG_INFINITY, false);
+    for i in (0..samples.len()).step_by(2) {
+        let t = first + i as f32 * SIGHT_STEP;
+        if t < from || t > to {
+            continue;
+        }
+        if t - village.0 >= BLOCK {
+            village = (t, houses.built_up(samples[i].0));
+        }
+        let need = SIGHT * network::limit(road.width, false, village.1) / full;
+        if sees(i, 1, need) < need || sees(i, -1, need) < need {
+            let a = t - at[start];
+            blind.push((a - SIGHT_STEP, a + SIGHT_STEP));
+        }
+    }
+    let blind = fill(merge(blind), SOLID_FILL);
+    within(&blind, &[(0.0, length)])
+}
+
+/// Stretches (sorted, apart) with the gaps shorter than `gap` between them filled.
+fn fill(stretches: Vec<(f32, f32)>, gap: f32) -> Vec<(f32, f32)> {
+    let mut out: Vec<(f32, f32)> = Vec::new();
+    for (a, b) in stretches {
+        match out.last_mut() {
+            Some(last) if a - last.1 < gap => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
 }
 
 /// Every road's `Phase`: along each chain of roads running on into each other, `s` counts
@@ -195,6 +433,10 @@ struct Paint {
     /// Whether it has lines along it (else only stop and give-way lines).
     #[cfg(test)]
     lined: bool,
+    /// How much of its centre line would be dashed, and how much of that is solid instead
+    /// (no overtaking: blind, before a stop or give-way line; m).
+    #[cfg(test)]
+    centre: (f32, f32),
     /// The width of its edge lines (m), which sets where its lanes lie.
     edge: f32,
     lines: Vec<Line>,
@@ -347,6 +589,7 @@ impl Markings {
         let houses = Houses::new(terrain);
         let layouts = Layouts::new(terrain);
         let phases = phases(roads);
+        let beside = Beside::new(terrain);
         let mut paint: Vec<Option<Paint>> = (roads.iter().enumerate())
             .zip(&meetings)
             .zip(&painted)
@@ -360,10 +603,13 @@ impl Markings {
                         meetings,
                         &ramps[r],
                         &houses,
+                        &beside,
                     ),
                     false => Paint {
                         #[cfg(test)]
                         lined: false,
+                        #[cfg(test)]
+                        centre: (0.0, 0.0),
                         edge: LINE,
                         lines: Vec::new(),
                         shapes: Vec::new(),
@@ -584,6 +830,7 @@ fn meeting(roads: &[Road], r: usize, i: usize, there: &[(usize, usize)]) -> Opti
 
 /// The paint of road `r` (with its lane layout, where its dash patterns stand, where other
 /// roads meet it, and on a carriageway the ramps at its ends: how far along, the road).
+#[allow(clippy::too_many_arguments)]
 fn paint(
     roads: &[Road],
     r: usize,
@@ -592,7 +839,28 @@ fn paint(
     meetings: &[Meeting],
     ramps: &[(f32, usize)],
     houses: &Houses,
+    beside: &Beside,
 ) -> Paint {
+    let two_way = roads[r].oneway == 0;
+    // Where the centre line is solid though it may be crossed: where one can't see far
+    // enough to overtake, and before stop and give-way lines.
+    let no_overtaking: Vec<(f32, f32)> = if two_way && layout.centre().is_some() {
+        let before_lines = (meetings.iter()).filter_map(|m| {
+            let off = m.yields?;
+            Some((m.along - off - YIELD_SOLID, m.along + off + YIELD_SOLID))
+        });
+        fill(
+            merge(
+                blind(roads, r, houses, beside)
+                    .into_iter()
+                    .chain(before_lines)
+                    .collect(),
+            ),
+            SOLID_FILL,
+        )
+    } else {
+        Vec::new()
+    };
     let road = &roads[r];
     let ramp = |b: usize| ramps.iter().any(|&(_, c)| c == b);
     let length = road.along[road.along.len() - 1];
@@ -604,7 +872,6 @@ fn paint(
         .map(|&(a, b)| houses.built_up(point_at(road, (a + b) / 2.0)))
         .collect();
     let blocks = 0..block.len();
-    let two_way = road.oneway == 0;
     // Unclassified roads are painted outside villages only.
     let bare = |b: usize| village[b] && road.class == RoadClass::Unclassified;
     let edge = if motorway { MOTORWAY_EDGE } else { LINE };
@@ -679,6 +946,9 @@ fn paint(
     let pieces = layout.pieces();
     // Beside a merge or exit lane in the shoulder's place: broad dashes.
     let broad_dashes = phase.pattern(length, 2.0 * BROAD_DASH, (0.0, BROAD_DASH));
+    // (How much of the centre line would be dashed, and how much of it is solid instead.)
+    #[cfg(test)]
+    let mut centre = (0.0, 0.0);
     for k in 1..layout.lanes.len() {
         let (mut solid, mut dashed, mut leit) = (Vec::new(), Vec::new(), Vec::new());
         let mut broad = false;
@@ -700,6 +970,16 @@ fn paint(
                 solid.push((a, b));
             } else if kind == LineKind::Between && !beside_swap && (turns(k - 1) || turns(k)) {
                 leit.extend(leitlinie(layout, layout.lanes[k - 1].way, a, b));
+            } else if kind == LineKind::Centre {
+                solid.extend(within(&[(a, b)], &no_overtaking));
+                dashed.extend(cut(&[(a, b)], &no_overtaking));
+                #[cfg(test)]
+                {
+                    let sum = |s: Vec<(f32, f32)>| s.iter().map(|(a, b)| b - a).sum::<f32>();
+                    let shown = cut(&within(&[(a, b)], &unbare), &gaps);
+                    centre.0 += sum(shown.clone());
+                    centre.1 += sum(within(&shown, &no_overtaking));
+                }
             } else {
                 dashed.push((a, b));
             }
@@ -827,6 +1107,8 @@ fn paint(
     Paint {
         #[cfg(test)]
         lined: true,
+        #[cfg(test)]
+        centre,
         edge,
         lines,
         shapes,
@@ -1190,30 +1472,31 @@ mod tests {
         (paint, roads, slowest, at)
     }
 
-    /// A long left-hand curve (radius 150 m, 400 m along) of a secondary road 6.5 m wide in
-    /// open country, centred on the origin.
-    fn curve() -> Terrain {
+    /// A long left-hand curve (400 m along, from (0, 200) northwards) of a secondary road
+    /// 6.5 m wide in open country.
+    fn curve(radius: f32) -> Terrain {
         let points = (0..=400)
             .map(|k| {
-                let angle = k as f32 / 150.0;
-                Vec2::new(150.0 * angle.cos(), -150.0 * angle.sin()) + Vec2::new(-150.0, 200.0)
+                let angle = k as f32 / radius;
+                radius * Vec2::new(angle.cos(), -angle.sin()) + Vec2::new(-radius, 200.0)
             })
             .collect();
         Terrain::flat().with_road(points, 6.5, RoadClass::Secondary, (0, 0))
     }
 
     /// The stretches (as angles around the curve's centre, in metres along its middle) of
-    /// the paint whose vertices lie `offset` from the curve's middle line (± 2 cm).
-    fn stretches_at(paint: &FlatMesh, offset: f32) -> Vec<(f32, f32)> {
-        let centre = Vec2::new(-150.0, 200.0);
+    /// the paint whose vertices lie `offset` from the middle line of the curve of `radius`
+    /// (± 2 cm).
+    fn stretches_at(paint: &FlatMesh, radius: f32, offset: f32) -> Vec<(f32, f32)> {
+        let centre = Vec2::new(-radius, 200.0);
         let mut pieces = Vec::new();
         for tri in paint.positions.chunks(3) {
             let flat: Vec<Vec2> = tri.iter().map(|p| Vec2::new(p[0], p[2]) - centre).collect();
             let on = flat
                 .iter()
-                .all(|p| (p.length() - 150.0 - offset).abs() < 0.08);
+                .all(|p| (p.length() - radius - offset).abs() < 0.08);
             if on {
-                let at = flat.iter().map(|p| (-p.y).atan2(p.x) * 150.0);
+                let at = flat.iter().map(|p| (-p.y).atan2(p.x) * radius);
                 let (lo, hi) = at.fold((f32::MAX, f32::MIN), |(l, h), a| (l.min(a), h.max(a)));
                 pieces.push((lo, hi));
             }
@@ -1222,10 +1505,12 @@ mod tests {
         merge_touching(pieces)
     }
 
+    /// (A wide curve: one sees far enough round it to overtake.)
     #[test]
     fn dashes_keep_their_length_along_a_curve() {
-        let (paint, ..) = paint_everywhere(&curve());
-        let dashes = stretches_at(&paint, 0.0);
+        let radius = 1500.0;
+        let (paint, ..) = paint_everywhere(&curve(radius));
+        let dashes = stretches_at(&paint, radius, 0.0);
         assert!(dashes.len() >= 20, "{dashes:?}");
         for d in &dashes[..dashes.len() - 1] {
             assert!((d.1 - d.0 - RURAL_DASH).abs() < RURAL_DASH * 0.02, "{d:?}");
@@ -1238,10 +1523,113 @@ mod tests {
         // line runs a little longer than the middle).
         let reach = 6.5 / 2.0 - EDGE_GAP - LINE / 2.0;
         for side in [-reach, reach] {
-            let edge = stretches_at(&paint, side);
+            let edge = stretches_at(&paint, radius, side);
             assert_eq!(edge.len(), 1, "{edge:?}");
             assert!((edge[0].1 - edge[0].0 - 400.0).abs() < 0.5, "{edge:?}");
         }
+    }
+
+    /// The painted stretches of road `r`'s centre line.
+    fn centre_line(markings: &Markings, r: usize) -> Vec<(f32, f32)> {
+        let centre = markings.layouts.get(r).centre().unwrap();
+        (markings.roads[r].as_ref().unwrap().lines.iter())
+            .find(|l| matches!(l.across.at[0], Pos::Line(k) if k == centre))
+            .map(|l| l.painted.clone())
+            .unwrap_or_default()
+    }
+
+    /// A secondary road 6.5 m wide along x from −500 to 500, its heights `height(x)`.
+    fn straight(height: impl Fn(f32) -> f32) -> Terrain {
+        let points: Vec<Vec2> = (0..=1000)
+            .map(|k| Vec2::new(k as f32 - 500.0, 0.0))
+            .collect();
+        let heights = points.iter().map(|p| height(p.x)).collect();
+        let mut terrain = Terrain::flat().with_road(points, 6.5, RoadClass::Secondary, (0, 0));
+        terrain.roads[0].heights = heights;
+        terrain
+    }
+
+    /// Where one can't see 250 m ahead or back (a 100 km/h road), the centre line is
+    /// solid: round a bend of 150 m radius, over a crest; a straight flat road is dashed.
+    #[test]
+    fn the_centre_line_is_solid_where_one_cant_see_to_overtake() {
+        let long =
+            |s: &[(f32, f32)], from: f32, to: f32| s.iter().any(|p| p.0 <= from && p.1 >= to);
+        let dashed = |s: &[(f32, f32)]| s.iter().all(|p| p.1 - p.0 < RURAL_DASH + 0.01);
+        // The bend: solid all round (looking back round it from near its ends too).
+        let bend = Markings::new(&curve(150.0));
+        let line = centre_line(&bend, 0);
+        assert!(long(&line, 2.0, 398.0), "{line:?}");
+        // The crest: a parabola over ±150 m (the sight over it 155 m), 5 % grades beyond.
+        let crest = straight(|x| {
+            let x = x.abs();
+            if x < 150.0 {
+                -x * x / 6000.0
+            } else {
+                -3.75 - 0.05 * (x - 150.0)
+            }
+        });
+        let markings = Markings::new(&crest);
+        let line = centre_line(&markings, 0);
+        assert!(long(&line, 300.0, 700.0), "{line:?}");
+        let (before, after): (Vec<_>, Vec<_>) = (line.iter())
+            .filter(|p| p.1 < 150.0 || p.0 > 850.0)
+            .partition(|p| p.1 < 150.0);
+        assert!(before.len() >= 5 && dashed(&before), "{line:?}");
+        assert!(after.len() >= 5 && dashed(&after), "{line:?}");
+        let (made, solid) = markings.roads[0].as_ref().unwrap().centre;
+        println!("crest: {solid:.0} m of {made:.0} m solid");
+        // Flat and straight: dashed all along.
+        let flat = Markings::new(&straight(|_| 0.1));
+        let line = centre_line(&flat, 0);
+        assert!(line.len() > 50 && dashed(&line), "{line:?}");
+    }
+
+    /// The centre line is solid over the last 30 m before a give-way line.
+    #[test]
+    fn the_centre_line_is_solid_before_a_give_way_line() {
+        let markings = Markings::new(&junction());
+        let line = centre_line(&markings, 1);
+        let gap = 6.0 + STOP_WIDTH / 2.0 + JUNCTION_GAP;
+        assert!((line[0].0 - gap).abs() < 0.01, "{line:?}");
+        assert!(line[0].1 >= 6.0 + YIELD_SOLID - 0.01, "{line:?}");
+        assert!(
+            line[1..].iter().all(|p| p.1 - p.0 < RURAL_DASH + 0.01),
+            "{line:?}"
+        );
+    }
+
+    /// How much of Gerach's centre lines is solid for want of sight or before stop and
+    /// give-way lines, and where the most is.
+    #[test]
+    fn gerachs_centre_lines_are_solid_where_blind() {
+        let terrain = Terrain::baked();
+        let start = std::time::Instant::now();
+        let markings = Markings::new(&terrain);
+        let took = start.elapsed().as_secs_f32() * 1000.0;
+        let mut by_road: Vec<(f32, f32, usize)> = (markings.roads.iter().enumerate())
+            .filter_map(|(r, p)| p.as_ref().map(|p| (p.centre.0, p.centre.1, r)))
+            .filter(|c| c.0 > 0.0)
+            .collect();
+        let (all, solid) = (by_road.iter()).fold((0.0, 0.0), |a, c| (a.0 + c.0, a.1 + c.1));
+        let share = solid / all;
+        println!(
+            "markings planned in {took:.0} ms; centre lines: {:.1} km would be dashed, {:.1} km \
+             ({:.0} %) solid",
+            all / 1000.0,
+            solid / 1000.0,
+            share * 100.0
+        );
+        by_road.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for &(all, solid, r) in by_road.iter().take(12) {
+            let road = &terrain.roads[r];
+            let middle = point_at(road, all / 2.0);
+            println!(
+                "  road {r} ({:?}, {:.1} m wide) at ({:.0}, {:.0}): {solid:.0} of {all:.0} m",
+                road.class, road.width, middle.x, middle.y
+            );
+        }
+        assert!((0.2..0.7).contains(&share), "{share}");
     }
 
     /// Two ways of a secondary road along x, joined end to end at x = 0 (`runs_into`): the

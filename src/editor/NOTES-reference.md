@@ -134,7 +134,16 @@ Measured on Gerach (`markings::tests::the_whole_map_is_painted_on_the_ribbons`, 
 them): 297 k paint triangles over the map's 12.5 M ribbon triangles (~2 %); the chunk
 with the most paint (1.9 k triangles, a B 279 junction with pockets and arrows) builds its
 ribbons in 10.0 ms, 10.4 ms with the paint (`BUILD_BUDGET` is 4 ms a frame, at least one
-chunk); `Markings::new` (with the lane layout) ~38 ms at load.
+chunk); `Markings::new` (with the lane layout) ~38 ms at load, ~130 ms with the sight
+distances (`blind`: ~90 ms).
+No overtaking on Gerach (`gerachs_centre_lines_are_solid_where_blind` prints it and the
+roads with the most): of 53.8 km of centre line that would be dashed, 27.4 km (51 %) is
+solid. By cause, each alone: the heights (crests) 24 %, the bends with what's beside
+43 % (bends alone with nothing beside blocking, 40 m clear: 9 %; forest and scrub are
+most of the rest), stop and give-way lines 0.6 %; filling the gaps adds ~5 points. The
+most: winding roads through forest and over the hills (e.g. the tertiary at (1993, 183),
+1015 m all solid; a 240 m straight between two sharp bends at (2240, −465) is solid too:
+250 m of sight can't be had on it).
 Vertices lie 1–10 mm over `Terrain::ground` + the asphalt's lift but for ~0.2 % (the
 ribbon itself lies off `ground` by a few mm, at junctions up to −3/+7 cm).
 Tests (`markings.rs`): dashes 6 m ± 2 % and gaps 12 m along a 150 m radius curve, edge
@@ -145,6 +154,9 @@ mouth on that side only, the give-way blocks across the half driving in
 (`the_minor_roads_centre_line_stops_short_of_the_junction`); which roads are lined
 (`only_asphalt_main_roads_are_lined`); the B 279's pockets: a solid centre line, the
 Leitlinie's dashes, arrows on both lanes (`pockets_are_painted_from_their_lanes`); the
+centre line solid round a 150 m bend and over a crest, dashed on a flat straight and a
+1500 m curve (`the_centre_line_is_solid_where_one_cant_see_to_overtake`), over 30 m before
+a give-way line (`the_centre_line_is_solid_before_a_give_way_line`); the
 lane layout's own tests in `lanes.rs` (lines continuous along every road and across
 every joint, tagged lanes as tagged, a taper opening the turn lane); every painted segment of Gerach builds, inside
 its road. A damaged server map never panics the planning (`a_damaged_map_file_is_an_error`).

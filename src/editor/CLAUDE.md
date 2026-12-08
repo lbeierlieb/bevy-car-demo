@@ -231,7 +231,19 @@ Gotchas to know anyway:
   than traffic's `lane_offset`), dashed 6/12 m outside villages, 3/6 m inside, solid
   where the lanes' `change:lanes` forbids crossing (the tagged `lanes=2` `no|no` roads and
   pockets have solid centre lines); a Leitlinie (3/3 m, 1.5/1.5 m in the last 20 m)
-  beside turn-only lanes; unclassified roads only outside villages. Turn arrows (5 m,
+  beside turn-only lanes; unclassified roads only outside villages.
+- **No overtaking** (`blind`; paint only: traffic keeps its own sight check and doesn't
+  read the paint, making it respect solid lines is the user's call): a two-way road's
+  dashed centre line is solid where one can't see `SIGHT` (250 m) ahead or back with a
+  100 km/h limit, proportionally less by traffic's limit (`network::limit`: width,
+  village), over the road's own heights (eye and oncoming car `EYE` 1 m up) and past its
+  bends as far as `Beside` lets one see: from the centreline to forest or scrub or land
+  rising above the eye, up to `SIGHT_CLEAR` 40 m; over the last `YIELD_SOLID` 30 m
+  before a stop or give-way line; dashed gaps under `SOLID_FILL` 100 m between solid
+  stretches solid too. The line of sight runs on into the roads beyond (`runs_into`,
+  `goes_on`, `lanes::straight_on` across a node). Solid where either way is blind (no
+  one-sided lines). Tagged lines (`change:lanes`) as before. On Gerach about half of the
+  centre line that was dashed is solid (numbers in the reference). Turn arrows (5 m,
   `arrow`) on lanes with `turn:lanes`, 12 m and 37 m before the junction ahead (through
   the roads running on). Edge lines (solid, `LINE` 0.12 m, `EDGE_GAP` 0.2 m inside the
   edge) on those roads outside villages and on motorways (`MOTORWAY_EDGE` 0.25 m, lane

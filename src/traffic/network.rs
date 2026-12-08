@@ -1418,26 +1418,32 @@ fn limits(points: &[Vec2], length: f32, width: f32, unpaved: bool, houses: &Hous
     (0..count)
         .map(|i| {
             let at = lane.point(i as f32 * LIMIT_STEP);
-            let mut limit = if width >= 6.0 {
-                kmh(100.0)
-            } else if width >= 4.5 {
-                kmh(80.0)
-            } else {
-                kmh(60.0)
-            };
-            if unpaved {
-                limit = limit.min(kmh(50.0));
-            }
-            if houses.built_up(at) {
-                limit = limit.min(if width < RESIDENTIAL_WIDTH {
-                    kmh(30.0)
-                } else {
-                    kmh(50.0)
-                });
-            }
-            limit
+            limit(width, unpaved, houses.built_up(at))
         })
         .collect()
+}
+
+/// The speed limit (m/s) on a two-way road `width` wide (also the road markings' sight
+/// distances): by its width, lower unpaved and in a built-up area.
+pub(crate) fn limit(width: f32, unpaved: bool, built_up: bool) -> f32 {
+    let mut limit = if width >= 6.0 {
+        kmh(100.0)
+    } else if width >= 4.5 {
+        kmh(80.0)
+    } else {
+        kmh(60.0)
+    };
+    if unpaved {
+        limit = limit.min(kmh(50.0));
+    }
+    if built_up {
+        limit = limit.min(if width < RESIDENTIAL_WIDTH {
+            kmh(30.0)
+        } else {
+            kmh(50.0)
+        });
+    }
+    limit
 }
 
 /// The houses' middles in a grid, for counting them around a point: where a road is in a
