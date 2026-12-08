@@ -931,7 +931,7 @@ impl Grid {
     }
 
     /// The vertex columns or rows between `lo` and `hi` along x (`along_z` false) or z.
-    fn span(&self, lo: f64, hi: f64, along_z: bool) -> std::ops::RangeInclusive<usize> {
+    pub fn span(&self, lo: f64, hi: f64, along_z: bool) -> std::ops::RangeInclusive<usize> {
         let (half, count) = if along_z {
             (self.half().1, self.cells_z)
         } else {
@@ -951,7 +951,7 @@ impl Grid {
         }
     }
 
-    fn vertex(&self, ix: usize, iz: usize) -> Point {
+    pub fn vertex(&self, ix: usize, iz: usize) -> Point {
         let half = self.half();
         (
             ix as f64 * self.cell - half.0,

@@ -25,6 +25,7 @@ mod osm;
 mod profile;
 mod roads;
 mod sidewalks;
+mod smooth;
 mod split;
 mod terrain;
 mod water;
@@ -792,7 +793,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let index_x = |v: f64| ((v + half_x) / CELL).clamp(0.0, cells_x as f64) as usize;
     let index_z = |v: f64| ((v + half_z) / CELL).clamp(0.0, cells_z as f64) as usize;
 
-    // Terrain: lidar heights, box-filtered over 3×3 metres to smooth out tiny bumps.
+    // Terrain: lidar heights, box-filtered over 3×3 metres to smooth out tiny bumps (near
+    // roads more softly, `smooth.rs`, once the roads are known).
     let margin = 3.0;
     let dgm = Dgm1::fetch(
         region,
@@ -815,50 +817,6 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     let osm = Osm::parse(&std::fs::read_to_string(map)?)?;
 
-    // Terrain areas (map editor) change the terrain before anything is fitted to it; the
-    // road profiles see the change too (as `delta`, added to the lidar).
-    let mut terrain_areas = Vec::new();
-    let live_ways = osm.ways.iter().filter(|(_, w)| !w.meta.deleted());
-    for (&id, way) in live_ways.filter(|(_, w)| w.meta.tags.contains_key("carsim:terrain")) {
-        let corners: Vec<(Point, Option<f64>)> = way
-            .refs
-            .iter()
-            .filter_map(|r| {
-                let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
-                let ele = node.meta.tags.get("ele").and_then(|e| e.parse().ok());
-                Some((frame.to_local(node.lat, node.lon), ele))
-            })
-            .collect();
-        match terrain::Area::new(&way.meta.tags, &corners) {
-            Ok(area) => terrain_areas.push(area),
-            Err(e) => eprintln!("terrain area way {id} skipped: {e}"),
-        }
-    }
-    let delta: Option<Vec<f32>> = (!terrain_areas.is_empty()).then(|| {
-        let before = heights.clone();
-        for area in &terrain_areas {
-            area.apply(&mut heights, n, (-half_x, -half_z), CELL);
-        }
-        eprintln!("{} terrain areas applied", terrain_areas.len());
-        heights
-            .iter()
-            .zip(&before)
-            .map(|(a, b)| (a - b) as f32)
-            .collect()
-    });
-    // The change at a point, between grid vertices.
-    let delta_at = |x: f64, z: f64| -> f64 {
-        let Some(delta) = &delta else {
-            return 0.0;
-        };
-        let fx = ((x + half_x) / CELL).clamp(0.0, cells_x as f64 - 1e-9);
-        let fz = ((z + half_z) / CELL).clamp(0.0, cells_z as f64 - 1e-9);
-        let (i, j) = (fx as usize, fz as usize);
-        let (tx, tz) = (fx - i as f64, fz - j as f64);
-        let d = |i: usize, j: usize| delta[j * n + i] as f64;
-        (d(i, j) * (1.0 - tx) + d(i + 1, j) * tx) * (1.0 - tz)
-            + (d(i, j + 1) * (1.0 - tx) + d(i + 1, j + 1) * tx) * tz
-    };
     // Road heights pinned in the map editor.
     let pins: HashMap<i64, f64> = osm
         .nodes
@@ -1126,16 +1084,72 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let carriageways = motorway::widen(&mut roads);
     eprintln!("moved {carriageways} roads with the motorway's carriageways");
 
-    // Road heights: smooth profiles along the lidar; the terrain cut and filled to them
-    // (not under bridges: lidar shows the ground there, and the decks span over it).
-    roads::profiles(&mut roads, &pins, |(x, z)| {
-        dgm.sample(frame.east + x, frame.north - z) + delta_at(x, z)
-    });
+    // Near roads for cars the lidar is filtered more softly (`smooth.rs`), before terrain
+    // areas and before anything is fitted to it.
     let grid = Grid {
         cells_x,
         cells_z,
         cell: CELL,
     };
+    let weights = smooth::weights(&roads, &grid);
+    let (lo_x, hi_x) = (-half_x - margin, half_x + margin);
+    let (lo_z, hi_z) = (-half_z - margin, half_z + margin);
+    smooth::soften(&mut heights, &grid, &weights, |x, z| {
+        let (x, z) = (x.clamp(lo_x, hi_x), z.clamp(lo_z, hi_z));
+        dgm.sample(frame.east + x, frame.north - z)
+    });
+    drop(weights);
+
+    // Terrain areas (map editor) change the terrain before anything is fitted to it; the
+    // road profiles see the change too (as `delta`, added to the lidar).
+    let mut terrain_areas = Vec::new();
+    let live_ways = osm.ways.iter().filter(|(_, w)| !w.meta.deleted());
+    for (&id, way) in live_ways.filter(|(_, w)| w.meta.tags.contains_key("carsim:terrain")) {
+        let corners: Vec<(Point, Option<f64>)> = way
+            .refs
+            .iter()
+            .filter_map(|r| {
+                let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
+                let ele = node.meta.tags.get("ele").and_then(|e| e.parse().ok());
+                Some((frame.to_local(node.lat, node.lon), ele))
+            })
+            .collect();
+        match terrain::Area::new(&way.meta.tags, &corners) {
+            Ok(area) => terrain_areas.push(area),
+            Err(e) => eprintln!("terrain area way {id} skipped: {e}"),
+        }
+    }
+    let delta: Option<Vec<f32>> = (!terrain_areas.is_empty()).then(|| {
+        let before = heights.clone();
+        for area in &terrain_areas {
+            area.apply(&mut heights, n, (-half_x, -half_z), CELL);
+        }
+        eprintln!("{} terrain areas applied", terrain_areas.len());
+        heights
+            .iter()
+            .zip(&before)
+            .map(|(a, b)| (a - b) as f32)
+            .collect()
+    });
+    // The change at a point, between grid vertices.
+    let delta_at = |x: f64, z: f64| -> f64 {
+        let Some(delta) = &delta else {
+            return 0.0;
+        };
+        let fx = ((x + half_x) / CELL).clamp(0.0, cells_x as f64 - 1e-9);
+        let fz = ((z + half_z) / CELL).clamp(0.0, cells_z as f64 - 1e-9);
+        let (i, j) = (fx as usize, fz as usize);
+        let (tx, tz) = (fx - i as f64, fz - j as f64);
+        let d = |i: usize, j: usize| delta[j * n + i] as f64;
+        (d(i, j) * (1.0 - tx) + d(i + 1, j) * tx) * (1.0 - tz)
+            + (d(i, j + 1) * (1.0 - tx) + d(i + 1, j + 1) * tx) * tz
+    };
+
+    // Road heights: smooth profiles along the lidar; the terrain cut and filled to them
+    // (not under bridges: lidar shows the ground there, and the decks span over it).
+    roads::profiles(&mut roads, &pins, |(x, z)| {
+        dgm.sample(frame.east + x, frame.north - z) + delta_at(x, z)
+    });
     let corners = corners::corners(&roads, &outlines);
     eprintln!("{} curbed corners at junctions", corners.len());
     // Sidewalks and cycle tracks beside the roads tagged so, on the roads' edges as they
