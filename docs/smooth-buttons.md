@@ -33,12 +33,34 @@ authority" (`src/net/CLAUDE.md`: where controls are worked out and what's sent).
   - Returning to the middle falls less (the same form with `V_HALF` about 30 m/s), so
     letting go still straightens the car quickly.
   - A tap at 130 km/h then turns the wheels about a third as far as now.
-- **The angle limit stays.** The target is already scaled down with speed (about 45
-  % of full lock at 108 km/h). With only the rate slowed, a key held for a second at
-  speed would still reach full lock and spin the car, so the limit stays as the
-  ceiling and the rate does the smoothing below it. Loosen it a little (e.g. 0.03
-  instead of 0.04) only if the slower rate makes fast corners feel too limited. Judged
-  by the test drivers' numbers.
+- **The angle limit becomes a slip limit around where the car is going** (agreed with
+  the user).
+  - **Today's cap is far too much at speed.** About 45 % of full lock at 108 km/h is
+    13–15° at the front wheels. A car at 100 km/h needs about 2° to go round at 1 g,
+    plus the tires' slip of a few degrees. So a held key buries the fronts and the
+    car slides.
+  - **Instead:** a key-steered car's front wheels are kept within a window around the
+    direction the front axle is actually travelling (its velocity, yaw rate
+    included). They may point at most `KEY_SLIP` (about 7°, around the tires' peak
+    slip angle; check it against the tire model's peak and take that if it differs)
+    off that direction, either way.
+    - This replaces the `1 / (1 + 0.04·speed)` scaling.
+    - At walking pace the axle goes where the wheels point, so the window moves with
+      them and full lock is reached as now (the rate limits it).
+    - At speed the wheels can't be turned much past the grip's peak: no buried front
+      end from a held key.
+    - When the rear slides, the front axle's direction swings with it, and so does the
+      window: steering into the slide (countersteer) stays possible as far as the slide
+      needs, and turning further into the spin is held back. A slide can still be
+      caught, but the key doesn't make one.
+  - **Rates:** countersteering must be quick, so moving the wheels towards the
+    window's middle uses the faster return rate (scaled by speed as above), not the
+    turn-in rate.
+  - **Tests:**
+    - A key held at 100 km/h settles near the grip's peak, not 45 % of lock, and the
+      car corners without spinning.
+    - A provoked slide (handbrake at speed) can be caught with the keys.
+    - At walking pace full lock is still reached.
 - **The same path as today's key steering:** the ramps run where the key steering
   runs (`drive`, every fixed step), so they're part of the controls the server and
   the replay see. New state (the ramped gas and brake) goes into the `snapshot!`
