@@ -53,6 +53,17 @@ authority" (`src/net/CLAUDE.md`: where controls are worked out and what's sent).
       window: steering into the slide (countersteer) stays possible as far as the slide
       needs, and turning further into the spin is held back. A slide can still be
       caught, but the key doesn't make one.
+  - **It also countersteers by itself** (the user asked; it's wanted): the window
+    applies with no key held too. In a slide bigger than `KEY_SLIP` the window no
+    longer contains the straight-ahead position, so the wheels are pushed towards the
+    slide, as a real car's caster turns a loose wheel. As the rear grips again the
+    window swings back and the wheels follow. It keeps the front wheels pointed
+    roughly where the car goes; it doesn't judge the right amount or timing.
+    - Measure whether that alone catches typical slides and whether it swings back and
+      forth (an overshoot as the rear grips). If it does, damp it (follow the window's
+      middle a little behind) and say so.
+    - The wheels following the window may move at the return rate, or faster if a
+      fast spin outruns it. Pick by the tests.
   - **Rates:** countersteering must be quick, so moving the wheels towards the
     window's middle uses the faster return rate (scaled by speed as above), not the
     turn-in rate.
