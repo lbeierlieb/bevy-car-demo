@@ -1690,17 +1690,7 @@ fn run_shadows(
             peer.shadow
                 .update(&terrain, &mut baked, (tick.0, stamp), now, name);
         }
-        peer.state = peer.shadow.latest().map(|car| CarState {
-            time: stamp,
-            position: car.body.position,
-            rotation: car.body.rotation,
-            velocity: car.body.velocity,
-            angular_velocity: car.body.angular_velocity,
-            motion: Motion::of(car),
-            ghost: peer.ghost,
-            scripted: peer.shadow.taken(),
-            heli: peer.shadow.heli(stamp),
-        });
+        peer.state = state_of(peer, stamp);
         if let Some(car) = peer.shadow.latest() {
             let at =
                 Transform::from_translation(car.body.position).with_rotation(car.body.rotation);
@@ -1737,6 +1727,21 @@ fn run_shadows(
     }
 }
 
+/// A player's car as the server has it now, stamped `stamp` (none without one).
+fn state_of(peer: &Peer, stamp: f64) -> Option<CarState> {
+    peer.shadow.latest().map(|car| CarState {
+        time: stamp,
+        position: car.body.position,
+        rotation: car.body.rotation,
+        velocity: car.body.velocity,
+        angular_velocity: car.body.angular_velocity,
+        motion: Motion::of(car),
+        ghost: peer.ghost,
+        scripted: peer.shadow.taken(),
+        heli: peer.shadow.heli(stamp),
+    })
+}
+
 /// Sends each player the states of the cars near them (with their looks and name when
 /// they're new to them or changed), each as often as its distance asks for, the traffic's
 /// and the other players' alike; and every `1 / MAP_RATE` seconds the players on their
@@ -1758,6 +1763,13 @@ fn send(
         server.map_sent = now;
     }
     let map = server.map;
+    let stamp = super::stamp(&time, &fixed);
+    // Every car where it is now: a round's start or end, a rescue or a shop may have
+    // moved one since `run_shadows`, and one sent where it was would go and come back
+    // (a round's end: the others' cars far from the marker everyone is back at).
+    for (mut peer, _) in &mut peers {
+        peer.state = state_of(&peer, stamp);
+    }
     if now - server.pings_sent >= 1.0 / PING_RATE {
         server.pings_sent = now;
         let pings: Vec<(PlayerId, u16)> = (peers.iter())
@@ -1788,7 +1800,6 @@ fn send(
         player: Option<PlayerId>,
         realm: Realm,
     }
-    let stamp = super::stamp(&time, &fixed);
     let players = peers
         .iter()
         .filter(|(peer, _)| now - peer.heard <= FROZEN)

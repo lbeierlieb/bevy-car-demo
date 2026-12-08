@@ -377,8 +377,10 @@ impl link::Link for Holding {
 }
 
 /// A hunt ending far from its marker, with lent cars, seen by a game whose frame took
-/// in two of the server's sends: the other car goes (the server still has it where
-/// the round left it) and comes back at once in its own looks. That game goes on.
+/// in two of the server's sends: the other car is moved back to the marker in its own
+/// looks, not told gone (as where the round left it) and back at once, which panicked
+/// that game (for that on the game's side, see
+/// `a_car_gone_and_back_in_one_frame_is_made_anew`).
 #[test]
 fn a_hunt_ending_far_away_in_one_slow_frame() {
     use crate::events::hunt::{Cars, Settings};
@@ -427,6 +429,11 @@ fn a_hunt_ending_far_away_in_one_slow_frame() {
     });
     run(&mut all, 60);
     assert_eq!(remote(all[1]).len(), 1, "Anna sees Ben's car");
+    let bens = |app: &mut App| {
+        let mut cars = app.world_mut().query_filtered::<Entity, With<RemoteCar>>();
+        cars.single(app.world()).unwrap()
+    };
+    let before = bens(all[1]);
     // Anna's game stalls over the end (from 0.1 s before) and takes in everything sent
     // meanwhile at once.
     let mut frames = 0;
@@ -455,6 +462,7 @@ fn a_hunt_ending_far_away_in_one_slow_frame() {
     run(&mut all, 10);
     let seen = remote(all[1]);
     assert_eq!(seen.len(), 1, "Ben's car, back at the marker");
+    assert_eq!(bens(all[1]), before, "moved, not gone and back");
     assert!(seen[0].1.xz().length() < 50.0, "{:?}", seen[0].1);
     let own = Looks::of(&CarSetup::factory(0, 1));
     assert_eq!(
