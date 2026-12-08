@@ -153,6 +153,9 @@ pub struct WheelMotion {
     pub steer: f32,
     /// How far it has turned (rad, positive rolls forward).
     pub spin: f32,
+    /// Its tire has popped (`Tread::popped`): drawn flat, and heard bursting. (Sent in
+    /// the lamps' byte: see `Motion`'s wire.)
+    pub flat: bool,
 }
 
 impl Motion {
@@ -162,6 +165,7 @@ impl Motion {
                 theta: corner.theta,
                 steer: corner.steer,
                 spin: corner.spin,
+                flat: corner.tread.popped(),
             }),
             engine: EngineRun::of(&car.drivetrain),
             lamps: Lamps::of(car),

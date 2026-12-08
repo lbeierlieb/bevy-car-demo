@@ -38,7 +38,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 174;
+pub const PROTOCOL: u32 = 175;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -572,11 +572,31 @@ fields!(HeliPose {
     hooked,
 } check |pose| pose.cable >= 0.0 && pose.cable < 100.0);
 
-fields!(Motion {
-    wheels,
-    engine,
-    lamps
-});
+/// The wheels, the engine, then the lamps' bits (the low four) with which wheels are flat
+/// (a bit each above them) in a byte.
+impl Wire for Motion {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.wheels.put(out);
+        self.engine.put(out);
+        let flats = (self.wheels.iter().enumerate()).fold(0u8, |bits, (i, wheel)| {
+            bits | u8::from(wheel.flat) << (4 + i)
+        });
+        (self.lamps.bits() | flats).put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        let mut wheels: [WheelMotion; 4] = r.get()?;
+        let engine = r.get()?;
+        let bits: u8 = r.get()?;
+        for (i, wheel) in wheels.iter_mut().enumerate() {
+            wheel.flat = bits & 1 << (4 + i) != 0;
+        }
+        Some(Self {
+            wheels,
+            engine,
+            lamps: Lamps::from_bits(bits & 0xf),
+        })
+    }
+}
 
 /// The lamps as a byte.
 impl Wire for Lamps {
@@ -588,7 +608,22 @@ impl Wire for Lamps {
     }
 }
 
-fields!(WheelMotion { theta, steer, spin });
+/// (`flat` goes with the other wheels', in `Motion`'s byte.)
+impl Wire for WheelMotion {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.theta.put(out);
+        self.steer.put(out);
+        self.spin.put(out);
+    }
+    fn get(r: &mut Reader) -> Option<Self> {
+        Some(Self {
+            theta: r.get()?,
+            steer: r.get()?,
+            spin: r.get()?,
+            flat: false,
+        })
+    }
+}
 
 fields!(EngineRun {
     running,

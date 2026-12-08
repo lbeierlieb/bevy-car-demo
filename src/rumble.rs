@@ -1,4 +1,4 @@
-//! Gamepad rumble when the driven car crashes, on the gamepads the profile in use drives
+//! Gamepad rumble when the driven car crashes or a tire of it bursts, on the gamepads the profile in use drives
 //! with (never the force feedback wheel: its force is ours). Controllers without motors
 //! just don't rumble; no settings. Native only (gilrs has no rumble in browsers).
 
@@ -16,6 +16,8 @@ use crate::wheel_base::ForceFeedback;
 const WEAK: f32 = 0.6;
 /// How long a crash rumbles (s): the lightest, the hardest.
 const LENGTH: (f32, f32) = (0.12, 0.5);
+/// A tire bursting rumbles as a crash this strong.
+const BURST: f32 = 0.6;
 
 pub struct RumblePlugin;
 
@@ -47,13 +49,19 @@ fn rumble(
     cars: Query<&crate::car::Car>,
     gamepads: Query<(Entity, &Name), With<Gamepad>>,
     mut requests: MessageWriter<GamepadRumbleRequest>,
-    mut gate: Local<CrashGate>,
+    (mut gate, mut flats): (Local<CrashGate>, Local<Option<[bool; 4]>>),
 ) {
     let Ok(car) = cars.single() else {
         return;
     };
     let quiet = away.0 || held.0 || spectating.0.is_some();
-    let Some(strength) = gate.hit(car.knocks, time.delta_secs()).filter(|_| !quiet) else {
+    // A tire bursting (not one flat when first seen).
+    let flat = car.corners.each_ref().map(|corner| corner.tread.popped());
+    let before = flats.replace(flat).unwrap_or(flat);
+    let burst = (flat.iter().zip(before).any(|(&now, was)| now && !was)).then_some(BURST);
+    let crash = gate.hit(car.knocks, time.delta_secs());
+    let strength = crash.into_iter().chain(burst).reduce(f32::max);
+    let Some(strength) = strength.filter(|_| !quiet) else {
         return;
     };
     let wheel = ffb.as_ref().and_then(|ffb| ffb.device.as_deref());

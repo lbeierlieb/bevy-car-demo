@@ -23,6 +23,7 @@
 //!   swells (brass gets brighter the louder it plays), a lip that scoops up into the
 //!   pitch and a vibrato that sets in late. Two players a few cents apart per note.
 //!
+//! - **Flats**: any car's tire bursting, ours flapping on its flat (`flats`).
 //! - **Water**: splashes and the rush of wading, ours and the cars around (`water`).
 //! - **Helicopters**: rotors, tail rotor and turbine of every helicopter around (`heli`).
 //!
@@ -237,6 +238,8 @@ struct Cues {
     water: super::water::Cues,
     /// The helicopters around.
     heli: super::heli::Cues,
+    /// Tires bursting, our flats flapping.
+    flats: super::flats::Cues,
 }
 
 impl Cues {
@@ -319,6 +322,10 @@ impl Effects {
     pub(super) fn water(&self) -> &super::water::Cues {
         &self.cues.water
     }
+
+    pub(super) fn flats(&self) -> &super::flats::Cues {
+        &self.cues.flats
+    }
 }
 
 #[derive(Asset, TypePath, Clone)]
@@ -339,7 +346,13 @@ pub(super) fn build(app: &mut App) {
         .add_systems(Startup, start)
         .add_systems(
             PostUpdate,
-            (cue, relay, super::water::cue, super::heli::cue)
+            (
+                cue,
+                relay,
+                super::water::cue,
+                super::heli::cue,
+                super::flats::cue,
+            )
                 .after(bevy::transform::TransformSystems::Propagate),
         );
 }
@@ -767,6 +780,7 @@ struct EffectsVoice {
     relay: Relay,
     water: super::water::WaterVoice,
     heli: super::heli::HeliVoice,
+    flats: super::flats::FlatsVoice,
     seed: u32,
     right: Option<f32>,
 }
@@ -880,6 +894,7 @@ impl EffectsVoice {
             water: super::water::WaterVoice::new(&cues.water),
             relay: Relay::new(cues.relay.load(Ordering::Relaxed)),
             heli: super::heli::HeliVoice::new(),
+            flats: super::flats::FlatsVoice::new(&cues.flats),
             cues,
             cabin: super::paths::Cabin::new(),
             volume: 0.0,
@@ -1189,6 +1204,9 @@ impl EffectsVoice {
         let (heli_left, heli_right) = self.heli.frame(&self.cues.heli);
         left += heli_left;
         right += heli_right;
+        let (flats_left, flats_right) = self.flats.frame(&self.cues.flats);
+        left += flats_left;
+        right += flats_right;
 
         // The car's own sounds through the cabin from the driver's seat; the trumpet is
         // the race's, heard as it is, and the relay is in the cabin (it's only heard

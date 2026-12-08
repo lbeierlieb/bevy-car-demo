@@ -1781,6 +1781,7 @@ impl TrafficCar {
                     theta: axle.geometry.design_angle(),
                     steer: if corner < 2 { self.steer } else { 0.0 },
                     spin: self.rolled / axle.radius,
+                    flat: false,
                 }
             }),
             engine: (self.driver.as_ref()).map_or_else(

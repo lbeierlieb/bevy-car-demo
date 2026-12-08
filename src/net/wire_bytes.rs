@@ -90,6 +90,7 @@ fn motion() -> Motion {
         theta: 0.1 * i,
         steer: -0.2 * i,
         spin: 3.0 + i,
+        flat: i == 2.0,
     };
     Motion {
         wheels: [wheel(1.0), wheel(2.0), wheel(3.0), wheel(4.0)],
