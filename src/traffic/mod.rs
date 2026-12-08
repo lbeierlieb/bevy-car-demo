@@ -29,6 +29,7 @@
 //! leaves the factory (`show`), so it's drawn (and sent to players) like any other car.
 
 pub mod junctions;
+mod motorway;
 pub mod network;
 mod overtaking;
 mod powertrain;
@@ -44,7 +45,7 @@ use crate::looks::{Lamps, Looks, Motion, WheelMotion};
 use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
 use crate::terrain::Terrain;
-use network::{AtLine, LaneChoice, Leg, Network};
+use network::{Across, AtLine, LaneChoice, Leg, Network};
 use powertrain::{Powertrain, Shifter};
 
 const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
@@ -152,6 +153,16 @@ const AGGRESSIVE_ACCELERATION: f32 = 2.8;
 const AGGRESSIVE_BRAKING: f32 = 3.0;
 const AGGRESSIVE_CORNERING: (f32, f32) = (3.5, 4.0);
 const AGGRESSIVE_EAGER: f32 = 1.6;
+/// Changing lanes on the motorway (MOBIL, `motorway.rs`): calm to keen drivers'
+/// politeness is 0.5 to 0.3, the braking they let the car they move in front of need at
+/// most 2 to 3 m/s², their threshold 0.2 to 0.1 m/s², moving over takes 4 to 3.5 s; all
+/// keep right by this (m/s², Kesting's 0.3). Aggressive ones: hardly polite, braking 3 to
+/// 6 m/s² (the less careful, the more), little threshold, keeping right less, quick over.
+const KEEP_RIGHT: f32 = 0.3;
+const AGGRESSIVE_POLITENESS: f32 = 0.05;
+const AGGRESSIVE_THRESHOLD: f32 = 0.05;
+const AGGRESSIVE_KEEP: f32 = 0.2;
+const AGGRESSIVE_CHANGE: f32 = 2.5;
 /// The share of traffic cars painted at a paint shop (the rest in their factory paint).
 const PAINTED: f32 = 0.2;
 /// Masses of an engine and gearbox, added to a chassis' (kg).
@@ -386,6 +397,8 @@ struct Driver {
     /// The leg it came along before the route's first and the lane it took there
     /// (`choices`: on in a merge lane).
     came: Option<(Leg, LaneChoice)>,
+    /// On a carriageway: its lane and the change it's making (`motorway.rs`).
+    lanes: Option<motorway::Lanes>,
 }
 
 /// A junction on a driver's route (`network::Network::junctions`): which, the way it
@@ -457,6 +470,16 @@ struct Temperament {
     slower: f32,
     patience: f32,
     care: f32,
+    /// Changing lanes on the motorway (`motorway.rs`, MOBIL): how much what others lose or
+    /// gain counts against what it gains (0 to 1), how hard it lets the car it moves in
+    /// front of brake at most (m/s²), how much it must gain to change (m/s²), how much
+    /// more to move left than right (m/s², keeping right), and how long moving over
+    /// takes (s).
+    politeness: f32,
+    safe: f32,
+    threshold: f32,
+    keep: f32,
+    change: f32,
     /// (Only tests tell them apart by this.)
     #[cfg_attr(not(test), allow(dead_code))]
     aggressive: bool,
@@ -480,6 +503,11 @@ impl Temperament {
             slower: 0.25 - 0.1 * k,
             patience: 8.0 - 4.0 * k,
             care: 3.0 - 1.5 * k,
+            politeness: 0.5 - 0.2 * k,
+            safe: 2.0 + k,
+            threshold: 0.2 - 0.1 * k,
+            keep: KEEP_RIGHT,
+            change: 4.0 - 0.5 * k,
             aggressive: false,
         }
     }
@@ -500,6 +528,12 @@ impl Temperament {
             slower: 0.08,
             patience: 2.0,
             care,
+            politeness: AGGRESSIVE_POLITENESS,
+            // Those that misjudge passing misjudge cutting in too.
+            safe: 4.5 - 1.5 * care,
+            threshold: AGGRESSIVE_THRESHOLD,
+            keep: AGGRESSIVE_KEEP,
+            change: AGGRESSIVE_CHANGE,
             aggressive: true,
         }
     }
@@ -546,6 +580,10 @@ struct Path {
     legs: Vec<(f32, f32)>,
     /// The lane it takes in each leg (`choices`).
     choices: Vec<LaneChoice>,
+    /// On a carriageway, the lanes beside the through lane at each point, and how far
+    /// left of the through lane the path is (m: its merge or exit lane's path, or 0).
+    beside: Vec<Across>,
+    own: Vec<f32>,
 }
 
 impl Path {
@@ -556,10 +594,12 @@ impl Path {
         self.bends.clear();
         self.legs.clear();
         self.choices.clear();
+        self.beside.clear();
+        self.own.clear();
         self.seam = None;
     }
 
-    fn push(&mut self, p: Vec2, limit: f32) {
+    fn push(&mut self, p: Vec2, limit: f32, (beside, own): (Across, f32)) {
         if let Some(&last) = self.points.last() {
             let step = last.distance(p);
             if step < 1e-3 {
@@ -571,6 +611,24 @@ impl Path {
         }
         self.points.push(p);
         self.limits.push(limit);
+        self.beside.push(beside);
+        self.own.push(own);
+    }
+
+    /// The lanes beside the path and where the path is among them (`beside`, `own`) `d`
+    /// along it.
+    fn beside(&self, d: f32) -> (Across, f32) {
+        let n = self.points.len();
+        if n < 2 {
+            return (self.beside.first().copied().unwrap_or_default(), 0.0);
+        }
+        let i = self.at.partition_point(|&a| a <= d).clamp(1, n - 1) - 1;
+        let span = (self.at[i + 1] - self.at[i]).max(1e-6);
+        let t = ((d - self.at[i]) / span).clamp(0.0, 1.0);
+        (
+            self.beside[i].lerp(&self.beside[i + 1], t),
+            self.own[i] + (self.own[i + 1] - self.own[i]) * t,
+        )
     }
 
     fn length(&self) -> f32 {
@@ -619,6 +677,12 @@ impl Path {
         // Which points are on a carriageway (bends judged over `LONG_CHORD`).
         let mut wide = Vec::new();
         let carriageway = |leg: Leg| network.edges[leg.edge as usize].carriageway;
+        // The lanes beside the path `s` along the lane of the route's leg `i`.
+        let beside = |i: usize, s: f32| {
+            let across = network.across(route[i], s);
+            let right = carriageway(route[i]) && lanes[i] == LaneChoice::Right;
+            (across, if right { across.swap } else { 0.0 })
+        };
         let mut from = start;
         for (i, &leg) in route.iter().enumerate() {
             let lane = network.lane_in(leg, lanes[i]);
@@ -628,14 +692,14 @@ impl Path {
             // The lane's points, and more on long straights so that no change of the
             // limit goes unseen.
             let mut s = from;
-            self.push(lane.point(s), network.limit(leg, s));
+            self.push(lane.point(s), network.limit(leg, s), beside(i, s));
             for &a in lane.at.iter().filter(|&&a| a > from && a < to).chain([&to]) {
                 while a - s > SAMPLE {
                     s += SAMPLE;
-                    self.push(lane.point(s), network.limit(leg, s));
+                    self.push(lane.point(s), network.limit(leg, s), beside(i, s));
                 }
                 s = a;
-                self.push(lane.point(s), network.limit(leg, s));
+                self.push(lane.point(s), network.limit(leg, s), beside(i, s));
             }
             wide.resize(self.points.len(), carriageway(leg));
             if i == 1 {
@@ -656,12 +720,14 @@ impl Path {
                 (p0 + p2) / 2.0
             };
             let limit = network.limit(leg, to).min(network.limit(next, into));
+            let (b0, b2) = (beside(i, to), beside(i + 1, into));
             for k in 1..6 {
                 let t = k as f32 / 6.0;
                 let p = p0 * (1.0 - t) * (1.0 - t) + p1 * 2.0 * t * (1.0 - t) + p2 * t * t;
-                self.push(p, limit);
+                let b = (b0.0.lerp(&b2.0, t), b0.1 + (b2.1 - b0.1) * t);
+                self.push(p, limit, b);
             }
-            self.push(p2, network.limit(next, into));
+            self.push(p2, network.limit(next, into), b2);
             wide.resize(self.points.len(), carriageway(leg) && carriageway(next));
             if i == 0 {
                 self.seam = Some(self.length());
@@ -1280,7 +1346,10 @@ impl Driver {
     /// there.
     fn front(&self, path: &Path) -> (Vec2, Vec2) {
         let (point, direction) = path.point(self.along);
-        let offset = self.overtake.map_or(0.0, |o| o.offset);
+        let offset = self.overtake.map_or(0.0, |o| o.offset)
+            + self
+                .lanes
+                .map_or(0.0, |l| l.offset(path.beside(self.along)));
         (point + overtaking::left(direction) * offset, direction)
     }
 
@@ -1610,6 +1679,7 @@ impl TrafficCar {
             rest: 0.0,
             blocked: false,
             came: None,
+            lanes: None,
             shifter: Shifter::new(
                 // Half the cars of a chassis with automatic trims are automatics (user's
                 // decision), by a bit of the driver's seed.
@@ -1715,6 +1785,7 @@ impl TrafficCar {
                 reversing: false,
                 indicators: match &self.driver {
                     Some(driver) => (driver.overtake.and_then(|o| o.indicators()))
+                        .or(driver.lanes.and_then(|l| l.indicators()))
                         .or(driver.indicators)
                         .unwrap_or_default(),
                     None if self.crashed => Lamps::HAZARDS,
@@ -1780,6 +1851,8 @@ struct Vehicle {
     /// A traffic driver held up in a queue (`Driver::blocked`), or passing something.
     queued: bool,
     passing: bool,
+    /// A traffic car (not a player's).
+    traffic: bool,
 }
 
 impl Vehicle {
@@ -1787,6 +1860,7 @@ impl Vehicle {
         Self {
             queued: false,
             passing: false,
+            traffic: false,
             realm: Realm::of(realm),
             at: body.position.xz(),
             velocity: body.velocity.xz(),
@@ -1802,6 +1876,7 @@ impl TrafficCar {
     /// passing.
     fn vehicle(&self, realm: Option<&Realm>) -> Vehicle {
         let mut vehicle = Vehicle::of(&self.body, &self.hull, realm);
+        vehicle.traffic = true;
         if let Some(driver) = &self.driver {
             vehicle.queued = driver.blocked;
             vehicle.passing = driver.overtake.is_some();
@@ -1913,7 +1988,7 @@ fn ahead(
     along: f32,
     (vehicles, me): (&[Vehicle], usize),
     wheelbase: f32,
-    offset: f32,
+    offset: &dyn Fn(usize) -> f32,
     range: f32,
 ) -> Option<(usize, f32, f32)> {
     let mine = &vehicles[me];
@@ -1933,7 +2008,7 @@ fn ahead(
             }
             let d = path.points[k + 1] - path.points[k];
             let direction = d.normalize_or_zero();
-            let a = path.points[k] + overtaking::left(direction) * offset;
+            let a = path.points[k] + overtaking::left(direction) * offset(k);
             let t = ((other.at - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
             // How far it reaches across the way; a car coming the other way only counts
             // once it's on it.
@@ -2004,6 +2079,21 @@ fn drive(
         return;
     }
 
+    // On a carriageway it's in a lane: the one its path is in when it comes on (the merge
+    // lane off a ramp); off one, none.
+    let choice = path.choices.first().copied().unwrap_or_default();
+    if !network.edges[driver.route[0].edge as usize].carriageway {
+        driver.lanes = None;
+    } else if let Some(lanes) = driver.lanes.as_mut() {
+        // Out of a merge lane that closed: in the through lane.
+        if lanes.lane < 0 && lanes.change.is_none() && choice != LaneChoice::Right {
+            lanes.lane = 0;
+        }
+    } else {
+        let lane = if choice == LaneChoice::Right { -1 } else { 0 };
+        driver.lanes = Some(motorway::Lanes::new(lane));
+    }
+
     // The narrow part ahead.
     let overhang = vehicles[me].half_length - wheelbase / 2.0;
     driver.narrow = approaching(network, driver, &path, overhang, driver.narrow);
@@ -2027,20 +2117,9 @@ fn drive(
         let v = (temper.speed * path.limits[k]).min(temper.bend(path.bends[k]));
         allowed = allowed.min((v * v + 2.0 * temper.braking * d).sqrt());
     }
-    // Passing something: on a line beside the path.
-    let offset = driver.overtake.map_or(0.0, |o| o.offset);
-    let leader = ahead(
-        &path,
-        along,
-        (vehicles, me),
-        wheelbase,
-        offset,
-        FOLLOW_RANGE,
-    );
-    let cap = overtaking::overtaking(network, driver, &path, vehicles, me, leader, allowed, dt);
-    let allowed = cap.map_or(allowed, |cap| allowed.min(cap));
-    let offset = driver.overtake.map_or(0.0, |o| o.offset);
-    let leader = if driver.overtake.is_some() {
+    // On a carriageway: keeping its lane or changing.
+    motorway::lanes(driver, &path, (vehicles, me), wheelbase, allowed, dt);
+    let follow = |offset: &dyn Fn(usize) -> f32| {
         ahead(
             &path,
             along,
@@ -2049,10 +2128,42 @@ fn drive(
             offset,
             FOLLOW_RANGE,
         )
+    };
+    // Passing something: on a line beside the path.
+    let offset = driver.overtake.map_or(0.0, |o| o.offset);
+    let leader = match driver.lanes {
+        // On a carriageway: in its lane, and changing in the one it leaves too.
+        Some(lanes) => {
+            let [to, from] = lanes.following();
+            let mut leader = follow(&|k| motorway::lane_offset(&path, to, k));
+            if from != to
+                && let Some(other) = follow(&|k| motorway::lane_offset(&path, from, k))
+                && leader.is_none_or(|(_, g, _)| other.1 < g)
+            {
+                leader = Some(other);
+            }
+            leader
+        }
+        None => follow(&|_| offset),
+    };
+    let cap = overtaking::overtaking(network, driver, &path, vehicles, me, leader, allowed, dt);
+    let allowed = cap.map_or(allowed, |cap| allowed.min(cap));
+    let offset = driver.overtake.map_or(0.0, |o| o.offset);
+    let leader = if driver.overtake.is_some() {
+        follow(&|_| offset)
     } else {
         leader
     };
     let mut leader = leader.map(|(_, gap, speed)| (gap, speed));
+    // No passing on the right (above `motorway::V_CRIT`): one slower in the lane to the
+    // left is kept a distance to as a leader.
+    let v = driver.speed;
+    let left_leader = (driver.lanes)
+        .filter(|l| l.lane >= 0 && v > motorway::V_CRIT)
+        .filter(|l| l.lane < path.beside(along).0.left as i8)
+        .and_then(|l| follow(&|k| motorway::lane_offset(&path, l.lane + 1, k)))
+        .filter(|&(_, _, speed)| speed < v)
+        .map(|(_, gap, speed)| (gap, speed));
     // Held at a narrow part's waiting line: as for a car standing with its back there.
     // Or where it gives way at a junction.
     let lines = [
@@ -2067,18 +2178,23 @@ fn drive(
     }
 
     // The intelligent driver model.
-    let v = driver.speed;
     let mut acceleration = temper.acceleration * (1.0 - (v / allowed.max(0.1)).powi(4));
     // Over what's allowed, it brakes enough to get back to it quickly.
     if v > allowed {
         acceleration = acceleration.min((allowed - v) / TRACKING);
     }
     driver.blocked = false;
+    let mut behind = 0.0f32;
     if let Some((gap, speed)) = leader {
         let wanted = temper.wanted_gap(v, speed);
-        acceleration -= temper.acceleration * (wanted / gap.max(0.1)).powi(2);
+        behind = temper.acceleration * (wanted / gap.max(0.1)).powi(2);
         driver.blocked = gap < wanted + QUEUED;
     }
+    if let Some((gap, speed)) = left_leader {
+        let wanted = temper.wanted_gap(v, speed);
+        behind = behind.max(temper.acceleration * (wanted / gap.max(0.1)).powi(2));
+    }
+    acceleration -= behind;
     // No more than the engine gives in the gear it's in.
     let wanted = acceleration;
     let acceleration = acceleration.min(driver.shifter.most_acceleration(mass, v, grade));
@@ -4257,5 +4373,214 @@ mod tests {
         }
         println!("all three past the player's car after {time:.1} s");
         assert!(time < 90.0, "all got past");
+    }
+
+    /// A driver on the carriageway `leg`, `s` along it in lane `lane` (`motorway::Lanes`)
+    /// with `temper`, going `speed`.
+    fn in_lane(
+        world: (&Shared, &Network, &Terrain),
+        (leg, s, lane): (Leg, f32, i8),
+        temper: Temperament,
+        speed: f32,
+        seed: u64,
+    ) -> TrafficCar {
+        let (_, network, terrain) = world;
+        let mut car = set_off(world, leg, s, temper, speed, seed);
+        assert!(network.edges[leg.edge as usize].carriageway);
+        let wheelbase = car.wheels.wheelbase;
+        let driver = car.driver.as_mut().unwrap();
+        driver.lanes = Some(motorway::Lanes::new(lane));
+        let (front, direction) = driver.front(&driver.path);
+        driver.rear = front - direction * wheelbase;
+        let rear = driver.rear;
+        car.place(terrain, front, rear, speed, 0.0);
+        car
+    }
+
+    /// Where a car is along `leg`'s lane (its middle, m).
+    fn along_lane(network: &Network, leg: Leg, car: &TrafficCar) -> f32 {
+        let lane = network.lane(leg);
+        let p = car.body.position.xz();
+        let mut best = (f32::INFINITY, 0.0);
+        for k in 0..lane.points.len() - 1 {
+            let d = lane.points[k + 1] - lane.points[k];
+            let t = ((p - lane.points[k]).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            let q = lane.points[k] + d * t;
+            if q.distance(p) < best.0 {
+                best = (q.distance(p), lane.at[k] + t * d.length());
+            }
+        }
+        best.1
+    }
+
+    /// A keen driver coming up behind a slow one in the right lane of the motorway passes
+    /// it in the left lane and goes back right; the slow one keeps right.
+    #[test]
+    fn a_fast_driver_passes_a_slow_one_on_the_left() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let leg = a_carriageway(&network);
+        let slow = Temperament::keen(0.7);
+        let fast = Temperament::keen(KEEN.1);
+        let mut cars = vec![
+            in_lane(
+                world,
+                (leg, 400.0, 0),
+                slow,
+                slow.speed * network::MOTORWAY,
+                1,
+            ),
+            in_lane(
+                world,
+                (leg, 250.0, 0),
+                fast,
+                fast.speed * network::MOTORWAY,
+                2,
+            ),
+        ];
+        let (mut lanes, mut time, mut out) = (vec![0i8], 0.0, None);
+        let mut slowest: f32 = f32::INFINITY;
+        while time < 60.0 {
+            let crashed = step_all((&network, &terrain), &mut cars, &[], false, 1.0 / 60.0);
+            assert_eq!(crashed, 0);
+            time += 1.0 / 60.0;
+            let (Some(a), Some(b)) = (cars[0].driver.as_ref(), cars[1].driver.as_ref()) else {
+                break;
+            };
+            assert_eq!(a.lanes.unwrap().lane, 0, "the slow one keeps right");
+            let lane = b.lanes.unwrap().lane;
+            if *lanes.last().unwrap() != lane {
+                lanes.push(lane);
+                out.get_or_insert(time);
+            }
+            slowest = slowest.min(b.speed);
+            let ahead = along_lane(&network, leg, &cars[1]) - along_lane(&network, leg, &cars[0]);
+            if lanes.len() >= 3 && ahead > 50.0 {
+                break;
+            }
+        }
+        let ahead = along_lane(&network, leg, &cars[1]) - along_lane(&network, leg, &cars[0]);
+        println!(
+            "lanes {lanes:?}, out after {:.1} s, slowest {:.0} km/h, {ahead:.0} m ahead after \
+             {time:.1} s",
+            out.unwrap_or(f32::NAN),
+            slowest * 3.6
+        );
+        assert_eq!(lanes, [0, 1, 0], "out to the left and back");
+        assert!(ahead > 50.0);
+        assert!(
+            slowest > slow.speed * network::MOTORWAY + 2.0,
+            "it didn't wait behind"
+        );
+    }
+
+    /// A keen driver in the right lane coming up to a player's car going slower in the
+    /// left lane doesn't pass it on the right: it keeps behind it.
+    #[test]
+    fn nobody_passes_on_the_right() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let leg = a_carriageway(&network);
+        let fast = Temperament::keen(KEEN.1);
+        let mut cars = vec![in_lane(world, (leg, 200.0, 0), fast, 36.0, 3)];
+        // The player's car: 100 km/h in the left lane, from 120 m ahead.
+        let (mut at, speed) = (320.0, 100.0 / 3.6);
+        let mut player = TrafficCar::parked(&catalogue, 0, 0);
+        player.body.position.y = f32::NEG_INFINITY;
+        let half = player.wheels.wheelbase / 2.0;
+        let lane = network.lane(leg);
+        let mut behind = f32::INFINITY;
+        for _ in 0..40 * 60 {
+            let middle = lane.point(at)
+                + overtaking::left(lane.direction(at)) * {
+                    motorway::middle(&network.across(leg, at), 1)
+                };
+            let d = lane.direction(at);
+            player.place(&terrain, middle + d * half, middle - d * half, speed, 0.0);
+            let visitor = Visitor {
+                body: player.body.clone(),
+                hull: player.hull,
+            };
+            let crashed = step_all(
+                (&network, &terrain),
+                &mut cars,
+                &[visitor],
+                false,
+                1.0 / 60.0,
+            );
+            assert_eq!(crashed, 0);
+            at += speed / 60.0;
+            behind = behind.min(at - along_lane(&network, leg, &cars[0]));
+        }
+        let driver = cars[0].driver.as_ref().unwrap();
+        println!(
+            "at least {behind:.0} m behind the player's car, going {:.0} km/h in lane {}",
+            driver.speed * 3.6,
+            driver.lanes.unwrap().lane
+        );
+        assert!(behind > 5.0, "passed on the right");
+        assert!(driver.speed < speed + 1.0);
+    }
+
+    /// A calm driver behind a slow one doesn't pull out in front of an aggressive one
+    /// coming fast in the left lane: it waits until that one has gone by, then passes.
+    #[test]
+    fn a_calm_driver_doesnt_cut_in_front_of_a_faster_one() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let leg = a_carriageway(&network);
+        let slow = Temperament::keen(0.7);
+        let calm = Temperament::keen(KEEN.0);
+        let wild = Temperament::aggressive(1.0, 0.0);
+        let mut cars = vec![
+            in_lane(
+                world,
+                (leg, 330.0, 0),
+                slow,
+                slow.speed * network::MOTORWAY,
+                1,
+            ),
+            in_lane(
+                world,
+                (leg, 290.0, 0),
+                calm,
+                slow.speed * network::MOTORWAY,
+                2,
+            ),
+            in_lane(
+                world,
+                (leg, 200.0, 1),
+                wild,
+                wild.speed * network::MOTORWAY,
+                3,
+            ),
+        ];
+        let (mut time, mut out, mut hardest) = (0.0, None, 0.0f32);
+        let mut speed = cars[2].driver.as_ref().unwrap().speed;
+        while time < 40.0 && out.is_none() {
+            let crashed = step_all((&network, &terrain), &mut cars, &[], false, 1.0 / 60.0);
+            assert_eq!(crashed, 0);
+            time += 1.0 / 60.0;
+            let wild = cars[2].driver.as_ref().unwrap();
+            hardest = hardest.max((speed - wild.speed) * 60.0);
+            speed = wild.speed;
+            if cars[1].driver.as_ref().unwrap().lanes.unwrap().lane == 1 {
+                let gap = along_lane(&network, leg, &cars[2]) - along_lane(&network, leg, &cars[1]);
+                out = Some((time, gap));
+            }
+        }
+        let (time, gap) = out.expect("the calm one passed");
+        println!(
+            "the calm one pulled out after {time:.1} s, {gap:.0} m behind the aggressive one, \
+             which braked at most {hardest:.1} m/s²"
+        );
+        assert!(gap > 0.0, "pulled out in front of it");
+        assert!(hardest < 1.0);
     }
 }

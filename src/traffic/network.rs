@@ -186,6 +186,9 @@ pub struct Edge {
     pub oneway: i8,
     /// A motorway carriageway (`Road::shoulder`): one way, two lanes or more.
     pub carriageway: bool,
+    /// On a carriageway, per way (the legal one only) the lanes beside the through lane at
+    /// each point of its lane (`Across`); empty elsewhere.
+    pub across: [Vec<Across>; 2],
     /// The road it's part of (in `Terrain::roads`), and how far along that road its ends
     /// are (m).
     pub road: u32,
@@ -197,6 +200,35 @@ impl Edge {
     pub fn limit(&self, s: f32) -> f32 {
         let i = ((s / LIMIT_STEP).round().max(0.0) as usize).min(self.limits.len() - 1);
         self.limits[i]
+    }
+}
+
+/// How many lanes left of the through lane `Across` keeps.
+pub const MOST_LEFT: usize = 3;
+
+/// A carriageway's lanes beside its through lane at a point, as seen driving: how far left
+/// of the through lane the middles of the lanes left of it are (m, the nearest first, as
+/// many as `left`), and where the merge or exit lane's path is (its turn lane to the
+/// right, `Edge::turns`: the through lane where it's closed, moving over as it opens; m
+/// left of the through lane, so less than 0) and how open it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Across {
+    pub lefts: [f32; MOST_LEFT],
+    pub left: u8,
+    pub swap: f32,
+    pub open: f32,
+}
+
+impl Across {
+    /// Linearly between `self` (0) and `other` (1).
+    pub fn lerp(&self, other: &Across, t: f32) -> Across {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Across {
+            lefts: std::array::from_fn(|j| mix(self.lefts[j], other.lefts[j])),
+            left: if t < 0.5 { self.left } else { other.left },
+            swap: mix(self.swap, other.swap),
+            open: mix(self.open, other.open),
+        }
     }
 }
 
@@ -332,6 +364,9 @@ struct Shape {
     layout: bool,
     /// On a single-lane road (both ways on the centreline).
     single: bool,
+    /// On a carriageway, the legal way's lanes beside its through lane at each point
+    /// (`Across`, without the merge or exit lane yet); empty elsewhere.
+    across: [Vec<Across>; 2],
 }
 
 impl Shape {
@@ -579,6 +614,7 @@ impl Network {
                     turns: Default::default(),
                     layout: line.lanes.is_some(),
                     single: line.single,
+                    across: Default::default(),
                 };
                 match &line.lanes {
                     None => {
@@ -600,6 +636,26 @@ impl Network {
                                 .map(|s| sign[d] * s.lanes[k].middle)
                                 .collect()
                         });
+                        if road.shoulder && road.oneway != 0 {
+                            let d = usize::from(road.oneway < 0);
+                            let way = [Way::Forward, Way::Backward][d];
+                            let list = layout.driving(way);
+                            let k = plan.through[d];
+                            let at = list.iter().position(|&l| l == k).unwrap_or(0);
+                            // Nearest first.
+                            let lefts: Vec<usize> = list[..at].iter().rev().copied().collect();
+                            shape.across[d] = (sections.iter())
+                                .map(|s| {
+                                    let mut across = Across::default();
+                                    for (j, &l) in lefts.iter().take(MOST_LEFT).enumerate() {
+                                        across.lefts[j] =
+                                            sign[d] * (s.lanes[k].middle - s.lanes[l].middle);
+                                    }
+                                    across.left = lefts.len().min(MOST_LEFT) as u8;
+                                    across
+                                })
+                                .collect();
+                        }
                         shape.turns = [0, 1].map(|d| {
                             plan.turns[d].map(|k| {
                                 // Open at the leg's end, else it's not for this leg; a
@@ -636,6 +692,7 @@ impl Network {
                     single: line.single,
                     oneway: road.oneway,
                     carriageway: road.shoulder && road.oneway != 0,
+                    across: Default::default(),
                     road: line.road as u32,
                     along: [along[0], along[along.len() - 1]],
                 });
@@ -654,6 +711,23 @@ impl Network {
                     smoothed(&network, &shapes, leg).unwrap_or_else(|| shape.through[d].clone())
                 });
                 let lanes = [0, 1].map(|d| shape.lane(d, through[d].clone()));
+                // The merge or exit lane where the turn lane to the right goes (relative to
+                // the smoothed through lane, as that lane is), in the lane's order.
+                let across = [0, 1].map(|d| {
+                    let mut across = shape.across[d].clone();
+                    if let Some(turn) = &shape.turns[d][1] {
+                        for (a, (&(middle, open), &o)) in
+                            across.iter_mut().zip(turn.iter().zip(&through[d]))
+                        {
+                            a.swap = -(middle - o) * open;
+                            a.open = open;
+                        }
+                    }
+                    if d == 1 {
+                        across.reverse();
+                    }
+                    across
+                });
                 let turns = [0, 1].map(|d| {
                     shape.turns[d].each_ref().map(|turn| {
                         turn.as_ref().map(|turn| {
@@ -666,12 +740,13 @@ impl Network {
                         })
                     })
                 });
-                (lanes, turns)
+                (lanes, turns, across)
             })
             .collect();
-        for (edge, (lanes, turns)) in network.edges.iter_mut().zip(lanes) {
+        for (edge, (lanes, turns, across)) in network.edges.iter_mut().zip(lanes) {
             edge.lanes = lanes;
             edge.turns = turns;
+            edge.across = across;
         }
         join_ramps(&mut network);
         network.narrows = Narrows::new(&network);
@@ -705,6 +780,23 @@ impl Network {
     pub fn lane_in(&self, leg: Leg, choice: LaneChoice) -> &Lane {
         self.turn_lane(leg, choice)
             .unwrap_or_else(|| self.lane(leg))
+    }
+
+    /// A carriageway's lanes beside the through lane `s` along a leg's lane (none
+    /// elsewhere).
+    pub fn across(&self, leg: Leg, s: f32) -> Across {
+        let d = usize::from(!leg.forward);
+        let edge = &self.edges[leg.edge as usize];
+        let (lane, across) = (&edge.lanes[d], &edge.across[d]);
+        if across.len() != lane.points.len() || across.is_empty() {
+            return Across::default();
+        }
+        let i = lane.segment(s);
+        if i + 1 >= across.len() {
+            return across[i];
+        }
+        let span = (lane.at[i + 1] - lane.at[i]).max(1e-6);
+        across[i].lerp(&across[i + 1], ((s - lane.at[i]) / span).clamp(0.0, 1.0))
     }
 
     /// The speed limit `s` along a leg's lane.
