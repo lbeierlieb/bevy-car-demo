@@ -1750,6 +1750,90 @@ mod tests {
         assert!(setup.brakes[0].torque > CarSetup::factory(0, 1).brakes[0].torque);
     }
 
+    /// Every road car has a horn slot with its stock horn (the race car none); the repo's
+    /// car workshops offer every horn for it, any fits, and it comes off (the slot left
+    /// empty, which a saved car keeps).
+    #[test]
+    fn every_road_car_has_a_horn_and_any_horn_fits() {
+        use crate::items::Horn;
+        let catalogue = builtin();
+        let stock = |name: &str| match name {
+            "Skerry" => None,
+            "Merrow" | "Aldine" | "Bothy" => Some(Horn::Dual),
+            "Harlow" => Some(Horn::LowDual),
+            "Corwin" => Some(Horn::Classic),
+            "Vireo" | "Tessel" | "Linnet" => Some(Horn::Single),
+            name => panic!("{name}: which horn?"),
+        };
+        for trim in &catalogue.trims {
+            let chassis = &catalogue.chassis[trim.car.resolve(&catalogue).unwrap().0.chassis];
+            let slots = slots_of(&catalogue, &trim.car, Kind::Horn);
+            let want = stock(&chassis.name);
+            assert_eq!(slots.len(), usize::from(want.is_some()), "{}", trim.id);
+            assert_eq!(Horn::of(&catalogue, &trim.car), want, "{}", trim.id);
+        }
+        let workshops: Vec<Shop> = (crate::shops::parse(crate::shops::LIST).unwrap())
+            .into_iter()
+            .filter(|shop| shop.kind == ShopKind::Car)
+            .collect();
+        assert!(!workshops.is_empty());
+        for trim in
+            (catalogue.trims.iter()).filter(|trim| Horn::of(&catalogue, &trim.car).is_some())
+        {
+            let before = CarSpec::of(&CarSetup::of_trim(&catalogue, &trim.id).unwrap());
+            let at = slots_of(&catalogue, &before.car, Kind::Horn);
+            let slot = slot_at(&catalogue, &before.car, &at).unwrap();
+            for shop in &workshops {
+                let horns = wares(&catalogue, shop, slot);
+                assert_eq!(horns.len(), Horn::ALL.len(), "{} at {}", trim.id, shop.name);
+            }
+            for horn in Horn::ALL {
+                let fit = Work::Fit {
+                    slots: vec![at.clone()],
+                    supply: new(&catalogue, &format!("horn.{}", horn.slug())),
+                    keep: Vec::new(),
+                };
+                let done = run(&catalogue, &workshops[0], &before, &[fit]).unwrap();
+                assert_eq!(
+                    Horn::of(&catalogue, &done.spec.car),
+                    Some(horn),
+                    "{}",
+                    trim.id
+                );
+            }
+        }
+        let before = spec(0);
+        let at = slots_of(&catalogue, &before.car, Kind::Horn);
+        let done = run(
+            &catalogue,
+            &workshops[0],
+            &before,
+            &[Work::Remove { slot: at }],
+        )
+        .unwrap();
+        assert_eq!(Horn::of(&catalogue, &done.spec.car), None);
+        let condition = crate::saved::Condition::of(&crate::car::Car::standing(
+            CarSetup::factory(0, 0),
+            &crate::terrain::Terrain::flat(),
+        ));
+        let text = crate::saved::write(&catalogue, &done.spec, &condition);
+        let (read, _) = crate::saved::read(&catalogue, &text).unwrap();
+        assert_eq!(
+            Horn::of(&catalogue, &read.car),
+            None,
+            "stays off when saved"
+        );
+        // A car saved before there were horns gets its stock one.
+        let text = crate::saved::write(&catalogue, &spec(0), &condition);
+        let old: String = (text.lines())
+            .filter(|line| !line.contains("\tHorn\t"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert!(old.len() < text.len());
+        let (read, _) = crate::saved::read(&catalogue, &old).unwrap();
+        assert_eq!(Horn::of(&catalogue, &read.car), Some(Horn::Single));
+    }
+
     /// A pair of modified knuckles turns the Harlow's wheels half as far again, weighing
     /// a little more at each front corner; one alone, with a standard one on the other side,
     /// doesn't make a car.

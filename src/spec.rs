@@ -318,7 +318,7 @@ mod tests {
         }
     }
 
-    /// The chassis' last fitted part (its ECU: the gadgets' slots after it are empty).
+    /// The chassis' last fitted part (its horn).
     fn last_fitted(spec: &mut CarSpec) -> &mut crate::items::Item {
         (spec.car.slots.iter_mut().rev())
             .find_map(Option::as_mut)
@@ -348,7 +348,10 @@ mod tests {
         assert!(decode::<CarSpec>(&encode(&spec)).is_none());
         let mut spec = CarSpec::of(&CarSetup::default());
         // (A slot left empty only keeps the car from running: no ECU.)
-        let ecu = spec.car.slots.iter().rposition(Option::is_some).unwrap();
+        let catalogue = CarSetup::default().build.catalogue;
+        let ecu = (spec.car.def(&catalogue).slots.iter())
+            .position(|slot| slot.kind == crate::items::Kind::Ecu)
+            .unwrap();
         spec.car.slots[ecu] = None;
         let read = decode::<CarSpec>(&encode(&spec)).unwrap();
         assert!(!read.parts.runs());

@@ -9,8 +9,8 @@ use crate::chassis::{
     Chassis, EngineBay, Gearbox, GearboxKind, Nose, Orientation, RollBars, Tunnel,
 };
 use crate::items::{
-    Aero, Assembly, Does, Gadget, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades, Trim,
-    Wear,
+    Aero, Assembly, Does, Gadget, Horn, Item, Kind, Knob, Panel, PartDef, Seat, SlotDef, Trades,
+    Trim, Wear,
 };
 use crate::net::wire::{LongText, Reader, Wire, fields, listed, tagged};
 use crate::physics::brakes::Brake;
@@ -482,6 +482,7 @@ fields!(Slot { name as LongText, about as LongText, parts, readout, needs, mount
 listed!(Panel, Panel::ALL);
 listed!(Seat, Seat::ALL);
 listed!(Gadget, Gadget::ALL);
+listed!(Horn, Horn::ALL);
 listed!(Wear, Wear::ALL);
 
 tagged!(Kind {
@@ -516,6 +517,7 @@ tagged!(Kind {
     29 => Flares,
     30 => Knuckle,
     31 => Gadget(gadget),
+    32 => Horn,
 });
 
 tagged!(Does {
@@ -549,6 +551,7 @@ tagged!(Does {
     28 => EngineMounts { family },
     29 => Arch { wider: arch },
     30 => Knuckle { lock: knuckle_lock },
+    31 => Horn(horn),
 });
 
 /// The front or rear (anything past is the rear).

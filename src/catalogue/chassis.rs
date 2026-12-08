@@ -406,7 +406,7 @@ fn harlow() -> Chassis {
                 driven"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 816.6,
+        mass: 815.4,
         mass_at: 1.36,
         cg_height: 0.5,
         wheelbase: 2.72,
@@ -612,7 +612,7 @@ fn corwin() -> Chassis {
                 drum brakes at the back and narrow tires"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 547.0,
+        mass: 545.5,
         mass_at: 1.21,
         cg_height: 0.52,
         wheelbase: 2.74,
@@ -781,7 +781,7 @@ fn bothy() -> Chassis {
                 tunnel for a propeller shaft"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 921.0,
+        mass: 920.2,
         mass_at: 1.12,
         cg_height: 0.64,
         wheelbase: 2.575,
@@ -960,7 +960,7 @@ fn aldine() -> Chassis {
                 or the torquey 2.4, through a long-legged five-speed"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 731.0,
+        mass: 730.2,
         mass_at: 1.12,
         cg_height: 0.53,
         wheelbase: 2.74,
@@ -1148,7 +1148,7 @@ fn tessel() -> Chassis {
         // The bare shell, without the parts on it and the seats (see `items`: 50 kg with
         // them, placed by the eyes, the car's centre
         // where it was).
-        mass: 623.0,
+        mass: 622.6,
         mass_at: 1.0527,
         cg_height: 0.52,
         wheelbase: 2.57,
@@ -1326,7 +1326,7 @@ fn vireo() -> Chassis {
         // The bare shell, without the parts on it and the seats (see `items`: 50 kg with
         // them, placed by the eyes, the car's centre
         // where it was).
-        mass: 573.0,
+        mass: 572.6,
         mass_at: 1.2503,
         cg_height: 0.5,
         wheelbase: 2.57,
@@ -1492,7 +1492,7 @@ fn merrow() -> Chassis {
                 side pipes and no roof to speak of"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 547.0,
+        mass: 546.2,
         mass_at: 1.42,
         cg_height: 0.46,
         wheelbase: 2.44,
@@ -1794,7 +1794,7 @@ fn linnet() -> Chassis {
                 nothing to carry it"
             .into(),
         // The bare shell: without the seats and the parts on it (see `items`).
-        mass: 382.0,
+        mass: 381.6,
         mass_at: 1.15,
         cg_height: 0.45,
         wheelbase: 2.265,

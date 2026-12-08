@@ -485,13 +485,14 @@ fn set_knob(catalogue: &Catalogue, item: &mut Item, name: &str, value: &str) {
     }
 }
 
-/// Every engine part slot and steering knuckle slot of `item` (a part read, inside a long
+/// Every engine part slot, steering knuckle slot and horn slot of `item` (a part read, inside a long
 /// block of the engine version `engine` (family, version) if it's in one) that must be
 /// filled and isn't, unless saved empty (named in `empty`: one added since the car was
 /// saved), filled: an engine part slot inside a long block with that engine version's
 /// factory part (its own injectors), one elsewhere with its first part (the stock one), a
-/// knuckle slot with the standard knuckle; each part put in filled so all through. Its
-/// parts already fitted were seen to as they were read.
+/// knuckle slot with the standard knuckle, a horn slot with its chassis' first trim's horn;
+/// each part put in filled so all through. Its parts already fitted were seen to as they
+/// were read.
 fn fill_new_slots(
     catalogue: &Catalogue,
     item: &mut Item,
@@ -584,6 +585,19 @@ fn fill_slots_in(
             }
             (None, Kind::Knuckle) if slot.required => {
                 (catalogue.defs.iter()).position(|def| slot.takes(def))
+            }
+            // The horn the chassis' first trim has (any horn otherwise).
+            (None, Kind::Horn) if slot.required => {
+                let stock = (catalogue.trims.iter())
+                    .find(|trim| trim.car.def == item.def)
+                    .and_then(|trim| {
+                        let slots = &catalogue.defs[trim.car.def].slots;
+                        (slots.iter().zip(&trim.car.slots))
+                            .find(|(slot, _)| slot.kind == Kind::Horn)
+                            .and_then(|(_, horn)| horn.as_ref())
+                            .map(|horn| horn.def)
+                    });
+                stock.or_else(|| (catalogue.defs.iter()).position(|def| slot.takes(def)))
             }
             _ => None,
         };

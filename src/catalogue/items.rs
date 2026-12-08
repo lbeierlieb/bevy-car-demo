@@ -10,8 +10,8 @@ use super::parts::{
 use super::{Catalogue, Shared};
 use crate::chassis::{CarBuild, Chassis, EngineBay, Gearbox, GearboxKind, Orientation, Tunnel};
 use crate::items::{
-    Aero, Assembly, BONNET_CUT_OUT, Does, Gadget, Item, Kind, Knob, OVERHEAD_CAMS, Panel, PartDef,
-    Seat, SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs,
+    Aero, Assembly, BONNET_CUT_OUT, Does, Gadget, Horn, Item, Kind, Knob, OVERHEAD_CAMS, Panel,
+    PartDef, Seat, SlotDef, TUNNEL, Trades, Trim, Wear, assemble, carburettor_knobs, chassis_knobs,
     damper_knobs, engine_knobs, knob, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
@@ -485,7 +485,22 @@ fn running_gear(
     }
     slots.push(slot("ECU", Kind::Ecu, true));
     slots.extend(gadget_slots());
+    // A horn on every road car (not the race car); any horn fits.
+    if !layout.formula {
+        slots.push(slot("Horn", Kind::Horn, true));
+    }
     slots
+}
+
+/// The horn each road car comes with (`Horn`'s part ids, `horn.<slug>`); some share a
+/// kind, the air horn is only ever swapped in.
+fn stock_horn(chassis: &str) -> Horn {
+    match chassis {
+        "Merrow" | "Aldine" | "Bothy" => Horn::Dual,
+        "Harlow" => Horn::LowDual,
+        "Corwin" => Horn::Classic,
+        _ => Horn::Single,
+    }
 }
 
 /// Every chassis' slots for gadgets (`Gadget`): a tire temperature sensor at each corner,
@@ -1721,6 +1736,23 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             mass,
         ));
     }
+    // Horns (see `Horn`): any fits any road car's horn slot.
+    for (horn, name, size, mass) in [
+        (Horn::Single, "Single-tone horn", [0.1, 0.1, 0.06], 0.4),
+        (Horn::Dual, "Dual-tone horn", [0.22, 0.1, 0.06], 0.8),
+        (Horn::LowDual, "Low dual-tone horn", [0.3, 0.16, 0.12], 1.2),
+        (Horn::Classic, "Classic horn", [0.18, 0.12, 0.12], 1.5),
+        (Horn::Air, "Air horn", [0.5, 0.2, 0.15], 3.5),
+    ] {
+        add(Def::new(
+            &format!("horn.{}", horn.slug()),
+            name,
+            Kind::Horn,
+            Does::Horn(horn),
+            size,
+            mass,
+        ));
+    }
     add(Def::new(
         "wheel",
         "Wheel",
@@ -2567,6 +2599,7 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                     Kind::Seat(Seat::RearBench) => "rear-bench.stock".into(),
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
                     Kind::Knuckle => "knuckle.standard".into(),
+                    Kind::Horn => format!("horn.{}", stock_horn(&chassis.name).slug()),
                     Kind::Brake => {
                         let front = slot.name.contains("front");
                         format!("{id}.brake.{}", spec.brakes[usize::from(!front)])

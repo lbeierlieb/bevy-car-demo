@@ -211,7 +211,7 @@ fn hung(catalogue: &Catalogue, car: &Item) -> std::collections::BTreeMap<Hung, f
 /// subframe and the fenders at the front axle, the prop shaft, side skirts and the exhaust
 /// from the catalyst back halfway along, engine mounts where the engine is; the front
 /// bumper and cooling at the nose, the bonnet over the shell's own engine bay, doors,
-/// mirrors, the ECU and gadgets at the front seats, rear doors at the rear bench, the lid
+/// mirrors, the ECU and gadgets at the front seats, the horn at the nose, rear doors at the rear bench, the lid
 /// and a spoiler on the shell halfway from the rear axle to the tail, the rear bumper and
 /// diffuser at the tail; springs, dampers and anti-roll bars at their axle (sprung: what
 /// the physics knew of them before they carried their masses was nothing unsprung).
@@ -246,6 +246,7 @@ fn hung_at(catalogue: &Catalogue, car: &Item, build: &CarBuild, group: Hung) -> 
                     }
                 }
                 Kind::Ecu | Kind::Gadget(_) => seat_at(made, Seat::Front),
+                Kind::Horn => -body.front_overhang,
                 Kind::Body(panel) => match panel {
                     Panel::FrontBumper | Panel::FrontLip => -body.front_overhang,
                     Panel::Bonnet => made.bay.engine_at,

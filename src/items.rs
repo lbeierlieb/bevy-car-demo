@@ -66,6 +66,64 @@ impl Seat {
     pub const ALL: [Seat; 2] = [Seat::Front, Seat::RearBench];
 }
 
+/// The kinds of horn (`Does::Horn`): how each sounds is `audio::horns`'.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Horn {
+    /// One disc horn, bright.
+    Single,
+    /// Two discs a third apart: the usual car horn.
+    Dual,
+    /// Two trumpets, lower and fuller.
+    LowDual,
+    /// An electro-mechanical vibrator horn: raspy, rising as it starts.
+    Classic,
+    /// Three trumpets on a compressor: loud, a chord.
+    Air,
+}
+
+impl Horn {
+    pub const ALL: [Horn; 5] = [
+        Horn::Single,
+        Horn::Dual,
+        Horn::LowDual,
+        Horn::Classic,
+        Horn::Air,
+    ];
+
+    /// A short name, for files and logs.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Horn::Single => "single",
+            Horn::Dual => "dual",
+            Horn::LowDual => "low-dual",
+            Horn::Classic => "classic",
+            Horn::Air => "air",
+        }
+    }
+
+    /// What it sounds like, for the parts list.
+    pub fn about(self) -> &'static str {
+        match self {
+            Horn::Single => "One bright tone",
+            Horn::Dual => "Two tones, the usual car horn",
+            Horn::LowDual => "Two low tones, full and deep",
+            Horn::Classic => "A raspy old-time honk",
+            Horn::Air => "Three trumpets, very loud",
+        }
+    }
+
+    /// The horn fitted to `car` (in the shell's own "Horn" slot), if any.
+    pub fn of(catalogue: &Catalogue, car: &Item) -> Option<Horn> {
+        let def = catalogue.defs.get(car.def)?;
+        (def.slots.iter().zip(&car.slots))
+            .filter(|(slot, _)| slot.kind == Kind::Horn)
+            .find_map(|(_, item)| match item.as_ref()?.def(catalogue).does {
+                Does::Horn(horn) => Some(horn),
+                _ => None,
+            })
+    }
+}
+
 /// Instruments and electronics in the car, which the game shows but the simulation doesn't
 /// know: tire temperature sensors (one a corner, infrared, on the body), gauges on the
 /// dashboard (each showing what its sensor reads), and the tuning laptop.
@@ -197,6 +255,8 @@ pub enum Kind {
     Knuckle,
     /// An instrument or electronics in the car (see `Gadget`).
     Gadget(Gadget),
+    /// The horn (every road car has a slot for one: see `Horn`).
+    Horn,
 }
 
 /// What a part does, as far as the game's code knows kinds of parts.
@@ -300,6 +360,8 @@ pub enum Does {
     Knuckle {
         lock: f32,
     },
+    /// A horn of its kind.
+    Horn(Horn),
 }
 
 /// The steering lock's factor a car's knuckles give (the left one counts; 1 without any).
