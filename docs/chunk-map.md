@@ -8,17 +8,16 @@ away). Then import and bake.
 ## Today
 
 - Gerach: 9600 × 8448 m, chunks of 48 cells of 2 m (96 m): 100 × 88, every one baked.
-  `assets/gerach.terrain` 18.8 MB (~0.23 MB/km²); loaded, the full-detail height grid
-  of the whole rectangle (~81 MB, the web too).
-- The rectangle is centred on the frame's centre (50.0118569, 10.8455963): positions
-  are metres from it, `Terrain::half_size` (33 uses in `terrain.rs`, `terrain/cut.rs`,
-  `terrain/edge.rs`, `map.rs`, `trees.rs`, `crops.rs`, `net/shadow.rs`,
-  `traffic/network.rs`, `editor/camera.rs`) assumes it.
+  `assets/gerach.terrain` 18.8 MB (~0.23 MB/km²); loaded ~190 MB (84.5 MB heights, kept
+  per chunk on the map; 66 MB the road grid's entries).
+- Positions are metres from the frame's centre (50.0118569, 10.8455963); the terrain
+  file (v31) has the chunk grid's origin, the rectangle round the chunks and a bit per
+  chunk (steps 1–2 done, see "The map's chunks in the terrain" and "The map's edge" in
+  `src/editor/CLAUDE.md`).
 - `bake import <lat> <lon> <size>` adds OSM for an area to `map/gerach.osm` (never
-  touching what's there); the bake takes the same centre and size. Lidar: Bavaria
-  (DGM1, fetched per 1 km tile) and Saxony.
-- The map's edge (`docs/map-edge.md`, being built): barricades 100 m and the rescue
-  line 20 m in from the rectangle's edge, a skirt of earth at the edge.
+  touching what's there); the bake takes the same centre and size and writes its whole
+  rectangle as on the map, the grid's origin at its −half size. Lidar: Bavaria (DGM1,
+  fetched per 1 km tile) and Saxony.
 
 ## The chunk list
 
@@ -32,28 +31,33 @@ get coarse for the physics at walking pace (2 mm steps), the tool doesn't offer 
 
 ## Steps (each a commit or a few, in order; each leaves the game working)
 
-1. **Terrain format: bounds and a mask.** The file says the bounding rectangle in
-   chunks (its offset from the centre, not centred any more) and which chunks are in
-   (a bit per chunk); chunks that are out store nothing. Terrain version bump.
-   `half_size` gives way to `bounds()` (min/max in metres) and `has(x, z)` (on the map:
-   in an included chunk); each use checked. Heights kept per included chunk (a table of
-   chunk → its heights), not one grid over the rectangle, so memory follows the
-   included area; the lookups grids sized by the rectangle (the road grid, the
-   obstacle grid, chunk meshes) skip or sparsely store what's out. Gerach re-baked as
-   one full rectangle must give the same game (the existing tests pass unchanged, the
-   bytes of heights identical).
-2. **The edge follows the mask.** `map-edge.md`'s distance to the edge becomes the
-   distance to the nearest chunk that's out (a distance field over chunks, worked out
-   at load, cells of 2 m near the edge or per chunk with the exact distance inside
-   the chunks along the edge). Barricades where roads cross the 100 m line, the rescue
-   line at 20 m, the skirt along every outer chunk side, traffic network clipped, the
-   rescue's road inside: all from it. A corridor narrower than 2 × 100 m gets no
-   barricades inside it: the tool warns about corridors under 3 chunks wide.
+1. **Terrain format: bounds and a mask.** Done (terrain v31, `PROTOCOL` 185):
+   `Terrain::bounds`, `has`, `has_chunk`, `grid_origin`, `grid_chunks`; heights per
+   chunk on the map (`Layout`, `Chunk`), the road grid in blocks per chunk; Gerach
+   re-baked with every chunk in, its bytes of heights identical, the game the same.
+   `Terrain::masked` makes maps with chunks taken away for tests.
+2. **The edge follows the mask.** Done: `Terrain::edge_distance` (`terrain::grid::
+   distance_out`, shared with the chunk view) drives the barricades, the rescue line,
+   the set-down limit and traffic's clipping; the skirt runs along every outer chunk
+   side, holes too; the map (M) leaves chunks out blank.
 3. **Bake: only the chunks on the list.** Reads `map/<name>.chunks` (a map without
    one: the rectangle as now). Lidar tiles only for included chunks; heights, classes,
    roads, buildings, the country's generation (fields, houses, gardens) only in them;
-   roads clipped at the map's outline. The command line keeps the centre; the size
-   comes from the list (`bake <map.osm> <lat> <lon> <list>`; the editor's F5 the same).
+   roads and fences clipped at the map's outline (today's `clip` clips to the rectangle,
+   `EDGE_CLIP` in: it must clip to the chunks' outline), the open country's keep-out
+   (`RIM` + 5 m) from the outline too. The command line keeps the centre; the size
+   comes from the list (`bake <map.osm> <lat> <lon> <list>`; the editor's F5 the same,
+   and `Terrain::bake_size`, which gives the rectangle's size today, must give way).
+   What it must write (the reader is done): the grid's origin (chunk (0, 0)'s corner,
+   cells from the centre: keep Gerach's (−2400, −2112) whatever the list holds, e.g. as
+   a fixed line in the list file, since the list's indices are on that grid), the
+   rectangle round the listed chunks (its first chunk on the grid and its size), the
+   mask, and only the listed chunks' data (lake chunks by their index in the
+   rectangle). Watch: the forest's trees and the crops' tufts hash their lattice from
+   the rectangle's corner and width (`trees::positions`, `crops`): a smaller rectangle
+   moves them (only looks; keep the lattice on the grid's origin if that matters). The
+   chunk view takes the whole baked rectangle as baked (`Grid::baked_from`..`baked`):
+   make it read `Terrain::has_chunk`, so chunks taken away show as not baked.
 4. **Import for new chunks.** `bake import` with the chunk list: fetches OSM from
    Overpass for chunks on the list the map file doesn't cover yet (the list keeps which
    chunks were imported: a second section, or `map/gerach.imported`), per connected
@@ -66,12 +70,10 @@ get coarse for the physics at walking pace (2 mm steps), the tool doesn't offer 
    - "Import and bake" (disabled, "comes with the chunked bake"): step 4's import then
      the bake (as F5), with progress, after a save.
    - The 3D view's barricades for a selection not baked yet (only the lines on the
-     map, M, are drawn now); once step 2 is in, the tool's edge (`chunks::edge`,
-     `Chunks::distance_out`) and the game's must agree: replace the tool's with the
-     terrain's distance field, or test that both give the same.
-   - The grid comes from `chunks::selection::Grid::of` (the baked rectangle's −half
-     size): with step 1 it must stay fixed at Gerach's (−4800, −4224), not follow the
-     bounds; `MOST_REACH` lives in `chunks::selection` for now.
+     map, M, are drawn now). The tool's edge distance is the game's function
+     (`terrain::grid::distance_out`, tested equal on a masked map).
+   - The grid comes from the terrain (`Grid::of`: `Terrain::grid_origin`), fixed at
+     Gerach's (−4800, −4224); `MOST_REACH` is `terrain::grid`'s.
    - The lidar warning (chunks outside Bavaria/Saxony) isn't in; the bake will say.
 
    As planned:
@@ -105,9 +107,10 @@ get coarse for the physics at walking pace (2 mm steps), the tool doesn't offer 
      known cheaply; else the bake says so).
    - "Save" writes `map/gerach.chunks`; "Import and bake" runs step 4 then the bake (as
      F5), showing progress.
-6. **Tests and notes**: the format's round trip with a mask (a map of two separate
-   groups of chunks), `has` and the edge distance on an L-shaped map, the bake of a
-   small L-shaped test map, the tool's list merging and undo. A shot of the tool.
+6. **Tests and notes**: the format's round trip with a mask, `has`, the edge distance
+   on an L and a hole, the edge on a masked map (done: `terrain::mask_tests`, the tool's
+   `the_tools_edge_is_the_games_on_a_masked_map`), the bake of a small L-shaped test
+   map, the tool's list merging and undo (done). A shot of the tool.
    Notes in `src/editor/CLAUDE.md` (the chunk list, the tool, the import), the
    terrain's format in `tools/bake`, README's bake commands. Plan deleted.
 
