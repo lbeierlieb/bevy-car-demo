@@ -129,7 +129,7 @@ in the notes, but not settled with the user.
   time trial's restart puts it back there) ("Every round starts with the engine running"
   in the Events notes).
 - Events: an AI driver off a 3.5 m embankment in a race without resets never gets back.
-- Swaps: engine mounts are made for every family that fits a bay, but 32 chassis, bay and
+- Swaps: engine mounts are made for every family that fits a bay, but 31 chassis, bay and
   family pairs have no gearbox that drives (`fitting.rs`'s `IMPOSSIBLE`, test
   `every_swap_drives`): D, H, F, N across the car (Vireo N, Tessel, Aldine, Bothy, front
   and engine subframe; their gearboxes are all inline), the B along it (Merrow, Harlow,
@@ -148,8 +148,6 @@ in the notes, but not settled with the user.
 - Parts list: "Needs …" looks one part deep (a turbo needs a turbo manifold, an engine
   its mounts); a part needing two first (mounts, then an engine, then its gearbox) isn't
   listed ("The parts list" in the Shops notes).
-- Parts list: injectors have no mount (any set fits any injector slot), so a car
-  workshop's list shows other engines' injectors as fitting ("The parts list").
 - Fitting: a part brought goes into one slot only from "Brought" (no axle pair, not
   every mount; turbos brought still go on all mounts from the slot's screen); `keep`
   ("What stays") covers only the new part's own slots, a level down, and only a fit into
@@ -255,7 +253,7 @@ in the notes, but not settled with the user.
   the K20R head no longer out-powers the K20R until race pistons go in, and the built K20R
   makes 190 kW (real naturally aspirated race K20s ~210–225); the F47 is held to its
   numbers only by a heavy shroud (0.4). Real cam durations would need every factory cam
-  retuned ("Heads and the burn" in `src/physics/CLAUDE.md`).
+  retuned ("Heads and the burn" in `src/physics/engine/CLAUDE.md`).
 - Engine: Woschni's gas speed in the gas exchange and burn could use the charge's intake
   speed (`Charge::motion`) as the burn does, instead of the piston speed alone.
 - Engine: heads have no tumble or swirl of their own: the burn knows only the port speed,
@@ -476,8 +474,6 @@ in the notes, but not settled with the user.
 - Traffic: at a busy right-before-left crossing (a car every 8-20 s from each side) waits
   reach ~25 s; heavier, the side with the busiest road on its right is let in only by the
   courtesy after `PATIENCE` (`traffic/mod.rs`, `give_way`).
-- Traffic: give way at roundabout entries (left out by the user; Gerach has no
-  roundabout on the map) ("Traffic").
 - Traffic: single-lane stretches over `LONG` (200 m) stay out of the network: the 246 m
   of the 1.35 km lane on the map (the rest is off it) has no traffic (`traffic/network.rs`).
 - Traffic on the motorway: drivers come off Gerach's entry ramps slow (their last bends,
@@ -558,8 +554,9 @@ in the notes, but not settled with the user.
   `events::ai` laps, take 3–5 times as long as alone beside the engine bakes that use
   every core (`store::bake_once`). Baking on fewer threads under `cfg(test)` never tried
   ("Sandbox workflow").
-- Other cars driven on here ("Other cars' motion: Simulated", `net/remote.rs`) and the
-  seated dead reckoning were only measured in tests (drawn against the server's car),
+- Other cars driven on here ("Other cars driven on here"; the setting "Other cars'
+  motion: Simulated", `net/remote.rs`) and the seated dead
+  reckoning were only measured in tests (drawn against the server's car),
   never looked at: no screenshot or video, not in the browser. The web build's cost per
   car wasn't measured (natively 2–3.5 % of a core). With the user's eyes: is the body's
   lean coming late (dead reckoned) visible, is simulated worth its cost.
@@ -576,10 +573,12 @@ in the notes, but not settled with the user.
   seen.
 
 - Web: Detailed houses (abrupt switch at 155 m, no crossfade on WebGL 2) only tried
-  natively with `WGPU_SETTINGS_PRIO=webgl2`, never in a browser (visuals skill, "Houses").
+  natively with `WGPU_SETTINGS_PRIO=webgl2`, never in a browser (visuals skill,
+  `night.md`, "Houses").
 - Web: the frame time in a village on Simple houses wasn't measured in a browser (none in
   the sandbox); natively the densest chunk's houses build in 0.21 ms simple, 0.82 ms with
-  both levels, ~57 triangles a house simple against ~55 before (visuals skill, "Houses").
+  both levels, ~57 triangles a house simple against ~55 before (visuals skill,
+  `night.md`, "Houses").
 - Villages: front gardens' fences stand 1.8 m off roads without a sidewalk (a verge; the
   plan said 0.5 m) so AI drivers keep room to pass; see whether it looks right to the
   user (`gardens.rs` `OFF_ROAD`).
