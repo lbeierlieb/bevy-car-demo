@@ -20,6 +20,9 @@ use crate::trees::{Forest, TreeMesh};
 /// gone (s), at least one: a chunk in a village with its roads cut out of the ground
 /// takes about 3.5 ms natively, one in the fields a fraction of that.
 const BUILD_BUDGET: f32 = 0.004;
+/// A chunk missing this near the camera (m, to the chunk's nearest point) means a far
+/// move (a join, a race's start, a rescue across the map): the view is filling.
+const NEAR_RING: f32 = 150.0;
 /// Houses are detailed this near a chunk's middle (m), crossfading to simple over it
 /// (switching in its middle where the crossfade can't be drawn, see `crossfades`).
 const DETAILED_RANGE: std::ops::Range<f32> = 140.0..170.0;
@@ -72,6 +75,20 @@ struct Scenery {
     outlines: crate::crops::Outlines,
     /// Entities of each loaded chunk, by chunk index.
     loaded: Vec<Option<Vec<Entity>>>,
+    /// While the view fills after a far move (a hole in `NEAR_RING`), until nothing
+    /// within the load distance is missing.
+    fill: Option<Fill>,
+}
+
+/// How a view's filling went, logged once it's complete.
+struct Fill {
+    /// Where the camera was when it began (m, x and z).
+    at: Vec2,
+    since: Instant,
+    frames: u32,
+    chunks: usize,
+    /// The longest frame's building (s).
+    worst: f32,
 }
 
 fn setup(
@@ -115,6 +132,7 @@ fn setup(
         canopy: true,
         outlines: Default::default(),
         loaded: vec![None; terrain.chunk_count()],
+        fill: None,
     });
 }
 
@@ -228,9 +246,24 @@ fn stream(
         .filter(|&(_, d)| d < load)
         .collect();
     wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let start = Instant::now();
+    let near = |index: usize| {
+        let (lo, hi) = terrain.chunk_bounds(index);
+        eye.clamp(lo, hi).distance(eye) < NEAR_RING
+    };
+    if scenery.fill.is_none() && wanted.iter().any(|&(index, _)| near(index)) {
+        scenery.fill = Some(Fill {
+            at: eye,
+            since: start,
+            frames: 0,
+            chunks: 0,
+            worst: 0.0,
+        });
+    }
+    let wanted_count = wanted.len();
+    let mut built = 0;
     // Load the whole first view at once, then nearest first within the frame's budget.
     let first_view = scenery.loaded.iter().all(Option::is_none);
-    let start = Instant::now();
     let mut outlines = std::mem::take(&mut scenery.outlines);
     outlines.retain(|index| distance(index) < unload);
     for (index, _) in wanted {
@@ -249,11 +282,30 @@ fn stream(
             index,
         );
         scenery.loaded[index] = Some(entities);
+        built += 1;
         if !first_view && start.elapsed().as_secs_f32() > BUILD_BUDGET {
             break;
         }
     }
     scenery.outlines = outlines;
+    if let Some(fill) = &mut scenery.fill {
+        fill.frames += 1;
+        fill.chunks += built;
+        fill.worst = fill.worst.max(start.elapsed().as_secs_f32());
+        if built == wanted_count {
+            info!(
+                "View at ({:.0}, {:.0}) filled: {} chunks in {} frames, {:.0} ms, the \
+                 longest frame's {:.0} ms",
+                fill.at.x,
+                fill.at.y,
+                fill.chunks,
+                fill.frames,
+                fill.since.elapsed().as_secs_f32() * 1000.0,
+                fill.worst * 1000.0
+            );
+            scenery.fill = None;
+        }
+    }
 }
 
 /// The materials of a chunk's meshes that aren't the standard material.
