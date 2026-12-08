@@ -163,6 +163,9 @@ const AGGRESSIVE_POLITENESS: f32 = 0.05;
 const AGGRESSIVE_THRESHOLD: f32 = 0.05;
 const AGGRESSIVE_KEEP: f32 = 0.2;
 const AGGRESSIVE_CHANGE: f32 = 2.5;
+/// Merging onto the motorway drivers speed up this hard at least (m/s², the intelligent
+/// driver model's), with all the engine (`Shifter::floored`).
+const MERGE_ACCELERATION: f32 = 2.5;
 /// The share of traffic cars painted at a paint shop (the rest in their factory paint).
 const PAINTED: f32 = 0.2;
 /// Masses of an engine and gearbox, added to a chassis' (kg).
@@ -399,6 +402,8 @@ struct Driver {
     came: Option<(Leg, LaneChoice)>,
     /// On a carriageway: its lane and the change it's making (`motorway.rs`).
     lanes: Option<motorway::Lanes>,
+    /// On a slip road onto a carriageway's merge lane.
+    joining: bool,
 }
 
 /// A junction on a driver's route (`network::Network::junctions`): which, the way it
@@ -1680,6 +1685,7 @@ impl TrafficCar {
             blocked: false,
             came: None,
             lanes: None,
+            joining: false,
             shifter: Shifter::new(
                 // Half the cars of a chassis with automatic trims are automatics (user's
                 // decision), by a bit of the driver's seed.
@@ -1851,8 +1857,11 @@ struct Vehicle {
     /// A traffic driver held up in a queue (`Driver::blocked`), or passing something.
     queued: bool,
     passing: bool,
-    /// A traffic car (not a player's).
+    /// A traffic car (not a player's), one merging onto the motorway, and how far left it
+    /// still moves changing lanes there (m; to the right, less than 0).
     traffic: bool,
+    merging: bool,
+    changing: f32,
 }
 
 impl Vehicle {
@@ -1861,6 +1870,8 @@ impl Vehicle {
             queued: false,
             passing: false,
             traffic: false,
+            merging: false,
+            changing: 0.0,
             realm: Realm::of(realm),
             at: body.position.xz(),
             velocity: body.velocity.xz(),
@@ -1880,6 +1891,9 @@ impl TrafficCar {
         if let Some(driver) = &self.driver {
             vehicle.queued = driver.blocked;
             vehicle.passing = driver.overtake.is_some();
+            vehicle.merging = driver.joining || driver.lanes.is_some_and(|l| l.merging);
+            vehicle.changing =
+                (driver.lanes).map_or(0.0, |l| l.still_to_move(driver.path.beside(driver.along).0));
         }
         vehicle
     }
@@ -2093,6 +2107,9 @@ fn drive(
         let lane = if choice == LaneChoice::Right { -1 } else { 0 };
         driver.lanes = Some(motorway::Lanes::new(lane));
     }
+    driver.joining = slip(network, driver.route[0])
+        && (driver.route.get(1)).is_some_and(|&next| network.edges[next.edge as usize].carriageway)
+        && path.choices.get(1) == Some(&LaneChoice::Right);
 
     // The narrow part ahead.
     let overhang = vehicles[me].half_length - wheelbase / 2.0;
@@ -2117,8 +2134,16 @@ fn drive(
         let v = (temper.speed * path.limits[k]).min(temper.bend(path.bends[k]));
         allowed = allowed.min((v * v + 2.0 * temper.braking * d).sqrt());
     }
-    // On a carriageway: keeping its lane or changing.
-    motorway::lanes(driver, &path, (vehicles, me), wheelbase, allowed, dt);
+    // On a carriageway: keeping its lane or changing; merging, where it waits if it must.
+    let merge_line = motorway::lanes(
+        network,
+        driver,
+        &path,
+        (vehicles, me),
+        wheelbase,
+        allowed,
+        dt,
+    );
     let follow = |offset: &dyn Fn(usize) -> f32| {
         ahead(
             &path,
@@ -2169,6 +2194,7 @@ fn drive(
     let lines = [
         driver.narrow.filter(|a| a.held).map(|a| a.to_line),
         driver.give.filter(|g| g.held).map(|g| g.to_line),
+        merge_line,
     ];
     for to_line in lines.into_iter().flatten() {
         let gap = to_line + STANDSTILL_GAP;
@@ -2177,7 +2203,13 @@ fn drive(
         }
     }
 
-    // The intelligent driver model.
+    // The intelligent driver model. Merging onto the motorway it floors it.
+    let merging = driver.lanes.is_some_and(|l| l.merging);
+    driver.shifter.floored = merging;
+    let mut temper = temper;
+    if merging {
+        temper.acceleration = temper.acceleration.max(MERGE_ACCELERATION);
+    }
     let mut acceleration = temper.acceleration * (1.0 - (v / allowed.max(0.1)).powi(4));
     // Over what's allowed, it brakes enough to get back to it quickly.
     if v > allowed {
@@ -3717,8 +3749,15 @@ mod tests {
         give: bool,
         dt: f32,
     ) -> usize {
+        // (Those gone, as `step` despawns them, far away.)
         let vehicles: Vec<Vehicle> = (cars.iter())
-            .map(|car| car.vehicle(None))
+            .map(|car| {
+                let mut vehicle = car.vehicle(None);
+                if car.gone {
+                    vehicle.at = Vec2::splat(1e9);
+                }
+                vehicle
+            })
             .chain(visitors.iter().map(|v| Vehicle::of(&v.body, &v.hull, None)))
             .collect();
         let at: Vec<(Vec2, Realm)> = (visitors.iter())
@@ -4582,5 +4621,243 @@ mod tests {
         );
         assert!(gap > 0.0, "pulled out in front of it");
         assert!(hardest < 1.0);
+    }
+
+    /// The carriageway legs back from `last` (the way they're driven, one leading into the
+    /// next) at least `back` before its start, ending with it, and where on the first one's
+    /// lane that is.
+    fn upstream(network: &Network, last: Leg, back: f32) -> (Vec<Leg>, f32) {
+        let mut route = vec![last];
+        let mut far = 0.0;
+        while far < back {
+            let node = network.start(route[0]);
+            let before = (network.nodes[node as usize].edges.iter())
+                .map(|&edge| Leg {
+                    edge,
+                    forward: network.edges[edge as usize].ends[1] == node,
+                })
+                .find(|&leg| {
+                    leg.edge != route[0].edge
+                        && network.legal(leg)
+                        && network.edges[leg.edge as usize].carriageway
+                })
+                .expect("a carriageway leading in");
+            far += network.lane(before).length();
+            route.insert(0, before);
+        }
+        let s = far - back;
+        (route, s)
+    }
+
+    /// A driver along `route` from `s` along its first leg's lane, in lane `lane` there,
+    /// with `temper`, going `speed`.
+    fn on_carriageway(
+        world: (&Shared, &Network, &Terrain),
+        (route, s, lane): (&[Leg], f32, i8),
+        temper: Temperament,
+        speed: f32,
+        seed: u64,
+    ) -> TrafficCar {
+        let (_, _, terrain) = world;
+        let mut car = on_route(world, route, s, seed);
+        let wheelbase = car.wheels.wheelbase;
+        let driver = car.driver.as_mut().unwrap();
+        driver.temper = temper;
+        driver.speed = speed;
+        driver.shifter.cruise(speed);
+        driver.lanes = Some(motorway::Lanes::new(lane));
+        let (front, direction) = driver.front(&driver.path);
+        driver.rear = front - direction * wheelbase;
+        let rear = driver.rear;
+        car.place(terrain, front, rear, speed, 0.0);
+        car
+    }
+
+    /// The first ramp onto a carriageway with a merge lane: the ramp's leg and the
+    /// carriageway's leg it joins.
+    fn a_merge(network: &Network) -> (Leg, Leg) {
+        let legs = (0..network.edges.len() as u32)
+            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+        legs.filter(|&leg| network.legal(leg) && slip(network, leg))
+            .find_map(|ramp| {
+                let on = network.next(ramp).find(|&next| {
+                    network.edges[next.edge as usize].carriageway && network.has_turn_lanes(next)
+                })?;
+                Some((ramp, on))
+            })
+            .expect("a ramp onto a merge lane")
+    }
+
+    /// A driver merging this slow waits for a gap (m/s).
+    const WAITING: f32 = 3.0;
+
+    /// What became of a driver coming up a ramp to a stream of drivers on the carriageway
+    /// (in its right lane at `stream` m before where the ramp joins, all liking 120 km/h,
+    /// keeping to that lane unless `polite`, then free to move over): how long it waited in the merge
+    /// lane (slower than `WAITING`, s), how many crashed, how hard anyone on the carriageway braked (m/s²), and
+    /// between which of the stream it ended up (how many are ahead of it once it's in),
+    /// and whether any of the stream was in the left lane while it was merging.
+    fn merging(stream: &[f32], polite: bool) -> (f32, usize, f32, usize, bool) {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let (ramp, on) = a_merge(&network);
+        let s = network.lane(ramp).length() - 60.0;
+        let mut merger = on_route(world, &[ramp, on], s, 7);
+        merger.driver.as_mut().unwrap().speed = 15.0;
+        let speed = 120.0 / 3.6;
+        let temper = Temperament::keen(speed / network::MOTORWAY);
+        let mut cars = vec![merger];
+        for (n, &back) in stream.iter().enumerate() {
+            let (route, s) = upstream(&network, on, back);
+            let mut car = on_carriageway(world, (&route, s, 0), temper, speed, 11 + n as u64);
+            if !polite {
+                car.driver.as_mut().unwrap().lanes.as_mut().unwrap().look = 1e9;
+            }
+            cars.push(car);
+        }
+        let (mut stood, mut crashed, mut hardest) = (0.0, 0, 0.0f32);
+        let mut speeds: Vec<f32> = cars
+            .iter()
+            .map(|c| c.driver.as_ref().unwrap().speed)
+            .collect();
+        let (mut merged, mut moved) = (None, false);
+        let dt = 1.0 / 60.0;
+        for _ in 0..90 * 60 {
+            crashed += step_all((&network, &terrain), &mut cars, &[], false, dt);
+            for (k, car) in cars.iter().enumerate() {
+                let Some(driver) = car.driver.as_ref() else {
+                    continue;
+                };
+                if k > 0 && driver.lanes.is_some() {
+                    hardest = hardest.max((speeds[k] - driver.speed) / dt);
+                }
+                speeds[k] = driver.speed;
+            }
+            let Some(driver) = cars[0].driver.as_ref() else {
+                break;
+            };
+            let Some(lanes) = driver.lanes else {
+                continue;
+            };
+            if lanes.merging && driver.speed < WAITING {
+                stood += dt;
+            }
+            moved |= lanes.merging
+                && (cars[1..].iter())
+                    .filter_map(|c| c.driver.as_ref()?.lanes)
+                    .any(|l| l.lane > 0);
+            if lanes.lane == 0 && merged.is_none() {
+                let mine = cars[0].body.position.xz();
+                let heading = (cars[0].body.rotation * Vec3::NEG_Z).xz();
+                let ahead = (cars[1..].iter())
+                    .filter(|c| (c.body.position.xz() - mine).dot(heading) > 0.0)
+                    .count();
+                merged = Some(ahead);
+            }
+            if merged.is_some() && driver.lanes.is_some_and(|l| l.change.is_none()) {
+                // Once in, a few seconds more for the others behind.
+                if cars
+                    .iter()
+                    .all(|c| c.driver.as_ref().is_none_or(|d| d.speed > 5.0))
+                {
+                    break;
+                }
+            }
+        }
+        (stood, crashed, hardest, merged.expect("it merged"), moved)
+    }
+
+    /// A driver merges from the merge lane into a stream with gaps (one every 5.4 s) without
+    /// stopping, and nobody brakes hard for it.
+    #[test]
+    fn a_driver_merges_into_a_stream_with_gaps() {
+        let (stood, crashed, hardest, ahead, _) = merging(&[60.0, 240.0, 420.0, 600.0], false);
+        println!(
+            "waited {stood:.1} s, {crashed} crashed, the hardest braking {hardest:.1} m/s², \
+             in behind {ahead}"
+        );
+        assert_eq!(crashed, 0);
+        assert_eq!(stood, 0.0);
+        assert!(ahead < 4, "into a gap");
+        assert!(hardest < 3.0);
+    }
+
+    /// A polite driver coming up to one merging moves over to the left lane for it (the
+    /// left lane being free).
+    #[test]
+    fn a_polite_driver_moves_over_for_one_merging() {
+        let (_, crashed, _, ahead, moved) = merging(&[120.0], true);
+        println!("moved over: {moved}, in behind {ahead}");
+        assert_eq!(crashed, 0);
+        assert!(moved);
+    }
+
+    /// With no gap in the stream (one every 1.6 s) a driver waits at the end of the merge
+    /// lane and goes once the stream's by; nobody brakes hard for it.
+    #[test]
+    fn a_driver_waits_at_the_merge_lanes_end_for_a_gap() {
+        let stream: Vec<f32> = (0..8).map(|k| 40.0 + 55.0 * k as f32).collect();
+        let (stood, crashed, hardest, ahead, _) = merging(&stream, false);
+        println!(
+            "waited {stood:.1} s, {crashed} crashed, the hardest braking {hardest:.1} m/s², \
+             in behind {ahead}"
+        );
+        assert_eq!(crashed, 0);
+        assert!(stood > 0.0 && stood < 30.0, "waited {stood} s");
+        assert_eq!(ahead, stream.len(), "behind the stream");
+        assert!(hardest < 3.0);
+    }
+
+    /// A driver whose route leaves the motorway, coming along in the left lane, moves over
+    /// to the right lane and into the exit lane in time (not at the last moment) and takes
+    /// the ramp.
+    #[test]
+    fn a_driver_leaves_at_its_exit() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let legs = (0..network.edges.len() as u32)
+            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+        let (off, ramp) = legs
+            .filter(|&leg| network.legal(leg) && network.edges[leg.edge as usize].carriageway)
+            .find_map(|leg| Some((leg, network.next(leg).find(|&next| slip(&network, next))?)))
+            .expect("a carriageway with a ramp off it");
+        let (mut route, s) = upstream(&network, off, 400.0);
+        route.push(ramp);
+        let temper = Temperament::keen(1.0);
+        let mut car = on_carriageway(world, (&route, s, 1), temper, 36.0, 4);
+        let mut changes = Vec::new();
+        let mut last = 1;
+        let mut took = false;
+        for _ in 0..60 * 60 {
+            step_all(
+                (&network, &terrain),
+                std::slice::from_mut(&mut car),
+                &[],
+                false,
+                1.0 / 60.0,
+            );
+            let Some(driver) = car.driver.as_ref() else {
+                break;
+            };
+            if slip(&network, driver.route[0]) {
+                took = true;
+                break;
+            }
+            let lane = driver.lanes.map_or(last, |l| l.lane);
+            if lane != last {
+                // How far before the exit (where the route's ramp begins).
+                let i = driver.route.iter().position(|&l| l == ramp).unwrap();
+                changes.push((lane, driver.path.legs[i].0 - driver.along));
+                last = lane;
+            }
+        }
+        println!("lane changes (lane, m before the exit): {changes:?}");
+        assert!(took, "took the ramp");
+        assert_eq!(changes.iter().map(|c| c.0).collect::<Vec<_>>(), [0, -1]);
+        assert!(changes.iter().all(|c| c.1 > 50.0), "in time");
     }
 }

@@ -190,6 +190,8 @@ pub struct Shifter {
     /// How keen the driver is (0 to 1, up to `MOST_EAGER` aggressive): shifts later, pulls
     /// away at higher rpm, uses more of the engine (all of it at the most).
     eager: f32,
+    /// Flooring it (merging onto the motorway): all of the engine, shifting late.
+    pub floored: bool,
     gear: usize,
     /// Time since the last shift (s).
     since: f32,
@@ -204,6 +206,7 @@ impl Shifter {
             rpm: powertrain.idle,
             powertrain,
             eager: eager.clamp(0.0, MOST_EAGER),
+            floored: false,
             gear: 0,
             since: SHIFT_HOLD,
             load: 0.0,
@@ -224,7 +227,7 @@ impl Shifter {
     fn up_rpm(&self, demand: f32) -> f32 {
         let p = self.powertrain.clone();
         // An automatic in D shifts early whoever drives.
-        let eager = if p.automatic { 0.0 } else { self.eager };
+        let eager = if p.automatic { 0.0 } else { self.eager() };
         let share = SHIFT_UP.0 + (SHIFT_UP.1 - SHIFT_UP.0) * eager;
         let band = p.redline - p.idle;
         let hard = p.idle + share * band;
@@ -242,8 +245,20 @@ impl Shifter {
         self.powertrain.idle + SHIFT_DOWN
     }
 
+    /// How keen it is now: flooring it, as the keenest at least.
+    fn eager(&self) -> f32 {
+        if self.floored {
+            self.eager.max(1.0)
+        } else {
+            self.eager
+        }
+    }
+
     /// The most of the engine's torque this driver uses.
     fn share(&self) -> f32 {
+        if self.floored {
+            return 1.0;
+        }
         (POWER_SHARE.0 + (POWER_SHARE.1 - POWER_SHARE.0) * self.eager).min(1.0)
     }
 

@@ -23,7 +23,9 @@
 //! to its left, it keeps its distance to it as to its own leader (`left_leader`). Players'
 //! cars count by where they are and how fast they go; nobody counts on them braking.
 
-use super::network::{Across, MOST_LEFT};
+use bevy::prelude::*;
+
+use super::network::{Across, LaneChoice, Leg, MOST_LEFT, Network};
 use super::{Driver, Path, Temperament, Vehicle, overtaking::left};
 
 /// How often a driver looks whether to change lanes (s), and how long it stays in a lane
@@ -44,8 +46,32 @@ const LEAST_GAP: f32 = 2.0;
 const LANE_AHEAD: f32 = 4.0;
 /// A change moves over no faster than it moves on: at full pace from this speed (m/s).
 const FULL_PACE: f32 = 8.0;
-/// How far ahead the path's bend is judged for where the lanes behind are (m).
-const BEHIND_CHORD: f32 = 40.0;
+/// A car farther than this from the lanes behind a driver isn't on its carriageway (m).
+const OFF_LANE: f32 = 15.0;
+/// A merge or exit lane counts as open from this much open on (0 to 1): a merging driver
+/// waits where its lane starts closing.
+const OPEN: f32 = 0.95;
+/// A driver whose route leaves the carriageway this far ahead keeps to the right and goes
+/// into the exit lane (m); this near it lets the car it moves in front of brake twice as
+/// hard; this near, still not in the exit lane, it moves over whatever (m).
+const EXIT_REACH: f32 = 1000.0;
+const LATE_EXIT: f32 = 150.0;
+const FORCE_EXIT: f32 = 40.0;
+/// Waiting at the end of the merge lane, after each this long it lets the car it moves in
+/// front of brake as hard once more as it would at first (s).
+const MERGE_PATIENCE: f32 = 10.0;
+/// How far ahead a driver in the merge lane sees where it closes (m).
+const MERGE_SEE: f32 = 500.0;
+/// What a change it must make (merging, to the exit) gains on top (m/s²).
+const MUST: f32 = 2.0;
+/// Drivers this polite or more (`Temperament::politeness`) move left for someone merging
+/// (or coming up a ramp to) up to this far ahead of them or beside (m), as if that gained
+/// them this (m/s²).
+const POLITE: f32 = 0.4;
+const COURTESY_AHEAD: f32 = 80.0;
+/// ... and no farther to its right than this (m: on a ramp beside the carriageway).
+const COURTESY_SIDE: f32 = 40.0;
+const COURTESY: f32 = 0.6;
 
 /// The lanes indexed from -1 (`Lanes::lane`).
 const LANES: usize = MOST_LEFT + 2;
@@ -59,6 +85,9 @@ pub(super) struct Lanes {
     pub change: Option<(i8, f32)>,
     /// How long until it looks again (s).
     pub look: f32,
+    /// In the merge lane going on to where it closes, and how long it's stood there (s).
+    pub merging: bool,
+    pub waited: f32,
 }
 
 impl Lanes {
@@ -67,11 +96,16 @@ impl Lanes {
             lane,
             change: None,
             look: LOOK,
+            merging: false,
+            waited: 0.0,
         }
     }
 
-    /// The indicators it shows: the side it's moving to.
+    /// The indicators it shows: the side it's moving to, or merging, left.
     pub fn indicators(&self) -> Option<[bool; 2]> {
+        if self.merging {
+            return Some([true, false]);
+        }
         let (from, _) = self.change?;
         Some([self.lane > from, self.lane < from])
     }
@@ -88,6 +122,13 @@ impl Lanes {
             None => to,
         };
         at - own
+    }
+
+    /// How far left it still moves, changing lanes where the lanes beside are `across` (m).
+    pub fn still_to_move(&self, across: Across) -> f32 {
+        self.change.map_or(0.0, |(from, t)| {
+            (1.0 - smooth(t)) * (middle(&across, self.lane) - middle(&across, from))
+        })
     }
 
     /// The lanes it keeps its distance in: the one it's in, and while changing the one it
@@ -150,24 +191,39 @@ pub(super) fn idm(temper: &Temperament, v: f32, wanted: f32, leader: Option<(f32
 struct Around {
     ahead: [Option<(usize, f32, f32)>; LANES],
     behind: [Option<(usize, f32, f32)>; LANES],
-    beside: [bool; LANES],
+    beside: [Option<usize>; LANES],
 }
 
 impl Around {
     /// What's around `vehicles[me]`, whose front axle is `along` the path (`wheelbase`
     /// ahead of its rear one), in the lanes there (the merge or exit lane where it's
     /// open); behind it, lanes on the arc the path bends on ahead.
-    fn of(path: &Path, along: f32, (vehicles, me): (&[Vehicle], usize), wheelbase: f32) -> Self {
+    fn of(
+        network: &Network,
+        driver: &Driver,
+        path: &Path,
+        (vehicles, me): (&[Vehicle], usize),
+        wheelbase: f32,
+    ) -> Self {
         let mut around = Around::default();
         let mine = &vehicles[me];
+        let along = driver.along;
         let centre = along - wheelbase / 2.0;
         let first = path.at.partition_point(|&a| a <= along);
         let (point, direction) = path.point(centre);
-        // The path's bend just ahead (rad per m, to the right), for where the lanes behind
-        // are: on the same arc.
-        let (_, ahead) = path.point(centre + BEHIND_CHORD);
-        let bend = direction.angle_to(ahead) / BEHIND_CHORD;
-        let here = path.beside(centre);
+        // Behind it, the through lanes of the leg it's on and the one before (the lanes
+        // are along them; its path may be moving over, out of a merge lane): each with
+        // how far along it the driver's middle is.
+        let leg = driver.route[0];
+        let here = driver.start + centre;
+        let mut back = vec![(network.lane(leg), here)];
+        if let Some((before, _)) = driver.came
+            && network.edges[before.edge as usize].carriageway
+        {
+            let lane = network.lane(before);
+            back.push((lane, here + lane.length()));
+        }
+        let across = (path.beside(centre).0, 0.0);
         for (j, other) in vehicles.iter().enumerate() {
             if j == me
                 || other.realm != mine.realm
@@ -203,12 +259,18 @@ impl Around {
             let (x, side, (across, own), along_dir) = match placed {
                 Some(p) => p,
                 None => {
-                    let x = to.dot(direction);
+                    // Where it is beside the through lanes behind.
+                    let Some((x, side, d)) = (back.iter())
+                        .filter_map(|&(lane, at)| beside_lane(lane, other.at).map(|b| (b, at)))
+                        .min_by(|a, b| a.0.0.total_cmp(&b.0.0))
+                        .map(|((_, s, side, d), at)| (s - at, side, d))
+                    else {
+                        continue;
+                    };
                     if x < -SEE_BEHIND {
                         continue;
                     }
-                    let side = left(direction).dot(to) + bend * x * x / 2.0;
-                    (x, side, here, direction)
+                    (x, side, across, d)
                 }
             };
             let speed = other.velocity.dot(along_dir);
@@ -217,12 +279,15 @@ impl Around {
                 if lane < 0 && across.open < 0.5 {
                     continue;
                 }
-                if (side - (middle(&across, lane) - own)).abs() > BAND {
+                // Where it is, and where it's moving to changing lanes.
+                let mid = middle(&across, lane) - own;
+                let near = |side: f32| (side - mid).abs() <= BAND;
+                if !near(side) && !near(side + other.changing) {
                     continue;
                 }
                 let i = (lane + 1) as usize;
                 if x.abs() < reach {
-                    around.beside[i] = true;
+                    around.beside[i] = Some(j);
                 } else if x > 0.0 {
                     let gap = x - reach;
                     if around.ahead[i].is_none_or(|(_, g, _)| gap < g) {
@@ -248,58 +313,125 @@ impl Around {
     }
 }
 
+/// Where `p` is beside `lane` (projected on it, if within `OFF_LANE`): how far from it,
+/// how far along it, how far left of it (m), and the lane's direction there.
+fn beside_lane(lane: &super::network::Lane, p: Vec2) -> Option<(f32, f32, f32, Vec2)> {
+    let mut best: Option<(f32, f32, f32, Vec2)> = None;
+    for k in 0..lane.points.len().saturating_sub(1) {
+        let d = lane.points[k + 1] - lane.points[k];
+        let t = ((p - lane.points[k]).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        let q = lane.points[k] + d * t;
+        let far = q.distance(p);
+        if far < OFF_LANE && best.is_none_or(|b| far < b.0) {
+            let direction = d.normalize_or_zero();
+            best = Some((
+                far,
+                lane.at[k] + t * d.length(),
+                left(direction).dot(p - q),
+                direction,
+            ));
+        }
+    }
+    best
+}
+
 /// How a car we don't know the mind of drives, for MOBIL: a middling driver (liking at
 /// least what it goes and the limit).
 fn someone() -> Temperament {
     Temperament::keen(1.0)
 }
 
+/// How far ahead of the front axle along its path a driver's route leaves the carriageway
+/// for a slip road (where the ramp's lane begins on the path, m), if it does.
+fn exit_ahead(network: &Network, driver: &Driver, path: &Path) -> Option<f32> {
+    let edges = &network.edges;
+    let slip = |leg: Leg| edges[leg.edge as usize].single && edges[leg.edge as usize].oneway != 0;
+    (1..driver.route.len().min(path.legs.len()))
+        .find(|&i| slip(driver.route[i]) && edges[driver.route[i - 1].edge as usize].carriageway)
+        .map(|i| path.legs[i].0 - driver.along)
+}
+
+/// Where the merge lane a driver is in closes ahead (it starts narrowing), along its path
+/// from the front axle (m), if it does within `MERGE_SEE`.
+fn merge_end(path: &Path, along: f32) -> Option<f32> {
+    let first = path.at.partition_point(|&a| a <= along);
+    (first..path.points.len())
+        .take_while(|&k| path.at[k] < along + MERGE_SEE)
+        .find(|&k| path.beside[k].open < OPEN)
+        .map(|k| path.at[k] - along)
+}
+
 /// A driver's step on a carriageway (`along` its path, liking `allowed`): keeps its lane
-/// or changes it, and moves on with a change it's making.
+/// or changes it, and moves on with a change it's making. Merging, where it must wait at
+/// the end of the merge lane (from the front axle, m), if it must.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn lanes(
+    network: &Network,
     driver: &mut Driver,
     path: &Path,
     (vehicles, me): (&[Vehicle], usize),
     wheelbase: f32,
     allowed: f32,
     dt: f32,
-) {
+) -> Option<f32> {
     let along = driver.along;
     let v = driver.speed;
-    let Some(mut state) = driver.lanes else {
-        return;
-    };
+    let mut state = driver.lanes?;
     let (across, _) = path.beside(along);
+    let choice = path.choices.first().copied().unwrap_or_default();
+    let exit = exit_ahead(network, driver, path).filter(|&d| d < EXIT_REACH);
+    // In the merge lane, going on in it to where it closes: merging.
+    let end = (state.lane < 0 && exit.is_none() && state.change.is_none())
+        .then(|| merge_end(path, along))
+        .flatten();
+    state.merging = end.is_some();
+    if state.merging && v < super::CRAWLING {
+        state.waited += dt;
+    } else if !state.merging {
+        state.waited = 0.0;
+    }
+    // It waits at the end only once it would have to start braking for it.
+    let stop = v * v / (2.0 * driver.temper.braking) + super::REACTION * v + super::DECIDE;
+    let done = |driver: &mut Driver, state: Lanes| {
+        driver.lanes = Some(state);
+        (end.filter(|&end| state.merging && end < stop))
+            .map(|end| end - (vehicles[me].half_length - wheelbase / 2.0))
+    };
     // Moving over: as fast as the temperament likes, no faster than it moves on.
     if let Some((from, t)) = state.change {
-        let pace = (v / FULL_PACE).min(1.0) / driver.temper.change;
+        let pace = (v / FULL_PACE).clamp(0.1, 1.0) / driver.temper.change;
         let t = t + pace * dt;
         state.change = (t < 1.0).then_some((from, t));
         if state.change.is_none() {
             state.look = SETTLE;
         }
-        driver.lanes = Some(state);
-        return;
+        return done(driver, state);
     }
-    // A lane that ends (fewer lanes on): over to the right, whatever.
-    if state.lane > across.left as i8 {
+    // A lane that ends (fewer lanes on): over to the right, whatever. So too into the exit
+    // lane at the last moment.
+    let exit_lane = choice == LaneChoice::Right && across.open > OPEN;
+    let late = exit.is_some_and(|d| d < FORCE_EXIT) && exit_lane && state.lane >= 0;
+    if state.lane > across.left as i8 || late {
         state.change = Some((state.lane, 0.0));
-        state.lane = across.left as i8;
-        driver.lanes = Some(state);
-        return;
+        state.lane = if late {
+            state.lane - 1
+        } else {
+            across.left as i8
+        };
+        return done(driver, state);
     }
     state.look -= dt;
-    if state.look > 0.0 || state.lane < 0 {
-        driver.lanes = Some(state);
-        return;
+    let exiting_lane = state.lane < 0 && !state.merging;
+    if state.look > 0.0 || exiting_lane {
+        return done(driver, state);
     }
     state.look = LOOK;
-    let around = Around::of(path, along, (vehicles, me), wheelbase);
+    let around = Around::of(network, driver, path, (vehicles, me), wheelbase);
     let temper = driver.temper;
     let limit = path.limits[path.at.partition_point(|&a| a <= along).saturating_sub(1)];
     let lane = state.lane;
     // Its acceleration in a lane: behind that lane's leader, and above `V_CRIT` not
-    // passing one slower in the lane left of it.
+    // passing one slower in the lane left of it (from the merge or exit lane it may).
     let gap = |l: i8| around.ahead(l).map(|(_, g, s)| (g, s));
     let own = |l: i8| {
         let mut a = idm(&temper, v, allowed, gap(l));
@@ -322,9 +454,36 @@ pub(super) fn lanes(
         };
         idm(&someone(), s, s.max(limit), leader)
     };
+    // How hard it lets the new follower brake: waiting at the merge lane's end, more and
+    // more (nobody waits for good); near the exit, more too.
+    let mut safe = temper.safe * (1.0 + state.waited / MERGE_PATIENCE);
+    if exit.is_some_and(|d| d < LATE_EXIT) {
+        safe *= 2.0;
+    }
+    // Courtesy (polite ones): moving left for someone merging ahead or beside, or coming
+    // up a ramp to merge, on its right.
+    let (point, direction) = path.point(along);
+    let merger = (vehicles.iter()).any(|other| {
+        let to = other.at - point;
+        let (x, side) = (to.dot(direction), left(direction).dot(to));
+        other.merging
+            && other.realm == vehicles[me].realm
+            && x > -vehicles[me].half_length * 2.0
+            && x < COURTESY_AHEAD
+            && side < 0.0
+            && side > -COURTESY_SIDE
+    });
     let mut best: Option<(f32, i8)> = None;
     for to in [lane + 1, lane - 1] {
-        if to < 0 || to > across.left as i8 || around.beside[(to + 1) as usize] {
+        let into_exit = to < 0 && exit.is_some() && exit_lane;
+        if to < -1 || (to < 0 && !into_exit) || to > across.left as i8 {
+            continue;
+        }
+        // Merging or leaving, only to the left or the right.
+        if (state.merging && to < lane) || (exit.is_some() && to > lane) {
+            continue;
+        }
+        if around.beside[(to + 1) as usize].is_some() {
             continue;
         }
         // The lane goes on far enough.
@@ -337,6 +496,10 @@ pub(super) fn lanes(
             continue;
         }
         let new = own(to);
+        // Not into a gap it would have to brake hard in itself.
+        if new < -safe {
+            continue;
+        }
         // The new follower: safe, and (moving left) what it loses; moving right, what the
         // old one gains (Kesting's asymmetric rule: those in the lane to the right don't
         // count on passing).
@@ -344,11 +507,7 @@ pub(super) fn lanes(
         if let Some(n) = around.behind(to) {
             let player = !vehicles[n.0].traffic;
             let after = follow(n, None, true);
-            let safe = if player {
-                temper.safe.min(1.0)
-            } else {
-                temper.safe
-            };
+            let safe = if player { safe.min(1.0) } else { safe };
             if n.1 < LEAST_GAP || after < -safe {
                 continue;
             }
@@ -361,8 +520,14 @@ pub(super) fn lanes(
         {
             others += follow(o, gap(lane), false) - follow(o, None, true);
         }
-        let keep = if to > lane { temper.keep } else { -temper.keep };
-        let gain = new - now + temper.politeness * others - temper.threshold - keep;
+        // Keeping right, or having to change: merging, leaving, letting a merger in.
+        let mut bias = if to > lane { -temper.keep } else { temper.keep };
+        if state.merging || exit.is_some() {
+            bias += MUST;
+        } else if to > lane && lane == 0 && merger && temper.politeness >= POLITE {
+            bias += COURTESY;
+        }
+        let gain = new - now + temper.politeness * others - temper.threshold + bias;
         if gain > 0.0 && best.is_none_or(|(g, _)| gain > g) {
             best = Some((gain, to));
         }
@@ -370,6 +535,7 @@ pub(super) fn lanes(
     if let Some((_, to)) = best {
         state.change = Some((lane, 0.0));
         state.lane = to;
+        state.merging = false;
     }
-    driver.lanes = Some(state);
+    done(driver, state)
 }
