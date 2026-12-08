@@ -142,3 +142,371 @@ fn the_keys_steer_slower_at_speed() {
     );
     assert!(back < 0.01, "{back}: back in 0.03 s");
 }
+
+/// One step of a run on keys: the time (s), the front wheels (share of lock), how far
+/// they point off the way the front axle goes (°), the body's slip angle (°, positive the
+/// car's nose right of where it goes) and yaw rate (°/s, positive left), and the speed
+/// (m/s).
+#[derive(Clone, Copy, Debug)]
+struct Sample {
+    t: f32,
+    steer: f32,
+    front_slip: f32,
+    body_slip: f32,
+    yaw: f32,
+    speed: f32,
+}
+
+fn sample(car: &Car, t: f32) -> Sample {
+    let (middle, _) = crate::car::key_window(&car.setup, &car.body, true);
+    let (slip, yaw) = super::handling::slip_and_yaw(car);
+    Sample {
+        t,
+        steer: car.controls.steer,
+        front_slip: (car.controls.steer * car.setup.max_steer - middle).to_degrees(),
+        body_slip: slip.to_degrees(),
+        yaw: yaw.to_degrees(),
+        speed: car.body.velocity.length(),
+    }
+}
+
+/// `setup` on warm tires brought up to `speed` (m/s) straight on, on the automatic, then
+/// driven for `seconds` by `keys` (the time since, and the car: the input; its throttle
+/// left at 0 holds the speed by an analogue pedal; it may nudge the car too): what
+/// happened, step by step.
+fn on_keys(
+    setup: CarSetup,
+    speed: f32,
+    seconds: f32,
+    mut keys: impl FnMut(f32, &mut Car) -> DriverInput,
+) -> Vec<Sample> {
+    let terrain = Terrain::flat();
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
+    car.warm_tires();
+    car.parking_brake = false;
+    car.drivetrain.automatic = true;
+    car.drivetrain.gear = 1;
+    let hold = |car: &Car| (0.3 + 0.5 * (speed - car.forward_speed())).clamp(0.0, 1.0);
+    let mut t = 0.0;
+    while car.forward_speed() < speed && t < 60.0 {
+        car.drive(&pedals(1.0, 0.0, false), STEP);
+        step_car(&mut car, &terrain, STEP);
+        t += STEP;
+    }
+    assert!(
+        car.forward_speed() >= speed,
+        "up to {speed} m/s: {} in {t} s, gear {}",
+        car.forward_speed(),
+        car.drivetrain.gear
+    );
+    let mut samples = Vec::new();
+    for step in 0..(seconds / STEP) as usize {
+        let t = step as f32 * STEP;
+        let mut input = keys(t, &mut car);
+        if input.throttle == 0.0 && input.brake == 0.0 && !input.handbrake_held {
+            input.throttle = hold(&car);
+        }
+        input.traction_control = true;
+        input.abs = true;
+        car.drive(&input, STEP);
+        step_car(&mut car, &terrain, STEP);
+        samples.push(sample(&car, t + STEP));
+    }
+    samples
+}
+
+fn steering(left: f32) -> DriverInput {
+    DriverInput {
+        steer_keys: left,
+        ..default()
+    }
+}
+
+/// What a slide came to, from the step it was provoked: the deepest body slip (°, the
+/// rear out of the bend), whether the car spun (sideways or worse: 75°), the most it
+/// slipped the other way after (°, the snap back), how often the yaw rate changed sign
+/// after (beyond ±5°/s: swinging to and fro), and the body slip and yaw rate at the end.
+#[derive(Debug)]
+struct Caught {
+    deepest: f32,
+    spun: bool,
+    snap_back: f32,
+    swings: usize,
+    end: (f32, f32),
+}
+
+fn caught(samples: &[Sample], from: f32) -> Caught {
+    let after: Vec<&Sample> = samples.iter().filter(|s| s.t >= from).collect();
+    let deepest = after.iter().map(|s| -s.body_slip).fold(0.0, f32::max);
+    let spun = after.iter().any(|s| s.body_slip.abs() > 75.0);
+    let at = after
+        .iter()
+        .position(|s| -s.body_slip == deepest)
+        .unwrap_or(0);
+    let snap_back = after[at..].iter().map(|s| s.body_slip).fold(0.0, f32::max);
+    let (mut swings, mut sign) = (0, 0.0f32);
+    for s in &after[at..] {
+        if s.yaw.abs() > 5.0 {
+            if sign != 0.0 && s.yaw.signum() != sign {
+                swings += 1;
+            }
+            sign = s.yaw.signum();
+        }
+    }
+    let last = after.last().expect("a run");
+    Caught {
+        deepest,
+        spun,
+        snap_back,
+        swings,
+        end: (last.body_slip, last.yaw),
+    }
+}
+
+/// A left bend at `speed` with the front wheels turned to `bend` of the lock (a wheel's,
+/// for 2 s), then on keys: the handbrake pulled for `pull` s and `catch` driving (the
+/// time since the pull began, and the car). The pull begins at 2 s.
+fn handbrake_slide(
+    setup: CarSetup,
+    speed: f32,
+    bend: f32,
+    pull: f32,
+    mut catch: impl FnMut(f32, &Car) -> DriverInput,
+) -> Vec<Sample> {
+    on_keys(setup, speed, 7.0, |t, car| {
+        if t < 2.0 {
+            DriverInput {
+                steer: Some(bend),
+                ..default()
+            }
+        } else {
+            let mut input = catch(t - 2.0, car);
+            input.handbrake_held = t < 2.0 + pull;
+            input
+        }
+    })
+}
+
+/// A driver on keys catching a slide: `reaction` s after the rear is `notice`° out, the key
+/// against it while it's still swinging out (the yaw rate the bend's way), let go once
+/// it swings back.
+fn key_catcher(reaction: f32) -> impl FnMut(f32, &Car) -> DriverInput {
+    const NOTICE: f32 = 5.0;
+    let mut noticed: Option<f32> = None;
+    move |t, car| {
+        let s = sample(car, t);
+        if noticed.is_none() && -s.body_slip > NOTICE {
+            noticed = Some(t);
+        }
+        let against =
+            noticed.is_some_and(|at| t > at + reaction) && s.yaw > 0.0 && -s.body_slip > 2.0;
+        steering(if against { -1.0 } else { 0.0 })
+    }
+}
+
+/// Prints runs on keys: `cargo test --profile release-dev key_runs -- --ignored
+/// --nocapture` (`TRACE=…` traces the runs whose name holds it, every 50 ms).
+#[test]
+#[ignore]
+fn key_runs() {
+    let trace = std::env::var("TRACE").ok();
+    let show = |name: &str, samples: &[Sample]| {
+        let tracing = trace.as_ref().is_some_and(|t| name.contains(t.as_str()));
+        for s in samples
+            .iter()
+            .filter(|s| tracing && ((s.t / STEP).round() as usize).is_multiple_of(6))
+        {
+            println!(
+                "  t {:5.2} steer {:6.3} front slip {:6.1}° body slip {:6.1}° yaw {:6.1}°/s speed {:5.1}",
+                s.t, s.steer, s.front_slip, s.body_slip, s.yaw, s.speed
+            );
+        }
+    };
+    for trim in ["vireo.2-0", "harlow.5-0", "merrow.r80"] {
+        let setup = with_knuckles(trim, "knuckle.standard");
+        println!(
+            "{trim}: lock {:.1}°, front peak slip {:.1}°",
+            setup.max_steer.to_degrees(),
+            setup.front.tire.peak_angle().to_degrees()
+        );
+        for kmh in [100.0, 130.0] {
+            let held = on_keys(setup.clone(), kmh / 3.6, 4.0, |_, _| steering(1.0));
+            let name = format!("{trim} left key held at {kmh} km/h");
+            show(&name, &held);
+            let last = held.last().unwrap();
+            let spun = held.iter().any(|s| s.body_slip.abs() > 30.0);
+            println!(
+                "  key held at {kmh} km/h: steer {:.3} front slip {:.1}° body slip {:.1}° yaw {:.1}°/s ({:.2} g){}",
+                last.steer,
+                last.front_slip,
+                last.body_slip,
+                last.yaw,
+                last.yaw.to_radians() * last.speed / 9.81,
+                if spun { " SPUN" } else { "" }
+            );
+        }
+        let release = on_keys(setup.clone(), 27.8, 6.0, |t, _| {
+            steering(if t < 3.0 { 1.0 } else { 0.0 })
+        });
+        let name = format!("{trim} left key let go at 100 km/h");
+        show(&name, &release);
+        println!("  {name}: {:?}", caught(&release, 3.0));
+        for (gap, hold) in [(0.3, 0.3), (0.5, 0.5)] {
+            let change = on_keys(setup.clone(), 36.1, 5.0, |t, _| {
+                steering(if t < hold {
+                    1.0
+                } else if (hold + gap..hold + gap + hold).contains(&t) {
+                    -1.0
+                } else {
+                    0.0
+                })
+            });
+            let name = format!("{trim} lane change {hold} s each way at 130 km/h");
+            show(&name, &change);
+            let most = change.iter().map(|s| s.body_slip.abs()).fold(0.0, f32::max);
+            let yaw = change.iter().map(|s| s.yaw.abs()).fold(0.0, f32::max);
+            println!(
+                "  {name}: most body slip {most:.1}°, yaw {yaw:.1}°/s, end {:?}",
+                change.last().map(|s| (s.body_slip, s.yaw))
+            );
+        }
+        for pull in [0.1, 0.2, 0.3] {
+            for (who, keys) in [("nobody", false), ("keys 0.25 s", true)] {
+                let name = format!("{trim} handbrake {pull} s at 80 km/h, {who}");
+                let samples = handbrake_slide(setup.clone(), 22.2, 0.08, pull, {
+                    let mut catcher = key_catcher(0.25);
+                    move |t, car| if keys { catcher(t, car) } else { steering(0.0) }
+                });
+                show(&name, &samples);
+                let bend = samples.iter().find(|s| s.t >= 2.0).unwrap();
+                println!(
+                    "  {name} (bend {:.2} g): {:?}",
+                    bend.yaw.to_radians() * bend.speed / 9.81,
+                    caught(&samples, 2.0)
+                );
+            }
+        }
+    }
+}
+
+/// A key held at 100 km/h turns the front wheels to about the tires' peak slip off the
+/// way the front axle goes (not today's 45 % of the lock), and the car corners at about
+/// 0.9 g without spinning (Vireo 0.30 of the lock, 11.2° off, 0.90 g; Harlow 0.28,
+/// 10.1°, 0.94 g; both 2.7° body slip).
+#[test]
+fn a_held_key_at_speed_turns_to_the_grips_peak() {
+    for trim in ["vireo.2-0", "harlow.5-0"] {
+        let setup = with_knuckles(trim, "knuckle.standard");
+        let peak = setup.front.tire.peak_angle().to_degrees();
+        let held = on_keys(setup, 27.8, 4.0, |_, _| steering(1.0));
+        let last = held.last().unwrap();
+        let g = last.yaw.to_radians() * last.speed / 9.81;
+        println!("{trim}: {last:?}, {g:.2} g, peak {peak:.1}°");
+        assert!((last.front_slip - peak).abs() < 1.0, "{trim}: {last:?}");
+        assert!(last.steer < 0.35, "{trim}: {last:?}");
+        assert!(g > 0.85, "{trim}: {g} g");
+        assert!(held.iter().all(|s| s.body_slip.abs() < 8.0), "{trim} slid");
+    }
+}
+
+/// A handbrake pulled for 0.3 s in a bend at 80 km/h (0.64–0.71 g) puts a rear-drive car
+/// 16–26° sideways; the front wheels let go catch it by themselves, swinging past
+/// straight once at most and only a degree or two, and a driver on the keys (0.25 s to
+/// react) catches it too. (Harlow 15.9° deepest, 0.3° back; Merrow 26.9°, 1.2°.)
+#[test]
+fn a_handbrake_slide_is_caught() {
+    for trim in ["harlow.5-0", "merrow.r80"] {
+        let setup = with_knuckles(trim, "knuckle.standard");
+        let alone = caught(
+            &handbrake_slide(setup.clone(), 22.2, 0.08, 0.3, |_, _| steering(0.0)),
+            2.0,
+        );
+        let keys = caught(
+            &handbrake_slide(setup, 22.2, 0.08, 0.3, key_catcher(0.25)),
+            2.0,
+        );
+        println!("{trim}: alone {alone:?}, on keys {keys:?}");
+        for (who, caught) in [("alone", alone), ("on keys", keys)] {
+            assert!(caught.deepest > 10.0, "{trim} {who}: a slide: {caught:?}");
+            assert!(
+                !caught.spun && caught.deepest < 35.0,
+                "{trim} {who}: {caught:?}"
+            );
+            assert!(
+                caught.snap_back < 10.0 && caught.swings <= 2,
+                "{trim} {who}: {caught:?}"
+            );
+            assert!(
+                caught.end.0.abs() < 1.0 && caught.end.1.abs() < 2.0,
+                "{trim} {who}: {caught:?}"
+            );
+        }
+    }
+}
+
+/// A lane change at 130 km/h on the keys (0.5 s left, 0.5 s straight, 0.5 s right)
+/// doesn't spin the car, and it settles (with the window at the tires' peak when let go
+/// too, the Harlow spun).
+#[test]
+fn a_lane_change_at_130_on_keys_doesnt_spin() {
+    for trim in ["vireo.2-0", "harlow.5-0"] {
+        let change = on_keys(
+            with_knuckles(trim, "knuckle.standard"),
+            36.1,
+            5.0,
+            |t, _| {
+                steering(if t < 0.5 {
+                    1.0
+                } else if (1.0..1.5).contains(&t) {
+                    -1.0
+                } else {
+                    0.0
+                })
+            },
+        );
+        let most = change.iter().map(|s| s.body_slip.abs()).fold(0.0, f32::max);
+        let last = change.last().unwrap();
+        println!("{trim}: most body slip {most:.1}°, end {last:?}");
+        assert!(most < 10.0, "{trim}: {most}°");
+        assert!(last.yaw.abs() < 2.0, "{trim}: {last:?}");
+    }
+}
+
+/// Hands off at 130 km/h after a yaw kick of 15°/s: the wheels following where the front
+/// axle goes don't swing the car to and fro.
+#[test]
+fn let_go_at_speed_the_car_runs_straight() {
+    for trim in ["vireo.2-0", "harlow.5-0"] {
+        let samples = on_keys(
+            with_knuckles(trim, "knuckle.standard"),
+            36.1,
+            4.0,
+            |t, car| {
+                if t == 0.0 {
+                    let up = car.body.rotation * Vec3::Y;
+                    car.body.angular_velocity += up * 15f32.to_radians();
+                }
+                steering(0.0)
+            },
+        );
+        let calm = caught(&samples, 0.0);
+        let most = samples.iter().map(|s| s.yaw.abs()).fold(0.0, f32::max);
+        println!("{trim}: {calm:?}, most yaw {most:.1}°/s");
+        assert!(
+            calm.swings <= 1 && calm.end.1.abs() < 0.5,
+            "{trim}: {calm:?}"
+        );
+    }
+}
+
+/// At walking pace the keys still turn the wheels to full lock (the window is open there),
+/// and at 5 m/s about as far as the car turns on them.
+#[test]
+fn full_lock_at_walking_pace() {
+    for (speed, least) in [(1.4, 1.0), (5.0, 0.9)] {
+        let samples = on_keys(CarSetup::factory(0, 0), speed, 3.0, |_, _| steering(1.0));
+        let last = samples.last().unwrap();
+        println!("{speed} m/s: {last:?}");
+        assert!(last.steer >= least, "{speed} m/s: {last:?}");
+    }
+}

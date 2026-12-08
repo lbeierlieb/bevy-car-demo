@@ -16,6 +16,7 @@ use crate::physics::fuel::{self, Fuel, Tank};
 use crate::physics::rigid_body::RigidBody;
 use crate::physics::suspension::{ArmGeometry, AxleSetup, Corner};
 use crate::physics::tire::TireParams;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::storage::Folder;
 use crate::terrain::Terrain;
@@ -1924,12 +1925,19 @@ impl Car {
             // A steering wheel turns the front wheels directly, at a fixed ratio.
             c.steer = steer;
         } else {
-            // Keys steer less at speed, and are rate-limited like turning a real wheel, the
-            // slower the faster the car goes. Turning in is slow so a tap only nudges the
-            // wheels; letting go (or steering the other way) brings them back to the
-            // middle faster.
-            let target = input.steer_keys / (1.0 + speed.abs() * 0.04);
-            let towards_middle = (target - c.steer) * c.steer < 0.0;
+            // Keys are rate-limited like turning a real wheel, the slower the faster the car
+            // goes. Turning in is slow so a tap only nudges the wheels; letting go (or
+            // steering the other way) brings them back to the middle faster. The front
+            // wheels stay within the slip window around where the front axle goes
+            // (`key_window`), with a key held or not: a held key doesn't bury the fronts,
+            // and let go, the wheels follow where the axle goes, into a slide too. Moving
+            // towards the window's middle (catching a slide) is as quick as coming back.
+            let (middle, half) = key_window(setup, body, input.steer_keys != 0.0);
+            let lock = setup.max_steer.max(1e-3);
+            let (low, high) = ((middle - half) / lock, (middle + half) / lock);
+            let target = input.steer_keys.clamp(low, high).clamp(-1.0, 1.0);
+            let towards_middle = (target - c.steer) * c.steer < 0.0
+                || (target - c.steer) * (middle / lock - c.steer) > 0.0;
             // (A car whose simulation blew up has no speed to go by.)
             let speed = speed.abs().min(500.0);
             let rate = if towards_middle {
@@ -1944,6 +1952,49 @@ impl Car {
         let wheel = c.steer * setup.build.chassis().wheel_range / 2.0;
         c.indicators.drive(input.indicators, yaw, wheel);
         refused
+    }
+}
+
+/// How far key-steered front wheels may point off the way the front axle goes, as a share
+/// of the front tires' peak slip angle (`TireParams::peak_angle`: 10–11° on street
+/// tires): a held key turns them to the most grip, not past it.
+pub const KEY_SLIP: f32 = 1.0;
+/// With no key held, the share of that they may: let go, the wheels point nearly where
+/// the front axle goes, as a loose wheel's caster turns it, and so countersteer by
+/// themselves (at the window's edge, `1.0`, they'd still pull into the slide at the most
+/// grip: a rear-drive car spun).
+pub const KEY_FREE_SLIP: f32 = 0.25;
+/// Under this speed of the front axle (m/s) the slip window opens up (by a radian for
+/// every m/s less): standing, the way it goes means nothing, and at walking pace it goes
+/// where the wheels point anyway.
+pub const KEY_WINDOW_SPEED: f32 = 3.0;
+
+/// The slip window key steering keeps the front wheels in: its middle, the way the front
+/// axle goes relative to where the car points (rad, positive left, its yaw included;
+/// reversing too, the line it moves along), and how far either side of it the wheels may
+/// point (rad), with a key `held` or not.
+pub fn key_window(setup: &CarSetup, body: &RigidBody, held: bool) -> (f32, f32) {
+    let rotation = body.rotation;
+    let forward = body.velocity.dot(rotation * Vec3::NEG_Z);
+    let yaw = body.angular_velocity.dot(rotation * Vec3::Y);
+    // The front axle is ahead (-z): turning left moves it left.
+    let left = body.velocity.dot(rotation * Vec3::NEG_X) - setup.front_z * yaw;
+    let line = left.atan2(forward);
+    // Folded onto the half facing forward: reversing, the wheels line up the same way.
+    let middle = if line > FRAC_PI_2 {
+        line - PI
+    } else if line < -FRAC_PI_2 {
+        line + PI
+    } else {
+        line
+    };
+    let speed = forward.hypot(left);
+    let share = if held { KEY_SLIP } else { KEY_FREE_SLIP };
+    let half = share * setup.front.tire.peak_angle() + (KEY_WINDOW_SPEED - speed).max(0.0);
+    if middle.is_finite() && half.is_finite() {
+        (middle, half)
+    } else {
+        (0.0, PI)
     }
 }
 
