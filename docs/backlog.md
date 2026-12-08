@@ -486,7 +486,6 @@ in the notes, but not settled with the user.
 - Races: saving best times (session only now), rolling starts, a minimap ("Races and
   time trials").
 - AI drivers: the grip shares (78 % sideways, 70 % braking) not retuned (`ai.rs`).
-- Shops: dyno runs aren't saved (session only) (`src/dyno/`).
 - Dyno: what's changed on the copy while a run is under way (the ECU's cells during a
   hold, to tune them there) shows on the copy only: the server's car runs the tune the
   run started with until the next run or leaving, so wear from a tune made worse

@@ -277,7 +277,7 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   see "Engine model"; the page's changes go with the tune). Hold: up through the gears,
   then the rollers are motored to the speed
   for an rpm in fourth (`HOLD_RATE`) at a set throttle; power = what the wheels push
-  with. Runs can't be skipped (user's decision); they're kept for the session only.
+  with. Runs can't be skipped (user's decision); they're kept for the session only (user's decision).
 
 ### Without a car
 
