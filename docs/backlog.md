@@ -81,6 +81,20 @@ in the notes, but not settled with the user.
 
 ## Known problems
 
+- Autobahn corridor (the bigger Gerach): three rest areas' branches off the
+  carriageways (at (11536, -10396), (7427, -1174), (7444, -1026)) run into service
+  roads, which aren't in traffic's network: the route ends there and the car vanishes
+  mid-map ("Traffic"); a rest area's exit joins a carriageway with no merge lane mapped
+  (11599, -10602); two ramps slow traffic to 23–25 km/h just before the join ((11205,
+  -9615), (8557, -5585)); the carriageways come 0.97 m apart at (8022, -3310) (elsewhere
+  ≥ 1 m); the paint lies 7.5 cm under the ground at two vertices near (8690, -5705); a
+  two-way `highway=motorway` piece at (8428, -5521) (an OSM oddity?); carriageway pieces
+  under 60 m get tapers of half their length and fade a lane in fast (6 of them).
+- Bake: the road profiles are solved over the whole network until a sweep moves no
+  height by 1 mm (`profile::SETTLED`), so adding roads anywhere moves heights everywhere a
+  little: growing Gerach moved 1950 of the old area's 5423 roads, most under 1 cm, 21 by
+  5–36 cm (and the ground beside them); a tighter settle or a per-region solve would keep
+  untouched areas as they were ("Map editing").
 - Map's edge: a lake or stream reaching the edge has no face of its own (the skirt is the
   ground's; the water's surface ends flush); a road clipped at the edge at a slant pokes
   its ribbon's corner up to half its width past `EDGE_CLIP` ("The map's edge").
@@ -354,9 +368,7 @@ in the notes, but not settled with the user.
 ## To check / never tried
 
 - Map's edge: from inside, the face of earth isn't seen (the land just ends against the
-  sky, in the fog with far view); the Tankstelle Breitengüßbach was moved inside the barricades (2266, 4070,
-  by the road 157 m north of where it was, on the map's edge): the user may want
-  another place ("The map's edge").
+  sky, in the fog with far view) ("The map's edge").
 - Horns: tuning by ear (each kind's tones, resonance, rasp, levels against the engines;
   `write_horn_wavs`, "Audio"); no Doppler on horns; traffic's honking rates and occasions
   by watching (no check that the car braked for had the right of way: "Traffic"

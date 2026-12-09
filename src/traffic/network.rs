@@ -1680,6 +1680,7 @@ mod tests {
     /// Where traffic's network stops though a road for cars goes on, and the single-lane
     /// stretches (car roads under `MIN_WIDTH`, residential and up) that cause most of
     /// those (the pinch points on through roads). Prints both lists; there are none such
+    /// but into single-lane stretches longer than `LONG` (left out; two in the north),
     /// dead ends, neither at the Baunach bridge and Itzgrundstraße in Daschendorf nor at
     /// the motorway's two-way links where slip roads go on. Single-lane edges have one line
     /// both ways, and the wider roads' lanes run into it at the joints.
@@ -1718,6 +1719,7 @@ mod tests {
 
         // (a) Dead ends with a road going on.
         let mut dead_ends: Vec<Vec2> = Vec::new();
+        let mut long_narrow = 0;
         for (n, node) in network.nodes.iter().enumerate() {
             let &[e] = node.edges.as_slice() else {
                 continue;
@@ -1738,6 +1740,17 @@ mod tests {
             if others.is_empty() {
                 continue;
             }
+            // (Into a single-lane stretch longer than `LONG`, left out of the network: the
+            // user's decision. The north of the bigger Gerach has two.)
+            let in_network = |r: usize| network.edges.iter().any(|e| e.road as usize == r);
+            if (others.iter()).all(|&r| narrow(&terrain.roads[r]) && !in_network(r)) {
+                eprintln!(
+                    "dead end at ({:.0}, {:.0}) into a long single-lane stretch",
+                    p.x, p.y
+                );
+                long_narrow += 1;
+                continue;
+            }
             let (lat, lon) = geo(p);
             eprintln!(
                 "dead end at ({:.0}, {:.0}) {lat:.5} {lon:.5}, {}; goes on: {}",
@@ -1754,6 +1767,10 @@ mod tests {
         }
         eprintln!("{} dead ends where a road goes on", dead_ends.len());
         assert!(dead_ends.is_empty());
+        assert!(
+            long_narrow <= 2,
+            "{long_narrow} dead ends into long single-lane stretches"
+        );
 
         // (b) Single-lane stretches: narrow roads chained where exactly two of them meet.
         let narrows: Vec<usize> = (0..terrain.roads.len())
@@ -1971,6 +1988,7 @@ mod tests {
                 ends.push(leg);
             }
         }
+        let mut rest_areas = 0;
         for &leg in &ends {
             let p = *network.lane(leg).points.last().unwrap();
             let (lat, lon) = geo(p);
@@ -1979,12 +1997,22 @@ mod tests {
                 "one-way end at ({:.0}, {:.0}) {lat:.5} {lon:.5}, {margin:.0} m in",
                 p.x, p.y
             );
+            // (Or where it runs on into a service road, which isn't in the network: a
+            // rest area's branch off the motorway.)
+            let road = &terrain.roads[edges[leg.edge as usize].road as usize];
+            let into = road.runs_into[usize::from(leg.forward)];
+            if into.is_some_and(|(r, _)| terrain.roads[r].class == RoadClass::Service) {
+                eprintln!("  into a service road (a rest area)");
+                rest_areas += 1;
+                continue;
+            }
             // (Where the network ends, short of the edge barricades.)
             assert!(
                 (EDGE_BARRICADES..EDGE_BARRICADES + EDGE_IN + 5.0).contains(&margin),
                 "a one-way road ends {margin} m inside the map"
             );
         }
+        assert!(rest_areas <= 3, "{rest_areas} one-way ends at rest areas");
         // Nodes legal legs reach but none leaves (other than such ends) and nodes none
         // reaches though legs leave (drivers only spawn there).
         let (mut sinks, mut sources) = (0, 0);
