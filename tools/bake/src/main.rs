@@ -51,8 +51,11 @@ const RIM: f64 = 30.0;
 /// Roads and fences are clipped this far in from the map's edge (m): a road's end is
 /// square to it, so a road crossing the edge at a slant would reach past it.
 const EDGE_CLIP: f64 = 4.0;
-/// A path's bridge or tunnel longer than this (m) is left out; shorter ones lie on the ground.
+/// A path's bridge or tunnel longer than this (m) is left out, unless it's a foot bridge
+/// over a road; shorter ones lie on the ground.
 const PATH_BRIDGE: f64 = 30.0;
+/// A foot bridge's deck is at least this wide (m).
+const FOOT_BRIDGE_WIDTH: f64 = 2.5;
 /// A house faces the nearest road for cars this near its middle (m).
 const HOUSE_FRONT_REACH: f64 = 40.0;
 /// Houses this near a church are in the village's old core (m).
@@ -620,6 +623,20 @@ fn clip<T: Clone>(
 }
 
 /// A way's points in local metres (missing or deleted nodes are skipped).
+/// Whether the line through `points` crosses any of `lines`.
+fn crosses(points: &[Point], lines: &[Vec<Point>]) -> bool {
+    let side = |o: Point, a: Point, b: Point| (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0);
+    let cross = |a: Point, b: Point, c: Point, d: Point| {
+        side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
+    };
+    points.windows(2).any(|s| {
+        lines
+            .iter()
+            .flat_map(|line| line.windows(2))
+            .any(|t| cross(s[0], s[1], t[0], t[1]))
+    })
+}
+
 fn points(osm: &Osm, refs: &[i64], frame: &Frame) -> Vec<Point> {
     refs.iter()
         .filter_map(|r| osm.nodes.get(r).filter(|n| !n.meta.deleted()))
@@ -1126,6 +1143,21 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut buildings = Vec::new();
     let (mut outlines, mut split_outlines) = (0, 0);
     let mut fence_list = Vec::new();
+    // The roads a path's bridge makes a foot bridge over: for cars, on the ground, not
+    // tracks.
+    let under_foot_bridges: Vec<Vec<Point>> = (osm.ways.values())
+        .filter(|w| !w.meta.deleted())
+        .filter(|w| {
+            let tags = &w.meta.tags;
+            let tag = |k: &str| tags.get(k).map(String::as_str);
+            road_style(tags).is_some_and(|(kind, _, path)| kind != RoadKind::Water && !path)
+                && tag("highway") != Some("track")
+                && tag("bridge").is_none_or(|b| b == "no")
+                && !tags.contains_key("tunnel")
+        })
+        .map(|w| points(&osm, &w.refs, &frame))
+        .collect();
+    let mut foot_bridges = Vec::new();
     // Barrier ways tagged off the ground level, and every way mapped as a bridge or a
     // tunnel (paths' too, also those left out or laid on the ground): `drop_on_bridges`.
     let mut layered_fences = std::collections::HashSet::new();
@@ -1195,9 +1227,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     mapped_off_ground.push(Road::new(RoadKind::Asphalt, width, true, &mapped));
                 }
             }
-            // Paths' bridges and tunnels lie on the ground (footbridges over brooks, mostly;
-            // their ends often meet steps): short ones only, longer ones are left out.
-            let (bridge, tunnel) = if path {
+            // Paths' bridges over a road for cars on the ground (not a track) are foot
+            // bridges (decks at least `FOOT_BRIDGE_WIDTH` wide). Their other short bridges
+            // and tunnels lie on the ground (footbridges over brooks, mostly; their ends
+            // often meet steps), longer ones are left out (over rivers, beside tracks on
+            // the banks their decks couldn't clear).
+            let (bridge, tunnel, width) = if path {
                 let length: f64 = (refs.windows(2))
                     .filter_map(|w| Some((osm.nodes.get(&w[0])?, osm.nodes.get(&w[1])?)))
                     .map(|(a, b)| {
@@ -1205,12 +1240,16 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                         (a.0 - b.0).hypot(a.1 - b.1)
                     })
                     .sum();
-                if (bridge || tunnel) && length > PATH_BRIDGE {
+                if bridge && crosses(&points, &under_foot_bridges) {
+                    foot_bridges.push(id);
+                    (true, false, width.max(FOOT_BRIDGE_WIDTH))
+                } else if (bridge || tunnel) && length > PATH_BRIDGE {
                     continue;
+                } else {
+                    (false, false, width)
                 }
-                (false, false)
             } else {
-                (bridge, tunnel)
+                (bridge, tunnel, width)
             };
             let mapped: Vec<(i64, Point)> = refs
                 .iter()
@@ -1381,6 +1420,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             classes[j * cells_x + i0..j * cells_x + i0 + CHUNK_CELLS].fill(0);
         }
     }
+
+    eprintln!("foot bridges over roads: ways {foot_bridges:?}");
 
     // Roads off the houses, and a list of where they still run into one, as waypoints
     // for JOSM next to the map file.
