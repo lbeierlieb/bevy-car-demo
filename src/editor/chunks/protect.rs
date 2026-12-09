@@ -175,7 +175,7 @@ mod tests {
         assert!(protected.why(at(-2984.5, -2007.2)).is_some(), "the spawn");
         assert_eq!(protected.why(IVec2::new(50, 0)), None);
 
-        let mut chunks = Chunks::baked(grid);
+        let mut chunks = Chunks::baked(&terrain);
         let shop = at(-2603.0, -1736.0);
         let err = chunks.toggle(shop, &protected).unwrap_err();
         assert!(err.contains("Tankstelle Gerach"), "{err}");

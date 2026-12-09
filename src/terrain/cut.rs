@@ -263,7 +263,7 @@ impl RoadRibbons {
         cover: &Cover,
         mesh: &mut FlatMesh,
     ) {
-        let chunk = &terrain.chunks[index];
+        let chunk = terrain.chunk(index);
         let (s, m) = (chunk.step, cover.m);
         let per_side = terrain.chunks_x();
         let (ix0, iz0) = (
@@ -412,12 +412,12 @@ impl RoadRibbons {
 
     /// The roads on the ground and the corners over a chunk, as drawn.
     fn cover(&self, terrain: &Terrain, index: usize) -> Cover {
-        let chunk = &terrain.chunks[index];
+        let chunk = terrain.chunk(index);
         let (lo, hi) = terrain.chunk_bounds(index);
         let m = terrain.chunk_cells / chunk.step;
         let mut cover = Cover::new(lo.as_dvec2(), (terrain.cell * chunk.step as f32) as f64, m);
         let per_side = terrain.chunks_x();
-        let rows = terrain.chunks.len() / per_side;
+        let rows = terrain.chunk_count() / per_side;
         let (cx, cz) = (index % per_side, index / per_side);
         let near = (cz.saturating_sub(1)..=(cz + 1).min(rows - 1)).flat_map(|z| {
             (cx.saturating_sub(1)..=(cx + 1).min(per_side - 1)).map(move |x| z * per_side + x)

@@ -54,7 +54,8 @@ const DRAPE_STEP: f32 = 1.0;
 const ROAD_CELL: f32 = 4.0;
 /// What a baked file may hold, so a damaged one (a server's map may be anything) can't
 /// ask for more memory than a map takes: the most it inflates to (bytes; Gerach 52 MB),
-/// cells (Gerach 20 M), cells across a chunk (48), the map's area (m²; Gerach 8.1 × 10⁷),
+/// cells in its chunks (Gerach 28 M; its rectangle up to four times that), cells across a
+/// chunk (48), the area of its chunks (m²; Gerach 1.14 × 10⁸),
 /// a road's width or taper (m), how far off the map anything lies (m).
 const MOST_INFLATED: usize = 1 << 30;
 const MOST_CELLS: usize = 1 << 26;
@@ -557,7 +558,8 @@ pub struct Terrain {
     /// Per chunk, its lake's levels if a lake reaches into it (see `water`).
     lakes: Vec<Option<Box<water::LakeChunk>>>,
     /// The road segments and corners near each cell, for `surface`.
-    road_grid: RoadGrid,
+    /// Shared by clones (it never changes once built; a map made anew builds its own).
+    road_grid: std::sync::Arc<RoadGrid>,
     pub buildings: Vec<Building>,
     /// Fences, walls, hedges and guard rails.
     pub fences: Vec<Fence>,
@@ -973,18 +975,19 @@ impl Terrain {
             chunks_x.saturating_mul(chunk_cells),
             chunks_z.saturating_mul(chunk_cells),
         );
+        // The rectangle may be mostly out (memory follows the chunks on it, below), but
+        // within the reach's square.
         let shape = (1..=MOST_CHUNK).contains(&chunk_cells)
             && chunks_x > 0
             && chunks_z > 0
-            && cells_x.saturating_mul(cells_z) <= MOST_CELLS;
+            && cells_x.saturating_mul(cells_z) <= 4 * MOST_CELLS;
         if !shape {
             return Err(format!(
                 "{chunks_x} × {chunks_z} chunks of {chunk_cells} cells isn't a map"
             ));
         }
-        let size = Vec2::new(cells_x as f32, cells_z as f32) * cell;
-        if !(cell > 0.0 && size.x * size.y <= MOST_AREA) {
-            return Err(format!("a map of {} × {} m is too big", size.x, size.y));
+        if cell.is_nan() || cell <= 0.0 {
+            return Err(format!("cells of {cell} m"));
         }
         // The rectangle's lower corner (cells from the centre), within reach.
         let corner = [0, 1].map(|k| origin[k] + first[k] * chunk_cells as i64);
@@ -1008,6 +1011,11 @@ impl Terrain {
         let kept = inside.iter().filter(|&&i| i).count();
         if kept == 0 {
             return Err("no chunk is on the map".into());
+        }
+        let kept_cells = kept.saturating_mul(chunk_cells * chunk_cells);
+        let area = kept_cells as f32 * cell * cell;
+        if kept_cells > MOST_CELLS || area > MOST_AREA {
+            return Err(format!("a map of {kept} chunks, {area} m², is too big"));
         }
         // The least a chunk takes: its step, 2 × 2 heights of 2 bytes, a class.
         if kept.saturating_mul(10) > r.0.len() {
@@ -1328,7 +1336,7 @@ impl Terrain {
             cells_z,
             cell,
             chunk_cells,
-            road_grid: RoadGrid::new(&roads, &corners, &layout),
+            road_grid: std::sync::Arc::new(RoadGrid::new(&roads, &corners, &layout)),
             layout,
             first,
             chunks,
@@ -1363,7 +1371,7 @@ impl Terrain {
             cells_z: cells,
             cell: 4.0,
             chunk_cells,
-            road_grid: RoadGrid::new(&[], &[], &layout),
+            road_grid: std::sync::Arc::new(RoadGrid::new(&[], &[], &layout)),
             layout,
             first: IVec2::ZERO,
             chunks: (0..count)
@@ -1410,7 +1418,8 @@ impl Terrain {
                 *lake = None;
             }
         }
-        terrain.road_grid = RoadGrid::new(&terrain.roads, &terrain.corners, &layout);
+        terrain.road_grid =
+            std::sync::Arc::new(RoadGrid::new(&terrain.roads, &terrain.corners, &layout));
         terrain.layout = layout;
         terrain
     }
@@ -1518,7 +1527,8 @@ impl Terrain {
             waves: Waves::new(roughness, 1),
             features: Vec::new(),
         });
-        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], &terrain.layout);
+        terrain.road_grid =
+            std::sync::Arc::new(RoadGrid::new(&terrain.roads, &[], &terrain.layout));
         terrain
     }
 
@@ -1565,7 +1575,7 @@ impl Terrain {
         });
         join_ends(&mut self.roads);
         find_meetings(&mut self.roads);
-        self.road_grid = RoadGrid::new(&self.roads, &[], &self.layout);
+        self.road_grid = std::sync::Arc::new(RoadGrid::new(&self.roads, &[], &self.layout));
         self
     }
 
@@ -1597,7 +1607,8 @@ impl Terrain {
             waves: Waves::new(0.0, 2),
             ..road
         });
-        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], &terrain.layout);
+        terrain.road_grid =
+            std::sync::Arc::new(RoadGrid::new(&terrain.roads, &[], &terrain.layout));
         terrain
     }
 
@@ -1675,7 +1686,8 @@ impl Terrain {
             waves: Waves::new(0.0, 1),
             features: Vec::new(),
         });
-        terrain.road_grid = RoadGrid::new(&terrain.roads, &[], &terrain.layout);
+        terrain.road_grid =
+            std::sync::Arc::new(RoadGrid::new(&terrain.roads, &[], &terrain.layout));
         terrain
     }
 
@@ -1801,8 +1813,13 @@ impl Terrain {
     /// the ground there is the edge triangles' planes.
     fn locate(&self, x: f32, z: f32) -> (&Chunk, f32, f32) {
         let lo = self.layout.lo;
-        let gx = ((x - lo.x) / self.cell).clamp(0.0, self.cells_x as f32 - 1e-3);
-        let gz = ((z - lo.y) / self.cell).clamp(0.0, self.cells_z as f32 - 1e-3);
+        // (`max` first: NaN, from a car that blew up, reads as the rectangle's corner.)
+        let gx = ((x - lo.x) / self.cell)
+            .max(0.0)
+            .min(self.cells_x as f32 - 1e-3);
+        let gz = ((z - lo.y) / self.cell)
+            .max(0.0)
+            .min(self.cells_z as f32 - 1e-3);
         let n = self.chunk_cells;
         let index = gz as usize / n * self.chunks_x() + gx as usize / n;
         let chunk = self.chunk(index);

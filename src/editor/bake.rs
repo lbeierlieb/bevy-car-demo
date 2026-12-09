@@ -42,6 +42,9 @@ impl Plugin for BakePlugin {
 pub struct Bake {
     /// Set by the panel (or F5) to start one.
     pub requested: bool,
+    /// Set by the chunk view's "Import and bake": first fetch OSM for the listed chunks the
+    /// map file has nothing for (`bake import` with the list), then bake.
+    pub import_requested: bool,
     job: Option<Job>,
     /// How the last one went: what it said last, and whether it worked.
     pub last: Option<(bool, String)>,
@@ -50,10 +53,16 @@ pub struct Bake {
 struct Job {
     child: Child,
     started: Instant,
-    /// How long it's expected to take (s).
+    /// How long the bake is expected to take (s).
     expected: f32,
+    /// It imports first; when (s) the bake after it started.
+    import: bool,
+    bake_since: Option<f32>,
     output: Arc<Mutex<Vec<String>>>,
 }
+
+/// The bake's first line (`terrain from …`): the import before it is done.
+const BAKE_STARTS: &str = "terrain from";
 
 /// How long a bake of the map is expected to take (s): as long as its last one did
 /// (`last`), else an estimate from the map (`estimate`).
@@ -61,6 +70,13 @@ fn expected(last: Option<String>, terrain: &Terrain) -> f32 {
     last.and_then(|text| text.trim().parse::<f32>().ok())
         .filter(|seconds| *seconds > 0.0)
         .unwrap_or_else(|| estimate(terrain))
+}
+
+/// Where a running job is: importing (box k of n fetched), or baking since `since` s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Phase {
+    Importing(f32),
+    Baking { since: f32 },
 }
 
 impl Bake {
@@ -71,34 +87,95 @@ impl Bake {
         Some((job.started.elapsed().as_secs_f32(), last))
     }
 
-    /// How far along the running bake is (0..0.97), by the time it's expected to take.
+    fn phase(&self) -> Phase {
+        let Some(job) = &self.job else {
+            return Phase::Baking { since: 0.0 };
+        };
+        let lines = job.output.lock().map(|l| l.clone()).unwrap_or_default();
+        phase_of(job.import, &lines, job.bake_since)
+    }
+
+    /// How far along the running job is (0..0.97): the import by its boxes (the first
+    /// tenth), the bake by the time it's expected to take.
     pub fn progress(&self, elapsed: f32) -> f32 {
         let expected = self.job.as_ref().map_or(1.0, |job| job.expected);
-        (elapsed / expected).min(0.97)
+        let import = self.job.as_ref().is_some_and(|job| job.import);
+        let share = if import { 0.1 } else { 0.0 };
+        match self.phase() {
+            Phase::Importing(done) => share * done,
+            Phase::Baking { since } => {
+                (share + (1.0 - share) * (elapsed - since) / expected).min(0.97)
+            }
+        }
+    }
+
+    /// What the running job is doing, for its progress bar.
+    pub fn doing(&self, elapsed: f32) -> String {
+        match self.phase() {
+            Phase::Importing(_) => format!("Importing OSM… {elapsed:.0} s"),
+            Phase::Baking { .. } => format!("Baking… {elapsed:.0} s"),
+        }
     }
 }
 
-/// A first bake's guess (s): Gerach's 3474 roads (not counting paths) take about 25 s and
-/// the time grows with the square of the roads (8733: about 2.5 min), whatever
-/// the map's area.
-fn estimate(terrain: &Terrain) -> f32 {
-    let roads = terrain.roads.iter().filter(|r| !r.path).count() as f32 / 3548.0;
-    (25.0 * roads * roads).max(5.0)
+/// The phase a job is in: an import's `box k of n` lines until the bake started (at
+/// `bake_since` s), then the bake.
+fn phase_of(import: bool, lines: &[String], bake_since: Option<f32>) -> Phase {
+    if !import {
+        return Phase::Baking { since: 0.0 };
+    }
+    if let Some(since) = bake_since {
+        return Phase::Baking { since };
+    }
+    let done = (lines.iter().rev())
+        .find_map(|l| {
+            let rest = l.strip_prefix("box ")?;
+            let (k, rest) = rest.split_once(" of ")?;
+            let n = rest.split(':').next()?;
+            Some((k.parse::<f32>().ok()? - 1.0) / n.parse::<f32>().ok()?)
+        })
+        .unwrap_or(0.0);
+    Phase::Importing(done)
 }
 
-/// The bake's arguments: map file, centre, size, output. The centre and size are the
-/// baked map's (the zone follows from the centre: the bake picks the region).
+/// A first bake's guess (s): the larger of what its roads take (3548 roads, not counting
+/// paths, about 25 s, growing with their square: 8733 about 2.5 min) and what the rectangle
+/// round its chunks takes (the bake works on all of it: Gerach's 195 × 176 chunks about
+/// 2 min).
+fn estimate(terrain: &Terrain) -> f32 {
+    let roads = terrain.roads.iter().filter(|r| !r.path).count() as f32 / 3548.0;
+    let rectangle = terrain.chunk_count() as f32 / (195.0 * 176.0);
+    (25.0 * roads * roads).max(120.0 * rectangle).max(5.0)
+}
+
+/// The bake's arguments: map file, centre, chunks, output. The centre is the baked map's
+/// (the zone follows from the centre: the bake picks the region); the chunks are the
+/// map's chunk list (`map/<name>.chunks`) if it has one, else the baked rectangle's size.
 fn arguments(files: &MapFiles, terrain: &Terrain) -> Vec<String> {
     let center = super::frame(terrain).center;
+    let list = files.osm.with_extension("chunks");
+    let chunks = if list.exists() {
+        list.display().to_string()
+    } else {
+        terrain.bake_size()
+    };
     vec![
         files.osm.display().to_string(),
         center.0.to_string(),
         center.1.to_string(),
-        terrain.bake_size(),
+        chunks,
         files.terrain.display().to_string(),
     ]
 }
 
+/// The import's arguments before a bake (`arguments`): OSM for the listed chunks the map
+/// file has nothing for yet.
+fn import_arguments(bake: &[String]) -> Vec<String> {
+    let mut import = vec!["import".to_string()];
+    import.extend_from_slice(&bake[1..4]);
+    import.push(bake[0].clone());
+    import
+}
 fn start(
     keys: Res<ButtonInput<KeyCode>>,
     mut bake: ResMut<Bake>,
@@ -110,7 +187,8 @@ fn start(
     if keys.just_pressed(KeyCode::F5) {
         bake.requested = true;
     }
-    if !std::mem::take(&mut bake.requested) || bake.job.is_some() {
+    let import = std::mem::take(&mut bake.import_requested);
+    if !(std::mem::take(&mut bake.requested) || import) || bake.job.is_some() {
         return;
     }
     if doc.dirty
@@ -122,18 +200,28 @@ fn start(
     let arguments = arguments(&files, &terrain);
     // Built first if cargo is there (`cargo build`: the dev shell's `cargo run` adds a
     // profile of its own), where `tools/bake` builds it by itself, whatever this app was
-    // built with; then run.
+    // built with; then run (the import first, if asked for).
     let manifest = repo_file("tools/bake/Cargo.toml");
     let binary = repo_file("tools/bake/target/release/bake");
     let mut script = Command::new("sh");
     script
         .env_remove("CARGO_TARGET_DIR")
         .arg("-c")
-        .arg(BUILD_AND_RUN)
+        .arg(if import {
+            BUILD_IMPORT_AND_RUN
+        } else {
+            BUILD_AND_RUN
+        })
         .arg(&binary)
-        .arg(&manifest)
-        .args(&arguments);
-    let spawned = spawn(script).or_else(|_| {
+        .arg(&manifest);
+    if import {
+        script.args(import_arguments(&arguments));
+    }
+    script.args(&arguments);
+    let spawned = spawn(script).or_else(|e| {
+        if import {
+            return Err(e);
+        }
         let mut built = Command::new(&binary);
         built.args(&arguments);
         spawn(built)
@@ -144,10 +232,17 @@ fn start(
                 child,
                 started: Instant::now(),
                 expected: expected(TIMES.load(&files.name), &terrain),
+                import,
+                bake_since: None,
                 output,
             });
             bake.last = None;
-            tools.status = "Baking…".into();
+            tools.status = if import {
+                "Importing and baking…"
+            } else {
+                "Baking…"
+            }
+            .into();
         }
         Err(e) => {
             bake.last = Some((false, format!("Couldn't start the bake: {e}")));
@@ -160,6 +255,15 @@ const BUILD_AND_RUN: &str = r#"if command -v cargo >/dev/null; then
     cargo build --release --manifest-path "$1" || exit 1
 fi
 shift
+exec "$0" "$@""#;
+
+/// As `BUILD_AND_RUN`, the import's five arguments (`import_arguments`) before the bake's.
+const BUILD_IMPORT_AND_RUN: &str = r#"if command -v cargo >/dev/null; then
+    cargo build --release --manifest-path "$1" || exit 1
+fi
+shift
+"$0" "$1" "$2" "$3" "$4" "$5" || exit 1
+shift 5
 exec "$0" "$@""#;
 
 type Output = Arc<Mutex<Vec<String>>>;
@@ -206,6 +310,14 @@ fn poll(
     let Some(job) = &mut bake.job else {
         return;
     };
+    // When the bake after an import starts (for the progress bar and its time).
+    if job.import && job.bake_since.is_none() {
+        let started = (job.output.lock().ok())
+            .is_some_and(|lines| lines.iter().any(|l| l.starts_with(BAKE_STARTS)));
+        if started {
+            job.bake_since = Some(job.started.elapsed().as_secs_f32());
+        }
+    }
     let status = match job.child.try_wait() {
         Ok(None) => return,
         Ok(Some(status)) => status,
@@ -216,6 +328,7 @@ fn poll(
         }
     };
     let seconds = job.started.elapsed().as_secs_f32();
+    let baking = seconds - job.bake_since.unwrap_or(0.0);
     let lines = job.output.lock().map(|l| l.clone()).unwrap_or_default();
     bake.job = None;
     if !status.success() {
@@ -237,7 +350,7 @@ fn poll(
                 .cloned()
                 .unwrap_or_default();
             bake.last = Some((true, format!("Baked in {seconds:.0} s. {summary}")));
-            let _ = TIMES.save(&files.name, &format!("{seconds:.0}\n"));
+            let _ = TIMES.save(&files.name, &format!("{baking:.0}\n"));
             tools.status = "Baked and reloaded".into();
         }
         Err(e) => {
@@ -250,24 +363,48 @@ fn poll(
 mod tests {
     use super::*;
 
-    /// F5 bakes Gerach with what the README says it's baked with.
+    /// F5 bakes Gerach with what the README says it's baked with: its centre and its
+    /// chunk list; "Import and bake" imports for the same list first.
     #[test]
-    fn gerach_is_baked_with_its_own_centre_and_size() {
+    fn gerach_is_baked_with_its_own_centre_and_chunks() {
         let files = MapFiles::gerach();
         let arguments = arguments(&files, &Terrain::baked());
-        assert_eq!(arguments[1..4], ["50.0118569", "10.8455963", "9600x8448"]);
+        assert_eq!(arguments[1..3], ["50.0118569", "10.8455963"]);
         assert!(arguments[0].ends_with("map/gerach.osm"));
+        assert!(arguments[3].ends_with("map/gerach.chunks"));
         assert!(arguments[4].ends_with("assets/gerach.terrain"));
+        let import = import_arguments(&arguments);
+        assert_eq!(import[0], "import");
+        assert_eq!(import[1..4], arguments[1..4]);
+        assert_eq!(import[4], arguments[0]);
     }
 
-    /// The progress bar expects the last bake's time, else ~25 s for Gerach and ~2.5 min
+    /// An import's progress is its boxes, then the bake's from when it started.
+    #[test]
+    fn an_import_then_a_bake_show_their_progress() {
+        let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(phase_of(false, &[], None), Phase::Baking { since: 0.0 });
+        assert_eq!(phase_of(true, &[], None), Phase::Importing(0.0));
+        let some = lines(&[
+            "12 of the … boxes",
+            "box 3 of 4: chunks [1, 2, 3, 4]",
+            "cached x",
+        ]);
+        assert_eq!(phase_of(true, &some, None), Phase::Importing(0.5));
+        assert_eq!(
+            phase_of(true, &some, Some(12.0)),
+            Phase::Baking { since: 12.0 }
+        );
+    }
+
+    /// The progress bar expects the last bake's time, else ~2 min for Gerach and ~2.5 min
     /// for a map with 8733 roads.
     #[test]
     fn a_bake_is_expected_to_take_as_long_as_the_last() {
         let gerach = Terrain::baked();
-        assert!((expected(None, &gerach) - 25.0).abs() < 1.0);
+        assert!((expected(None, &gerach) - 120.0).abs() < 1.0);
         assert_eq!(expected(Some("140\n".into()), &gerach), 140.0);
-        assert!((expected(Some("garbage".into()), &gerach) - 25.0).abs() < 1.0);
+        assert!((expected(Some("garbage".into()), &gerach) - 120.0).abs() < 1.0);
         let mut more = gerach.clone();
         let roads = gerach.roads.iter().filter(|r| !r.path);
         more.roads = roads.cycle().take(8733).cloned().collect();

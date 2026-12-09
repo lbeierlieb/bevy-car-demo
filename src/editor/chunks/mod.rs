@@ -89,23 +89,27 @@ pub struct ChunkView {
 }
 
 impl ChunkView {
-    /// The map's chunk list, or (none yet) its baked rectangle.
+    /// The map's chunk list (on its own origin), or (none yet) the baked map's chunks.
     fn load(terrain: &Terrain, files: &MapFiles) -> ChunkView {
-        let grid = Grid::of(terrain);
         let path = files.osm.with_extension("chunks");
-        let (chunks, message) = match std::fs::read_to_string(&path) {
+        let (mut chunks, message) = match std::fs::read_to_string(&path) {
             Ok(text) => match Chunks::parse(&text) {
-                Ok(rects) => (Chunks::from_rects(grid, &rects), None),
+                Ok((origin, rects)) => {
+                    let origin = origin.unwrap_or(terrain.grid_origin());
+                    let grid = Grid::new(origin, terrain.chunk_side());
+                    (Chunks::from_rects(grid, &rects), None)
+                }
                 Err(e) => (
-                    Chunks::baked(grid),
+                    Chunks::baked(terrain),
                     Some((
                         false,
                         format!("{}: {e}; the baked map instead", path.display()),
                     )),
                 ),
             },
-            Err(_) => (Chunks::baked(grid), None),
+            Err(_) => (Chunks::baked(terrain), None),
         };
+        chunks.mark_baked(terrain);
         ChunkView {
             open: false,
             fresh: false,
@@ -213,18 +217,20 @@ fn work_out(
     mut lines: ResMut<MapLines>,
     mut marks: ResMut<MapMarks>,
 ) {
-    let overview = match &view.overview {
-        Some(Fetch::Ready(overview)) => Some(overview),
-        _ => None,
-    };
     let key = (
         view.chunks.revision,
         terrain.fingerprint,
-        overview.is_some(),
+        matches!(view.overview, Some(Fetch::Ready(_))),
     );
     if view.worked_out == Some(key) {
         return;
     }
+    // Which chunks are baked (the map may have been baked since).
+    view.chunks.mark_baked(&terrain);
+    let overview = match &view.overview {
+        Some(Fetch::Ready(overview)) => Some(overview),
+        _ => None,
+    };
     let grid = view.chunks.grid;
     let chunks = &view.chunks;
     let baked = (terrain.roads.iter())
@@ -232,8 +238,7 @@ fn work_out(
         .map(|r| &r.points[..]);
     let mut edge = Edge::new(chunks, baked);
     // The overview's main roads have barricades where the baked map has none of its own.
-    let (lo, hi) = (grid.rect(grid.baked_from).0, grid.rect(grid.baked).1);
-    let outside_baked = |p: &Vec2| p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y;
+    let outside_baked = |p: &Vec2| !chunks.is_baked(grid.chunk_at(*p));
     for line in overview.into_iter().flat_map(|o| &o.lines) {
         use overview::Kind::*;
         if matches!(line.kind, Motorway | Trunk | Primary) {

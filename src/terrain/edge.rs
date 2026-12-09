@@ -128,7 +128,7 @@ impl Terrain {
     }
 }
 
-/// Draws the edge barricades (the driving apps; the editors show none), anew whenever
+/// Draws the edge barricades (the driving apps and the editors), anew whenever
 /// the map changes.
 pub struct EdgePlugin;
 
@@ -222,9 +222,11 @@ mod tests {
                     .any(|o| o.top > terrain.sample(b.at.x, b.at.y).0)
             );
         }
-        // The edge's face: on a chunk in a corner, none on one inside.
+        // The edge's face: on the old rectangle's corner chunk (on the edge still), none on
+        // one inside.
         let mut mesh = FlatMesh::default();
-        terrain.edge_skirt(0, &mut mesh);
+        let corner = terrain.chunk_at(terrain.grid_origin() + 48.0);
+        terrain.edge_skirt(corner, &mut mesh);
         assert!(mesh.triangles() > 0);
         let middle = terrain.chunk_at(Vec2::ZERO);
         let mut inside = FlatMesh::default();

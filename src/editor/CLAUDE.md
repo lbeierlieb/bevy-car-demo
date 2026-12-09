@@ -7,10 +7,17 @@ Reference in `src/editor/NOTES-reference.md`: how roads, curbed corners, the gro
 
 The map is ours (user's decision): `map/gerach.osm` (imported from OSM once, edited by
 the user in JOSM and our editor, committed; `upload='never'`) is the only input of the
-bake besides the lidar. `bake import` adds new areas without touching what's there
-(deleted elements stay in the file as `action='delete'`); `bake retag` adds the keys in
+bake besides the lidar and the chunk list (`map/gerach.chunks`, see "Chunks"). `bake
+import` adds new areas without touching what's there (deleted elements stay in the file
+as `action='delete'`): with the chunk list, for the listed chunks the map file has no
+data for yet (a chunk counts as imported when it lies wholly within one of the file's
+`bounds` boxes, `imported`), fetched per connected group of them by its bounding box,
+halved while under half of the box is wanted (`chunks::Chunks::boxes`), each box 50 m
+wider all round and everything in it kept (ways crossing out whole), its box then in the
+file's bounds; cached as `osm_<bbox>_<hash>.xml`. `bake retag` adds the keys in
 `RETAG` (in `KEEP` since: sidewalks, cycle tracks and lanes, roofs, lanes per direction with their turns and changes) that an element lacks, from a
-fresh Overpass extract of the map's bounds (roads' and buildings' tags, crossing nodes
+fresh Overpass extract of the map's bounds, or with the chunk list of its chunks in the
+same boxes (roads' and buildings' tags, crossing nodes
 whole; cached as `retag_<query hash>_<bounds>` in the bake's cache; a server answering an
 error page instead of data counts as busy; it only adds, never changes a value or touches
 a deleted element). Tags we add go into the map
@@ -25,7 +32,10 @@ tracks as asphalt; else by land use. `Terrain::flat` is
 paved, so driving tests that would leave a road use it (`flat_road` has one road).
 
 **Fields**: the bake gives farmland polygons land classes 2–5 in turn (ripe grain,
-stubble, ploughed, green crop: a patchwork; the outlines aren't shipped). The game draws
+stubble, ploughed, green crop: a patchwork; the outlines aren't shipped): in turn over the
+land use areas of the map file's first import (those reaching into its first `bounds` box,
+and members of multipolygons that do: `Area::first`), by a hash of the id for areas
+imported later, so an import never recolours the fields already there. The game draws
 a crop canopy over classes 2 and 5 (`crops.rs`; see "Crops" in the `visuals` skill),
 edges from the cells, straightened, at a steady verge (`crops::VERGE`, 1.5 m) along
 roads, tracks, paths and streams the field reaches within `crops::BRIDGE` of
@@ -163,12 +173,29 @@ keep the land near roads drivable (verges, embankments, slopes beside them):
 
 ### The map's chunks in the terrain
 
-A baked map is the chunks on it, not a whole rectangle (`docs/chunk-map.md`; terrain
-file v31). The file has the chunk grid's origin (chunk (0, 0)'s corner, cells from the
-frame's centre: Gerach (−2400, −2112), so (−4800, −4224) m), the rectangle round the
-chunks (its first chunk on the grid, chunks along x and z), a bit per chunk of it (on
-the map or not), then only the chunks on it; a lake chunk's index is in the rectangle.
-The bake writes its whole rectangle as on the map until it reads `map/<name>.chunks`.
+A baked map is the chunks on it, not a whole rectangle (terrain file v31). The file has
+the chunk grid's origin (chunk (0, 0)'s corner, cells from the frame's centre: Gerach
+(−2400, −2112), so (−4800, −4224) m), the rectangle round the chunks (its first chunk on
+the grid, chunks along x and z), a bit per chunk of it (on the map or not), then only
+the chunks on it; a lake chunk's index is in the rectangle.
+- **The bake** (`tools/bake/src/chunks.rs`) bakes exactly the chunks of the list it's
+  given (`map/<name>.chunks`, its `origin` line the grid's: positions never move
+  whatever the list holds), or a whole rectangle round the centre for a size (a map
+  without a list; the grid's origin at its corner). It works on the dense rectangle round
+  the chunks: lidar tiles only for the chunks on the map and the ring of chunks round
+  them (the filters, shoulders and coarse vertices' averages read a little past the
+  edge; a tile missing there fails the bake naming the chunk), the rest of the rectangle
+  left at a level, never written. Land use only on the map's chunks (a lake crossing the
+  edge levels on what's on the map); coarse vertices average only land on the map's
+  chunks and seams only join two chunks on it (at the edge, one-sided, as at the old
+  rectangle's); the softer lidar near roads reads the lidar as it is 3 m past the chunks
+  (`Chunks::clamp_onto`, the old clamp to the rectangle); the base height is the lowest
+  on the map's chunks. Buildings are on the map when wholly in its chunks. With
+  Gerach's old rectangle as a list or as a size the bake writes the same bytes as before
+  chunks (checked when it was built).
+- The game hashes the forest's trees and the crops' tufts and canopy colours from the
+  grid's origin (`trees::lattice_seed`, its `LATTICE_STRIDE` Gerach's old width;
+  `crops`), so adding or taking chunks away moves none.
 - `Terrain::bounds` (the rectangle, m), `has(x, z)` (in a chunk on the map),
   `has_chunk(index)`, `grid_origin`/`grid_chunks` (the grid stays where the centre
   fixes it, whatever the rectangle: the chunk view's `Grid::of` comes from them),
@@ -200,9 +227,11 @@ farther reads as 192 m, so margins stay under that; deep chunks answer at once,
 `Layout::edge`); `within(p, margin)` is it over `margin`. The chunk view measures with
 the same function (`the_tools_edge_is_the_games_on_a_masked_map`).
 - **The bake** raises nothing at the edge; roads and mapped fences run to it, clipped
-  `EDGE_CLIP` (4 m) inside it (`clip`; a clipped end is a node of its own, ids from
-  `CLIPPED`). The open country's keep-out stays `RIM` + 5 m (the old rim's, so the
-  generated places don't move). Buildings crossing the edge are left out, as ever.
+  `EDGE_CLIP` (4 m) inside the chunks' outline (`clip`, `Chunks::exit`: exact, the first
+  point coming within 4 m of a chunk that's out, round inner corners as arcs; a clipped
+  end is a node of its own, ids from `CLIPPED`). The open country keeps `RIM` + 5 m off the
+  outline (`Chunks::inside`; the old rim's, so the generated places don't move).
+  Buildings crossing the edge are left out, as ever.
 - **Drawn**: the ground ends in a face of earth along every chunk side with a chunk out
   beyond (`Terrain::edge_skirt`, into the chunk's ground mesh: a topsoil band, subsoil
   down to `SKIRT_BELOW` 20 m under the outline's lowest ground); water, crops and trees
@@ -214,7 +243,7 @@ the same function (`the_tools_edge_is_the_games_on_a_masked_map`).
   where it crosses that line (found by halving), facing out (Gerach: 45, both motorway carriageways among
   them). Found from the map alone (server and game alike, nothing sent); solid for every
   car as part of the map's obstacles (`obstacles::build`), drawn by
-  `terrain::edge::EdgePlugin` (the driving apps; the editors show none).
+  `terrain::edge::EdgePlugin` (the driving apps and both editors).
 - **Traffic**'s network ends `network::EDGE_IN` (20 m) inside the barricades (lines
   clipped, `clip_inside`): dead ends there, one-way roads' routes end (the car is taken
   off) short of them.
@@ -228,7 +257,7 @@ the same function (`the_tools_edge_is_the_games_on_a_masked_map`).
   hints "The map ends ahead" (`help.rs`).
 - Shops and events' places must be inside the barricades (`every_shop_is_by_a_road`).
 - Tests: `the_roads_out_of_gerach_are_barricaded`, `a_car_past_the_rescue_line_is_rescued`,
-  `the_network_ends_short_of_the_edge_barricades`, bake `ways_are_clipped_at_the_edge`,
+  `the_network_ends_short_of_the_edge_barricades`, bake `ways_are_clipped_at_the_edge`, `ways_are_clipped_at_an_ls_outline`, `chunks::tests`,
   `a_masked_maps_edge_has_barricades_a_skirt_and_traffics_end`.
 
 ### Roads
@@ -409,8 +438,9 @@ cars** (no simulation, traffic, HUD, sound). User's decisions:
   (paired by name; the conflicts file is `<map file>.conflicts.gpx` beside it, as the
   bake writes it). The app reads the baked map and inserts `Terrain`, `MapFiles` and
   `Spawn::for_map` before the plugins (`TerrainPlugin` only loads Gerach when no
-  `Terrain` is there yet). The frame and the bake's arguments (centre, `bake_size`) come
-  from the baked file, so a new map is baked by hand once (README); there are no
+  `Terrain` is there yet). The frame and the bake's arguments come from the baked file
+  (the centre) and the chunk list beside the map file (`map/<name>.chunks`; without one
+  the baked rectangle's size, `bake_size`), so a new map is baked by hand once (README); there are no
   per-map constants. Other maps live outside the repo (user's decision): only Gerach is
   checked, and the bake isn't guaranteed to keep baking them the same way. `shot.sh` passes `ARGS` to the app.
 - **Re-bake on F5**: save, run the full bake (~40 s for Gerach, minutes for a map with thousands of paths,
@@ -442,30 +472,28 @@ scrolled), `bake.rs`, `conflicts.rs`.
 
 ### Chunks
 
-Which chunks are on the map (`docs/chunk-map.md` is the plan; its later steps make the
-terrain format, the edge and the bake follow the list). The list: `map/gerach.chunks`
-(`map/<name>.chunks` beside the map file; committed), rectangles of chunk indices
-`x0 z0 x1 z1` a line, inclusive, merged by `Chunks::rects` (runs per row joined down);
-`#` comments. The grid is fixed by the frame's centre: chunk (0, 0) has its corner where
-the baked map says (`Terrain::grid_origin`; Gerach (−4800, −4224), 96 m chunks;
-`Grid::of`, the baked rectangle `Grid::baked_from`..`baked`), and runs on any way,
+Which chunks are on the map: the list `map/gerach.chunks` (`map/<name>.chunks` beside
+the map file; committed; the bake bakes exactly these, "The map's chunks in the
+terrain"): an `origin x z` line (chunk (0, 0)'s corner, metres from the frame's centre:
+Gerach (−4800, −4224); never changed, so positions stay put), then rectangles of chunk
+indices `x0 z0 x1 z1` a line, inclusive, merged by `Chunks::rects` (runs per row joined
+down); `#` comments. The view's grid is the list's origin (else the baked map's,
+`Terrain::grid_origin`; `Grid::new`, `Grid::of`), 96 m chunks, running on any way,
 negative indices too, as far as `MOST_REACH` (`terrain::grid`; 16 km along x and z, a
-chunk wholly within). Without a list the selection is the baked rectangle. Today's
-Gerach is one line, `0 0 99 87`. The tool takes the whole baked rectangle as baked, not
-the terrain's mask (`Terrain::has_chunk`): the chunked bake must change that.
+chunk wholly within). Without a list the selection is the baked map's chunks. Which
+chunks are baked is the terrain's mask (`Terrain::has_chunk`, `Chunks::mark_baked`,
+again after every bake): chunks taken away show as not baked.
 
 **The chunk view** (`src/editor/chunks/`; C or the panel's "Chunks"; C or Esc closes):
 a full-window map, mouse first. Click a chunk: in or out; drag: add a rectangle;
 right-drag (or right-click): take away; middle-drag, Shift+drag or the arrows move;
 the wheel zooms; Ctrl+Z / Ctrl+Y undo / redo (`Chunks`' own steps, not the map file's);
-Ctrl+S or "Save" writes the list. "Import and bake" is there but disabled until the
-chunked bake comes (plan steps 3–4). While it's open the editor gets no keys (`shield`
+Ctrl+S or "Save" writes the list. "Import and bake" saves the list, runs `bake import`
+with it (OSM for the chunks the map file has nothing for yet), then the bake as F5, with
+the progress bar (the import's boxes, then the bake's time; `bake::phase_of`), and
+reloads the map. While it's open the editor gets no keys (`shield`
 resets `ButtonInput<KeyCode>`; the view reads egui's keys) and the pointer is the
 view's (it covers the window).
-- **Drawn**: the baked map as the map (M) draws it (`MapView::paint_land`); under and
-  round it, greyed, the real country within 16 km (`overview`: motorways, trunk and
-  primary roads, rail, rivers, canals, lakes, town and village names; one Overpass query
-  on a thread, cached as `overview_<query hash>_<bounds>.xml` in `tools/bake/cache`,
   each server tried once, an error page counting as busy; a note while loading or when
   it failed, with "Try again"); chunks added but not baked green, baked but taken away
   dark red; the selection's outline; the grid (from 6 points a chunk); the reach line.
@@ -474,10 +502,11 @@ view's (it covers the window).
   round: the game's `grid::distance_out`): the barricades' line (`EDGE_BARRICADES`) and the rescue line (`EDGE_RESCUE`)
   traced on a 4 m field in the chunks along the edge, and a red mark where a road for
   cars but tracks crosses the barricades' line (the baked roads; the overview's main
-  roads outside the baked rectangle). On today's rectangle the marks are the game's
-  `edge_barricades` exactly (`gerachs_rectangle_has_the_games_barricades`). The lines
+  roads off the baked chunks). On the baked chunks the marks are the game's
+  `edge_barricades` exactly (`gerachs_chunks_have_the_games_barricades`). The lines
   and marks are on the editor's map (M) too (`MapLines`/`MapMarks` key "chunk edge"); the
-  3D view shows no barricades for a selection not baked yet.
+  3D view shows the baked map's barricades (`EdgePlugin`, as the game), none for a
+  selection not baked yet.
 - **Held chunks** (`protect`, worked out on first opening, Gerach only: other maps'
   lists aren't in the repo, only their spawn): every chunk within `KEEP_IN`
   (barricades + `SET_DOWN_IN`, 110 m) of a shop or its kerb spot (`assets/shops.cfg`),

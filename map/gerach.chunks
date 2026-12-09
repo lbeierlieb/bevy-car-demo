@@ -1,7 +1,9 @@
 # The chunks on the map (written by the map editor's chunk view, C; see "Chunks" in
 # src/editor/CLAUDE.md): rectangles of chunk indices, `x0 z0 x1 z1` a line, inclusive.
-# Chunks are 96 m; chunk (0, 0) has its corner at the frame's centre minus the baked
-# rectangle's half size, and the grid runs on any way from there (negative indices too).
+# Chunks are 96 m; chunk (0, 0) has its corner at `origin` (metres from the frame's
+# centre; never moves, so positions stay), and the grid runs on any way from there
+# (negative indices too). The bake bakes exactly these (`bake … map/<name>.chunks …`).
+origin -4800 -4224
 170 -78 176 -73
 167 -72 176 -68
 167 -67 174 -67

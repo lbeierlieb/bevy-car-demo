@@ -23,6 +23,20 @@ const SPACING: f32 = 7.0;
 const CLEARANCE: f32 = 1.5;
 /// Raster resolution of the road mask (m).
 const MASK_CELL: f32 = 2.0;
+/// Lattice points per row in a tree candidate's seed (`lattice_seed`): Gerach's rectangle's
+/// width in lattice steps when the lattice still ran from its corner, so its forests kept
+/// their trees when the map became chunks; any number would do for a new map.
+const LATTICE_STRIDE: i32 = 1371;
+
+/// The seed of the tree candidate at lattice point (gx, gz) from the chunk grid's origin:
+/// row-major with `LATTICE_STRIDE` points a row, each band of that many columns (west of
+/// the origin and past the stride east) told apart.
+fn lattice_seed(gx: i32, gz: i32) -> u32 {
+    let band = gx.div_euclid(LATTICE_STRIDE) as u32;
+    (gz.wrapping_mul(LATTICE_STRIDE)
+        .wrapping_add(gx.rem_euclid(LATTICE_STRIDE)) as u32)
+        ^ band.wrapping_mul(0x9e37_79b9)
+}
 
 const TRUNK: [f32; 4] = [0.30, 0.22, 0.15, 1.0];
 const NEEDLES: [[f32; 4]; 3] = [
@@ -260,20 +274,20 @@ impl Forest {
         if !terrain.has_chunk(index) {
             return Vec::new();
         }
-        // The lattice runs from the map's rectangle's corner.
-        let (origin, end) = terrain.bounds();
-        let n = ((end - origin) / SPACING).as_uvec2();
+        // The lattice runs from the chunk grid's origin, fixed whichever chunks are on the
+        // map, so the trees stay put when chunks are added or taken away.
+        let origin = terrain.grid_origin();
         let (lo, hi) = terrain.chunk_bounds(index);
         // Grid cells whose corner lies in [lo, hi).
-        let range = |lo: f32, hi: f32, origin: f32, n: u32| {
-            let first = ((lo - origin) / SPACING).ceil() as u32;
-            let end = (((hi - origin) / SPACING).ceil() as u32).min(n);
+        let range = |lo: f32, hi: f32, origin: f32| {
+            let first = ((lo - origin) / SPACING).ceil() as i32;
+            let end = ((hi - origin) / SPACING).ceil() as i32;
             first..end
         };
         let mut out = Vec::new();
-        for gz in range(lo.y, hi.y, origin.y, n.y) {
-            for gx in range(lo.x, hi.x, origin.x, n.x) {
-                let i = gz * n.x + gx;
+        for gz in range(lo.y, hi.y, origin.y) {
+            for gx in range(lo.x, hi.x, origin.x) {
+                let i = lattice_seed(gx, gz);
                 let jitter = Vec2::new(hash(i ^ 0x3a7c), hash(i ^ 0x6d2e));
                 let p = (Vec2::new(gx as f32, gz as f32) + jitter) * SPACING + origin;
                 if !terrain.inside(p.x, p.y) || self.mask.blocked(p) {

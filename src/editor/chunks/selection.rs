@@ -8,9 +8,9 @@ use super::protect::Protected;
 pub use crate::terrain::grid::MOST_REACH;
 use crate::terrain::{Terrain, grid::LOOK};
 
-/// The chunk grid: fixed by the frame's centre, chunk (0, 0) with its corner where the
-/// baked map says (`Terrain::grid_origin`; Gerach: (−4800, −4224)); indices run any way,
-/// negative too, as far as `MOST_REACH`.
+/// The chunk grid: fixed by the frame's centre, chunk (0, 0) with its corner at the chunk
+/// list's `origin` (the baked map's, `Terrain::grid_origin`, without a list; Gerach:
+/// (−4800, −4224)); indices run any way, negative too, as far as `MOST_REACH`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grid {
     /// The corner of chunk (0, 0) (map x, z).
@@ -20,24 +20,16 @@ pub struct Grid {
     /// The chunks within reach: from `lo`, `size` of them along x and z.
     pub lo: IVec2,
     pub size: IVec2,
-    /// The baked rectangle: chunks `baked_from` to `baked`, inclusive.
-    pub baked_from: IVec2,
-    pub baked: IVec2,
 }
 
 impl Grid {
-    /// The grid of a baked map: its rectangle's chunks are the baked ones.
+    /// The grid of a baked map.
     pub fn of(terrain: &Terrain) -> Grid {
-        let (from, to) = terrain.grid_chunks();
-        Grid {
-            baked_from: from,
-            ..Grid::new(terrain.grid_origin(), terrain.chunk_side(), to)
-        }
+        Grid::new(terrain.grid_origin(), terrain.chunk_side())
     }
 
-    /// The grid with chunk (0, 0)'s corner at `origin`, the rectangle baked from it to
-    /// `baked`.
-    pub fn new(origin: Vec2, side: f32, baked: IVec2) -> Grid {
+    /// The grid with chunk (0, 0)'s corner at `origin`.
+    pub fn new(origin: Vec2, side: f32) -> Grid {
         let lo = ((Vec2::splat(-MOST_REACH) - origin) / side)
             .ceil()
             .as_ivec2();
@@ -50,8 +42,6 @@ impl Grid {
             side,
             lo,
             size: hi - lo + IVec2::ONE,
-            baked_from: IVec2::ZERO,
-            baked,
         }
     }
 
@@ -82,11 +72,6 @@ impl Grid {
         self.lo + IVec2::new(i % self.size.x, i / self.size.x)
     }
 
-    pub fn baked(&self, c: IVec2) -> bool {
-        let (a, b) = (self.baked_from, self.baked);
-        c.x >= a.x && c.y >= a.y && c.x <= b.x && c.y <= b.y
-    }
-
     /// The reach's corners (min, max; map x, z).
     pub fn reach(&self) -> (Vec2, Vec2) {
         let lo = self.rect(self.lo).0;
@@ -99,6 +84,8 @@ impl Grid {
 pub struct Chunks {
     pub grid: Grid,
     inside: Vec<bool>,
+    /// Per chunk (as `inside`): in the baked map (`Terrain::has_chunk`).
+    baked: Vec<bool>,
     /// Each step: the chunks it changed (index) and what they were before.
     undo: Vec<Vec<(usize, bool)>>,
     redo: Vec<Vec<(usize, bool)>>,
@@ -109,11 +96,13 @@ pub struct Chunks {
 }
 
 impl Chunks {
-    /// None chosen.
+    /// None chosen (and none baked).
     pub fn empty(grid: Grid) -> Chunks {
+        let count = (grid.size.x * grid.size.y) as usize;
         Chunks {
             grid,
-            inside: vec![false; (grid.size.x * grid.size.y) as usize],
+            inside: vec![false; count],
+            baked: vec![false; count],
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
@@ -121,10 +110,32 @@ impl Chunks {
         }
     }
 
-    /// The baked rectangle, as the map is today.
-    pub fn baked(grid: Grid) -> Chunks {
-        let (a, b) = (grid.baked_from, grid.baked);
-        Chunks::from_rects(grid, &[[a.x, a.y, b.x, b.y]])
+    /// The baked map's chunks, as the map is today.
+    pub fn baked(terrain: &Terrain) -> Chunks {
+        let mut chunks = Chunks::empty(Grid::of(terrain));
+        chunks.mark_baked(terrain);
+        chunks.inside = chunks.baked.clone();
+        chunks
+    }
+
+    /// Takes which chunks are baked from the map (after a bake, too).
+    pub fn mark_baked(&mut self, terrain: &Terrain) {
+        self.baked.fill(false);
+        let (first, _) = terrain.grid_chunks();
+        let width = terrain.chunks_x();
+        for index in (0..terrain.chunk_count()).filter(|&i| terrain.has_chunk(i)) {
+            // The terrain's grid and this one may differ (a list with its own origin).
+            let c = first + IVec2::new((index % width) as i32, (index / width) as i32);
+            let at = terrain.grid_origin() + (c.as_vec2() + 0.5) * terrain.chunk_side();
+            if let Some(i) = self.grid.index(self.grid.chunk_at(at)) {
+                self.baked[i] = true;
+            }
+        }
+    }
+
+    /// Whether a chunk is in the baked map.
+    pub fn is_baked(&self, c: IVec2) -> bool {
+        self.grid.index(c).is_some_and(|i| self.baked[i])
     }
 
     /// The chunks in these rectangles (`[x0, z0, x1, z1]`, inclusive), as far as within
@@ -160,10 +171,9 @@ impl Chunks {
 
     /// Chunks chosen but not baked, and baked but not chosen.
     pub fn changes(&self) -> (usize, usize) {
-        let added = self.iter().filter(|c| !self.grid.baked(*c)).count();
-        let removed = rect(self.grid.baked_from, self.grid.baked)
-            .filter(|c| self.grid.within(*c) && !self.has(*c))
-            .count();
+        let pairs = self.inside.iter().zip(&self.baked);
+        let added = pairs.clone().filter(|(i, b)| **i && !**b).count();
+        let removed = pairs.filter(|(i, b)| !**i && **b).count();
         (added, removed)
     }
 
@@ -315,18 +325,33 @@ impl Chunks {
     /// The file's text: a comment, then one rectangle per line.
     pub fn write(&self) -> String {
         let mut text = String::from(HEADER);
+        let o = self.grid.origin;
+        text += &format!("origin {} {}\n", o.x, o.y);
         for [x0, z0, x1, z1] in self.rects() {
             text += &format!("{x0} {z0} {x1} {z1}\n");
         }
         text
     }
 
-    /// Reads a chunk list's rectangles (`x0 z0 x1 z1` a line, inclusive; `#` comments).
-    pub fn parse(text: &str) -> Result<Vec<[i32; 4]>, String> {
+    /// Reads a chunk list: its grid's origin (`origin x z`, map metres, if given) and its
+    /// rectangles (`x0 z0 x1 z1` a line, inclusive); `#` comments.
+    pub fn parse(text: &str) -> Result<(Option<Vec2>, Vec<[i32; 4]>), String> {
+        let mut origin = None;
         let mut rects = Vec::new();
         for (n, line) in text.lines().enumerate() {
             let line = line.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("origin") {
+                let wrong = || format!("line {}: not `origin x z`: {line}", n + 1);
+                let numbers: Vec<f32> = (rest.split_whitespace().map(str::parse))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| wrong())?;
+                let [x, z] = numbers[..] else {
+                    return Err(wrong());
+                };
+                origin = Some(Vec2::new(x, z));
                 continue;
             }
             let wrong = || format!("line {}: not `x0 z0 x1 z1`: {line}", n + 1);
@@ -341,7 +366,7 @@ impl Chunks {
             }
             rects.push([x0, z0, x1, z1]);
         }
-        Ok(rects)
+        Ok((origin, rects))
     }
 
     /// How far `p` is from the nearest chunk that's out (m; 0 in one), up to `LOOK`
@@ -427,17 +452,25 @@ pub fn rect(a: IVec2, b: IVec2) -> impl Iterator<Item = IVec2> {
 const HEADER: &str = "\
 # The chunks on the map (written by the map editor's chunk view, C; see \"Chunks\" in
 # src/editor/CLAUDE.md): rectangles of chunk indices, `x0 z0 x1 z1` a line, inclusive.
-# Chunks are 96 m; chunk (0, 0) has its corner at the frame's centre minus the baked
-# rectangle's half size, and the grid runs on any way from there (negative indices too).
+# Chunks are 96 m; chunk (0, 0) has its corner at `origin` (metres from the frame's
+# centre; never moves, so positions stay), and the grid runs on any way from there
+# (negative indices too). The bake bakes exactly these (`bake … map/<name>.chunks …`).
 ";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Gerach's grid: 100 × 88 chunks of 96 m.
+    /// Gerach's grid: chunks of 96 m from (−4800, −4224).
     fn grid() -> Grid {
-        Grid::new(Vec2::new(-4800.0, -4224.0), 96.0, IVec2::new(99, 87))
+        Grid::new(Vec2::new(-4800.0, -4224.0), 96.0)
+    }
+
+    /// Gerach as it was, 100 × 88 chunks, all baked.
+    fn rectangle(g: Grid) -> Chunks {
+        let mut chunks = Chunks::from_rects(g, &[[0, 0, 99, 87]]);
+        chunks.baked = chunks.inside.clone();
+        chunks
     }
 
     #[test]
@@ -457,7 +490,7 @@ mod tests {
     #[test]
     fn the_chunk_list_round_trips_merged() {
         let g = grid();
-        let today = Chunks::baked(g);
+        let today = rectangle(g);
         assert_eq!(today.rects(), vec![[0, 0, 99, 87]]);
         assert_eq!(today.count(), 8800);
         let mut chunks = Chunks::empty(g);
@@ -478,19 +511,27 @@ mod tests {
             ]
         );
         let text = chunks.write();
-        let back = Chunks::from_rects(g, &Chunks::parse(&text).unwrap());
+        assert!(text.contains("\norigin -4800 -4224\n"), "{text}");
+        let (origin, rects) = Chunks::parse(&text).unwrap();
+        assert_eq!(origin, Some(g.origin));
+        let back = Chunks::from_rects(g, &rects);
         assert_eq!(back.inside, chunks.inside);
         assert_eq!(back.write(), text);
         assert!(Chunks::parse("1 2 3").is_err() && Chunks::parse("5 0 4 0").is_err());
+        assert!(Chunks::parse("origin 1").is_err());
         assert_eq!(
             Chunks::parse("# c\n\n1 2 3 4 # d\n"),
-            Ok(vec![[1, 2, 3, 4]])
+            Ok((None, vec![[1, 2, 3, 4]]))
         );
+        // Gerach's own list is on its grid.
+        let gerach = std::fs::read_to_string(crate::editor::repo_file("map/gerach.chunks"));
+        let (origin, _) = Chunks::parse(&gerach.unwrap()).unwrap();
+        assert_eq!(origin, Some(g.origin));
     }
 
     #[test]
     fn steps_undo_and_redo() {
-        let mut chunks = Chunks::baked(grid());
+        let mut chunks = rectangle(grid());
         let none = Protected::default();
         chunks.add(IVec2::new(100, 0), IVec2::new(101, 1));
         chunks.toggle(IVec2::new(5, 5), &none).unwrap();
@@ -528,7 +569,7 @@ mod tests {
         // Out: 0; in the far deep: capped.
         assert_eq!(chunks.distance_out(at(500.0, 500.0)), 0.0);
         assert_eq!(chunks.distance_out(at(-10.0, 10.0)), 0.0);
-        let mut big = Chunks::baked(g);
+        let mut big = rectangle(g);
         assert_eq!(big.distance_out(at(4800.0, 4000.0)), 192.0);
         big.set([(IVec2::new(50, 40), false)]);
         // A hole has an edge like the outside.

@@ -152,6 +152,8 @@ impl Plugin for BasePlugin {
             EguiPlugin::default(),
             crate::ui::ShieldPlugin { pointer: false },
             camera::FlyCameraPlugin,
+            // The map's edge barricades, where the game has them.
+            crate::terrain::edge::EdgePlugin,
         ))
         .add_systems(Startup, base_setup);
     }

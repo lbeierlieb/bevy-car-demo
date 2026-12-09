@@ -52,11 +52,26 @@ pub fn start(traffic: usize) -> LocalLink {
         .name("local server".into())
         .spawn(move || {
             RUNNING.fetch_add(1, Ordering::Relaxed);
+            // Stopped while still starting (reading the map and building the world take
+            // seconds): nothing to save, so it ends without running.
+            let stopped = || {
+                let stopped = stopping.load(Ordering::Relaxed);
+                if stopped {
+                    RUNNING.fetch_sub(1, Ordering::Relaxed);
+                }
+                stopped
+            };
             // The built-in map, which the game has too (it never downloads this one).
             let file = Terrain::built_in();
             let terrain = Terrain::parse(&file).expect("the built-in map is broken");
+            if stopped() {
+                return;
+            }
             let server = Server::new(listener).with_map_file(file);
             let mut app = server_app(server, terrain, traffic, false);
+            if stopped() {
+                return;
+            }
             let server = app.world_mut().remove_resource::<Server>().unwrap();
             let server = server
                 .with_map(MapPlayers::Everyone)

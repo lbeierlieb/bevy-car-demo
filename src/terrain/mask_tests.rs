@@ -106,20 +106,34 @@ fn a_map_of_two_groups_of_chunks_reads_as_written() {
     assert!(Terrain::parse(&two_groups(Some(1))).is_err());
 }
 
-/// Gerach without its north-east quarter (an L) and with a hole of one chunk in the
-/// south-west: the chunk-grid coordinates of the hole.
-fn l_with_a_hole() -> (Terrain, IVec2) {
+/// Gerach's first rectangle (chunks (0, 0) to (99, 87) of its grid) without its
+/// north-east quarter (an L) and with a hole of one chunk in the south-west: the
+/// chunk-grid coordinates of the hole, and where grid chunk (0, 0) is in the map's
+/// rectangle (for chunk indices).
+fn l_with_a_hole() -> (Terrain, IVec2, IVec2) {
     let hole = IVec2::new(20, 20);
-    let terrain = Terrain::baked().masked(|c| !(c.x >= 50 && c.y < 44) && c != hole);
-    (terrain, hole)
+    let baked = Terrain::baked();
+    let first = baked.grid_chunks().0;
+    let terrain = baked.masked(|c| {
+        let g = c + first;
+        let old = g.cmpge(IVec2::ZERO).all() && g.cmple(IVec2::new(99, 87)).all();
+        old && !(g.x >= 50 && g.y < 44) && g != hole
+    });
+    (terrain, hole, -first)
+}
+
+/// The old rectangle's corners (m).
+fn old_rectangle(terrain: &Terrain) -> (Vec2, Vec2) {
+    let lo = terrain.grid_origin();
+    (lo, lo + Vec2::new(100.0, 88.0) * terrain.chunk_side())
 }
 
 /// On the L-shaped map with a hole, `has` is false in the chunks taken away; the distance
 /// to the edge is to the nearest chunk out, round the L's inner corner and the hole too.
 #[test]
 fn the_edge_distance_follows_an_l_and_a_hole() {
-    let (terrain, hole) = l_with_a_hole();
-    let (lo, hi) = terrain.bounds();
+    let (terrain, hole, _) = l_with_a_hole();
+    let (lo, hi) = old_rectangle(&terrain);
     let side = terrain.chunk_side();
     let at = |x: f32, z: f32| lo + Vec2::new(x, z) * side;
     assert!(terrain.has(lo.x + 10.0, lo.y + 10.0));
@@ -160,7 +174,7 @@ fn the_edge_distance_follows_an_l_and_a_hole() {
 /// traffic network ends short of the barricades.
 #[test]
 fn a_masked_maps_edge_has_barricades_a_skirt_and_traffics_end() {
-    let (terrain, hole) = l_with_a_hole();
+    let (terrain, hole, at_grid) = l_with_a_hole();
     let barricades = terrain.edge_barricades();
     for b in &barricades {
         let off = terrain.edge_distance(b.at) - EDGE_BARRICADES;
@@ -174,7 +188,7 @@ fn a_masked_maps_edge_has_barricades_a_skirt_and_traffics_end() {
     println!("{} barricades on the L (Gerach: {whole})", barricades.len());
     // The new edge along the quarter taken away crosses roads the rectangle's didn't.
     let side = terrain.chunk_side();
-    let (lo, _) = terrain.bounds();
+    let (lo, _) = old_rectangle(&terrain);
     let corner = lo + Vec2::new(50.0, 44.0) * side;
     let new_edge = (barricades.iter())
         .filter(|b| b.at.x > corner.x - 101.0 && b.at.y < corner.y + 101.0)
@@ -197,7 +211,10 @@ fn a_masked_maps_edge_has_barricades_a_skirt_and_traffics_end() {
     }
     // The skirt: on the hole's sides, facing into it, and along the L's inner sides; none
     // inside or on chunks that are out.
-    let index = |c: IVec2| c.y as usize * terrain.chunks_x() + c.x as usize;
+    let index = |c: IVec2| {
+        let c = c + at_grid;
+        c.y as usize * terrain.chunks_x() + c.x as usize
+    };
     let mut mesh = FlatMesh::default();
     terrain.edge_skirt(index(hole + IVec2::X), &mut mesh);
     assert!(mesh.triangles() > 0);

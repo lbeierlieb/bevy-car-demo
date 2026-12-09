@@ -57,6 +57,7 @@ pub fn draw(
     terrain: Res<Terrain>,
     map: Res<MapView>,
     mut view: ResMut<ChunkView>,
+    mut bake: ResMut<crate::editor::bake::Bake>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
     let view = &mut *view;
@@ -157,7 +158,7 @@ pub fn draw(
             let chunks = &view.chunks;
             if first.cmple(last).all() {
                 for c in rect(first, last) {
-                    let (inside, baked) = (chunks.has(c), grid.baked(c));
+                    let (inside, baked) = (chunks.has(c), chunks.is_baked(c));
                     if inside && !baked {
                         painter.rect_filled(chunk_rect(c), 0.0, ADDED);
                     } else if baked && !inside {
@@ -328,7 +329,7 @@ pub fn draw(
                 ),
             );
         });
-    panel(ctx, view);
+    panel(ctx, view, &mut bake);
     view.fresh = false;
     Ok(())
 }
@@ -487,7 +488,7 @@ fn redo_step(view: &mut ChunkView) {
 }
 
 /// The view's panel (top left): the file, buttons, what's shown, the status.
-fn panel(ctx: &egui::Context, view: &mut ChunkView) {
+fn panel(ctx: &egui::Context, view: &mut ChunkView, bake: &mut crate::editor::bake::Bake) {
     egui::Area::new(egui::Id::new("chunks panel"))
         .order(egui::Order::Tooltip)
         .anchor(Align2::LEFT_TOP, [10.0, 10.0])
@@ -525,12 +526,34 @@ fn panel(ctx: &egui::Context, view: &mut ChunkView) {
                     {
                         redo_step(view);
                     }
-                    ui.add_enabled(false, egui::Button::new("Import and bake"))
-                        .on_disabled_hover_text("Comes with the chunked bake");
+                    let running = bake.running();
+                    if ui
+                        .add_enabled(running.is_none(), egui::Button::new("Import and bake"))
+                        .on_hover_text(
+                            "Save the list, fetch OSM for the chunks the map file has \
+                             nothing for yet, bake the chunks and reload the map",
+                        )
+                        .clicked()
+                    {
+                        if view.chunks.dirty() {
+                            view.save();
+                        }
+                        if !view.chunks.dirty() {
+                            bake.import_requested = true;
+                        }
+                    }
                     if ui.button("Close").on_hover_text("C or Esc").clicked() {
                         view.open = false;
                     }
                 });
+                if let Some((elapsed, line)) = bake.running() {
+                    ui.add(
+                        egui::ProgressBar::new(bake.progress(elapsed)).text(bake.doing(elapsed)),
+                    );
+                    ui.small(line);
+                } else if let Some((ok, message)) = &bake.last {
+                    ui.colored_label(if *ok { GOOD } else { BAD }, message);
+                }
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut view.show.overview, "Country");
                     ui.checkbox(&mut view.show.grid, "Grid");

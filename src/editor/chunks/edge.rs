@@ -171,7 +171,7 @@ mod tests {
     /// it's one closed line, and a road across the arm is barricaded where it crosses.
     #[test]
     fn the_edge_lines_follow_an_l() {
-        let g = Grid::new(Vec2::new(-4800.0, -4224.0), 96.0, IVec2::new(99, 87));
+        let g = Grid::new(Vec2::new(-4800.0, -4224.0), 96.0);
         let mut chunks = Chunks::empty(g);
         chunks.add(IVec2::new(0, 0), IVec2::new(9, 4));
         chunks.add(IVec2::new(0, 5), IVec2::new(4, 9));
@@ -193,12 +193,12 @@ mod tests {
         assert!((edge.marks[0] - (g.origin + Vec2::new(700.0, 100.0))).length() < 0.1);
     }
 
-    /// Today's whole rectangle gives the barricades the game puts (`edge_barricades`).
+    /// Gerach's chunks give the barricades the game puts (`edge_barricades`).
     #[test]
-    fn gerachs_rectangle_has_the_games_barricades() {
+    fn gerachs_chunks_have_the_games_barricades() {
         use crate::terrain::{RoadClass, Terrain};
         let terrain = Terrain::baked();
-        let chunks = Chunks::baked(Grid::of(&terrain));
+        let chunks = Chunks::baked(&terrain);
         let roads = (terrain.roads.iter())
             .filter(|r| r.for_cars() && r.class != RoadClass::Track)
             .map(|r| &r.points[..]);
@@ -219,14 +219,12 @@ mod tests {
         use crate::terrain::{RoadClass, Terrain};
         let gone = |c: IVec2| (c.x >= 50 && c.y < 44) || c == IVec2::new(20, 20);
         let terrain = Terrain::baked().masked(|c| !gone(c));
-        let grid = Grid::of(&terrain);
-        let mut chunks = Chunks::baked(grid);
+        // The view reads the map's chunks (`Terrain::has_chunk`): those taken away are out.
+        let chunks = Chunks::baked(&terrain);
         let (first, last) = terrain.grid_chunks();
-        chunks.set(
-            super::super::selection::rect(first, last)
-                .filter(|c| gone(*c - first))
-                .map(|c| (c, false)),
-        );
+        let hole = first + IVec2::new(20, 20);
+        assert!(!chunks.has(hole) && !chunks.is_baked(hole));
+        assert!(super::super::selection::rect(first, last).any(|c| chunks.has(c)));
         let (lo, hi) = terrain.bounds();
         for k in 0..20_000u32 {
             let t = Vec2::new(
