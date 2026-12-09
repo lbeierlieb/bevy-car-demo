@@ -1,29 +1,45 @@
-//! Driving on keys and buttons: gas and brake ramp in (`car::KEY_GAS_RISE`), as key
-//! steering turns the wheels gradually, so a full press doesn't upset the car.
+//! Driving on keys and buttons: gas and brake ramp in (`filter::KEY_GAS_RISE`), as key
+//! steering turns the wheels gradually, so a full press doesn't upset the car. The
+//! controls go through the game's filter (`input::filter`) before the car takes them.
 
 use bevy::prelude::*;
 
 use super::handling::with_knuckles;
 use super::{STEP, step_car};
 use crate::car::{Car, CarSetup, DriverInput};
+use crate::input::filter::{self, Asked};
 use crate::terrain::Terrain;
 
-/// Gas and brake on keys (or analogue, `keys` false), the aids on as for a keyboard.
-fn pedals(throttle: f32, brake: f32, keys: bool) -> DriverInput {
-    DriverInput {
+/// Gas and brake on keys (or analogue, `keys` false).
+fn pedals(throttle: f32, brake: f32, keys: bool) -> Asked {
+    Asked {
         throttle,
         brake,
         throttle_keys: keys,
         brake_keys: keys,
+        ..default()
+    }
+}
+
+/// The aids on, as for a keyboard.
+fn aids() -> DriverInput {
+    DriverInput {
         traction_control: true,
         abs: true,
         ..default()
     }
 }
 
-fn drive(car: &mut Car, input: DriverInput, steps: usize) {
+/// `car` driven a step by what's `asked`, through the filter, the rest of the input
+/// `input`.
+fn drive_one(car: &mut Car, asked: &Asked, input: DriverInput) {
+    let input = filter::filtered(input, asked, Some(car), STEP);
+    car.drive(&input, STEP);
+}
+
+fn drive(car: &mut Car, asked: Asked, steps: usize) {
     for _ in 0..steps {
-        car.drive(&input, STEP);
+        drive_one(car, &asked, aids());
     }
 }
 
@@ -81,11 +97,14 @@ fn launch(setup: CarSetup, keys: bool, tc: bool) -> (f32, f32) {
     car.parking_brake = false;
     car.drivetrain.gear = 1;
     let start = car.body.position;
-    let mut input = pedals(1.0, 0.0, keys);
-    input.traction_control = tc;
+    let asked = pedals(1.0, 0.0, keys);
+    let input = DriverInput {
+        traction_control: tc,
+        ..aids()
+    };
     let mut spin = 0.0;
     for _ in 0..(1.5 / STEP) as usize {
-        car.drive(&input, STEP);
+        drive_one(&mut car, &asked, input);
         step_car(&mut car, &terrain, STEP);
         spin += (car.shaft_speed() - car.forward_speed()).max(0.0) * STEP;
     }
@@ -119,7 +138,7 @@ fn tapped(speed: f32, tap: f32, back: f32) -> (f32, f32) {
     let terrain = Terrain::flat();
     let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
     car.body.velocity = car.body.rotation * Vec3::NEG_Z * speed;
-    let keys = |left| DriverInput {
+    let keys = |left| Asked {
         steer_keys: left,
         ..default()
     };
@@ -158,7 +177,7 @@ struct Sample {
 }
 
 fn sample(car: &Car, t: f32) -> Sample {
-    let (middle, _) = crate::car::key_window(&car.setup, &car.body, true);
+    let (middle, _) = filter::key_window(&car.setup, &car.body, true);
     let (slip, yaw) = super::handling::slip_and_yaw(car);
     Sample {
         t,
@@ -171,14 +190,24 @@ fn sample(car: &Car, t: f32) -> Sample {
 }
 
 /// `setup` on warm tires brought up to `speed` (m/s) straight on, on the automatic, then
-/// driven for `seconds` by `keys` (the time since, and the car: the input; its throttle
-/// left at 0 holds the speed by an analogue pedal; it may nudge the car too): what
-/// happened, step by step.
+/// driven for `seconds` by `keys` (the time since, and the car: what's asked for; the
+/// throttle left at 0 holds the speed by an analogue pedal; it may nudge the car too):
+/// what happened, step by step.
 fn on_keys(
     setup: CarSetup,
     speed: f32,
     seconds: f32,
-    mut keys: impl FnMut(f32, &mut Car) -> DriverInput,
+    mut keys: impl FnMut(f32, &mut Car) -> Asked,
+) -> Vec<Sample> {
+    pulling(setup, speed, seconds, |t, car| (keys(t, car), false))
+}
+
+/// The same, `keys` also saying whether the handbrake is held.
+fn pulling(
+    setup: CarSetup,
+    speed: f32,
+    seconds: f32,
+    mut keys: impl FnMut(f32, &mut Car) -> (Asked, bool),
 ) -> Vec<Sample> {
     let terrain = Terrain::flat();
     let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
@@ -189,7 +218,7 @@ fn on_keys(
     let hold = |car: &Car| (0.3 + 0.5 * (speed - car.forward_speed())).clamp(0.0, 1.0);
     let mut t = 0.0;
     while car.forward_speed() < speed && t < 60.0 {
-        car.drive(&pedals(1.0, 0.0, false), STEP);
+        drive_one(&mut car, &pedals(1.0, 0.0, false), aids());
         step_car(&mut car, &terrain, STEP);
         t += STEP;
     }
@@ -202,21 +231,23 @@ fn on_keys(
     let mut samples = Vec::new();
     for step in 0..(seconds / STEP) as usize {
         let t = step as f32 * STEP;
-        let mut input = keys(t, &mut car);
-        if input.throttle == 0.0 && input.brake == 0.0 && !input.handbrake_held {
-            input.throttle = hold(&car);
+        let (mut asked, handbrake_held) = keys(t, &mut car);
+        if asked.throttle == 0.0 && asked.brake == 0.0 && !handbrake_held {
+            asked.throttle = hold(&car);
         }
-        input.traction_control = true;
-        input.abs = true;
-        car.drive(&input, STEP);
+        let input = DriverInput {
+            handbrake_held,
+            ..aids()
+        };
+        drive_one(&mut car, &asked, input);
         step_car(&mut car, &terrain, STEP);
         samples.push(sample(&car, t + STEP));
     }
     samples
 }
 
-fn steering(left: f32) -> DriverInput {
-    DriverInput {
+fn steering(left: f32) -> Asked {
+    Asked {
         steer_keys: left,
         ..default()
     }
@@ -271,18 +302,17 @@ fn handbrake_slide(
     speed: f32,
     bend: f32,
     pull: f32,
-    mut catch: impl FnMut(f32, &Car) -> DriverInput,
+    mut catch: impl FnMut(f32, &Car) -> Asked,
 ) -> Vec<Sample> {
-    on_keys(setup, speed, 7.0, |t, car| {
+    pulling(setup, speed, 7.0, |t, car| {
         if t < 2.0 {
-            DriverInput {
+            let wheel = Asked {
                 steer: Some(bend),
                 ..default()
-            }
+            };
+            (wheel, false)
         } else {
-            let mut input = catch(t - 2.0, car);
-            input.handbrake_held = t < 2.0 + pull;
-            input
+            (catch(t - 2.0, car), t < 2.0 + pull)
         }
     })
 }
@@ -290,7 +320,7 @@ fn handbrake_slide(
 /// A driver on keys catching a slide: `reaction` s after the rear is `notice`° out, the key
 /// against it while it's still swinging out (the yaw rate the bend's way), let go once
 /// it swings back.
-fn key_catcher(reaction: f32) -> impl FnMut(f32, &Car) -> DriverInput {
+fn key_catcher(reaction: f32) -> impl FnMut(f32, &Car) -> Asked {
     const NOTICE: f32 = 5.0;
     let mut noticed: Option<f32> = None;
     move |t, car| {

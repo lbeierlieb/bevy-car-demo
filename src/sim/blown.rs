@@ -85,7 +85,7 @@ fn through_the_gears(setup: CarSetup, pedal: bool, throttle: f32, seconds: f32) 
     while time < seconds {
         let gear = car.drivetrain.gear;
         let mut input = DriverInput {
-            steer: Some(crate::sim::steer_straight(&car, crate::car::STANDING_YAW)),
+            steer: crate::sim::steer_straight(&car, crate::car::STANDING_YAW),
             throttle,
             clutch: pedal.then_some(0.0),
             traction_control: true,
@@ -215,7 +215,7 @@ fn the_game_predicts_a_supercharged_car_as_the_server_drives_it() {
     let mut game = spawn(read.setup_with(maps));
     for i in 0..(8.0 / DT) as usize {
         let input = DriverInput {
-            steer: Some(0.0),
+            steer: 0.0,
             throttle: 1.0,
             // First, then third from 3 s on: floored there, the clutch slips.
             clutch: Some(if (360..400).contains(&i) { 1.0 } else { 0.0 }),

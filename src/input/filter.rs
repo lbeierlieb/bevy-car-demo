@@ -1,0 +1,168 @@
+//! The controls' filter: what the driver's inputs ask for (`Asked`) to the steering and
+//! pedals the step's input carries (`filtered`). It runs on the game's side only, every
+//! fixed step before the car is driven (`car::take_input`), from the predicted car as it
+//! is then; the server, the prediction and replays only apply what it gave (user's
+//! decision: no input filtering in the physics).
+//!
+//! Keys and buttons: gas and brake ramp in (`KEY_GAS_RISE`), steering turns gradually,
+//! slower the faster the car goes, and the front wheels stay within the slip window
+//! (`key_window`). An analogue input goes through as it is.
+
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use bevy::prelude::*;
+
+use crate::car::{Car, CarSetup, DriverInput};
+use crate::physics::rigid_body::RigidBody;
+
+/// How fast the keys turn the front wheels towards full lock, in full locks per second,
+/// standing; falling with the speed, to half at `KEY_STEER_HALF` (m/s): a tap at speed
+/// only nudges the wheels.
+pub const KEY_STEER_RATE: f32 = 1.0;
+pub const KEY_STEER_HALF: f32 = 15.0;
+/// How fast they come back towards the middle (released, or steering the other way),
+/// falling less with the speed (half at `KEY_RETURN_HALF`), so letting go straightens the
+/// car quickly.
+pub const KEY_STEER_RETURN_RATE: f32 = 2.5;
+pub const KEY_RETURN_HALF: f32 = 30.0;
+/// Gas on a key or button comes in gradually, as key steering turns the wheels: rising at
+/// this rate (pedal travel per second: full in 0.4 s; the gear's limit from the profile's
+/// `throttle_by_gear` sooner, see `DriverInput::take`) and falling at `KEY_GAS_FALL` (off
+/// in 0.12 s). An analogue pedal works directly.
+pub const KEY_GAS_RISE: f32 = 2.5;
+pub const KEY_GAS_FALL: f32 = 8.0;
+/// The brake on a key or button: full in a quarter second, off in a tenth.
+pub const KEY_BRAKE_RISE: f32 = 4.0;
+pub const KEY_BRAKE_FALL: f32 = 10.0;
+
+/// How far key-steered front wheels may point off the way the front axle goes, as a share
+/// of the front tires' peak slip angle (`TireParams::peak_angle`: 10–11° on street
+/// tires): a held key turns them to the most grip, not past it.
+pub const KEY_SLIP: f32 = 1.0;
+/// With no key held, the share of that they may: let go, the wheels point nearly where
+/// the front axle goes, as a loose wheel's caster turns it, and so countersteer by
+/// themselves (at the window's edge, `1.0`, they'd still pull into the slide at the most
+/// grip: a rear-drive car spun).
+pub const KEY_FREE_SLIP: f32 = 0.25;
+/// Under this speed of the front axle (m/s) the slip window opens up (by a radian for
+/// every m/s less): standing, the way it goes means nothing, and at walking pace it goes
+/// where the wheels point anyway.
+pub const KEY_WINDOW_SPEED: f32 = 3.0;
+
+/// Steering and pedals as the driver's controls ask for them, before the filter.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Asked {
+    /// Steering by an axis, -1 (right) to 1 (left) of full lock, after its curve.
+    pub steer: Option<f32>,
+    /// Steering by keys or buttons: -1 (right), 0 or 1 (left), to turn towards.
+    pub steer_keys: f32,
+    /// The pedals (a throttle on keys already limited for the gear).
+    pub throttle: f32,
+    pub brake: f32,
+    /// Gas and brake come from keys or buttons: they ramp.
+    pub throttle_keys: bool,
+    pub brake_keys: bool,
+}
+
+/// `input` with the steering and pedals `asked` for, filtered for a step of `dt` from
+/// `car` as it is before the step (its controls the last step's). Without a car (the
+/// server has ours), what's asked for goes through as it is, keys at full.
+pub fn filtered(input: DriverInput, asked: &Asked, car: Option<&Car>, dt: f32) -> DriverInput {
+    let Some(car) = car else {
+        return DriverInput {
+            steer: asked.steer.unwrap_or(asked.steer_keys),
+            throttle: asked.throttle,
+            brake: asked.brake,
+            ..input
+        };
+    };
+    let c = &car.controls;
+    DriverInput {
+        steer: match asked.steer {
+            // A steering wheel turns the front wheels directly, at a fixed ratio.
+            Some(steer) => steer,
+            None => key_steer(car, asked.steer_keys, dt),
+        },
+        throttle: ramp(
+            c.throttle,
+            asked.throttle,
+            asked.throttle_keys,
+            KEY_GAS_RISE,
+            KEY_GAS_FALL,
+            dt,
+        ),
+        brake: ramp(
+            c.brake,
+            asked.brake,
+            asked.brake_keys,
+            KEY_BRAKE_RISE,
+            KEY_BRAKE_FALL,
+            dt,
+        ),
+        ..input
+    }
+}
+
+/// A pedal's position `now` one step of `dt` on towards `to`: on keys, rising at `rise`
+/// and falling at `fall` (per second); otherwise there at once.
+fn ramp(now: f32, to: f32, keys: bool, rise: f32, fall: f32, dt: f32) -> f32 {
+    if keys {
+        now + (to - now).clamp(-fall * dt, rise * dt)
+    } else {
+        to
+    }
+}
+
+/// Where the keys (`keys`: -1, 0 or 1) turn `car`'s front wheels in a step of `dt`.
+/// Rate-limited like turning a real wheel, the slower the faster the car goes. Turning in
+/// is slow so a tap only nudges the wheels; letting go (or steering the other way) brings
+/// them back to the middle faster. The front wheels stay within the slip window around
+/// where the front axle goes (`key_window`), with a key held or not: a held key doesn't
+/// bury the fronts, and let go, the wheels follow where the axle goes, into a slide too.
+/// Moving towards the window's middle (catching a slide) is as quick as coming back.
+fn key_steer(car: &Car, keys: f32, dt: f32) -> f32 {
+    let now = car.controls.steer;
+    let (middle, half) = key_window(&car.setup, &car.body, keys != 0.0);
+    let lock = car.setup.max_steer.max(1e-3);
+    let (low, high) = ((middle - half) / lock, (middle + half) / lock);
+    let target = keys.clamp(low, high).clamp(-1.0, 1.0);
+    let towards_middle = (target - now) * now < 0.0 || (target - now) * (middle / lock - now) > 0.0;
+    // (A car whose simulation blew up has no speed to go by.)
+    let speed = car.forward_speed().abs().min(500.0);
+    let rate = if towards_middle {
+        KEY_STEER_RETURN_RATE / (1.0 + speed / KEY_RETURN_HALF)
+    } else {
+        KEY_STEER_RATE / (1.0 + speed / KEY_STEER_HALF)
+    };
+    let max_delta = rate * dt;
+    now + (target - now).clamp(-max_delta, max_delta)
+}
+
+/// The slip window key steering keeps the front wheels in: its middle, the way the front
+/// axle goes relative to where the car points (rad, positive left, its yaw included;
+/// reversing too, the line it moves along), and how far either side of it the wheels may
+/// point (rad), with a key `held` or not.
+pub fn key_window(setup: &CarSetup, body: &RigidBody, held: bool) -> (f32, f32) {
+    let rotation = body.rotation;
+    let forward = body.velocity.dot(rotation * Vec3::NEG_Z);
+    let yaw = body.angular_velocity.dot(rotation * Vec3::Y);
+    // The front axle is ahead (-z): turning left moves it left.
+    let left = body.velocity.dot(rotation * Vec3::NEG_X) - setup.front_z * yaw;
+    let line = left.atan2(forward);
+    // Folded onto the half facing forward: reversing, the wheels line up the same way.
+    let middle = if line > FRAC_PI_2 {
+        line - PI
+    } else if line < -FRAC_PI_2 {
+        line + PI
+    } else {
+        line
+    };
+    let speed = forward.hypot(left);
+    let share = if held { KEY_SLIP } else { KEY_FREE_SLIP };
+    let half = share * setup.front.tire.peak_angle() + (KEY_WINDOW_SPEED - speed).max(0.0);
+    if middle.is_finite() && half.is_finite() {
+        (middle, half)
+    } else {
+        (0.0, PI)
+    }
+}

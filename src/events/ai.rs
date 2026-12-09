@@ -1469,7 +1469,7 @@ impl Brain {
         };
         let wheel = (wheelbase * curvature).atan() - YAW_DAMPING * (yaw_rate - wanted_yaw) - back;
         let steer = (wheel / car.setup.max_steer).clamp(-1.0, 1.0);
-        input.steer = Some(steer);
+        input.steer = steer;
 
         // Pedals: a PI loop on the speed aimed for a little ahead.
         // No faster than the turn back to the path allows either (off it, or facing
@@ -1644,7 +1644,7 @@ impl Brain {
                 turning,
                 back_to,
             }) => {
-                input.steer = Some(lock);
+                input.steer = lock;
                 input.throttle = 0.0;
                 input.brake = 0.0;
                 let (mut t, mut waited) = (t, waited);

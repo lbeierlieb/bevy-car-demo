@@ -1617,9 +1617,13 @@ fn lane_change(setup: CarSetup, steer: impl Fn(f32) -> (f32, Option<f32>)) -> La
     for step in 0..4 * CHASSIS_HZ as usize {
         let t = step as f32 * dt;
         let (keys, stick) = steer(t);
-        input.steer_keys = keys;
-        input.steer = stick.map(|push| curve.at(push));
-        input.throttle = (0.3 + 0.5 * (25.0 - car.forward_speed())).clamp(0.0, 1.0);
+        let asked = crate::input::filter::Asked {
+            steer: stick.map(|push| curve.at(push)),
+            steer_keys: keys,
+            throttle: (0.3 + 0.5 * (25.0 - car.forward_speed())).clamp(0.0, 1.0),
+            ..default()
+        };
+        let input = crate::input::filter::filtered(input, &asked, Some(&car), dt);
         car.drive(&input, dt);
         step_car(&mut car, &terrain, dt);
         let (s, y) = slip_and_yaw(&car);

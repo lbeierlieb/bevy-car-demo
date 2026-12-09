@@ -16,7 +16,6 @@ use crate::physics::fuel::{self, Fuel, Tank};
 use crate::physics::rigid_body::RigidBody;
 use crate::physics::suspension::{ArmGeometry, AxleSetup, Corner};
 use crate::physics::tire::TireParams;
-use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::storage::Folder;
 use crate::terrain::Terrain;
@@ -1546,36 +1545,6 @@ impl Plugin for CarPlugin {
     }
 }
 
-/// How fast the keys turn the front wheels towards full lock, in full locks per second,
-/// standing; falling with the speed, to half at `KEY_STEER_HALF` (m/s): a tap at speed
-/// only nudges the wheels.
-pub const KEY_STEER_RATE: f32 = 1.0;
-pub const KEY_STEER_HALF: f32 = 15.0;
-/// How fast they come back towards the middle (released, or steering the other way),
-/// falling less with the speed (half at `KEY_RETURN_HALF`), so letting go straightens the
-/// car quickly.
-pub const KEY_STEER_RETURN_RATE: f32 = 2.5;
-pub const KEY_RETURN_HALF: f32 = 30.0;
-/// Gas on a key or button comes in gradually, as key steering turns the wheels: rising at
-/// this rate (pedal travel per second: full in 0.4 s; the gear's limit from the profile's
-/// `throttle_by_gear` sooner, see `DriverInput::take`) and falling at `KEY_GAS_FALL` (off
-/// in 0.12 s). An analogue pedal works directly.
-pub const KEY_GAS_RISE: f32 = 2.5;
-pub const KEY_GAS_FALL: f32 = 8.0;
-/// The brake on a key or button: full in a quarter second, off in a tenth.
-pub const KEY_BRAKE_RISE: f32 = 4.0;
-pub const KEY_BRAKE_FALL: f32 = 10.0;
-
-/// A pedal's position `now` one step of `dt` on towards `to`: on keys, rising at `rise`
-/// and falling at `fall` (per second); otherwise there at once.
-fn ramp(now: f32, to: f32, keys: bool, rise: f32, fall: f32, dt: f32) -> f32 {
-    if keys {
-        now + (to - now).clamp(-fall * dt, rise * dt)
-    } else {
-        to
-    }
-}
-
 /// The driver asked for reverse while the car was rolling (`drive` refused it).
 #[derive(Message)]
 pub struct ReverseRefused;
@@ -1648,15 +1617,12 @@ pub enum ResetRule {
 /// step's input is all that has to go to the server for it to drive the car alike.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DriverInput {
-    /// Steering by an axis, -1 (right) to 1 (left) of full lock.
-    pub steer: Option<f32>,
-    /// Steering by keys or buttons: -1 (right), 0 or 1 (left), to turn towards.
-    pub steer_keys: f32,
+    /// The front wheels' steering, -1 (right) to 1 (left) of full lock, and the pedals:
+    /// as the game's filter made them from the driver's controls (`input::filter`), the
+    /// car takes them as they are.
+    pub steer: f32,
     pub throttle: f32,
     pub brake: f32,
-    /// Gas and brake come from keys or buttons: the car ramps them (`KEY_GAS_RISE`).
-    pub throttle_keys: bool,
-    pub brake_keys: bool,
     /// Clutch pedal travel, if there's a pedal.
     pub clutch: Option<f32>,
     /// A handbrake lever's travel, if it's a lever.
@@ -1710,18 +1676,23 @@ impl DriverInput {
     /// (`Counters`: each counts once however many steps a frame runs, none is lost when a
     /// frame runs none, and a step driven again counts none again). As precise as it
     /// goes over the network: the car is driven by exactly what the server is sent. A
-    /// throttle on keys is limited by the profile's limit for `gear`, the gear the car is
-    /// in (`input::throttle_limit`), so the server sees the same limited throttle.
-    pub fn take(wheel: &WheelInput, presses: &mut Presses, gear: i8) -> Self {
+    /// steering and pedals are filtered for `car`, the driven car before the step
+    /// (`input::filter`): a throttle on keys limited by the profile's limit for the gear
+    /// it's in (`input::throttle_limit`), keys and buttons ramped, so the server sees
+    /// the same.
+    pub fn take(wheel: &WheelInput, presses: &mut Presses, car: Option<&Car>) -> Self {
+        let gear = car.map_or(0, |car| car.drivetrain.gear);
         let most = (wheel.throttle_limits.as_ref())
             .map_or(1.0, |limits| crate::input::throttle_limit(limits, gear));
-        let input = Self {
+        let asked = crate::input::filter::Asked {
             steer: wheel.steer,
             steer_keys: wheel.steer_keys,
             throttle: wheel.throttle.unwrap_or(0.0) * most,
             brake: wheel.brake.unwrap_or(0.0),
             throttle_keys: wheel.throttle_keys,
             brake_keys: wheel.brake_keys,
+        };
+        let input = Self {
             clutch: wheel.clutch,
             handbrake: wheel.handbrake,
             handbrake_held: wheel.handbrake_held,
@@ -1732,8 +1703,9 @@ impl DriverInput {
             traction_control: true,
             abs: true,
             presses: presses.counters,
+            ..default()
         };
-        input.sent()
+        crate::input::filter::filtered(input, &asked, car, crate::sim::STEP).sent()
     }
 
     /// The input as the other end reads it.
@@ -1751,25 +1723,24 @@ fn get_share(r: &mut Reader) -> Option<f32> {
     Some(f32::from(r.get::<u16>()?) / 65535.0)
 }
 
-/// About ten bytes: which of the optional ones there are and the buttons held as bits (16,
-/// then a byte of pedals on keys and the horn), the axes in 16 bits (steering signed), the
-/// shifter's gate, and the press counters in six bytes when not all nought (the last flag
-/// says so).
+/// About ten bytes: which of the optional ones there are and the buttons held as bits (16),
+/// the axes in 16 bits (steering signed), the shifter's gate, and the press counters in
+/// six bytes when not all nought (the last flag says so).
 impl Wire for DriverInput {
     fn put(&self, out: &mut Vec<u8>) {
         let bits = [
-            self.steer.is_some(),
+            false,
             self.clutch.is_some(),
             self.handbrake.is_some(),
             self.shifter.is_some(),
-            false,
+            self.horn,
             self.handbrake_held,
             false,
             self.ignition_held,
             self.away,
             false,
-            self.steer_keys > 0.0,
-            self.steer_keys < 0.0,
+            false,
+            false,
             self.traction_control,
             self.abs,
             false,
@@ -1777,11 +1748,7 @@ impl Wire for DriverInput {
         ];
         let flags = (bits.iter().enumerate()).fold(0u16, |f, (i, &b)| f | (u16::from(b) << i));
         flags.put(out);
-        (u8::from(self.throttle_keys) | u8::from(self.brake_keys) << 1 | u8::from(self.horn) << 2)
-            .put(out);
-        if let Some(steer) = self.steer {
-            ((steer.clamp(-1.0, 1.0) * 32767.0).round() as i16).put(out);
-        }
+        ((self.steer.clamp(-1.0, 1.0) * 32767.0).round() as i16).put(out);
         put_share(self.throttle, out);
         put_share(self.brake, out);
         if let Some(clutch) = self.clutch {
@@ -1803,20 +1770,11 @@ impl Wire for DriverInput {
     fn get(r: &mut Reader) -> Option<Self> {
         let flags: u16 = r.get()?;
         let bit = |i: u32| flags & (1 << i) != 0;
-        // (Bits 4, 6, 9 and 14 are unused.)
-        if [4, 6, 9, 14].into_iter().any(bit) {
+        // (Bits 0, 6, 9, 10, 11 and 14 are unused.)
+        if [0, 6, 9, 10, 11, 14].into_iter().any(bit) {
             return None;
         }
-        let keys: u8 = r.get()?;
-        if keys > 0b111 {
-            return None;
-        }
-        let steer = bit(0)
-            .then(|| Some(f32::from(r.get::<i16>()?) / 32767.0))
-            .flatten();
-        if bit(0) && steer.is_none() {
-            return None;
-        }
+        let steer = f32::from(r.get::<i16>()?) / 32767.0;
         let throttle = get_share(r)?;
         let brake = get_share(r)?;
         let mut optional = |on: bool| -> Option<Option<f32>> {
@@ -1846,13 +1804,10 @@ impl Wire for DriverInput {
             return None;
         }
         Some(Self {
-            steer: steer.map(|s| s.clamp(-1.0, 1.0)),
-            steer_keys: f32::from(i8::from(bit(10)) - i8::from(bit(11))),
+            steer: steer.clamp(-1.0, 1.0),
             throttle,
             brake,
-            throttle_keys: keys & 1 != 0,
-            brake_keys: keys & 2 != 0,
-            horn: keys & 4 != 0,
+            horn: bit(4),
             clutch,
             handbrake,
             handbrake_held: bit(5),
@@ -1898,8 +1853,9 @@ fn gather_presses(wheel: Res<WheelInput>, mut presses: ResMut<Presses>) {
     }
 }
 
-/// This step's input from the wheel, and whether the driver is at it. The throttle's limit
-/// on keys is the gear's the driven car is in now (an automatic's, not its lever's).
+/// This step's input from the wheel, and whether the driver is at it, filtered for the
+/// driven car as it is now (the throttle's limit on keys the gear's it's in: an
+/// automatic's, not its lever's).
 pub fn take_input(
     wheel: Res<WheelInput>,
     mut presses: ResMut<Presses>,
@@ -1908,8 +1864,7 @@ pub fn take_input(
     cars: Query<&Car, Without<ServerDriven>>,
     mut input: ResMut<StepInput>,
 ) {
-    let gear = cars.single().map_or(0, |car| car.drivetrain.gear);
-    let mut taken = DriverInput::take(&wheel, &mut presses, gear);
+    let mut taken = DriverInput::take(&wheel, &mut presses, cars.single().ok());
     taken.away = away.0;
     taken.traction_control = aids.traction_control;
     taken.abs = aids.abs;
@@ -2022,25 +1977,10 @@ impl Car {
             };
             wants_reverse && drivetrain.selected_gear() >= 0 && speed.abs() >= REVERSE_SPEED
         };
+        // The pedals and the steering as sent: the game filtered them (`input::filter`).
         let (go, stop) = (input.throttle, input.brake);
-        // On keys the pedals ramp (the full power button lifts the limit: the gas rises on
-        // at the same rate).
-        c.throttle = ramp(
-            c.throttle,
-            go,
-            input.throttle_keys,
-            KEY_GAS_RISE,
-            KEY_GAS_FALL,
-            dt,
-        );
-        c.brake = ramp(
-            c.brake,
-            stop,
-            input.brake_keys,
-            KEY_BRAKE_RISE,
-            KEY_BRAKE_FALL,
-            dt,
-        );
+        c.throttle = go;
+        c.brake = stop;
         let pull;
         (*parking_brake, pull) = parking_brake_rule(
             *parking_brake,
@@ -2055,82 +1995,13 @@ impl Car {
             c.brake = 1.0;
             c.handbrake = 1.0;
         }
-        if let Some(steer) = input.steer {
-            // A steering wheel turns the front wheels directly, at a fixed ratio.
-            c.steer = steer;
-        } else {
-            // Keys are rate-limited like turning a real wheel, the slower the faster the car
-            // goes. Turning in is slow so a tap only nudges the wheels; letting go (or
-            // steering the other way) brings them back to the middle faster. The front
-            // wheels stay within the slip window around where the front axle goes
-            // (`key_window`), with a key held or not: a held key doesn't bury the fronts,
-            // and let go, the wheels follow where the axle goes, into a slide too. Moving
-            // towards the window's middle (catching a slide) is as quick as coming back.
-            let (middle, half) = key_window(setup, body, input.steer_keys != 0.0);
-            let lock = setup.max_steer.max(1e-3);
-            let (low, high) = ((middle - half) / lock, (middle + half) / lock);
-            let target = input.steer_keys.clamp(low, high).clamp(-1.0, 1.0);
-            let towards_middle = (target - c.steer) * c.steer < 0.0
-                || (target - c.steer) * (middle / lock - c.steer) > 0.0;
-            // (A car whose simulation blew up has no speed to go by.)
-            let speed = speed.abs().min(500.0);
-            let rate = if towards_middle {
-                KEY_STEER_RETURN_RATE / (1.0 + speed / KEY_RETURN_HALF)
-            } else {
-                KEY_STEER_RATE / (1.0 + speed / KEY_STEER_HALF)
-            };
-            let max_delta = rate * dt;
-            c.steer += (target - c.steer).clamp(-max_delta, max_delta);
-        }
+        c.steer = input.steer;
         let yaw = body.angular_velocity.dot(body.rotation * Vec3::Y) * dt;
         let wheel = c.steer * setup.build.chassis().wheel_range / 2.0;
         let sides = [Button::IndicateLeft, Button::IndicateRight].map(|b| pressed.of(b));
         c.indicators
             .step(sides, pressed.of(Button::Hazards), yaw, wheel);
         refused
-    }
-}
-
-/// How far key-steered front wheels may point off the way the front axle goes, as a share
-/// of the front tires' peak slip angle (`TireParams::peak_angle`: 10–11° on street
-/// tires): a held key turns them to the most grip, not past it.
-pub const KEY_SLIP: f32 = 1.0;
-/// With no key held, the share of that they may: let go, the wheels point nearly where
-/// the front axle goes, as a loose wheel's caster turns it, and so countersteer by
-/// themselves (at the window's edge, `1.0`, they'd still pull into the slide at the most
-/// grip: a rear-drive car spun).
-pub const KEY_FREE_SLIP: f32 = 0.25;
-/// Under this speed of the front axle (m/s) the slip window opens up (by a radian for
-/// every m/s less): standing, the way it goes means nothing, and at walking pace it goes
-/// where the wheels point anyway.
-pub const KEY_WINDOW_SPEED: f32 = 3.0;
-
-/// The slip window key steering keeps the front wheels in: its middle, the way the front
-/// axle goes relative to where the car points (rad, positive left, its yaw included;
-/// reversing too, the line it moves along), and how far either side of it the wheels may
-/// point (rad), with a key `held` or not.
-pub fn key_window(setup: &CarSetup, body: &RigidBody, held: bool) -> (f32, f32) {
-    let rotation = body.rotation;
-    let forward = body.velocity.dot(rotation * Vec3::NEG_Z);
-    let yaw = body.angular_velocity.dot(rotation * Vec3::Y);
-    // The front axle is ahead (-z): turning left moves it left.
-    let left = body.velocity.dot(rotation * Vec3::NEG_X) - setup.front_z * yaw;
-    let line = left.atan2(forward);
-    // Folded onto the half facing forward: reversing, the wheels line up the same way.
-    let middle = if line > FRAC_PI_2 {
-        line - PI
-    } else if line < -FRAC_PI_2 {
-        line + PI
-    } else {
-        line
-    };
-    let speed = forward.hypot(left);
-    let share = if held { KEY_SLIP } else { KEY_FREE_SLIP };
-    let half = share * setup.front.tire.peak_angle() + (KEY_WINDOW_SPEED - speed).max(0.0);
-    if middle.is_finite() && half.is_finite() {
-        (middle, half)
-    } else {
-        (0.0, PI)
     }
 }
 
@@ -2263,7 +2134,7 @@ mod tests {
         for i in 0..steps {
             let t = from + i as f32 * dt;
             let input = DriverInput {
-                steer: Some(0.4 * (t * 0.7).sin()),
+                steer: 0.4 * (t * 0.7).sin(),
                 throttle: (0.5 + 0.5 * (t * 0.5).sin()).clamp(0.0, 1.0),
                 brake: (2.0 * ((t * 0.9 + 3.0).sin() - 0.7)).max(0.0),
                 handbrake_held: (t % 7.0) < 0.3,
@@ -2338,12 +2209,9 @@ mod tests {
     #[test]
     fn inputs_read_back_as_sent() {
         let input = DriverInput {
-            steer: Some(-0.123456),
-            steer_keys: -1.0,
+            steer: -0.123456,
             throttle: 0.7,
             brake: 1.0,
-            throttle_keys: false,
-            brake_keys: true,
             clutch: Some(0.25),
             handbrake: None,
             handbrake_held: false,
@@ -2359,7 +2227,7 @@ mod tests {
         }
         .pressing(Button::Park, 22);
         let sent = input.sent();
-        assert!((sent.steer.unwrap() - input.steer.unwrap()).abs() < 1e-4);
+        assert!((sent.steer - input.steer).abs() < 1e-4);
         assert!((sent.throttle - 0.7).abs() < 1e-4);
         assert_eq!(sent.sent(), sent, "sent twice, the same");
         let bytes = encode(&sent).len();
@@ -2380,10 +2248,15 @@ mod tests {
     fn the_input_taken_limits_the_throttle_by_gear() {
         let mut wheel = WheelInput::default();
         wheel.throttle = Some(1.0);
-        wheel.throttle_keys = true;
+        // (Not ramped, to see the limit at once.)
+        wheel.throttle_keys = false;
         wheel.throttle_limits = Some(crate::input::DEFAULT_THROTTLE_BY_GEAR);
         let mut presses = Presses::default();
-        let mut taken = |wheel: &WheelInput, gear| DriverInput::take(wheel, &mut presses, gear);
+        let mut car = Car::spawn_at(CarSetup::factory(0, 0), &Terrain::flat(), 0.0, 0.0, 0.0);
+        let mut taken = |wheel: &WheelInput, gear| {
+            car.drivetrain.gear = gear;
+            DriverInput::take(wheel, &mut presses, Some(&car))
+        };
         let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
         assert!(near(taken(&wheel, 1).throttle, 0.6));
         assert!(near(taken(&wheel, 2).throttle, 0.8));
@@ -2566,10 +2439,10 @@ mod tests {
         let terrain = Terrain::flat();
         let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
         let mut counters = Counters::default();
-        let drive = |car: &mut Car, counters: Counters, steer_keys: f32, away: bool| {
+        let drive = |car: &mut Car, counters: Counters, steer: f32, away: bool| {
             let input = DriverInput {
                 presses: counters,
-                steer_keys,
+                steer,
                 away,
                 ..default()
             };
@@ -2582,7 +2455,7 @@ mod tests {
         // The same counters again (a step driven twice, a late input): no press.
         drive(&mut car, counters, 0.0, false);
         assert_eq!(car.controls.indicators.lamps(), LEFT);
-        // Keys to full lock and back, standing: the stalk cancels.
+        // The wheel to full lock and back, standing: the stalk cancels.
         for _ in 0..200 {
             drive(&mut car, counters, 1.0, false);
         }

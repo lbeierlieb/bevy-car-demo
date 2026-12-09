@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use crate::wheel_base::WheelBase;
 
 pub mod curve;
+pub mod filter;
 pub use curve::{Curve, Preset};
 
 pub struct InputPlugin;
@@ -1011,7 +1012,7 @@ pub struct WheelInput {
     pub throttle: Option<f32>,
     pub brake: Option<f32>,
     /// Gas and brake come from keys or buttons only (no analogue input of theirs is
-    /// connected): the car ramps them (see `car::KEY_GAS_RISE`).
+    /// connected): the filter ramps them (see `filter::KEY_GAS_RISE`).
     pub throttle_keys: bool,
     pub brake_keys: bool,
     /// The profile's throttle limits by gear (`Profile::throttle_by_gear`) for a throttle

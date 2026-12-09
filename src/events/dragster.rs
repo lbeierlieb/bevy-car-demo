@@ -250,7 +250,7 @@ impl Driver {
         let facing = way.dot(left).atan2(way.dot(forward));
         let back = (CROSS_TRACK * off / (speed.max(0.0) + CROSS_TRACK_SPEED)).atan();
         let wheel = facing + back - YAW_DAMPING * car.body.angular_velocity.y;
-        input.steer = Some((wheel / car.setup.max_steer).clamp(-1.0, 1.0));
+        input.steer = (wheel / car.setup.max_steer).clamp(-1.0, 1.0);
 
         let front = self.strip.front(car);
         if front > QUARTER + PAST_FINISH {

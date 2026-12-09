@@ -305,7 +305,7 @@ fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Fla
     let worn = gear_wear(&car);
     while time < seconds {
         let mut input = DriverInput {
-            steer: Some(crate::sim::steer_straight(&car, crate::car::STANDING_YAW)),
+            steer: crate::sim::steer_straight(&car, crate::car::STANDING_YAW),
             throttle: 1.0,
             clutch: pedal.then_some(((1.0 - time) / 0.8).clamp(0.0, 1.0)),
             traction_control: true,
@@ -458,7 +458,7 @@ fn the_game_predicts_dog_box_shifts_as_the_server_drives_them() {
         shifts += usize::from(i > 180 && i % 150 == 0);
         // (The shifts' counter held on, as a player's game sends it.)
         let input = DriverInput {
-            steer: Some(crate::sim::steer_straight(&server, 0.0)),
+            steer: crate::sim::steer_straight(&server, 0.0),
             throttle: 1.0,
             clutch: Some(((120.0 - i as f32) / 96.0).clamp(0.0, 1.0)),
             traction_control: true,

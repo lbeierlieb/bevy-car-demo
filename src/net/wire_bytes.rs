@@ -132,12 +132,9 @@ fn inputs() -> Vec<DriverInput> {
             ..default()
         },
         DriverInput {
-            steer: Some(-0.375),
-            steer_keys: 1.0,
+            steer: -0.375,
             throttle: 1.0,
             brake: 0.0,
-            throttle_keys: true,
-            brake_keys: false,
             clutch: Some(0.625),
             handbrake: Some(0.875),
             handbrake_held: false,

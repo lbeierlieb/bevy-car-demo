@@ -118,8 +118,8 @@ Linux.
   presses travel as counters, like every press (`car::Counters`, see "Server authority"). A
   `wheel.cfg` saved before the actions came has them unbound (no migration): bind them,
   or restore the keyboard's defaults in Controls.
-- Horn: a bindable action `Horn` (keyboard `N`), held: `WheelInput::horn`, a bit in
-  `DriverInput`'s pedal byte, `Controls::horn` (see "Server authority"); in the Bindings
+- Horn: a bindable action `Horn` (keyboard `N`), held: `WheelInput::horn`, a bit of
+  `DriverInput`'s flags, `Controls::horn` (see "Server authority"); in the Bindings
   list under "Other", not in the quick start. Saved `wheel.cfg`s have it unbound until
   bound or the defaults restored.
 - Gamepad rumble on crashes (no settings): `rumble.rs`, bevy's `GamepadRumbleRequest`
@@ -130,22 +130,28 @@ Linux.
 
 ### Keys and buttons
 
-Gas, brake and steering on keys or buttons are smoothed in `Car::drive` (every fixed
-step, so the server and replays see the same controls; user's wishes, numbers picked by
-Claude, to tune by driving; no menu option). AI and test drivers set controls directly
-or by analogue input and aren't affected. Tests and the printer `key_runs` (ignored,
-`TRACE=…`) in `src/sim/keys.rs`.
+Gas, brake and steering on keys or buttons are smoothed by the controls' filter,
+`input::filter` (user's wishes, numbers picked by Claude, to tune by driving; no menu
+option). **The filter is on the input side only** (user's decision: no input filtering
+in the physics): `car::take_input` runs it every fixed step from the predicted car as it
+is then (`DriverInput::take`, `filter::filtered`: what's asked for, `filter::Asked`, to
+the step's steer, throttle and brake), and the input sent carries the result; the
+server, the prediction's replays and `Car::drive` only apply it. Without a car (the
+server has ours) what's asked for goes through unfiltered. AI and test drivers set
+`DriverInput` directly and aren't affected. Tests and the printer `key_runs` (ignored,
+`TRACE=…`) in `src/sim/keys.rs`, through the filter.
 
+- Since the throttle sent is the ramped one, "any gas releases the parking brake" holds
+  for the ramp's fall too (0.12 s after letting go a press doesn't park).
 - **Which inputs**: a pedal is "on keys" unless its input is a connected analogue one
   (`Input::is_digital`: a key or a button, not an axis and not a pad's
-  `LeftTrigger2`/`RightTrigger2`, which report as analogue buttons). `WheelInput::throttle_keys`/`brake_keys` travel as
-  `DriverInput`'s (a byte of their own on the wire). Steering is on keys whenever
-  `DriverInput::steer` is `None`.
-- **Pedal ramps** (`car::ramp`): gas rises at `KEY_GAS_RISE` 2.5/s (full in 0.4 s, the
+  `LeftTrigger2`/`RightTrigger2`, which report as analogue buttons). `WheelInput::throttle_keys`/`brake_keys` say so to
+  the filter. Steering is on keys whenever `WheelInput::steer` is `None`.
+- **Pedal ramps** (`filter::ramp`): gas rises at `KEY_GAS_RISE` 2.5/s (full in 0.4 s, the
   gear's limit sooner, see "Throttle on keys by gear"; the full power button lifts the
   limit and it rises on) and falls at `KEY_GAS_FALL` 8/s; the brake rises at `KEY_BRAKE_RISE` 4/s, falls at
-  `KEY_BRAKE_FALL` 10/s. The ramped values are `Controls::throttle`/`brake` (already in
-  the snapshot). Launching the Harlow 5.0 with traction control on spins the wheels
+  `KEY_BRAKE_FALL` 10/s. The ramp starts from the predicted car's
+  `Controls::throttle`/`brake` (the last step's). Launching the Harlow 5.0 with traction control on spins the wheels
   1.3 m instead of 3.2 m in 1.5 s; off, 17.7 m instead of 22.3 m (a 0.4 s ramp doesn't
   stop a burnout).
 - **Throttle on keys by gear** (user's wish): `Profile::throttle_by_gear` (per control
@@ -168,7 +174,7 @@ or by analogue input and aren't affected. Tests and the printer `key_runs` (igno
   (1 + v/`KEY_STEER_HALF` 15 m/s); back towards the middle (or the window's middle) at
   `KEY_STEER_RETURN_RATE` (2.5) / (1 + v/`KEY_RETURN_HALF` 30). A 0.1 s tap at 30 m/s
   turns the wheels 0.36 as far as at walking pace.
-- **Slip window** (`car::key_window`, agreed with the user; replaced an angle cap that
+- **Slip window** (`filter::key_window`, agreed with the user; replaced an angle cap that
   fell with speed): the front wheels stay within a window around the way the front axle
   goes (its velocity, yaw rate included; reversing, the line it moves along). Half-width
   with a key held: `KEY_SLIP` (1.0) × the front tires' `peak_angle` (10–11° on street

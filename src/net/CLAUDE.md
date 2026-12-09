@@ -19,12 +19,13 @@ is the fallback if normal driving diverges. Cosmetics (FFB, sound, camera, smoke
 stay local. Goal: the client knows nothing of cars but generic code (the server sends
 models, parameters, purchases).
 
-- **Inputs**: `car::DriverInput` (axes, buttons held, the press counters, `away`, the
-  driver's aids, whether gas and brake are on keys (the car ramps them); 7 bytes on the
-  keyboard, six more once anything was pressed, at most 20 with a wheel, clutch, lever and
-  shifter: 64 of those no longer fit a datagram and go over the stream); `DriverInput::take` passes it through its
+- **Inputs**: `car::DriverInput` (the steering and pedals as the game's filter made them,
+  `input::filter`: keys ramped and rate-limited there, not in the physics; the other
+  axes, buttons held, the press counters, `away`, the driver's aids; 8 bytes on the
+  keyboard, six more once anything was pressed, at most 19 with a wheel, clutch, lever and
+  shifter: 64 of those no longer fit a datagram and go over the stream); `DriverInput::take` filters for the predicted car and passes it through its
   encoding so the game drives with exactly what the server gets. `Car::drive` applies it
-  (shifting, ignition, parking brake, key steering, holds) in `FixedUpdate` before
+  (shifting, ignition, parking brake, holds) in `FixedUpdate` before
   `simulate`; every step is exactly `sim::STEP`. `ToServer::Inputs { last, inputs }` (the
   steps since the last message plus 12 again, at most 64).
 - **Presses are counters, never plain flags** (rule): every `car::Button` (the
@@ -49,8 +50,8 @@ models, parameters, purchases).
   follow a press are only made where a step is first driven: `ReverseRefused` by the
   game's `drive` system (`reconcile` and the remote copies drop it); the server
   drives one step a tick whatever its number, so its per-step work (logs, drag clocks,
-  contacts) never runs twice. The horn is held, not pressed (`DriverInput::horn`, a bit in
-  the pedal byte): `Car::drive` sets `Controls::horn` (in the snapshot) while held with a
+  contacts) never runs twice. The horn is held, not pressed (`DriverInput::horn`, a bit of
+  its flags): `Car::drive` sets `Controls::horn` (in the snapshot) while held with a
   horn fitted, and every game hears it from the car's `Motion` (`Lamps::horn`, bit 4 of
   `Lamps::bits`; the lamps' byte and the flat wheels' bits go as a `u16`); traffic's
   horn the same way, and a player's horn reaches traffic as `Visitor::horn` (it may answer:
