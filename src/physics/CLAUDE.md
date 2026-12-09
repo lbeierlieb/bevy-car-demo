@@ -206,11 +206,9 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   - ABS: per wheel, eases the brake share to hold slip ratio 0.1 the same way (`ABS_*`
     in `sim/mod.rs`), off below 2 m/s. Without it, braking while steering locks the inside
     front of most cars (`abs_keeps_the_wheels_turning`).
-- **Maximum throttle** (for keyboard players): `Profile::max_throttle` (per control
-  profile, 30–100 %, 100 = off and default; `wheel.cfg` `max_throttle` after the
-  profile's curves), a slider in Bindings. `read_wheel` scales the throttle (after the
-  curve, before the linkage, so not exactly the torque share): the server just gets a
-  smaller throttle. Held, `Action::FullThrottle` ("Full power", left Shift) lifts it.
+- **Throttle on keys by gear** (for keyboard players): a full press gives less in low
+  gears, limited in `car::take_input` by the gear the car is in; see "Keys and buttons"
+  (`src/input/CLAUDE.md`).
 - **A clutch slips** when the engine makes more torque than it passes, so a swapped or
   supercharged engine may need the sport or race clutch (the Harlow 5.0 with the Roots
   blower makes ~655 N·m on its 620 N·m clutch: floored from third up the revs run away

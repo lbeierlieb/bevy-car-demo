@@ -108,7 +108,9 @@ Rules (user's decisions):
   and credits, Quit (back to the start menu, `client::leave`; shown while on a server). No "Back to driving" row (the prompt line says how), no engine or
   parking brake rows, no fullscreen on Main (user's decisions). Controls: the profile in
   use (a choice), its name, its bindings (guided setup of the menu buttons, fill with the
-  keyboard's defaults, clear), force feedback, the fixed keys.
+  keyboard's defaults, clear; under Full power the submenu "Throttle on keys by gear":
+  six sliders, back to the defaults, see "Keys and buttons" in `src/input/CLAUDE.md`),
+  force feedback, the fixed keys.
   - Going into a screen starts at its first row; back focuses the row gone into (rows on
     different screens share egui's automatic ids: the push clears the focus).
 - **Control profiles** (`input/mod.rs`): keys are bindings like pad inputs

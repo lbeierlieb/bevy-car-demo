@@ -142,12 +142,28 @@ or by analogue input and aren't affected. Tests and the printer `key_runs` (igno
   `DriverInput`'s (a byte of their own on the wire). Steering is on keys whenever
   `DriverInput::steer` is `None`.
 - **Pedal ramps** (`car::ramp`): gas rises at `KEY_GAS_RISE` 2.5/s (full in 0.4 s, the
-  profile's `max_throttle` sooner; the full power button lifts the limit and it rises
-  on) and falls at `KEY_GAS_FALL` 8/s; the brake rises at `KEY_BRAKE_RISE` 4/s, falls at
+  gear's limit sooner, see "Throttle on keys by gear"; the full power button lifts the
+  limit and it rises on) and falls at `KEY_GAS_FALL` 8/s; the brake rises at `KEY_BRAKE_RISE` 4/s, falls at
   `KEY_BRAKE_FALL` 10/s. The ramped values are `Controls::throttle`/`brake` (already in
   the snapshot). Launching the Harlow 5.0 with traction control on spins the wheels
   1.3 m instead of 3.2 m in 1.5 s; off, 17.7 m instead of 22.3 m (a 0.4 s ramp doesn't
   stop a burnout).
+- **Throttle on keys by gear** (user's wish): `Profile::throttle_by_gear` (per control
+  profile, `GEAR_LIMITS` 6: 1st to 6th, the 6th's for any higher gear (the 10-speed
+  automatic's 7th–10th); reverse takes 1st's, neutral none; 30–100 %, defaults
+  `DEFAULT_THROTTLE_BY_GEAR` 60/80/100/100/100/100 in every profile). `wheel.cfg`:
+  `throttle_by_gear 0.6 0.8 1 1 1 1` after the profile's curves (an old `max_throttle`
+  line is skipped: defaults; a line without six numbers too). Only for a throttle on
+  keys: `read_wheel` puts the profile's limits in `WheelInput::throttle_limits`, `None`
+  for an analogue throttle or while `Action::FullThrottle` ("Full power", left Shift) is
+  held; `car::take_input` applies them (`input::throttle_limit`) with the driven car's
+  `drivetrain.gear` at that step (an automatic's gear, not its lever), inside
+  `DriverInput::take`, so the input sent already carries the limited throttle: the
+  server, the prediction and replays see the same (no protocol change; the server
+  trusts it). The ramp rises towards the gear's limit; after a shift the next step has
+  the new gear's. The limit scales the throttle after the curve, before the linkage, so
+  it isn't exactly the torque share. Menu: Controls, Bindings, a row under Full power
+  (`Screen::ThrottleByGear`, showing "60 / 80 / 100 %": all six when 3rd–6th differ).
 - **Steering rate by speed**: turning in at `KEY_STEER_RATE` (1 lock/s standing) /
   (1 + v/`KEY_STEER_HALF` 15 m/s); back towards the middle (or the window's middle) at
   `KEY_STEER_RETURN_RATE` (2.5) / (1 + v/`KEY_RETURN_HALF` 30). A 0.1 s tap at 30 m/s

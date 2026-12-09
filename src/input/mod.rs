@@ -493,13 +493,30 @@ pub struct Profile {
     pub name: String,
     pub bindings: Vec<(Action, Binding)>,
     pub curves: Curves,
-    /// The most throttle a full press gives (1: no limit), for keys that know only full
-    /// or nothing. The full power button (`Action::FullThrottle`) lifts it while held.
-    pub max_throttle: f32,
+    /// The most throttle a full press gives in each gear (1: no limit), first to sixth
+    /// (see `throttle_limit`), for a throttle on keys or buttons, which know only full or
+    /// nothing. The full power button (`Action::FullThrottle`) lifts it while held.
+    pub throttle_by_gear: [f32; GEAR_LIMITS],
 }
 
-/// The lowest a profile's throttle can be limited to.
-pub const LEAST_MAX_THROTTLE: f32 = 0.3;
+/// The gears with a throttle limit of their own: first to sixth, the sixth's also for
+/// any higher.
+pub const GEAR_LIMITS: usize = 6;
+
+/// Every profile's throttle limits at first: 60 % in first, 80 % in second, none above.
+pub const DEFAULT_THROTTLE_BY_GEAR: [f32; GEAR_LIMITS] = [0.6, 0.8, 1.0, 1.0, 1.0, 1.0];
+
+/// The lowest a gear's throttle can be limited to.
+pub const LEAST_THROTTLE_LIMIT: f32 = 0.3;
+
+/// The most throttle `limits` (a profile's `throttle_by_gear`) allow in `gear`: reverse
+/// takes first's, neutral has none, past sixth the sixth's.
+pub fn throttle_limit(limits: &[f32; GEAR_LIMITS], gear: i8) -> f32 {
+    match gear {
+        0 => 1.0,
+        g => limits[(g.unsigned_abs() as usize).min(GEAR_LIMITS) - 1],
+    }
+}
 
 impl Default for Profile {
     fn default() -> Self {
@@ -507,7 +524,7 @@ impl Default for Profile {
             name: String::new(),
             bindings: Vec::new(),
             curves: Curves::default(),
-            max_throttle: 1.0,
+            throttle_by_gear: DEFAULT_THROTTLE_BY_GEAR,
         }
     }
 }
@@ -657,8 +674,10 @@ impl WheelConfig {
                 let curve = profile.curves.get(kind).to_text();
                 text += &format!("curve {} {curve}\n", kind.key());
             }
-            let most = (profile.max_throttle * 100.0).round() / 100.0;
-            text += &format!("max_throttle {most}\n");
+            let limits: Vec<String> = (profile.throttle_by_gear.iter())
+                .map(|most| ((most * 100.0).round() / 100.0).to_string())
+                .collect();
+            text += &format!("throttle_by_gear {}\n", limits.join(" "));
             for (action, b) in &profile.bindings {
                 text += &format!(
                     "bind {} {} {} {} {}\n",
@@ -710,11 +729,16 @@ impl WheelConfig {
                     }
                     current = i;
                 }
-                "max_throttle" => {
-                    if let (Some(list), Ok(most)) = (&mut profiles, value.parse::<f32>())
-                        && most.is_finite()
+                "throttle_by_gear" => {
+                    let limits: Vec<f32> = std::iter::once(value)
+                        .chain(words)
+                        .map_while(|word| word.parse::<f32>().ok().filter(|v| v.is_finite()))
+                        .collect();
+                    if let (Some(list), Ok(limits)) =
+                        (&mut profiles, <[f32; GEAR_LIMITS]>::try_from(limits))
                     {
-                        list[current].max_throttle = most.clamp(LEAST_MAX_THROTTLE, 1.0);
+                        list[current].throttle_by_gear =
+                            limits.map(|most| most.clamp(LEAST_THROTTLE_LIMIT, 1.0));
                     }
                 }
                 "curve" => {
@@ -990,6 +1014,10 @@ pub struct WheelInput {
     /// connected): the car ramps them (see `car::KEY_GAS_RISE`).
     pub throttle_keys: bool,
     pub brake_keys: bool,
+    /// The profile's throttle limits by gear (`Profile::throttle_by_gear`) for a throttle
+    /// on keys; `None` for an analogue one or while full power is held. Applied with the
+    /// gear the car is in when the step's input is taken (`car::take_input`).
+    pub throttle_limits: Option<[f32; GEAR_LIMITS]>,
     /// Clutch pedal travel: 0 released, 1 pressed.
     pub clutch: Option<f32>,
     /// A handbrake lever's travel (`None` when the handbrake is a button).
@@ -1174,15 +1202,6 @@ pub fn push_value(config: &WheelConfig, gamepads: &Gamepads, action: Action) -> 
         .reduce(|a, b| if b.abs() > a.abs() { b } else { a })
 }
 
-/// The throttle under the profile's limit, unless the full power button is held.
-fn limit_throttle(throttle: f32, most: f32, full_power: bool) -> f32 {
-    if full_power {
-        throttle
-    } else {
-        throttle * most
-    }
-}
-
 /// The part of a look stick's travel around its centre that does nothing.
 const LOOK_DEADZONE: f32 = 0.12;
 
@@ -1256,15 +1275,11 @@ fn read_wheel(
         steer: angle.map(|angle| (angle / (base.wheel / 2.0)).clamp(-1.0, 1.0)),
         steer_keys,
         angle,
-        throttle: value(Action::Throttle).map(|throttle| {
-            limit_throttle(
-                throttle,
-                config.profile().max_throttle,
-                held.contains(&Action::FullThrottle),
-            )
-        }),
+        throttle: value(Action::Throttle),
         brake: value(Action::Brake),
         throttle_keys: keys(Action::Throttle),
+        throttle_limits: (keys(Action::Throttle) && !held.contains(&Action::FullThrottle))
+            .then_some(config.profile().throttle_by_gear),
         brake_keys: keys(Action::Brake),
         clutch: value(Action::Clutch),
         handbrake: axis(Action::Handbrake),
@@ -1741,6 +1756,16 @@ mod tests {
         assert_eq!((wheel.throttle, wheel.steer_keys), (Some(1.0), 1.0));
         assert_eq!(wheel.brake, Some(0.0));
         assert!(wheel.throttle_keys && wheel.brake_keys, "keys are ramped");
+        assert_eq!(wheel.throttle_limits, Some(DEFAULT_THROTTLE_BY_GEAR));
+        // Full power held lifts the limits.
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ShiftLeft);
+        world.run_system_once(read_wheel).unwrap();
+        assert_eq!(world.resource::<WheelInput>().throttle_limits, None);
+        world
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::ShiftLeft);
         // While a menu has the focus, no key reaches the driving.
         world.insert_resource(crate::menu::nav::MenuFocus {
             active: true,
@@ -1789,6 +1814,7 @@ mod tests {
             !wheel.throttle_keys && wheel.brake_keys,
             "the pedal is there"
         );
+        assert_eq!(wheel.throttle_limits, None, "a pedal is never limited");
     }
 
     /// A frame of binding: the capture, then the wheel read as the game does.
@@ -2056,23 +2082,51 @@ mod tests {
     }
 
     #[test]
-    fn the_throttle_is_limited_unless_full_power_is_held() {
-        assert_eq!(limit_throttle(1.0, 0.6, false), 0.6);
-        assert_eq!(limit_throttle(0.5, 0.6, false), 0.3);
-        assert_eq!(limit_throttle(1.0, 0.6, true), 1.0);
-        assert_eq!(Profile::keyboard().max_throttle, 1.0);
-        // Each profile keeps its own; out of range, it's clamped; a file from before has none.
+    fn the_throttle_on_keys_is_limited_by_gear() {
+        let limits = DEFAULT_THROTTLE_BY_GEAR;
+        let at = |gear| throttle_limit(&limits, gear);
+        assert_eq!((at(1), at(2), at(3)), (0.6, 0.8, 1.0));
+        assert_eq!(at(-1), 0.6, "reverse as first");
+        assert_eq!(at(0), 1.0, "neutral revs freely");
+        let mut limits = limits;
+        limits[5] = 0.7;
+        assert_eq!(throttle_limit(&limits, 7), 0.7, "seventh as sixth");
+        assert_eq!(throttle_limit(&limits, 10), 0.7);
+        assert_eq!(
+            Profile::keyboard().throttle_by_gear,
+            DEFAULT_THROTTLE_BY_GEAR
+        );
+        // Each profile keeps its own; out of range, they're clamped; a file from before
+        // (one `max_throttle`) or a broken line leaves the defaults.
         let mut config = WheelConfig::default();
-        config.profiles[0].max_throttle = 0.65;
-        let read = WheelConfig::from_text(&config.to_text());
-        assert_eq!(read.profiles[0].max_throttle, 0.65);
-        assert_eq!(read.profiles[1].max_throttle, 1.0);
-        let text = config
-            .to_text()
-            .replace("max_throttle 0.65", "max_throttle 0.1");
-        assert_eq!(WheelConfig::from_text(&text).profiles[0].max_throttle, 0.3);
-        let text = config.to_text().replace("max_throttle 0.65\n", "");
-        assert_eq!(WheelConfig::from_text(&text).profiles[0].max_throttle, 1.0);
+        config.profiles[0].throttle_by_gear = [0.5, 0.65, 0.9, 1.0, 1.0, 0.95];
+        let text = config.to_text();
+        assert!(
+            text.contains("throttle_by_gear 0.5 0.65 0.9 1 1 0.95\n"),
+            "{text}"
+        );
+        let read = WheelConfig::from_text(&text);
+        assert_eq!(
+            read.profiles[0].throttle_by_gear,
+            [0.5, 0.65, 0.9, 1.0, 1.0, 0.95]
+        );
+        assert_eq!(read.profiles[1].throttle_by_gear, DEFAULT_THROTTLE_BY_GEAR);
+        let clamped = text.replace("throttle_by_gear 0.5 ", "throttle_by_gear 0.1 ");
+        let read = WheelConfig::from_text(&clamped);
+        assert_eq!(read.profiles[0].throttle_by_gear[0], LEAST_THROTTLE_LIMIT);
+        let old = text.replace(
+            "throttle_by_gear 0.5 0.65 0.9 1 1 0.95",
+            "max_throttle 0.65",
+        );
+        let read = WheelConfig::from_text(&old);
+        assert_eq!(read.profiles[0].throttle_by_gear, DEFAULT_THROTTLE_BY_GEAR);
+        assert_eq!(read.profiles[0].bindings, config.profiles[0].bindings);
+        let short = text.replace(
+            "throttle_by_gear 0.5 0.65 0.9 1 1 0.95",
+            "throttle_by_gear 0.5 0.65",
+        );
+        let read = WheelConfig::from_text(&short);
+        assert_eq!(read.profiles[0].throttle_by_gear, DEFAULT_THROTTLE_BY_GEAR);
     }
 
     #[test]

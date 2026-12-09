@@ -20,8 +20,8 @@ use crate::graphics::{
     Preset as GraphicsPreset, RESOLUTIONS, Shadows, TimeOfDay, ViewDistance,
 };
 use crate::input::{
-    self, Action, Capture, Capturing, CurveKind, Gamepads, LEAST_MAX_THROTTLE, MenuPresses, Nav,
-    Preset, Profile, Taken, WheelConfig, action_value,
+    self, Action, Capture, Capturing, CurveKind, DEFAULT_THROTTLE_BY_GEAR, GEAR_LIMITS, Gamepads,
+    LEAST_THROTTLE_LIMIT, MenuPresses, Nav, Preset, Profile, Taken, WheelConfig, action_value,
 };
 use crate::net::{Connection, Status};
 use crate::shops::ShopKind;
@@ -59,6 +59,7 @@ enum Screen {
     Online,
     Trunk,
     Curve(CurveKind),
+    ThrottleByGear,
 }
 
 impl Screen {
@@ -79,6 +80,7 @@ impl Screen {
             Screen::Curve(CurveKind::Steer) => "Steering curve",
             Screen::Curve(CurveKind::Throttle) => "Gas curve",
             Screen::Curve(CurveKind::Brake) => "Brake curve",
+            Screen::ThrottleByGear => "Throttle on keys by gear",
         }
     }
 }
@@ -310,6 +312,7 @@ fn show(
                 }
             }
             Screen::Curve(kind) => curve_screen(ui, &mut menu, &mut wheel, kind),
+            Screen::ThrottleByGear => throttle_by_gear(ui, &mut wheel.config),
         });
     if let Some(next) = go {
         menu.push(next, focused);
@@ -600,32 +603,48 @@ fn aids(ui: &mut egui::Ui, settings: &mut Settings) {
     }
 }
 
-/// The profile's limit on the throttle, under the throttle's and full power's rows.
-fn max_throttle(ui: &mut egui::Ui, config: &mut WheelConfig) {
-    let mut most = config.profile().max_throttle;
-    let shown = |v: f32| {
-        if v >= 1.0 {
-            "Off".to_string()
-        } else {
-            format!("{:.0} %", v * 100.0)
-        }
+/// A throttle limit as a slider shows it ("Off" at 100 %).
+fn limit_shown(most: f32) -> String {
+    if most >= 1.0 {
+        "Off".to_string()
+    } else {
+        format!("{:.0} %", most * 100.0)
+    }
+}
+
+/// The profile's throttle limits in a row: first, second and the rest when the rest are
+/// alike ("60 / 80 / 100 %"), otherwise all six.
+fn limits_shown(limits: &[f32; GEAR_LIMITS]) -> String {
+    let shown = if limits[2..].iter().all(|&most| most == limits[2]) {
+        &limits[..3]
+    } else {
+        &limits[..]
     };
-    if kit::slider(
-        ui,
-        "Maximum throttle",
-        &mut most,
-        LEAST_MAX_THROTTLE..=1.0,
-        0.05,
-        shown,
-    )
-    .changed()
-    {
-        config.profile_mut().max_throttle = most;
+    let percents: Vec<String> = (shown.iter())
+        .map(|most| format!("{:.0}", most * 100.0))
+        .collect();
+    format!("{} %", percents.join(" / "))
+}
+
+/// The profile's throttle limit in each gear, for a throttle on keys.
+fn throttle_by_gear(ui: &mut egui::Ui, config: &mut WheelConfig) {
+    let names = ["1st gear", "2nd gear", "3rd gear", "4th gear", "5th gear"];
+    for gear in 0..GEAR_LIMITS {
+        let name = names.get(gear).copied().unwrap_or("6th gear and up");
+        let mut most = config.profile().throttle_by_gear[gear];
+        let range = LEAST_THROTTLE_LIMIT..=1.0;
+        if kit::slider(ui, name, &mut most, range, 0.05, limit_shown).changed() {
+            config.profile_mut().throttle_by_gear[gear] = most;
+        }
+    }
+    if kit::button(ui, "Back to the defaults").clicked() {
+        config.profile_mut().throttle_by_gear = DEFAULT_THROTTLE_BY_GEAR;
     }
     kit::note(
         ui,
-        "Keys only know full or nothing: this makes a full press give less, for a calmer \
-         drive. Holding full power gives all of it.",
+        "Keys only know full or nothing: this makes a full press give less in the low \
+         gears, so the car pulls away without spinning its wheels. Reverse is limited as \
+         first. Holding full power gives all of it. A pedal or trigger is never limited.",
     );
 }
 
@@ -761,7 +780,10 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
             }
         });
         if action == Action::FullThrottle {
-            max_throttle(ui, config);
+            let shown = limits_shown(&config.profile().throttle_by_gear);
+            if kit::submenu_with(ui, Screen::ThrottleByGear.title(), &shown).clicked() {
+                go = Some(Screen::ThrottleByGear);
+            }
         }
     }
     kit::section(ui, "The whole profile");

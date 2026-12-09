@@ -1557,8 +1557,9 @@ pub const KEY_STEER_HALF: f32 = 15.0;
 pub const KEY_STEER_RETURN_RATE: f32 = 2.5;
 pub const KEY_RETURN_HALF: f32 = 30.0;
 /// Gas on a key or button comes in gradually, as key steering turns the wheels: rising at
-/// this rate (pedal travel per second: full in 0.4 s; the profile's `max_throttle` sooner)
-/// and falling at `KEY_GAS_FALL` (off in 0.12 s). An analogue pedal works directly.
+/// this rate (pedal travel per second: full in 0.4 s; the gear's limit from the profile's
+/// `throttle_by_gear` sooner, see `DriverInput::take`) and falling at `KEY_GAS_FALL` (off
+/// in 0.12 s). An analogue pedal works directly.
 pub const KEY_GAS_RISE: f32 = 2.5;
 pub const KEY_GAS_FALL: f32 = 8.0;
 /// The brake on a key or button: full in a quarter second, off in a tenth.
@@ -1708,12 +1709,16 @@ impl DriverInput {
     /// Takes this step's input: the wheel as it is now, and the presses counted so far
     /// (`Counters`: each counts once however many steps a frame runs, none is lost when a
     /// frame runs none, and a step driven again counts none again). As precise as it
-    /// goes over the network: the car is driven by exactly what the server is sent.
-    pub fn take(wheel: &WheelInput, presses: &mut Presses) -> Self {
+    /// goes over the network: the car is driven by exactly what the server is sent. A
+    /// throttle on keys is limited by the profile's limit for `gear`, the gear the car is
+    /// in (`input::throttle_limit`), so the server sees the same limited throttle.
+    pub fn take(wheel: &WheelInput, presses: &mut Presses, gear: i8) -> Self {
+        let most = (wheel.throttle_limits.as_ref())
+            .map_or(1.0, |limits| crate::input::throttle_limit(limits, gear));
         let input = Self {
             steer: wheel.steer,
             steer_keys: wheel.steer_keys,
-            throttle: wheel.throttle.unwrap_or(0.0),
+            throttle: wheel.throttle.unwrap_or(0.0) * most,
             brake: wheel.brake.unwrap_or(0.0),
             throttle_keys: wheel.throttle_keys,
             brake_keys: wheel.brake_keys,
@@ -1893,15 +1898,18 @@ fn gather_presses(wheel: Res<WheelInput>, mut presses: ResMut<Presses>) {
     }
 }
 
-/// This step's input from the wheel, and whether the driver is at it.
+/// This step's input from the wheel, and whether the driver is at it. The throttle's limit
+/// on keys is the gear's the driven car is in now (an automatic's, not its lever's).
 pub fn take_input(
     wheel: Res<WheelInput>,
     mut presses: ResMut<Presses>,
     away: Res<Away>,
     aids: Res<DriverAids>,
+    cars: Query<&Car, Without<ServerDriven>>,
     mut input: ResMut<StepInput>,
 ) {
-    let mut taken = DriverInput::take(&wheel, &mut presses);
+    let gear = cars.single().map_or(0, |car| car.drivetrain.gear);
+    let mut taken = DriverInput::take(&wheel, &mut presses, gear);
     taken.away = away.0;
     taken.traction_control = aids.traction_control;
     taken.abs = aids.abs;
@@ -2364,6 +2372,26 @@ mod tests {
             DriverInput::default(),
             "nothing pressed"
         );
+    }
+
+    /// A throttle on keys is limited by the gear the car is in when the step's input is
+    /// taken; without limits (an analogue pedal, full power held) it isn't.
+    #[test]
+    fn the_input_taken_limits_the_throttle_by_gear() {
+        let mut wheel = WheelInput::default();
+        wheel.throttle = Some(1.0);
+        wheel.throttle_keys = true;
+        wheel.throttle_limits = Some(crate::input::DEFAULT_THROTTLE_BY_GEAR);
+        let mut presses = Presses::default();
+        let mut taken = |wheel: &WheelInput, gear| DriverInput::take(wheel, &mut presses, gear);
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+        assert!(near(taken(&wheel, 1).throttle, 0.6));
+        assert!(near(taken(&wheel, 2).throttle, 0.8));
+        assert!(near(taken(&wheel, 3).throttle, 1.0));
+        assert!(near(taken(&wheel, -1).throttle, 0.6));
+        assert!(near(taken(&wheel, 0).throttle, 1.0));
+        wheel.throttle_limits = None;
+        assert!(near(taken(&wheel, 1).throttle, 1.0));
     }
 
     #[test]
