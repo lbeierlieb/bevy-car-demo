@@ -80,6 +80,14 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
     WebGL 2's 256 MB buffer limit at far, which WebGL 2 itself doesn't do). On simple the detailed ones are never
     built. Changing the setting rebuilds every chunk (`scenery`). Densest chunk: simple
     2246 triangles in 0.21 ms, both levels 0.82 ms (`densest_chunk`, ignored).
+- Traffic lights (`traffic::lights::LightsPlugin`, drawn in the sandbox; what they show
+  is "Traffic lights" in `src/traffic/CLAUDE.md`): a grey pole and a black head per
+  light (`lights::heads`), three round lamps facing the drivers, red over amber over
+  green; a lit lamp takes one of three shared lit materials whose emissive blends from a
+  day to a night value by `Darkness` (`LAMP_GLOW`, as the brake lamps'), a dark one a
+  darkened lens of its colour; materials swapped only when a head's light changes. All
+  heads are spawned at once (Gerach 78), again when the `Network` changes (the server's
+  map).
 - Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows), hidden by
   day, and two weak, wide ones at its reverse lamps aimed back and down
   (`REVERSE_LIGHT`), shown at night in reverse; none until its model has come. Other

@@ -182,6 +182,7 @@ impl Plugin for CorePlugin {
                 sky::SkyPlugin,
                 graphics::GraphicsPlugin,
                 night::NightPlugin,
+                traffic::lights::LightsPlugin,
                 spray::SprayPlugin,
                 blended::BlendedPlugin,
                 (wading::WadingPlugin, wake::WakePlugin),

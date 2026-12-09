@@ -317,6 +317,16 @@ B-road junction from above, `PLACE="3350,3700,20" CAMAT="3080,3720,160,190"`;
 Reckendorf's slip lanes off the B 279, `PLACE="-1450,-2050,20"
 CAMAT="-1535,-2385,70,75"`. Cars in the frame are luck.
 
+## Roundabouts and traffic lights
+
+A roundabout from above (Gerach's busiest, in the east), the car parked on a road off
+it: `TRAFFIC=60 PLACE="11250,-9480,150" EYE="11050,-9430,30,11095,-9484"`, 500 frames:
+queues wait at the entries while the ring flows. The busiest signalled junction (and a
+second one 25 m off its east leg): `PLACE="3150,4450,150" EYE="2955,4440,14,2990,4405"`
+(lights from close: `EYE="2962,4385,7,2992,4414"`); cars in the frame are luck, `BRAKING=1
+TRAFFICCAM="11,3.5,0"` follows one braking (often for a light). At night with the night
+config dir (see "Lamps").
+
 ## Road markings
 
 90 frames each; day or night by the config dir (see "Lamps"). Driver's height `EYE`

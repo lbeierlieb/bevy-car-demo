@@ -64,7 +64,11 @@ not.
   (no room past the junction for it: `ahead` within the turn's length + its own + 2.5 m;
   everywhere it made the village crossing's test crash). Signals no junction uses
   (crossings for people on foot: none, user's decision) stay green. Players aren't held
-  and may run a red (no penalty); traffic gives way to them as anywhere. Gerach: 21 signalled junctions (65 legs in), 40 of the map's 47 signals used.
+  and may run a red (no penalty); traffic gives way to them as anywhere. Drawn by the
+  sandbox's `LightsPlugin` (`lights::heads`: a pole with a three-lamp head beside the
+  road's right edge where each leg's drivers wait, the crossings' ones each legal way;
+  lamps as in "Lamps and night lights" in the `visuals` skill), not on the map (M).
+  Gerach: 21 signalled junctions (65 legs in), 40 of the map's 47 signals used.
 - Giving way (`yielding`, `give_way`, `may_go`, each step before the drivers, like
   `admit`): every driver near a junction where its way meets others' is in it
   (`Driver::give`, a `Yielding`); held, it stops where it waits (`Entrance::wait`) as for

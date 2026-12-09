@@ -5374,6 +5374,9 @@ mod tests {
         let catalogue = crate::catalogue::builtin();
         let world = (&catalogue, &network, &terrain);
         let (j, into, along) = a_roundabout_entry(&network);
+        let junction = &network.junctions.list[j as usize];
+        let leg = junction.entrances[junction.turns[into].entrance].leg;
+        let at = network.lane(leg).points.last().copied();
         let (entering, s) = through(&network, j, into, 40.0);
         let (ring, t) = through(&network, j, along, 60.0);
         let mut arrivals: Vec<(f32, Vec<Leg>, f32)> = (0..STREAM)
@@ -5385,7 +5388,7 @@ mod tests {
         let before = (seen[..STREAM].iter())
             .filter(|p| p.through.unwrap() < entered.through.unwrap())
             .count();
-        println!("{before} on the ring went before the one coming in");
+        println!("{before} on the ring went before the one coming in (at {at:?})");
         assert!(seen.iter().all(|p| !p.crashed && p.through.is_some()));
         assert!(entered.held > 1.0, "waited: {entered:?}");
         assert!(

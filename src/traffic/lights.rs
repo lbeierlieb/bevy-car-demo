@@ -184,13 +184,288 @@ pub fn used(network: &Network, terrain: &Terrain) -> Vec<bool> {
         .collect()
 }
 
+/// Where a light's head stands: its pole's foot, the way it faces (towards the drivers it's
+/// for, unit, xz), and whose light it shows (a junction and its leg in; none: always green).
+#[derive(Clone, Copy, Debug)]
+pub struct Head {
+    pub at: Vec3,
+    pub facing: Vec2,
+    pub of: Option<(u32, usize)>,
+}
+
+/// The heads of the lights: one at each signalled junction's leg in, where drivers wait
+/// (`Entrance::wait`), and one for each way at the map's other signals (always green);
+/// each on its pole `POLE_OFF` beyond the right edge of the road as driven.
+pub fn heads(network: &Network, terrain: &Terrain) -> Vec<Head> {
+    let mut heads = Vec::new();
+    // Beside the road `road` (`width` wide) at `p` going `direction`: on its right.
+    let beside = |road: usize, width: f32, p: Vec2, direction: Vec2| {
+        let right = Vec2::new(-direction.y, direction.x);
+        let points = &terrain.roads[road].points;
+        let centre = (points.windows(2))
+            .map(|pair| {
+                let (a, b) = (pair[0], pair[1]);
+                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                a.lerp(b, t)
+            })
+            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+            .unwrap_or(p);
+        let off = (p - centre).dot(right);
+        let foot = p + right * (width / 2.0 - off + POLE_OFF);
+        let height = terrain.ground(foot.x, foot.y, f32::NEG_INFINITY).height;
+        Vec3::new(foot.x, height, foot.y)
+    };
+    for (j, junction) in network.junctions.list.iter().enumerate() {
+        if junction.lights.is_none() {
+            continue;
+        }
+        for (k, e) in junction.entrances.iter().enumerate() {
+            let edge = &network.edges[e.leg.edge as usize];
+            let lane = network.lane(e.leg);
+            let s = (lane.length() - e.wait).max(0.0);
+            let direction = lane.direction(s);
+            heads.push(Head {
+                at: beside(edge.road as usize, edge.width, lane.point(s), direction),
+                facing: -direction,
+                of: Some((j as u32, k)),
+            });
+        }
+    }
+    for (s, _) in (terrain.signals.iter().zip(used(network, terrain))).filter(|(_, used)| !used) {
+        let road = &terrain.roads[s.road];
+        if !road.for_cars() {
+            continue;
+        }
+        let i = road
+            .along
+            .partition_point(|&a| a <= s.along)
+            .clamp(1, road.points.len() - 1);
+        let (a, b) = (road.points[i - 1], road.points[i]);
+        let t = ((s.along - road.along[i - 1]) / (road.along[i] - road.along[i - 1]).max(1e-6))
+            .clamp(0.0, 1.0);
+        let (p, along) = (a.lerp(b, t), (b - a).normalize_or(Vec2::X));
+        let width = road.width_at(s.along);
+        for direction in [along, -along] {
+            let legal = match road.oneway {
+                0 => true,
+                1 => direction == along,
+                _ => direction != along,
+            };
+            if legal {
+                heads.push(Head {
+                    at: beside(s.road, width, p, direction),
+                    facing: -direction,
+                    of: None,
+                });
+            }
+        }
+    }
+    heads
+}
+
+/// A light's pole stands this far beyond the road's edge (m), its head's middle this high
+/// (m), the head's size (wide, tall, deep, m), its lamps' radius and spacing (m).
+const POLE_OFF: f32 = 0.6;
+const HEAD_HEIGHT: f32 = 2.7;
+const HEAD: Vec3 = Vec3::new(0.32, 0.95, 0.22);
+const LAMP: f32 = 0.1;
+const LAMP_SPACING: f32 = 0.3;
+/// How the lit lamps glow by day and at full dark (emissive, linear; red, amber, green),
+/// as the cars' brake lamps (`night.rs`): seen in the sun, brighter at night.
+const LAMP_GLOW: [(LinearRgba, LinearRgba); 3] = [
+    (
+        LinearRgba::rgb(6.0, 0.08, 0.03),
+        LinearRgba::rgb(12.0, 0.2, 0.08),
+    ),
+    (
+        LinearRgba::rgb(5.0, 1.8, 0.0),
+        LinearRgba::rgb(9.0, 3.2, 0.0),
+    ),
+    (
+        LinearRgba::rgb(0.1, 4.0, 1.6),
+        LinearRgba::rgb(0.2, 8.0, 3.2),
+    ),
+];
+
+/// The game's drawing of the traffic lights (the sandbox's: the server's traffic only goes
+/// by them): poles with three-lamp heads (`heads`), lit as the server's clock says.
+pub struct LightsPlugin;
+
+impl Plugin for LightsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (draw, light).chain());
+    }
+}
+
+/// A light's head, showing junction `of`'s leg in's light (none: always green).
+#[derive(Component)]
+struct SignalHead {
+    of: Option<(u32, usize)>,
+    /// What it shows now.
+    shown: Option<Light>,
+}
+
+/// One of a head's lamps: red (0), amber (1), green (2).
+#[derive(Component)]
+struct SignalLamp(usize);
+
+/// The lamps' materials: dark, lit (red, amber, green); the pole's and head's.
+#[derive(Resource)]
+struct LampMaterials {
+    dark: [Handle<StandardMaterial>; 3],
+    lit: [Handle<StandardMaterial>; 3],
+    darkness: Option<f32>,
+}
+
+/// The heads, drawn anew for each road network (the server's map can come later).
+fn draw(
+    mut commands: Commands,
+    network: Option<Res<Network>>,
+    terrain: Res<Terrain>,
+    old: Query<Entity, With<SignalHead>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(network) = network.filter(|n| n.is_changed()) else {
+        return;
+    };
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let paint = |materials: &mut Assets<StandardMaterial>, color: Color| {
+        materials.add(StandardMaterial {
+            base_color: color,
+            perceptual_roughness: 0.6,
+            ..default()
+        })
+    };
+    let colours = [
+        Color::srgb(0.9, 0.06, 0.03),
+        Color::srgb(1.0, 0.6, 0.05),
+        Color::srgb(0.1, 0.9, 0.45),
+    ];
+    let lens = |materials: &mut Assets<StandardMaterial>, color: Color| {
+        materials.add(StandardMaterial {
+            base_color: color,
+            perceptual_roughness: 0.15,
+            ..default()
+        })
+    };
+    let lamp_materials = LampMaterials {
+        dark: colours.map(|c| lens(&mut materials, c.darker(0.75))),
+        lit: colours.map(|c| lens(&mut materials, c)),
+        darkness: None,
+    };
+    let grey = paint(&mut materials, Color::srgb(0.32, 0.33, 0.34));
+    let black = paint(&mut materials, Color::srgb(0.03, 0.03, 0.03));
+    let pole = meshes.add(Cylinder::new(0.06, HEAD_HEIGHT + HEAD.y / 2.0));
+    let housing = meshes.add(Cuboid::new(HEAD.x, HEAD.y, HEAD.z));
+    let lamp = meshes.add(Cylinder::new(LAMP, 0.04));
+    for head in heads(&network, &terrain) {
+        let turn = Quat::from_rotation_y(head.facing.x.atan2(head.facing.y));
+        commands
+            .spawn((
+                SignalHead {
+                    of: head.of,
+                    shown: None,
+                },
+                Transform::from_translation(head.at).with_rotation(turn),
+                Visibility::default(),
+            ))
+            .with_children(|parent| {
+                let top = HEAD_HEIGHT + HEAD.y / 2.0;
+                parent.spawn((
+                    Mesh3d(pole.clone()),
+                    MeshMaterial3d(grey.clone()),
+                    Transform::from_xyz(0.0, top / 2.0, -HEAD.z / 2.0 - 0.06),
+                ));
+                parent.spawn((
+                    Mesh3d(housing.clone()),
+                    MeshMaterial3d(black.clone()),
+                    Transform::from_xyz(0.0, HEAD_HEIGHT, 0.0),
+                ));
+                for (k, material) in lamp_materials.dark.iter().enumerate() {
+                    parent.spawn((
+                        SignalLamp(k),
+                        Mesh3d(lamp.clone()),
+                        MeshMaterial3d(material.clone()),
+                        Transform::from_xyz(
+                            0.0,
+                            HEAD_HEIGHT + LAMP_SPACING * (1.0 - k as f32),
+                            HEAD.z / 2.0,
+                        )
+                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                    ));
+                }
+            });
+    }
+    commands.insert_resource(lamp_materials);
+}
+
+/// Lights each head's lamps as its light shows now (by the server's clock), and the lit
+/// lamps' glow by how dark it is.
+#[allow(clippy::type_complexity)]
+fn light(
+    network: Option<Res<Network>>,
+    (time, connection): (Res<Time<Real>>, Option<Res<crate::net::Connection>>),
+    darkness: Option<Res<crate::grade::Darkness>>,
+    lamp_materials: Option<ResMut<LampMaterials>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut heads: Query<(&mut SignalHead, &Children)>,
+    mut lamps: Query<(&SignalLamp, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    let (Some(network), Some(mut lamp_materials)) = (network, lamp_materials) else {
+        return;
+    };
+    let dark = darkness.map_or(0.0, |d| d.0);
+    if lamp_materials
+        .darkness
+        .is_none_or(|last| (last - dark).abs() > 0.005)
+    {
+        lamp_materials.darkness = Some(dark);
+        for (handle, (day, night)) in lamp_materials.lit.iter().zip(LAMP_GLOW) {
+            if let Some(mut material) = materials.get_mut(handle) {
+                material.emissive = day * (1.0 - dark) + night * dark;
+            }
+        }
+    }
+    let now = time.elapsed_secs_f64();
+    let clock = (connection.as_deref())
+        .and_then(|c| crate::events::objects::clock_now(c, crate::events::view::Clock::Server, now))
+        .unwrap_or(now);
+    for (mut head, children) in &mut heads {
+        let shown = match head.of {
+            Some((j, k)) => (network.junctions.list.get(j as usize))
+                .and_then(|j| j.lights.as_ref())
+                .filter(|l| k < l.phase.len())
+                .map_or(Light::Green, |l| l.light(k, clock)),
+            None => Light::Green,
+        };
+        if head.shown == Some(shown) {
+            continue;
+        }
+        head.shown = Some(shown);
+        let lit = shown.lamps();
+        for &child in children {
+            if let Ok((lamp, mut material)) = lamps.get_mut(child) {
+                material.0 = if lit[lamp.0] {
+                    lamp_materials.lit[lamp.0].clone()
+                } else {
+                    lamp_materials.dark[lamp.0].clone()
+                };
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Gerach's signalled junctions: two phases or more each, taking turns: at any time at
     /// most one phase shows green or amber, every leg is green its phase's share of the
-    /// cycle, red and amber comes only just before green.
+    /// cycle, red and amber comes only just before green; each leg in has a head where its
+    /// drivers wait, beside the road.
     #[test]
     fn traffic_lights_take_turns() {
         let terrain = Terrain::baked();
@@ -198,14 +473,16 @@ mod tests {
         let signalled: Vec<_> = (network.junctions.list.iter())
             .filter_map(|j| Some((j, j.lights.as_ref()?)))
             .collect();
+        let heads = heads(&network, &terrain);
         let used = used(&network, &terrain).iter().filter(|&&u| u).count();
         println!(
-            "{} signalled junctions ({} legs in); {used} of {} signals used",
+            "{} signalled junctions ({} legs in), {} heads; {used} of {} signals used",
             signalled.len(),
             signalled
                 .iter()
                 .map(|(j, _)| j.entrances.len())
                 .sum::<usize>(),
+            heads.len(),
             terrain.signals.len()
         );
         assert!(signalled.len() >= 5);
@@ -238,6 +515,14 @@ mod tests {
                     (share - lights.greens[lights.phase[k]]).abs() < 0.3,
                     "{share}"
                 );
+                let j = (network.junctions.list.iter()).position(|j| std::ptr::eq(j, *junction));
+                let head = heads.iter().find(|h| h.of == Some((j.unwrap() as u32, k)));
+                let head = head.expect("a head for each leg in");
+                let lane = network.lane(junction.entrances[k].leg);
+                let wait = lane.point(lane.length() - junction.entrances[k].wait);
+                let off = head.at.xz().distance(wait);
+                let width = network.edges[junction.entrances[k].leg.edge as usize].width;
+                assert!(off < width + POLE_OFF, "{off} m from where drivers wait");
             }
         }
     }
