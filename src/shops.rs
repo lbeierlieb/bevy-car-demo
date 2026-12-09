@@ -495,7 +495,7 @@ pub fn shop_window(
             if let Some(said) = &at.said {
                 kit::section(ui, said);
             }
-            kit::info(ui, "In your wallet", &crate::trade::euros(shops.money));
+            wallet(ui, shops);
             contents(ui, came_in);
             ui.add_space(4.0);
             if keeps_parts && kit::submenu(ui, crate::trunk::Screen::List.title()).clicked() {
@@ -546,6 +546,11 @@ fn offer(
     Ok(())
 }
 
+/// The row every shop's window has: what's in the wallet.
+fn wallet(ui: &mut egui::Ui, shops: &Shops) {
+    kit::info(ui, "In your wallet", &crate::trade::euros(shops.money));
+}
+
 /// Whether the shop the car is in keeps parts (`ShopKind::keeps_parts`): only then does
 /// its window have the trunk and parts.
 fn keeps_parts_here(shops: &Shops, at: &AtShop) -> bool {
@@ -557,7 +562,7 @@ fn keeps_parts_here(shops: &Shops, at: &AtShop) -> bool {
 /// `AtShop::stash`).
 pub fn scene_rows(ui: &mut egui::Ui, shops: &Shops, at: &mut AtShop) {
     ui.add_space(4.0);
-    kit::info(ui, "In your wallet", &crate::trade::euros(shops.money));
+    wallet(ui, shops);
     if keeps_parts_here(shops, at) && kit::submenu(ui, crate::trunk::Screen::List.title()).clicked()
     {
         at.stash.push(crate::trunk::Screen::List);
