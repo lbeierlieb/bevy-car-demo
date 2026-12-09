@@ -1686,6 +1686,7 @@ impl DriverInput {
             .map_or(1.0, |limits| crate::input::throttle_limit(limits, gear));
         let asked = crate::input::filter::Asked {
             steer: wheel.steer,
+            stick: wheel.stick,
             steer_keys: wheel.steer_keys,
             throttle: wheel.throttle.unwrap_or(0.0) * most,
             brake: wheel.brake.unwrap_or(0.0),

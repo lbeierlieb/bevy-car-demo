@@ -46,7 +46,8 @@ Linux.
   back past either end (full force 10° past; stays on with the tire forces switched
   off). Only the force feedback device's
   axis covers the base's range (`WheelBase::axis_range`; on Linux the device taking a
-  constant force); any other steering axis (a pad's stick) covers the game's, on a curve.
+  constant force); any other steering axis (a pad's stick) covers the game's, on a curve,
+  and steers by the profile's stick mode (see "Stick steering").
 - **Curves**: each control profile has `input::Curves` for steering, gas and brake.
   `input::Curve` is 2–9 drawn points (ends at push 0 and 1, any height), joined by a
   monotone cubic (Fritsch–Carlson, no overshoot), baked into a 257-entry table whenever
@@ -193,6 +194,36 @@ server has ours) what's asked for goes through unfiltered. AI and test drivers s
     (7–8°) but swings twice and takes over the keys' catching altogether. No extra
     damping was needed; a faster catch-up rate than the return rate made no difference.
 - Drifting on keys isn't a goal (drifting is for wheels, see "Handling").
+
+### Stick steering
+
+A steering axis that isn't the force feedback wheel's (`WheelInput::stick`, from
+`read_wheel`: `WheelBase::axis_range` says none) goes through the filter by the profile's
+`filter::StickSteering` (`Profile::stick`): a mode, to try them out side by side (user's
+decision), and its settings. `wheel.cfg`: `stick <mode> <rate> <centre>` after the
+profile's curves (`direct`, `speed`, `grip`, `window`); none or a broken line: the
+defaults. Menu: Controls, "Stick steering" under the curves (`stick_steering` in
+`menu/central.rs`). The stick's curve applies first in every mode.
+
+- Modes (`filter::StickMode`): Direct (as a wheel); Less with speed (full push gives
+  1/(1 + v/`STICK_SPEED_HALF` 12 m/s) of the lock, 0.3 at 100 km/h); Limited to grip
+  (direct, clamped to the held keys' slip window); Across the grip (default: the stick
+  moves the wheels across the window, full push at the peak slip either side,
+  the middle at `centre` × the way the front axle goes; under `STICK_FADE_SPEED` 10 m/s
+  the reach widens to full lock and the middle comes to straight).
+- Every mode but Direct is rate-limited the keys' way, scaled by `rate` (locks/s
+  standing; 1 is the keys' own rates, the default): turning in slower with speed, back
+  towards the middle quicker.
+- What `stick_runs` (ignored, `STICK_RATE=…`, `STICK_CENTRE=…`) showed: at twice the
+  keys' rate a full-stick lane change at 130 km/h spins the Harlow and the Merrow in
+  every mode but Less with speed; at the keys' rate, Across the grip at centre 0.75 is the
+  only mode that doesn't spin anywhere (full-stick lane change 7–9° body slip, a 0.3 s
+  handbrake slide at 80 km/h caught hands-off at 9–13°; centre 0.5 spun the Merrow in it,
+  1.0 spun it on the lane change). Direct spins half-stick lane changes; Less with speed
+  and Limited to grip don't catch the handbrake slide in the Harlow or the Merrow.
+- A wheel without force feedback (no hid-fanatecff, other systems) counts as a stick: its
+  profile wants Direct (the menu says so). Not picked by driving yet: the defaults are
+  from the tests.
 
 What's still to check on the real wheel (force direction, default strengths, setting
 the rotation range) is in `docs/backlog.md`.

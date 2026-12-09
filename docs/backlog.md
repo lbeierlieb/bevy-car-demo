@@ -215,8 +215,12 @@ in the notes, but not settled with the user.
   the flat's grip, drag and relaxation) are picks to tune by driving; over-pressure is
   reachable only near 3.5 bar cold on hot tires ("Tires that pop" in "Handling").
 - Keys and buttons: the ramps, rates and slip window (`KEY_GAS_RISE`, `KEY_STEER_HALF`,
-  `KEY_SLIP`, `KEY_FREE_SLIP` …) are picks from tests, to tune by driving; pads' sticks
-  get no slip window ("Keys and buttons" in `src/input/CLAUDE.md`).
+  `KEY_SLIP`, `KEY_FREE_SLIP` …) are picks from tests, to tune by driving ("Keys and
+  buttons" in `src/input/CLAUDE.md`).
+- Stick steering: the four modes are there to try with the friends on pads; pick the one
+  they like (the others may go), and tune its defaults (`StickSteering::default`,
+  `STICK_SPEED_HALF`, `STICK_FADE_SPEED`) by driving ("Stick steering" in
+  `src/input/CLAUDE.md`).
 - Tires that pop: the flapping isn't felt in the wheel's force feedback (gamepads rumble
   at the burst only) nor heard from other cars (only their bang) ("Audio").
 - Brakes: brake fade on the Corwin's drums isn't its own (drums heat like the other

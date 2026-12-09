@@ -1,6 +1,7 @@
 //! Driving on keys and buttons: gas and brake ramp in (`filter::KEY_GAS_RISE`), as key
 //! steering turns the wheels gradually, so a full press doesn't upset the car. The
 //! controls go through the game's filter (`input::filter`) before the car takes them.
+//! A pad's stick too, by the profile's mode, at the end.
 
 use bevy::prelude::*;
 
@@ -538,5 +539,190 @@ fn full_lock_at_walking_pace() {
         let last = samples.last().unwrap();
         println!("{speed} m/s: {last:?}");
         assert!(last.steer >= least, "{speed} m/s: {last:?}");
+    }
+}
+
+// A pad's stick, by the profile's mode (`filter::StickMode`).
+
+/// The stick pushed `push` (after its curve) in `mode`, at the default settings (or
+/// `STICK_RATE`'s and `STICK_CENTRE`'s, to try others in `stick_runs`).
+fn stick(mode: filter::StickMode, push: f32) -> Asked {
+    let given = |name| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok());
+    let settings = filter::StickSteering::default();
+    Asked {
+        steer: Some(push),
+        stick: Some(filter::StickSteering {
+            mode,
+            rate: given("STICK_RATE").unwrap_or(settings.rate),
+            centre: given("STICK_CENTRE").unwrap_or(settings.centre),
+        }),
+        ..default()
+    }
+}
+
+/// Prints runs on a stick in every mode: `cargo test --profile release-dev stick_runs --
+/// --ignored --nocapture` (`STICK_RATE=…`, `STICK_CENTRE=…` to try other settings).
+#[test]
+#[ignore]
+fn stick_runs() {
+    use filter::StickMode;
+    for trim in ["vireo.2-0", "harlow.5-0", "merrow.r80"] {
+        let setup = with_knuckles(trim, "knuckle.standard");
+        println!(
+            "{trim}: lock {:.1}°, front peak slip {:.1}°",
+            setup.max_steer.to_degrees(),
+            setup.front.tire.peak_angle().to_degrees()
+        );
+        for mode in StickMode::ALL {
+            println!("  {}:", mode.name());
+            let held = on_keys(setup.clone(), 27.8, 4.0, |_, _| stick(mode, 1.0));
+            let last = held.last().unwrap();
+            let most = held.iter().map(|s| s.body_slip.abs()).fold(0.0, f32::max);
+            println!(
+                "    full stick at 100 km/h: steer {:.3} front slip {:.1}° body slip {:.1}° (most {most:.1}°) {:.2} g",
+                last.steer,
+                last.front_slip,
+                last.body_slip,
+                last.yaw.to_radians() * last.speed / 9.81,
+            );
+            for push in [0.5, 1.0] {
+                let change = on_keys(setup.clone(), 36.1, 5.0, |t, _| {
+                    let way = if t < 0.4 {
+                        1.0
+                    } else if (0.7..1.1).contains(&t) {
+                        -1.0
+                    } else {
+                        0.0
+                    };
+                    stick(mode, way * push)
+                });
+                let most = change.iter().map(|s| s.body_slip.abs()).fold(0.0, f32::max);
+                let yaw = change.iter().map(|s| s.yaw.abs()).fold(0.0, f32::max);
+                println!(
+                    "    lane change at 130 km/h, push {push}: most body slip {most:.1}°, yaw {yaw:.1}°/s, end {:?}",
+                    change.last().map(|s| (s.body_slip, s.yaw))
+                );
+            }
+            let slide = handbrake_slide(setup.clone(), 22.2, 0.08, 0.3, |_, _| stick(mode, 0.0));
+            println!(
+                "    handbrake 0.3 s at 80 km/h, stick let go: {:?}",
+                caught(&slide, 2.0)
+            );
+        }
+    }
+}
+
+/// Direct passes the stick through; the others turn the wheels no faster than the rate.
+#[test]
+fn a_direct_stick_is_a_wheel_and_the_others_are_rate_limited() {
+    use filter::StickMode;
+    let terrain = Terrain::flat();
+    let mut car = Car::spawn_at(CarSetup::factory(0, 0), &terrain, 0.0, 0.0, 0.0);
+    drive(&mut car, stick(StickMode::Direct, 0.7), 1);
+    assert_eq!(car.controls.steer, 0.7);
+    drive(&mut car, stick(StickMode::Direct, 0.0), 1);
+    for mode in [
+        StickMode::SpeedScaled,
+        StickMode::GripLimited,
+        StickMode::SlipWindow,
+    ] {
+        car.controls.steer = 0.0;
+        drive(&mut car, stick(mode, 1.0), 6);
+        let rate = filter::StickSteering::default().rate;
+        let most = rate * 6.0 * STEP;
+        assert!(
+            (car.controls.steer - most).abs() < 1e-4,
+            "{mode:?}: {} against {most}",
+            car.controls.steer
+        );
+    }
+}
+
+/// Full stick at 100 km/h: limited to grip and across the grip turn the front wheels to
+/// about the tires' peak slip and the car corners hard without sliding; less with speed
+/// gives about a third of the lock.
+#[test]
+fn a_full_stick_at_speed_turns_to_the_grips_peak() {
+    use filter::StickMode;
+    for trim in ["vireo.2-0", "harlow.5-0"] {
+        let setup = with_knuckles(trim, "knuckle.standard");
+        let peak = setup.front.tire.peak_angle().to_degrees();
+        for mode in [StickMode::GripLimited, StickMode::SlipWindow] {
+            let held = on_keys(setup.clone(), 27.8, 4.0, |_, _| stick(mode, 1.0));
+            let last = held.last().unwrap();
+            let g = last.yaw.to_radians() * last.speed / 9.81;
+            println!("{trim} {mode:?}: {last:?}, {g:.2} g, peak {peak:.1}°");
+            assert!(
+                (last.front_slip - peak).abs() < 1.0,
+                "{trim} {mode:?}: {last:?}"
+            );
+            assert!(g > 0.85, "{trim} {mode:?}: {g} g");
+            assert!(
+                held.iter().all(|s| s.body_slip.abs() < 8.0),
+                "{trim} {mode:?} slid"
+            );
+        }
+        let held = on_keys(setup, 27.8, 4.0, |_, _| stick(StickMode::SpeedScaled, 1.0));
+        let last = held.last().unwrap();
+        assert!((last.steer - 0.30).abs() < 0.02, "{trim}: {last:?}");
+    }
+}
+
+/// A handbrake slide in a bend at 80 km/h with the stick let go across the grip is caught
+/// by itself, as on keys.
+#[test]
+fn across_the_grip_a_slide_is_caught_hands_off() {
+    for trim in ["harlow.5-0", "merrow.r80"] {
+        let setup = with_knuckles(trim, "knuckle.standard");
+        let slide = handbrake_slide(setup, 22.2, 0.08, 0.3, |_, _| {
+            stick(filter::StickMode::SlipWindow, 0.0)
+        });
+        let caught = caught(&slide, 2.0);
+        println!("{trim}: {caught:?}");
+        assert!(caught.deepest > 5.0, "{trim}: a slide: {caught:?}");
+        assert!(!caught.spun && caught.deepest < 35.0, "{trim}: {caught:?}");
+        assert!(
+            caught.snap_back < 10.0 && caught.swings <= 2,
+            "{trim}: {caught:?}"
+        );
+    }
+}
+
+/// At walking pace every mode reaches full lock (parking).
+#[test]
+fn a_stick_reaches_full_lock_at_walking_pace() {
+    for mode in filter::StickMode::ALL {
+        let samples = on_keys(CarSetup::factory(0, 0), 1.4, 2.0, |_, _| stick(mode, 1.0));
+        let last = samples.last().unwrap();
+        assert!(last.steer > 0.85, "{mode:?}: {last:?}");
+    }
+}
+
+/// A lane change at 130 km/h flicking the stick fully left and right across the grip
+/// doesn't spin even the rear- and mid-engined cars (at the default rate: 7–9° most body
+/// slip; at twice the rate the Harlow and the Merrow spun).
+#[test]
+fn across_the_grip_a_full_stick_lane_change_doesnt_spin() {
+    for trim in ["vireo.2-0", "harlow.5-0", "merrow.r80"] {
+        let change = on_keys(
+            with_knuckles(trim, "knuckle.standard"),
+            36.1,
+            5.0,
+            |t, _| {
+                let way = if t < 0.4 {
+                    1.0
+                } else if (0.7..1.1).contains(&t) {
+                    -1.0
+                } else {
+                    0.0
+                };
+                stick(filter::StickMode::SlipWindow, way)
+            },
+        );
+        let most = change.iter().map(|s| s.body_slip.abs()).fold(0.0, f32::max);
+        let last = change.last().unwrap();
+        println!("{trim}: most body slip {most:.1}°, end {last:?}");
+        assert!(most < 12.0, "{trim}: {most}°");
+        assert!(last.yaw.abs() < 2.0, "{trim}: {last:?}");
     }
 }

@@ -110,7 +110,8 @@ Rules (user's decisions):
   use (a choice), its name, its bindings (guided setup of the menu buttons, fill with the
   keyboard's defaults, clear; under Full power the submenu "Throttle on keys by gear":
   six sliders, back to the defaults, see "Keys and buttons" in `src/input/CLAUDE.md`),
-  force feedback, the fixed keys.
+  force feedback, the curves, "Stick steering" (see "Stick steering" there), the fixed
+  keys.
   - Going into a screen starts at its first row; back focuses the row gone into (rows on
     different screens share egui's automatic ids: the push clears the focus).
 - **Control profiles** (`input/mod.rs`): keys are bindings like pad inputs

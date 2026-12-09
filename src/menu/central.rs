@@ -60,6 +60,7 @@ enum Screen {
     Trunk,
     Curve(CurveKind),
     ThrottleByGear,
+    StickSteering,
 }
 
 impl Screen {
@@ -81,6 +82,7 @@ impl Screen {
             Screen::Curve(CurveKind::Throttle) => "Gas curve",
             Screen::Curve(CurveKind::Brake) => "Brake curve",
             Screen::ThrottleByGear => "Throttle on keys by gear",
+            Screen::StickSteering => "Stick steering",
         }
     }
 }
@@ -313,6 +315,7 @@ fn show(
             }
             Screen::Curve(kind) => curve_screen(ui, &mut menu, &mut wheel, kind),
             Screen::ThrottleByGear => throttle_by_gear(ui, &mut wheel.config),
+            Screen::StickSteering => stick_steering(ui, &mut wheel.config),
         });
     if let Some(next) = go {
         menu.push(next, focused);
@@ -648,6 +651,80 @@ fn throttle_by_gear(ui: &mut egui::Ui, config: &mut WheelConfig) {
     );
 }
 
+/// How the profile's stick steers: the mode and its settings.
+fn stick_steering(ui: &mut egui::Ui, config: &mut WheelConfig) {
+    use crate::input::filter::{STICK_RATES, StickMode, StickSteering};
+    let stick = &mut config.profile_mut().stick;
+    let names: Vec<String> = StickMode::ALL
+        .iter()
+        .map(|m| m.name().to_string())
+        .collect();
+    let mut index = (StickMode::ALL.iter())
+        .position(|&m| m == stick.mode)
+        .unwrap_or(0);
+    if kit::choice(ui, "Mode", &mut index, &names).changed() {
+        stick.mode = StickMode::ALL[index];
+    }
+    if stick.mode != StickMode::Direct {
+        kit::slider(
+            ui,
+            "Turning speed",
+            &mut stick.rate,
+            STICK_RATES,
+            0.5,
+            |v| format!("{v:.1} locks/s"),
+        );
+    }
+    if stick.mode == StickMode::SlipWindow {
+        kit::slider(
+            ui,
+            "Stick in the middle",
+            &mut stick.centre,
+            0.0..=1.0,
+            0.05,
+            |v| {
+                if v <= 0.0 {
+                    "Straight".to_string()
+                } else if v >= 1.0 {
+                    "Along the slide".to_string()
+                } else {
+                    format!("{:.0} % along the slide", v * 100.0)
+                }
+            },
+        );
+    }
+    if kit::button(ui, "Back to the defaults").clicked() {
+        *stick = StickSteering::default();
+    }
+    kit::note(
+        ui,
+        match stick.mode {
+            StickMode::Direct => {
+                "The stick turns the front wheels as a steering wheel would: full push, \
+                 full lock, at any speed."
+            }
+            StickMode::SpeedScaled => {
+                "Full push gives less lock the faster the car goes (at 100 km/h about a \
+                 third), and the wheels turn no faster than the turning speed."
+            }
+            StickMode::GripLimited => {
+                "As a steering wheel, but the front wheels never turn past their most grip, \
+                 and in a slide they are pushed the other way."
+            }
+            StickMode::SlipWindow => {
+                "The stick asks for grip, not an angle: full push turns the front wheels to \
+                 their most grip, the middle lets them follow the slide (countersteering by \
+                 themselves). Slow, it steers as a wheel."
+            }
+        },
+    );
+    kit::note(
+        ui,
+        "Only for a stick: a force feedback wheel always steers directly. A wheel without \
+         force feedback counts as a stick: set it to Direct.",
+    );
+}
+
 /// The profile in use (and its name), its bindings, force feedback, and the keys that
 /// are always the same.
 fn controls(ui: &mut egui::Ui, config: &mut WheelConfig) -> Option<Screen> {
@@ -854,6 +931,10 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
          it asks for. Linear for a wheel and pedals; a force feedback wheel always steers \
          linearly.",
     );
+    let mode = config.profile().stick.mode.name();
+    if kit::submenu_with(ui, Screen::StickSteering.title(), mode).clicked() {
+        go = Some(Screen::StickSteering);
+    }
     go
 }
 

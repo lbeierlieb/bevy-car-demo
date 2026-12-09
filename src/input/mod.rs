@@ -498,6 +498,9 @@ pub struct Profile {
     /// (see `throttle_limit`), for a throttle on keys or buttons, which know only full or
     /// nothing. The full power button (`Action::FullThrottle`) lifts it while held.
     pub throttle_by_gear: [f32; GEAR_LIMITS],
+    /// How a stick steers (`filter::StickMode`): any steering axis but the force feedback
+    /// wheel's.
+    pub stick: filter::StickSteering,
 }
 
 /// The gears with a throttle limit of their own: first to sixth, the sixth's also for
@@ -526,6 +529,7 @@ impl Default for Profile {
             bindings: Vec::new(),
             curves: Curves::default(),
             throttle_by_gear: DEFAULT_THROTTLE_BY_GEAR,
+            stick: default(),
         }
     }
 }
@@ -679,6 +683,13 @@ impl WheelConfig {
                 .map(|most| ((most * 100.0).round() / 100.0).to_string())
                 .collect();
             text += &format!("throttle_by_gear {}\n", limits.join(" "));
+            let stick = &profile.stick;
+            text += &format!(
+                "stick {} {} {}\n",
+                stick.mode.key(),
+                stick.rate,
+                stick.centre
+            );
             for (action, b) in &profile.bindings {
                 text += &format!(
                     "bind {} {} {} {} {}\n",
@@ -740,6 +751,25 @@ impl WheelConfig {
                     {
                         list[current].throttle_by_gear =
                             limits.map(|most| most.clamp(LEAST_THROTTLE_LIMIT, 1.0));
+                    }
+                }
+                "stick" => {
+                    let mode = filter::StickMode::ALL
+                        .into_iter()
+                        .find(|m| m.key() == value);
+                    let mut number = || words.next().and_then(|w| w.parse::<f32>().ok());
+                    let (rate, centre) = (number(), number());
+                    if let (Some(list), Some(mode), Some(rate), Some(centre)) =
+                        (&mut profiles, mode, rate, centre)
+                        && rate.is_finite()
+                        && centre.is_finite()
+                    {
+                        list[current].stick = filter::StickSteering {
+                            mode,
+                            rate: rate
+                                .clamp(*filter::STICK_RATES.start(), *filter::STICK_RATES.end()),
+                            centre: centre.clamp(0.0, 1.0),
+                        };
                     }
                 }
                 "curve" => {
@@ -1004,6 +1034,9 @@ fn parse_input(name: &str) -> Option<Input> {
 pub struct WheelInput {
     /// Steering by an axis from -1 (right) to 1 (left) over the rotation range.
     pub steer: Option<f32>,
+    /// That axis is a stick (any but the force feedback wheel's): how the profile has it
+    /// steer.
+    pub stick: Option<filter::StickSteering>,
     /// Steering by keys or buttons: -1 (right), 0 or 1 (left), to turn towards.
     pub steer_keys: f32,
     /// Steering wheel angle from the centre (degrees, positive left). Past half the
@@ -1227,16 +1260,23 @@ fn read_wheel(
     let axis = |action| value_of(&config, &gamepads, action, |b| b.input.is_axis());
     // A wheel base's axis covers the base's range, which may be wider than the game's; any
     // other axis (a stick) covers the game's, on a curve.
-    let angle = (config.profile().bindings_of(Action::Steer))
+    let steering = (config.profile().bindings_of(Action::Steer))
         .filter(|b| b.input.is_axis())
         .filter_map(|b| {
             let value = binding_value(&config, &gamepads, Action::Steer, b)?;
             Some(match base.axis_range(&config, ffb.as_deref(), &b.device) {
-                Some(range) => value * range / 2.0,
-                None => config.profile().curves.steer.at(value) * base.wheel / 2.0,
+                Some(range) => (value * range / 2.0, false),
+                None => (
+                    config.profile().curves.steer.at(value) * base.wheel / 2.0,
+                    true,
+                ),
             })
         })
-        .reduce(|a, b| if b.abs() > a.abs() { b } else { a });
+        .reduce(|a, b| if b.0.abs() > a.0.abs() { b } else { a });
+    let angle = steering.map(|(angle, _)| angle);
+    let stick = steering
+        .is_some_and(|(_, stick)| stick)
+        .then_some(config.profile().stick);
     // A handbrake bound to a button or key works the parking brake (and brakes while held
     // when driving); to an axis, it's a lever.
     let button =
@@ -1274,6 +1314,7 @@ fn read_wheel(
         - f32::from(u8::from(down(Action::SteerRight)));
     *wheel = WheelInput {
         steer: angle.map(|angle| (angle / (base.wheel / 2.0)).clamp(-1.0, 1.0)),
+        stick,
         steer_keys,
         angle,
         throttle: value(Action::Throttle),
@@ -2080,6 +2121,33 @@ mod tests {
         // M was the map's: the menu says so.
         let taken = world.resource::<Taken>().0.clone();
         assert_eq!(taken, Some((Action::Horn, "M".into(), vec![Action::Map])));
+    }
+
+    /// Each profile keeps its stick steering in `wheel.cfg`; out of range it's clamped, a
+    /// broken line or none leaves the defaults.
+    #[test]
+    fn stick_steering_is_saved_per_profile() {
+        use filter::{StickMode, StickSteering};
+        let mut config = WheelConfig::default();
+        config.profiles[1].stick = StickSteering {
+            mode: StickMode::GripLimited,
+            rate: 2.5,
+            centre: 0.4,
+        };
+        let text = config.to_text();
+        assert!(text.contains("stick grip 2.5 0.4\n"), "{text}");
+        let read = WheelConfig::from_text(&text);
+        assert_eq!(read.profiles[1].stick, config.profiles[1].stick);
+        assert_eq!(read.profiles[0].stick, StickSteering::default());
+        let wild = WheelConfig::from_text(&text.replace("stick grip 2.5 0.4", "stick speed 99 -1"));
+        assert_eq!(
+            (wild.profiles[1].stick.rate, wild.profiles[1].stick.centre),
+            (*filter::STICK_RATES.end(), 0.0)
+        );
+        for broken in ["stick grip 2.5", "stick sideways 2.5 0.4", ""] {
+            let read = WheelConfig::from_text(&text.replace("stick grip 2.5 0.4", broken));
+            assert_eq!(read.profiles[1].stick, StickSteering::default(), "{broken}");
+        }
     }
 
     #[test]
