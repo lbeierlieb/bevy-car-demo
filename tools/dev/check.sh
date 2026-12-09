@@ -104,7 +104,10 @@ if [ "$MODE" = full ]; then
     cargo clippy --all-targets --features shot -- -D warnings ||
         fail "clippy (--features shot)" "fix the warnings above (src/shot.rs, or code behind cfg(feature = \"shot\"))"
     step "Tests"
-    cargo test --profile release-dev || fail "tests" "run one: cargo test --profile release-dev <name>"
+    # 8 threads: with all 16 the test binary peaks at ~11.6 GB of the VM's 15 and got
+    # OOM-killed (8: ~9.5 GB, about as fast). An exported RUST_TEST_THREADS wins.
+    RUST_TEST_THREADS="${RUST_TEST_THREADS:-8}" cargo test --profile release-dev ||
+        fail "tests" "run one: cargo test --profile release-dev <name>"
 fi
 
 printf '\nAll %s checks passed in %d s.\n' "$MODE" $((SECONDS - START))
