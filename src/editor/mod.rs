@@ -161,7 +161,6 @@ impl Plugin for BasePlugin {
 
 fn base_setup(mut commands: Commands, mut map: ResMut<crate::map::MapView>) {
     crate::spawn_sun(&mut commands);
-    map.key = KeyCode::KeyM;
     map.click = Some("fly there");
 }
 
