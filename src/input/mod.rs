@@ -798,7 +798,7 @@ impl WheelConfig {
                             rest,
                             full,
                         };
-                        // A file from when a control took two inputs keeps the later.
+                        // (Two lines for one control: the later replaces the first.)
                         if let Some(list) = &mut profiles {
                             list[current].bind(action, binding);
                         }
@@ -1696,8 +1696,8 @@ mod tests {
             profile.bind(Action::Steer, stick(1.0)),
             [Action::Throttle, Action::Brake]
         );
-        // A file from when a control took two inputs keeps the later.
-        let text = "profile 0 Old\nbind horn key:KeyN 0 1\nbind horn key:KeyJ 0 1\n";
+        // Two lines for one control in a file: the later replaces the first.
+        let text = "profile 0 Twice\nbind horn key:KeyN 0 1\nbind horn key:KeyJ 0 1\n";
         let config = WheelConfig::from_text(text);
         assert_eq!(config.profiles[0].labels(Action::Horn), ["J"]);
     }
@@ -2198,8 +2198,8 @@ mod tests {
             Profile::keyboard().throttle_by_gear,
             DEFAULT_THROTTLE_BY_GEAR
         );
-        // Each profile keeps its own; out of range, they're clamped; a file from before
-        // (one `max_throttle`) or a broken line leaves the defaults.
+        // Each profile keeps its own; out of range, they're clamped; without the line (an
+        // unknown one in its place) or with a broken one, the defaults.
         let mut config = WheelConfig::default();
         config.profiles[0].throttle_by_gear = [0.5, 0.65, 0.9, 1.0, 1.0, 0.95];
         let text = config.to_text();
@@ -2216,11 +2216,11 @@ mod tests {
         let clamped = text.replace("throttle_by_gear 0.5 ", "throttle_by_gear 0.1 ");
         let read = WheelConfig::from_text(&clamped);
         assert_eq!(read.profiles[0].throttle_by_gear[0], LEAST_THROTTLE_LIMIT);
-        let old = text.replace(
+        let unknown = text.replace(
             "throttle_by_gear 0.5 0.65 0.9 1 1 0.95",
             "max_throttle 0.65",
         );
-        let read = WheelConfig::from_text(&old);
+        let read = WheelConfig::from_text(&unknown);
         assert_eq!(read.profiles[0].throttle_by_gear, DEFAULT_THROTTLE_BY_GEAR);
         assert_eq!(read.profiles[0].bindings, config.profiles[0].bindings);
         let short = text.replace(

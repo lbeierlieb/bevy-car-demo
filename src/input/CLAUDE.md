@@ -117,11 +117,11 @@ Linux.
   within `CANCEL_MIDDLE` (20°) of the middle or past it. Not tuned by driving yet. A lane
   change (small turns both ways) and waiting with the wheel straight keep it on. The
   presses travel as counters, like every press (`car::Counters`, see "Server authority"). A
-  `wheel.cfg` saved before the actions came has them unbound (no migration): bind them,
-  or restore the keyboard's defaults in Controls.
+  `wheel.cfg` without lines for them has them unbound: bind them, or restore the
+  keyboard's defaults in Controls.
 - Horn: a bindable action `Horn` (keyboard `N`), held: `WheelInput::horn`, a bit of
   `DriverInput`'s flags, `Controls::horn` (see "Server authority"); in the Bindings
-  list under "Other", not in the quick start. Saved `wheel.cfg`s have it unbound until
+  list under "Other", not in the quick start. A `wheel.cfg` without a line for it has it unbound until
   bound or the defaults restored.
 - Gamepad rumble on crashes (no settings): `rumble.rs`, bevy's `GamepadRumbleRequest`
   (bevy_gilrs plays it), on the gamepads the profile in use binds, never the force
@@ -159,8 +159,8 @@ server has ours) what's asked for goes through unfiltered. AI and test drivers s
   profile, `GEAR_LIMITS` 6: 1st to 6th, the 6th's for any higher gear (the 10-speed
   automatic's 7th–10th); reverse takes 1st's, neutral none; 30–100 %, defaults
   `DEFAULT_THROTTLE_BY_GEAR` 60/80/100/100/100/100 in every profile). `wheel.cfg`:
-  `throttle_by_gear 0.6 0.8 1 1 1 1` after the profile's curves (an old `max_throttle`
-  line is skipped: defaults; a line without six numbers too). Only for a throttle on
+  `throttle_by_gear 0.6 0.8 1 1 1 1` after the profile's curves (without the line, or
+  with one that hasn't six numbers: the defaults). Only for a throttle on
   keys: `read_wheel` puts the profile's limits in `WheelInput::throttle_limits`, `None`
   for an analogue throttle or while `Action::FullThrottle` ("Full power", left Shift) is
   held; `car::take_input` applies them (`input::throttle_limit`) with the driven car's

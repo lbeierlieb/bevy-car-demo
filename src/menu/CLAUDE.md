@@ -121,8 +121,8 @@ Rules (user's decisions):
   `Profile::keyboard()` (WASD (no arrows: they're the menus'), Space, Q/E, I, R, C, B,
   M, L (ECU log), left Shift full power); the others start empty ("set one up for a gamepad, one for
   a wheel").
-  - One input per action (user's decision): binding replaces what the action had (a
-    `wheel.cfg` with two on one keeps the later). An input belongs to one action per
+  - One input per action (user's decision): binding replaces what the action had (two
+    `bind` lines for one in a `wheel.cfg`: the later). An input belongs to one action per
     profile, except an axis's two halves can go to two pedals (stick up throttle, down
     brake: `Binding::other_half`, same rest, opposite `full`; `Profile::labels` adds
     "up"/"down"). Binding an input another action has takes it from that one, and the
