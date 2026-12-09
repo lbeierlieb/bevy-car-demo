@@ -1,5 +1,5 @@
 //! What the scenes share: the shops' rooms (the pump, the lifts, the booth, the
-//! showroom, the dyno's room, the garage hall), the parents' house and the bank. Each is
+//! showroom, the dyno's room, the garage hall) and the parents' house. Each is
 //! built far over or under its marker and drawn alone while the driven car waits there
 //! (`car::Away`, its engine hushed), the car in it drawn from its looks. Each keeps its
 //! room, its window and its plugin; here are where a scene is and its camera (`Scene`,
@@ -34,7 +34,6 @@ pub enum InScene {
     Garage,
     Gift,
     Dyno,
-    Bank,
 }
 
 /// A scene, while it's up: where its frame is in the world, and its camera.
