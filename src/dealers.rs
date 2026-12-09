@@ -19,8 +19,6 @@ use crate::owned::{Source, name};
 use crate::shops::{AtShop, ShopKind, Shops, shop_window};
 use crate::trade::{self, Offered, Offering, Origin, Trade, euros};
 
-/// How long the server's word on why something wasn't done stays up (s).
-const REFUSAL: f64 = 8.0;
 /// How often a shop's window asks what it has while nothing came (s).
 const ASK_AGAIN: f64 = 1.0;
 
@@ -107,9 +105,7 @@ fn worn_name(catalogue: &Catalogue, item: &Item) -> String {
 
 /// What the server last said wasn't done, while it's fresh.
 fn refusal(connection: &Connection, time: &Time<Real>) -> Option<String> {
-    (connection.refused.as_ref())
-        .filter(|(_, at)| time.elapsed_secs_f64() - at < REFUSAL)
-        .map(|(why, _)| why.clone())
+    (connection.refusal(time.elapsed_secs_f64())).map(str::to_owned)
 }
 
 /// A part's rows: what it is, how worn, its mass and size.

@@ -18,9 +18,6 @@ use crate::net::protocol::ToServer;
 use crate::owned::{Source, Stash, name};
 use crate::shops::{AtShop, ShopKind, Shops};
 
-/// How long the server's word on why something wasn't done stays up (s).
-const REFUSAL: f64 = 8.0;
-
 /// The screens, in a stack (`AtShop::stash`; none open: the shop's own window).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Screen {
@@ -138,9 +135,7 @@ fn window(
     } else {
         owned.held_at(here)
     };
-    let refused = (connection.refused.as_ref())
-        .filter(|(_, at)| time.elapsed_secs_f64() - at < REFUSAL)
-        .map(|(why, _)| why.clone());
+    let refused = (connection.refusal(time.elapsed_secs_f64())).map(str::to_owned);
     let mut ask = None;
     let mut go = None;
     let mut up = false;

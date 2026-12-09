@@ -29,8 +29,6 @@ use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::wheels::Wheel;
 
-/// How long the server's word on why something wasn't done stays up (s).
-const REFUSAL: f64 = 8.0;
 /// How far under the ground at the shop the workshop is (m).
 const DEPTH: f32 = 260.0;
 /// The workshop's half width (across the car), half length and height (m).
@@ -1081,9 +1079,7 @@ fn window(
     };
     let (here, shop) = shop;
     let out = back.take() && !bay.fitter.back();
-    let refused = (connection.refused.as_ref())
-        .filter(|(_, at)| time.elapsed_secs_f64() - at < REFUSAL)
-        .map(|(why, _)| why.clone());
+    let refused = (connection.refusal(time.elapsed_secs_f64())).map(str::to_owned);
     let held = connection.owned.held_at(here).to_vec();
     // The parts as worn as the car is now.
     let mut worn = car.setup.car.clone();
