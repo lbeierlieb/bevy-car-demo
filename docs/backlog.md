@@ -217,6 +217,11 @@ in the notes, but not settled with the user.
 - Keys and buttons: the ramps, rates and slip window (`KEY_GAS_RISE`, `KEY_STEER_HALF`,
   `KEY_SLIP`, `KEY_FREE_SLIP` …) are picks from tests, to tune by driving ("Keys and
   buttons" in `src/input/CLAUDE.md`).
+- Traffic lights: 2 of Gerach's 47 signals are no junction's and stand as always-green
+  poles: one on the link between two ramp junctions at 2436 4295 (each with only two
+  legs in, opposite: one phase, no lights; a pole each way), one 35.7 m before its junction on a one-way
+  road at −3929 −7833 (a 40 m `REACH` takes it but also lights another junction)
+  ("Traffic lights" in `src/traffic/CLAUDE.md`).
 - Stick steering: the four modes are there to try with the friends on pads; pick the one
   they like (the others may go), and tune its defaults (`StickSteering::default`,
   `STICK_SPEED_HALF`, `STICK_FADE_SPEED`) by driving ("Stick steering" in

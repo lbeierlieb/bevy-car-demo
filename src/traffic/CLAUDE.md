@@ -46,7 +46,9 @@ not.
 - Traffic lights (`traffic/lights.rs`; user's wish: reasonable behaviour; German lights,
   numbers first guesses): a junction is signalled where the map's traffic signals
   (`Terrain::signals`: `highway=traffic_signals`, `crossing=traffic_signals`) are on one
-  of its legs in within `lights::REACH` 30 m of its end, with two phases or more
+  of its legs in within `lights::REACH` 30 m of its end (`near_end`: along the way in,
+  back through nodes where only two edges meet, since a short leg's signals are often on
+  the road before it), with two phases or more
   (`Lights::of`): each leg in with the one most nearly opposite it (within 35°), the rest
   alone, taking turns: green `GREEN_MAIN` 20 s (a phase with a leg of the junction's best
   class) or `GREEN_SIDE` 15 s, `AMBER` 3 s, `ALL_RED` 2 s, red and amber the last
@@ -63,12 +65,16 @@ not.
   At lights a driver doesn't go in while something stands in its way out past its line
   (no room past the junction for it: `ahead` within the turn's length + its own + 2.5 m;
   everywhere it made the village crossing's test crash). Signals no junction uses
-  (crossings for people on foot: none, user's decision) stay green. Players aren't held
+  (`lights::used`: a lit junction's are on a leg in or on an edge inside it; crossings
+  for people on foot: none, user's decision) stay green and get a pole each legal way,
+  so a signal missed by a junction shows as extra poles beside its lights
+  (`signals_by_a_junction_are_its_own`; the 2 still unused are in the backlog). Players
+  aren't held
   and may run a red (no penalty); traffic gives way to them as anywhere. Drawn by the
   sandbox's `LightsPlugin` (`lights::heads`: a pole with a three-lamp head beside the
   road's right edge where each leg's drivers wait, the crossings' ones each legal way;
   lamps as in "Lamps and night lights" in the `visuals` skill), not on the map (M).
-  Gerach: 21 signalled junctions (65 legs in), 40 of the map's 47 signals used.
+  Gerach: 21 signalled junctions (65 legs in), 45 of the map's 47 signals used.
 - Giving way (`yielding`, `give_way`, `may_go`, each step before the drivers, like
   `admit`): every driver near a junction where its way meets others' is in it
   (`Driver::give`, a `Yielding`); held, it stops where it waits (`Entrance::wait`) as for

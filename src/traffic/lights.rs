@@ -25,7 +25,8 @@ use super::junctions::Entrance;
 use super::network::{Leg, Network};
 use crate::terrain::{Signals, Terrain};
 
-/// Signals on a leg in this near its end make the junction signalled (m, along the road).
+/// Signals on a leg in this near its end (m, along the way in, through joins of two roads)
+/// make the junction signalled.
 pub const REACH: f32 = 30.0;
 /// Legs in coming from within this of opposite ways share a phase (rad).
 const OPPOSITE: f32 = 35.0 * std::f32::consts::PI / 180.0;
@@ -158,28 +159,72 @@ fn signalled(network: &Network, terrain: &Terrain, leg: Leg) -> bool {
     (terrain.signals.iter()).any(|s| near_end(network, s, leg))
 }
 
-/// Whether signals `s` are on `leg` within `REACH` of its end.
+/// Whether signals `s` are on the way in along `leg` within `REACH` of its end: on the
+/// leg, or back on the edges before it where only two meet (a road joining another, not
+/// a junction: a short leg's signals are often on the road before it).
 fn near_end(network: &Network, s: &Signals, leg: Leg) -> bool {
-    let edge = &network.edges[leg.edge as usize];
-    let end = edge.along[usize::from(leg.forward)];
-    let (low, high) = (
-        edge.along[0].min(edge.along[1]),
-        edge.along[0].max(edge.along[1]),
-    );
-    s.road == edge.road as usize
-        && s.along >= low - 0.5
-        && s.along <= high + 0.5
-        && (s.along - end).abs() <= REACH
+    let (mut leg, mut reach) = (leg, REACH);
+    // (A few edges at most: a ring of joins would go round for ever.)
+    for _ in 0..8 {
+        let edge = &network.edges[leg.edge as usize];
+        let end = edge.along[usize::from(leg.forward)];
+        let (low, high) = (
+            edge.along[0].min(edge.along[1]),
+            edge.along[0].max(edge.along[1]),
+        );
+        if s.road == edge.road as usize
+            && s.along >= low - 0.5
+            && s.along <= high + 0.5
+            && (s.along - end).abs() <= reach
+        {
+            return true;
+        }
+        reach -= edge.length;
+        let start = edge.ends[usize::from(!leg.forward)];
+        let edges = &network.nodes[start as usize].edges;
+        let before = match edges.as_slice() {
+            &[a, b] if reach > 0.0 => {
+                if a == leg.edge {
+                    b
+                } else {
+                    a
+                }
+            }
+            _ => return false,
+        };
+        if before == leg.edge {
+            return false;
+        }
+        // The edge before, driven towards `start`.
+        let forward = network.edges[before as usize].ends[1] == start;
+        leg = Leg {
+            edge: before,
+            forward,
+        };
+    }
+    false
 }
 
-/// Which of the map's traffic signals (`Terrain::signals`) are a signalled junction's (on
-/// one of its legs in, `near_end`).
+/// Which of the map's traffic signals (`Terrain::signals`) are a signalled junction's: on
+/// one of its legs in (`near_end`), or inside it (on an edge between two of its nodes: a
+/// split junction's inner lights).
 pub fn used(network: &Network, terrain: &Terrain) -> Vec<bool> {
+    let inside = |s: &Signals, nodes: &[u32]| {
+        (network.edges.iter()).any(|edge| {
+            edge.road as usize == s.road
+                && nodes.contains(&edge.ends[0])
+                && nodes.contains(&edge.ends[1])
+                && s.along >= edge.along[0].min(edge.along[1]) - 0.5
+                && s.along <= edge.along[0].max(edge.along[1]) + 0.5
+        })
+    };
     (terrain.signals.iter())
         .map(|s| {
             (network.junctions.list.iter())
                 .filter(|j| j.lights.is_some())
-                .any(|j| j.entrances.iter().any(|e| near_end(network, s, e.leg)))
+                .any(|j| {
+                    j.entrances.iter().any(|e| near_end(network, s, e.leg)) || inside(s, &j.nodes)
+                })
         })
         .collect()
 }
@@ -525,5 +570,27 @@ mod tests {
                 assert!(off < width + POLE_OFF, "{off} m from where drivers wait");
             }
         }
+    }
+
+    /// The map's signals just before a junction on the road before its (short) leg in, and
+    /// those inside a split junction, are the junction's: no always-green poles beside its
+    /// lights (at 485 3013 there were four, two each way, on the road before an 8.8 m leg).
+    #[test]
+    fn signals_by_a_junction_are_its_own() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let heads = heads(&network, &terrain);
+        let lit: Vec<&Head> = heads.iter().filter(|h| h.of.is_some()).collect();
+        let near = |at: Vec2| lit.iter().any(|h| h.at.xz().distance(at) < 12.0);
+        let stray: Vec<Vec2> = (heads.iter())
+            .filter(|h| h.of.is_none() && near(h.at.xz()))
+            .map(|h| h.at.xz())
+            .collect();
+        assert!(
+            stray.is_empty(),
+            "always green beside a junction's lights: {stray:?}"
+        );
+        let used = used(&network, &terrain).iter().filter(|&&u| u).count();
+        assert!(used >= 45, "{used} of {} used", terrain.signals.len());
     }
 }
