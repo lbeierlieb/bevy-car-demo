@@ -103,11 +103,11 @@ pub enum ToServer {
     /// only where it's stopped at a gas station).
     Fill { grade: u8, litres: f32 },
     /// Our car put somewhere: its whole state (`snapshot`). Only for screenshots: taken
-    /// only by a server that trusts placements (`shadow::trusts_placements`).
+    /// only by a server that trusts placements (`Server::trust_placements`).
     Put { state: Vec<u8> },
     /// Our car built anew of `spec`, whatever a shop would say to it. Only for screenshots
     /// and tests (a dev tool, never the game): taken only by a server that trusts placements
-    /// (`shadow::trusts_placements`), as `Put`.
+    /// (`Server::trust_placements`), as `Put`.
     PutSpec { spec: Box<CarSpec> },
     /// Something done with what we own: a part loaded or unloaded, shipped, another car
     /// driven (see `owned`).

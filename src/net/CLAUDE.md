@@ -142,8 +142,10 @@ models, parameters, purchases).
   server's next state, which differs). The game never moves its car itself; the lobby
   (`events::lobby::arrive`) doesn't take a server move as driving off.
 - `ToServer::Put { state }`: a whole state put on the car, only taken by a server with
-  `Server::trust_placements` (`CAR_SIM_TRUST_PLACEMENTS=1`, set by `tools/dev/shot.sh`;
-  the tests' server). Before the car started, it starts so. Screenshots and tests only.
+  `Server::trust_placements`: the one switch (a field, never a global: read from
+  `CAR_SIM_TRUST_PLACEMENTS=1`, which `tools/dev/shot.sh` sets, in `Server::new`; the
+  tests' server sets it) for `Put`, `PutSpec` and buying a car away from a car dealer
+  (`stash::buy`). Before the car started, it starts so. Screenshots and tests only.
 - `ToServer::PutSpec { spec }`: the car built anew of a whole `CarSpec`, whatever a shop
   would say to it (`stash::drive`: built, baked and given like a bought car, the old one
   gone), under the same switch as `Put`. A dev tool for the screenshots (`TRIM`, `UNFIT`,

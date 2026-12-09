@@ -464,11 +464,13 @@ fn shipping<'s>(
 
 /// A player at a car dealer buys its trim `trim` (in the catalogue's `trims`): the car they
 /// drove goes into their garage with what's in its trunk, or is traded in (gone, trunk and
-/// all). The trim's name, or why not.
+/// all). Away from a dealer only with `trust` (`Server::trust_placements`). The trim's name,
+/// or why not.
 pub fn buy(
     peer: &mut Peer,
     trim: u16,
     trade_in: bool,
+    trust: bool,
     shops: &[Shop],
     catalogue: &Shared,
     baked: &mut BakedMaps,
@@ -484,7 +486,7 @@ pub fn buy(
         Some(shop) if !shop.sells(&made.id) => {
             return Err(format!("{} doesn't sell the {}", shop.name, made.name));
         }
-        None if !super::shadow::trusts_placements() => {
+        None if !trust => {
             return Err("Cars are bought at car dealers".into());
         }
         _ => {}

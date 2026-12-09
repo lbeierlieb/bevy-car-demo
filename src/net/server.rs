@@ -187,9 +187,10 @@ pub struct Server {
     pub(super) sent: f64,
     map_sent: f64,
     pings_sent: f64,
-    /// Whether a player's game may put its car anywhere (`ToServer::Put`) and build it of
-    /// anything (`ToServer::PutSpec`): for the
-    /// screenshots (see `shadow::trusts_placements`) and tests.
+    /// Whether a player's game may put its car anywhere (`ToServer::Put`), build it of
+    /// anything (`ToServer::PutSpec`) and buy cars away from a car dealer: for the
+    /// screenshots (`CAR_SIM_TRUST_PLACEMENTS=1` where the server is made, which
+    /// `tools/dev/shot.sh` sets) and tests.
     pub trust_placements: bool,
     /// The most AI drivers racing at once, in all rounds (0: none).
     ai_cars: usize,
@@ -212,7 +213,7 @@ impl Server {
             events: Vec::new(),
             events_version: 0,
             spawn: Spawn::DEFAULT,
-            trust_placements: super::shadow::trusts_placements(),
+            trust_placements: std::env::var("CAR_SIM_TRUST_PLACEMENTS").is_ok(),
             accounts: None,
             saved: 0.0,
             refreshed: 0.0,
@@ -856,6 +857,7 @@ fn receive(
                         &mut peer,
                         trim,
                         trade_in,
+                        server.trust_placements,
                         shops,
                         &catalogue.0,
                         &mut baked,

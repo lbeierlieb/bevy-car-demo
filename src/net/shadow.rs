@@ -87,14 +87,6 @@ const REPORT: f64 = 10.0;
 /// What the player's game shows while the rescue helicopter has their car (the first line
 /// large).
 const RESCUED: &str = "⚠ You are being rescued ⚠\nPlease do not resist!";
-/// Whether a player's game may put its car anywhere (`ToServer::Put`) and buy cars away
-/// from a car dealer: only for screenshots on the game's own server
-/// (`CAR_SIM_TRUST_PLACEMENTS=1`, which `tools/dev/shot.sh` sets).
-pub fn trusts_placements() -> bool {
-    static TRUSTS: std::sync::LazyLock<bool> =
-        std::sync::LazyLock::new(|| std::env::var("CAR_SIM_TRUST_PLACEMENTS").is_ok());
-    *TRUSTS
-}
 
 /// The server's simulation step, counted.
 #[derive(Resource, Default)]
@@ -447,7 +439,7 @@ impl Shadow {
     }
 
     /// The player's game put its car somewhere: its whole state (screenshots only, see
-    /// `trusts_placements`), taken up as a move.
+    /// `Server::trust_placements`), taken up as a move.
     pub fn put_state(&mut self, state: &[u8]) {
         let Some(car) = self.car.as_mut() else {
             // It starts so.

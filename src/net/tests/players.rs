@@ -33,6 +33,37 @@ fn only_a_trusting_server_builds_a_car_put_whole() {
     assert_eq!(CarSpec::of(&car(&mut anna).setup), wanted);
 }
 
+/// A car bought away from a car dealer (how the screenshots get a car): a server that
+/// trusts placements sells it; any other says where cars are bought, by its own switch.
+#[test]
+fn only_a_trusting_server_sells_a_car_away_from_a_dealer() {
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = player(&listener, "Anna", 0.0);
+    run(&mut [&mut server, &mut anna], 60);
+    let buy = |anna: &mut App| {
+        let buy = protocol::ToServer::Buy {
+            trim: 1,
+            trade_in: false,
+        };
+        anna.world_mut().resource_mut::<Connection>().say(&buy);
+    };
+    server.world_mut().resource_mut::<Server>().trust_placements = false;
+    buy(&mut anna);
+    run(&mut [&mut server, &mut anna], 60);
+    let refused = connection(&anna)
+        .refused
+        .as_ref()
+        .map(|(why, _)| why.as_str());
+    assert_eq!(refused, Some("Cars are bought at car dealers"));
+    assert!(connection(&anna).owned.cars.is_empty());
+    server.world_mut().resource_mut::<Server>().trust_placements = true;
+    buy(&mut anna);
+    run(&mut [&mut server, &mut anna], 60);
+    assert_eq!(connection(&anna).refused, None);
+    assert_eq!(connection(&anna).owned.cars.len(), 1, "the car she drove");
+}
+
 #[test]
 fn addresses_become_urls() {
     assert_eq!(url("cars.example.org"), "https://cars.example.org:4433");
