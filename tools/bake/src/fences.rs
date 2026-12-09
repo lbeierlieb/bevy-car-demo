@@ -1,7 +1,7 @@
 //! Fences, walls, hedges and guard rails from the map's `barrier` ways, with openings
 //! where gates are on them (gates are always open).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::Point;
 use crate::Tags;
@@ -140,6 +140,12 @@ const CLEARANCE: f64 = 0.5;
 const ALONG: f64 = 0.7;
 /// ...and is moved off it by at most this much (m).
 const MAX_MOVE: f64 = 3.0;
+/// A barrier running along a bridge this far beyond its deck's edge is the bridge's (m):
+/// railings stand a sidewalk or a verge off the carriageway.
+const ON_BRIDGE: f64 = 3.0;
+/// A barrier tagged off the ground level this far beyond the edge of a way mapped as a
+/// bridge or tunnel is the bridge's, or the underpass's (m).
+const LAYERED_REACH: f64 = 10.0;
 /// Barriers are resampled this finely, so moved ones follow the road's bends (m).
 const SPACING: f64 = 1.0;
 
@@ -277,25 +283,50 @@ pub fn clear_roads(fences: &mut [Fence], roads: &[Road], skip: &[bool]) -> usize
     moved
 }
 
-/// Bridges' parapets stand in for the barriers mapped along them: those stretches (within
-/// `ON_BRIDGE` beyond a deck's edge, running along it) are dropped, or they'd stand on
-/// the ground under the deck.
-pub fn drop_on_bridges(fences: Vec<Fence>, roads: &[Road]) -> Vec<Fence> {
-    const ON_BRIDGE: f64 = 1.5;
+/// A barrier tagged off the ground level (`layer` other than 0, or `bridge`): a bridge's
+/// railing, or one by an underpass.
+pub fn layered(tags: &Tags) -> bool {
+    let tag = |k: &str| tags.get(k).map(String::as_str);
+    tag("layer").is_some_and(|l| l.trim().parse::<i32>().is_ok_and(|l| l != 0))
+        || tag("bridge").is_some_and(|b| b != "no")
+}
+
+/// Bridges' parapets stand in for the barriers mapped along them (stretches within
+/// `ON_BRIDGE` beyond a deck's edge, running along it: any barrier), and what's mapped
+/// off the ground level near a bridge or a tunnel isn't on the ground either (stretches of
+/// `layered` ways within `LAYERED_REACH` beyond the edge of any of `off_ground`, the
+/// ways mapped as bridges or tunnels, whatever the bake makes of them): both are dropped,
+/// or they'd stand on the ground under the deck, or across the road below. Layered
+/// barriers far from any (walls on embankments, rails along a road above a cutting) stay.
+/// Returns the barriers left and how many stretches were dropped.
+pub fn drop_on_bridges(
+    fences: Vec<Fence>,
+    roads: &[Road],
+    layered: &HashSet<i64>,
+    off_ground: &[Road],
+) -> (Vec<Fence>, usize) {
     let not_bridges: Vec<bool> = roads.iter().map(|r| !r.bridge).collect();
-    let index = RoadIndex::new(roads, &not_bridges, ON_BRIDGE);
+    let bridges = RoadIndex::new(roads, &not_bridges, ON_BRIDGE);
+    let near_off_ground = RoadIndex::new(off_ground, &vec![false; off_ground.len()], LAYERED_REACH);
     let mut kept = Vec::new();
+    let mut dropped = 0;
     for fence in fences {
         let points = resample(&fence.points);
         let n = points.len();
+        let layered = layered.contains(&fence.way);
         let on: Vec<bool> = (0..n)
             .map(|i| {
                 let (a, b) = (points[i.saturating_sub(1)], points[(i + 1).min(n - 1)]);
                 let length = (b.0 - a.0).hypot(b.1 - a.1).max(1e-9);
                 let heading = ((b.0 - a.0) / length, (b.1 - a.1) / length);
-                index
-                    .beside(points[i], ON_BRIDGE)
-                    .any(|s| (s.direction.0 * heading.0 + s.direction.1 * heading.1).abs() > ALONG)
+                (layered
+                    && near_off_ground
+                        .beside(points[i], LAYERED_REACH)
+                        .next()
+                        .is_some())
+                    || bridges.beside(points[i], ON_BRIDGE).any(|s| {
+                        (s.direction.0 * heading.0 + s.direction.1 * heading.1).abs() > ALONG
+                    })
             })
             .collect();
         if !on.contains(&true) {
@@ -303,7 +334,12 @@ pub fn drop_on_bridges(fences: Vec<Fence>, roads: &[Road]) -> Vec<Fence> {
             continue;
         }
         let mut run: Vec<Point> = Vec::new();
+        let mut was_on = false;
         for (p, on) in points.into_iter().zip(on) {
+            if on && !was_on {
+                dropped += 1;
+            }
+            was_on = on;
             if !on {
                 run.push(p);
             } else if run.len() >= 2 {
@@ -322,7 +358,7 @@ pub fn drop_on_bridges(fences: Vec<Fence>, roads: &[Road]) -> Vec<Fence> {
             });
         }
     }
-    kept
+    (kept, dropped)
 }
 
 /// Where barriers stand on the drivable roads that aren't off the ground (`skip`): more
@@ -375,6 +411,54 @@ pub fn on_roads(fences: &[Fence], roads: &[Road], skip: &[bool]) -> Vec<OnRoad> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn barriers_of_bridges_and_underpasses_are_dropped() {
+        // A bridge 8 m wide along x, 0 to 60 m; a tunnel mapped along z at x = 200.
+        let bridge: Vec<(i64, Point)> = vec![(1, (0.0, 0.0)), (2, (60.0, 0.0))];
+        let tunnel: Vec<(i64, Point)> = vec![(3, (200.0, -30.0)), (4, (200.0, 30.0))];
+        let kind = crate::roads::RoadKind::Asphalt;
+        let roads = vec![Road::new(kind, 8.0, true, &bridge)];
+        let off_ground = vec![
+            Road::new(kind, 8.0, true, &bridge),
+            Road::new(kind, 4.0, true, &tunnel),
+        ];
+        let fence = |way, points| Fence {
+            way,
+            kind: FenceKind::GuardRail,
+            height: 0.75,
+            points,
+        };
+        let fences = vec![
+            // Untagged, along the bridge 2.5 m off its edge, running on 30 m past its end:
+            // the stretch on the bridge goes.
+            fence(1, vec![(10.0, 6.5), (90.0, 6.5)]),
+            // Untagged, across the bridge: stays.
+            fence(2, vec![(30.0, -20.0), (30.0, 20.0)]),
+            // Tagged, across the tunnel: goes; tagged, far from both: stays.
+            fence(3, vec![(195.0, 5.0), (205.0, 5.0)]),
+            fence(4, vec![(100.0, 50.0), (150.0, 50.0)]),
+        ];
+        let tagged = HashSet::from([3, 4]);
+        let (kept, dropped) = drop_on_bridges(fences, &roads, &tagged, &off_ground);
+        assert_eq!(dropped, 2);
+        let ways: Vec<i64> = kept.iter().map(|f| f.way).collect();
+        assert_eq!(ways, [1, 2, 4]);
+        assert!(
+            kept[0].points.iter().all(|p| p.0 > 60.0),
+            "{:?}",
+            kept[0].points
+        );
+        let tags = |t: &[(&str, &str)]| -> Tags {
+            t.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        assert!(layered(&tags(&[("layer", "1")])));
+        assert!(layered(&tags(&[("layer", "-1")])));
+        assert!(layered(&tags(&[("bridge", "yes")])));
+        assert!(!layered(&tags(&[("layer", "0"), ("bridge", "no")])));
+    }
 
     #[test]
     fn gates_open_barriers() {

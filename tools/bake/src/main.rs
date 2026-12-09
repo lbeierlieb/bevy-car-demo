@@ -1126,6 +1126,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut buildings = Vec::new();
     let (mut outlines, mut split_outlines) = (0, 0);
     let mut fence_list = Vec::new();
+    // Barrier ways tagged off the ground level, and every way mapped as a bridge or a
+    // tunnel (paths' too, also those left out or laid on the ground): `drop_on_bridges`.
+    let mut layered_fences = std::collections::HashSet::new();
+    let mut mapped_off_ground = Vec::new();
     let mut areas = Vec::new();
     let mut tree_rows = Vec::new();
     for (&id, way) in osm.ways.iter().filter(|(_, w)| !w.meta.deleted()) {
@@ -1134,6 +1138,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             tree_rows.push((id, points(&osm, refs, &frame)));
         }
         if let Some((kind, height)) = fences::style(tags) {
+            if fences::layered(tags) {
+                layered_fences.insert(id);
+            }
             let mapped: Vec<(Point, Option<f64>)> = refs
                 .iter()
                 .filter_map(|r| {
@@ -1177,6 +1184,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             }
             let bridge = tags.get("bridge").is_some_and(|b| b != "no");
             let tunnel = tags.contains_key("tunnel");
+            if (bridge || tunnel) && kind != RoadKind::Water {
+                let mapped: Vec<(i64, Point)> = (refs.iter())
+                    .filter_map(|r| {
+                        let node = osm.nodes.get(r).filter(|n| !n.meta.deleted())?;
+                        Some((*r, frame.to_local(node.lat, node.lon)))
+                    })
+                    .collect();
+                if mapped.len() >= 2 {
+                    mapped_off_ground.push(Road::new(RoadKind::Asphalt, width, true, &mapped));
+                }
+            }
             // Paths' bridges and tunnels lie on the ground (footbridges over brooks, mostly;
             // their ends often meet steps): short ones only, longer ones are left out.
             let (bridge, tunnel) = if path {
@@ -1504,7 +1522,17 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // Barriers along roads moved off them; those still on one (crossing it without a
     // gate) are listed.
-    let mut fence_list = fences::drop_on_bridges(fence_list, &roads);
+    let (mut fence_list, dropped) =
+        fences::drop_on_bridges(fence_list, &roads, &layered_fences, &mapped_off_ground);
+    drop(mapped_off_ground);
+    let layered_left: std::collections::BTreeSet<i64> = (fence_list.iter())
+        .map(|f| f.way)
+        .filter(|w| layered_fences.contains(w))
+        .collect();
+    eprintln!(
+        "dropped {dropped} stretches of barriers along bridges or tagged off the ground near one; {} barrier ways so tagged stay: {layered_left:?}",
+        layered_left.len()
+    );
     let fences_moved = fences::clear_roads(&mut fence_list, &roads, &off_ground);
     // (Paths are often crossed by barriers without a mapped gate: not listed.)
     let not_listed: Vec<bool> = (off_ground.iter().zip(&roads))
