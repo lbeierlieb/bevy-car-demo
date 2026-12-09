@@ -73,9 +73,21 @@ shared points pinned) and writes what's left to `map/<name>.conflicts.gpx`
 between houses narrower than the road (want a `width` tag).
 
 **Fences**: `barrier` ways baked by `tools/bake/src/fences.rs` (gates cut as gaps,
-barriers along roads pushed 0.5 m off the edge, those along bridges dropped, the rest on
-roads listed in the conflicts file); the game's `src/fences.rs` draws six kinds in
+barriers along roads pushed 0.5 m off the edge, the rest on roads listed in the conflicts
+file); the game's `src/fences.rs` draws six kinds in
 pieces ≤ 2.5 m on `Terrain::sample` and puts a solid box per piece in the obstacle grid.
+**Bridges draw their own railings** (the parapets): mapped ones never stand on the
+ground (`drop_on_bridges`, after the motorway is widened, so decks have their real
+width): any barrier's stretch running along a bridge within `ON_BRIDGE` (3 m) of its
+deck's edge, and stretches of barriers tagged off the ground level (`layer` ≠ 0 or
+`bridge`, `fences::layered`) within `LAYERED_REACH` (10 m) of any way mapped as a bridge
+or tunnel (paths' too, also those laid on the ground or left out: the rails of a road
+over a path's underpass) are dropped. Layered barriers far from any stay: Gerach's two
+are real (guard rail 1443977752 along a track beside the motorway at Bad Staffelstein,
+wall 1451086291 along a track near the motorway at (3619, 3106)), plus the ends of four that run on
+past a bridge. No hand deletions in the map file needed. Test:
+`no_barrier_stands_under_a_bridge` (Gerach), bake
+`barriers_of_bridges_and_underpasses_are_dropped`.
 User's decisions: solid (not breakable), gates open, no trenches, no generated rails
 along roads; **generated garden fences and hedges are allowed**, solid like the map's
 (user's decision; it replaced "only what's in the map").
@@ -278,7 +290,19 @@ Gotchas to know anyway:
   looks for a road for cars (traffic network, `drive_spot_along`, `road_from`,
   `road_spawns`, `paved_road_near`, race routes, shot spots) must filter with it. Where
   they overlap a road the road outranks them; no curbed corners, no tapers into roads.
-  Their bridges and tunnels lie on the ground (≤ `PATH_BRIDGE`, longer left out).
+  Their bridges over a road for cars on the ground (not a track: `crosses`) are **foot
+  bridges**: real bridges (`Road::bridge` and `path`), decks at least
+  `FOOT_BRIDGE_WIDTH` (2.5 m) wide with parapets like any bridge's, and piers where a
+  span would be longer than `PIER_SPAN` (25 m; `Terrain::piers`, game-side: evenly
+  spaced, moved along by up to a third of a span to keep `PIER_CLEAR` 1 m off roads,
+  paths and water below, else left out; drawn with the bridges' structure, solid in
+  `obstacles::build`). Road bridges have no piers. Gerach's three: over the motorway
+  at (8524, −5458) (way 182491038, beside a secondary road's bridge) and (2399, 4289)
+  (442122005), and over a secondary road south of Bad Staffelstein at (10736, −11286)
+  (41420305, beside a road's bridge). Their other bridges
+  and tunnels lie on the ground (≤ `PATH_BRIDGE`, longer left out: over rivers, with
+  tracks on the banks under their ends that a deck couldn't clear, and a boardwalk at
+  ground level). Test: `foot_bridges_span_the_motorway`.
 - **Sidewalks and cycle tracks** (`tools/bake/src/sidewalks.rs`): from `sidewalk*` and
   `cycleway*=track` tags (`sidewalk:width`, else 1.5 m; a track 1.8 m beyond the
   sidewalk), laid after the profiles and corners as roads of their own (`Road::raised`,
