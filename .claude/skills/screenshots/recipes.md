@@ -353,6 +353,15 @@ an orchard `EYE="1830,470,12,1745,505"`; streams' banks from above
 `CAMAT="2625,-825,70,18"`, from the bank `EYE="2560,-760,2.5,2625,-850"`. From higher
 than ~100 m the fog hides most of it.
 
+## Bridges
+
+60 frames each, `PARKED=1`: the motorway under a road bridge (Bad Staffelstein)
+`EYE="11436,-10140,1.6,11410,-10070,1"`, under a secondary road's bridge
+`EYE="11782,-11120,1.6,11797,-11190"`; the foot bridge over the motorway beside a road
+bridge, with its piers, `EYE="8497,-5395,1.6,8530,-5460,1"`, from above
+`CAMAT="8526,-5462,45,12"`. (Lane-snapped eyes near junctions may land on a slip road:
+drop the `,1` and give a point on the carriageway.)
+
 ## Another map in the game
 
 Other maps live outside the repo (user's decision). The game plays the file at

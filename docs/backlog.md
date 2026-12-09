@@ -175,7 +175,10 @@ in the notes, but not settled with the user.
   benches, bins, post boxes) and parked cars in villages don't exist ("Map editing").
 - Villages: sidewalks run round curbed corners without a crossing (no lowered kerb at a
   corner, only where a road, driveway or path cuts them); a path's bridge or tunnel over
-  30 m is left out, shorter ones lie on the ground (`PATH_BRIDGE`).
+  30 m is left out unless it's a foot bridge over a road for cars (not a track), shorter
+  ones lie on the ground (`PATH_BRIDGE`): the long ones over rivers (e.g. (2918, 3354),
+  (4812, 990), (1019, 3572)) have tracks on the banks under their ends that a deck
+  interpolated between the ends can't clear ("Roads", Paths).
 - Houses: the old core (half-timbering) is only "within 150 m of a church"; villages
   without a mapped church have none (`houses::cores`). Ground-floor windows follow the
   highest corner, so on a slope they float on the low side (`buildings.rs`).
@@ -341,7 +344,8 @@ in the notes, but not settled with the user.
   delay and occlusion for other cars ("Audio").
 - Net: checking a client's inputs (rates; ranges are clamped by the encoding); rate
   limits on what a player sends (chat has one) ("Server authority").
-- Map editing: tunnels, piers; junction middles as one mesh; the ground isn't cut under
+- Map editing: tunnels, piers under road bridges (only foot bridges have them,
+  `Terrain::piers`; a motorway's bridges span it in one); junction middles as one mesh; the ground isn't cut under
   bridges and waterways ("Roads").
 - Terrain: a 1 m grid near roads (smoother verges and slopes than the 2 m cells with the
   per-cell diagonal and the softer lidar); needs the full-detail `heights` stored per

@@ -262,7 +262,8 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   ~8 GB, so big scratch files cost memory. One build, test run or shot at a time: the
   test binary alone peaks at ~11.6 GB (run `check.sh` and test runs under
   `systemd-run --user --scope -q -p MemoryMax=13G …`: an OOM then kills only them, not the
-  session), and parallel subagents each building in a worktree
+  session; if it does, exit 143 and "oom-kill" in `journalctl --user`, with a few GB in
+  `/tmp`: `RUST_TEST_THREADS=8` before `systemd-run` peaks at ~9.5 GB), and parallel subagents each building in a worktree
   of their own (a full first build each) ran the VM out of memory, killing the session
   and all of them. Subagents that build go one after another, in `/repo`.
 - `nix flake metadata .` and `nix eval .#packages.x86_64-linux` work on the repo flake
