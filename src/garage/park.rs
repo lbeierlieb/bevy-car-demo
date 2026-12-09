@@ -432,10 +432,7 @@ fn window(
     }
     let out = back.take();
     if !at.stash.is_empty() {
-        // The trunk and parts screens are up (`trunk`): back goes back a screen there.
-        if out {
-            at.stash.pop();
-        }
+        // The trunk and parts are up in its place (`trunk`).
         return Ok(());
     }
     let (Some(mut connection), Some(catalogue)) = (connection, catalogue) else {
