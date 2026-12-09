@@ -6,7 +6,7 @@ The lane layout's rules are in the headers of `src/lanes.rs` and `network.rs`.
 
 ## Traffic
 
-Code: `traffic/mod.rs`, `traffic/network.rs`, `traffic/junctions.rs`,
+Code: `traffic/mod.rs`, `traffic/network.rs`, `traffic/junctions.rs`, `traffic/lights.rs`,
 `traffic/overtaking.rs`, `traffic/motorway.rs`, `traffic/powertrain.rs`, `traffic/horns.rs`. User's decisions: no real
 physics needed, following the roads matters, crashes at junctions are fine (a few),
 0–60 cars, default 20 (the server's `--traffic`); gridlock or anyone waiting for good is
@@ -34,8 +34,37 @@ not.
   roads going through over those ending; motorways none); each pair of ways through
   from different legs that cross, merge or (one turning) pass within `NEAR_PASS` is a
   `Conflict` saying who gives way. German rules are an assumption, not the user's.
-  No give-way at roundabout entries (user's decision; Gerach has no roundabout on the
-  map).
+- Roundabouts (user's wish: traffic behaves reasonably there; German rules, the details
+  are assumptions): a ring is the map's `junction=roundabout` or `circular`
+  (`Road::roundabout`, `Edge::roundabout`), one way along its drawing unless tagged
+  otherwise (the bake). At a junction on a ring the ring's legs have priority and every
+  other leg gives way, whatever the classes and lines; ring edges aren't clustered, so
+  each node where a road meets the ring is a junction of its own. No indicator going in
+  or round, the right one before the way out taken (`signal`); speed by the ring's bends
+  as anywhere (16–24 km/h measured); a ring of several lanes is driven in its outer
+  (through) lane only. Gerach: 4 roundabouts, 14 junctions on them.
+- Traffic lights (`traffic/lights.rs`; user's wish: reasonable behaviour; German lights,
+  numbers first guesses): a junction is signalled where the map's traffic signals
+  (`Terrain::signals`: `highway=traffic_signals`, `crossing=traffic_signals`) are on one
+  of its legs in within `lights::REACH` 30 m of its end, with two phases or more
+  (`Lights::of`): each leg in with the one most nearly opposite it (within 35°), the rest
+  alone, taking turns: green `GREEN_MAIN` 20 s (a phase with a leg of the junction's best
+  class) or `GREEN_SIDE` 15 s, `AMBER` 3 s, `ALL_RED` 2 s, red and amber the last
+  `RED_AMBER` 1 s of it. Where a junction is in its cycle: the clock plus a hash of its
+  index, so nothing is sent: the server's traffic goes by `net::stamp` (the clock its
+  states are stamped on), the game's drawing by `Connection::server_time`
+  (`events::objects::clock_now`). In `may_go`: held on red and red and amber, on amber
+  unless it can't stop at `AMBER_BRAKING` 3.5 m/s² (one let go goes on once it can't stop
+  at that), whatever else (blind or not; a stop line doesn't count there); held by a
+  light isn't waiting (`Yielding::waited` doesn't grow). On green only conflicts with
+  legs of its own phase have rules (turning left gives way to oncoming); anyone of
+  another phase still going through is let through first. A driver first at the line
+  that waited on green (turning left) clears the junction on amber if nothing's coming.
+  At lights a driver doesn't go in while something stands in its way out past its line
+  (no room past the junction for it: `ahead` within the turn's length + its own + 2.5 m;
+  everywhere it made the village crossing's test crash). Signals no junction uses
+  (crossings for people on foot: none, user's decision) stay green. Players aren't held
+  and may run a red (no penalty); traffic gives way to them as anywhere. Gerach: 21 signalled junctions (65 legs in), 40 of the map's 47 signals used.
 - Giving way (`yielding`, `give_way`, `may_go`, each step before the drivers, like
   `admit`): every driver near a junction where its way meets others' is in it
   (`Driver::give`, a `Yielding`); held, it stops where it waits (`Entrance::wait`) as for
@@ -43,9 +72,11 @@ not.
   counts on a player giving way). Each of the no-gridlock rules prevents a deadlock or
   starvation the tests hit without it: a held driver able to stop isn't coming; "going" means past
   the line or let go and unable to stop comfortably (one let go but standing in a queue,
-  or still far, isn't); standing ones farther back than `STANDING_NEAR` don't count;
-  after `PATIENCE` those who can still stop let the waiting one in; who's held longer
-  decides first. Past its line (`COMMITTED`) a driver's give state moves on to the next
+  or still far, isn't); standing ones farther back than `STANDING_NEAR` don't count,
+  nor one standing queued (`Driver::blocked`) short of the point, even past its line (a
+  queue reaching back through a junction before a red light held a left turner there for
+  good); after `PATIENCE` those who can still stop let the waiting one in; who's held
+  longer decides first. Past its line (`COMMITTED`) a driver's give state moves on to the next
   junction; others see it going by where it is.
 - Overtaking (`traffic/overtaking.rs`; user's decisions: every driver goes round
   something standing or crawling, a player's car or a wreck, so nothing holds traffic for
@@ -104,8 +135,8 @@ not.
   are `Edge::single` but no narrow parts (spawns allowed, no join spots). Slip lanes
   drop the corner turn they replace at a junction of the same two roads within
   `SLIP_REACH` (`Network::dropped`; user's decision), so right-turners take the slip
-  lane. No give-way at roundabout entries (user's decision; Gerach has no roundabout on
-  the map). R on a one-way road faces its legal way (see "Beginner help").
+  lane. Roundabouts' rings are one way too (above). R on a one-way road faces its legal
+  way (see "Beginner help").
 - The motorway (`traffic/motorway.rs`, `network.rs`; user's decisions: drivers merge
   from the merge lane, drive their speed in the right lane, overtake a slower one in
   the lane to its left and go back right; German rules, MOBIL and the rest below are

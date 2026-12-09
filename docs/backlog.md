@@ -312,6 +312,12 @@ in the notes, but not settled with the user.
   courtesy after `PATIENCE` (`traffic/mod.rs`, `give_way`).
 - Traffic: single-lane stretches over `LONG` (200 m) stay out of the network: the 246 m
   of the 1.35 km lane on the map (the rest is off it) has no traffic (`traffic/network.rs`).
+- Traffic lights: fixed cycles (no sensors, no green waves between neighbours, the
+  numbers first guesses), phases by direction only (no left-turn arrows), all always
+  working; no stop line painted at signals; players may run a red unpunished; not on the
+  map (M) (`traffic/lights.rs`, "Traffic lights").
+- Roundabouts: a ring of several lanes is driven in its outer lane only, no lane changes
+  on it ("Traffic", roundabouts).
 - Traffic on the motorway: drivers come off Gerach's entry ramps slow (their last bends,
   ~35 km/h) onto merge lanes of ~200 m, so they merge at ~70 km/h and in a dense stream
   wait at the merge lane's end; no "a little faster on the right in a queue" above

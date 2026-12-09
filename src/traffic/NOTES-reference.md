@@ -42,10 +42,12 @@ traffic.
   15 % going through without looking, overtaking a leader 8 % slower after 2 s with a care
   of −1 to 1 s. Alone from a standstill on a 100 km/h straight a calm driver makes 66 km/h,
   62 m in 10 s, an aggressive one 105 km/h, 123 m (`aggressive_drivers_go_faster`).
-- Junctions (`junctions.rs`): on Gerach 575 (28 of several nodes: nodes of three or more
-  edges joined by edges up to 12 m, `CLUSTER`), legs in: 1164 right before left, 365
-  priority, 229 give way, 10 stop; 3807 ways through, 8584 conflicts (2511 merging, 847
-  with nobody giving way: mostly near passes and two left turns). A stop or give-way line
+- Junctions (`junctions.rs`): on Gerach 869 (45 of several nodes: nodes of three or more
+  edges joined by edges up to 12 m, `CLUSTER`, not along a roundabout's ring), legs in:
+  1596 right before left, 642 priority, 340 give way, 15 stop; 5496 ways through, 12003
+  conflicts (3548 merging, 1165 with nobody giving way: mostly near passes and two left
+  turns). Roundabouts: 4 rings (6 OSM ways), 14 junctions on them
+  (`roads_into_a_roundabout_give_way_to_its_ring`). A stop or give-way line
   counts on the leg in when it lies on it within 30 m of its end (`LINE_REACH`), nearer
   that end than the other and not on the node itself (then it would be on every leg of
   its road). Through: a leg in going on within 35° (`THROUGH`) into a leg of its class.
@@ -73,6 +75,23 @@ traffic.
   fed a car every 8–20 s from each side for three minutes: 54 drivers, 44 waited, the
   longest 25 s, none crashed (`nobody_waits_for_good_at_a_busy_junction`). Also
   `a_side_road_waits_for_a_passing_stream`, `a_left_turner_waits_for_oncoming_traffic`.
+- Roundabouts: four drivers on the ring 2.5 s apart and one coming in: it waited, all
+  four went first, none on the ring waited (`coming_into_a_roundabout_gives_way_to_the_ring`);
+  one alone into a ring, past a way out and out at the next: no indicator going in or
+  round, right on the ring's last leg, 16–24 km/h on the ring
+  (`a_driver_goes_round_a_roundabout_signalling_its_way_out`).
+- Traffic lights (`lights.rs`): on Gerach 21 signalled junctions, 65 legs in; 40 of the
+  map's 47 signals are theirs (the rest crossings, always green). Every junction's
+  phases take turns, each leg green its share (`traffic_lights_take_turns`). The busiest
+  (4 legs, 2 phases of 20 s, a 50 s cycle; another signalled junction 25 m off one leg,
+  an unsignalled one 30 m off another) fed a driver every 6 s from each leg for a
+  minute, turning every way: 40 drivers, 29 held, none crossed on red (but in the all
+  red), none crashed, the longest from 60 m before to through 88 s
+  (`traffic_lights_hold_drivers_on_red`). Without the queue rule (one standing queued
+  isn't coming) a left turner at the unsignalled junction waited for good for one queued
+  through it; without the room rule cars stood in the box when the cross traffic's green
+  came and some never got through. Left turners waiting for an oncoming queue clear on
+  amber (as people do) rather than wait a whole cycle more.
 - Overtaking (`overtaking.rs`): a leader within 1.5 × the wanted gap + 10 m, slower by
   the temperament's share (or under 1 m/s), not queued (`Driver::blocked`: following
   within the wanted gap + 10 m, `QUEUED`, or held at a line) nor passing, followed for the

@@ -32,6 +32,7 @@
 
 mod horns;
 pub mod junctions;
+pub mod lights;
 mod motorway;
 pub mod network;
 mod overtaking;
@@ -768,10 +769,18 @@ impl Path {
 /// turns more than `SIGNAL_TURN` from `heading` where it could have gone another way, and
 /// left turning round at a dead end. The way out is judged along the path over
 /// `SIGNAL_CHORD`, not into the next corner, but past a short stub (a lane between two
-/// close junctions, which may point anywhere) to where it leads.
+/// close junctions, which may point anywhere) to where it leads. At a roundabout (German
+/// rules): none going in or on round the ring, right leaving it.
 fn signal(network: &Network, path: &Path, heading: Vec2, leg: Leg, next: Leg) -> [bool; 2] {
     if next.edge == leg.edge {
         return [true, false];
+    }
+    // At a roundabout: none going in or round, right leaving it.
+    let ring = |leg: Leg| network.edges[leg.edge as usize].roundabout;
+    match (ring(leg), ring(next)) {
+        (_, true) => return [false; 2],
+        (true, false) => return [false, true],
+        _ => {}
     }
     let Some(seam) = path.seam else {
         return [false; 2];
@@ -1042,11 +1051,14 @@ fn time_to(d: f32, v: f32, a: f32) -> f32 {
 /// it goes on whatever happens; one going without looking (`Temperament::blind`) just
 /// goes. Who decides first: who's been held longer, then the lower id, and those deciding
 /// later see those let go as going (right before left with all sides waiting lets one go).
-/// Each realm on its own.
+/// At traffic lights (`lights.rs`; `clock`: the server's, s) a driver is held on red, red
+/// and amber, and amber where it can stop, whatever else (and isn't counted as waiting
+/// then); on green only those of its own phase have rules. Each realm on its own.
 fn give_way(
     network: &Network,
     cars: &mut [(&mut TrafficCar, Realm)],
-    visitors: &[Vehicle],
+    vehicles: &[Vehicle],
+    clock: f64,
     dt: f32,
 ) {
     // Who decides, in the order they do.
@@ -1080,56 +1092,92 @@ fn give_way(
         let to = coming.partition_point(|c| (c.0, c.1) <= (realm.0, junction));
         here.clear();
         here.extend(coming[from..to].iter().map(|c| (c.2, c.3)));
-        let (go, stood) = may_go(network, cars, visitors, realm, &here, k);
+        let (go, stood, red) = may_go(network, cars, vehicles, (realm, clock), &here, k);
         let give = cars[k].0.driver.as_mut().unwrap().give.as_mut().unwrap();
         give.go = go;
         give.held = !go;
         give.stood |= stood;
-        if !go {
+        if !go && !red {
             give.waited += dt;
         }
     }
 }
 
-/// Whether the driver of `cars[k]` (coming up to a junction) may go there, and whether it
-/// has stood still at a stop (`give_way`); `here`: the drivers coming to that junction
-/// (their car, their crossing).
+/// Whether the driver of `cars[k]` (coming up to a junction) may go there, whether it
+/// has stood still at a stop, and whether a light holds it (`give_way`); `vehicles`: the
+/// cars' (as `cars`) then players'; `here`: the drivers coming to that junction (their car,
+/// their crossing); `clock`: the server's (s).
 fn may_go(
     network: &Network,
     cars: &[(&mut TrafficCar, Realm)],
-    visitors: &[Vehicle],
-    realm: Realm,
+    vehicles: &[Vehicle],
+    (realm, clock): (Realm, f64),
     here: &[(usize, usize)],
     k: usize,
-) -> (bool, bool) {
+) -> (bool, bool, bool) {
     let car = &*cars[k].0;
     let driver = car.driver.as_ref().unwrap();
     let give = driver.give.unwrap();
     let temper = driver.temper;
     let v = driver.speed;
-    if give.to_line < -COMMITTED
-        || give.blind
-        || (give.go && v * v / (2.0 * temper.braking) > give.to_line + 0.5)
-    {
-        return (true, give.stood);
-    }
     let junction = &network.junctions.list[give.junction as usize];
     let turn = &junction.turns[give.turn];
+    let phase = (junction.lights.as_ref()).map(|l| (l, l.phase[turn.entrance]));
+    // Let go, it goes on once it can't stop (at lights, firmly: amber is short).
+    let braking = if phase.is_some() {
+        temper.braking.max(lights::AMBER_BRAKING)
+    } else {
+        temper.braking
+    };
+    if give.to_line < -COMMITTED || (give.go && v * v / (2.0 * braking) > give.to_line + 0.5) {
+        return (true, give.stood, false);
+    }
+    if let Some((lights, _)) = phase {
+        match lights.light(turn.entrance, clock) {
+            lights::Light::Green => {}
+            // Too near to stop, or first at the line having waited on green for others
+            // (turning left): it clears the junction on amber, if nothing's coming.
+            lights::Light::Amber
+                if v * v / (2.0 * braking) > give.to_line
+                    || (give.waited > 0.0 && give.to_line < STOPPED_AT) => {}
+            _ => return (false, give.stood, true),
+        }
+    }
+    if give.blind {
+        return (true, give.stood, false);
+    }
     let mut stood = give.stood;
-    if junction.entrances[turn.entrance].rule == junctions::Rule::Stop && !stood {
+    if phase.is_none() && junction.entrances[turn.entrance].rule == junctions::Rule::Stop && !stood
+    {
         if v < STANDING && give.to_line < STOPPED_AT {
             stood = true;
         } else {
-            return (false, false);
+            return (false, false, false);
         }
     }
     let Some(mine) =
         (driver.crossings.iter()).find(|c| c.junction == give.junction && c.turn == give.turn)
     else {
-        return (true, stood);
+        return (true, stood, false);
     };
     let overhang = |car: &TrafficCar| car.hull.half.z - car.wheels.wheelbase / 2.0;
     let length = 2.0 * car.hull.half.z;
+    // At lights, no room past the junction (something standing in its way out, past its
+    // line): it doesn't go in, to stand in the others' way when their green comes.
+    let room = mine.entry + turn.length + length + STANDSTILL_GAP;
+    let path = &driver.path;
+    let wheelbase = car.wheels.wheelbase;
+    let range = room - driver.along;
+    if phase.is_some()
+        && let Some((_, gap, speed)) =
+            ahead(path, driver.along, (vehicles, k), wheelbase, |_| 0.0, range)
+        && speed < CRAWLING
+        && gap > give.to_line
+        && driver.along + overhang(car) + gap < room
+    {
+        return (false, stood, false);
+    }
+    let visitors = &vehicles[cars.len()..];
     let patient = give.waited < PATIENCE;
     let position = car.body.position.xz();
     let forward = (car.body.rotation * Vec3::NEG_Z)
@@ -1142,7 +1190,10 @@ fn may_go(
         } else {
             (1, 0)
         };
-        let yields = c.yields == Some(s);
+        // At lights only the rules between legs of the same phase count (the others are
+        // red: only those still going through are let through first).
+        let from = junction.turns[c.turns[o]].entrance;
+        let yields = c.yields == Some(s) && phase.is_none_or(|(l, p)| l.phase[from] == p);
         // Its front bumper to the point, and until it's through there.
         let reach = mine.entry + c.at[s] - driver.along - overhang(car);
         let needs = time_to(reach + length + CLEAR_BEHIND, v, temper.acceleration)
@@ -1177,6 +1228,10 @@ fn may_go(
             if through < 0.0 || d > SEE {
                 continue;
             }
+            // Standing in a queue short of the point (even past its line): not coming.
+            if speed < CRAWLING && them.blocked && d > CLEAR_BEHIND {
+                continue;
+            }
             if yields {
                 // Held up in a queue.
                 if speed < CRAWLING && !going && d > STANDING_NEAR {
@@ -1188,14 +1243,14 @@ fn may_go(
                 }
                 let arrives = time_to(d, speed, moving(speed, them.temper.acceleration));
                 if arrives < needs {
-                    return (false, stood);
+                    return (false, stood, false);
                 }
             } else if going {
                 // One going: let it through first.
                 let clears = time_to(through, speed, them.temper.acceleration);
                 let merge = if c.merge { MERGE_TIME } else { 0.0 };
                 if gets_there < clears + LET_THROUGH + merge {
-                    return (false, stood);
+                    return (false, stood, false);
                 }
             }
         }
@@ -1219,11 +1274,11 @@ fn may_go(
                 continue;
             };
             if arrives < needs {
-                return (false, stood);
+                return (false, stood, false);
             }
         }
     }
-    (true, stood)
+    (true, stood, false)
 }
 
 /// Who goes into the narrow parts drivers are coming up to (`network::Narrows`; user's
@@ -1913,7 +1968,7 @@ impl TrafficCar {
 #[allow(clippy::type_complexity)]
 fn step(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, real, fixed): (Res<Time>, Res<Time<Real>>, Res<Time<Fixed>>),
     (terrain, network): (Res<Terrain>, Res<Network>),
     mut traffic: Query<(Entity, &mut TrafficCar, Option<&Realm>)>,
     (visitors, honking): (
@@ -1940,11 +1995,12 @@ fn step(
             .map(|(_, car, realm)| (&mut **car, Realm::of(*realm)))
             .collect();
         admit(&network, &mut cars, &at, dt);
-        let players = vehicles.len() - cars.len();
+        // The traffic lights go by the clock the cars' states are stamped on.
         give_way(
             &network,
             &mut cars,
-            &vehicles[vehicles.len() - players..],
+            &vehicles,
+            crate::net::stamp(&real, &fixed),
             dt,
         );
     }
@@ -3909,9 +3965,15 @@ mod tests {
         assert!(gap < 12.0, "behind the waiting car: {gap} m");
     }
 
+    std::thread_local! {
+        /// The server's clock as `step_all` keeps it, for the traffic lights: from 0 in each
+        /// test (each runs on a thread of its own), on by each step.
+        static CLOCK: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    }
+
     /// Steps `cars` (and players' `visitors`) as `step` does: who goes into narrow parts
-    /// and (with `give`) at junctions, then each driver or wreck; cars that touch crash. How
-    /// many crashed in the step.
+    /// and (with `give`) at junctions (the lights by `CLOCK`), then each driver or wreck;
+    /// cars that touch crash. How many crashed in the step.
     fn step_all(
         (network, terrain): (&Network, &Terrain),
         cars: &mut [TrafficCar],
@@ -3936,14 +3998,10 @@ mod tests {
         let mut refs: Vec<(&mut TrafficCar, Realm)> =
             cars.iter_mut().map(|car| (car, Realm::NORMAL)).collect();
         admit(network, &mut refs, &at, dt);
+        let clock = CLOCK.get();
+        CLOCK.set(clock + f64::from(dt));
         if give {
-            let players = visitors.len();
-            give_way(
-                network,
-                &mut refs,
-                &vehicles[vehicles.len() - players..],
-                dt,
-            );
+            give_way(network, &mut refs, &vehicles, clock, dt);
         }
         let mut contacts = Vec::new();
         for (i, car) in cars.iter_mut().enumerate() {
@@ -3994,10 +4052,21 @@ mod tests {
         while length < before + 1.0 {
             let first = route[0];
             let road = network.edges[first.edge as usize].road;
-            let ways: Vec<Leg> = (network.next(back(first)))
+            let mut ways: Vec<Leg> = (network.next(back(first)))
                 .map(back)
                 .filter(|&l| network.legal(l) && !route.iter().any(|r| r.edge == l.edge))
                 .collect();
+            // Onto a one-way road (a roundabout's ring): the legs into its start.
+            if ways.is_empty() {
+                let node = network.start(first);
+                ways = (network.nodes[node as usize].edges.iter())
+                    .map(|&edge| Leg {
+                        edge,
+                        forward: network.edges[edge as usize].ends[1] == node,
+                    })
+                    .filter(|&l| network.legal(l) && !route.iter().any(|r| r.edge == l.edge))
+                    .collect();
+            }
             let Some(&way) = (ways.iter())
                 .find(|l| network.edges[l.edge as usize].road == road)
                 .or(ways.first())
@@ -4054,6 +4123,18 @@ mod tests {
         arrivals: &[(f32, Vec<Leg>, f32)],
         until: f32,
     ) -> Vec<Passage> {
+        at_junction_watched(world, junction, arrivals, until, |_, _| {})
+    }
+
+    /// `at_junction`, with `watch` shown the cars after each step and the clock their
+    /// lights went by.
+    fn at_junction_watched(
+        world: (&Shared, &Network, &Terrain),
+        junction: u32,
+        arrivals: &[(f32, Vec<Leg>, f32)],
+        until: f32,
+        mut watch: impl FnMut(&[TrafficCar], f64),
+    ) -> Vec<Passage> {
         let (_, network, terrain) = world;
         let dt = 1.0 / 30.0;
         let (mut cars, mut who): (Vec<TrafficCar>, Vec<usize>) = (Vec::new(), Vec::new());
@@ -4075,7 +4156,9 @@ mod tests {
                 seen[k].came = time;
                 false
             });
+            let clock = CLOCK.get();
             step_all((network, terrain), &mut cars, &[], true, dt);
+            watch(&cars, clock);
             time += dt;
             let mut done = Vec::new();
             for (i, car) in cars.iter().enumerate() {
@@ -4088,9 +4171,10 @@ mod tests {
                 if let Some(give) = driver.give.filter(|g| g.junction == junction) {
                     passage.held = passage.held.max(give.waited);
                 }
-                // In it, then out of it (some way on).
-                let inside = (driver.crossings.iter()).find(|c| c.junction == junction);
-                passage.entered |= inside.is_some_and(|c| c.entry < driver.along);
+                // In it, then out of it (some way on; not coming to it again).
+                let inside = (driver.crossings.iter())
+                    .find(|c| c.junction == junction && c.entry < driver.along);
+                passage.entered |= inside.is_some();
                 if passage.entered && inside.is_none() {
                     passage.through = Some(time);
                     done.push(i);
@@ -5260,5 +5344,199 @@ mod tests {
         assert!(longest < 60.0, "someone stood {longest} s");
         assert!(crashes <= 4, "{crashes} crashed");
         assert!(right.1 > left.1, "keeping right");
+    }
+
+    /// A junction on a roundabout's ring in Gerach, a way into the ring there from a leg
+    /// giving way, and a way along the ring it gives way to.
+    fn a_roundabout_entry(network: &Network) -> (u32, usize, usize) {
+        let ring = |leg: Leg| network.edges[leg.edge as usize].roundabout;
+        (network.junctions.list.iter().enumerate())
+            .find_map(|(j, junction)| {
+                junction.conflicts.iter().find_map(|c| {
+                    let y = c.yields?;
+                    let (a, b) = (c.turns[y], c.turns[1 - y]);
+                    let entrance = |t: usize| junction.entrances[junction.turns[t].entrance].leg;
+                    let on = |t: usize| ring(*junction.turns[t].legs.last().unwrap());
+                    (!ring(entrance(a)) && on(a) && ring(entrance(b)) && on(b))
+                        .then_some((j as u32, a, b))
+                })
+            })
+            .expect("a roundabout")
+    }
+
+    /// A driver coming into a roundabout waits while a stream of drivers goes round on the
+    /// ring, none of whom waits; nobody touches anyone.
+    #[test]
+    fn coming_into_a_roundabout_gives_way_to_the_ring() {
+        const STREAM: usize = 4;
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let (j, into, along) = a_roundabout_entry(&network);
+        let (entering, s) = through(&network, j, into, 40.0);
+        let (ring, t) = through(&network, j, along, 60.0);
+        let mut arrivals: Vec<(f32, Vec<Leg>, f32)> = (0..STREAM)
+            .map(|k| (2.5 * k as f32, ring.clone(), t))
+            .collect();
+        arrivals.push((3.0, entering, s));
+        let seen = at_junction(world, j, &arrivals, 60.0);
+        let entered = seen.last().unwrap();
+        let before = (seen[..STREAM].iter())
+            .filter(|p| p.through.unwrap() < entered.through.unwrap())
+            .count();
+        println!("{before} on the ring went before the one coming in");
+        assert!(seen.iter().all(|p| !p.crashed && p.through.is_some()));
+        assert!(entered.held > 1.0, "waited: {entered:?}");
+        assert!(
+            seen[..STREAM].iter().all(|p| p.held == 0.0),
+            "none waits on the ring"
+        );
+        assert!(before >= 2);
+    }
+
+    /// A driver alone goes into a roundabout, round it past a way out and out at the next:
+    /// no indicator going in or round, the right one before its way out; on the ring at
+    /// a roundabout's speed.
+    #[test]
+    fn a_driver_goes_round_a_roundabout_signalling_its_way_out() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let ring = |leg: Leg| network.edges[leg.edge as usize].roundabout;
+        let (j, into, _) = a_roundabout_entry(&network);
+        let (mut route, s) = through(&network, j, into, 60.0);
+        // Round the ring past one way out, out at the next.
+        let mut passed = 0;
+        loop {
+            let last = *route.last().unwrap();
+            let ways: Vec<Leg> = network.next(last).collect();
+            let out = ways.iter().find(|&&l| !ring(l));
+            let on = ways.iter().find(|&&l| ring(l));
+            match (out, on) {
+                (Some(&out), _) if passed == 1 => {
+                    route.push(out);
+                    break;
+                }
+                (out, Some(&on)) => {
+                    passed += usize::from(out.is_some());
+                    route.push(on);
+                }
+                _ => panic!("the ring ends"),
+            }
+            assert!(route.len() < 30, "round the ring");
+        }
+        // And on a little.
+        let exit = *route.last().unwrap();
+        let after = network.next(exit).next().expect("a road on");
+        route.push(after);
+        let mut car = on_route(world, &route, s, 5);
+        let seen = drive_along(world, &mut car, &[], |car| {
+            car.driver.as_ref().unwrap().route[0] == after
+        });
+        assert_eq!(seen.last().unwrap().0, after, "got out");
+        let last_ring = route[route.len() - 3];
+        let first_ring = route.iter().position(|&l| ring(l)).unwrap();
+        let entrance = route[first_ring - 1];
+        let mut right = false;
+        let (mut slowest, mut fastest) = (f32::INFINITY, 0.0f32);
+        for &(leg, _, _, speed, indicators) in &seen {
+            if ring(leg) {
+                slowest = slowest.min(speed);
+                fastest = fastest.max(speed);
+            }
+            if leg == last_ring {
+                assert_ne!(indicators, [true, false], "never left");
+                right |= indicators == [false, true];
+            } else if leg == entrance || ring(leg) {
+                assert_eq!(indicators, [false; 2], "none going in or round ({leg:?})");
+            }
+        }
+        println!(
+            "on the ring {:.0}–{:.0} km/h, {} legs",
+            slowest * 3.6,
+            fastest * 3.6,
+            route.iter().filter(|&&l| ring(l)).count()
+        );
+        assert!(right, "signalled right before its way out");
+        assert!(slowest > 15.0 / 3.6 && fastest < 50.0 / 3.6);
+    }
+
+    /// Drivers from every leg into Gerach's busiest signalled junction, one every 6 s from
+    /// each for a minute, turning every way: nobody crosses the line on red (but in the
+    /// all red just after amber), the lights hold some, every one gets through.
+    #[test]
+    fn traffic_lights_hold_drivers_on_red() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let catalogue = crate::catalogue::builtin();
+        let world = (&catalogue, &network, &terrain);
+        let (j, junction) = (network.junctions.list.iter().enumerate())
+            .filter(|(_, j)| j.lights.is_some())
+            .max_by_key(|(_, j)| j.entrances.len())
+            .expect("a signalled junction");
+        let lights = junction.lights.as_ref().unwrap();
+        let mut arrivals = Vec::new();
+        for k in 0..junction.entrances.len() {
+            let turns: Vec<usize> = (0..junction.turns.len())
+                .filter(|&t| {
+                    let turn = &junction.turns[t];
+                    turn.entrance == k
+                        && turn.legs.last().unwrap().edge != junction.entrances[k].leg.edge
+                })
+                .collect();
+            for n in 0..10 {
+                let (route, s) = through(&network, j as u32, turns[n % turns.len()], 60.0);
+                arrivals.push((6.0 * n as f32 + k as f32, route, s));
+            }
+        }
+        let (mut last, mut on_red, mut held) = (
+            std::collections::HashMap::new(),
+            Vec::new(),
+            std::collections::HashSet::new(),
+        );
+        let seen = at_junction_watched(world, j as u32, &arrivals, 150.0, |cars, clock| {
+            for car in cars {
+                let Some(driver) = &car.driver else { continue };
+                let Some(c) = driver.crossings.iter().find(|c| c.junction == j as u32) else {
+                    continue;
+                };
+                let entrance = junction.turns[c.turn].entrance;
+                let wait = junction.entrances[entrance].wait;
+                let overhang = car.hull.half.z - car.wheels.wheelbase / 2.0;
+                let to_line = c.entry - wait - driver.along - overhang;
+                let shown = lights.light(entrance, clock);
+                if driver
+                    .give
+                    .is_some_and(|g| g.junction == j as u32 && g.held)
+                {
+                    held.insert(car.id);
+                }
+                let before = last.insert(car.id, to_line);
+                if before.is_some_and(|b| b >= -COMMITTED) && to_line < -COMMITTED {
+                    let late = lights.light(entrance, clock - f64::from(lights::ALL_RED));
+                    if shown == lights::Light::Red && late == lights::Light::Red {
+                        on_red.push((car.id, clock));
+                    }
+                }
+            }
+        });
+        println!(
+            "{} legs in, {} phases, a {:.0} s cycle; {} drivers, {} held",
+            junction.entrances.len(),
+            lights.greens.len(),
+            lights.cycle(),
+            seen.len(),
+            held.len()
+        );
+        let longest = (seen.iter())
+            .map(|p| p.through.map_or(f32::INFINITY, |t| t - p.came))
+            .fold(0.0, f32::max);
+        println!("the longest from 60 m before to through {longest:.0} s");
+        assert!(on_red.is_empty(), "crossed on red: {on_red:?}");
+        assert!(seen.iter().all(|p| !p.crashed && p.through.is_some()));
+        assert!(longest < 2.0 * lights.cycle(), "{longest} s");
+        assert!(held.len() >= seen.len() / 4, "the lights held some");
     }
 }

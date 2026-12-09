@@ -4,10 +4,13 @@
 //! A junction is a node where three or more edges meet, and nodes like it joined by edges
 //! no longer than `CLUSTER` are one junction (Gerach has many split junctions, a road's
 //! two carriageways or a crossing drawn as two nodes a few metres apart): a driver decides
-//! once, before it, for its whole way through (`Turn`), so nobody waits inside one.
+//! once, before it, for its whole way through (`Turn`), so nobody waits inside one. A
+//! roundabout's ring isn't clustered: each node where a road meets it is a junction of
+//! its own.
 //!
-//! Each leg into a junction (`Entrance`) has a `Rule`, as German rules have it: the map's
-//! stop and give-way lines (`Terrain::junction_lines`, on the leg near its end) first, the
+//! Each leg into a junction (`Entrance`) has a `Rule`, as German rules have it: at a
+//! roundabout's ring the ring's legs have priority and every other gives way (whatever the
+//! classes and lines); else the map's stop and give-way lines (`Terrain::junction_lines`, on the leg near its end) first, the
 //! other legs then having priority; otherwise the higher `RoadClass` has priority; among
 //! legs of the best class from `Unclassified` down, right before left; above that, the
 //! roads going on straight through have priority over those ending there (slip roads
@@ -26,6 +29,7 @@ use std::collections::VecDeque;
 
 use bevy::prelude::*;
 
+use super::lights::Lights;
 use super::network::{Leg, Network};
 use crate::terrain::{RoadClass, Terrain};
 
@@ -90,6 +94,8 @@ pub struct Junction {
     pub entrances: Vec<Entrance>,
     pub turns: Vec<Turn>,
     pub conflicts: Vec<Conflict>,
+    /// Its traffic lights, if it's signalled (`lights.rs`).
+    pub lights: Option<Lights>,
 }
 
 /// A leg into a junction.
@@ -144,7 +150,10 @@ impl Junctions {
             n
         }
         let short = |e: &super::network::Edge| {
-            e.length <= CLUSTER && e.ends[0] != e.ends[1] && e.ends.iter().all(|&n| degree(n) >= 3)
+            e.length <= CLUSTER
+                && !e.roundabout
+                && e.ends[0] != e.ends[1]
+                && e.ends.iter().all(|&n| degree(n) >= 3)
         };
         for edge in network.edges.iter().filter(|e| short(e)) {
             let (a, b) = (
@@ -475,19 +484,23 @@ impl Junction {
                 .min(length - 1.0)
                 .max(0.0);
         }
+        let lights = Lights::of(network, terrain, j, &entrances);
         Self {
             nodes,
             entrances,
             turns,
             conflicts,
+            lights,
         }
     }
 }
 
 impl Junction {
-    /// Whether `turn`'s way meets another's there (or it stops first).
+    /// Whether `turn`'s way meets another's there (or it stops first, or there are
+    /// lights).
     pub fn meets(&self, turn: usize) -> bool {
-        self.entrances[self.turns[turn].entrance].rule == Rule::Stop
+        self.lights.is_some()
+            || self.entrances[self.turns[turn].entrance].rule == Rule::Stop
             || self.conflicts.iter().any(|c| c.turns.contains(&turn))
     }
 }
@@ -520,6 +533,18 @@ fn rules(network: &Network, terrain: &Terrain, entrances: &mut [Entrance], turns
         edge.single && edge.oneway != 0
     };
     let motorway = |e: &Entrance| e.class == RoadClass::Motorway;
+    // At a roundabout's ring: the ring first.
+    let ring = |e: &Entrance| edges[e.leg.edge as usize].roundabout;
+    if entrances.iter().any(ring) {
+        for entrance in entrances.iter_mut() {
+            entrance.rule = if ring(entrance) {
+                Rule::Priority
+            } else {
+                Rule::GiveWay
+            };
+        }
+        return;
+    }
     if lines.iter().any(Option::is_some) {
         for (entrance, line) in entrances.iter_mut().zip(lines) {
             entrance.rule = match line {
@@ -758,5 +783,59 @@ mod tests {
         for (k, _) in junction.entrances.iter().enumerate() {
             assert!(junction.turns.iter().any(|t| t.entrance == k));
         }
+    }
+
+    /// Gerach's roundabouts: their rings are one way; at each junction on one the ring's
+    /// legs have priority and every other leg gives way.
+    #[test]
+    fn roads_into_a_roundabout_give_way_to_its_ring() {
+        let terrain = Terrain::baked();
+        let network = Network::new(&terrain);
+        let ring = |leg: Leg| network.edges[leg.edge as usize].roundabout;
+        let mut rings = std::collections::BTreeSet::new();
+        let mut junctions = 0;
+        for edge in network.edges.iter().filter(|e| e.roundabout) {
+            assert_ne!(edge.oneway, 0, "a ring is one way");
+            rings.insert(edge.road);
+        }
+        for junction in network.junctions.list.iter() {
+            if !junction.entrances.iter().any(|e| ring(e.leg)) {
+                continue;
+            }
+            junctions += 1;
+            for e in &junction.entrances {
+                let rule = if ring(e.leg) {
+                    Rule::Priority
+                } else {
+                    Rule::GiveWay
+                };
+                assert_eq!(e.rule, rule, "{e:?}");
+            }
+        }
+        // Rings: ring edges joined end to end.
+        let mut ring_of: std::collections::HashMap<u32, usize> = Default::default();
+        let mut count = 0;
+        for edge in network.edges.iter().filter(|e| e.roundabout) {
+            let known = edge.ends.iter().find_map(|n| ring_of.get(n).copied());
+            let r = known.unwrap_or_else(|| {
+                count += 1;
+                count
+            });
+            for n in edge.ends {
+                if let Some(old) = ring_of.insert(n, r).filter(|&old| old != r) {
+                    ring_of
+                        .values_mut()
+                        .filter(|v| **v == old)
+                        .for_each(|v| *v = r);
+                }
+            }
+        }
+        let distinct: std::collections::BTreeSet<usize> = ring_of.values().copied().collect();
+        println!(
+            "{} roundabouts ({} roads), {junctions} junctions at them",
+            distinct.len(),
+            rings.len()
+        );
+        assert!(distinct.len() >= 4 && junctions >= 12);
     }
 }

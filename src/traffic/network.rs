@@ -190,6 +190,8 @@ pub struct Edge {
     pub oneway: i8,
     /// A motorway carriageway (`Road::shoulder`): one way, two lanes or more.
     pub carriageway: bool,
+    /// Part of a roundabout's ring (`Road::roundabout`).
+    pub roundabout: bool,
     /// On a carriageway, per way (the legal one only) the lanes beside the through lane at
     /// each point of its lane (`Across`); empty elsewhere.
     pub across: [Vec<Across>; 2],
@@ -703,6 +705,7 @@ impl Network {
                     single: line.single,
                     oneway: road.oneway,
                     carriageway: road.shoulder && road.oneway != 0,
+                    roundabout: road.roundabout,
                     across: Default::default(),
                     road: line.road as u32,
                     along: [along[0], along[along.len() - 1]],
