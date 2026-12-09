@@ -109,7 +109,10 @@ models, parameters, purchases).
   than the server's until it's built so; all a server does to a car in a shop comes as
   a move. `car::Correction`: a corrected car
   is drawn where it was and glides to where it is (0.1 s; past 4 m at once); the camera
-  follows the drawn car.
+  follows the drawn car. What follows how a car moves rather than where it's drawn
+  (tire smoke) reads `looks::Moving`, set where cars are placed: ours from its body and
+  wheels (`show_cars`), remote cars in `move_cars` from the dead-reckoned kinematics and
+  the spin rate between their states, so neither glide counts as sliding.
 - **The server alone changes a car** outside the simulation: it starts it (engine off,
   user's decision: `Shadow::start` switches every player's car started off,
   `Drivetrain::stop`; joining,

@@ -140,10 +140,18 @@ them by the depth test as anything else.
 ## Tire smoke and dirt (`src/spray.rs`)
 
 `SprayPlugin` in `CorePlugin`. Every car drawn within `RANGE` (150 m) of the camera
-(ours, other players', traffic) from its `Looks`, `Motion` and drawn `Transform` alone.
-- A wheel touching the ground (`Terrain::ground` within `TOUCH`) slides at its
-  frame-to-frame speed there less what it rolls (spin change × radius), smoothed over
-  `SLIP_LAG` (remote cars' drawn places jitter); jumps over `JUMP` m/s count as placed.
+(ours, other players', traffic) from its `Looks`, `Motion`, `Moving` and drawn
+`Transform` alone.
+- A wheel touching the ground (`Terrain::ground` within `TOUCH`) slides at its speed
+  there less what it rolls, both from how the car really moves (`looks::Moving`: the
+  velocity plus the turn about the centre of mass, each wheel's spin rate × radius;
+  `spray::tread`), never from how the drawn car moves: what's drawn glides after a
+  correction or a hiccup in the link (`car::Correction`, remote cars' `Drawn`), which
+  read as slides of 24–64 m/s (`a_gap_in_the_link_makes_no_tire_smoke`; a handbrake
+  turn still slides at ~12, `a_handbrake_turn_smokes`). A car without `Moving` (shop
+  scenes) goes by its frame-to-frame drawn speed and spin change. Smoothed over
+  `SLIP_LAG`; a wheel drawn moving over `JUMP` m/s between frames was put somewhere.
+  Tests measure it with `spray::SlipMeter`.
 - Asphalt and cobbles smoke from sliding only (`SMOKE_SLIDE` 3–12 m/s); off the road
   rolling (`ROLL_SPEED`) and sliding (`DIRT_SLIDE`) throw up puffs (dust, mist) and
   chunks (mud, turf, stones, drops) per surface (`rates`, `particle`).
