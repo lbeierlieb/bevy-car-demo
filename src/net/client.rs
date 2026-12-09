@@ -1432,10 +1432,6 @@ fn dress_cars(
 /// Keeps the driver's input in each simulation step, to send.
 fn record_input(mut connection: ResMut<Connection>, input: Res<StepInput>) {
     let inputs = &mut connection.inputs;
-    // (A game that doesn't simulate its car, a test's, has no steps.)
-    if inputs.back().is_some_and(|&(step, _)| step == input.step) {
-        return;
-    }
     inputs.push_back((input.step, input.input));
     while inputs.len() > MOST_INPUTS {
         inputs.pop_front();
