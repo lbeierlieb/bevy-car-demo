@@ -363,3 +363,8 @@ later shot with the same cache folder loads it from there).
 - Race editor: `BIN=races` (the `shot` feature adds `EditorShotPlugin`; keys `KeyG`/`KeyC`/`KeyB` in `EDITKEYS`); a road at a village:
   `EDITCAM="-2965,-1972,28,-153,-62"` runs up the screen through x 600–660
   (`CLICK="600,520,30;600,380,40"` places a spot facing up it).
+- Map editor's chunk view: `BIN=editor EDITKEYS="KeyC@40"`, 200 frames (the baked map
+  is drawn on a thread; give it more frames for the land).
+- The bigger Gerach (the chunk list): the Autobahn corridor `PLACE="11400,-10050,150"`
+  (240 frames, on the hard shoulder); its end's barricades
+  `EYE="11985,-11640,4,12010,-11760,1"`; the map `TAPS="KeyM@150"`, 200 frames.

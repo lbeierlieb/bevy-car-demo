@@ -235,7 +235,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 - Tests don't touch the game's own folders (settings, caches): under `cfg(test)` a
   `storage::Folder` is in this run's folder under the system's temporary one
   (`Folder::dir`), as are the folders tests make themselves.
-- Test run time (~41 s on the idle VM, ~505 CPU-s): tests share
+- Test run time (~80 s on the idle VM since Gerach grew): tests share
   what's expensive within the one test process, behind `#[cfg(test)]`: `Terrain::baked`
   parses once and clones (1.2 s → 0.12 s), `EngineMaps::for_hardware` bakes each build
   once (`store::bake_once`), `ai.rs`'s `with_obstacles` builds once; `net/tests/mod.rs`'s test
@@ -260,7 +260,9 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   `wasm` does. The shipped wasm is ~28 MB (~9.6 MB gzipped).
 - 16 cores, 15 GiB RAM, no swap. The root filesystem (`/tmp`, home) is RAM-backed,
   ~8 GB, so big scratch files cost memory. One build, test run or shot at a time: the
-  test binary alone peaks at ~7.5 GB, and parallel subagents each building in a worktree
+  test binary alone peaks at ~11.6 GB (run `check.sh` and test runs under
+  `systemd-run --user --scope -q -p MemoryMax=13G …`: an OOM then kills only them, not the
+  session), and parallel subagents each building in a worktree
   of their own (a full first build each) ran the VM out of memory, killing the session
   and all of them. Subagents that build go one after another, in `/repo`.
 - `nix flake metadata .` and `nix eval .#packages.x86_64-linux` work on the repo flake
@@ -282,7 +284,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   and the bake code isn't guaranteed to keep other maps baking the same way. No backlog items
   or notes about checking other maps (user's decision).
 - Terrain bake tool: `cd tools/bake; nix develop /repo -c cargo build --release; ./target/release/bake …`
-  (commands in README, "The map and baking it"; a bake takes about 40 s). The native
+  (commands in README, "The map and baking it"; a bake of Gerach takes about 2 min and up to 6.4 GB). The native
   apps load `assets/gerach.terrain` at startup, so they see a re-bake at once (tests use
   the embedded copy, `Terrain::baked`, the fallback otherwise); commit the re-baked file.
 - Engine maps of every factory engine of the built-in catalogue (see

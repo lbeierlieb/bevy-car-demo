@@ -53,7 +53,7 @@ const DRAPE_STEP: f32 = 1.0;
 /// Cell size of the grid of road segments, for looking up the surface (m).
 const ROAD_CELL: f32 = 4.0;
 /// What a baked file may hold, so a damaged one (a server's map may be anything) can't
-/// ask for more memory than a map takes: the most it inflates to (bytes; Gerach 52 MB),
+/// ask for more memory than a map takes: the most it inflates to (bytes; Gerach 94 MB),
 /// cells in its chunks (Gerach 28 M; its rectangle up to four times that), cells across a
 /// chunk (48), the area of its chunks (m²; Gerach 1.14 × 10⁸),
 /// a road's width or taper (m), how far off the map anything lies (m).

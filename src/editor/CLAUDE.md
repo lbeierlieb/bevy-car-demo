@@ -163,7 +163,7 @@ keep the land near roads drivable (verges, embankments, slopes beside them):
   creases near roads, 2 m cut a little more but flattens small real ditches further (a
   2 m wide ditch keeps about 38 % of its depth at σ 2 m, 43 % at 1.75 m, 49 % at 1.5 m,
   two thirds with the box); the most changed land is the motorway's cutting edges
-  (rounded by up to ~0.5 m). Costs ~2 s of the bake (~40 s for Gerach).
+  (rounded by up to ~0.5 m). Costs a few seconds of the bake (~2 min for Gerach).
 - The measurement is the ignored `terrain::tests::land_creases` (about 20 s, `--
   --ignored --nocapture`): creases per km² near roads / farther / coarse, and breakovers
   over a 2.5 m wheelbase near roads. Re-run it after changing either rule or the bake's
@@ -208,8 +208,9 @@ the chunks on it; a lake chunk's index is in the rectangle.
   row-major, as when it was one grid), so a cell reads all four corners from its own
   chunk (`triangle`, `drawn_land`). Past the edge (outside the rectangle or in a chunk
   that's out) the ground is the nearest chunk's last triangles' planes (`locate`). The
-  road grid keeps a block per chunk on the map (`RoadGrid::at`; none elsewhere). Gerach:
-  ~190 MB as loaded (84.5 heights, 66 road grid entries), as before; without its north
+  road grid keeps a block per chunk on the map (`RoadGrid::at`; none elsewhere), shared
+  by a terrain's clones (an `Arc`: the tests clone Gerach a lot). Gerach (12,334 chunks):
+  ~275 MB as loaded (118.5 heights, 100 road grid entries), read in ~2.3 s; the file 26.7
   fifth ~155 MB. The obstacle grid is sized by its boxes' extent (~5 MB).
 - Tests on maps of any shape: `Terrain::masked` (a map with chunks taken away, in
   memory); `terrain::mask_tests` (a file of two groups of chunks, the L with a hole: `has`,
@@ -240,7 +241,7 @@ the same function (`the_tools_edge_is_the_games_on_a_masked_map`).
   that are out blank.
 - **Barricades** (`EDGE_BARRICADES`, 100 m): `Terrain::edge_barricades` puts the race's
   `Barrier` (its look, 1 m wider than the road) across every road for cars but tracks
-  where it crosses that line (found by halving), facing out (Gerach: 45, both motorway carriageways among
+  where it crosses that line (found by halving), facing out (Gerach: 103, 7 of them on motorway roads; the carriageways at the corridor's end among
   them). Found from the map alone (server and game alike, nothing sent); solid for every
   car as part of the map's obstacles (`obstacles::build`), drawn by
   `terrain::edge::EdgePlugin` (the driving apps and both editors).
@@ -443,9 +444,9 @@ cars** (no simulation, traffic, HUD, sound). User's decisions:
   the baked rectangle's size, `bake_size`), so a new map is baked by hand once (README); there are no
   per-map constants. Other maps live outside the repo (user's decision): only Gerach is
   checked, and the bake isn't guaranteed to keep baking them the same way. `shot.sh` passes `ARGS` to the app.
-- **Re-bake on F5**: save, run the full bake (~40 s for Gerach, minutes for a map with thousands of paths,
+- **Re-bake on F5**: save, run the full bake (~2 min for Gerach: 6.4 GB at most, its dense rectangle 195 × 176 chunks; minutes for a map with thousands of paths,
   progress shown: the bar expects the map's last bake's time, kept in
-  `~/.cache/car-sim/bake-times/<name>.seconds`, else a guess from its count of roads (not
+  `~/.cache/car-sim/bake-times/<name>.seconds`, else a guess from its count of roads and its rectangle (roads not
   paths, so a first bake of a map with many paths runs past the bar),
   `bake::estimate`), reload the map in place. The driving apps load `assets/gerach.terrain` at startup natively (embedded
   copy as fallback; the web has none and gets the server's), so a bake shows up without
@@ -494,6 +495,10 @@ the progress bar (the import's boxes, then the bake's time; `bake::phase_of`), a
 reloads the map. While it's open the editor gets no keys (`shield`
 resets `ButtonInput<KeyCode>`; the view reads egui's keys) and the pointer is the
 view's (it covers the window).
+- **Drawn**: the baked map as the map (M) draws it (`MapView::paint_land`); under and
+  round it, greyed, the real country within 16 km (`overview`: motorways, trunk and
+  primary roads, rail, rivers, canals, lakes, town and village names; one Overpass query
+  on a thread, cached as `overview_<query hash>_<bounds>.xml` in `tools/bake/cache`,
   each server tried once, an error page counting as busy; a note while loading or when
   it failed, with "Try again"); chunks added but not baked green, baked but taken away
   dark red; the selection's outline; the grid (from 6 points a chunk); the reach line.
@@ -516,7 +521,7 @@ view's (it covers the window).
   road by the spawn (the join spots). Taking one away is refused saying what holds it;
   "Held chunks" shows them, hovering names it.
 - **Status**: chunks in, km², added and taken away, the file (~0.23 MB/km²) and memory
-  (~1 MB/km²) estimates, warnings: chunks in parts under 3 chunks wide (`Chunks::narrow`,
+  (~2.4 MB/km²) estimates, warnings: chunks in parts under 3 chunks wide (`Chunks::narrow`,
   yellow: the barricades from both sides meet, none inside), islands not touching the
   largest part (`Chunks::islands`, sides only, magenta).
 - Tests: `selection::tests` (the grid, the file's round trip and merging, undo, the

@@ -17,7 +17,7 @@ use crate::terrain::{EDGE_BARRICADES, EDGE_RESCUE, Terrain};
 
 /// Gerach's baked map per km²: the file (MB, compressed) and in memory (MB).
 const FILE_PER_KM2: f32 = 0.23;
-const MEMORY_PER_KM2: f32 = 1.0;
+const MEMORY_PER_KM2: f32 = 2.4;
 /// Grid lines are drawn when chunks are at least this many points apart.
 const GRID_FROM: f32 = 6.0;
 /// Closest zoom (metres per point).
