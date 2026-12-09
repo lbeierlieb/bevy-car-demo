@@ -25,6 +25,8 @@ pub mod server;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod shadow;
 #[cfg(any(test, not(target_arch = "wasm32")))]
+pub mod spots;
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod stash;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod trading;

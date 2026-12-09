@@ -96,7 +96,7 @@ models, parameters, purchases).
   into `BakedMaps` for everyone. A wish isn't dropped when the player leaves the dyno.
   A cam change of the B16 takes ~0.8 s alone (the server's log: "Baking/Baked the maps of
   a trial build"). The game keeps the answer in `Connection::baked_for` and caches it.
-- The web runs no server: `server`, `shadow`, `stash`, `trading`, `trials`, `logging`,
+- The web runs no server: `server`, `shadow`, `spots`, `stash`, `trading`, `trials`, `logging`,
   `server_app`/`run_server` and the events' games (`events::rounds`, `views`, `hunt`,
   `race`, `drag`, the list; see "The game's side: the generic event view") are built
   natively (and in tests) only.
@@ -427,7 +427,7 @@ joins the server the page came from.
   - **Spawn**: `--spawn "x z [heading]"` (default `Spawn::for_map`: `Spawn::DEFAULT` in
     Gerach, else the paved road nearest the map's centre), the server's alone (the game isn't
     told: its camera without a car looks down its own `Spawn::for_map`); players start
-    on lane spots around it by player id (`online::join_spot`, the server's choice).
+    on lane spots around it by player id (`net::spots::join_spot`, the server's choice).
   - **Chat** (`--chat on|off`, default on): `chat.rs` shows the last 8 bottom left, T
     writes; "Not so fast" past 5 lines in 10 s.
   - **Name tags** (`--name-tags on|off`; no client toggle, user's decision):

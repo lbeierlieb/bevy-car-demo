@@ -30,6 +30,7 @@ use super::protocol::{
     CarId, CarState, MapPlayer, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
 };
 use super::shadow::{BakedMaps, Shadow, Spot, Tick};
+use super::spots::join_spot;
 use super::wire::{decode_with, encode};
 use super::{NEAR, RATES, SEND_RATE};
 use crate::car::{CarSetup, ResetRule};
@@ -38,7 +39,6 @@ use crate::events::Event;
 use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
 use crate::looks::{Looks, Motion};
-use crate::online::join_spot;
 use crate::owned::Owned;
 use crate::physics::collision::Obb;
 use crate::physics::engine::maps::EngineMaps;

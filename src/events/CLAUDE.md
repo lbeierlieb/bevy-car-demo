@@ -118,7 +118,7 @@ shown end to end). Shops aren't done this way yet (user's decision).
   `marker_spot`, `start_spot`), `round.rs`, `rounds.rs` (`Rounds`, `run_rounds` in
   `ServerPlugin` between `receive` and `send`; gives and takes only the realms it
   manages; one lobby per event, a round over merges into the waiting one; the server
-  puts cars at `online::lane_spots` near the marker by slot, holds them, and sends a lent
+  puts cars at `net::spots::lane_spots` near the marker by slot, holds them, and sends a lent
   car and our own back as `YourCar`), `views.rs`, `hunt.rs`, `race.rs`, `drag.rs`,
   `ai.rs`, `dragster.rs`, `routes.rs` (all the server's); the game's: `view.rs`,
   `lobby.rs` (`arrive`, `follow`, `barriers`), `menus.rs`, `bar.rs`, `objects.rs`,

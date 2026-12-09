@@ -355,7 +355,7 @@ pub fn marker_spot(
 ) -> (Vec2, f32) {
     let (marker, yaw) = crate::shops::kerb(terrain, at);
     let spots = network
-        .map(|network| crate::online::lane_spots(network, at, SPOT_RANGE, SPOTS))
+        .map(|network| crate::net::spots::lane_spots(network, at, SPOT_RANGE, SPOTS))
         .unwrap_or_default();
     (spots.get(slot % spots.len().max(1)).copied()).unwrap_or((marker, yaw))
 }

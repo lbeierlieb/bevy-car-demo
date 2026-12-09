@@ -133,7 +133,7 @@ pub fn places(terrain: &Terrain, shops: &str, events_list: &str, spawn: &Spawn) 
     place(
         "the join spots by the spawn".into(),
         vec![start],
-        crate::online::SPOT_RANGE + KEEP_IN,
+        crate::net::spots::SPOT_RANGE + KEEP_IN,
     );
     places
 }
