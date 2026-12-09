@@ -352,8 +352,7 @@ impl ToClient {
     }
 }
 
-/// Where a car is and how it moves, at `time` on its sender's clock (s): the driver's
-/// to the server, the server's to the players.
+/// Where a car is and how it moves, at `time` on the server's clock (s).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarState {
     pub time: f64,

@@ -1,7 +1,8 @@
-//! Multiplayer: each player simulates their own car and sends its state to a dedicated
-//! server, which passes the states on to the players near it, with its traffic's alike;
-//! a player shows them all as remote cars (see `client`), and has no traffic of their
-//! own (see "Multiplayer" in the notes). `ServerPlugin` and `ClientPlugin` do nothing until there's a `Server` or a
+//! Multiplayer: a server simulates every car (each player's from the inputs their game
+//! sends, and its traffic) and sends the states to the players near them; a player's game
+//! predicts its own car and shows the others as remote cars (see `client`), and has no
+//! traffic of its own (see "Server authority" and "Multiplayer" in the notes).
+//! `ServerPlugin` and `ClientPlugin` do nothing until there's a `Server` or a
 //! `Connection` resource.
 
 pub mod accounts;
@@ -127,7 +128,8 @@ pub fn run_server(mut app: bevy::app::App) -> bevy::app::AppExit {
     app.run()
 }
 
-/// How often a player's car's state is sent (per second).
+/// How often the server sends the cars' states to the players (per second, at the most:
+/// `RATES` by distance).
 pub const SEND_RATE: f64 = 30.0;
 /// How far other players' cars are seen (m).
 pub const NEAR: f32 = 600.0;

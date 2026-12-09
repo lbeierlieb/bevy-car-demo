@@ -16,7 +16,7 @@ pub struct Folder {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy)]
 pub enum Kind {
-    /// Settings, tunes (`~/.config`).
+    /// Settings (`~/.config`).
     Config,
     /// What can be worked out again: engine maps (`~/.cache`).
     Cache,

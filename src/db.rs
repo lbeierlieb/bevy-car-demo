@@ -1,5 +1,6 @@
 //! The server's database (native only: the web game never has one): accounts, the instance
-//! lock and what players own (their car, for now). SQLite (a file: playing alone, or a
+//! lock and what players own (their car, garage, loose parts, money, tunes, ECU logs, the
+//! marketplace's offers). SQLite (a file: playing alone, or a
 //! server by default), MySQL/MariaDB or PostgreSQL, by the URL's scheme, through sqlx's
 //! `Any` driver; each has its own schema and steps from it (`MIGRATIONS`), run on opening.
 //!

@@ -1,8 +1,8 @@
 //! A connection between a player and the server, whatever carries it: a `Link` sends and
 //! receives whole messages, reliably (in order, never lost) or not (may be lost, but
 //! never late behind a lost one). The server takes new links from a `Listener`.
-//! `loopback` connects them in memory (tests); WebTransport is the real one; `Nowhere` is
-//! an AI driver's.
+//! `loopback` connects them in memory (playing alone, `local`, and tests); WebTransport
+//! is the one to a server elsewhere; `Nowhere` is an AI driver's.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};

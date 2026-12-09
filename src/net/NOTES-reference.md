@@ -19,7 +19,7 @@ a car, a traffic car ~6 µs; 1 player + 15 AI ≈ 38 % of the thread, 2 × (1 + 
 of `--ai-cars` are ~55 % of the thread (~61 % with their hosts), leaving room for ~15
 more players driving: kept. The idle server takes 0.6 % of a core. The blow-up guard
 (`Shadow::recover`: the car's snapshot saved and loaded, twice a step) costs ~1–1.3 µs a
-check, 2–2.6 µs a step: under 2 % of a car's step (one timed alone on Gerach: ~130 µs),
+check, 2–2.6 µs a step: under 2 % of a car's step,
 so it checks the whole snapshot every time.
 
 ## Tests

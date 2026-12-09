@@ -84,7 +84,7 @@ models, parameters, purchases).
   somewhere of its own choosing. A car replacing one we have is built where that was.
   `ToClient::Yours { step, time, moved, notice, state }` every 12th step
   (`YOURS_STEPS`) and at once on a move; `moved` counts the server's starts and moves,
-  which the game takes up whatever it had. Logs every 10 s: steps, µs each (~178), how
+  which the game takes up whatever it had. Logs every 10 s: steps, µs each, how
   many guessed, offset moves, and `Load` (below).
 - **Trial bakes** (`trials.rs`; the game never bakes, see "Engine model"): the dyno asks
   `ToServer::BakeFor { parts }` for the car's engine only set otherwise (cam timing,
@@ -214,8 +214,9 @@ models, parameters, purchases).
   simulation steps', not the server's frames'. A drag race's AI opponent is a
   `Bot::Dragster` peer; `think` hands every bot the coming step's end time and the map.
 - **Load**: `server::Load` logs every 10 s what the steps cost (cars, collisions, AI
-  thinking, traffic). A car step is ~180 µs (2.2 % of the thread); nothing scales badly
-  yet, so no spatial cuts (measurements and `a_full_grid_costs` in the reference).
+  thinking, traffic). Nothing scales badly
+  yet, so no spatial cuts (a car step's cost, the other measurements and
+  `a_full_grid_costs` in the reference).
 - A client's inputs aren't checked beyond what the encoding clamps.
 - **ECU logs** (see "ECU logs"): the server records them from its own car
   (`logging::step` in `step_shadows`, after the car's step), never the game; only a dyno
@@ -331,7 +332,7 @@ joins the server the page came from.
     (`a_hunt_ending_far_away_in_one_slow_frame`, which reads two sends in one frame).
 - **Shared traffic**: one traffic world on the server, spawned 260–550 m from the
   nearest player and out of everyone's view, removed past 700 m, density per area; sent
-  like any car (see "Traffic" in `src/physics/CLAUDE.md`). **Interest management**: 128 m
+  like any car (see "Traffic" in `src/traffic/CLAUDE.md`). **Interest management**: 128 m
   grid, ~600 m radius, rates falling with distance ~30/10/3 Hz (`RATES`). A player not
   heard from is frozen for others and dropped after 30 s.
 - **Realms** (for the events, see "Events"): `traffic::Realm` on peers and traffic;

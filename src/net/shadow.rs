@@ -73,8 +73,8 @@ const TOO_EARLY: i32 = 240;
 const WINDOW: i32 = 120;
 const SLACK: i32 = 12;
 const SHRINK: i32 = 4;
-/// Without any input for this many steps, the player isn't driving the copy (for the
-/// others, it's where their game says); without any for `HOLD` steps, it's driven as if
+/// Without any input for this many steps, the player isn't driving the car (`Shadow::car`
+/// is none: a game that stopped sending them); without any for `HOLD` steps, it's driven as if
 /// nobody's at the wheel (until then, as with the last input: wifi pauses for a few tenths
 /// of a second, and the car braked hard each time).
 const SILENT: u32 = 30;
@@ -89,7 +89,7 @@ const REPORT: f64 = 10.0;
 const RESCUED: &str = "⚠ You are being rescued ⚠\nPlease do not resist!";
 /// Whether a player's game may put its car anywhere (`ToServer::Put`) and buy cars away
 /// from a car dealer: only for screenshots on the game's own server
-/// (`CAR_SIM_TRUST_PLACEMENTS=1`, which `tools/dev/shot.sh` sets for `PLACE` and `CAR`).
+/// (`CAR_SIM_TRUST_PLACEMENTS=1`, which `tools/dev/shot.sh` sets).
 pub fn trusts_placements() -> bool {
     static TRUSTS: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var("CAR_SIM_TRUST_PLACEMENTS").is_ok());

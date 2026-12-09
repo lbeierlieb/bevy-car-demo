@@ -5,8 +5,8 @@
 //! what's shown while
 //! joining or when it fails (the players and leaving are in
 //! the central menu), name tags (`name_tags`), and the players the
-//! server puts on the map (`MapCars`), and the chat (`chat`). Joined, the car is put in a lane near the spawn
-//! point, in a spot of its own (by player number).
+//! server puts on the map (`MapCars`), and the chat (`chat`). The car comes from the
+//! server, which puts it where it chooses.
 
 use bevy::app::AppExit;
 use bevy::prelude::*;
