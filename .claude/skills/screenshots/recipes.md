@@ -51,6 +51,14 @@ must bake maps for a few seconds later).
 - A flat tire (popped: drawn flat, the car down on that corner): `PARKED=1 STEP=0.05
   FLAT="front left" CARCAM="-3.2,0.5,0,1.3"`, 260 frames (it pops at frame 160).
 
+## The central menu
+
+The menu opens on its first row and each screen gone into starts at its first row, so
+arrows count rows. Controls, Bindings, down to "Throttle on keys by gear" and into it
+(`XDG_CONFIG_HOME` fresh for the keyboard profile's rows): `TRAFFIC=0
+TAPS="Escape@100;ArrowDown@110;Enter@115;ArrowDown@125;Enter@130;ArrowDown@140;Enter@145;ArrowDown*6@155;Enter@175"
+bash tools/dev/shot.sh out.png 200`.
+
 ## Shops
 
 `TAPS="Enter@190"` goes into the scene (points in `SKILL.md`).
