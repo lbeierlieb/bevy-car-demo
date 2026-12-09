@@ -16,7 +16,7 @@ use crate::body::Body;
 use crate::camera::ChaseCamera;
 use crate::car::{Car, CarSetup};
 use crate::catalogue::Current;
-use crate::looks::{Looks, Motion};
+use crate::looks::Looks;
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::net::protocol::ToServer;
@@ -502,10 +502,7 @@ fn build(
     // The car, its engine off, and the ribbon round it: along the middle from nose to
     // tail and across the roof down both sides, a bow on the roof.
     let looks = Looks::of(setup);
-    let mut motion = Motion::default();
-    for (corner, wheel) in motion.wheels.iter_mut().enumerate() {
-        wheel.theta = looks.axles[corner / 2].geometry.design_angle();
-    }
+    let motion = scene::at_rest(&looks);
     b.commands.spawn((
         InScene::Gift,
         Transform::from_translation(origin - looks.body_offset),

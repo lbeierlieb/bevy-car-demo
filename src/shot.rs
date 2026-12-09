@@ -611,11 +611,7 @@ fn line_up(
         dress_up(&catalogue, &mut tree);
         let setup = crate::car::CarSetup::looked_at(&catalogue, &tree, &[]).expect("a car");
         let looks = crate::looks::Looks::of(&setup);
-        // Standing still: the wheels at their design height, the engine off.
-        let mut motion = crate::looks::Motion::default();
-        for (corner, wheel) in motion.wheels.iter_mut().enumerate() {
-            wheel.theta = looks.axles[corner / 2].geometry.design_angle();
-        }
+        let motion = crate::scene::at_rest(&looks);
         // (`Looks` are drawn from the centre of mass; the body's frame is on the ground.)
         let at = Vec3::new(p.x, height(p), p.y) - turn * looks.body_offset;
         let place = Transform::from_translation(at).with_rotation(turn);

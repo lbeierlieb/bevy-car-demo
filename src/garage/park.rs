@@ -22,7 +22,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use crate::car::{Car, CarSetup};
 use crate::catalogue::{Catalogue, Current};
 use crate::items::{Does, Item};
-use crate::looks::{Looks, Motion};
+use crate::looks::Looks;
 use crate::menu::kit::{self, Panel, Place};
 use crate::net::Connection;
 use crate::net::protocol::ToServer;
@@ -145,15 +145,6 @@ fn shop(
     };
     stage.enter(0.9);
     Ok(())
-}
-
-/// A car standing still: its wheels at their design height, straight, the engine off.
-fn at_rest(looks: &Looks) -> Motion {
-    let mut motion = Motion::default();
-    for (corner, wheel) in motion.wheels.iter_mut().enumerate() {
-        wheel.theta = looks.axles[corner / 2].geometry.design_angle();
-    }
-    motion
 }
 
 /// What the hall is built of, as a number: the car driven (if any) and what's kept in the
@@ -400,7 +391,7 @@ fn build_hall(
         let model = Transform::from_translation(
             origin + Vec3::new(bay_x(bay), 0.0, -0.3) - looks.body_offset,
         );
-        commands.spawn((InScene::Garage, looks.clone(), at_rest(looks), model));
+        commands.spawn((InScene::Garage, looks.clone(), scene::at_rest(looks), model));
     }
 }
 

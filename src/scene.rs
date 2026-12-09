@@ -291,6 +291,16 @@ pub fn still(car: &Car) -> (Looks, Motion) {
     (Looks::of(&car.setup), motion)
 }
 
+/// A car that isn't the driven one, standing still: its wheels at their design height,
+/// straight and not turning, the engine off.
+pub fn at_rest(looks: &Looks) -> Motion {
+    let mut motion = Motion::default();
+    for (corner, wheel) in motion.wheels.iter_mut().enumerate() {
+        wheel.theta = looks.axles[corner / 2].geometry.design_angle();
+    }
+    motion
+}
+
 /// Spawns a scene's boxes and meshes, placed in its frame.
 pub struct Builder<'a, 'w, 's> {
     pub commands: &'a mut Commands<'w, 's>,

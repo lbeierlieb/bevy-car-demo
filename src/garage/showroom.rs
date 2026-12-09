@@ -174,16 +174,6 @@ fn placed(origin: Vec3, at: Vec3, yaw: f32, looks: &Looks) -> Transform {
     Transform::from_translation(origin + at - turn * looks.body_offset).with_rotation(turn)
 }
 
-/// A car standing still: its wheels at their design height, straight and not turning, the
-/// engine off.
-fn at_rest(looks: &Looks) -> Motion {
-    let mut motion = Motion::default();
-    for (corner, wheel) in motion.wheels.iter_mut().enumerate() {
-        wheel.theta = looks.axles[corner / 2].geometry.design_angle();
-    }
-    motion
-}
-
 /// Coming into a showroom (`scene::door`): straight into its hall.
 #[allow(clippy::too_many_arguments)]
 fn shop(
@@ -613,7 +603,7 @@ fn build_hall(
     for (chassis, made) in catalogue.chassis.iter().enumerate() {
         let looks = factory.get(&catalogue, chassis, made.paint);
         let (at, yaw) = place(chassis, catalogue.chassis.len());
-        let motion = at_rest(&looks);
+        let motion = scene::at_rest(&looks);
         let transform = placed(origin, at, yaw, &looks);
         b.commands.spawn((
             InScene::Showroom,
@@ -640,7 +630,7 @@ fn build_hall(
 
     // The turntable's car (set by `show`) and the driven car outside.
     let looks = Looks::of(&car.setup);
-    let motion = at_rest(&looks);
+    let motion = scene::at_rest(&looks);
     b.commands.spawn((
         InScene::Showroom,
         Shown::Outside,
@@ -700,13 +690,15 @@ fn show(
                 let (Some(mut looks), Some(mut motion)) = (looks, motion) else {
                     // Its first looks: added, and drawn from the next frame.
                     if let Some(looks) = table_looks.clone() {
-                        commands.entity(entity).insert((at_rest(&looks), looks));
+                        commands
+                            .entity(entity)
+                            .insert((scene::at_rest(&looks), looks));
                     }
                     continue;
                 };
                 if let Some(new) = &table_looks {
                     *looks = new.clone();
-                    *motion = at_rest(new);
+                    *motion = scene::at_rest(new);
                 }
                 motion.engine = engine;
                 let top = TABLE + Vec3::Y * TABLE_HEIGHT;
@@ -727,7 +719,7 @@ fn show(
                 {
                     *looks = now.clone();
                     if let Some(mut motion) = motion {
-                        *motion = at_rest(now);
+                        *motion = scene::at_rest(now);
                     }
                     *transform = placed(hall.scene.origin, OUTSIDE, OUTSIDE_YAW, now);
                 }
