@@ -336,7 +336,7 @@ impl Layers {
     }
 }
 
-/// K (the view's key), the wheel's map button or (to close) Escape. Opening centres the
+/// M (the view's key), the wheel's map button or (to close) Escape. Opening centres the
 /// map on the car being driven (without one, where the camera is), at the last zoom.
 fn toggle(
     keys: Res<ButtonInput<KeyCode>>,

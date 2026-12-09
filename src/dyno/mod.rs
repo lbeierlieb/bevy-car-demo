@@ -303,7 +303,7 @@ fn in_room(view: Res<DynoView>) -> bool {
     view.car.is_some()
 }
 
-/// The dyno shop's window (outside the room): onto the rollers.
+/// Coming into a dyno (`scene::door`): straight into its room, onto the rollers.
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut stage: scene::Stage,

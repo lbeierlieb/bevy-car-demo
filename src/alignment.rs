@@ -153,7 +153,7 @@ fn reach(corner: usize) -> f32 {
     if corner < 2 { -1.0 } else { 1.0 }
 }
 
-/// The shop's window (outside the bay): onto the lift.
+/// Coming into an alignment shop (`scene::door`): straight onto the lift.
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut stage: Stage,

@@ -184,7 +184,7 @@ fn at_rest(looks: &Looks) -> Motion {
     motion
 }
 
-/// The showroom's window (before going in): into the showroom.
+/// Coming into a showroom (`scene::door`): straight into its hall.
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut stage: Stage,

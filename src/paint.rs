@@ -209,7 +209,7 @@ fn paint_of(car: &Car, path: Option<&[u8]>) -> usize {
         .unwrap_or(car.setup.build.paint)
 }
 
-/// The paint shop's window (before the booth): the paint now, and into the booth.
+/// Coming into a paint shop (`scene::door`): straight into the booth.
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut stage: Stage,

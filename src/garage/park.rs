@@ -111,8 +111,8 @@ fn bay_x(bay: usize) -> f32 {
     bay as f32 * BAY
 }
 
-/// The garage park's window: the cars in the garage, into the garage, and the trunk and
-/// parts as at every shop.
+/// Coming into the garage park (`scene::door`), or put there by the server without a car:
+/// straight into the hall.
 fn shop(
     mut stage: Stage,
     (shops, mut at): (Res<Shops>, ResMut<AtShop>),

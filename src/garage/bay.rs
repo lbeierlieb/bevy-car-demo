@@ -273,7 +273,7 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
     }
 }
 
-/// The parts shop's window (before the workshop): onto the lift.
+/// Coming into a shop that fits parts (`scene::door`): straight onto the lift.
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut stage: Stage,

@@ -196,7 +196,7 @@ fn island(setup: &CarSetup, filler: Vec3) -> Vec2 {
     Vec2::new(side + ISLAND_GAP + ISLAND.x / 2.0, filler.z - 0.8)
 }
 
-/// The gas station's window (before the pump): what's in the tank, and up to the pump.
+/// Coming into a gas station (`scene::door`): straight up to the pump.
 #[allow(clippy::too_many_arguments)]
 fn shop(
     mut stage: Stage,
