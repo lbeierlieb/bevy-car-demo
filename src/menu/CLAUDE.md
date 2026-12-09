@@ -83,7 +83,7 @@ Rules (user's decisions):
     throws away (the field takes Esc itself: egui would drop the focus and `claim` give
     it to the first row), focus back on the row; a pad's or wheel's back while typing is
     Esc.
-- `laptop.rs` (`LaptopPlugin`, sandbox): "ECU tuning on the laptop" in In-game actions
+- `src/laptop.rs` (`LaptopPlugin`, sandbox): "ECU tuning on the laptop" in In-game actions
   (shown with a laptop fitted, `items::Gadgets`) opens a right-hand window (rank WINDOW)
   with `ecu_ui::tuning` and `ecu_ui::knock` (`EcuPanel::laptop`: the readings only what the ECU reads,
   `ecu_readings`; "Correct VE" by a wideband sensor the ECU reads). It edits a draft ECU
@@ -103,8 +103,10 @@ Rules (user's decisions):
   `visuals` skill)), an event round's rows from the server (`View::central`, drawn by
   `events::menus::rows_in`: what it is, a time trial's restart) and leaving (as
   `Rules::leave` calls it), "Stop watching NAME" first while watching another
-  player, online players (each a row choosing them to watch, disabled with the reason in
-  a round, a shop or without a car: `watching::why_not`)/leave or join, help
+  player, Money (what's in the wallet, while joined), Online ("Players (N)", a screen of
+  its own: each a row choosing them to watch, disabled with the reason in a round, a
+  shop or without a car: `watching::why_not`; alone or off a server "Join a server"
+  instead, not on the web), help
   and credits, Quit (back to the start menu, `client::leave`; shown while on a server). No "Back to driving" row (the prompt line says how), no engine or
   parking brake rows, no fullscreen on Main (user's decisions). Controls: the profile in
   use (a choice), its name, its bindings (guided setup of the menu buttons, fill with the

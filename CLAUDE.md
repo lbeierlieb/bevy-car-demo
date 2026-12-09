@@ -162,7 +162,7 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
 
 No mode flags: something only one app has is a plugin of its own (e.g.
 `ui::PanelPlugin`), and shared pieces are public functions (e.g. `workshop`,
-`garage::start`).
+`shops::shop_window`).
 
 - Window keys are on the number row (user's decision): 1 gizmos (with the car's map x,
   z, height and heading top right, for placing things in the server's lists; the map (M)

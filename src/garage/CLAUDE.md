@@ -57,7 +57,7 @@ central menu. The events' markers share the prompt (`shops::Offer`, see "Events"
   a pad's or wheel's back) leaves, and the prompt line says so.
 - Scenes put the driven car drawn from `Looks` (engine off, `scene::still`) in a room
   far above or below the marker, with `car::Away` set on the parked car.
-- What the scenes share is `src/scene.rs` (the bank's hall and the parents' house use it
+- What the scenes share is `src/scene.rs` (the parents' house uses it
   too); each keeps its room, window and plugin. A scene's resource holds a
   `scene::Scene` (inside, origin, `Orbit`: the camera's target, eye, swing, zoom, walls,
   aside, ease) and implements `scene::Room` (its `InScene` marker; `left` resets it,
@@ -115,7 +115,9 @@ says `away` (a shop's scene, `Stage::enter`) the engine is switched off
   with each wheel's camber (measured from the pose, so the car's weight shows), toe and
   pressure against the spec (kit camber ±0.5°, `FACTORY_TOE` ±0.1°, suited pressure
   ±0.15 bar), green or red. Window: `garage::alignment`, shown live on the parked car (`shops::set`);
-  drag swings, the wheel zooms. Rows: camber, toe, pressure per axle.
+  drag swings, the wheel zooms. Rows: per axle camber, toe,
+  ride height (with springs that adjust) and pressure; "Rear wing" (its angle, with one
+  fitted); "Brakes" (force, balance).
   - **Corner-weight scales**: a pad under each tire (`PAD`, 4 cm: the car sits that much
     higher; they replaced the turn and slip plates), a readout box on a stand in front
     of the console (placed from the camera like the console's screen, `Bay::scales`),
