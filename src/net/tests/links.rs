@@ -707,3 +707,155 @@ fn a_car_gone_and_back_in_one_frame_is_made_anew() {
     assert_eq!(seen[0].2.as_ref(), Some(&looks), "the new looks");
     assert_eq!(seen[0].3.as_deref(), Some("Anna"));
 }
+
+/// The most each car's wheels slip (m/s, as tire smoke takes it: `spray::SlipMeter`)
+/// in a game, from where the cars are drawn alone (as it was taken before `Moving`) and
+/// from how they move: our car and another's.
+#[derive(Clone, Copy, Debug, Default)]
+struct Slips {
+    ours: [f32; 2],
+    theirs: [f32; 2],
+}
+
+impl Slips {
+    fn print(&self, name: &str) {
+        println!(
+            "{name}: our car's wheels slip up to {:.2} m/s (drawn: {:.2}), the other's {:.2} \
+             (drawn: {:.2})",
+            self.ours[1], self.ours[0], self.theirs[1], self.theirs[0]
+        );
+    }
+}
+
+/// Anna's game, over a link (`Flaky`, 50 ms each way) through which nothing gets for
+/// `gap` frames every 4 s, and Ben's (over a good one) drive steady bends at ~60 km/h:
+/// how much the wheels of her car and Ben's slip in her game.
+fn slips_over_gaps(gap: usize) -> Slips {
+    use crate::spray::SlipMeter;
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let link = Flaky {
+        every: 240,
+        stall: gap,
+        drop: usize::MAX,
+        ..Flaky::new(listener.connect())
+    };
+    let mut anna = driver_over(link, "Anna", Vec2::ZERO);
+    let mut ben = driver_at(&listener, "Ben", Vec2::new(90.0, 0.0));
+    run(&mut [&mut server, &mut anna, &mut ben], 120);
+    for app in [&mut anna, &mut ben] {
+        teleport(app, |car| {
+            let engine = car.setup.engine.clone();
+            car.drivetrain.shift_to(&engine, 3);
+            car.body.velocity = car.body.rotation * Vec3::NEG_Z * 16.7;
+        });
+    }
+    let mut meters = [SlipMeter::default(), SlipMeter::default()];
+    meters[0].drawn = true;
+    let mut slips = Slips::default();
+    for frame in 0..1200 {
+        for app in [&mut anna, &mut ben] {
+            let speed = car(app).forward_speed();
+            let mut wheel = app.world_mut().resource_mut::<crate::input::WheelInput>();
+            wheel.throttle = Some((0.3 + 0.5 * (16.7 - speed)).clamp(0.0, 1.0));
+            wheel.brake = Some(0.0);
+            wheel.steer = Some(0.06);
+        }
+        run(&mut [&mut server, &mut anna, &mut ben], 1);
+        let ours = (anna.world_mut().query_filtered::<Entity, With<Car>>())
+            .single(anna.world())
+            .unwrap();
+        let theirs = (anna.world_mut().query_filtered::<Entity, With<RemoteCar>>())
+            .single(anna.world())
+            .expect("Ben's car in Anna's game");
+        for (i, meter) in meters.iter_mut().enumerate() {
+            let measured = meter.measure(anna.world_mut(), FRAME as f32);
+            // (After the drive settled.)
+            if frame >= 240 {
+                let most = |entity| measured[&entity].into_iter().fold(0.0f32, f32::max);
+                slips.ours[i] = slips.ours[i].max(most(ours));
+                slips.theirs[i] = slips.theirs[i].max(most(theirs));
+            }
+        }
+    }
+    slips
+}
+
+/// Tire smoke follows how cars move, not how they're drawn: after a gap in the link,
+/// our corrected car and another car gliding to where the server has it don't smoke
+/// (from where they were drawn, they slid at up to 24 and 27 m/s after gaps of 0.3 s,
+/// 24 and 64 m/s after 0.6 s; found by the user, every car puffing smoke on a hiccup).
+#[test]
+fn a_gap_in_the_link_makes_no_tire_smoke() {
+    for (name, gap) in [("0.3 s", 18), ("0.6 s", 36)] {
+        let slips = slips_over_gaps(gap);
+        slips.print(&format!("gaps of {name}"));
+        assert!(
+            slips.ours[0] > 5.0 && slips.theirs[0] > 5.0,
+            "{name}: the gaps no longer move what's drawn (nothing tested)"
+        );
+        assert!(
+            slips.ours[1] < 1.0 && slips.theirs[1] < 1.0,
+            "{name}: our car's wheels slip at up to {:.2} m/s, the other's {:.2}",
+            slips.ours[1],
+            slips.theirs[1]
+        );
+    }
+}
+
+/// A car really sliding still smokes: Ben's handbrake turn at 50 km/h, in his game and
+/// in Anna's (100 ms each way).
+#[test]
+fn a_handbrake_turn_smokes() {
+    use crate::spray::SlipMeter;
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let mut anna = player_over(
+        Slow::new(listener.connect(), 6),
+        "Anna",
+        Vec2::new(-20.0, 0.0),
+        Terrain::flat(),
+    );
+    let mut ben = driver(&listener, "Ben");
+    run(&mut [&mut server, &mut anna, &mut ben], 120);
+    teleport(&mut ben, |car| {
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_to(&engine, 3);
+        car.body.velocity = car.body.rotation * Vec3::NEG_Z * 14.0;
+        car.parking_brake = false;
+        let radius = car.setup.axle(true).tire.radius;
+        for corner in &mut car.corners {
+            corner.omega = 14.0 / radius;
+        }
+    });
+    let (mut ours, mut theirs) = (SlipMeter::default(), SlipMeter::default());
+    let (mut most_ours, mut most_theirs) = (0.0f32, 0.0f32);
+    for frame in 0..180 {
+        // Rolling on, then the wheel turned hard and the handbrake pulled.
+        let turning = frame >= 60;
+        let mut wheel = ben.world_mut().resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(0.0);
+        wheel.brake = Some(0.0);
+        wheel.steer = Some(if turning { 1.0 } else { 0.0 });
+        wheel.handbrake = Some(if turning { 1.0 } else { 0.0 });
+        run(&mut [&mut server, &mut anna, &mut ben], 1);
+        let most = |slips: std::collections::HashMap<Entity, [f32; 4]>| {
+            (slips.values().flatten()).fold(0.0f32, |a, b| a.max(*b))
+        };
+        let (b, a) = (
+            most(ours.measure(ben.world_mut(), FRAME as f32)),
+            most(theirs.measure(anna.world_mut(), FRAME as f32)),
+        );
+        if frame >= 30 && !turning {
+            assert!(
+                b < 1.0 && a < 1.0,
+                "rolling straight, slipping {b:.2}, {a:.2} m/s"
+            );
+        }
+        (most_ours, most_theirs) = (most_ours.max(b), most_theirs.max(a));
+    }
+    println!("the handbrake turn slips up to {most_ours:.2} m/s, in Anna's game {most_theirs:.2}");
+    for slip in [most_ours, most_theirs] {
+        assert!(slip > 6.0, "slipping only {slip:.2} m/s");
+    }
+}

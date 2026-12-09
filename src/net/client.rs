@@ -33,7 +33,7 @@ use crate::car::{Car, DriverInput, ServerDriven, Spectating, StepInput, heading}
 use crate::catalogue::{Current, Shared};
 use crate::events::Listed;
 use crate::heli::HeliPose;
-use crate::looks::{Ghost, Looks, Motion, WheelMotion};
+use crate::looks::{Ghost, Looks, Motion, Moving, WheelMotion};
 use crate::owned::OwnedView;
 use crate::physics::collision::Obb;
 use crate::physics::engine::maps::EngineMaps;
@@ -1366,6 +1366,7 @@ fn receive(
             },
             Transform::from_translation(state.position).with_rotation(state.rotation),
             state.motion,
+            Moving::default(),
         ));
         if let Some(known) = connection.known.get(&id) {
             if let Some(looks) = &known.looks {
@@ -1527,6 +1528,7 @@ type RemoteParts = (
     &'static mut RemoteCar,
     &'static mut Transform,
     &'static mut Motion,
+    &'static mut Moving,
     Option<&'static Looks>,
     Has<Ghost>,
     Has<Tag>,
@@ -1559,7 +1561,8 @@ fn move_cars(
     let dt = drawn_at.map_or(0.0, |before| (at - before).max(0.0) as f32);
     *drawn_at = Some(at);
     let step = connection.last_step();
-    for (entity, mut car, mut transform, mut motion, looks, ghost, tagged) in &mut cars {
+    for (entity, mut car, mut transform, mut motion, mut moving, looks, ghost, tagged) in &mut cars
+    {
         let car = &mut *car;
         let latest = car.states.back().unwrap();
         let time = step.map_or(their, |step| {
@@ -1580,17 +1583,31 @@ fn move_cars(
         // As the state it's from, the wheels rolling on as fast as they did from it to the
         // next (from the one before to the latest).
         *motion = car.states[from].motion;
+        // (From its first state alone: rolling as fast as it goes.)
+        let forward = by_now.velocity.dot(by_now.rotation * Vec3::NEG_Z);
+        let mut rolling: [f32; 4] = looks.map_or([0.0; 4], |looks| {
+            std::array::from_fn(|corner| forward / looks.axles[corner / 2].radius)
+        });
         if let Some(last) = car.states.len().checked_sub(2) {
             let first = from.min(last);
             let (before, after) = (&car.states[first], &car.states[first + 1]);
             if after.time > before.time {
                 let between = (after.time - before.time) as f32;
                 let wheels = after.motion.wheels.iter().zip(&before.motion.wheels);
-                for (wheel, (to, was)) in motion.wheels.iter_mut().zip(wheels) {
-                    wheel.spin += (to.spin - was.spin) / between * ahead;
+                for ((wheel, rate), (to, was)) in
+                    motion.wheels.iter_mut().zip(&mut rolling).zip(wheels)
+                {
+                    *rate = (to.spin - was.spin) / between;
+                    wheel.spin += *rate * ahead;
                 }
             }
         }
+        // How it moves as carried on (not the glide to it: see `Moving`).
+        *moving = Moving {
+            velocity: by_now.velocity,
+            turning: by_now.turning,
+            rolling,
+        };
         // Standing on its wheels (a scripted car hangs from its helicopter), near enough
         // to see them: on the ground as its latest state stood on it.
         let state = &car.states[from];

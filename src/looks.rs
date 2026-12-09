@@ -186,21 +186,55 @@ impl Motion {
     }
 }
 
+/// How a car really moves (as simulated, or carried on from the server's states): what
+/// follows the car's motion rather than where it's drawn reads this (tire smoke, `spray`),
+/// since what's drawn glides after a correction (`car::Correction`, remote cars' `Drawn`),
+/// which isn't the car sliding.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Moving {
+    /// The centre of mass's velocity (m/s, world).
+    pub velocity: Vec3,
+    /// The angular velocity (rad/s, world).
+    pub turning: Vec3,
+    /// Each wheel's spin rate (rad/s, positive rolls forward).
+    pub rolling: [f32; 4],
+}
+
+impl Moving {
+    pub fn of(car: &Car) -> Self {
+        Self {
+            velocity: car.body.velocity,
+            turning: car.body.angular_velocity,
+            rolling: car.corners.each_ref().map(|corner| corner.omega),
+        }
+    }
+}
+
 /// Every simulated car shows what it's like and how it moves.
+#[allow(clippy::type_complexity)]
 pub fn show_cars(
     mut commands: Commands,
-    mut cars: Query<(Entity, &Car, Option<&mut Looks>, Option<&mut Motion>)>,
+    mut cars: Query<(
+        Entity,
+        &Car,
+        Option<&mut Looks>,
+        Option<&mut Motion>,
+        Option<&mut Moving>,
+    )>,
 ) {
-    for (entity, car, looks, motion) in &mut cars {
-        match (looks, motion) {
-            (Some(mut looks), Some(mut motion)) => {
+    for (entity, car, looks, motion, moving) in &mut cars {
+        match (looks, motion, moving) {
+            (Some(mut looks), Some(mut motion), Some(mut moving)) => {
                 looks.set_if_neq(Looks::of(&car.setup));
                 *motion = Motion::of(car);
+                *moving = Moving::of(car);
             }
             _ => {
-                commands
-                    .entity(entity)
-                    .insert((Looks::of(&car.setup), Motion::of(car)));
+                commands.entity(entity).insert((
+                    Looks::of(&car.setup),
+                    Motion::of(car),
+                    Moving::of(car),
+                ));
             }
         }
     }

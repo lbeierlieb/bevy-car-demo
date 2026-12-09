@@ -4,7 +4,10 @@
 //! so other players' cars and traffic smoke and splash as ours does, with nothing sent.
 //!
 //! A wheel's slip is the speed its tread moves over the ground: the wheel's own speed
-//! there (from where it was drawn the frame before) less what it rolls (from its spin).
+//! there less what it rolls, both from how the car really moves (`Moving`: simulated, or
+//! carried on from the server's states), not from where it's drawn, which glides after a
+//! correction. (A car without `Moving`: from where it was drawn the frame before and
+//! its wheels' spin.)
 //! Smoke comes from sliding alone; off the road rolling throws things up too, more the
 //! faster, and sliding much more.
 //!
@@ -25,7 +28,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::graphics::{Graphics, Particles};
-use crate::looks::{Looks, Motion};
+use crate::looks::{Looks, Motion, Moving};
 use crate::physics::surface::Surface;
 use crate::terrain::Terrain;
 use crate::wading::Wade;
@@ -104,6 +107,17 @@ struct Particle {
     lift: f32,
     /// A chunk dies under this height (the ground it left).
     floor: f32,
+}
+
+/// A wheel on the ground this frame (see `tread`).
+struct Tread {
+    center: Vec3,
+    /// How far it moved since the frame before, as drawn (m/s, world).
+    moved: Vec3,
+    /// Its speed over the ground (flattened on it, m/s), and what it rolls (m/s).
+    velocity: Vec3,
+    rolling: f32,
+    ground: crate::terrain::Ground,
 }
 
 /// What a wheel was doing the frame before.
@@ -356,6 +370,62 @@ fn particle(
     }
 }
 
+/// Where `corner` of a car (drawn at `transform`, `moving` so) is this frame, `dt` after
+/// `track`, and how its tread moves over the ground, if it touches it; `track` follows
+/// (its slip smoothed, reset where the car was put somewhere or the wheel is off the
+/// ground).
+#[allow(clippy::too_many_arguments)]
+fn tread(
+    track: &mut WheelTrack,
+    fresh: bool,
+    dt: f32,
+    terrain: &Terrain,
+    looks: &Looks,
+    motion: &Motion,
+    moving: Option<&Moving>,
+    transform: &Transform,
+    corner: usize,
+) -> Option<Tread> {
+    let wheel = &motion.wheels[corner];
+    let pose = looks.corner_pose(corner, &motion.wheels);
+    let radius = looks.axles[corner / 2].radius;
+    let center = transform.transform_point(pose.wheel_center);
+    let was = *track;
+    *track = WheelTrack {
+        center,
+        spin: wheel.spin,
+        ..was
+    };
+    let moved = (center - was.center) / dt.max(1e-4);
+    let ground = terrain.ground(center.x, center.z, center.y);
+    let touching = center.y - radius - ground.height < TOUCH;
+    if fresh || dt <= 0.0 || moved.length() > JUMP || !touching {
+        track.slip = Vec3::ZERO;
+        track.owed = [0.0; 2];
+        return None;
+    }
+    let up = ground.normal;
+    let flat = |v: Vec3| v - up * v.dot(up);
+    let (velocity, rolling) = match moving {
+        Some(moving) => {
+            let arm = center - transform.translation;
+            let velocity = moving.velocity + moving.turning.cross(arm);
+            (flat(velocity), moving.rolling[corner] * radius)
+        }
+        None => (flat(moved), (wheel.spin - was.spin) / dt * radius),
+    };
+    let forward = flat(transform.rotation * pose.upright * Vec3::NEG_Z).normalize_or_zero();
+    let slip = velocity - forward * rolling;
+    track.slip = was.slip + (slip - was.slip) * (dt / SLIP_LAG).min(1.0);
+    Some(Tread {
+        center,
+        moved,
+        velocity,
+        rolling,
+        ground,
+    })
+}
+
 /// Every car drawn near the camera throws up what its wheels do.
 #[allow(clippy::type_complexity)]
 fn emit(
@@ -368,6 +438,7 @@ fn emit(
         Entity,
         &Looks,
         &Motion,
+        Option<&Moving>,
         &Transform,
         &InheritedVisibility,
         Option<&Wade>,
@@ -392,41 +463,26 @@ fn emit(
         Particles::High => (MOST[1], 1.0),
     };
     let eye = camera.translation();
-    for (entity, looks, motion, transform, visible, wade) in &cars {
+    for (entity, looks, motion, moving, transform, visible, wade) in &cars {
         if !visible.get() || transform.translation.distance(eye) > RANGE {
             continue;
         }
         let fresh = !spray.tracks.contains_key(&entity);
         let mut track = spray.tracks.get(&entity).copied().unwrap_or_default();
         track.seen = true;
-        for (corner, wheel) in motion.wheels.iter().enumerate() {
-            let pose = looks.corner_pose(corner, &motion.wheels);
-            let radius = looks.axles[corner / 2].radius;
-            let center = transform.transform_point(pose.wheel_center);
-            let was = track.wheels[corner];
-            let mut now = WheelTrack {
-                center,
-                spin: wheel.spin,
-                ..was
-            };
-            let moved = (center - was.center) / dt.max(1e-4);
-            let ground = terrain.ground(center.x, center.z, center.y);
-            let touching = center.y - radius - ground.height < TOUCH;
-            if fresh || dt <= 0.0 || moved.length() > JUMP || !touching {
-                now.slip = Vec3::ZERO;
-                now.owed = [0.0; 2];
-                track.wheels[corner] = now;
+        for corner in 0..4 {
+            let mut now = track.wheels[corner];
+            let tread = tread(
+                &mut now, fresh, dt, &terrain, looks, motion, moving, transform, corner,
+            );
+            track.wheels[corner] = now;
+            let Some(tread) = tread else {
                 continue;
-            }
+            };
+            let (center, ground, velocity) = (tread.center, tread.ground, tread.velocity);
             let up = ground.normal;
-            let flat = |v: Vec3| v - up * v.dot(up);
-            let velocity = flat(moved);
-            let forward = flat(transform.rotation * pose.upright * Vec3::NEG_Z).normalize_or_zero();
-            let rolling = (wheel.spin - was.spin) / dt * radius;
-            let slip = velocity - forward * rolling;
-            now.slip = was.slip + (slip - was.slip) * (dt / SLIP_LAG).min(1.0);
             let sliding = now.slip.length();
-            let speed = velocity.length().max(rolling.abs());
+            let speed = velocity.length().max(tread.rolling.abs());
             // Wading, it throws up water from the surface, more the deeper it stands.
             let depth = terrain.wading(center.x, center.z, ground.height);
             let surface = if depth > WET {
@@ -449,7 +505,7 @@ fn emit(
                         continue;
                     }
                     // Spread over the frame along the way the wheel went.
-                    let back = moved * dt * spray.random();
+                    let back = tread.moved * dt * spray.random();
                     let p = particle(spray, surface, shape, bottom - back, velocity, now.slip, up);
                     spray.particles.push(p);
                 }
@@ -459,6 +515,39 @@ fn emit(
         spray.tracks.insert(entity, track);
     }
     spray.tracks.retain(|_, track| track.seen);
+}
+
+/// Measures every car's wheels' slip as `emit` takes it, frame by frame, for tests: each
+/// wheel's smoothed slip (m/s; 0 off the ground). `drawn` takes it from where cars are
+/// drawn alone, ignoring `Moving` (as it was taken before there was one).
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct SlipMeter {
+    tracks: HashMap<Entity, Track>,
+    pub drawn: bool,
+}
+
+#[cfg(test)]
+impl SlipMeter {
+    pub fn measure(&mut self, world: &mut World, dt: f32) -> HashMap<Entity, [f32; 4]> {
+        let terrain = world.resource::<Terrain>().clone();
+        let mut cars = world.query::<(Entity, &Looks, &Motion, Option<&Moving>, &Transform)>();
+        let mut slips = HashMap::new();
+        for (entity, looks, motion, moving, transform) in cars.iter(world) {
+            let moving = moving.filter(|_| !self.drawn);
+            let fresh = !self.tracks.contains_key(&entity);
+            let track = self.tracks.entry(entity).or_default();
+            let slip = std::array::from_fn(|corner| {
+                let wheel = &mut track.wheels[corner];
+                tread(
+                    wheel, fresh, dt, &terrain, looks, motion, moving, transform, corner,
+                )
+                .map_or(0.0, |_| wheel.slip.length())
+            });
+            slips.insert(entity, slip);
+        }
+        slips
+    }
 }
 
 /// Moves the particles on and lets the old ones go.
