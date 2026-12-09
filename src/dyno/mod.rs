@@ -40,12 +40,11 @@ use crate::physics::engine::maps::{self, EngineMaps};
 use crate::physics::engine::parts::{Fitted, Parts};
 use crate::scene::{self, InScene, Orbit, Room, Scene, Swing};
 use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
+use crate::sim::STEP;
 use crate::terrain::Terrain;
 use crate::workshop;
 use chart::{Axis, Line, chart};
-use rollers::{
-    DynoAsk, DynoSaid, HOLD_FROM, HORSEPOWER, Hold, Rollers, STEP, Sample, Stage, cannot_run,
-};
+use rollers::{DynoAsk, DynoSaid, HOLD_FROM, HORSEPOWER, Hold, Rollers, Sample, Stage, cannot_run};
 /// How far under the ground at the shop the room is (m).
 const DEPTH: f32 = 200.0;
 /// The room's half width (across the car) and half length, and its height (m).

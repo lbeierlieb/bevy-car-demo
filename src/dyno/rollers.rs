@@ -21,13 +21,12 @@ use std::f32::consts::TAU;
 use crate::car::Car;
 use crate::net::wire::{fields, tagged};
 use crate::physics::drivetrain::Drive;
+use crate::sim::STEP;
 
 /// One horsepower (W).
 pub const HORSEPOWER: f32 = 745.7;
 /// A run needs this much fuel in the tank (L).
 pub const RUN_FUEL: f32 = 1.0;
-/// The dyno's step (s).
-pub const STEP: f32 = 1.0 / 120.0;
 /// How long the engine idles before the run (s).
 const IDLE: f32 = 1.5;
 /// The gear pulled in (or the top gear if lower), where it starts sampling (rpm, or this

@@ -58,8 +58,6 @@ const AHEAD: std::ops::RangeInclusive<f64> = -0.1..=1.0;
 const SMOOTHING: f32 = 0.1;
 /// Further than this from where it's predicted to be, a car is drawn there at once (m).
 const SNAP: f32 = 5.0;
-/// The step a car is carried on in (s).
-const STEP: f32 = 1.0 / 120.0;
 /// The most acceleration believed from two states (m/s²): more is a crash, which doesn't
 /// go on.
 const MOST_ACCELERATION: f32 = 15.0;
@@ -1682,7 +1680,7 @@ impl Kinematics {
     /// with it and changing by `acceleration` (in the car's frame) until it stops.
     fn ahead(mut self, mut acceleration: Vec3, dt: f32) -> Self {
         let mut local = self.rotation.inverse() * self.velocity;
-        let steps = (dt / STEP).ceil().max(1.0);
+        let steps = (dt / sim::STEP).ceil().max(1.0);
         let h = dt / steps;
         for _ in 0..steps as usize {
             let next = local + acceleration * h;
