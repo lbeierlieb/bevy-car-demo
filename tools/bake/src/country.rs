@@ -169,8 +169,8 @@ pub struct Land<'a> {
     pub class: &'a dyn Fn(Point) -> u8,
     /// Whether a lake (or its ring, where the game draws its water too) is at a point.
     pub lake: &'a dyn Fn(Point) -> bool,
-    /// Trees stand within this of the map's middle (x, z; m).
-    pub half: Point,
+    /// Whether a place is far enough in from the map's edge for a tree (`RIM` + 5 m).
+    pub inside: &'a dyn Fn(Point) -> bool,
     /// The race grids' spots and checkpoints.
     pub races: &'a [Point],
     /// Plants already placed (the gardens').
@@ -420,7 +420,7 @@ impl<'a> Country<'a> {
     /// Why a tree can't stand at `p` under `rule`, if it can't.
     fn why_not(&self, p: Point, rule: Rule) -> Option<Why> {
         let land = self.land;
-        if p.0.abs() > land.half.0 || p.1.abs() > land.half.1 {
+        if !(land.inside)(p) {
             return Some(Why::Edge);
         }
         if (land.lake)(p) {
@@ -1024,7 +1024,7 @@ mod tests {
             fences: &[],
             class: &|_| 2,
             lake: &|_| false,
-            half: (2000.0, 2000.0),
+            inside: &|p: Point| p.0.abs() <= 2000.0 && p.1.abs() <= 2000.0,
             races,
             plants: &[],
             tree_rows: &[],

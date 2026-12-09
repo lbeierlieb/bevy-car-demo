@@ -63,19 +63,25 @@ services.car-sim = {
 
 The map's roads, buildings and land use are in `map/gerach.osm`, an OpenStreetMap
 file that is ours: imported once and edited since in the map editor or
-[JOSM](https://josm.openstreetmap.de/) (it won't be uploaded to OSM). `tools/bake`
-turns it and the lidar terrain model into `assets/gerach.terrain`:
+[JOSM](https://josm.openstreetmap.de/) (it won't be uploaded to OSM). Which parts of the
+country are on the map is the chunk list `map/gerach.chunks` (chosen in the map editor's
+chunk view, C). `tools/bake` turns the map file and the lidar terrain model into
+`assets/gerach.terrain`:
 
 ```sh
 cd tools/bake && cargo build --release
-./target/release/bake import <lat> <lon> <width_m>[x<height_m>] ../../map/<name>.osm
+./target/release/bake import <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../map/<name>.osm
 ./target/release/bake retag ../../map/<name>.osm [<extract.osm>]
-./target/release/bake ../../map/<name>.osm <lat> <lon> <width_m>[x<height_m>] ../../assets/<name>.terrain
+./target/release/bake retag ../../map/<name>.osm <lat> <lon> <map.chunks>
+./target/release/bake ../../map/<name>.osm <lat> <lon> <map.chunks>|<width_m>[x<height_m>] ../../assets/<name>.terrain
 ```
 
-Gerach is baked with `../../map/gerach.osm 50.0118569 10.8455963 9600x8448
-../../assets/gerach.terrain` (the map editor does the same on F5). Only Bavaria and
-Saxony have a lidar source.
+With a chunk list, `import` fetches OpenStreetMap for the listed chunks the map file has
+nothing for yet and the bake bakes exactly the listed chunks; with a size, both take a
+rectangle round the centre. Gerach is baked with `../../map/gerach.osm 50.0118569
+10.8455963 ../../map/gerach.chunks ../../assets/gerach.terrain` (the map editor does the
+same on F5; its chunk view's "Import and bake" imports first). Only Bavaria and Saxony
+have a lidar source.
 
 ## Data attribution
 

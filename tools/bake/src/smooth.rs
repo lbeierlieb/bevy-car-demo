@@ -84,10 +84,6 @@ pub fn soften(
     };
     let n = grid.cells_x + 1;
     let rows = grid.cells_z + 1;
-    let (half_x, half_z) = (
-        grid.cells_x as f64 * grid.cell / 2.0,
-        grid.cells_z as f64 * grid.cell / 2.0,
-    );
     // Lattice rows `m` (z = m − reach metres from the grid's first row) that a vertex row
     // with some weight needs.
     let lattice_rows = step * grid.cells_z + 1 + 2 * reach;
@@ -109,9 +105,9 @@ pub fn soften(
                     if !needed[m] {
                         continue;
                     }
-                    let z = m as f64 - reach as f64 - half_z;
+                    let z = m as f64 - reach as f64 + grid.lo.1;
                     for (l, h) in line.iter_mut().enumerate() {
-                        *h = sample(l as f64 - reach as f64 - half_x, z);
+                        *h = sample(l as f64 - reach as f64 + grid.lo.0, z);
                     }
                     *out = (0..n)
                         .map(|i| {
@@ -147,6 +143,7 @@ mod tests {
     fn near_roads_bumps_are_softened_and_planes_kept() {
         let grid = Grid {
             cells_x: 60,
+            lo: (-60.0, -60.0),
             cells_z: 60,
             cell: 2.0,
         };

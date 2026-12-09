@@ -11,6 +11,7 @@
 //! `tools/bake/cache`; delete it to fetch fresh data. The map frame is aligned with the
 //! region's UTM zone (x east, z south), the grid its DGM1 tiles use.
 
+mod chunks;
 mod clearance;
 mod corners;
 mod country;
@@ -62,6 +63,7 @@ const CACHE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/cache");
 const OVERPASS: &[&str] = &[
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 ];
 
 type Error = Box<dyn std::error::Error>;
@@ -315,40 +317,71 @@ fn unzip(zip: &[u8], suffix: &str) -> Result<Vec<u8>, Error> {
 /// The lidar terrain around the map: the region's tiles covering it.
 struct Dgm1 {
     size: i64,
-    /// The south-west tile's index (UTM metres / tile size), and the tiles along north.
+    /// The south-west tile's index (UTM metres / tile size), and the tiles along east and
+    /// north from it.
     first: (i64, i64),
+    columns: i64,
     rows: i64,
-    /// Column-major: east, then north.
-    tiles: Vec<Vec<f32>>,
+    /// Column-major: east, then north; only the tiles asked for.
+    tiles: Vec<Option<Vec<f32>>>,
 }
 
 impl Dgm1 {
-    fn fetch(region: Region, east: (f64, f64), north: (f64, f64)) -> Result<Self, Error> {
+    /// The tiles covering these boxes (UTM east and north ranges, m), each with what needs
+    /// it (for the message when there's no lidar there).
+    fn fetch(region: Region, boxes: &[((f64, f64), (f64, f64), String)]) -> Result<Self, Error> {
         let size = region.tile_size();
         let index = |v: f64| (v / size as f64).floor() as i64;
         let km = |i: i64| i * size / 1000;
-        let mut tiles = Vec::new();
-        for e in index(east.0)..=index(east.1) {
-            for n in index(north.0)..=index(north.1) {
-                tiles.push(region.tile(km(e), km(n))?);
+        let mut wanted: std::collections::BTreeMap<(i64, i64), &str> = Default::default();
+        for (east, north, what) in boxes {
+            for e in index(east.0)..=index(east.1) {
+                for n in index(north.0)..=index(north.1) {
+                    wanted.entry((e, n)).or_insert(what);
+                }
             }
+        }
+        let (mut lo, mut hi) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
+        for &(e, n) in wanted.keys() {
+            lo = (lo.0.min(e), lo.1.min(n));
+            hi = (hi.0.max(e), hi.1.max(n));
+        }
+        let (columns, rows) = (hi.0 - lo.0 + 1, hi.1 - lo.1 + 1);
+        let mut tiles = vec![None; (columns * rows) as usize];
+        eprintln!("lidar: {} tiles", wanted.len());
+        for (&(e, n), what) in &wanted {
+            let tile = region.tile(km(e), km(n)).map_err(|err| {
+                format!(
+                    "no lidar for {what}: {region:?}'s tile {}_{}: {err}",
+                    km(e),
+                    km(n)
+                )
+            })?;
+            tiles[((e - lo.0) * rows + n - lo.1) as usize] = Some(tile);
         }
         Ok(Self {
             size,
-            first: (index(east.0), index(north.0)),
-            rows: index(north.1) - index(north.0) + 1,
+            first: lo,
+            columns,
+            rows,
             tiles,
         })
     }
 
-    /// Height of the one-metre pixel whose south-west corner is (east, north).
+    /// Height of the one-metre pixel whose south-west corner is (east, north); NaN in a
+    /// tile not fetched.
     fn pixel(&self, east: i64, north: i64) -> f64 {
         let size = self.size;
         let (e, n) = (
             east.div_euclid(size) - self.first.0,
             north.div_euclid(size) - self.first.1,
         );
-        let tile = &self.tiles[(e * self.rows + n) as usize];
+        if e < 0 || n < 0 || e >= self.columns || n >= self.rows {
+            return f64::NAN;
+        }
+        let Some(tile) = &self.tiles[(e * self.rows + n) as usize] else {
+            return f64::NAN;
+        };
         // Rows run from north to south.
         let (col, row) = (east.rem_euclid(size), size - 1 - north.rem_euclid(size));
         tile[(row * size + col) as usize] as f64
@@ -539,33 +572,30 @@ struct Area {
     field: Option<country::FieldKind>,
     /// Closed rings (outer and inner alike; filled with the even-odd rule).
     rings: Vec<Vec<Point>>,
+    /// It reaches into the box the map file was first imported for (`Osm::bounds`' first):
+    /// such fields take their colours in turn as they always did, the others by their id
+    /// (so importing more never changes the colours of the fields already there).
+    first: bool,
 }
 
 /// The ids of the nodes made where a way is clipped at the map's edge count up from here
 /// (far from OSM's ids and the editor's negative new ones).
 const CLIPPED: i64 = i64::MIN / 2;
 
-/// The runs of a way's points (`at` gives each one's place) inside the rectangle of half
-/// sides `half` round the middle, each clipped where it crosses the rectangle's side with a
-/// point `make` makes there (from the place and the point outside). A stretch passing
-/// through between two points outside is left out.
+/// The runs of a way's points (`at` gives each one's place) more than `margin` in from the
+/// map's edge (the outline of its chunks), each clipped where it comes within `margin` of
+/// it with a point `make` makes there (from the place and the point outside). A stretch
+/// passing through between two points outside is left out.
 fn clip<T: Clone>(
     points: &[T],
-    half: Point,
+    map: &chunks::Chunks,
+    margin: f64,
     at: impl Fn(&T) -> Point,
     mut make: impl FnMut(Point, &T) -> T,
 ) -> Vec<Vec<T>> {
-    let inside = |(x, z): Point| x.abs() < half.0 && z.abs() < half.1;
-    // Where the segment from a (inside) to b (outside) leaves the rectangle.
-    let exit = |a: Point, b: Point| {
-        let mut t: f64 = 1.0;
-        for (from, to, h) in [(a.0, b.0, half.0), (a.1, b.1, half.1)] {
-            if to.abs() > h {
-                t = t.min((h.copysign(to) - from) / (to - from));
-            }
-        }
-        (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
-    };
+    let inside = |p: Point| map.inside(p, margin);
+    // Where the segment from a (inside) to b (outside) comes within `margin` of the edge.
+    let exit = |a: Point, b: Point| map.exit(a, b, margin);
     let mut runs = Vec::new();
     let mut run: Vec<T> = Vec::new();
     for (i, point) in points.iter().enumerate() {
@@ -646,13 +676,13 @@ fn fetch_osm(center: Point, (half_x, half_z): Point) -> Result<Osm, Error> {
         degrees(half_x) / center.0.to_radians().cos(),
     );
     let (lat, lon) = center;
-    let bbox = format!(
-        "{:.6},{:.6},{:.6},{:.6}",
-        lat - dlat,
-        lon - dlon,
-        lat + dlat,
-        lon + dlon
-    );
+    fetch_osm_box([lat - dlat, lon - dlon, lat + dlat, lon + dlon])
+}
+
+/// What `fetch_osm` fetches, in a lat/lon box (south, west, north, east); the box goes
+/// into the bounds.
+fn fetch_osm_box(geo: [f64; 4]) -> Result<Osm, Error> {
+    let bbox = format!("{:.6},{:.6},{:.6},{:.6}", geo[0], geo[1], geo[2], geo[3]);
     let ways: String = [
         "highway",
         "building",
@@ -680,8 +710,7 @@ fn fetch_osm(center: Point, (half_x, half_z): Point) -> Result<Osm, Error> {
     })?;
     let mut osm = Osm::parse(&String::from_utf8(xml)?)?;
     osm.strip_tags();
-    osm.bounds
-        .push([lat - dlat, lon - dlon, lat + dlat, lon + dlon]);
+    osm.bounds.push(geo);
     Ok(osm)
 }
 
@@ -761,41 +790,58 @@ const RETAG: &[&str] = &[
 ];
 
 /// Adds the tags in `RETAG` that the map file's roads, paths and buildings lack, from
-/// a fresh extract of the map's bounds (Overpass, or the OSM file `extract`): it only adds,
-/// never changes a value or touches a deleted element, and never adds elements (`import`
-/// does). Prints how many tags it added per key.
-fn retag(map: &str, extract: Option<&str>) -> Result<(), Error> {
+/// a fresh extract (Overpass, or the OSM file `extract`): of the map's bounds, or with a
+/// chunk list (`list`: centre and list file) of its chunks, in boxes as `import` fetches
+/// them. It only adds, never changes a value or touches a deleted element, and never adds
+/// elements (`import` does). Prints how many tags it added per key.
+fn retag(map: &str, extract: Option<&str>, list: Option<(&str, &str, &str)>) -> Result<(), Error> {
     let mut osm = Osm::parse(&std::fs::read_to_string(map)?)?;
-    let fresh = match extract {
-        Some(path) => Osm::parse(&std::fs::read_to_string(path)?)?,
-        None => {
-            if osm.bounds.is_empty() {
-                return Err(format!("{map} has no bounds").into());
-            }
-            let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-            for [minlat, minlon, maxlat, maxlon] in &osm.bounds {
-                lo = (lo.0.min(*minlat), lo.1.min(*minlon));
-                hi = (hi.0.max(*maxlat), hi.1.max(*maxlon));
-            }
-            let bbox = format!("{:.6},{:.6},{:.6},{:.6}", lo.0, lo.1, hi.0, hi.1);
-            // Ways and relations by their tags, crossing nodes whole (a node needs its
-            // place to be read).
-            let query = format!(
-                "[out:xml][timeout:600];(way[\"highway\"]({bbox});way[\"building\"]({bbox});\
-                 relation[\"building\"]({bbox}););out tags;\
-                 (node[\"crossing\"]({bbox});node[\"crossing_ref\"]({bbox});\
-                 node[\"crossing:markings\"]({bbox}););out;"
-            );
-            // (Cached by the query: a changed query fetches afresh.)
-            let hash = query.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-            });
-            let name = format!("retag_{hash:016x}_{bbox}.xml");
-            let xml = cached(&name, || overpass(&query, &bbox))?;
-            Osm::parse(&String::from_utf8(xml)?)?
+    let boxes: Vec<[f64; 4]> = if let Some((lat, lon, list)) = list {
+        let (center, chunks) = extent(lat, lon, list)?;
+        let frame = Frame::in_zone(center.0, center.1, Region::at(center)?.zone());
+        (chunks.boxes(|_| false).iter())
+            .map(|b| geo_box(&chunks, &frame, *b))
+            .collect()
+    } else if extract.is_none() {
+        if osm.bounds.is_empty() {
+            return Err(format!("{map} has no bounds").into());
+        }
+        let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+        for [minlat, minlon, maxlat, maxlon] in &osm.bounds {
+            lo = (lo.0.min(*minlat), lo.1.min(*minlon));
+            hi = (hi.0.max(*maxlat), hi.1.max(*maxlon));
+        }
+        vec![[lo.0, lo.1, hi.0, hi.1]]
+    } else {
+        Vec::new()
+    };
+    let mut added: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut take = |fresh: &Osm| {
+        for (key, count) in osm.retag(fresh, RETAG) {
+            *added.entry(key.to_string()).or_default() += count;
         }
     };
-    let added = osm.retag(&fresh, RETAG);
+    if let Some(path) = extract {
+        take(&Osm::parse(&std::fs::read_to_string(path)?)?);
+    }
+    for b in boxes {
+        let bbox = format!("{:.6},{:.6},{:.6},{:.6}", b[0], b[1], b[2], b[3]);
+        // Ways and relations by their tags, crossing nodes whole (a node needs its
+        // place to be read).
+        let query = format!(
+            "[out:xml][timeout:600];(way[\"highway\"]({bbox});way[\"building\"]({bbox});\
+             relation[\"building\"]({bbox}););out tags;\
+             (node[\"crossing\"]({bbox});node[\"crossing_ref\"]({bbox});\
+             node[\"crossing:markings\"]({bbox}););out;"
+        );
+        // (Cached by the query: a changed query fetches afresh.)
+        let hash = query.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        });
+        let name = format!("retag_{hash:016x}_{bbox}.xml");
+        let xml = cached(&name, || overpass(&query, &bbox))?;
+        take(&Osm::parse(&String::from_utf8(xml)?)?);
+    }
     std::fs::write(map, osm.write())?;
     eprintln!("{map}: added {} tags", added.values().sum::<usize>());
     for (key, count) in &added {
@@ -805,47 +851,107 @@ fn retag(map: &str, extract: Option<&str>) -> Result<(), Error> {
 }
 
 const USAGE: &str = "usage:
-  bake import <lat> <lon> <width_m>[x<height_m>] <map.osm>
+  bake import <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <map.osm>
   bake retag <map.osm> [<extract.osm>]
-  bake <map.osm> <lat> <lon> <width_m>[x<height_m>] <out_file>";
+  bake retag <map.osm> <lat> <lon> <map.chunks>
+  bake <map.osm> <lat> <lon> <width_m>[x<height_m>]|<map.chunks> <out_file>";
 
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [command, lat, lon, size, map] if command == "import" => import(lat, lon, size, map),
-        [command, map] if command == "retag" => retag(map, None),
-        [command, map, extract] if command == "retag" => retag(map, Some(extract)),
+        [command, map] if command == "retag" => retag(map, None, None),
+        [command, map, extract] if command == "retag" => retag(map, Some(extract), None),
+        [command, map, lat, lon, list] if command == "retag" => {
+            retag(map, None, Some((lat, lon, list)))
+        }
         [map, lat, lon, size, out] => bake(map, lat, lon, size, out),
         _ => Err(USAGE.into()),
     }
 }
 
-/// The map's centre, and its size in whole chunks along x and z.
-fn extent(lat: &str, lon: &str, size: &str) -> Result<(Point, usize, usize), Error> {
+/// The map's centre, and its chunks: those of the chunk list `size` names (a `.chunks`
+/// file), else a rectangle of that size (`<width>[x<height>]` m, in whole chunks) round
+/// the centre.
+fn extent(lat: &str, lon: &str, size: &str) -> Result<(Point, chunks::Chunks), Error> {
+    let center = (lat.parse()?, lon.parse()?);
+    if size.ends_with(".chunks") {
+        let text = std::fs::read_to_string(size).map_err(|e| format!("chunk list {size}: {e}"))?;
+        return Ok((center, chunks::Chunks::parse(&text)?));
+    }
     let (width, height) = match size.split_once('x') {
         Some((w, h)) => (w.parse::<f64>()?, h.parse::<f64>()?),
         None => (size.parse()?, size.parse()?),
     };
-    let chunk_count = |m: f64| (m / (CELL * CHUNK_CELLS as f64)).round().max(1.0) as usize;
-    Ok((
-        (lat.parse()?, lon.parse()?),
-        chunk_count(width),
-        chunk_count(height),
-    ))
+    let chunk_count = |m: f64| (m / chunks::SIDE).round().max(1.0) as usize;
+    let rectangle = chunks::Chunks::rectangle(chunk_count(width), chunk_count(height));
+    Ok((center, rectangle))
 }
 
-/// Adds what OpenStreetMap has in and around a map of that size to the map file (made if
-/// it doesn't exist), leaving everything already in it as it is.
+/// The lat/lon box (south, west, north, east) round a box of chunks (`[x0, z0, x1, z1]`
+/// on the grid, inclusive), 50 m wider all round.
+fn geo_box(chunks: &chunks::Chunks, frame: &Frame, [x0, z0, x1, z1]: [i64; 4]) -> [f64; 4] {
+    let (lo, _) = chunks.square((x0, z0));
+    let (_, hi) = chunks.square((x1, z1));
+    let (lo, hi) = ((lo.0 - 50.0, lo.1 - 50.0), (hi.0 + 50.0, hi.1 + 50.0));
+    let mut geo = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for p in [(lo.0, lo.1), (hi.0, lo.1), (lo.0, hi.1), (hi.0, hi.1)] {
+        let (lat, lon) = frame.to_geo(p);
+        geo = [
+            geo[0].min(lat),
+            geo[1].min(lon),
+            geo[2].max(lat),
+            geo[3].max(lon),
+        ];
+    }
+    geo
+}
+
+/// Whether the map file has OSM data for a chunk: it lies wholly within one of the boxes
+/// imported (`Osm::bounds`).
+fn imported(osm: &Osm, chunks: &chunks::Chunks, frame: &Frame, c: (i64, i64)) -> bool {
+    let (lo, hi) = chunks.square(c);
+    let corners = [(lo.0, lo.1), (hi.0, lo.1), (lo.0, hi.1), (hi.0, hi.1)].map(|p| frame.to_geo(p));
+    osm.bounds.iter().any(|[s, w, n, e]| {
+        corners
+            .iter()
+            .all(|&(lat, lon)| lat >= *s && lat <= *n && lon >= *w && lon <= *e)
+    })
+}
+
+/// Adds what OpenStreetMap has to the map file (made if it doesn't exist), leaving
+/// everything already in it as it is: in and around a rectangle of that size, or with a
+/// chunk list, for the listed chunks the map file has nothing for yet (`imported`), in
+/// boxes (`Chunks::boxes`), each box then in the file's bounds.
 fn import(lat: &str, lon: &str, size: &str, map: &str) -> Result<(), Error> {
-    let (center, chunks_x, chunks_z) = extent(lat, lon, size)?;
-    let half = |chunks: usize| (chunks * CHUNK_CELLS) as f64 * CELL / 2.0;
-    let fetched = fetch_osm(center, (half(chunks_x), half(chunks_z)))?;
+    let (center, chunks) = extent(lat, lon, size)?;
     let mut osm = match std::fs::read_to_string(map) {
         Ok(text) => Osm::parse(&text)?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Osm::default(),
         Err(e) => return Err(e.into()),
     };
-    let added = osm.merge(fetched);
+    let mut added = 0;
+    if size.ends_with(".chunks") {
+        let frame = Frame::in_zone(center.0, center.1, Region::at(center)?.zone());
+        let boxes = chunks.boxes(|c| imported(&osm, &chunks, &frame, c));
+        let new = chunks
+            .iter()
+            .filter(|&c| !imported(&osm, &chunks, &frame, c))
+            .count();
+        eprintln!(
+            "{new} of the {} chunks on the list have no OSM data yet: {} boxes to fetch",
+            chunks.count(),
+            boxes.len()
+        );
+        for (k, b) in boxes.iter().enumerate() {
+            eprintln!("box {} of {}: chunks {b:?}", k + 1, boxes.len());
+            added += osm.merge(fetch_osm_box(geo_box(&chunks, &frame, *b))?);
+        }
+    } else {
+        let (cells_x, cells_z) = chunks.cells();
+        let half = |cells: usize| cells as f64 * CELL / 2.0;
+        added = osm.merge(fetch_osm(center, (half(cells_x), half(cells_z)))?);
+    }
     std::fs::write(map, osm.write())?;
     eprintln!(
         "{map}: added {added} elements, now {} nodes, {} ways, {} relations",
@@ -856,29 +962,56 @@ fn import(lat: &str, lon: &str, size: &str, map: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Bakes the map of that size around (lat, lon) from the map file and the lidar terrain.
+/// Bakes the map's chunks (`extent`: a chunk list, or a rectangle of that size round
+/// (lat, lon)) from the map file and the lidar terrain.
 fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Error> {
-    let (center, chunks_x, chunks_z) = extent(lat, lon, size)?;
+    let (center, chunks) = extent(lat, lon, size)?;
     let region = Region::at(center)?;
     let frame = Frame::in_zone(center.0, center.1, region.zone());
     eprintln!("terrain from {region:?}, UTM zone {}", frame.zone);
-    let (cells_x, cells_z) = (chunks_x * CHUNK_CELLS, chunks_z * CHUNK_CELLS);
-    let (half_x, half_z) = (cells_x as f64 * CELL / 2.0, cells_z as f64 * CELL / 2.0);
+    let (chunks_x, chunks_z) = (chunks.chunks_x, chunks.chunks_z);
+    let (cells_x, cells_z) = chunks.cells();
+    // The rectangle round the map's chunks (all of the grid below), its lower corner.
+    let lo = chunks.lo();
+    eprintln!(
+        "{} chunks on the map, in the rectangle {chunks_x} × {chunks_z} from ({}, {}) m",
+        chunks.count(),
+        lo.0,
+        lo.1
+    );
     // Grid vertices per row, and conversions between vertex indices and local metres.
     let n = cells_x + 1;
-    let grid_x = |i: usize| i as f64 * CELL - half_x;
-    let grid_z = |i: usize| i as f64 * CELL - half_z;
-    let index_x = |v: f64| ((v + half_x) / CELL).clamp(0.0, cells_x as f64) as usize;
-    let index_z = |v: f64| ((v + half_z) / CELL).clamp(0.0, cells_z as f64) as usize;
+    let grid_x = |i: usize| i as f64 * CELL + lo.0;
+    let grid_z = |i: usize| i as f64 * CELL + lo.1;
+    let index_x = |v: f64| ((v - lo.0) / CELL).clamp(0.0, cells_x as f64) as usize;
+    let index_z = |v: f64| ((v - lo.1) / CELL).clamp(0.0, cells_z as f64) as usize;
+    // The chunks the work reaches into: those on the map and the ring round them (the
+    // lidar's filters, the roads' shoulders and the coarse vertices' averages read a little
+    // past the edge). The rest of the rectangle is left at a level, never written.
+    let near = |cx: i64, cz: i64| {
+        (-1..=1).any(|dz| (-1..=1).any(|dx| chunks.on_cell_chunk(cx + dx, cz + dz)))
+    };
+    let near_chunks: Vec<bool> = (0..chunks_x * chunks_z)
+        .map(|c| near((c % chunks_x) as i64, (c / chunks_x) as i64))
+        .collect();
 
     // Terrain: lidar heights, box-filtered over 3×3 metres to smooth out tiny bumps (near
-    // roads more softly, `smooth.rs`, once the roads are known).
+    // roads more softly, `smooth.rs`, once the roads are known). Tiles only where chunks
+    // near the map are.
     let margin = 3.0;
-    let dgm = Dgm1::fetch(
-        region,
-        (frame.east - half_x - margin, frame.east + half_x + margin),
-        (frame.north - half_z - margin, frame.north + half_z + margin),
-    )?;
+    let boxes: Vec<_> = (0..chunks_x * chunks_z)
+        .filter(|&c| near_chunks[c])
+        .map(|c| {
+            let (x, z) = chunks.grid_chunk(c);
+            let (a, b) = chunks.square((x, z));
+            (
+                (frame.east + a.0 - margin, frame.east + b.0 + margin),
+                (frame.north - b.1 - margin, frame.north - a.1 + margin),
+                format!("chunk {x} {z} (or the ring round the map)"),
+            )
+        })
+        .collect();
+    let dgm = Dgm1::fetch(region, &boxes)?;
     let height_at = |x: f64, z: f64| {
         let (e, n) = (frame.east + x, frame.north - z);
         let mut sum = 0.0;
@@ -889,9 +1022,35 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
         sum / 9.0
     };
+    let vertex_near = |i: usize, j: usize| {
+        let touching = |v: usize, count: usize| {
+            let c = (v / CHUNK_CELLS).min(count - 1);
+            if v.is_multiple_of(CHUNK_CELLS) && v > 0 {
+                [c - 1, c]
+            } else {
+                [c, c]
+            }
+        };
+        let (xs, zs) = (touching(i, chunks_x), touching(j, chunks_z));
+        zs.iter()
+            .any(|&cz| xs.iter().any(|&cx| near_chunks[cz * chunks_x + cx]))
+    };
     let mut heights: Vec<f64> = (0..n * (cells_z + 1))
-        .map(|i| height_at(grid_x(i % n), grid_z(i / n)))
+        .map(|i| {
+            if vertex_near(i % n, i / n) {
+                height_at(grid_x(i % n), grid_z(i / n))
+            } else {
+                f64::NAN
+            }
+        })
         .collect();
+    // The rest at the mean level (nothing there is written).
+    let (sum, count) =
+        (heights.iter().filter(|h| h.is_finite())).fold((0.0, 0.0), |(s, c), h| (s + h, c + 1.0));
+    let level = sum / count;
+    for h in heights.iter_mut().filter(|h| !h.is_finite()) {
+        *h = level;
+    }
 
     let osm = Osm::parse(&std::fs::read_to_string(map)?)?;
 
@@ -902,11 +1061,44 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         .filter(|(_, n)| !n.meta.deleted())
         .filter_map(|(&id, n)| Some((id, n.meta.tags.get("ele")?.parse().ok()?)))
         .collect();
-    let on_map = |&(x, z): &Point| x.abs() < half_x && z.abs() < half_z;
-    // Roads and fences run to the map's edge, clipped there (the clipped ends are nodes of
-    // their own, ids counting up from `CLIPPED`).
-    let clip_to = (half_x - EDGE_CLIP, half_z - EDGE_CLIP);
+    if size.ends_with(".chunks") {
+        let missing: Vec<(i64, i64)> = (chunks.iter())
+            .filter(|&c| !imported(&osm, &chunks, &frame, c))
+            .collect();
+        if let Some(c) = missing.first() {
+            eprintln!(
+                "warning: {} chunks on the list have no OSM data in {map} (chunk {} {} the first): run `bake import` with the list",
+                missing.len(),
+                c.0,
+                c.1
+            );
+        }
+    }
+    // Buildings wholly on the map's chunks are on the map.
+    let on_map = |&p: &Point| chunks.has(p);
+    // Roads and fences run to the map's edge, clipped `EDGE_CLIP` in (the clipped ends are
+    // nodes of their own, ids counting up from `CLIPPED`).
     let mut clipped_ends = CLIPPED;
+    // Whether a way came with the map file's first import: it reaches into that box, or
+    // it's a member of a multipolygon that does (fetched whole with it).
+    let first_box = osm.bounds.first().copied();
+    let in_first = |refs: &[i64]| {
+        first_box.is_none_or(|[s, w, n, e]| {
+            (refs.iter().filter_map(|r| osm.nodes.get(r)))
+                .any(|node| node.lat >= s && node.lat <= n && node.lon >= w && node.lon <= e)
+        })
+    };
+    let relation_in_first = |r: &osm::Relation| {
+        (r.members.iter())
+            .filter(|m| m.kind == "way")
+            .filter_map(|m| osm.ways.get(&m.id))
+            .any(|w| in_first(&w.refs))
+    };
+    let members_in_first: std::collections::HashSet<i64> = (osm.relations.values())
+        .filter(|r| r.meta.tags.get("type").is_some_and(|t| t == "multipolygon"))
+        .filter(|r| relation_in_first(r))
+        .flat_map(|r| r.members.iter().filter(|m| m.kind == "way").map(|m| m.id))
+        .collect();
 
     // Building ways that are the outer ring of a building relation with courtyards.
     let with_courtyards: std::collections::HashSet<i64> = osm
@@ -950,7 +1142,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     Some((p, fences::opening(&node.meta.tags)))
                 })
                 .collect();
-            for run in clip(&mapped, clip_to, |&(p, _)| p, |p, _| (p, None)) {
+            for run in clip(&mapped, &chunks, EDGE_CLIP, |&(p, _)| p, |p, _| (p, None)) {
                 for points in fences::cut(&run) {
                     fence_list.push(fences::Fence {
                         way: id,
@@ -976,6 +1168,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 id,
                 field: country::FieldKind::of(tags),
                 rings: vec![points],
+                first: in_first(refs) || members_in_first.contains(&id),
             });
         } else if let Some((kind, width, path)) = road_style(tags) {
             // Culverts run under the roads.
@@ -1011,7 +1204,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             // Split the way wherever it leaves the map, clipped at the edge.
             let runs = clip(
                 &mapped,
-                clip_to,
+                &chunks,
+                EDGE_CLIP,
                 |&(_, p)| p,
                 |p, _| {
                     clipped_ends += 1;
@@ -1078,6 +1272,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 id,
                 field: country::FieldKind::of(tags),
                 rings: rings(&osm, &relation.members, &frame, |_| true),
+                first: relation_in_first(relation),
             });
         }
     }
@@ -1098,10 +1293,20 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // Rasterise land use per grid cell (tested at the cell centre).
     let mut classes = vec![0u8; cells_x * cells_z];
-    for (i, area) in areas.iter().enumerate() {
-        // Alternate field colours so neighbouring fields read as a patchwork.
+    let mut in_turn = 0;
+    let later = areas.iter().filter(|a| !a.first).count();
+    eprintln!("{later} land use areas from later imports (field colours by id)");
+    for area in &areas {
+        // Alternate field colours so neighbouring fields read as a patchwork: in turn for
+        // the areas of the first import, by id for the rest (`Area::first`).
+        let turn = if area.first {
+            in_turn += 1;
+            in_turn - 1
+        } else {
+            (area.id as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) as usize >> 40
+        };
         let class = if area.class == class::FARMLAND {
-            class::FARMLAND + (i % 4) as u8
+            class::FARMLAND + (turn % 4) as u8
         } else {
             area.class
         };
@@ -1123,7 +1328,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             for (i, &(xa, za)) in ring.iter().enumerate() {
                 let (xb, zb) = ring[(i + 1) % ring.len()];
                 // The rows with za.min(zb) <= centre < za.max(zb), give or take one.
-                let row = |z: f64| ((z + half_z) / CELL - 0.5).floor() as isize;
+                let row = |z: f64| ((z - lo.1) / CELL - 0.5).floor() as isize;
                 let first = (row(za.min(zb))).max(rows.start as isize) as usize;
                 let last = (row(za.max(zb)) + 1).clamp(0, rows.end as isize) as usize;
                 for gz in first..last {
@@ -1147,6 +1352,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     *slot = class;
                 }
             }
+        }
+    }
+
+    // Nothing off the map's chunks (lakes there would take their level from land that
+    // isn't baked).
+    for c in (0..chunks_x * chunks_z).filter(|&c| !chunks.on_index(c)) {
+        let (i0, j0) = (c % chunks_x * CHUNK_CELLS, c / chunks_x * CHUNK_CELLS);
+        for j in j0..j0 + CHUNK_CELLS {
+            classes[j * cells_x + i0..j * cells_x + i0 + CHUNK_CELLS].fill(0);
         }
     }
 
@@ -1178,12 +1392,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         cells_x,
         cells_z,
         cell: CELL,
+        lo,
     };
     let weights = smooth::weights(&roads, &grid);
-    let (lo_x, hi_x) = (-half_x - margin, half_x + margin);
-    let (lo_z, hi_z) = (-half_z - margin, half_z + margin);
+    // Past the map's chunks the lidar is taken as it is `margin` beyond them.
     smooth::soften(&mut heights, &grid, &weights, |x, z| {
-        let (x, z) = (x.clamp(lo_x, hi_x), z.clamp(lo_z, hi_z));
+        let (x, z) = chunks.clamp_onto((x, z), margin);
         dgm.sample(frame.east + x, frame.north - z)
     });
     drop(weights);
@@ -1210,7 +1424,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let delta: Option<Vec<f32>> = (!terrain_areas.is_empty()).then(|| {
         let before = heights.clone();
         for area in &terrain_areas {
-            area.apply(&mut heights, n, (-half_x, -half_z), CELL);
+            area.apply(&mut heights, n, lo, CELL);
         }
         eprintln!("{} terrain areas applied", terrain_areas.len());
         heights
@@ -1224,8 +1438,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let Some(delta) = &delta else {
             return 0.0;
         };
-        let fx = ((x + half_x) / CELL).clamp(0.0, cells_x as f64 - 1e-9);
-        let fz = ((z + half_z) / CELL).clamp(0.0, cells_z as f64 - 1e-9);
+        let fx = ((x - lo.0) / CELL).clamp(0.0, cells_x as f64 - 1e-9);
+        let fz = ((z - lo.1) / CELL).clamp(0.0, cells_z as f64 - 1e-9);
         let (i, j) = (fx as usize, fz as usize);
         let (tx, tz) = (fx - i as f64, fz - j as f64);
         let d = |i: usize, j: usize| delta[j * n + i] as f64;
@@ -1330,7 +1544,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let gardens = gardens::gardens(&garden_houses, &roads, &corner_outlines, &fence_list);
     for (points, class) in [(&gardens.lawn, class::LAWN), (&gardens.yard, class::YARD)] {
         for &(x, z) in points {
-            if x.abs() >= half_x || z.abs() >= half_z {
+            if !chunks.has((x, z)) {
                 continue;
             }
             let cell =
@@ -1354,6 +1568,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         cells_x,
         cells_z,
         cell: CELL,
+        lo,
     };
     let water_outlines: Vec<Vec<Vec<Point>>> = (areas.iter())
         .filter(|a| a.class == class::WATER)
@@ -1437,12 +1652,12 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut steps = vec![STEP_EMPTY; chunks_x * chunks_z];
     let chunk_size = CHUNK_CELLS as f64 * CELL;
     let mut refine = |(x, z): Point, margin: f64, step: usize| {
-        let range = |v: f64, half: f64, count: usize| {
-            let index = |v: f64| (((v + half) / chunk_size).max(0.0) as usize).min(count - 1);
+        let range = |v: f64, first: f64, count: usize| {
+            let index = |v: f64| (((v - first) / chunk_size).max(0.0) as usize).min(count - 1);
             index(v - margin)..=index(v + margin)
         };
-        for cz in range(z, half_z, chunks_z) {
-            for cx in range(x, half_x, chunks_x) {
+        for cz in range(z, lo.1, chunks_z) {
+            for cx in range(x, lo.0, chunks_x) {
                 let slot = &mut steps[cz * chunks_x + cx];
                 *slot = (*slot).min(step);
             }
@@ -1535,7 +1750,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         fences: &fence_list,
         class: &class_at,
         lake: &lake_at,
-        half: (half_x - RIM - 5.0, half_z - RIM - 5.0),
+        inside: &|p| chunks.inside(p, RIM + 5.0),
         races: &races,
         plants: &gardens.plants,
         tree_rows: &tree_rows,
@@ -1599,7 +1814,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         let mut step = 0;
         for cz in zs {
             for cx in xs {
-                step = step.max(steps[cz * chunks_x + cx]);
+                // Chunks off the map have no say.
+                if chunks.on_index(cz * chunks_x + cx) {
+                    step = step.max(steps[cz * chunks_x + cx]);
+                }
             }
         }
         step
@@ -1613,8 +1831,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 let (mut sum, mut count) = (0.0, 0.0);
                 for wj in window(j, cells_z) {
                     for wi in window(i, cells_x) {
-                        sum += raw[wj * n + wi];
-                        count += 1.0;
+                        // Only land on the map's chunks (at its edge, one-sided).
+                        if chunks.vertex_on(wi, wj) {
+                            sum += raw[wj * n + wi];
+                            count += 1.0;
+                        }
                     }
                 }
                 heights[j * n + i] = sum / count;
@@ -1634,6 +1855,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         } else {
             (b * chunks_x + a - 1, b * chunks_x + a)
         };
+        if !chunks.on_index(chunk_a) || !chunks.on_index(chunk_b) {
+            continue;
+        }
         let s = steps[chunk_a].max(steps[chunk_b]);
         let index = |k: usize| {
             if along_x {
@@ -1714,8 +1938,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // detail, on the map): its index u32 (in the rectangle, row-major), its (chunk cells + 1)² vertices' lake levels
     // u16 in centimetres above the lowest point (u16::MAX: no lake; all low bytes, then
     // all high bytes) and their distances from the shore u8 in half metres (at most 255).
-    let base = heights.iter().copied().fold(f64::INFINITY, f64::min);
-    let top = heights.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // Over the map's chunks only (the rest of the rectangle isn't written).
+    let on_heights = || {
+        (0..heights.len())
+            .filter(|&v| chunks.vertex_on(v % n, v / n))
+            .map(|v| heights[v])
+    };
+    let base = on_heights().fold(f64::INFINITY, f64::min);
+    let top = on_heights().fold(f64::NEG_INFINITY, f64::max);
     if top - base > u16::MAX as f64 / 100.0 {
         return Err(format!(
             "relief {:.0} m doesn't fit in centimetres as u16",
@@ -1733,23 +1963,26 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     put(&frame.center.0.to_le_bytes());
     put(&frame.center.1.to_le_bytes());
     put(&[frame.zone]);
-    // The chunk grid's origin is the rectangle's corner, and every chunk of it is on the
-    // map (the chunk list comes with the chunked bake).
-    put(&(-(cells_x as i32) / 2).to_le_bytes());
-    put(&(-(cells_z as i32) / 2).to_le_bytes());
-    put(&0i32.to_le_bytes());
-    put(&0i32.to_le_bytes());
+    // The chunk grid's origin, the rectangle round the map's chunks and which are on it.
+    put(&(chunks.origin.0 as i32).to_le_bytes());
+    put(&(chunks.origin.1 as i32).to_le_bytes());
+    put(&(chunks.first.0 as i32).to_le_bytes());
+    put(&(chunks.first.1 as i32).to_le_bytes());
     put(&(chunks_x as u32).to_le_bytes());
     put(&(chunks_z as u32).to_le_bytes());
     let count = chunks_x * chunks_z;
     put(&(0..count.div_ceil(8))
         .map(|byte| {
-            let bits = (count - byte * 8).min(8);
-            ((1u16 << bits) - 1) as u8
+            (0..8)
+                .filter(|bit| byte * 8 + bit < count && chunks.on_index(byte * 8 + bit))
+                .fold(0u8, |b, bit| b | 1 << bit)
         })
         .collect::<Vec<_>>());
     for cz in 0..chunks_z {
         for cx in 0..chunks_x {
+            if !chunks.on_index(cz * chunks_x + cx) {
+                continue;
+            }
             let s = steps[cz * chunks_x + cx];
             let m = CHUNK_CELLS / s;
             let (i0, j0) = (cx * CHUNK_CELLS, cz * CHUNK_CELLS);
@@ -1899,6 +2132,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         }
     }
     let lake_chunks: Vec<usize> = (0..chunks_x * chunks_z)
+        .filter(|&c| chunks.on_index(c))
         .filter(|&c| {
             let (i0, j0) = (c % chunks_x * CHUNK_CELLS, c / chunks_x * CHUNK_CELLS);
             (j0..=j0 + CHUNK_CELLS)
@@ -1938,7 +2172,11 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         raw / 1024,
         bytes.len() / 1024
     );
-    let count = |s: usize| steps.iter().filter(|&&step| step == s).count();
+    let count = |s: usize| {
+        (0..steps.len())
+            .filter(|&c| chunks.on_index(c) && steps[c] == s)
+            .count()
+    };
     eprintln!(
         "chunks: {} at {CELL} m, {} at {} m",
         count(STEP_DETAIL),
@@ -1946,12 +2184,13 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         CELL * STEP_EMPTY as f64
     );
     eprintln!(
-        "wrote {out}: {cells_x}x{cells_z} cells of {CELL} m, {} roads, {} buildings, {} fences, {} areas, relief {:.1} m, {} KiB",
+        "wrote {out}: {} chunks of {cells_x}x{cells_z} cells of {CELL} m, {} roads, {} buildings, {} fences, {} areas, relief {:.1} m, {} KiB",
+        chunks.count(),
         roads.len(),
         buildings.len(),
         fence_list.len(),
         areas.len(),
-        heights.iter().copied().fold(f64::NEG_INFINITY, f64::max) - base,
+        top - base,
         bytes.len() / 1024
     );
     Ok(())
@@ -1961,25 +2200,73 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 mod tests {
     use super::*;
 
-    /// A way leaving the map and coming back is two runs, each ending on the edge.
+    /// A way leaving the map and coming back is two runs, each ending `EDGE_CLIP` in from
+    /// the edge (a map of one chunk, ±48 m).
     #[test]
     fn ways_are_clipped_at_the_edge() {
+        let map = chunks::Chunks::rectangle(1, 1);
         let way = [
             (0.0, 0.0),
-            (8.0, 0.0),
-            (12.0, 4.0),
-            (8.0, 8.0),
-            (-20.0, 8.0),
+            (42.0, 0.0),
+            (46.0, 4.0),
+            (42.0, 8.0),
+            (-60.0, 8.0),
         ];
-        let runs = clip(&way, (10.0, 10.0), |&p| p, |p, _| p);
+        let runs = clip(&way, &map, EDGE_CLIP, |&p| p, |p, _| p);
         assert_eq!(runs.len(), 2);
-        assert_eq!(runs[0], vec![(0.0, 0.0), (8.0, 0.0), (10.0, 2.0)]);
-        assert_eq!(runs[1], vec![(10.0, 6.0), (8.0, 8.0), (-10.0, 8.0)]);
+        assert_eq!(runs[0], vec![(0.0, 0.0), (42.0, 0.0), (44.0, 2.0)]);
+        assert_eq!(runs[1], vec![(44.0, 6.0), (42.0, 8.0), (-44.0, 8.0)]);
         // Wholly inside, one run as it is; wholly outside, none.
         assert_eq!(
-            clip(&way[..2], (10.0, 10.0), |&p| p, |p, _| p),
+            clip(&way[..2], &map, EDGE_CLIP, |&p| p, |p, _| p),
             vec![way[..2].to_vec()]
         );
-        assert!(clip(&[(20.0, 0.0), (30.0, 0.0)], (10.0, 10.0), |&p| p, |p, _| p).is_empty());
+        assert!(
+            clip(
+                &[(60.0, 0.0), (70.0, 0.0)],
+                &map,
+                EDGE_CLIP,
+                |&p| p,
+                |p, _| p
+            )
+            .is_empty()
+        );
+    }
+
+    /// On an L-shaped map (two chunks along x, one down from the left) a way along the
+    /// arm is cut short of its end, and one through the inner corner rounds it.
+    #[test]
+    fn ways_are_clipped_at_an_ls_outline() {
+        let map = chunks::Chunks::from_rects((0, 0), &[[0, 0, 1, 0], [0, 1, 0, 1]]).unwrap();
+        let runs = clip(
+            &[(10.0, 50.0), (250.0, 50.0)],
+            &map,
+            EDGE_CLIP,
+            |&p| p,
+            |p, _| p,
+        );
+        assert_eq!(runs, vec![vec![(10.0, 50.0), (188.0, 50.0)]]);
+        // Down the arm along z and out at its foot.
+        let runs = clip(
+            &[(50.0, 10.0), (50.0, 300.0)],
+            &map,
+            EDGE_CLIP,
+            |&p| p,
+            |p, _| p,
+        );
+        assert_eq!(runs, vec![vec![(50.0, 10.0), (50.0, 188.0)]]);
+        // From the arm along x into the gap below it: stops 4 m short of its side.
+        let runs = clip(
+            &[(150.0, 50.0), (150.0, 150.0)],
+            &map,
+            EDGE_CLIP,
+            |&p| p,
+            |p, _| p,
+        );
+        assert_eq!(runs, vec![vec![(150.0, 50.0), (150.0, 92.0)]]);
+        // Buildings and the open country see the same outline.
+        assert!(map.has((150.0, 50.0)) && !map.has((150.0, 150.0)));
+        assert!(!map.inside((70.0, 150.0), RIM + 5.0));
+        assert!(map.inside((50.0, 50.0), RIM + 5.0));
     }
 }

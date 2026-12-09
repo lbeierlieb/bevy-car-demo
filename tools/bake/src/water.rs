@@ -85,6 +85,8 @@ pub struct Grid {
     pub cells_x: usize,
     pub cells_z: usize,
     pub cell: f64,
+    /// The first vertex's place (m).
+    pub lo: Point,
 }
 
 impl Grid {
@@ -96,25 +98,16 @@ impl Grid {
         self.n() * (self.cells_z + 1)
     }
 
-    fn half(&self) -> Point {
-        (
-            self.cells_x as f64 * self.cell / 2.0,
-            self.cells_z as f64 * self.cell / 2.0,
-        )
-    }
-
     fn vertex(&self, ix: usize, iz: usize) -> Point {
-        let half = self.half();
         (
-            ix as f64 * self.cell - half.0,
-            iz as f64 * self.cell - half.1,
+            ix as f64 * self.cell + self.lo.0,
+            iz as f64 * self.cell + self.lo.1,
         )
     }
 
     /// The cell holding a point, if it's on the map.
     fn cell_at(&self, (x, z): Point) -> Option<(usize, usize)> {
-        let half = self.half();
-        let (fx, fz) = ((x + half.0) / self.cell, (z + half.1) / self.cell);
+        let (fx, fz) = ((x - self.lo.0) / self.cell, (z - self.lo.1) / self.cell);
         (fx >= 0.0 && fz >= 0.0 && fx < self.cells_x as f64 && fz < self.cells_z as f64)
             .then_some((fx as usize, fz as usize))
     }
@@ -123,9 +116,8 @@ impl Grid {
     /// split along the cell's diagonal from its low corner; the game splits full-detail
     /// cells by their heights, `split_bc`, but nothing here needs to match it exactly).
     fn at(&self, values: &[f64], (x, z): Point) -> f64 {
-        let half = self.half();
-        let fx = ((x + half.0) / self.cell).clamp(0.0, self.cells_x as f64 - 1e-9);
-        let fz = ((z + half.1) / self.cell).clamp(0.0, self.cells_z as f64 - 1e-9);
+        let fx = ((x - self.lo.0) / self.cell).clamp(0.0, self.cells_x as f64 - 1e-9);
+        let fz = ((z - self.lo.1) / self.cell).clamp(0.0, self.cells_z as f64 - 1e-9);
         let (i, j) = (fx as usize, fz as usize);
         let (tx, tz) = (fx - i as f64, fz - j as f64);
         let n = self.n();
@@ -142,12 +134,12 @@ impl Grid {
 
     /// The vertex columns or rows from `lo` to `hi` along x (`along_z` false) or z.
     fn span(&self, lo: f64, hi: f64, along_z: bool) -> std::ops::RangeInclusive<usize> {
-        let (half, count) = if along_z {
-            (self.half().1, self.cells_z)
+        let (first, count) = if along_z {
+            (self.lo.1, self.cells_z)
         } else {
-            (self.half().0, self.cells_x)
+            (self.lo.0, self.cells_x)
         };
-        let index = |v: f64| ((v + half) / self.cell).clamp(0.0, count as f64) as usize;
+        let index = |v: f64| ((v - first) / self.cell).clamp(0.0, count as f64) as usize;
         index(lo)..=index(hi)
     }
 }
@@ -707,6 +699,7 @@ mod tests {
     fn grid_values_are_linear_on_the_cells_triangles() {
         let grid = Grid {
             cells_x: 2,
+            lo: (-2.0, -2.0),
             cells_z: 2,
             cell: 2.0,
         };
@@ -749,6 +742,7 @@ mod tests {
         // metre along x.
         let grid = Grid {
             cells_x: 20,
+            lo: (-20.0, -20.0),
             cells_z: 20,
             cell: 2.0,
         };
@@ -796,6 +790,7 @@ mod tests {
         // A round pond of 15 m off the grid's lines, in land 0.5 m over the lidar's water.
         let grid = Grid {
             cells_x: 40,
+            lo: (-40.0, -40.0),
             cells_z: 40,
             cell: 2.0,
         };
@@ -849,6 +844,7 @@ mod tests {
     fn a_stream_runs_downhill_in_a_bed_under_its_surface() {
         let grid = Grid {
             cells_x: 40,
+            lo: (-40.0, -40.0),
             cells_z: 40,
             cell: 2.0,
         };

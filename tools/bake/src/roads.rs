@@ -973,30 +973,24 @@ fn tie_overlaps(roads: &[Road], vars: &[Vec<usize>], problem: &mut Problem) {
     );
 }
 
-/// The terrain grid: vertices `cell` apart, `cells_x` × `cells_z` cells, centred on the
-/// origin.
+/// The terrain grid: vertices `cell` apart, `cells_x` × `cells_z` cells, the first vertex
+/// at `lo`.
 pub struct Grid {
     pub cells_x: usize,
     pub cells_z: usize,
     pub cell: f64,
+    pub lo: Point,
 }
 
 impl Grid {
-    fn half(&self) -> Point {
-        (
-            self.cells_x as f64 * self.cell / 2.0,
-            self.cells_z as f64 * self.cell / 2.0,
-        )
-    }
-
     /// The vertex columns or rows between `lo` and `hi` along x (`along_z` false) or z.
     pub fn span(&self, lo: f64, hi: f64, along_z: bool) -> std::ops::RangeInclusive<usize> {
-        let (half, count) = if along_z {
-            (self.half().1, self.cells_z)
+        let (first, count) = if along_z {
+            (self.lo.1, self.cells_z)
         } else {
-            (self.half().0, self.cells_x)
+            (self.lo.0, self.cells_x)
         };
-        let index = |v: f64| ((v + half) / self.cell).clamp(0.0, count as f64) as usize;
+        let index = |v: f64| ((v - first) / self.cell).clamp(0.0, count as f64) as usize;
         index(lo)..=index(hi)
     }
 
@@ -1011,10 +1005,9 @@ impl Grid {
     }
 
     pub fn vertex(&self, ix: usize, iz: usize) -> Point {
-        let half = self.half();
         (
-            ix as f64 * self.cell - half.0,
-            iz as f64 * self.cell - half.1,
+            ix as f64 * self.cell + self.lo.0,
+            iz as f64 * self.cell + self.lo.1,
         )
     }
 }
