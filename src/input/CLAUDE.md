@@ -200,10 +200,16 @@ server has ours) what's asked for goes through unfiltered. AI and test drivers s
 A steering axis that isn't the force feedback wheel's (`WheelInput::stick`, from
 `read_wheel`: `WheelBase::axis_range` says none) goes through the filter by the profile's
 `filter::StickSteering` (`Profile::stick`): a mode, to try them out side by side (user's
-decision), and its settings. `wheel.cfg`: `stick <mode> <rate> <centre>` after the
-profile's curves (`direct`, `speed`, `grip`, `window`); none or a broken line: the
-defaults. Menu: Controls, "Stick steering" under the curves (`stick_steering` in
-`menu/central.rs`). The stick's curve applies first in every mode.
+decision), and its settings. `wheel.cfg`: `stick <mode> <rate> <centre> <deadzone>
+<outer>` after the profile's curves (`direct`, `speed`, `grip`, `window`); none or a
+broken line: the defaults. Menu: Controls, "Stick steering" under the curves
+(`stick_steering` in `menu/central.rs`).
+
+- In `read_wheel`, first the stick's dead zones (`filter::stick_push`, every mode;
+  defaults 8 % and 5 %): radial around the middle (with the stick's Y, `other_axis`: a
+  pad's left or right stick; any other axis alone), and at the rim; then its curve. The
+  pedal dead zone (`WheelConfig::deadzone`) never applied to steering, and Bevy's is off
+  (`unfilter_gamepads`): before these, a stick had none.
 
 - Modes (`filter::StickMode`): Direct (as a wheel); Less with speed (full push gives
   1/(1 + v/`STICK_SPEED_HALF` 12 m/s) of the lock, 0.3 at 100 km/h); Limited to grip
@@ -222,7 +228,7 @@ defaults. Menu: Controls, "Stick steering" under the curves (`stick_steering` in
   1.0 spun it on the lane change). Direct spins half-stick lane changes; Less with speed
   and Limited to grip don't catch the handbrake slide in the Harlow or the Merrow.
 - A wheel without force feedback (no hid-fanatecff, other systems) counts as a stick: its
-  profile wants Direct (the menu says so). Not picked by driving yet: the defaults are
+  profile wants Direct and no dead zones (the menu says so). Not picked by driving yet: the defaults are
   from the tests.
 
 What's still to check on the real wheel (force direction, default strengths, setting

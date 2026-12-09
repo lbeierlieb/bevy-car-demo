@@ -685,10 +685,12 @@ impl WheelConfig {
             text += &format!("throttle_by_gear {}\n", limits.join(" "));
             let stick = &profile.stick;
             text += &format!(
-                "stick {} {} {}\n",
+                "stick {} {} {} {} {}\n",
                 stick.mode.key(),
                 stick.rate,
-                stick.centre
+                stick.centre,
+                stick.deadzone,
+                stick.outer
             );
             for (action, b) in &profile.bindings {
                 text += &format!(
@@ -757,18 +759,19 @@ impl WheelConfig {
                     let mode = filter::StickMode::ALL
                         .into_iter()
                         .find(|m| m.key() == value);
-                    let mut number = || words.next().and_then(|w| w.parse::<f32>().ok());
-                    let (rate, centre) = (number(), number());
-                    if let (Some(list), Some(mode), Some(rate), Some(centre)) =
-                        (&mut profiles, mode, rate, centre)
-                        && rate.is_finite()
-                        && centre.is_finite()
+                    let numbers: Vec<f32> = words
+                        .map_while(|word| word.parse::<f32>().ok().filter(|v| v.is_finite()))
+                        .collect();
+                    if let (Some(list), Some(mode), &[rate, centre, deadzone, outer]) =
+                        (&mut profiles, mode, numbers.as_slice())
                     {
                         list[current].stick = filter::StickSteering {
                             mode,
                             rate: rate
                                 .clamp(*filter::STICK_RATES.start(), *filter::STICK_RATES.end()),
                             centre: centre.clamp(0.0, 1.0),
+                            deadzone: deadzone.clamp(0.0, filter::STICK_MOST_DEADZONE),
+                            outer: outer.clamp(0.0, filter::STICK_MOST_OUTER),
                         };
                     }
                 }
@@ -1236,6 +1239,22 @@ pub fn push_value(config: &WheelConfig, gamepads: &Gamepads, action: Action) -> 
         .reduce(|a, b| if b.abs() > a.abs() { b } else { a })
 }
 
+/// The other axis of the stick a steering binding is on (a pad's stick's Y for its X),
+/// resting at 0, for its radial dead zone; none for any other axis.
+fn other_axis(binding: &Binding) -> Option<Binding> {
+    let y = match binding.input {
+        Input::Pad(GamepadInput::Axis(GamepadAxis::LeftStickX)) => GamepadAxis::LeftStickY,
+        Input::Pad(GamepadInput::Axis(GamepadAxis::RightStickX)) => GamepadAxis::RightStickY,
+        _ => return None,
+    };
+    Some(Binding {
+        device: binding.device.clone(),
+        input: Input::Pad(GamepadInput::Axis(y)),
+        rest: 0.0,
+        full: 1.0,
+    })
+}
+
 /// The part of a look stick's travel around its centre that does nothing.
 const LOOK_DEADZONE: f32 = 0.12;
 
@@ -1266,10 +1285,16 @@ fn read_wheel(
             let value = binding_value(&config, &gamepads, Action::Steer, b)?;
             Some(match base.axis_range(&config, ffb.as_deref(), &b.device) {
                 Some(range) => (value * range / 2.0, false),
-                None => (
-                    config.profile().curves.steer.at(value) * base.wheel / 2.0,
-                    true,
-                ),
+                None => {
+                    // A stick: its dead zones (radial, with its other axis), then its curve.
+                    let stick = &config.profile().stick;
+                    let y = other_axis(b).and_then(|y| gamepads.raw(&y)).unwrap_or(0.0);
+                    let push = filter::stick_push(value, y, stick.deadzone, stick.outer);
+                    (
+                        config.profile().curves.steer.at(push) * base.wheel / 2.0,
+                        true,
+                    )
+                }
             })
         })
         .reduce(|a, b| if b.0.abs() > a.0.abs() { b } else { a });
@@ -2133,21 +2158,50 @@ mod tests {
             mode: StickMode::GripLimited,
             rate: 2.5,
             centre: 0.4,
+            deadzone: 0.1,
+            outer: 0.02,
         };
+        let line = "stick grip 2.5 0.4 0.1 0.02";
         let text = config.to_text();
-        assert!(text.contains("stick grip 2.5 0.4\n"), "{text}");
+        assert!(text.contains(&format!("{line}\n")), "{text}");
         let read = WheelConfig::from_text(&text);
         assert_eq!(read.profiles[1].stick, config.profiles[1].stick);
         assert_eq!(read.profiles[0].stick, StickSteering::default());
-        let wild = WheelConfig::from_text(&text.replace("stick grip 2.5 0.4", "stick speed 99 -1"));
+        let wild = WheelConfig::from_text(&text.replace(line, "stick speed 99 -1 2 2"));
+        let stick = wild.profiles[1].stick;
         assert_eq!(
-            (wild.profiles[1].stick.rate, wild.profiles[1].stick.centre),
-            (*filter::STICK_RATES.end(), 0.0)
+            (stick.rate, stick.centre, stick.deadzone, stick.outer),
+            (
+                *filter::STICK_RATES.end(),
+                0.0,
+                filter::STICK_MOST_DEADZONE,
+                filter::STICK_MOST_OUTER
+            )
         );
-        for broken in ["stick grip 2.5", "stick sideways 2.5 0.4", ""] {
-            let read = WheelConfig::from_text(&text.replace("stick grip 2.5 0.4", broken));
+        for broken in ["stick grip 2.5 0.4", "stick sideways 2.5 0.4 0.1 0.02", ""] {
+            let read = WheelConfig::from_text(&text.replace(line, broken));
             assert_eq!(read.profiles[1].stick, StickSteering::default(), "{broken}");
         }
+    }
+
+    /// A stick's dead zones: nothing inside the middle one, whatever way the stick is
+    /// pushed (radial: pushed ahead, no steering), full before the rim, smooth between.
+    #[test]
+    fn a_sticks_dead_zones() {
+        use filter::stick_push;
+        assert_eq!(stick_push(0.05, 0.0, 0.08, 0.05), 0.0);
+        assert_eq!(
+            stick_push(0.05, 0.05, 0.08, 0.05),
+            0.0,
+            "inside, diagonally"
+        );
+        assert!(stick_push(0.07, 0.9, 0.08, 0.05).abs() < 0.08, "ahead");
+        assert_eq!(stick_push(0.95, 0.0, 0.08, 0.05), 1.0);
+        assert_eq!(stick_push(-0.96, 0.0, 0.08, 0.05), -1.0);
+        let half = stick_push(0.08 + 0.87 / 2.0, 0.0, 0.08, 0.05);
+        assert!((half - 0.5).abs() < 1e-5, "{half}");
+        assert_eq!(stick_push(0.3, 0.0, 0.0, 0.0), 0.3, "none");
+        assert_eq!(stick_push(f32::NAN, 0.0, 0.08, 0.05), 0.0);
     }
 
     #[test]

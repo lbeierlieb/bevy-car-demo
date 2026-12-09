@@ -111,10 +111,31 @@ pub struct StickSteering {
     /// the way from straight (0) to where the front axle goes (1, a loose wheel's
     /// caster: countersteering by itself in a slide).
     pub centre: f32,
+    /// The stick's dead zones (shares of its travel, every mode): around the middle,
+    /// radial (the whole stick's push, its other axis too, so pushing ahead doesn't
+    /// steer), and at the rim, so full lock comes before the stick's end (`stick_push`).
+    pub deadzone: f32,
+    pub outer: f32,
 }
 
 /// The range of `StickSteering::rate` (locks per second).
 pub const STICK_RATES: std::ops::RangeInclusive<f32> = 0.5..=10.0;
+/// The most `StickSteering::deadzone` and `outer` may be.
+pub const STICK_MOST_DEADZONE: f32 = 0.3;
+pub const STICK_MOST_OUTER: f32 = 0.2;
+
+/// A stick's steering push from its axes, `x` (steering, -1 right to 1 left) and `y`
+/// (its other axis, 0 if it has none), past the dead zones: the whole push (radial) less
+/// `deadzone`, stretched so `1 - outer` is full, shared out as `x` is of it.
+pub fn stick_push(x: f32, y: f32, deadzone: f32, outer: f32) -> f32 {
+    let push = x.hypot(y);
+    let span = (1.0 - deadzone - outer).max(1e-3);
+    if !push.is_finite() || push <= deadzone {
+        return 0.0;
+    }
+    let past = ((push - deadzone) / span).min(1.0);
+    (x / push * past).clamp(-1.0, 1.0)
+}
 
 impl Default for StickSteering {
     fn default() -> Self {
@@ -122,6 +143,8 @@ impl Default for StickSteering {
             mode: StickMode::default(),
             rate: 1.0,
             centre: 0.75,
+            deadzone: 0.08,
+            outer: 0.05,
         }
     }
 }

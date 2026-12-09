@@ -653,7 +653,9 @@ fn throttle_by_gear(ui: &mut egui::Ui, config: &mut WheelConfig) {
 
 /// How the profile's stick steers: the mode and its settings.
 fn stick_steering(ui: &mut egui::Ui, config: &mut WheelConfig) {
-    use crate::input::filter::{STICK_RATES, StickMode, StickSteering};
+    use crate::input::filter::{
+        STICK_MOST_DEADZONE, STICK_MOST_OUTER, STICK_RATES, StickMode, StickSteering,
+    };
     let stick = &mut config.profile_mut().stick;
     let names: Vec<String> = StickMode::ALL
         .iter()
@@ -693,6 +695,23 @@ fn stick_steering(ui: &mut egui::Ui, config: &mut WheelConfig) {
             },
         );
     }
+    let percent = |v: f32| format!("{:.0} %", v * 100.0);
+    kit::slider(
+        ui,
+        "Dead zone",
+        &mut stick.deadzone,
+        0.0..=STICK_MOST_DEADZONE,
+        0.01,
+        percent,
+    );
+    kit::slider(
+        ui,
+        "Dead zone at the rim",
+        &mut stick.outer,
+        0.0..=STICK_MOST_OUTER,
+        0.01,
+        percent,
+    );
     if kit::button(ui, "Back to the defaults").clicked() {
         *stick = StickSteering::default();
     }
@@ -721,7 +740,8 @@ fn stick_steering(ui: &mut egui::Ui, config: &mut WheelConfig) {
     kit::note(
         ui,
         "Only for a stick: a force feedback wheel always steers directly. A wheel without \
-         force feedback counts as a stick: set it to Direct.",
+         force feedback counts as a stick: set it to Direct and both dead zones to 0. The \
+         dead zone takes the whole stick's push, so pushing it ahead doesn't steer.",
     );
 }
 

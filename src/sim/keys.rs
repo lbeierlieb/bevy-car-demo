@@ -555,6 +555,7 @@ fn stick(mode: filter::StickMode, push: f32) -> Asked {
             mode,
             rate: given("STICK_RATE").unwrap_or(settings.rate),
             centre: given("STICK_CENTRE").unwrap_or(settings.centre),
+            ..settings
         }),
         ..default()
     }
