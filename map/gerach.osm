@@ -24954,6 +24954,7 @@
   <node id='1114142064' version='1' visible='true' lat='49.9712608' lon='10.8854776' />
   <node id='1114142070' version='1' visible='true' lat='49.9709238' lon='10.8855124' />
   <node id='1114142071' version='1' visible='true' lat='49.971149' lon='10.8843612'>
+    <tag k='crossing:markings' v='no' />
     <tag k='highway' v='crossing' />
   </node>
   <node id='1114142072' version='1' visible='true' lat='49.9707099' lon='10.8857122' />
@@ -413926,6 +413927,7 @@
   <way id='4298785' visible='true'>
     <nd ref='25983738' />
     <nd ref='25983864' />
+    <tag k='cycleway:both' v='no' />
     <tag k='highway' v='residential' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Nikolausstraße' />
@@ -416186,6 +416188,7 @@
     <nd ref='11986334575' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
+    <tag k='junction' v='roundabout' />
     <tag k='lanes' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='sidewalk' v='no' />
@@ -418241,6 +418244,7 @@
     <nd ref='11447389007' />
     <nd ref='11398109540' />
     <tag k='highway' v='secondary' />
+    <tag k='junction' v='roundabout' />
     <tag k='lanes' v='1' />
     <tag k='maxspeed' v='70' />
     <tag k='sidewalk' v='no' />
@@ -444289,6 +444293,7 @@
     <tag k='cycleway:right' v='separate' />
     <tag k='foot' v='use_sidepath' />
     <tag k='highway' v='secondary' />
+    <tag k='junction' v='roundabout' />
     <tag k='lanes' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='sidewalk' v='no' />
@@ -444336,6 +444341,7 @@
     <nd ref='335701191' />
     <tag k='cycleway:right' v='no' />
     <tag k='highway' v='secondary' />
+    <tag k='junction' v='roundabout' />
     <tag k='lanes' v='1' />
     <tag k='ref' v='St 2204' />
     <tag k='sidewalk:left' v='no' />
@@ -627530,6 +627536,7 @@
     <nd ref='5546473527' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='secondary' />
+    <tag k='junction' v='roundabout' />
     <tag k='lanes' v='1' />
     <tag k='maxspeed' v='100' />
     <tag k='surface' v='asphalt' />
@@ -627572,6 +627579,7 @@
     <nd ref='5248691909' />
     <tag k='cycleway:right' v='separate' />
     <tag k='highway' v='tertiary' />
+    <tag k='junction' v='roundabout' />
     <tag k='lanes' v='1' />
     <tag k='maxspeed' v='50' />
     <tag k='sidewalk' v='no' />
@@ -1037023,6 +1037031,7 @@
     <nd ref='1335553965' />
     <nd ref='2506722804' />
     <nd ref='25983740' />
+    <tag k='cycleway:both' v='no' />
     <tag k='highway' v='residential' />
     <tag k='maxspeed' v='50' />
     <tag k='name' v='Nikolausstraße' />

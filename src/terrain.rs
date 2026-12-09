@@ -385,6 +385,15 @@ impl LaneChange {
     }
 }
 
+/// Traffic signals on a road (from a node of its way tagged `highway=traffic_signals` or
+/// `crossing=traffic_signals`; the traffic's lights, `traffic::lights`).
+#[derive(Clone, Debug)]
+pub struct Signals {
+    pub road: usize,
+    /// How far along the road (m).
+    pub along: f32,
+}
+
 /// A stop or give-way line across a road (from a node of its way tagged so).
 #[derive(Clone, Debug)]
 pub struct JunctionLine {
@@ -428,6 +437,9 @@ pub struct Road {
     pub shoulder: bool,
     /// ...but its rightmost lane is a merge or exit lane in the shoulder's place.
     pub in_shoulder: bool,
+    /// A roundabout's ring (`junction=roundabout` or `circular`; one way unless tagged
+    /// otherwise, in the bake).
+    pub roundabout: bool,
     /// Its cycle lanes, left and right as seen along its points.
     pub cycle: [CycleLane; 2],
     /// Per end (first point, last point): the width there and the length it tapers to
@@ -553,6 +565,8 @@ pub struct Terrain {
     pub plants: Vec<Plant>,
     /// Stop and give-way lines across the roads.
     pub junction_lines: Vec<JunctionLine>,
+    /// Traffic signals on the roads.
+    pub signals: Vec<Signals>,
     /// The zebra crossings (painted only: traffic doesn't stop for them).
     pub zebras: Vec<Zebra>,
     /// Per chunk, its lake's levels if a lake reaches into it (see `water`).
@@ -956,7 +970,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 31 {
+        if version != 32 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -1070,6 +1084,7 @@ impl Terrain {
             let (bridge, path) = (flags & 1 != 0, flags & 2 != 0);
             let (raised, kerbed) = (flags & 4 != 0, flags & 8 != 0);
             let (shoulder, in_shoulder) = (flags & 16 != 0, flags & 32 != 0);
+            let roundabout = flags & 64 != 0;
             let byte = r.u8()?;
             let class =
                 RoadClass::from_byte(byte).ok_or_else(|| format!("no road is of class {byte}"))?;
@@ -1159,6 +1174,7 @@ impl Terrain {
                 kerbed,
                 shoulder,
                 in_shoulder,
+                roundabout,
                 cycle,
                 ends,
                 forward,
@@ -1192,18 +1208,26 @@ impl Terrain {
                 height,
             });
         }
-        // A stop or give-way line: road, stop, along.
+        // A stop or give-way line or traffic signals: road, kind, along.
         let count = r.count(4 + 1 + 4)?;
-        let mut junction_lines = Vec::with_capacity(count);
+        let (mut junction_lines, mut signals) = (Vec::with_capacity(count), Vec::new());
         for _ in 0..count {
             let road = r.u32()? as usize;
-            let stop = r.u8()? == 1;
+            let kind = r.u8()?;
             let along = r.f32()?;
             let length = (roads.get(road)).ok_or_else(|| format!("no road {road}"))?;
             if !(0.0..=length.along[length.along.len() - 1] + 1.0).contains(&along) {
                 return Err(format!("a junction line {along} m along road {road}"));
             }
-            junction_lines.push(JunctionLine { road, along, stop });
+            match kind {
+                0 | 1 => junction_lines.push(JunctionLine {
+                    road,
+                    along,
+                    stop: kind == 1,
+                }),
+                2 => signals.push(Signals { road, along }),
+                _ => return Err(format!("a junction line of kind {kind}")),
+            }
         }
         // A zebra crossing: road, along.
         let count = r.count(4 + 4)?;
@@ -1346,6 +1370,7 @@ impl Terrain {
             corners,
             plants,
             junction_lines,
+            signals,
             zebras,
             lakes,
             buildings,
@@ -1389,6 +1414,7 @@ impl Terrain {
             corners: Vec::new(),
             plants: Vec::new(),
             junction_lines: Vec::new(),
+            signals: Vec::new(),
             zebras: Vec::new(),
             lakes: vec![None; count],
             buildings: Vec::new(),
@@ -1432,7 +1458,7 @@ impl Terrain {
         let mut out = Vec::new();
         let (cells, chunk_cells) = (64u32, 32u32);
         out.extend_from_slice(b"CSTR");
-        out.extend_from_slice(&31u32.to_le_bytes());
+        out.extend_from_slice(&32u32.to_le_bytes());
         out.extend_from_slice(&4f32.to_le_bytes());
         out.extend_from_slice(&chunk_cells.to_le_bytes());
         out.extend_from_slice(&f32::from(variant).to_le_bytes());
@@ -1512,6 +1538,7 @@ impl Terrain {
             kerbed: false,
             shoulder: false,
             in_shoulder: false,
+            roundabout: false,
             cycle: Default::default(),
             ends: [(6.0, 0.0); 2],
             forward: Lanes::default(),
@@ -1558,6 +1585,7 @@ impl Terrain {
             kerbed: false,
             shoulder: false,
             in_shoulder: false,
+            roundabout: false,
             cycle: Default::default(),
             ends: [(width, 0.0); 2],
             forward: Lanes::default(),
@@ -1595,6 +1623,7 @@ impl Terrain {
             kerbed: true,
             shoulder: false,
             in_shoulder: false,
+            roundabout: false,
             cycle: Default::default(),
             ends: [(3.0, 0.0); 2],
             forward: Lanes::default(),
@@ -1671,6 +1700,7 @@ impl Terrain {
             kerbed: false,
             shoulder: false,
             in_shoulder: false,
+            roundabout: false,
             cycle: Default::default(),
             ends: [(width, 0.0); 2],
             forward: Lanes::default(),

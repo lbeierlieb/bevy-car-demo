@@ -114,6 +114,9 @@ pub struct Facts {
     /// along its points) 0 none, 1 a "Schutzstreifen" (cars may use it), 2 a
     /// "Radfahrstreifen" (`:lane=exclusive`).
     pub cycle: [u8; 2],
+    /// A roundabout's ring (`junction=roundabout` or `circular`): one way along its points
+    /// unless tagged otherwise.
+    pub roundabout: bool,
 }
 
 impl Default for Facts {
@@ -125,6 +128,7 @@ impl Default for Facts {
             forward: Lanes::default(),
             backward: Lanes::default(),
             cycle: [0; 2],
+            roundabout: false,
         }
     }
 }
@@ -267,11 +271,12 @@ impl Facts {
                 .map(|n| n.min(MOST_LANES as u8))
         };
         let lanes = count("lanes").unwrap_or(0);
+        let roundabout = matches!(tag("junction"), Some("roundabout" | "circular"));
         let oneway = match tag("oneway") {
             Some("yes" | "true" | "1") => 1,
             Some("-1" | "reverse") => 2,
             Some(_) => 0,
-            None if class == 0 => 1,
+            None if class == 0 || roundabout => 1,
             None => 0,
         };
         // A list per lane, `|` between them.
@@ -327,24 +332,33 @@ impl Facts {
             forward,
             backward,
             cycle: cycle_lanes(tags, oneway),
+            roundabout,
         }
     }
 }
 
 /// A stop or give-way line across a road, where a node of its way is tagged
-/// `highway=stop` or `highway=give_way` (the game paints it).
+/// `highway=stop` or `highway=give_way` (the game paints it), or traffic signals
+/// (`highway=traffic_signals` or `crossing=traffic_signals`: the game's traffic stops at
+/// them and draws them).
 #[derive(Debug)]
 pub struct JunctionLine {
     pub road: usize,
     /// How far along the road (m).
     pub along: f64,
-    pub stop: bool,
+    /// `GIVE_WAY`, `STOP` or `SIGNALS`.
+    pub kind: u8,
 }
 
-/// The junction lines of the tagged nodes (`(node, stop)`) on the roads for cars (not
+/// What a junction line is (`JunctionLine::kind`, as the map file has it).
+pub const GIVE_WAY: u8 = 0;
+pub const STOP: u8 = 1;
+pub const SIGNALS: u8 = 2;
+
+/// The junction lines of the tagged nodes (`(node, kind)`) on the roads for cars (not
 /// paths, sidewalks or waterways) whose ways have them: one per road the node is on.
-pub fn junction_lines(roads: &[Road], tagged: &[(i64, bool)]) -> Vec<JunctionLine> {
-    let wanted: HashMap<i64, bool> = tagged.iter().copied().collect();
+pub fn junction_lines(roads: &[Road], tagged: &[(i64, u8)]) -> Vec<JunctionLine> {
+    let wanted: HashMap<i64, u8> = tagged.iter().copied().collect();
     let mut lines = Vec::new();
     for (r, road) in roads.iter().enumerate() {
         if !road.drivable() || road.path || road.raised {
@@ -355,11 +369,11 @@ pub fn junction_lines(roads: &[Road], tagged: &[(i64, bool)]) -> Vec<JunctionLin
             if i > 0 {
                 along += distance(road.points[i - 1], road.points[i]);
             }
-            if let Some(&stop) = node.and_then(|n| wanted.get(&n)) {
+            if let Some(&kind) = node.and_then(|n| wanted.get(&n)) {
                 lines.push(JunctionLine {
                     road: r,
                     along,
-                    stop,
+                    kind,
                 });
             }
         }
@@ -1169,6 +1183,19 @@ mod tests {
         );
         assert_eq!(facts(&[("highway", "footway")]), (10, 0, 0));
         assert_eq!(facts(&[("highway", "track"), ("lanes", "lots")]), (9, 0, 0));
+        // A roundabout's ring is one way along its points unless tagged otherwise.
+        let ring = [("highway", "secondary"), ("junction", "roundabout")];
+        assert_eq!(facts(&ring), (3, 0, 1));
+        let tags: crate::Tags = (ring.iter())
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        assert!(Facts::of(&tags).roundabout);
+        let two_way = [
+            ("highway", "tertiary"),
+            ("junction", "circular"),
+            ("oneway", "no"),
+        ];
+        assert_eq!(facts(&two_way), (4, 0, 0));
     }
 
     #[test]
@@ -1310,12 +1337,12 @@ mod tests {
             ),
             path,
         ];
-        let lines = junction_lines(&roads, &[(2, false), (3, true), (4, true)]);
+        let lines = junction_lines(&roads, &[(2, GIVE_WAY), (3, STOP), (4, STOP)]);
         // Not on the path, nor where no road has the node.
         assert_eq!(lines.len(), 2);
         assert!(lines.iter().all(|l| l.road == 0));
-        assert!((lines[0].along - 10.0).abs() < 1e-9 && !lines[0].stop);
-        assert!((lines[1].along - 30.0).abs() < 1e-9 && lines[1].stop);
+        assert!((lines[0].along - 10.0).abs() < 1e-9 && lines[0].kind == GIVE_WAY);
+        assert!((lines[1].along - 30.0).abs() < 1e-9 && lines[1].kind == STOP);
     }
 
     #[test]

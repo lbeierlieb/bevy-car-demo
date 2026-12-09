@@ -57,6 +57,7 @@ pub const KEEP: &[&str] = &[
     "hazard",
     "height",
     "highway",
+    "junction",
     "landuse",
     "lanes",
     "lanes:backward",

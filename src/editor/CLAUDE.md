@@ -15,7 +15,7 @@ data for yet (a chunk counts as imported when it lies wholly within one of the f
 halved while under half of the box is wanted (`chunks::Chunks::boxes`), each box 50 m
 wider all round and everything in it kept (ways crossing out whole), its box then in the
 file's bounds; cached as `osm_<bbox>_<hash>.xml`. `bake retag` adds the keys in
-`RETAG` (in `KEEP` since: sidewalks, cycle tracks and lanes, roofs, lanes per direction with their turns and changes) that an element lacks, from a
+`RETAG` (in `KEEP` since: sidewalks, cycle tracks and lanes, roofs, lanes per direction with their turns and changes, roundabouts' `junction`) that an element lacks, from a
 fresh Overpass extract of the map's bounds, or with the chunk list of its chunks in the
 same boxes (roads' and buildings' tags, crossing nodes
 whole; cached as `retag_<query hash>_<bounds>` in the bake's cache; a server answering an
@@ -353,7 +353,12 @@ Gotchas to know anyway:
 - **Which roads**: lines along only on asphalt roads for cars (not paths, sidewalks)
   of class motorway to unclassified (`lined`); residential, living streets, service,
   tracks bare. Stop and give-way lines on any asphalt road for cars (most of Gerach's
-  give-way nodes are on residential streets).
+  give-way nodes are on residential streets). Traffic signals (`highway=traffic_signals`,
+  `crossing=traffic_signals`) are baked as junction lines of a third kind
+  (`roads::SIGNALS`; the game reads them into `Terrain::signals`, not
+  `junction_lines`): traffic's lights ("Traffic lights" in `src/traffic/CLAUDE.md`), no
+  paint. Roundabouts (`junction=roundabout` or `circular`, `Facts::roundabout`) are a
+  road flag (`Road::roundabout`), one way along the drawing unless tagged otherwise.
 - **Lanes**: where the lines lie comes from the lane layout (`src/lanes.rs`, its header
   has the rules: untagged roads as before, turn lanes opening over the taper or inside
   the pocket, lines solid by `change:lanes`); paint scales the layout's offsets so its

@@ -790,6 +790,7 @@ const RETAG: &[&str] = &[
     "cycleway:right:lane",
     "foot",
     "footway",
+    "junction",
     "lanes:backward",
     "lanes:forward",
     "roof:colour",
@@ -1685,29 +1686,33 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             Feature::place(&roads, kind, frame.to_local(n.lat, n.lon))
         })
         .collect();
-    // Stop and give-way lines, on the roads whose ways have the tagged nodes.
-    let tagged: Vec<(i64, bool)> = osm
+    // Stop and give-way lines and traffic signals, on the roads whose ways have the
+    // tagged nodes.
+    let tagged: Vec<(i64, u8)> = osm
         .nodes
         .iter()
         .filter(|(_, n)| !n.meta.deleted())
-        .filter_map(
-            |(&id, n)| match n.meta.tags.get("highway").map(String::as_str) {
-                Some("stop") => Some((id, true)),
-                Some("give_way") => Some((id, false)),
+        .filter_map(|(&id, n)| {
+            let tag = |k: &str| n.meta.tags.get(k).map(String::as_str);
+            match tag("highway") {
+                Some("stop") => Some((id, roads::STOP)),
+                Some("give_way") => Some((id, roads::GIVE_WAY)),
+                Some("traffic_signals") => Some((id, roads::SIGNALS)),
+                _ if tag("crossing") == Some("traffic_signals") => Some((id, roads::SIGNALS)),
                 _ => None,
-            },
-        )
+            }
+        })
         .collect();
     let junction_lines = roads::junction_lines(&roads, &tagged);
     eprintln!(
-        "{} stop and give-way lines from {} tagged nodes",
+        "{} stop and give-way lines and traffic signals from {} tagged nodes",
         junction_lines.len(),
         tagged.len()
     );
-    // Zebra crossings, the same way (a line across the road, `stop` unused).
-    let zebra_nodes: Vec<(i64, bool)> = (osm.nodes.iter())
+    // Zebra crossings, the same way (a line across the road, `kind` unused).
+    let zebra_nodes: Vec<(i64, u8)> = (osm.nodes.iter())
         .filter(|(_, n)| !n.meta.deleted() && roads::zebra(&n.meta.tags))
-        .map(|(&id, _)| (id, false))
+        .map(|(&id, _)| (id, roads::GIVE_WAY))
         .collect();
     let zebras = roads::junction_lines(&roads, &zebra_nodes);
     eprintln!(
@@ -1962,7 +1967,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // 4 dirt, 5 slabs, 6 red asphalt), flags u8 (1 a bridge, 2 a path: not a road for
     // cars, 4 raised: a sidewalk or cycle track with its road on its left, 8 its left edge
     // is a kerb, 16 a motorway carriageway with a hard shoulder on its right as driven, 32
-    // its rightmost lane is a merge or exit lane in the shoulder's place), class u8 (`roads::Facts`: 0 motorway, 1 trunk, 2 primary, 3 secondary,
+    // its rightmost lane is a merge or exit lane in the shoulder's place, 64 a
+    // roundabout: `junction=roundabout` or `circular`), class u8 (`roads::Facts`: 0 motorway, 1 trunk, 2 primary, 3 secondary,
     // 4 tertiary, 5 unclassified, 6 residential, 7 living street, 8 service, 9 track,
     // 10 other), lanes u8 (0: untagged), oneway u8 (0 no, 1 along its points, 2 against),
     // cycle lanes u8 (`Facts::cycle`: bits 0–1 the left side's as seen along the points,
@@ -1983,8 +1989,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // feature count u32, then per feature: road u32, kind u8 (0 bump, 1 hump, 2 table,
     // 3 pothole), along the road, right of its centreline, length (potholes: diameter) and
     // height (potholes: negative) f32 in metres,
-    // junction line count u32, then per stop or give-way line: road u32, stop u8 (0 give
-    // way, 1 stop), along the road f32 in metres,
+    // junction line count u32, then per stop or give-way line or traffic signals: road
+    // u32, kind u8 (0 give way, 1 stop, 2 traffic signals), along the road f32 in metres,
     // zebra crossing count u32, then per zebra: road u32, along the road f32 in metres,
     // building count u32, then per building: levels f32 (0: unknown), point count u32,
     // outline points (x, z) f32, roof u8 (0 as the game picks it, 1 flat: a piece of a
@@ -2025,7 +2031,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&31u32.to_le_bytes());
+    put(&32u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2099,7 +2105,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             | (road.raised as u8) << 2
             | (road.kerbed as u8) << 3
             | (road.shoulder as u8) << 4
-            | (road.in_shoulder as u8) << 5;
+            | (road.in_shoulder as u8) << 5
+            | (road.facts.roundabout as u8) << 6;
         put(&[road.kind as u8, flags]);
         put(&[road.facts.class, road.facts.lanes, road.facts.oneway]);
         put(&[road.facts.cycle[0] | road.facts.cycle[1] << 2]);
@@ -2153,7 +2160,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     put(&(junction_lines.len() as u32).to_le_bytes());
     for line in &junction_lines {
         put(&(line.road as u32).to_le_bytes());
-        put(&[line.stop as u8]);
+        put(&[line.kind]);
         put(&(line.along as f32).to_le_bytes());
     }
     put(&(zebras.len() as u32).to_le_bytes());
