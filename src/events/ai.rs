@@ -142,7 +142,8 @@ impl Path {
             (run_in(course, terrain), run_out(course, terrain))
         };
         let looped = course.looped;
-        let Some(sampled) = resample(&course.line, &course.widths, looped, &before, &after) else {
+        let (line, widths) = unfolded(&course.line, &course.widths, looped);
+        let Some(sampled) = resample(&line, &widths, looped, &before, &after) else {
             let p = course.line.first().copied().unwrap_or_default();
             return Self {
                 looped: false,
@@ -421,6 +422,68 @@ fn bounds(widths: &[f32], half_width: f32) -> Vec<f32> {
     (widths.iter())
         .map(|w| (w / 2.0 - half_width - LINE_MARGIN).max(0.0))
         .collect()
+}
+
+/// A fold is the line coming back within `FOLD_NEAR` (m) of where it was at most
+/// `FOLD_MOST` (m) before, going the same way again (within `FOLD_WAY`, the cosine).
+const FOLD_NEAR: f32 = 2.0;
+const FOLD_MOST: f32 = 40.0;
+const FOLD_WAY: f32 = 0.7;
+
+/// A course's `line` (with the road's `widths`) without its folds, a point every metre
+/// or so: where the way to a checkpoint goes on past it to a junction and comes back
+/// (the roads' graph has the checkpoint's road only from there), the line runs up, back
+/// and up again over the same few metres, which no car can drive. Each such stretch is
+/// left out (a loop's across its start too: its line then begins a little later).
+fn unfolded(line: &[Vec2], widths: &[f32], looped: bool) -> (Vec<Vec2>, Vec<f32>) {
+    // A point every metre (a loop's without its last, which is its first).
+    let mut points: Vec<(Vec2, f32)> = Vec::new();
+    for (pair, w) in line.windows(2).zip(widths.windows(2)) {
+        let pieces = pair[0].distance(pair[1]).ceil().max(1.0) as usize;
+        for k in 0..pieces {
+            let t = k as f32 / pieces as f32;
+            points.push((pair[0].lerp(pair[1], t), w[0] + (w[1] - w[0]) * t));
+        }
+    }
+    if !looped && let (Some(&p), Some(&w)) = (line.last(), widths.last()) {
+        points.push((p, w));
+    }
+    let reach = FOLD_MOST as usize;
+    loop {
+        let n = points.len();
+        if n < 4 * reach {
+            break;
+        }
+        let at = |i: usize| points[i % n].0;
+        let way = |i: usize| (at(i + 1) - at(i)).normalize_or_zero();
+        // The first point the line comes back to, and the last point where it does.
+        let fold = (0..n).find_map(|i| {
+            let last = if looped {
+                i + reach
+            } else {
+                (i + reach).min(n - 2)
+            };
+            (i + 3..=last).rev().find_map(|j| {
+                let back = at(i).distance(at(j)) < FOLD_NEAR
+                    && way(i).dot(way(j)) > FOLD_WAY
+                    && (i + 1..j).any(|k| way(k).dot(way(i)) < -FOLD_WAY);
+                back.then_some((i, j))
+            })
+        });
+        let Some((i, j)) = fold else {
+            break;
+        };
+        if j >= n {
+            // Across a loop's start: from where it comes back to, round to where it left.
+            points = points[j - n..=i].to_vec();
+        } else {
+            points.drain(i + 1..j);
+        }
+    }
+    if looped && let Some(&first) = points.first() {
+        points.push(first);
+    }
+    points.into_iter().unzip()
 }
 
 /// A course's line resampled (`resample`): the points, the road's width at each, the
@@ -3654,6 +3717,44 @@ mod tests {
         );
         assert!(line < road * 0.8, "{line} against {road}");
         assert!(line < solved * 1.02, "{line} against {solved}");
+    }
+
+    /// A course line that runs on past a point, back and on again over the same metres is
+    /// driven once; a hairpin (back the other way, beside itself) stays as it is; and the
+    /// Güßbach loop, whose line folds at its start, has no bend there a car can't turn.
+    #[test]
+    fn a_course_lines_fold_is_left_out() {
+        let north = |x: f32, z: f32| Vec2::new(x, z);
+        let folded = [
+            north(0.0, 0.0),
+            north(0.0, -100.0),
+            north(0.5, -92.0),
+            north(0.0, -200.0),
+        ];
+        let (line, widths) = unfolded(&folded, &[6.0; 4], false);
+        assert_eq!(line.len(), widths.len());
+        assert!(
+            line.windows(2).all(|pair| pair[1].y < pair[0].y),
+            "it still turns back"
+        );
+        assert_eq!((line[0], line[line.len() - 1]), (folded[0], folded[3]));
+        // A hairpin: up, round and down 8 m beside the way up.
+        let mut hairpin = vec![north(0.0, 0.0), north(0.0, -100.0)];
+        hairpin.extend((1..8).map(|k| {
+            let (sin, cos) = (k as f32 * std::f32::consts::PI / 8.0).sin_cos();
+            north(4.0 - 4.0 * cos, -100.0 - 4.0 * sin)
+        }));
+        hairpin.extend([north(8.0, -100.0), north(8.0, 0.0)]);
+        let length =
+            |line: &[Vec2]| -> f32 { line.windows(2).map(|pair| pair[0].distance(pair[1])).sum() };
+        let (line, _) = unfolded(&hairpin, &vec![6.0; hairpin.len()], false);
+        assert!((length(&line) - length(&hairpin)).abs() < 0.01);
+        // The Güßbach loop's path: nowhere tighter than a car's lock turns.
+        let terrain = with_obstacles();
+        let course = user_course(&terrain, "Güßbach-Mitte-Nord-Schleife", 1);
+        let path = Path::new(&course, &terrain, widest(&crate::catalogue::builtin()));
+        let tightest = (path.curvature.iter()).fold(0.0f32, |most, k| most.max(k.abs()));
+        assert!(tightest < 0.2, "a bend of {:.1} m", 1.0 / tightest);
     }
 
     /// The reference car's time over `path` (s), as `quicker` reckons it.
