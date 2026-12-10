@@ -14,11 +14,11 @@
 
 use bevy::prelude::*;
 
+use super::GRAVITY;
 use super::surface::Surface;
 use super::tire::{Patch, RIB_AT, RIBS, TireForce, TireParams, Tread};
 use crate::terrain::Terrain;
 
-const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 /// Wheel travel allowed either side of the design ride height before the bump stops
 /// engage (m), whatever the linkage.
 const TRAVEL_LIMIT: f32 = 0.12;

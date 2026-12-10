@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 
 use crate::car::{Car, CarSetup};
+use crate::physics::GRAVITY;
 use crate::physics::collision::{self, GROUND, OBSTACLE, Obb};
 use crate::physics::drivetrain::{self, Drive};
 use crate::physics::rigid_body::RigidBody;
@@ -21,7 +22,6 @@ pub const CHASSIS_HZ: f64 = 120.0;
 /// copy of a car steps exactly as the player's.
 pub const STEP: f32 = (1.0 / CHASSIS_HZ) as f32;
 pub const SUBSTEPS: usize = 10;
-const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 /// Density of the air (kg/m³).
 pub(crate) const AIR_DENSITY: f32 = 1.2;
 /// Wading: the water holds the car back with the square of its speed, by how deep its

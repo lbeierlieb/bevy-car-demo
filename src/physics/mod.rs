@@ -10,3 +10,7 @@ pub mod rigid_body;
 pub mod surface;
 pub mod suspension;
 pub mod tire;
+
+/// Gravity's acceleration (m/s²), and as a vector (y up).
+pub const G: f32 = 9.81;
+pub const GRAVITY: bevy::math::Vec3 = bevy::math::Vec3::new(0.0, -G, 0.0);

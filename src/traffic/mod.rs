@@ -46,13 +46,12 @@ use crate::body::Wheels;
 use crate::car::{CarSetup, body_box};
 use crate::catalogue::{Current, Shared};
 use crate::looks::{Lamps, Looks, Motion, WheelMotion};
+use crate::physics::GRAVITY;
 use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
 use crate::terrain::Terrain;
 use network::{Across, AtLine, LaneChoice, Leg, Network};
 use powertrain::{Powertrain, Shifter};
-
-const GRAVITY: Vec3 = Vec3::new(0.0, -9.81, 0.0);
 
 /// How many traffic cars there are around the player by default.
 pub const DEFAULT_CARS: usize = 20;

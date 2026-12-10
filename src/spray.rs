@@ -29,6 +29,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::graphics::{Graphics, Particles};
 use crate::looks::{Looks, Motion, Moving};
+use crate::physics::G;
 use crate::physics::surface::Surface;
 use crate::terrain::Terrain;
 use crate::wading::{RANGE, WET, Wade};
@@ -43,8 +44,6 @@ const TOUCH: f32 = 0.1;
 const JUMP: f32 = 90.0;
 /// How quickly a wheel's slip follows (s): drawn positions of remote cars jitter.
 const SLIP_LAG: f32 = 0.08;
-/// Gravity on chunks (m/s²).
-const GRAVITY: f32 = 9.81;
 /// A wheel standing in more water than `WET` splashes it whatever the ground under it,
 /// the more the deeper: each metre of depth adds this many times the spray.
 const WADE_SPRAY: f32 = 8.0;
@@ -555,7 +554,7 @@ fn fly(time: Res<Time>, mut spray: ResMut<Spray>) {
         p.velocity *= (-p.drag * dt).exp();
         match p.shape {
             Shape::Puff => p.velocity.y += p.lift * dt,
-            Shape::Chunk => p.velocity.y -= GRAVITY * dt,
+            Shape::Chunk => p.velocity.y -= G * dt,
         }
         p.position += p.velocity * dt;
         p.angle += p.turn * dt;

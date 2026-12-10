@@ -20,6 +20,7 @@ use std::f32::consts::TAU;
 
 use crate::car::Car;
 use crate::net::wire::{fields, tagged};
+use crate::physics::G;
 use crate::physics::drivetrain::Drive;
 use crate::sim::STEP;
 
@@ -58,7 +59,6 @@ const FAN_AIRSPEED: f32 = 20.0;
 const READING_LAG: f32 = 0.25;
 /// How quickly a hold brings the rollers to its speed, at the tires (m/s²).
 const HOLD_RATE: f32 = 6.0;
-const GRAVITY: f32 = 9.81;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stage {
@@ -312,7 +312,7 @@ impl Rollers {
             shift: limit - SHIFT_MARGIN,
             inertia: mass * radius * radius,
             wheels,
-            rolling: rolling * mass * GRAVITY * radius,
+            rolling: rolling * mass * G * radius,
             gear_loss,
             radius,
             power: 0.0,
@@ -436,7 +436,7 @@ impl Rollers {
             _ => self.inertia * (self.omega - before) / dt * self.omega,
         };
         self.power += (power - self.power) * (dt / READING_LAG).min(1.0);
-        let still = bevy::math::Vec3::new(0.0, GRAVITY, 0.0);
+        let still = bevy::math::Vec3::new(0.0, G, 0.0);
         let flow = car.drivetrain.engine.fuel_flow;
         car.fuel.step(&car.setup.tank, flow, still, dt);
     }

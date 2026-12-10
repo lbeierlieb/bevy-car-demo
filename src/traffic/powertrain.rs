@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use crate::audio::EngineRun;
 use crate::car::CarSetup;
 use crate::catalogue::Shared;
+use crate::physics::G;
 use crate::physics::drivetrain::Drive;
 use crate::physics::engine::Engine;
 use crate::physics::engine::table::curve;
@@ -21,7 +22,6 @@ const EFFICIENCY: f32 = 0.9;
 /// Air density (kg/m³) and the tires' rolling resistance (share of the weight).
 const AIR: f32 = 1.2;
 const ROLLING: f32 = 0.012;
-const GRAVITY: f32 = 9.81;
 /// The torque curve has a point every this many rpm; each is measured after this long at
 /// full throttle (the first longer, for the turbo to spool and the engine to settle).
 const CURVE_STEP: f32 = 500.0;
@@ -175,8 +175,7 @@ impl Powertrain {
     /// The force at the wheels a car of `mass` needs to speed up at `acceleration` going
     /// at `speed` up a `grade` (the sine of the slope) (N).
     fn force(&self, mass: f32, speed: f32, acceleration: f32, grade: f32) -> f32 {
-        mass * (acceleration + GRAVITY * (grade + ROLLING))
-            + 0.5 * AIR * self.drag_area * speed * speed
+        mass * (acceleration + G * (grade + ROLLING)) + 0.5 * AIR * self.drag_area * speed * speed
     }
 }
 
