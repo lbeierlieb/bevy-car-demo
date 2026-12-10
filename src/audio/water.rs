@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy::prelude::*;
 
+use super::placing::Reach;
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::wading::{Wade, wake};
 
@@ -29,6 +30,10 @@ const SPLASHES: usize = 6;
 const HEARD: f32 = 80.0;
 /// As loud as our own car within this (m), falling with the distance beyond.
 const NEAR: f32 = 6.0;
+const REACH: Reach = Reach {
+    near: NEAR,
+    range: HEARD,
+};
 /// Fewer and quieter: no splash under this strength (after the distance).
 const LEAST_SPLASH: f32 = 0.02;
 
@@ -113,8 +118,7 @@ fn rush(wade: &Wade) -> f32 {
 
 /// How loud a sound is from `distance` (m) away.
 fn volume(distance: f32) -> f32 {
-    let fade = ((HEARD - distance) / (0.2 * HEARD)).clamp(0.0, 1.0);
-    NEAR / distance.max(NEAR) * fade
+    REACH.volume(distance)
 }
 
 /// The wading cars heard from the camera: their splashes and the nearest few's rush.

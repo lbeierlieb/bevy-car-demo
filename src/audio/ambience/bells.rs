@@ -9,6 +9,7 @@
 //! few higher ones, the hum ringing longest. Strikes ring on over each other.
 
 use super::Rng;
+use crate::audio::placing::{Reach, SOUND_SPEED};
 
 /// A bell: the hours' (low) or the quarters' (high).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +43,10 @@ const QUARTER_DECAY: f32 = 0.75;
 const BELL: f32 = 0.06;
 const NEAR: f32 = 60.0;
 pub(super) const RANGE: f32 = 1200.0;
+const REACH: Reach = Reach {
+    near: NEAR,
+    range: RANGE,
+};
 /// The low-pass's cutoff (Hz) at `NEAR`, falling with the distance's square root.
 const NEAR_CUTOFF: f32 = 9000.0;
 /// Seconds from one strike to the next, and from the last quarter to the first hour.
@@ -53,7 +58,6 @@ const NIGHT: (u32, u32) = (22, 7);
 const RINGING: usize = 12;
 /// A strike is over once its loudest partial is under this.
 const DONE: f32 = 1e-4;
-const SOUND_SPEED: f32 = 343.0;
 
 /// The strikes of the peal at `hour`:`minute` (local time), each with its time after the
 /// peal starts (s).
@@ -173,10 +177,11 @@ impl Tm {
 /// How a church at `distance` (m) is heard: its level and its low-pass's cutoff (Hz), and
 /// how late (s).
 pub(super) fn heard(distance: f32) -> (f32, f32, f32) {
-    let near = distance.max(NEAR);
-    let fade = ((RANGE - distance) / (0.2 * RANGE)).clamp(0.0, 1.0);
-    let cutoff = NEAR_CUTOFF * (NEAR / near).sqrt();
-    (NEAR / near * fade, cutoff, distance / SOUND_SPEED)
+    (
+        REACH.volume(distance),
+        REACH.cutoff(NEAR_CUTOFF, distance),
+        distance / SOUND_SPEED,
+    )
 }
 
 /// A partial ringing: its state and its step each sample, as complex numbers (the step

@@ -66,7 +66,9 @@ doesn't flicker), each an `AudioPlayer` on a `Voice` entity (fading out over 0.2
 dropped). Same synth, placed by `Targets::place`: mono, panned from the camera (constant
 power), as loud as our own at 6 m falling with 1/distance (faded out over the last
 fifth), low-pass from 10 kHz at 6 m falling with √distance, Doppler (engine time scaled
-by 343/(343 − closing speed), closing speed smoothed 0.1 s, capped 100 m/s). Runs in
+by 343/(343 − closing speed), closing speed smoothed 0.1 s, capped 100 m/s; the rule by
+distance of everything heard from the camera is `placing.rs`: `Reach`, `doppler`,
+`keep_slots`, each sound's numbers its own). Runs in
 PostUpdate after transform propagation (shot cameras move in PostUpdate). The engine
 comes from the car's latest state, delay and all, never predicted (user's decision:
 real sound is late too).

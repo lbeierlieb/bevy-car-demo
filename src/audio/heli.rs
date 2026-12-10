@@ -22,6 +22,7 @@ use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 
+use super::placing::{self, Reach};
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::heli::{Heli, ROTOR_RATE, TAIL_ROTOR_RATE};
 
@@ -34,9 +35,12 @@ const HEARD: f32 = 1500.0;
 /// The low-pass at `NEAR` (Hz), falling with distance^0.7 beyond (the air and the ground
 /// take the highs).
 const NEAR_CUTOFF: f32 = 12_000.0;
-/// The speed of sound and the most closing speed Doppler takes (m/s).
-const SOUND_SPEED: f32 = 343.0;
+/// The most closing speed Doppler takes (m/s).
 const MOST_CLOSING: f32 = 100.0;
+const REACH: Reach = Reach {
+    near: NEAR,
+    range: HEARD,
+};
 
 /// Main rotor blades, and each one's strength (they're never quite alike).
 const BLADES: [f32; 4] = [1.0, 0.92, 1.06, 0.96];
@@ -99,12 +103,9 @@ impl Cues {
 /// How a helicopter `distance` (m) away closing at `closing` (m/s) is heard: its volume,
 /// low-pass (Hz) and Doppler.
 fn placed(distance: f32, closing: f32) -> (f32, f32, f32) {
-    let near = distance.max(NEAR);
-    let fade = ((HEARD - distance) / (0.2 * HEARD)).clamp(0.0, 1.0);
-    let volume = NEAR / near * fade;
-    let cutoff = NEAR_CUTOFF * (NEAR / near).powf(0.7);
-    let doppler = SOUND_SPEED / (SOUND_SPEED - closing.clamp(-MOST_CLOSING, MOST_CLOSING));
-    (volume, cutoff, doppler)
+    let cutoff = NEAR_CUTOFF * REACH.nearness(distance).powf(0.7);
+    let doppler = placing::doppler(closing, MOST_CLOSING);
+    (REACH.volume(distance), cutoff, doppler)
 }
 
 /// How hard the blades slap (0..1.2): flying at `velocity`, pushing with `push` (m/s²),
@@ -181,18 +182,7 @@ pub(super) fn cue(
     heard.sort_by(|a, b| a.1.distance.total_cmp(&b.1.distance));
     heard.truncate(SLOTS);
     // Those still heard keep their slots; the rest take the free ones.
-    for slot in slots.iter_mut() {
-        if slot.is_some_and(|e| !heard.iter().any(|h| h.0 == e)) {
-            *slot = None;
-        }
-    }
-    for &(entity, ..) in &heard {
-        if !slots.contains(&Some(entity))
-            && let Some(free) = slots.iter_mut().find(|s| s.is_none())
-        {
-            *free = Some(entity);
-        }
-    }
+    placing::keep_slots(&mut *slots, heard.iter().map(|h| h.0));
     for (i, slot) in slots.iter().enumerate() {
         let Some(&(_, track, hooked)) = slot.and_then(|e| heard.iter().find(|h| h.0 == e)) else {
             cues.set(i, [0.0, 0.0, 1.0, 0.0, NEAR_CUTOFF]);

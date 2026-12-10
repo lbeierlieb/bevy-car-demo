@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy::prelude::*;
 
+use super::placing::Reach;
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::car::{Car, Spectating};
 use crate::looks::Motion;
@@ -25,6 +26,10 @@ use crate::looks::Motion;
 const BANGS: usize = 3;
 const HEARD: f32 = 200.0;
 const NEAR: f32 = 6.0;
+const REACH: Reach = Reach {
+    near: NEAR,
+    range: HEARD,
+};
 /// The bang's levels: the crack, the boom, the hiss.
 const CRACK: f32 = 0.6;
 const BOOM: f32 = 0.5;
@@ -78,8 +83,7 @@ impl Cues {
 
 /// How loud a sound is from `distance` (m) away.
 fn volume(distance: f32) -> f32 {
-    let fade = ((HEARD - distance) / (0.2 * HEARD)).clamp(0.0, 1.0);
-    NEAR / distance.max(NEAR) * fade
+    REACH.volume(distance)
 }
 
 /// How loud a flat flaps (0..1) rolling at `speed` (m/s).

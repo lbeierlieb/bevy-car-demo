@@ -50,7 +50,10 @@ mod flats;
 mod heli;
 mod horns;
 mod paths;
+mod placing;
 mod water;
+
+use placing::Reach;
 
 const SAMPLE_RATE: u32 = 44_100;
 /// A cross-plane V8's firing order 1-8-4-3-6-5-7-2, 90° of crank apart, with the odd
@@ -292,9 +295,12 @@ const NEAR: f32 = 6.0;
 /// Further away an engine sounds duller: a low-pass falling from this (Hz) at `NEAR` with
 /// the square root of the distance.
 const NEAR_CUTOFF: f32 = 10_000.0;
-/// The speed of sound (m/s), for the Doppler shift, which is capped for jumps.
-const SOUND_SPEED: f32 = 343.0;
+/// The most closing speed (m/s) the Doppler shift takes (positions jump).
 const MAX_CLOSING: f32 = 100.0;
+const REACH: Reach = Reach {
+    near: NEAR,
+    range: HEARING,
+};
 /// Time constant of the closing speed's smoothing (s): the distance changes in steps with
 /// every frame.
 const CLOSING_SMOOTHING: f32 = 0.1;
@@ -1382,12 +1388,11 @@ fn update_engine(
 /// How loud another car's engine is at `distance`, its low-pass's cutoff, and the Doppler
 /// factor for a car closing in at `closing`.
 fn placed(distance: f32, closing: f32) -> (f32, f32, f32) {
-    let near = distance.max(NEAR);
-    let fade = ((HEARING - distance) / (0.2 * HEARING)).clamp(0.0, 1.0);
-    let volume = NEAR / near * fade;
-    let cutoff = NEAR_CUTOFF * (NEAR / near).sqrt();
-    let doppler = SOUND_SPEED / (SOUND_SPEED - closing.clamp(-MAX_CLOSING, MAX_CLOSING));
-    (volume, cutoff, doppler)
+    (
+        REACH.volume(distance),
+        REACH.cutoff(NEAR_CUTOFF, distance),
+        placing::doppler(closing, MAX_CLOSING),
+    )
 }
 
 /// The engines of the cars around (other players' and traffic: any car seen but not

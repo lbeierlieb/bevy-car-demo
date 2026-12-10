@@ -18,6 +18,7 @@ use bevy::math::Vec3;
 use std::f32::consts::TAU;
 use std::sync::atomic::AtomicU32;
 
+use super::placing::SOUND_SPEED;
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::chassis::Chassis;
 
@@ -25,7 +26,6 @@ use crate::chassis::Chassis;
 /// reference point is (its sound is placed there).
 const TAILPIPE: f32 = 0.35;
 const CAR_HEIGHT: f32 = 0.5;
-const SOUND_SPEED: f32 = 343.0;
 /// How much of the sound the road reflects, and the highs it soaks up above this (Hz).
 const ROAD: f32 = 0.7;
 const ROAD_LOSS: f32 = 6000.0;

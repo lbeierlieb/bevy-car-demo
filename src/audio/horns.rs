@@ -18,6 +18,7 @@ use std::sync::atomic::AtomicU32;
 
 use bevy::prelude::*;
 
+use super::placing::{self, Reach};
 use super::{Resonator, SAMPLE_RATE, read, store};
 use crate::items::Horn;
 use crate::looks::{Looks, Motion};
@@ -30,6 +31,10 @@ pub(super) const SLOTS: usize = 4;
 pub(super) const HEARD: f32 = 200.0;
 const NEAR: f32 = 6.0;
 const NEAR_CUTOFF: f32 = 12_000.0;
+const REACH: Reach = Reach {
+    near: NEAR,
+    range: HEARD,
+};
 /// How loud a horn is at `NEAR` (before its kind's own `Voice::level`).
 const LEVEL: f32 = 0.6;
 /// Attack and release (s): how long a horn takes to sound and to die.
@@ -132,9 +137,7 @@ impl Cues {
 
 /// How loud a horn is from `distance` (m) away, and how dull (the low-pass, Hz).
 pub(super) fn heard(distance: f32) -> (f32, f32) {
-    let fade = ((HEARD - distance) / (0.2 * HEARD)).clamp(0.0, 1.0);
-    let near = NEAR / distance.max(NEAR);
-    (near * fade, NEAR_CUTOFF * near.sqrt())
+    (REACH.volume(distance), REACH.cutoff(NEAR_CUTOFF, distance))
 }
 
 /// Every car honking within `HEARD` of the camera, the nearest `SLOTS`: each keeps its
@@ -168,18 +171,7 @@ pub(super) fn cue(
     honking.sort_by(|a, b| a.2.total_cmp(&b.2));
     honking.truncate(SLOTS);
     // Those still honking keep their slots; the rest take the free ones.
-    for slot in playing.iter_mut() {
-        if slot.is_some_and(|entity| !honking.iter().any(|h| h.0 == entity)) {
-            *slot = None;
-        }
-    }
-    for &(entity, ..) in &honking {
-        if !playing.contains(&Some(entity))
-            && let Some(free) = playing.iter_mut().find(|slot| slot.is_none())
-        {
-            *free = Some(entity);
-        }
-    }
+    placing::keep_slots(&mut *playing, honking.iter().map(|h| h.0));
     for (s, slot) in playing.iter().enumerate() {
         let found = slot.and_then(|entity| honking.iter().find(|h| h.0 == entity));
         match (found, camera) {
