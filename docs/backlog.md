@@ -529,3 +529,16 @@ in the notes, but not settled with the user.
 - Quit to the start menu: never tried on the web (the browser's WebTransport closing and
   joining again) nor against a real server; playing alone, leaving holds the frame
   until the game's own server has saved (up to 4 s, `local::LAST_SAVE`).
+- Code, considered and deferred: the car's two axles as an array instead of pairs of
+  front/rear fields (`CarSetup`, `Corner::front`).
+- Code, considered and deferred: one interface for the turbo and the supercharger (the
+  valve's opening, the charge temperature's lag, the pressure lookups in
+  `src/physics/engine/mod.rs`).
+- Code, considered and deferred: the bake's `bake()` (`tools/bake/src/main.rs`, ~1,300
+  lines) split into stages.
+- Code: what the bake and the game still each have, as they differ in types
+  (`src/terrain/format.rs` has what's shared): the chunk list's parser (the bake's
+  `parse_list`: `f64`/`i64`, origin in whole cells; `Chunks::parse` in
+  `src/editor/chunks/selection.rs`: `f32`/`i32`, other errors), `distance_out`
+  (`tools/bake/src/chunks.rs` in `f64`, `src/terrain/grid.rs` in `f32`), the waterways'
+  `depth`, `bottom` and `reach`; and `goes_on` (they find the partner differently).
