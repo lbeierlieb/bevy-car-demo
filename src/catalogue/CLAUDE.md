@@ -90,7 +90,7 @@ The game is about tuning every aspect of a car.
   shop, they install"): a part bought goes into the trunk if it fits, else is held at the
   shop, or is shipped (free) to a parts-keeping shop the player picks; tire shops wheels
   and tires; the engine shop works only
-  on long blocks (in the car or brought), sells their internals, keeps one engine for
+  on long blocks (in the car or brought), sells their internals, keeps two engines for
   you. Repairs are new parts, except the engine shop's rebore. Assortments are per shop
   (the shops file). A new body part's colour is picked when buying it.
 - **Used car dealers**, a **used parts shop** (buys and sells; new-part shops only sell),
@@ -133,7 +133,7 @@ The game is about tuning every aspect of a car.
 - **Engines sit on subframes** (user's decision): every shell has a required "Front
   subframe" (`<id>.front-subframe`) with a slot for engine mounts; engine mounts
   (`<id>.engine-mounts.<pattern>`, `Does::EngineMounts { family }`, made by `front_defs`;
-  named by `items::mounts_name`: the bellhousing pattern, or the family's first word where
+  named by `mounts_name` in `catalogue/items.rs`: the bellhousing pattern, or the family's first word where
   families share a pattern (`d-series`, `h-series`)
   for every family that fits the shell's bay or its engine subframe's) go on the
   subframe's mount and carry an engine of their family (`engine_mount`). A swap to
@@ -314,7 +314,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 - Server: a player with accounts waits (`Peer::logging_in`) until the database answers,
   then `admit`; an account plays once per server, a name once (case-insensitive); saved
   every `SAVE_EVERY` 60 s, on leaving and when the game's own server stops.
-- `saved.rs`: `version 4`, the only one read: **a change of the tree's shape bumps it**,
+- `saved.rs`: one version (`VERSION`), the only one read: **a change of the tree's shape bumps it**,
   and a car saved in another version is refused ("a car saved in another format (version
   N)"; the player then gets the start car, or none if they own others, and a garage's
   car or a marketplace offer that doesn't read is left out: `stash::read`,
@@ -581,7 +581,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
 
 - **Needs/provides** (tags, `items::unmet_need`, `fitting::needs_missing`): a Roots
   blower needs `BONNET_CUT_OUT`, provided by "Bonnet with a blower cut-out"
-  (`vireo.bonnet.cut-out`) and by no bonnet at all (user's decision). The cut-out's frame
+  (`<id>.bonnet.cut-out`, every road chassis') and by no bonnet at all (user's decision). The cut-out's frame
   sits on the bonnet's highest point (`Body::deck_height`), a dark opening when there's no
   blower.
 - The air (`Car::air`: downforce per axle as low as the wheels are up, drag): the

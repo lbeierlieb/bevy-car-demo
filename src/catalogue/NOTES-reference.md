@@ -700,7 +700,7 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
   while one is lent) every `SAVE_EVERY` 60 s, when the player leaves, and by
   `Server::save_everyone` when the game's own server stops. The car driven is saved alone
   unless `Owned::revision` moved (then `save_belongings`, one transaction).
-- `saved.rs`: `version 4`, the only one read (another is refused). `part` lines
+- `saved.rs`: one version (`VERSION`), the only one read (another is refused). `part` lines
   (tab-separated depth, slot name, def id, paint name, variant (rims/tires by label),
   `knob=value`s, `wear=…`); a definition gone or renamed drops its item, a slot renamed
   takes the part into a free one of its kind, a new required engine part or knuckle slot
