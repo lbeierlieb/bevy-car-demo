@@ -564,7 +564,10 @@ fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
             &part,
             title,
             Kind::FrontSubframe,
-            Does::FrontSubframe(linkage),
+            Does::FrontSubframe {
+                linkage,
+                wider: 0.0,
+            },
             [1.2, 0.9, 0.3],
             FRONT_SUBFRAME_MASS,
         )
@@ -793,6 +796,7 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
             Does::RearSubframe {
                 mount,
                 linkage: car.linkages[1],
+                wider: 0.0,
             },
             [1.3, 0.7, 0.35],
             if mount {

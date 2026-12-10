@@ -961,9 +961,10 @@ fn slot_screen(
             let wear = wear_note(item).unwrap_or_else(|| "as new".into());
             kit::info(ui, "Condition", &wear);
         }
-        if let Does::FrontSubframe(linkage) | Does::RearSubframe { linkage, .. } =
+        if let Does::FrontSubframe { linkage, wider } | Does::RearSubframe { linkage, wider, .. } =
             item.def(catalogue).does
         {
+            track_readout(ui, wider);
             let axle = usize::from(kind == Kind::RearSubframe);
             linkage_readout(
                 ui,
@@ -1456,7 +1457,9 @@ fn ware_screen(
                         );
                     }
                 }
-                Does::FrontSubframe(linkage) | Does::RearSubframe { linkage, .. } => {
+                Does::FrontSubframe { linkage, wider }
+                | Does::RearSubframe { linkage, wider, .. } => {
+                    track_readout(ui, wider);
                     let axle = usize::from(made.kind == Kind::RearSubframe);
                     linkage_readout(
                         ui,
@@ -3181,6 +3184,14 @@ fn still_a_car(bench: &Bench, path: &[u8]) -> bool {
     }
     after.resolve(&bench.car.setup.build.catalogue).is_ok()
 }
+/// How much wider (or narrower) than the chassis' a subframe makes the track, if it does.
+fn track_readout(ui: &mut egui::Ui, wider: f32) {
+    if wider != 0.0 {
+        let note = format!("{:+.0} mm, the wheels stand further out", wider * 1000.0);
+        kit::info(ui, "Track", &note);
+    }
+}
+
 /// What a subframe's linkage does, on a wheel of `radius`: its kind, roll centre and camber
 /// gain (see `ArmGeometry::character`).
 fn linkage_readout(ui: &mut egui::Ui, linkage: crate::physics::suspension::Linkage, radius: f32) {

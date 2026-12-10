@@ -321,6 +321,9 @@ pub enum Does {
         mount: bool,
         /// The linkage its arms make.
         linkage: crate::physics::suspension::Linkage,
+        /// How much wider than the chassis' its pickup points make the track (m; see
+        /// `track`).
+        wider: f32,
     },
     /// A prop shaft, and the most torque it takes for good (N·m).
     PropShaft {
@@ -343,8 +346,12 @@ pub enum Does {
     /// carries an engine and a transverse gearbox driving the rear wheels through its
     /// drive shafts, in slots of its own (see `powertrain`).
     EngineSubframe(crate::chassis::EngineBay),
-    /// A front subframe, and the linkage its arms make.
-    FrontSubframe(crate::physics::suspension::Linkage),
+    /// A front subframe: the linkage its arms make, and how much wider than the chassis'
+    /// its pickup points make the track (m; see `track`).
+    FrontSubframe {
+        linkage: crate::physics::suspension::Linkage,
+        wider: f32,
+    },
     /// Engine mounts for the engine family `family` (by its place).
     EngineMounts {
         family: usize,
@@ -1650,7 +1657,34 @@ pub fn wheel_room(catalogue: &Catalogue, car: &Item, axle: usize) -> crate::whee
         .map(|(_, item)| wider(item.as_ref()))
         .collect();
     room.width += arches.into_iter().min().unwrap_or(0);
+    // A wider track moves the wheel out by half of what it adds: as much less width fits.
+    let out = (track_wider(catalogue, car)[axle.min(1)] * 1000.0).round();
+    room.width = (f32::from(room.width) - out).max(0.0) as u16;
     room
+}
+
+/// How much wider than the chassis' the subframes of `car` (a car's tree) make its track,
+/// front and rear (m; `Does::FrontSubframe`, `Does::RearSubframe`): nothing without one,
+/// and nothing with an engine subframe (it has the chassis' own pickup points).
+pub fn track_wider(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
+    let of = |item: Option<&Item>| match item.map(|item| &item.def(catalogue).does) {
+        Some(Does::FrontSubframe { wider, .. }) | Some(Does::RearSubframe { wider, .. }) => *wider,
+        _ => 0.0,
+    };
+    [
+        of(car.find(catalogue, Kind::FrontSubframe)),
+        of(car.fitted(catalogue, Kind::RearSubframe).next()),
+    ]
+}
+
+/// The track of `car` (a car's tree), front and rear (m): its chassis', wider by what its
+/// subframes add (`track_wider`).
+pub fn track(catalogue: &Catalogue, car: &Item) -> [f32; 2] {
+    let Does::Chassis(c) = car.def(catalogue).does else {
+        return [0.0; 2];
+    };
+    let (made, wider) = (catalogue.chassis[c].track, track_wider(catalogue, car));
+    [made[0] + wider[0], made[1] + wider[1]]
 }
 
 /// The linkages `car`'s (a car's tree) subframes give its axles, front and rear: an
@@ -1658,7 +1692,7 @@ pub fn wheel_room(catalogue: &Catalogue, car: &Item, axle: usize) -> crate::whee
 pub fn linkages(catalogue: &Catalogue, car: &Item) -> [crate::physics::suspension::Linkage; 2] {
     use crate::physics::suspension::Linkage;
     let of = |item: Option<&Item>| match item.map(|item| &item.def(catalogue).does) {
-        Some(Does::FrontSubframe(linkage)) | Some(Does::RearSubframe { linkage, .. }) => {
+        Some(Does::FrontSubframe { linkage, .. }) | Some(Does::RearSubframe { linkage, .. }) => {
             Some(*linkage)
         }
         _ => None,

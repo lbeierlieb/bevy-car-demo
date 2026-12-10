@@ -178,9 +178,13 @@ impl Frame<'_> {
 /// What's under `chassis`' body when it's built of `car` (its tree).
 pub fn mesh(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Mesh {
     let mut b = Builder::default();
+    // The wheels where the car's subframes put them (the drive shafts reach out to them).
     let frame = Frame {
         body: &chassis.body,
-        wheels: chassis.wheels(),
+        wheels: Wheels {
+            track: crate::items::track(catalogue, car),
+            ..chassis.wheels()
+        },
     };
     let exhaust = engine_bay(&mut b, &frame, catalogue, chassis, car);
     cabin(&mut b, &frame, catalogue, chassis, car);

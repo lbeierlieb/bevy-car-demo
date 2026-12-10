@@ -287,6 +287,12 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   rear, and `Bench::finish` checks each brake against its corner's rim; `Condition`
   carries pads, clutch, gears and shafts (`Car::place` keeps them, `rebuilt` for the
   same parts).
+- **The track is the subframes'** (`items::track`): the chassis' `track`, wider by what
+  the fitted front and rear subframe add (`wider` in `Does::FrontSubframe` and
+  `Does::RearSubframe`; an engine subframe adds nothing). `CarSetup::track` is what the
+  linkages, the bars' leverage, the hull and the drawn drive shafts go by: for a built
+  car never read `Chassis::track`, which is what the body model and traffic are built
+  on.
 - **Superchargers** (user's decision): the centrifugal one is universal, on the block's
   slot (`catalogue::SUPERCHARGER_SLOT`; its ids stay `turbocharger.*`). The **Roots
   blower replaces the intake**: each family has a blower manifold for the intake
@@ -470,7 +476,8 @@ tunnel on the chassis whose `Chassis::tunnel` is a kit, and rear flares.
   shell's `Chassis::room` widened by the parts at the arches (`Does::Arch`): widebody
   fenders in front (the narrower of the two counts), welded flares at the rear.
   `Bench::finish` and the tire shop's sizes check every wheel against it. The wheel
-  stays centred on the track (no rim offset), so the limit is the width.
+  stays centred on the track (no rim offset), so the limit is the width, less what a
+  wider subframe moves the wheel out (see "Parts with physics").
 
 ## Drivetrains made of parts
 

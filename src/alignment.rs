@@ -308,7 +308,7 @@ fn build_bay(
     let setup = &car.setup;
     let middle = (setup.front_z + setup.rear_z) / 2.0;
     let axles = [setup.front_z - middle, setup.rear_z - middle];
-    let track = setup.build.chassis().track;
+    let track = setup.track;
     let lane = (track[0] + track[1]) / 4.0;
     let (front_end, rear_end) = (axles[0] - 1.3, axles[1] + 1.1);
     let length = rear_end - front_end;
