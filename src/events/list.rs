@@ -315,7 +315,7 @@ pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
     for event in events.iter_mut() {
         resolve_strip(event, terrain)?;
         if let Some(area) = &mut event.area {
-            (area.find_spots(terrain, event.at)).map_err(|e| format!("{}: {e}", event.name))?;
+            (area.resolve(terrain, event.at)).map_err(|e| format!("{}: {e}", event.name))?;
         }
     }
     if events.iter().all(|event| event.routes.is_empty()) {

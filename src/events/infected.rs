@@ -212,6 +212,10 @@ impl Outcome {
 /// ends' ground) and overlap their neighbours by this much (m).
 pub const PIECE: f32 = 8.0;
 const OVERLAP: f32 = 0.5;
+/// Once on the map, a barrier whose boards (straight between its ends' ground) are
+/// farther than this off the ground between (m) is split in two, down to this long (m).
+const FIT: f32 = 0.3;
+const SHORTEST: f32 = 1.5;
 /// R and a car out of the area go to road spots at least this far inside the outline (m),
 /// found this far apart along the roads (m).
 pub const SPOT_IN: f32 = 15.0;
@@ -297,10 +301,12 @@ impl Area {
         }
     }
 
-    /// Finds the road spots inside (`SPOT_IN` in at least, `SPOT_EVERY` apart along the
-    /// roads for cars, in their right-hand lane), or says what's wrong: the marker at
-    /// `marker` outside, no road inside.
-    pub fn find_spots(&mut self, terrain: &Terrain, marker: Vec2) -> Result<(), String> {
+    /// Puts the area on the map: the fence's barriers split where the ground under them
+    /// isn't even enough (`fit`), and the road spots inside found (`SPOT_IN` in at least,
+    /// `SPOT_EVERY` apart along the roads for cars, in their right-hand lane); or says
+    /// what's wrong: the marker at `marker` outside, no road inside.
+    pub fn resolve(&mut self, terrain: &Terrain, marker: Vec2) -> Result<(), String> {
+        self.fence = fit(&fence(&self.outline), terrain);
         if self.depth(marker) < SPOT_IN {
             return Err(format!(
                 "the marker has to be {SPOT_IN:.0} m inside the area at least"
@@ -378,6 +384,43 @@ fn fence(outline: &[Vec2]) -> Vec<Barrier> {
         }
     }
     fence
+}
+
+/// How far `barrier`'s boards are off the ground under them, at most (m).
+fn off_ground(barrier: &Barrier, terrain: &Terrain) -> f32 {
+    let ground = |p: Vec2| terrain.ground(p.x, p.y, f32::INFINITY).height;
+    let side = barrier.out.perp() * barrier.width / 2.0;
+    let (from, to) = (barrier.at - side, barrier.at + side);
+    let (left, right) = (ground(from), ground(to));
+    (1..16)
+        .map(|k| {
+            let t = k as f32 / 16.0;
+            (left + (right - left) * t - ground(from.lerp(to, t))).abs()
+        })
+        .fold(0.0, f32::max)
+}
+
+/// `fence` with each barrier farther than `FIT` off the ground split in halves (each
+/// overlapping the other) until it's near enough or `SHORTEST`.
+fn fit(fence: &[Barrier], terrain: &Terrain) -> Vec<Barrier> {
+    let mut fitted = Vec::new();
+    let mut todo: Vec<Barrier> = fence.iter().rev().copied().collect();
+    while let Some(barrier) = todo.pop() {
+        let span = barrier.width - OVERLAP;
+        if span / 2.0 < SHORTEST || off_ground(&barrier, terrain) <= FIT {
+            fitted.push(barrier);
+            continue;
+        }
+        let across = barrier.out.perp();
+        for side in [1.0, -1.0] {
+            todo.push(Barrier {
+                at: barrier.at + across * side * span / 4.0,
+                width: span / 2.0 + OVERLAP,
+                ..barrier
+            });
+        }
+    }
+    fitted
 }
 
 /// What a player in a round of Infected is shown (the server's: see `views`), a part each.
@@ -997,5 +1040,83 @@ mod tests {
         assert_eq!(view.marks.len(), 3);
         assert!(view.rules.private);
         assert_eq!(view.rules.held_until, None);
+    }
+}
+
+#[cfg(test)]
+mod gerach {
+    use std::collections::HashMap;
+
+    use super::{Settings, Spread};
+    use crate::events::EventKind;
+    use crate::events::round::{Game, Phase, Play, Round};
+    use crate::terrain::Terrain;
+
+    /// The repo's Infected at Gerach: its area resolves (the marker inside, road spots
+    /// all over it), its fence stands clear of every house, its boards follow the
+    /// ground closely enough, and the view with the fence stays small enough to be sent
+    /// whole on each infection.
+    #[test]
+    fn gerachs_area_is_fenced_clear_of_the_houses() {
+        let terrain = Terrain::baked();
+        let mut events = crate::events::parse(crate::events::LIST).unwrap();
+        crate::events::resolve(&mut events, &terrain).unwrap();
+        let (e, event) = (events.iter().enumerate())
+            .find(|(_, event)| event.kind == EventKind::Infected)
+            .expect("Infected in the list");
+        let area = event.area.as_ref().unwrap();
+        let length: f32 = (area.edges()).map(|(a, b)| a.distance(b)).sum();
+        println!(
+            "{}: {} points, {length:.0} m round, {} barriers, {} road spots",
+            event.name,
+            area.outline.len(),
+            area.fence.len(),
+            area.spots.len()
+        );
+        assert!(area.spots.len() >= 50, "{}", area.spots.len());
+        // Every house wholly on one side, and this far from the fence at least (m).
+        const CLEAR: f32 = 5.0;
+        for building in &terrain.buildings {
+            let inside = area.contains(building.outline[0]);
+            for &p in &building.outline {
+                assert_eq!(area.contains(p), inside, "a house across the fence at {p}");
+                assert!(area.depth(p).abs() >= CLEAR, "a house by the fence at {p}");
+            }
+        }
+        // How far the boards (straight between their ends' ground) are off the ground
+        // between (m): above it, or into it.
+        let off = (area.fence.iter())
+            .map(|barrier| super::off_ground(barrier, &terrain))
+            .fold(0.0, f32::max);
+        println!("boards up to {off:.2} m off the ground");
+        assert!(off < 0.6, "{off} m");
+        // The view of a running round.
+        let round = Round {
+            event: e as u16,
+            players: (1..=8).collect(),
+            host: 1,
+            game: Game::Infected(Settings::default()),
+            phase: Phase::Running {
+                start: 0.0,
+                play: Play::Infected(Spread::default()),
+            },
+            best: Vec::new(),
+            ai_room: 0,
+            preparing: false,
+        };
+        let names = HashMap::new();
+        let catalogue = crate::catalogue::builtin();
+        let view = crate::events::views::viewing(
+            &round,
+            2,
+            &events,
+            &names,
+            &catalogue,
+            crate::events::views::view_of,
+        );
+        let bytes = crate::net::wire::encode(&view).len();
+        println!("the view: {bytes} B");
+        assert!(view.objects.len() <= crate::events::view::MOST_OBJECTS);
+        assert!(bytes < 20_000, "{bytes} B");
     }
 }
