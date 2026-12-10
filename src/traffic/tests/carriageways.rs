@@ -683,3 +683,91 @@ fn a_long_run_on_the_motorway() {
     assert!(crashes <= 4, "{crashes} crashed");
     assert!(right.1 > left.1, "keeping right");
 }
+
+/// The carriageway's legs on from `leg` (itself first), keeping to the carriageway at
+/// each node, for at least `length` m or to where it ends.
+fn carriageway_on(network: &Network, leg: Leg, length: f32) -> Vec<Leg> {
+    let mut legs = vec![leg];
+    let mut far = network.lane(leg).length();
+    while far < length {
+        let last = *legs.last().unwrap();
+        let Some(next) = network
+            .next(last)
+            .find(|&n| network.edges[n.edge as usize].carriageway && n.edge != last.edge)
+        else {
+            break;
+        };
+        far += network.lane(next).length();
+        legs.push(next);
+    }
+    legs
+}
+
+/// The ramps onto a carriageway's merge lane, with the carriageway's leg each joins.
+fn ramps(network: &Network) -> Vec<(Leg, Leg)> {
+    let legs = (0..network.edges.len() as u32)
+        .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }));
+    legs.filter(|&leg| network.legal(leg) && slip(network, leg))
+        .filter_map(|ramp| {
+            let on = network.next(ramp).find(|&next| {
+                network.edges[next.edge as usize].carriageway && network.has_turn_lanes(next)
+            })?;
+            Some((ramp, on))
+        })
+        .collect()
+}
+
+/// Alone up each ramp onto a merge lane, a driver liking the limit merges before the
+/// merge lane's end and is up to `UP_TO_SPEED` within `UP_WITHIN` of coming onto the
+/// carriageway (where it runs on that far; one ramp near an end is too short): nothing on
+/// the way slows it down (a path that kept weaving into the right-hand lane after its
+/// merge lane closed held cars at 70-80 km/h for a kilometre and more).
+#[test]
+fn cars_up_every_ramp_get_up_to_speed() {
+    /// The speed (m/s), and within how far of coming onto the carriageway (m).
+    const UP_TO_SPEED: f32 = 110.0 / 3.6;
+    const UP_WITHIN: f32 = 800.0;
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let ramps = ramps(&network);
+    let mut measured = 0;
+    for &(ramp, on) in &ramps {
+        let mut route = vec![ramp];
+        route.extend(carriageway_on(&network, on, 2.0 * UP_WITHIN));
+        let runs_on: f32 = route[1..].iter().map(|&l| network.lane(l).length()).sum();
+        let mut car = on_route(world, &route, 20.0, 7);
+        car.driver.as_mut().unwrap().speed = 15.0;
+        let mut cars = vec![car];
+        let dt = 1.0 / 60.0;
+        let (mut driven, mut came_on, mut merged, mut up) = (0.0, None, false, None);
+        for _ in 0..90 * 60 {
+            step_all((&network, &terrain), &mut cars, &[], false, dt);
+            let Some(d) = cars[0].driver.as_ref() else {
+                break;
+            };
+            driven += d.speed * dt;
+            if came_on.is_none() && network.edges[d.route[0].edge as usize].carriageway {
+                came_on = Some(driven);
+            }
+            merged |= d.lanes.is_some_and(|l| l.lane >= 0 && l.change.is_none());
+            if let Some(came_on) = came_on
+                && d.speed >= UP_TO_SPEED
+            {
+                up = Some(driven - came_on);
+                break;
+            }
+        }
+        println!(
+            "up {ramp:?} onto {on:?} (on for {runs_on:.0} m): merged {merged}, up to speed \
+             {up:?} m after coming on"
+        );
+        assert!(merged, "up {ramp:?}: merged");
+        if runs_on > 2.0 * UP_WITHIN {
+            measured += 1;
+            assert!(up.is_some_and(|up| up < UP_WITHIN), "up {ramp:?}: {up:?} m");
+        }
+    }
+    assert!(measured > 10, "{measured} of {} ramps", ramps.len());
+}

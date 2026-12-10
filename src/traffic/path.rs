@@ -289,8 +289,9 @@ pub(super) fn slip(network: &Network, leg: Leg) -> bool {
 /// from the next leg's start and it goes on straight (or has no other way); else the
 /// through lane. Off a slip road onto a one-way road whose merge lane is open from its
 /// start, the merge lane, and on in it as long as it goes on (to where it closes into the
-/// through lane). The route's last leg (what comes after it isn't known yet): the through
-/// lane (`Driver::plan` plans past legs with turn lanes, so a leg's lane never changes once
+/// through lane: a right-hand lane opening on a later leg is another, not taken). The
+/// route's last leg (what comes after it isn't known yet): the through lane
+/// (`Driver::plan` plans past legs with turn lanes, so a leg's lane never changes once
 /// it's planned).
 pub(super) fn choices(
     network: &Network,
@@ -302,6 +303,12 @@ pub(super) fn choices(
     let open_at_start = |leg: Leg, c: LaneChoice| {
         (network.turn_lane(leg, c))
             .is_some_and(|lane| lane.points[0].distance(network.lane(leg).points[0]) > 0.5)
+    };
+    // Whether it's open at its end (doesn't close into the through lane on the leg).
+    let open_at_end = |leg: Leg, c: LaneChoice| {
+        let end = |lane: &network::Lane| lane.points[lane.points.len() - 1];
+        (network.turn_lane(leg, c))
+            .is_some_and(|lane| end(lane).distance(end(network.lane(leg))) > 0.5)
     };
     let oneway = |leg: Leg| network.edges[leg.edge as usize].oneway != 0;
     for i in (0..route.len().saturating_sub(1)).rev() {
@@ -325,7 +332,8 @@ pub(super) fn choices(
     let mut before = came;
     for (i, &leg) in route.iter().enumerate() {
         let merging = before.is_some_and(|(b, c)| {
-            oneway(leg) && (slip(network, b) || (c == LaneChoice::Right && oneway(b)))
+            oneway(leg)
+                && (slip(network, b) || (c == LaneChoice::Right && oneway(b) && open_at_end(b, c)))
         });
         if merging && open_at_start(leg, LaneChoice::Right) {
             lanes[i] = LaneChoice::Right;

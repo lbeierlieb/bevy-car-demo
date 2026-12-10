@@ -178,7 +178,10 @@ back right. MOBIL and the rest are assumptions.
   changing lanes counts in the one it's moving to too (`Vehicle::changing`).
 - No passing on the right above `V_CRIT` (`left_leader` in `drive`).
 - Merging: it floors it (`MERGE_ACCELERATION`, `Shifter::floored`), moves over once
-  safe, and stops before the merge lane narrows if no gap comes. The longer it waits,
+  safe, and stops before the merge lane narrows if no gap comes. Its path stays in the
+  merge lane only while that runs on into the next leg (`choices`): a right-hand lane
+  opening further on is another one; taking it made the path weave in and out, and the
+  bends of the weave held cars far under the limit. The longer it waits,
   the harder it lets the new follower brake, so nobody waits for good. Polite drivers
   move left for one merging (`COURTESY`).
 - Exits: a driver keeps right from `EXIT_REACH` before its exit and moves over at the
