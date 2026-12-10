@@ -13,9 +13,10 @@ use bevy::prelude::*;
 use crate::looks::{Looks, Motion};
 use crate::terrain::Terrain;
 
-/// Cars farther from the camera (m) aren't looked at: they only dry.
+/// Cars farther from the camera (m) aren't looked at: they only dry, and throw nothing
+/// up (the spray's range too).
 pub const RANGE: f32 = 150.0;
-/// A wheel standing in more water than this (m) wades (as the spray's).
+/// A wheel standing in more water than this (m) wades (the spray's and the wake's too).
 pub const WET: f32 = 0.03;
 /// How quickly the car's speed follows its drawn place (s): remote cars' places jitter.
 const SPEED_LAG: f32 = 0.1;

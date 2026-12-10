@@ -31,10 +31,8 @@ use crate::graphics::{Graphics, Particles};
 use crate::looks::{Looks, Motion, Moving};
 use crate::physics::surface::Surface;
 use crate::terrain::Terrain;
-use crate::wading::Wade;
+use crate::wading::{RANGE, WET, Wade};
 
-/// Cars farther from the camera (m) throw nothing up.
-const RANGE: f32 = 150.0;
 /// The most particles alive at once, for each setting.
 const MOST: [usize; 2] = [600, 2000];
 /// Emission rates are scaled by this on the low setting.
@@ -47,9 +45,8 @@ const JUMP: f32 = 90.0;
 const SLIP_LAG: f32 = 0.08;
 /// Gravity on chunks (m/s²).
 const GRAVITY: f32 = 9.81;
-/// A wheel standing in more water than this (m) splashes it whatever the ground under
-/// it, the more the deeper: each metre of depth adds this many times the spray.
-const WET: f32 = 0.03;
+/// A wheel standing in more water than `WET` splashes it whatever the ground under it,
+/// the more the deeper: each metre of depth adds this many times the spray.
 const WADE_SPRAY: f32 = 8.0;
 /// A wheel going into the water at full splash (`Wade`) throws up this many puffs and
 /// drops at once.
