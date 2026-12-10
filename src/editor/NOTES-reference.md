@@ -1,49 +1,39 @@
 # Reference: map editing
 
-Reference for the notes in `src/editor/CLAUDE.md`: how the roads, curbed corners, the
-ground cut under the roads and the ribbon clipping are built, with every rule and the
-tests that hold them, the kerb tests' numbers, and the land's measured creases ("The
-land": read it before tuning the diagonal rule or the bake's filter). Read it before changing road geometry in the bake
-(`tools/bake/src/roads.rs`, `profile.rs`, `corners.rs`) or the game (`src/terrain/`).
-Also the mapping guide (which OSM tags the bake reads and what each does, for editing
-`map/gerach.osm` in JOSM or the editor) and the map editor's keys: read them when
-the user asks how to map something or which key does what.
+Reference for the notes in `src/editor/CLAUDE.md`. Read "Roads" before changing road
+geometry in the bake (`tools/bake/src/roads.rs`, `profile.rs`, `corners.rs`) or the game
+(`src/terrain/`); "The land" before tuning the diagonal rule or the bake's filter; the
+mapping guide (which OSM tags the bake reads and what each does) and the map editor's
+keys when the user asks how to map something or which key does what.
 
 ## The land
 
-`terrain::tests::land_creases` (ignored). Creases per km² (the angle between the normals
-of two triangles sharing an edge; cells within 1.5 m of any road's edge left out; "near"
-= full-detail cells whose middle is within 20 m of a road for cars' edge). Breakovers:
-the change in slope between consecutive 1.25 m halves of a 2.5 m wheelbase on `land`,
-along 0°, 45° (along a–d), 90° and 135° to the grid near roads; the max is always ~90°
-(walls, cut edges), read p99.9 / p99.99.
+Measured by `terrain::tests::land_creases` (ignored) on Gerach, as shipped (a diagonal
+per cell, the bake's Gaussian near roads). Creases: the angle between the normals of two
+triangles sharing an edge, per km², cells at a road's edge left out; "near" is within
+20 m of a road for cars' edge. Breakovers: the change in slope between the two halves
+of a 2.5 m wheelbase on `land` near roads, along 0°, 45°, 90° and 135° to the grid; the
+max is always ~90° (walls, cut edges), so read the high percentiles.
 
-| creases per km² | km² | >5° | >10° | >15° | >20° |
-|---|---|---|---|---|---|
-| near roads, fixed a–d diagonal | 18.5 | 78578 | 27766 | 11150 | 4616 |
-| near roads, diagonal per cell | 18.5 | 56910 | 17145 | 6045 | 2259 |
-| near roads, + filter σ 1.5 m | 18.5 | 34726 | 8594 | 2896 | 1141 |
-| near roads, + filter σ 1.75 m (shipped) | 18.5 | 28915 | 7017 | 2474 | 993 |
-| near roads, + filter σ 2 m | 18.5 | 24616 | 6081 | 2206 | 901 |
-| farther, fixed a–d | 41.7 | 35046 | 11316 | 4512 | 1922 |
-| farther, diagonal per cell | 41.7 | 24430 | 6679 | 2353 | 943 |
-| farther, + filter σ 1.75 m (fade zone only) | 41.7 | 21249 | 5603 | 1990 | 818 |
-| coarse (8 m), any | 16.8 | ~8290 | ~3017 | ~1603 | ~755 |
-
-| breakover (share > 5° / > 10°, p99.99) | 0° | 45° | 90° | 135° |
+| creases per km² | >5° | >10° | >15° | >20° |
 |---|---|---|---|---|
-| fixed a–d | 5.61 / 1.50 %, 36.4° | 4.85 / 1.21 %, 33.0° | 5.61 / 1.45 %, 35.4° | 7.14 / 1.81 %, 43.8° |
-| diagonal per cell | 5.49 / 1.39 %, 35.2° | 5.58 / 1.38 %, 34.8° | 5.48 / 1.34 %, 33.9° | 5.31 / 1.26 %, 32.6° |
-| + filter σ 1.5 m | 3.23 / 0.67 %, 32.1° | 3.28 / 0.66 %, 32.0° | 3.15 / 0.65 %, 30.5° | 3.09 / 0.57 %, 30.4° |
-| + filter σ 1.75 m | 2.63 / 0.54 %, 31.3° | 2.67 / 0.53 %, 31.4° | 2.56 / 0.53 %, 29.8° | 2.50 / 0.45 %, 29.9° |
-| + filter σ 2 m | 2.20 / 0.46 %, 30.5° | 2.23 / 0.45 %, 30.9° | 2.14 / 0.45 %, 29.4° | 2.06 / 0.39 %, 29.3° |
+| near roads | 28915 | 7017 | 2474 | 993 |
+| farther | 21249 | 5603 | 1990 | 818 |
+| coarse chunks | ~8290 | ~3017 | ~1603 | ~755 |
 
-- The simpler diagonal rule "b–c when |b − c| < |a − d|" (along the contour) is worse:
-  near roads 65120 / 20482 / 7557 / 2960 creases, breakovers 5.5–5.7 % over 5°.
-- The filter's change to the land where it's fully on (6.7 M vertices), σ 1.75 m:
-  median 1.3 cm, p90 8 cm, p99 21 cm, p99.99 0.7 m, max 2.0 m (σ 1.5 m: p99 16 cm,
-  max 1.6 m; σ 2 m: p99 27 cm, max 2.4 m). The most changed blocks are the
-  motorway's cutting and embankment edges (around 3800..4400, 2200..2950).
+| breakover | 0° | 45° | 90° | 135° |
+|---|---|---|---|---|
+| share > 5° | 2.63 % | 2.67 % | 2.56 % | 2.50 % |
+| share > 10° | 0.54 % | 0.53 % | 0.53 % | 0.45 % |
+| p99.99 | 31.3° | 31.4° | 29.8° | 29.9° |
+
+- With a fixed a–d diagonal and no Gaussian there were 2.7 times the creases over 5°
+  near roads, and breakovers differed by direction (worst at 135°). The simpler rule
+  "b–c when |b − c| < |a − d|" was worse than the shipped one.
+- The filter's width is a trade: a wider one cuts a few more creases but flattens small
+  real ditches further (a 2 m wide ditch keeps under half its depth as shipped, two
+  thirds with the box alone). The land it changes most is the motorway's cutting and
+  embankment edges.
 
 ## Roads
 
@@ -107,7 +97,7 @@ centroid is inside a ribbon segment are dropped, those inside a corner fan are t
 corner (road colour); a point on a ribbon outline gets the drawn ribbon's height, else
 on a corner outline the corner's, else inside a corner its surface, else the grid's.
 - The ribbon segment is shared code (`Strip`), so outline and ribbon agree exactly; its
-  last row is exactly the next segment's first. ~0.8 ms a chunk.
+  last row is exactly the next segment's first.
 - Spade asserts on degenerate input (an outline added twice once split): outlines are
   deduplicated, and a road's end row isn't one where it runs on into another road's end.
   `every_chunk_is_cut` cuts the whole map (the web build aborts on a panic; natively a
@@ -130,77 +120,22 @@ ribbons' union is the same); the physics' surface is the best covering road's.
 
 ## Road markings
 
-Measured on Gerach (`markings::tests::the_whole_map_is_painted_on_the_ribbons`, prints
-them): 349 k paint triangles (297 k before the solid centre lines) over the map's 12.5 M ribbon triangles (~2 %); the chunk
-with the most paint (1.9 k triangles, a B 279 junction with pockets and arrows) builds its
-ribbons in 11.3 ms, 11.8 ms with the paint (`BUILD_BUDGET` is 4 ms a frame, at least one
-chunk); `Markings::new` (with the lane layout) ~38 ms at load, ~130 ms with the sight
-distances (`blind`: ~90 ms).
-No overtaking on Gerach (`gerachs_centre_lines_are_solid_where_blind` prints it and the
-roads with the most): of 53.8 km of centre line that would be dashed, 27.4 km (51 %) is
-solid. By cause, each alone: the heights (crests) 24 %, the bends with what's beside
-43 % (bends alone with nothing beside blocking, 40 m clear: 9 %; forest and scrub are
-most of the rest), stop and give-way lines 0.6 %; filling the gaps adds ~5 points. The
-most: winding roads through forest and over the hills (e.g. the tertiary at (1993, 183),
-1015 m all solid; a 240 m straight between two sharp bends at (2240, −465) is solid too:
-250 m of sight can't be had on it).
-Vertices lie 1–10 mm over `Terrain::ground` + the asphalt's lift but for ~0.2 % (the
-ribbon itself lies off `ground` by a few mm, at junctions up to −3/+7 cm).
-Tests (`markings.rs`): dashes 6 m ± 2 % and gaps 12 m along a 150 m radius curve, edge
-lines unbroken (`dashes_keep_their_length_along_a_curve`); the dashes run on across a
-`runs_into` joint, also where the second way's points run back (`dashes_run_on_across_a_joint`); a T junction: the minor road's
-centre line stops short, the main road's runs through, its edge dashed across the
-mouth on that side only, the give-way blocks across the half driving in
-(`the_minor_roads_centre_line_stops_short_of_the_junction`); which roads are lined
-(`only_asphalt_main_roads_are_lined`); the B 279's pockets: a solid centre line, the
-Leitlinie's dashes, arrows on both lanes (`pockets_are_painted_from_their_lanes`); the
-centre line solid round a 150 m bend and over a crest, dashed on a flat straight and a
-1500 m curve (`the_centre_line_is_solid_where_one_cant_see_to_overtake`), over 30 m before
-a give-way line (`the_centre_line_is_solid_before_a_give_way_line`); cycle lanes 1.5 m
-inside the edges, dashed or broad, none on a road too narrow
-(`cycle_lanes_are_painted_inside_the_edges`), Gerach's three tagged ways baked but too
-narrow (`gerachs_cycle_lanes_are_painted_where_there_is_room`; bake
-`roads::tests::a_roads_cycle_lanes_come_from_its_tags`); zebras' bars centred across the
-road, their length by class, other lines kept off (`zebras_are_bars_across_the_road`),
-Gerach's on asphalt only (`gerachs_zebras_are_painted_on_asphalt`; bake
-`roads::tests::zebras_are_known_by_their_tags`); the
-lane layout's own tests in `lanes.rs` (lines continuous along every road and across
-every joint, tagged lanes as tagged, a taper opening the turn lane); every painted segment of Gerach builds, inside
-its road. A damaged server map never panics the planning (`a_damaged_map_file_is_an_error`).
-Bake: `roads::tests::a_roads_facts_come_from_its_tags`,
-`junction_lines_lie_where_their_nodes_are` (the line's `along` is its node's point, so
-it lies on the road exactly); Gerach: 212 junction lines from 281 tagged nodes (others
-on paths, deleted ways or off the map), `the_baked_map_knows_its_roads_classes_and_junction_lines`.
-
-## The open country
-
-Gerach's bake (it prints a line per rule; `country.rs`): tree rows 28 trees (6 ways),
-avenues 1764, stream banks 2009 trees and 525 bushes, orchards 730 (19 orchards),
-field edges 3123 trees and 1702 hedges (76 km), field trees 88 (meadows are rare);
-places dropped by keep-out: water 4120, forest 2435, edge 2299, junction 1368, village
-1319, road 884, bridge 81, crowded 59, fence 23, race 14, house 6. 12 avenues in the
-conflicts file (mostly junctions, and cycleways beside the road). Plants in the map
-14194 (5151 before: gardens'); fences 10386 (8674).
-Costs (`scenery::tests::open_country_costs`, ignored, prints them; the trees now in a
-mesh of their own, counted with the objects): objects mesh of the
-densest chunk 12526 triangles (12496 before), of the densest village chunk 7406
-(7396), of the average open-country chunk (no houses, 7797 of them) 1111 (1043: +7 %,
-the plan's budget was +50 %); slowest chunk's objects 1.6 ms (`BUILD_BUDGET` 4 ms);
-obstacle grid 783 k boxes in 0.43 s at startup (737 k in 0.39 s before). A fruit or
-bank tree is 26 triangles (trunk 6, crown 20), a broadleaf 16.
+- Two tests print measurements of Gerach: `the_whole_map_is_painted_on_the_ribbons`
+  (paint triangles, build times) and `gerachs_centre_lines_are_solid_where_blind` (how
+  much centre line is solid, and the roads with the most).
+- The ribbon itself lies off `Terrain::ground` by a few mm (centimetres at junctions),
+  so paint is checked against the ribbon, not the ground.
+- A junction line's `along` is its node's point, so it lies on the road exactly. Tagged
+  nodes on paths, deleted ways or off the map give no line.
+- A damaged server map must never panic the planning (`a_damaged_map_file_is_an_error`).
 
 ## Kerbs
 
-`sim::kerbs` on `Terrain::flat_road_with_sidewalk` (a 3 m sidewalk 10 cm over a 6 m
-road's edge, kerb bevelled 3 cm), the default car, measured:
-
-- Walking pace (1.5 m/s in first, at 30°): all four wheels up, never under 1.47 m/s,
-  body up at most 0.31 m/s, a wheel off the ground at most 33 ms.
-- 30 km/h at 20° (third): all four up, body up 0.22 m/s and down 0.31 m/s at most,
-  peak vertical acceleration 4.3 m/s², roll under 2.1°, a wheel off the ground at most
-  42 ms: a bump, not a launch.
-- Two wheels up along the kerb at 30 km/h for 5 s: rolls 0.43°, drifts 0.16 m sideways
-  over 50 m.
+`sim::kerbs` drives the default car over `Terrain::flat_road_with_sidewalk`: up the kerb
+at walking pace and at 30 km/h at an angle, and along it with two wheels up. What it
+holds: all four wheels get up without the car stopping, a wheel is off the ground only
+for a few hundredths of a second, and at 30 km/h it is a bump, not a launch (roll of a
+couple of degrees, a little drift when straddling the kerb).
 
 ## Mapping guide: the tags the bake reads
 
