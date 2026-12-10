@@ -32,14 +32,14 @@ use crate::car::Car;
 use crate::ecu_ui::{self, EcuPanel};
 use crate::logs::view::{DynoLog, SaveShown, Viewer};
 use crate::looks::{Looks, Motion};
-use crate::menu::kit::{self, Panel, Place};
+use crate::menu::kit::{self, Panel};
 use crate::physics::engine::EngineBuild;
 use crate::physics::engine::carburettor::{self, Carburettor};
 use crate::physics::engine::hardware::EngineHardware;
 use crate::physics::engine::maps::{self, EngineMaps};
 use crate::physics::engine::parts::{Fitted, Parts};
 use crate::scene::{self, InScene, Orbit, Room, Scene, Swing};
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
+use crate::shops::{self, AtShop, SceneBack, ShopKind, Shops};
 use crate::sim::STEP;
 use crate::terrain::Terrain;
 use crate::workshop;
@@ -881,107 +881,104 @@ fn results(
         Tab::Runs => 640.0,
         Tab::Cams | Tab::Fuel => 460.0,
     };
-    if !at.stash.is_empty() {
+    let panel = Panel::new("dyno", "Dyno")
+        .width(width)
+        .back(Some(back_label));
+    let drawn = shops::scene_window(ctx, &shops, &mut at, panel, |ui| {
+        let view = &mut *view;
+        let tabs = [Tab::Runs, Tab::Ecu, Tab::Cams, Tab::Fuel];
+        kit::pick(ui, "Page", &mut view.tab, &tabs, |tab| {
+            match tab {
+                Tab::Runs => "Runs",
+                Tab::Ecu if carburetted => "Jets and advance",
+                Tab::Ecu => "ECU tune",
+                Tab::Cams => "Cams and boost",
+                Tab::Fuel => "Injectors and knock",
+            }
+            .to_string()
+        });
+        let running = view.running();
+        let holding = view.rollers.as_ref().and_then(|run| run.hold).is_some() && running;
+        let why_not = view.car.as_ref().and_then(cannot_run);
+        let can = !running && why_not.is_none();
+        let label = if view.asked.is_some() {
+            "Starting the run…"
+        } else if view.rollers.is_some() {
+            "Run it again: through the gears, a pull in fourth"
+        } else {
+            "Run it: through the gears, a pull in fourth"
+        };
+        again = ui
+            .add_enabled_ui(can, |ui| kit::button(ui, label))
+            .inner
+            .clicked();
+        if holding {
+            stop = kit::button(ui, "Stop holding").clicked();
+        } else {
+            hold = ui
+                .add_enabled_ui(can, |ui| {
+                    kit::button(ui, "Hold at this rpm and throttle, in fourth")
+                })
+                .inner
+                .clicked();
+        }
+        // Holding at an rpm and throttle, to tune the cells there.
+        let limit = (view.car.as_ref()).map_or(7000.0, |car| car.setup.engine.build.ecu.rev_limit);
+        kit::slider(
+            ui,
+            "Hold at",
+            &mut view.hold.rpm,
+            HOLD_FROM..=limit,
+            100.0,
+            |v| format!("{v:.0} rpm"),
+        );
+        let mut percent = view.hold.throttle * 100.0;
+        kit::slider(ui, "Throttle", &mut percent, 0.0..=100.0, 5.0, |v| {
+            format!("{v:.0} %")
+        });
+        view.hold.throttle = percent / 100.0;
+        if let Some(why) = why_not {
+            // What the engine lacks, where it lacks a part.
+            let lacks = (view.car.as_ref())
+                .filter(|car| car.setup.engine.parts.fitted == Fitted::Lacking)
+                .and_then(|car| {
+                    crate::items::engine_lacks(&car.setup.build.catalogue, &car.setup.car)
+                });
+            match lacks {
+                Some(lacks) => kit::warning(ui, &format!("{lacks}: it won't run.")),
+                None => kit::warning(ui, why),
+            }
+        } else if !view.refused.is_empty() {
+            kit::warning(ui, &view.refused);
+        }
+        match view.tab {
+            Tab::Runs => {
+                if !view.news.is_empty() {
+                    kit::warning(ui, view.news.trim());
+                }
+                shown_run(ui, view);
+                run_list(ui, view);
+            }
+            Tab::Ecu if carburetted => carburettor(ui, view),
+            Tab::Ecu => {
+                if let Some(car) = &mut view.car {
+                    crate::logs::view::dyno_rows(ui, &mut log, &mut viewer, car);
+                    ecu_ui::tuning(ui, &mut view.ecu, car, &mut connection);
+                }
+            }
+            Tab::Cams => cams(ui, view),
+            Tab::Fuel => {
+                if let Some(car) = &mut view.car {
+                    ecu_ui::injectors(ui, car);
+                    ecu_ui::knock(ui, car);
+                }
+            }
+        }
+    });
+    if !drawn {
         // The trunk and parts are up in its place (`trunk`).
         return Ok(());
     }
-    Panel::new("dyno", "Dyno")
-        .place(Place::Right)
-        .width(width)
-        .back(Some(back_label))
-        .show(ctx, |ui| {
-            let view = &mut *view;
-            let tabs = [Tab::Runs, Tab::Ecu, Tab::Cams, Tab::Fuel];
-            kit::pick(ui, "Page", &mut view.tab, &tabs, |tab| {
-                match tab {
-                    Tab::Runs => "Runs",
-                    Tab::Ecu if carburetted => "Jets and advance",
-                    Tab::Ecu => "ECU tune",
-                    Tab::Cams => "Cams and boost",
-                    Tab::Fuel => "Injectors and knock",
-                }
-                .to_string()
-            });
-            let running = view.running();
-            let holding = view.rollers.as_ref().and_then(|run| run.hold).is_some() && running;
-            let why_not = view.car.as_ref().and_then(cannot_run);
-            let can = !running && why_not.is_none();
-            let label = if view.asked.is_some() {
-                "Starting the run…"
-            } else if view.rollers.is_some() {
-                "Run it again: through the gears, a pull in fourth"
-            } else {
-                "Run it: through the gears, a pull in fourth"
-            };
-            again = ui
-                .add_enabled_ui(can, |ui| kit::button(ui, label))
-                .inner
-                .clicked();
-            if holding {
-                stop = kit::button(ui, "Stop holding").clicked();
-            } else {
-                hold = ui
-                    .add_enabled_ui(can, |ui| {
-                        kit::button(ui, "Hold at this rpm and throttle, in fourth")
-                    })
-                    .inner
-                    .clicked();
-            }
-            // Holding at an rpm and throttle, to tune the cells there.
-            let limit =
-                (view.car.as_ref()).map_or(7000.0, |car| car.setup.engine.build.ecu.rev_limit);
-            kit::slider(
-                ui,
-                "Hold at",
-                &mut view.hold.rpm,
-                HOLD_FROM..=limit,
-                100.0,
-                |v| format!("{v:.0} rpm"),
-            );
-            let mut percent = view.hold.throttle * 100.0;
-            kit::slider(ui, "Throttle", &mut percent, 0.0..=100.0, 5.0, |v| {
-                format!("{v:.0} %")
-            });
-            view.hold.throttle = percent / 100.0;
-            if let Some(why) = why_not {
-                // What the engine lacks, where it lacks a part.
-                let lacks = (view.car.as_ref())
-                    .filter(|car| car.setup.engine.parts.fitted == Fitted::Lacking)
-                    .and_then(|car| {
-                        crate::items::engine_lacks(&car.setup.build.catalogue, &car.setup.car)
-                    });
-                match lacks {
-                    Some(lacks) => kit::warning(ui, &format!("{lacks}: it won't run.")),
-                    None => kit::warning(ui, why),
-                }
-            } else if !view.refused.is_empty() {
-                kit::warning(ui, &view.refused);
-            }
-            match view.tab {
-                Tab::Runs => {
-                    if !view.news.is_empty() {
-                        kit::warning(ui, view.news.trim());
-                    }
-                    shown_run(ui, view);
-                    run_list(ui, view);
-                }
-                Tab::Ecu if carburetted => carburettor(ui, view),
-                Tab::Ecu => {
-                    if let Some(car) = &mut view.car {
-                        crate::logs::view::dyno_rows(ui, &mut log, &mut viewer, car);
-                        ecu_ui::tuning(ui, &mut view.ecu, car, &mut connection);
-                    }
-                }
-                Tab::Cams => cams(ui, view),
-                Tab::Fuel => {
-                    if let Some(car) = &mut view.car {
-                        ecu_ui::injectors(ui, car);
-                        ecu_ui::knock(ui, car);
-                    }
-                }
-            }
-            crate::shops::scene_rows(ui, &shops, &mut at);
-        });
     let view = &mut *view;
     // The hold under way follows the sliders, here and (told when they move) on the
     // server.
