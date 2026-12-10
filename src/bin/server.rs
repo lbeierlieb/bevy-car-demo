@@ -1,16 +1,6 @@
 //! The dedicated server (native only): the world without anything to see or hear, run
-//! headless, which players join over WebTransport (see "Multiplayer" in the notes).
-//!
-//! ```text
-//! server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 20] [--max-players 32]
-//!        [--map-players self|near|all] [--map-near 200] [--chat on|off]
-//!        [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]
-//!        [--map map.terrain] [--spawn "x z [heading]"]
-//!        [--telegram-token-file token --telegram-chat-file chat]
-//!        [--database URL | --database-file file] [--guests on|off]
-//! server --database URL user add|password|remove NAME
-//! server --database URL user list
-//! ```
+//! headless, which players join over WebTransport (see "Multiplayer" in the notes). Its
+//! options are in `USAGE`, which a wrong one prints.
 //!
 //! `--map-players` says who a player sees of the others on their map: nobody (`self`),
 //! the ones within `--map-near` metres (`near`, the default) or everyone (`all`).
@@ -47,6 +37,15 @@
 //! user's, group's or channel's id (or `@channel`); the bot must be in it, and a user
 //! must have written to the bot first.
 
+/// The command line, printed for a wrong option.
+#[cfg(not(target_arch = "wasm32"))]
+const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 20] [--max-players 32]\n       \
+    [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       \
+    [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]\n       \
+    [--map map.terrain] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
+    [--database URL | --database-file file] [--guests on|off]\n       \
+    server --database URL user add|password|remove NAME | user list";
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     use bevy::prelude::*;
@@ -60,9 +59,7 @@ fn main() {
     let options = match Options::parse(args.into_iter()) {
         Ok(options) => options,
         Err(e) => {
-            eprintln!(
-                "{e}\n\nusage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 20] [--max-players 32]\n       [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]\n       [--map map.terrain] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       [--database URL | --database-file file] [--guests on|off]\n       server --database URL user add|password|remove NAME | user list"
-            );
+            eprintln!("{e}\n\n{USAGE}");
             std::process::exit(2);
         }
     };
