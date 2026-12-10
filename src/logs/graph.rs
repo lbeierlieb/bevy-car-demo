@@ -2,7 +2,7 @@
 //! every channel at its moment, zoom and pan. One focusable widget, like the ECU grids:
 //! while it has the focus, left and right move the cursor (the view follows it), choose
 //! zooms in around it; up and down leave it. The mouse: a click puts the cursor there, a
-//! drag pans.
+//! drag pans, the wheel zooms around the pointer.
 
 use bevy_egui::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, pos2, vec2,
@@ -20,6 +20,8 @@ const GAP: f32 = 4.0;
 /// view).
 const SHORTEST: f32 = 1.0;
 const STEP: f32 = 0.01;
+/// The mouse wheel's scroll (points) that zooms by e (one notch zooms in by about a fifth).
+const WHEEL: f32 = 200.0;
 const COLORS: [Color32; 6] = [
     Color32::from_rgb(255, 170, 50),
     Color32::from_rgb(90, 170, 255),
@@ -73,10 +75,16 @@ impl View {
 
     /// Zooms by `factor` (under 1: in) around the cursor, within the log.
     pub fn zoom(&mut self, factor: f32, log: &Log) {
+        self.zoom_at(factor, self.cursor, log);
+    }
+
+    /// Zooms by `factor` (under 1: in) around time `at` (s), which stays where it is in
+    /// the view, within the log.
+    fn zoom_at(&mut self, factor: f32, at: f32, log: &Log) {
         let whole = log.seconds().max(SHORTEST);
         let span = (self.span * factor).clamp(SHORTEST.min(whole), whole);
-        let share = ((self.cursor - self.start) / self.span).clamp(0.0, 1.0);
-        self.start = self.cursor - share * span;
+        let share = ((at - self.start) / self.span).clamp(0.0, 1.0);
+        self.start = at - share * span;
         self.span = span;
         self.keep_in(log);
     }
@@ -121,6 +129,11 @@ impl View {
     }
 }
 
+/// How far the view zooms for the mouse wheel scrolled by `scroll` (points, up: in).
+fn wheel_zoom(scroll: f32) -> f32 {
+    (-scroll / WHEEL).exp()
+}
+
 /// The sample nearest time `t` (s).
 fn sample_at(log: &Log, t: f32) -> usize {
     ((t * RATE as f32).round().max(0.0) as usize).min(log.len().saturating_sub(1))
@@ -159,6 +172,18 @@ pub fn graph(ui: &mut egui::Ui, view: &mut View, log: &Log) {
         }
         if enter {
             view.zoom(0.5, log);
+        }
+    }
+    // The mouse wheel (or a pinch) over it zooms around the pointer's time, and is used
+    // up so the window doesn't scroll.
+    if response.hovered()
+        && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
+    {
+        let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+        if scroll != 0.0 || pinch != 1.0 {
+            ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+            let t = view.start + (pointer.x - area.left()) / area.width() * view.span;
+            view.zoom_at(wheel_zoom(scroll) / pinch, t, log);
         }
     }
     if let Some(pointer) = response.interact_pointer_pos() {
@@ -489,6 +514,13 @@ mod tests {
         }
         assert_eq!(view.span, SHORTEST);
         view.zoom(1000.0, &log);
+        assert_eq!((view.start, view.span), (0.0, log.seconds()));
+        // The wheel zooms around the pointer's time, which stays put.
+        view.whole(&log);
+        view.zoom_at(wheel_zoom(WHEEL * 2.0_f32.ln()), 45.0, &log);
+        assert!((view.span - 30.0).abs() < 1e-3, "{}", view.span);
+        assert!((view.start - 22.5).abs() < 1e-3, "{}", view.start);
+        view.zoom_at(wheel_zoom(-WHEEL * 2.0_f32.ln()), 45.0, &log);
         assert_eq!((view.start, view.span), (0.0, log.seconds()));
         assert_eq!(nice_step(7.3), 10.0);
         assert_eq!(nice_step(0.3), 0.5);

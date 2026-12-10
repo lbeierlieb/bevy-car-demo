@@ -130,7 +130,6 @@ settled with the user.
   server's car runs the tune the run started with (`dyno::start`, `Shadow::roll`).
 - Looks: dark wedges on a sloping nose under a low sun from behind (the Linnet, the
   Merrow), not in Blender's renders (`tools/models/CLAUDE.md`).
-- ECU logs: the mouse wheel doesn't zoom the graph (`logs/graph.rs`).
 - The Skerry is dark at night (no head lamps) and scrapes on Gerach's village roads
   ("The cars and engines", Skerry).
 

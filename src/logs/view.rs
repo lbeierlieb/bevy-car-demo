@@ -556,7 +556,7 @@ fn opened(
             kit::note(
                 ui,
                 "Left and right move the cursor, choose zooms in; the mouse: click puts the \
-                 cursor there, drag moves along.",
+                 cursor there, drag moves along, the wheel zooms.",
             );
             ui.columns(2, |columns| {
                 if kit::button(&mut columns[0], "Zoom out").clicked() {
