@@ -94,10 +94,11 @@ topic's note (and put new code of a topic in its folder where it has one).
 | ECU logs | `src/logs/CLAUDE.md` | |
 | Audio | `src/audio/CLAUDE.md` | |
 | Car models (Blender) | `tools/models/CLAUDE.md` | `cockpit.rs` |
+| Apps | this file | `lib.rs`, `main.rs`, `bin/` |
 | Beginner help | this file | `help.rs` |
 | Screenshots | the `screenshots` skill | `shot.rs` |
 | The Windows build, the icon | the `windows-build` skill | `icon.rs` |
-| Graphics, day and night, water, crops | the `visuals` skill | `graphics.rs`, `grade.rs`, `night.rs`, `sky.rs`, `spray.rs`, `water.rs`, `wind.rs`, `wading.rs`, `wake.rs`, `blended.rs`, `buildings.rs`, `trees.rs`, `scenery.rs`, `visuals.rs` |
+| Graphics, day and night, water, crops | the `visuals` skill | `graphics.rs`, `grade.rs`, `night.rs`, `sky.rs`, `spray.rs`, `water.rs`, `wind.rs`, `wading.rs`, `wake.rs`, `blended.rs`, `buildings.rs`, `trees.rs`, `scenery.rs`, `visuals.rs`, `shaders/` |
 
 - No note of their own (their module docs say what they do): `debug.rs` (the gizmos),
   `hud.rs`.

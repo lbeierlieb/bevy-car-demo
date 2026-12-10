@@ -152,7 +152,7 @@ parameters, purchases).
 
 ## Multiplayer
 
-A multiplayer sandbox. Native offers "Play alone" and "Join server" (a start menu); the
+A multiplayer game. Native offers "Play alone" and "Join server" (a start menu); the
 web only asks for the name (and an account's password) and joins the server its page came
 from.
 

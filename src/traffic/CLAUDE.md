@@ -108,7 +108,7 @@ reasonable behaviour; German lights, the numbers first guesses.
 - Signals no junction uses (`lights::used`) stay green and get a pole each legal way, so
   a signal a junction missed shows as extra poles beside its lights. A crossing's
   signals for people on foot are such: there are no people (user's decision).
-- Drawn by the sandbox's `LightsPlugin` (`lights::heads`; lamps as in "Lamps and night
+- Drawn by the game's `LightsPlugin` (`lights::heads`; lamps as in "Lamps and night
   lights" in the `visuals` skill), not on the map (M).
 
 ### Overtaking, indicators, honking

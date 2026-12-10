@@ -303,7 +303,7 @@ or `simple`:
 
 ## Traffic at the Baunach bridge
 
-The single-lane bridge (a narrow part, see "Traffic" in `src/physics/CLAUDE.md`) from
+The single-lane bridge (a narrow part, see "Traffic" in `src/traffic/CLAUDE.md`) from
 above, the car parked out of the view: `TRAFFIC=60 STEP=0.1 PLACE="620,2560,20"
 CAMAT="547,2600,70,55" BUILDINGS=simple`, 400–800 frames. Whether someone is waiting at
 a line (~33 m before the bridge's east end, behind the junction at the west end) in the

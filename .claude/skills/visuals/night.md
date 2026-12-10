@@ -38,10 +38,10 @@ share) scales the emissive of `night::Glow` (head and tail lens materials, share
   a byte; both indicators are the hazard lights): our car and the server's (players', AI
   racers') from `Lamps::of` (the pedal past `BRAKE_LAMP_PEDAL`, not the handbrake;
   `Drivetrain::reversing`), traffic from its driver (`Shifter::brakes`). Players'
-  indicators come from `Controls::indicators` (`car::Indicators::lamps`; keys in "Wheel
-  support"); AI racers and the drag strip's bots never indicate. Our car's relay ticks
-  with the blink (see "Audio"). Shop scenes' parked cars use `Motion::parked` (none
-  lit).
+  indicators come from `Controls::indicators` (`car::Indicators::lamps`; keys in
+  `Profile::keyboard`, `src/input/mod.rs`); AI racers and the drag strip's bots never
+  indicate. Our car's relay ticks with the blink (see "Audio"). Shop scenes' parked cars
+  use `Motion::parked` (none lit).
 - Our car (`car::Car`) has two `SpotLight`s at its head lamps (no shadows), hidden by
   day, and two weak, wide ones at its reverse lamps (`REVERSE_LIGHT`), shown at night in
   reverse; none until its model has come. Other cars get no real lights.

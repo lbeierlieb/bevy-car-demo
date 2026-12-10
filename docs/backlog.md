@@ -12,8 +12,9 @@ settled with the user.
 
 - Fitting rework (every part optional, the tree in the shop, tuning shops that only
   sell, the fitting dialog's defaults, engine swaps and the gearbox, engine states in
-  shops, cars lacking parts): "Shops", "Fitting at shops", "The parts list", "The
-  fitting dialog", "Missing parts", "Corners lacking parts" in "Cars".
+  shops, cars lacking parts): "Shops" (the fitting window, "The parts list", "The
+  fitting dialog"), "Fitting at shops" and "Missing parts" in "Owning cars and parts",
+  "Corners lacking parts" in "Cars".
 - Lanes (traffic's smoothed through lanes by turn pockets, solid centre lines as tagged,
   turn arrows on every lane with `turn:lanes`, main roads' lines running on through
   lesser junctions): "Road markings", the headers of `src/lanes.rs`, `markings.rs`,
@@ -25,8 +26,8 @@ settled with the user.
   track's mouth (`recipes.md`, "Open country").
 - Villages: front gardens' fences stand farther off roads without a sidewalk than
   planned, so AI drivers keep room to pass (`gardens.rs`, `OFF_ROAD`).
-- The Corwin's name and the F-series V8's are Claude's placeholders ("The Corwin", "The
-  F series").
+- The Corwin's name and the F-series V8's are Claude's placeholders (`corwin` in
+  `catalogue/chassis.rs`, the F47 in `catalogue/engines.rs`).
 - Stick steering: four modes to try with friends on pads; pick one (the others may go)
   and tune its defaults (`StickSteering::default`; "Stick steering" in
   `src/input/CLAUDE.md`).
@@ -67,6 +68,8 @@ settled with the user.
 - Drag races: the road's crown pulls an unsteered car out of its lane; from the chase
   camera the bar at the top covers the tree in the world; the bar's "Go!" is blank for
   its first frame ("Drag races").
+- AI drivers: the Grubenholz-Schleife's hairpin is too tight for any car in its lane, so
+  every bot runs wide onto the grass there; the route is the user's ("AI drivers").
 - Water: where another land use area overlaps a lake, its bed still follows the cells'
   staircase; a drained pond in the lidar sits low under its banks
   (`tools/bake/src/water.rs`).
@@ -97,7 +100,7 @@ settled with the user.
 - Pedal clutch: a locked clutch drags the engine down to a stall when spinning wheels
   catch grip while traction control has the gas shut ("Cars").
 - The Corwin's automatic held in first, floored, without traction control spins the car
-  round (`factory_cars_keep_their_shafts`; "The Corwin").
+  round (`factory_cars_keep_their_shafts`).
 - Superchargers: on a stock ECU (its maps end just over ambient) a blown engine knocks
   until retuned by hand at a dyno; past the redline with floating valves a Roots blower
   piles the intake up to the model's pressure limit
@@ -111,7 +114,7 @@ settled with the user.
 - ECU logs: dates show in UTC; the mouse wheel doesn't zoom the graph (`logs/view.rs`,
   `logs/graph.rs`).
 - The Skerry is dark at night (no head lamps) and scrapes on Gerach's village roads
-  ("The Skerry").
+  ("The cars and engines", Skerry).
 
 ## Not done yet, limitations
 
@@ -168,14 +171,14 @@ Engines and parts:
   superchargers at the dyno, supercharger wear ("Parts with physics").
 - Engines: the D23T is knock-limited below the real one's torque, accepted (user's
   decision; no direct injection, ever). A twin-scroll turbo that spools early without
-  hunting is still open ("The D and H families").
+  hunting is still open ("The cars and engines", the D23T).
 - Engine shop: bore wear; selling internals loose; a lower bake priority on non-Linux; a
   bare block of another stroke offered with a crank for it; the crank-with-rods window
   never seen in a screenshot ("The engine's insides").
 - No bake on the game's side: the ECU's factory calibration (`Ecu::calibrated`) still
   runs in the game; a trial wish isn't dropped on the server when the player leaves the
   dyno; the scenes' systems aren't run in a test (`cars_only_looked_at_bake_nothing`)
-  ("Engine model", "Trial bakes").
+  ("Engine model"; "Trial bakes" in "Server authority").
 - Catalogue: engine parts' masses are placeholders, one per slot (`engine_part_size`),
   so `car::lacking_mass` splits roughly; what's in a gearbox isn't counted ("Parts with
   physics").
@@ -216,13 +219,13 @@ Cars and handling:
   little) ("Drive shafts").
 - Harlow: slower to 100 km/h than the real cars; the gap is accepted (user's decision),
   it's the test bot's launch. No performance-pack variants, active exhaust or line lock;
-  its suspension stands in for the real one's ("The Harlow").
+  its suspension stands in for the real one's ("The cars and engines", Harlow).
 - The Corwin: quicker to 100 km/h than its period targets; other bodies, the six, a
-  big-block trim, period options ("The Corwin").
+  big-block trim, period options (`corwin` in `catalogue/chassis.rs`).
 - The Linnet: pop-up lamps drawn closed (user's decision for now); working ones, a 1.8
-  trim, a limited-slip trim, a hard top, the top up ("The Linnet").
+  trim, a limited-slip trim, a hard top, the top up ("The cars and engines", Linnet).
 - The Skerry: no hint that its grip grows with speed, a road car's gauges, no circuit to
-  show it on ("The Skerry").
+  show it on ("The cars and engines", Skerry; `sim/aero.rs`).
 
 Traffic, events, the rest:
 
@@ -313,9 +316,9 @@ Never measured:
 - Map: houses on their true outlines instead of fitted boxes, if the bake's split boxes
   look too blocky (`tools/bake/src/split.rs`, `buildings.rs`).
 - Cars: a top-class formula car with an engine family of its own, after the Skerry
-  (user's decision: later; "The Skerry").
+  (user's decision: later; "The cars and engines", Skerry).
 - Aero: slipstream and dirty air; needs the other cars' places in each step, which the
-  game's prediction hasn't (user's decision: later; "The Skerry").
+  game's prediction hasn't (user's decision: later; `sim/aero.rs`).
 - Water: lapping at lakes and streams near the camera in the ambience's synth
   ("Ambience").
 - Code, considered and deferred: the car's two axles as an array instead of pairs of
