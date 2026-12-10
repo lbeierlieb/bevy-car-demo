@@ -64,7 +64,7 @@ Harlow drift knocks, damper off / middle / max (standard; modified knuckles):
 ## Keys and sticks: measured
 
 From `key_runs` (`src/sim/keys.rs`, `TRACE=…`) and `stick_runs` (`STICK_RATE=…`,
-`STICK_CENTRE=…`), both ignored tests, with the defaults in `filter.rs`.
+`STICK_REACH=…`), both ignored tests, with the defaults in `filter.rs`.
 
 - Gas ramp: launching the Harlow 5.0 with traction control on spins the wheels 1.3 m
   instead of 3.2 m in 1.5 s; off, 17.7 m instead of 22.3 m (the ramp doesn't stop a
@@ -76,10 +76,8 @@ From `key_runs` (`src/sim/keys.rs`, `TRACE=…`) and `stick_runs` (`STICK_RATE=�
   hands off (Harlow 16°, Merrow 27° deepest, one swing back); a yaw kick at 130 km/h
   dies out without a swing. At 1 the wheels stay at the peak slip into the slide and the
   Harlow and the Merrow spin; at 0 it catches more (7–8°) but swings twice.
-- Sticks at twice the keys' rate: a full-stick lane change at 130 km/h spins the Harlow
-  and the Merrow in every mode but Less with speed.
-- Sticks at the keys' rate: Across the grip at centre 0.75 is the only mode that spins
-  nowhere (full-stick lane change 7–9° body slip, the handbrake slide caught hands off
-  at 9–13°); centre 0.5 spins the Merrow in the slide, 1.0 on the lane change. Direct
-  spins half-stick lane changes; Less with speed and Limited to grip don't catch the
-  handbrake slide in the Harlow or the Merrow.
+- Sticks at the keys' rate: full stick at 100 km/h settles at the peak slip (0.28–0.30
+  of the lock, 0.9–1.05 g); full-stick lane changes at 130 km/h 8–11° body slip, no
+  spin. Let go in the 0.3 s handbrake slide the wheels stay straight and the Harlow and
+  the Merrow spin (nothing catches it hands off).
+- At twice the rate, a full-stick lane change spins the Harlow and the Merrow.

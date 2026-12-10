@@ -36,9 +36,6 @@ settled with the user.
   has the chassis' own track ("Parts with physics").
 - The Corwin's name and the F-series V8's are Claude's placeholders (`corwin` in
   `catalogue/chassis.rs`, the F47 in `catalogue/engines.rs`).
-- Stick steering: four modes to try with friends on pads; pick one (the others may go)
-  and tune its defaults (`StickSteering::default`; "Stick steering" in
-  `src/input/CLAUDE.md`).
 - Car models: the user's review of the Tessel, Merrow, Aldine, Bothy and Corwin (its A
   pillar looks thick from the driver's seat); night lamps and mechanicals checked on
   every model ("Car models", `tools/models/corwin.py`).

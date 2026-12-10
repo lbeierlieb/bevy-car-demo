@@ -650,50 +650,43 @@ fn throttle_by_gear(ui: &mut egui::Ui, config: &mut WheelConfig) {
     );
 }
 
-/// How the profile's stick steers: the mode and its settings.
+/// How the profile's stick steers: its settings, or that its steering axis is a wheel
+/// without force feedback.
 fn stick_steering(ui: &mut egui::Ui, config: &mut WheelConfig) {
     use crate::input::filter::{
-        STICK_MOST_DEADZONE, STICK_MOST_OUTER, STICK_RATES, StickMode, StickSteering,
+        STICK_MOST_DEADZONE, STICK_MOST_OUTER, STICK_RATES, STICK_REACHES, StickSteering,
     };
-    let stick = &mut config.profile_mut().stick;
-    let names: Vec<String> = StickMode::ALL
-        .iter()
-        .map(|m| m.name().to_string())
-        .collect();
-    let mut index = (StickMode::ALL.iter())
-        .position(|&m| m == stick.mode)
-        .unwrap_or(0);
-    if kit::choice(ui, "Mode", &mut index, &names).changed() {
-        stick.mode = StickMode::ALL[index];
-    }
-    if stick.mode != StickMode::Direct {
-        kit::slider(
+    let profile = config.profile_mut();
+    kit::toggle(
+        ui,
+        "Steering is a wheel without force feedback",
+        &mut profile.plain_wheel,
+    );
+    if profile.plain_wheel {
+        kit::note(
             ui,
-            "Turning speed",
-            &mut stick.rate,
-            STICK_RATES,
-            0.5,
-            |v| format!("{v:.1} locks/s"),
+            "The wheel turns the front wheels directly, as a force feedback wheel does, \
+             with no dead zones. Set its steering curve to linear.",
         );
+        return;
     }
-    if stick.mode == StickMode::SlipWindow {
-        kit::slider(
-            ui,
-            "Stick in the middle",
-            &mut stick.centre,
-            0.0..=1.0,
-            0.05,
-            |v| {
-                if v <= 0.0 {
-                    "Straight".to_string()
-                } else if v >= 1.0 {
-                    "Along the slide".to_string()
-                } else {
-                    format!("{:.0} % along the slide", v * 100.0)
-                }
-            },
-        );
-    }
+    let stick = &mut profile.stick;
+    kit::slider(
+        ui,
+        "Full push turns to",
+        &mut stick.reach,
+        STICK_REACHES,
+        0.05,
+        |v| format!("{:.0} % of the peak grip angle", v * 100.0),
+    );
+    kit::slider(
+        ui,
+        "Turning speed",
+        &mut stick.rate,
+        STICK_RATES,
+        0.5,
+        |v| format!("{v:.1} locks/s"),
+    );
     let percent = |v: f32| format!("{:.0} %", v * 100.0);
     kit::slider(
         ui,
@@ -716,31 +709,15 @@ fn stick_steering(ui: &mut egui::Ui, config: &mut WheelConfig) {
     }
     kit::note(
         ui,
-        match stick.mode {
-            StickMode::Direct => {
-                "The stick turns the front wheels as a steering wheel would: full push, \
-                 full lock, at any speed."
-            }
-            StickMode::SpeedScaled => {
-                "Full push gives less lock the faster the car goes (at 100 km/h about a \
-                 third), and the wheels turn no faster than the turning speed."
-            }
-            StickMode::GripLimited => {
-                "As a steering wheel, but the front wheels never turn past their most grip, \
-                 and in a slide they are pushed the other way."
-            }
-            StickMode::SlipWindow => {
-                "The stick asks for grip, not an angle: full push turns the front wheels to \
-                 their most grip, the middle lets them follow the slide (countersteering by \
-                 themselves). Slow, it steers as a wheel."
-            }
-        },
+        "Let go, the front wheels point straight ahead. Full push turns them as far as \
+         their tires grip best right now (the slip angle of the most grip; past 100 % they \
+         go beyond it, scrubbing), never past full lock; in between as far as the stick \
+         is pushed. The wheels turn no faster than the turning speed.",
     );
     kit::note(
         ui,
-        "Only for a stick: a force feedback wheel always steers directly. A wheel without \
-         force feedback counts as a stick: set it to Direct and both dead zones to 0. The \
-         dead zone takes the whole stick's push, so pushing it ahead doesn't steer.",
+        "Only for a stick: a force feedback wheel always steers directly. The dead zone \
+         takes the whole stick's push, so pushing it ahead doesn't steer.",
     );
 }
 
@@ -950,8 +927,12 @@ fn bindings(ui: &mut egui::Ui, menu: &mut CentralMenu, wheel: &mut Wheel) -> Opt
          it asks for. Linear for a wheel and pedals; a force feedback wheel always steers \
          linearly.",
     );
-    let mode = config.profile().stick.mode.name();
-    if kit::submenu_with(ui, Screen::StickSteering.title(), mode).clicked() {
+    let shown = if config.profile().plain_wheel {
+        "A wheel".to_string()
+    } else {
+        format!("{:.0} % of peak grip", config.profile().stick.reach * 100.0)
+    };
+    if kit::submenu_with(ui, Screen::StickSteering.title(), &shown).clicked() {
         go = Some(Screen::StickSteering);
     }
     go

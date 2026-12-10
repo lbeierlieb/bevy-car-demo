@@ -6,8 +6,8 @@
 //!
 //! Keys and buttons: gas and brake ramp in (`KEY_GAS_RISE`), steering turns gradually,
 //! slower the faster the car goes, and the front wheels stay within the slip window
-//! (`key_window`). A pad's stick steers by the profile's `StickMode`. A force feedback
-//! wheel and analogue pedals go through as they are.
+//! (`key_window`). A pad's stick steers by the profile's `StickSteering`, within the
+//! grip. A wheel and analogue pedals go through as they are.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -50,76 +50,31 @@ pub const KEY_FREE_SLIP: f32 = 0.25;
 /// where the wheels point anyway.
 pub const KEY_WINDOW_SPEED: f32 = 3.0;
 
-/// How a stick (any steering axis but the force feedback wheel's) turns the front wheels:
-/// a profile's choice, to try them out (user's decision).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StickMode {
-    /// As a wheel: the stick's push (after its curve) is the share of full lock.
-    Direct,
-    /// Less lock the faster the car goes (half at `STICK_SPEED_HALF`), rate-limited.
-    SpeedScaled,
-    /// As a wheel, but never past the slip window's edge (the most grip; the window
-    /// moves with the way the front axle goes, so a slide pushes the wheels the other
-    /// way), rate-limited.
-    GripLimited,
-    /// The stick moves the wheels across the slip window: full push at the most grip
-    /// either side of where the front axle goes, the middle (by the profile's `centre`)
-    /// where it goes, so let go they countersteer by themselves; rate-limited.
-    #[default]
-    SlipWindow,
-}
-
-impl StickMode {
-    pub const ALL: [StickMode; 4] = [
-        StickMode::Direct,
-        StickMode::SpeedScaled,
-        StickMode::GripLimited,
-        StickMode::SlipWindow,
-    ];
-
-    /// Its name for people.
-    pub fn name(self) -> &'static str {
-        match self {
-            StickMode::Direct => "Direct",
-            StickMode::SpeedScaled => "Less with speed",
-            StickMode::GripLimited => "Limited to grip",
-            StickMode::SlipWindow => "Across the grip",
-        }
-    }
-
-    /// Its word in `wheel.cfg`.
-    pub fn key(self) -> &'static str {
-        match self {
-            StickMode::Direct => "direct",
-            StickMode::SpeedScaled => "speed",
-            StickMode::GripLimited => "grip",
-            StickMode::SlipWindow => "window",
-        }
-    }
-}
-
-/// A profile's stick steering: the mode and its settings.
+/// A profile's stick steering (any steering axis but a wheel's): a push turns the front
+/// wheels from straight ahead (no push) to where the front tires sit at their peak slip
+/// angle right now (full push, times `reach`), in a line between, never past full lock,
+/// rate-limited (user's decision).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StickSteering {
-    pub mode: StickMode,
     /// How fast the front wheels may turn away from the middle, standing, in full locks
-    /// per second (every mode but Direct); as with keys, slower the faster the car goes
-    /// (half at `KEY_STEER_HALF`), and coming back quicker (`KEY_STEER_RETURN_RATE` to
+    /// per second; as with keys, slower the faster the car goes (half at
+    /// `KEY_STEER_HALF`), and coming back quicker (`KEY_STEER_RETURN_RATE` to
     /// `KEY_STEER_RATE`, half at `KEY_RETURN_HALF`).
     pub rate: f32,
-    /// Slip window: where the wheels point with the stick in the middle, as a share of
-    /// the way from straight (0) to where the front axle goes (1, a loose wheel's
-    /// caster: countersteering by itself in a slide).
-    pub centre: f32,
-    /// The stick's dead zones (shares of its travel, every mode): around the middle,
-    /// radial (the whole stick's push, its other axis too, so pushing ahead doesn't
-    /// steer), and at the rim, so full lock comes before the stick's end (`stick_push`).
+    /// What a full push asks for: the front tires' slip angle as a share of their peak
+    /// (`STICK_REACHES`).
+    pub reach: f32,
+    /// The stick's dead zones (shares of its travel): around the middle, radial (the
+    /// whole stick's push, its other axis too, so pushing ahead doesn't steer), and at the
+    /// rim, so full lock comes before the stick's end (`stick_push`).
     pub deadzone: f32,
     pub outer: f32,
 }
 
 /// The range of `StickSteering::rate` (locks per second).
 pub const STICK_RATES: std::ops::RangeInclusive<f32> = 0.5..=10.0;
+/// The range of `StickSteering::reach`.
+pub const STICK_REACHES: std::ops::RangeInclusive<f32> = 0.8..=1.2;
 /// The most `StickSteering::deadzone` and `outer` may be.
 pub const STICK_MOST_DEADZONE: f32 = 0.3;
 pub const STICK_MOST_OUTER: f32 = 0.2;
@@ -140,28 +95,20 @@ pub fn stick_push(x: f32, y: f32, deadzone: f32, outer: f32) -> f32 {
 impl Default for StickSteering {
     fn default() -> Self {
         Self {
-            mode: StickMode::default(),
             rate: 1.0,
-            centre: 0.75,
+            reach: 1.0,
             deadzone: 0.08,
             outer: 0.05,
         }
     }
 }
 
-/// Less with speed: the speed (m/s) at which a full push gives half the lock (at
-/// 100 km/h 0.3 of it, about where a held key settles).
-pub const STICK_SPEED_HALF: f32 = 12.0;
-/// Across the grip: under this speed (m/s) the stick's reach widens towards full lock
-/// and its middle towards straight, as on a wheel (slow, the slip window means little).
-pub const STICK_FADE_SPEED: f32 = 10.0;
-
 /// Steering and pedals as the driver's controls ask for them, before the filter.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Asked {
     /// Steering by an axis, -1 (right) to 1 (left) of full lock, after its curve.
     pub steer: Option<f32>,
-    /// That axis is a stick (not the force feedback wheel's): how it steers.
+    /// That axis is a stick (not a wheel's): how it steers.
     pub stick: Option<StickSteering>,
     /// Steering by keys or buttons: -1 (right), 0 or 1 (left), to turn towards.
     pub steer_keys: f32,
@@ -189,7 +136,8 @@ pub fn filtered(input: DriverInput, asked: &Asked, car: Option<&Car>, dt: f32) -
     DriverInput {
         steer: match (asked.steer, asked.stick) {
             (Some(push), Some(stick)) => stick_steer(car, push, &stick, dt),
-            // A steering wheel turns the front wheels directly, at a fixed ratio.
+            // A steering wheel (with force feedback or without) turns the front wheels
+            // directly, at a fixed ratio.
             (Some(steer), None) => steer,
             (None, _) => key_steer(car, asked.steer_keys, dt),
         },
@@ -249,32 +197,15 @@ fn key_steer(car: &Car, keys: f32, dt: f32) -> f32 {
 }
 
 /// Where a stick pushed `push` (-1 right to 1 left, after its curve) turns `car`'s front
-/// wheels in a step of `dt`, by `stick`'s mode.
+/// wheels in a step of `dt`: towards `stick_target`, rate-limited as keys are.
 fn stick_steer(car: &Car, push: f32, stick: &StickSteering, dt: f32) -> f32 {
     let now = car.controls.steer;
     let lock = car.setup.max_steer.max(1e-3);
     // (A car whose simulation blew up has no speed to go by.)
     let speed = car.forward_speed().abs().min(500.0);
-    let target = match stick.mode {
-        StickMode::Direct => return push,
-        StickMode::SpeedScaled => push / (1.0 + speed / STICK_SPEED_HALF),
-        StickMode::GripLimited => {
-            let (middle, half) = key_window(&car.setup, &car.body, true);
-            push.clamp((middle - half) / lock, (middle + half) / lock)
-        }
-        StickMode::SlipWindow => {
-            let (middle, _) = key_window(&car.setup, &car.body, true);
-            let grip = KEY_SLIP * car.setup.front.tire.peak_angle();
-            // Slow, the reach widens to full lock and the middle comes to straight.
-            let slow = (1.0 - speed / STICK_FADE_SPEED).clamp(0.0, 1.0);
-            let reach = grip + (lock - grip).max(0.0) * slow;
-            let centre = stick.centre.clamp(0.0, 1.0) * (1.0 - slow) * middle;
-            (centre + push * reach) / lock
-        }
-    };
-    let target = if target.is_finite() { target } else { 0.0 }.clamp(-1.0, 1.0);
+    let target = stick_target(&car.setup, &car.body, push, stick.reach);
     // As keys: turning in slower the faster the car goes, back towards the middle (or
-    // the window's) quicker.
+    // where the front axle goes) quicker.
     let (middle, _) = key_window(&car.setup, &car.body, true);
     let towards_middle = (target - now) * now < 0.0 || (target - now) * (middle / lock - now) > 0.0;
     let rate = stick.rate.max(0.0)
@@ -287,11 +218,31 @@ fn stick_steer(car: &Car, push: f32, stick: &StickSteering, dt: f32) -> f32 {
     (now + (target - now).clamp(-max_delta, max_delta)).clamp(-1.0, 1.0)
 }
 
+/// Where a stick pushed `push` (-1 right to 1 left) asks the front wheels to point, as a
+/// share of full lock: straight with no push, wherever the front axle goes; full push
+/// where the front tires sit at `reach` times their peak slip angle (the slip window's
+/// edge that way, `key_window`, which opens up when slow); linear between; never past
+/// full lock.
+pub fn stick_target(setup: &CarSetup, body: &RigidBody, push: f32, reach: f32) -> f32 {
+    let lock = setup.max_steer.max(1e-3);
+    let (middle, half) = slip_window(setup, body, reach.max(0.0));
+    let push = push.clamp(-1.0, 1.0);
+    let edge = middle + push.signum() * half;
+    let target = (push.abs() * edge / lock).clamp(-1.0, 1.0);
+    if target.is_finite() { target } else { 0.0 }
+}
+
 /// The slip window key steering keeps the front wheels in: its middle, the way the front
 /// axle goes relative to where the car points (rad, positive left, its yaw included;
 /// reversing too, the line it moves along), and how far either side of it the wheels may
 /// point (rad), with a key `held` or not.
 pub fn key_window(setup: &CarSetup, body: &RigidBody, held: bool) -> (f32, f32) {
+    slip_window(setup, body, if held { KEY_SLIP } else { KEY_FREE_SLIP })
+}
+
+/// The slip window with its half-width `share` of the front tires' peak slip angle (plus
+/// its opening when slow): its middle and half-width (rad), as `key_window`'s.
+fn slip_window(setup: &CarSetup, body: &RigidBody, share: f32) -> (f32, f32) {
     let rotation = body.rotation;
     let forward = body.velocity.dot(rotation * Vec3::NEG_Z);
     let yaw = body.angular_velocity.dot(rotation * Vec3::Y);
@@ -307,7 +258,6 @@ pub fn key_window(setup: &CarSetup, body: &RigidBody, held: bool) -> (f32, f32) 
         line
     };
     let speed = forward.hypot(left);
-    let share = if held { KEY_SLIP } else { KEY_FREE_SLIP };
     let half = share * setup.front.tire.peak_angle() + (KEY_WINDOW_SPEED - speed).max(0.0);
     if middle.is_finite() && half.is_finite() {
         (middle, half)

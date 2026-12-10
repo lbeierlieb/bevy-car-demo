@@ -34,7 +34,7 @@ check on the real wheel is in `docs/backlog.md`.
   pushes back past either end.
 - Only the force feedback device's axis covers the base's range
   (`WheelBase::axis_range`). Any other steering axis covers the game's, on a curve, and
-  steers by the profile's stick mode (see "Stick steering").
+  steers as a stick (see "Stick steering"), unless the profile says it's a wheel.
 - **Curves**: each profile has `input::Curves` for steering, gas and brake
   (`input::Curve`: drawn points joined by a monotone cubic, baked into a table when they
   change; `input::Preset`s; the editor is `menu::curve::editor`). Always applied, with
@@ -143,16 +143,26 @@ wishes; the numbers, all named constants there, are to tune by driving; no menu 
 ### Stick steering
 
 A steering axis that isn't the force feedback wheel's (`WheelInput::stick`) goes through
-the filter by the profile's `filter::StickSteering` (`Profile::stick`): a mode and its
-settings.
+the filter by the profile's `filter::StickSteering` (`Profile::stick`).
 
-- Several modes to try side by side (user's decision), `filter::StickMode`: Direct (as a
-  wheel), Less with speed, Limited to grip (clamped to the keys' slip window), Across
-  the grip (the default: the stick moves the wheels across the window). Every mode but
-  Direct is rate-limited the keys' way, scaled by the profile's `rate`.
-- The stick's dead zones (`filter::stick_push`, in `read_wheel`, every mode) come before
-  its curve. The pedal dead zone (`WheelConfig::deadzone`) never applies to steering,
-  and Bevy's is off (`unfilter_gamepads`).
-- A wheel without force feedback counts as a stick: its profile wants Direct and no dead
-  zones (the menu says so).
+- **One way a stick steers** (user's decision; `filter::stick_target`): no push, the
+  front wheels straight ahead (not where the front axle goes: let go in a slide, they
+  don't countersteer); full push, where the front tires sit at their peak slip angle
+  right now, from the predicted car (the slip window's edge that way, `key_window`'s
+  with its half-width `StickSteering::reach` times `peak_angle`, opening up when slow
+  as the keys'), so in a slide full push either way is measured from where the axle
+  goes; linear in the push between; never past full lock.
+- `reach` (the menu's "Full push turns to", `STICK_REACHES`, default 1) is the only
+  setting of the mode besides the rate and the dead zones (user's decision).
+- Rate-limited the keys' way, scaled by the profile's `rate` (the menu's turning
+  speed), quicker back towards the middle or where the front axle goes.
+- The stick's dead zones (`filter::stick_push`, in `read_wheel`) come before its curve.
+  The pedal dead zone (`WheelConfig::deadzone`) never applies to steering, and Bevy's is
+  off (`unfilter_gamepads`).
+- **A wheel without force feedback** isn't a stick when its profile says so
+  (`Profile::plain_wheel`, a switch on the stick screen): its axis then steers directly
+  as the force feedback wheel's does, with no dead zones, on its curve (linear for a
+  wheel), over the game's range. Otherwise it would steer as a stick.
+- `wheel.cfg`'s `stick` line holds `rate reach deadzone outer`; a line of another shape
+  (an older file's, which had a mode word first) leaves the defaults.
 - The defaults are from the tests (`stick_runs`, ignored), not picked by driving.
