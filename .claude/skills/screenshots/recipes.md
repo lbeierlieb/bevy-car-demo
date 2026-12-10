@@ -13,8 +13,14 @@ must bake maps for a few seconds later).
 - The driver's view (cockpit) of any stock car: `PARKED=1 TRIM="chassis,0"`, 90
   frames, keys `c`; `LOOK="yaw,pitch"` turns the head (degrees, yaw to the left, e.g.
   `LOOK=-40,-12` towards the passenger's side, `0,-25` down at the gauges). Chassis 0
-  Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow, 6 Corwin, 8 Linnet. (`TRIM`'s second
-  number is the engine: an automatic trim isn't reachable that way.)
+  Vireo, 1 Merrow, 2 Tessel, 3 Aldine, 4 Bothy, 5 Harlow, 6 Corwin, 7 Skerry, 8 Linnet.
+  (`TRIM`'s second number is the engine: an automatic trim isn't reachable that way.)
+- A car's model as the game draws it, driving (not `PARKED`): `CARCAM="-4.2,1.8,3.2"`
+  (front three-quarter), 150 frames in the start car (the Vireo), 170 with `CAR=n`, the
+  chassis as above (`CAR=1` the Merrow, `CAR=2` the Tessel, `CAR=3` the Aldine, `CAR=4`
+  the Bothy, `CAR=5` the Harlow, `CAR=6` the Corwin, `CAR=7` the Skerry, `CAR=8` the
+  Linnet); keys `c` for the driver's view. Checking a changed model: with a fresh
+  `XDG_CACHE_HOME` (see `tools/models/CLAUDE.md`).
 - Any stock car side on in the village: `PARKED=1 TRIM="chassis,option"
   CARCAM="-6,1.3,0"` (`TRIM=1,0` the Merrow).
 - The Vireo's bay: `PARKED=1 TRIM="0,2" UNFIT="Bonnet" CARCAM="-0.9,1.9,1.5,1.5"`
