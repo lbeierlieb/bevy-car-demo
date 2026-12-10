@@ -12,11 +12,9 @@ use bevy::prelude::*;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 
+use crate::terrain::format::class::{FOREST, SCRUB};
 use crate::terrain::{FlatMesh, PlantKind, Terrain, hash};
 
-/// Land use classes (as in `tools/bake`).
-const SCRUB: u8 = 7;
-const FOREST: u8 = 8;
 /// Grid spacing for tree candidates (m); each is jittered within its grid cell.
 const SPACING: f32 = 7.0;
 /// Space kept free beside road edges (m).
@@ -545,7 +543,10 @@ mod tests {
         }
         for &p in &country {
             assert!(
-                !matches!(terrain.land_class(p.x, p.y), SCRUB | FOREST | 9),
+                !matches!(
+                    terrain.land_class(p.x, p.y),
+                    SCRUB | FOREST | crate::terrain::format::class::WATER
+                ),
                 "{p}"
             );
             assert!(

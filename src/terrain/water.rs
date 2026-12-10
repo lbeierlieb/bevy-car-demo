@@ -5,16 +5,17 @@
 
 use bevy::prelude::*;
 
+use super::format::{self, class::WATER};
 use super::{FlatMesh, RoadKind, Terrain, smoothstep, uncovered};
 
 /// The deepest any water gets (m), as the bake makes it.
-pub const MAX_DEPTH: f32 = 0.5;
+pub const MAX_DEPTH: f32 = format::water::MAX_DEPTH as f32;
 /// A ditch's depth (m), the least a waterway has.
-const LEAST_DEPTH: f32 = 0.25;
+const LEAST_DEPTH: f32 = format::water::LEAST_DEPTH as f32;
 /// Banks rise this much per metre at most.
-const BANK: f32 = 0.12;
-/// Land use class of lakes (see `tools/bake`).
-pub const WATER: u8 = 9;
+const BANK: f32 = format::water::BANK as f32;
+// The bake's numbers as `f32` are the numbers themselves.
+const _: () = assert!(MAX_DEPTH == 0.5 && LEAST_DEPTH == 0.25 && BANK == 0.12);
 /// How far the surface is drawn beyond the waterline, onto the banks (m): the wet band
 /// (the shader fades it out by 0.35 m).
 const INTO_BANKS: f32 = 0.4;

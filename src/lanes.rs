@@ -72,6 +72,7 @@
 //! hatched islands. Tests check lines continuous across `runs_into` joints only, not
 //! across node joints (`straight_on`).
 
+use crate::terrain::format::motorway;
 use crate::terrain::{Lane, LaneChange, Road, RoadClass, Terrain, turn};
 use crate::traffic::network::lane_offset;
 
@@ -82,13 +83,13 @@ pub const OPEN: f32 = 25.0;
 /// opens its own over this far from the joint, so the centre line swings across over
 /// twice this (m).
 pub const SWING: f32 = 15.0;
-/// The motorway's cross-section (`Road::shoulder`; as the bake's `motorway.rs`, which
-/// sets the carriageways' widths by it): the left edge strip, the left lane, the others,
+/// The motorway's cross-section (`Road::shoulder`; the bake's too, `terrain/format.rs`: its
+/// `motorway.rs` sets the carriageways' widths by it): the left edge strip, the left lane, the others,
 /// the hard shoulder (m).
-pub const STRIP: f32 = 0.75;
-pub const FIRST_LANE: f32 = 3.5;
-pub const LANE: f32 = 3.75;
-pub const SHOULDER: f32 = 2.5;
+pub const STRIP: f32 = motorway::STRIP as f32;
+pub const FIRST_LANE: f32 = motorway::FIRST_LANE as f32;
+pub const LANE: f32 = motorway::LANE as f32;
+pub const SHOULDER: f32 = motorway::SHOULDER as f32;
 /// How many roads beyond an end `Layout::beyond` follows at most.
 const CHAIN: usize = 32;
 

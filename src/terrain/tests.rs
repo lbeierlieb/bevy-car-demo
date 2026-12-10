@@ -28,7 +28,10 @@ fn roads_have_their_surface_and_the_land_its_own() {
                 (i / 100) as f32 * 80.0 - 4000.0,
             )
         })
-        .find(|&p| terrain.land_class(p.x, p.y) == 8 && terrain.road_grid.near(p).is_empty())
+        .find(|&p| {
+            terrain.land_class(p.x, p.y) == format::class::FOREST
+                && terrain.road_grid.near(p).is_empty()
+        })
         .unwrap();
     assert_eq!(terrain.surface(forest.x, forest.y), Surface::Forest);
 }

@@ -36,18 +36,13 @@ use bevy::audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::prelude::*;
 
 use super::{Resonator, SAMPLE_RATE, read, store};
+use crate::terrain::format::class::{FARMLAND, FOREST, MEADOW, RESIDENTIAL, SCRUB, WATER};
 use crate::terrain::{RoadClass, Terrain};
 
 mod bells;
 mod birds;
 mod crickets;
 
-/// Land use classes (as in `tools/bake`; 0 is unmapped, drawn as grass).
-const RESIDENTIAL: u8 = 1;
-const MEADOW: u8 = 6;
-const SCRUB: u8 = 7;
-const FOREST: u8 = 8;
-const WATER: u8 = 9;
 /// The near shares are read within this (m) on a grid this fine, how open the land is
 /// within the first on a grid of the second.
 const NEAR: (f32, f32) = (60.0, 10.0);
@@ -319,7 +314,7 @@ fn around(terrain: &Terrain, places: &Places, at: Vec3) -> Around {
             open += match terrain.land_class(p.x, p.y) {
                 FOREST => 0.0,
                 SCRUB | RESIDENTIAL => 0.4,
-                0 | 2..=6 | WATER => 1.0,
+                0 | FARMLAND..=MEADOW | WATER => 1.0,
                 _ => 0.5,
             };
             heights += terrain.land(p.x, p.y).0;

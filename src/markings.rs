@@ -50,6 +50,7 @@ use bevy::prelude::*;
 
 use crate::lanes::straight_on;
 use crate::lanes::{Kind, Layout, Layouts, LineKind, Way, goes_on, turn_only};
+use crate::terrain::format::class::{FOREST, SCRUB};
 use crate::terrain::{
     CycleLane, FlatMesh, Road, RoadClass, RoadKind, Strip, Terrain, turn, uncovered,
 };
@@ -126,8 +127,6 @@ const EYE: f32 = 1.0;
 const SIGHT_CLEAR: f32 = 40.0;
 const CLEAR_STEP: f32 = 4.0;
 const CLEAR_EVERY: usize = 4;
-const SCRUB: u8 = 7;
-const FOREST: u8 = 8;
 /// The road's line is looked along in steps this long (m), from eyes twice as far apart.
 const SIGHT_STEP: f32 = 2.0;
 /// A cycle lane's line has its middle this far inside the road's edge (m): a

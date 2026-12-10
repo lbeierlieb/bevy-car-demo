@@ -24,13 +24,9 @@ use crate::Point;
 use crate::osm::Tags;
 use crate::roads::{Facts, Road, change, turn};
 
-/// The left edge strip, beside the left lane (m).
-pub const STRIP: f64 = 0.75;
-/// The left lane's width, and the others' (m).
-pub const FIRST_LANE: f64 = 3.5;
-pub const LANE: f64 = 3.75;
-/// The hard shoulder (m).
-pub const SHOULDER: f64 = 2.5;
+/// The cross-section (the game's too): the left edge strip, the left lane's width and the
+/// others', the hard shoulder (m).
+pub use crate::format::motorway::{FIRST_LANE, LANE, SHOULDER, STRIP};
 /// A carriageway widening into a merge or exit lane does so over this far (m), at most
 /// half its length.
 pub const SWAP: f64 = 30.0;

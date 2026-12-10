@@ -597,10 +597,10 @@ mod tests {
     #[ignore]
     fn open_country_costs() {
         use crate::terrain::PlantKind;
-        const LAWN: u8 = 11;
+        use crate::terrain::format::class::{FARMLAND, LAWN, MEADOW};
         let after = Terrain::baked();
         let mut before = after.clone();
-        let field = |c: u8| c == 0 || (2..=6).contains(&c);
+        let field = |c: u8| c == 0 || (FARMLAND..=MEADOW).contains(&c);
         before.plants.retain(|p| match p.kind {
             PlantKind::GardenTree => true,
             PlantKind::Bush => after.land_class(p.at.x, p.at.y) == LAWN,

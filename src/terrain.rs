@@ -20,6 +20,7 @@ mod cut;
 pub mod edge;
 mod file;
 mod fixtures;
+pub mod format;
 pub mod grid;
 #[cfg(test)]
 mod mask_tests;
@@ -45,7 +46,8 @@ pub use spots::Spawn;
 pub use water::{Water, WaterMesh};
 
 use bridges::bridge_segment;
-use mesh::{MEADOW, PAVED, STEEP, land_color, land_surface};
+use format::class::{MEADOW, PAVED};
+use mesh::{STEEP, land_color, land_surface};
 use ribbons::{RoadGrid, bounds, smoothstep};
 use road::{find_meetings, join_ends, outranks};
 

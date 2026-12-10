@@ -2,6 +2,7 @@
 //! chunk's ground at its resolution (`Terrain::ground_mesh`), and the land use classes'
 //! surfaces and colours.
 
+use super::format::class::*;
 use super::*;
 
 /// Accumulates flat-shaded, vertex-coloured triangles.
@@ -100,20 +101,12 @@ impl Terrain {
     }
 }
 
-/// Land use class of paved areas (see `tools/bake`).
-pub(super) const PAVED: u8 = 10;
-/// Land use classes of front gardens' lawns and farms' yards (see `tools/bake`).
-const LAWN: u8 = 11;
-const YARD: u8 = 12;
-/// Grass (land use class).
-pub(super) const MEADOW: u8 = 6;
-
-/// What the ground of a land use class (see `tools/bake`) is.
+/// What the ground of a land use class (`format::class`) is.
 pub(super) fn land_surface(class: u8) -> Surface {
     match class {
-        2..=5 => Surface::Field,
-        7 | 8 => Surface::Forest,
-        9 => Surface::Water,
+        FARMLAND..=GREEN_CROP => Surface::Field,
+        SCRUB | FOREST => Surface::Forest,
+        WATER => Surface::Water,
         PAVED => Surface::Asphalt,
         YARD => Surface::Gravel,
         _ => Surface::Grass,
@@ -123,26 +116,26 @@ pub(super) fn land_surface(class: u8) -> Surface {
 /// Natural ground facing up less than this (its normal's y) is bare earth.
 pub(super) const STEEP: f32 = 0.85;
 
-/// Ground colour for a land use class (see `tools/bake`), with steep natural slopes
+/// Ground colour for a land use class (`format::class`), with steep natural slopes
 /// showing bare earth.
 pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
     let jitter = (hash(variation as u32) - 0.5) * 0.04;
     let base = match class {
-        1 => Vec3::new(0.42, 0.56, 0.33),     // residential: gardens
-        2 => Vec3::new(0.78, 0.68, 0.42),     // field: ripe grain
-        3 => Vec3::new(0.70, 0.62, 0.42),     // field: stubble
-        4 => Vec3::new(0.52, 0.41, 0.30),     // field: ploughed
-        5 => Vec3::new(0.46, 0.60, 0.26),     // field: green crop
-        6 => Vec3::new(0.36, 0.58, 0.28),     // meadow
-        7 => Vec3::new(0.32, 0.44, 0.24),     // scrub
-        8 => Vec3::new(0.17, 0.32, 0.15),     // forest
-        9 => Vec3::new(0.22, 0.42, 0.58),     // water
+        RESIDENTIAL => Vec3::new(0.42, 0.56, 0.33), // gardens
+        FARMLAND => Vec3::new(0.78, 0.68, 0.42),    // field: ripe grain
+        STUBBLE => Vec3::new(0.70, 0.62, 0.42),     // field
+        PLOUGHED => Vec3::new(0.52, 0.41, 0.30),    // field
+        GREEN_CROP => Vec3::new(0.46, 0.60, 0.26),  // field
+        MEADOW => Vec3::new(0.36, 0.58, 0.28),
+        SCRUB => Vec3::new(0.32, 0.44, 0.24),
+        FOREST => Vec3::new(0.17, 0.32, 0.15),
+        WATER => Vec3::new(0.22, 0.42, 0.58),
         PAVED => Vec3::new(0.30, 0.30, 0.32), // paved area
         LAWN => Vec3::new(0.30, 0.56, 0.22),  // a front garden's lawn
         YARD => Vec3::new(0.55, 0.50, 0.42),  // a farm's gravel yard
         _ => Vec3::new(0.34, 0.53, 0.27),     // unmapped: grass
     };
-    let natural = !matches!(class, 8..=10 | YARD);
+    let natural = !matches!(class, FOREST..=PAVED | YARD);
     let base = if natural && up < STEEP {
         Vec3::new(0.47, 0.40, 0.33)
     } else {
@@ -156,7 +149,7 @@ pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
 /// drawn over it, `water`), and where `crops` are drawn their fields are too (the soil
 /// under them out to their foot is `crops::soil`'s, which follows their outline).
 pub(super) fn land_color(class: u8, up: f32, variation: usize, crops: bool) -> [f32; 4] {
-    let grass = class == water::WATER || (crops && crate::crops::crop_of(class).is_some());
+    let grass = class == WATER || (crops && crate::crops::crop_of(class).is_some());
     ground_color(if grass { 0 } else { class }, up, variation)
 }
 

@@ -12,7 +12,7 @@ use crate::{CELL, CHUNK_CELLS, Error, Point};
 pub const SIDE: f64 = CELL * CHUNK_CELLS as f64;
 /// How far `distance_out` looks, in chunks (farther reads as this many sides): the game's
 /// `terrain::grid::LOOK`.
-const LOOK: i64 = 2;
+const LOOK: i64 = crate::format::LOOK as i64;
 
 /// The chunks on the map: the grid's origin, the rectangle round them and which are in.
 #[derive(Clone, Debug)]

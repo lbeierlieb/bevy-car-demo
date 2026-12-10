@@ -527,6 +527,7 @@ fn line_up(
     catalogue: Option<Res<crate::catalogue::Current>>,
     mut done: Local<bool>,
 ) {
+    use crate::terrain::format::class::{FOREST, WATER};
     let (Ok(spec), Some(catalogue)) = (std::env::var("LINEUP"), catalogue) else {
         return;
     };
@@ -568,7 +569,7 @@ fn line_up(
                 for d in [-30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0] {
                     score = score.max((height(p + side * d) - height(p)).abs());
                     let q = p + side * d;
-                    blocked |= matches!(terrain.land_class(q.x, q.y), 8 | 9);
+                    blocked |= matches!(terrain.land_class(q.x, q.y), FOREST | WATER);
                 }
             }
             let middle = a + along * length / 2.0;

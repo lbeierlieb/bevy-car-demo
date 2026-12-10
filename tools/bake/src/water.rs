@@ -28,12 +28,10 @@
 use crate::Point;
 use crate::roads::{Road, RoadKind};
 
-/// The deepest any water gets (m).
-pub const MAX_DEPTH: f64 = 0.5;
-/// A ditch's depth (m), the least a waterway has.
-const LEAST_DEPTH: f64 = 0.25;
-/// Banks rise this much per metre at most (a car crawling out in first climbs it).
-pub const BANK: f64 = 0.12;
+use crate::format::water::LEAST_DEPTH;
+/// The deepest any water gets (m), and how much banks rise per metre at most (the game's
+/// too).
+pub use crate::format::water::{BANK, MAX_DEPTH};
 /// A lake's bed (and the shader's tint by the distance from the shore) follows its mapped
 /// outline within this far of it (m; farther, the distance from its cells' edge).
 const OUTLINE_REACH: f64 = 24.0;

@@ -63,7 +63,7 @@ lanes over `SWAP` (30 m), also where one ends at a ramp's node and the next star
 (`motorway::goes_on`, the game's `lanes::goes_on`). The terrain file's road flags: 16 (a
 carriageway, `Road::shoulder`) and 32 (its rightmost lane in the shoulder's place,
 `Road::in_shoulder`). The game's lane constants (`lanes::STRIP`, `FIRST_LANE`, `LANE`,
-`SHOULDER`) must match the bake's (`the_carriageways_have_their_cross_section`). How
+`SHOULDER`) are the bake's (`src/terrain/format.rs`; `the_carriageways_have_their_cross_section`). How
 the shoulder turns into merge lanes: `src/lanes.rs`' header. The survey that decided
 the offset: the ignored `lanes::survey::motorway_survey` (prints every carriageway).
 
@@ -163,7 +163,11 @@ file, `fingerprint`), `fixtures.rs` (the made-up terrains: `Terrain::flat`,
 `bridges.rs` (decks, parapets, `Pier`), `corners.rs` (`Corner`,
 `Terrain::settle_corners`), `mesh.rs` (`FlatMesh`, `Terrain::ground_mesh`, the land use
 classes' colours), `spots.rs` (`Spawn` and where to put a car:
-`Terrain::drive_spot_along`), `cut.rs`, `water.rs`, `edge.rs`, `grid.rs`, and the tests
+`Terrain::drive_spot_along`), `cut.rs`, `water.rs`, `edge.rs`, `grid.rs`, `format.rs`
+(what the bake and the game must agree on, defined once: the land use classes' numbers,
+the motorway's cross-section, the waterways' depths and bank, `LOOK`; the bake includes
+the file by `#[path]`, so it uses nothing of the game or any crate, lengths are `f64` and
+the game's constants those as `f32`; a new number both need goes there), and the tests
 with what they test (`tests.rs` the ground's, `mask_tests.rs`). Everything the crate uses
 is re-exported, so paths stay `terrain::X`. The files see `terrain.rs`'s private items
 (`use super::*`); what `terrain.rs` or another file needs of theirs is `pub(super)` and
@@ -513,7 +517,8 @@ scrolled), `bake.rs`, `conflicts.rs`.
 - egui input is **not** absorbed in the editor (bevy_egui then resets the mouse buttons
   whenever egui is over the pointer, dropping drags): systems check `EguiWantsInput`
   themselves; only the keyboard is shielded.
-- `src/osm.rs` is `#[path]`-included by `tools/bake` (std + quick-xml only).
+- `src/osm.rs` is `#[path]`-included by `tools/bake` (std + quick-xml only), as is
+  `src/terrain/format.rs` (std only).
 
 ### Chunks
 

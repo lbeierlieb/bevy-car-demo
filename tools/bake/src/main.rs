@@ -17,6 +17,10 @@ mod clearance;
 mod corners;
 mod country;
 mod fences;
+// Shared with the game: what both must agree on.
+#[allow(dead_code)]
+#[path = "../../../src/terrain/format.rs"]
+mod format;
 mod gardens;
 mod houses;
 mod motorway;
@@ -73,19 +77,9 @@ const OVERPASS: &[&str] = &[
 type Error = Box<dyn std::error::Error>;
 type Point = (f64, f64);
 
-/// Land use classes; where polygons overlap, the higher priority wins.
+/// Land use classes (the game's too); where polygons overlap, the higher priority wins.
 mod class {
-    pub const RESIDENTIAL: u8 = 1;
-    /// Four colours of fields (2..=5), chosen per field.
-    pub const FARMLAND: u8 = 2;
-    pub const MEADOW: u8 = 6;
-    pub const SCRUB: u8 = 7;
-    pub const FOREST: u8 = 8;
-    pub const WATER: u8 = 9;
-    pub const PAVED: u8 = 10;
-    /// A front garden's lawn, and a farm's gravel yard (`gardens.rs`).
-    pub const LAWN: u8 = 11;
-    pub const YARD: u8 = 12;
+    pub use crate::format::class::*;
 
     /// All field colours rank the same.
     pub fn priority(class: u8) -> u8 {

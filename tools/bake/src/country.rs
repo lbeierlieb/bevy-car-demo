@@ -14,14 +14,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::Point;
 use crate::fences::{Fence, FenceKind};
+use crate::format::class::{FARMLAND, FOREST, MEADOW, SCRUB, WATER};
 use crate::gardens::{Plant, PlantKind, roll};
 use crate::roads::{Road, RoadKind};
 
-/// Land use classes (`class` in `main.rs`).
-const FIELDS: std::ops::RangeInclusive<u8> = 2..=6;
-const SCRUB: u8 = 7;
-const FOREST: u8 = 8;
-const WATER: u8 = 9;
+/// Land use classes: farmland and meadow.
+const FIELDS: std::ops::RangeInclusive<u8> = FARMLAND..=MEADOW;
 
 /// Room kept beside a road for cars, from its edge (m): beyond the verge and the ditch.
 pub const ROAD_EDGE: f64 = 2.5;
