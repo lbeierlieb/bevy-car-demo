@@ -145,7 +145,10 @@ then `x z` lines, its checkpoints, **each a gate**. A route needn't start at the
 - `events::resolve_route` (the server at startup, the race editor live) finds the way
   along the roads between checkpoints (`routes.rs`) and refuses a route that can't be
   one (a checkpoint far from a road, turning back at one, too short, no grid), saying
-  which. The line stays on the server: players see the route as the view's objects and
+  which. Turning back is the way out against the way in over `TURN_LOOK`, or a spur
+  however short (`SPUR`, past the junction's own paving): the way in reaches the
+  checkpoint's road from the junction the way out leaves by (the graph reaches it only
+  from past it). The line stays on the server: players see the route as the view's objects and
   marks.
 - On the marker the server asks (`race::shown::question`): a time trial
   (`Action::Trial`: a private round of one, never merged or joined) or a race
@@ -236,8 +239,8 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
     corners, never straight across a field.
   - A route's line as resolved would fold back on itself at a checkpoint the roads'
     graph reaches only from a junction past it (up, back and up again over the same
-    metres): `unfolded` leaves such stretches out of the path, a safety net (no route
-    in the events file folds). A loop's path would then begin a little after the
+    metres): `unfolded` leaves such stretches out of the path, a safety net (`routes.rs`
+    refuses such a route). A loop's path would then begin a little after the
     course's start, so metres along the path wouldn't be metres along the course there.
   - Per point the path also keeps the road's `edges`, the obstacle limits and the
     `ground` it may use.

@@ -349,6 +349,26 @@ pub(crate) mod tests {
         );
     }
 
+    /// A checkpoint the roads' graph reaches only from the junction the route goes on
+    /// from is refused, the spur out to it and back however short: the Güßbach loop with
+    /// its start 10 m up a carriageway before an on-ramp's merge (what the turn over
+    /// `TURN_LOOK` misses). Every route in the events file is taken
+    /// (`every_event_is_on_paved_ground`).
+    #[test]
+    fn a_checkpoint_on_a_spur_is_refused() {
+        let terrain = Terrain::baked();
+        let mut events = parse(LIST).unwrap();
+        events.retain(|event| !event.routes.is_empty());
+        let route = (events.iter_mut().flat_map(|event| &mut event.routes))
+            .find(|route| route.name == "Güßbach-Mitte-Nord-Schleife")
+            .unwrap();
+        let roads = routes::Roads::new(&terrain);
+        resolve_route(&roads, route).unwrap();
+        route.checkpoints[0] = Vec2::new(2361.3, 4384.4);
+        let refused = resolve_route(&roads, route).unwrap_err();
+        assert!(refused.contains("turns back at checkpoint 1"), "{refused}");
+    }
+
     #[test]
     fn every_event_is_on_paved_ground() {
         let terrain = Terrain::baked();

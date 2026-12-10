@@ -27,6 +27,11 @@ const NARROW_COST: f32 = 1.5;
 /// a point past a junction, or on a spur.
 const TURN_LOOK: f32 = 15.0;
 const TURN_BACK: f32 = -0.7;
+/// A point the way to it reaches from the junction its way on leaves from, further than
+/// this from that junction (m), is refused too: the route would run out to it and back
+/// over the same metres, however few (nearer, it's at the junction: the RING's turn at
+/// (-250, 2962) snaps a couple of metres into the road it doesn't take).
+const SPUR: f32 = 3.0;
 /// The line sent is simplified to within this of the roads' centrelines (m).
 const SIMPLIFY: f32 = 0.3;
 
@@ -357,6 +362,8 @@ impl Roads {
         // Where each point is in the line.
         let mut at_point = vec![0];
         let mut used = Used::default();
+        // Each leg's first and last node (none if it keeps to one stretch).
+        let mut ends: Vec<Option<(u32, u32)>> = Vec::new();
         for (i, j) in legs {
             let way = self.way(snapped[i], snapped[j]).ok_or_else(|| {
                 format!(
@@ -366,6 +373,7 @@ impl Roads {
                 )
             })?;
             used.add(&way);
+            ends.push((way.nodes.first().copied()).zip(way.nodes.last().copied()));
             for (p, w) in way.points.into_iter().zip(way.widths) {
                 if line.last() != Some(&p) {
                     line.push(p);
@@ -381,6 +389,31 @@ impl Roads {
             (1..via.len() - 1).collect()
         };
         for k in turns {
+            let turns_back = || {
+                format!(
+                    "the route turns back at checkpoint {} ({:.0} {:.0}): move it, or add one to say \
+                     which way",
+                    k + 1,
+                    via[k].x,
+                    via[k].y
+                )
+            };
+            // A spur: in to it from the junction the way on leaves from.
+            let into = if k == 0 { ends.len() - 1 } else { k - 1 };
+            if let (Some((_, reached)), Some((left, _))) = (ends[into], ends[k])
+                && reached == left
+            {
+                let on = snapped[k];
+                let stretch = &self.stretches[on.stretch as usize];
+                let out = if stretch.ends[0] == left {
+                    on.s
+                } else {
+                    stretch.length() - on.s
+                };
+                if out > SPUR {
+                    return Err(turns_back());
+                }
+            }
             let i = at_point[k];
             let (before, after) = if looped && k == 0 {
                 (line.len() - 1, 0)
@@ -393,13 +426,7 @@ impl Roads {
             if let (Some(came), Some(ahead)) = (came, ahead)
                 && came.dot(ahead) < TURN_BACK
             {
-                return Err(format!(
-                    "the route turns back at checkpoint {} ({:.0} {:.0}): move it, or add one to say \
-                     which way",
-                    k + 1,
-                    via[k].x,
-                    via[k].y
-                ));
+                return Err(turns_back());
             }
         }
         // The ways from the grid to the first point (one per stretch the grid stands on).
