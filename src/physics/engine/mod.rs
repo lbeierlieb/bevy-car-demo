@@ -171,7 +171,7 @@ impl EngineBuild {
     }
 }
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 impl Default for EngineBuild {
     fn default() -> Self {
         Self::new(EngineHardware::default(), ecu::EcuModel::STOCK)

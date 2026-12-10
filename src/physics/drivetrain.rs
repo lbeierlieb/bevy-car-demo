@@ -343,7 +343,7 @@ pub struct EngineSetup {
     pub wheel_inertia: f32,
 }
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 impl Default for EngineSetup {
     /// A 2-litre petrol four with a six-speed gearbox.
     fn default() -> Self {

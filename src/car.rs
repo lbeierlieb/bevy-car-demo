@@ -872,7 +872,7 @@ pub fn body_box(chassis: &Chassis, fitted: &[Wheel; 2]) -> Obb {
     }
 }
 
-#[cfg(any(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
 impl Default for CarSetup {
     /// The built-in catalogue's first car, with its base engine.
     fn default() -> Self {

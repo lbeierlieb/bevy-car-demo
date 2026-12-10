@@ -19,8 +19,9 @@ catalogue is Rust data in the server.
   `ToClient::Catalogue` comes). `builtin()` (from `catalogue/{chassis,engines,parts,items}.rs`)
   is the server's default; it and the baked maps (`engine/store.rs`) **aren't compiled
   for wasm outside tests** (the web client needs neither). `CarSetup::factory`,
-  `CarBuild::factory`, `Parts::factory`/`stock`, `CarSetup::default` are builtin's (tests,
-  server, dev tools); game code uses the `_in` versions with a catalogue.
+  `CarBuild::factory`, `Parts::factory`/`stock` are builtin's (tests, server, dev tools);
+  game code uses the `_in` versions with a catalogue. `CarSetup::default`,
+  `EngineSetup::default` and `EngineBuild::default` are only the tests'.
 - `CarBuild` and `Parts` carry their catalogue (`Shared` = `Arc<Catalogue>`) and refer to
   entries by place, so the simulation, looks and shops never read a global. Engine parts
   are data: `Part { name, effects }`, `Effect` = change a hardware `Field` (times, over,
