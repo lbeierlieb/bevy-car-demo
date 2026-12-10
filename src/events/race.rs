@@ -745,14 +745,7 @@ pub mod shown {
             (catalogue.trims.iter()).map(|t| t.name.clone()).collect()
         }
 
-        /// A racer's name, marked if they're an AI driver.
-        pub fn marked(name: &str, ai: bool) -> String {
-            if ai {
-                format!("{name} (AI)")
-            } else {
-                name.to_string()
-            }
-        }
+        pub use crate::events::racing::marked;
 
         /// What `player` is called in a lobby `viewer` sees: "(you)" for themselves.
         pub fn called(viewer: &crate::events::views::Viewer, player: PlayerId) -> String {
