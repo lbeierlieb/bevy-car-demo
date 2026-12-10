@@ -374,8 +374,6 @@ in the notes, but not settled with the user.
   means re-pinning many numbers.
 - Events: `run_rounds` (`events/rounds.rs`) as a dispatcher over a per-game state enum
   (`Live` holds every game's fields flat); medium risk in server logic (the user's call).
-- `src/terrain.rs` split into the file format, the test fixtures and the road ribbons
-  (the user's call).
 - Net tests place cars by `ToServer::Put` (trusted placements, `net/tests/mod.rs`'s
   `teleport`); moving them from the server side would test the production path (the
   user's call).

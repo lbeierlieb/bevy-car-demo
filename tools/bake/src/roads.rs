@@ -19,7 +19,7 @@ const EMBANKMENT_REACH: f64 = 12.0;
 /// fading to none at the edge.
 const SINK: f64 = 0.08;
 /// Under a bridge the ground stays this far below the deck's edges at least: the slab's
-/// depth (`DECK_DEPTH` in the game's `terrain.rs`) and a little room (m)...
+/// depth (`DECK_DEPTH` in the game's `terrain/bridges.rs`) and a little room (m)...
 const UNDER_DECK: f64 = 1.05;
 /// ...out to this far beyond the deck's edges (the parapets and a margin; m).
 const UNDER_DECK_REACH: f64 = 0.8;

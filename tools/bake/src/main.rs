@@ -1,6 +1,6 @@
 //! Bakes real-world terrain, land use, roads and buildings (the chunks of a list, or a
 //! rectangle round a centre) into the binary format that car-sim reads (see
-//! `src/terrain.rs` in the game for the reader).
+//! `src/terrain/file.rs` in the game for the reader).
 //!
 //! Usage (see `USAGE`): `bake import …` adds what OpenStreetMap has for a map's chunks or
 //! rectangle to the map file (`osm.rs`), which is then ours and edited in JOSM;

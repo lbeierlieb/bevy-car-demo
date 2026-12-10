@@ -152,6 +152,23 @@ before it):
   `trees::tests::the_open_countrys_trees_keep_out_and_are_obstacles` (Gerach). Counts
   and costs: reference, "The open country".
 
+### The terrain's code
+
+`src/terrain.rs` has `Terrain`, its chunks and `Layout`, the heights and what the ground
+is (`Terrain::ground`), the constants; the rest is in `src/terrain/`, by what it holds:
+`file.rs` (reading the map file: `Terrain::load`, `Terrain::parse`, the limits on a
+file, `fingerprint`), `fixtures.rs` (the made-up terrains: `Terrain::flat`,
+`Terrain::empty`, the tests' grounds), `road.rs` (the road types: `Road`, `RoadKind`,
+`Lanes`, …), `ribbons.rs` (`RoadGrid`, `RoadRibbons`, `Strip`, the clipping),
+`bridges.rs` (decks, parapets, `Pier`), `corners.rs` (`Corner`,
+`Terrain::settle_corners`), `mesh.rs` (`FlatMesh`, `Terrain::ground_mesh`, the land use
+classes' colours), `spots.rs` (`Spawn` and where to put a car:
+`Terrain::drive_spot_along`), `cut.rs`, `water.rs`, `edge.rs`, `grid.rs`, and the tests
+with what they test (`tests.rs` the ground's, `mask_tests.rs`). Everything the crate uses
+is re-exported, so paths stay `terrain::X`. The files see `terrain.rs`'s private items
+(`use super::*`); what `terrain.rs` or another file needs of theirs is `pub(super)` and
+imported at `terrain.rs`'s head.
+
 ### The land
 
 The physics drives on exactly the drawn grid triangles (2 m cells, 8 m in coarse chunks:
