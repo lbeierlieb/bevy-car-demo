@@ -1,9 +1,10 @@
-//! Bakes a rectangle of real-world terrain, land use, roads and buildings into the binary
-//! format that car-sim embeds (see `src/terrain.rs` in the game for the reader).
+//! Bakes real-world terrain, land use, roads and buildings (the chunks of a list, or a
+//! rectangle round a centre) into the binary format that car-sim reads (see
+//! `src/terrain.rs` in the game for the reader).
 //!
-//! Usage (see `USAGE`): `bake import …` adds what OpenStreetMap has around a map rectangle
-//! to the map file (`osm.rs`), which is then ours and edited in JOSM; `bake <map.osm> …`
-//! bakes from the map file.
+//! Usage (see `USAGE`): `bake import …` adds what OpenStreetMap has for a map's chunks or
+//! rectangle to the map file (`osm.rs`), which is then ours and edited in JOSM;
+//! `bake <map.osm> …` bakes from the map file.
 //!
 //! Elevation is the 1 m lidar terrain model (DGM1) of the Bavarian or the Saxon surveying
 //! administration (`Region`, picked from the map's centre), so this only works inside

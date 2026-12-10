@@ -23,8 +23,8 @@ pub mod water;
 
 pub use water::{Water, WaterMesh};
 
-/// From Gerach (96161, Bavaria) to Rattelsdorf, Ebing and Baunach: 9.6 × 8.4 km. Not in
-/// the web build: it gets the server's map (see `net::map_file`).
+/// Gerach (96161, Bavaria) and the country round it: the chunks of `map/gerach.chunks`,
+/// about 114 km². Not in the web build: it gets the server's map (see `net::map_file`).
 #[cfg(any(test, not(target_arch = "wasm32")))]
 const BAKED: &[u8] = include_bytes!("../assets/gerach.terrain");
 /// The same, as a path from the repo's root (the native apps read it at startup).

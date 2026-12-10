@@ -33,9 +33,10 @@ use crate::terrain::{Spawn, Terrain};
 
 /// The map an editor works on, by name: its map file `map/<name>.osm`, the baked map
 /// `assets/<name>.terrain` and the bake's problem list `map/<name>.conflicts.gpx`
-/// (written next to the map file). What to bake it with (centre, size, zone) is read
-/// from the baked map, which says its frame and size, so a new map is baked by hand
-/// once (README, "The map and baking it").
+/// (written next to the map file). What to bake it with: the centre from the baked map
+/// (its frame), the chunks from the list beside the map file (`map/<name>.chunks`;
+/// without one the baked rectangle's size), so a new map is baked by hand once (README,
+/// "The map and baking it").
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct MapFiles {
     pub name: String,
