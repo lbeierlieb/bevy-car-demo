@@ -1850,6 +1850,17 @@ pub fn dress(catalogue: &Catalogue, car: &Item) -> crate::body::Dress {
     }
     let mut pieces = Vec::new();
     walk(catalogue, car, Side::Middle, &color, &mut pieces);
+    // The fenders with wider arches (left first), and flares welded on at the rear.
+    let slots = &car.def(catalogue).slots;
+    let arch = |item: &Item| matches!(item.def(catalogue).does, Does::Arch { .. });
+    let mut fenders = (slots.iter().zip(&car.slots))
+        .filter(|(slot, _)| slot.kind == Kind::Body(Panel::Fender))
+        .map(|(_, item)| item.as_ref().is_some_and(arch));
+    let wide = [fenders.next(), fenders.next()].map(|wide| wide.unwrap_or(false));
+    let flares = (slots.iter().zip(&car.slots))
+        .filter(|(slot, _)| slot.kind == Kind::Flares)
+        .find_map(|(_, item)| item.as_ref())
+        .map(|flares| color(flares.paint));
     let wing = (car.find(catalogue, Kind::Body(Panel::RearSpoiler))).is_some_and(|spoiler| {
         matches!(
             spoiler.def(catalogue).does,
@@ -1860,6 +1871,8 @@ pub fn dress(catalogue: &Catalogue, car: &Item) -> crate::body::Dress {
         shell: color(car.paint),
         pieces,
         wing,
+        wide,
+        flares,
     }
 }
 
