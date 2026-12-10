@@ -41,8 +41,6 @@ pub const SHORTEST: f32 = 500.0;
 /// A car moving further than this between two of its states didn't drive through a gate
 /// (it was put somewhere: m).
 const JUMP: f32 = 60.0;
-/// The most barriers a route has (more aren't taken from the wire).
-pub const MAX_BARRIERS: usize = 4096;
 /// Best times kept per route and traffic.
 pub const BEST_KEPT: usize = 10;
 
