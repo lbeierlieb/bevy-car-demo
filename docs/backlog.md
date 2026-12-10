@@ -383,6 +383,15 @@ in the notes, but not settled with the user.
   crack in the exhaust isn't heard (the firings only drop out for the cut, as `fill`
   goes to 0); while the clutch pulls the engine down after an upshift it passes a
   little more than the gears' rating, a trace of overload wear each shift.
+- An automatic's P holds wheels its gearbox no longer turns: `sim::apply_controls` puts
+  the pawl on `engine.drive`'s wheels, not on `Drivetrain::drive`'s (past broken shafts,
+  `EngineSetup::connected`), so P still holds an axle beyond a broken drive shaft or
+  prop shaft, or with nothing bolted to the gearbox ("Cars", automatic gearboxes).
+- A turbo without an intercooler heats its charge as slowly as one with: `Engine`'s
+  turbo step (`engine/mod.rs`) always lags the charge's temperature by `INTERCOOLER_LAG`
+  (2 s), where a supercharger without a cooler takes `CHARGE_LAG` (0.5 s). Settled it's
+  the same; in the first seconds on boost the uncooled charge is cooler than it should
+  be (by estimate up to ~45 K a second in: denser air, more knock margin).
 
 ## To check / never tried
 
