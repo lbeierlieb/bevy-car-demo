@@ -27,7 +27,16 @@ headless browser.
   +15.6 dB; the first 0.2 s after lifting at 5500 rpm +15.1 vented, +6.0 recirculating
   (the overrun exhaust dominates; the whoosh ~10 dB under it); inside the two differ by
   under 0.5 dB (the cabin's low-pass).
-
+- Dual exhausts: `RIGHT_DELAY`'s notch is at 500 Hz in the mono sum (half as deep per
+  ear), where the firing order sits at the redline of the H50 (7500 rpm, 8 cylinders)
+  and the R80 (6000, 10).
+- Effects, RMS outside unless said. Water (`write_water_wav`): a full splash 0.13 over
+  0.6 s, peak 0.69; the rush 0.01 (2 m/s, 15 cm deep) to 0.10 (16 m/s, 50 cm).
+  Helicopter (`write_heli_wav`): hovering at 20 m 0.17 (peak 0.88), the hunt's at 50 m
+  0.07, a pass at 40 m/s 30 m off 0.055, at 800 m 0.004; slapping hard the peaks reach 1
+  (the effects' `tanh`). A tire bursting 0.12 over 0.5 s, peak 1.0; a flat flapping
+  0.058 at 20 m/s, 0.003 at 3. Horns at 6 m (`write_horn_wavs`): single 0.21, dual 0.20,
+  low dual 0.19, classic 0.24, air 0.34. The relay: peak ~0.1, 0.008 over 50 ms.
 - Ambience (`write_ambience_wavs`, 20 s each at the ambience's full volume; the default
   0.6 is 4.4 dB under): RMS / peak / A-weighted dBFS / spectral centroid —
   forest by day 0.0052 / 0.049 / −45.4 / 5.8 kHz (birds and leaves, 65 % of the energy
@@ -52,7 +61,7 @@ headless browser.
 
 ## Listening offline
 
-**Listening offline**: `ENGINE_WAV=dir ENGINES=M50,B16 cargo test --profile release-dev
+`ENGINE_WAV=dir ENGINES=M50,B16 cargo test --profile release-dev
 write_engine_wavs -- --ignored --nocapture` renders each factory engine (all without
 `ENGINES`) to `dir/<code>.wav` (23 s; idle, three blips, full-throttle pull from 2000 rpm
 to the redline, lift-off, cruise, pass-by at 90 km/h from 8 m via the remote-car path),
@@ -62,6 +71,12 @@ boost): a turbo engine plays louder in the game on boost than in its render. Mea
 the pull, envelope modulation at half orders).
 
 `write_effects_wav` (ignored, `EFFECTS_WAV=path`) renders the sound effects.
+
+`write_water_wav` (ignored, `WATER_WAV=path`) renders the water: splashes from a roll-in
+at 2 m/s to a plunge at 16, wading at four speeds and depths, and a stream crossed at
+36 km/h. `write_heli_wav` (ignored, `HELI_WAV=path`) renders the helicopter.
+`write_horn_wavs` (ignored, `HORN_WAVS=dir`) renders `horn-<kind>.wav`: a toot and a
+long honk, at 15 m and 60 m.
 
 `write_ambience_wavs` (ignored, `AMBIENCE_WAV=dir`, default `ambience-wav`) renders the
 ambience as the game cues it at six Gerach places (forest-day, fields-day, meadow-night,
