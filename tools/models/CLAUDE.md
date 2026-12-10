@@ -29,7 +29,8 @@ mechanicals, cockpit, eyes); the model follows them. Every built-in chassis has 
   Tessel an EP hatch, the Merrow a Viper RT/10, the Aldine the seventh-generation Accord
   saloon, the Bothy an Element, the Harlow the sixth-generation pony car, the Corwin the
   first-generation pony car's 1965–66 fastback, the Linnet the first-generation small
-  Japanese roadster), from public dimensions and photos (which stay out of the repo),
+  Japanese roadster, the Pipit the three-door supermini of the twenty-twenties built
+  for rallying), from public dimensions and photos (which stay out of the repo),
   with a nose, tail, lamps, grille and details of its own and a made-up name. Never
   trace or shrinkwrap a downloaded model (their modellers own them).
 - **Sized to the chassis**: the model is built on the chassis' wheelbase, track and
@@ -133,6 +134,13 @@ of one loft per part). What they don't say, or what is easy to get wrong:
   only on a four-door. Mounted parts disappear with what they're on (mirror with its
   door, lip with the front bumper, spoiler with the hatch, diffuser with the rear
   bumper).
+- **Widebody pieces** (only where a car has wide-track subframes; `car.WIDE`):
+  `WideFender.L`/`.R`, drawn in the fender's place when the fender fitted is a widebody
+  one, and `RearFlare.L`/`.R`, a skin over the shell's rear arch drawn when flares are
+  welded on (no inside; a few mm off the shell, or the two flicker). Without them a
+  widebody fender is drawn as the stock one. Make them after the decals: the decals'
+  BVH takes every half there is, and would cast onto them. `build.sh <car> --render DIR
+  --wide` renders them (the Pipit's on its wide trim's wheels).
 - **Tones** are the materials (`car.TONES`, their order is the file's): `Paint` and
   `Inside` (the piece's colour, darker) follow the piece's paint; the rest are fixed.
   `Lamp` faces in the front half are the head lamps (lit at night, their centres the

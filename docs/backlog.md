@@ -26,6 +26,14 @@ settled with the user.
   track's mouth (`recipes.md`, "Open country").
 - Villages: front gardens' fences stand farther off roads without a sidewalk than
   planned, so AI drivers keep room to pass (`gardens.rs`, `OFF_ROAD`).
+- The Pipit: the 1.6 R4 weighs about 70 kg less than the 1,280 kg planned (only its
+  parts' weights set it apart, as the Harlow's trims); its rear linkages (trailing
+  arms, wishbones under the wide subframe), the wide subframes' and its gearboxes'
+  figures, its traffic share and the dealers selling it are Claude's picks; its model
+  waits for the user's review (`pipit` in `catalogue/chassis.rs`,
+  `tools/models/pipit.py`).
+- Wide-track subframes are made only for the Pipit (`Car::wide`); an engine subframe
+  has the chassis' own track ("Parts with physics").
 - The Corwin's name and the F-series V8's are Claude's placeholders (`corwin` in
   `catalogue/chassis.rs`, the F47 in `catalogue/engines.rs`).
 - Stick steering: four modes to try with friends on pads; pick one (the others may go)
@@ -151,8 +159,9 @@ Map, water, scenery:
   drips while drying.
 - Tire smoke and dirt: soft particles, dirt left on the cars, tire marks (`visuals`
   skill).
-- Widebody fenders and rear flares have no model pieces ("Car models", "The chassis
-  shop").
+- Widebody fenders and rear flares have model pieces only on the Pipit; the other
+  models draw a widebody fender as the stock one and no flares ("Car models", "The
+  chassis shop").
 
 Sound:
 
@@ -177,6 +186,9 @@ Engines and parts:
   valves' own limit; never meets boost ("Engine model").
 - Engine: electronic boost control, launch control, anti-lag; a boost knob for
   superchargers at the dyno, supercharger wear ("Parts with physics").
+- Engines: the T16T is knock-limited below its planned 190 kW and 360 N·m, accepted
+  (user's decision), as the D23T; its boost ripples a little where the wastegate just
+  opens ("The cars and engines", `the_triples_make_their_numbers`).
 - Engines: the D23T is knock-limited below the real one's torque, accepted (user's
   decision; no direct injection, ever). A twin-scroll turbo that spools early without
   hunting is still open ("The cars and engines", the D23T).
