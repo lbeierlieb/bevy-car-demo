@@ -129,8 +129,6 @@ settled with the user.
   until retuned by hand at a dyno; past the redline with floating valves a Roots blower
   piles the intake up to the model's pressure limit
   (`supercharged_cars_through_the_gears`; "Parts with physics").
-- Dog boxes: while the clutch pulls the engine down after an upshift it passes a little
-  more than the gears' rating, a trace of overload wear each shift ("Cars", dog boxes).
 - Dyno: what's changed on the copy while a run is under way shows on the copy only; the
   server's car runs the tune the run started with (`dyno::start`, `Shadow::roll`).
 - Looks: dark wedges on a sloping nose under a low sun from behind (the Linnet, the

@@ -352,8 +352,7 @@ fn flat_out_through_the_gears(setup: CarSetup, pedal: bool, seconds: f32) -> Fla
 /// closes (traction control eases it a little in second), it's quicker from 100 to 200
 /// km/h (by most against the automatic clutch's wait for the revs; a driver's clutch
 /// coming straight back up doesn't wait), and the gears wear a fraction of what the
-/// synchros do (the clutch pulling the engine down passes a little more than they're
-/// rated for), the clutch next to nothing besides pulling away.
+/// synchros do, the clutch next to nothing besides pulling away.
 #[test]
 fn the_dog_box_shifts_flat_out_in_the_formula_car() {
     let trim = "skerry.2-0";
@@ -382,6 +381,28 @@ fn the_dog_box_shifts_flat_out_in_the_formula_car() {
     }
 }
 
+/// Up through the gears flat out on the dog box (with the automatic clutch, and with a
+/// clutch pedal bound but up after pulling away), the clutch pulling the engine down to
+/// each new gear's speed under the ignition cut is the dogs' work, not an overload: the
+/// gears don't wear. Rated below what the engine makes, they still do.
+#[test]
+fn dog_box_upshifts_leave_the_gears_unworn() {
+    let dogs = with_dogs("skerry.2-0");
+    let weak = CarSetup {
+        engine: crate::physics::drivetrain::EngineSetup {
+            gearbox_torque: 120.0,
+            ..dogs.engine.clone()
+        },
+        ..dogs.clone()
+    };
+    for pedal in [false, true] {
+        let run = flat_out_through_the_gears(dogs.clone(), pedal, 14.0);
+        let abused = flat_out_through_the_gears(weak.clone(), pedal, 14.0);
+        println!("pedal {pedal}: {run:?}\n  rated 120 N·m: {abused:?}");
+        assert!(run.gear >= 5 && run.gears == 0.0, "{run:?}");
+        assert!(abused.gears > 1e-3, "{abused:?}");
+    }
+}
 /// Rolling in sixth at 3000 rpm, the H-shifter's lever into the gate of `gate` without
 /// the clutch (a pedal bound, up): how much the gear wore and the gear the box is in after.
 fn forced_down(setup: CarSetup, gate: i8) -> (f32, i8) {

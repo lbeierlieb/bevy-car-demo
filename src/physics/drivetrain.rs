@@ -1074,8 +1074,9 @@ impl Drivetrain {
     }
 
     /// What the step did to the clutch and the gears: the clutch wears by the work it did
-    /// slipping, the gear in by the torque it passed over what the gearbox takes; and where
-    /// the input shaft turns now.
+    /// slipping, the gear in by the torque it passed over what the gearbox takes (not while
+    /// a dog box's clutch pulls the engine down after an upshift); and where the input
+    /// shaft turns now.
     fn wear(
         &mut self,
         engine: &EngineSetup,
@@ -1092,7 +1093,11 @@ impl Drivetrain {
                 let life = CLUTCH_LIFE * engine.clutch_torque;
                 self.clutch_wear = (self.clutch_wear + input.abs() * slip * dt / life).min(1.0);
             }
-            if let Some(wear) = (self.gear >= 1)
+            // A dog box's clutch pulling the engine down to the gear's speed under an
+            // upshift's ignition cut is the dogs' work (`synchro`, `DOG_REACH`), not the
+            // gears carrying a load: it doesn't count against their rating.
+            let pulled_down = engine.dogs && self.spark_cut;
+            if let Some(wear) = (self.gear >= 1 && !pulled_down)
                 .then(|| self.gear_wear.get_mut(self.gear as usize - 1))
                 .flatten()
             {

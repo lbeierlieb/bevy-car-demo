@@ -138,7 +138,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **Dog boxes** (`Gearbox::dogs`): any forward gear goes in without the clutch (reverse
   still wants it), so a gear put in standing with the pedal up stalls the engine. Up a
   gear the ECU cuts the ignition (`Drivetrain::spark_cut`, state). A gear always goes in;
-  its dogs wear only far off its speed (`DOG_REACH`).
+  its dogs wear only far off its speed (`DOG_REACH`). The clutch pulling the engine down
+  under the cut passes more than the gears' rating: that doesn't count as overload.
 - Engines much bigger than 2 litres on light flywheels hunt at idle (the big engines'
   flywheels are heavier than realistic for that). The ECU's idle speed follows the cam.
 - **Fuel** (`fuel.rs`): the level is kept in **f64** (a step's burn vanishes against a
