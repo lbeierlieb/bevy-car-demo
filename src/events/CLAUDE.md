@@ -165,7 +165,7 @@ User's decisions:
 - **AI drivers or traffic**: in a race they're either-or (`Settings::clamp_ai` turns
   traffic off while AI drivers are in). Races with players only can have traffic; time
   trials and hunts keep theirs. So the racing line is built for an empty road and may
-  use both lanes.
+  use both lanes and the verges.
 - **Passing is conservative**: no room beside the car ahead, a bot follows; its offset
   never leaves the room; it never squeezes nearer roadside obstacles than the line's
   limits.
@@ -174,11 +174,44 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
 
 - **The racing line** (`ai::Path`): built once per route when the events come on the map
   (`rounds::Lines`, `build_lines`, again when `Server::events_version` changes), for the
-  catalogue's widest stock car (`ai::widest`). `racing_line`: the centre line smoothed,
-  the room either side (`road_room`: the road less the widest car and `LINE_MARGIN`),
-  offsets solved for least curvature (`least_curvature`), then `clear` narrows the room
-  by each house, tree or fence nearer than `KEEP_OFF` and it's solved again. Per point
-  the path also keeps the road's `edges` and the obstacle limits.
+  catalogue's widest stock car (`ai::widest`), all of it in `racing_line`; nothing of it
+  is worked out per step.
+  - On the road first: the centre line smoothed, the room either side (`road_room`: the
+    road less the widest car and `LINE_MARGIN`), offsets solved for least curvature
+    (`least_curvature`), then `clear` narrows the room by each house, tree or fence
+    nearer than `KEEP_OFF` and it's solved again.
+  - **Off the road where that's quicker**: `verge::beside` (`src/events/ai/verge.rs`)
+    walks out from the road's edge at each point over `Terrain::ground` and says how far
+    a car can drive there. It stops at water, woods, a kerb (a step onto paving: no
+    sidewalks), a bank, a ditch, a hump; the few centimetres' step where the land meets
+    a road's edge is driven over. Two more lines are tried with that room, one cutting
+    the inside of bends (`insides`), one using both sides, each clear of what stands
+    there and of the race's barriers (farther off than on the road, `VERGE_KEEP_OFF`)
+    and solved with the bending put where the grip is (`settle`). Where such a line
+    differs from the one so far, the stretch is driven on whichever a reference car is
+    quicker on by enough (`quicker`, `SAVED`; the same speed model as the bots',
+    `speeds`). Only the points near room that grew are solved again (`NEAR_A_CUT`).
+  - Limits of a cut, all in the line's build: only where the reference car is slow on
+    the road's line (`CUT_SPEEDS`; faster, a wheel on the grass spun the roadster on the
+    power); no farther out than the walk's `REACH`, which is under the gates' reach past
+    the road, so **a line on the verge still goes through every gate**
+    (`the_racing_line_leaves_the_road_where_that_is_quicker` checks each); no deeper
+    into a bend than `FOLD` of the reference line's radius.
+  - **The ground under the line** (`Going`, per point of the path): the share of
+    asphalt's grip (what the wheels either side stand on: a track's gravel or dirt
+    counts too, not only grass), what soft ground takes off pulling away, and off the
+    road a top speed by the ground's humps (`HEAVE`). The speed profile and the brain's
+    own speed limits go by it.
+  - Grass has under half of asphalt's grip (`Surface::grip`), so a cut pays only where
+    it widens a tight bend a lot: the lines leave the road by a metre or two at sharp
+    corners, never straight across a field.
+  - The route's line as resolved can fold back on itself at a checkpoint the roads'
+    graph reaches only from a junction past it (the Güßbach loop's start: up, back and
+    up again over the same metres): `unfolded` leaves such stretches out of the path.
+    A loop's path then begins a little after the course's start, so metres along the
+    path aren't metres along the course there.
+  - Per point the path also keeps the road's `edges`, the obstacle limits and the
+    `ground` it may use.
 - A sprint's path begins on the road its grid stands on (`run_in`; metres along are
   negative before the start, otherwise every car on a side-road grid is "at the start"
   and they rear-end) and goes on past the finish (`run_out`, otherwise cars run straight
@@ -186,17 +219,40 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
 - Tried and dropped for the line (don't retry without a reason):
   - a push-and-smooth `clear` after the line: smoothing undid the gain, pushes kinked it;
   - a line margin of 0.8 m and a `KEEP_OFF` of 2.0 m: not kept (no reason recorded);
-  - higher grip shares (82 % sideways, 74 % braking): cars touched things.
+  - higher grip shares (82 % sideways, 74 % braking): cars touched things;
+  - verges only where the ground is nearly as even as the road (a few cm of step at the
+    road's edge shut most of them out): hardly any room left; the cars take the edge's
+    step and the land's creases at the speeds cuts are driven at;
+  - verges at any speed: quicker, but a wheel on the grass at speed on the power spun
+    the roadster;
+  - a walk farther out than `REACH`, a deeper `FOLD`, the grip counted to other powers
+    in `settle`: the same lines;
+  - the inside wheels' grip counted for less (the load is on the outside ones): no
+    quicker;
+  - a third line with part of the verge: hardly a stretch chosen, a fifth more to build;
+  - taking a cut for any saving at all, and keeping only `KEEP_OFF` from what stands on
+    the verges: a stretch a hundredth quicker moved the line to a fence's limit through
+    a quick S-bend, where cars weave up to a metre under braking, and they touched it;
+  - asking more of a cut than `SAVED` does: the many small ones were a second a lap;
+  - keeping still farther off on the verges, or that far in the road's own room too
+    wherever a verge line is taken: no cleaner, and most of the gain gone;
+  - kerbs counted as drivable (the cars take a sidewalk's kerb at these speeds): bots
+    cutting village corners over the sidewalks.
 - The brain, racecraft and recovery, with their own tried-and-dropped list: the
-  reference's "AI drivers: how a bot drives".
-- The Grubenholz-Schleife's hairpin near (−3291, −1511) is too tight for any car in its
-  lane: every bot runs wide onto the grass there. The route tests allow it at hairpins
-  tighter than the car's lock turns (`HAIRPIN_SHARE`), and the rest of that run on the
-  grass until the car's middle is back on the road. The route file is the user's.
+  reference's "AI drivers: how a bot drives". Where the line is off the road the room
+  to pass shuts to the line itself (the room is the road's), so nobody passes in a cut.
+- Hairpins tighter than a car's lock turns: it runs wide there. The route tests allow
+  its middle past the ground the line may use at such bends (`HAIRPIN_SHARE`), and the
+  rest of that run until it's back.
 - Measuring: `drive_route` (every route test goes through it) prints laps, edge
-  distance, off-road steps, touches, rescues and contacts. The ignored long runs and the
-  reference laps (the numbers to compare against) are in the reference. Tests that
-  drive need `terrain.obstacles` built (`with_obstacles`: `Terrain::baked` has none).
+  distance, steps off the road's surface and past the ground the line may use, touches,
+  rescues and contacts, and asserts a clean run (every lap, no touch, never stuck or
+  rescued, never past that ground). `measure_routes` (ignored) does it for chosen routes
+  and cars without asserting, against the line kept on the road (`AI_CUT=0`,
+  `Path::on_the_road`): the before and after of a change to the line. The ignored long
+  runs and the reference laps (the numbers to compare against) are in the reference.
+  Tests that drive need `terrain.obstacles` built (`with_obstacles`: `Terrain::baked`
+  has none).
 - Server (`rounds.rs`): `Action::Start` spawns each as a `Peer::bot` appended to
   `Round::players`, despawned once the round isn't running. Only running races' AI
   drivers count against `--ai-cars`: `Round::ai_room` is how many a lobby may have now,

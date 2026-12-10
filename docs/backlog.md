@@ -68,8 +68,16 @@ settled with the user.
 - Drag races: the road's crown pulls an unsteered car out of its lane; from the chase
   camera the bar at the top covers the tree in the world; the bar's "Go!" is blank for
   its first frame ("Drag races").
-- AI drivers: the Grubenholz-Schleife's hairpin is too tight for any car in its lane, so
-  every bot runs wide onto the grass there; the route is the user's ("AI drivers").
+- AI drivers: the Skerry doesn't finish the RING and is rescued twice a lap of the
+  Grubenholz-Schleife; no route test drives it (`measure_routes`, `AI_CARS=Skerry`).
+- AI drivers: the ignored `passing_and_getting_back_hold_up` fails 9 of its 74 cases: nose
+  to a wall after the start; round a car on pole on the two sprints and the Güßbach loop.
+- AI drivers: eight cars jam on the Güßbach loop's grid (stuck and rescued in the first
+  minute, on the road's line too; `measure_routes`, `AI_TOGETHER=1`).
+- AI drivers: braking through a quick S-bend a car weaves up to a metre off the line,
+  more than `KEEP_OFF` leaves beside a fence (grazes on Autobahn Lang's last bends).
+- Routes: the Güßbach loop's resolved line folds back on itself at its start; only the
+  AI's path leaves the fold out (`ai::unfolded`), not the route's own line (`routes.rs`).
 - Water: where another land use area overlaps a lake, its bed still follows the cells'
   staircase; a drained pond in the lidar sits low under its banks
   (`tools/bake/src/water.rs`).
@@ -245,6 +253,10 @@ Traffic, events, the rest:
   starts, a minimap ("Races and time trials").
 - AI drivers: the grip shares aren't retuned, and `events::ai::Grip` doesn't count on
   downforce (user's decision: later) (`ai.rs`).
+- AI drivers' line off the road: chosen for one reference car, not per car; least
+  curvature in the room given, not solved for time; no verge at speed ("AI drivers").
+- AI drivers: a cut straight across open ground was never driven (slower as modelled,
+  by grass's grip); whether a player gains by one isn't measured ("AI drivers").
 - Money: prices at shops (all 0 now), earning it other than by selling, special parts
   only from events ("Owning cars and parts").
 - Without a car: nothing leaves a player without one now; the garage park's hall and the
