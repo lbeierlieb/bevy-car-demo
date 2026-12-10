@@ -9,11 +9,9 @@ Upper Franconia around Gerach (Bavaria).
 - **Multiplayer**: a server simulates every car from its players' inputs; your game
   predicts your own car. Playing alone is a server of the game's own. There's traffic,
   chat, and accounts that keep your cars.
-- **Shops** on the map: car dealers, workshops, tuning and engine shops, tire,
-  paint, alignment and dyno shops, gas stations, garages and a marketplace. A car is a
-  tree of parts, and what's fitted decides how it drives.
-- **Events** on the map: car hunts, races and time trials (with AI drivers), drag
-  races.
+- **Shops** on the map to buy, sell, build and tune cars. A car is a tree of parts, and
+  what's fitted decides how it drives.
+- **Events** on the map, against other players and AI drivers.
 - **Steering wheels and pedals**, with force feedback on Linux; synthesised engine sound;
   day and night.
 
@@ -31,8 +29,8 @@ Without the dev shell: `nix run` runs the game, `nix run .#serve-wasm` serves th
 build at <http://localhost:8080>, `nix build .#windows` cross-compiles a Windows build,
 and `nix flake check` builds and lints everything (as CI does on pull requests).
 
-In the game, the quick start shows the keys you need to drive off, and Esc opens the menu
-with the rest: settings, controls and bindings for wheels and pads, force feedback, help.
+In the game, the quick start shows the keys you need to drive off; the menu has the
+rest (settings, controls, help).
 
 ## Running a server
 
@@ -65,7 +63,7 @@ The map's roads, buildings and land use are in `map/gerach.osm`, an OpenStreetMa
 file that is ours: imported once and edited since in the map editor or
 [JOSM](https://josm.openstreetmap.de/) (it won't be uploaded to OSM). Which parts of the
 country are on the map is the chunk list `map/gerach.chunks` (chosen in the map editor's
-chunk view, C). `tools/bake` turns the map file and the lidar terrain model into
+chunk view). `tools/bake` turns the map file and the lidar terrain model into
 `assets/gerach.terrain`:
 
 ```sh
@@ -80,7 +78,7 @@ With a chunk list, `import` fetches OpenStreetMap for the listed chunks the map 
 nothing for yet and the bake bakes exactly the listed chunks; with a size, both take a
 rectangle round the centre. Gerach is baked with `../../map/gerach.osm 50.0118569
 10.8455963 ../../map/gerach.chunks ../../assets/gerach.terrain` (the map editor does the
-same on F5; its chunk view's "Import and bake" imports first). Only Bavaria and Saxony
+same when asked to bake; its chunk view can import first). Only Bavaria and Saxony
 have a lidar source.
 
 ## Data attribution
