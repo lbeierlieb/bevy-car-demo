@@ -148,9 +148,9 @@ impl Plugin for WorldPlugin {
     }
 }
 
-/// What every driving app has: the world, its scenery and traffic to see, wheel and
-/// keyboard input, driving a car and its looks, the camera, the HUD, the map view, sound,
-/// and the egui setup the windows share. Which car there is, is up to the app.
+/// What the driving app (the sandbox) stands on: the world, its scenery and traffic to
+/// see, wheel and keyboard input, driving a car and its looks, the camera, the HUD, the
+/// map view, sound, and the egui setup the windows share. The car is the server's.
 pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
