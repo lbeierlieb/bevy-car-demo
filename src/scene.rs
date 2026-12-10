@@ -368,6 +368,40 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         self.put(&self.cube.clone(), material, transform)
     }
 
+    /// A box of `size` with its middle at `at`, turned by `rotation`.
+    pub fn turned(
+        &mut self,
+        at: Vec3,
+        rotation: Quat,
+        size: Vec3,
+        material: &Handle<StandardMaterial>,
+    ) -> Entity {
+        let transform = Transform::from_translation(at)
+            .with_rotation(rotation)
+            .with_scale(size);
+        self.put(&self.cube.clone(), material, transform)
+    }
+
+    /// A bar of `thickness` (across, up) from `a` to `b`.
+    pub fn bar(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        thickness: Vec2,
+        material: &Handle<StandardMaterial>,
+    ) -> Entity {
+        let length = a.distance(b).max(1e-3);
+        let up = if (b - a).normalize().y.abs() > 0.99 {
+            Vec3::X
+        } else {
+            Vec3::Y
+        };
+        let transform = Transform::from_translation((a + b) / 2.0)
+            .looking_at(b, up)
+            .with_scale(thickness.extend(length));
+        self.put(&self.cube.clone(), material, transform)
+    }
+
     /// `mesh` where `transform` (in the scene's frame) puts it.
     pub fn put(
         &mut self,

@@ -480,37 +480,33 @@ fn build_forecourt(
     // The flap, hinged at its front edge and swung open.
     let hinge = filler + Vec3::new(0.0, 0.0, -0.085);
     let swung = Quat::from_rotation_y(1.9);
-    b.put(
-        &b.cube.clone(),
+    b.turned(
+        hinge + swung * Vec3::new(0.0, 0.0, 0.085) + Vec3::X * 0.01,
+        swung,
+        Vec3::new(0.008, 0.16, 0.16),
         &flap,
-        Transform::from_translation(hinge + swung * Vec3::new(0.0, 0.0, 0.085) + Vec3::X * 0.01)
-            .with_rotation(swung)
-            .with_scale(Vec3::new(0.008, 0.16, 0.16)),
     );
     // The nozzle: its spout into the filler, the grip angled up and out, a guard under it.
     let tilt = Quat::from_rotation_z(0.45);
     let grip_at = filler + tilt * Vec3::new(0.14, 0.0, 0.0);
-    b.put(
-        &b.cube.clone(),
+    b.turned(
+        filler + tilt * Vec3::new(0.02, 0.0, 0.0),
+        tilt,
+        Vec3::new(0.1, 0.022, 0.022),
         &paints.steel,
-        Transform::from_translation(filler + tilt * Vec3::new(0.02, 0.0, 0.0))
-            .with_rotation(tilt)
-            .with_scale(Vec3::new(0.1, 0.022, 0.022)),
     );
-    let grip = b.put(
-        &b.cube.clone(),
+    let grip = b.turned(
+        grip_at,
+        tilt,
+        Vec3::new(0.2, 0.055, 0.06),
         &paints.grips[station.grade],
-        Transform::from_translation(grip_at)
-            .with_rotation(tilt)
-            .with_scale(Vec3::new(0.2, 0.055, 0.06)),
     );
     b.commands.entity(grip).insert(Shows::Grip);
-    b.put(
-        &b.cube.clone(),
+    b.turned(
+        grip_at + tilt * Vec3::new(0.0, -0.06, 0.0),
+        tilt,
+        Vec3::new(0.14, 0.012, 0.04),
         &paints.dark,
-        Transform::from_translation(grip_at + tilt * Vec3::new(0.0, -0.06, 0.0))
-            .with_rotation(tilt)
-            .with_scale(Vec3::new(0.14, 0.012, 0.04)),
     );
     // The hose, hanging between the pump's outlet and the nozzle's back end.
     let pump_at = Vec3::new(island.x, ISLAND.y, filler.z - PUMP_AHEAD);

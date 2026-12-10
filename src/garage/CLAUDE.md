@@ -78,7 +78,9 @@ central menu. The events' markers share the prompt (`shops::Offer`, see "Events"
   `Stage::enter` (the lens, `Away`, hushed); out: `scene::leave` or the generic
   `leave_when_gone` (the dyno has its own, handing the copy's settings over). Everything
   spawned in a scene carries its `InScene` (despawned by it; the hall and the gift are
-  apart, as the hall waits under the gift); `scene::Builder` places pieces in its frame;
+  apart, as the hall waits under the gift); `scene::Builder` places pieces in its frame
+  (boxes: `block`, `turned`, `bar`; any mesh: `put`; the fitting bay's own wraps it to mark
+  what it makes afresh);
   `scene::look` is the one camera update.
 - Shots: the `screenshots` skill (shop points, `TAPS="Enter@190"` goes in; per-shop
   recipes in its `recipes.md`).

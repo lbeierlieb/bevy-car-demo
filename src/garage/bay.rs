@@ -205,45 +205,34 @@ impl<'a, 'w, 's> Builder<'a, 'w, 's> {
         Self { scene, kit, remade }
     }
 
-    fn spawn(&mut self, mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, t: Transform) {
-        let entity = self.scene.put(mesh, material, t);
+    /// Marks what was spawned when it's `remade`.
+    fn mark(&mut self, entity: Entity) {
         if let Some(remade) = self.remade {
             self.scene.commands.entity(entity).insert(remade);
         }
     }
 
+    fn spawn(&mut self, mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, t: Transform) {
+        let entity = self.scene.put(mesh, material, t);
+        self.mark(entity);
+    }
+
     /// A box at `at` (in the bay) of `size`.
     fn block(&mut self, at: Vec3, size: Vec3, material: &Handle<StandardMaterial>) {
-        let cube = self.kit.cube.clone();
-        self.spawn(
-            &cube,
-            material,
-            Transform::from_translation(at).with_scale(size),
-        );
+        let entity = self.scene.block(at, size, material);
+        self.mark(entity);
     }
 
     /// A box at `at`, turned by `rotation`.
     fn turned(&mut self, at: Vec3, rotation: Quat, size: Vec3, m: &Handle<StandardMaterial>) {
-        let cube = self.kit.cube.clone();
-        let t = Transform::from_translation(at)
-            .with_rotation(rotation)
-            .with_scale(size);
-        self.spawn(&cube, m, t);
+        let entity = self.scene.turned(at, rotation, size, m);
+        self.mark(entity);
     }
 
     /// A bar of `thickness` (across, up) from `a` to `b`.
     fn bar(&mut self, a: Vec3, b: Vec3, thickness: Vec2, m: &Handle<StandardMaterial>) {
-        let length = a.distance(b).max(1e-3);
-        let up = if (b - a).normalize().y.abs() > 0.99 {
-            Vec3::X
-        } else {
-            Vec3::Y
-        };
-        let cube = self.kit.cube.clone();
-        let t = Transform::from_translation((a + b) / 2.0)
-            .looking_at(b, up)
-            .with_scale(thickness.extend(length));
-        self.spawn(&cube, m, t);
+        let entity = self.scene.bar(a, b, thickness, m);
+        self.mark(entity);
     }
 
     /// A cylinder at `at` of `radius` and `length` along `axis`.

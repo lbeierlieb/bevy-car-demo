@@ -428,23 +428,21 @@ fn build_booth(
     for side in [-1.0, 1.0] {
         let lean = Quat::from_rotation_z(side * FRAC_PI_4);
         let x = side * (w - 0.25);
-        b.put(
-            &b.cube.clone(),
+        b.turned(
+            Vec3::new(x, h - 0.25, 0.0),
+            lean,
+            Vec3::new(0.66, 0.1, 2.0 * l - 0.6),
             &frame,
-            Transform::from_xyz(x, h - 0.25, 0.0)
-                .with_rotation(lean)
-                .with_scale(Vec3::new(0.66, 0.1, 2.0 * l - 0.6)),
         );
         let units = ((2.0 * l - 0.6) / 1.5) as usize;
         let unit = (2.0 * l - 0.6) / units as f32;
         for k in 0..units {
             let z = -l + 0.3 + unit * (k as f32 + 0.5);
-            b.put(
-                &b.cube.clone(),
+            b.turned(
+                Vec3::new(x - side * 0.035, h - 0.285, z),
+                lean,
+                Vec3::new(0.5, 0.02, unit - 0.12),
                 &lamp,
-                Transform::from_xyz(x - side * 0.035, h - 0.285, z)
-                    .with_rotation(lean)
-                    .with_scale(Vec3::new(0.5, 0.02, unit - 0.12)),
             );
         }
         for z in [-l * 0.6, 0.0, l * 0.6] {
@@ -606,28 +604,25 @@ fn build_booth(
         let a = TAU * k as f32 / 3.0;
         let foot = stand + Vec3::new(a.cos(), 0.0, a.sin()) * 0.28;
         let top = stand + Vec3::Y * 1.05;
-        b.put(
-            &b.cube.clone(),
+        b.turned(
+            (foot + top) / 2.0,
+            Quat::from_rotation_arc(Vec3::Y, (top - foot).normalize()),
+            Vec3::new(0.02, foot.distance(top), 0.02),
             &dark,
-            Transform::from_translation((foot + top) / 2.0)
-                .with_rotation(Quat::from_rotation_arc(Vec3::Y, (top - foot).normalize()))
-                .with_scale(Vec3::new(0.02, foot.distance(top), 0.02)),
         );
     }
     let tilt = turn * Quat::from_rotation_x(-0.35);
-    b.put(
-        &b.cube.clone(),
+    b.turned(
+        stand + Vec3::Y * 1.25,
+        tilt,
+        Vec3::new(0.46, 0.34, 0.012),
         &frame,
-        Transform::from_translation(stand + Vec3::Y * 1.25)
-            .with_rotation(tilt)
-            .with_scale(Vec3::new(0.46, 0.34, 0.012)),
     );
-    b.put(
-        &b.cube.clone(),
+    b.turned(
+        stand + Vec3::Y * 1.25 + tilt * Vec3::Z * 0.008,
+        tilt,
+        Vec3::new(0.42, 0.3, 0.006),
         &card,
-        Transform::from_translation(stand + Vec3::Y * 1.25 + tilt * Vec3::Z * 0.008)
-            .with_rotation(tilt)
-            .with_scale(Vec3::new(0.42, 0.3, 0.006)),
     );
 
     // The car in the middle, the engine off.
