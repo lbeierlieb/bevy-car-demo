@@ -348,7 +348,7 @@ through "6-speed (inline, H/D pattern)" (on the shell's "Gearbox" slot), floor t
 `Tunnel::Factory`, the differential in its factory rear subframe. Trims `harlow.2-3t`
 (D23T, 3.31, open, 235/55 R17, vented front, solid rear discs) and `harlow.5-0` (H50,
 3.55, limited slip, 255/40 R19 / 275/40 R19, `front-vented-large` four-piston, vented
-rear). Its own brakes (`coupe_brakes` in `catalogue/items.rs`, not `scaled_brakes`:
+rear). Its own brakes (`Car::brakes` in `harlow`, not `scaled_brakes`:
 those are 83 % front, too much for a 52 % front car); the big six-piston kit at tuning
 shops. Struts in front, wishbones at the rear (`Car::linkages`). "Boot lid", "Boot
 spoiler", rear bench, two doors. Specs and measured numbers: the reference.
@@ -382,7 +382,7 @@ rear at 300, camber −0.8 / −1.0, pressures 2.4 / 2.2, room 275 mm front (0.7
 Eye [2.75, 1.07, 0.37]. Hold: the boot (0.6 × 1.3 m, 0.5 m tall) behind the rear bench,
 the bench's and passenger seat's places.
 
-- Brakes (`coupe_brakes`): front vented 2000 N·m (17"), large vented four-piston 2300
+- Brakes: front vented 2000 N·m (17"), large vented four-piston 2300
   (18"), big six-piston kit 2700 (19"); rear disc 900, vented 1100: ~69 % front.
 - Measured (full tank): 2.3T 1540 kg, 52.3 % front; 5.0 1618 kg, 53.4 % (targets ~1530
   and ~1690: the V8 trim is only the engine, 19s and brakes heavier). Roll 2.9°/g, load
@@ -407,7 +407,7 @@ see "ECUs"), rear-wheel drive through the shell's "Gearbox" slot, floor tunnel
 "4-speed (inline, F pattern)", 3.00) and `corwin.4-7-auto` ("4.7 Automatic":
 `items::CORWIN_AUTOMATIC`, "3-speed automatic (inline, F pattern)", 2.80, 25 kg heavier),
 both 205/70 R14 on steel rims, the "Classic" compound (`tire::CLASSIC`), "Front disc
-brake" and "Rear drum brake" (`classic_brakes` in `catalogue/items.rs`; a four-piston
+brake" and "Rear drum brake" (`Car::brakes` in `corwin`; a four-piston
 kit and a rear disc conversion at tuning shops, both needing 15" rims). "Boot lid",
 "Boot spoiler", rear bench, two doors. No rear anti-roll bar: its rear bars' sizes start
 with 0 mm, "None" (`RollBars::label`), the factory's. Specs and measured numbers: the
@@ -432,7 +432,7 @@ lock 30° (0.52), hubs 13 / 32 kg (the front without its 3 kg knuckles, the rear
 0.9 (the tube headers' 760 mm uncapped). Paint "Faded olive". Eye [2.8, 1.04, 0.36].
 Hold: the boot behind the rear bench, the bench's and passenger seat's places.
 
-- Brakes (`classic_brakes`): front disc 1300 N·m (14"), big four-piston kit 1900 (15");
+- Brakes: front disc 1300 N·m (14"), big four-piston kit 1900 (15");
   rear drum 560, disc conversion 650 (15").
 - Measured (full tank): 4.7 1334 kg, 56.1 % front; Automatic 1359 kg, 56.3 % (targets
   ~1330 and ~1360, ~56 %).
@@ -455,7 +455,7 @@ drive through "5-speed (inline, N pattern)" (`gearbox.5-speed-inline-n-pattern`;
 0.814, 30 kg, 200 N·m; inline, so the other rear-drive shells take it too, but it bolts
 only to the N series) on the shell's "Gearbox" slot, floor tunnel `Tunnel::Factory`, an
 open differential in its factory rear subframe. Trim `linnet.1-6` ("1.6": 4.30 final
-drive, 185/60 R14 on alloys). Its own brakes (`small_roadster_brakes`: vented front,
+drive, 185/60 R14 on alloys). Its own brakes (`Car::brakes` in `linnet`: vented front,
 solid rear discs, a four-piston front kit at tuning shops; the rear held light so the
 track springs and race tires don't lock it). Layout as the Merrow's (two seats, "Boot
 lid", no rear bench). Double wishbones all round. Traffic weight 0.5. Specs and measured
@@ -484,7 +484,7 @@ no downforce, ride 1.45 / 1.55 Hz, damping 0.3, front bars 16–24 mm (19) at 30
 0.96. Paint "Dove grey". Eye [2.4, 0.98, 0.33]. Hold: the boot behind the tank, the
 passenger seat's place.
 
-- Brakes (`small_roadster_brakes`): front vented 1050 N·m (14"), big four-piston kit 1400
+- Brakes: front vented 1050 N·m (14"), big four-piston kit 1400
   (15"); rear disc 400 (480 locked a rear wheel on track springs and race tires,
   `brakes_without_rear_lock_or_spinning`).
 - Measured (full tank): 955 kg, 52.3 % front (targets ~955, ~52).
@@ -501,7 +501,7 @@ car), class "Formula", to show aerodynamics (Gerach's roads left as they are). T
 the long tubes fit: no bake), "K 6-speed close-ratio (transaxle)" (an H-pattern box with synchros, renamed from
 "sequential", user's decision; it keeps the id `gearbox.k-6-speed-sequential-transaxle`
 as saved cars have it, `items.rs`) on the shell's "Gearbox" slot with a limited slip in it, 235/40 R13 / 295/45 R13 on the race compound,
-its own brakes (`formula_brakes`). Never in traffic, no hold (nothing carried). A quick
+its own brakes (`Car::brakes` in `skerry`). Never in traffic, no hold (nothing carried). A quick
 rack: 240° lock to lock (`wheel_range`, the road cars 540°; user's decision) for its
 21.8° (`max_steer` 0.38), 5.5:1.
 Trim `skerry.2-0s` ("2.0S", user's decision): the same with the supercharged K20S (see

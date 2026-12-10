@@ -1,6 +1,6 @@
 //! The built-in catalogue's chassis, gearboxes, clutches, suspension kits and paints.
 
-use super::items::Layout;
+use super::items::{BrakeDef, Layout, brake, scaled_brakes};
 use super::{AdapterDef, Clutch, Paint, Suspension};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
@@ -410,6 +410,8 @@ pub(super) struct Car {
     /// drive for traction) nor the Merrow (two seats, its engine behind the front axle
     /// already).
     pub(super) engine_subframe: bool,
+    /// Its brakes, the factory's and what shops sell for it (`<id>.brake.<part>`).
+    pub(super) brakes: Vec<BrakeDef>,
 }
 
 pub(super) fn cars() -> Vec<Car> {
@@ -638,6 +640,40 @@ fn harlow() -> Car {
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [0.0, 3200.0, 1800.0],
         engine_subframe: false,
+        // The modern coupé's: vented discs all round behind 17" wheels, larger ones with
+        // four pistons behind the V8's 19s.
+        brakes: vec![
+            (
+                "front-vented",
+                "Vented front disc brake",
+                12.0,
+                brake(2000.0, 17, 5000.0, [14.0, 3.2], 700.0, 700.0),
+            ),
+            (
+                "front-vented-large",
+                "Large vented front disc brake, four-piston",
+                14.0,
+                brake(2300.0, 18, 6000.0, [16.0, 3.6], 720.0, 800.0),
+            ),
+            (
+                "front-big",
+                "Big front brake kit, six-piston",
+                15.0,
+                brake(2700.0, 19, 7200.0, [18.0, 4.0], 740.0, 1000.0),
+            ),
+            (
+                "rear-disc",
+                "Rear disc brake",
+                8.0,
+                brake(900.0, 17, 3000.0, [8.0, 1.8], 660.0, 400.0),
+            ),
+            (
+                "rear-vented",
+                "Vented rear disc brake",
+                10.0,
+                brake(1100.0, 17, 3800.0, [10.0, 2.4], 680.0, 500.0),
+            ),
+        ],
     }
 }
 
@@ -816,6 +852,35 @@ fn corwin() -> Car {
         linkages: [Linkage::Wishbone, Linkage::LiveAxle],
         shafts: [0.0, 1900.0, 1250.0],
         engine_subframe: false,
+        // The sixties car's: small solid discs in front, drums at the rear, behind 14"
+        // steel wheels; a modern four-piston kit and a rear disc conversion at tuning
+        // shops (15" wheels).
+        brakes: vec![
+            (
+                "front-disc",
+                "Front disc brake",
+                9.0,
+                brake(1300.0, 14, 2800.0, [7.0, 1.6], 620.0, 350.0),
+            ),
+            (
+                "front-big",
+                "Big front brake kit, four-piston",
+                13.0,
+                brake(1900.0, 15, 4600.0, [14.0, 3.2], 720.0, 650.0),
+            ),
+            (
+                "rear-drum",
+                "Rear drum brake",
+                8.0,
+                brake(560.0, 14, 3000.0, [5.0, 0.6], 560.0, 300.0),
+            ),
+            (
+                "rear-disc",
+                "Rear disc brake conversion",
+                7.0,
+                brake(650.0, 15, 2400.0, [7.0, 1.4], 640.0, 280.0),
+            ),
+        ],
     }
 }
 
@@ -1009,6 +1074,7 @@ fn bothy() -> Car {
         linkages: [Linkage::Wishbone, Linkage::Arm],
         shafts: [2100.0, 2100.0, 1050.0],
         engine_subframe: false,
+        brakes: scaled_brakes(&hatch_brakes(), 1.9, 16),
     }
 }
 
@@ -1199,6 +1265,7 @@ fn aldine() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [1800.0, 1800.0, 900.0],
         engine_subframe: true,
+        brakes: scaled_brakes(&hatch_brakes(), 1.55, 15),
     }
 }
 
@@ -1393,6 +1460,7 @@ fn tessel() -> Car {
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [1850.0, 1850.0, 925.0],
         engine_subframe: true,
+        brakes: scaled_brakes(&hatch_brakes(), 1.28, 15),
     }
 }
 
@@ -1569,7 +1637,45 @@ fn vireo() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [1400.0; 3],
         engine_subframe: true,
+        brakes: hatch_brakes(),
     }
+}
+
+/// The hatch's brakes; the later, heavier cars' are its kinds made for their weight and
+/// wheels (`scaled_brakes`).
+fn hatch_brakes() -> Vec<BrakeDef> {
+    vec![
+        (
+            "front-solid",
+            "Solid front disc brake",
+            8.0,
+            brake(950.0, 13, 2300.0, [6.0, 1.2], 620.0, 300.0),
+        ),
+        (
+            "front-vented",
+            "Vented front disc brake",
+            10.0,
+            brake(1100.0, 14, 3000.0, [10.0, 2.4], 660.0, 400.0),
+        ),
+        (
+            "front-big",
+            "Big front brake kit, four-piston",
+            12.0,
+            brake(1400.0, 15, 4200.0, [14.0, 3.2], 720.0, 600.0),
+        ),
+        (
+            "rear-drum",
+            "Rear drum brake",
+            7.0,
+            brake(190.0, 13, 2600.0, [5.0, 0.6], 560.0, 250.0),
+        ),
+        (
+            "rear-disc",
+            "Rear disc brake",
+            6.0,
+            brake(230.0, 13, 1800.0, [6.0, 1.2], 640.0, 200.0),
+        ),
+    ]
 }
 
 /// The V10 roadster.
@@ -1726,6 +1832,21 @@ fn merrow() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 2600.0, 1700.0],
         engine_subframe: false,
+        // A heavy, fast car's: big vented discs all round, behind 17" wheels.
+        brakes: vec![
+            (
+                "front-vented",
+                "Vented front disc brake, four-piston",
+                14.0,
+                brake(1500.0, 17, 5600.0, [16.0, 3.6], 720.0, 800.0),
+            ),
+            (
+                "rear-vented",
+                "Vented rear disc brake",
+                10.0,
+                brake(720.0, 17, 3600.0, [10.0, 2.4], 680.0, 500.0),
+            ),
+        ],
     }
 }
 
@@ -1891,6 +2012,22 @@ fn skerry() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [2000.0, 2000.0, 1000.0],
         engine_subframe: false,
+        // The formula car's: vented discs all round behind 13" wheels, light and
+        // strong, made for the grip the wings give at speed.
+        brakes: vec![
+            (
+                "front-vented",
+                "Vented front disc brake, four-piston",
+                5.0,
+                brake(1250.0, 13, 3200.0, [14.0, 3.6], 760.0, 500.0),
+            ),
+            (
+                "rear-vented",
+                "Vented rear disc brake",
+                4.0,
+                brake(800.0, 13, 2600.0, [12.0, 3.0], 740.0, 400.0),
+            ),
+        ],
     }
 }
 
@@ -2045,6 +2182,28 @@ fn linnet() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 1400.0, 700.0],
         engine_subframe: false,
+        // The small roadster's: vented discs in front and solid ones at the rear behind
+        // 14" wheels, light; a four-piston kit at tuning shops (15" wheels).
+        brakes: vec![
+            (
+                "front-vented",
+                "Vented front disc brake",
+                8.0,
+                brake(1050.0, 14, 2800.0, [10.0, 2.4], 660.0, 380.0),
+            ),
+            (
+                "front-big",
+                "Big front brake kit, four-piston",
+                11.0,
+                brake(1400.0, 15, 4200.0, [14.0, 3.2], 720.0, 600.0),
+            ),
+            (
+                "rear-disc",
+                "Rear disc brake",
+                6.0,
+                brake(400.0, 14, 2000.0, [6.0, 1.2], 640.0, 250.0),
+            ),
+        ],
     }
 }
 

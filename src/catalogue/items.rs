@@ -1333,183 +1333,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
             .painted()
             .knobs(wing_knobs()));
         }
-        // Torque (N·m), smallest rim, heat capacity (J/K), cooling standing and per m/s
-        // (W/K), fade temperature (K), the pads' life (MJ).
-        let brake = |torque, min_rim, heat, cooling, fade, life| Brake {
-            torque,
-            min_rim,
-            heat,
-            cooling,
-            fade,
-            life,
-        };
-        let hatch_brakes = [
-            (
-                "front-solid",
-                "Solid front disc brake",
-                8.0,
-                brake(950.0, 13, 2300.0, [6.0, 1.2], 620.0, 300.0),
-            ),
-            (
-                "front-vented",
-                "Vented front disc brake",
-                10.0,
-                brake(1100.0, 14, 3000.0, [10.0, 2.4], 660.0, 400.0),
-            ),
-            (
-                "front-big",
-                "Big front brake kit, four-piston",
-                12.0,
-                brake(1400.0, 15, 4200.0, [14.0, 3.2], 720.0, 600.0),
-            ),
-            (
-                "rear-drum",
-                "Rear drum brake",
-                7.0,
-                brake(190.0, 13, 2600.0, [5.0, 0.6], 560.0, 250.0),
-            ),
-            (
-                "rear-disc",
-                "Rear disc brake",
-                6.0,
-                brake(230.0, 13, 1800.0, [6.0, 1.2], 640.0, 200.0),
-            ),
-        ];
-        // A heavy, fast car's: big vented discs all round, behind 17" wheels.
-        let roadster_brakes = [
-            (
-                "front-vented",
-                "Vented front disc brake, four-piston",
-                14.0,
-                brake(1500.0, 17, 5600.0, [16.0, 3.6], 720.0, 800.0),
-            ),
-            (
-                "rear-vented",
-                "Vented rear disc brake",
-                10.0,
-                brake(720.0, 17, 3600.0, [10.0, 2.4], 680.0, 500.0),
-            ),
-        ];
-        // The modern coupé's: vented discs all round behind 17" wheels, larger ones with
-        // four pistons behind the V8's 19s.
-        let coupe_brakes = [
-            (
-                "front-vented",
-                "Vented front disc brake",
-                12.0,
-                brake(2000.0, 17, 5000.0, [14.0, 3.2], 700.0, 700.0),
-            ),
-            (
-                "front-vented-large",
-                "Large vented front disc brake, four-piston",
-                14.0,
-                brake(2300.0, 18, 6000.0, [16.0, 3.6], 720.0, 800.0),
-            ),
-            (
-                "front-big",
-                "Big front brake kit, six-piston",
-                15.0,
-                brake(2700.0, 19, 7200.0, [18.0, 4.0], 740.0, 1000.0),
-            ),
-            (
-                "rear-disc",
-                "Rear disc brake",
-                8.0,
-                brake(900.0, 17, 3000.0, [8.0, 1.8], 660.0, 400.0),
-            ),
-            (
-                "rear-vented",
-                "Vented rear disc brake",
-                10.0,
-                brake(1100.0, 17, 3800.0, [10.0, 2.4], 680.0, 500.0),
-            ),
-        ];
-        // The sixties car's: small solid discs in front, drums at the rear, behind 14"
-        // steel wheels; a modern four-piston kit and a rear disc conversion at tuning
-        // shops (15" wheels).
-        let classic_brakes = [
-            (
-                "front-disc",
-                "Front disc brake",
-                9.0,
-                brake(1300.0, 14, 2800.0, [7.0, 1.6], 620.0, 350.0),
-            ),
-            (
-                "front-big",
-                "Big front brake kit, four-piston",
-                13.0,
-                brake(1900.0, 15, 4600.0, [14.0, 3.2], 720.0, 650.0),
-            ),
-            (
-                "rear-drum",
-                "Rear drum brake",
-                8.0,
-                brake(560.0, 14, 3000.0, [5.0, 0.6], 560.0, 300.0),
-            ),
-            (
-                "rear-disc",
-                "Rear disc brake conversion",
-                7.0,
-                brake(650.0, 15, 2400.0, [7.0, 1.4], 640.0, 280.0),
-            ),
-        ];
-        // The formula car's: vented discs all round behind 13" wheels, light and
-        // strong, made for the grip the wings give at speed.
-        let formula_brakes = [
-            (
-                "front-vented",
-                "Vented front disc brake, four-piston",
-                5.0,
-                brake(1250.0, 13, 3200.0, [14.0, 3.6], 760.0, 500.0),
-            ),
-            (
-                "rear-vented",
-                "Vented rear disc brake",
-                4.0,
-                brake(800.0, 13, 2600.0, [12.0, 3.0], 740.0, 400.0),
-            ),
-        ];
-        // The small roadster's: vented discs in front and solid ones at the rear behind
-        // 14" wheels, light; a four-piston kit at tuning shops (15" wheels).
-        let small_roadster_brakes = [
-            (
-                "front-vented",
-                "Vented front disc brake",
-                8.0,
-                brake(1050.0, 14, 2800.0, [10.0, 2.4], 660.0, 380.0),
-            ),
-            (
-                "front-big",
-                "Big front brake kit, four-piston",
-                11.0,
-                brake(1400.0, 15, 4200.0, [14.0, 3.2], 720.0, 600.0),
-            ),
-            (
-                "rear-disc",
-                "Rear disc brake",
-                6.0,
-                brake(400.0, 14, 2000.0, [6.0, 1.2], 640.0, 250.0),
-            ),
-        ];
-        let brakes: Vec<_> = match name.as_str() {
-            "Merrow" => roadster_brakes.to_vec(),
-            "Harlow" => coupe_brakes.to_vec(),
-            "Corwin" => classic_brakes.to_vec(),
-            "Linnet" => small_roadster_brakes.to_vec(),
-            "Vireo" => hatch_brakes.to_vec(),
-            "Skerry" => formula_brakes.to_vec(),
-            // The later, heavier cars': the hatch's kinds made for their weight and
-            // wheels (see `scaled_brakes`).
-            other => {
-                let (scale, rim) = match other {
-                    "Tessel" => (1.28, 15),
-                    "Aldine" => (1.55, 15),
-                    _ => (1.9, 16),
-                };
-                scaled_brakes(&hatch_brakes, scale, rim)
-            }
-        };
-        for (part, title, mass, brake) in brakes {
+        for &(part, title, mass, brake) in &car.brakes {
             let def = Def::new(
                 &format!("{id}.brake.{part}"),
                 title,
@@ -2056,14 +1880,34 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
 }
 
 /// A brake part: its id after the chassis' "<id>.brake.", its name, mass (kg) and brake.
-type BrakeDef = (&'static str, &'static str, f32, Brake);
+pub(super) type BrakeDef = (&'static str, &'static str, f32, Brake);
+
+/// A brake of this torque (N·m), smallest rim, heat capacity (J/K), cooling standing and
+/// per m/s (W/K), fade temperature (K) and pads' life (MJ).
+pub(super) fn brake(
+    torque: f32,
+    min_rim: u8,
+    heat: f32,
+    cooling: [f32; 2],
+    fade: f32,
+    life: f32,
+) -> Brake {
+    Brake {
+        torque,
+        min_rim,
+        heat,
+        cooling,
+        fade,
+        life,
+    }
+}
 
 /// The hatch's brakes (`hatch`) made for a heavier car on bigger wheels: torque, heat
 /// capacity, cooling and the pads' life `scale` times theirs, behind rims of `rim` inches
 /// and more (the big kit and the large vented disc an inch more, the rear ones an inch
 /// less); no solid disc, and a
 /// large vented front disc (a hot trim's) between the vented one and the big kit.
-fn scaled_brakes(hatch: &[BrakeDef], scale: f32, rim: u8) -> Vec<BrakeDef> {
+pub(super) fn scaled_brakes(hatch: &[BrakeDef], scale: f32, rim: u8) -> Vec<BrakeDef> {
     let mut brakes = Vec::new();
     for &(part, title, mass, brake) in hatch {
         if part == "front-solid" {
