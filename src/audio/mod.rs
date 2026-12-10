@@ -1818,6 +1818,23 @@ mod tests {
         }
     }
 
+    /// A triple fires every 240° of crank down one exhaust: one and a half pulses a
+    /// revolution, the order that makes its sound.
+    #[test]
+    fn an_inline_three_fires_every_240_degrees() {
+        let sound = sound(Layout::Inline3);
+        assert_eq!(sound.banks, [0, 0, 0]);
+        assert!(!sound.dual && sound.delay == 0.0);
+        let interval = 720.0 / sound.banks.len() as f32;
+        let at: Vec<f32> = (0..3)
+            .map(|i| (i as f32 + sound.late[i]) * interval)
+            .collect();
+        for i in 0..3 {
+            let gap = (at[(i + 1) % 3] - at[i]).rem_euclid(720.0);
+            assert!((gap - 240.0).abs() < 1e-3, "firing {i}: {gap}°");
+        }
+    }
+
     #[test]
     fn every_layout_fires_each_cylinder_once_a_cycle() {
         let catalogue = crate::catalogue::builtin();

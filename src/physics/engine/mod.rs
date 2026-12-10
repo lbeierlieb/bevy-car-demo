@@ -1935,6 +1935,45 @@ mod tests {
         assert!((20e3..45e3).contains(&pressure), "{pressure} Pa");
     }
 
+    /// Three cylinders work like any number: the reference four less a cylinder makes
+    /// three quarters of its torque (a little more: its intake and exhaust are the
+    /// four's), its ECU fuels three and hits its mixture, and it idles where the ECU
+    /// holds it.
+    #[test]
+    fn a_triple_is_three_quarters_of_a_four() {
+        let four = EngineBuild::default();
+        let hardware = EngineHardware {
+            cylinders: 3,
+            ..EngineHardware::default()
+        };
+        let triple = EngineBuild::new(hardware, ecu::EcuModel::STOCK);
+        assert_eq!(triple.ecu.cylinders, 3);
+        assert!((triple.ecu.displacement / four.ecu.displacement - 0.75).abs() < 1e-4);
+        for rpm in [2000.0, 4000.0, 6000.0] {
+            let share = steady_torque(&triple, rpm, 1.0) / steady_torque(&four, rpm, 1.0);
+            assert!((0.74..0.81).contains(&share), "{share} at {rpm} rpm");
+        }
+        let mut engine = Engine::default();
+        for _ in 0..240 {
+            engine.step(&triple, 1.0, 5000.0, true, 1.0 / 120.0);
+        }
+        let lambda = engine.cycle(&triple, 5000.0).lambda;
+        assert!((lambda - 0.88).abs() < 0.02, "λ {lambda}");
+        let mut engine = Engine::default();
+        let mut rpm = 1200.0;
+        for _ in 0..(5.0 * 120.0) as usize {
+            engine.step(&triple, 0.0, rpm, true, 1.0 / 120.0);
+            let torque = engine.torque(&triple, rpm);
+            rpm += torque / triple.hardware.inertia / 120.0 * 60.0 / (2.0 * PI);
+        }
+        assert!((rpm - triple.ecu.idle_rpm).abs() < 30.0, "rpm {rpm}");
+        // On two cylinders it runs on, with two thirds of its fuel burning.
+        engine.damage.cylinders[1].piston = 1.0;
+        assert_eq!(engine.damage.firing(3), 2.0 / 3.0);
+        assert!(!engine.damage.wrecked(3));
+        assert_eq!(engine.damage.failures(3).len(), 1);
+    }
+
     #[test]
     fn the_factory_tune_hits_its_mixture() {
         let build = EngineBuild::default();
