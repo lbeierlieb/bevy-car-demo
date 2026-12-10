@@ -3,11 +3,7 @@
 # Builds the app with the `shot` feature (the hook, `src/shot.rs`) and renders headless
 # with Xvfb and Mesa's software Vulkan (lavapipe), both from the nixpkgs pinned in
 # flake.lock (fetched on first use).
-# The shot always plays on a server (the game's own unless JOIN): there's no offline mode.
-if [ -n "${OFFLINE+x}" ]; then
-  echo "shot.sh: there is no OFFLINE mode: shots play on the game's own server (TRAFFIC=0 for no traffic; TRIM, UNFIT, FIT, FITIDS work there)" >&2
-  exit 1
-fi
+# The shot always plays on a server (the game's own unless JOIN).
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$REPO" || exit 1
 REV=$(grep -A6 '"nixpkgs": {' flake.lock | grep '"rev"' | head -1 | cut -d'"' -f4)
