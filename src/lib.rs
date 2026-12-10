@@ -88,7 +88,6 @@ pub mod wheels;
 pub mod wind;
 pub mod workshop;
 
-use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 
 /// The engine's own plugins, with the game's window titled `title` (with the icon), and F11 for
@@ -197,7 +196,8 @@ fn setup(mut commands: Commands) {
     commands.spawn((Camera3d::default(), camera::ChaseCamera::default(), fog()));
 }
 
-/// The sun, with shadows near the camera.
+/// The sun, with shadows near the camera (the high setting's, until the graphics
+/// settings are applied; the editors keep them).
 pub fn spawn_sun(commands: &mut Commands) {
     commands.spawn((
         DirectionalLight {
@@ -206,22 +206,17 @@ pub fn spawn_sun(commands: &mut Commands) {
             ..default()
         },
         Transform::from_translation(sky::SUN).looking_at(Vec3::ZERO, Vec3::Y),
-        CascadeShadowConfigBuilder {
-            maximum_distance: 120.0,
-            ..default()
-        }
-        .build(),
+        graphics::cascades(graphics::Shadows::High),
     ));
 }
 
-/// The haze the land fades into, ending before the scenery stops being loaded.
+/// The haze the land fades into, ending before the scenery stops being loaded (the far
+/// view distance's).
 pub fn fog() -> DistanceFog {
+    let (start, end) = graphics::ViewDistance::Far.fog();
     DistanceFog {
         color: sky::HAZE,
-        falloff: FogFalloff::Linear {
-            start: 180.0,
-            end: 480.0,
-        },
+        falloff: FogFalloff::Linear { start, end },
         ..default()
     }
 }

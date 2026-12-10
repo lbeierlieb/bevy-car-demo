@@ -142,7 +142,7 @@ pub struct BasePlugin;
 impl Plugin for BasePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(GlobalAmbientLight {
-            brightness: 250.0,
+            brightness: crate::grade::AMBIENT,
             ..default()
         })
         .add_plugins((
