@@ -78,15 +78,17 @@ it), on flat ground, warm tires, traction control:
 - **Collisions** (`physics/collision.rs`, `obstacles.rs`): a car's body is one box
   (`CarSetup::hull`, from the body's outline, widened to open wheels); 26 points on it
   push against the ground. Houses (`buildings::Shell`, up to the ridge) and tree trunks
-  (`trees::Tree::trunk`; bushes none) are `Upright` boxes in a CSR grid of 8 m cells in
+  (`trees::Tree::trunk`; bushes none), fences, bridge parapets, foot bridges' piers and
+  the edge barricades (`obstacles::build`) are `Upright` boxes in a CSR grid of 8 m cells in
   `Terrain::obstacles` (610k, ~17 MB, built by a startup system in ~0.15 s; **empty in
   tests unless set**). Box against box by separating axes (edge axes need a 5 % better
   overlap to win), the contact point by projecting back and forth between the boxes.
   Impulses (sequential, accumulated, with friction, restitution above 1 m/s, 40 % of the
   overlap pushed out per step by moving the bodies) between `RigidBody::integrate_velocity` and
-  `integrate_position`. Car against car is `sim::collide_cars`, over all pairs in
-  `simulate` after the steps (on the server between players' cars in `step_shadows`;
-  traffic has its own). Crashes feed `Car::knocks` (crash sounds, rumble). No body
+  `integrate_position`. Car against car is the server's: `sim::collide_cars` over the
+  pairs of players' cars after their steps (`server::step_shadows`; traffic has its own);
+  the game pushes its own car off the others as the server has them (`sim::push_off`).
+  Crashes feed `Car::knocks` (crash sounds, rumble). No body
   damage or wheel collisions; a crash at speed just stops the body (wheel spin left as
   it was).
 - **Hard crashes** (`sim/crashes.rs`; the ignored `hard_crashes_report` prints them):

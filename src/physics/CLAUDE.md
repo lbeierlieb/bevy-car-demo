@@ -57,7 +57,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     other end's own spring and damper (`Partner::spring_rate`). Resting on the hull is
     steady (`sim/missing.rs`: a bare shell and three wheels on flat ground and a 0.2
     slope, `Terrain::tilted`, under 1e-3 m/s after 30 s, no creep). The fixtures'
-    fingerprint prints an axle as before and a corner only where it differs.
+    fingerprint prints an axle without `contact` and `braked` where both are true, and
+    a corner only where it differs from its axle.
   - The AWD Bothy's reactive coupling (a pressed clutch pack, like real on-demand
     couplings; share and curve picked by Claude, not settled with the user) is
     `Drive::All { front: 1.0 }` (the engine turns the fronts) with the centre
@@ -87,9 +88,10 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     sit where their bay has them (`CarBuild::bay()`: the chassis', or an engine
     subframe's behind the seats, see "The rear-engine subframe"), giving balance and
     inertia; springs and dampers from ride frequencies and axle weights
-    (`AxleSetup::tune`); brake torque is a share (~0.8) of the stock tires' grip (a
-    floored pedal doesn't lock wheels on a dry road), balance following the weight
-    shift. The linkage is the subframe's (`items::linkages`, `Does::FrontSubframe`,
+    (`AxleSetup::tune`); the brakes are the fitted `Brake` parts' (each a torque at the
+    wheel with the pedal floored): `brake_torque` their sum over the four wheels ×
+    `CarBuild::brake_force`, `brake_bias` the front pair's share of it plus
+    `brake_balance` (within 0.3–0.95). The linkage is the subframe's (`items::linkages`, `Does::FrontSubframe`,
     `Does::RearSubframe`): `suspension::Linkage` double wishbone (`ArmGeometry::default`),
     MacPherson strut (`ArmGeometry::strut`: the strut through a fixed top mount, the
     spring on it) or a single-pivot arm about a 3D axis (`semi_trailing`; the hub turns
@@ -182,8 +184,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   (`client::take_your_car`): a changed `CarBuild` respawns the car's entity (meshes are
   children); an engine-only change swaps it in while driving.
 - **Driving aids** are the driver's, not the car's (user's decision): `car::DriverAids`,
-  saved in `settings/aids.cfg`, handed to the active car by `drive`, in the central
-  menu's driving aids; both on by default.
+  saved in `settings/aids.cfg`, put into each step's input by `car::take_input`, in the
+  central menu's driving aids; both on by default.
   - Traction control: eases the throttle to hold the driven wheels at slip ratio 0.12,
     at a rate following the slip smoothly (no chopping; turbos still hunt a little).
     Without it, full throttle on the keyboard just spins anything strong.
@@ -331,12 +333,14 @@ parts, see "Owning cars and parts"), owned and changed through the server.
     at the limit, so test bots that go straight steer (`sim::steer_straight`).
 - **Collisions** (`physics/collision.rs`, `obstacles.rs`; the box tests and impulses in
   the reference's "Collisions: details"): a car's body is one box (`CarSetup::hull`);
-  houses and tree trunks are `Upright` boxes in `Terrain::obstacles` (built by a startup
-  system; **empty in tests unless set**); a race's barriers are more, for its racers'
+  houses, tree trunks, fences, bridge parapets, foot bridges' piers and the edge
+  barricades are `Upright` boxes in `Terrain::obstacles` (built by a startup system; **empty in tests unless set**); a race's barriers are more, for its racers'
   cars only (`sim::step_car_among`; see "Races and time trials"). Impulses go between
-  `RigidBody::integrate_velocity` and `integrate_position`. Car against car is
-  `sim::collide_cars`, over all pairs in `simulate` after the steps (on the server
-  between players' cars in `step_shadows`; traffic has its own). Crashes feed
+  `RigidBody::integrate_velocity` and `integrate_position`. Car against car is the
+  server's: `sim::collide_cars` over the pairs of players' cars after their steps
+  (`server::step_shadows`; traffic has its own). The game steps only its own car
+  (`sim::simulate`) and pushes it off the others as the server has them (`sim::push_off`,
+  `client::push_off_remote_cars`). Crashes feed
   `Car::knocks` (crash sounds, rumble). No body damage or wheel collisions; a crash at
   speed just stops the body (wheel spin left as it was).
   - **No contact makes energy** (`collision::resolve`, also traffic's wrecks): the
@@ -363,8 +367,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
   mean depth at their contacts: `WADE_WHEELS` (60) per metre plus `WADE_BODY` (600) per
   metre over `WADE_CLEARANCE` (0.2 m), × v², capped at what stops it within the step. No
   state (from position and terrain), nothing in the snapshot; the engine never drowns.
-  The bed's `Surface::Water` grips 0.5 and rolls ×3 (as gravel and mud: at the old 0.3
-  and ×15 cars stuck on any bank). `wading_slows_hard_but_gets_through_in_first`: into
+  The bed's `Surface::Water` grips 0.5 and rolls ×3 (as gravel and mud: at 0.3 and
+  ×15 cars stuck on any bank). `wading_slows_hard_but_gets_through_in_first`: into
   0.5 m at 50 km/h, 3.2 m/s two car lengths in, then through in first; a 15 cm ditch
   costs ~5 % of the speed over dry ground. What it looks and sounds like (wake, splashes,
   wet cars) is local: visuals skill, "Wading: wake, wet cars".
