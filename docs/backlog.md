@@ -75,14 +75,15 @@ settled with the user.
   its first frame ("Drag races").
 - AI drivers: the Skerry doesn't finish the RING and is rescued twice a lap of the
   Grubenholz-Schleife; no route test drives it (`measure_routes`, `AI_CARS=Skerry`).
-- AI drivers: the ignored `passing_and_getting_back_hold_up` fails 9 of its 74 cases: nose
-  to a wall after the start; round a car on pole on the two sprints and the Güßbach loop.
-- AI drivers: eight cars jam on the Güßbach loop's grid (stuck and rescued in the first
-  minute, on the road's line too; `measure_routes`, `AI_TOGETHER=1`).
+- AI drivers: the ignored `passing_and_getting_back_hold_up` fails 7 of its 74 cases: nose
+  to a wall after the start; round a car on pole on the two sprints.
+- AI drivers: eight cars tangle at the Güßbach loop's fourth checkpoint, the junction at
+  (2810, 3716) (four stuck and rescued; `measure_routes`, `AI_TOGETHER=1`).
+- AI drivers: the Güßbach loop's racing line zigzags where it passes under the bridge at
+  (2381, 4294) (`clear` shut there, as if the bridge's railings stood on the road
+  below; the reference car loses some 3 s a lap; `measure_routes`).
 - AI drivers: braking through a quick S-bend a car weaves up to a metre off the line,
   more than `KEEP_OFF` leaves beside a fence (grazes on Autobahn Lang's last bends).
-- Routes: the Güßbach loop's resolved line folds back on itself at its start; only the
-  AI's path leaves the fold out (`ai::unfolded`), not the route's own line (`routes.rs`).
 - Water: where another land use area overlaps a lake, its bed still follows the cells'
   staircase; a drained pond in the lidar sits low under its banks
   (`tools/bake/src/water.rs`).

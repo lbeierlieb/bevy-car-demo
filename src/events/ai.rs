@@ -3720,8 +3720,9 @@ mod tests {
     }
 
     /// A course line that runs on past a point, back and on again over the same metres is
-    /// driven once; a hairpin (back the other way, beside itself) stays as it is; and the
-    /// Güßbach loop, whose line folds at its start, has no bend there a car can't turn.
+    /// driven once (no route in the events file folds: this is the safety net); a hairpin
+    /// (back the other way, beside itself) stays as it is; and the Güßbach loop, whose
+    /// start is just past where an on-ramp merges, has no bend a car can't turn.
     #[test]
     fn a_course_lines_fold_is_left_out() {
         let north = |x: f32, z: f32| Vec2::new(x, z);

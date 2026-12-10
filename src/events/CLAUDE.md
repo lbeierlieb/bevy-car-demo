@@ -234,11 +234,11 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
   - Grass has under half of asphalt's grip (`Surface::grip`), so a cut pays only where
     it widens a tight bend a lot: the lines leave the road by a metre or two at sharp
     corners, never straight across a field.
-  - The route's line as resolved can fold back on itself at a checkpoint the roads'
-    graph reaches only from a junction past it (the Güßbach loop's start: up, back and
-    up again over the same metres): `unfolded` leaves such stretches out of the path.
-    A loop's path then begins a little after the course's start, so metres along the
-    path aren't metres along the course there.
+  - A route's line as resolved would fold back on itself at a checkpoint the roads'
+    graph reaches only from a junction past it (up, back and up again over the same
+    metres): `unfolded` leaves such stretches out of the path, a safety net (no route
+    in the events file folds). A loop's path would then begin a little after the
+    course's start, so metres along the path wouldn't be metres along the course there.
   - Per point the path also keeps the road's `edges`, the obstacle limits and the
     `ground` it may use.
 - A sprint's path begins on the road its grid stands on (`run_in`; metres along are

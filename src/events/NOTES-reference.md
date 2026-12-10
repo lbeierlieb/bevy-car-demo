@@ -55,7 +55,7 @@ Grubenholz-Schleife 5–10 %).
 | Geracher Dorfrunde (2239 m) | 118.2 s | 104.1 s | 111.2 to 121.3 s |
 | Geracher Waldrunde (4895 m) | 276.8 s | 251.3 s | 267.9 to 292.8 s |
 | Rattelsdorfer Runde (3153 m) | 158.2 s | 137.0 s | 147.7 to 161.5 s |
-| Güßbach-Mitte-Nord-Schleife (3814 m) | 161.3 s | 137.4 s | 147.6 to 161.8 s |
+| Güßbach-Mitte-Nord-Schleife (3795 m) | 164.5 s | 139.8 s | 150.1 to 165.2 s |
 | Gerach-Rattelsdorf-Sprint (12199 m) | 389.0 s | 327.6 s | 353.8 to 387.8 s |
 | Rattelsdorf-Ebing-Sprint (2258 m) | 100.2 s | 83.3 s | 90.6 to 100.0 s |
 | Autobahn Kurz (4997 m) | 119.0 s | 85.6 s | 94.6 to 115.5 s |
@@ -68,8 +68,8 @@ kept on the road). The Skerry: the backlog.
 Eight cars racing each other (`AI_TOGETHER=1`, the slower drivers in front): clean on
 the Hillclimb, the Grubenholz-Schleife and the Waldrunde; on the Dorfrunde and the
 Rattelsdorfer Runde one touches a house or fence for a fraction of a second, as on the
-line kept on the road, and nobody gets stuck. On the Güßbach loop they jam on the grid
-(stuck and rescued in the first minute), on either line: the backlog.
+line kept on the road, and nobody gets stuck. On the Güßbach loop they tangle at the
+junction of its fourth checkpoint (four stuck and rescued): the backlog.
 
 The lines' build, all eleven together: ~1.5 s (`the_racing_line_leaves_the_road_where_that_is_quicker`
 prints each: 40 ms the Grubenholz-Schleife, 460 ms Autobahn Lang). A bot's step
