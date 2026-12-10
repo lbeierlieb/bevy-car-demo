@@ -703,7 +703,7 @@ Tessel 2.0R converted: 1217 kg, 47.8 % front, 0–100 5.9 s.
 - `saved.rs`: one version (`VERSION`), the only one read (another is refused). `part` lines
   (tab-separated depth, slot name, def id, paint name, variant (rims/tires by label),
   `knob=value`s, `wear=…`); a definition gone or renamed drops its item, a slot renamed
-  takes the part into a free one of its kind, a new required engine part or knuckle slot
+  takes the part into a free one of its kind, a new required engine part or horn slot
   gets its factory part (a required slot saved empty, `empty=<slot>` on its part's line,
   stays empty); then `fuel`, `cargo`, `tune` and the whole
   ECU (`Ecu::to_text_whole`), read into `Ecu::blank`, checked by a wire round trip.

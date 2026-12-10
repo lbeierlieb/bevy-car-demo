@@ -21,9 +21,10 @@
 //! Catalogue changes a saved car survives by itself: a definition gone or renamed (its
 //! item and what's in it are dropped), a slot gone (so is what was in it), a knob gone or
 //! new, a slot renamed (its part goes into the first free slot of its kind), a required
-//! engine part or steering knuckle slot new (`fill_new_slots`: filled with the engine
-//! version's factory part where it's in a long block, else its first part; a required
-//! slot left empty is saved as `empty=<slot>` on its part's line and stays empty). Anything else
+//! engine part or horn slot new (`fill_new_slots`: an engine part slot filled with the
+//! engine version's factory part where it's in a long block, else its first part, a horn
+//! slot with the chassis' first trim's horn; a required slot left empty is saved as
+//! `empty=<slot>` on its part's line and stays empty). Anything else
 //! that changes how a car is saved bumps `VERSION`. Only that version is read: a car
 //! saved in another is refused (see `read`).
 
@@ -485,14 +486,13 @@ fn set_knob(catalogue: &Catalogue, item: &mut Item, name: &str, value: &str) {
     }
 }
 
-/// Every engine part slot, steering knuckle slot and horn slot of `item` (a part read, inside a long
-/// block of the engine version `engine` (family, version) if it's in one) that must be
-/// filled and isn't, unless saved empty (named in `empty`: one added since the car was
-/// saved), filled: an engine part slot inside a long block with that engine version's
-/// factory part (its own injectors), one elsewhere with its first part (the stock one), a
-/// knuckle slot with the standard knuckle, a horn slot with its chassis' first trim's horn;
-/// each part put in filled so all through. Its parts already fitted were seen to as they
-/// were read.
+/// Every engine part slot and horn slot of `item` (a part read, inside a long block of
+/// the engine version `engine` (family, version) if it's in one) that must be filled and
+/// isn't, unless saved empty (named in `empty`: one added since the car was saved),
+/// filled: an engine part slot inside a long block with that engine version's factory
+/// part (its own injectors), one elsewhere with its first part (the stock one), a horn
+/// slot with its chassis' first trim's horn; each part put in filled so all through. Its
+/// parts already fitted were seen to as they were read.
 fn fill_new_slots(
     catalogue: &Catalogue,
     item: &mut Item,
@@ -582,9 +582,6 @@ fn fill_slots_in(
                         && block
                             .is_none_or(|block| crate::items::made_for_block(catalogue, def, block))
                 })
-            }
-            (None, Kind::Knuckle) if slot.required => {
-                (catalogue.defs.iter()).position(|def| slot.takes(def))
             }
             // The horn the chassis' first trim has (any horn otherwise).
             (None, Kind::Horn) if slot.required => {
@@ -965,8 +962,8 @@ mod tests {
         assert_eq!(why, "a car saved in another format (version four)");
     }
 
-    /// A car saved before a required engine part's or the knuckles' slot was there gets
-    /// its engine's factory part (a long block's own injectors) and standard knuckles.
+    /// A car saved before a required engine part's slot was there gets its engine's
+    /// factory part (a long block's own injectors).
     #[test]
     fn a_new_required_slot_is_filled_with_the_factory_part() {
         let catalogue = crate::catalogue::builtin();
@@ -977,11 +974,11 @@ mod tests {
         let spec = CarSpec::of(&setup);
         let car = Car::spawn_at(setup, &Terrain::flat(), 0.0, 0.0, 0.0);
         let text = write(&catalogue, &spec, &Condition::of(&car));
-        let new = ["\tknuckle.standard\t", "\tInjectors\t", "\tKnock sensor\t"];
+        let new = ["\tInjectors\t", "\tKnock sensor\t"];
         let before: Vec<&str> = (text.lines())
             .filter(|line| !new.iter().any(|slot| line.contains(slot)))
             .collect();
-        assert_eq!(before.len() + 4, text.lines().count());
+        assert_eq!(before.len() + 2, text.lines().count());
         let (read, _) = read(&catalogue, &(before.join("\n") + "\n")).expect("a car");
         assert_eq!(read, spec);
     }

@@ -321,8 +321,8 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `trading.rs`). No converting of older versions (user's decision). What a saved car
   survives without a bump: a definition gone or renamed takes its item and what's in it,
   a part with no slot for it where it was saved goes, a new required engine part slot in
-  a long block gets the version's factory part and a new knuckle slot the standard
-  knuckle (`fill_new_slots`, as each part is read; a required slot saved empty is
+  a long block gets the version's factory part and a new horn slot the chassis' first
+  trim's horn (`fill_new_slots`, as each part is read; a required slot saved empty is
   written `empty=<slot>` on its part's line and stays empty); every saved car is checked
   by a wire
   round trip. The fixtures in `catalogue/testdata/saved` must keep loading.
@@ -575,8 +575,7 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   (`knuckle_mass`; see "Parts with physics"). A mixed pair doesn't make a car (`items::knuckle_misfit`, in
   `resolve`); the fitting window fits them only as a pair ("Fit the pair",
   `fit::knuckle_pair`) and shows the lock they give, the modified one's note saying it's
-  made for steering wheels. Saved cars without the slots get standard ones on loading
-  (`saved::fill_new_slots`). No wear, nothing drawn. Physics at
+  made for steering wheels. No wear, nothing drawn. Physics at
   45°: see "Handling".
 
 - **Needs/provides** (tags, `items::unmet_need`, `fitting::needs_missing`): a Roots
