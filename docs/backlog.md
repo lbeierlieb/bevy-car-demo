@@ -63,9 +63,6 @@ settled with the user.
   at a slant pokes its ribbon's corner past `EDGE_CLIP` ("The map's edge").
 - Idle: revs falling back to idle with the throttle shut undershoot it for about a
   second (`ecu.rs`'s `IDLE_P`, `IDLE_I`). Never stalls; `sim/shifting.rs` allows for it.
-- Tests: `a_map_downloads_at_the_servers_rate_at_a_few_frames_a_second`
-  (`net/tests/map_download.rs`) sometimes fails "took too long" in a full run; it passes
-  alone and on a re-run.
 - Net: a remote car drawn on the ground (`client::seat`) lifts its body a little early
   where one tire is over a kerb its wheel hasn't met yet in the state
   (`how_far_off_a_watched_car_is_drawn`). The plane through the other three tires was

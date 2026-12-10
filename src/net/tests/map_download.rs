@@ -202,8 +202,20 @@ fn download_rate(rate: u32) -> f64 {
     let frame = Duration::from_secs_f64(1.0 / f64::from(rate));
     anna.insert_resource(TimeUpdateStrategy::ManualDuration(frame));
     let (mut ticks, mut started, mut done) = (0, None, None);
+    // Looking for the map and reading it run on threads, in real time: frames run
+    // meanwhile without counting (how many depends on how busy the machine is). Only the
+    // download is held to simulated time.
+    let start = std::time::Instant::now();
     while connection(&anna).status == Status::Joining {
-        assert!(ticks < 60 * 60, "took too long");
+        assert!(start.elapsed().as_secs() < 20, "took too long");
+        let downloading = started.filter(|_| done.is_none());
+        assert!(
+            downloading.is_none_or(|started| ticks - started < 60 * 60),
+            "downloaded too slowly"
+        );
+        if downloading.is_none() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         for _ in 0..60 / rate {
             run(&mut [&mut server], 1);
             ticks += 1;
