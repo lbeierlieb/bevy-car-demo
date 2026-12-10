@@ -12,7 +12,8 @@ repo, so everything worth knowing between sessions belongs here.
   changed, a warning if message encodings changed without a `PROTOCOL` bump, then
   clippy native, wasm (`-D warnings`, as CI) and native with `--features shot` (the
   screenshot hook, `src/shot.rs`), and all tests
-  (about 100 s warm). `check.sh quick` (seconds) skips clippy and tests; `check.sh fix`
+  (about 2 min warm, 1.5 min of it the tests). `check.sh quick` (seconds) skips clippy
+  and tests; `check.sh fix`
   runs the formatters. On a failure it says which check and how to fix it. Git hooks
   can't be used in this sandbox (it forbids automatically running code outside it), so
   the script is run by hand.
@@ -84,16 +85,16 @@ where it has one):
 
 - Owning cars and parts (`src/catalogue/CLAUDE.md`): `items.rs`, `fitting.rs`,
   `owned.rs`, `saved.rs`, `db.rs`, `trade.rs`, `dealers.rs`, `trunk.rs`, `cargo.rs`,
-  `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs`,
-  `debug.rs`
+  `body.rs`, `body/`, `mechanicals.rs`, `laptop.rs`, `chassis.rs`, `catalogue.rs`
 - Cars (`src/physics/CLAUDE.md`): `car.rs`, `wheels.rs`, `obstacles.rs`; Engine model
   (`src/physics/engine/CLAUDE.md`): `spec.rs`, `tunes.rs`, `ecu_ui.rs`, `workshop.rs`
 - Shops (`src/garage/CLAUDE.md`): `shops.rs`, `gas.rs`, `paint.rs`, `alignment.rs`,
-  `scene.rs`, `looks.rs`, `dyno/`
+  `scene.rs`, `dyno/`
 - Map editing (`src/editor/CLAUDE.md`): `terrain.rs`, `terrain/`, `relief.rs`,
   `markings.rs`, `lanes.rs`, `osm.rs`, `fences.rs`, `crops.rs`
 - Server authority, Multiplayer (`src/net/CLAUDE.md`): `online.rs`, `snapshot.rs`,
-  `watching.rs`, `chat.rs`, `name_tags.rs`, `storage.rs`
+  `watching.rs`, `chat.rs`, `name_tags.rs`, `storage.rs`, `looks.rs` ("What others see
+  and hear")
 - Menus (`src/menu/CLAUDE.md`): `ui.rs`, `camera.rs`, `map.rs`
 - Wheel support (`src/input/CLAUDE.md`): `wheel_base.rs`, `rumble.rs`
 - Race editor (`src/events/CLAUDE.md`): `race_editor/`
@@ -101,6 +102,10 @@ where it has one):
 - the `visuals` skill: `graphics.rs`, `grade.rs`, `night.rs`, `sky.rs`, `spray.rs`,
   `water.rs`, `wind.rs`, `wading.rs`, `wake.rs`, `blended.rs`, `buildings.rs`, `trees.rs`,
   `scenery.rs`, `visuals.rs`
+- the `screenshots` skill: `shot.rs`; the `windows-build` skill: `icon.rs`
+- "Beginner help" (this file): `help.rs`
+- No note of their own (their module docs say what they do): `debug.rs` (the gizmos),
+  `hud.rs`
 
 - `src/menu/CLAUDE.md`: Menus
 - `src/garage/CLAUDE.md`: Shops (with "Without a car")
@@ -158,11 +163,11 @@ The game is a library (`src/lib.rs`) and apps, each the list of plugins it adds:
 - the map editor (`src/bin/editor.rs`) and the race editor (`src/bin/races.rs`), both
   native only, have no `CorePlugin` (no cars): `editor::EditorPlugin` and
   `race_editor::RaceEditorPlugin` both stand on `editor::BasePlugin` (terrain,
-  scenery, sky, map, egui, the keyboard shield, the fly camera, the sun; see "Race
-  editor").
+  scenery, sky, map, egui, the keyboard shield, the fly camera, the sun, the map's
+  edge barricades: `EdgePlugin`; see "Race editor").
 
 No mode flags: something only one app has is a plugin of its own (e.g.
-`ui::PanelPlugin`), and shared pieces are public functions (e.g. `workshop`,
+`ui::PanelPlugin`), and shared pieces are public functions (e.g. `spawn_sun`,
 `shops::shop_window`).
 
 - Window keys are on the number row (user's decision): 1 gizmos (with the car's map x,
@@ -236,7 +241,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
 - Tests don't touch the game's own folders (settings, caches): under `cfg(test)` a
   `storage::Folder` is in this run's folder under the system's temporary one
   (`Folder::dir`), as are the folders tests make themselves.
-- Test run time (~80 s on the idle VM since Gerach grew): tests share
+- Test run time (see "Working conventions"): tests share
   what's expensive within the one test process, behind `#[cfg(test)]`: `Terrain::baked`
   parses once and clones (1.2 s → 0.12 s), `EngineMaps::for_hardware` bakes each build
   once (`store::bake_once`), `ai.rs`'s `with_obstacles` builds once; `net/tests/mod.rs`'s test
@@ -252,7 +257,7 @@ No mode flags: something only one app has is a plugin of its own (e.g.
   a process redoing the shared work, oversubscribing the cores.
 - `cargo run` in the dev shell is a wrapper for `--profile release-dev`; build that
   profile, not `dev`, before screenshots.
-- No python/perl installed: `nix shell nixpkgs#python3 -c python3 -I`.
+- python3 is in the dev shell only (`nix develop -c python3 -I …`); no perl.
 - `nix build .#web` runs out of memory here (nix's build folder is in the RAM-backed
   `/tmp`, and the fat-LTO link needs ~8 GB more). To measure the web build, build it with
   cargo onto `/repo` in the dev shell: `cargo build --locked --profile wasm-release

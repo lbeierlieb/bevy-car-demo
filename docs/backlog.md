@@ -406,7 +406,7 @@ in the notes, but not settled with the user.
   off); the generated field hedges are solid like every hedge, though the plan assumed
   hedges don't collide (a non-solid hedge kind would need a fence kind in the map file);
   the 30 m junction keep-out also gaps avenues at every field track's mouth.
-- Tests: the full run is CPU-bound (~505 CPU-s on 16 cores, ~41 s); the longest, the
+- Tests: the full run is CPU-bound; the longest, the
   `events::ai` laps, take 3–5 times as long as alone beside the engine bakes that use
   every core (`store::bake_once`). Baking on fewer threads under `cfg(test)` never tried
   ("Sandbox workflow").
