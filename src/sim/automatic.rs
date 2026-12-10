@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use super::{CHASSIS_HZ, step_car};
 use crate::car::{Car, CarSetup};
-use crate::physics::drivetrain::Selector;
+use crate::physics::drivetrain::{PROP_SHAFT, Selector};
 use crate::terrain::Terrain;
 
 const DT: f32 = 1.0 / CHASSIS_HZ as f32;
@@ -289,6 +289,26 @@ fn park_holds_and_the_lever_refuses() {
         step_car(&mut car, &terrain, DT);
     }
     assert!(car.drivetrain.running);
+}
+
+/// With the prop shaft broken, P holds nothing: the pawl is on the gearbox's output, which
+/// no longer turns the rear wheels, so the car rolls down a 15 % slope.
+#[test]
+fn park_holds_nothing_past_a_broken_prop_shaft() {
+    let (mut car, terrain) = standing("harlow.5-0-auto", Selector::Park);
+    car.drivetrain.shaft_wear[PROP_SHAFT] = 1.0;
+    for _ in 0..(1.0 / DT) as usize {
+        step_car(&mut car, &terrain, DT);
+    }
+    let slope = (0.15f32).atan().sin() * 9.81 * car.body.mass;
+    let start = car.body.position;
+    for _ in 0..(4.0 / DT) as usize {
+        car.body
+            .add_force_at_center(car.body.rotation * Vec3::NEG_Z * slope);
+        step_car(&mut car, &terrain, DT);
+    }
+    let moved = (car.body.position - start).length();
+    assert!(moved > 1.0, "rolled only {moved} m");
 }
 
 /// The V8 automatic in S drifts round the circle as the manual does in second, holding

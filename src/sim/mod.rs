@@ -488,11 +488,8 @@ fn apply_controls(car: &mut Car, dt: f32) {
         // A corner without a brake doesn't brake.
         let pads = if setup.corners[i].braked { pads } else { 0.0 };
         corner.brake.torque = pads;
-        let pawl = if engine.drive.shares()[i] > 0.0 {
-            pawl
-        } else {
-            0.0
-        };
+        // The pawl holds only the wheels the gearbox still turns (none past a broken shaft).
+        let pawl = if shares[i] > 0.0 { pawl } else { 0.0 };
         corner.brake_torque = rolling + pads + pawl;
     }
 }

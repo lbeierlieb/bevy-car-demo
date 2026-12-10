@@ -121,9 +121,6 @@ settled with the user.
 - Traffic on the motorway: bends are judged along a driver's path, so one already out of
   its merge lane still slows for the lane's closing taper (to about 75 km/h after the
   first ramp) (`Path::build`, `bends`).
-- An automatic's P holds wheels its gearbox no longer turns: `sim::apply_controls` puts
-  the pawl on `engine.drive`'s wheels, not `Drivetrain::drive`'s (past broken shafts)
-  ("Cars", automatic gearboxes).
 - A turbo without an intercooler heats its charge as slowly as one with (`engine/mod.rs`
   always uses `INTERCOOLER_LAG` there; a supercharger without a cooler takes
   `CHARGE_LAG`).
