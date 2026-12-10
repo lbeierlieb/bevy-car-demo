@@ -40,7 +40,7 @@ memory and the session died. Keep shots in the scratchpad and delete them after.
 - Shots play alone (on the game's own server, with the repo's shops and events, which
   gives the car) unless `JOIN` or `MENU=1`. `JOIN=127.0.0.1 NAME=Anna` joins a server
   at once (`PASSWORD` for an account). There's no shot without a server: every driven
-  car is a server's.
+  car is a server's. `SAY="text@frame[;text@frame…]"` writes that in the chat then.
 - `TRAFFIC=n`: the game's own server runs that many traffic cars (default 20).
 - `PARKED=1`: a car to be looked at: no traffic (unless `TRAFFIC`; `LINEUP` likewise), and the car stands
   on the spawn point in the middle of the village street, its left side sunlit (put
