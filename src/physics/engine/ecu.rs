@@ -815,6 +815,23 @@ pub struct TuneOrigin {
     pub ecu: Option<String>,
 }
 
+/// A tune's text's keys and the ECU's fields they stand for, one list for both ways: `$all`
+/// gives every one in the text's order (writing), `$one` the field of a key (reading).
+macro_rules! by_key {
+    ($all:ident, $one:ident, $field:ty, $count:literal, { $($key:literal => $($at:ident).+,)* }) => {
+        fn $all(&self) -> [(&'static str, &$field); $count] {
+            [$(($key, &self.$($at).+)),*]
+        }
+
+        fn $one(&mut self, key: &str) -> Option<&mut $field> {
+            match key {
+                $($key => Some(&mut self.$($at).+),)*
+                _ => None,
+            }
+        }
+    };
+}
+
 /// Tunes as text: a comment, `engine <name>` (the build it was made for), `ecu <name>` (the
 /// ECU it was made on), the settings as `<key> <value>`, and the maps (see
 /// `table::write_table`). The cam control's settings and maps are only written for ECUs
@@ -906,67 +923,31 @@ impl Ecu {
         origin
     }
 
-    fn settings(&self) -> [(&'static str, f32); 12] {
-        [
-            ("displacement", self.displacement),
-            ("idle_rpm", self.idle_rpm),
-            ("rev_limit", self.rev_limit),
-            ("limiter_cut", self.limiter_cut),
-            ("limiter_fuel", self.limiter_fuel),
-            ("trim_limit", self.trim_limit),
-            ("cam_switch_rpm", self.cams.switch_rpm),
-            ("cam_switch_map", self.cams.switch_map),
-            ("knock_sensitivity", self.knock.sensitivity),
-            ("knock_step", self.knock.step),
-            ("knock_recovery", self.knock.recovery),
-            ("knock_most", self.knock.most),
-        ]
-    }
+    by_key!(settings, setting, f32, 12, {
+        "displacement" => displacement,
+        "idle_rpm" => idle_rpm,
+        "rev_limit" => rev_limit,
+        "limiter_cut" => limiter_cut,
+        "limiter_fuel" => limiter_fuel,
+        "trim_limit" => trim_limit,
+        "cam_switch_rpm" => cams.switch_rpm,
+        "cam_switch_map" => cams.switch_map,
+        "knock_sensitivity" => knock.sensitivity,
+        "knock_step" => knock.step,
+        "knock_recovery" => knock.recovery,
+        "knock_most" => knock.most,
+    });
 
-    fn setting(&mut self, key: &str) -> Option<&mut f32> {
-        match key {
-            "displacement" => Some(&mut self.displacement),
-            "idle_rpm" => Some(&mut self.idle_rpm),
-            "rev_limit" => Some(&mut self.rev_limit),
-            "limiter_cut" => Some(&mut self.limiter_cut),
-            "limiter_fuel" => Some(&mut self.limiter_fuel),
-            "trim_limit" => Some(&mut self.trim_limit),
-            "cam_switch_rpm" => Some(&mut self.cams.switch_rpm),
-            "cam_switch_map" => Some(&mut self.cams.switch_map),
-            "knock_sensitivity" => Some(&mut self.knock.sensitivity),
-            "knock_step" => Some(&mut self.knock.step),
-            "knock_recovery" => Some(&mut self.knock.recovery),
-            "knock_most" => Some(&mut self.knock.most),
-            _ => None,
-        }
-    }
-
-    fn tables(&self) -> [(&'static str, &Table); 8] {
-        [
-            ("ve", &self.ve),
-            ("lambda", &self.lambda),
-            ("spark", &self.spark),
-            ("intake_phase", &self.cams.intake_phase),
-            ("exhaust_phase", &self.cams.exhaust_phase),
-            ("ve_high", &self.cams.ve),
-            ("lambda_high", &self.cams.lambda),
-            ("spark_high", &self.cams.spark),
-        ]
-    }
-
-    fn table(&mut self, name: &str) -> Option<&mut Table> {
-        match name {
-            "ve" => Some(&mut self.ve),
-            "lambda" => Some(&mut self.lambda),
-            "spark" => Some(&mut self.spark),
-            "intake_phase" => Some(&mut self.cams.intake_phase),
-            "exhaust_phase" => Some(&mut self.cams.exhaust_phase),
-            "ve_high" => Some(&mut self.cams.ve),
-            "lambda_high" => Some(&mut self.cams.lambda),
-            "spark_high" => Some(&mut self.cams.spark),
-            _ => None,
-        }
-    }
+    by_key!(tables, table, Table, 8, {
+        "ve" => ve,
+        "lambda" => lambda,
+        "spark" => spark,
+        "intake_phase" => cams.intake_phase,
+        "exhaust_phase" => cams.exhaust_phase,
+        "ve_high" => cams.ve,
+        "lambda_high" => cams.lambda,
+        "spark_high" => cams.spark,
+    });
 }
 
 crate::snapshot::snapshot!(EcuState {
