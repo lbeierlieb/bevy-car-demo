@@ -25,8 +25,10 @@ memory and the session died. Keep shots in the scratchpad and delete them after.
 - Keys are pressed from a third of the frames until the shot (`m` opens the map, `2`
   shows the telemetry panel, `f` shows the gizmos (off by default), `c` the driver's
   view, `b` looks back; keys stay held through the shot's frame), so clicks on a window
-  must come after that (`T` presses the key T, `E` Enter). The keys argument only
-  presses `ButtonInput`.
+  must come after that. The letters are `w a s d e c b m r`, `f` the key 1, `2`–`6`
+  themselves (the map editor's tools), `E` Enter, anything else Space (`key` in
+  `src/shot.rs`). The keys argument only presses `ButtonInput` (the chat's T is a
+  window key event: `TAPS`).
 - `TAPS="ArrowDown*3@100;Enter@110;Escape@120"` sends window key events, which egui
   takes (menus, shop windows). Leave it unset rather than empty (`TAPS=""` panics, and
   the shot is never saved).

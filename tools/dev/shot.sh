@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: shot.sh out.png [frames] [keys]   (keys: w a s d c t f k r 2 3 4 5 6, T (key T), E (Enter), space; BIN=editor for the editor, ARGS="harbour" its arguments)
+# usage: shot.sh out.png [frames] [keys]   (keys: w a s d e c b m r, f (the key 1), 2 3 4 5 6, E (Enter), anything else Space; BIN=editor for the editor, ARGS="harbour" its arguments)
 # Builds the app with the `shot` feature (the hook, `src/shot.rs`) and renders headless
 # with Xvfb and Mesa's software Vulkan (lavapipe), both from the nixpkgs pinned in
 # flake.lock (fetched on first use).
