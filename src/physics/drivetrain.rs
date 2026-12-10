@@ -531,6 +531,15 @@ pub struct WheelDrive {
     pub damping: f32,
 }
 
+/// The starter's torque on an engine turning at `rpm` (N·m), none unless it's `cranking`.
+fn starter_torque(cranking: bool, rpm: f32) -> f32 {
+    if cranking {
+        STARTER_TORQUE * (1.0 - rpm / STARTER_SPEED).max(0.0)
+    } else {
+        0.0
+    }
+}
+
 impl Drivetrain {
     /// A drivetrain for `engine`'s gearbox: a manual in first, an automatic in N; the
     /// engine running at idle, if it can run (else standing).
@@ -677,6 +686,40 @@ impl Drivetrain {
     /// just never fires).
     fn crankable(engine: &EngineSetup) -> bool {
         engine.parts.fitted != crate::physics::engine::parts::Fitted::Absent
+    }
+
+    /// A step of the starter, turning the engine over or not (`cranking`): the engine's
+    /// turns since it set in, and whether they're enough for the ECU to fire it.
+    fn crank(&mut self, cranking: bool, dt: f32) -> bool {
+        if cranking {
+            if !self.cranking {
+                self.engine.start();
+                self.turned = 0.0;
+            }
+            self.turned += self.rpm / 60.0 * dt;
+        }
+        self.cranking = cranking;
+        self.turned >= SYNC_TURNS
+    }
+
+    /// The throttle that blips the engine up to `gear`'s speed, a shift down going in.
+    fn blip_to(&self, engine: &EngineSetup, gear: i8, wheel_omega: f32) -> f32 {
+        let target = engine.rpm_in(gear, wheel_omega);
+        ((target - self.rpm) / BLIP_RPM).clamp(0.0, 1.0)
+    }
+
+    /// A step of the engine at the pedal's `throttle`, `firing` or only turning, with
+    /// what its cylinders filled with and its load.
+    fn run_engine(&mut self, build: &EngineBuild, throttle: f32, firing: bool, dt: f32) {
+        self.engine
+            .step(build, throttle_plate(throttle), self.rpm, firing, dt);
+        let cycle = self.engine.cycle(build, self.rpm);
+        self.fill = if firing && cycle.indicated > 0.0 {
+            cycle.load
+        } else {
+            0.0
+        };
+        self.load = firing_load(self.fill).min(1.0);
     }
 
     /// The starter turning the engine over.
@@ -877,15 +920,7 @@ impl Drivetrain {
         // The starter turns it over with the ignition on (a blown or dead engine only
         // turns; with no engine there's nothing to turn).
         let cranking = self.starter && !self.running && Self::crankable(engine);
-        if cranking {
-            if !self.cranking {
-                self.engine.start();
-                self.turned = 0.0;
-            }
-            self.turned += self.rpm / 60.0 * dt;
-        }
-        self.cranking = cranking;
-        let synced = self.turned >= SYNC_TURNS;
+        let synced = self.crank(cranking, dt);
         self.in_gear += dt;
         if self.automatic && grounded {
             self.auto_shift(engine, throttle, wheel_omega);
@@ -923,8 +958,7 @@ impl Drivetrain {
         // down a gear, it blips the throttle up to the lower gear's speed instead.
         let blip = match self.shift {
             Some((gear, _)) if gear >= 1 && gear < self.gear => {
-                let target = engine.rpm_in(gear, wheel_omega);
-                ((target - self.rpm) / BLIP_RPM).clamp(0.0, 1.0)
+                self.blip_to(engine, gear, wheel_omega)
             }
             _ => 0.0,
         };
@@ -960,25 +994,11 @@ impl Drivetrain {
         // firing above idle, and the engine idles on while a gear goes in or out near
         // idle (a hard cut for the shift's time stalled it there).
         let firing = (self.running && !self.spark_cut) || (cranking && synced && !blown);
-        self.engine
-            .step(build, throttle_plate(throttle), self.rpm, firing, dt);
-        let cycle = self.engine.cycle(build, self.rpm);
-        self.fill = if firing && cycle.indicated > 0.0 {
-            cycle.load
-        } else {
-            0.0
-        };
-        self.load = firing_load(self.fill).min(1.0);
+        self.run_engine(build, throttle, firing, dt);
         let wheel_rpm = wheel_omega * ratio * RPM;
         let state = self.engine;
-        let starter = move |rpm: f32| {
-            if cranking {
-                STARTER_TORQUE * (1.0 - rpm / STARTER_SPEED).max(0.0)
-            } else {
-                0.0
-            }
-        };
-        let engine_torque = move |rpm: f32| state.torque(build, rpm) + starter(rpm);
+        let engine_torque =
+            move |rpm: f32| state.torque(build, rpm) + starter_torque(cranking, rpm);
         let most = self.clutch_capacity(engine);
         if let Some(travel) = clutch {
             let capacity = most * clutch_engagement(travel) * self.engaged;

@@ -319,15 +319,7 @@ impl Drivetrain {
         // The neutral safety switch: the starter turns it only in P or N.
         let cranking =
             self.starter && !self.running && self.selector.starts() && Self::crankable(engine);
-        if cranking {
-            if !self.cranking {
-                self.engine.start();
-                self.turned = 0.0;
-            }
-            self.turned += self.rpm / 60.0 * dt;
-        }
-        self.cranking = cranking;
-        let synced = self.turned >= SYNC_TURNS;
+        let synced = self.crank(cranking, dt);
         self.in_gear += dt;
         let pedal = self.pedal.take().unwrap_or(throttle);
         // The test drivers and the AI put it in D.
@@ -363,10 +355,7 @@ impl Drivetrain {
         let upshift = self.shift.is_some_and(|(gear, _)| gear > self.gear);
         // Down a gear, the engine is blipped up to the new gear's speed.
         let blip = match self.shift {
-            Some((gear, _)) if gear < self.gear => {
-                let target = engine.rpm_in(gear, wheel_omega);
-                ((target - self.rpm) / BLIP_RPM).clamp(0.0, 1.0)
-            }
+            Some((gear, _)) if gear < self.gear => self.blip_to(engine, gear, wheel_omega),
             _ => 0.0,
         };
         let throttle = throttle.max(blip);
@@ -378,25 +367,12 @@ impl Drivetrain {
         };
         let build = &engine.build;
         let firing = self.running || (cranking && synced && !blown);
-        self.engine
-            .step(build, throttle_plate(throttle), self.rpm, firing, dt);
-        let cycle = self.engine.cycle(build, self.rpm);
-        self.fill = if firing && cycle.indicated > 0.0 {
-            cycle.load
-        } else {
-            0.0
-        };
-        self.load = firing_load(self.fill).min(1.0);
+        self.run_engine(build, throttle, firing, dt);
         let state = self.engine;
         let cut = if upshift { UPSHIFT_TORQUE } else { 1.0 };
         let engine_torque = move |rpm: f32| {
             let torque = state.torque(build, rpm);
-            let starter = if cranking {
-                STARTER_TORQUE * (1.0 - rpm / STARTER_SPEED).max(0.0)
-            } else {
-                0.0
-            };
-            torque.max(0.0) * cut + torque.min(0.0) + starter
+            torque.max(0.0) * cut + torque.min(0.0) + starter_torque(cranking, rpm)
         };
         let inertia = build.hardware.inertia;
         let turbine = wheel_omega * ratio;
