@@ -15,6 +15,7 @@ use crate::physics::surface::Surface;
 use crate::relief::{Feature, Waves};
 
 mod bridges;
+mod corners;
 mod cut;
 pub mod edge;
 mod file;
@@ -22,13 +23,16 @@ mod fixtures;
 pub mod grid;
 #[cfg(test)]
 mod mask_tests;
+mod mesh;
 mod ribbons;
 mod road;
 mod spots;
 pub mod water;
 
 pub use bridges::{DECK_DEPTH, PARAPET_HEIGHT, PARAPET_WIDTH, PIER_SPAN, PIER_THICKNESS, Pier};
+pub use corners::Corner;
 pub use file::fingerprint;
+pub use mesh::{FlatMesh, ground_color, hash};
 pub use ribbons::RoadRibbons;
 pub(crate) use ribbons::{Strip, uncovered};
 pub use road::{
@@ -39,6 +43,7 @@ pub use spots::Spawn;
 pub use water::{Water, WaterMesh};
 
 use bridges::bridge_segment;
+use mesh::{MEADOW, PAVED, STEEP, land_color, land_surface};
 use ribbons::{RoadGrid, bounds, smoothstep};
 use road::{find_meetings, join_ends, outranks};
 
@@ -303,99 +308,6 @@ impl Layout {
             Some(DEEP) => grid::LOOK as f32 * self.side,
             Some(_) => grid::distance_out(self.lo, self.side, |c| self.has(c), p),
         }
-    }
-}
-
-/// The inside of a turn between two roads leaving a junction, filled out to an arc: a fan
-/// of triangles around its first point (x, height, z). Its surface is divided along the
-/// fan's spokes (from the first point to each of the arc's), and its heights there follow
-/// the roads' surface where they meet them (`Terrain::settle_corners`).
-#[derive(Clone)]
-pub struct Corner {
-    pub kind: RoadKind,
-    pub points: Vec<Vec3>,
-    /// How many pieces each spoke is divided into, and per spoke the heights at its
-    /// division points, from the first point out (empty: the fan's flat triangles).
-    divisions: usize,
-    spokes: Vec<Vec<f32>>,
-}
-
-impl Corner {
-    fn new(kind: RoadKind, points: Vec<Vec3>) -> Self {
-        Self {
-            kind,
-            points,
-            divisions: 1,
-            spokes: Vec::new(),
-        }
-    }
-
-    /// Division point `k` of spoke `s` (to arc point `s`), at its height.
-    fn spoke_point(&self, s: usize, k: usize) -> Vec3 {
-        let (e, b) = (self.points[0], self.points[s + 1]);
-        let p = e + (b - e) * (k as f32 / self.divisions as f32);
-        match self.spokes.get(s) {
-            Some(heights) => p.with_y(heights[k]),
-            None => p,
-        }
-    }
-
-    /// Its fan's triangles in the xz plane (heights as the fan's).
-    fn fan(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
-        let e = self.points[0];
-        self.points[1..].windows(2).map(move |w| [e, w[0], w[1]])
-    }
-
-    /// Its outline at the height it's drawn at (the ground's, `cut`, follows it): from the
-    /// first point out along the first spoke, round the arc, and back along the last.
-    fn outline(&self) -> Vec<Vec3> {
-        let (n, last) = (self.divisions, self.points.len() - 2);
-        let lift = Vec3::Y * self.kind.lift();
-        let mut out: Vec<Vec3> = (0..=n).map(|k| self.spoke_point(0, k)).collect();
-        out.extend((1..=last).map(|s| self.spoke_point(s, n)));
-        out.extend((0..n).rev().map(|k| self.spoke_point(last, k)));
-        out.iter().map(|p| *p + lift).collect()
-    }
-
-    /// Height and upward normal of its surface at `p`, if it's inside.
-    fn at(&self, p: Vec2) -> Option<(f32, Vec3)> {
-        let e = self.points[0];
-        for (t, w) in self.points[1..].windows(2).enumerate() {
-            let (b, c) = (w[0], w[1]);
-            let (eb, ec) = (b.xz() - e.xz(), c.xz() - e.xz());
-            let det = eb.perp_dot(ec);
-            if det.abs() < 1e-9 {
-                continue;
-            }
-            let ep = p - e.xz();
-            let (u, v) = (ep.perp_dot(ec) / det, eb.perp_dot(ep) / det);
-            if u >= -1e-4 && v >= -1e-4 && u + v <= 1.0 + 1e-4 {
-                // Between the spokes `t` and `t + 1`, in the strip from division `k` out:
-                // the quad's triangle the point is in.
-                let n = self.divisions;
-                let k = (((u + v) * n as f32).max(0.0) as usize).min(n - 1);
-                let q = |s, k| self.spoke_point(s, k);
-                let (a, b, c, d) = (q(t, k), q(t + 1, k), q(t + 1, k + 1), q(t, k + 1));
-                // Split along a–c; the innermost strip is one triangle (a and b are the
-                // first point).
-                let side = (c.xz() - a.xz()).perp_dot(p - a.xz());
-                let turn = (c.xz() - a.xz()).perp_dot(b.xz() - a.xz());
-                let tri = if k > 0 && side * turn >= 0.0 {
-                    [a, b, c]
-                } else {
-                    [a, c, d]
-                };
-                let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
-                if normal.y.abs() < 1e-6 {
-                    continue;
-                }
-                let normal = if normal.y < 0.0 { -normal } else { normal };
-                let h = tri[0].y
-                    - (normal.x * (p.x - tri[0].x) + normal.z * (p.y - tri[0].z)) / normal.y;
-                return Some((h, normal));
-            }
-        }
-        None
     }
 }
 
@@ -1069,132 +981,6 @@ impl Terrain {
         (ground, blended.map(|r| r.height))
     }
 
-    /// Divides the corners' spokes (`CORNER_LATTICE` apart) and sets their heights to
-    /// follow the roads: a point on a road is on its surface as the ribbons are drawn
-    /// (blended where roads overlap), one off the roads blends the surfaces at the near
-    /// roads' edges, weighted by how near each edge is. So a corner meets every road
-    /// at its edge's height and runs smoothly between them; the ground beyond its arc
-    /// joins it there (`cut`).
-    fn settle_corners(&mut self) {
-        // Natively spread over the cores (a fifth of a second on one); the web has one.
-        #[cfg(not(target_arch = "wasm32"))]
-        let settled: Vec<(usize, Vec<Vec<f32>>)> = {
-            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-            let share = self.corners.len().div_ceil(threads).max(1);
-            let this = &*self;
-            std::thread::scope(|scope| {
-                let parts: Vec<_> = this
-                    .corners
-                    .chunks(share)
-                    .map(|part| {
-                        scope.spawn(move || {
-                            part.iter()
-                                .map(|corner| this.corner_spokes(corner))
-                                .collect::<Vec<_>>()
-                        })
-                    })
-                    .collect();
-                parts
-                    .into_iter()
-                    .flat_map(|part| part.join().expect("settling corners"))
-                    .collect()
-            })
-        };
-        #[cfg(target_arch = "wasm32")]
-        let settled: Vec<(usize, Vec<Vec<f32>>)> = self
-            .corners
-            .iter()
-            .map(|corner| self.corner_spokes(corner))
-            .collect();
-        for (corner, (n, spokes)) in self.corners.iter_mut().zip(settled) {
-            corner.divisions = n;
-            corner.spokes = spokes;
-        }
-    }
-
-    fn corner_spokes(&self, corner: &Corner) -> (usize, Vec<Vec<f32>>) {
-        let e = corner.points[0];
-        let longest = corner.points[1..]
-            .iter()
-            .map(|p| p.xz().distance(e.xz()))
-            .fold(0.0, f32::max);
-        let n = ((longest / CORNER_LATTICE).ceil() as usize).clamp(1, 16);
-        // The road segments near it: those it lies between, whose edges its arc meets.
-        let (lo, hi) = corner
-            .points
-            .iter()
-            .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
-                (lo.min(p.xz()), hi.max(p.xz()))
-            });
-        let mut near: Vec<(usize, usize)> = Vec::new();
-        let (c0, c1) = (self.road_grid.cell(lo - 4.0), self.road_grid.cell(hi + 4.0));
-        for cz in c0.1..=c1.1 {
-            for cx in c0.0..=c1.0 {
-                for &(r, i) in self.road_grid.at(cx, cz) {
-                    let (r, i) = (r as usize, i as usize);
-                    let keep = self
-                        .roads
-                        .get(r)
-                        .is_some_and(|road| road.for_cars() && !road.bridge);
-                    if keep {
-                        near.push((r, i));
-                    }
-                }
-            }
-        }
-        near.sort_unstable();
-        near.dedup();
-        let roads_at = |p: Vec2| self.ground_and_roads(p.x, p.y, f32::NEG_INFINITY).1;
-        let height = |p: Vec3| -> f32 {
-            let q = p.xz();
-            if let Some(h) = roads_at(q) {
-                return h;
-            }
-            // Per road near: how far its edge is, and a point just inside it there.
-            let mut edges: Vec<(usize, f32, Vec2)> = Vec::new();
-            for &(r, i) in &near {
-                let road = &self.roads[r];
-                let (a, b) = (road.points[i], road.points[i + 1]);
-                let length = a.distance(b).max(1e-6);
-                let t = ((q - a).dot(b - a) / (length * length)).clamp(0.0, 1.0);
-                let centre = a.lerp(b, t);
-                let off = centre.distance(q);
-                let half = road.width_at(road.along[i] + t * length) / 2.0;
-                let beyond = (off - half).max(0.0);
-                let inside = centre + (q - centre).normalize_or_zero() * (half - 0.05).max(0.0);
-                match edges.iter_mut().find(|e| e.0 == r) {
-                    Some(e) if beyond < e.1 => *e = (r, beyond, inside),
-                    Some(_) => {}
-                    None => edges.push((r, beyond, inside)),
-                }
-            }
-            // Their surfaces there, each weighted by how near: smooth between the roads,
-            // and each one's own at its edge. (Those much farther than the nearest count
-            // for next to nothing.)
-            let nearest = edges.iter().map(|e| e.1).fold(f32::INFINITY, f32::min);
-            let (mut sum, mut weights) = (0.0, 0.0);
-            for (_, beyond, inside) in edges.into_iter().filter(|e| e.1 < nearest + 8.0) {
-                if let Some(h) = roads_at(inside) {
-                    let w = 1.0 / (beyond + 0.05).powi(2);
-                    sum += w * h;
-                    weights += w;
-                }
-            }
-            if weights > 0.0 { sum / weights } else { p.y }
-        };
-        // The first point is every spoke's first.
-        let middle = height(e);
-        let spokes = corner.points[1..]
-            .iter()
-            .map(|&b| {
-                let mut heights = vec![middle];
-                heights.extend((1..=n).map(|k| height(e + (b - e) * (k as f32 / n as f32))));
-                heights
-            })
-            .collect();
-        (n, spokes)
-    }
-
     /// Number of chunks of the rectangle round the map, numbered row-major in z; only
     /// those `has_chunk` says are on the map.
     pub fn chunk_count(&self) -> usize {
@@ -1218,36 +1004,6 @@ impl Terrain {
         let lo =
             Vec2::new((index % chunks_x) as f32, (index / chunks_x) as f32) * size + self.layout.lo;
         (lo, lo + size)
-    }
-
-    /// Flat-shaded ground of one chunk, at the chunk's resolution: every triangle gets its
-    /// own vertices, coloured by land use and slope (with `crops` drawn, their fields as
-    /// grass: `land_color`). None for a chunk that's out.
-    pub fn ground_mesh(&self, index: usize, crops: bool, mesh: &mut FlatMesh) {
-        if !self.has_chunk(index) {
-            return;
-        }
-        let per_side = self.chunks_x();
-        let chunk = self.chunk(index);
-        let s = chunk.step;
-        let m = self.chunk_cells / s;
-        let (cx, cz) = (index % per_side, index / per_side);
-        for jz in 0..m {
-            for jx in 0..m {
-                let (ix, iz) = (
-                    cx * self.chunk_cells + jx * s,
-                    cz * self.chunk_cells + jz * s,
-                );
-                let (a, b) = (self.vertex(ix, iz), self.vertex(ix + s, iz));
-                let (c, d) = (self.vertex(ix, iz + s), self.vertex(ix + s, iz + s));
-                for tri in cell_triangles([a, b, c, d], self.splits_bc(ix, iz)) {
-                    let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
-                    let class = chunk.classes[jz * m + jx];
-                    let up = self.bank_up(tri, normal.y);
-                    mesh.triangle(tri, land_color(class, up, ix * 31 + iz * 17, crops));
-                }
-            }
-        }
     }
 }
 
@@ -1301,139 +1057,6 @@ pub(crate) fn on_cell_triangles([a, b, c, d]: [f32; 4], bc: bool, u: f32, v: f32
     } else {
         a + (c - a) * (v - u) + (d - a) * u
     }
-}
-
-/// Accumulates flat-shaded, vertex-coloured triangles.
-#[derive(Default, Clone)]
-pub struct FlatMesh {
-    pub(crate) positions: Vec<[f32; 3]>,
-    pub(crate) normals: Vec<[f32; 3]>,
-    pub(crate) colors: Vec<[f32; 4]>,
-}
-
-impl FlatMesh {
-    /// A triangle wound to face upward.
-    pub fn triangle(&mut self, tri: [Vec3; 3], color: [f32; 4]) {
-        self.facing(tri, color, Vec3::Y);
-    }
-
-    /// A triangle wound so that its normal points to the same side as `outward`.
-    pub fn facing(&mut self, [a, mut b, mut c]: [Vec3; 3], color: [f32; 4], outward: Vec3) {
-        let mut normal = (b - a).cross(c - a).normalize_or_zero();
-        if normal.dot(outward) < 0.0 {
-            (b, c, normal) = (c, b, -normal);
-        }
-        for v in [a, b, c] {
-            self.positions.push(v.to_array());
-            self.normals.push(normal.to_array());
-            self.colors.push(color);
-        }
-    }
-
-    /// How many triangles it has.
-    pub fn triangles(&self) -> usize {
-        self.positions.len() / 3
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.positions.is_empty()
-    }
-
-    /// Adds another mesh's triangles.
-    pub fn append(&mut self, other: FlatMesh) {
-        self.positions.extend(other.positions);
-        self.normals.extend(other.normals);
-        self.colors.extend(other.colors);
-    }
-
-    pub fn build(self) -> Mesh {
-        let indices = (0..self.positions.len() as u32).collect();
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::RENDER_WORLD,
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-        .with_inserted_indices(Indices::U32(indices))
-    }
-
-    /// The mesh with its vertices relative to `origin` (for an entity placed there).
-    pub fn build_around(mut self, origin: Vec3) -> Mesh {
-        for p in &mut self.positions {
-            *p = (Vec3::from_array(*p) - origin).to_array();
-        }
-        self.build()
-    }
-}
-
-/// Land use class of paved areas (see `tools/bake`).
-const PAVED: u8 = 10;
-/// Land use classes of front gardens' lawns and farms' yards (see `tools/bake`).
-const LAWN: u8 = 11;
-const YARD: u8 = 12;
-/// Grass (land use class).
-const MEADOW: u8 = 6;
-
-/// What the ground of a land use class (see `tools/bake`) is.
-fn land_surface(class: u8) -> Surface {
-    match class {
-        2..=5 => Surface::Field,
-        7 | 8 => Surface::Forest,
-        9 => Surface::Water,
-        PAVED => Surface::Asphalt,
-        YARD => Surface::Gravel,
-        _ => Surface::Grass,
-    }
-}
-
-/// Natural ground facing up less than this (its normal's y) is bare earth.
-const STEEP: f32 = 0.85;
-
-/// Ground colour for a land use class (see `tools/bake`), with steep natural slopes
-/// showing bare earth.
-pub fn ground_color(class: u8, up: f32, variation: usize) -> [f32; 4] {
-    let jitter = (hash(variation as u32) - 0.5) * 0.04;
-    let base = match class {
-        1 => Vec3::new(0.42, 0.56, 0.33),     // residential: gardens
-        2 => Vec3::new(0.78, 0.68, 0.42),     // field: ripe grain
-        3 => Vec3::new(0.70, 0.62, 0.42),     // field: stubble
-        4 => Vec3::new(0.52, 0.41, 0.30),     // field: ploughed
-        5 => Vec3::new(0.46, 0.60, 0.26),     // field: green crop
-        6 => Vec3::new(0.36, 0.58, 0.28),     // meadow
-        7 => Vec3::new(0.32, 0.44, 0.24),     // scrub
-        8 => Vec3::new(0.17, 0.32, 0.15),     // forest
-        9 => Vec3::new(0.22, 0.42, 0.58),     // water
-        PAVED => Vec3::new(0.30, 0.30, 0.32), // paved area
-        LAWN => Vec3::new(0.30, 0.56, 0.22),  // a front garden's lawn
-        YARD => Vec3::new(0.55, 0.50, 0.42),  // a farm's gravel yard
-        _ => Vec3::new(0.34, 0.53, 0.27),     // unmapped: grass
-    };
-    let natural = !matches!(class, 8..=10 | YARD);
-    let base = if natural && up < STEEP {
-        Vec3::new(0.47, 0.40, 0.33)
-    } else {
-        base
-    };
-    (base + Vec3::splat(jitter)).extend(1.0).to_array()
-}
-
-/// The ground's colour as drawn in 3D: as `ground_color` (the map's), but a lake is grass
-/// (its bed under the waterline is mud, `Terrain::wet_ground`, and the water's surface is
-/// drawn over it, `water`), and where `crops` are drawn their fields are too (the soil
-/// under them out to their foot is `crops::soil`'s, which follows their outline).
-fn land_color(class: u8, up: f32, variation: usize, crops: bool) -> [f32; 4] {
-    let grass = class == water::WATER || (crops && crate::crops::crop_of(class).is_some());
-    ground_color(if grass { 0 } else { class }, up, variation)
-}
-
-/// Integer hash to [0, 1).
-pub fn hash(n: u32) -> f32 {
-    let mut h = n.wrapping_mul(0x27d4_eb2d) ^ 0x1656_67b1;
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x85eb_ca6b);
-    h ^= h >> 13;
-    (h & 0x00ff_ffff) as f32 / 16_777_216.0
 }
 
 #[cfg(test)]
