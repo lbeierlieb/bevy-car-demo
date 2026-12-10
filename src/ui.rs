@@ -1,10 +1,13 @@
 //! The windows' common ground (egui, keeping its input from the game), and the sandbox's
 //! telemetry panel (2). Everything a driver sets is in the central menu (`menu`).
 
+use bevy::asset::AssetEventSystems;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy_egui::input::EguiWantsInput;
-use bevy_egui::{EguiContexts, EguiPlugin, EguiPreUpdateSet, EguiPrimaryContextPass, egui};
+use bevy_egui::{
+    EguiContexts, EguiPlugin, EguiPostUpdateSet, EguiPreUpdateSet, EguiPrimaryContextPass, egui,
+};
 
 use crate::car::Car;
 use crate::debug::DebugView;
@@ -23,9 +26,26 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             EguiPlugin::default(),
+            GlyphsInTimePlugin,
             ShieldPlugin { pointer: true },
             crate::menu::LookPlugin,
         ));
+    }
+}
+
+/// Puts what egui changed in its font texture (glyphs new this frame: a size or a letter
+/// not drawn before) into this frame's picture. bevy_egui writes them into the texture's
+/// `Image` with nothing ordering it against `AssetEventSystems`: run after it, the change
+/// reached the GPU a frame late, and new text was blank for its first frame (the drag
+/// race's "Go!"). Add it beside every `EguiPlugin`.
+pub struct GlyphsInTimePlugin;
+
+impl Plugin for GlyphsInTimePlugin {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(
+            PostUpdate,
+            EguiPostUpdateSet::PostProcessOutput.before(AssetEventSystems),
+        );
     }
 }
 
@@ -306,4 +326,37 @@ fn telemetry(ui: &mut egui::Ui, car: &Car) {
             ui.end_row();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// egui's texture changes are in `Assets<Image>` before its changes are told to the
+    /// renderer, so new glyphs are drawn the frame they're first used.
+    #[test]
+    fn glyphs_reach_the_renderer_the_frame_they_are_made() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::image::ImagePlugin::default(),
+        ));
+        // (bevy_egui's shaders, the renderer's otherwise.)
+        app.init_asset::<bevy::shader::Shader>();
+        app.add_plugins((EguiPlugin::default(), GlyphsInTimePlugin));
+        let world = app.world_mut();
+        world.resource_scope(|world, mut schedules: Mut<Schedules>| {
+            let schedule = schedules.get_mut(PostUpdate).unwrap();
+            schedule.initialize(world).unwrap();
+            let names: Vec<String> = (schedule.systems().unwrap())
+                .map(|(_, system)| system.name().to_string())
+                .collect();
+            let at = |name: &str| {
+                (names.iter().position(|n| n.contains(name)))
+                    .unwrap_or_else(|| panic!("{name} not in {names:?}"))
+            };
+            assert!(at("update_egui_textures_system") < at("Image>::asset_events"));
+        });
+    }
 }

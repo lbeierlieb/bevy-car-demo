@@ -71,8 +71,7 @@ settled with the user.
   (`how_far_off_a_watched_car_is_drawn`). The plane through the other three tires was
   tried and was worse.
 - Drag races: the road's crown pulls an unsteered car out of its lane; from the chase
-  camera the bar at the top covers the tree in the world; the bar's "Go!" is blank for
-  its first frame ("Drag races").
+  camera the bar at the top covers the tree in the world ("Drag races").
 - AI drivers: the Skerry doesn't finish the RING and is rescued twice a lap of the
   Grubenholz-Schleife; no route test drives it (`measure_routes`, `AI_CARS=Skerry`).
 - AI drivers: the ignored `passing_and_getting_back_hold_up` fails 7 of its 74 cases: nose

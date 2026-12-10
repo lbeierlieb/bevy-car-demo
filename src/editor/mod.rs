@@ -151,6 +151,7 @@ impl Plugin for BasePlugin {
             crate::sky::SkyPlugin,
             crate::map::MapPlugin,
             EguiPlugin::default(),
+            crate::ui::GlyphsInTimePlugin,
             crate::ui::ShieldPlugin { pointer: false },
             camera::FlyCameraPlugin,
             // The map's edge barricades, where the game has them.

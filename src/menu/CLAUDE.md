@@ -88,6 +88,9 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   sizes). egui's font atlas holds glyphs per exact size, so text in perspective fills it
   until egui rebuilds it and panels flicker. Under lavapipe the rebuilds show no gap, so
   shots can't catch it.
+- Every app adding `EguiPlugin` adds `ui::GlyphsInTimePlugin` beside it: it orders
+  bevy_egui's font texture writes before `AssetEventSystems`, else new glyphs (a size or
+  letter not drawn before) reach the GPU a frame late and new text is blank for a frame.
 - Under Xvfb the window never has focus, and egui's `Response::has_focus` asks for it:
   the kit uses `kit::focused` (egui's memory), so shots show the focus. egui's own
   sliders don't take arrows in shots. A panel's first showing is an invisible sizing
