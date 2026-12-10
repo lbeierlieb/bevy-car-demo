@@ -2914,7 +2914,7 @@ mod harlow {
     use crate::chassis::GearboxKind;
     use crate::physics::drivetrain::{Differential, Drive};
 
-    /// The modern coupé's trims as planned ("The Harlow"): the turbo four
+    /// The modern coupé's trims as planned (`harlow`): the turbo four
     /// and the V8, their full masses (kg) and front shares near the real car's, the shared
     /// inline six-speed, final drives, differentials and tires; rear-wheel drive, both
     /// engines with their long-tube headers fitting the bay.
@@ -3006,7 +3006,7 @@ mod corwin {
     use crate::physics::suspension::Linkage;
     use crate::physics::tire::CLASSIC;
 
-    /// The sixties pony car's trims as planned ("The Corwin"): the F47 with the
+    /// The sixties pony car's trims as planned (`corwin`): the F47 with the
     /// four-speed and with the three-speed automatic, their full masses (kg) and front
     /// shares near the real car's, final drives, the limited slip, 205/70 R14 on the
     /// classic compound, front discs and rear drums; rear-wheel drive through a live axle,
@@ -3090,7 +3090,7 @@ mod linnet {
     use crate::physics::drivetrain::{Differential, Drive};
     use crate::physics::tire::STREET;
 
-    /// The small roadster's trim as planned ("The Linnet"): the N16 with its
+    /// The small roadster's trim as planned (`linnet`): the N16 with its
     /// five-speed and a 4.30 final drive, its full mass (kg) and front share near the real
     /// car's, an open differential, 185/60 R14 on alloys, discs all round; rear-wheel
     /// drive; the N16 with its long tubes fitting the bay.

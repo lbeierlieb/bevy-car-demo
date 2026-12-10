@@ -21,7 +21,7 @@ use crate::traffic::network::Network;
 /// The pieces a server sends its map in (bytes): well under the largest message (1 MiB).
 pub const PIECE: u32 = 256 << 10;
 /// The least and the most pieces a game has asked for that haven't come yet (`window`;
-/// the server queues at most `MOST_WINDOW` a player).
+/// the server queues at most twice `MOST_WINDOW` a player).
 pub const WINDOW: u32 = 4;
 pub const MOST_WINDOW: u32 = 16;
 /// How many bytes of maps the server sends a second, all downloads together: a download

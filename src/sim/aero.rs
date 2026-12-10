@@ -1,6 +1,6 @@
-//! The formula car's aerodynamics (see "The Skerry"): downforce growing with the square of
-//! the speed, so it holds more in a fast bend than a slow one, its wings' angle trading
-//! grip for top speed, and ride height feeding the floor.
+//! The formula car's aerodynamics (the Skerry's; see "The cars and engines"): downforce
+//! growing with the square of the speed, so it holds more in a fast bend than a slow one,
+//! its wings' angle trading grip for top speed, and ride height feeding the floor.
 
 use super::handling::{slip_and_yaw, stopping_distance_from, time_to_hundred, top_speed};
 use super::{AIR_DENSITY, CHASSIS_HZ, step_car};
