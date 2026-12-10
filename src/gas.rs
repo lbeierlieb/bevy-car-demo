@@ -15,9 +15,9 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use crate::camera::ChaseCamera;
 use crate::car::{Car, CarSetup};
-use crate::menu::kit::{self, Panel, Place};
+use crate::menu::kit::{self, Panel};
 use crate::scene::{self, Builder, InScene, Orbit, Room, Scene, Stage, Swing};
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
+use crate::shops::{self, AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 
 /// The grades: name, research octane number, and the colour of the nozzle's grip.
@@ -874,68 +874,59 @@ fn window(
     let (litres, tank) = (station.shown, car.setup.tank.litres);
     let octane = car.fuel.octane();
     let room = (tank - litres).max(0.0);
-    let mut out = back.take();
+    let out = back.take();
     let ctx = contexts.ctx_mut()?;
-    if !at.stash.is_empty() {
-        // The trunk and parts are up in its place (`trunk`).
-        return Ok(());
-    }
-    Panel::new("pump", "Pump")
-        .place(Place::Right)
-        .width(400.0)
-        .back(Some("Leave"))
-        .show(ctx, |ui| {
-            let pumping = station.pumping;
-            let names: Vec<String> = GRADES.iter().map(|(name, ..)| name.to_string()).collect();
-            ui.add_enabled_ui(!pumping, |ui| {
-                kit::choice(ui, "Grade", &mut station.grade, &names);
-            });
-            let label = if pumping {
-                format!("Stop ({:.1} L in)", station.pumped)
-            } else if room < 0.05 {
-                "The tank is full".to_string()
-            } else {
-                format!("Pump {}", GRADES[station.grade].0)
-            };
-            let pump = ui
-                .add_enabled_ui(pumping || room >= 0.05, |ui| kit::button(ui, &label))
-                .inner;
-            if pumping {
-                // Nothing but stopping while it pumps: the focus stays on the button.
-                ui.memory_mut(|m| {
-                    m.request_focus(pump.id);
-                    m.set_focus_lock_filter(
-                        pump.id,
-                        egui::EventFilter {
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            tab: true,
-                            escape: true,
-                        },
-                    );
-                });
-            }
-            if pump.clicked() {
-                station.pumping = !pumping;
-                if !pumping {
-                    station.pumped = 0.0;
-                }
-            }
-            kit::info(
-                ui,
-                "In the tank",
-                &format!("{litres:.1} of {tank:.0} L, {octane:.1} octane"),
-            );
-            kit::note(
-                ui,
-                "Grades mix by volume. Higher octane resists knock: the factory tunes are \
-                 for 95; more spark advance or boost may want more, and lower knocks.",
-            );
-            crate::shops::scene_rows(ui, &shops, &mut at);
+    let panel = Panel::new("pump", "Pump").width(400.0).back(Some("Leave"));
+    let shown = shops::scene_window(ctx, &shops, &mut at, panel, |ui| {
+        let pumping = station.pumping;
+        let names: Vec<String> = GRADES.iter().map(|(name, ..)| name.to_string()).collect();
+        ui.add_enabled_ui(!pumping, |ui| {
+            kit::choice(ui, "Grade", &mut station.grade, &names);
         });
+        let label = if pumping {
+            format!("Stop ({:.1} L in)", station.pumped)
+        } else if room < 0.05 {
+            "The tank is full".to_string()
+        } else {
+            format!("Pump {}", GRADES[station.grade].0)
+        };
+        let pump = ui
+            .add_enabled_ui(pumping || room >= 0.05, |ui| kit::button(ui, &label))
+            .inner;
+        if pumping {
+            // Nothing but stopping while it pumps: the focus stays on the button.
+            ui.memory_mut(|m| {
+                m.request_focus(pump.id);
+                m.set_focus_lock_filter(
+                    pump.id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        tab: true,
+                        escape: true,
+                    },
+                );
+            });
+        }
+        if pump.clicked() {
+            station.pumping = !pumping;
+            if !pumping {
+                station.pumped = 0.0;
+            }
+        }
+        kit::info(
+            ui,
+            "In the tank",
+            &format!("{litres:.1} of {tank:.0} L, {octane:.1} octane"),
+        );
+        kit::note(
+            ui,
+            "Grades mix by volume. Higher octane resists knock: the factory tunes are \
+             for 95; more spark advance or boost may want more, and lower knocks.",
+        );
+    });
     // Back does nothing while it pumps.
-    out &= !station.pumping;
-    if out {
+    if shown && out && !station.pumping {
         scene::leave(&mut stage, &mut *station);
     }
     Ok(())

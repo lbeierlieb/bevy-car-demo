@@ -43,6 +43,12 @@ central menu. The events' markers share the prompt (`shops::Offer`, see "Events"
   and parts (`shops::scene_rows`; the trunk's screens take the window's place, back
   goes back a screen: `scene_back`). Gas, alignment, paint, dyno and the car dealers
   have no trunk and parts.
+- A scene's window is drawn by `shops::scene_window` (a new shop's too): the kit's panel
+  on the right, the shop's rows then `scene_rows`, nothing (false) while the trunk's
+  screens are up. The shop's system takes the back press itself (`SceneBack::take`: the
+  pump's lock, the paint's picker, the ECU grid come first) and leaves (`scene::leave`).
+  Not through it: the fitting window (no `scene_rows` on its deeper screens), the
+  garage hall (its own parts row, no back without a car) and the parents' house.
 - **A shop changes nothing about the car itself** (see "Server authority"): settings
   (alignment, paint, the dyno's tune and engine knobs) go through `shops::set`: the car
   is shown so at once, a preview, and the server asked for the knobs, paints and tune

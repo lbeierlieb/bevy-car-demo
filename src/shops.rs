@@ -569,6 +569,25 @@ pub fn scene_rows(ui: &mut egui::Ui, shops: &Shops, at: &mut AtShop) {
     }
 }
 
+/// A shop scene's window: `panel` on the right with `rows`, then `scene_rows`. Not while
+/// the trunk's screens are up in its place (`AtShop::stash`): false then, nothing drawn.
+pub fn scene_window(
+    ctx: &egui::Context,
+    shops: &Shops,
+    at: &mut AtShop,
+    panel: Panel,
+    rows: impl FnOnce(&mut egui::Ui),
+) -> bool {
+    if !at.stash.is_empty() {
+        return false;
+    }
+    panel.place(Place::Right).show(ctx, |ui| {
+        rows(ui);
+        scene_rows(ui, shops, at);
+    });
+    true
+}
+
 /// "Back" while in a shop's scene (the pump, a lift, the booth, the showroom, the dyno's
 /// room): the scene's window takes it (`take`) and leaves, out of the shop. With the trunk
 /// and parts open over it, back goes back a screen there instead.
