@@ -1,5 +1,5 @@
-//! Events on the map: places to drive to for a game with other players (a car hunt, races
-//! and time trials, drag races) or alone (races and drag races against AI drivers). Like
+//! Events on the map: places to drive to for a game with other players (a car hunt,
+//! Infected, races and time trials, drag races) or alone (races and drag races against AI drivers). Like
 //! the shops, the server says where they are (its own list, `--events`, e.g.
 //! `assets/events.cfg`; none without one) when a player joins; the game's own server
 //! (playing alone) has the repo's list. Each has a marker like a shop's, its name
@@ -9,7 +9,7 @@
 //! (`Listed`) and, once in one, whatever the server's view of it says (`view`: the menu,
 //! `menus`; the bar and cues, `bar`; things in the world and on the map, `objects`;
 //! the rules, `lobby`). The games themselves (`list`, `round`, `rounds`, `views`, `hunt`,
-//! `race`, `drag`, `ai`, `dragster`, `routes`) are the server's, built natively only.
+//! `infected`, `race`, `drag`, `ai`, `dragster`, `routes`) are the server's, built natively only.
 
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod ai;
@@ -21,6 +21,8 @@ pub mod drag;
 pub mod dragster;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod hunt;
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub mod infected;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 mod list;
 pub mod lobby;

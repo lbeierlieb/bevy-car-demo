@@ -18,6 +18,7 @@ fn drag_event() -> crate::events::Event {
             line: vec![start, start - Vec2::Y * (QUARTER + SHUTDOWN)],
             width: 7.0,
         }),
+        area: None,
     }
 }
 

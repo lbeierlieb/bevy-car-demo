@@ -1780,6 +1780,7 @@ mod shown_tests {
             routes: vec![tests::square()],
             start: None,
             strip: None,
+            area: None,
         }]
     }
 

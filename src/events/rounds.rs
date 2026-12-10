@@ -1,5 +1,6 @@
-//! The server's side of the events: the rounds of car hunts, races, time trials and drag
-//! races, from the lobby at a marker to the end (see `hunt`, `race`, `drag`). Each running round has a realm
+//! The server's side of the events: the rounds of car hunts, Infected, races, time trials
+//! and drag races, from the lobby at a marker to the end (see `hunt`, `infected`, `race`,
+//! `drag`). Each running round has a realm
 //! of its own: its players' entities get its `Realm` (so they see only each other and its
 //! traffic), and the traffic has the round's density there (none without traffic).
 //! A race's AI drivers (`race::Settings::ai`, set in the lobby) are spawned at its start
@@ -16,6 +17,7 @@ use bevy::prelude::*;
 use super::ai::{self, Bot, Path};
 use super::drag::{self, LANES, Strip, Timed, Timeslip};
 use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending};
+use super::infected;
 use super::race::{self, BEST_KEPT, Best, COUNTDOWN, Course, FINISH_GRACE, MAX_RACERS, Racer};
 use super::round::{Action, Game, Outcome, Phase, Play, Round};
 use super::view::{MenuAct, Rgba, View};
@@ -148,6 +150,8 @@ pub struct Lines {
     paths: HashMap<(u16, u8), Arc<Path>>,
     /// Each route's barriers as obstacles (`race::barrier_obstacles`).
     barriers: HashMap<(u16, u8), Arc<Obstacles>>,
+    /// Each Infected's fence as obstacles, by event.
+    fences: HashMap<u16, Arc<Obstacles>>,
 }
 
 impl Lines {
@@ -159,6 +163,11 @@ impl Lines {
     /// The barriers of `event`'s `route` as obstacles.
     pub fn barriers(&self, event: u16, route: u8) -> Option<&Arc<Obstacles>> {
         self.barriers.get(&(event, route))
+    }
+
+    /// The fence of `event`'s area as obstacles.
+    pub fn fence(&self, event: u16) -> Option<&Arc<Obstacles>> {
+        self.fences.get(&event)
     }
 }
 
@@ -194,6 +203,12 @@ pub fn build_lines(
             })
         })
         .collect();
+    lines.fences = (server.events().iter().enumerate())
+        .filter_map(|(e, event)| {
+            let fence = &event.area.as_ref()?.fence;
+            Some((e as u16, Arc::new(race::barrier_obstacles(fence, &terrain))))
+        })
+        .collect();
     lines.version = Some(version);
     if !lines.paths.is_empty() {
         info!(
@@ -220,6 +235,18 @@ impl Rounds {
         (self.list.iter())
             .filter(|live| live.realm == realm && realm != Realm::NORMAL && live.round.running())
             .find_map(|live| Some((live.round.event, live.round.game.race()?.route)))
+    }
+
+    /// What players' cars run into in `realm` besides the map: the barriers of the race
+    /// running there, or the fence of the Infected running there.
+    pub fn barriers_in(&self, realm: Realm, lines: &Lines) -> Option<Arc<Obstacles>> {
+        if let Some((event, route)) = self.course_in(realm) {
+            return lines.barriers(event, route).cloned();
+        }
+        (self.list.iter())
+            .filter(|live| live.realm == realm && realm != Realm::NORMAL && live.round.running())
+            .find(|live| live.round.infected().is_some())
+            .and_then(|live| lines.fence(live.round.event).cloned())
     }
 
     /// Whether players' cars collide in `realm` (not in a race set so they don't).
@@ -459,7 +486,8 @@ pub fn run_rounds(
                 });
                 match lobby {
                     Some(live)
-                        if kind == EventKind::Hunt || live.round.players.len() < room(live) =>
+                        if matches!(kind, EventKind::Hunt | EventKind::Infected)
+                            || live.round.players.len() < room(live) =>
                     {
                         live.round.players.push(player);
                         // A second player takes a drag race's AI opponent's place.
@@ -474,6 +502,7 @@ pub fn run_rounds(
                             EventKind::Hunt => Game::Hunt(default()),
                             EventKind::Race => Game::Race(default()),
                             EventKind::Drag => Game::Drag(default()),
+                            EventKind::Infected => Game::Infected(default()),
                         };
                         rounds
                             .list
@@ -507,6 +536,9 @@ pub fn run_rounds(
                     live.round.game = match game {
                         Game::Hunt(settings) => {
                             Game::Hunt(settings.clamped(catalogue.trims.len(), start_trim))
+                        }
+                        Game::Infected(settings) => {
+                            Game::Infected(settings.clamped(catalogue.trims.len(), start_trim))
                         }
                         Game::Race(settings) => {
                             // AI drivers on the grid's spots the players leave, as many as
@@ -554,7 +586,7 @@ pub fn run_rounds(
                 // (A drag race can be run alone.)
                 let fewest = match live.round.game {
                     Game::Trial(_) | Game::Drag(_) => 1,
-                    Game::Hunt(_) | Game::Race(_) => 2,
+                    Game::Hunt(_) | Game::Race(_) | Game::Infected(_) => 2,
                 };
                 // A race's AI drivers count, within the server's limit; the cars (theirs
                 // and any lent to the players) must be ready.
@@ -574,6 +606,13 @@ pub fn run_rounds(
                 let event = events.get(usize::from(live.round.event));
                 let play = match &live.round.game {
                     Game::Hunt(_) => Play::Hunt { slow: None },
+                    // (Fenced in to its area: none, none to play.)
+                    Game::Infected(_) => {
+                        if event.and_then(|event| event.area.as_ref()).is_none() {
+                            continue;
+                        }
+                        Play::Infected(default())
+                    }
                     Game::Drag(settings) => {
                         let Some(strip) = event.and_then(|event| event.strip.clone()) else {
                             continue;
@@ -685,6 +724,7 @@ pub fn run_rounds(
                 live.realm = Realm(rounds.realm);
                 let traffic_on = match &live.round.game {
                     Game::Hunt(settings) => settings.traffic,
+                    Game::Infected(settings) => settings.traffic,
                     Game::Race(settings) | Game::Trial(settings) => settings.traffic,
                     // (Nothing else on the strip.)
                     Game::Drag(_) => false,
@@ -719,11 +759,31 @@ pub fn run_rounds(
         }
     }
 
-    // Tagged: a hunter's car touched the hunted's on the server.
+    // Tagged: a hunter's car touched the hunted's on the server; infected: an infected
+    // car touched a clean one.
     for (a, b) in std::mem::take(&mut contacts.0) {
         let Some(live) = (rounds.list.iter_mut()).find(|live| live.has(a) && live.has(b)) else {
             continue;
         };
+        if let Phase::Running {
+            play: Play::Infected(spread),
+            ..
+        } = &mut live.round.phase
+        {
+            let (by, whom) = match (spread.infected(a), spread.infected(b)) {
+                (true, false) => (a, b),
+                (false, true) => (b, a),
+                _ => continue,
+            };
+            spread.infections.push(infected::Infection {
+                whom,
+                name: name(whom),
+                by: Some((by, name(by))),
+                at: now,
+            });
+            live.changed = true;
+            continue;
+        }
         let (Phase::Running { start, .. }, Some(&settings)) =
             (&live.round.phase, live.round.hunt())
         else {
@@ -777,6 +837,46 @@ pub fn run_rounds(
         } else {
             *slow = Some(now);
             live.changed = true;
+        }
+    }
+    // Infected under way: the first one infected once the spread time is up; over when
+    // the time is up, or nobody's clean.
+    for live in &mut rounds.list {
+        let Game::Infected(settings) = live.round.game else {
+            continue;
+        };
+        let Phase::Running {
+            start,
+            play: Play::Infected(spread),
+        } = &mut live.round.phase
+        else {
+            continue;
+        };
+        let players = &live.round.players;
+        match spread.picked() {
+            None if now >= *start + f64::from(settings.spread) => {
+                let seed = start.to_bits() ^ u64::from(live.round.event).rotate_left(48);
+                if let Some(whom) = infected::pick(players, seed) {
+                    spread.infections.push(infected::Infection {
+                        whom,
+                        name: name(whom),
+                        by: None,
+                        at: now,
+                    });
+                    live.changed = true;
+                }
+            }
+            None => {}
+            Some(picked) => {
+                let ending = if now >= picked + f64::from(settings.duration) {
+                    infected::Ending::TimeUp
+                } else if players.iter().all(|&p| spread.infected(p)) {
+                    infected::Ending::AllInfected
+                } else {
+                    continue;
+                };
+                end_infected(live, ending, &name);
+            }
         }
     }
     // The races under way: who went through their next gate, who's through, is it over?
@@ -920,7 +1020,7 @@ pub fn run_rounds(
                 }
                 settings.ai.iter().map(|driver| driver.trim).collect()
             }
-            Game::Hunt(_) => Vec::new(),
+            Game::Hunt(_) | Game::Infected(_) => Vec::new(),
             Game::Trial(_) => continue,
         };
         let mut preparing = false;
@@ -1080,11 +1180,41 @@ pub fn run_rounds(
                 None => commands.entity(entity).remove::<Realm>(),
             };
         }
-        // What R does with their car.
+        // What R does with their car (in a round fenced in to an area, to the road spot
+        // inside nearest the car).
         let running = (rounds.list.iter()).find(|live| live.round.running() && live.has(peer.id));
+        let area = running
+            .and_then(|live| events.get(usize::from(live.round.event)))
+            .and_then(|event| event.area.as_ref());
+        let position = peer.shadow.position().map(|p| p.xz());
+        let inside = area
+            .zip(position)
+            .and_then(|(area, p)| area.nearest_spot(p));
         peer.shadow.rule = running.map_or(ResetRule::Road, |live| {
-            live.round.reset_rule(live.course.as_ref(), peer.id)
+            match (live.round.reset_rule(live.course.as_ref(), peer.id), area) {
+                (ResetRule::Road, Some(_)) => {
+                    inside.map_or(ResetRule::Never, |(p, yaw)| ResetRule::Spot(p, yaw))
+                }
+                (rule, _) => rule,
+            }
         });
+        // A car out of its round's area anyway (over the fence) is put back inside.
+        if let (Some(area), Some(p), Some((at, yaw))) = (area, position, inside)
+            && !area.contains(p)
+            && rounds.started.contains_key(&peer.id)
+        {
+            info!("Player {}'s car was out of the area: put back", peer.id);
+            peer.shadow.put(
+                &terrain,
+                Spot {
+                    at,
+                    yaw,
+                    parked: false,
+                    hold: 0.0,
+                    start: false,
+                },
+            );
+        }
         // Their car onto its start spot when the round starts (or a time trial starts
         // again), back by the marker when it's over for them (by the marker of the lobby
         // they're in, else of the round they were in).
@@ -1117,7 +1247,9 @@ pub fn run_rounds(
                     }
                     let spot = stage(&peer.shadow).or_else(|| {
                         let at = at(event)?;
-                        start_spot(&live.round, course, &terrain, network, at, peer.id)
+                        let area =
+                            (events.get(usize::from(event))).and_then(|event| event.area.as_ref());
+                        start_spot(&live.round, (course, area), &terrain, network, at, peer.id)
                     });
                     if let Some((at, yaw)) = spot {
                         // (An AI driver's car is put there a frame or two after the start.)
@@ -1337,6 +1469,26 @@ fn leave(live: &mut Live, player: PlayerId, name: &impl Fn(PlayerId) -> String, 
                     end_drag(live);
                 }
             }
+            Phase::Running {
+                play: Play::Infected(spread),
+                ..
+            } => {
+                let players = &live.round.players;
+                let ending = match spread.picked() {
+                    None if players.len() < 2 => Some(infected::Ending::TooFew),
+                    None => None,
+                    Some(_) if players.iter().all(|&p| !spread.infected(p)) => {
+                        Some(infected::Ending::InfectedLeft)
+                    }
+                    Some(_) if players.iter().all(|&p| spread.infected(p)) => {
+                        Some(infected::Ending::AllInfected)
+                    }
+                    Some(_) => None,
+                };
+                if let Some(ending) = ending {
+                    end_infected(live, ending, name);
+                }
+            }
             _ => {
                 if was_host {
                     end_hunt(live, Ending::HuntedLeft);
@@ -1361,6 +1513,25 @@ fn end_hunt(live: &mut Live, ending: Ending) {
         ending,
     });
     info!("A car hunt ended: {}", outcome.text());
+    live.round.phase = Phase::Lobby {
+        last: Some(outcome),
+    };
+    live.changed = true;
+}
+
+/// The round of Infected is over: back to its lobby with how it ended (`name`: what the
+/// players still in are called).
+fn end_infected(live: &mut Live, ending: infected::Ending, name: &impl Fn(PlayerId) -> String) {
+    let Some(spread) = live.round.spread() else {
+        return;
+    };
+    let outcome = Outcome::Infected(infected::Outcome::of(
+        ending,
+        spread,
+        &live.round.players,
+        name,
+    ));
+    info!("A round of Infected ended: {}", outcome.text());
     live.round.phase = Phase::Lobby {
         last: Some(outcome),
     };

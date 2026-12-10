@@ -1588,10 +1588,8 @@ fn step_shadows(
         if peer.shadow.car().is_some() {
             car_steps += 1;
         }
-        // The barriers of the race running in its realm, if any.
-        peer.shadow.barriers = (rounds.course_in(Realm::of(realm)))
-            .and_then(|(event, route)| lines.barriers(event, route))
-            .cloned();
+        // The barriers of the race running in its realm, or the fence of the Infected.
+        peer.shadow.barriers = rounds.barriers_in(Realm::of(realm), &lines);
         let stepped = peer.shadow.step(tick.0, end, &terrain);
         super::logging::step(&mut peer, stepped);
         // A drag racer's car is timed at every step.

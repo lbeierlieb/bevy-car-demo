@@ -23,6 +23,7 @@ mod bakes;
 mod drag;
 mod events;
 mod hunt;
+mod infected;
 mod laptop;
 #[cfg(not(target_arch = "wasm32"))]
 mod leaving;

@@ -1,7 +1,7 @@
 //! The server's side of the event view (`view`): what each player in a round is shown,
 //! built every frame by `view_of` from the round and handed out part by part to the
 //! game's own builders (`hunt::shown`, `race::shown` for races and time trials,
-//! `drag::shown`), and what they did in a menu handed to the game's `act`. `run_rounds`
+//! `drag::shown`, `infected::shown`), and what they did in a menu handed to the game's `act`. `run_rounds`
 //! sends a player their view when it differs from the last one sent (`ToClient::EventView`),
 //! none once they're in no round.
 
@@ -11,7 +11,7 @@ use super::drag::Strip;
 use super::race::Course;
 use super::round::{Action, Game, Round};
 use super::view::{Menu, MenuAct, View};
-use super::{Event, EventKind, drag, hunt, race};
+use super::{Event, EventKind, drag, hunt, infected, race};
 use crate::catalogue::Shared;
 use crate::net::protocol::{CarState, PlayerId};
 
@@ -87,6 +87,7 @@ pub fn view_of(viewer: &Viewer) -> View {
         Game::Hunt(_) => built!(hunt, viewer),
         Game::Race(_) | Game::Trial(_) => built!(race, viewer),
         Game::Drag(_) => built!(drag, viewer),
+        Game::Infected(_) => built!(infected, viewer),
     }
 }
 
@@ -102,6 +103,7 @@ pub fn act_of(
         Game::Hunt(_) => hunt::shown::act(round, player, act, catalogue),
         Game::Race(_) | Game::Trial(_) => race::shown::act(round, player, act, catalogue),
         Game::Drag(_) => drag::shown::act(round, player, act, catalogue),
+        Game::Infected(_) => infected::shown::act(round, player, act, catalogue),
     };
     if action.is_none() {
         bevy::log::debug!("Player {player}'s menu act taken by nothing: {act:?}");
@@ -146,7 +148,7 @@ impl Asker<'_> {
 pub fn asked_view(asker: &Asker) -> Option<View> {
     let menu = match asker.event()?.kind {
         EventKind::Race => race::shown::question(asker),
-        EventKind::Hunt | EventKind::Drag => None,
+        EventKind::Hunt | EventKind::Drag | EventKind::Infected => None,
     };
     Some(View {
         menu: Some(menu?),
@@ -159,7 +161,7 @@ pub fn asked_view(asker: &Asker) -> Option<View> {
 pub fn asked_act(asker: &Asker, act: &MenuAct) -> Option<Action> {
     let action = match asker.event()?.kind {
         EventKind::Race => race::shown::answer(asker, act),
-        EventKind::Hunt | EventKind::Drag => None,
+        EventKind::Hunt | EventKind::Drag | EventKind::Infected => None,
     };
     if action.is_none() {
         bevy::log::debug!("Player {}'s answer taken by nothing: {act:?}", asker.player);

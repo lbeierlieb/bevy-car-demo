@@ -5,7 +5,7 @@
 
 use bevy::prelude::*;
 
-use super::{Listed, Look, drag, race, round, routes, view};
+use super::{Listed, Look, drag, infected, race, round, routes, view};
 use crate::terrain::Terrain;
 use crate::traffic::network::Network;
 
@@ -17,10 +17,13 @@ pub enum EventKind {
     Race,
     /// A drag strip: a quarter mile, one against one (or alone).
     Drag,
+    /// Infected: one infected after the spread time, touching infects, fenced in to an
+    /// area.
+    Infected,
 }
 
 impl EventKind {
-    pub const ALL: [EventKind; 3] = [Self::Hunt, Self::Race, Self::Drag];
+    pub const ALL: [EventKind; 4] = [Self::Hunt, Self::Race, Self::Drag, Self::Infected];
 
     /// Its word in a list of events.
     pub fn word(self) -> &'static str {
@@ -28,6 +31,7 @@ impl EventKind {
             Self::Hunt => "hunt",
             Self::Race => "race",
             Self::Drag => "drag",
+            Self::Infected => "infected",
         }
     }
 
@@ -37,6 +41,7 @@ impl EventKind {
             Self::Hunt => "Car hunt",
             Self::Race => "Races",
             Self::Drag => "Drag strip",
+            Self::Infected => "Infected",
         }
     }
 
@@ -45,6 +50,7 @@ impl EventKind {
             Self::Hunt => [255, 50, 50],
             Self::Race => [60, 200, 255],
             Self::Drag => [205, 255, 50],
+            Self::Infected => [120, 255, 120],
         }
     }
 
@@ -55,6 +61,7 @@ impl EventKind {
             Self::Race => "race or drive a time trial here",
             Self::Hunt => "join the car hunt here",
             Self::Drag => "race the quarter mile here",
+            Self::Infected => "play Infected here",
         };
         Look {
             title: self.title().to_string(),
@@ -81,6 +88,8 @@ pub struct Event {
     pub start: Option<(Vec2, f32)>,
     /// A drag strip's road from the start line on, once found (`resolve`).
     pub strip: Option<drag::Strip>,
+    /// The area a round of Infected is fenced in to (its road spots found by `resolve`).
+    pub area: Option<infected::Area>,
 }
 
 impl Event {
@@ -97,8 +106,9 @@ impl Event {
 /// Reads a list of events: one per line, its kind, x, z and name, with `#` comments and
 /// blank lines skipped. Under a race come its routes (as the race editor writes them):
 /// `route loop|sprint name`, then its grid spots, `grid x z heading` a line (compass
-/// degrees), and its checkpoints, `x z` a line. The routes' lines along the roads are left
-/// for `resolve`.
+/// degrees), and its checkpoints, `x z` a line. Under a drag strip its `strip`, under
+/// Infected its area's outline, `area x z` a line. The routes' lines along the roads and
+/// the areas' road spots are left for `resolve`.
 pub fn parse(text: &str) -> Result<Vec<Event>, String> {
     read(text, false)
 }
@@ -113,6 +123,8 @@ pub fn read_routes(text: &str) -> Result<Vec<race::Route>, String> {
 /// `parse`, with routes needing a race above them unless `loose`.
 fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
     let mut events: Vec<Event> = Vec::new();
+    // The outline of the latest Infected's area as read so far.
+    let mut outlines: Vec<Vec<Vec2>> = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -174,6 +186,15 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             }
             continue;
         }
+        if word == "area" {
+            let v = numbers(words, 2, "an area's point is x and z (m)")?;
+            let last = events.len().checked_sub(1);
+            let outline = (last.filter(|&i| events[i].kind == EventKind::Infected))
+                .and_then(|i| outlines.get_mut(i))
+                .ok_or_else(|| wrong("an area's point, but no Infected above it"))?;
+            outline.push(Vec2::new(v[0], v[1]));
+            continue;
+        }
         if word == "strip" {
             let what = "a strip is its start line's x, z (m) and heading (compass degrees)";
             let v = numbers(words, 3, what)?;
@@ -206,7 +227,9 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
                     routes: Vec::new(),
                     start: None,
                     strip: None,
+                    area: None,
                 });
+                outlines.push(Vec::new());
             }
             let event = (events.last_mut())
                 .filter(|event| event.kind == EventKind::Race)
@@ -253,10 +276,18 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
             routes: Vec::new(),
             start: None,
             strip: None,
+            area: None,
         });
+        outlines.push(Vec::new());
     }
     if events.len() > usize::from(u16::MAX) {
         return Err("too many events".into());
+    }
+    for (event, outline) in events.iter_mut().zip(outlines) {
+        if event.kind == EventKind::Infected {
+            let area = infected::Area::new(outline).map_err(|e| format!("{}: {e}", event.name))?;
+            event.area = Some(area);
+        }
     }
     for event in &mut events {
         if event.kind == EventKind::Race && event.routes.is_empty() {
@@ -283,6 +314,9 @@ fn read(text: &str, loose: bool) -> Result<Vec<Event>, String> {
 pub fn resolve(events: &mut [Event], terrain: &Terrain) -> Result<(), String> {
     for event in events.iter_mut() {
         resolve_strip(event, terrain)?;
+        if let Some(area) = &mut event.area {
+            (area.find_spots(terrain, event.at)).map_err(|e| format!("{}: {e}", event.name))?;
+        }
     }
     if events.iter().all(|event| event.routes.is_empty()) {
         return Ok(());
@@ -360,10 +394,11 @@ pub fn marker_spot(
 }
 
 /// Where `player`'s car goes when `round` starts at an event's marker at `at`: by the
-/// marker in a hunt, on the grid in a race (`course`).
+/// marker in a hunt and in Infected (there inside its `area`), on the grid in a race
+/// (`course`).
 pub fn start_spot(
     round: &round::Round,
-    course: Option<&race::Course>,
+    (course, area): (Option<&race::Course>, Option<&infected::Area>),
     terrain: &Terrain,
     network: Option<&Network>,
     at: Vec2,
@@ -372,6 +407,21 @@ pub fn start_spot(
     let slot = round.slot(player);
     match round.game {
         round::Game::Hunt(_) => Some(marker_spot(terrain, network, at, slot)),
+        round::Game::Infected(_) => {
+            let area = area?;
+            let mut spots: Vec<(Vec2, f32)> = (network.into_iter())
+                .flat_map(|network| {
+                    crate::net::spots::lane_spots(network, at, SPOT_RANGE, 2 * SPOTS)
+                })
+                .filter(|(p, _)| area.depth(*p) >= infected::SPOT_IN)
+                .collect();
+            if spots.is_empty() {
+                // (No road network: the area's own spots, nearest first.)
+                spots.clone_from(&area.spots);
+                spots.sort_by(|a, b| a.0.distance(at).total_cmp(&b.0.distance(at)));
+            }
+            spots.get(slot % spots.len().max(1)).copied()
+        }
         round::Game::Race(_) | round::Game::Trial(_) => course.map(|course| course.grid(slot)),
         // (Staged by the server, which knows the car: `rounds`.)
         round::Game::Drag(_) => None,

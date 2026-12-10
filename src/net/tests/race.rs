@@ -45,6 +45,7 @@ fn race_event() -> crate::events::Event {
         }],
         start: None,
         strip: None,
+        area: None,
     }
 }
 

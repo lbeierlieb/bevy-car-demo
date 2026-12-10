@@ -1,0 +1,1001 @@
+//! Infected: its rules, the host's settings, the area it's fenced in to, and how a round
+//! of it ended (the round itself, who's in and how it stands, is `round`'s).
+//!
+//! A round starts as a lobby at the event's marker: the first one in is the host and sets
+//! the options. Running, it's in a realm of its own: everyone starts by the marker, nobody
+//! held, and spreads out; after the spread time the server infects one player at random
+//! (`pick`). An infected car touching a clean one (the server's own contact) infects it.
+//! The clean ones win when the time is up, the infected once nobody is clean. The round is
+//! fenced in to the event's area (`Area`): road-works barriers along its outline, solid
+//! for the players' cars; R and a car that got out anyway go to a road spot inside.
+
+use bevy::math::Vec2;
+
+use super::barriers::Barrier;
+use crate::net::protocol::PlayerId;
+use crate::terrain::Terrain;
+
+/// What the host can set the spread time and the time after it to (s).
+pub const SPREAD: (u16, u16) = (10, 300);
+pub const DURATION: (u16, u16) = (60, 1800);
+/// The bar says who infected whom for this long (s).
+pub const NEWS: f64 = 5.0;
+
+/// Which cars are driven: everyone their own, or everyone lent a stock car of one trim
+/// (a race's choice).
+pub use super::race::Cars;
+
+/// What the host sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// How long everyone spreads out before one is infected (s).
+    pub spread: u16,
+    /// How long the clean ones have to stay clean, from the first infection (s).
+    pub duration: u16,
+    /// Whether there's traffic (a round's own: it drives through the fence).
+    pub traffic: bool,
+    /// Whether R calls the rescue helicopter (to a road inside the area; the time it takes
+    /// is the penalty).
+    pub resets: bool,
+    pub cars: Cars,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            spread: 30,
+            duration: 300,
+            traffic: false,
+            resets: true,
+            cars: Cars::Own,
+        }
+    }
+}
+
+impl Settings {
+    /// Within what can be set, the lent car one of the catalogue's `trims` (`start`, the
+    /// start car's, instead of one that isn't).
+    pub fn clamped(self, trims: usize, start: u16) -> Self {
+        let mut cars = self.cars;
+        super::race::known_trims([], &mut cars, trims, start);
+        Self {
+            spread: self.spread.clamp(SPREAD.0, SPREAD.1),
+            duration: self.duration.clamp(DURATION.0, DURATION.1),
+            cars,
+            ..self
+        }
+    }
+}
+
+/// A player infected: who (as they were called), by whom (none: the first, the server's
+/// pick), and when (s, the server's clock).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Infection {
+    pub whom: PlayerId,
+    pub name: String,
+    pub by: Option<(PlayerId, String)>,
+    pub at: f64,
+}
+
+/// How a round under way stands: the infections in order (none yet: still spreading).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Spread {
+    pub infections: Vec<Infection>,
+}
+
+impl Spread {
+    pub fn infected(&self, player: PlayerId) -> bool {
+        self.infections.iter().any(|i| i.whom == player)
+    }
+
+    /// When the first one was infected (s), if one is.
+    pub fn picked(&self) -> Option<f64> {
+        self.infections.first().map(|i| i.at)
+    }
+
+    /// Of `players`, the infected ones and the clean ones.
+    pub fn split(&self, players: &[PlayerId]) -> (Vec<PlayerId>, Vec<PlayerId>) {
+        players.iter().partition(|&&p| self.infected(p))
+    }
+}
+
+/// Which of `players` the server infects first, by `seed` (the round's start).
+pub fn pick(players: &[PlayerId], seed: u64) -> Option<PlayerId> {
+    // splitmix64
+    let mut x = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^= x >> 31;
+    let n = players.len() as u64;
+    (n > 0).then(|| players[(x % n) as usize])
+}
+
+/// How a round ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ending {
+    /// The time was up: the clean ones won.
+    TimeUp,
+    /// Nobody was clean any more: the infected won.
+    AllInfected,
+    /// Every infected player left: the clean ones won.
+    InfectedLeft,
+    /// Fewer than two were left (before anyone was infected).
+    TooFew,
+}
+
+/// The last round's end, as shown in the lobby afterwards.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outcome {
+    pub ending: Ending,
+    /// Who stayed clean (as they were called).
+    pub clean: Vec<String>,
+    /// The last infection: who, by whom, how long after the first (s).
+    pub last: Option<(String, String, f32)>,
+    /// Who infected the most, and how many, if anyone infected anyone.
+    pub most: Option<(String, usize)>,
+}
+
+impl Outcome {
+    /// How `spread` ended, with these players still in (`name`: what they're called).
+    pub fn of(
+        ending: Ending,
+        spread: &Spread,
+        players: &[PlayerId],
+        name: impl Fn(PlayerId) -> String,
+    ) -> Self {
+        let clean = (players.iter())
+            .filter(|&&p| !spread.infected(p))
+            .map(|&p| name(p))
+            .collect();
+        let first = spread.picked().unwrap_or_default();
+        let last = (spread.infections.last()).and_then(|i| {
+            Some((
+                i.name.clone(),
+                i.by.as_ref()?.1.clone(),
+                (i.at - first) as f32,
+            ))
+        });
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for (_, by) in spread.infections.iter().filter_map(|i| i.by.as_ref()) {
+            match counts.iter_mut().find(|(name, _)| name == by) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((by.clone(), 1)),
+            }
+        }
+        // (The first to get there, on a tie.)
+        let most = counts.into_iter().rev().max_by_key(|(_, n)| *n);
+        Self {
+            ending,
+            clean,
+            last,
+            most,
+        }
+    }
+
+    /// For people.
+    pub fn text(&self) -> String {
+        let names = |names: &[String]| match names {
+            [] => String::new(),
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        };
+        let time = |after: f32| {
+            let after = after.max(0.0) as u32;
+            format!("{}:{:02}", after / 60, after % 60)
+        };
+        let stayed = |clean: &[String]| match clean.len() {
+            0 => "nobody stayed clean".to_string(),
+            1 => format!("{} stayed clean", names(clean)),
+            _ => format!("{} stayed clean", names(clean)),
+        };
+        let mut text = match self.ending {
+            Ending::TimeUp => format!("Time's up: {}", stayed(&self.clean)),
+            Ending::AllInfected => match &self.last {
+                Some((whom, by, after)) => format!(
+                    "Everyone was infected after {}: {by} caught {whom} last",
+                    time(*after)
+                ),
+                None => "Everyone was infected".to_string(),
+            },
+            Ending::InfectedLeft => format!("The infected left: {}", stayed(&self.clean)),
+            Ending::TooFew => "Too few players were left: it's over".to_string(),
+        };
+        if let Some((name, n)) = &self.most {
+            let s = if *n == 1 { "" } else { "s" };
+            text.push_str(&format!(". {name} infected the most ({n} player{s})"));
+        }
+        text
+    }
+}
+
+/// The fence's barriers are at most this long (m; the boards run straight between their
+/// ends' ground) and overlap their neighbours by this much (m).
+pub const PIECE: f32 = 8.0;
+const OVERLAP: f32 = 0.5;
+/// R and a car out of the area go to road spots at least this far inside the outline (m),
+/// found this far apart along the roads (m).
+pub const SPOT_IN: f32 = 15.0;
+const SPOT_EVERY: f32 = 25.0;
+/// The most points in an outline.
+pub const MOST_POINTS: usize = 256;
+
+/// The area a round is fenced in to: its outline (map x, z, in order, closing back to the
+/// first), the fence along it, and road spots inside (once found, `find_spots`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Area {
+    pub outline: Vec<Vec2>,
+    pub fence: Vec<Barrier>,
+    pub spots: Vec<(Vec2, f32)>,
+}
+
+impl Area {
+    /// The area within `outline`, or what's wrong with it.
+    pub fn new(outline: Vec<Vec2>) -> Result<Self, String> {
+        let n = outline.len();
+        if n < 3 {
+            return Err("an area needs three points at least".into());
+        }
+        if n > MOST_POINTS {
+            return Err(format!("an area has {MOST_POINTS} points at most"));
+        }
+        let edge = |i: usize| (outline[i], outline[(i + 1) % n]);
+        if (0..n).any(|i| edge(i).0.distance(edge(i).1) < 1.0) {
+            return Err("two of the area's points in a row are the same".into());
+        }
+        for i in 0..n {
+            for j in i + 1..n {
+                // (Neighbours share a point.)
+                if j == i + 1 || (i == 0 && j == n - 1) {
+                    continue;
+                }
+                if crosses(edge(i), edge(j)) {
+                    let (a, b) = (edge(i).0, edge(j).0);
+                    return Err(format!(
+                        "the area's outline crosses itself (from {:.0} {:.0} and from {:.0} {:.0})",
+                        a.x, a.y, b.x, b.y
+                    ));
+                }
+            }
+        }
+        let fence = fence(&outline);
+        Ok(Self {
+            outline,
+            fence,
+            spots: Vec::new(),
+        })
+    }
+
+    /// The outline's sides.
+    fn edges(&self) -> impl Iterator<Item = (Vec2, Vec2)> + '_ {
+        let n = self.outline.len();
+        (0..n).map(move |i| (self.outline[i], self.outline[(i + 1) % n]))
+    }
+
+    pub fn contains(&self, p: Vec2) -> bool {
+        let mut inside = false;
+        for (a, b) in self.edges() {
+            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+
+    /// How far inside the outline `p` is (m; negative outside).
+    pub fn depth(&self, p: Vec2) -> f32 {
+        let distance = (self.edges())
+            .map(|(a, b)| {
+                let ab = b - a;
+                let t = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
+                p.distance(a + ab * t)
+            })
+            .fold(f32::INFINITY, f32::min);
+        if self.contains(p) {
+            distance
+        } else {
+            -distance
+        }
+    }
+
+    /// Finds the road spots inside (`SPOT_IN` in at least, `SPOT_EVERY` apart along the
+    /// roads for cars, in their right-hand lane), or says what's wrong: the marker at
+    /// `marker` outside, no road inside.
+    pub fn find_spots(&mut self, terrain: &Terrain, marker: Vec2) -> Result<(), String> {
+        if self.depth(marker) < SPOT_IN {
+            return Err(format!(
+                "the marker has to be {SPOT_IN:.0} m inside the area at least"
+            ));
+        }
+        self.spots.clear();
+        for road in terrain.roads.iter().filter(|road| road.for_cars()) {
+            let mut left = 0.0;
+            for pair in road.points.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                let length = a.distance(b);
+                if length < 1e-3 {
+                    continue;
+                }
+                let along = (b - a) / length;
+                while left <= length {
+                    let p = a + along * left;
+                    if self.depth(p) >= SPOT_IN
+                        && let Some((at, yaw)) = terrain.drive_spot(p, along)
+                        && self.depth(at) >= SPOT_IN
+                    {
+                        self.spots.push((at, yaw));
+                    }
+                    left += SPOT_EVERY;
+                }
+                left -= length;
+            }
+        }
+        if self.spots.is_empty() {
+            return Err("no road for cars inside the area".into());
+        }
+        Ok(())
+    }
+
+    /// The road spot inside nearest `p`, if there's one.
+    pub fn nearest_spot(&self, p: Vec2) -> Option<(Vec2, f32)> {
+        (self.spots.iter().copied()).min_by(|a, b| a.0.distance(p).total_cmp(&b.0.distance(p)))
+    }
+
+    /// The outline closed, for a line on the map.
+    pub fn closed(&self) -> Vec<Vec2> {
+        let mut points = self.outline.clone();
+        points.push(self.outline[0]);
+        points
+    }
+}
+
+/// Whether two segments cross (touching at an end counts).
+fn crosses((a, b): (Vec2, Vec2), (c, d): (Vec2, Vec2)) -> bool {
+    let side = |p: Vec2, q: Vec2, r: Vec2| (q - p).perp_dot(r - p);
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    d1 * d2 <= 0.0 && d3 * d4 <= 0.0 && (d1 != 0.0 || d2 != 0.0 || d3 != 0.0 || d4 != 0.0)
+}
+
+/// Road-works barriers along `outline` (closed), each at most `PIECE` long and
+/// overlapping the next by `OVERLAP`, so there's no gap between them.
+fn fence(outline: &[Vec2]) -> Vec<Barrier> {
+    let n = outline.len();
+    let mut fence = Vec::new();
+    for i in 0..n {
+        let (a, b) = (outline[i], outline[(i + 1) % n]);
+        let length = a.distance(b);
+        let pieces = (length / PIECE).ceil().max(1.0) as usize;
+        let along = (b - a) / length;
+        // (A barrier spans across its `out`.)
+        let out = Vec2::new(along.y, -along.x);
+        for k in 0..pieces {
+            let middle = (k as f32 + 0.5) / pieces as f32;
+            fence.push(Barrier {
+                at: a + (b - a) * middle,
+                out,
+                width: length / pieces as f32 + OVERLAP,
+            });
+        }
+    }
+    fence
+}
+
+/// What a player in a round of Infected is shown (the server's: see `views`), a part each.
+pub mod shown {
+    use super::{INFECTED_COLOR, Spread};
+    use crate::events::race::shown::menus as race;
+    use crate::events::round::{Action, Phase, Play, Round};
+    use crate::events::view::*;
+    use crate::events::views::Viewer;
+    use crate::net::protocol::PlayerId;
+
+    /// The lobby's menu id, its width, and its rows' ids (each player's is `race`'s
+    /// `player_row`).
+    pub mod menus {
+        pub const LOBBY: u16 = 1;
+        pub const WIDTH: f32 = 440.0;
+
+        pub mod rows {
+            pub const LAST: u16 = 1;
+            pub const WAITING: u16 = 2;
+            pub const START: u16 = 3;
+            pub const RULE: u16 = 4;
+            pub const PLAYERS: u16 = 5;
+            pub const RULES: u16 = 6;
+            pub const SPREAD: u16 = 10;
+            pub const DURATION: u16 = 11;
+            pub const TRAFFIC: u16 = 12;
+            pub const RESETS: u16 = 13;
+            pub const RESETS_NOTE: u16 = 14;
+            pub const CARS: u16 = 15;
+            pub const WHO_SETS: u16 = 16;
+            pub const LENT: u16 = 17;
+        }
+    }
+
+    /// The fence's object ids: from here, one per barrier.
+    pub const FENCE_IDS: u16 = 1000;
+
+    /// The rule, for people.
+    pub const RULE: &str = "Everyone starts here and spreads out. When the spread time is \
+                            up, one player is infected at random. An infected car touching a \
+                            clean one infects it. Stay clean until the time is up! The round \
+                            is fenced in.";
+
+    /// How the round under way stands, with its start (s).
+    fn running<'a>(viewer: &Viewer<'a>) -> Option<(f64, &'a Spread)> {
+        match &viewer.round.phase {
+            Phase::Running {
+                start,
+                play: Play::Infected(spread),
+            } => Some((*start, spread)),
+            _ => None,
+        }
+    }
+
+    // The menus: the window, the central menu's rows, and acts on them.
+
+    /// The window: the lobby (with how the last round ended), the host's to set.
+    pub fn menu(viewer: &Viewer) -> Option<Menu> {
+        use super::{Cars, DURATION, SPREAD};
+        use menus::rows;
+        let round = viewer.round;
+        let Phase::Lobby { last } = &round.phase else {
+            return None;
+        };
+        let settings = round.infected()?;
+        let event = viewer.event()?;
+        let called = |player: PlayerId| race::called(viewer, player);
+        let host = called(round.host);
+        let hosting = viewer.hosting();
+        let mut list = Vec::new();
+        if let Some(last) = last {
+            list.push(Row::section(rows::LAST, last.text()));
+        }
+        if !hosting {
+            list.push(Row::note(
+                rows::WAITING,
+                format!("Waiting for {host} to start."),
+            ));
+        } else if round.players.len() < 2 {
+            let text = "Waiting for another player: anyone stopping on the marker joins.";
+            list.push(Row::note(rows::WAITING, text));
+        } else if round.preparing {
+            list.push(Row::note(rows::WAITING, "Preparing the cars…"));
+        } else {
+            list.push(Row::button(rows::START, "Start"));
+        }
+        list.push(Row::button(LEAVE, "Leave"));
+        list.push(Row::note(rows::RULE, RULE));
+        list.push(Row::section(rows::PLAYERS, "Players"));
+        for &player in &round.players {
+            let role = if player == round.host { "host" } else { "" };
+            list.push(Row::info(race::player_row(player), called(player), role));
+        }
+        list.push(Row::section(rows::RULES, "Rules"));
+        let range = |(lo, hi): (u16, u16), per: u16| (f32::from(lo / per), f32::from(hi / per));
+        let (lo, hi) = range(SPREAD, 1);
+        let (lo_minutes, hi_minutes) = range(DURATION, 60);
+        let settings_rows = [
+            Row::slider(
+                rows::SPREAD,
+                "Spread time",
+                (lo, hi, 5.0),
+                f32::from(settings.spread),
+                "s",
+            ),
+            Row::slider(
+                rows::DURATION,
+                "Time to stay clean",
+                (lo_minutes, hi_minutes, 1.0),
+                f32::from(settings.duration / 60),
+                "min",
+            ),
+            Row::toggle(rows::TRAFFIC, "Traffic", settings.traffic),
+            Row::toggle(rows::RESETS, "Reset (R)", settings.resets),
+            Row::note(
+                rows::RESETS_NOTE,
+                "A helicopter carries the car to a road inside the fence: it takes a while.",
+            ),
+            race::cars_row(
+                rows::CARS,
+                "Cars",
+                "Player cars",
+                settings.cars,
+                viewer.catalogue,
+            ),
+        ];
+        list.extend(settings_rows.map(|row| row.enabled(hosting)));
+        if settings.cars != Cars::Own {
+            list.push(Row::note(
+                rows::LENT,
+                "Everyone is lent this car for the round: stock, full and on fresh tires. \
+                 Your own comes back afterwards as it was.",
+            ));
+        }
+        if !hosting {
+            list.push(Row::note(rows::WHO_SETS, format!("{host} sets these.")));
+        }
+        let title = format!("{} ({})", event.name, event.kind.title());
+        Some(Menu::new(menus::LOBBY, title, menus::WIDTH, list))
+    }
+
+    /// Rows for the central menu while it runs: what it is.
+    pub fn central(viewer: &Viewer) -> Vec<Row> {
+        let round = viewer.round;
+        if round.running() {
+            vec![Row::section(menus::rows::RULES, round.game.title())]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// What `player`'s act in the lobby asks: start, or the settings changed (the server
+    /// checks it's the host's to do).
+    pub fn act(
+        round: &Round,
+        _player: PlayerId,
+        act: &MenuAct,
+        _catalogue: &crate::catalogue::Shared,
+    ) -> Option<Action> {
+        use crate::events::round::Game;
+        use menus::rows;
+        if act.menu != menus::LOBBY {
+            return None;
+        }
+        let mut settings = *round.infected()?;
+        match (act.row, act.act) {
+            (rows::START, Act::Press) => return Some(Action::Start),
+            (rows::SPREAD, Act::Slide(value)) => settings.spread = value.round() as u16,
+            (rows::DURATION, Act::Slide(value)) => settings.duration = value.round() as u16 * 60,
+            (rows::TRAFFIC, Act::Toggle(on)) => settings.traffic = on,
+            (rows::RESETS, Act::Toggle(on)) => settings.resets = on,
+            (rows::CARS, Act::Choose(i)) => settings.cars = race::cars_chosen(i),
+            _ => return None,
+        }
+        Some(Action::Game(Game::Infected(settings)))
+    }
+
+    // The rules, the bar and the sounds.
+
+    /// What the round changes about playing: while it runs, in a world of its own, nobody
+    /// held.
+    pub fn rules(viewer: &Viewer) -> Rules {
+        let leave = |what: &str| Some(what.to_string());
+        if running(viewer).is_none() {
+            return Rules {
+                leave: leave("Leave"),
+                ..Rules::default()
+            };
+        }
+        Rules {
+            held_until: None,
+            ghost_players: false,
+            private: true,
+            leave: leave("Leave the round"),
+        }
+    }
+
+    /// The bar's colours and text size.
+    const YELLOW: Rgba = Rgba::rgb(255, 255, 0);
+    const CLEAN: Rgba = super::CLEAN_COLOR;
+    const SIZE: f32 = 18.0;
+    /// The nearest infected car's distance is shown red and yellow within these (m),
+    /// rounded to 5 m under 100 m, else to 10 m.
+    const CLOSE: f32 = 50.0;
+    const NEAR: f32 = 200.0;
+
+    /// The bar at the top while it runs: the spread time counted down, then who we are
+    /// (infected or clean), how many are infected and the time left, the nearest infected
+    /// car (or clean one, to the infected), who infected whom just now, and leaving.
+    pub fn hud(viewer: &Viewer) -> Vec<HudLine> {
+        let (Some((start, spread)), Some(settings)) = (running(viewer), viewer.round.infected())
+        else {
+            return Vec::new();
+        };
+        let white = Rgba::WHITE;
+        let mut lines = Vec::new();
+        let players = &viewer.round.players;
+        let (infected, clean) = spread.split(players);
+        match spread.picked() {
+            None => {
+                let pick = Time::server(start + f64::from(settings.spread));
+                lines.push(HudLine::text("Spread out!", white, SIZE));
+                lines.push(HudLine::new(vec![
+                    Piece::text("Someone is infected in ", YELLOW, SIZE),
+                    Piece::timer(pick, true, TimerFormat::Seconds, YELLOW, SIZE),
+                    Piece::text(" s", YELLOW, SIZE),
+                ]));
+            }
+            Some(picked) => {
+                let end = Time::server(picked + f64::from(settings.duration));
+                let ours = spread.infected(viewer.player);
+                lines.push(if ours {
+                    HudLine::text("You're infected: catch the others!", INFECTED_COLOR, SIZE)
+                } else {
+                    HudLine::text("Stay clean!", CLEAN, SIZE)
+                });
+                lines.push(HudLine::new(vec![
+                    Piece::text(
+                        format!("{} of {} infected, ", infected.len(), players.len()),
+                        white,
+                        SIZE,
+                    ),
+                    Piece::timer(end, true, TimerFormat::Minutes, white, SIZE),
+                    Piece::text(" left", white, SIZE),
+                ]));
+                let (label, others) = if ours {
+                    ("Nearest clean car: ", clean)
+                } else {
+                    ("Nearest infected: ", infected)
+                };
+                if !others.is_empty() {
+                    let distance = PieceKind::Distance {
+                        to: Target::NearestOf(others),
+                        steps: vec![(100.0, 5.0), (f32::MAX, 10.0)],
+                        colors: if ours {
+                            Vec::new()
+                        } else {
+                            vec![(CLOSE, INFECTED_COLOR), (NEAR, YELLOW)]
+                        },
+                    };
+                    lines.push(HudLine::new(vec![
+                        Piece::text(label, white, SIZE),
+                        Piece::new(distance, white, SIZE),
+                    ]));
+                }
+            }
+        }
+        // Who infected whom just now.
+        if let Some(news) = (spread.infections.last()).filter(|i| viewer.now < i.at + super::NEWS) {
+            let you = |player: PlayerId, name: &str| {
+                if player == viewer.player {
+                    "you".to_string()
+                } else {
+                    name.to_string()
+                }
+            };
+            let text = match &news.by {
+                None if news.whom == viewer.player => "You're the first infected!".to_string(),
+                None => format!("{} is the first infected!", news.name),
+                Some((by, by_name)) => {
+                    let by = you(*by, by_name);
+                    let mut text = format!("{by} infected {}", you(news.whom, &news.name));
+                    // (A sentence starts with a capital.)
+                    if let Some(first) = text.get_mut(0..1) {
+                        first.make_ascii_uppercase();
+                    }
+                    text
+                }
+            };
+            let until = Time::server(news.at + super::NEWS);
+            lines.push(HudLine::text(text, YELLOW, SIZE).until(until));
+        }
+        lines.push(HudLine::new(vec![Piece::button(LEAVE, "Leave the round")]));
+        lines
+    }
+
+    /// Sounds at their times: the last seconds of the spread counted, and the first
+    /// infection.
+    pub fn cues(viewer: &Viewer) -> Vec<Cue> {
+        let (Some((start, _)), Some(settings)) = (running(viewer), viewer.round.infected()) else {
+            return Vec::new();
+        };
+        let pick = start + f64::from(settings.spread);
+        let mut cues: Vec<Cue> = (1..=3)
+            .map(|s| Cue {
+                at: Time::server(pick - f64::from(s)),
+                sound: Sound::Count,
+            })
+            .collect();
+        cues.push(Cue {
+            at: Time::server(pick),
+            sound: Sound::Go,
+        });
+        cues
+    }
+
+    // The world and the map.
+
+    /// Things in the world (the round's realm): the fence.
+    pub fn objects(viewer: &Viewer) -> Vec<Object> {
+        let Some(area) = viewer.event().and_then(|event| event.area.as_ref()) else {
+            return Vec::new();
+        };
+        if running(viewer).is_none() {
+            return Vec::new();
+        }
+        (area.fence.iter().enumerate())
+            .map(|(i, barrier)| Object {
+                id: FENCE_IDS + i as u16,
+                kind: ObjectKind::Barrier {
+                    at: barrier.at,
+                    out: barrier.out,
+                    width: barrier.width,
+                },
+            })
+            .collect()
+    }
+
+    /// The fence's colour on the map.
+    const FENCE_ON_MAP: Rgba = Rgba::rgb(255, 120, 40);
+
+    /// Marks on the map: the fence (in the lobby too), and while it runs, the infected
+    /// cars and the clean ones.
+    pub fn marks(viewer: &Viewer) -> Vec<MapMark> {
+        let mut marks = Vec::new();
+        if let Some(area) = viewer.event().and_then(|event| event.area.as_ref()) {
+            marks.push(MapMark::Line {
+                points: area.closed(),
+                color: FENCE_ON_MAP,
+                width: 3.0,
+            });
+        }
+        if let Some((_, spread)) = running(viewer) {
+            let (infected, clean) = spread.split(&viewer.round.players);
+            marks.push(MapMark::Cars {
+                players: infected,
+                color: INFECTED_COLOR,
+                legend: "Infected".into(),
+            });
+            marks.push(MapMark::Cars {
+                players: clean,
+                color: CLEAN,
+                legend: "Clean".into(),
+            });
+        }
+        marks
+    }
+}
+
+/// The infected's colour and the clean ones' (name tags, the map, the bar).
+pub const INFECTED_COLOR: super::view::Rgba = super::view::Rgba::rgb(255, 60, 40);
+pub const CLEAN_COLOR: super::view::Rgba = super::view::Rgba::rgb(90, 230, 90);
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use bevy::math::Vec2;
+
+    use super::shown::{hud, menu, menus};
+    use super::*;
+    use crate::events::round::{Game, Phase, Play, Round};
+    use crate::events::view::{MapMark, ObjectKind};
+    use crate::events::views::viewing;
+
+    fn square(half: f32) -> Vec<Vec2> {
+        vec![
+            Vec2::new(-half, -half),
+            Vec2::new(half, -half),
+            Vec2::new(half, half),
+            Vec2::new(-half, half),
+        ]
+    }
+
+    /// An outline is refused with fewer than three points, or crossing itself; inside
+    /// and outside, and how deep.
+    #[test]
+    fn an_area_is_its_outline() {
+        assert!(Area::new(square(50.0)[..2].to_vec()).is_err());
+        let bow = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(100.0, 100.0),
+            Vec2::new(100.0, 0.0),
+            Vec2::new(0.0, 100.0),
+        ];
+        let why = Area::new(bow).unwrap_err();
+        assert!(why.contains("crosses itself"), "{why}");
+        let area = Area::new(square(50.0)).unwrap();
+        assert!(area.contains(Vec2::ZERO));
+        assert!(!area.contains(Vec2::new(60.0, 0.0)));
+        assert!((area.depth(Vec2::new(40.0, 0.0)) - 10.0).abs() < 1e-4);
+        assert!((area.depth(Vec2::new(60.0, 0.0)) + 10.0).abs() < 1e-4);
+    }
+
+    /// The fence runs all round the outline with no gap: every point of it is within the
+    /// barriers' span, each barrier no longer than a piece and its overlap.
+    #[test]
+    fn the_fence_closes_the_area() {
+        let outline = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(103.0, 7.0),
+            Vec2::new(90.0, 80.0),
+            Vec2::new(-20.0, 61.0),
+        ];
+        let area = Area::new(outline.clone()).unwrap();
+        for barrier in &area.fence {
+            assert!(barrier.width <= PIECE + OVERLAP + 1e-4);
+            assert!((barrier.out.length() - 1.0).abs() < 1e-4);
+        }
+        let covered = |p: Vec2| {
+            area.fence.iter().any(|b| {
+                let across = b.out.perp();
+                let d = p - b.at;
+                d.dot(across).abs() <= b.width / 2.0 && d.dot(b.out).abs() < 0.01
+            })
+        };
+        for (a, b) in area.edges() {
+            for k in 0..=200 {
+                let p = a.lerp(b, k as f32 / 200.0);
+                assert!(covered(p), "a gap at {p}");
+            }
+        }
+    }
+
+    /// The pick is one of the players, and not always the same one.
+    #[test]
+    fn the_first_infected_is_picked_at_random() {
+        let players = [3, 5, 8, 13];
+        let picks: std::collections::HashSet<_> =
+            (0..64).filter_map(|seed| pick(&players, seed)).collect();
+        assert!(picks.iter().all(|p| players.contains(p)));
+        assert_eq!(picks.len(), players.len());
+        assert_eq!(pick(&[], 7), None);
+    }
+
+    fn infection(whom: PlayerId, name: &str, by: Option<(PlayerId, &str)>, at: f64) -> Infection {
+        Infection {
+            whom,
+            name: name.into(),
+            by: by.map(|(p, n)| (p, n.to_string())),
+            at,
+        }
+    }
+
+    /// How a round ended, in the lobby.
+    #[test]
+    fn the_outcome_says_who_won() {
+        let names = HashMap::from([(1, "Anna"), (2, "Ben"), (3, "Cara"), (4, "Dan")]);
+        let name = |p: PlayerId| names[&p].to_string();
+        let spread = Spread {
+            infections: vec![
+                infection(2, "Ben", None, 30.0),
+                infection(3, "Cara", Some((2, "Ben")), 50.0),
+            ],
+        };
+        let up = Outcome::of(Ending::TimeUp, &spread, &[1, 2, 3, 4], name);
+        assert_eq!(
+            up.text(),
+            "Time's up: Anna and Dan stayed clean. Ben infected the most (1 player)"
+        );
+        let mut all = spread.clone();
+        all.infections
+            .push(infection(1, "Anna", Some((3, "Cara")), 90.0));
+        all.infections
+            .push(infection(4, "Dan", Some((2, "Ben")), 222.0));
+        let over = Outcome::of(Ending::AllInfected, &all, &[1, 2, 3, 4], name);
+        assert_eq!(
+            over.text(),
+            "Everyone was infected after 3:12: Ben caught Dan last. Ben infected the most \
+             (2 players)"
+        );
+        let early = Outcome::of(Ending::TooFew, &Spread::default(), &[1], name);
+        assert_eq!(early.text(), "Too few players were left: it's over");
+    }
+
+    fn round(phase: Phase) -> Round {
+        Round {
+            event: 0,
+            players: vec![1, 2, 3],
+            host: 1,
+            game: Game::Infected(Settings::default()),
+            phase,
+            best: Vec::new(),
+            ai_room: 0,
+            preparing: false,
+        }
+    }
+
+    fn events() -> Vec<crate::events::Event> {
+        crate::events::parse(
+            "infected 0 0 Tag\n  area -100 -100\n  area 100 -100\n  area 100 100\n  area -100 100",
+        )
+        .unwrap()
+    }
+
+    /// The bar while it spreads (the pick counted down), then as an infected and a clean
+    /// player see it, with who infected whom for a moment.
+    #[test]
+    fn the_bar_says_who_is_infected() {
+        let events = events();
+        let catalogue = crate::catalogue::builtin();
+        let names = HashMap::from([
+            (1, "Anna".to_string()),
+            (2, "Ben".to_string()),
+            (3, "Cara".to_string()),
+        ]);
+        let bar = |round: &Round, player, t: f64| {
+            let lines = viewing(round, player, &events, &names, &catalogue, hud);
+            (lines.iter())
+                .filter_map(|line| line.text_at(t))
+                .collect::<Vec<_>>()
+        };
+        // (The view is built at 0 s: 10 s into the 30 s spread.)
+        let spreading = round(Phase::Running {
+            start: -10.0,
+            play: Play::Infected(Spread::default()),
+        });
+        assert_eq!(
+            bar(&spreading, 2, 0.0),
+            [
+                "Spread out!",
+                "Someone is infected in 20 s",
+                "[Leave the round]"
+            ]
+        );
+        let caught = round(Phase::Running {
+            start: -40.0,
+            play: Play::Infected(Spread {
+                infections: vec![
+                    infection(2, "Ben", None, -10.0),
+                    infection(3, "Cara", Some((2, "Ben")), -1.0),
+                ],
+            }),
+        });
+        assert_eq!(
+            bar(&caught, 2, 0.0),
+            [
+                "You're infected: catch the others!",
+                "2 of 3 infected, 4:50 left",
+                "Nearest clean car: ? m",
+                "You infected Cara",
+                "[Leave the round]"
+            ]
+        );
+        assert_eq!(
+            bar(&caught, 1, 0.0),
+            [
+                "Stay clean!",
+                "2 of 3 infected, 4:50 left",
+                "Nearest infected: ? m",
+                "Ben infected Cara",
+                "[Leave the round]"
+            ]
+        );
+        // The news goes once it's old.
+        assert_eq!(bar(&caught, 1, 4.5).len(), 4);
+    }
+
+    /// The lobby shows the area on the map; running, the fence is in the world and the
+    /// infected and clean cars are on the map.
+    #[test]
+    fn the_fence_is_shown_while_it_runs() {
+        let events = events();
+        let catalogue = crate::catalogue::builtin();
+        let names = HashMap::new();
+        let lobby = round(Phase::Lobby { last: None });
+        let view = viewing(
+            &lobby,
+            2,
+            &events,
+            &names,
+            &catalogue,
+            crate::events::views::view_of,
+        );
+        assert!(view.objects.is_empty());
+        assert!(matches!(view.marks[..], [MapMark::Line { .. }]));
+        let menu = viewing(&lobby, 2, &events, &names, &catalogue, menu).unwrap();
+        assert!(menu.row(menus::rows::START).is_none());
+        let running = round(Phase::Running {
+            start: 0.0,
+            play: Play::Infected(Spread {
+                infections: vec![infection(2, "Ben", None, 30.0)],
+            }),
+        });
+        let view = viewing(
+            &running,
+            2,
+            &events,
+            &names,
+            &catalogue,
+            crate::events::views::view_of,
+        );
+        let fence = events[0].area.as_ref().unwrap().fence.len();
+        assert_eq!(view.objects.len(), fence);
+        assert!((view.objects.iter()).all(|o| matches!(o.kind, ObjectKind::Barrier { .. })));
+        assert_eq!(view.marks.len(), 3);
+        assert!(view.rules.private);
+        assert_eq!(view.rules.held_until, None);
+    }
+}

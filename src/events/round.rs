@@ -2,7 +2,7 @@
 //! how it stands (a lobby at the marker, then under way in a realm of its own, then back
 //! in the lobby with how it ended), and what players ask of it.
 
-use super::{drag, hunt, race};
+use super::{drag, hunt, infected, race};
 use crate::car::ResetRule;
 use crate::net::protocol::PlayerId;
 
@@ -16,6 +16,8 @@ pub enum Game {
     Trial(race::Settings),
     /// A drag race: one against one, or alone.
     Drag(drag::Settings),
+    /// Infected: everyone against the spreading infection.
+    Infected(infected::Settings),
 }
 
 impl Game {
@@ -23,7 +25,7 @@ impl Game {
     pub fn race(&self) -> Option<&race::Settings> {
         match self {
             Self::Race(settings) | Self::Trial(settings) => Some(settings),
-            Self::Hunt(_) | Self::Drag(_) => None,
+            Self::Hunt(_) | Self::Drag(_) | Self::Infected(_) => None,
         }
     }
 
@@ -43,6 +45,7 @@ impl Game {
             (Self::Race(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Race(s.clone())),
             (Self::Trial(_), Self::Race(s) | Self::Trial(s)) => Some(Self::Trial(s.clone())),
             (Self::Drag(_), Self::Drag(s)) => Some(Self::Drag(*s)),
+            (Self::Infected(_), Self::Infected(s)) => Some(Self::Infected(*s)),
             _ => None,
         }
     }
@@ -54,6 +57,7 @@ impl Game {
             Self::Race(_) => "Race",
             Self::Trial(_) => "Time trial",
             Self::Drag(_) => "Drag race",
+            Self::Infected(_) => "Infected",
         }
     }
 }
@@ -67,6 +71,8 @@ pub enum Play {
     Race(race::Standing),
     /// A drag race's run.
     Drag(drag::Run),
+    /// Who's infected, by whom and when.
+    Infected(infected::Spread),
 }
 
 /// How a round ended, per game.
@@ -75,6 +81,7 @@ pub enum Outcome {
     Hunt(hunt::Outcome),
     Race(race::Results),
     Drag(drag::Timeslip),
+    Infected(infected::Outcome),
 }
 
 impl Outcome {
@@ -84,6 +91,7 @@ impl Outcome {
             Self::Hunt(outcome) => outcome.text(),
             Self::Race(results) => results.text(),
             Self::Drag(slip) => slip.text(),
+            Self::Infected(outcome) => outcome.text(),
         }
     }
 }
@@ -138,6 +146,25 @@ impl Round {
         }
     }
 
+    /// Infected's settings, if it's Infected.
+    pub fn infected(&self) -> Option<&infected::Settings> {
+        match &self.game {
+            Game::Infected(settings) => Some(settings),
+            _ => None,
+        }
+    }
+
+    /// Who's infected in Infected under way.
+    pub fn spread(&self) -> Option<&infected::Spread> {
+        match &self.phase {
+            Phase::Running {
+                play: Play::Infected(spread),
+                ..
+            } => Some(spread),
+            _ => None,
+        }
+    }
+
     /// How the last round ended, in a lobby the players came back to.
     pub fn last(&self) -> Option<&Outcome> {
         match &self.phase {
@@ -148,8 +175,9 @@ impl Round {
 
     /// What R does for `player` while the round runs (`course`: a race's): in a hunt, the
     /// rescue helicopter takes hunters to the road if the hunted allows it, never the
-    /// hunted; in a race that allows it, to the last gate passed (before any, the grid
-    /// spot); never in a time trial.
+    /// hunted; in Infected to the road if allowed (the server keeps it inside the area);
+    /// in a race that allows it, to the last gate passed (before any, the grid spot);
+    /// never in a time trial.
     pub fn reset_rule(&self, course: Option<&race::Course>, player: PlayerId) -> ResetRule {
         if !self.running() {
             return ResetRule::Road;
@@ -158,6 +186,8 @@ impl Round {
             Game::Hunt(settings) if settings.hunters_reset && self.host != player => {
                 ResetRule::Road
             }
+            Game::Infected(settings) if settings.resets => ResetRule::Road,
+            Game::Infected(_) => ResetRule::Never,
             // (A drag run is over in seconds: a car off the strip waits for its end.)
             Game::Hunt(_) | Game::Trial(_) | Game::Drag(_) => ResetRule::Never,
             Game::Race(settings) => match course {
@@ -178,7 +208,7 @@ impl Round {
     pub fn hold(&self, player: PlayerId) -> f32 {
         match &self.game {
             Game::Hunt(settings) if self.host != player => f32::from(settings.head_start),
-            Game::Hunt(_) => 0.0,
+            Game::Hunt(_) | Game::Infected(_) => 0.0,
             Game::Race(_) | Game::Trial(_) => race::COUNTDOWN as f32,
             // (Only to settle on the line: nothing holds a car at the tree.)
             Game::Drag(_) => drag::SETTLE as f32,
@@ -193,6 +223,7 @@ impl Round {
             Game::Hunt(settings) => settings.cars,
             Game::Race(settings) => settings.cars,
             Game::Drag(settings) => settings.cars,
+            Game::Infected(settings) => settings.cars,
             Game::Trial(_) => return None,
         };
         match cars {
@@ -201,9 +232,15 @@ impl Round {
         }
     }
 
-    /// The colour of `player`'s name tag while the round runs, if not white.
-    pub fn tag_color(&self, _player: PlayerId) -> Option<super::view::Rgba> {
-        None
+    /// The colour of `player`'s name tag while the round runs, if not white: in Infected
+    /// once someone is, the infected's and the clean ones'.
+    pub fn tag_color(&self, player: PlayerId) -> Option<super::view::Rgba> {
+        let spread = self.spread().filter(|spread| spread.picked().is_some())?;
+        Some(if spread.infected(player) {
+            infected::INFECTED_COLOR
+        } else {
+            infected::CLEAN_COLOR
+        })
     }
 
     /// How a drag race under way stands.
