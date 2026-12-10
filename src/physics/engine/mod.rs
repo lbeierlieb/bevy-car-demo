@@ -65,7 +65,7 @@ const TURBO_LIMIT: f32 = 1.2;
 const WASTEGATE_LAG: f32 = 0.05;
 const INTERCOOLER_LAG: f32 = 2.0;
 const INTERCOOLER_FLOW: f32 = 0.05;
-/// Time constant of the charge's temperature after a supercharger (s).
+/// Time constant of the charge's temperature after a compressor with no intercooler (s).
 const CHARGE_LAG: f32 = 0.5;
 /// Volumetric efficiency lost per unit of valve float (spring force short of what the
 /// valves' inertia needs, relative to it), and the least that's left.
@@ -390,15 +390,7 @@ impl Engine {
             // intercooler with its heat soak if it has one.
             let (inlet, outlet) = self.compressor_pressures(hardware, self.boost_pressure);
             let blown = supercharger::point(charger, rpm.abs(), inlet, outlet, AMBIENT_TEMPERATURE);
-            let cooler = hardware.intercooler.as_ref();
-            let cooled = Intercooler::cooled(cooler, blown.temperature);
-            let lag = if cooler.is_some() {
-                INTERCOOLER_LAG
-            } else {
-                CHARGE_LAG
-            };
-            let rate = (blown.flow / INTERCOOLER_FLOW).min(1.0) * dt / lag;
-            self.charge_temperature += (cooled - self.charge_temperature) * rate.min(1.0);
+            self.follow_compressor(hardware, blown.temperature, blown.flow, dt);
         }
 
         // The cylinder walls heat the coolant; friction heats the coolant (mostly through
@@ -518,9 +510,22 @@ impl Engine {
         let target =
             turbo::wastegate_opening(&turbo.wastegate, self.boost_pressure - AMBIENT_PRESSURE);
         self.wastegate += (target - self.wastegate) * (dt / WASTEGATE_LAG).min(1.0);
-        let cooled = Intercooler::cooled(hardware.intercooler.as_ref(), compressor.temperature);
         let flow = compressor.flow * hardware.turbo_count();
-        let rate = (flow / INTERCOOLER_FLOW).min(1.0) * dt / INTERCOOLER_LAG;
+        self.follow_compressor(hardware, compressor.temperature, flow, dt);
+    }
+
+    /// The charge's temperature follows what the compressor heats it to (`outlet`, K, at
+    /// `flow`, kg/s), through the intercooler with its heat soak if there is one, else
+    /// more quickly.
+    fn follow_compressor(&mut self, hardware: &EngineHardware, outlet: f32, flow: f32, dt: f32) {
+        let cooler = hardware.intercooler.as_ref();
+        let cooled = Intercooler::cooled(cooler, outlet);
+        let lag = if cooler.is_some() {
+            INTERCOOLER_LAG
+        } else {
+            CHARGE_LAG
+        };
+        let rate = (flow / INTERCOOLER_FLOW).min(1.0) * dt / lag;
         self.charge_temperature += (cooled - self.charge_temperature) * rate.min(1.0);
     }
 
@@ -2192,6 +2197,31 @@ mod tests {
         let (_, cooled) = run(&kitted);
         assert!(boost > AMBIENT_PRESSURE + 0.3e5, "{boost} Pa");
         assert!(hot > cooled + 10.0, "{hot} K against {cooled} K");
+    }
+
+    /// With no intercooler to soak heat, the charge follows the turbo's compressor quickly:
+    /// put back to ambient at full boost, it's most of the way back within half a second,
+    /// where an intercooled one has made up only a small part of its gap.
+    #[test]
+    fn a_turbo_alone_heats_its_charge_quickly() {
+        use crate::catalogue::{INTERCOOLER, NO_INTERCOOLER};
+        let kitted = parts::Parts::turbo();
+        let mut alone = kitted.clone();
+        alone.chosen[INTERCOOLER] = NO_INTERCOOLER;
+        let recovered = |parts: &parts::Parts| {
+            let build = EngineBuild::new(parts.hardware(), ecu::EcuModel::STOCK);
+            let mut engine = run_flat_out(&build, 5000.0, 5.0);
+            let settled = engine.charge_temperature;
+            engine.charge_temperature = AMBIENT_TEMPERATURE;
+            for _ in 0..60 {
+                engine.step(&build, 1.0, 5000.0, true, 1.0 / 120.0);
+            }
+            (engine.charge_temperature - AMBIENT_TEMPERATURE) / (settled - AMBIENT_TEMPERATURE)
+        };
+        let alone = recovered(&alone);
+        let cooled = recovered(&kitted);
+        assert!(alone > 0.6, "{alone}");
+        assert!(cooled < 0.4, "{cooled}");
     }
 
     #[test]

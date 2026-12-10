@@ -121,9 +121,6 @@ settled with the user.
 - Traffic on the motorway: bends are judged along a driver's path, so one already out of
   its merge lane still slows for the lane's closing taper (to about 75 km/h after the
   first ramp) (`Path::build`, `bends`).
-- A turbo without an intercooler heats its charge as slowly as one with (`engine/mod.rs`
-  always uses `INTERCOOLER_LAG` there; a supercharger without a cooler takes
-  `CHARGE_LAG`).
 - Pedal clutch: a locked clutch drags the engine down to a stall when spinning wheels
   catch grip while traction control has the gas shut ("Cars").
 - The Corwin's automatic held in first, floored, without traction control spins the car
