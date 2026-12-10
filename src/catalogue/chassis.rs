@@ -410,10 +410,26 @@ pub(super) struct Car {
     /// drive for traction) nor the Merrow (two seats, its engine behind the front axle
     /// already).
     pub(super) engine_subframe: bool,
+    /// The wide-track subframes made for it, if any (`Wide`).
+    pub(super) wide: Option<Wide>,
     /// Its brakes, the factory's and what shops sell for it (`<id>.brake.<part>`).
     pub(super) brakes: Vec<BrakeDef>,
     /// Its stock cars, the first the one a factory car of the chassis is.
     pub(super) trims: Vec<TrimSpec>,
+}
+
+/// Wide-track subframes made for a car (`<id>.front-subframe.wide`, with the factory's
+/// linkage, and `<id>.rear-subframe.wide`, with a mount for a differential), and the arches
+/// that make room for them: a hot trim's (`TrimSpec::wide`), sold for the others.
+#[derive(Clone, Copy)]
+pub(super) struct Wide {
+    /// How much wider than the chassis' they make the track, front and rear (m).
+    pub(super) track: [f32; 2],
+    /// The rear one's linkage.
+    pub(super) rear: Linkage,
+    /// How much wider tires the car's widebody fenders and rear flares make room for
+    /// (mm), in place of the usual: they must take the wheels the wider track moves out.
+    pub(super) arches: u16,
 }
 
 /// The Harlow's automatic gearbox, by name (its automatic trims').
@@ -684,6 +700,7 @@ fn harlow() -> Car {
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [0.0, 3200.0, 1800.0],
         engine_subframe: false,
+        wide: None,
         // The modern coupé's: vented discs all round behind 17" wheels, larger ones with
         // four pistons behind the V8's 19s.
         brakes: vec![
@@ -916,6 +933,7 @@ fn corwin() -> Car {
         linkages: [Linkage::Wishbone, Linkage::LiveAxle],
         shafts: [0.0, 1900.0, 1250.0],
         engine_subframe: false,
+        wide: None,
         // The sixties car's: small solid discs in front, drums at the rear, behind 14"
         // steel wheels; a modern four-piston kit and a rear disc conversion at tuning
         // shops (15" wheels).
@@ -1148,6 +1166,7 @@ fn bothy() -> Car {
         linkages: [Linkage::Wishbone, Linkage::Arm],
         shafts: [2100.0, 2100.0, 1050.0],
         engine_subframe: false,
+        wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.9, 16),
         trims: vec![
             TrimSpec::new(
@@ -1361,6 +1380,7 @@ fn aldine() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [1800.0, 1800.0, 900.0],
         engine_subframe: true,
+        wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.55, 15),
         trims: vec![
             TrimSpec::new(
@@ -1573,6 +1593,7 @@ fn tessel() -> Car {
         linkages: [Linkage::Strut, Linkage::Wishbone],
         shafts: [1850.0, 1850.0, 925.0],
         engine_subframe: true,
+        wide: None,
         brakes: scaled_brakes(&hatch_brakes(), 1.28, 15),
         trims: vec![
             TrimSpec::new(
@@ -1774,6 +1795,7 @@ fn vireo() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [1400.0; 3],
         engine_subframe: true,
+        wide: None,
         brakes: hatch_brakes(),
         trims: vec![
             TrimSpec::new(
@@ -2000,6 +2022,7 @@ fn merrow() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 2600.0, 1700.0],
         engine_subframe: false,
+        wide: None,
         // A heavy, fast car's: big vented discs all round, behind 17" wheels.
         brakes: vec![
             (
@@ -2214,6 +2237,7 @@ fn skerry() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [2000.0, 2000.0, 1000.0],
         engine_subframe: false,
+        wide: None,
         // The formula car's: vented discs all round behind 13" wheels, light and
         // strong, made for the grip the wings give at speed.
         brakes: vec![
@@ -2385,6 +2409,7 @@ fn linnet() -> Car {
         linkages: [Linkage::Wishbone; 2],
         shafts: [0.0, 1400.0, 700.0],
         engine_subframe: false,
+        wide: None,
         // The small roadster's: vented discs in front and solid ones at the rear behind
         // 14" wheels, light; a four-piston kit at tuning shops (15" wheels).
         brakes: vec![
