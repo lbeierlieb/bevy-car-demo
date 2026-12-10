@@ -55,7 +55,8 @@ pub use parts::{
 };
 
 /// The built-in catalogue's slots for turbos (on the exhaust manifold's mounts) and for a
-/// supercharger, and its superchargers (the game draws them by these names).
+/// supercharger, and its superchargers (found by these names: `car.rs`'s masses, the
+/// engine's missing parts' words, `catalogue/items.rs`'s sizes and ids).
 pub const TURBO_SLOT: &str = "Turbo";
 pub const SUPERCHARGER_SLOT: &str = "Supercharger";
 pub const ROOTS: &str = "Roots blower";

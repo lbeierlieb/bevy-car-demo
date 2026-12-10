@@ -86,9 +86,9 @@ pub fn fingerprint(setup: &CarSetup) -> String {
     line("driver", format!("{:?}", setup.driver_at));
     line("tank", format!("{:?} {:?}", setup.tank, setup.tank_at));
     line("axles", format!("{:?} {:?}", setup.front_z, setup.rear_z));
-    // An axle as a whole car has it (every corner with its wheel and brake) reads as it
-    // did before corners could lack parts; each corner that differs from its axle is a
-    // line of its own.
+    // An axle as a whole car has it (every corner with its wheel and brake) reads
+    // without `contact` and `braked`; each corner that differs from its axle is a line
+    // of its own.
     let axle = |axle: &crate::physics::suspension::AxleSetup| {
         let text = format!("{axle:?}");
         text.replace(", contact: true, braked: true }", " }")

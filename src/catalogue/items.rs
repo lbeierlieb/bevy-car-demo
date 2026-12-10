@@ -1385,7 +1385,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             .on(&format!("{id}.bonnet"))
             .painted()
             .provides(BONNET_CUT_OUT));
-            // A tall rear wing on the hatch, its angle set at alignment shops.
+            // A tall rear wing in the rear spoiler's place, its angle set at alignment shops.
             add(Def::new(
                 &format!("{id}.wing"),
                 "Rear wing",
