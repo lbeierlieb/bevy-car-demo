@@ -460,6 +460,89 @@ fn a_driver_waits_at_the_merge_lanes_end_for_a_gap() {
     assert!(hardest < 3.0);
 }
 
+/// Bound for the first exit past where the merge lane off `a_merge`'s ramp closes: the
+/// route from the ramp to it (the ramp, the carriageway, the slip road).
+fn to_the_exit_past_a_merge(network: &Network) -> Vec<Leg> {
+    let (ramp, on) = a_merge(network);
+    let mut route = vec![ramp];
+    for leg in carriageway_on(network, on, 3000.0) {
+        route.push(leg);
+        if let Some(off) = network.next(leg).find(|&next| slip(network, next)) {
+            route.push(off);
+            return route;
+        }
+    }
+    panic!("no exit past {on:?}");
+}
+
+/// Up the ramp into a stream with gaps, a driver bound for an exit past where its merge
+/// lane closes merges as any other; one in the stream bound for the same exit keeps to
+/// the through lane until the exit lane opens. Neither drives on in the right-hand lane's
+/// place where it's closed (in the through lane's cars' way, unseen by them: they ran into
+/// each other there), nobody crashes, and both take the exit.
+#[test]
+fn drivers_bound_for_an_exit_past_a_merge_lanes_end_merge_first() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let route = to_the_exit_past_a_merge(&network);
+    let (ramp, on, off) = (route[0], route[1], *route.last().unwrap());
+    let speed = 120.0 / 3.6;
+    let temper = Temperament::keen(speed / network::MOTORWAY);
+    let s = network.lane(ramp).length() - 60.0;
+    let mut merger = on_route(world, &route, s, 7);
+    merger.driver.as_mut().unwrap().speed = 15.0;
+    let mut cars = vec![merger];
+    let bound = [0, 4];
+    for (n, back) in [60.0, 240.0, 420.0, 600.0].into_iter().enumerate() {
+        let (mut legs, s) = upstream(&network, on, back).expect("a carriageway leading in");
+        if bound.contains(&(n + 1)) {
+            legs.extend(&route[2..]);
+        }
+        cars.push(on_carriageway(
+            world,
+            (&legs, s, 0),
+            temper,
+            speed,
+            11 + n as u64,
+        ));
+    }
+    let (mut crashed, mut rode, mut out) = (0, Vec::new(), [false; 2]);
+    let dt = 1.0 / 60.0;
+    for _ in 0..90 * 60 {
+        crashed += step_all((&network, &terrain), &mut cars, &[], false, dt);
+        for (b, &k) in bound.iter().enumerate() {
+            let Some(d) = cars[k].driver.as_ref() else {
+                continue;
+            };
+            out[b] |= d.route[0] == off;
+            // In the right-hand lane where it's closed, short of the corner off.
+            let off_next = d.route.get(1) == Some(&off)
+                && d.path
+                    .seam
+                    .is_some_and(|seam| d.along > seam - 2.0 * CORNER);
+            if d.lanes.is_some_and(|l| l.lane < 0 && l.change.is_none())
+                && d.path.beside(d.along).0.open < 0.5
+                && !off_next
+                && !rode.contains(&k)
+            {
+                rode.push(k);
+            }
+        }
+        if out == [true; 2] {
+            break;
+        }
+    }
+    println!("{crashed} crashed, rode a closed lane: {rode:?}, took the exit: {out:?}");
+    assert_eq!(crashed, 0);
+    assert!(
+        rode.is_empty(),
+        "drove on where the lane's closed: {rode:?}"
+    );
+    assert_eq!(out, [true; 2], "took the exit");
+}
+
 /// A driver whose route leaves the motorway, coming along in the left lane, moves over
 /// to the right lane and into the exit lane in time (not at the last moment) and takes
 /// the ramp.

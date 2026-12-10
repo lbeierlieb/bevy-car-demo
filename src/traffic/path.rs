@@ -285,9 +285,9 @@ pub(super) fn slip(network: &Network, leg: Leg) -> bool {
 /// The lane a driver takes in each leg of `route` (`came`: the leg before it, if any, and
 /// the lane it took there): the turn lane to the side the route turns to at the leg's end
 /// (`turn_side`) where the leg has one; on a one-way road the exit lane (its turn lane to
-/// the right) into a slip road; the one it goes on in after the leg, where that's open
-/// from the next leg's start and it goes on straight (or has no other way); else the
-/// through lane. Off a slip road onto a one-way road whose merge lane is open from its
+/// the right) into a slip road; the one it goes on in after the leg, where the leg's
+/// runs on into it (open at the leg's end and the next one's start) and it goes on
+/// straight (or has no other way); else the through lane. Off a slip road onto a one-way road whose merge lane is open from its
 /// start, the merge lane, and on in it as long as it goes on (to where it closes into the
 /// through lane: a right-hand lane opening on a later leg is another, not taken). The
 /// route's last leg (what comes after it isn't known yet): the through lane
@@ -316,8 +316,9 @@ pub(super) fn choices(
         if !network.has_turn_lanes(leg) || next.edge == leg.edge {
             continue;
         }
-        // Into the next leg's turn lane where it doesn't start as its through lane.
-        let on = Some(lanes[i + 1]).filter(|&c| open_at_start(next, c));
+        // On in the next leg's turn lane where this leg's runs on into it (it doesn't close
+        // first, and the next one doesn't start as its through lane).
+        let on = Some(lanes[i + 1]).filter(|&c| open_at_end(leg, c) && open_at_start(next, c));
         let choice = network.next(leg).nth(1).is_some();
         let wanted = match turn_side(network, &route[i..]) {
             _ if oneway(leg) && slip(network, next) => Some(LaneChoice::Right),

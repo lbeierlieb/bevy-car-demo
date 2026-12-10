@@ -406,10 +406,13 @@ pub(super) fn lanes(
     let (across, _) = path.beside(along);
     let choice = path.choices.first().copied().unwrap_or_default();
     let exit = exit_ahead(network, driver, path).filter(|&d| d < EXIT_REACH);
-    // In the merge lane, going on in it to where it closes: merging.
-    let end = (state.lane < 0 && exit.is_none() && state.change.is_none())
+    // In the merge lane, going on in it to where it closes: merging. (Not in an exit
+    // lane, which goes on into the slip road: where the lane closes there, past the
+    // corner's start.)
+    let end = (state.lane < 0 && state.change.is_none())
         .then(|| merge_end(path, along))
-        .flatten();
+        .flatten()
+        .filter(|&end| exit.is_none_or(|exit| end + 2.0 * super::CORNER < exit));
     state.merging = end.is_some();
     if state.merging && v < super::CRAWLING {
         state.waited += dt;
@@ -506,7 +509,7 @@ pub(super) fn lanes(
             continue;
         }
         // Merging or leaving, only to the left or the right.
-        if (state.merging && to < lane) || (exit.is_some() && to > lane) {
+        if (state.merging && to < lane) || (exit.is_some() && !state.merging && to > lane) {
             continue;
         }
         if around.beside[(to + 1) as usize].is_some() {

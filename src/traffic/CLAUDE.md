@@ -181,8 +181,11 @@ back right. MOBIL and the rest are assumptions.
   safe, and stops before the merge lane narrows if no gap comes. Its path stays in the
   merge lane only while that runs on into the next leg (`choices`): a right-hand lane
   opening further on is another one; taking it made the path weave in and out, and the
-  bends of the weave held cars far under the limit. The longer it waits,
-  the harder it lets the new follower brake, so nobody waits for good. Polite drivers
-  move left for one merging (`COURTESY`).
+  bends of the weave held cars far under the limit. The same holds for a lane a route
+  goes on in towards its turn or exit (`choices`). One bound for an exit merges too where
+  its merge lane closes before the exit; only an exit lane, running on into the slip
+  road, isn't merged out of (riding a closing lane put them among the through lane's
+  cars). The longer it waits, the harder it lets the new follower brake, so nobody
+  waits for good. Polite drivers move left for one merging (`COURTESY`).
 - Exits: a driver keeps right from `EXIT_REACH` before its exit and moves over at the
   last moment (`FORCE_EXIT`) whatever.
