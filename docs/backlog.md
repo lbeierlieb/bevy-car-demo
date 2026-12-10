@@ -288,9 +288,6 @@ Traffic, events, the rest:
 
 On real hardware, by ear, by eye:
 
-- Motorway traffic: `a_long_run_on_the_motorway` got 49 cars through with ten chassis in
-  the mix against 54 with nine, and its threshold went from 50 to 40; why one more
-  chassis costs five cars was never looked at.
 - Wheel: "Test: push left" (turn on "Reverse direction" if it pushes right); the
   defaults with the base's damper up; whether the game can set the rotation range, and
   the soft lock where it can't ("Wheel support", `src/input/NOTES-reference.md`).

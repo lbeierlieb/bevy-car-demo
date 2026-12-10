@@ -672,9 +672,12 @@ fn a_long_run_on_the_motorway() {
         merge.1,
         spent.as_secs_f64() * 1e6 / steps as f64
     );
-    // (The network ends short of the edge barricades, the exit in the north beyond. How
-    // many get through in the time moves by a few with which cars come: the chassis are
-    // drawn evenly from the catalogue's.)
+    // (The network ends short of the edge barricades, the exit in the north beyond. The
+    // carriageways are too long to drive end to end in the time, so those through are
+    // nearly all cars up the ramps near their ends. Which cars come (the chassis drawn
+    // evenly from the catalogue's, the rolls after them) is a random sample: over other
+    // seeds `through` is about 50 with a spread of 2 to 3, the same with any one chassis
+    // alone, so the bound is some four spreads below, whatever the catalogue holds.)
     assert!(came > 100 && through > 40 && off > 3);
     assert!(longest < 60.0, "someone stood {longest} s");
     assert!(crashes <= 4, "{crashes} crashed");
