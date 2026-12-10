@@ -20,6 +20,7 @@ use super::{Draft, Plan};
 use crate::editor::camera::{FlyCamera, look_at};
 use crate::editor::overlay::ground_hit;
 use crate::events::race::{Barrier, GridSpot, MAX_RACERS, Route};
+use crate::events::routes::{nearest_on_segment, segment_distance};
 use crate::map::MapView;
 use crate::terrain::Terrain;
 
@@ -552,7 +553,7 @@ fn insert_index(draft: &Draft, p: Vec2) -> usize {
     if route.checkpoints == *checks && route.marks.len() >= n && route.line.len() >= 2 {
         let nearest = (0..route.line.len() - 1)
             .min_by(|&a, &b| {
-                let d = |i: usize| to_segment(p, route.line[i], route.line[i + 1]);
+                let d = |i: usize| segment_distance(p, route.line[i], route.line[i + 1]);
                 d(a).total_cmp(&d(b))
             })
             .unwrap_or(0);
@@ -565,21 +566,10 @@ fn insert_index(draft: &Draft, p: Vec2) -> usize {
     let closing = (draft.plan.looped).then_some((n - 1, 0));
     let legs = (0..n - 1).map(|i| (i, i + 1)).chain(closing);
     legs.min_by(|a, b| {
-        let d = |(i, j): (usize, usize)| to_segment(p, checks[i], checks[j]);
+        let d = |(i, j): (usize, usize)| segment_distance(p, checks[i], checks[j]);
         d(*a).total_cmp(&d(*b))
     })
     .map_or(n, |(i, _)| i + 1)
-}
-
-/// How far `p` is from the segment `a`–`b`.
-fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
-    nearest_on_segment(p, a, b).distance(p)
-}
-
-/// The point of the segment `a`–`b` nearest `p`.
-fn nearest_on_segment(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
-    let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
-    a.lerp(b, t)
 }
 
 #[cfg(test)]

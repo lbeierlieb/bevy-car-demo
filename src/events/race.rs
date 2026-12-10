@@ -352,7 +352,7 @@ impl Course {
             .filter(|(_, at)| at[1] >= from && at[0] <= to)
             .map(|(pair, at)| {
                 let (a, b) = (pair[0], pair[1]);
-                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                let t = super::routes::along_segment(p, a, b);
                 let distance = a.lerp(b, t).distance(p);
                 (
                     at[0] + t * (at[1] - at[0]),
@@ -2013,12 +2013,7 @@ mod shown_tests {
                 assert_eq!(view.marks.len(), route.barriers.len() + 2);
                 for &p in &route.line {
                     let off = (points.windows(2))
-                        .map(|pair| {
-                            let (a, b) = (pair[0], pair[1]);
-                            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6))
-                                .clamp(0.0, 1.0);
-                            a.lerp(b, t).distance(p)
-                        })
+                        .map(|pair| crate::events::routes::segment_distance(p, pair[0], pair[1]))
                         .fold(f32::INFINITY, f32::min);
                     assert!(off <= MAP_TOLERANCE + 0.01, "{p} {off} m off");
                 }

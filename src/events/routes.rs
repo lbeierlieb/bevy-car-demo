@@ -193,7 +193,7 @@ impl Roads {
         for (index, stretch) in self.stretches.iter().enumerate() {
             for (i, pair) in stretch.points.windows(2).enumerate() {
                 let (a, b) = (pair[0], pair[1]);
-                let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
+                let t = along_segment(p, a, b);
                 let distance = a.lerp(b, t).distance(p);
                 if best.is_none_or(|(_, d)| distance < d) {
                     let s = stretch.along[i] + t * (stretch.along[i + 1] - stretch.along[i]);
@@ -560,10 +560,19 @@ fn place(stretch: &Stretch, outwards: bool, near: &[(Vec2, Vec2, f32)]) -> Optio
     None
 }
 
+/// Where on the segment `a`–`b` its point nearest `p` is: 0 at `a` to 1 at `b`.
+pub(crate) fn along_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0)
+}
+
+/// The point of the segment `a`–`b` nearest `p`.
+pub(crate) fn nearest_on_segment(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
+    a.lerp(b, along_segment(p, a, b))
+}
+
 /// How far `p` is from the segment `a`–`b`.
-fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
-    let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
-    a.lerp(b, t).distance(p)
+pub(crate) fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    nearest_on_segment(p, a, b).distance(p)
 }
 
 /// The way the line goes from point `i`, forwards (`step` 1) or where it came from (−1),
@@ -594,12 +603,7 @@ pub(crate) fn simplify(line: &[Vec2], tolerance: f32, kept: &[usize]) -> Vec<usi
     while let Some((a, b)) = stack.pop() {
         let (pa, pb) = (line[a], line[b]);
         let far = (a + 1..b)
-            .map(|i| {
-                let p = line[i];
-                let t =
-                    ((p - pa).dot(pb - pa) / (pb - pa).length_squared().max(1e-6)).clamp(0.0, 1.0);
-                (i, pa.lerp(pb, t).distance(p))
-            })
+            .map(|i| (i, segment_distance(line[i], pa, pb)))
             .max_by(|x, y| x.1.total_cmp(&y.1));
         if let Some((i, distance)) = far
             && distance > tolerance

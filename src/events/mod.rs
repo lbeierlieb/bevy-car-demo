@@ -392,10 +392,7 @@ pub(crate) mod tests {
         let terrain = Terrain::baked();
         let mut events = parse(&format!("{LIST}\n{RING}")).unwrap();
         resolve(&mut events, &terrain).unwrap();
-        let segment = |p: Vec2, a: Vec2, b: Vec2| {
-            let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-6)).clamp(0.0, 1.0);
-            a.lerp(b, t).distance(p)
-        };
+        let segment = routes::segment_distance;
         for route in events.iter().flat_map(|e| &e.routes) {
             let barriers = &route.barriers;
             println!("{}: {} barriers", route.name, barriers.len());
