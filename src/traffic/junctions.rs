@@ -23,7 +23,7 @@
 //! (go on into the same leg), or, one of them turning, pass nearer than `NEAR_PASS` inside
 //! it (the path's rounded corners bring cars that near together), is a `Conflict`, with
 //! where along each (from the end of its leg in, along the lanes, without the rounded
-//! corners). Who waits and who goes is `traffic/mod.rs`' `give_way`.
+//! corners). Who waits and who goes is `traffic/yielding.rs`' `give_way`.
 
 use std::collections::VecDeque;
 

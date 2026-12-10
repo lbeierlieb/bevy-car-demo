@@ -6,11 +6,31 @@ The lane layout's rules are in the headers of `src/lanes.rs` and `network.rs`.
 
 ## Traffic
 
-Code: `traffic/mod.rs`, `traffic/network.rs`, `traffic/junctions.rs`, `traffic/lights.rs`,
-`traffic/overtaking.rs`, `traffic/motorway.rs`, `traffic/powertrain.rs`, `traffic/horns.rs`. User's decisions: no real
+Code: the files of `src/traffic/` (below). User's decisions: no real
 physics needed, following the roads matters, crashes at junctions are fine (a few),
 0–60 cars, default 20 (the server's `--traffic`); gridlock or anyone waiting for good is
 not.
+
+What's in which file (`temperament.rs` to `spawn.rs` start with `use super::*;` and
+`mod.rs` glob-imports them, so their items are used as `mod.rs`' own, e.g.
+`super::turn_side`; what another file needs of them is `pub(super)`):
+
+- `mod.rs`: the tuned constants, the plugins and resources (`Traffic`, `Realm`,
+  `CarNumbers`, `FactoryLooks`), the state every file works on (`TrafficCar`, `Driver`,
+  `Yielding`, `Approach`, `Vehicle`, `Rng`), making and placing a car and its `Motion`,
+  `step` (the system: `admit`, `give_way`, each driver, crashes), `tumble`.
+- `temperament.rs`: `Temperament`. `path.rs`: `Path`, `signal`, `turn_side`, `choices`,
+  `corner`. `driver.rs`: `Driver::plan`, `ahead`, `drive`. `yielding.rs`:
+  `crossings_ahead`, `yielding`, `give_way`, `may_go`. `narrows.rs`: `approaching`,
+  `admit`. `spawn.rs`: `Spawner`, `populate`.
+- `network.rs`, `junctions.rs`, `lights.rs` (the map's side: pure functions of it),
+  `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`: as below.
+- `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
+  narrow part, `giving_way.rs` junctions, roundabouts and lights, `passing.rs`,
+  `carriageways.rs` the motorway); helpers more than one of them uses are in
+  `tests/mod.rs` (`drive_along`, `step_all` with its `CLOCK`, `on_route`, `across`,
+  `set_off`, `a_carriageway`). The files aren't named after the modules they test: a
+  `tests::junctions` would hide `traffic::junctions` from the tests' `use super::*`.
 
 - Network (`traffic/network.rs`), drivers on rails with an intelligent driver model,
   crashes and spawning, engines and gears (`traffic/powertrain.rs`): how each works,

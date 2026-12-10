@@ -1,0 +1,408 @@
+//! Drivers on the roads: sharing traffic between players, lamps, horns, indicators,
+//! following the roads, temperaments.
+
+use super::*;
+
+/// Players near each other share the traffic around them; one far away has their
+/// own.
+#[test]
+fn traffic_is_shared_by_players_near_each_other() {
+    let terrain = Terrain::baked();
+    let (spawn, _) = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0];
+    // Two players 80 m apart, a third on the roads 2 km or more away.
+    let network = Network::new(&terrain);
+    let far = Spawner::new(&network)
+        .spots
+        .iter()
+        .map(|spot| spot.2)
+        .find(|p| p.distance(spawn) > 2000.0 && terrain.inside(p.x, p.y))
+        .unwrap();
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(terrain)
+        .add_plugins(TrafficPlugin);
+    let at = |p: Vec2| Transform::from_xyz(p.x, 0.0, p.y);
+    for p in [spawn, spawn + Vec2::new(80.0, 0.0), far] {
+        app.world_mut().spawn((at(p), Anchor));
+    }
+    // One car comes or goes per frame.
+    for _ in 0..200 {
+        app.update();
+    }
+    let cars: Vec<Vec2> = (app.world_mut())
+        .query::<&TrafficCar>()
+        .iter(app.world())
+        .map(|car| car.body.position.xz())
+        .collect();
+    let around = |c: Vec2| cars.iter().filter(|p| p.distance(c) <= DESPAWN).count();
+    println!(
+        "{} cars: {} around the two, {} around the far one",
+        cars.len(),
+        around(spawn),
+        around(far)
+    );
+    assert!(around(spawn) >= DEFAULT_CARS && around(far) >= DEFAULT_CARS);
+    assert!(cars.len() < 3 * DEFAULT_CARS, "the two near players share");
+}
+
+/// A driver coming up to a car standing in its lane brakes (its brake lamps lit, as
+/// the server sends it) and stands on the brake once stopped; cruising it doesn't.
+#[test]
+fn traffic_lights_its_brake_lamps_braking_for_a_car_ahead() {
+    use crate::net::protocol::CarState;
+    use crate::net::wire::{decode, encode};
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+    // A long lane near the spawn point, with room for both.
+    let &(leg, s, _) = (Spawner::new(&network).spots.iter())
+        .filter(|spot| spot.2.distance(center) < 800.0)
+        .find(|&&(leg, s, _)| network.lane(leg).length() > s + 150.0)
+        .expect("a long lane");
+    let world = (&catalogue, &network, &terrain);
+    let mut follower = TrafficCar::new(world, 0, 0, leg, s, Temperament::keen(1.0), 7);
+    let mut leader = TrafficCar::new(world, 0, 0, leg, s + 120.0, Temperament::keen(1.0), 9);
+    crash(&mut leader);
+    leader.body.velocity = Vec3::ZERO;
+    // Not passing it (as it would, a wreck standing in its lane).
+    follower.driver.as_mut().unwrap().rest = f32::INFINITY;
+    let looks = FactoryLooks::default().get(&catalogue, 0, 0);
+    let lamps = |car: &TrafficCar| car.motion(&looks).lamps;
+    let dt = 1.0 / 120.0;
+    let (mut braked, mut cruised) = (false, false);
+    for step in 0..30 * 120 {
+        let vehicles: Vec<Vehicle> = [&follower, &leader]
+            .iter()
+            .map(|car| car.vehicle(None))
+            .collect();
+        drive(&mut follower, 0, &vehicles, &network, &terrain, dt);
+        let speed = follower.driver.as_ref().unwrap().speed;
+        if step < 60 && speed > 5.0 {
+            cruised |= !lamps(&follower).braking;
+        }
+        if speed > 1.0 && lamps(&follower).braking {
+            braked = true;
+            // As the server sends it.
+            let state = CarState {
+                time: 1.0,
+                position: follower.body.position,
+                rotation: follower.body.rotation,
+                velocity: follower.body.velocity,
+                angular_velocity: Vec3::ZERO,
+                motion: follower.motion(&looks),
+                ghost: false,
+                scripted: false,
+                heli: None,
+            };
+            let sent: CarState = decode(&encode(&state)).unwrap();
+            assert!(sent.motion.lamps.braking && !sent.motion.lamps.reversing);
+        }
+    }
+    assert!(cruised, "pulled along without braking at first");
+    assert!(braked, "braked coming up to the car ahead");
+    let driver = follower.driver.as_ref().unwrap();
+    assert!(driver.speed < STANDING, "stopped: {} m/s", driver.speed);
+    assert!(lamps(&follower).braking, "stands on the brake");
+    assert!(!lamps(&leader).braking, "a wreck has no driver braking");
+    assert_eq!(
+        lamps(&leader).indicators,
+        Lamps::HAZARDS,
+        "a wreck's hazards"
+    );
+    assert_eq!(lamps(&follower).indicators, [false; 2], "going straight on");
+}
+
+/// Aggressive drivers coming up to a wreck standing in their lane (not passing it)
+/// honk braking for it or standing behind it, about with their temperament's chance
+/// (11 of 20), as the server sends their lamps; the wreck never does.
+#[test]
+fn traffic_honks_at_a_car_standing_in_its_way() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+    let &(leg, s, _) = (Spawner::new(&network).spots.iter())
+        .filter(|spot| spot.2.distance(center) < 800.0)
+        .find(|&&(leg, s, _)| network.lane(leg).length() > s + 150.0)
+        .expect("a long lane");
+    let world = (&catalogue, &network, &terrain);
+    let looks = FactoryLooks::default().get(&catalogue, 0, 0);
+    let dt = 1.0 / 120.0;
+    let mut honked = 0;
+    let drivers = 20u64;
+    for seed in 0..drivers {
+        let temper = Temperament::aggressive(0.5, 0.0);
+        let mut follower = TrafficCar::new(world, 0, 0, leg, s, temper, 1000 + seed);
+        let mut wreck = TrafficCar::new(world, 0, 0, leg, s + 120.0, temper, 7);
+        crash(&mut wreck);
+        wreck.body.velocity = Vec3::ZERO;
+        follower.driver.as_mut().unwrap().rest = f32::INFINITY;
+        let mut toots = 0;
+        let mut was = false;
+        for _ in 0..40 * 120 {
+            let vehicles: Vec<Vehicle> = [&follower, &wreck]
+                .iter()
+                .map(|car| car.vehicle(None))
+                .collect();
+            drive(&mut follower, 0, &vehicles, &network, &terrain, dt);
+            let lamps = follower.motion(&looks).lamps;
+            let driver = follower.driver.as_ref().unwrap();
+            assert_eq!(lamps.horn, driver.honker.honking());
+            if lamps.horn && !was {
+                toots += 1;
+                assert!(driver.braking, "honked braking or standing");
+            }
+            was = lamps.horn;
+            assert!(!wreck.motion(&looks).lamps.horn, "a wreck doesn't honk");
+        }
+        // At most a hard stop's honk and a wait's (twice each).
+        assert!(toots <= 4, "{toots} toots");
+        honked += u64::from(toots > 0);
+    }
+    println!("{honked} of {drivers} aggressive drivers honked");
+    assert!(honked >= drivers / 3, "{honked}");
+}
+
+/// Drivers alone on the map's roads signal a turn at a junction on the side they turn
+/// to, from a few seconds before it until through it, and don't going straight on.
+#[test]
+fn traffic_signals_its_turns() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let looks = FactoryLooks::default().get(&catalogue, 0, 0);
+    let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+    let spots: Vec<_> = (Spawner::new(&network).spots.into_iter())
+        .filter(|spot| spot.2.distance(center) < 600.0)
+        .step_by(7)
+        .take(14)
+        .collect();
+    let dt = 1.0 / 60.0;
+    let (mut left, mut right, mut straight, mut stubs) = (0, 0, 0, 0);
+    for (n, &(leg, s, _)) in spots.iter().enumerate() {
+        let world = (&catalogue, &network, &terrain);
+        let mut car = TrafficCar::new(world, 0, 0, leg, s, Temperament::keen(1.0), 11 + n as u64);
+        // What it showed coming up to the junction ahead, and the way it pointed then.
+        let mut approach: Option<([bool; 2], Vec3, Vec3)> = None;
+        for _ in 0..60 * 60 {
+            let vehicles = [car.vehicle(None)];
+            let before = (car.driver.as_ref()).map(|d| (d.route[0], d.route.get(1).copied()));
+            drive(&mut car, 0, &vehicles, &network, &terrain, dt);
+            let shown = car.motion(&looks).lamps.indicators;
+            let Some(driver) = car.driver.as_ref() else {
+                break;
+            };
+            let (forward, right_of) =
+                (car.body.rotation * Vec3::NEG_Z, car.body.rotation * Vec3::X);
+            let (leg, next) = before.unwrap();
+            // Through the corner (not one it started in): did it turn the way it
+            // signalled?
+            if driver.route[0] != leg
+                && let Some((signalled, was, side)) = approach.take()
+            {
+                let turned = forward.dot(side).atan2(forward.dot(was));
+                let u_turn = next.is_some_and(|next| next.edge == leg.edge);
+                let choice = network.next(leg).nth(1).is_some();
+                // A short lane between two close junctions (on it, or into it): the turn
+                // is judged by where it leads, beyond what's measured here.
+                let stub = |leg: Leg| network.lane(leg).length() < 2.0 * CORNER + SIGNAL_CHORD;
+                if stub(leg) || next.is_some_and(stub) {
+                    stubs += 1;
+                    continue;
+                }
+                match signalled {
+                    [true, false] if u_turn => left += 1,
+                    [true, false] => {
+                        assert!(turned < -0.2, "signalled left, turned {turned} rad");
+                        left += 1;
+                    }
+                    [false, true] => {
+                        assert!(turned > 0.2, "signalled right, turned {turned} rad");
+                        right += 1;
+                    }
+                    [false, false] if choice => {
+                        assert!(turned.abs() < 0.9, "no signal, turned {turned} rad");
+                        straight += 1;
+                    }
+                    [false, false] => {}
+                    _ => panic!("hazards from a driver"),
+                }
+            }
+            let lead = (SIGNAL_TIME * driver.speed).max(SIGNAL_LEAD);
+            let to_go = driver
+                .path
+                .seam
+                .map_or(f32::INFINITY, |seam| seam - driver.along);
+            if to_go > lead && approach.is_none() {
+                assert_eq!(shown, [false; 2], "{to_go} m before the corner");
+            } else if to_go <= lead || approach.is_some() {
+                let (signalled, ..) = *approach.get_or_insert((shown, forward, right_of));
+                assert_eq!(shown, signalled, "the same signal all the way");
+            }
+        }
+    }
+    println!("{left} left, {right} right, {straight} straight on, {stubs} by stubs");
+    assert!(left > 5 && right > 5 && straight > 5);
+}
+
+/// Drivers on the map's roads for a minute: they keep moving, stay near the limits
+/// and seldom run into each other (only at junctions).
+#[test]
+fn drivers_follow_the_roads() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let spawner = Spawner::new(&network);
+    let mut rng = Rng(12345);
+    let mut cars: Vec<TrafficCar> = Vec::new();
+    // Thirty cars on the roads near the spawn point.
+    let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+    let mut spots: Vec<_> = spawner
+        .spots
+        .iter()
+        .filter(|spot| spot.2.distance(center) < 600.0)
+        .collect();
+    for i in (1..spots.len()).rev() {
+        spots.swap(i, (rng.next() * i as f32) as usize);
+    }
+    for &&(leg, s, p) in &spots {
+        if cars.len() == 30 {
+            break;
+        }
+        if cars
+            .iter()
+            .all(|car| car.body.position.xz().distance(p) > SPAWN_GAP)
+        {
+            let catalogue = crate::catalogue::builtin();
+            let mut chassis = rng.pick(catalogue.chassis.iter().map(|c| c.traffic));
+            // Every fifth the rarest chassis, so the rare ones are driven too.
+            if cars.len() % 5 == 4 {
+                chassis = (0..catalogue.chassis.len())
+                    .min_by(|&a, &b| {
+                        let traffic = |c: usize| catalogue.chassis[c].traffic;
+                        traffic(a).total_cmp(&traffic(b))
+                    })
+                    .unwrap();
+            }
+            let temper = Temperament::roll(&mut rng);
+            let world = (&catalogue, &network, &terrain);
+            cars.push(TrafficCar::new(world, chassis, 0, leg, s, temper, rng.0));
+        }
+    }
+    let dt = 1.0 / 120.0;
+    let mut contacts = Vec::new();
+    let mut travelled = 0.0;
+    let mut too_fast = 0;
+    let start = std::time::Instant::now();
+    for _ in 0..60 * 120 {
+        let vehicles: Vec<Vehicle> = cars.iter().map(|car| car.vehicle(None)).collect();
+        for (i, car) in cars.iter_mut().enumerate() {
+            if car.driver.is_some() {
+                drive(car, i, &vehicles, &network, &terrain, dt);
+                let Some(driver) = car.driver.as_ref() else {
+                    continue;
+                };
+                travelled += driver.speed * dt;
+                let limit = network.limit(driver.route[0], driver.start + driver.along);
+                if driver.speed > driver.temper.speed * limit * 1.05 + 0.5 {
+                    too_fast += 1;
+                }
+            } else if !car.gone {
+                tumble(car, &terrain, &mut contacts, dt);
+            }
+        }
+        for i in 0..cars.len() {
+            for j in i + 1..cars.len() {
+                let (a, b) = cars.split_at_mut(j);
+                let (a, b) = (&mut a[i], &mut b[0]);
+                if let Some(contact) = a.placed_hull().contact(&b.placed_hull()) {
+                    crash(a);
+                    crash(b);
+                    collision::resolve(&mut a.body, Some(&mut b.body), &[contact], OBSTACLE, dt);
+                }
+            }
+        }
+    }
+    let crashed = cars.iter().filter(|car| car.crashed).count();
+    let average = travelled / (60.0 * cars.len() as f32);
+    println!(
+        "{} cars, {crashed} crashed, average {:.0} km/h, {too_fast} steps too fast, {:?} per step",
+        cars.len(),
+        average * 3.6,
+        start.elapsed() / (60 * 120)
+    );
+    assert_eq!(cars.len(), 30);
+    assert!(average > 6.0, "average {average} m/s");
+    assert_eq!(too_fast, 0);
+    assert!(crashed <= 8, "{crashed} crashed");
+    // Each driver's front axle is on its lane.
+    for car in cars.iter().filter(|car| car.driver.is_some()) {
+        let driver = car.driver.as_ref().unwrap();
+        let mut path = Path::default();
+        path.build(&network, &driver.route, driver.start, None);
+        let (front, _) = driver.front(&path);
+        let forward = car.body.rotation * Vec3::NEG_Z;
+        let axle = car.body.position.xz() + forward.xz().normalize() * car.wheels.wheelbase / 2.0;
+        assert!(axle.distance(front) < 0.3, "{axle} {front}");
+    }
+}
+
+/// About `AGGRESSIVE` of the drivers are aggressive; one alone on a long straight
+/// goes faster than a calm one and pulls away quicker.
+#[test]
+fn aggressive_drivers_go_faster() {
+    let mut rng = Rng(0x1234_5678_9abc_def1);
+    let rolled: Vec<Temperament> = (0..2000).map(|_| Temperament::roll(&mut rng)).collect();
+    let aggressive = rolled.iter().filter(|t| t.aggressive).count() as f32 / 2000.0;
+    assert!(
+        (aggressive - AGGRESSIVE).abs() < 0.03,
+        "{aggressive} aggressive"
+    );
+    assert!(
+        rolled
+            .iter()
+            .all(|t| t.speed >= KEEN.0 && t.speed <= AGGRESSIVE_SPEED.1)
+    );
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let center = terrain.road_spawns(&Spawn::DEFAULT, 1, 0.0)[0].0;
+    let &(leg, s, _) = (Spawner::new(&network).spots.iter())
+        .filter(|spot| spot.2.distance(center) < 3000.0)
+        .find(|&&(leg, s, _)| {
+            network.lane(leg).length() > s + 400.0 && network.limit(leg, s) > 20.0
+        })
+        .expect("a long fast lane");
+    // From a standstill: the fastest each went, and how far each got in 10 s.
+    let run = |temper: Temperament| {
+        let mut car = TrafficCar::new(world, 0, 0, leg, s, temper, 3);
+        let driver = car.driver.as_mut().unwrap();
+        driver.speed = 0.0;
+        driver.shifter.cruise(0.0);
+        let (mut fastest, mut went) = (0.0f32, 0.0);
+        let dt = 1.0 / 60.0;
+        for step in 0..20 * 60 {
+            let vehicles = [car.vehicle(None)];
+            drive(&mut car, 0, &vehicles, &network, &terrain, dt);
+            let speed = car.driver.as_ref().unwrap().speed;
+            fastest = fastest.max(speed);
+            if step < 10 * 60 {
+                went += speed * dt;
+            }
+        }
+        (fastest, went)
+    };
+    let calm = run(Temperament::keen(KEEN.0));
+    let wild = run(Temperament::aggressive(0.5, 0.0));
+    println!(
+        "{:.0} % aggressive; calm {:.0} km/h, {:.0} m in 10 s; aggressive {:.0} km/h, {:.0} m",
+        aggressive * 100.0,
+        calm.0 * 3.6,
+        calm.1,
+        wild.0 * 3.6,
+        wild.1
+    );
+    assert!(wild.0 > 1.2 * calm.0, "faster");
+    assert!(wild.1 > 1.2 * calm.1, "pulls away quicker");
+}

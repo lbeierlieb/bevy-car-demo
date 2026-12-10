@@ -161,7 +161,7 @@ traffic.
   so the tests take drivers off 3 s after they're out. Tests:
   `narrow_roads_and_the_dead_ends_they_leave` (prints the network's dead ends where a
   car road goes on and every single-lane stretch), `narrow_parts_have_waiting_lines`;
-  in `traffic/mod.rs` `a_driver_crosses_the_baunach_bridge`,
+  in `traffic/tests/bridge.rs` `a_driver_crosses_the_baunach_bridge`,
   `two_drivers_take_turns_at_the_baunach_bridge`,
   `a_convoy_follows_in_at_the_baunach_bridge`, `the_sides_take_turns_at_the_baunach_bridge`,
   `a_players_car_on_the_baunach_bridge_holds_traffic_at_the_line`,

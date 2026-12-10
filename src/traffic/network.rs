@@ -37,7 +37,7 @@
 //! (`turn_only`, left and right: the leftmost and the rightmost) that are open at the
 //! edge's end are a second path (`Edge::turns`, `Network::turn_lane`): the through lane
 //! where the turn lane is closed, moving over into its middle as it opens (`open`, so over
-//! the taper or the opening). Which lane a driver takes is `traffic/mod.rs`'s `choices`.
+//! the taper or the opening). Which lane a driver takes is `traffic/path.rs`'s `choices`.
 //!
 //! Single-lane roads (`single_lane`: car roads narrower than `MIN_WIDTH`, of class
 //! residential and up; two-way ones chained end to end no longer than `LONG`, user's
@@ -55,7 +55,7 @@
 //! (2.4 m) apart, at least `WAIT_BEFORE` (5 m) before it, back across joints (the merge);
 //! where a junction cuts the merge short, on each leg into that junction instead (else
 //! the line would stand where the lanes are too close to pass, or one coming out stops
-//! for the one waiting). Who waits there is `traffic/mod.rs`'s `admit`.
+//! for the one waiting). Who waits there is `traffic/narrows.rs`'s `admit`.
 
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
@@ -974,7 +974,7 @@ fn join_ramps(network: &mut Network) {
 /// another junction from the last leg of the shortest way there from A's junction into
 /// the first of the shortest way on to B's, each within `SLIP_REACH` along legal legs
 /// (not slip lanes, not through the other end's junction), whose side
-/// (`traffic/mod.rs`'s `turn_side`, as drivers signal it) is the side the slip lane turns to
+/// (`traffic/path.rs`'s `turn_side`, as drivers signal it) is the side the slip lane turns to
 /// from its start to its end. Straight on and the other side stay, and so does a turn
 /// that would leave no way on.
 fn slip_turns(network: &Network) -> HashSet<(Leg, Leg)> {
@@ -1095,7 +1095,7 @@ const WAIT_BEFORE: f32 = 5.0;
 
 /// The narrow parts of the network: each a chain of single-lane edges through nodes of
 /// two edges (a junction or a dead end ends it), where drivers wait for one another
-/// (`traffic/mod.rs`'s `admit`).
+/// (`traffic/narrows.rs`'s `admit`).
 #[derive(Default)]
 pub struct Narrows {
     pub parts: Vec<Narrow>,

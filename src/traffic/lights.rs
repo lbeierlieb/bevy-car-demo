@@ -13,7 +13,7 @@
 //! server (`net::stamp`), `Connection::server_time` in a game.
 //!
 //! Drivers stop at the line on red and red and amber, and on amber where they can stop
-//! with `AMBER_BRAKING` (`traffic/mod.rs`' `may_go`); on green the junction's conflicts
+//! with `AMBER_BRAKING` (`traffic/yielding.rs`' `may_go`); on green the junction's conflicts
 //! count only between legs of the same phase (turning left gives way to oncoming), and
 //! anyone still going through from another phase is let through first. Signals the
 //! junctions don't use (a crossing's for people on foot: there are none, user's decision)
