@@ -123,6 +123,9 @@ struct DynoRun {
     gear: i8,
     samples: Vec<Sample>,
     broke: Vec<String>,
+    /// Where the clutch started slipping (the rollers' rpm) and the most the engine ran
+    /// ahead of them (rpm), if it did (`Rollers::slipped_from`).
+    slipped: Option<(f32, f32)>,
 }
 
 impl DynoRun {
@@ -663,6 +666,13 @@ pub(crate) fn run(time: Res<Time>, mut view: ResMut<DynoView>, mut log: ResMut<D
         // A hold measures nothing to file.
         view.filed = true;
         view.news = rollers.broke.join(", ");
+        if rollers.slipped_from.is_some() {
+            view.news += &format!(
+                " The clutch slipped (the engine up to {:.0} rpm ahead of the rollers): \
+                 it can't hold the engine's torque.",
+                rollers.slip
+            );
+        }
         return;
     }
     view.filed = true;
@@ -685,6 +695,7 @@ pub(crate) fn run(time: Res<Time>, mut view: ResMut<DynoView>, mut log: ResMut<D
         gear: rollers.gear,
         samples: rollers.samples.clone(),
         broke: rollers.broke.clone(),
+        slipped: rollers.slipped_from.map(|from| (from, rollers.slip)),
     });
     view.shown = Some(view.runs.len() - 1);
 }
@@ -1098,6 +1109,16 @@ fn shown_run(ui: &mut egui::Ui, view: &mut DynoView) {
         kit::warning(
             ui,
             &format!("Broke during the run: {}", run.broke.join(", ")),
+        );
+    }
+    if let Some((from, ahead)) = run.slipped {
+        kit::warning(
+            ui,
+            &format!(
+                "The clutch slipped from {from:.0} rpm, the engine running up to {ahead:.0} \
+                 rpm ahead of the rollers: past there the curve shows the clutch, not the \
+                 engine. A stronger clutch holds more torque."
+            ),
         );
     }
     let run = &mut view.runs[i];

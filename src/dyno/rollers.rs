@@ -41,6 +41,9 @@ const START_ABOVE_IDLE: f32 = 700.0;
 const SHIFT_MARGIN: f32 = 400.0;
 const END_MARGIN: f32 = 100.0;
 const SAMPLE_RPM: f32 = 100.0;
+/// The engine running this far ahead of the rollers in the pull gear (rpm) is the clutch
+/// slipping: a locked clutch keeps it within a few rpm.
+const SLIP_RPM: f32 = 100.0;
 /// The throttle going up through the gears.
 const WARM_UP_THROTTLE: f32 = 0.4;
 /// The longest a pull may take (s): a car that can't get to the rev limiter (a slipping
@@ -224,6 +227,11 @@ pub struct Rollers {
     pub samples: Vec<Sample>,
     /// What broke during the run.
     pub broke: Vec<String>,
+    /// Where the clutch slipped: the rollers' rpm in the pull gear when the engine first
+    /// ran more than `SLIP_RPM` ahead of them (the pull past it measures the clutch, not
+    /// the engine), and the most it ran ahead (rpm).
+    pub slipped_from: Option<f32>,
+    pub slip: f32,
     /// Hold at this instead of pulling (for tuning).
     pub hold: Option<Hold>,
 }
@@ -320,6 +328,8 @@ impl Rollers {
             clock: 0.0,
             samples: Vec::new(),
             broke: Vec::new(),
+            slipped_from: None,
+            slip: 0.0,
             hold: None,
         }
     }
@@ -381,6 +391,18 @@ impl Rollers {
             }
             Stage::Coast if self.omega <= 0.0 => self.next(Stage::Done),
             _ => {}
+        }
+        let measuring = match self.stage {
+            Stage::Pull => rpm >= self.start,
+            Stage::Hold => true,
+            _ => false,
+        };
+        if measuring && !shifting && car.drivetrain.gear == self.gear {
+            let ahead = car.drivetrain.rpm - rpm;
+            if ahead > SLIP_RPM && self.slipped_from.is_none() {
+                self.slipped_from = Some(rpm);
+            }
+            self.slip = self.slip.max(ahead);
         }
         if self.stage == Stage::Coast || self.stage == Stage::Done {
             let cylinders = car.setup.engine.build.hardware.cylinders as usize;
@@ -627,6 +649,22 @@ mod tests {
             let last = rollers.samples.last().expect(name).rpm;
             assert!(last > limit - 250.0, "{name}: up to {last} rpm");
             assert!(rollers.broke.is_empty(), "{name}: {:?}", rollers.broke);
+            // A stock clutch holds its engine.
+            assert_eq!(rollers.slipped_from, None, "{name}: {} rpm", rollers.slip);
         }
+    }
+
+    #[test]
+    fn a_slipping_clutch_is_noticed() {
+        // The hatch with a clutch holding far less than its engine makes: the engine runs
+        // ahead of the rollers.
+        let mut setup = CarSetup::factory(0, 0);
+        setup.engine.clutch_torque = 60.0;
+        let (mut car, mut rollers) = on_rollers(setup);
+        rollers.finish(&mut car);
+        assert_eq!(rollers.stage, Stage::Done);
+        let from = rollers.slipped_from.expect("the clutch slipped");
+        assert!(from >= rollers.start, "{from} rpm");
+        assert!(rollers.slip > SLIP_RPM, "{} rpm", rollers.slip);
     }
 }

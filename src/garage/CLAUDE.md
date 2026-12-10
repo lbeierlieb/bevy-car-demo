@@ -169,6 +169,10 @@ state and switches another off).
   - The HUD shows the copy by the rollers' speed (`DynoView::on_rollers`): its wheels
     don't turn in the simulation.
   - Runs can't be skipped, and they're kept for the session only (user's decisions).
+  - A clutch that can't hold the engine slips on the rollers, the engine running ahead of
+    them to the rev limiter and back: the run warns of it (`Rollers::slipped_from`). Its
+    curve past there is the clutch's. The ECU log shows it too (engine speed against
+    speed).
 
 ### Without a car
 
