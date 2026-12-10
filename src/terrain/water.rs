@@ -56,22 +56,9 @@ const FOAM_FOOT: f32 = 0.5;
 /// split along the same diagonal as the ground cell they're in): 1 m apart.
 const FINE: usize = 2;
 
-/// A waterway's depth from its mapped width (as the bake's `water::depth`).
-pub fn depth(width: f32) -> f32 {
-    (LEAST_DEPTH + (width - 0.8) / (6.0 - 0.8) * (MAX_DEPTH - LEAST_DEPTH))
-        .clamp(LEAST_DEPTH, MAX_DEPTH)
-}
-
-/// Half the width of a waterway's flat bottom (m; as the bake's `water::bottom`).
-fn bottom(width: f32) -> f32 {
-    (width / 2.0).max(0.5)
-}
-
-/// How far from its centre line a waterway's bed reaches (m; as the bake's
-/// `water::reach`).
-pub fn reach(width: f32) -> f32 {
-    bottom(width) + depth(width) / BANK
-}
+/// A waterway's depth from its mapped width, and how far from its centre line its bed
+/// reaches (m): the bake's sums (`format.rs`).
+pub use format::water::bed_f32::{depth, reach};
 
 /// A chunk's lake: per vertex (the chunk's full-detail grid, row-major) the level (NaN:
 /// none) and how far it is from the shore (m). The vertices around a lake's cells (its

@@ -28,7 +28,9 @@
 use crate::Point;
 use crate::roads::{Road, RoadKind};
 
-use crate::format::water::LEAST_DEPTH;
+/// A waterway's depth, the half width of its flat bottom and how far its bed reaches from
+/// its centre line, by its mapped width (the game's too).
+pub use crate::format::water::bed_f64::{bottom, depth, reach};
 /// The deepest any water gets (m), and how much banks rise per metre at most (the game's
 /// too).
 pub use crate::format::water::{BANK, MAX_DEPTH};
@@ -59,23 +61,6 @@ const LOW_SHORE: f64 = 0.1;
 const MAX_CARVE: f64 = 1.0;
 /// A waterway's surface is averaged over this many points either side (about 1 m apart).
 const SMOOTH: usize = 4;
-
-/// A waterway's depth from its mapped width: a ditch (0.8 m) `LEAST_DEPTH`, a river (6 m)
-/// `MAX_DEPTH`.
-pub fn depth(width: f64) -> f64 {
-    (LEAST_DEPTH + (width - 0.8) / (6.0 - 0.8) * (MAX_DEPTH - LEAST_DEPTH))
-        .clamp(LEAST_DEPTH, MAX_DEPTH)
-}
-
-/// Half the width of a waterway's flat bottom (m).
-pub fn bottom(width: f64) -> f64 {
-    (width / 2.0).max(0.5)
-}
-
-/// How far from its centre line a waterway's bed reaches (m): its bottom, then its bank.
-pub fn reach(width: f64) -> f64 {
-    bottom(width) + depth(width) / BANK
-}
 
 /// The vertex grid the heights are on.
 #[derive(Clone, Copy)]
@@ -725,6 +710,7 @@ mod tests {
 
     #[test]
     fn waterways_are_shallow_with_gentle_banks() {
+        use crate::format::water::LEAST_DEPTH;
         assert_eq!(depth(0.8), LEAST_DEPTH);
         assert_eq!(depth(6.0), MAX_DEPTH);
         assert_eq!(depth(30.0), MAX_DEPTH);

@@ -44,6 +44,36 @@ pub mod water {
     pub const LEAST_DEPTH: f64 = 0.25;
     /// Banks rise this much per metre at most (a car crawling out in first climbs it).
     pub const BANK: f64 = 0.12;
+
+    /// A waterway's bed by its mapped width, the same sums in the bake's `f64`
+    /// (`bed_f64`) and the game's `f32` (`bed_f32`).
+    macro_rules! bed {
+        ($module:ident, $t:ty) => {
+            pub mod $module {
+                use super::{BANK, LEAST_DEPTH, MAX_DEPTH};
+
+                /// A waterway's depth from its mapped width: a ditch (0.8 m)
+                /// `LEAST_DEPTH`, a river (6 m) `MAX_DEPTH`.
+                pub fn depth(width: $t) -> $t {
+                    let (least, most) = (LEAST_DEPTH as $t, MAX_DEPTH as $t);
+                    (least + (width - 0.8) / (6.0 - 0.8) * (most - least)).clamp(least, most)
+                }
+
+                /// Half the width of a waterway's flat bottom (m).
+                pub fn bottom(width: $t) -> $t {
+                    (width / 2.0).max(0.5)
+                }
+
+                /// How far from its centre line a waterway's bed reaches (m): its bottom,
+                /// then its bank.
+                pub fn reach(width: $t) -> $t {
+                    bottom(width) + depth(width) / BANK as $t
+                }
+            }
+        };
+    }
+    bed!(bed_f64, f64);
+    bed!(bed_f32, f32);
 }
 
 /// How far the distance to the map's edge looks, in chunks (the game's

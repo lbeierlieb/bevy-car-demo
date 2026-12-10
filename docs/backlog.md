@@ -355,7 +355,9 @@ Never measured:
   (`src/physics/engine/mod.rs`).
 - Code, considered and deferred: the bake's `bake()` (`tools/bake/src/main.rs`) split
   into stages.
-- Code: what the bake and the game still each have (`src/terrain/format.rs` has what's
-  shared): the chunk list's parser (`parse_list`; `Chunks::parse`), `distance_out`
-  (`tools/bake/src/chunks.rs`, `src/terrain/grid.rs`), the waterways' `depth`, `bottom`
-  and `reach`, and `goes_on`.
+- Code: what the bake and the game each have, not alike enough to share without changing
+  one (`src/terrain/format.rs` has what's shared): the chunk list's parser (`parse_list`;
+  the editor's `Chunks::parse`: cells and a whole-cell check vs `f32` metres, other
+  errors), `distance_out` (`tools/bake/src/chunks.rs`, `src/terrain/grid.rs`: corners
+  from whole cells and `hypot` vs `f32` sums and `length`), `goes_on` (OSM nodes vs
+  points 1 cm apart, the game's also checks `shoulder` and `runs_into`).

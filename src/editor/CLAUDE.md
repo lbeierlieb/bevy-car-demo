@@ -23,9 +23,15 @@ besides the lidar and the chunk list (`map/gerach.chunks`, see "Chunks").
   from OSM ids): the same map bakes to the same bytes.
 - `src/terrain/format.rs` defines once what the bake and the game must agree on (the
   land use classes' numbers, the motorway's cross-section, the waterways' depths and
-  bank, `LOOK`). The bake includes it by `#[path]` (as `src/osm.rs`), so it uses nothing
-  of the game and no crate; lengths are `f64`, the game's constants those as `f32`. A
-  new number both need goes there.
+  bank and their beds' sums, `LOOK`). The bake includes it by `#[path]` (as
+  `src/osm.rs`), so it uses nothing of the game and no crate; lengths are `f64`, the
+  game's constants those as `f32`; a sum both need is written once and made for each by a
+  macro (`water::bed_f64`, `water::bed_f32`), so each side's arithmetic stays its own
+  type's. A new number both need goes there.
+- The sandbox's bake of Gerach doesn't reproduce the committed `assets/gerach.terrain`
+  byte for byte, not even with the code of the commit that baked it: check that a
+  refactor of the bake keeps its output by comparing with a bake of the code before it,
+  not with the asset.
 
 **Surfaces**: `physics/surface.rs`, grip share and rolling resistance per `Surface`.
 Road kinds come from OSM `surface`, untagged tracks from `tracktype` (the user checked:
