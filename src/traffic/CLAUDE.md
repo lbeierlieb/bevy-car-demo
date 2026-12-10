@@ -120,8 +120,9 @@ not.
   plans past such legs so a leg's lane never changes once planned. No other lane
   changes but passing and on the motorway's carriageways (below). Following needs no lane ids: only what reaches into the driver's own path
   counts (a car waiting in the turn lane is a lane width beside the through path).
-  Players build the same `Network` (join and event spots, `net::spots::lane_spots`, on
-  through lanes), so it must stay a pure function of the map.
+  The server's join and event spots are on through lanes (`net::spots::lane_spots`). The
+  game builds the same `Network` to draw the traffic lights (`lights::heads`, each
+  junction's place in its cycle), so it must stay a pure function of the map.
 - Two-way single-lane roads (under `MIN_WIDTH`, residential and up, up to `LONG` 200 m;
   longer stretches stay out, user's decision) are in the network with one lane on the centreline both ways (`Edge::single`); no
   spawns or join spots on them. Each chain of them is a narrow part (`Narrows`) with

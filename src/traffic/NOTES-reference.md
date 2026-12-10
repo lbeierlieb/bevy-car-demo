@@ -80,8 +80,8 @@ traffic.
   one alone into a ring, past a way out and out at the next: no indicator going in or
   round, right on the ring's last leg, 16–24 km/h on the ring
   (`a_driver_goes_round_a_roundabout_signalling_its_way_out`).
-- Traffic lights (`lights.rs`): on Gerach 21 signalled junctions, 65 legs in; 40 of the
-  map's 47 signals are theirs (the rest crossings, always green). Every junction's
+- Traffic lights (`lights.rs`): on Gerach 21 signalled junctions, 65 legs in; 45 of the
+  map's 47 signals are theirs (the rest, which no junction uses, always green). Every junction's
   phases take turns, each leg green its share (`traffic_lights_take_turns`). The busiest
   (4 legs, 2 phases of 20 s, a 50 s cycle; another signalled junction 25 m off one leg,
   an unsignalled one 30 m off another) fed a driver every 6 s from each leg for a

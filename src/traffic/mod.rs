@@ -19,8 +19,9 @@
 //! turns, and traffic doesn't hold back for a player driving in). At junctions drivers give
 //! way by the rules `junctions.rs` works out (`yielding`, `give_way`): one that gives way
 //! waits where it would until it's through before anyone with priority gets there (and
-//! any player's car: traffic never counts on a player giving way); no give-way at
-//! roundabouts (user's decision).
+//! any player's car: traffic never counts on a player giving way); at a roundabout the
+//! ring goes first. At a junction with traffic lights (`lights.rs`) its legs take turns:
+//! drivers are held on red and on amber if they can stop (players aren't held).
 //! Drivers come in temperaments (`Temperament`: calm to keen, some aggressive) and pass
 //! slower ones and anything standing in their lane on two-way roads (`overtaking.rs`). On
 //! the motorway they keep right, change lanes to pass, merge and leave by the ramps
