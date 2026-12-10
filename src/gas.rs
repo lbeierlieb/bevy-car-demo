@@ -63,21 +63,11 @@ pub struct GasPlugin;
 
 impl Plugin for GasPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            crate::net::client::Leave,
-            scene::leave_when_gone::<Station>.in_set(crate::net::client::Leaving::Out),
-        );
-        app.init_resource::<Station>()
+        scene::room::<Station>(app)
             .add_systems(
                 Update,
                 (
-                    scene::leave_when_gone::<Station>,
-                    (
-                        fill,
-                        dress,
-                        scene::look::<Station>.after(crate::camera::follow),
-                    )
-                        .run_if(scene::inside::<Station>),
+                    scene::update::<Station, _>((fill, dress)),
                     tell_server.run_if(resource_exists::<crate::net::Connection>),
                 )
                     .chain(),
@@ -206,13 +196,8 @@ fn shop(
     mut station: ResMut<Station>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    if station.scene.inside {
-        return Ok(());
-    }
-    let Ok(car) = cars.single() else {
-        return Ok(());
-    };
-    let Some(marker) = scene::door(&mut at, &shops, &[ShopKind::Gas]) else {
+    let entering = scene::entering(&*station, &cars, &mut at, &shops, &[ShopKind::Gas]);
+    let Some((car, marker)) = entering else {
         return Ok(());
     };
     let filler = filler(&car.setup);

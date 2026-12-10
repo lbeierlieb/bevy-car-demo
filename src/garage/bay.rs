@@ -63,20 +63,10 @@ pub struct BayPlugin;
 
 impl Plugin for BayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            crate::net::client::Leave,
-            scene::leave_when_gone::<Bay>.in_set(crate::net::client::Leaving::Out),
-        );
-        app.init_resource::<Bay>()
+        scene::room::<Bay>(app)
             .add_systems(
                 Update,
-                (
-                    scene::leave_when_gone::<Bay>,
-                    (show, refit, scene::look::<Bay>.after(crate::camera::follow))
-                        .run_if(scene::inside::<Bay>),
-                )
-                    .chain()
-                    .run_if(resource_exists::<Garage>),
+                scene::update::<Bay, _>((show, refit)).run_if(resource_exists::<Garage>),
             )
             .add_systems(
                 EguiPrimaryContextPass,
@@ -283,12 +273,6 @@ fn shop(
     mut bay: ResMut<Bay>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    if bay.scene.inside {
-        return Ok(());
-    }
-    let Ok(car) = cars.single() else {
-        return Ok(());
-    };
     let kinds = [
         ShopKind::Car,
         ShopKind::Tuning,
@@ -296,7 +280,7 @@ fn shop(
         ShopKind::Engine,
         ShopKind::Chassis,
     ];
-    let Some(marker) = scene::door(&mut at, &shops, &kinds) else {
+    let Some((car, marker)) = scene::entering(&*bay, &cars, &mut at, &shops, &kinds) else {
         return Ok(());
     };
     // The camera keeps inside the walls.

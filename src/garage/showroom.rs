@@ -73,24 +73,10 @@ pub struct ShowroomPlugin;
 
 impl Plugin for ShowroomPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            crate::net::client::Leave,
-            scene::leave_when_gone::<Hall>.in_set(crate::net::client::Leaving::Out),
-        );
-        app.init_resource::<Hall>()
+        scene::room::<Hall>(app)
             .add_systems(
                 Update,
-                (
-                    scene::leave_when_gone::<Hall>,
-                    (
-                        show,
-                        run_engine,
-                        scene::look::<Hall>.after(crate::camera::follow),
-                    )
-                        .run_if(scene::inside::<Hall>),
-                )
-                    .chain()
-                    .run_if(resource_exists::<Garage>),
+                scene::update::<Hall, _>((show, run_engine)).run_if(resource_exists::<Garage>),
             )
             .add_systems(
                 EguiPrimaryContextPass,
@@ -185,13 +171,8 @@ fn shop(
     mut factory: ResMut<FactoryLooks>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    if hall.scene.inside {
-        return Ok(());
-    }
-    let Ok(car) = cars.single() else {
-        return Ok(());
-    };
-    let Some(marker) = scene::door(&mut at, &shops, &[ShopKind::Showroom]) else {
+    let entering = scene::entering(&*hall, &cars, &mut at, &shops, &[ShopKind::Showroom]);
+    let Some((car, marker)) = entering else {
         return Ok(());
     };
     // The camera round the turntable, clear of the cars on the floor.

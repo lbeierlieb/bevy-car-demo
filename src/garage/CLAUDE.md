@@ -68,8 +68,13 @@ central menu. The events' markers share the prompt (`shops::Offer`, see "Events"
   too); each keeps its room, window and plugin. A scene's resource holds a
   `scene::Scene` (inside, origin, `Orbit`: the camera's target, eye, swing, zoom, walls,
   aside, ease) and implements `scene::Room` (its `InScene` marker; `left` resets it,
-  overridden where something stays: the gas grade, the dyno's runs). Going in:
-  `scene::door` (the marker, once, on coming into a shop of those kinds), `scene::over`,
+  overridden where something stays: the gas grade, the dyno's runs). Its plugin adds
+  `scene::room` (the resource; out when the server's left) and, in `Update`,
+  `scene::update` with its own systems (out when the car left the shop, then, while
+  inside, those and the camera); the hall (`in_hall`) and the dyno (its own leave)
+  order theirs themselves. Going in:
+  `scene::entering` (the driven car and the marker, once, on coming into a shop of those
+  kinds: `scene::door`), `scene::over`,
   `Stage::enter` (the lens, `Away`, hushed); out: `scene::leave` or the generic
   `leave_when_gone` (the dyno has its own, handing the copy's settings over). Everything
   spawned in a scene carries its `InScene` (despawned by it; the hall and the gift are

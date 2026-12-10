@@ -56,25 +56,8 @@ pub struct PaintPlugin;
 
 impl Plugin for PaintPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            crate::net::client::Leave,
-            scene::leave_when_gone::<Booth>.in_set(crate::net::client::Leaving::Out),
-        );
-        app.init_resource::<Booth>()
-            .add_systems(
-                Update,
-                (
-                    scene::leave_when_gone::<Booth>,
-                    (
-                        spray,
-                        dress,
-                        mist,
-                        scene::look::<Booth>.after(crate::camera::follow),
-                    )
-                        .run_if(scene::inside::<Booth>),
-                )
-                    .chain(),
-            )
+        scene::room::<Booth>(app)
+            .add_systems(Update, scene::update::<Booth, _>((spray, dress, mist)))
             .add_systems(
                 EguiPrimaryContextPass,
                 (shop, window.run_if(scene::inside::<Booth>)),
@@ -219,13 +202,8 @@ fn shop(
     mut booth: ResMut<Booth>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    if booth.scene.inside {
-        return Ok(());
-    }
-    let Ok(car) = cars.single() else {
-        return Ok(());
-    };
-    let Some(marker) = scene::door(&mut at, &shops, &[ShopKind::Paint]) else {
+    let entering = scene::entering(&*booth, &cars, &mut at, &shops, &[ShopKind::Paint]);
+    let Some((car, marker)) = entering else {
         return Ok(());
     };
     let looks = Looks::of(&car.setup);

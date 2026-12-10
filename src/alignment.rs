@@ -82,20 +82,8 @@ pub struct AlignmentPlugin;
 
 impl Plugin for AlignmentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            crate::net::client::Leave,
-            scene::leave_when_gone::<Bay>.in_set(crate::net::client::Leaving::Out),
-        );
-        app.init_resource::<Bay>()
-            .add_systems(
-                Update,
-                (
-                    scene::leave_when_gone::<Bay>,
-                    (show, rig, scene::look::<Bay>.after(crate::camera::follow))
-                        .run_if(scene::inside::<Bay>),
-                )
-                    .chain(),
-            )
+        scene::room::<Bay>(app)
+            .add_systems(Update, scene::update::<Bay, _>((show, rig)))
             .add_systems(
                 EguiPrimaryContextPass,
                 (shop, (screen, scales, window).run_if(scene::inside::<Bay>)),
@@ -163,13 +151,8 @@ fn shop(
     mut bay: ResMut<Bay>,
     (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
 ) -> Result {
-    if bay.scene.inside {
-        return Ok(());
-    }
-    let Ok(car) = cars.single() else {
-        return Ok(());
-    };
-    let Some(marker) = scene::door(&mut at, &shops, &[ShopKind::Alignment]) else {
+    let entering = scene::entering(&*bay, &cars, &mut at, &shops, &[ShopKind::Alignment]);
+    let Some((car, marker)) = entering else {
         return Ok(());
     };
     let orbit = Orbit::new(TARGET, EYE - TARGET)

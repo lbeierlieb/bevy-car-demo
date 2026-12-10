@@ -58,11 +58,7 @@ pub struct ParkPlugin;
 
 impl Plugin for ParkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            crate::net::client::Leave,
-            scene::leave_when_gone::<Hall>.in_set(crate::net::client::Leaving::Out),
-        );
-        app.init_resource::<Hall>()
+        scene::room::<Hall>(app)
             .add_systems(
                 Update,
                 (

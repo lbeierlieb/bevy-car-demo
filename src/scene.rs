@@ -4,14 +4,15 @@
 //! (`car::Away`, its engine hushed), the car in it drawn from its looks. Each keeps its
 //! room, its window and its plugin; here are where a scene is and its camera (`Scene`,
 //! `Orbit`), the marker on everything in it (`InScene`), going in and out (`Stage`,
-//! `door`, `leave`, `leave_when_gone`), spawning its pieces (`Builder`) and the camera's
-//! update (`look`).
+//! `door`, `entering`, `leave`, `leave_when_gone`), what every room's plugin adds (`room`,
+//! `update`), spawning its pieces (`Builder`) and the camera's update (`look`).
 
 use std::f32::consts::TAU;
 use std::ops::RangeInclusive;
 
 use bevy::ecs::component::Mutable;
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::{ScheduleSystem, SystemParam};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 
@@ -238,6 +239,22 @@ pub fn door(at: &mut AtShop, shops: &Shops, kinds: &[ShopKind]) -> Option<Vec2> 
     marker.filter(|_| enter)
 }
 
+/// Coming into a shop of one of `kinds`, whose scene is `room`: the driven car and the
+/// shop's marker (`door`: once), unless we're in the room already or there's no car.
+pub fn entering<'a, R: Room>(
+    room: &R,
+    cars: &'a Query<&Car>,
+    at: &mut AtShop,
+    shops: &Shops,
+    kinds: &[ShopKind],
+) -> Option<(&'a Car, Vec2)> {
+    if room.scene().inside {
+        return None;
+    }
+    let car = cars.single().ok()?;
+    Some((car, door(at, shops, kinds)?))
+}
+
 /// Where a scene `up` m over the ground at `marker` is (under it, negative).
 pub fn over(terrain: &Terrain, marker: Vec2, up: f32) -> Vec3 {
     Vec3::new(
@@ -262,6 +279,25 @@ pub fn leave_when_gone<R: Room>(mut stage: Stage, at: Res<AtShop>, mut room: Res
 
 pub fn inside<R: Room>(room: Res<R>) -> bool {
     room.scene().inside
+}
+
+/// Room `R` in an app: its resource, and out of the room when the server's left.
+pub fn room<R: Room>(app: &mut App) -> &mut App {
+    use crate::net::client::{Leave, Leaving};
+    app.add_systems(Leave, leave_when_gone::<R>.in_set(Leaving::Out))
+        .init_resource::<R>()
+}
+
+/// Room `R`'s systems in `Update`: out of it when the car left the shop, then, while
+/// inside, the room's `own` and the camera's.
+pub fn update<R: Room, M>(
+    own: impl IntoScheduleConfigs<ScheduleSystem, M>,
+) -> ScheduleConfigs<ScheduleSystem> {
+    (
+        leave_when_gone::<R>,
+        (own, look::<R>.after(crate::camera::follow)).run_if(inside::<R>),
+    )
+        .chain()
 }
 
 /// The scene's camera (`Orbit`), run after the chase camera's.
