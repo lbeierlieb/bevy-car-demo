@@ -22,6 +22,7 @@ use bevy::prelude::*;
 
 use super::race::Course;
 use crate::car::{Button, Car, CarSetup, DriverInput};
+use crate::physics::G;
 use crate::physics::collision::Obb;
 use crate::physics::rigid_body::RigidBody;
 use crate::sim::STEP;
@@ -40,7 +41,6 @@ const CURVE_SPAN: usize = 3;
 const RUN_OUT: f32 = 120.0;
 /// The highest speed aimed for (m/s): the car's own top speed is lower.
 const TOP_SPEED: f32 = 75.0;
-const G: f32 = 9.81;
 
 /// Pure pursuit looks this far ahead: this many seconds at the car's speed, plus a least
 /// distance (m).
