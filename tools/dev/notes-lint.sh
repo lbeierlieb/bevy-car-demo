@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks that the notes still match the code: every backticked span in the notes that
-# looks like a code reference (a Rust identifier or path, `Foo::bar`, `FOO_BAR`, a file
+# Checks that the notes (and the README) still match the code: every backticked span in
+# them that looks like a code reference (a Rust identifier or path, `Foo::bar`, `FOO_BAR`, a file
 # such as `foo.rs` or `src/x/y.rs`) must exist. Paths are looked up relative to the repo,
 # to the note's folder, or (a bare file name) anywhere in the repo; identifiers (the last
 # segment of `a::b::C`) must occur as a word in the code (tracked or new files, not
@@ -16,8 +16,8 @@ ALLOW=tools/dev/notes-lint.allow
 
 ls_files() { git ls-files --cached --others --exclude-standard "$@"; }
 
-mapfile -t notes < <(ls_files -- CLAUDE.md 'src/**/CLAUDE.md' 'src/**/NOTES-reference.md' \
-    '.claude/skills/**/*.md' docs/backlog.md | sort -u)
+mapfile -t notes < <(ls_files -- CLAUDE.md README.md 'src/**/CLAUDE.md' 'tools/**/CLAUDE.md' \
+    'src/**/NOTES-reference.md' '.claude/skills/**/*.md' docs/backlog.md | sort -u)
 
 # Every word in the code; every file and folder in the repo with every tail of its path
 # (`engine/store.rs`, `store.rs` for src/physics/engine/store.rs).
