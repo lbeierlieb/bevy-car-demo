@@ -780,8 +780,9 @@ impl Connection {
         self.timeline.map(|(_, time)| time)
     }
 
-    /// Our latest step (the one being simulated, in a step), once they run (a game that
-    /// doesn't simulate its car, a test's, keeps the one input it began with).
+    /// Our latest step (the one being simulated, in a step), once they run: none until
+    /// two inputs are kept (a session's first step, the first after `ToClient::Carless`
+    /// cleared them, a game that doesn't simulate its car).
     pub(crate) fn last_step(&self) -> Option<u32> {
         let ran = self.inputs.len() > 1;
         self.inputs.back().filter(|_| ran).map(|&(step, _)| step)
@@ -792,8 +793,8 @@ impl Connection {
     /// drives that step of ours. Not so a scripted car (`CarState::scripted`, nothing we do
     /// changes where it goes): that's shown as it went, `SCRIPTED_DELAY` before what's
     /// heard. Our own car shown as the server drives it, and any while our steps don't run
-    /// ahead of what's heard as they should (a game not simulating its car), as heard (as
-    /// long before as the step is).
+    /// ahead of what's heard as they should (no `last_step` yet), as heard (as long
+    /// before as the step is).
     fn meet_time(&self, step: u32, heard: f64, car: CarId, latest: &CarState) -> f64 {
         let back = self.last_step().map_or(0.0, |last| {
             f64::from(last.wrapping_sub(step) as i32) * f64::from(sim::STEP)

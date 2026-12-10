@@ -328,8 +328,7 @@ fn show(
     Ok(())
 }
 
-/// The main screen: the in-game actions and settings, an event's round, online, help,
-/// and back to driving at the bottom.
+/// The main screen: the in-game actions and settings, an event's round, online and help.
 fn main(
     ui: &mut egui::Ui,
     menu: &mut CentralMenu,
