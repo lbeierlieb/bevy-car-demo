@@ -672,8 +672,10 @@ fn a_long_run_on_the_motorway() {
         merge.1,
         spent.as_secs_f64() * 1e6 / steps as f64
     );
-    // (The network ends short of the edge barricades, the exit in the north beyond.)
-    assert!(came > 100 && through > 50 && off > 3);
+    // (The network ends short of the edge barricades, the exit in the north beyond. How
+    // many get through in the time moves by a few with which cars come: the chassis are
+    // drawn evenly from the catalogue's.)
+    assert!(came > 100 && through > 40 && off > 3);
     assert!(longest < 60.0, "someone stood {longest} s");
     assert!(crashes <= 4, "{crashes} crashed");
     assert!(right.1 > left.1, "keeping right");

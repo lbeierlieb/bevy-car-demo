@@ -82,6 +82,9 @@ pub struct CarSetup {
     /// Axle positions along the chassis z axis (forward is -z), from the centre of mass.
     pub front_z: f32,
     pub rear_z: f32,
+    /// The track front and rear (m): the chassis', wider by what the subframes add
+    /// (`items::track`).
+    pub track: [f32; 2],
     /// Each axle as its parts make it (the first corner's that has each, see
     /// `Item::resolve`), and each corner (`items::CORNERS`' order) as the simulation steps
     /// it: its axle's, less what it lacks (no wheel, a bare rim, no spring, damper or
@@ -422,8 +425,9 @@ impl CarSetup {
         let (front_z, rear_z) = (-centre, chassis.wheelbase - centre);
         // The body as a box (a formula car's out to the wheels: its wings, suspension
         // and sidepods), and each mass's distance from the common centre.
+        let track = crate::items::track(catalogue, &car);
         let width = if body.open_wheels {
-            (chassis.track[0] + chassis.track[1]) / 2.0
+            (track[0] + track[1]) / 2.0
         } else {
             body.width
         };
@@ -482,8 +486,7 @@ impl CarSetup {
             // The subframe's linkage, moved out to the track and to the wheel's height
             // below the centre of mass.
             let base = ArmGeometry::of(linkages[i]);
-            let shift =
-                Vec2::new(chassis.track[i] / 2.0, radius - chassis.cg_height) - base.wheel_center;
+            let shift = Vec2::new(track[i] / 2.0, radius - chassis.cg_height) - base.wheel_center;
             let mut geometry = base.moved(shift);
             geometry.static_camber = build.camber[i].to_radians();
             // Toe-in at the rear keeps the car stable, especially off throttle (the factory's).
@@ -492,9 +495,7 @@ impl CarSetup {
             // Rolling the body by φ moves one wheel up by track × φ against the other; no
             // bar, nothing.
             let roll_bar = match crate::items::bar_of(catalogue, &car, i) {
-                Some(_) => {
-                    chassis.bars[i].stiffness(build.bars[i]).to_degrees() / chassis.track[i].powi(2)
-                }
+                Some(_) => chassis.bars[i].stiffness(build.bars[i]).to_degrees() / track[i].powi(2),
                 None => 0.0,
             };
             let mut axle = AxleSetup {
@@ -592,7 +593,7 @@ impl CarSetup {
         }
         let [eye_x, eye_y, eye_left] = chassis.eye;
         let wheels = chassis.wheels();
-        let mut hull = body_box(chassis, &build.wheels);
+        let mut hull = body_box(chassis, track, &build.wheels);
         hull.center += body_offset;
         Self {
             name: chassis.name.clone(),
@@ -604,6 +605,7 @@ impl CarSetup {
             tank_at,
             front_z,
             rear_z,
+            track,
             front: axles[0],
             rear: axles[1],
             corners: corner_setups,
@@ -805,7 +807,7 @@ impl CarSetup {
     /// driver's sideways moment by its share of the roll stiffness (springs and bar, each in
     /// series with the tire).
     pub fn corner_loads(&self, litres: f32) -> [f32; 4] {
-        let track = self.build.chassis().track;
+        let track = self.track;
         let roll = [&self.front, &self.rear].map(|axle| {
             let rate = axle.wheel_rate() + 2.0 * axle.roll_bar;
             let tire = axle.tire.vertical_stiffness(axle.tire.inflation);
@@ -853,9 +855,10 @@ fn tire_drag(wheels: &[Wheel; 2], factory: &[Wheel; 2]) -> f32 {
         .sum()
 }
 
-/// The box around a chassis' body (and the `fitted` wheels, where they stand out), in the
-/// body's design frame: its origin on the ground midway between the axles, forward -z.
-pub fn body_box(chassis: &Chassis, fitted: &[Wheel; 2]) -> Obb {
+/// The box around a chassis' body (and the `fitted` wheels on `track`, front and rear,
+/// where they stand out), in the body's design frame: its origin on the ground midway
+/// between the axles, forward -z.
+pub fn body_box(chassis: &Chassis, track: [f32; 2], fitted: &[Wheel; 2]) -> Obb {
     let body = &chassis.body;
     let wheels = chassis.wheels();
     let top = (body.deck.iter().map(|p| p[1]))
@@ -863,7 +866,7 @@ pub fn body_box(chassis: &Chassis, fitted: &[Wheel; 2]) -> Obb {
         .fold(0.0, f32::max);
     let (nose, tail) = (body.z(0.0, &wheels), body.z(body.length, &wheels));
     let half_width = (0..2)
-        .map(|i| (chassis.track[i] + fitted[i].tire.width_m()) / 2.0)
+        .map(|i| (track[i] + fitted[i].tire.width_m()) / 2.0)
         .fold(body.width / 2.0, f32::max);
     Obb {
         center: Vec3::new(0.0, (body.floor + top) / 2.0, (nose + tail) / 2.0),
@@ -2076,6 +2079,67 @@ pub fn sync_transforms(
 mod tests {
     use super::*;
 
+    /// A subframe with wider pickup points moves its axle's wheels out by half of what it
+    /// adds, each side: the linkage, the bar's leverage, the hull and the room left in the
+    /// arches follow, and nothing else of the car changes. Every subframe made so far adds
+    /// nothing.
+    #[test]
+    fn a_wider_subframe_widens_the_track() {
+        let builtin = crate::catalogue::builtin();
+        for def in &builtin.defs {
+            if let Does::FrontSubframe { wider, .. } | Does::RearSubframe { wider, .. } = def.does {
+                let own = ["pipit.front-subframe.wide", "pipit.rear-subframe.wide"];
+                assert!(wider == 0.0 || own.contains(&def.id.as_str()), "{}", def.id);
+            }
+        }
+        let stock = CarSetup::of_trim(&builtin, "vireo.1-6").unwrap();
+        let catalogue = crate::catalogue::builtin_changed(|c| {
+            for def in &mut c.defs {
+                match (def.id.as_str(), &mut def.does) {
+                    ("vireo.front-subframe", Does::FrontSubframe { wider, .. }) => *wider = 0.05,
+                    ("vireo.rear-subframe", Does::RearSubframe { wider, .. }) => *wider = 0.08,
+                    _ => {}
+                }
+            }
+        });
+        let wide = CarSetup::of_trim(&catalogue, "vireo.1-6").unwrap();
+        let chassis = stock.build.chassis();
+        assert_eq!(stock.track, chassis.track);
+        assert_eq!(
+            wide.track,
+            [chassis.track[0] + 0.05, chassis.track[1] + 0.08]
+        );
+        for (axle, out) in [(true, 0.025), (false, 0.04)] {
+            let (was, now) = (stock.axle(axle).geometry, wide.axle(axle).geometry);
+            for (was, now) in [
+                (was.wheel_center, now.wheel_center),
+                (was.lower_ball, now.lower_ball),
+                (was.lower_pivot, now.lower_pivot),
+            ] {
+                assert!((now.x - was.x - out).abs() < 1e-6 && now.y == was.y);
+            }
+            // The same bar twists less for the same roll on a wider track.
+            let i = usize::from(!axle);
+            let leverage = (stock.track[i] / wide.track[i]).powi(2);
+            let bar = wide.axle(axle).roll_bar / stock.axle(axle).roll_bar;
+            assert!((bar - leverage).abs() < 1e-5, "{bar} for {leverage}");
+            assert_eq!(wide.axle(axle).spring_rate, stock.axle(axle).spring_rate);
+        }
+        assert_eq!(wide.sprung_mass, stock.sprung_mass);
+        assert_eq!(wide.inertia, stock.inertia);
+        // The wheels stand out past the body's sides now, and the hull with them.
+        let outside = (wide.track[1] + wide.build.wheels[1].tire.width_m()) / 2.0;
+        assert!(outside > chassis.body.width / 2.0);
+        assert_eq!(wide.hull.half.x, outside);
+        assert_eq!(stock.hull.half.x, chassis.body.width / 2.0);
+        // As much less tire fits the arches as the wheel moved out.
+        let room = |setup: &CarSetup, axle| {
+            crate::items::wheel_room(&setup.build.catalogue, &setup.car, axle).width
+        };
+        assert_eq!(room(&wide, 0), room(&stock, 0) - 50);
+        assert_eq!(room(&wide, 1), room(&stock, 1) - 80);
+    }
+
     /// The parts hung on the shell carry their own masses, and a car as it leaves the
     /// factory carries them in its body as the chassis' mass did before (traffic weighs
     /// this): to the bit, so stock cars drive as they did.
@@ -2093,6 +2157,7 @@ mod tests {
                 "Corwin" => 785.0,
                 "Skerry" => 250.0,
                 "Linnet" => 615.0,
+                "Pipit" => 700.0,
                 name => panic!("{name}: no mass to hold it to"),
             };
             assert_eq!(factory_body(&catalogue, chassis), before, "{}", made.name);

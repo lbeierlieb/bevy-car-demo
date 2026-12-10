@@ -1759,7 +1759,7 @@ mod tests {
         let catalogue = builtin();
         let stock = |name: &str| match name {
             "Skerry" => None,
-            "Merrow" | "Aldine" | "Bothy" => Some(Horn::Dual),
+            "Merrow" | "Aldine" | "Bothy" | "Pipit" => Some(Horn::Dual),
             "Harlow" => Some(Horn::LowDual),
             "Corwin" => Some(Horn::Classic),
             "Vireo" | "Tessel" | "Linnet" => Some(Horn::Single),
@@ -2326,6 +2326,25 @@ mod tests {
         let swapped = run(&catalogue, &workshop, &before, &[swap]).unwrap();
         assert_eq!(swapped.spec.parts.hardware().name, "B20 2.0 SOHC four");
         assert_eq!(swapped.spec.ecu, before.ecu);
+        // Four cylinders' ECU runs a triple, on a tune for its three; the triple's own
+        // ECU can't fire a four.
+        let pipit = CarSpec::of(&CarSetup::of_trim(&catalogue, "pipit.1-5").unwrap());
+        let programmable = Work::Fit {
+            slots: vec![vec![slots_of(&catalogue, &pipit.car, Kind::Ecu)[0]]],
+            supply: new(&catalogue, "ecu.programmable-4"),
+            keep: Vec::new(),
+        };
+        let triple = run(&catalogue, &workshop, &pipit, &[programmable])
+            .unwrap()
+            .spec;
+        assert!(triple.parts.runs() && triple.ecu.cylinders == 3);
+        assert!(!triple.ecu.model.locked);
+        let short = run(&catalogue, &workshop, &before, &[fit("ecu.t15")])
+            .unwrap()
+            .spec;
+        assert!(!short.parts.runs());
+        let why = crate::items::engine_lacks(&catalogue, &short.car).unwrap();
+        assert!(why.contains("4 cylinders"), "{why}");
         // Four cylinders' ECU and the V10.
         let v10 = CarSpec::of(&CarSetup::factory(1, 0));
         let slot = vec![slots_of(&catalogue, &v10.car, Kind::Ecu)[0]];
@@ -3884,6 +3903,13 @@ mod tests {
         ("Skerry", Bay::Front, "f-series", TRANSAXLE),
         ("Skerry", Bay::Front, "n-series", TRANSAXLE),
         ("Linnet", Bay::Front, "b-series", ALONG),
+        ("Merrow", Bay::Front, "t-series", T_ALONG),
+        ("Harlow", Bay::Front, "t-series", T_ALONG),
+        ("Corwin", Bay::Front, "t-series", T_ALONG),
+        ("Linnet", Bay::Front, "t-series", T_ALONG),
+        ("Skerry", Bay::Front, "t-series", TRANSAXLE),
+        ("Pipit", Bay::Front, "n-series", ACROSS),
+        ("Pipit", Bay::Rear, "n-series", ACROSS),
     ];
     /// A family whose gearboxes are all inline (D, H, F, N) in a transverse bay: none
     /// goes on its bellhousing across the car, and the shell has no slot for an inline one.
@@ -3891,6 +3917,8 @@ mod tests {
     /// The B series lying along the car: its gearboxes are all transverse (they drive
     /// nothing there), and no adapter plate bolts an inline one to it.
     const ALONG: &str = "no inline gearbox or adapter plate for the B pattern";
+    /// The T series likewise: both its gearboxes are transverse.
+    const T_ALONG: &str = "no inline gearbox or adapter plate for the T pattern";
     /// The Skerry's slot takes a transaxle; both are of the K pattern, and no adapter
     /// plate bolts one to another family.
     const TRANSAXLE: &str = "no transaxle but the K pattern's, no adapter plate for it";
@@ -4215,6 +4243,7 @@ mod tests {
             corwin: "Corwin",
             skerry: "Skerry",
             linnet: "Linnet",
+            pipit: "Pipit",
         }
     }
 

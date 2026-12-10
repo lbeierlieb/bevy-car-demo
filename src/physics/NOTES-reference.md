@@ -29,7 +29,8 @@ workflow"); each one's doc comment lists its environment variables.
   factory engine's peaks on each of its family's manifolds; `MEASURE=B16,K20R`),
   `factory_power_and_knock` (peaks and settled knock), `factory_tip_in_knock` and
   `trace_tip_in` (knock and λ in tip-ins; `TIP_ENGINE`, `TIP_RPM`, …), `built_k20r_peaks`,
-  `built_n16_peaks` (the shops' builds), `pony_engine_curves`, `roadster_engine_curves`,
+  `built_n16_peaks` (the shops' builds), `pony_engine_curves`, `triple_engine_curves`,
+  `roadster_engine_curves`,
   `classic_engine_curves`, `turbo_layouts`; `full_load_ve_by_cam` (`maps/bake.rs`:
   full-load VE per cam profile; `VE_ENGINE`, `VE_CAMS`, …); `head_flow_bench`
   (`cycle.rs`: every head's flow coefficient, bench flow and burn).

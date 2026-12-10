@@ -6,7 +6,8 @@
 //! drawn; the outlines say where everything is for what isn't drawing.
 //!
 //! The file is text: "carmodel 1", then per piece "piece <name>" ("Shell", a `Panel`'s
-//! name with ".L"/".R" for paired ones, "RearWing" for the rear spoiler as a wing), its
+//! name with ".L"/".R" for paired ones, "RearWing" for the rear spoiler as a wing,
+//! "WideFender" for a fender as a widebody one, "RearFlare" for the welded rear flares), its
 //! vertices "v x y z" (millimetres) and triangles "t a b c tone" (vertices of the piece,
 //! the tone as in `color`).
 
@@ -63,12 +64,16 @@ fn color(tone: u8, paint: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// What a piece of a model is: the shell, or a body part on a side; the rear spoiler as
-/// a wing (`Dress::wing`) or a lip.
+/// What a piece of a model is: the shell, or a body part on a side, in its other make if
+/// it has one (the rear spoiler as a wing, `Dress::wing`, or a lip; a fender as a widebody
+/// one, `Dress::wide`, or the stock one), or a rear flare welded onto the shell
+/// (`Dress::flares`). A model needn't have the widebody pieces: a widebody fender is then
+/// drawn as the stock one, and flares aren't drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Part {
     Shell,
     Panel(Panel, Side, bool),
+    Flare(Side),
 }
 
 impl Part {
@@ -82,8 +87,12 @@ impl Part {
             Some(_) => return None,
             None => (name, Side::Middle),
         };
+        if base == "RearFlare" {
+            return (side != Side::Middle).then_some(Part::Flare(side));
+        }
         let (base, wing) = match base {
             "RearWing" => ("RearSpoiler", true),
+            "WideFender" => ("Fender", true),
             base => (base, false),
         };
         let panel = Panel::ALL.into_iter().find(|p| format!("{p:?}") == base)?;
@@ -98,11 +107,17 @@ impl Part {
     /// fitted, with what it's mounted on (a mirror on its door, the lip on the front
     /// bumper, the spoiler, as the dress's kind, on the hatch, the diffuser on the rear
     /// bumper) where the model `has` that (a formula car's mirrors, wing and diffuser
-    /// are on the shell).
-    fn paint(self, dress: &Dress, has: impl Fn(Panel) -> bool) -> Option<[f32; 3]> {
-        let Part::Panel(panel, side, wing) = self else {
-            return Some(dress.shell);
+    /// are on the shell); `wide` says whether the model has widebody fenders.
+    fn paint(self, dress: &Dress, has: impl Fn(Panel) -> bool, wide: bool) -> Option<[f32; 3]> {
+        let (panel, side, wing) = match self {
+            Part::Shell => return Some(dress.shell),
+            Part::Flare(_) => return dress.flares,
+            Part::Panel(panel, side, other) => (panel, side, other),
         };
+        if panel == Panel::Fender && wing != (wide && dress.wide[usize::from(side == Side::Right)])
+        {
+            return None;
+        }
         let on = match panel {
             Panel::Mirror => Some((Panel::Door, side)),
             Panel::FrontLip => Some((Panel::FrontBumper, Side::Middle)),
@@ -238,8 +253,11 @@ impl Model {
         let has = |panel: Panel| {
             (self.pieces.iter()).any(|p| matches!(p.part, Part::Panel(q, _, _) if q == panel))
         };
-        (self.pieces.iter())
-            .filter_map(move |piece| piece.part.paint(dress, has).map(|paint| (piece, paint)))
+        let wide =
+            (self.pieces.iter()).any(|p| matches!(p.part, Part::Panel(Panel::Fender, _, true)));
+        (self.pieces.iter()).filter_map(move |piece| {
+            (piece.part.paint(dress, has, wide)).map(|paint| (piece, paint))
+        })
     }
 
     pub(crate) fn mesh(&self, dress: &Dress) -> Mesh {
@@ -523,6 +541,10 @@ mod tests {
         for (name, text) in crate::catalogue::models::all() {
             let model = Model::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
             for piece in &model.pieces {
+                // (A flare is a skin welded onto the shell.)
+                if matches!(piece.part, Part::Flare(_)) {
+                    continue;
+                }
                 if let Part::Panel(panel, _, _) = piece.part
                     && matches!(
                         panel,

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::chassis::Car;
+use super::chassis::{Car, Wide};
 use super::parts::{
     BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, INTERCOOLER,
     INTERCOOLERS, KNOCK_SENSOR, PISTONS, RADIATOR, RADIATORS, ROOTS_BLOWER,
@@ -544,14 +544,16 @@ pub fn bellhousing_mount(pattern: &str) -> String {
     format!("{pattern} bellhousing")
 }
 
-/// How much wider tires widebody fenders and rear flares make room for (mm).
+/// How much wider tires widebody fenders and rear flares make room for (mm), where the
+/// car's aren't made for wide-track subframes (`Wide::arches`).
 const ARCH_WIDER: u16 = 40;
 
 /// Masses (kg) of a front subframe and of a set of engine mounts.
 const FRONT_SUBFRAME_MASS: f32 = 22.0;
 const ENGINE_MOUNTS_MASS: f32 = 5.0;
 
-/// `chassis`' front subframe (`<id>.front-subframe`, with its slot for engine mounts) and
+/// `chassis`' front subframe (`<id>.front-subframe`, with its slot for engine mounts; a
+/// wide-track one where the car has those, `<id>.front-subframe.wide`) and
 /// engine mounts for every engine family that fits its bay or its engine subframe's
 /// (`<id>.engine-mounts.<family>`: the subframe's mounting points on one side, the
 /// family's on the other).
@@ -559,14 +561,17 @@ fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
     let chassis = &car.chassis;
     let name = &chassis.name;
     let id = name.to_lowercase();
-    let subframe = |part: String, title: &str, linkage| {
+    let subframe = |part: String, title: &str, linkage, wide: Option<Wide>| {
         Def::new(
             &part,
             title,
             Kind::FrontSubframe,
-            Does::FrontSubframe(linkage),
+            Does::FrontSubframe {
+                linkage,
+                wider: wide.map_or(0.0, |wide| wide.track[0]),
+            },
             [1.2, 0.9, 0.3],
-            FRONT_SUBFRAME_MASS,
+            wide.map_or(FRONT_SUBFRAME_MASS, |wide| wide.mass[0]),
         )
         .on(&format!("{id}.front-subframe"))
         .slots(vec![mounts_slot(name)])
@@ -576,7 +581,16 @@ fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
         format!("{id}.front-subframe"),
         "Front subframe",
         factory,
+        None,
     ));
+    if let Some(wide) = car.wide {
+        add(subframe(
+            format!("{id}.front-subframe.wide"),
+            "Wide-track front subframe",
+            factory,
+            Some(wide),
+        ));
+    }
     // A conversion to double wishbones where the factory's are struts (with its own
     // pickup points for the arms, on the same mounting points to the shell).
     if factory == Linkage::Strut {
@@ -584,6 +598,7 @@ fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
             format!("{id}.front-subframe.wishbone"),
             "Front subframe, double wishbone",
             Linkage::Wishbone,
+            None,
         ));
     }
     let rear = car.engine_subframe.then(|| rear_bay(chassis));
@@ -778,27 +793,30 @@ fn shaft_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
 /// the rear drive shafts behind a transaxle, else plain),
 /// and where its floor has or can take a tunnel a prop shaft, rear drive shafts, a rear
 /// subframe with a mount (`<id>.rear-subframe.awd`, made for its pickup points, unless the
-/// factory one has a mount), and a floor tunnel to weld in where it takes one.
+/// factory one has a mount), a wide-track one with a mount where the car has those
+/// (`<id>.rear-subframe.wide`, `Car::wide`), and a floor tunnel to weld in where it takes
+/// one.
 fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     let chassis = &car.chassis;
     let name = &chassis.name;
     let id = name.to_lowercase();
     let mounted = gearboxes[chassis.gearbox].kind == GearboxKind::Inline;
     let transaxle = gearboxes[chassis.gearbox].kind == GearboxKind::Transaxle;
-    let subframe = |part: String, title: &str, mount: bool| {
+    let subframe = |part: String, title: &str, mount: bool, wide: Option<Wide>| {
         let mut def = Def::new(
             &part,
             title,
             Kind::RearSubframe,
             Does::RearSubframe {
                 mount,
-                linkage: car.linkages[1],
+                linkage: wide.map_or(car.linkages[1], |wide| wide.rear),
+                wider: wide.map_or(0.0, |wide| wide.track[1]),
             },
             [1.3, 0.7, 0.35],
-            if mount {
-                MOUNTED_SUBFRAME_MASS
-            } else {
-                SUBFRAME_MASS
+            match wide {
+                Some(wide) => wide.mass[1],
+                None if mount => MOUNTED_SUBFRAME_MASS,
+                None => SUBFRAME_MASS,
             },
         )
         .on(&format!("{id}.rear-subframe"));
@@ -822,7 +840,12 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
     } else {
         "Rear subframe"
     };
-    add(subframe(format!("{id}.rear-subframe"), title, mounted));
+    add(subframe(
+        format!("{id}.rear-subframe"),
+        title,
+        mounted,
+        None,
+    ));
     if car.engine_subframe {
         add(Def::new(
             &format!("{id}.rear-subframe.engine"),
@@ -849,6 +872,15 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
             format!("{id}.rear-subframe.awd"),
             "Rear subframe with a differential mount",
             true,
+            None,
+        ));
+    }
+    if car.wide.is_some() {
+        add(subframe(
+            format!("{id}.rear-subframe.wide"),
+            "Wide-track rear subframe with a differential mount",
+            true,
+            car.wide,
         ));
     }
     if chassis.tunnel == Tunnel::Kit {
@@ -1278,12 +1310,14 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                     .slots(panel_slots(car, panel))
                     .painted());
             }
-            // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider.
+            // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider
+            // (or as the car's wide-track subframes need).
+            let wider = car.wide.map_or(ARCH_WIDER, |wide| wide.arches);
             add(Def::new(
                 &format!("{id}.fender.wide"),
                 "Widebody fender",
                 Kind::Body(Panel::Fender),
-                Does::Arch { wider: ARCH_WIDER },
+                Does::Arch { wider },
                 [1.1, 0.4, 0.75],
                 5.0,
             )
@@ -1293,7 +1327,7 @@ fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
                 &format!("{id}.flares.rear"),
                 "Rear flares",
                 Kind::Flares,
-                Does::Arch { wider: ARCH_WIDER },
+                Does::Arch { wider },
                 [1.0, 0.5, 0.6],
                 6.0,
             )
@@ -1979,8 +2013,13 @@ pub(super) struct TrimSpec {
     pub(super) gearbox: Option<&'static str>,
     pub(super) final_drive: Option<f32>,
     /// All-wheel drive: the rear subframe with a differential mount (an open
-    /// differential), a prop shaft, and the gearbox's stock centre coupling.
+    /// differential), a prop shaft (along the floor tunnel, welded in where the shell
+    /// takes one as a kit), and the gearbox's stock centre coupling.
     pub(super) awd: bool,
+    /// Wide from the factory: the wide-track subframes front and rear (`Car::wide`; the
+    /// rear one's mount with an open differential and the drive shafts), widebody
+    /// fenders, and the rear flares welded on.
+    pub(super) wide: bool,
     /// The trim's id after the chassis' ("<id>."), where it isn't its name's slug.
     pub(super) id: Option<&'static str>,
 }
@@ -2006,6 +2045,7 @@ impl TrimSpec {
             gearbox: None,
             final_drive: None,
             awd: false,
+            wide: false,
             id: None,
         }
     }
@@ -2084,7 +2124,12 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                     }
                     Kind::Body(Panel::FrontBumper) => format!("{id}.front-bumper"),
                     Kind::Body(Panel::Bonnet) => format!("{id}.bonnet"),
+                    Kind::Body(Panel::Fender) if spec.wide => format!("{id}.fender.wide"),
                     Kind::Body(Panel::Fender) => format!("{id}.fender"),
+                    // Welded in at the factory: the rear flares of a wide trim, and the
+                    // floor tunnel (where the shell has none) for a prop shaft.
+                    Kind::Flares if spec.wide => format!("{id}.flares.rear"),
+                    Kind::Tunnel if spec.awd => format!("{id}.tunnel"),
                     Kind::Body(Panel::Door) => {
                         // With its mirror.
                         let mut door = made(&format!("{id}.door"));
@@ -2134,10 +2179,13 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                 "differential.open"
             });
             let inline = catalogue.gearboxes[chassis.gearbox].kind == GearboxKind::Inline;
-            let (subframe, prop) = if spec.awd {
-                let subframe = rear_subframe(catalogue, &format!("{id}.rear-subframe.awd"), None)
-                    .expect("an AWD rear subframe");
-                (subframe, Some(made(&format!("{id}.prop-shaft"))))
+            let (subframe, prop) = if spec.awd || spec.wide {
+                let part = if spec.wide { "wide" } else { "awd" };
+                let subframe =
+                    rear_subframe(catalogue, &format!("{id}.rear-subframe.{part}"), None)
+                        .expect("a rear subframe with a mount");
+                let prop = spec.awd.then(|| made(&format!("{id}.prop-shaft")));
+                (subframe, prop)
             } else {
                 let rear = inline.then(|| differential.clone());
                 factory_rear(catalogue, c, rear).expect("a rear subframe")
@@ -2167,7 +2215,11 @@ fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
                 .expect("a factory engine");
             let parts = build.factory_engine(option);
             // The front subframe with engine mounts for the factory engine.
-            let mut front = made(&format!("{id}.front-subframe"));
+            let mut front = made(&if spec.wide {
+                format!("{id}.front-subframe.wide")
+            } else {
+                format!("{id}.front-subframe")
+            });
             front.slots[0] = Some(made(&format!(
                 "{id}.engine-mounts.{}",
                 slug(&mounts_name(catalogue, parts.family))

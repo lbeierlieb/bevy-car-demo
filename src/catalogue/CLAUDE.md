@@ -287,6 +287,12 @@ dyno's cams and tune) are works too (`shops::set`, see "Shops").
   rear, and `Bench::finish` checks each brake against its corner's rim; `Condition`
   carries pads, clutch, gears and shafts (`Car::place` keeps them, `rebuilt` for the
   same parts).
+- **The track is the subframes'** (`items::track`): the chassis' `track`, wider by what
+  the fitted front and rear subframe add (`wider` in `Does::FrontSubframe` and
+  `Does::RearSubframe`; an engine subframe adds nothing). `CarSetup::track` is what the
+  linkages, the bars' leverage, the hull and the drawn drive shafts go by: for a built
+  car never read `Chassis::track`, which is what the body model and traffic are built
+  on.
 - **Superchargers** (user's decision): the centrifugal one is universal, on the block's
   slot (`catalogue::SUPERCHARGER_SLOT`; its ids stay `turbocharger.*`). The **Roots
   blower replaces the intake**: each family has a blower manifold for the intake
@@ -419,7 +425,8 @@ their numbers are there and in the tests that hold them, not here.
   is checked per car: the fixtures, `every_swap_drives`, the shops file.
 - Index: Vireo (hatch; B family, the start car), Merrow (R80), Tessel, Aldine, Bothy
   (the K cars, front drive), Harlow (D23T, H50), Corwin (F47), Skerry (formula car;
-  K20R, K20S), Linnet (roadster; N16). The D and H families share a bellhousing.
+  K20R, K20S), Linnet (roadster; N16), Pipit (small hatch; the T triples: T15, and
+  the T16T in the all-wheel-drive 1.6 R4). The D and H families share a bellhousing.
 - `items::trim_of` is the first trim with an engine, so automatic trims are listed
   after the manuals. The K20S is listed last in its family so the other versions keep
   their places.
@@ -428,6 +435,13 @@ their numbers are there and in the tests that hold them, not here.
 - **The D23T misses its torque and spool targets** (power is met): it's knock-limited
   on boost without direct injection, and a smaller turbo hunts. Accepted as it is
   (user's decision); `the_pony_engines_make_their_numbers` holds what it makes.
+- **The T16T misses its targets** (its power by a little, its torque by a fifth): on
+  boost it is knock-limited, as the D23T; more boost or less compression makes no more.
+  Accepted as it is (user's decision); `the_triples_make_their_numbers` holds what it
+  makes.
+- **Triples** (`Layout::Inline3`): nothing in the engine, the ECUs, damage or the sound
+  goes by a count of four; `mechanicals.rs` draws a four's long tubes and paired
+  manifold as a 4-2-1 and any other count's as one merge.
 - **The F47's and the N16's cams are abstract** (as the R80's): real figures made far
   too much torque. Don't "correct" them.
 - Tests that break things with a turbo on the B16 use the B16R (`twin_cam_turbo`): the
@@ -444,6 +458,18 @@ their numbers are there and in the tests that hold them, not here.
   lamps, the model's only `Lamp` faces in front. Its factory pressures are what
   `factory_pressures_suit_the_tires` wants, not the real car's. Its rear brake is held
   light so track springs and race tires don't lock it.
+- **Pipit** (name, trims and the T family are the user's decisions): one three-door
+  shell for both trims (user's decision). The 1.5's has its floor tunnel's and rear
+  flares' slots empty; the 1.6 R4 comes with both welded in, widebody fenders and the
+  wide-track subframes (`TrimSpec::wide`, `Car::wide`), the rear one on wishbones where
+  the plain one has trailing arms. Its centre coupling is the reactive one, as the
+  Bothy's.
+  - Its arches make more room than the other cars' (`Wide::arches`), as the wide track
+    takes it away again: the wide rear subframe under a shell without the flares fits
+    no tire, so the flares go on first.
+  - The R4 is lighter than the car it's modelled on: it weighs more than the 1.5 only
+    by what its parts do (as the Harlow's trims). Accepted as it is unless the user
+    says otherwise (the backlog).
 - **The N gearbox takes a K-series four** through `adapter-plate.k-to-n` (user's
   decision). Its 200 N·m stays its limit: a K20R over it wears it (user's decision).
 - **Skerry** (user's decisions: a made-up F3-sized single-seater to show aerodynamics;
@@ -470,7 +496,11 @@ tunnel on the chassis whose `Chassis::tunnel` is a kit, and rear flares.
   shell's `Chassis::room` widened by the parts at the arches (`Does::Arch`): widebody
   fenders in front (the narrower of the two counts), welded flares at the rear.
   `Bench::finish` and the tire shop's sizes check every wheel against it. The wheel
-  stays centred on the track (no rim offset), so the limit is the width.
+  stays centred on the track (no rim offset), so the limit is the width, less what a
+  wider subframe moves the wheel out (see "Parts with physics").
+- They are drawn where the car's model has the pieces (`body::Dress`'s `wide` and
+  `flares`; the Pipit's has): elsewhere a widebody fender is drawn as the stock one and
+  flares not at all.
 
 ## Drivetrains made of parts
 

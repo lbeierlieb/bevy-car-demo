@@ -124,6 +124,11 @@ pub struct Dress {
     pub pieces: Vec<(Panel, Side, [f32; 3])>,
     /// The rear spoiler is a wing on stands (else a lip on the roof's edge).
     pub wing: bool,
+    /// The fenders that are widebody ones (left, right): drawn as the model's wide ones
+    /// where it has them.
+    pub wide: [bool; 2],
+    /// Rear flares welded onto the shell, in this colour (drawn where the model has them).
+    pub flares: Option<[f32; 3]>,
 }
 
 impl Dress {
@@ -148,6 +153,8 @@ impl Dress {
             shell: color,
             pieces,
             wing: false,
+            wide: [false; 2],
+            flares: None,
         }
     }
 
@@ -184,6 +191,8 @@ impl Dress {
         let bits = |color: &[f32; 3]| color.map(f32::to_bits);
         bits(&self.shell).hash(&mut hasher);
         self.wing.hash(&mut hasher);
+        self.wide.hash(&mut hasher);
+        self.flares.as_ref().map(bits).hash(&mut hasher);
         for (panel, side, color) in &self.pieces {
             (*panel as u8, side, bits(color)).hash(&mut hasher);
         }
@@ -590,6 +599,55 @@ mod tests {
             }
             assert_eq!(count(&green), all);
             assert_ne!(green.key(), full.key());
+        }
+    }
+
+    /// Widebody fenders and welded rear flares are drawn where the model has the pieces
+    /// (the Pipit's): each side's arch stands further out, the fender's only while a
+    /// fender is fitted there. The other models draw the car as it was.
+    #[test]
+    fn widebody_pieces_are_drawn_where_a_model_has_them() {
+        for chassis in &crate::catalogue::builtin().chassis {
+            let plain = Dress::stock([0.5; 3]);
+            let mut wide = plain.clone();
+            (wide.wide, wide.flares) = ([true; 2], Some([0.5; 3]));
+            assert_ne!(wide.key(), plain.key());
+            if chassis.body.open_wheels {
+                continue;
+            }
+            // How far out the body reaches at an axle (0 front) on a side (-1 left),
+            // below the mirrors.
+            let reach = |dress: &Dress, axle: usize, side: f32| {
+                let z = (axle as f32 - 0.5) * chassis.wheelbase;
+                (positions(&mesh(chassis, dress)).iter())
+                    .filter(|p| (p.z - z).abs() < 0.1 && p.y < 0.7)
+                    .map(|p| p.x * side)
+                    .fold(0.0, f32::max)
+            };
+            if chassis.name != "Pipit" {
+                assert_eq!(
+                    positions(&mesh(chassis, &wide)),
+                    positions(&mesh(chassis, &plain)),
+                    "{}",
+                    chassis.name
+                );
+                continue;
+            }
+            for axle in 0..2 {
+                for side in [-1.0, 1.0] {
+                    let (was, now) = (reach(&plain, axle, side), reach(&wide, axle, side));
+                    assert!(now > was + 0.03, "axle {axle}: {now} for {was}");
+                }
+            }
+            // One widebody fender, on the left; none where the fender is off.
+            let mut left = plain.clone();
+            left.wide = [true, false];
+            assert!(reach(&left, 0, -1.0) > reach(&plain, 0, -1.0) + 0.03);
+            assert_eq!(reach(&left, 0, 1.0), reach(&plain, 0, 1.0));
+            assert_eq!(reach(&left, 1, -1.0), reach(&plain, 1, -1.0));
+            let off = wide.clone().without(Panel::Fender);
+            assert!(reach(&off, 0, 1.0) < reach(&plain, 0, 1.0));
+            assert!(reach(&off, 1, 1.0) > reach(&plain, 1, 1.0) + 0.03);
         }
     }
 

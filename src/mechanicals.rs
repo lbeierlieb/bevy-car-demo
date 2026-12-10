@@ -178,9 +178,13 @@ impl Frame<'_> {
 /// What's under `chassis`' body when it's built of `car` (its tree).
 pub fn mesh(catalogue: &Shared, chassis: &Chassis, car: &Item) -> Mesh {
     let mut b = Builder::default();
+    // The wheels where the car's subframes put them (the drive shafts reach out to them).
     let frame = Frame {
         body: &chassis.body,
-        wheels: chassis.wheels(),
+        wheels: Wheels {
+            track: crate::items::track(catalogue, car),
+            ..chassis.wheels()
+        },
     };
     let exhaust = engine_bay(&mut b, &frame, catalogue, chassis, car);
     cabin(&mut b, &frame, catalogue, chassis, car);
@@ -596,6 +600,11 @@ fn engine_bay(
                 let bend = to(u * 0.6, 0.55, out - 0.04);
                 b.bar(port, bend, 0.035, HOT);
                 b.bar(bend, collector, 0.035, HOT);
+            }
+            // Long tubes that aren't a four's 4-2-1 (a triple's 3-into-1): their merge, a
+            // thicker stub on from where they meet.
+            if headers.long() && turbo.is_none() {
+                b.bar(collector, to(0.0, drop, out + 0.1), 0.05, HOT);
             }
             match turbo {
                 Some(radius) => {

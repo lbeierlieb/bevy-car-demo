@@ -541,13 +541,13 @@ tagged!(Does {
     18 => Manifold { family, manifold },
     19 => Head { family, head },
     20 => Adapter(a),
-    21 => RearSubframe { mount, linkage },
+    21 => RearSubframe { mount, linkage, wider: track_wider },
     22 => PropShaft { torque: non_negative },
     23 => DriveShafts { torque: non_negative },
     24 => Centre { front: share, coupling },
     25 => Tunnel,
     26 => EngineSubframe(bay),
-    27 => FrontSubframe(linkage),
+    27 => FrontSubframe { linkage, wider: track_wider },
     28 => EngineMounts { family },
     29 => Arch { wider: arch },
     30 => Knuckle { lock: knuckle_lock },
@@ -557,6 +557,12 @@ tagged!(Does {
 /// The front or rear (anything past is the rear).
 fn axle(r: &mut Reader) -> Option<usize> {
     Some(r.get::<usize>()?.min(1))
+}
+
+/// A subframe's track at most 0.2 m narrower or 0.3 m wider than the chassis'.
+fn track_wider(r: &mut Reader) -> Option<f32> {
+    let wider = r.get::<f32>()?;
+    wider.is_finite().then_some(wider.clamp(-0.2, 0.3))
 }
 
 /// Flares at most 200 mm wider.

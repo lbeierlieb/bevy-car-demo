@@ -1594,6 +1594,83 @@ mod tests {
         assert_eq!(EngineBuild::of_parts(&parts).ecu.rev_limit, 7200.0);
     }
 
+    /// The T series against the plan's targets (on 95 RON with their own ECUs). The T15
+    /// within 5 % of 92 kW at about 6500 rpm and 160 N·m in the middle. The T16T was to
+    /// make about 190 kW and 360 N·m: like the D23T it is knock-limited on boost at its
+    /// compression on 95 RON (no direct injection's knock margin here; more boost or less
+    /// compression made no more), so it's held to what it makes, about 180 kW at the top
+    /// of its revs and 290 N·m from 3250 rpm, the boost in by then and steady (accepted,
+    /// user's decision).
+    #[test]
+    fn the_triples_make_their_numbers() {
+        let peaks = |code: &str| {
+            let curve = factory_curve(code, 250.0);
+            let torque = (curve.iter())
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|p| (p.1, p.0))
+                .unwrap();
+            let power = (curve.iter())
+                .max_by(|a, b| a.2.total_cmp(&b.2))
+                .map(|p| (p.2, p.0))
+                .unwrap();
+            (torque, power, curve)
+        };
+        let near = |value: f32, target: f32| (value - target).abs() <= 0.05 * target;
+        let (torque, power, _) = peaks("T15");
+        assert!(near(torque.0, 160.0), "{torque:?}");
+        assert!((3500.0..=5000.0).contains(&torque.1), "{torque:?}");
+        assert!(near(power.0, 92.0), "{power:?}");
+        assert!((6000.0..=6700.0).contains(&power.1), "{power:?}");
+        let (torque, power, curve) = peaks("T16T");
+        assert!(near(power.0, 180.0), "{power:?}");
+        assert!((6250.0..=6900.0).contains(&power.1), "{power:?}");
+        assert!((275.0..=305.0).contains(&torque.0), "{torque:?}");
+        assert!((3250.0..=4750.0).contains(&torque.1), "{torque:?}");
+        let most = curve.iter().map(|p| p.3).fold(0.0, f32::max);
+        let at = |rpm: f32| *curve.iter().find(|p| p.0 == rpm).unwrap();
+        let onset = at(3250.0);
+        assert!(
+            onset.3 > 0.85 * most && onset.1 > 0.9 * torque.0,
+            "{onset:?}, {most} bar"
+        );
+        assert!(at(2500.0).3 < 0.5 * most, "{:?}", at(2500.0));
+        // Steady flat out: the wastegate holds the boost (where it just opens, at 3500
+        // rpm, with a ripple of 0.06 bar that doesn't die away; none higher up).
+        let parts = crate::physics::engine::parts::Parts::factory("T16T").unwrap();
+        let build = EngineBuild::of_parts(&parts);
+        for rpm in [3500.0, 5000.0, 6500.0] {
+            let mut engine = run_flat_out(&build, rpm, 3.0);
+            let (mut low, mut high) = (f32::INFINITY, 0.0f32);
+            for _ in 0..120 {
+                engine.step(&build, 1.0, rpm, true, 1.0 / 120.0);
+                low = low.min(engine.boost_pressure);
+                high = high.max(engine.boost_pressure);
+            }
+            assert!(high - low < 0.08e5, "at {rpm}: {low} to {high} Pa");
+        }
+        let limit = |code: &str| {
+            let parts = crate::physics::engine::parts::Parts::factory(code).unwrap();
+            EngineBuild::of_parts(&parts).ecu.rev_limit
+        };
+        assert_eq!((limit("T15"), limit("T16T")), (6800.0, 7000.0));
+    }
+
+    /// The T series' curves with their own ECUs.
+    /// `cargo test --profile release-dev triple_engine_curves -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn triple_engine_curves() {
+        for code in ["T15", "T16T"] {
+            factory_peaks(code);
+            for (rpm, torque, kw, boost, spark, knock) in factory_curve(code, 250.0) {
+                println!(
+                    "  {rpm:5.0} rpm {torque:4.0} N·m {kw:4.0} kW {boost:4.2} bar spark \
+                     {spark:4.1}° knock {knock:3.1}°"
+                );
+            }
+        }
+    }
+
     /// The 60s pony car's F47 curve with its own ECU.
     /// `cargo test --profile release-dev classic_engine_curves -- --ignored --nocapture`
     #[test]
@@ -1933,6 +2010,45 @@ mod tests {
         assert!((rpm - build.ecu.idle_rpm).abs() < 30.0, "rpm {rpm}");
         let pressure = engine.intake_pressure;
         assert!((20e3..45e3).contains(&pressure), "{pressure} Pa");
+    }
+
+    /// Three cylinders work like any number: the reference four less a cylinder makes
+    /// three quarters of its torque (a little more: its intake and exhaust are the
+    /// four's), its ECU fuels three and hits its mixture, and it idles where the ECU
+    /// holds it.
+    #[test]
+    fn a_triple_is_three_quarters_of_a_four() {
+        let four = EngineBuild::default();
+        let hardware = EngineHardware {
+            cylinders: 3,
+            ..EngineHardware::default()
+        };
+        let triple = EngineBuild::new(hardware, ecu::EcuModel::STOCK);
+        assert_eq!(triple.ecu.cylinders, 3);
+        assert!((triple.ecu.displacement / four.ecu.displacement - 0.75).abs() < 1e-4);
+        for rpm in [2000.0, 4000.0, 6000.0] {
+            let share = steady_torque(&triple, rpm, 1.0) / steady_torque(&four, rpm, 1.0);
+            assert!((0.74..0.81).contains(&share), "{share} at {rpm} rpm");
+        }
+        let mut engine = Engine::default();
+        for _ in 0..240 {
+            engine.step(&triple, 1.0, 5000.0, true, 1.0 / 120.0);
+        }
+        let lambda = engine.cycle(&triple, 5000.0).lambda;
+        assert!((lambda - 0.88).abs() < 0.02, "λ {lambda}");
+        let mut engine = Engine::default();
+        let mut rpm = 1200.0;
+        for _ in 0..(5.0 * 120.0) as usize {
+            engine.step(&triple, 0.0, rpm, true, 1.0 / 120.0);
+            let torque = engine.torque(&triple, rpm);
+            rpm += torque / triple.hardware.inertia / 120.0 * 60.0 / (2.0 * PI);
+        }
+        assert!((rpm - triple.ecu.idle_rpm).abs() < 30.0, "rpm {rpm}");
+        // On two cylinders it runs on, with two thirds of its fuel burning.
+        engine.damage.cylinders[1].piston = 1.0;
+        assert_eq!(engine.damage.firing(3), 2.0 / 3.0);
+        assert!(!engine.damage.wrecked(3));
+        assert_eq!(engine.damage.failures(3).len(), 1);
     }
 
     #[test]

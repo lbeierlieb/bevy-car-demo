@@ -11,7 +11,7 @@ Tests are found by name; these are the ignored ones that print or measure, run w
 `-- --ignored --nocapture`:
 
 - Engines' curves against their targets: `pony_engine_curves` (D23T, H50),
-  `classic_engine_curves` (F47), `roadster_engine_curves` (N16); built engines'
+  `triple_engine_curves` (T15, T16T), `classic_engine_curves` (F47), `roadster_engine_curves` (N16); built engines'
   peaks: `built_k20r_peaks`, `built_n16_peaks`.
 - Manifolds and turbos: `factory_engines_on_their_manifolds` (every factory engine on
   each of its family's manifolds), `turbo_layouts`.

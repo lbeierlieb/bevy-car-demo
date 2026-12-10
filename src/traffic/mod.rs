@@ -583,7 +583,7 @@ impl TrafficCar {
     fn parked(catalogue: &Shared, chassis: usize, paint: usize) -> Self {
         let model = &catalogue.chassis[chassis];
         let wheels = model.wheels();
-        let mut hull = body_box(model, &model.wheels);
+        let mut hull = body_box(model, model.track, &model.wheels);
         let top = hull.center.y + hull.half.y;
         hull.center.y = top / 2.0;
         hull.half.y = top / 2.0;

@@ -44,6 +44,9 @@ PIECES = (
         for panel in ["Fender", "Door", "RearDoor", "Mirror", "SideSkirt"]
         for side in "LR"
     ]
+    # The widebody pieces, where a model has them: the fender as a widebody one, the rear
+    # flares welded onto the shell.
+    + [f"{panel}.{side}" for panel in ["WideFender", "RearFlare"] for side in "LR"]
 )
 
 HEADER = "carmodel 1"
@@ -612,16 +615,23 @@ EXTRA_VIEWS = {
 
 # The body parts a stock car hasn't got (hidden in renders unless asked for).
 ADD_ONS = ["FrontLip", "SideSkirt.L", "SideSkirt.R", "RearSpoiler", "RearWing", "Diffuser"]
+# The widebody pieces: shown instead of the stock fenders, and over the shell, with
+# `render`'s `wide`.
+WIDE = ["WideFender.L", "WideFender.R", "RearFlare.L", "RearFlare.R"]
 
 
-def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65)):
+def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale=5.2, target=(0.0, 0.0, 0.65), wide=False):
     """Renders the model from each of `views` (names in `VIEWS` or `EXTRA_VIEWS`; all of
     `VIEWS` if none) into `folder` (Cycles, on the CPU), the stock pieces only unless
-    `add_ons`. `scale`: the width the orthographic views show (m), round `target`."""
+    `add_ons`; with `wide` the widebody pieces (`WIDE`) in the stock fenders' place.
+    `scale`: the width the orthographic views show (m), round `target`."""
     scene = bpy.context.scene
     for name in ADD_ONS:
         if name in bpy.data.objects:
             bpy.data.objects[name].hide_render = not add_ons
+    for name in WIDE + ["Fender.L", "Fender.R"]:
+        if name in bpy.data.objects and "WideFender.R" in bpy.data.objects:
+            bpy.data.objects[name].hide_render = (name in WIDE) != wide
     scene.render.engine = "CYCLES"
     scene.cycles.samples = samples
     scene.cycles.device = "CPU"
@@ -667,12 +677,13 @@ def render(folder, size=(960, 540), samples=24, add_ons=False, views=None, scale
 
 def args():
     """The script's own arguments (after Blender's "--"): --out FILE, --render DIR,
-    --add-ons (render the add-on parts too), --views a,b (which views, see `render`)."""
+    --add-ons (render the add-on parts too), --wide (render the widebody pieces), --views
+    a,b (which views, see `render`)."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    out = {"out": None, "render": None, "add-ons": False, "views": None}
+    out = {"out": None, "render": None, "add-ons": False, "wide": False, "views": None}
     while argv:
         key = argv.pop(0).lstrip("-")
-        out[key] = True if key == "add-ons" else argv.pop(0)
+        out[key] = True if key in ("add-ons", "wide") else argv.pop(0)
     if out["views"]:
         out["views"] = out["views"].split(",")
     return out

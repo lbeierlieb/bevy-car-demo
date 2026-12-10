@@ -69,7 +69,7 @@ pub struct CarBox {
 impl CarBox {
     fn largest() -> Self {
         let half = (crate::catalogue::builtin().chassis.iter())
-            .map(|chassis| crate::car::body_box(chassis, &chassis.wheels).half)
+            .map(|chassis| crate::car::body_box(chassis, chassis.track, &chassis.wheels).half)
             .fold(Vec3::ZERO, Vec3::max);
         Self { half }
     }
