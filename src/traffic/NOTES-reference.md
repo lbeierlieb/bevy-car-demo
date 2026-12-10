@@ -7,7 +7,8 @@ the part you're about to change.
 
 ## Tests that print measurements
 
-No traffic test is ignored. The tests of `tests/` and of `network.rs`, `junctions.rs`,
+One traffic test is ignored: `motorway_runs_over_seeds` (below). The tests of `tests/`
+and of `network.rs`, `junctions.rs`,
 `lights.rs` and `horns.rs` print what they measure (run one with `-- --nocapture`), so
 counts and times for Gerach come from them, not from the notes:
 
@@ -17,8 +18,14 @@ counts and times for Gerach come from them, not from the notes:
 - `traffic_lights_take_turns`: the signalled junctions and their legs.
 - `giving_way_makes_fewer_junction_crashes`: crashes, distance and step time with and
   without giving way; `drivers_follow_the_roads`: the step's cost.
-- `a_long_run_on_the_motorway`: five minutes of a busy motorway (nobody crashes or
-  stands; speeds per lane; the cost per car).
+- `a_busy_motorway_southbound` and `…_northbound`: three minutes on each carriageway,
+  full from the start (`motorway_run`): its health, the flow past cordons along it, the
+  trips between them, the lanes' speeds and use, merges and exits, the cost per car;
+  `MotorwayRun::check` says what each holds to. Their bounds come from
+  `motorway_runs_over_seeds` (ignored, about a minute): each measure's mean, spread and
+  range over many seeds each way (`MOTORWAY_SEEDS`).
+- `cars_up_every_ramp_get_up_to_speed`: how soon after coming on a lone driver up each
+  ramp is up to speed.
 
 ## The network
 

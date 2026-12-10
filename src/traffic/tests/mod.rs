@@ -12,10 +12,23 @@ mod lanes;
 mod passing;
 
 /// A driver whose front axle is `s` along the first leg of `route` (planned on from
-/// there).
+/// there), in the first chassis.
 fn on_route(world: (&Shared, &Network, &Terrain), route: &[Leg], s: f32, seed: u64) -> TrafficCar {
+    on_route_in(world, 0, route, s, seed)
+}
+
+/// A driver as `on_route`, in the catalogue's `chassis` (its body and its powertrain, an
+/// automatic if its seed says so, as traffic's).
+fn on_route_in(
+    world: (&Shared, &Network, &Terrain),
+    chassis: usize,
+    route: &[Leg],
+    s: f32,
+    seed: u64,
+) -> TrafficCar {
     let (_, network, terrain) = world;
-    let mut car = TrafficCar::new(world, 0, 0, route[0], s, Temperament::keen(1.0), seed);
+    let temper = Temperament::keen(1.0);
+    let mut car = TrafficCar::new(world, chassis, 0, route[0], s, temper, seed);
     let wheelbase = car.wheels.wheelbase;
     let driver = car.driver.as_mut().unwrap();
     driver.route = route.iter().copied().collect();

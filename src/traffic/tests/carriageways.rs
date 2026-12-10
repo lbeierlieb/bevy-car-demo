@@ -299,17 +299,18 @@ fn upstream(network: &Network, last: Leg, back: f32) -> Option<(Vec<Leg>, f32)> 
     Some((route, s))
 }
 
-/// A driver along `route` from `s` along its first leg's lane, in lane `lane` there,
-/// with `temper`, going `speed`.
+/// A driver in the catalogue's `chassis` along `route` from `s` along its first leg's
+/// lane, in lane `lane` there, with `temper`, going `speed`.
 fn on_carriageway(
     world: (&Shared, &Network, &Terrain),
+    chassis: usize,
     (route, s, lane): (&[Leg], f32, i8),
     temper: Temperament,
     speed: f32,
     seed: u64,
 ) -> TrafficCar {
     let (_, _, terrain) = world;
-    let mut car = on_route(world, route, s, seed);
+    let mut car = on_route_in(world, chassis, route, s, seed);
     let wheelbase = car.wheels.wheelbase;
     let driver = car.driver.as_mut().unwrap();
     driver.temper = temper;
@@ -361,7 +362,7 @@ fn merging(stream: &[f32], polite: bool) -> (f32, usize, f32, usize, bool) {
     let mut cars = vec![merger];
     for (n, &back) in stream.iter().enumerate() {
         let (route, s) = upstream(&network, on, back).expect("a carriageway leading in");
-        let mut car = on_carriageway(world, (&route, s, 0), temper, speed, 11 + n as u64);
+        let mut car = on_carriageway(world, 0, (&route, s, 0), temper, speed, 11 + n as u64);
         if !polite {
             car.driver.as_mut().unwrap().lanes.as_mut().unwrap().look = 1e9;
         }
@@ -502,6 +503,7 @@ fn drivers_bound_for_an_exit_past_a_merge_lanes_end_merge_first() {
         }
         cars.push(on_carriageway(
             world,
+            0,
             (&legs, s, 0),
             temper,
             speed,
@@ -564,7 +566,7 @@ fn a_driver_leaves_at_its_exit() {
         .expect("a carriageway with a ramp off it");
     route.push(ramp);
     let temper = Temperament::keen(1.0);
-    let mut car = on_carriageway(world, (&route, s, 1), temper, 36.0, 4);
+    let mut car = on_carriageway(world, 0, (&route, s, 1), temper, 36.0, 4);
     let mut changes = Vec::new();
     let mut last = 1;
     let mut took = false;
@@ -597,61 +599,206 @@ fn a_driver_leaves_at_its_exit() {
     assert!(changes.iter().all(|c| c.1 > 50.0), "in time");
 }
 
-/// Five minutes of mixed drivers on the motorway around the interchange: cars come in
-/// at both carriageways' ends at the map's edge (one every 3–9 s each way, in the right
-/// lane or the left where the right one's taken) and up the ramps (one every 15–45 s
-/// each), and go where they leave the map or off the ramps; wrecks go after 30 s.
-/// Nobody stands for good (gridlock), few crash; prints the mean speed in each lane.
-#[test]
-fn a_long_run_on_the_motorway() {
+/// One of the motorway's carriageways, from its end at the map's edge to its other end:
+/// its legs (keeping to it at each node) and where each begins along it (m), and the
+/// ramps onto its merge lanes.
+struct Carriageway {
+    legs: Vec<Leg>,
+    at: Vec<f32>,
+    length: f32,
+    index: HashMap<Leg, usize>,
+    ramps: Vec<Leg>,
+}
+
+impl Carriageway {
+    /// Both, the one from the map's north end (−z) first.
+    fn both(network: &Network) -> [Self; 2] {
+        let legs = (0..network.edges.len() as u32)
+            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }))
+            .filter(|&leg| network.legal(leg));
+        // Its ends: the carriageways' legs nothing leads into.
+        let leads_in = |leg: Leg| {
+            let node = network.start(leg);
+            (network.nodes[node as usize].edges.iter()).any(|&e| {
+                e != leg.edge
+                    && [true, false].into_iter().any(|forward| {
+                        let other = Leg { edge: e, forward };
+                        network.legal(other) && network.end(other) == node
+                    })
+            })
+        };
+        let mut ends: Vec<Leg> = legs
+            .filter(|&leg| network.edges[leg.edge as usize].carriageway && !leads_in(leg))
+            .collect();
+        assert_eq!(ends.len(), 2, "the carriageways' ends");
+        ends.sort_by(|a, b| {
+            network
+                .lane(*a)
+                .point(0.0)
+                .y
+                .total_cmp(&network.lane(*b).point(0.0).y)
+        });
+        let ramps = ramps(network);
+        [ends[0], ends[1]].map(|end| {
+            let legs = carriageway_on(network, end, f32::INFINITY);
+            let mut at = Vec::new();
+            let mut length = 0.0;
+            for &leg in &legs {
+                at.push(length);
+                length += network.lane(leg).length();
+            }
+            let index: HashMap<Leg, usize> =
+                legs.iter().enumerate().map(|(i, &l)| (l, i)).collect();
+            let ramps = (ramps.iter())
+                .filter(|(_, on)| index.contains_key(on))
+                .map(|&(ramp, _)| ramp)
+                .collect();
+            Self {
+                legs,
+                at,
+                length,
+                index,
+                ramps,
+            }
+        })
+    }
+
+    /// The leg `x` along it is on, and how far along that leg's lane (well short of the
+    /// corner into the next leg: one set down in it may first turn back, see the backlog).
+    fn place(&self, network: &Network, x: f32) -> (Leg, f32) {
+        let i = self.at.partition_point(|&at| at <= x).saturating_sub(1);
+        let leg = self.legs[i];
+        let s = (x - self.at[i]).min(network.lane(leg).length() - 2.0 * CORNER);
+        (leg, s.max(0.0))
+    }
+
+    /// How far along it a driver is, if it's on it.
+    fn along(&self, driver: &Driver) -> Option<f32> {
+        let i = *self.index.get(&driver.route[0])?;
+        Some(self.at[i] + driver.start + driver.along)
+    }
+}
+
+/// How many fixed points along a carriageway its flow is counted at (evenly spaced, not
+/// at its ends), and the travel times between them taken.
+const CORDONS: usize = 9;
+
+/// What a run on one carriageway measured.
+#[derive(Default)]
+struct MotorwayRun {
+    /// Cars per minute that came in, at its end and up the ramps.
+    came: f32,
+    /// Cars per minute past each cordon.
+    flows: Vec<f32>,
+    /// Each car's speed between two cordons it went past one after the other (km/h).
+    trips: Vec<f32>,
+    /// The mean speed (km/h) and the car-seconds in the right lane, in those left of it,
+    /// and in the merge and exit lanes.
+    lanes: [(f32, f32); 3],
+    /// Cars on it at the start and at the end.
+    population: (usize, usize),
+    /// How many left the map at its end, went off at an exit, came up a ramp onto it and
+    /// moved over out of the merge lane.
+    through: usize,
+    off: usize,
+    merged: usize,
+    crashed: usize,
+    /// The longest any driver stood (slower than `CRAWLING`) on it while there was no
+    /// wreck on it or there hadn't been for `WRECK_GONE`, the longest at all, and the
+    /// longest any waited at the end of a merge lane (s).
+    stood: f32,
+    stood_at_all: f32,
+    waited: f32,
+    /// How often a driver on it was seen facing against its lane (once a second).
+    wrong_way: usize,
+    /// What a car's step cost (µs).
+    cost: f64,
+}
+
+/// Wrecks go after this long (s); a queue behind one takes this long again to clear.
+const WRECK_GONE: f32 = 30.0;
+
+/// `minutes` of mixed drivers on the carriageway `which` (of `Carriageway::both`), with
+/// `seed`. It starts full: drivers along all of it, as far apart as they come in at its
+/// end (one every 3–9 s, in the right lane or the left where the right one's taken); more
+/// come up the ramps (one every 15–45 s each), and they go where they leave the map or
+/// off at the exits; wrecks go after `WRECK_GONE`. Their chassis are drawn by the
+/// catalogue's traffic shares, as traffic's are.
+fn motorway_run(which: usize, seed: u64, minutes: f32) -> MotorwayRun {
     let terrain = Terrain::baked();
     let network = Network::new(&terrain);
     let catalogue = crate::catalogue::builtin();
     let world = (&catalogue, &network, &terrain);
-    let edges = &network.edges;
-    let legs = || {
-        (0..edges.len() as u32)
-            .flat_map(|edge| [true, false].map(|forward| Leg { edge, forward }))
-            .filter(|&leg| network.legal(leg))
-    };
-    // Where cars come in: the carriageways' legs nothing leads into (at the map's
-    // edge), and the ramps onto a merge lane.
-    let leads_in = |leg: Leg| {
-        let node = network.start(leg);
-        (network.nodes[node as usize].edges.iter()).any(|&e| {
-            e != leg.edge
-                && [true, false].into_iter().any(|forward| {
-                    let other = Leg { edge: e, forward };
-                    network.legal(other) && network.end(other) == node
-                })
-        })
-    };
-    let mut entries: Vec<(Leg, bool)> = legs()
-        .filter(|&leg| edges[leg.edge as usize].carriageway && !leads_in(leg))
-        .map(|leg| (leg, false))
+    let way = &Carriageway::both(&network)[which];
+    let mut rng = Rng(seed);
+    let chassis = |rng: &mut Rng| rng.pick(catalogue.chassis.iter().map(|c| c.traffic));
+    let cordons: Vec<f32> = (1..=CORDONS)
+        .map(|k| way.length * k as f32 / (CORDONS + 1) as f32)
         .collect();
-    assert_eq!(entries.len(), 2, "the carriageways' ends");
-    entries.extend(
-        legs()
-            .filter(|&leg| slip(&network, leg))
-            .filter_map(|ramp| {
-                let on = network.next(ramp).next()?;
-                (edges[on.edge as usize].carriageway && network.has_turn_lanes(on))
-                    .then_some((ramp, true))
-            }),
-    );
-    let mut rng = Rng(4242);
-    let mut next: Vec<f32> = entries.iter().map(|_| rng.next() * 5.0).collect();
     let mut cars: Vec<TrafficCar> = Vec::new();
-    // Per car: aggressive, whether its crash was counted, how long it's stood (s), how
-    // long since it crashed (s).
-    let mut about: Vec<(bool, bool, f32, f32)> = Vec::new();
-    let (mut came, mut crashes, mut wild_crashes, mut through, mut off) = (0, 0, 0, 0, 0);
-    let mut longest: f32 = 0.0;
-    let mut lane_speeds = [(0.0f64, 0u64); 3];
+    // Per car: whether it came up a ramp, where it was along the carriageway, when it went
+    // past each cordon, whether its crash was counted, how long it's stood and waited,
+    // whether it merged.
+    struct Watch {
+        ramp: bool,
+        x: Option<f32>,
+        past: [Option<f32>; CORDONS],
+        crashed: bool,
+        wrecked: f32,
+        stood: f32,
+        waited: f32,
+        merged: bool,
+    }
+    let watch = |ramp: bool| Watch {
+        ramp,
+        x: None,
+        past: [None; CORDONS],
+        crashed: false,
+        wrecked: 0.0,
+        stood: 0.0,
+        waited: 0.0,
+        merged: false,
+    };
+    let mut about: Vec<Watch> = Vec::new();
+    // Full from the start.
+    let mut x = 20.0 + rng.next() * 100.0;
+    while x < way.length - 300.0 {
+        let temper = Temperament::roll(&mut rng);
+        let speed = temper.speed * network::MOTORWAY;
+        let (leg, s) = way.place(&network, x);
+        let seed = rng.0;
+        cars.push(on_carriageway(
+            world,
+            chassis(&mut rng),
+            (&[leg], s, 0),
+            temper,
+            speed,
+            seed,
+        ));
+        about.push(watch(false));
+        x += rng.range((3.0, 9.0)) * speed;
+    }
+    let on_it = |car: &TrafficCar| {
+        !car.crashed
+            && car
+                .driver
+                .as_ref()
+                .is_some_and(|d| way.index.contains_key(&d.route[0]))
+    };
+    let at_start = cars.iter().filter(|c| on_it(c)).count();
+    let entries: Vec<(Leg, bool)> = std::iter::once((way.legs[0], false))
+        .chain(way.ramps.iter().map(|&ramp| (ramp, true)))
+        .collect();
+    let mut next: Vec<f32> = entries.iter().map(|_| rng.next() * 5.0).collect();
+    let mut run = MotorwayRun::default();
+    let mut came = 0;
+    let mut past = [0usize; CORDONS];
+    let mut lanes = [(0.0f64, 0u64); 3];
+    let mut since_wreck = f32::INFINITY;
     let (mut steps, mut spent) = (0u64, std::time::Duration::ZERO);
     let dt = 1.0 / 60.0;
-    for step in 0..300 * 60 {
+    let total = (minutes * 60.0 * 60.0) as usize;
+    for step in 0..total {
         let time = step as f32 * dt;
         for (i, &(leg, ramp)) in entries.iter().enumerate() {
             if time < next[i] {
@@ -679,19 +826,14 @@ fn a_long_run_on_the_motorway() {
                 next[i] = time + 0.5;
                 continue;
             };
-            let chassis = (rng.next() * catalogue.chassis.len() as f32) as usize;
-            let chassis = chassis.min(catalogue.chassis.len() - 1);
+            let chassis = chassis(&mut rng);
             let seed = rng.0;
-            let mut car = TrafficCar::new(world, chassis, 0, leg, s, temper, seed);
-            if !ramp {
-                car = on_carriageway(world, (&[leg], s, lane), temper, speed, seed);
-                let driver = car.driver.as_mut().unwrap();
-                driver.shifter =
-                    Shifter::new(Powertrain::factory(&catalogue, chassis), temper.eager);
-                driver.shifter.cruise(speed);
-            }
-            cars.push(car);
-            about.push((temper.aggressive, false, 0.0, 0.0));
+            cars.push(if ramp {
+                TrafficCar::new(world, chassis, 0, leg, s, temper, seed)
+            } else {
+                on_carriageway(world, chassis, (&[leg], s, lane), temper, speed, seed)
+            });
+            about.push(watch(ramp));
             came += 1;
             next[i] = time
                 + if ramp {
@@ -704,35 +846,85 @@ fn a_long_run_on_the_motorway() {
         step_all((&network, &terrain), &mut cars, &[], true, dt);
         spent += started.elapsed();
         steps += cars.len() as u64;
+        since_wreck += dt;
+        if cars.iter().any(|c| c.crashed && !c.gone) {
+            since_wreck = 0.0;
+        }
+        let once_a_second = step % 60 == 0;
         let mut k = 0;
         while k < cars.len() {
             let car = &cars[k];
             let a = &mut about[k];
-            if car.crashed && !a.1 {
-                a.1 = true;
-                crashes += 1;
-                wild_crashes += usize::from(a.0);
+            if car.crashed && !a.crashed {
+                a.crashed = true;
+                run.crashed += 1;
             }
             if car.crashed {
-                a.3 += dt;
+                a.wrecked += dt;
             }
-            let gone = car.gone || a.3 > 30.0;
-            through += usize::from(car.gone);
+            run.through += usize::from(car.gone);
             let left = car.driver.as_ref().is_some_and(|d| {
                 let leg = d.route[0];
-                !edges[leg.edge as usize].carriageway && !slip(&network, leg)
+                !network.edges[leg.edge as usize].carriageway && !slip(&network, leg)
             });
-            off += usize::from(left);
-            if let Some(d) = car.driver.as_ref() {
-                a.2 = if d.speed < CRAWLING { a.2 + dt } else { 0.0 };
-                longest = longest.max(a.2);
-                if let Some(l) = d.lanes.filter(|l| l.change.is_none()) {
-                    let i = (l.lane + 1).clamp(0, 2) as usize;
-                    lane_speeds[i].0 += f64::from(d.speed);
-                    lane_speeds[i].1 += 1;
+            run.off += usize::from(left);
+            if let Some(d) = car.driver.as_ref()
+                && let Some(x) = way.along(d)
+            {
+                // Past the cordons.
+                let from = a.x.unwrap_or(x);
+                for (c, &at) in cordons.iter().enumerate() {
+                    if from < at && x >= at {
+                        past[c] += 1;
+                        a.past[c] = Some(time);
+                        if c > 0
+                            && let Some(before) = a.past[c - 1]
+                        {
+                            let trip = (at - cordons[c - 1]) / (time - before);
+                            run.trips.push(trip * 3.6);
+                        }
+                    }
+                }
+                a.x = Some(x);
+                // Standing, waiting to merge.
+                let merging = d.lanes.is_some_and(|l| l.merging);
+                let standing = d.speed < CRAWLING;
+                a.waited = if standing && merging {
+                    a.waited + dt
+                } else {
+                    0.0
+                };
+                a.stood = if standing && !merging {
+                    a.stood + dt
+                } else {
+                    0.0
+                };
+                run.waited = run.waited.max(a.waited);
+                run.stood_at_all = run.stood_at_all.max(a.stood);
+                if since_wreck > WRECK_GONE {
+                    run.stood = run.stood.max(a.stood);
+                }
+                if let Some(l) = d.lanes {
+                    if a.ramp && !a.merged && l.lane >= 0 && l.change.is_none() {
+                        a.merged = true;
+                        run.merged += 1;
+                    }
+                    if l.change.is_none() {
+                        let i = (l.lane + 1).clamp(0, 2) as usize;
+                        lanes[i].0 += f64::from(d.speed);
+                        lanes[i].1 += 1;
+                    }
+                }
+                // Facing its lane's way.
+                if once_a_second {
+                    let facing = (car.body.rotation * Vec3::NEG_Z).xz();
+                    let lane = network.lane(d.route[0]);
+                    if facing.dot(lane.direction(d.start + d.along)) < 0.0 {
+                        run.wrong_way += 1;
+                    }
                 }
             }
-            if gone || left {
+            if car.gone || left || a.wrecked > WRECK_GONE {
                 cars.swap_remove(k);
                 about.swap_remove(k);
             } else {
@@ -740,31 +932,213 @@ fn a_long_run_on_the_motorway() {
             }
         }
     }
-    let mean = |(sum, n): (f64, u64)| (sum / n.max(1) as f64 * 3.6, n as f64 / 60.0);
-    let [merge, right, left] = lane_speeds.map(mean);
-    println!(
-        "{came} cars came, {through} left the map, {off} drove off the ramps; {crashes} \
-         crashed ({wild_crashes} aggressive); the longest anyone stood {longest:.1} s; \
-         mean speeds: right lane {:.0} km/h ({:.0} car-s), left lane {:.0} ({:.0}), merge \
-         and exit lanes {:.0} ({:.0}); {:.1} µs a car a step",
-        right.0,
-        right.1,
-        left.0,
-        left.1,
-        merge.0,
-        merge.1,
-        spent.as_secs_f64() * 1e6 / steps as f64
-    );
-    // (The network ends short of the edge barricades, the exit in the north beyond. The
-    // carriageways are too long to drive end to end in the time, so those through are
-    // nearly all cars up the ramps near their ends. Which cars come (the chassis drawn
-    // evenly from the catalogue's, the rolls after them) is a random sample: over other
-    // seeds `through` is about 50 with a spread of 2 to 3, the same with any one chassis
-    // alone, so the bound is some four spreads below, whatever the catalogue holds.)
-    assert!(came > 100 && through > 40 && off > 3);
-    assert!(longest < 60.0, "someone stood {longest} s");
-    assert!(crashes <= 4, "{crashes} crashed");
-    assert!(right.1 > left.1, "keeping right");
+    run.came = came as f32 / minutes;
+    run.flows = past.iter().map(|&n| n as f32 / minutes).collect();
+    run.lanes = lanes.map(|(sum, n)| ((sum / n.max(1) as f64 * 3.6) as f32, n as f32 / 60.0));
+    run.population = (at_start, cars.iter().filter(|c| on_it(c)).count());
+    run.cost = spent.as_secs_f64() * 1e6 / steps as f64;
+    run
+}
+
+impl MotorwayRun {
+    /// The median of the trips' speeds, and the share of the trips slower than `slow`
+    /// (km/h).
+    fn trips(&self, slow: f32) -> (f32, f32) {
+        let mut trips = self.trips.clone();
+        trips.sort_by(f32::total_cmp);
+        let median = trips.get(trips.len() / 2).copied().unwrap_or(0.0);
+        let under = trips.iter().filter(|&&t| t < slow).count();
+        (median, under as f32 / trips.len().max(1) as f32)
+    }
+
+    fn print(&self, name: &str) {
+        let [merge, right, left] = self.lanes;
+        let (median, _) = self.trips(0.0);
+        let least = self.flows.iter().copied().fold(f32::INFINITY, f32::min);
+        println!(
+            "{name}: {:.1} cars a minute came; past the cordons {:.1} to {:.1} a minute; \
+             {} trips between cordons, median {median:.0} km/h, slowest {:.0}; cars on it \
+             {} at the start, {} at the end; {} left the map, {} went off at exits, {} \
+             merged from ramps; {} crashed; stood {:.1} s with no wreck about, {:.1} s at \
+             all; waited to merge {:.1} s; {} seen facing the wrong way; right lane {:.0} \
+             km/h ({:.0} car-s), left {:.0} ({:.0}), merge and exit lanes {:.0} ({:.0}); \
+             {:.1} µs a car a step",
+            self.came,
+            least,
+            self.flows.iter().copied().fold(0.0, f32::max),
+            self.trips.len(),
+            self.trips.iter().copied().fold(f32::INFINITY, f32::min),
+            self.population.0,
+            self.population.1,
+            self.through,
+            self.off,
+            self.merged,
+            self.crashed,
+            self.stood,
+            self.stood_at_all,
+            self.waited,
+            self.wrong_way,
+            right.0,
+            right.1,
+            left.0,
+            left.1,
+            merge.0,
+            merge.1,
+            self.cost,
+        );
+    }
+}
+
+impl MotorwayRun {
+    /// What a run of `RUN_MINUTES` on either carriageway holds to. The bounds come from
+    /// `motorway_runs_over_seeds`, which prints each measure's mean, spread and range
+    /// over many seeds each way: the flow's and the speeds' sit three to four spreads
+    /// short of the mean (a loss of a sixth of the flow or of the speed fails), the
+    /// others past the worst seen. Re-measure with it after changing how traffic drives on
+    /// the motorway, and keep the bounds that far out.
+    fn check(&self) {
+        let [merge, right, left] = self.lanes;
+        // Health: nobody stands for long where nothing's wrecked, nobody for good (wrecks
+        // go after `WRECK_GONE`, the queue behind clears), nobody waits to merge for
+        // long, nobody faces the wrong way, few crash (some still do where ramps join
+        // without a merge lane and at exits decided late: see the backlog).
+        assert!(
+            self.stood < 10.0,
+            "stood {:.1} s with no wreck about",
+            self.stood
+        );
+        assert!(self.stood_at_all < 60.0, "stood {:.1} s", self.stood_at_all);
+        assert!(self.waited < 20.0, "waited {:.1} s to merge", self.waited);
+        assert_eq!(self.wrong_way, 0, "seen facing the wrong way");
+        assert!(self.crashed <= 5, "{} crashed", self.crashed);
+        // It fills up a little (the ramps bring more than the exits take) but doesn't
+        // pile up or drain.
+        let fill = self.population.1 as f32 / self.population.0 as f32;
+        assert!(
+            (1.05..1.5).contains(&fill),
+            "{:?} cars on it",
+            self.population
+        );
+        // The flow past the cordons.
+        let flow = self.flows.iter().sum::<f32>() / self.flows.len() as f32;
+        assert!(flow > 9.5, "{flow:.1} cars a minute past the cordons");
+        assert!(
+            self.flows.iter().all(|&f| f > 7.0),
+            "past the cordons: {:?} a minute",
+            self.flows
+        );
+        // Through traffic between the cordons at motorway speed.
+        let (median, slow) = self.trips(100.0);
+        assert!(self.trips.len() > 100, "{} trips", self.trips.len());
+        assert!(median > 120.0, "trips at {median:.0} km/h");
+        assert!(
+            slow < 0.05,
+            "{:.0} % of the trips under 100 km/h",
+            slow * 100.0
+        );
+        // The lanes: drivers keep right at their speed and pass on the left, faster.
+        assert!(right.0 > 115.0, "the right lane at {:.0} km/h", right.0);
+        assert!(left.0 > right.0, "the left lane at {:.0} km/h", left.0);
+        let passing = left.1 / (left.1 + right.1);
+        assert!(
+            (0.1..0.4).contains(&passing),
+            "{:.0} % in the left lane",
+            passing * 100.0
+        );
+        assert!(merge.1 > 0.0);
+        // Cars come up the ramps and merge, go off at the exits and leave at its end.
+        assert!(self.merged > 30, "{} merged", self.merged);
+        assert!(self.off > 3, "{} went off", self.off);
+        assert!(self.through > 15, "{} left the map", self.through);
+    }
+}
+
+/// How long the tests' runs are (min).
+const RUN_MINUTES: f32 = 3.0;
+
+/// A busy carriageway from the map's north end to its south end (`motorway_run`) holds
+/// to what `MotorwayRun::check` asks: its health, flow, speeds and lanes.
+#[test]
+fn a_busy_motorway_southbound() {
+    let run = motorway_run(0, 4242, RUN_MINUTES);
+    run.print("southbound");
+    run.check();
+}
+
+/// The same the other way.
+#[test]
+fn a_busy_motorway_northbound() {
+    let run = motorway_run(1, 4242, RUN_MINUTES);
+    run.print("northbound");
+    run.check();
+}
+
+/// What the bounds in `MotorwayRun::check` come from: runs of `RUN_MINUTES` on each
+/// carriageway with `MOTORWAY_SEEDS` seeds (16 if not set; the tests' seed first), side by
+/// side, and each measure's mean, spread and range over them each way.
+#[test]
+#[ignore]
+fn motorway_runs_over_seeds() {
+    let seeds: u64 = (std::env::var("MOTORWAY_SEEDS").ok())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(16);
+    let runs: Vec<(usize, MotorwayRun)> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..seeds)
+            .flat_map(|k| [0, 1].map(|which| (which, 4242 + 7919 * k)))
+            .map(|(which, seed)| {
+                scope.spawn(move || (which, motorway_run(which, seed, RUN_MINUTES)))
+            })
+            .collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    type Measure = fn(&MotorwayRun) -> f32;
+    let measures: [(&str, Measure); 17] = [
+        ("cars a minute past the cordons", |r| {
+            r.flows.iter().sum::<f32>() / r.flows.len() as f32
+        }),
+        ("the fewest past a cordon", |r| {
+            r.flows.iter().copied().fold(f32::INFINITY, f32::min)
+        }),
+        ("trips between cordons", |r| r.trips.len() as f32),
+        ("their median speed", |r| r.trips(0.0).0),
+        ("their share under 100 km/h", |r| r.trips(100.0).1),
+        ("the right lane's speed", |r| r.lanes[1].0),
+        ("the left lane's over it", |r| r.lanes[2].0 - r.lanes[1].0),
+        ("the share in the left lane", |r| {
+            r.lanes[2].1 / (r.lanes[1].1 + r.lanes[2].1)
+        }),
+        ("filling up", |r| {
+            r.population.1 as f32 / r.population.0 as f32
+        }),
+        ("crashed", |r| r.crashed as f32),
+        ("stood with no wreck about", |r| r.stood),
+        ("stood at all", |r| r.stood_at_all),
+        ("waited to merge", |r| r.waited),
+        ("merged", |r| r.merged as f32),
+        ("went off", |r| r.off as f32),
+        ("left the map", |r| r.through as f32),
+        ("seen facing the wrong way", |r| r.wrong_way as f32),
+    ];
+    for (which, name) in ["southbound", "northbound"].into_iter().enumerate() {
+        println!("{name}, {seeds} seeds:");
+        for (measure, f) in measures {
+            let v: Vec<f32> = (runs.iter())
+                .filter(|r| r.0 == which)
+                .map(|r| f(&r.1))
+                .collect();
+            let n = v.len() as f32;
+            let mean = v.iter().sum::<f32>() / n;
+            let spread =
+                (v.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (n - 1.0).max(1.0)).sqrt();
+            let least = v.iter().copied().fold(f32::INFINITY, f32::min);
+            let most = v.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            println!(
+                "  {measure}: {mean:.2} ± {spread:.2} ({least:.2} to {most:.2}; the tests' \
+                 seed {:.2})",
+                v[0]
+            );
+        }
+    }
 }
 
 /// The carriageway's legs on from `leg` (itself first), keeping to the carriageway at

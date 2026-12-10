@@ -107,6 +107,20 @@ settled with the user.
 - Traffic: at a busy right-before-left crossing waits get long; the side with the
   busiest road on its right gets in only by the courtesy after `PATIENCE`
   (`traffic/yielding.rs`, `give_way`).
+- Traffic on the motorway: a car standing in a lane (a player's, a broken-down one) is
+  run into: with one standing mid-carriageway in `motorway_run` about ten crashed in
+  three minutes; one behind a car that moves over at the last moment can't stop in time
+  (`traffic/motorway.rs`, `FOLLOW_RANGE`).
+- Traffic on the motorway: the crashes left come where a ramp joins with no merge lane
+  (near the north end) and at exits a driver learns of late (routes are planned only
+  `LOOKAHEAD` ahead, so it forces over at `FORCE_EXIT`) (`traffic/motorway.rs`).
+- Traffic: a car set down within the corner at a leg's end (spawn spots can lie there)
+  first drives back to where the corner begins, turning round (`Path::build`, `to`
+  before `from`); `to.max(from)` fixes that but left `traffic_lights_hold_drivers_on_red`
+  in a gridlock around Gerach's busiest signalled junction, to look into first.
+- Traffic on the motorway: bends are judged along a driver's path, so one already out of
+  its merge lane still slows for the lane's closing taper (to about 75 km/h after the
+  first ramp) (`Path::build`, `bends`).
 - An automatic's P holds wheels its gearbox no longer turns: `sim::apply_controls` puts
   the pawl on `engine.drive`'s wheels, not `Drivetrain::drive`'s (past broken shafts)
   ("Cars", automatic gearboxes).
