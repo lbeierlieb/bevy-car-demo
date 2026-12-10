@@ -2245,8 +2245,7 @@ pub const SKERRY_DOG_BOX: &str = "K 6-speed dog (transaxle)";
 /// The Corwin's automatic gearbox, by name.
 pub const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 
-/// The trims of `chassis` (none: one per factory engine, as the chassis leaves the
-/// factory).
+/// The trims of `chassis`, one of the built-in catalogue's (each has its own).
 fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
     match chassis {
         // Slicks' size on the race compound, its own brakes, a limited slip in the
@@ -2480,7 +2479,7 @@ fn trim_specs(chassis: &str) -> Vec<TrimSpec> {
             "rim.alloy",
             ["front-vented", "rear-disc"],
         )],
-        _ => Vec::new(),
+        _ => unreachable!("no trims for the {chassis}"),
     }
 }
 
@@ -2540,26 +2539,7 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
     let mut trims = Vec::new();
     for (c, chassis) in catalogue.chassis.iter().enumerate() {
         let id = chassis.name.to_lowercase();
-        let mut specs = trim_specs(&chassis.name);
-        if specs.is_empty() {
-            let factory = CarBuild::factory_in(catalogue, c);
-            specs = (chassis.engines.iter())
-                .map(|code| TrimSpec {
-                    engine: code.clone(),
-                    name: code.clone(),
-                    wheels: factory.wheels,
-                    rim: "rim.alloy",
-                    brakes: ["front-vented", "rear-disc"],
-                    limited_slip: false,
-                    spoiler: false,
-                    gearbox: None,
-                    final_drive: None,
-                    awd: false,
-                    id: None,
-                })
-                .collect();
-        }
-        for spec in specs {
+        for spec in trim_specs(&chassis.name) {
             let mut car = Item::new(catalogue, def(&id), chassis.paint);
             let made = |part: &str| Item::new(catalogue, def(part), chassis.paint);
             let slots = catalogue.defs[car.def].slots.clone();
