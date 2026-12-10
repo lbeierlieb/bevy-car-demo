@@ -15,10 +15,8 @@ headless, saving a screenshot (`BIN=editor` for the editor, `BIN=races` for the 
 editor). `shot.sh` fetches Mesa and Xvfb from the pinned nixpkgs on first use. A shot
 takes about 35 s.
 
-**One shot at a time**, never several side by side or beside `check.sh` or a test run:
-a headless `car-sim` takes about 2 GB, the VM has 15 GiB and no swap, and the root
-filesystem (`/tmp`, the scratchpad) is RAM-backed too. Eight at once ran it out of
-memory and the session died. Keep shots in the scratchpad and delete them after.
+**One shot at a time**, never beside `check.sh` or a test run (the memory limits are in
+the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete them after.
 
 ## Keys and taps
 
@@ -161,7 +159,6 @@ take turns building). The second needs `PLACE` after it has joined, or the join 
 elsewhere: Anna with `PLACE="-2986,-1954,150"` and many frames, Ben with
 `PLACE="-2986,-1975,150"` sees her ahead.
 
-Don't `pkill -f` anything matching your own command line (it kills the shell); `pgrep -x
-server`, then `kill`. Never wait for a shot with `until … ! pgrep -f shot.sh` in a
-background shell: the pattern matches the loop's own command line, so it never ends.
-Wait for the output file, or `pgrep -x`/a PID.
+Stopping the server and waiting for a shot: see the root note's rule on `pkill -f` and
+`pgrep -f` ("Cross-cutting rules"); `pgrep -x server`, then `kill`, and wait for the
+output file or a PID.
