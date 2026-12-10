@@ -286,6 +286,15 @@ opens with the focus on "Leave".
 "Leave"), 230 frames. The cars row is six rows down: `ArrowDown*6@200` then
 `ArrowRight@210` and so on choose a trim (one per press, 4 frames apart), 250 frames.
 
+## Infected
+
+`PLACE_EXACT=1 PLACE="-2727.8,-2225,150" TAPS="Enter@194"` opens the lobby alone (focus
+on "Leave"), 230 frames. A round needs two players (see "Two players" in the skill); to
+see the fence alone, let one start it for the shot (not committed: `fewest` in
+`rounds.rs` and the lobby's `< 2` in `infected::shown::menu`), `TAPS="Enter@194;
+ArrowUp@200;Enter@204"`, 250 frames, the fence south-east of the hall
+`EYE="-2712,-2280,2.5,-2695,-2314"`; alone it ends once the one player is infected.
+
 ## Drag races
 
 `PLACE_EXACT=1 PLACE="-222.8,2086.7,150,10"` puts the car on the marker facing down the

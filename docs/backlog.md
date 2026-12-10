@@ -277,6 +277,10 @@ Traffic, events, the rest:
   difficulty only in its reaction (`dragster.rs`; "Drag races").
 - Events: a car hunt's own chat lines ("Car Hunt"); races: saving best times, rolling
   starts, a minimap ("Races and time trials").
+- Infected: never played by people (balance of the spread time and duration untried);
+  cars start on the lanes round the Laimbachtalhalle's lot, not on it; traffic drives
+  through the fence; nothing shows on the car itself who's infected, only its tag and
+  the map; no sound for an infection ("Infected").
 - AI drivers: the grip shares aren't retuned, and `events::ai::Grip` doesn't count on
   downforce (user's decision: later) (`ai.rs`).
 - AI drivers' line off the road: chosen for one reference car, not per car; least

@@ -50,7 +50,7 @@ impl EventKind {
             Self::Hunt => [255, 50, 50],
             Self::Race => [60, 200, 255],
             Self::Drag => [205, 255, 50],
-            Self::Infected => [120, 255, 120],
+            Self::Infected => [0, 190, 160],
         }
     }
 

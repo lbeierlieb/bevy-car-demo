@@ -74,8 +74,8 @@ builds. Shops aren't done this way yet (user's decision).
   the server's clock.
 - `views::view_of` builds each player's view every frame, a part each from the game's
   builders in the inline module `shown` at the end of its rules (`hunt::shown`,
-  `race::shown`, `drag::shown`). `run_rounds` (in `ServerPlugin` between `receive` and
-  `send`) sends a view when it differs from the last one sent. A player in no round
+  `race::shown`, `drag::shown`, `infected::shown`). `run_rounds` (in `ServerPlugin`
+  between `receive` and `send`) sends a view when it differs from the last one sent. A player in no round
   asked something at a marker (the race's question): `Rounds::asking`,
   `views::asked_view`.
 - The view is resent whole on each change: **nothing that changes every frame in the
@@ -103,6 +103,35 @@ builds. Shops aren't done this way yet (user's decision).
   penalty); the hunted never.
 - Cars can be lent (the race's `race::Cars`): one stock trim for everyone, own cars back
   afterwards as they were; the start waits for the trim's maps.
+
+### Infected
+
+An `infected` event has its area under it in the events file: `area x z` lines, the
+outline in order (`infected::Area`; refused if it crosses itself, or once on the map
+without the marker `SPOT_IN` inside or a road inside). The repo's is Gerach's village,
+the marker on the Laimbachtalhalle's parking lot (user's wish).
+
+- User's decisions: everyone starts by the marker, nobody held, and spreads out; after
+  the spread time (the host's option) the server infects one at random
+  (`infected::pick`); a contact (`net::server::Contacts`) between an infected and a
+  clean car infects. The clean win when the time is up; nobody clean, the infected win.
+  Every infected leaving: the clean win; before the pick, fewer than two: over.
+- **The fence**: the race's `Barrier`s along the outline (user's decision: road barriers
+  do), at most `PIECE` long, overlapping, split on the map where the ground under the
+  straight boards is uneven (`Area::resolve`, `fit`). Sent as objects only while the
+  round runs (ids from `FENCE_IDS`), solid for players only (traffic drives through, as
+  in races; off by default). Its obstacles are built once with the racing lines
+  (`Lines::fence`). The outline is a map line, in the lobby too.
+- Inside, the server's word: start spots are the marker's lane spots within the area
+  (`start_spot`; the area's own road spots without a road network), R goes to the area's
+  road spot nearest the car (`Area::nearest_spot`, as `ResetRule::Spot`), and a car out
+  of the area anyway is put there at once (`run_rounds`).
+- Once someone is infected, the infected's name tags are red and the clean ones' green
+  (`Round::tag_color`; the client's only part is the tag's colour, `ToClient::Tag`); the
+  map's cars likewise.
+- A fence of a few hundred barriers makes the view some 16 KB, resent on every
+  infection: `gerachs_area_is_fenced_clear_of_the_houses` caps it (and checks the fence
+  is clear of every house and near the ground).
 
 ### Races and time trials
 
@@ -139,9 +168,9 @@ then `x z` lines, its checkpoints, **each a gate**. A route needn't start at the
   (`Route::placed`, `Route::open`).
   - Solid for racers only (user's decision; traffic drives through):
     `sim::step_car_among` runs a car into `race::barrier_obstacles` besides
-    `Terrain::obstacles`. The server sets `Shadow::barriers` every step from the race in
-    the car's realm (`Rounds::course_in`); the game sets `sim::Barriers`. Remote cars'
-    extrapolation and `Prediction::start` don't use them.
+    `Terrain::obstacles`. The server sets `Shadow::barriers` every step from the race (or
+    Infected's fence) in the car's realm (`Rounds::barriers_in`); the game sets
+    `sim::Barriers`. Remote cars' extrapolation and `Prediction::start` don't use them.
   - The map's edge barricades are the same `Barrier` (`spawn_barrier`), but part of the
     map's obstacles, solid for everyone (see "The map's edge" in `src/editor/CLAUDE.md`).
 - Gates' object ids are `GATE_IDS` + the gate's place in a lap, so passing one changes
