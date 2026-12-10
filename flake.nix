@@ -1,5 +1,5 @@
 {
-  description = "Car simulation: rigid-body chassis, kinematic suspension linkages, Magic Formula tires (Bevy)";
+  description = "Car Sim: a multiplayer car simulation on a real-world map (Bevy)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -357,7 +357,7 @@
             default = {
               type = "app";
               program = lib.getExe native;
-              meta.description = "Run the car demo";
+              meta.description = "Run the game";
             };
             serve-wasm = {
               type = "app";
