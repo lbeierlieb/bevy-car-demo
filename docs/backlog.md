@@ -318,7 +318,7 @@ in the notes, but not settled with the user.
   (`junctions.rs`, `NEAR_PASS`) only cover ways through the junction ("Traffic").
 - Traffic: at a busy right-before-left crossing (a car every 8-20 s from each side) waits
   reach ~25 s; heavier, the side with the busiest road on its right is let in only by the
-  courtesy after `PATIENCE` (`traffic/mod.rs`, `give_way`).
+  courtesy after `PATIENCE` (`traffic/yielding.rs`, `give_way`).
 - Traffic: single-lane stretches over `LONG` (200 m) stay out of the network: the 246 m
   of the 1.35 km lane on the map (the rest is off it) has no traffic (`traffic/network.rs`).
 - Traffic lights: fixed cycles (no sensors, no green waves between neighbours, the
