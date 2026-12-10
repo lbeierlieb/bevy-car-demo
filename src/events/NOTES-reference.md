@@ -9,9 +9,16 @@ drag AI's times, and how a bot drives in detail (before changing `ai.rs`'s drivi
 Run one with `-- --ignored --nocapture` (the command in the root note's "Sandbox
 workflow"). Everything else runs in the normal test run and is found by name.
 
+- `measure_routes` (`ai.rs`): chosen cars (`AI_CARS`, chassis names) at a skill
+  (`AI_SKILL`) alone on chosen routes (`AI_ROUTES`, parts of names; `RING` for the test
+  ring), printing each line's build time, a reference car's time on it and on the line
+  kept on the road, and how each car went; asserts nothing. `AI_CUT=0` drives the line
+  kept on the road, `AI_TOGETHER=1` races the cars against each other; the test's
+  comment has the rest. All routes with two cars: ~3 min.
 - `every_car_laps_the_ring` (`ai.rs`, ~3.5 min): every factory car at the difficulties'
-  skills round the RING, printing laps; the checks of every route test (no touch, the
-  car's middle never off the road). The only run of the Merrow at skill 1 there.
+  skills round the RING, printing laps; the checks of every route test (every lap, no
+  touch, never stuck or rescued, the car's middle never past the ground the line may
+  use). The only run of the Merrow at skill 1 there.
 - `every_car_drives_the_users_routes` (`ai.rs`, ~4.5 min): the same on each of the user's
   routes in `assets/events.cfg`.
 - `passing_and_getting_back_hold_up` (`ai.rs`, ~3 min): the pass, the recoveries and the
@@ -27,23 +34,47 @@ workflow"). Everything else runs in the normal test run and is found by name.
 In the normal run, the per-route tests print what `drive_route` measures:
 `an_ai_driver_laps_the_ring`, `ai_drivers_climb_the_wasserhaeusle_hillclimb`,
 `ai_drivers_lap_the_grubenholz_schleife`, `ai_drivers_lap_the_geracher_dorfrunde`; the
-pass is `a_fast_bot_passes_a_slow_one_without_touching_it`. How far a car strays from
-the racing line and its top speed aren't measured anywhere.
+pass is `a_fast_bot_passes_a_slow_one_without_touching_it`;
+`the_racing_line_leaves_the_road_where_that_is_quicker` prints every line's build time
+and how far it leaves the road. How far a car strays from the racing line and its top
+speed aren't measured anywhere (`measure_routes` with `AI_TRACE` prints one car's).
 
 ## AI drivers: reference laps
 
-Skill 1, flying laps, on the RING and three of the user's routes (no laps are recorded
-here for the others):
+Skill 0.96 (hard), each car alone, flying laps (a sprint's whole run), from
+`measure_routes`; every run clean (every lap, no touch, never stuck or rescued) but as
+said. The same runs on the line kept on the road (`AI_CUT=0`) are up to 1.5 % slower on the
+short sprints and the Hillclimb, 2–5 % on the loops and Autobahn Lang (the
+Grubenholz-Schleife 5–10 %).
 
-| Route | Time |
-|---|---|
-| RING | Vireo B16 ~137 s, Merrow ~120 s (~119 s at skill 0.96 in the pass test) |
-| Wasserhäusle Hillclimb (1064 m) | 55.8 s (Merrow) to ~65 s |
-| Grubenholz-Schleife (1652 m) | 78.8–87.6 s |
-| Geracher Dorfrunde (2239 m) | 106.1–121.1 s |
+| Route | Vireo B16 | Merrow | the other six cars |
+|---|---|---|---|
+| RING (2382 m) | 133.5 s | 115.7 s | 124.7 (Harlow) to 136.5 s (Corwin) |
+| Wasserhäusle Hillclimb (1064 m) | 65.5 s | 55.8 s | 60.7 to 65.8 s |
+| Grubenholz-Schleife (1652 m) | 84.5 s | 73.0 s | 78.5 to 86.8 s |
+| Geracher Dorfrunde (2239 m) | 118.2 s | 104.1 s | 111.2 to 121.3 s |
+| Geracher Waldrunde (4895 m) | 276.8 s | 251.3 s | 267.9 to 292.8 s |
+| Rattelsdorfer Runde (3153 m) | 158.2 s | 137.0 s | 147.7 to 161.5 s |
+| Güßbach-Mitte-Nord-Schleife (3814 m) | 161.3 s | 137.4 s | 147.6 to 161.8 s |
+| Gerach-Rattelsdorf-Sprint (12199 m) | 389.0 s | 327.6 s | 353.8 to 387.8 s |
+| Rattelsdorf-Ebing-Sprint (2258 m) | 100.2 s | 83.3 s | 90.6 to 100.0 s |
+| Autobahn Kurz (4997 m) | 119.0 s | 85.6 s | 94.6 to 115.5 s |
+| Autobahn Lang (19686 m) | 448.1 s | 330.5 s | 366.0 to 441.4 s |
 
-The car's side keeps 0.15–0.8 m inside the road's edge (the Hillclimb is a 2.8 m lane:
-up to ~0.1 m over).
+Not clean: on Autobahn Lang's last bends (hard braking through an S) a fast car grazes
+a fence for a step or two now and then (the Linnet on this line, the Harlow on the line
+kept on the road). The Skerry: the backlog.
+
+Eight cars racing each other (`AI_TOGETHER=1`, the slower drivers in front): clean on
+the Hillclimb, the Grubenholz-Schleife and the Waldrunde; on the Dorfrunde and the
+Rattelsdorfer Runde one touches a house or fence for a fraction of a second, as on the
+line kept on the road, and nobody gets stuck. On the Güßbach loop they jam on the grid
+(stuck and rescued in the first minute), on either line: the backlog.
+
+The lines' build, all eleven together: ~1.5 s (`the_racing_line_leaves_the_road_where_that_is_quicker`
+prints each: 40 ms the Grubenholz-Schleife, 460 ms Autobahn Lang). A bot's step
+(`thinking_costs_little_with_a_full_grid_around`): 3.3 µs with 15 cars around, 0.6 µs
+alone; 15 bots' thinking is ~50 µs of a server step of 3.6 ms (`a_full_grid_costs`).
 
 ## Drag races: the AI's times
 
@@ -66,12 +97,17 @@ ground: 17.2 s at 131 km/h, 60 ft 2.61 s.
 
 All of it is `ai.rs`; the constants named here are at its top and before `Recovery`.
 
-- **Speed** (`Profile`, made in `Brain::new` per bot): `sqrt(a_lat / k)` along the path,
-  then a backward pass for braking and a forward one for pulling, each with what the
-  bend leaves of the grip (a friction circle, at least `LEFT_OVER`). The grip is
-  `Grip::of(setup)` × skill × a share: `LATERAL_SHARE` 78 % of the tires' peak sideways,
-  `BRAKING_SHARE` 70 % braking. `Grip` is the same at every speed (no downforce). A PI
-  loop holds the target speed.
+- **Speed** (`Profile`, made in `Brain::new` per bot; `speeds`): `sqrt(a_lat / k)` along
+  the path, then a backward pass for braking and a forward one for pulling, each with
+  what the bend leaves of the grip (a friction circle, at least `LEFT_OVER`). The grip is
+  `Grip::of(setup)` × skill × a share (`LATERAL_SHARE` 78 % of the tires' peak sideways,
+  `BRAKING_SHARE` 70 % braking) × what the ground under the line gives of asphalt's
+  (`Going::hold`: a gravel or dirt road's own, grass where the line cuts a corner).
+  Distances are those between the line's points as they are (nearer each other inside
+  a cut), pulling away is less what soft ground takes (`Going::drag`), and off the road
+  the ground's humps cap the speed (`Going::most`). `Grip` is the same at every speed
+  (no downforce). A PI loop holds the target speed; the brain's own limits (the turn
+  back to the line, the corners ahead at an offset) count the ground's grip too.
 - **Steering** (`Brain::think(car, sense)`): the path's own bend a little ahead
   (`FEED_LEAD`), plus pure pursuit at `LOOK_TIME` × speed + `LOOK_LEAST` (farther while
   the arc is tighter than the lock turns) less the arc it would take on the path
