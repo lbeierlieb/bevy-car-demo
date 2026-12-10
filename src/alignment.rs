@@ -22,7 +22,7 @@ use crate::car::Car;
 use crate::chassis::FACTORY_TOE;
 use crate::garage;
 use crate::looks::{Looks, Motion};
-use crate::menu::kit::{self, Panel, Place};
+use crate::menu::kit::{self, Panel};
 use crate::net::Connection;
 use crate::scene::{self, InScene, Orbit, Room, Scene, Stage, Swing};
 use crate::shops::{self, AtShop, SceneBack, ShopKind, Shops};
@@ -1024,42 +1024,36 @@ fn window(
     };
     let out = back.take();
     let ctx = contexts.ctx_mut()?;
-    if !at.stash.is_empty() {
-        // The trunk and parts are up in its place (`trunk`).
-        return Ok(());
-    }
-    Panel::new("alignment", "Alignment")
-        .place(Place::Right)
+    let panel = Panel::new("alignment", "Alignment")
         .width(440.0)
-        .back(Some("Leave"))
-        .show(ctx, |ui| {
-            // As the scales show it: each wheel to the kilogram.
-            let kg = garage::corner_weights(&car.setup, car.fuel.litres()).map(f32::round);
-            let total: f32 = kg.iter().sum();
-            let front = (kg[0] + kg[1]) / total * 100.0;
-            kit::info(ui, "Weight", &format!("{total:.0} kg, {front:.0} % front"));
-            if let Some(why) = connection.refusal(time.elapsed_secs_f64()) {
-                kit::warning(ui, why);
-            }
-            let mut build = car.setup.build.clone();
-            garage::alignment(ui, &mut build, &car.setup);
-            if build != car.setup.build {
-                let engine = &car.setup.engine;
-                let setup = car
-                    .setup
-                    .changed(build, engine.parts.clone(), engine.build.clone());
-                shops::set(&mut car, setup, &mut connection);
-            }
-            kit::note(
-                ui,
-                "The screen shows each wheel against the spec: green within it. The scales \
-                 weigh each wheel with the fuel in the tank and you in the car: cross weight \
-                 is the front left and the rear right. Drag to look round, the mouse wheel to \
-                 go nearer.",
-            );
-            crate::shops::scene_rows(ui, &shops, &mut at);
-        });
-    if out {
+        .back(Some("Leave"));
+    let shown = shops::scene_window(ctx, &shops, &mut at, panel, |ui| {
+        // As the scales show it: each wheel to the kilogram.
+        let kg = garage::corner_weights(&car.setup, car.fuel.litres()).map(f32::round);
+        let total: f32 = kg.iter().sum();
+        let front = (kg[0] + kg[1]) / total * 100.0;
+        kit::info(ui, "Weight", &format!("{total:.0} kg, {front:.0} % front"));
+        if let Some(why) = connection.refusal(time.elapsed_secs_f64()) {
+            kit::warning(ui, why);
+        }
+        let mut build = car.setup.build.clone();
+        garage::alignment(ui, &mut build, &car.setup);
+        if build != car.setup.build {
+            let engine = &car.setup.engine;
+            let setup = car
+                .setup
+                .changed(build, engine.parts.clone(), engine.build.clone());
+            shops::set(&mut car, setup, &mut connection);
+        }
+        kit::note(
+            ui,
+            "The screen shows each wheel against the spec: green within it. The scales \
+             weigh each wheel with the fuel in the tank and you in the car: cross weight \
+             is the front left and the rear right. Drag to look round, the mouse wheel to \
+             go nearer.",
+        );
+    });
+    if shown && out {
         scene::leave(&mut stage, &mut *bay);
     }
     Ok(())

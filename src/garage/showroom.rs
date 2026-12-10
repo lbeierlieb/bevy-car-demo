@@ -23,11 +23,11 @@ use crate::camera::ChaseCamera;
 use crate::car::{Car, CarSetup};
 use crate::catalogue::Current;
 use crate::looks::{Looks, Motion};
-use crate::menu::kit::{self, Panel, Place};
+use crate::menu::kit::{self, Panel};
 use crate::net::client::Connection;
 use crate::net::protocol::ToServer;
 use crate::scene::{self, Builder, InScene, Orbit, Room, Scene, Stage, Swing, Walls};
-use crate::shops::{AtShop, SceneBack, ShopKind, Shops};
+use crate::shops::{self, AtShop, SceneBack, ShopKind, Shops};
 use crate::terrain::Terrain;
 use crate::traffic::FactoryLooks;
 
@@ -863,60 +863,58 @@ fn window(
         garage.status = why;
     }
     let ctx = contexts.ctx_mut()?;
-    if !at.stash.is_empty() {
+    let panel = Panel::new("showroom", "Showroom")
+        .width(440.0)
+        .back(Some("Leave"));
+    let drawn = shops::scene_window(ctx, &shops, &mut at, panel, |ui| {
+        let names: Vec<String> = catalogue.chassis.iter().map(|c| c.name.clone()).collect();
+        let mut chassis = shown.chassis;
+        if kit::choice(ui, "Car", &mut chassis, &names).changed() {
+            shown = Showroom { chassis, trim: 0 };
+        }
+        let names: Vec<String> = (crate::items::trims_of(&catalogue, shown.chassis).iter())
+            .map(|trim| trim.name.clone())
+            .collect();
+        kit::choice(ui, "Trim", &mut shown.trim, &names);
+        let for_sale = sold(&shown).is_some();
+        drive = ui
+            .add_enabled_ui(hall.buying.is_none() && for_sale, |ui| {
+                kit::button(ui, "Buy it and drive it")
+            })
+            .inner
+            .clicked();
+        if !for_sale {
+            kit::note(ui, "Not for sale here: only to look at.");
+        }
+        kit::toggle(ui, "Trade in the car I drive", &mut hall.trade_in);
+        if hall.trade_in && trunk > 0 {
+            kit::warning(
+                ui,
+                &format!("What's in its trunk ({trunk} parts) goes with it."),
+            );
+        } else if !hall.trade_in {
+            kit::note(ui, "The car you drive goes into your garage.");
+        }
+        if hall.buying.is_some() {
+            kit::note(ui, "Getting it ready…");
+        } else if !garage.status.is_empty() {
+            kit::note(ui, &garage.status);
+        }
+        let words = if hall.running {
+            "Switch it off"
+        } else {
+            "Start it"
+        };
+        if kit::button(ui, words).clicked() {
+            hall.running = !hall.running;
+        }
+        brochure(ui, &catalogue, &shown);
+        kit::note(ui, "Drag to look round, the mouse wheel to go nearer.");
+    });
+    if !drawn {
         // The trunk and parts are up in its place (`trunk`).
         return Ok(());
     }
-    Panel::new("showroom", "Showroom")
-        .place(Place::Right)
-        .width(440.0)
-        .back(Some("Leave"))
-        .show(ctx, |ui| {
-            let names: Vec<String> = catalogue.chassis.iter().map(|c| c.name.clone()).collect();
-            let mut chassis = shown.chassis;
-            if kit::choice(ui, "Car", &mut chassis, &names).changed() {
-                shown = Showroom { chassis, trim: 0 };
-            }
-            let names: Vec<String> = (crate::items::trims_of(&catalogue, shown.chassis).iter())
-                .map(|trim| trim.name.clone())
-                .collect();
-            kit::choice(ui, "Trim", &mut shown.trim, &names);
-            let for_sale = sold(&shown).is_some();
-            drive = ui
-                .add_enabled_ui(hall.buying.is_none() && for_sale, |ui| {
-                    kit::button(ui, "Buy it and drive it")
-                })
-                .inner
-                .clicked();
-            if !for_sale {
-                kit::note(ui, "Not for sale here: only to look at.");
-            }
-            kit::toggle(ui, "Trade in the car I drive", &mut hall.trade_in);
-            if hall.trade_in && trunk > 0 {
-                kit::warning(
-                    ui,
-                    &format!("What's in its trunk ({trunk} parts) goes with it."),
-                );
-            } else if !hall.trade_in {
-                kit::note(ui, "The car you drive goes into your garage.");
-            }
-            if hall.buying.is_some() {
-                kit::note(ui, "Getting it ready…");
-            } else if !garage.status.is_empty() {
-                kit::note(ui, &garage.status);
-            }
-            let words = if hall.running {
-                "Switch it off"
-            } else {
-                "Start it"
-            };
-            if kit::button(ui, words).clicked() {
-                hall.running = !hall.running;
-            }
-            brochure(ui, &catalogue, &shown);
-            kit::note(ui, "Drag to look round, the mouse wheel to go nearer.");
-            crate::shops::scene_rows(ui, &shops, &mut at);
-        });
     if drive
         && let Some(trim) = sold(&shown)
         && let Some(place) = catalogue.trims.iter().position(|t| t.id == trim.id)
