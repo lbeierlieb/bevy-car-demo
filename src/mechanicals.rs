@@ -601,6 +601,11 @@ fn engine_bay(
                 b.bar(port, bend, 0.035, HOT);
                 b.bar(bend, collector, 0.035, HOT);
             }
+            // Long tubes that aren't a four's 4-2-1 (a triple's 3-into-1): their merge, a
+            // thicker stub on from where they meet.
+            if headers.long() && turbo.is_none() {
+                b.bar(collector, to(0.0, drop, out + 0.1), 0.05, HOT);
+            }
             match turbo {
                 Some(radius) => {
                     let turbine = collector + Vec3::Y * 0.05;

@@ -384,6 +384,10 @@ fn none(_: &mut Preset) {}
 /// The centrifugal supercharger's place in its slot (`catalogue::CENTRIFUGAL`).
 const CENTRIFUGAL_PART: usize = 1;
 
+/// The T16T's turbo (its place among the turbos) and its wastegate's boost (bar).
+const T16T_TURBO: usize = 2;
+const T16T_BOOST: f32 = 1.0;
+
 /// The K20R's block at `compression`: a head with big valves and ports that flow under a
 /// mild cam (phased on the intake) and a wild one with far more lift switched in from the
 /// middle up (about 5500 rpm), for a long cast 4-2-1 manifold: it revs. (Its runners hold
@@ -672,6 +676,52 @@ fn n_manifolds() -> Vec<ManifoldDef> {
             "n.manifold.turbo",
             "Turbo manifold",
             N_HEADER,
+            1,
+            true,
+            Cast,
+        ),
+    ]
+}
+
+/// The T series' factory manifold's primaries (mm), its turbo manifold's (short, cast with
+/// the turbo's flange), and the pattern of its bellhousing.
+const T_HEADER: f32 = 550.0;
+const T_TURBO_HEADER: f32 = 350.0;
+pub(super) const T_BELLHOUSING: &str = "T-series";
+
+/// The T series' manifolds: the cast 3-into-1, short and long-tube headers and the turbo
+/// manifold (the T16T's from the factory).
+fn t_manifolds() -> Vec<ManifoldDef> {
+    use Made::*;
+    vec![
+        manifold(
+            "t.manifold.stock",
+            "Stock cast 3-into-1 manifold",
+            T_HEADER,
+            1,
+            false,
+            Cast,
+        ),
+        manifold(
+            "t.headers.short",
+            "Short 3-into-1 headers",
+            390.0,
+            1,
+            false,
+            Tubes,
+        ),
+        manifold(
+            "t.headers.long-tube",
+            "Long-tube 3-into-1 headers",
+            900.0,
+            1,
+            false,
+            Tubes,
+        ),
+        manifold(
+            "t.manifold.turbo",
+            "Turbo manifold",
+            T_TURBO_HEADER,
             1,
             true,
             Cast,
@@ -1248,6 +1298,82 @@ pub fn families() -> Vec<Family> {
             manifolds: n_manifolds(),
             heads: Vec::new(),
             bellhousing: N_BELLHOUSING.into(),
+        },
+        Family {
+            name: "T-series triple".into(),
+            about: "A modern twin-cam three-cylinder, short and light: thrifty without a \
+                    turbo, fierce with one"
+                .into(),
+            layout: Layout::Inline3,
+            length: 0.5,
+            width: 0.6,
+            height: 0.66,
+            mass: 88.0,
+            versions: vec![
+                version(
+                    "T15",
+                    "1.5 DOHC triple",
+                    || {
+                        // Long-stroke, high compression, mild cams (the intake's phased)
+                        // and long runners: an even pull, done by 6600.
+                        block(Block {
+                            cylinders: 3,
+                            bore: 80.5,
+                            stroke: 97.6,
+                            compression: 10.5,
+                            duration: 240.0,
+                            separation: 112.0,
+                            high: None,
+                            phaser: 40.0,
+                            exhaust_phaser: 0.0,
+                            redline: 6800.0,
+                            runner: 400.0,
+                            inertia: 0.12,
+                            shroud: 0.06,
+                            head: Head::BIG_VALVES,
+                        })
+                    },
+                    none,
+                ),
+                version(
+                    "T16T",
+                    "1.6 turbo triple",
+                    || {
+                        // Nearly square with big bores, low compression for its boost, a
+                        // twin-cam head phased on both cams and a turbo on a short cast
+                        // manifold from the factory.
+                        block(Block {
+                            cylinders: 3,
+                            bore: 87.5,
+                            stroke: 89.7,
+                            compression: 9.0,
+                            duration: 240.0,
+                            separation: 112.0,
+                            high: None,
+                            phaser: 40.0,
+                            exhaust_phaser: 40.0,
+                            redline: 7000.0,
+                            runner: 380.0,
+                            inertia: 0.13,
+                            shroud: 0.0,
+                            head: Head::TURBO_TWIN_CAM,
+                        })
+                    },
+                    // From the factory: the turbo on its manifold's mount, the large
+                    // intercooler, the wastegate's boost. (More boost or a lower
+                    // compression made no more on 95 RON: it is knock-limited, as the
+                    // D23T; the next turbo up spools 1200 rpm later for no more power.)
+                    |preset| {
+                        preset.manifold = 3;
+                        preset.chosen[TURBO] = T16T_TURBO;
+                        preset.chosen[INTERCOOLER] = LARGE_INTERCOOLER;
+                        preset.boost = T16T_BOOST;
+                    },
+                ),
+            ],
+            manifolds: t_manifolds(),
+            heads: Vec::new(),
+            bellhousing: T_BELLHOUSING.into(),
         },
     ]
     .into_iter()

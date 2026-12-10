@@ -2157,6 +2157,7 @@ mod tests {
                 "Corwin" => 785.0,
                 "Skerry" => 250.0,
                 "Linnet" => 615.0,
+                "Pipit" => 700.0,
                 name => panic!("{name}: no mass to hold it to"),
             };
             assert_eq!(factory_body(&catalogue, chassis), before, "{}", made.name);

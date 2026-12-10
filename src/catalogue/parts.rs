@@ -81,12 +81,14 @@ pub const BLOWER_MANIFOLD: usize = 3;
 /// The factory versions with a knock sensor (their stock ECUs do knock control): the K
 /// family, the D and H families and the B16R. The 8-valve B series, the R80 and the
 /// carburetted F47 have none.
-pub const KNOCK_SENSED: [&str; 7] = ["B16R", "K20", "K20R", "K24", "K20S", "D23T", "H50"];
+pub const KNOCK_SENSED: [&str; 9] = [
+    "B16R", "K20", "K20R", "K24", "K20S", "D23T", "H50", "T15", "T16T",
+];
 
 /// Every factory version's injectors, by its code: the flow (cc/min) of the set it comes
 /// with (one of `INJECTOR_SETS`), the nearest to holding them open about 80 % of the time
 /// where the factory engine flat out burns the most fuel. The carburetted F47 has none.
-pub const FACTORY_INJECTORS: [(&str, f32); 11] = [
+pub const FACTORY_INJECTORS: [(&str, f32); 13] = [
     ("B16", 140.0),
     ("B20", 170.0),
     ("B16R", 260.0),
@@ -98,6 +100,8 @@ pub const FACTORY_INJECTORS: [(&str, f32); 11] = [
     ("H50", 350.0),
     ("K20S", 550.0),
     ("N16", 190.0),
+    ("T15", 260.0),
+    ("T16T", 630.0),
 ];
 /// The sets of injectors there are, for any engine: flow (cc/min) and dead time (s),
 /// which grows a little with the size.

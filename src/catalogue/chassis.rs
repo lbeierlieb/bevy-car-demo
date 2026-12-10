@@ -321,6 +321,39 @@ pub fn gearboxes() -> Vec<Gearbox> {
             dogs: false,
             automatic: None,
         },
+        // The T series': the small hatch's light six-speed with wide ratios, made for the
+        // 1.5's torque with a margin; and the hot one's, close ratios made for the turbo's
+        // torque, with a transfer output to the rear axle.
+        Gearbox {
+            name: PIPIT_GEARBOX.into(),
+            kind: GearboxKind::Transverse,
+            bellhousing: super::engines::T_BELLHOUSING.into(),
+            transfer: false,
+            gears: vec![3.54, 1.91, 1.31, 1.03, 0.88, 0.74],
+            reverse: 3.3,
+            mass: 36.0,
+            clutch_torque: 220.0,
+            torque: 220.0,
+            shift_time: 0.26,
+            engage_time: 0.16,
+            dogs: false,
+            automatic: None,
+        },
+        Gearbox {
+            name: PIPIT_AWD_GEARBOX.into(),
+            kind: GearboxKind::Transverse,
+            bellhousing: super::engines::T_BELLHOUSING.into(),
+            transfer: true,
+            gears: vec![3.54, 2.24, 1.54, 1.16, 0.93, 0.76],
+            reverse: 3.3,
+            mass: 72.0,
+            clutch_torque: 400.0,
+            torque: 400.0,
+            shift_time: 0.22,
+            engage_time: 0.15,
+            dogs: false,
+            automatic: None,
+        },
     ]
 }
 
@@ -427,6 +460,8 @@ pub(super) struct Wide {
     pub(super) track: [f32; 2],
     /// The rear one's linkage.
     pub(super) rear: Linkage,
+    /// What they weigh, front and rear (kg): braced, heavier than the plain ones.
+    pub(super) mass: [f32; 2],
     /// How much wider tires the car's widebody fenders and rear flares make room for
     /// (mm), in place of the usual: they must take the wheels the wider track moves out.
     pub(super) arches: u16,
@@ -436,6 +471,9 @@ pub(super) struct Wide {
 const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
 /// The supercharged formula car's gearbox.
 const SKERRY_DOG_BOX: &str = "K 6-speed dog (transaxle)";
+/// The Pipit's gearboxes, by name: the front-drive one and the all-wheel-drive one.
+const PIPIT_GEARBOX: &str = "T 6-speed (transverse)";
+const PIPIT_AWD_GEARBOX: &str = "T 6-speed AWD (transverse)";
 /// The Corwin's automatic gearbox, by name.
 const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 
@@ -450,6 +488,7 @@ pub(super) fn cars() -> Vec<Car> {
         corwin(),
         skerry(),
         linnet(),
+        pipit(),
     ]
 }
 
@@ -1831,6 +1870,238 @@ fn vireo() -> Car {
     }
 }
 
+/// The small three-door hatch of the twenty-twenties, and its all-wheel-drive version
+/// made for rallying.
+fn pipit() -> Car {
+    let chassis = Chassis {
+        name: "Pipit".into(),
+        class: "Hatchback".into(),
+        about: "A small three-door hatch of the twenty-twenties: short and tall, a steep \
+                tailgate under a falling roof, a thrifty 1.5 triple and front-wheel drive; \
+                the 1.6 R4 is the one built for rallying, with a turbo triple, all four \
+                wheels driven, a wider track under flared arches, 18-inch wheels and bigger \
+                brakes"
+            .into(),
+        // The bare shell: without the seats and the parts on it (see `items`).
+        mass: PIPIT_SHELL,
+        mass_at: PIPIT_SHELL_AT,
+        cg_height: 0.52,
+        wheelbase: 2.56,
+        track: [1.49, 1.49],
+        // The 1.5's wheels (the model is built round them); the 1.6 R4 has its own (see
+        // `items`).
+        wheels: [
+            wheel(15, 60, 185, 60, STREET),
+            wheel(15, 60, 185, 60, STREET),
+        ],
+        // The wide-track subframes move the wheels out: with them, tires this wide need
+        // the widebody arches (see `Wide`).
+        room: [
+            WheelRoom {
+                diameter: 0.66,
+                width: 225,
+                min_rim: 14,
+            },
+            WheelRoom {
+                diameter: 0.66,
+                width: 225,
+                min_rim: 14,
+            },
+        ],
+        // Without the brakes (see `items`).
+        hub: [5.0, 6.0],
+        ride: [1.5, 1.7],
+        damping: 0.32,
+        bars: [
+            bars(&[18, 20, 22, 24, 26], 1, 270.0),
+            bars(&[14, 16, 18, 20, 22], 1, 340.0),
+        ],
+        camber: [-0.8, -1.2],
+        pressure: [2.4, 2.0],
+        max_steer: 0.55,
+        wheel_range: 540.0,
+        // Cd ~0.31 on ~2.1 m².
+        drag_area: 0.66,
+        downforce_area: [0.0, 0.0],
+        tank: Tank {
+            litres: 42.0,
+            at: 2.1,
+            height: 0.3,
+        },
+        // Room for the triple with its gearbox across the car, and for a four in its
+        // place.
+        bay: EngineBay {
+            place: "front, transverse".into(),
+            orientation: Orientation::Transverse,
+            length: 0.8,
+            width: 1.0,
+            height: 0.68,
+            engine_at: -0.12,
+            gearbox_at: -0.12,
+            header_room: 1.1,
+        },
+        tunnel: Tunnel::Kit,
+        nose: Nose {
+            intercoolers: 3,
+            radiators: 4,
+        },
+        gearbox: gearbox(PIPIT_GEARBOX),
+        final_drive: 3.9,
+        engines: codes(&["T15", "T16T"]),
+        paint: 14,
+        body: Body {
+            length: 4.0,
+            width: 1.75,
+            front_overhang: 0.8,
+            floor: 0.15,
+            // As its model (`tools/models/pipit.py`, sampled from its curves): a rounded
+            // bumper under slim lamps, a short, high bonnet rising to the cowl, the belt
+            // rising along the greenhouse and dipping into the tail; the tailgate leans
+            // down from the rear glass's foot to the bumper standing out under it.
+            deck: vec![
+                [0.0, 0.3],
+                [0.005, 0.4],
+                [0.016, 0.48],
+                [0.04, 0.535],
+                [0.07, 0.57],
+                [0.1, 0.615],
+                [0.14, 0.668],
+                [0.18, 0.705],
+                [0.22, 0.732],
+                [0.35, 0.79],
+                [0.55, 0.85],
+                [0.75, 0.9],
+                [0.93, 0.935],
+                [0.98, 0.925],
+                [1.3, 0.943],
+                [1.7, 0.968],
+                [2.1, 0.995],
+                [2.5, 1.025],
+                [2.9, 1.056],
+                [3.2, 1.065],
+                [3.45, 1.054],
+                [3.64, 1.005],
+                [3.67, 1.0],
+                [3.74, 0.93],
+                [3.82, 0.83],
+                [3.89, 0.725],
+                [3.93, 0.665],
+                [3.96, 0.648],
+                [3.985, 0.627],
+                [3.996, 0.575],
+                [3.999, 0.465],
+                [4.0, 0.34],
+            ],
+            // A windscreen set well back, the roof highest over the front seats and
+            // falling to the rear, long door glass and a quarter window kicking up to a
+            // raked rear edge, then a painted C pillar beside the steep rear glass.
+            cabin: vec![
+                [0.98, 0.95],
+                [1.08, 1.012],
+                [1.18, 1.079],
+                [1.28, 1.141],
+                [1.38, 1.201],
+                [1.48, 1.26],
+                [1.58, 1.317],
+                [1.68, 1.37],
+                [1.75, 1.403],
+                [1.8, 1.42],
+                [1.95, 1.448],
+                [2.2, 1.46],
+                [2.5, 1.456],
+                [2.8, 1.44],
+                [3.1, 1.415],
+                [3.34, 1.385],
+                [3.38, 1.34],
+                [3.42, 1.293],
+                [3.46, 1.245],
+                [3.5, 1.196],
+                [3.55, 1.135],
+                [3.6, 1.075],
+                [3.64, 1.03],
+            ],
+            nose: 0.8,
+            tail: 0.88,
+            plan: vec![],
+            tumblehome: 0.766,
+            openings: vec![],
+            // Bumpers wrapping round the ends, their tops along the side's crease.
+            bumpers: [0.3, 0.28],
+            bumper_top: 0.62,
+            side_pipes: false,
+            open_wheels: false,
+            model: super::models::fingerprint("pipit"),
+        },
+        eye: [2.0, 1.14, 0.36],
+        insulation: 0.45,
+        traffic: 0.9,
+        // From the passenger's footwell to the hatch: the short trunk behind the rear
+        // bench, the bench's place and the passenger seat's while they're out.
+        hold: Hold {
+            from: 1.6,
+            left: -0.6,
+            base: 0.2,
+            areas: vec![
+                area([15, 20], [0, 12], 3, 7, None),
+                area([8, 15], [0, 12], 1, 9, Some("Rear bench")),
+                area([0, 8], [7, 12], 0, 9, Some("Passenger seat")),
+            ],
+        },
+    };
+    Car {
+        chassis,
+        layout: Layout::HATCH,
+        horn: Horn::Dual,
+        // Struts in front; a beam's trailing arms at the rear, double wishbones under the
+        // wide-track subframe with its differential.
+        linkages: [Linkage::Strut, Linkage::Arm],
+        shafts: [1500.0, 1500.0, 750.0],
+        engine_subframe: true,
+        // The 1.6 R4's: its track front and rear, and arches that take its 225s out
+        // there.
+        wide: Some(Wide {
+            track: [0.05, 0.08],
+            rear: Linkage::Wishbone,
+            mass: [32.0, 48.0],
+            arches: 80,
+        }),
+        brakes: scaled_brakes(&hatch_brakes(), 1.2, 15),
+        trims: vec![
+            TrimSpec::new(
+                "T15",
+                "1.5",
+                wheel(15, 60, 185, 60, STREET),
+                "rim.steel",
+                ["front-vented", "rear-drum"],
+            ),
+            // The rally car for the road: the turbo triple, its six-speed with the centre
+            // coupling, a prop shaft along the tunnel to the wide rear subframe's
+            // differential, a limited slip in front, the wide front subframe, widebody
+            // fenders and rear flares, 18s, the large front discs, rear discs and the roof
+            // spoiler.
+            TrimSpec {
+                limited_slip: true,
+                spoiler: true,
+                awd: true,
+                wide: true,
+                gearbox: Some(PIPIT_AWD_GEARBOX),
+                final_drive: Some(3.94),
+                ..TrimSpec::new(
+                    "T16T",
+                    "1.6 R4",
+                    wheel(18, 80, 225, 40, STREET),
+                    "rim.alloy",
+                    ["front-vented-large", "rear-disc"],
+                )
+            },
+        ],
+    }
+}
+
+/// The Pipit's bare shell (kg) and where its centre is behind the front axle (m).
+const PIPIT_SHELL: f32 = 502.2;
+const PIPIT_SHELL_AT: f32 = 1.07;
+
 /// The hatch's brakes; the later, heavier cars' are its kinds made for their weight and
 /// wheels (`scaled_brakes`).
 fn hatch_brakes() -> Vec<BrakeDef> {
@@ -2655,7 +2926,9 @@ mod tests {
         let (awd, short) = (k("5-speed AWD"), k("5-speed short"));
         assert!(awd.transfer && !short.transfer && awd.mass > short.mass);
         assert_eq!(awd.gears, short.gears);
-        assert!(catalogue.gearboxes.iter().filter(|g| g.transfer).count() == 1);
+        // (The other gearbox with one is the T series'.)
+        let transfers = catalogue.gearboxes.iter().filter(|g| g.transfer);
+        assert_eq!(transfers.filter(|g| g.bellhousing == "K-series").count(), 1);
     }
 
     #[test]
@@ -2675,19 +2948,28 @@ mod tests {
                 "K 5-speed short (transverse)",
                 "K 5-speed AWD (transverse)",
                 "K 6-speed close-ratio (transverse)",
+                "T 6-speed (transverse)",
+                "T 6-speed AWD (transverse)",
             ]
         );
-        // The B gearboxes bolt to the B series only, the K ones to the K series only:
-        // transverse gearboxes never cross families, and no adapter plate is made for them.
-        let (b, k) = (family("B16"), family("K20"));
+        // The B gearboxes bolt to the B series only, the K ones to the K series only, the
+        // T ones to the T series only: transverse gearboxes never cross families, and no
+        // adapter plate is made for them.
+        let (b, k, t) = (family("B16"), family("K20"), family("T15"));
         for gearbox in catalogue.gearboxes_for(hatch) {
             let own = match catalogue.gearboxes[gearbox].bellhousing.as_str() {
                 "B-series" => b,
+                "T-series" => t,
                 _ => k,
             };
-            let other = b + k - own;
-            assert_eq!(catalogue.bolting(gearbox, own), Bolting::Direct);
-            assert_eq!(catalogue.bolting(gearbox, other), Bolting::Never);
+            for family in [b, k, t] {
+                let bolts = if family == own {
+                    Bolting::Direct
+                } else {
+                    Bolting::Never
+                };
+                assert_eq!(catalogue.bolting(gearbox, family), bolts);
+            }
         }
         // The roadster's inline gearbox takes the K series through an adapter plate, the
         // B series not at all.
@@ -3160,5 +3442,116 @@ mod linnet {
         assert!(catalogue.assemblies.iter().any(|a| a.id == "engine.n16"));
         let trim = crate::items::trim_of(&catalogue, c, 0).expect("a trim");
         assert_eq!(trim.id, "linnet.1-6");
+    }
+}
+
+#[cfg(test)]
+mod pipit {
+    use crate::car::CarSetup;
+    use crate::catalogue::{Bolting, builtin};
+    use crate::items::{Does, Kind};
+    use crate::physics::drivetrain::{Differential, Drive};
+    use crate::physics::suspension::Linkage;
+
+    /// The small hatch's trims as planned (`pipit`): the 1.5 about 1,030 kg full, the 1.6 R4
+    /// about 1,210 kg (lighter than the 1,280 kg planned: it weighs more only by what its
+    /// parts do), nose-heavy as the real cars; the front-drive six-speed and
+    /// the all-wheel-drive one with its centre coupling, a prop shaft and a rear
+    /// differential; the R4's track wider by its subframes under widebody fenders and
+    /// welded flares, with the tunnel welded in, where the 1.5's shell has both slots
+    /// empty; both triples with their long tubes fitting the bay.
+    #[test]
+    fn the_pipit_is_what_the_plan_says() {
+        let catalogue = builtin();
+        let c = catalogue.find_chassis("Pipit").expect("the small hatch");
+        let made = &catalogue.chassis[c];
+        let base = CarSetup::of_trim(&catalogue, "pipit.1-5").expect("the trim");
+        let hot = CarSetup::of_trim(&catalogue, "pipit.1-6-r4").expect("the trim");
+        let figures = |setup: &CarSetup| {
+            let full = setup.tank.litres;
+            (
+                setup.kerb_mass_with(full),
+                setup.kerb_front_weight_with(full),
+            )
+        };
+        let (mass, front) = figures(&base);
+        println!("pipit.1-5: {mass:.0} kg full, {:.1} % front", 100.0 * front);
+        assert!((1010.0..1050.0).contains(&mass), "{mass} kg");
+        assert!((0.6..0.64).contains(&front), "{front} front");
+        let (mass, front) = figures(&hot);
+        println!(
+            "pipit.1-6-r4: {mass:.0} kg full, {:.1} % front",
+            100.0 * front
+        );
+        assert!((1185.0..1235.0).contains(&mass), "{mass} kg");
+        assert!((0.58..0.63).contains(&front), "{front} front");
+        // The 1.5: front-wheel drive, an open differential, the chassis' own track.
+        let code = |setup: &CarSetup| {
+            let parts = &setup.engine.parts;
+            parts.family().versions[parts.version].code.clone()
+        };
+        assert_eq!(code(&base), "T15");
+        assert_eq!(base.build.gearbox().name, "T 6-speed (transverse)");
+        assert_eq!(base.engine.drive, Drive::Front);
+        assert_eq!(base.engine.differentials[0], Differential::OPEN);
+        assert_eq!(base.track, made.track);
+        assert_eq!(base.track, [1.49, 1.49]);
+        assert_eq!(base.build.wheels[0].tire.label(), "185/60 R15");
+        // Its shell's slots for the floor tunnel and the rear flares are empty, and it
+        // has no prop shaft.
+        for kind in [Kind::Tunnel, Kind::Flares, Kind::PropShaft] {
+            let slot = (base.car.def(&catalogue).slots.iter())
+                .position(|slot| slot.kind == kind)
+                .unwrap_or_else(|| panic!("no slot for {kind:?}"));
+            assert!(base.car.slots[slot].is_none(), "{kind:?}");
+            assert!(hot.car.slots[slot].is_some(), "{kind:?}");
+        }
+        // The 1.6 R4: all four driven through the centre coupling, a limited slip in
+        // front, the wide track on wishbones at the rear, its 225s inside the arches.
+        assert_eq!(code(&hot), "T16T");
+        assert_eq!(hot.build.gearbox().name, "T 6-speed AWD (transverse)");
+        assert_eq!(hot.build.gearbox().gears.len(), 6);
+        assert!(matches!(hot.engine.drive, Drive::All { .. }));
+        assert_ne!(hot.engine.centre, Differential::OPEN);
+        assert_eq!(hot.engine.differentials[0], Differential::LIMITED_SLIP);
+        assert_eq!(hot.engine.differentials[1], Differential::OPEN);
+        assert_eq!(hot.track, [1.54, 1.57]);
+        assert_eq!(
+            crate::items::linkages(&catalogue, &hot.car),
+            [Linkage::Strut, Linkage::Wishbone]
+        );
+        assert_eq!(
+            crate::items::linkages(&catalogue, &base.car),
+            [Linkage::Strut, Linkage::Arm]
+        );
+        assert_eq!(hot.build.wheels[0].tire.label(), "225/40 R18");
+        for axle in 0..2 {
+            let room = crate::items::wheel_room(&catalogue, &hot.car, axle);
+            assert_eq!(room.misfit(&hot.build.wheels[axle]), None);
+            // Without the widebody arches they'd stand out of the shell's.
+            assert!(made.room[axle].width - 1000 * [5, 8][axle] / 100 < 225);
+        }
+        let fenders = (hot
+            .car
+            .fitted(&catalogue, Kind::Body(crate::items::Panel::Fender)))
+        .filter(|fender| matches!(fender.def(&catalogue).does, Does::Arch { .. }))
+        .count();
+        assert_eq!(fenders, 2);
+        // Bigger brakes than the 1.5's.
+        assert!(hot.brake_torque > 1.1 * base.brake_torque);
+        for (setup, code) in [(&base, "T15"), (&hot, "T16T")] {
+            let family = catalogue.find_engine(code).unwrap().0;
+            assert_eq!(
+                catalogue.bolting(setup.build.gearbox, family),
+                Bolting::Direct
+            );
+            // Its long tubes uncapped (900 mm).
+            let fit = made.fit(&catalogue, family).expect("it fits");
+            assert!(!fit.swap && fit.header_room >= 0.9, "{fit:?}");
+            let id = format!("engine.{}", code.to_lowercase());
+            assert!(catalogue.assemblies.iter().any(|a| a.id == id), "{id}");
+        }
+        let trim = crate::items::trim_of(&catalogue, c, 0).expect("a trim");
+        assert_eq!(trim.id, "pipit.1-5");
     }
 }

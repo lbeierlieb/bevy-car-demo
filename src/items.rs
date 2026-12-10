@@ -2399,6 +2399,8 @@ mod tests {
                 "skerry.2-0",
                 "skerry.2-0s",
                 "linnet.1-6",
+                "pipit.1-5",
+                "pipit.1-6-r4",
             ]
         );
         let rims = |car: &Item| -> Vec<String> {

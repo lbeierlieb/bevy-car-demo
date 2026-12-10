@@ -561,14 +561,17 @@ fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
     let chassis = &car.chassis;
     let name = &chassis.name;
     let id = name.to_lowercase();
-    let subframe = |part: String, title: &str, linkage, wider| {
+    let subframe = |part: String, title: &str, linkage, wide: Option<Wide>| {
         Def::new(
             &part,
             title,
             Kind::FrontSubframe,
-            Does::FrontSubframe { linkage, wider },
+            Does::FrontSubframe {
+                linkage,
+                wider: wide.map_or(0.0, |wide| wide.track[0]),
+            },
             [1.2, 0.9, 0.3],
-            FRONT_SUBFRAME_MASS,
+            wide.map_or(FRONT_SUBFRAME_MASS, |wide| wide.mass[0]),
         )
         .on(&format!("{id}.front-subframe"))
         .slots(vec![mounts_slot(name)])
@@ -578,14 +581,14 @@ fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
         format!("{id}.front-subframe"),
         "Front subframe",
         factory,
-        0.0,
+        None,
     ));
     if let Some(wide) = car.wide {
         add(subframe(
             format!("{id}.front-subframe.wide"),
             "Wide-track front subframe",
             factory,
-            wide.track[0],
+            Some(wide),
         ));
     }
     // A conversion to double wishbones where the factory's are struts (with its own
@@ -595,7 +598,7 @@ fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
             format!("{id}.front-subframe.wishbone"),
             "Front subframe, double wishbone",
             Linkage::Wishbone,
-            0.0,
+            None,
         ));
     }
     let rear = car.engine_subframe.then(|| rear_bay(chassis));
@@ -810,10 +813,10 @@ fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
                 wider: wide.map_or(0.0, |wide| wide.track[1]),
             },
             [1.3, 0.7, 0.35],
-            if mount {
-                MOUNTED_SUBFRAME_MASS
-            } else {
-                SUBFRAME_MASS
+            match wide {
+                Some(wide) => wide.mass[1],
+                None if mount => MOUNTED_SUBFRAME_MASS,
+                None => SUBFRAME_MASS,
             },
         )
         .on(&format!("{id}.rear-subframe"));
