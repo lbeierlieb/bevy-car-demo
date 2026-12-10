@@ -807,8 +807,8 @@ impl CamControl {
     }
 }
 
-/// What a tune file says it was made for: an engine build and an ECU (older tunes don't
-/// say which ECU).
+/// What a tune's text says it was made for: an engine build and an ECU, each if it has
+/// the line (a saved car's text has no `ecu` line).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TuneOrigin {
     pub engine: Option<String>,
@@ -863,8 +863,8 @@ impl Ecu {
                 "engine" => origin.engine = Some(value.to_string()),
                 "ecu" => origin.ecu = Some(value.to_string()),
                 "cylinders" => self.cylinders = value.parse().unwrap_or(self.cylinders),
-                // Flow (cc/min) and dead time (ms).
                 "knock_control" => self.knock.on = value != "0",
+                // Flow (cc/min) and dead time (ms).
                 "injectors" => {
                     let numbers: Vec<f32> = (value.split_whitespace())
                         .filter_map(|word| word.parse().ok())

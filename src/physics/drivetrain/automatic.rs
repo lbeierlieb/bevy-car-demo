@@ -6,7 +6,8 @@
 //! (turned by the wheels through the gear) is well behind it, less as it catches up, and
 //! nothing at the same speed; the turbine gets that times the torque multiplication. The
 //! engine's speed is updated implicitly against the impeller (the converter is stiff near
-//! the coupling point), the turbine side explicitly (the wheels carry the car's inertia).
+//! the coupling point), and so is the turbine side at the wheels (`WheelDrive::damping`,
+//! the torque's fall per rad/s the wheels turn faster, which `Corner::step` takes implicitly).
 //! It has no state of its own: the turbine turns with the wheels.
 //!
 //! The gearbox's controller picks the gear in D and S by the turbine's speed in each gear

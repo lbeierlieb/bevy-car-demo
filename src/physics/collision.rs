@@ -1,6 +1,7 @@
 //! Collision boxes, and contacts between them and with the ground, resolved with impulses.
 //!
-//! A car's body is one box. Houses and tree trunks are boxes standing upright, kept in a
+//! A car's body is one box. Houses, tree trunks, fences, bridge parapets, foot bridges'
+//! piers and the edge barricades (`obstacles.rs`) are boxes standing upright, kept in a
 //! uniform grid so a car only tests the few near it. Boxes collide by the separating axis
 //! test; the same contact works between two cars, each moving by half.
 
