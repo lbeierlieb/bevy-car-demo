@@ -1796,8 +1796,9 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
     }
     for (g, gearbox) in catalogue.gearboxes.iter().enumerate() {
         // Made for the chassis whose layout takes it (transverse, inline…). The formula
-        // car's H-pattern box keeps the id from when it was called sequential (saved cars
-        // have it).
+        // car's H-pattern box has an id of its own, not its name's: saved cars hold it,
+        // and a definition whose id changes takes its item out of them (`saved.rs`), so
+        // it must stay.
         let id = match gearbox.name.as_str() {
             "K 6-speed close-ratio (transaxle)" => "k-6-speed-sequential-transaxle".to_string(),
             name => slug(name),
