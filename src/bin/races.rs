@@ -1,6 +1,6 @@
 //! The race editor: fly over the map, place a race's grid and checkpoints, export the
 //! route for the server's events file (native only; no cars). `races [MAP] [FILE]` opens
-//! FILE on MAP (Gerach by default; a map's name, e.g. `harbour`, or its baked map
+//! FILE on MAP (Gerach by default; a map's NAME or its baked map
 //! `assets/NAME.terrain`).
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,7 +22,7 @@ fn main() {
     }
     if usage {
         eprintln!(
-            "Usage: races [MAP] [FILE]   (MAP: a map's name, e.g. harbour, or its baked map \
+            "Usage: races [MAP] [FILE]   (MAP: a map's NAME or its baked map \
              assets/NAME.terrain, Gerach by default; FILE: a route the race editor exported, \
              to open)"
         );

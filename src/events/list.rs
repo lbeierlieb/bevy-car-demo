@@ -345,8 +345,7 @@ const SPOT_RANGE: f32 = 300.0;
 const SPOTS: usize = 32;
 
 /// Where the car of the player in `slot` waits by an event's marker at `at`: a lane spot
-/// nearby (by the nearest road without the road network). The same in the player's game
-/// and on the server.
+/// nearby (by the nearest road without the road network).
 pub fn marker_spot(
     terrain: &Terrain,
     network: Option<&Network>,

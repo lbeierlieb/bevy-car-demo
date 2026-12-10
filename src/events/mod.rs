@@ -277,8 +277,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// A loop through Baunach (the old "Baunacher Ring"'s points), its grid before the
-    /// first checkpoint: three spots one behind the other on the road (pole first).
+    /// A loop through Baunach, its grid before the first checkpoint: three spots one
+    /// behind the other on the road (pole first).
     pub(crate) const RING: &str = "race -62 2280 Races\nroute loop Ring\n  grid 232.4 2560.2 106\n  grid 224.9 2557.5 111\n  grid 217.5 2554.4 114\n  254 2566\n  \
                         518 2830\n  380 2970\n  150 3140\n  -100 3108\n  -250 2962\n  -100 2716\n";
 

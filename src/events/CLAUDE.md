@@ -157,10 +157,8 @@ editor (grids and gates by hand, user's decision): `route loop|sprint NAME`, the
 `grid x z heading` lines (compass degrees; up to 16; pole = nearest the first
 checkpoint, `race::order_grid`) and `x z` lines, its checkpoints, **each a gate**
 (several routes per event; needn't start at the marker; `events::read_routes` reads an
-export without a race line). The user's routes are in `assets/events.cfg`: "Races"
-(−73, 2290) with the sprint "Wasserhäusle Hillclimb" and the loops
-"Grubenholz-Schleife" and "Geracher Dorfrunde". The `RING` test route (2.38 km) is in
-`events/mod.rs`.
+export without a race line). The user's routes are in `assets/events.cfg`, under the
+race "Races" (−73, 2290). The `RING` test route (2.38 km) is in `events/mod.rs`.
 
 - `events::resolve_route` (the server at startup, on its map (`--map`, else
   `Terrain::load`); the race editor live)
@@ -197,7 +195,8 @@ export without a race line). The user's routes are in `assets/events.cfg`: "Race
   start; lap 1 includes the way there). The server judges them from the cars' states
   (`Gate::crossed`: forwards, within road half-width + 6 m, not a jump over 60 m), in
   order. "Wrong way!" only within 30 m of the line (not on the way from the grid).
-- **Barriers** (`race::Barrier`, `Route::barriers`, sent with the route) close the
+- **Barriers** (`race::Barrier`, `Route::barriers`; players get them as the view's
+  objects and marks) close the
   roads a route doesn't take, races and time trials only, found by the server so routes
   need no editing (user's decision; the race editor adds and takes away by hand):
   `routes::Roads::route` puts one on each stretch the route
@@ -407,7 +406,7 @@ the bend out of town end): 6.5 m wide, straight to under 1° for the quarter mil
 
 ## Race editor
 
-`src/race_editor/`, `src/bin/races.rs`, `cargo run --bin races [FILE]` (user's
+`src/race_editor/`, `src/bin/races.rs`, `cargo run --bin races [MAP] [FILE]` (user's
 decision: routes are placed by hand, not recorded while driving). The map editor's fly
 camera (`editor::camera`, 3× as fast: `SpeedScale`) and ground hit
 (`editor::overlay::ground_hit`), no cars.

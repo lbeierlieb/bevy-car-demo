@@ -25,7 +25,7 @@ match the notes'.
   facing the wrong way and nose to a wall: six tests over `put_back_on_the_ring`),
   `a_fast_bot_passes_a_slow_one_without_touching_it` (also the Merrow's two laps at
   0.96: its pace, no touches, never off the road; how far a car strays from the racing
-  line and its top speed aren't measured any more),
+  line and its top speed aren't measured),
   `bots_get_round_a_car_standing_on_the_rings_pole` and `…_hillclimbs_pole`, the ignored
   `passing_and_getting_back_hold_up` (~3 min: passes, recoveries, standing cars on the
   RING and every user route, all must hold) and
@@ -45,7 +45,8 @@ match the notes'.
   `the_repos_strip_is_straight_and_wide_enough`), `dragster::tests`
   (`the_ai_runs_the_quarter_mile_in_its_lane` prints each difficulty's slip,
   `only_hard_red_lights_and_rarely`, the ignored `every_car_runs_the_quarter_mile`,
-  ~35 s: every trim at three difficulties), `strip::tests` (lamps, the bar's
+  ~35 s: every trim at three difficulties), `drag::tests::the_strip_and_its_tree_are_shown` and
+  `the_bar_says_how_the_run_goes` (lamps, the bar's
   lines), `drag::shown::menus::tests` (the slip's rows and table); in `net/tests/drag.rs` `a_drag_race_alone_runs_from_the_tree_to_the_timeslip` (the
   player's own game drives it; then a red light), `a_drag_race_against_the_ai_runs_from_the_lobby_to_the_timeslip`,
   `a_second_player_takes_the_ai_opponents_place`,

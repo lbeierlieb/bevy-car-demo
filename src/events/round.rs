@@ -98,7 +98,7 @@ pub enum Phase {
     Running { start: f64, play: Play },
 }
 
-/// A round of an event, as its players are told.
+/// A round of an event, the server's (players see it as their view, `views::view_of`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Round {
     /// The event (its place in the server's list).
@@ -146,10 +146,10 @@ impl Round {
         }
     }
 
-    /// What R does for `player` while the round runs (`course`: a race's), the same in
-    /// their game and on the server: in a hunt, the rescue helicopter takes hunters to the
-    /// road if the hunted allows it, never the hunted; in a race that allows it, to the
-    /// last gate passed (before any, the grid spot); never in a time trial.
+    /// What R does for `player` while the round runs (`course`: a race's): in a hunt, the
+    /// rescue helicopter takes hunters to the road if the hunted allows it, never the
+    /// hunted; in a race that allows it, to the last gate passed (before any, the grid
+    /// spot); never in a time trial.
     pub fn reset_rule(&self, course: Option<&race::Course>, player: PlayerId) -> ResetRule {
         if !self.running() {
             return ResetRule::Road;
