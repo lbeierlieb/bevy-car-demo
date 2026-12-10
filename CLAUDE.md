@@ -101,6 +101,8 @@ topic's note (and put new code of a topic in its folder where it has one).
 | Graphics, day and night, water, crops | the `visuals` skill | `graphics.rs`, `grade.rs`, `night.rs`, `sky.rs`, `spray.rs`, `water.rs`, `wind.rs`, `wading.rs`, `wake.rs`, `blended.rs`, `buildings.rs`, `trees.rs`, `scenery.rs`, `visuals.rs`, `shaders/` |
 
 - No note of their own (their module docs say what they do): `debug.rs` (the gizmos),
+  `local_time.rs` (the wall clock and time zone, no time zone crate; natively the C
+  library's, on the web the browser's),
   `hud.rs`.
 - Lanes: the rules are in the headers of `src/lanes.rs` (the lane layout),
   `src/markings.rs` and `src/traffic/network.rs`; the lane tags are in "Road markings"

@@ -32,4 +32,5 @@ records every sensor and output `RATE` times a second.
   server checks that it reads and that its own car's ECU can log. Logs never change a
   car, so trusting this is harmless.
 - Saved logs: an account's in the database's `logs` table, a guest's for the session.
-- Dates show in UTC (`view::date`, no time zone crate).
+- Dates show in the player's local time (`view::date`, through `src/local_time.rs`; with
+  " UTC" after them where there's no time zone).

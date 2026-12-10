@@ -104,74 +104,12 @@ pub(super) fn due(from: f64, to: f64) -> Vec<Bell> {
 }
 
 /// Seconds into the local day by the wall clock (natively the system's time zone, on the
-/// web the browser's), if it can be told.
+/// web the browser's, UTC if there's none), if it can be told.
 pub(super) fn local_time() -> Option<f64> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let now = js_sys::Date::new_0();
-        Some(
-            f64::from(now.get_hours()) * 3600.0
-                + f64::from(now.get_minutes()) * 60.0
-                + f64::from(now.get_seconds())
-                + f64::from(now.get_milliseconds()) / 1000.0,
-        )
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let since = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?;
-        let seconds = since.as_secs() as i64;
-        let day = match local_clock(seconds) {
-            Some((hour, minute, second)) => hour * 3600 + minute * 60 + second,
-            // No time zone to be had: UTC.
-            None => seconds.rem_euclid(86_400),
-        };
-        Some(day as f64 + f64::from(since.subsec_nanos()) * 1e-9)
-    }
-}
-
-/// Room for a C library's `struct tm` (under 64 bytes everywhere), of which only the first
-/// three fields are read: the second, minute and hour (the same everywhere).
-#[cfg(any(unix, windows))]
-#[repr(C, align(8))]
-struct Tm([i32; 32]);
-
-/// The local hour, minute and second at `time` (seconds since 1970) from the C library.
-#[cfg(all(unix, not(target_arch = "wasm32")))]
-fn local_clock(time: i64) -> Option<(i64, i64, i64)> {
-    unsafe extern "C" {
-        fn localtime_r(time: *const i64, tm: *mut Tm) -> *mut Tm;
-    }
-    let mut tm = Tm([0; 32]);
-    // SAFETY: localtime_r reads the time and writes a `struct tm` into `tm`, which has
-    // room and alignment for it, nothing else.
-    let done = unsafe { localtime_r(&time, &mut tm) };
-    (!done.is_null()).then(|| tm.clock())
-}
-
-#[cfg(windows)]
-fn local_clock(time: i64) -> Option<(i64, i64, i64)> {
-    unsafe extern "C" {
-        fn _localtime64_s(tm: *mut Tm, time: *const i64) -> i32;
-    }
-    let mut tm = Tm([0; 32]);
-    // SAFETY: as localtime_r: it writes a `struct tm` (36 bytes) into `tm`.
-    let failed = unsafe { _localtime64_s(&mut tm, &time) };
-    (failed == 0).then(|| tm.clock())
-}
-
-#[cfg(not(any(unix, windows, target_arch = "wasm32")))]
-fn local_clock(_time: i64) -> Option<(i64, i64, i64)> {
-    None
-}
-
-#[cfg(any(unix, windows))]
-impl Tm {
-    fn clock(&self) -> (i64, i64, i64) {
-        let [second, minute, hour] = [0, 1, 2].map(|i| i64::from(self.0[i]));
-        (hour, minute, second)
-    }
+    let now = crate::local_time::now()?;
+    let seconds = now.floor() as i64;
+    let offset = crate::local_time::offset(seconds).unwrap_or(0);
+    Some((seconds + offset).rem_euclid(86_400) as f64 + now.fract())
 }
 
 /// How a church at `distance` (m) is heard: its level and its low-pass's cutoff (Hz), and

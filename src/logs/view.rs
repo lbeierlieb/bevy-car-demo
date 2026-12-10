@@ -129,22 +129,22 @@ pub fn clock(seconds: f32) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// A time (ms since 1970) as "2026-12-01 14:03 UTC".
+/// A time (ms since 1970) as the player's local date and time, "2026-12-01 14:03" (with
+/// " UTC" after it where there's no time zone to be had).
 pub fn date(ms: i64) -> String {
-    let seconds = ms.div_euclid(1000);
+    match crate::local_time::offset(ms.div_euclid(1000)) {
+        Some(offset) => date_at(ms, offset),
+        None => date_at(ms, 0) + " UTC",
+    }
+}
+
+/// A time (ms since 1970) as "2026-12-01 14:03" `offset` (s) ahead of UTC.
+fn date_at(ms: i64, offset: i64) -> String {
+    let seconds = ms.div_euclid(1000) + offset;
     let (days, of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    // Days to a civil date (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (year, month, day) = crate::local_time::civil_from_days(days);
     format!(
-        "{year}-{month:02}-{day:02} {:02}:{:02} UTC",
+        "{year}-{month:02}-{day:02} {:02}:{:02}",
         of_day / 3600,
         of_day % 3600 / 60
     )
@@ -483,7 +483,7 @@ fn list(ui: &mut egui::Ui, connection: &mut Connection, viewer: &mut Viewer, sav
     }
     kit::section(
         ui,
-        &format!("Saved ({} of {MOST_LOGS}; times UTC)", logging.saved.len()),
+        &format!("Saved ({} of {MOST_LOGS})", logging.saved.len()),
     );
     if logging.saved.is_empty() {
         kit::note(
@@ -502,7 +502,7 @@ fn list(ui: &mut egui::Ui, connection: &mut Connection, viewer: &mut Viewer, sav
         if detail.chars().count() > LISTED {
             detail = detail.chars().take(LISTED - 1).collect::<String>() + "…";
         }
-        let when = date(log.created).trim_end_matches(" UTC").to_string();
+        let when = date(log.created);
         if kit::button_with(ui, &when, &detail).clicked() {
             viewer.open_log(connection, log.clone());
         }
@@ -690,5 +690,21 @@ fn end_dyno_log(
         && recorder.log.len() > 1
     {
         upload(&mut connection, &recorder.log);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_show_in_the_offset_given() {
+        // 2026-12-01 14:03:30 UTC.
+        let ms = 1_796_133_810_000;
+        assert_eq!(date_at(ms, 0), "2026-12-01 14:03");
+        assert_eq!(date_at(ms, 3600), "2026-12-01 15:03");
+        assert_eq!(date_at(ms, 10 * 3600), "2026-12-02 00:03");
+        assert_eq!(date_at(ms, -(14 * 3600 + 30 * 60)), "2026-11-30 23:33");
+        assert_eq!(date_at(0, 0), "1970-01-01 00:00");
     }
 }
