@@ -1,8 +1,8 @@
 # Reference: the engine model
 
 Reference for the notes in `src/physics/engine/CLAUDE.md`, read the section a task needs:
-the R-series V10's specs, the heads on the flow bench (with and without the old port-flow
-multiplier), and the details behind the notes' summaries (damage, lambda sensors,
+the R-series V10's specs, the heads on the flow bench (and as measured with a port-flow
+multiplier, which the model doesn't have), and the details behind the notes' summaries (damage, lambda sensors,
 injectors and knock). Section names match the notes'.
 
 ## The R-series V10

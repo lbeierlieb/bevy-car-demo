@@ -1,7 +1,7 @@
 # Notes: Engine model
 
 Part of the repo's notes for Claude Code (conventions in `/repo/CLAUDE.md`). Loaded when working in `src/physics/engine/`, with `src/physics/CLAUDE.md`; keep it up to date.
-Reference in `src/physics/engine/NOTES-reference.md` (read the section a task needs): the R-series V10's specs, the heads on the flow bench and their burns (with and without the old port-flow multiplier), and the details behind the summaries of engine damage, lambda control, injectors and knock. The printers for measuring engines are in `src/physics/NOTES-reference.md`, "Measuring tools".
+Reference in `src/physics/engine/NOTES-reference.md` (read the section a task needs): the R-series V10's specs, the heads on the flow bench and their burns (and as measured with a port-flow multiplier, which the model doesn't have), and the details behind the summaries of engine damage, lambda control, injectors and knock. The printers for measuring engines are in `src/physics/NOTES-reference.md`, "Measuring tools".
 
 ## Engine model
 
@@ -112,8 +112,9 @@ cam switching).
   - The burn: the Wiebe duration is the flame crossing `FLAME_TRAVEL` bores at its
     laminar speed (Metghalchi–Keck in the unburnt gas compressed to top dead centre) plus
     `MOTION` × the charge's speed in the intake ports (`Charge::motion`, mass-weighted
-    over the intake), dying away over the compression with `MOTION_DECAY` (40 ms), with
-    the old density and residual terms. So big ports burn slower low down: a race-ported
+    over the intake), dying away over the compression with `MOTION_DECAY` (40 ms), times
+    a density and a residual gas term (a denser charge burns quicker, residual gas
+    slower). So big ports burn slower low down: a race-ported
     head takes more degrees at 1500 rpm than at 4000 (`a_race_ported_head_burns_slowly_low_down`);
     factory four-valve heads 23–33° (10–90 %) at 3000 flat out (held 18–35,
     `factory_four_valve_heads_burn_in_their_time`). Combustion efficiency 0.97 falls to
@@ -199,8 +200,8 @@ cam switching).
   model makes in the step. The model's pressures (`EcuState::tract`, `manifold`, in the
   snapshot) run free, never set from the sensor, so a settled engine gets exactly
   nothing (peaks, settled knock and consumption unchanged) however far the model's own
-  level is off; it knows no compressor (a turbo's boost comes in through the sensor as
-  before). `Ecu::intake` goes over the wire with the ECU (`spec.rs`), not into tunes. A
+  level is off; it knows no compressor (a turbo's boost comes in through the sensor
+  alone). `Ecu::intake` goes over the wire with the ECU (`spec.rs`), not into tunes. A
   carburettor has none (its fuel follows the air). Measured: the reference's "Injectors
   and knock: details".
 
