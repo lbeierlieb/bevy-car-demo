@@ -140,7 +140,7 @@ impl Parts {
 
 /// A lamp of a lamp tree: when it's lit, and its materials lit and dark.
 #[derive(Component)]
-struct Lit {
+pub(super) struct Lit {
     lamp: view::Lamp,
     looks: [Handle<StandardMaterial>; 2],
 }

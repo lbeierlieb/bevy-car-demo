@@ -3,16 +3,18 @@
 //! arrows, lamps, meters) counted here from the times and targets in them, each on its
 //! clock (`objects::clock_now`). A cue plays only within `CUE_LATE` of its time. A
 //! button pressed presses the central menu's row it names (`view::LEAVE` leaves, the
-//! game's own leaving).
+//! game's own leaving). The bar stays clear of a lamp tree in the world
+//! (`bar_offset`).
 
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Align, Align2, Color32, Layout, text::LayoutJob};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 
 use super::lobby::{EventState, leave, you};
-use super::objects::clock_now;
+use super::objects::{Lit, clock_now};
 use super::view::{self, Act, CENTRAL, Clock, Cue, HudLine, Lamp, Piece, PieceKind, Rgba};
 use crate::audio::effects::{Call, Effects};
+use crate::camera::ChaseCamera;
 use crate::car::Car;
 use crate::net::Connection;
 
@@ -26,6 +28,10 @@ const LAMP_LINE: f32 = 6.0;
 /// A meter's length and thickness for its size.
 const METER_LENGTH: f32 = 8.0;
 const METER_THICKNESS: f32 = 0.5;
+/// The bar's gap to the window's top, and the room it keeps around a lamp tree's lamps
+/// (points).
+const BAR_TOP: f32 = 8.0;
+const TREE_ROOM: f32 = 16.0;
 
 pub struct BarPlugin;
 
@@ -260,6 +266,24 @@ fn arrow(ui: &egui::Ui, rect: egui::Rect, angle: f32, color: Color32) {
     ));
 }
 
+/// Where the bar goes (`Align2::CENTER_TOP`'s offset), `bar` big, on a `screen`: at the
+/// top in the middle, unless it would cover `tree` (a lamp tree's lamps on the screen):
+/// then a quarter of the screen's width over, away from the tree, so a drag racer sees
+/// the tree in the world over the car from the chase camera.
+fn bar_offset(screen: egui::Rect, bar: egui::Vec2, tree: Option<egui::Rect>) -> egui::Vec2 {
+    let middle = egui::Rect::from_min_size(
+        egui::pos2(screen.center().x - bar.x / 2.0, screen.top() + BAR_TOP),
+        bar,
+    );
+    let over = |tree: &egui::Rect| tree.expand(TREE_ROOM).intersects(middle);
+    let side = match tree.filter(over) {
+        Some(tree) if tree.center().x > screen.center().x => -screen.width() / 4.0,
+        Some(_) => screen.width() / 4.0,
+        None => 0.0,
+    };
+    egui::vec2(side, BAR_TOP)
+}
+
 /// The bar at the top, while the view has one: its lines shown now, each centred.
 fn window(
     mut contexts: EguiContexts,
@@ -267,6 +291,8 @@ fn window(
     state: Option<ResMut<EventState>>,
     time: Res<Time<Real>>,
     cars: Query<&Car>,
+    cameras: Query<(&Camera, &GlobalTransform), With<ChaseCamera>>,
+    lamps: Query<&GlobalTransform, With<Lit>>,
 ) -> Result {
     let (Some(mut connection), Some(mut state)) = (connection, state) else {
         return Ok(());
@@ -294,9 +320,22 @@ fn window(
     let lines: Vec<&HudLine> = (view.hud.iter())
         .filter(|line| line.shown(|clock| scene.clock(clock)))
         .collect();
+    // Where a lamp tree's lamps are on the screen (points), if in view.
+    let tree = cameras.single().ok().and_then(|(camera, eye)| {
+        let points: Vec<egui::Pos2> = (lamps.iter())
+            .filter_map(|lamp| camera.world_to_viewport(eye, lamp.translation()).ok())
+            .map(|at| crate::menu::to_points(ctx, at))
+            .collect();
+        (!points.is_empty()).then(|| egui::Rect::from_points(&points))
+    });
+    let id = egui::Id::new("event bar");
+    let size = ctx
+        .memory(|memory| memory.area_rect(id))
+        .map(|rect| rect.size());
+    let offset = bar_offset(ctx.content_rect(), size.unwrap_or_default(), tree);
     let mut pressed = None;
-    egui::Area::new(egui::Id::new("event bar"))
-        .anchor(Align2::CENTER_TOP, egui::vec2(0.0, 8.0))
+    egui::Area::new(id)
+        .anchor(Align2::CENTER_TOP, offset)
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
                 .fill(Color32::from_black_alpha(180))
@@ -327,4 +366,29 @@ fn window(
         None => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_keeps_clear_of_a_tree() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+        let bar = egui::vec2(160.0, 150.0);
+        let tree = |x, y| {
+            Some(egui::Rect::from_center_size(
+                egui::pos2(x, y),
+                egui::vec2(20.0, 60.0),
+            ))
+        };
+        let at = |x| egui::vec2(x, BAR_TOP);
+        // No tree, or one clear of the bar: in the middle.
+        assert_eq!(bar_offset(screen, bar, None), at(0.0));
+        assert_eq!(bar_offset(screen, bar, tree(705.0, 400.0)), at(0.0));
+        assert_eq!(bar_offset(screen, bar, tree(950.0, 100.0)), at(0.0));
+        // Under it: a quarter of the width over, away from the tree.
+        assert_eq!(bar_offset(screen, bar, tree(705.0, 130.0)), at(-320.0));
+        assert_eq!(bar_offset(screen, bar, tree(575.0, 130.0)), at(320.0));
+    }
 }

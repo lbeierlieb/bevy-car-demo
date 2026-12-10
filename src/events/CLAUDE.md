@@ -330,6 +330,9 @@ wish: where the roadside fences and the bend out of town end).
   and medium never. Times: the reference.
 - The tree in the world is only drawn: cars pass through it. A lane without a car stays
   dark.
+- The bar at the top keeps clear of the tree: where the tree's lamps would be under it on
+  the screen, it moves a quarter of the window's width away from the tree
+  (`bar::bar_offset`; any event with a lamp tree).
 
 ## Race editor
 
