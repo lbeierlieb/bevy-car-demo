@@ -1,7 +1,8 @@
 //! Name tags over the cars the server gives a name (`net::client::Tag`: the other
 //! players' cars, or none), in the scene like anything else: each name is
 //! drawn once into a texture (white with a dark outline, in egui's font through
-//! ab_glyph) on a quad that faces the camera, scaled with its distance so it stays about
+//! ab_glyph, tinted with the tag's colour: an event's round can colour them) on a quad
+//! that faces the camera, scaled with its distance so it stays about
 //! the same size on screen. They're covered by whatever is in front of them (houses,
 //! trees, the ground, other cars), like anything else. Whether players' cars have names
 //! is the server's choice (`--name-tags`).
@@ -15,6 +16,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::net::client::{RemoteCar, Tag};
+use crate::net::protocol::NameTag;
 
 /// Tags show over cars nearer than this (m), their bottom this far above the car's middle.
 pub const RANGE: f32 = 150.0;
@@ -50,13 +52,13 @@ pub struct PlaceTags;
 #[derive(Component)]
 struct Label {
     car: Entity,
-    name: String,
+    tag: NameTag,
     /// Width over height.
     aspect: f32,
 }
 
-/// A label for each car with a name (a new one when the name changes); the labels of cars
-/// that are gone or lost their name go too.
+/// A label for each car with a name (a new one when the name or its colour changes); the
+/// labels of cars that are gone or lost their name go too.
 fn spawn(
     mut commands: Commands,
     named: Query<(Entity, &Tag), With<RemoteCar>>,
@@ -66,21 +68,22 @@ fn spawn(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut quad: Local<Option<Handle<Mesh>>>,
 ) {
-    let names: HashMap<Entity, &String> = named.iter().map(|(car, tag)| (car, &tag.0)).collect();
+    let tags: HashMap<Entity, &NameTag> = named.iter().map(|(car, tag)| (car, &tag.0)).collect();
     let mut labelled = HashMap::new();
     for (entity, label) in &labels {
-        if names.get(&label.car) == Some(&&label.name) {
+        if tags.get(&label.car) == Some(&&label.tag) {
             labelled.insert(label.car, entity);
         } else {
             commands.entity(entity).despawn();
         }
     }
-    for (car, name) in names {
+    for (car, tag) in tags {
         if labelled.contains_key(&car) {
             continue;
         }
-        let (image, aspect) = draw(name);
+        let (image, aspect) = draw(&tag.name);
         let material = StandardMaterial {
+            base_color: tag.color.color(),
             base_color_texture: Some(images.add(image)),
             unlit: true,
             alpha_mode: AlphaMode::Blend,
@@ -95,7 +98,7 @@ fn spawn(
         commands.spawn((
             Label {
                 car,
-                name: name.clone(),
+                tag: tag.clone(),
                 aspect,
             },
             Mesh3d(quad),

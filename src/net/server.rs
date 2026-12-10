@@ -27,7 +27,7 @@ use bevy::prelude::*;
 use super::accounts::{AccountId, Accounts, Admitted};
 use super::link::{Link, Listener};
 use super::protocol::{
-    CarId, CarState, MapPlayer, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
+    CarId, CarState, MapPlayer, NameTag, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
 };
 use super::shadow::{BakedMaps, Shadow, Spot, Tick};
 use super::spots::join_spot;
@@ -429,7 +429,7 @@ pub struct Peer {
 /// when its next state is due (s).
 struct Told {
     revision: u32,
-    tag: Option<String>,
+    tag: Option<NameTag>,
     due: f64,
 }
 
@@ -1738,6 +1738,7 @@ fn send(
     mut server: ResMut<Server>,
     time: Res<Time<Real>>,
     fixed: Res<Time<Fixed>>,
+    rounds: Res<Rounds>,
     mut peers: Query<(&mut Peer, Option<&Realm>)>,
     traffic: Query<(&TrafficCar, &Looks, &Motion, Option<&Realm>)>,
 ) {
@@ -1783,7 +1784,7 @@ fn send(
         state: CarState,
         looks: Looks,
         revision: u32,
-        tag: Option<String>,
+        tag: Option<NameTag>,
         /// Whose it is, for the map.
         player: Option<PlayerId>,
         realm: Realm,
@@ -1799,9 +1800,13 @@ fn send(
                 looks: peer.looks.clone()?,
                 revision: peer.revision,
                 // In an event's round, everyone shows their name (an AI driver's marked).
+                // (Coloured as the round says.)
                 tag: (peer.name.as_ref())
                     .filter(|_| server.name_tags || realm.is_some_and(|r| *r != Realm::NORMAL))
-                    .map(|name| crate::events::racing::marked(name, peer.bot.is_some())),
+                    .map(|name| NameTag {
+                        name: crate::events::racing::marked(name, peer.bot.is_some()),
+                        color: rounds.tag_color(peer.id),
+                    }),
                 player: Some(peer.id),
                 realm: Realm::of(realm),
             })
@@ -1900,10 +1905,7 @@ fn send(
                     let tag = if ours { None } else { car.tag.clone() };
                     if told.tag != tag {
                         told.tag.clone_from(&tag);
-                        messages.push(ToClient::Tag {
-                            car: car.id,
-                            name: tag,
-                        });
+                        messages.push(ToClient::Tag { car: car.id, tag });
                     }
                     if now >= told.due {
                         states.push((car.id, car.state));

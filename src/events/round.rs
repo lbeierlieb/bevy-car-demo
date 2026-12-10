@@ -201,6 +201,11 @@ impl Round {
         }
     }
 
+    /// The colour of `player`'s name tag while the round runs, if not white.
+    pub fn tag_color(&self, _player: PlayerId) -> Option<super::view::Rgba> {
+        None
+    }
+
     /// How a drag race under way stands.
     pub fn run(&self) -> Option<&drag::Run> {
         match &self.phase {

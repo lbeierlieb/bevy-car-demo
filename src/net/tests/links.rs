@@ -455,7 +455,7 @@ fn watched<L: link::Link + 'static>(
             .world_mut()
             .query::<(&RemoteCar, &Tag, &Transform, &Motion, &Looks)>();
         if let Some((car, _, at, motion, its)) =
-            (remote.iter(anna.world())).find(|(_, tag, ..)| tag.0 == "Ben")
+            (remote.iter(anna.world())).find(|(_, tag, ..)| tag.0.name == "Ben")
         {
             looks = Some(its.clone());
             bounce.ahead += car.shown_at() - car.latest().unwrap().time;
@@ -696,7 +696,7 @@ fn a_car_gone_and_back_in_one_frame_is_made_anew() {
         },
         ToClient::Tag {
             car,
-            name: Some("Anna".to_string()),
+            tag: Some(crate::net::protocol::NameTag::white("Anna")),
         },
         ToClient::Cars(vec![(car, state)]),
     ]);

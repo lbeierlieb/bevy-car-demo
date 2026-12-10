@@ -26,6 +26,7 @@ use crate::catalogue::Shared;
 use crate::chassis::{CarBuild, FACTORY_TOE};
 use crate::dyno::rollers::{DynoAsk, DynoSaid};
 use crate::events::Listed;
+use crate::events::view::Rgba;
 use crate::fitting::Work;
 use crate::heli::HeliPose;
 use crate::looks::{AxleLooks, Lamps, Looks, Motion, WheelMotion};
@@ -38,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 187;
+pub const PROTOCOL: u32 = 188;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -46,6 +47,24 @@ pub type PlayerId = u32;
 /// A car the server sends: a traffic car or a player's, numbered by the server (not by
 /// the player: which car is whose isn't said).
 pub type CarId = u32;
+
+/// The name a car shows over it, and its colour: white, but where an event's round says
+/// otherwise (an infected car's red).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NameTag {
+    pub name: String,
+    pub color: Rgba,
+}
+
+impl NameTag {
+    /// `name` in white.
+    pub fn white(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            color: Rgba::WHITE,
+        }
+    }
+}
 
 /// The `from` of the server's own chat lines (players are numbered from 1).
 pub const SERVER: PlayerId = 0;
@@ -191,7 +210,7 @@ pub enum ToClient {
     /// The name a car shows over it from now on, or none.
     Tag {
         car: CarId,
-        name: Option<String>,
+        tag: Option<NameTag>,
     },
     /// A car out of range, or gone altogether.
     Gone {
@@ -449,7 +468,7 @@ tagged!(ToClient {
     3 => Left { id },
     4 => Looks { car, looks },
     5 => Cars(cars),
-    6 => Tag { car, name },
+    6 => Tag { car, tag },
     7 => Map(players),
     8 => Pings(pings),
     9 => Chat { from, text },
@@ -482,6 +501,7 @@ tagged!(ToClient {
     41 => Retuned { ecu, why },
 });
 
+fields!(NameTag { name, color });
 fields!(Yours {
     step,
     time,
@@ -815,8 +835,12 @@ mod tests {
 
     #[test]
     fn tags_come_through() {
-        for name in [Some("Anna".to_string()), None] {
-            let message = ToClient::Tag { car: 7, name };
+        let red = NameTag {
+            name: "Anna".into(),
+            color: Rgba::rgb(255, 0, 0),
+        };
+        for tag in [Some(red), Some(NameTag::white("Ben")), None] {
+            let message = ToClient::Tag { car: 7, tag };
             assert_eq!(decode::<ToClient>(&encode(&message)), Some(message));
         }
     }

@@ -239,7 +239,7 @@ fn remote(app: &mut App) -> Vec<(u32, Vec3, Option<Looks>, Option<String>)> {
             car.id,
             transform.translation,
             looks.cloned(),
-            tag.map(|tag| tag.0.clone()),
+            tag.map(|tag| tag.0.name.clone()),
         )
     })
     .collect()

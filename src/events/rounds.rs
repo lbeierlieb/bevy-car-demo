@@ -18,7 +18,7 @@ use super::drag::{self, LANES, Strip, Timed, Timeslip};
 use super::hunt::{self, CAUGHT_SPEED, CAUGHT_TIME, Catch, Ending};
 use super::race::{self, BEST_KEPT, Best, COUNTDOWN, Course, FINISH_GRACE, MAX_RACERS, Racer};
 use super::round::{Action, Game, Outcome, Phase, Play, Round};
-use super::view::{MenuAct, View};
+use super::view::{MenuAct, Rgba, View};
 use super::views::{self, Viewer};
 use super::{Event, EventKind, marker_spot, start_spot};
 use crate::car::{CarSetup, ResetRule, heading};
@@ -227,6 +227,15 @@ impl Rounds {
         (self.list.iter())
             .filter(|live| live.realm == realm && realm != Realm::NORMAL)
             .all(|live| live.round.game.race().is_none_or(|race| race.collisions))
+    }
+
+    /// The colour of `player`'s name tag: white, but where the round running with them in
+    /// it says otherwise.
+    pub fn tag_color(&self, player: PlayerId) -> Rgba {
+        (self.list.iter())
+            .find(|live| live.round.running() && live.has(player))
+            .and_then(|live| live.round.tag_color(player))
+            .unwrap_or(Rgba::WHITE)
     }
 
     /// The rounds there are.

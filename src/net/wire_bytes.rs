@@ -672,10 +672,13 @@ fn samples() -> Vec<Sample> {
         "Tag",
         ToClient::Tag {
             car: 7,
-            name: Some("Anna".into()),
+            tag: Some(crate::net::protocol::NameTag {
+                name: "Anna".into(),
+                color: Rgba::rgb(255, 60, 40),
+            }),
         },
     );
-    down("Tag.none", ToClient::Tag { car: 8, name: None });
+    down("Tag.none", ToClient::Tag { car: 8, tag: None });
     down("Gone", ToClient::Gone { car: 9 });
     down(
         "Map",

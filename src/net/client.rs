@@ -25,7 +25,7 @@ use bevy::prelude::*;
 use super::link::Link;
 use super::predict::Prediction;
 use super::protocol::{
-    CarId, CarState, MapPlayer, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
+    CarId, CarState, MapPlayer, NameTag, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
 };
 use super::wire::{decode_with, encode};
 use super::{Arrival, ClockOffset};
@@ -834,7 +834,7 @@ impl Connection {
 #[derive(Default)]
 struct Known {
     looks: Option<Looks>,
-    tag: Option<String>,
+    tag: Option<NameTag>,
     heard: f64,
 }
 
@@ -970,9 +970,9 @@ fn body_of(at: &Kinematics, looks: &Looks) -> RigidBody {
     body
 }
 
-/// The name a remote car shows over it.
+/// The name a remote car shows over it, in its colour.
 #[derive(Component, Clone, Debug, PartialEq)]
-pub struct Tag(pub String);
+pub struct Tag(pub NameTag);
 
 fn now(time: &Time<Real>) -> f64 {
     time.elapsed_secs_f64()
@@ -1052,21 +1052,21 @@ fn receive(
                 known.looks = Some(*looks);
                 known.heard = now;
             }
-            ToClient::Tag { car, name } => {
+            ToClient::Tag { car, tag } => {
                 for (entity, remote, _, shown) in &cars {
                     if remote.id != car
-                        || shown.map(|tag| &tag.0) == name.as_ref()
+                        || shown.map(|shown| &shown.0) == tag.as_ref()
                         || gone.contains(&entity)
                     {
                         continue;
                     }
-                    match &name {
-                        Some(name) => commands.entity(entity).try_insert(Tag(name.clone())),
+                    match &tag {
+                        Some(tag) => commands.entity(entity).try_insert(Tag(tag.clone())),
                         None => commands.entity(entity).try_remove::<Tag>(),
                     };
                 }
                 let known = connection.known.entry(car).or_default();
-                known.tag = name;
+                known.tag = tag;
                 known.heard = now;
             }
             ToClient::Cars(states) => {
@@ -1371,8 +1371,8 @@ fn receive(
             if let Some(looks) = &known.looks {
                 entity.insert(looks.clone());
             }
-            if let Some(name) = &known.tag {
-                entity.insert(Tag(name.clone()));
+            if let Some(tag) = &known.tag {
+                entity.insert(Tag(tag.clone()));
             }
         }
     }
@@ -1424,8 +1424,8 @@ fn dress_cars(
         if !has_looks && let Some(looks) = &known.looks {
             commands.entity(entity).insert(looks.clone());
         }
-        if !has_tag && let Some(name) = &known.tag {
-            commands.entity(entity).insert(Tag(name.clone()));
+        if !has_tag && let Some(tag) = &known.tag {
+            commands.entity(entity).insert(Tag(tag.clone()));
         }
     }
 }

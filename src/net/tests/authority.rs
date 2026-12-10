@@ -70,7 +70,7 @@ fn other_cars_are_met_where_the_server_has_them_as_it_drives_our_step() {
         let step = connection(&anna).last_step().unwrap();
         let mut remote = anna.world_mut().query::<(&RemoteCar, &Tag)>();
         let body = (remote.iter(anna.world()))
-            .find(|(_, tag)| tag.0 == "Ben")
+            .find(|(_, tag)| tag.0.name == "Ben")
             .and_then(|(car, _)| car.body.clone())
             .expect("Ben's car in Anna's game");
         ours.push((step, body.position));
