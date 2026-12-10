@@ -277,7 +277,7 @@ The game is about tuning every aspect of a car.
 
 Chassis place 1: an early-90s open V10 roadster (made up), the R80 in front, rear-wheel
 drive, limited slip (in its factory rear subframe), two seats (no "Rear bench" slot;
-"Boot lid", `catalogue/items.rs`'s `layout`), trim `merrow.r80`, an inline 6-speed
+"Boot lid", `Car::layout` in `catalogue/chassis.rs`), trim `merrow.r80`, an inline 6-speed
 (every gearbox has a part; a chassis' "Gearbox" slot takes those of its factory
 gearbox's kind, `gearbox_mount`, and `Catalogue::bolting` decides whether it goes on the
 engine). Specs: the reference.
@@ -701,7 +701,7 @@ below are assumptions.
   nothing). No mount: any horn fits.
 - Parts `horn.<slug>` (`Horn::slug`): single-tone 0.4 kg, dual-tone 0.8, low dual-tone
   1.2, classic 1.5, air 3.5; the parts list says `Horn::about`, in "Electronics". Stock
-  (`catalogue/items.rs`' `stock_horn`): single the Vireo, Tessel, Linnet; dual the Merrow,
+  (`Car::horn` in `catalogue/chassis.rs`): single the Vireo, Tessel, Linnet; dual the Merrow,
   Aldine, Bothy; low dual the Harlow; classic the Corwin; the air horn on none. Car
   workshops sell `horn.*`, the tuning shop `horn.air`. The shells' `Chassis::mass` is
   less their stock horn's, so factory cars weigh what they did (`hung_at`: the nose).
@@ -824,7 +824,7 @@ subframe.
 good; the prop shaft's before the final drive), `Wear::Shaft`, from `shaft_defs`: per
 chassis `<id>.drive-shafts` (front, required on chassis whose factory gearbox is
 transverse), `<id>.rear-drive-shafts`, `<id>.prop-shaft`, each also `.uprated` (1.5×)
-and `.race` (2.2×; prop shafts no race), same masses. Stock ratings (`stock_shafts`, in
+and `.race` (2.2×; prop shafts no race), same masses. Stock ratings (`Car::shafts`, in
 the reference) are each ~1.2× the most a factory car of the chassis passes floored
 (`factory_cars_keep_their_shafts`). `items::shafts` finds the three,
 `Driveline::shafts` puts their ratings into `EngineSetup::shafts`. `Condition::shafts`
@@ -837,7 +837,7 @@ shows "Takes … N·m".
 ## The rear-engine subframe
 
 `<chassis>.rear-subframe.engine` ("Rear subframe with an engine bay", 45 kg) for the
-Vireo, Tessel and Aldine (`REAR_ENGINED`; not the Bothy or Merrow):
+Vireo, Tessel and Aldine (`Car::engine_subframe`; not the Bothy or Merrow):
 `Does::EngineSubframe(EngineBay)` of `Kind::RearSubframe`, optional slots "Engine mounts"
 (the front subframe's mount, `<id>.engine-mounts`) and "Drive shafts". Its bay
 (`rear_bay`): "middle, transverse", the front bay's width and height, 0.95 m long, header

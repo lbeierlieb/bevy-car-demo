@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::chassis::Car;
 use super::parts::{
     BLOWER_MANIFOLD, CONNECTING_RODS, CRANKSHAFT, DIVERTER, HEAD_GASKET, INJECTORS, INTERCOOLER,
     INTERCOOLERS, KNOCK_SENSOR, PISTONS, RADIATOR, RADIATORS, ROOTS_BLOWER,
@@ -15,7 +16,7 @@ use crate::items::{
     damper_knobs, engine_knobs, knob, spring_knobs, tire_knobs, wing_knobs,
 };
 use crate::physics::brakes::Brake;
-use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS, SHAFTS};
+use crate::physics::drivetrain::{Differential, FRONT_SHAFTS, PROP_SHAFT, REAR_SHAFTS};
 use crate::physics::engine::hardware::CamDrive;
 use crate::physics::suspension::Linkage;
 use crate::physics::tire::{CLASSIC, RACE, STREET};
@@ -41,11 +42,11 @@ pub const FLYWHEEL: usize = 17;
 pub const CAR_SLOTS: [usize; 6] = [15, 13, 14, 16, 12, DIVERTER];
 
 /// `catalogue` with its part definitions and trims.
-pub fn with_items(catalogue: Catalogue) -> Catalogue {
+pub(super) fn with_items(catalogue: Catalogue, cars: &[Car]) -> Catalogue {
     let mut catalogue = catalogue;
-    catalogue.defs = defs(&catalogue);
+    catalogue.defs = defs(&catalogue, cars);
     let shared: Shared = Arc::new(catalogue.clone());
-    catalogue.trims = trims(&shared);
+    catalogue.trims = trims(&shared, cars);
     catalogue.assemblies = engines(&catalogue);
     catalogue.rehash();
     catalogue
@@ -258,70 +259,46 @@ pub fn gearbox_mount(kind: GearboxKind) -> String {
 /// What a chassis' body is called where it differs: the lid at the back and the spoiler
 /// on it, whether there's a rear bench behind the front seats, and whether it has rear
 /// doors (a four-door).
-struct Layout {
-    lid: &'static str,
-    spoiler: &'static str,
-    rear_bench: bool,
-    rear_doors: bool,
+#[derive(Clone, Copy)]
+pub(super) struct Layout {
+    pub(super) lid: &'static str,
+    pub(super) spoiler: &'static str,
+    pub(super) rear_bench: bool,
+    pub(super) rear_doors: bool,
     /// A single-seat formula car: no doors, fenders, lid, bumpers or skirts (its sidepods
     /// are the shell's), one seat; its body a nose (the front bumper's place) with the
     /// front wing on it (the lip's), an engine cover (the bonnet's), mirrors, the rear wing
     /// and the diffuser on the shell.
-    formula: bool,
+    pub(super) formula: bool,
 }
 
-fn layout(chassis: &str) -> Layout {
-    let hatch = Layout {
+impl Layout {
+    pub(super) const HATCH: Self = Self {
         lid: "Hatch",
         spoiler: "Roof spoiler",
         rear_bench: true,
         rear_doors: false,
         formula: false,
     };
-    match chassis {
-        // An open two-seater.
-        "Merrow" | "Linnet" => Layout {
-            lid: "Boot lid",
-            spoiler: "Boot spoiler",
-            rear_bench: false,
-            ..hatch
-        },
-        // A saloon: a boot lid behind the cabin, and rear doors.
-        "Aldine" => Layout {
-            lid: "Boot lid",
-            spoiler: "Boot spoiler",
-            rear_doors: true,
-            ..hatch
-        },
-        // A tall box: four doors and a split tailgate.
-        "Bothy" => Layout {
-            lid: "Tailgate",
-            rear_doors: true,
-            ..hatch
-        },
-        // A fastback coupé: two doors, a short boot lid behind the rear glass.
-        "Harlow" | "Corwin" => Layout {
-            lid: "Boot lid",
-            spoiler: "Boot spoiler",
-            ..hatch
-        },
-        "Skerry" => Layout {
-            lid: "Engine cover",
-            spoiler: "Rear wing",
-            rear_bench: false,
-            formula: true,
-            ..hatch
-        },
-        _ => hatch,
-    }
+    /// A boot lid behind the cabin.
+    pub(super) const COUPE: Self = Self {
+        lid: "Boot lid",
+        spoiler: "Boot spoiler",
+        ..Self::HATCH
+    };
+    /// An open two-seater.
+    pub(super) const ROADSTER: Self = Self {
+        rear_bench: false,
+        ..Self::COUPE
+    };
 }
 
 /// A chassis' slots: body (what goes on a panel hangs on it: see `panel_slots`), seats, a
 /// wheel, brake, spring and damper at each corner, anti-roll bars, the drivetrain, the
 /// exhaust after the manifold, cooling, the ECU and the engine. Each offers the chassis'
 /// own mount (`<id>.<part>`) where parts are made for the chassis.
-fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
-    let layout = layout(&made.name);
+fn chassis_slots(catalogue: &Catalogue, car: &Car) -> Vec<SlotDef> {
+    let (made, layout) = (&car.chassis, &car.layout);
     let id = made.name.to_lowercase();
     let own = |name: &str, kind: Kind, required: bool, part: &str| {
         on(slot(name, kind, required), &format!("{id}.{part}"))
@@ -338,9 +315,9 @@ fn chassis_slots(catalogue: &Catalogue, made: &Chassis) -> Vec<SlotDef> {
             slot("Driver's seat", Kind::Seat(Seat::Front), true),
         ]
     } else {
-        formed_body(&layout, body)
+        formed_body(layout, body)
     };
-    slots.extend(running_gear(catalogue, made, &layout, own));
+    slots.extend(running_gear(catalogue, made, layout, own));
     slots
 }
 
@@ -492,17 +469,6 @@ fn running_gear(
     slots
 }
 
-/// The horn each road car comes with (`Horn`'s part ids, `horn.<slug>`); some share a
-/// kind, the air horn is only ever swapped in.
-fn stock_horn(chassis: &str) -> Horn {
-    match chassis {
-        "Merrow" | "Aldine" | "Bothy" => Horn::Dual,
-        "Harlow" => Horn::LowDual,
-        "Corwin" => Horn::Classic,
-        _ => Horn::Single,
-    }
-}
-
 /// Every chassis' slots for gadgets (`Gadget`): a tire temperature sensor at each corner,
 /// a gauge of each kind on the dashboard, and the laptop. All optional, fitted by car
 /// workshops and tuning shops.
@@ -579,19 +545,6 @@ pub fn bellhousing_mount(pattern: &str) -> String {
     format!("{pattern} bellhousing")
 }
 
-/// The linkages `chassis`' factory subframes have, front and rear (Claude's pick, after the
-/// user's example of a later hatch on MacPherson struts: the Tessel, like the real cars
-/// of its kind; the tall Bothy on trailing arms at the rear; the Harlow on struts in
-/// front, wishbones standing in for its real multi-link rear; the Corwin's live rear
-/// axle, the user's); the others double wishbones.
-pub fn linkages(chassis: &str) -> [Linkage; 2] {
-    match chassis {
-        "Tessel" | "Harlow" => [Linkage::Strut, Linkage::Wishbone],
-        "Bothy" => [Linkage::Wishbone, Linkage::Arm],
-        "Corwin" => [Linkage::Wishbone, Linkage::LiveAxle],
-        _ => [Linkage::Wishbone; 2],
-    }
-}
 /// How much wider tires widebody fenders and rear flares make room for (mm).
 const ARCH_WIDER: u16 = 40;
 
@@ -603,7 +556,8 @@ const ENGINE_MOUNTS_MASS: f32 = 5.0;
 /// engine mounts for every engine family that fits its bay or its engine subframe's
 /// (`<id>.engine-mounts.<family>`: the subframe's mounting points on one side, the
 /// family's on the other).
-fn front_defs(catalogue: &Catalogue, chassis: &Chassis, add: &mut impl FnMut(Def)) {
+fn front_defs(catalogue: &Catalogue, car: &Car, add: &mut impl FnMut(Def)) {
+    let chassis = &car.chassis;
     let name = &chassis.name;
     let id = name.to_lowercase();
     let subframe = |part: String, title: &str, linkage| {
@@ -618,7 +572,7 @@ fn front_defs(catalogue: &Catalogue, chassis: &Chassis, add: &mut impl FnMut(Def
         .on(&format!("{id}.front-subframe"))
         .slots(vec![mounts_slot(name)])
     };
-    let factory = linkages(name)[0];
+    let factory = car.linkages[0];
     add(subframe(
         format!("{id}.front-subframe"),
         "Front subframe",
@@ -633,9 +587,7 @@ fn front_defs(catalogue: &Catalogue, chassis: &Chassis, add: &mut impl FnMut(Def
             Linkage::Wishbone,
         ));
     }
-    let rear = REAR_ENGINED
-        .contains(&name.as_str())
-        .then(|| rear_bay(chassis));
+    let rear = car.engine_subframe.then(|| rear_bay(chassis));
     for (f, family) in catalogue.families.iter().enumerate() {
         let fits = |bay: &EngineBay| chassis.fit_in(catalogue, f, bay).is_ok();
         if !fits(&chassis.bay) && !rear.as_ref().is_some_and(fits) {
@@ -658,9 +610,9 @@ fn front_defs(catalogue: &Catalogue, chassis: &Chassis, add: &mut impl FnMut(Def
 /// The slots a body panel of `chassis` has for what goes on it: the front lip on the
 /// front bumper, a mirror on a (front) door, the spoiler on the lid, the diffuser under
 /// the rear bumper.
-fn panel_slots(chassis: &str, panel: Panel) -> Vec<SlotDef> {
-    let id = chassis.to_lowercase();
-    let layout = layout(chassis);
+fn panel_slots(car: &Car, panel: Panel) -> Vec<SlotDef> {
+    let id = car.chassis.name.to_lowercase();
+    let layout = car.layout;
     let (name, kind, part) = match panel {
         Panel::FrontBumper if layout.formula => ("Front wing", Panel::FrontLip, "front-lip"),
         _ if layout.formula => return Vec::new(),
@@ -713,12 +665,6 @@ pub const CENTRES: [(&str, &str, f32, Differential); 3] = [
 ];
 const CENTRE_MASS: f32 = 8.0;
 
-/// The chassis an engine subframe is made for (an aftermarket kit, like the real
-/// mid-engine swaps of front-drive hatches): the hatches and the saloon. Not the Bothy (its
-/// rear is the load floor under the tall tailgate, and it has all-wheel drive for
-/// traction) nor the Merrow (two seats, its engine behind the front axle already).
-const REAR_ENGINED: [&str; 3] = ["Vireo", "Tessel", "Aldine"];
-
 /// An engine subframe's mass (kg): the frame and engine mounts, a firewall behind the
 /// seats, the shift cables, and the coolant lines (with their coolant) from the radiator,
 /// which stays at the front.
@@ -761,33 +707,15 @@ const SHAFT_GRADES: [(&str, &str, f32); 3] = [
     ("Race ", ".race", 2.2),
 ];
 
-/// What the stock front drive shafts, rear drive shafts and prop shaft of a chassis take
-/// (N·m each): its factory engines with a margin (measured: `factory_cars_keep_their_shafts`).
-fn stock_shafts(chassis: &str) -> [f32; SHAFTS] {
-    // The rear ones (for an all-wheel-drive conversion) like the front ones, the prop
-    // shaft as strong for the rear axle's torque before its final drive.
-    let [front, rear, prop] = match chassis {
-        "Vireo" => [1400.0; 3],
-        "Merrow" => [0.0, 2600.0, 1700.0],
-        "Tessel" => [1850.0, 1850.0, 925.0],
-        "Aldine" => [1800.0, 1800.0, 900.0],
-        "Bothy" => [2100.0, 2100.0, 1050.0],
-        "Harlow" => [0.0, 3200.0, 1800.0],
-        "Corwin" => [0.0, 1900.0, 1250.0],
-        "Linnet" => [0.0, 1400.0, 700.0],
-        _ => [2000.0, 2000.0, 1000.0],
-    };
-    [front, rear, prop]
-}
-
 /// `chassis`' drive shafts and prop shafts, stock, uprated and race (`SHAFT_GRADES`; prop
 /// shafts stock and uprated): front ones where its gearbox sits across it (`<id>.drive-
 /// shafts…`), rear ones where its floor has or can take a tunnel or behind a transaxle
 /// (`<id>.rear-drive-shafts…`), prop shafts with a tunnel (`<id>.prop-shaft…`).
-fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
+fn shaft_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
+    let chassis = &car.chassis;
     let name = &chassis.name;
     let id = name.to_lowercase();
-    let stock = stock_shafts(name);
+    let stock = car.shafts;
     let front = gearboxes[chassis.gearbox].kind == GearboxKind::Transverse;
     let transaxle = gearboxes[chassis.gearbox].kind == GearboxKind::Transaxle;
     let rear = chassis.tunnel != Tunnel::Never;
@@ -852,7 +780,8 @@ fn shaft_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def
 /// and where its floor has or can take a tunnel a prop shaft, rear drive shafts, a rear
 /// subframe with a mount (`<id>.rear-subframe.awd`, made for its pickup points, unless the
 /// factory one has a mount), and a floor tunnel to weld in where it takes one.
-fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
+fn rear_defs(car: &Car, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)) {
+    let chassis = &car.chassis;
     let name = &chassis.name;
     let id = name.to_lowercase();
     let mounted = gearboxes[chassis.gearbox].kind == GearboxKind::Inline;
@@ -864,7 +793,7 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
             Kind::RearSubframe,
             Does::RearSubframe {
                 mount,
-                linkage: linkages(name)[1],
+                linkage: car.linkages[1],
             },
             [1.3, 0.7, 0.35],
             if mount {
@@ -895,7 +824,7 @@ fn rear_defs(chassis: &Chassis, gearboxes: &[Gearbox], add: &mut impl FnMut(Def)
         "Rear subframe"
     };
     add(subframe(format!("{id}.rear-subframe"), title, mounted));
-    if REAR_ENGINED.contains(&name.as_str()) {
+    if car.engine_subframe {
         add(Def::new(
             &format!("{id}.rear-subframe.engine"),
             "Rear subframe with an engine bay",
@@ -1157,7 +1086,7 @@ fn body_aero(part: &str) -> Aero {
 /// (the shaped floor's), their numbers at the wings' `WING_REFERENCE` angle: about 2.8 m²
 /// of downforce area at the factory angle, 40 % of it at the front, against ~0.9 m² of
 /// drag area with the chassis'. The floor's share grows nearer the ground (`ground`).
-fn formula_body(id: &str, chassis: &str, add: &mut impl FnMut(Def)) {
+fn formula_body(id: &str, car: &Car, add: &mut impl FnMut(Def)) {
     let aero = |drag, downforce, ground, wing| Aero {
         drag,
         downforce,
@@ -1224,7 +1153,7 @@ fn formula_body(id: &str, chassis: &str, add: &mut impl FnMut(Def)) {
             mass,
         )
         .on(&format!("{id}.{part}"))
-        .slots(panel_slots(chassis, panel))
+        .slots(panel_slots(car, panel))
         .painted();
         if aero.wing {
             def = def.knobs(wing_knobs());
@@ -1246,10 +1175,11 @@ fn formula_body(id: &str, chassis: &str, add: &mut impl FnMut(Def)) {
     .knobs(wing_knobs()));
 }
 
-fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
+fn defs(catalogue: &Catalogue, cars: &[Car]) -> Vec<PartDef> {
     let mut defs = Vec::new();
     let mut add = |def: Def| defs.push(def.done());
-    for (c, chassis) in catalogue.chassis.iter().enumerate() {
+    for (c, car) in cars.iter().enumerate() {
+        let chassis = &car.chassis;
         let name = &chassis.name;
         let id = name.to_lowercase();
         let body = &chassis.body;
@@ -1264,15 +1194,15 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
         )
         .painted()
         .knobs(chassis_knobs())
-        .slots(chassis_slots(catalogue, chassis));
+        .slots(chassis_slots(catalogue, car));
         if chassis.tunnel == Tunnel::Factory {
             shell = shell.provides(TUNNEL);
         }
         add(shell);
-        front_defs(catalogue, chassis, &mut add);
-        rear_defs(chassis, &catalogue.gearboxes, &mut add);
-        shaft_defs(chassis, &catalogue.gearboxes, &mut add);
-        let layout = layout(name);
+        front_defs(catalogue, car, &mut add);
+        rear_defs(car, &catalogue.gearboxes, &mut add);
+        shaft_defs(car, &catalogue.gearboxes, &mut add);
+        let layout = car.layout;
         let panels = [
             (
                 "front-bumper",
@@ -1330,7 +1260,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
             ),
         ];
         if layout.formula {
-            formula_body(&id, name, &mut add);
+            formula_body(&id, car, &mut add);
         } else {
             for (part, title, panel, size, mass) in panels {
                 if panel == Panel::RearDoor && !layout.rear_doors {
@@ -1346,7 +1276,7 @@ fn defs(catalogue: &Catalogue) -> Vec<PartDef> {
                 );
                 add(def
                     .on(&format!("{id}.{part}"))
-                    .slots(panel_slots(name, panel))
+                    .slots(panel_slots(car, panel))
                     .painted());
             }
             // Widebody fenders, and rear flares to weld on: room for tires `ARCH_WIDER` wider.
@@ -2530,20 +2460,21 @@ fn rear_subframe(catalogue: &Catalogue, id: &str, differential: Option<Item>) ->
 }
 
 /// The stock cars of every chassis (see `trim_specs`).
-fn trims(catalogue: &Shared) -> Vec<Trim> {
+fn trims(catalogue: &Shared, cars: &[Car]) -> Vec<Trim> {
     let def = |id: &str| {
         (catalogue.defs.iter())
             .position(|def| def.id == id)
             .unwrap_or_else(|| panic!("no part {id}"))
     };
     let mut trims = Vec::new();
-    for (c, chassis) in catalogue.chassis.iter().enumerate() {
+    for (c, model) in cars.iter().enumerate() {
+        let chassis = &model.chassis;
         let id = chassis.name.to_lowercase();
         for spec in trim_specs(&chassis.name) {
             let mut car = Item::new(catalogue, def(&id), chassis.paint);
             let made = |part: &str| Item::new(catalogue, def(part), chassis.paint);
             let slots = catalogue.defs[car.def].slots.clone();
-            let formula = layout(&chassis.name).formula;
+            let formula = model.layout.formula;
             for (slot, item) in slots.iter().zip(&mut car.slots) {
                 let part = match slot.kind {
                     // A formula car's nose with its front wing.
@@ -2580,7 +2511,7 @@ fn trims(catalogue: &Shared) -> Vec<Trim> {
                     Kind::Seat(Seat::RearBench) => "rear-bench.stock".into(),
                     Kind::DriveShafts => format!("{id}.drive-shafts"),
                     Kind::Knuckle => "knuckle.standard".into(),
-                    Kind::Horn => format!("horn.{}", stock_horn(&chassis.name).slug()),
+                    Kind::Horn => format!("horn.{}", model.horn.slug()),
                     Kind::Brake => {
                         let front = slot.name.contains("front");
                         format!("{id}.brake.{}", spec.brakes[usize::from(!front)])

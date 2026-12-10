@@ -1,13 +1,16 @@
 //! The built-in catalogue's chassis, gearboxes, clutches, suspension kits and paints.
 
+use super::items::Layout;
 use super::{AdapterDef, Clutch, Paint, Suspension};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
 use crate::chassis::{
     Chassis, EngineBay, Gearbox, GearboxKind, Nose, Orientation, RollBars, Tunnel,
 };
-use crate::physics::drivetrain::Automatic;
+use crate::items::Horn;
+use crate::physics::drivetrain::{Automatic, SHAFTS};
 use crate::physics::fuel::Tank;
+use crate::physics::suspension::Linkage;
 use crate::physics::tire::{CLASSIC, RACE, STREET};
 use crate::wheels::{Rim, TireSize, Wheel, WheelRoom};
 
@@ -380,7 +383,36 @@ pub const fn wheel(diameter: u8, rim_width: u8, width: u16, aspect: u8, compound
 /// The hot hatch (with its base engine, the B16), which the game starts with.
 pub const DEFAULT_CHASSIS: usize = 0;
 
-pub fn chassis() -> Vec<Chassis> {
+/// A car of the built-in catalogue: its chassis and what `items` makes its parts and
+/// trims from. Everything the catalogue knows of one car by name is in its constructor
+/// below; `cars` lists them in the chassis' places.
+pub(super) struct Car {
+    pub(super) chassis: Chassis,
+    pub(super) layout: Layout,
+    /// The horn it comes with (`Horn`'s part ids, `horn.<slug>`); some share a kind, the
+    /// air horn is only ever swapped in. A formula car has no slot for one.
+    pub(super) horn: Horn,
+    /// The linkages its factory subframes have, front and rear (Claude's pick, after the
+    /// user's example of a later hatch on MacPherson struts: the Tessel, like the real
+    /// cars of its kind; the tall Bothy on trailing arms at the rear; the Harlow on
+    /// struts in front, wishbones standing in for its real multi-link rear; the Corwin's
+    /// live rear axle, the user's); the others double wishbones.
+    pub(super) linkages: [Linkage; 2],
+    /// What its stock front drive shafts, rear drive shafts and prop shaft take (N·m
+    /// each): its factory engines with a margin (measured:
+    /// `factory_cars_keep_their_shafts`). The rear ones (for an all-wheel-drive
+    /// conversion) like the front ones, the prop shaft as strong for the rear axle's
+    /// torque before its final drive.
+    pub(super) shafts: [f32; SHAFTS],
+    /// Whether an engine subframe is made for it (an aftermarket kit, like the real
+    /// mid-engine swaps of front-drive hatches): the hatches and the saloon. Not the
+    /// Bothy (its rear is the load floor under the tall tailgate, and it has all-wheel
+    /// drive for traction) nor the Merrow (two seats, its engine behind the front axle
+    /// already).
+    pub(super) engine_subframe: bool,
+}
+
+pub(super) fn cars() -> Vec<Car> {
     vec![
         vireo(),
         merrow(),
@@ -396,8 +428,8 @@ pub fn chassis() -> Vec<Chassis> {
 
 /// The modern 2+2 coupé: a long-bonnet fastback with a turbo four or a V8 along the nose,
 /// driving the rear wheels.
-fn harlow() -> Chassis {
-    Chassis {
+fn harlow() -> Car {
+    let chassis = Chassis {
         name: "Harlow".into(),
         class: "Coupé".into(),
         about: "A modern long-bonnet fastback with two seats in front and two small ones \
@@ -597,13 +629,22 @@ fn harlow() -> Chassis {
                 area([0, 7], [8, 13], 0, 8, Some("Passenger seat")),
             ],
         },
+    };
+    Car {
+        chassis,
+        // A fastback coupé: two doors, a short boot lid behind the rear glass.
+        layout: Layout::COUPE,
+        horn: Horn::LowDual,
+        linkages: [Linkage::Strut, Linkage::Wishbone],
+        shafts: [0.0, 3200.0, 1800.0],
+        engine_subframe: false,
     }
 }
 
 /// The sixties pony car: a long-bonnet fastback with the small-block V8 along the nose,
 /// driving the rear wheels through a live axle.
-fn corwin() -> Chassis {
-    Chassis {
+fn corwin() -> Car {
+    let chassis = Chassis {
         name: "Corwin".into(),
         class: "Coupé".into(),
         about: "A sixties long-bonnet fastback with two seats in front and a small bench \
@@ -767,12 +808,20 @@ fn corwin() -> Chassis {
                 area([0, 6], [8, 13], 0, 7, Some("Passenger seat")),
             ],
         },
+    };
+    Car {
+        chassis,
+        layout: Layout::COUPE,
+        horn: Horn::Classic,
+        linkages: [Linkage::Wishbone, Linkage::LiveAxle],
+        shafts: [0.0, 1900.0, 1250.0],
+        engine_subframe: false,
     }
 }
 
 /// The K-series box: a tall, square four-door with a split tailgate.
-fn bothy() -> Chassis {
-    Chassis {
+fn bothy() -> Car {
+    let chassis = Chassis {
         name: "Bothy".into(),
         class: "Tall wagon".into(),
         about: "A tall, square box on wheels from the early two-thousands: upright glass, \
@@ -947,12 +996,25 @@ fn bothy() -> Chassis {
                 area([0, 8], [8, 14], 0, 12, Some("Passenger seat")),
             ],
         },
+    };
+    Car {
+        chassis,
+        // A tall box: four doors and a split tailgate.
+        layout: Layout {
+            lid: "Tailgate",
+            rear_doors: true,
+            ..Layout::HATCH
+        },
+        horn: Horn::Dual,
+        linkages: [Linkage::Wishbone, Linkage::Arm],
+        shafts: [2100.0, 2100.0, 1050.0],
+        engine_subframe: false,
     }
 }
 
 /// The K-series saloon: a mid-size four-door from the early two-thousands.
-fn aldine() -> Chassis {
-    Chassis {
+fn aldine() -> Car {
+    let chassis = Chassis {
         name: "Aldine".into(),
         class: "Saloon".into(),
         about: "A long, quiet four-door saloon from the early two-thousands: a low nose, a \
@@ -1125,6 +1187,18 @@ fn aldine() -> Chassis {
                 area([0, 8], [8, 13], 0, 10, Some("Passenger seat")),
             ],
         },
+    };
+    Car {
+        chassis,
+        // A saloon: a boot lid behind the cabin, and rear doors.
+        layout: Layout {
+            rear_doors: true,
+            ..Layout::COUPE
+        },
+        horn: Horn::Dual,
+        linkages: [Linkage::Wishbone; 2],
+        shafts: [1800.0, 1800.0, 900.0],
+        engine_subframe: true,
     }
 }
 
@@ -1136,8 +1210,8 @@ fn gearbox(name: &str) -> usize {
 }
 
 /// The K-series hatch: a tall one-box three-door from the early two-thousands.
-fn tessel() -> Chassis {
-    Chassis {
+fn tessel() -> Car {
+    let chassis = Chassis {
         name: "Tessel".into(),
         class: "Hatchback".into(),
         about: "A roomy three-door hatch from the early two-thousands: a short, sloping \
@@ -1311,12 +1385,20 @@ fn tessel() -> Chassis {
                 area([0, 8], [7, 12], 0, 10, Some("Passenger seat")),
             ],
         },
+    };
+    Car {
+        chassis,
+        layout: Layout::HATCH,
+        horn: Horn::Single,
+        linkages: [Linkage::Strut, Linkage::Wishbone],
+        shafts: [1850.0, 1850.0, 925.0],
+        engine_subframe: true,
     }
 }
 
 /// The hot hatch.
-fn vireo() -> Chassis {
-    Chassis {
+fn vireo() -> Car {
+    let chassis = Chassis {
         name: "Vireo".into(),
         class: "Hatchback".into(),
         about: "A light three-door hatch from the early nineties: low nose, long glass, a \
@@ -1479,12 +1561,20 @@ fn vireo() -> Chassis {
                 area([0, 8], [7, 12], 0, 9, Some("Passenger seat")),
             ],
         },
+    };
+    Car {
+        chassis,
+        layout: Layout::HATCH,
+        horn: Horn::Single,
+        linkages: [Linkage::Wishbone; 2],
+        shafts: [1400.0; 3],
+        engine_subframe: true,
     }
 }
 
 /// The V10 roadster.
-fn merrow() -> Chassis {
-    Chassis {
+fn merrow() -> Car {
+    let chassis = Chassis {
         name: "Merrow".into(),
         class: "Roadster".into(),
         about: "An early-nineties open two-seater built round an eight-litre V10: a long, low \
@@ -1628,14 +1718,22 @@ fn merrow() -> Chassis {
                 area([0, 7], [7, 12], 0, 6, Some("Passenger seat")),
             ],
         },
+    };
+    Car {
+        chassis,
+        layout: Layout::ROADSTER,
+        horn: Horn::Dual,
+        linkages: [Linkage::Wishbone; 2],
+        shafts: [0.0, 2600.0, 1700.0],
+        engine_subframe: false,
     }
 }
 
 /// The formula car: a single seater of the early nineties the size of the junior series,
 /// a K20R behind the driver and a transaxle at the rear axle, wings at both ends and a
 /// shaped floor: grip that grows with the square of the speed.
-fn skerry() -> Chassis {
-    Chassis {
+fn skerry() -> Car {
+    let chassis = Chassis {
         name: "Skerry".into(),
         class: "Formula".into(),
         about: "A single-seat formula car of the early nineties, the size of the junior \
@@ -1779,13 +1877,27 @@ fn skerry() -> Chassis {
             base: 0.0,
             areas: vec![],
         },
+    };
+    Car {
+        chassis,
+        layout: Layout {
+            lid: "Engine cover",
+            spoiler: "Rear wing",
+            rear_bench: false,
+            formula: true,
+            ..Layout::HATCH
+        },
+        horn: Horn::Single,
+        linkages: [Linkage::Wishbone; 2],
+        shafts: [2000.0, 2000.0, 1000.0],
+        engine_subframe: false,
     }
 }
 
 /// The small roadster: a light open two-seater of the late eighties, a 1.6 twin-cam set
 /// back along the nose, the rear wheels driven, pop-up lamps.
-fn linnet() -> Chassis {
-    Chassis {
+fn linnet() -> Car {
+    let chassis = Chassis {
         name: "Linnet".into(),
         class: "Roadster".into(),
         about: "A small, light open two-seater of the late eighties: a 1.6 twin-cam set back \
@@ -1925,6 +2037,14 @@ fn linnet() -> Chassis {
                 area([0, 7], [7, 12], 0, 6, Some("Passenger seat")),
             ],
         },
+    };
+    Car {
+        chassis,
+        layout: Layout::ROADSTER,
+        horn: Horn::Single,
+        linkages: [Linkage::Wishbone; 2],
+        shafts: [0.0, 1400.0, 700.0],
+        engine_subframe: false,
     }
 }
 
@@ -2288,7 +2408,7 @@ mod tests {
     /// closed car and stay well above the driver's eye, or it hides the gauges.
     #[test]
     fn roof_linings_hang_above_the_eyes() {
-        for chassis in super::chassis() {
+        for super::Car { chassis, .. } in super::cars() {
             let Some(roof) = chassis.body.roof() else {
                 assert!(chassis.body.greenhouse().is_none(), "{}", chassis.name);
                 continue;

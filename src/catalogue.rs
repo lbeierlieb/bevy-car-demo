@@ -300,17 +300,19 @@ impl std::fmt::Debug for Catalogue {
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub fn builtin() -> Shared {
     use std::sync::LazyLock;
-    static BUILTIN: LazyLock<Shared> =
-        LazyLock::new(|| Arc::new(items::with_items(builtin_parts())));
+    static BUILTIN: LazyLock<Shared> = LazyLock::new(|| {
+        let cars = chassis::cars();
+        Arc::new(items::with_items(builtin_parts(&cars), &cars))
+    });
     BUILTIN.clone()
 }
 
 /// The built-in catalogue before its items: its engines' presets fitting their factory
 /// ECUs.
 #[cfg(any(test, not(target_arch = "wasm32")))]
-fn builtin_parts() -> Catalogue {
+fn builtin_parts(cars: &[chassis::Car]) -> Catalogue {
     let mut catalogue = Catalogue::new(
-        chassis::chassis(),
+        cars.iter().map(|car| car.chassis.clone()).collect(),
         chassis::gearboxes(),
         chassis::clutches(),
         chassis::suspensions(),

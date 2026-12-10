@@ -312,7 +312,7 @@ capped):
   at the belt), tall load space; `bothy.2-4` K24, `bothy.2-4-awd` with a reactive centre
   coupling, its AWD rear subframe, rear drive shafts and prop shaft; floor tunnel
   `Tunnel::Factory`). Specs, masses and measured times: the reference.
-- Layouts (`catalogue/items.rs`'s `layout`) say lid, spoiler, rear bench and
+- Layouts (`Car::layout` in `catalogue/chassis.rs`) say lid, spoiler, rear bench and
   `rear_doors` (slots "Left/Right rear door", part `<chassis>.rear-door`; slot needs found
   by name). Brakes are `scaled_brakes` of the hatch's. They don't power-slide (front
   drive).
@@ -350,7 +350,7 @@ through "6-speed (inline, H/D pattern)" (on the shell's "Gearbox" slot), floor t
 3.55, limited slip, 255/40 R19 / 275/40 R19, `front-vented-large` four-piston, vented
 rear). Its own brakes (`coupe_brakes` in `catalogue/items.rs`, not `scaled_brakes`:
 those are 83 % front, too much for a 52 % front car); the big six-piston kit at tuning
-shops. Struts in front, wishbones at the rear (`linkages`). "Boot lid", "Boot
+shops. Struts in front, wishbones at the rear (`Car::linkages`). "Boot lid", "Boot
 spoiler", rear bench, two doors. Specs and measured numbers: the reference.
 - **Automatic trims** `harlow.2-3t-auto` and `harlow.5-0-auto` ("Harlow 2.3T
   Automatic", "… 5.0 Automatic"; `TrimSpec::id` sets the id where it isn't the name's
@@ -561,7 +561,7 @@ kg, 320 N·m, shifts 0.08 s), final drive 3.6, ride 3.2 / 3.6 Hz, damping 0.5.
 
 ## Drive shafts: stock ratings
 
-`stock_shafts`: Vireo 1400, Merrow rear 2600 / prop 1700, Skerry 2000 (the fallback), Tessel 1850, Aldine 1800,
+`Car::shafts`: Vireo 1400, Merrow rear 2600 / prop 1700, Skerry 2000, Tessel 1850, Aldine 1800,
 Bothy 2100 (rear as the front, prop half), Harlow rear 3200 / prop 1800, Corwin rear 1900 /
 prop 1250, Linnet rear 1400 / prop 700 (both a clutch dump's), the others each ~1.2× the
 most a factory car of the chassis passes floored.
