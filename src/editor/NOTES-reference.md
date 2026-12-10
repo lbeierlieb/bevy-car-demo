@@ -209,7 +209,10 @@ road's edge, kerb bevelled 3 cm), the default car, measured:
 `road_style` and `land_class` (`tools/bake/src/main.rs`) and the modules named here.
 
 - **Roads**: `highway`, `width` (else guessed by kind), `surface`, `tracktype`, `lanes`,
-  `oneway`, `bridge`, `tunnel`. `smoothness` sets the bumps (`src/relief.rs`, ISO 8608):
+  `oneway`, `bridge`, `tunnel`. Lanes each way and what they're for:
+  `lanes:forward|backward`, `turn:lanes` and `change:lanes` (each also `:forward`,
+  `:backward`; they place the lane lines, turn arrows and the motorway's merge and exit
+  lanes); `junction=roundabout|circular` makes a road a roundabout (one way). `smoothness` sets the bumps (`src/relief.rs`, ISO 8608):
   `excellent`, `good` (A), `intermediate` (B), `bad` (C), `very_bad` (D), `horrible`
   (E); untagged asphalt is `good`, stones `intermediate`, gravel between `intermediate`
   and `bad`, dirt between `bad` and `very_bad`. To make a stretch rougher, split the way
@@ -217,12 +220,17 @@ road's edge, kerb bevelled 3 cm), the default car, measured:
 - **Road features** (nodes on or beside a road): `traffic_calming=bump` (0.6 m long,
   8 cm high), `hump` (3.7 m, 7 cm), `table` (8 m with 1 m ramps, 7 cm),
   `hazard=pothole` (0.8 m across, 6 cm deep); `height`, `diameter`, `depth` (m)
-  override. `highway=stop|give_way` paint junction lines.
+  override. `highway=stop|give_way` paint junction lines; `highway=traffic_signals`
+  and `crossing=traffic_signals` nodes are traffic's lights; a zebra is a node with
+  `crossing=zebra`, `crossing_ref=zebra`, `crossing:markings=zebra`, or
+  `crossing=uncontrolled|marked` with `crossing:markings=yes`.
 - **Paths**: footway 2 m, cycleway 2.5 m, path and bridleway 1.5 m, pedestrian street
   6 m (`width` wins); untagged paths and bridleways are earth. Steps aren't baked.
 - **Sidewalks**: `sidewalk=both|left|right` (or `sidewalk:left` …), 1.5 m
   (`sidewalk:width`); `cycleway=track` (or `cycleway:left|right|both`) adds a 1.8 m
-  cycle track beyond it. `cycleway=lane` isn't drawn.
+  cycle track beyond it. `cycleway=lane` (or `cycleway:both|left|right`; exclusive by
+  `cycleway[:side]:lane=exclusive`) is a cycle lane's line, painted where the road is wide
+  enough (`markings.rs`, `cycle_lanes`).
 - **Water**: `waterway=river` 6 m, `stream` and `canal` 1.5 m, `drain` and `ditch`
   0.8 m (culverts left out), drawn downstream; `natural=water`,
   `landuse=basin|reservoir` for lakes. All at most 0.5 m deep with gentle banks, so a

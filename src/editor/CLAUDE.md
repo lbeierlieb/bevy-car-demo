@@ -60,7 +60,7 @@ OSM lines lie on the line between the left two lanes (the carriageways' lines ar
 its width less 4.25 m (the left edge stays; medians 1.3 m and up); points shared with
 ramps move too, the ramp following over 30 m. Carriageways widen into merge and exit
 lanes over `SWAP` (30 m), also where one ends at a ramp's node and the next starts there
-(`motorway::goes_on`, the game's `lanes::goes_on`). Terrain file v28: road flags 16 (a
+(`motorway::goes_on`, the game's `lanes::goes_on`). The terrain file's road flags: 16 (a
 carriageway, `Road::shoulder`) and 32 (its rightmost lane in the shoulder's place,
 `Road::in_shoulder`). The game's lane constants (`lanes::STRIP`, `FIRST_LANE`, `LANE`,
 `SHOULDER`) must match the bake's (`the_carriageways_have_their_cross_section`). How
@@ -103,14 +103,14 @@ the room to pass on the RING), with a gate before the door and gaps 0.6 m round
 driveways, paths and houses and 2.5 m round curbed corners; none within 3 m of a mapped
 barrier. Neighbours under 8 m apart get a hedge or fence down the gap to the rear. A
 farm building within 25 m makes a gravel yard (class 12) instead, no fence. All hashed
-from the houses' ids (deterministic). The fences go into the map's fence list (terrain
-file v22 adds the plants), so the game draws them and makes them solid as any.
+from the houses' ids (deterministic). The fences go into the map's fence list (the
+plants into the terrain file's own list), so the game draws them and makes them solid as any.
 
 **The open country** (`tools/bake/src/country.rs`, one function and constant block per
 rule; after the chunks' detail is settled, as it reads land use as the game does:
 a coarse chunk's class at each block's middle): trees and hedges hashed from OSM ids,
-so a re-bake is stable; tuning is a re-bake. Plants carry a kind (`PlantKind`, terrain
-file v26: bush, garden tree, broadleaf, fruit, bank), drawn by `trees::Forest`
+so a re-bake is stable; tuning is a re-bake. Plants carry a kind (`PlantKind`, in the terrain
+file: bush, garden tree, broadleaf, fruit, bank), drawn by `trees::Forest`
 (`trees::Kind::Fruit`, `Kind::Bank`: rounder two-ring crowns) into each chunk's trees
 mesh (`trees::TreeMesh`, swaying in the wind: see "Trees in the wind" in the `visuals`
 skill; hedges are fences and stay in the objects mesh, still); every tree's trunk is an
@@ -185,7 +185,7 @@ keep the land near roads drivable (verges, embankments, slopes beside them):
 
 ### The map's chunks in the terrain
 
-A baked map is the chunks on it, not a whole rectangle (terrain file v31). The file has
+A baked map is the chunks on it, not a whole rectangle. The file has
 the chunk grid's origin (chunk (0, 0)'s corner, cells from the frame's centre: Gerach
 (−2400, −2112), so (−4800, −4224) m), the rectangle round the chunks (its first chunk on
 the grid, chunks along x and z), a bit per chunk of it (on the map or not), then only
@@ -222,8 +222,8 @@ the chunks on it; a lake chunk's index is in the rectangle.
   that's out) the ground is the nearest chunk's last triangles' planes (`locate`). The
   road grid keeps a block per chunk on the map (`RoadGrid::at`; none elsewhere), shared
   by a terrain's clones (an `Arc`: the tests clone Gerach a lot). Gerach (12,334 chunks):
-  ~275 MB as loaded (118.5 heights, 100 road grid entries), read in ~2.3 s; the file 26.7
-  fifth ~155 MB. The obstacle grid is sized by its boxes' extent (~5 MB).
+  ~275 MB as loaded (118.5 heights, 100 road grid entries), read in ~2.3 s; the file 26.7 MB.
+  The obstacle grid is sized by its boxes' extent (~5 MB).
 - Tests on maps of any shape: `Terrain::masked` (a map with chunks taken away, in
   memory); `terrain::mask_tests` (a file of two groups of chunks, the L with a hole: `has`,
   the edge distance, barricades, skirt, traffic's end; the ignored `terrain_memory`
@@ -262,8 +262,8 @@ the same function (`the_tools_edge_is_the_games_on_a_masked_map`).
   off) short of them.
 - **The rescue line** (`EDGE_RESCUE`, 20 m; `Terrain::inside`): the server rescues a car
   whose middle is past it as if R were pressed (`Shadow::step`): the round's rule, else
-  (`Never`, also the hunted) to the road. Not on a map without roads (`Terrain::flat`,
-  the web's placeholder: nowhere to take it, and tests put cars at Gerach's spawn on it).
+  (`Never`, also the hunted) to the road. Not on a map without roads (nowhere to take it: `Terrain::empty`, the web's
+  placeholder, and `Terrain::flat`, on which tests put cars at Gerach's spawn).
   Cars are set down on the road (R, spawns, shops' kerb spots, `drive_spot_along`,
   `road_spawns`, `paved_road_near`) only `SET_DOWN_IN` (10 m) inside the barricades
   (`Terrain::set_down_inside`), never on the stubs beyond. Past the barricades the game
@@ -306,7 +306,7 @@ Gotchas to know anyway:
 - **Sidewalks and cycle tracks** (`tools/bake/src/sidewalks.rs`): from `sidewalk*` and
   `cycleway*=track` tags (`sidewalk:width`, else 1.5 m; a track 1.8 m beyond the
   sidewalk), laid after the profiles and corners as roads of their own (`Road::raised`,
-  paths, kinds `Slabs`/`Track`; terrain file v20) on the road's edge + `KERB` (10 cm),
+  paths, kinds `Slabs`/`Track`) on the road's edge + `KERB` (10 cm),
   always with the road on their left (`kerbed`: the left edge is the kerb). Cut where
   another road or a curbed corner crosses (lowered to 2 cm over the last 3 m + 1 m ramp:
   the lowered kerb), lowered 3 m where a path crosses, narrowed to 0.8 m then stopped
@@ -339,16 +339,14 @@ Gotchas to know anyway:
   `turn:lanes*`, `change:lanes*`: a one-way road's plain lists are its own way's, a
   two-way road's plain `change:lanes` lists the lanes against its points first, as seen
   along them; `merge_to_left|right` and `none` have bits too; the `lanes=2` roads
-  tagged `change:lanes=no|no` read as one lane each way that may not cross; terrain
-  file v27, v28 adds the motorway's shoulder flags; its cycle lanes per side
+  tagged `change:lanes=no|no` read as one lane each way that may not cross; its cycle lanes per side
   (`Road::cycle`, `CycleLane`: from `cycleway`, `cycleway:both|left|right` = `lane`, a plain
-  one on both sides, a one-way road's on its right; exclusive by `cycleway[:side]:lane`;
-  terrain file v29); how Gerach's pockets lie: `src/lanes.rs`' header), the road each end runs on into (see "Width changes" in
+  one on both sides, a one-way road's on its right; exclusive by `cycleway[:side]:lane`); how Gerach's pockets lie: `src/lanes.rs`' header), the road each end runs on into (see "Width changes" in
   the reference), and `Terrain::junction_lines` from the `highway=stop|give_way` nodes on
-  a road's way (terrain file v25), and `Terrain::zebras` from zebra nodes (`roads::zebra`:
+  a road's way, and `Terrain::zebras` from zebra nodes (`roads::zebra`:
   `crossing=zebra`, `crossing_ref=zebra`, `crossing:markings=zebra`, or
   `crossing=uncontrolled|marked` with `crossing:markings=yes`: in Germany a marked crossing
-  without lights is a zebra; terrain file v30; traffic ignores them). How it's painted is decided in the game, so the rules
+  without lights is a zebra; traffic ignores them). How it's painted is decided in the game, so the rules
   are tuned without a re-bake.
 - **Which roads**: lines along only on asphalt roads for cars (not paths, sidewalks)
   of class motorway to unclassified (`lined`); residential, living streets, service,
