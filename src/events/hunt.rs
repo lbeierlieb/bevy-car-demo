@@ -153,12 +153,10 @@ pub mod shown {
 
     /// The lobby's menu id, its width, and its rows' ids.
     mod menus {
-        use crate::net::protocol::PlayerId;
-
         pub const LOBBY: u16 = 1;
         pub const WIDTH: f32 = 440.0;
 
-        /// The rows' ids (each player's `PLAYER_ROWS` on).
+        /// The rows' ids (each player's is `race`'s `player_row`).
         pub mod rows {
             pub const LAST: u16 = 1;
             pub const WAITING: u16 = 2;
@@ -175,13 +173,9 @@ pub mod shown {
             pub const CARS: u16 = 16;
             pub const WHO_SETS: u16 = 17;
             pub const LENT: u16 = 18;
-            pub const PLAYER_ROWS: u16 = 0x4000;
         }
 
-        /// The row of `player` among the players.
-        pub fn player_row(player: PlayerId) -> u16 {
-            rows::PLAYER_ROWS + (player % 0x3fff) as u16
-        }
+        pub use crate::events::race::shown::menus::player_row;
 
         #[cfg(test)]
         mod tests {
@@ -304,10 +298,7 @@ pub mod shown {
         };
         let settings = round.hunt()?;
         let event = viewer.event()?;
-        let called = |player: PlayerId| match viewer.name(player) {
-            name if player == viewer.player => format!("{name} (you)"),
-            name => name.to_string(),
-        };
+        let called = |player: PlayerId| crate::events::race::shown::menus::called(viewer, player);
         let hunted = called(round.host);
         let hosting = viewer.hosting();
         let mut list = Vec::new();
