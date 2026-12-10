@@ -549,8 +549,9 @@ Details: the reference's "The body in pieces" (read it before changing either fi
   `engines::without_forced_induction_parts`), and the intercooler's slot holds "None"
   (`NO_INTERCOOLER`, its first part) unless the preset fits one: a turbo or supercharger
   comes without. So a turbo put on such an engine runs without either until they're
-  fitted. Saved cars lose a stock valve nothing uses (`saved::drop_idle_charge_parts`,
-  on loading). Tests' turbo engines: `Parts::fit_turbo` (turbo, the small intercooler,
+  fitted. A stock (recirculating) valve in a car without a turbo (the turbo taken
+  off, the valve left) is gone when the car is next read from its save, "None"
+  in its place; a vented one stays (`saved::drop_idle_charge_parts`). Tests' turbo engines: `Parts::fit_turbo` (turbo, the small intercooler,
   recirculating valve).
 - **Intercoolers and radiators are the same on any engine** (user's decision), sized
   absolutely (`parts::INTERCOOLERS`: Small to Very large, the D23T's and the K20S's

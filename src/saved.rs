@@ -503,9 +503,10 @@ fn fill_new_slots(
 }
 
 /// An engine without a turbo has "None" for its diverter valve
-/// (`engines::without_forced_induction_parts`); cars saved before the diverter valve had a
-/// "None" carry the stock one, which does nothing there: out, unless a turbo is fitted. A
-/// vented valve stays.
+/// (`engines::without_forced_induction_parts`), but nothing takes the valve out with the
+/// turbo: a car read with the stock (recirculating) valve and no turbo (taken off since
+/// the valve went in), where it does nothing, gets "None" in its place (the valve is
+/// gone). A vented valve stays.
 fn drop_idle_charge_parts(catalogue: &Catalogue, car: &mut Item) {
     use crate::catalogue::DIVERTER;
     let turbo = (car.all().iter()).any(|item| {
