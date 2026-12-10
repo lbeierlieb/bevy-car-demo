@@ -1,0 +1,669 @@
+//! The roads as drawn: the grid of road segments near each cell (`RoadGrid`), the ribbons
+//! along the roads per chunk (`RoadRibbons`), a ribbon's segment and its outline
+//! (`Strip`), and the clipping that leaves only the best road drawn where roads overlap
+//! (`Terrain::covered_in`, `uncovered`).
+
+use super::*;
+
+/// The road segments (road, segment start) whose ribbons reach into each cell of a grid
+/// over the map, and the corners ((road count + corner, 0)), in compressed rows. Kept in
+/// blocks of a chunk each, only for the chunks on the map: a cell elsewhere has none.
+#[derive(Clone)]
+pub(super) struct RoadGrid {
+    lo: Vec2,
+    /// A cell's side (m): `ROAD_CELL`, or a little more so a chunk is a whole number of
+    /// them.
+    cell: f32,
+    /// Cells along x and z of the whole rectangle, and along a block's side.
+    cells_x: usize,
+    cells_z: usize,
+    per_block: usize,
+    /// Blocks (chunks) along x, and per block its place among those kept (`u32::MAX`: none).
+    blocks_x: usize,
+    pub(super) blocks: Vec<u32>,
+    /// Where each kept cell's entries start in `entries` (block by block, one more than
+    /// there are kept cells).
+    pub(super) starts: Vec<u32>,
+    pub(super) entries: Vec<(u32, u32)>,
+}
+
+impl RoadGrid {
+    pub(super) fn new(roads: &[Road], corners: &[Corner], layout: &Layout) -> Self {
+        let per_block = ((layout.side / ROAD_CELL).floor() as usize).max(1);
+        let cell = layout.side / per_block as f32;
+        let mut kept = 0;
+        let blocks = (layout.edge.iter())
+            .map(|&e| {
+                if e == OUT {
+                    u32::MAX
+                } else {
+                    kept += 1;
+                    kept - 1
+                }
+            })
+            .collect();
+        let mut grid = Self {
+            lo: layout.lo,
+            cell,
+            cells_x: layout.chunks_x * per_block,
+            cells_z: layout.chunks_z * per_block,
+            per_block,
+            blocks_x: layout.chunks_x,
+            blocks,
+            starts: Vec::new(),
+            entries: Vec::new(),
+        };
+        let mut cells: Vec<Vec<(u32, u32)>> =
+            vec![Vec::new(); kept as usize * per_block * per_block];
+        let mut put = |grid: &Self, (x0, z0): (usize, usize), (x1, z1): (usize, usize), entry| {
+            for cz in z0..=z1 {
+                for cx in x0..=x1 {
+                    if let Some(k) = grid.kept(cx, cz) {
+                        cells[k].push(entry);
+                    }
+                }
+            }
+        };
+        for (r, road) in roads.iter().enumerate() {
+            for (i, pair) in road.points.windows(2).enumerate() {
+                // A waterway as far as its bed reaches (`Terrain::water`) and its banks
+                // (`Terrain::bank_up`).
+                let reach = if road.kind == RoadKind::Water {
+                    let banks = water::reach(road.width) + water::BANKS;
+                    Vec2::splat(banks.max(road.widest() / 2.0 + JOIN_REACH))
+                } else {
+                    Vec2::splat(road.widest() / 2.0 + JOIN_REACH)
+                };
+                let (lo, hi) = (pair[0].min(pair[1]) - reach, pair[0].max(pair[1]) + reach);
+                put(&grid, grid.cell(lo), grid.cell(hi), (r as u32, i as u32));
+            }
+        }
+        for (c, corner) in corners.iter().enumerate() {
+            let (lo, hi) = corner
+                .points
+                .iter()
+                .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
+                    (lo.min(p.xz()), hi.max(p.xz()))
+                });
+            put(
+                &grid,
+                grid.cell(lo),
+                grid.cell(hi),
+                ((roads.len() + c) as u32, 0),
+            );
+        }
+        grid.starts.push(0);
+        for cell in cells {
+            grid.entries.extend(cell);
+            grid.starts.push(grid.entries.len() as u32);
+        }
+        grid
+    }
+
+    /// Cell (`cx`, `cz`)'s place among the kept cells, if its chunk is on the map.
+    fn kept(&self, cx: usize, cz: usize) -> Option<usize> {
+        let b = self.per_block;
+        let slot = self.blocks[cz / b * self.blocks_x + cx / b];
+        (slot != u32::MAX).then(|| (slot as usize * b + cz % b) * b + cx % b)
+    }
+
+    pub(super) fn cell(&self, p: Vec2) -> (usize, usize) {
+        let index = |v: f32, count: usize| ((v / self.cell).max(0.0) as usize).min(count - 1);
+        (
+            index(p.x - self.lo.x, self.cells_x),
+            index(p.y - self.lo.y, self.cells_z),
+        )
+    }
+
+    /// The entries of cell (`cx`, `cz`).
+    pub(super) fn at(&self, cx: usize, cz: usize) -> &[(u32, u32)] {
+        match self.kept(cx, cz) {
+            Some(k) => &self.entries[self.starts[k] as usize..self.starts[k + 1] as usize],
+            None => &[],
+        }
+    }
+
+    /// The entries of `p`'s cell and the eight round it: every segment whose edge comes
+    /// within `ROAD_CELL` + `JOIN_REACH` of `p` (some twice).
+    pub(super) fn around(&self, p: Vec2) -> impl Iterator<Item = &(u32, u32)> {
+        let (cx, cz) = self.cell(p);
+        let (x0, x1) = (cx.saturating_sub(1), (cx + 1).min(self.cells_x - 1));
+        let (z0, z1) = (cz.saturating_sub(1), (cz + 1).min(self.cells_z - 1));
+        (z0..=z1).flat_map(move |z| (x0..=x1).flat_map(move |x| self.at(x, z)))
+    }
+
+    pub(super) fn near(&self, p: Vec2) -> &[(u32, u32)] {
+        let (cx, cz) = self.cell(p);
+        self.at(cx, cz)
+    }
+}
+
+/// Ribbons along the roads, set on the ground as the physics sees it and meshed per chunk,
+/// and the bridges' structure under and beside their decks.
+pub struct RoadRibbons {
+    /// Per chunk, the (road, point) pairs whose quads start there.
+    pub(super) by_chunk: Vec<Vec<(usize, usize)>>,
+    /// Per chunk, the corners whose first point is in it.
+    pub(super) corners: Vec<Vec<usize>>,
+    /// Per chunk, the foot bridges' piers standing in it.
+    piers: Vec<Vec<Pier>>,
+}
+
+impl RoadRibbons {
+    pub fn new(terrain: &Terrain) -> Self {
+        let mut by_chunk = vec![Vec::new(); terrain.chunk_count()];
+        for (r, road) in terrain.roads.iter().enumerate() {
+            for (i, p) in road.points[..road.points.len() - 1].iter().enumerate() {
+                by_chunk[terrain.chunk_at(*p)].push((r, i));
+            }
+        }
+        let mut corners = vec![Vec::new(); terrain.chunk_count()];
+        for (c, corner) in terrain.corners.iter().enumerate() {
+            corners[terrain.chunk_at(corner.points[0].xz())].push(c);
+        }
+        let mut piers = vec![Vec::new(); terrain.chunk_count()];
+        for pier in terrain.piers() {
+            piers[terrain.chunk_at(pier.center)].push(pier);
+        }
+        Self {
+            by_chunk,
+            corners,
+            piers,
+        }
+    }
+
+    /// The ribbon quads starting in one chunk, into `mesh`, and the bridges' slabs,
+    /// parapets and piers into `structure`. Ribbon vertices are at most `DRAPE_STEP` apart across
+    /// the road (with one on the crown), each on the ground at the road's own level (its
+    /// surface blended with overlapping roads; a bridge's deck, or what passes under it);
+    /// waterways lie on the terrain.
+    pub fn mesh(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        mesh: &mut FlatMesh,
+        structure: &mut FlatMesh,
+    ) {
+        self.mesh_painted(terrain, index, mesh, structure, None);
+    }
+
+    /// `mesh`, and the road markings on the ribbons into `paint` (`markings.rs`: they lie
+    /// on the ribbons' rows, and where a better road covers a ribbon there's none).
+    pub fn mesh_painted(
+        &self,
+        terrain: &Terrain,
+        index: usize,
+        mesh: &mut FlatMesh,
+        structure: &mut FlatMesh,
+        mut paint: Option<(&crate::markings::Markings, &mut FlatMesh)>,
+    ) {
+        for &(r, i) in &self.by_chunk[index] {
+            // Waterways are the water's surface (`Terrain::water_mesh`).
+            if terrain.roads[r].kind == RoadKind::Water {
+                continue;
+            }
+            let strip = Strip::new(terrain, r, i);
+            let (road, fine, across) = (strip.road, strip.fine, strip.across);
+            let rows: Vec<Vec<Vec3>> = (0..=fine).map(|k| strip.row(k, 0..=across)).collect();
+            let color = road.kind.color();
+            // Where a better road covers it, only what's left (no two ribbons on top of
+            // each other, but for a sliver along the better one's edge).
+            let covered = strip.covered(r);
+            for pair in rows.windows(2) {
+                let (near, far) = (&pair[0], &pair[1]);
+                for j in 0..across {
+                    let (a, b) = (near[j], near[j + 1]);
+                    let (c, d) = (far[j], far[j + 1]);
+                    for tri in [[a, b, c], [b, d, c]] {
+                        uncovered(tri, &covered, |tri| mesh.triangle(tri, color));
+                    }
+                }
+            }
+            if let Some((markings, paint)) = paint.as_mut() {
+                markings.segment(&strip, r, &rows, &covered, paint);
+            }
+            let (near, far) = (&rows[0], &rows[fine]);
+            if road.raised {
+                // The kerb's face down from its left edge (and from the ends), facing the
+                // road, so nothing shows through under the sidewalk's edge.
+                let down = Vec3::Y * KERB_FACE;
+                for pair in rows.windows(2) {
+                    let (a, b) = (pair[0][0], pair[1][0]);
+                    let out = -strip.side(i).extend(0.0).xzy();
+                    structure.facing([a, b, b - down], KERB_COLOR, out);
+                    structure.facing([a, b - down, a - down], KERB_COLOR, out);
+                }
+                let n = road.points.len();
+                for (row, first) in [(near, true), (far, false)] {
+                    if (first && i != 0) || (!first && i + 2 != n) {
+                        continue;
+                    }
+                    let ahead = (far[across / 2] - near[across / 2]).with_y(0.0);
+                    let out = if first { -ahead } else { ahead };
+                    for w in row.windows(2) {
+                        let (a, b) = (w[0], w[1]);
+                        structure.facing([a, b, b - down], KERB_COLOR, out);
+                        structure.facing([a, b - down, a - down], KERB_COLOR, out);
+                    }
+                }
+            }
+            if road.bridge && road.kind != RoadKind::Water {
+                let edges = |row: &[Vec3], i: usize| {
+                    [(row[0], -strip.side(i)), (row[across], strip.side(i))]
+                };
+                bridge_segment(
+                    edges(near, i),
+                    edges(far, i + 1),
+                    (i == 0, i + 2 == road.points.len()),
+                    structure,
+                );
+            }
+        }
+        for pier in &self.piers[index] {
+            pier.mesh(structure);
+        }
+        // (The corners are part of the ground: `cut`.)
+    }
+}
+
+/// One segment of a road's ribbon as drawn: from point `i` to the next, in `fine` + 1 rows
+/// across the road of `across` + 1 vertices each.
+pub(crate) struct Strip<'a> {
+    terrain: &'a Terrain,
+    pub(crate) road: &'a Road,
+    pub(crate) i: usize,
+    /// Rows along: finer where there's more to see (twice on rough roads, four times
+    /// around bumps and potholes).
+    pub(crate) fine: usize,
+    pub(crate) across: usize,
+}
+
+impl<'a> Strip<'a> {
+    pub(crate) fn new(terrain: &'a Terrain, r: usize, i: usize) -> Self {
+        let road = &terrain.roads[r];
+        let fine = if road.feature_near(road.along[i], 1.0) {
+            4
+        } else if road.roughness >= 64.0 {
+            2
+        } else {
+            1
+        };
+        let step = DRAPE_STEP / fine as f32;
+        let width = road
+            .width_at(road.along[i])
+            .max(road.width_at(road.along[i + 1]));
+        let across = 2 * (width / 2.0 / step).ceil().max(1.0) as usize;
+        Self {
+            terrain,
+            road,
+            i,
+            fine,
+            across,
+        }
+    }
+
+    fn width(&self, i: usize) -> f32 {
+        self.road.width_at(self.road.along[i])
+    }
+
+    /// Half the road across at point `i`: where it meets another road's end at an angle,
+    /// along the mitre between them, stretched to keep the width.
+    fn side(&self, i: usize) -> Vec2 {
+        let (points, n) = (&self.road.points, self.road.points.len());
+        let tangent =
+            (points[(i + 1).min(n - 1)] - points[i.saturating_sub(1)]).normalize_or_zero();
+        let join = match i {
+            0 => self.road.joins[0],
+            i if i == n - 1 => self.road.joins[1],
+            _ => None,
+        };
+        let (across, stretch) = match join {
+            Some(mitre) => (mitre, 1.0 / mitre.dot(tangent).max(0.7)),
+            None => (tangent, 1.0),
+        };
+        Vec2::new(-across.y, across.x) * stretch * self.width(i) / 2.0
+    }
+
+    /// Row `k`'s centre, half the road across from there to the right, and the centreline's
+    /// height.
+    fn frame(&self, k: usize) -> (Vec2, Vec2, f32) {
+        let (road, i) = (self.road, self.i);
+        // The last row is exactly the next segment's first (lerping to 1 can round off).
+        let f = k as f32 / self.fine as f32;
+        let mix = |a: f32, b: f32| if k == self.fine { b } else { a + (b - a) * f };
+        let mix2 = |a: Vec2, b: Vec2| if k == self.fine { b } else { a.lerp(b, f) };
+        let points = &road.points;
+        let centre = mix2(points[i], points[i + 1]);
+        let here = road.width_at(mix(road.along[i], road.along[i + 1]));
+        let (near, far) = (self.side(i), self.side(i + 1));
+        let stretch = mix(
+            near.length() / self.width(i),
+            far.length() / self.width(i + 1),
+        );
+        let side = mix2(near, far).normalize_or_zero() * stretch * here;
+        (centre, side, mix(road.heights[i], road.heights[i + 1]))
+    }
+
+    /// The ribbon in the xz plane, as convex pieces (counter-clockwise) between its rows,
+    /// moved `inset` in from its sides and from the road's ends.
+    fn pieces(&self, inset: f32) -> impl Iterator<Item = Vec<Vec2>> + '_ {
+        let edges = move |k: usize| {
+            let (centre, side, _) = self.frame(k);
+            let side = side * (1.0 - inset / side.length().max(1e-3));
+            [centre - side, centre + side]
+        };
+        let n = self.road.points.len();
+        (0..self.fine).flat_map(move |k| {
+            let ([mut l0, mut r0], [mut l1, mut r1]) = (edges(k), edges(k + 1));
+            let first = self.i == 0 && k == 0 && self.road.joins[0].is_none();
+            let last = self.i + 2 == n && k + 1 == self.fine && self.road.joins[1].is_none();
+            let ahead = ((l1 + r1) - (l0 + r0)).normalize_or_zero() * inset;
+            if first {
+                (l0, r0) = (l0 + ahead, r0 + ahead);
+            }
+            if last {
+                (l1, r1) = (l1 - ahead, r1 - ahead);
+            }
+            convex([l0, r0, r1, l1])
+        })
+    }
+
+    /// What of this segment better roads cover (see `outranks`), as convex pieces
+    /// (counter-clockwise, `SEAM_OVERLAP` in from their edges). Bridges and waterways
+    /// cover nothing and are never covered.
+    pub(crate) fn covered(&self, r: usize) -> Vec<Vec<Vec2>> {
+        let (terrain, road, i) = (self.terrain, self.road, self.i);
+        if !level(road) {
+            return Vec::new();
+        }
+        // Mitred ends are stretched up to 1/0.7.
+        let reach = road.widest() / 2.0 / 0.7 + 0.1;
+        let (p, q) = (road.points[i], road.points[i + 1]);
+        terrain.covered_in(p.min(q) - reach, p.max(q) + reach, |b| {
+            b != r && outranks(&terrain.roads, b, r)
+        })
+    }
+}
+
+/// A road on the ground's level: not a bridge or a waterway.
+fn level(road: &Road) -> bool {
+    !road.bridge && road.kind != RoadKind::Water
+}
+
+impl Terrain {
+    /// What the roads on the ground (not bridges or waterways) that `over` picks cover
+    /// between `lo` and `hi`, as convex pieces (counter-clockwise, `SEAM_OVERLAP` in from
+    /// their edges).
+    pub(super) fn covered_in(
+        &self,
+        lo: Vec2,
+        hi: Vec2,
+        over: impl Fn(usize) -> bool,
+    ) -> Vec<Vec<Vec2>> {
+        let grid = &self.road_grid;
+        let ((x0, z0), (x1, z1)) = (grid.cell(lo), grid.cell(hi));
+        let mut found: Vec<(usize, usize)> = Vec::new();
+        for cz in z0..=z1 {
+            for cx in x0..=x1 {
+                for &(b, j) in grid.at(cx, cz) {
+                    let b = b as usize;
+                    if self.roads.get(b).is_some_and(level) && over(b) {
+                        found.push((b, j as usize));
+                    }
+                }
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
+            .into_iter()
+            .flat_map(|(b, j)| {
+                Strip::new(self, b, j)
+                    .pieces(SEAM_OVERLAP)
+                    .filter(|piece| {
+                        let (a, z) = bounds(piece);
+                        a.x <= hi.x && a.y <= hi.y && z.x >= lo.x && z.y >= lo.y
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+}
+
+impl<'a> Strip<'a> {
+    /// Row `k`'s vertices `js` (0 at the left edge, `across` at the right one).
+    pub(crate) fn row(&self, k: usize, js: impl Iterator<Item = usize>) -> Vec<Vec3> {
+        let (road, terrain) = (self.road, self.terrain);
+        let (centre, side, level) = self.frame(k);
+        js.map(|j| {
+            let u = 2.0 * j as f32 / self.across as f32 - 1.0;
+            let p = centre + side * u;
+            // Looked up a little inside the edge, which may lie just outside the
+            // segments' cover on a bend (and would drop off a bridge).
+            let q = centre + side * u * 0.98;
+            let ground = terrain.ground(q.x, q.y, level).height;
+            Vec3::new(p.x, ground + road.kind.lift(), p.y)
+        })
+        .collect()
+    }
+}
+
+/// 0 below 0, 1 above 1, smoothly between.
+pub(super) fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The lower and upper corners of a polygon's bounding box.
+pub(super) fn bounds(poly: &[Vec2]) -> (Vec2, Vec2) {
+    poly.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
+        (lo.min(*p), hi.max(*p))
+    })
+}
+
+/// Twice a polygon's signed area (positive counter-clockwise).
+fn area2(poly: &[Vec2]) -> f32 {
+    (0..poly.len())
+        .map(|k| poly[k].perp_dot(poly[(k + 1) % poly.len()]))
+        .sum()
+}
+
+/// A quad as convex polygons, counter-clockwise: itself, or (bent past convex, on a
+/// tight bend) its two triangles.
+fn convex(quad: [Vec2; 4]) -> Vec<Vec<Vec2>> {
+    let turns = (0..4).map(|k| {
+        let (a, b, c) = (quad[k], quad[(k + 1) % 4], quad[(k + 2) % 4]);
+        (b - a).perp_dot(c - b)
+    });
+    let (left, right) = turns.fold((0, 0), |(l, r), t| {
+        (l + (t > 0.0) as usize, r + (t < 0.0) as usize)
+    });
+    let pieces = if left == 0 || right == 0 {
+        vec![quad.to_vec()]
+    } else {
+        vec![
+            vec![quad[0], quad[1], quad[2]],
+            vec![quad[0], quad[2], quad[3]],
+        ]
+    };
+    pieces
+        .into_iter()
+        .filter_map(|mut p| {
+            let a = area2(&p);
+            if a < 0.0 {
+                p.reverse();
+            }
+            (a.abs() > 1e-6).then_some(p)
+        })
+        .collect()
+}
+
+/// The parts of convex polygon `p` outside convex polygon `q` (both counter-clockwise),
+/// as convex polygons, into `out`.
+fn subtract(p: Vec<Vec2>, q: &[Vec2], out: &mut Vec<Vec<Vec2>>) {
+    let mut rest = p;
+    for k in 0..q.len() {
+        let (a, b) = (q[k], q[(k + 1) % q.len()]);
+        // Inside q is left of a → b.
+        let side = |v: Vec2| (b - a).perp_dot(v - a);
+        let (mut inside, mut outside) = (Vec::new(), Vec::new());
+        for m in 0..rest.len() {
+            let (u, v) = (rest[m], rest[(m + 1) % rest.len()]);
+            let (su, sv) = (side(u), side(v));
+            if su >= 0.0 {
+                inside.push(u);
+            }
+            if su <= 0.0 {
+                outside.push(u);
+            }
+            if (su > 0.0 && sv < 0.0) || (su < 0.0 && sv > 0.0) {
+                let x = u.lerp(v, su / (su - sv));
+                inside.push(x);
+                outside.push(x);
+            }
+        }
+        if outside.len() >= 3 && area2(&outside) > 1e-6 {
+            out.push(outside);
+        }
+        if inside.len() < 3 || area2(&inside) <= 1e-6 {
+            return;
+        }
+        rest = inside;
+    }
+}
+
+/// What of triangle `tri` lies outside the convex polygons `covered`, as triangles in its
+/// plane, each to `emit` (the whole triangle if nothing covers it).
+pub(crate) fn uncovered(tri: [Vec3; 3], covered: &[Vec<Vec2>], mut emit: impl FnMut([Vec3; 3])) {
+    let flat = tri.map(|v| v.xz());
+    let (lo, hi) = bounds(&flat);
+    let mut over = covered.iter().filter(|q| {
+        let (a, b) = bounds(q);
+        a.x < hi.x && a.y < hi.y && b.x > lo.x && b.y > lo.y
+    });
+    let Some(first) = over.next() else {
+        return emit(tri);
+    };
+    let det = (flat[1] - flat[0]).perp_dot(flat[2] - flat[0]);
+    if det.abs() < 1e-9 {
+        return emit(tri);
+    }
+    // Clipped near the triangle's first corner, where f32 has room for the decimals.
+    let origin = flat[0];
+    let local = |v: &Vec2| *v - origin;
+    let start: Vec<Vec2> = flat.iter().map(local).collect();
+    let start = if det < 0.0 {
+        start.into_iter().rev().collect()
+    } else {
+        start
+    };
+    let mut pieces = vec![start];
+    for q in std::iter::once(first).chain(over) {
+        let q: Vec<Vec2> = q.iter().map(local).collect();
+        let mut left = Vec::new();
+        for piece in pieces {
+            subtract(piece, &q, &mut left);
+        }
+        pieces = left;
+        if pieces.is_empty() {
+            return;
+        }
+    }
+    // Heights on the triangle's plane.
+    let (e1, e2) = (flat[1] - flat[0], flat[2] - flat[0]);
+    let lift = |p: Vec2| {
+        let (u, v) = (p.perp_dot(e2) / det, e1.perp_dot(p) / det);
+        let y = tri[0].y + (tri[1].y - tri[0].y) * u + (tri[2].y - tri[0].y) * v;
+        Vec3::new(p.x + origin.x, y, p.y + origin.y)
+    };
+    for piece in pieces {
+        for k in 1..piece.len() - 1 {
+            emit([lift(piece[0]), lift(piece[k]), lift(piece[k + 1])]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_roads_overlap_only_the_best_is_drawn() {
+        let terrain = Terrain::baked();
+        let ribbons = RoadRibbons::new(&terrain);
+        // How far inside each road (on the ground or not) `p` is, where it's inside.
+        let inside = |p: Vec2| {
+            let mut found: Vec<(usize, f32)> = Vec::new();
+            for &(r, i) in terrain.road_grid.near(p) {
+                let Some(road) = terrain.roads.get(r as usize) else {
+                    continue;
+                };
+                let (a, b) = (road.points[i as usize], road.points[i as usize + 1]);
+                let length = a.distance(b).max(1e-6);
+                let t = (p - a).dot(b - a) / (length * length);
+                // Ribbons end square.
+                let n = road.points.len();
+                if (t < 0.0 && i == 0) || (t > 1.0 && i as usize + 2 == n) {
+                    continue;
+                }
+                let t = t.clamp(0.0, 1.0);
+                let s = road.along[i as usize] + t * length;
+                let margin = road.width_at(s) / 2.0 - a.lerp(b, t).distance(p);
+                match found.iter_mut().find(|f| f.0 == r as usize) {
+                    Some(f) => f.1 = f.1.max(margin),
+                    None => found.push((r as usize, margin)),
+                }
+            }
+            found.retain(|f| f.1 >= 0.0);
+            found
+        };
+        let (mut checked, mut wrong) = (0, Vec::new());
+        // At the junction the user found (a cobbled lane into Grubenweg), around Gerach
+        // and in Baunach.
+        for centre in [
+            Vec2::new(-2945.5, -1939.2),
+            Vec2::new(-2984.5, -2007.2),
+            Vec2::new(-87.0, 2286.0),
+        ] {
+            let index = terrain.chunk_at(centre);
+            let (mut roads, mut structure) = (FlatMesh::default(), FlatMesh::default());
+            ribbons.mesh(&terrain, index, &mut roads, &mut structure);
+            for (t, color) in roads.positions.chunks(3).zip(roads.colors.chunks(3)) {
+                let c = t
+                    .iter()
+                    .fold(Vec2::ZERO, |c, v| c + Vec2::new(v[0], v[2]) / 3.0);
+                let found = inside(c);
+                let level = |r: usize| {
+                    let road = &terrain.roads[r];
+                    !road.bridge && road.kind != RoadKind::Water
+                };
+                if found.iter().any(|f| !level(f.0)) {
+                    continue;
+                }
+                let best = found.iter().copied().reduce(|a, b| {
+                    if outranks(&terrain.roads, b.0, a.0) {
+                        b
+                    } else {
+                        a
+                    }
+                });
+                if let Some((r, _)) = best.filter(|b| b.1 > 0.1 && found.len() > 1) {
+                    checked += 1;
+                    if color[0] != terrain.roads[r].kind.color() {
+                        wrong.push(c);
+                    }
+                }
+            }
+        }
+        assert!(
+            checked > 200,
+            "only {checked} triangles where roads overlap"
+        );
+        assert!(
+            wrong.is_empty(),
+            "{} of {checked} triangles show a lesser road, e.g. {:?}",
+            wrong.len(),
+            &wrong[..wrong.len().min(8)]
+        );
+    }
+}
