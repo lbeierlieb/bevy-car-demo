@@ -88,8 +88,9 @@ cam switching).
     all the way to the redline (none: 9500), and phases for the most air from 45 to 75
     kPa up (at rest below, for the idle). The second profile has its own fuel, λ and
     spark maps (`CamControl::ve`, `lambda`, `spark`, tune tables `*_high`,
-    `Ecu::maps_on`; the tuning's "Cam" choice); saved cars without them get the first
-    profile's.
+    `Ecu::maps_on`; the tuning's "Cam" choice). No fallback to the first profile's: a saved
+    car's text always has them (`Ecu::to_text_whole`), and a tune without them keeps
+    what the ECU it's read into had (`Ecu::read_text`; at the dyno the factory tune's).
   - A locked stock ECU whose model has `switching`/`phasers` (the B16R's, the K20R's)
     runs the same factory cam control, frozen in its tune (B16R switches from 5500, K20R
     from 5900; the K20R's phaser advances the intake 25° from 1500 to 3500 rpm under load
@@ -169,10 +170,10 @@ cam switching).
   knock limit gains `MIXTURE_KNOCK` (15°) per λ richer than 1 and loses as much leaner,
   within ±`MIXTURE_KNOCK_MOST` (0.4), through `Engine::charge_lambda`: λ evened out over
   `MIXTURE_LAG` (0.3 s, the fuel film on the ports; in the snapshot; it evens out a
-  carburettor's lean tip-in step, which an injected ECU no longer has, see "Transient
+  carburettor's lean tip-in step, which an injected ECU doesn't have, see "Transient
   fuelling"). `Cycle::knock_limit` and `mixture_knock` say where the limit was. Live; the
-  factory calibration (`Ecu::calibrated`) leaves it out, so factory maps and power are as
-  before and flat out they gain 1.7–4.4°. Measured: the reference's "Injectors and knock:
+  factory calibration (`Ecu::calibrated`) leaves it out, so factory maps and power don't
+  depend on it, and flat out they gain 1.7–4.4°. Measured: the reference's "Injectors and knock:
   details".
 - **Knock control** (`ecu::KnockControl`, `Ecu::knock`; an `EcuModel::knock` ECU with
   `EngineHardware::knock_sensor`): the sensor hears the last step's knock
