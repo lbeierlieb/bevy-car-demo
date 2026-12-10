@@ -117,7 +117,7 @@ The game is about tuning every aspect of a car.
   required slots to run (`engine_lacks`). `Item` (definition by
   place in `Catalogue::defs`, paint, `variant` (rim and tire sizes index
   `Rim::all`/`TireSize::all`, anti-roll bars the chassis' sizes, a block's oversize),
-  knob values, slots, wear). `Trim` (a stock car's tree, from `trim_specs`; trims may
+  knob values, slots, wear). `Trim` (a stock car's tree, from `Car::trims`; trims may
   name their own gearbox and final drive). `items::Assembly` (the factory engines as the
   trims have them, `engine.<code>`).
 - **A car is a tree of mounted parts** (user's decision): what
@@ -767,6 +767,13 @@ families", "The F series", "The N series", "The K cars", "The Harlow", "The Corw
 "The Linnet", "The Skerry"). Read the car's or family's section before changing it or
 anything it's tested by.
 
+- **A built-in car is one constructor** in `catalogue/chassis.rs` (`vireo`, `harlow`, …)
+  returning a `Car`: its `Chassis` and what `catalogue/items.rs` makes its parts and
+  trims from (`Layout`, horn, linkages, shaft ratings, whether an engine subframe is made
+  for it, its brakes, its `TrimSpec`s). `catalogue/items.rs` matches on no car's name:
+  it loops over `cars`. A new car: its constructor, a line in `cars` (its place is the
+  chassis'), its model in `catalogue/models.rs`; then what's checked per car (the
+  fixtures, `every_swap_drives`, the shops file).
 - Chassis places: 0 Vireo (hatch; B16 start car, B20, B16R), 1 Merrow (see "The
   Merrow"), 2–4 Tessel, Aldine, Bothy (the K cars, front drive), 5 Harlow (D23T, H50),
   6 Corwin (F47), 7 Skerry (formula car, K20R, K20S), 8 Linnet (roadster, N16).

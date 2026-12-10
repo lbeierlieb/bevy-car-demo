@@ -1,6 +1,6 @@
 //! The built-in catalogue's chassis, gearboxes, clutches, suspension kits and paints.
 
-use super::items::{BrakeDef, Layout, brake, scaled_brakes};
+use super::items::{BrakeDef, Layout, TrimSpec, brake, scaled_brakes};
 use super::{AdapterDef, Clutch, Paint, Suspension};
 use crate::body::Body;
 use crate::cargo::{Area, Hold};
@@ -412,7 +412,16 @@ pub(super) struct Car {
     pub(super) engine_subframe: bool,
     /// Its brakes, the factory's and what shops sell for it (`<id>.brake.<part>`).
     pub(super) brakes: Vec<BrakeDef>,
+    /// Its stock cars, the first the one a factory car of the chassis is.
+    pub(super) trims: Vec<TrimSpec>,
 }
+
+/// The Harlow's automatic gearbox, by name (its automatic trims').
+const HARLOW_AUTOMATIC: &str = "10-speed automatic (inline, H/D pattern)";
+/// The supercharged formula car's gearbox.
+const SKERRY_DOG_BOX: &str = "K 6-speed dog (transaxle)";
+/// The Corwin's automatic gearbox, by name.
+const CORWIN_AUTOMATIC: &str = "3-speed automatic (inline, F pattern)";
 
 pub(super) fn cars() -> Vec<Car> {
     vec![
@@ -632,6 +641,41 @@ fn harlow() -> Car {
             ],
         },
     };
+    // The turbo four on 17s with the taller final drive and an open differential; the V8
+    // with a limited slip, staggered 19s and the large discs. Each also as an automatic:
+    // the 10-speed with the taller 3.15 axle.
+    let four = || TrimSpec {
+        final_drive: Some(3.31),
+        ..TrimSpec::new(
+            "D23T",
+            "2.3T",
+            wheel(17, 80, 235, 55, STREET),
+            "rim.alloy",
+            ["front-vented", "rear-disc"],
+        )
+    };
+    let eight = || TrimSpec {
+        wheels: [
+            wheel(19, 90, 255, 40, STREET),
+            wheel(19, 95, 275, 40, STREET),
+        ],
+        limited_slip: true,
+        final_drive: Some(3.55),
+        ..TrimSpec::new(
+            "H50",
+            "5.0",
+            wheel(19, 90, 255, 40, STREET),
+            "rim.alloy",
+            ["front-vented-large", "rear-vented"],
+        )
+    };
+    let automatic = |trim: TrimSpec, id: &'static str| TrimSpec {
+        name: format!("{} Automatic", trim.name),
+        gearbox: Some(HARLOW_AUTOMATIC),
+        final_drive: Some(3.15),
+        id: Some(id),
+        ..trim
+    };
     Car {
         chassis,
         // A fastback coupé: two doors, a short boot lid behind the rear glass.
@@ -673,6 +717,12 @@ fn harlow() -> Car {
                 10.0,
                 brake(1100.0, 17, 3800.0, [10.0, 2.4], 680.0, 500.0),
             ),
+        ],
+        trims: vec![
+            four(),
+            eight(),
+            automatic(four(), "2-3t-auto"),
+            automatic(eight(), "5-0-auto"),
         ],
     }
 }
@@ -845,6 +895,20 @@ fn corwin() -> Car {
             ],
         },
     };
+    // The V8 with the four-speed, a 3.00 axle and a limited slip on 14" steel wheels,
+    // front discs and rear drums; and the same with the three-speed automatic and a
+    // taller 2.80 axle.
+    let manual = || TrimSpec {
+        limited_slip: true,
+        final_drive: Some(3.0),
+        ..TrimSpec::new(
+            "F47",
+            "4.7",
+            wheel(14, 60, 205, 70, CLASSIC),
+            "rim.steel",
+            ["front-disc", "rear-drum"],
+        )
+    };
     Car {
         chassis,
         layout: Layout::COUPE,
@@ -880,6 +944,16 @@ fn corwin() -> Car {
                 7.0,
                 brake(650.0, 15, 2400.0, [7.0, 1.4], 640.0, 280.0),
             ),
+        ],
+        trims: vec![
+            manual(),
+            TrimSpec {
+                name: "4.7 Automatic".into(),
+                gearbox: Some(CORWIN_AUTOMATIC),
+                final_drive: Some(2.8),
+                id: Some("4-7-auto"),
+                ..manual()
+            },
         ],
     }
 }
@@ -1075,6 +1149,28 @@ fn bothy() -> Car {
         shafts: [2100.0, 2100.0, 1050.0],
         engine_subframe: false,
         brakes: scaled_brakes(&hatch_brakes(), 1.9, 16),
+        trims: vec![
+            TrimSpec::new(
+                "K24",
+                "2.4",
+                wheel(16, 65, 215, 70, STREET),
+                "rim.steel",
+                ["front-vented", "rear-drum"],
+            ),
+            // All four driven: the AWD gearbox with its reactive coupling, a prop shaft
+            // along the tunnel, the rear subframe with an open differential.
+            TrimSpec {
+                gearbox: Some("K 5-speed AWD (transverse)"),
+                awd: true,
+                ..TrimSpec::new(
+                    "K24",
+                    "2.4 AWD",
+                    wheel(16, 65, 215, 70, STREET),
+                    "rim.steel",
+                    ["front-vented", "rear-drum"],
+                )
+            },
+        ],
     }
 }
 
@@ -1266,6 +1362,23 @@ fn aldine() -> Car {
         shafts: [1800.0, 1800.0, 900.0],
         engine_subframe: true,
         brakes: scaled_brakes(&hatch_brakes(), 1.55, 15),
+        trims: vec![
+            TrimSpec::new(
+                "K20",
+                "2.0",
+                wheel(16, 65, 205, 60, STREET),
+                "rim.alloy",
+                ["front-vented", "rear-disc"],
+            ),
+            // The 2.4 on 17s.
+            TrimSpec::new(
+                "K24",
+                "2.4",
+                wheel(17, 70, 215, 50, STREET),
+                "rim.alloy",
+                ["front-vented", "rear-disc"],
+            ),
+        ],
     }
 }
 
@@ -1461,6 +1574,30 @@ fn tessel() -> Car {
         shafts: [1850.0, 1850.0, 925.0],
         engine_subframe: true,
         brakes: scaled_brakes(&hatch_brakes(), 1.28, 15),
+        trims: vec![
+            TrimSpec::new(
+                "K20",
+                "2.0",
+                wheel(15, 65, 195, 60, STREET),
+                "rim.alloy",
+                ["front-vented", "rear-drum"],
+            ),
+            // The hot one: the close six-speed, a shorter final drive, a limited slip,
+            // 17s, the large front discs, rear discs and the roof spoiler.
+            TrimSpec {
+                limited_slip: true,
+                spoiler: true,
+                gearbox: Some("K 6-speed close-ratio (transverse)"),
+                final_drive: Some(4.76),
+                ..TrimSpec::new(
+                    "K20R",
+                    "2.0R",
+                    wheel(17, 70, 205, 45, STREET),
+                    "rim.alloy",
+                    ["front-vented-large", "rear-disc"],
+                )
+            },
+        ],
     }
 }
 
@@ -1638,6 +1775,37 @@ fn vireo() -> Car {
         shafts: [1400.0; 3],
         engine_subframe: true,
         brakes: hatch_brakes(),
+        trims: vec![
+            TrimSpec::new(
+                "B16",
+                "1.6",
+                wheel(14, 55, 185, 60, STREET),
+                "rim.steel",
+                ["front-solid", "rear-drum"],
+            ),
+            TrimSpec {
+                limited_slip: true,
+                spoiler: true,
+                ..TrimSpec::new(
+                    "B20",
+                    "2.0",
+                    wheel(15, 60, 195, 55, STREET),
+                    "rim.alloy",
+                    ["front-vented", "rear-disc"],
+                )
+            },
+            TrimSpec {
+                limited_slip: true,
+                spoiler: true,
+                ..TrimSpec::new(
+                    "B16R",
+                    "1.6R",
+                    wheel(15, 60, 195, 55, STREET),
+                    "rim.alloy",
+                    ["front-vented", "rear-disc"],
+                )
+            },
+        ],
     }
 }
 
@@ -1847,6 +2015,20 @@ fn merrow() -> Car {
                 brake(720.0, 17, 3600.0, [10.0, 2.4], 680.0, 500.0),
             ),
         ],
+        trims: vec![TrimSpec {
+            wheels: [
+                wheel(17, 95, 275, 40, STREET),
+                wheel(17, 115, 335, 35, STREET),
+            ],
+            limited_slip: true,
+            ..TrimSpec::new(
+                "R80",
+                "R80",
+                wheel(17, 95, 275, 40, STREET),
+                "rim.alloy",
+                ["front-vented", "rear-vented"],
+            )
+        }],
     }
 }
 
@@ -1999,6 +2181,26 @@ fn skerry() -> Car {
             areas: vec![],
         },
     };
+    // Slicks' size on the race compound, its own brakes, a limited slip in the transaxle;
+    // the wings come with its body (`trims`). The 2.0S: the supercharged K20S on the dog
+    // box, otherwise the same.
+    let two_litre = TrimSpec {
+        wheels: [wheel(13, 85, 235, 40, RACE), wheel(13, 105, 295, 45, RACE)],
+        limited_slip: true,
+        ..TrimSpec::new(
+            "K20R",
+            "2.0",
+            wheel(13, 85, 235, 40, RACE),
+            "rim.alloy",
+            ["front-vented", "rear-vented"],
+        )
+    };
+    let supercharged = TrimSpec {
+        engine: "K20S".into(),
+        name: "2.0S".into(),
+        gearbox: Some(SKERRY_DOG_BOX),
+        ..two_litre.clone()
+    };
     Car {
         chassis,
         layout: Layout {
@@ -2028,6 +2230,7 @@ fn skerry() -> Car {
                 brake(800.0, 13, 2600.0, [12.0, 3.0], 740.0, 400.0),
             ),
         ],
+        trims: vec![two_litre, supercharged],
     }
 }
 
@@ -2204,6 +2407,14 @@ fn linnet() -> Car {
                 brake(400.0, 14, 2000.0, [6.0, 1.2], 640.0, 250.0),
             ),
         ],
+        // The 1.6 on 14" alloys, discs all round, an open differential.
+        trims: vec![TrimSpec::new(
+            "N16",
+            "1.6",
+            wheel(14, 55, 185, 60, STREET),
+            "rim.alloy",
+            ["front-vented", "rear-disc"],
+        )],
     }
 }
 

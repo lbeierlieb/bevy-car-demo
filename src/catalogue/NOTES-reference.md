@@ -354,7 +354,7 @@ shops. Struts in front, wishbones at the rear (`Car::linkages`). "Boot lid", "Bo
 spoiler", rear bench, two doors. Specs and measured numbers: the reference.
 - **Automatic trims** `harlow.2-3t-auto` and `harlow.5-0-auto` ("Harlow 2.3T
   Automatic", "… 5.0 Automatic"; `TrimSpec::id` sets the id where it isn't the name's
-  slug): the manual trims with `items::HARLOW_AUTOMATIC` and a 3.15 final drive, 40 kg
+  slug): the manual trims with `HARLOW_AUTOMATIC` and a 3.15 final drive, 40 kg
   heavier by the gearbox. Listed after the manuals, so `trim_of` (a chassis' engine's
   stock car) stays the manual. Half the traffic Harlows sound like automatics
   (`traffic::powertrain::Powertrain::automatic`, by a bit of the driver's seed; user's
@@ -405,7 +405,7 @@ pony car's 1965–66 fastback), class "Coupé", the F47 along the nose (its carb
 see "ECUs"), rear-wheel drive through the shell's "Gearbox" slot, floor tunnel
 `Tunnel::Factory`, a limited slip in its factory rear subframe. Trims `corwin.4-7` ("4.7":
 "4-speed (inline, F pattern)", 3.00) and `corwin.4-7-auto` ("4.7 Automatic":
-`items::CORWIN_AUTOMATIC`, "3-speed automatic (inline, F pattern)", 2.80, 25 kg heavier),
+`CORWIN_AUTOMATIC`, "3-speed automatic (inline, F pattern)", 2.80, 25 kg heavier),
 both 205/70 R14 on steel rims, the "Classic" compound (`tire::CLASSIC`), "Front disc
 brake" and "Rear drum brake" (`Car::brakes` in `corwin`; a four-piston
 kit and a rear disc conversion at tuning shops, both needing 15" rims). "Boot lid",
@@ -505,7 +505,7 @@ its own brakes (`Car::brakes` in `skerry`). Never in traffic, no hold (nothing c
 rack: 240° lock to lock (`wheel_range`, the road cars 540°; user's decision) for its
 21.8° (`max_steer` 0.38), 5.5:1.
 Trim `skerry.2-0s` ("2.0S", user's decision): the same with the supercharged K20S (see
-"The K family") on the dog box (`items::SKERRY_DOG_BOX`), 16 kg heavier (the
+"The K family") on the dog box (`SKERRY_DOG_BOX`), 16 kg heavier (the
 supercharger and intercooler in `Family::built_mass`).
 - **Layout** (`Layout::formula`): body slots Nose (front bumper's panel) with the
   Front wing on it (the lip's), Engine cover (bonnet's), Left/Right mirror, Rear wing
