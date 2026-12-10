@@ -462,7 +462,7 @@ pub fn used_cars(catalogue: &Catalogue, shop: &Shop, seed: u64, first_id: u32) -
             let trim = trims[dice.below(trims.len())];
             let mut car = catalogue.trims[trim].car.clone();
             let paint = dice.below(catalogue.paints.len());
-            paint_all(catalogue, &mut car, paint);
+            crate::items::paint_all(&mut car, paint);
             let km = (dice.within(MILEAGE.start, MILEAGE.end) / 1000.0).round() * 1000.0;
             wear_by_mileage(catalogue, &mut car, km, &mut dice);
             CarWare {
@@ -474,16 +474,6 @@ pub fn used_cars(catalogue: &Catalogue, shop: &Shop, seed: u64, first_id: u32) -
             }
         })
         .collect()
-}
-
-/// Every painted part of `item` (and what's fitted into it) in `paint`.
-fn paint_all(catalogue: &Catalogue, item: &mut Item, paint: usize) {
-    if item.def(catalogue).painted {
-        item.paint = Some(paint);
-    }
-    for child in item.slots.iter_mut().flatten() {
-        paint_all(catalogue, child, paint);
-    }
 }
 
 /// What a shop that trades has, as a player at it is told.
