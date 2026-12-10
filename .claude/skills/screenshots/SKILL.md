@@ -130,7 +130,7 @@ the strip; recipes in `recipes.md`, "Drag races").
   entities by kind at those frames (warning lines "CENSUS frame count kind"): diff two
   frames' lines to see what leaving left (see "Leaving" in `src/net/CLAUDE.md`).
 - `CAMAT="x,z,back,height"` looks at map point (x, z) from `back` m south and `height`
-  m up; `CAM="distance,height"` at the forest edge nearest the spawn (see `src/shot.rs`).
+  m up.
 - `TRAFFICCAM="back,height[,nth[,side]]"` follows the nth nearest traffic car from
   behind (a fourth number looks at it from that far to its right; negative: left), e.g.
   `TRAFFICCAM="9,2.2,1" bash tools/dev/shot.sh out.png 200 2`; with `BRAKING=1` only

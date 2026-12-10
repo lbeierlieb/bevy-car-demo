@@ -12,7 +12,7 @@ impl Plugin for ShotPlugin {
             app.add_systems(PreUpdate, click::<false>.before(bevy::input::InputSystems));
             app.add_systems(
                 PostUpdate,
-                forest_cam.before(bevy::transform::TransformSystems::Propagate),
+                map_cam.before(bevy::transform::TransformSystems::Propagate),
             );
             // Before the car gets its meshes, which would be added to a despawned car.
             app.add_systems(
@@ -42,7 +42,7 @@ impl Plugin for ShotPlugin {
             app.add_systems(
                 PostUpdate,
                 car_cam
-                    .after(forest_cam)
+                    .after(map_cam)
                     .before(bevy::transform::TransformSystems::Propagate),
             );
             app.add_systems(
@@ -828,11 +828,10 @@ fn car_cam(
     }
 }
 
-/// CAM="distance,height": look at the forest edge nearest the spawn from that offset.
-pub fn forest_cam(
+/// `EYE` and `CAMAT`: the camera stands at a map point.
+pub fn map_cam(
     terrain: Res<crate::terrain::Terrain>,
     mut cams: Query<&mut Transform, With<Camera3d>>,
-    cars: Query<&Transform, (With<crate::car::Car>, Without<Camera3d>)>,
 ) {
     if let Ok(spec) = std::env::var("EYE") {
         // EYE="x,z,height,tx,tz": from (x, z), `height` m above the ground there, look at
@@ -860,33 +859,6 @@ pub fn forest_cam(
         for mut t in &mut cams {
             *t = Transform::from_translation(eye).looking_at(Vec3::new(v[0], ty, v[1]), Vec3::Y);
         }
-        return;
-    }
-    let Ok(spec) = std::env::var("CAM") else {
-        return;
-    };
-    let v: Vec<f32> = spec.split(',').map(|s| s.parse().unwrap()).collect();
-    let car = cars.iter().next().unwrap().translation;
-    let mut best = (f32::MAX, Vec2::ZERO);
-    for gz in -300..300 {
-        for gx in -300..300 {
-            let p = car.xz() + Vec2::new(gx as f32, gz as f32) * 4.0;
-            if terrain.inside(p.x, p.y) && terrain.land_class(p.x, p.y) == 8 {
-                let d = p.distance(car.xz());
-                if d < best.0 {
-                    best = (d, p);
-                }
-            }
-        }
-    }
-    let target = best.1;
-    let dir = (target - car.xz()).normalize();
-    let eye = target - dir * v[0];
-    let ty = terrain.sample(target.x, target.y).0;
-    let ey = terrain.sample(eye.x, eye.y).0 + v[1];
-    for mut t in &mut cams {
-        *t = Transform::from_xyz(eye.x, ey, eye.y)
-            .looking_at(Vec3::new(target.x, ty + 5.0, target.y), Vec3::Y);
     }
 }
 

@@ -193,7 +193,6 @@ or `detailed` (the graphics setting, saved: pass it each time).
   `nix shell --impure --expr 'with import (builtins.getFlake "nixpkgs") {};
   python3.withPackages (p: [p.pillow])'`): crowns' and shadows' edges change, trunk feet
   don't. WebGL 2: the same with `WGPU_SETTINGS_PRIO=webgl2` and `view near`.
-- `CAM="distance,height"` panics in its first frames (no car yet): use `EYE`.
 
 ## Crops
 
