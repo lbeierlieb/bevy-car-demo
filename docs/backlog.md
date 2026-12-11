@@ -49,6 +49,9 @@ settled with the user.
 - FOV with speed (Display): off by default (a taste, and sims don't widen by default);
   the chase view only, never the driver's (its FOV is set to the screen's geometry);
   50 to 200 km/h, up to 15° ("Settings" in "The central menu", `camera::widening`).
+- Delineator posts: one-way roads (motorway carriageways, ramps) get them on the right
+  only; white reflectors both sides; at night every reflector glows, lit or not, within
+  `delineators::RANGE` (see "Delineator posts" in the `visuals` skill).
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
 
