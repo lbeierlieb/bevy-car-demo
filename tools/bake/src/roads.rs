@@ -90,6 +90,9 @@ pub struct Road {
     /// How bumpy the surface is: the displacement spectrum at 0.1 cycles per metre, in
     /// 10⁻⁶ m³, as in ISO 8608 (class A is 16, each class four times the one before).
     pub roughness: f64,
+    /// A parking aisle (`service=parking_aisle`): laid flat (no crown), and not for
+    /// traffic (the game's `Road::aisle`; see `lots.rs`).
+    pub aisle: bool,
     /// What OSM says of it, for the game's road markings (`facts`).
     pub facts: Facts,
 }
@@ -554,12 +557,17 @@ impl Road {
             nodes,
             heights: Vec::new(),
             roughness: 0.0,
+            aisle: false,
             facts: Facts::default(),
         }
     }
 
-    /// The road surface falls this much per metre from the middle to the edges.
+    /// The road surface falls this much per metre from the middle to the edges (a parking
+    /// aisle lies flat, as its lot does).
     pub fn crown(&self) -> f64 {
+        if self.aisle {
+            return 0.0;
+        }
         match self.kind {
             RoadKind::Asphalt | RoadKind::Cobbles => 0.025,
             RoadKind::Gravel | RoadKind::Dirt => 0.03,

@@ -107,7 +107,7 @@ impl Terrain {
         let mut r = Bytes(&inflated);
         r.take(4)?;
         let version = r.u32()?;
-        if version != 32 {
+        if version != 33 {
             return Err(format!("unsupported terrain version {version}"));
         }
         let cell = r.f32()?;
@@ -221,7 +221,7 @@ impl Terrain {
             let (bridge, path) = (flags & 1 != 0, flags & 2 != 0);
             let (raised, kerbed) = (flags & 4 != 0, flags & 8 != 0);
             let (shoulder, in_shoulder) = (flags & 16 != 0, flags & 32 != 0);
-            let roundabout = flags & 64 != 0;
+            let (roundabout, aisle) = (flags & 64 != 0, flags & 128 != 0);
             let byte = r.u8()?;
             let class =
                 RoadClass::from_byte(byte).ok_or_else(|| format!("no road is of class {byte}"))?;
@@ -312,6 +312,7 @@ impl Terrain {
                 shoulder,
                 in_shoulder,
                 roundabout,
+                aisle,
                 cycle,
                 ends,
                 forward,
@@ -492,6 +493,27 @@ impl Terrain {
             let shore = r.take(side)?.iter().map(|&s| f32::from(s) / 2.0).collect();
             lakes[c] = Some(Box::new(water::LakeChunk { levels, shore }));
         }
+        // A parking lot: its kind, its rings (each closed, so at least four points).
+        let count = r.count(1 + 4 + 4 + 4 * 8)?;
+        let mut lots = Vec::with_capacity(count);
+        for _ in 0..count {
+            let byte = r.u8()?;
+            let kind = kind(byte, RoadKind::from_byte(byte))?;
+            let rings = (0..r.count(4 + 4 * 8)?)
+                .map(|_| {
+                    let points = r.count(8)?;
+                    if points < 4 {
+                        return Err(format!("a parking lot's ring of {points} points"));
+                    }
+                    (0..points).map(|_| r.point(&layout)).collect()
+                })
+                .collect::<Result<Vec<Vec<Vec2>>, String>>()?;
+            if rings.is_empty() {
+                return Err("a parking lot without an outline".into());
+            }
+            lots.push(Lot::new(kind, rings));
+        }
+        let lot_grid = lots::LotGrid::new(&lots, &layout);
         let mut terrain = Self {
             cells_x,
             cells_z,
@@ -505,6 +527,8 @@ impl Terrain {
             frame,
             roads,
             corners,
+            lot_grid,
+            lots,
             plants,
             junction_lines,
             signals,
@@ -737,11 +761,13 @@ mod tests {
     }
 
     /// `tiny_file`'s content (inflated) with one of everything a map holds besides: a
-    /// bump on the road, a stop line, a zebra, a house, a fence, a corner and a garden's tree.
+    /// bump on the road, a stop line, a zebra, a house, a fence, a corner, a garden's tree
+    /// and a parking lot.
     fn tiny_map_with_everything() -> Vec<u8> {
         let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&Terrain::tiny_file(0)).unwrap();
-        // No features, junction lines, zebras, buildings, fences, corners, plants or lakes.
-        out.truncate(out.len() - 32);
+        // No features, junction lines, zebras, buildings, fences, corners, plants, lakes or
+        // parking lots.
+        out.truncate(out.len() - 36);
         let floats = |out: &mut Vec<u8>, floats: &[f32]| {
             for f in floats {
                 out.extend_from_slice(&f.to_le_bytes());
@@ -786,7 +812,35 @@ mod tests {
         floats(&mut out, &[10.0, 10.0, 4.0]);
         // No lakes (they need a chunk at full detail).
         u32s(&mut out, 0);
+        // A gravel lot beside the road, one ring.
+        u32s(&mut out, 1);
+        out.push(1);
+        u32s(&mut out, 1);
+        u32s(&mut out, 5);
+        floats(
+            &mut out,
+            &[
+                -40.0, -20.0, -10.0, -20.0, -10.0, 20.0, -40.0, 20.0, -40.0, -20.0,
+            ],
+        );
         out
+    }
+
+    /// A parking lot reads as written: paved land use inside it, its own surface on the
+    /// ground (the file's class beside it).
+    #[test]
+    fn a_parking_lot_is_paved_land_of_its_kind() {
+        use crate::physics::surface::Surface;
+        let file = miniz_oxide::deflate::compress_to_vec_zlib(&tiny_map_with_everything(), 1);
+        let terrain = Terrain::parse(&file).unwrap();
+        assert_eq!(terrain.lots.len(), 1);
+        assert!(terrain.lot_at(Vec2::new(-25.0, 0.0)).is_some());
+        assert!(terrain.lot_at(Vec2::new(-45.0, 0.0)).is_none());
+        assert!(terrain.in_lot(Vec2::new(-25.0, 0.0), 10.0));
+        assert!(!terrain.in_lot(Vec2::new(-12.0, 0.0), 10.0));
+        assert_eq!(terrain.land_class(-25.0, 0.0), PAVED);
+        assert_eq!(terrain.surface(-25.0, 0.0), Surface::Gravel);
+        assert_eq!(terrain.surface(-45.0, 0.0), Surface::Asphalt);
     }
 
     /// Reads a map's content as the game reads a server's: the file, the houses and trees

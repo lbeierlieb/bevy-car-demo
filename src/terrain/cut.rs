@@ -11,6 +11,10 @@
 //! ribbon's outline is at the drawn ribbon's height there, else one on a corner's at the
 //! corner's, else one inside a corner on its surface, else a grid corner at the
 //! terrain's height. Bridges and waterways aren't cut.
+//!
+//! Parking lots (`Terrain::lots`) are cut along their outlines too, but they lie on the
+//! terrain's own triangles: the pieces inside one only take its colour, and points on its
+//! outline the terrain's height (or a road's or corner's where they cross).
 
 use std::collections::HashSet;
 
@@ -18,7 +22,7 @@ use bevy::math::{DVec2, DVec3};
 use bevy::prelude::*;
 use spade::{ConstrainedDelaunayTriangulation, HasPosition, Point2, Triangulation};
 
-use super::{FlatMesh, RoadKind, RoadRibbons, Strip, Terrain, cell_triangles, land_color};
+use super::{FlatMesh, Lot, RoadKind, RoadRibbons, Strip, Terrain, cell_triangles, land_color};
 
 /// Points this close to a road's outline are on it (m).
 const ON_OUTLINE: f64 = 1e-4;
@@ -45,6 +49,8 @@ enum Part {
     Ribbon,
     /// A corner, by its place in `Terrain::corners`.
     Corner(usize),
+    /// A parking lot, by its place in `Terrain::lots`.
+    Lot(usize),
 }
 
 /// What of the roads lies on a chunk: the triangles they cover it with (in the xz plane)
@@ -62,6 +68,8 @@ struct Cover {
     /// The outlines so far, either way round (the triangulation fails on a constraint
     /// added twice once the first was split).
     seen: HashSet<[[u64; 2]; 2]>,
+    /// The parking lots reaching into the chunk, by their place in `Terrain::lots`.
+    lots: Vec<(usize, Lot)>,
 }
 
 impl Cover {
@@ -75,6 +83,7 @@ impl Cover {
             piece_cells: vec![Vec::new(); m * m],
             outline_cells: vec![Vec::new(); m * m],
             seen: HashSet::new(),
+            lots: Vec::new(),
         }
     }
 
@@ -181,8 +190,8 @@ impl Cover {
         self.outlines.push((ends, part));
     }
 
-    /// What `p` is inside: a ribbon (before any corner it's also in), a corner, or
-    /// neither.
+    /// What `p` is inside: a ribbon (before any corner it's also in), a corner, a parking
+    /// lot, or none of them.
     fn inside(&self, p: DVec2) -> Option<Part> {
         let mut found = None;
         for &k in &self.piece_cells[self.cell_of(p)] {
@@ -200,15 +209,23 @@ impl Cover {
                 found = Some(part);
             }
         }
-        found
+        found.or_else(|| {
+            let at = p.as_vec2();
+            (self.lots.iter())
+                .find(|(_, lot)| lot.contains(at))
+                .map(|&(k, _)| Part::Lot(k))
+        })
     }
 
     /// The drawn height of the highest ribbon outline `p` lies on, or if none, of the
-    /// highest corner outline.
+    /// highest corner outline (a parking lot's outline has no height of its own).
     fn on_outline(&self, p: DVec2) -> Option<f64> {
         let mut best: [Option<f64>; 2] = [None, None];
         for &k in &self.outline_cells[self.cell_of(p)] {
             let ([a, b], part) = self.outlines[k as usize];
+            if matches!(part, Part::Lot(_)) {
+                continue;
+            }
             let (a2, d) = (a.xz(), b.xz() - a.xz());
             let t = ((p - a2).dot(d) / d.length_squared().max(1e-18)).clamp(0.0, 1.0);
             if (a2 + d * t).distance(p) < ON_OUTLINE {
@@ -229,7 +246,7 @@ impl RoadRibbons {
             return;
         }
         let cover = self.cover(terrain, index);
-        if cover.outlines.is_empty() {
+        if cover.outlines.is_empty() && cover.lots.is_empty() {
             terrain.ground_mesh(index, crops, mesh);
             return;
         }
@@ -310,6 +327,7 @@ impl RoadRibbons {
                 let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize();
                 let color = match part {
                     Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
+                    Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
                     _ => color(c, tri, normal.y),
                 };
                 mesh.triangle(tri, color);
@@ -404,6 +422,7 @@ impl RoadRibbons {
             let normal = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
             let color = match part {
                 Some(Part::Corner(k)) => terrain.corners[k].kind.color(),
+                Some(Part::Lot(k)) => terrain.lots[k].kind.color(),
                 _ => color(c, tri, normal.y.abs()),
             };
             mesh.triangle(tri, color);
@@ -493,6 +512,20 @@ impl RoadRibbons {
                 }
                 cover.outline(w[0], w[1], part);
             }
+        }
+        // The parking lots last: their outlines but where they lie under a road (the
+        // terrain's height there is found on the grid: `y` has none).
+        for k in terrain.lots_in_chunk(index) {
+            let lot = &terrain.lots[k];
+            let under = |p: Vec2| terrain.under_road(p, 0.05);
+            for w in lot.rings.iter().flat_map(|r| r.windows(2)) {
+                if under(w[0]) && under(w[1]) && under((w[0] + w[1]) / 2.0) {
+                    continue;
+                }
+                let at = |p: Vec2| Vec3::new(p.x, f32::NAN, p.y);
+                cover.outline(at(w[0]), at(w[1]), Part::Lot(k));
+            }
+            cover.lots.push((k, lot.clone()));
         }
         cover
     }

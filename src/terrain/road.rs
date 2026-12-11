@@ -279,6 +279,9 @@ pub struct Road {
     /// A roundabout's ring (`junction=roundabout` or `circular`; one way unless tagged
     /// otherwise, in the bake).
     pub roundabout: bool,
+    /// A parking aisle (`service=parking_aisle`): flat, and not for traffic (see
+    /// "Parking lots" in `src/editor/CLAUDE.md`).
+    pub aisle: bool,
     /// Its cycle lanes, left and right as seen along its points.
     pub cycle: [CycleLane; 2],
     /// Per end (first point, last point): the width there and the length it tapers to

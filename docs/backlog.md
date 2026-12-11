@@ -54,6 +54,10 @@ settled with the user.
 - Delineator posts: one-way roads (motorway carriageways, ramps) get them on the right
   only; white reflectors both sides; at night every reflector glows, lit or not, within
   `delineators::RANGE` (see "Delineator posts" in the `visuals` skill).
+- Parking lots (`tools/bake/src/lots.rs`): a lot's surface follows its `surface` tag
+  (gravel and paved-stone lots stay so; untagged ones, most, asphalt); the levelling's
+  width and band are Claude's picks; lots reaching off the map's chunks stay plain paved
+  land use as before; the land use beneath a lot shows in the cells its outline cuts.
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
 - The game clock: a day in 120 real minutes from 9:00 by default (`net::daytime`); the
@@ -155,6 +159,9 @@ Map, water, scenery:
   line ("Road markings" in `src/editor/CLAUDE.md`).
 - Villages: Gerach's only cycle lanes aren't painted (too narrow); steps aren't baked;
   no back gardens, street furniture or parked cars ("Map editing").
+- Parking lots: Gerach's map file has no `parking` tags yet (kept since, so `bake retag`
+  would bring them; then underground and multi-storey ones stop being lots); a lot's
+  aisles are still ribbons on it, flush ("Parking lots" in `src/editor/CLAUDE.md`).
 - Houses: the old core (half-timbering) is only "near a church"; villages without a
   mapped church have none (`houses::cores`).
 - Map editing: tunnels; piers under road bridges (only foot bridges have them,

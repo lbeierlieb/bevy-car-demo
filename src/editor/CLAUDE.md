@@ -47,6 +47,22 @@ never recolours the fields already there. The game draws a crop canopy over two 
 rasterising changes what grows where; it is only seen: every field drives as
 `Surface::Field`.
 
+**Parking lots** (`tools/bake/src/lots.rs`, its header has the rules; game:
+`src/terrain/lots.rs`): for drifting and meeting (user's decision): smooth areas, no bay
+markings, no parked cars, no traffic. The tags are in the mapping guide.
+- The bake levels the terrain under a lot to a smooth surface (a wide Gaussian of the
+  heights inside it, fading back over a band outside) before the roads are fitted, as a
+  terrain area's change (`delta`, but only inside lots: a road passing one keeps its
+  profile), so the roads in it follow it. Parking aisles (`Road::aisle`, flag 128) have
+  no crown.
+- The lot is the terrain's own triangles: the cut (`cut.rs`, `Part::Lot`) cuts the
+  ground along its outline and draws the pieces inside in its kind's colour (a road's),
+  heights from the grid; the physics drives on the same grid with the lot's surface
+  (`ground_and_roads`). The aisles stay roads, flush on it.
+- The file's land use under a lot is the class beneath it (cells the outline cuts show
+  that outside it); `Terrain::land_class` says paved anywhere inside a lot (trees,
+  crops, the map (M) go by it); `cell_class` is the file's.
+
 **Road condition**: `relief.rs`, from OSM `smoothness` and `traffic_calming` and
 `hazard=pothole` nodes (see the mapping guide).
 

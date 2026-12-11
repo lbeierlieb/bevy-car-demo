@@ -22,6 +22,7 @@ mod file;
 mod fixtures;
 pub mod format;
 pub mod grid;
+mod lots;
 #[cfg(test)]
 mod mask_tests;
 mod mesh;
@@ -35,6 +36,7 @@ pub mod water;
 pub use bridges::{DECK_DEPTH, PARAPET_HEIGHT, PARAPET_WIDTH, PIER_SPAN, PIER_THICKNESS, Pier};
 pub use corners::Corner;
 pub use file::fingerprint;
+pub use lots::Lot;
 pub use mesh::{FlatMesh, ground_color, hash};
 pub use ribbons::RoadRibbons;
 pub(crate) use ribbons::{Strip, uncovered};
@@ -151,6 +153,9 @@ pub struct Terrain {
     pub roads: Vec<Road>,
     /// The insides of turns between roads leaving a junction, curbed.
     pub corners: Vec<Corner>,
+    /// The parking lots (`lots.rs`), and which reach into each chunk.
+    pub lots: Vec<Lot>,
+    lot_grid: lots::LotGrid,
     /// The bushes and small trees of the front gardens.
     pub plants: Vec<Plant>,
     /// Stop and give-way lines across the roads.
@@ -662,8 +667,17 @@ impl Terrain {
     }
 
     /// Land use class at (x, z) (classes as in `tools/bake`; past the map's edge the
-    /// nearest chunk's).
+    /// nearest chunk's): paved in a parking lot, else its cell's.
     pub fn land_class(&self, x: f32, z: f32) -> u8 {
+        if self.lot_at(Vec2::new(x, z)).is_some() {
+            return PAVED;
+        }
+        self.cell_class(x, z)
+    }
+
+    /// The class of the cell (x, z) is in, as the file has it (under a parking lot what's
+    /// beneath it).
+    fn cell_class(&self, x: f32, z: f32) -> u8 {
         let (chunk, gx, gz) = self.locate(x, z);
         let (x0, z0) = self.chunk_corner(chunk);
         let m = self.chunk_cells / chunk.step;
@@ -965,8 +979,10 @@ impl Terrain {
             let (height, normal) = self.land(x, z);
             let surface = if water {
                 Surface::Water
+            } else if let Some(lot) = self.lot_at(p) {
+                lot.kind.surface()
             } else {
-                land_surface(self.land_class(x, z))
+                land_surface(self.cell_class(x, z))
             };
             Ground {
                 height,

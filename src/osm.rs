@@ -68,6 +68,7 @@ pub const KEEP: &[&str] = &[
     "name",
     "natural",
     "oneway",
+    "parking",
     "ref",
     "roof:colour",
     "roof:levels",

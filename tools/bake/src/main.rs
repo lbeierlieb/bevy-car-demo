@@ -23,6 +23,7 @@ mod fences;
 mod format;
 mod gardens;
 mod houses;
+mod lots;
 mod motorway;
 // Shared with the game, which uses some parts the bake doesn't.
 #[allow(dead_code)]
@@ -574,6 +575,9 @@ struct Area {
     /// such fields take their colours in turn as they always did, the others by their id
     /// (so importing more never changes the colours of the fields already there).
     first: bool,
+    /// A parking lot (`lots.rs`): paved land for the bake's own uses, but the file has the
+    /// class beneath it (the game draws the lot on its own outline).
+    lot: bool,
 }
 
 /// The ids of the nodes made where a way is clipped at the map's edge count up from here
@@ -765,7 +769,7 @@ fn overpass(query: &str, what: &str) -> Result<Vec<u8>, Error> {
 
 /// The keys `retag` brings back: those added to `osm::KEEP` after the maps were imported
 /// (sidewalks, cycle lanes and their kinds, paths' use, roofs and colours, lanes per direction with their
-/// turns and changes, crossings: retag reads nodes too).
+/// turns and changes, crossings: retag reads nodes too; parking lots' kinds).
 const RETAG: &[&str] = &[
     "bicycle",
     "building:colour",
@@ -788,6 +792,7 @@ const RETAG: &[&str] = &[
     "junction",
     "lanes:backward",
     "lanes:forward",
+    "parking",
     "roof:colour",
     "roof:levels",
     "roof:shape",
@@ -1159,6 +1164,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut layered_fences = std::collections::HashSet::new();
     let mut mapped_off_ground = Vec::new();
     let mut areas = Vec::new();
+    let mut lot_list = Vec::new();
     let mut tree_rows = Vec::new();
     for (&id, way) in osm.ways.iter().filter(|(_, w)| !w.meta.deleted()) {
         let (refs, tags) = (&way.refs, &way.meta.tags);
@@ -1198,12 +1204,20 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 split_outlines += usize::from(count > 1);
             }
         } else if let Some(class) = land_class(tags).filter(|_| refs.first() == refs.last()) {
+            let lot = lots::kind(tags).filter(|_| points.len() >= 4 && points.iter().all(on_map));
+            if let Some(kind) = lot {
+                lot_list.push(lots::Lot {
+                    kind,
+                    rings: vec![points.clone()],
+                });
+            }
             areas.push(Area {
                 class,
                 id,
                 field: country::FieldKind::of(tags),
                 rings: vec![points],
                 first: in_first(refs) || members_in_first.contains(&id),
+                lot: lot.is_some(),
             });
         } else if let Some((kind, width, path)) = road_style(tags) {
             // Culverts run under the roads.
@@ -1271,6 +1285,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                     let mut road = Road::new(kind, width, bridge, &run);
                     road.path = path;
                     road.facts = roads::Facts::of(tags);
+                    road.aisle = !path
+                        && tags.get("highway").is_some_and(|h| h == "service")
+                        && tags.get("service").is_some_and(|s| s == "parking_aisle");
                     if let Some((_, in_shoulder)) = motorway::carriageway(tags) {
                         road.shoulder = true;
                         road.in_shoulder = in_shoulder;
@@ -1320,12 +1337,22 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 }
             }
         } else if let Some(class) = land_class(tags) {
+            let rings = rings(&osm, &relation.members, &frame, |_| true);
+            let lot = lots::kind(tags)
+                .filter(|_| !rings.is_empty() && rings.iter().flatten().all(on_map));
+            if let Some(kind) = lot {
+                lot_list.push(lots::Lot {
+                    kind,
+                    rings: rings.clone(),
+                });
+            }
             areas.push(Area {
                 class,
                 id,
                 field: country::FieldKind::of(tags),
-                rings: rings(&osm, &relation.members, &frame, |_| true),
+                rings,
                 first: relation_in_first(relation),
+                lot: lot.is_some(),
             });
         }
     }
@@ -1346,6 +1373,9 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
 
     // Rasterise land use per grid cell (tested at the cell centre).
     let mut classes = vec![0u8; cells_x * cells_z];
+    // The same without the parking lots, and which cells a lot set (`Area::lot`).
+    let mut beneath = classes.clone();
+    let mut lot_cells = vec![false; classes.len()];
     let mut in_turn = 0;
     let later = areas.iter().filter(|a| !a.first).count();
     eprintln!("{later} land use areas from later imports (field colours by id)");
@@ -1400,9 +1430,15 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
                 while passed < xs.len() && xs[passed] <= px {
                     passed += 1;
                 }
-                let slot = &mut classes[gz * cells_x + gx];
-                if (xs.len() - passed) % 2 == 1 && class::priority(class) > class::priority(*slot) {
-                    *slot = class;
+                let k = gz * cells_x + gx;
+                if (xs.len() - passed) % 2 == 1 {
+                    if class::priority(class) > class::priority(classes[k]) {
+                        classes[k] = class;
+                        lot_cells[k] = area.lot;
+                    }
+                    if !area.lot && class::priority(class) > class::priority(beneath[k]) {
+                        beneath[k] = class;
+                    }
                 }
             }
         }
@@ -1476,17 +1512,24 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             Err(e) => eprintln!("terrain area way {id} skipped: {e}"),
         }
     }
-    let delta: Option<Vec<f32>> = (!terrain_areas.is_empty()).then(|| {
+    // So do the parking lots, levelled after them (`lots.rs`), but only inside them: a
+    // road passing a lot keeps its own profile (the terrain between is fitted to both).
+    let delta: Option<Vec<f32>> = (!terrain_areas.is_empty() || !lot_list.is_empty()).then(|| {
         let before = heights.clone();
         for area in &terrain_areas {
             area.apply(&mut heights, n, lo, CELL);
         }
         eprintln!("{} terrain areas applied", terrain_areas.len());
-        heights
-            .iter()
-            .zip(&before)
+        let areas = heights.clone();
+        let inside = lots::level(&lot_list, &mut heights, &grid);
+        eprintln!("{} parking lots levelled", lot_list.len());
+        let mut delta: Vec<f32> = (areas.iter().zip(&before))
             .map(|(a, b)| (a - b) as f32)
-            .collect()
+            .collect();
+        for v in inside {
+            delta[v] += (heights[v] - areas[v]) as f32;
+        }
+        delta
     });
     // The change at a point, between grid vertices.
     let delta_at = |x: f64, z: f64| -> f64 {
@@ -1957,13 +2000,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // (chunk cells / step + 1)² vertex heights u16 in centimetres above the lowest point
     // (row-major, each as the wrapping difference from left + above - above-left, or the
     // one neighbour at the edges, or 0; all low bytes, then all high bytes) and
-    // (chunk cells / step)² land use classes u8 (row-major; `class`, 11 a lawn, 12 a yard),
+    // (chunk cells / step)² land use classes u8 (row-major; `class`, 11 a lawn, 12 a yard;
+    // under a parking lot the class beneath it),
     // road count u32, then per road: kind u8 (0 asphalt, 1 gravel, 2 water, 3 cobbles,
     // 4 dirt, 5 slabs, 6 red asphalt), flags u8 (1 a bridge, 2 a path: not a road for
     // cars, 4 raised: a sidewalk or cycle track with its road on its left, 8 its left edge
     // is a kerb, 16 a motorway carriageway with a hard shoulder on its right as driven, 32
     // its rightmost lane is a merge or exit lane in the shoulder's place, 64 a
-    // roundabout: `junction=roundabout` or `circular`), class u8 (`roads::Facts`: 0 motorway, 1 trunk, 2 primary, 3 secondary,
+    // roundabout: `junction=roundabout` or `circular`, 128 a parking aisle), class u8 (`roads::Facts`: 0 motorway, 1 trunk, 2 primary, 3 secondary,
     // 4 tertiary, 5 unclassified, 6 residential, 7 living street, 8 service, 9 track,
     // 10 other), lanes u8 (0: untagged), oneway u8 (0 no, 1 along its points, 2 against),
     // cycle lanes u8 (`Facts::cycle`: bits 0–1 the left side's as seen along the points,
@@ -2007,7 +2051,10 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     // lake chunk count u32, then per chunk with a lake's vertex in it (always at full
     // detail, on the map): its index u32 (in the rectangle, row-major), its (chunk cells + 1)² vertices' lake levels
     // u16 in centimetres above the lowest point (u16::MAX: no lake; all low bytes, then
-    // all high bytes) and their distances from the shore u8 in half metres (at most 255).
+    // all high bytes) and their distances from the shore u8 in half metres (at most 255),
+    // lot count u32, then per parking lot (`lots.rs`): kind u8 (as roads'), ring count u32,
+    // per ring (closed: its first point again at its end; filled even-odd) point count
+    // u32, points (x, z) f32.
     // Over the map's chunks only (the rest of the rectangle isn't written).
     let on_heights = || {
         (0..heights.len())
@@ -2026,7 +2073,7 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
     let mut bytes = Vec::new();
     let mut put = |v: &[u8]| bytes.extend_from_slice(v);
     put(b"CSTR");
-    put(&32u32.to_le_bytes());
+    put(&33u32.to_le_bytes());
     put(&(CELL as f32).to_le_bytes());
     put(&(CHUNK_CELLS as u32).to_le_bytes());
     put(&(base as f32).to_le_bytes());
@@ -2081,7 +2128,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             put(&left.iter().map(|v| (*v >> 8) as u8).collect::<Vec<_>>());
             for j in 0..m {
                 for i in 0..m {
-                    put(&[classes[(j0 + j * s + s / 2) * cells_x + i0 + i * s + s / 2]]);
+                    let k = (j0 + j * s + s / 2) * cells_x + i0 + i * s + s / 2;
+                    put(&[if lot_cells[k] { beneath[k] } else { classes[k] }]);
                 }
             }
         }
@@ -2101,7 +2149,8 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
             | (road.kerbed as u8) << 3
             | (road.shoulder as u8) << 4
             | (road.in_shoulder as u8) << 5
-            | (road.facts.roundabout as u8) << 6;
+            | (road.facts.roundabout as u8) << 6
+            | (road.aisle as u8) << 7;
         put(&[road.kind as u8, flags]);
         put(&[road.facts.class, road.facts.lanes, road.facts.oneway]);
         put(&[road.facts.cycle[0] | road.facts.cycle[1] << 2]);
@@ -2234,6 +2283,14 @@ fn bake(map: &str, lat: &str, lon: &str, size: &str, out: &str) -> Result<(), Er
         put(&vertices()
             .map(|v| (lakes.shore[v] * 2.0).round().min(255.0) as u8)
             .collect::<Vec<_>>());
+    }
+    put(&(lot_list.len() as u32).to_le_bytes());
+    for lot in &lot_list {
+        put(&[lot.kind as u8]);
+        put(&(lot.rings.len() as u32).to_le_bytes());
+        for ring in &lot.rings {
+            polyline(&mut put, ring);
+        }
     }
     let raw = bytes.len();
     let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 8);

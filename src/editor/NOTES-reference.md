@@ -166,6 +166,11 @@ couple of degrees, a little drift when straddling the kerb).
   cycle track beyond it. `cycleway=lane` (or `cycleway:both|left|right`; exclusive by
   `cycleway[:side]:lane=exclusive`) is a cycle lane's line, painted where the road is wide
   enough (`markings.rs`, `cycle_lanes`).
+- **Parking lots**: `amenity=parking` areas (closed ways, multipolygons) wholly on the
+  map's chunks, but `parking=underground|multi-storey|rooftop|carports|garage_boxes`,
+  a `building` or a `layer` other than 0; their `surface` as roads' (untagged asphalt,
+  `gravel_turf` gravel). `service=parking_aisle` is a flat aisle traffic keeps off
+  (`tools/bake/src/lots.rs`).
 - **Water**: `waterway=river` 6 m, `stream` and `canal` 1.5 m, `drain` and `ditch`
   0.8 m (culverts left out), drawn downstream; `natural=water`,
   `landuse=basin|reservoir` for lakes. All at most 0.5 m deep with gentle banks, so a
