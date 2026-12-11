@@ -63,7 +63,7 @@ impl Default for Display {
             ui_size: 1.0,
             driver_fov: crate::camera::DRIVER_FOV.to_degrees().round(),
             chase_fov: crate::camera::CHASE_FOV.to_degrees().round(),
-            speed_fov: 0.0,
+            speed_fov: crate::camera::SPEED_FOV.to_degrees().round(),
         }
     }
 }
@@ -255,5 +255,15 @@ mod tests {
         assert_eq!(pixels_per_point(Vec2::new(1024.0, 768.0), 1.0), 0.8);
         assert_eq!(pixels_per_point(Vec2::new(1920.0, 1080.0), 1.2), 1.5 * 1.2);
         assert_eq!(pixels_per_point(Vec2::new(320.0, 200.0), 1.0), LEAST_PPP);
+    }
+
+    #[test]
+    fn the_chase_view_widens_with_speed_by_default() {
+        // +15° by default (user's decision), within the slider's range, the camera's own
+        // default the same.
+        let display = Display::default();
+        assert_eq!(display.speed_fov, 15.0);
+        assert!(SPEED_FOVS.contains(&display.speed_fov));
+        assert!((display.speed_fov.to_radians() - crate::camera::SPEED_FOV).abs() < 1e-6);
     }
 }

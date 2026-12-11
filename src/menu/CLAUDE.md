@@ -114,5 +114,6 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   the place): the chase view widens from town to motorway speed (`camera::widening`),
   following the followed car's speed with a lag (`WIDEN_RATE`), so no frame's change
   counts as a cut for motion blur (`skip_cuts` looks only at the camera's place and
-  turn) or smears. The driver's view never widens. Off by default.
+  turn) or smears. The driver's view never widens. On by default at
+  `camera::SPEED_FOV` (user's decision).
 - Whom one may watch is `watching::why_not`; Quit is `client::leave`.

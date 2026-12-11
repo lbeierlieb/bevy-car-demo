@@ -31,6 +31,9 @@ impl Plugin for CameraPlugin {
 /// them in the menu, `menu::Display`).
 pub const CHASE_FOV: f32 = std::f32::consts::FRAC_PI_4;
 pub const DRIVER_FOV: f32 = 0.95;
+/// How much wider the chase view gets at speed by default (user's decision; the player
+/// sets it in the menu, `menu::Display`).
+pub const SPEED_FOV: f32 = 15.0_f32.to_radians();
 /// The chase view widens with speed from `WIDEN_FROM` to `WIDEN_TO` (m/s: town speed to
 /// motorway speed), smoothly, by the display setting's amount at most.
 const WIDEN_FROM: f32 = 50.0 / 3.6;
@@ -105,7 +108,7 @@ impl Default for ChaseCamera {
             stick: Vec2::ZERO,
             chase_fov: CHASE_FOV,
             driver_fov: DRIVER_FOV,
-            speed_fov: 0.0,
+            speed_fov: SPEED_FOV,
             widened: 0.0,
         }
     }
