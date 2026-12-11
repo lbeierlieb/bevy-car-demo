@@ -12,7 +12,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use super::curve;
 use super::kit::{self, Panel, rank};
 use super::nav::{MenuInput, MenuSet};
-use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES};
+use super::{CHASE_FOVS, DRIVER_FOVS, Display, SIZES, SPEED_FOVS};
 use crate::audio::SoundSettings;
 use crate::car::{Away, Car, DriverAids, Spectating};
 use crate::graphics::{
@@ -1094,9 +1094,29 @@ fn display(ui: &mut egui::Ui, settings: &mut Settings, windows: &mut Query<&mut 
     {
         settings.display.chase_fov = fov;
     }
+    let mut wider = settings.display.speed_fov;
+    if kit::slider(
+        ui,
+        "Wider with speed (chase)",
+        &mut wider,
+        SPEED_FOVS,
+        1.0,
+        |v| {
+            if v > 0.0 {
+                format!("+{v:.0}°")
+            } else {
+                "Off".into()
+            }
+        },
+    )
+    .changed()
+    {
+        settings.display.speed_fov = wider;
+    }
     kit::note(
         ui,
-        "The view's height in degrees (vertical), as field of view calculators give it.",
+        "The view's height in degrees (vertical), as field of view calculators give it. \
+         The chase view can widen from town speed to motorway speed, for the sense of speed.",
     );
     if !cfg!(target_arch = "wasm32") {
         let mut full = windows

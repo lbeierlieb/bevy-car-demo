@@ -21,6 +21,8 @@ pub const SIZES: std::ops::RangeInclusive<f32> = 0.7..=1.5;
 /// The ranges of the fields of view (vertical degrees): the driver's and the chase view's.
 pub const DRIVER_FOVS: std::ops::RangeInclusive<f32> = 30.0..=90.0;
 pub const CHASE_FOVS: std::ops::RangeInclusive<f32> = 35.0..=80.0;
+/// The range of how much wider the chase view gets at speed (degrees; 0: never).
+pub const SPEED_FOVS: std::ops::RangeInclusive<f32> = 0.0..=15.0;
 /// Fewest pixels per point, so a tiny window stays readable.
 const LEAST_PPP: f32 = 0.6;
 
@@ -51,6 +53,8 @@ pub struct Display {
     pub driver_fov: f32,
     /// Vertical field of view of the chase view (degrees).
     pub chase_fov: f32,
+    /// How much wider the chase view gets at speed (degrees; see `camera::widening`).
+    pub speed_fov: f32,
 }
 
 impl Default for Display {
@@ -59,6 +63,7 @@ impl Default for Display {
             ui_size: 1.0,
             driver_fov: crate::camera::DRIVER_FOV.to_degrees().round(),
             chase_fov: crate::camera::CHASE_FOV.to_degrees().round(),
+            speed_fov: 0.0,
         }
     }
 }
@@ -82,6 +87,7 @@ impl Display {
                 "ui_size" => display.ui_size = clamp(SIZES),
                 "driver_fov" => display.driver_fov = clamp(DRIVER_FOVS),
                 "chase_fov" => display.chase_fov = clamp(CHASE_FOVS),
+                "speed_fov" => display.speed_fov = clamp(SPEED_FOVS),
                 _ => {}
             }
         }
@@ -90,8 +96,8 @@ impl Display {
 
     fn save(&self) {
         let text = format!(
-            "ui_size {}\ndriver_fov {}\nchase_fov {}\n",
-            self.ui_size, self.driver_fov, self.chase_fov
+            "ui_size {}\ndriver_fov {}\nchase_fov {}\nspeed_fov {}\n",
+            self.ui_size, self.driver_fov, self.chase_fov, self.speed_fov
         );
         if let Err(e) = SETTINGS.save("display", &text) {
             warn!("Couldn't save the display settings: {e}");

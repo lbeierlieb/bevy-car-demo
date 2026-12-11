@@ -4,7 +4,8 @@
 //! button) held looks backwards in either. A stick bound to looking around turns the head
 //! (or swings the chase camera round the car) as far as it's pushed, on top of the mouse's,
 //! and lets it come back to the front when let go. Watching another player, the chase
-//! view follows their car instead (`Watched`).
+//! view follows their car instead (`Watched`). The chase view can widen with the car's
+//! speed (`widening`, a display setting), the driver's view never.
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
@@ -30,6 +31,15 @@ impl Plugin for CameraPlugin {
 /// them in the menu, `menu::Display`).
 pub const CHASE_FOV: f32 = std::f32::consts::FRAC_PI_4;
 pub const DRIVER_FOV: f32 = 0.95;
+/// The chase view widens with speed from `WIDEN_FROM` to `WIDEN_TO` (m/s: town speed to
+/// motorway speed), smoothly, by the display setting's amount at most.
+const WIDEN_FROM: f32 = 50.0 / 3.6;
+const WIDEN_TO: f32 = 200.0 / 3.6;
+/// How quickly the widening follows the speed (1/s): slowly, so bumps, crashes and the
+/// speed's own jitter don't make the view pump, and each frame's change is too small for
+/// motion blur to smear (it isn't a cut either: `graphics::skip_cuts` looks only at
+/// where the camera is and where it looks).
+const WIDEN_RATE: f32 = 1.2;
 /// The driver looks slightly down by default, so the gauges are in view.
 const DRIVER_PITCH: f32 = -0.08;
 /// The chase view's default height angle.
@@ -75,6 +85,10 @@ pub struct ChaseCamera {
     /// Vertical fields of view (radians), from the display settings.
     chase_fov: f32,
     driver_fov: f32,
+    /// How much the chase view widens at full speed, from the display settings, and how
+    /// much it is widened now (radians).
+    speed_fov: f32,
+    widened: f32,
 }
 
 impl Default for ChaseCamera {
@@ -91,6 +105,8 @@ impl Default for ChaseCamera {
             stick: Vec2::ZERO,
             chase_fov: CHASE_FOV,
             driver_fov: DRIVER_FOV,
+            speed_fov: 0.0,
+            widened: 0.0,
         }
     }
 }
@@ -112,33 +128,57 @@ impl ChaseCamera {
         if self.driver {
             (self.driver_fov, 0.02)
         } else {
-            (self.chase_fov, 0.1)
+            (self.chase_fov + self.widened, 0.1)
         }
     }
 }
 
-/// Takes the fields of view from the display settings, onto the lens at once unless a
-/// shop's scene has the camera (it puts `lens` back on leaving).
+/// How much wider the chase view is at `speed` (m/s), for a setting of `amount` at most:
+/// nothing up to town speed, all of it from motorway speed on, eased in between.
+pub fn widening(speed: f32, amount: f32) -> f32 {
+    let t = ((speed - WIDEN_FROM) / (WIDEN_TO - WIDEN_FROM)).clamp(0.0, 1.0);
+    amount * t * t * (3.0 - 2.0 * t)
+}
+
+/// The widening `now` a frame of `dt` later, following `wanted` with a lag.
+fn widen_towards(now: f32, wanted: f32, dt: f32) -> f32 {
+    now + (wanted - now) * (1.0 - (-WIDEN_RATE * dt).exp())
+}
+
+/// Takes the fields of view from the display settings and widens the chase view with the
+/// speed of the car it follows, onto the lens unless a shop's scene has the camera (it
+/// puts `lens` back on leaving).
 fn apply_fov(
+    time: Res<Time>,
     display: Option<Res<crate::menu::Display>>,
     away: Option<Res<crate::car::Away>>,
+    (cars, remotes, watched): (
+        Query<&Car>,
+        Query<&crate::net::client::RemoteCar>,
+        Res<Watched>,
+    ),
     mut cameras: Query<(&mut ChaseCamera, &mut Projection)>,
 ) {
     let Some(display) = display else {
         return;
     };
     let away = away.is_some_and(|away| away.0);
+    let body = match watched.0 {
+        Some(entity) => remotes.get(entity).ok().and_then(|car| car.body.as_ref()),
+        None => cars.single().ok().map(|car| &car.body),
+    };
+    let speed = body.map_or(0.0, |body| body.velocity.length());
     for (mut camera, mut projection) in &mut cameras {
-        let (driver, chase) = (
-            display.driver_fov.to_radians(),
-            display.chase_fov.to_radians(),
-        );
-        if camera.driver_fov == driver && camera.chase_fov == chase {
-            continue;
-        }
-        (camera.driver_fov, camera.chase_fov) = (driver, chase);
+        camera.driver_fov = display.driver_fov.to_radians();
+        camera.chase_fov = display.chase_fov.to_radians();
+        camera.speed_fov = display.speed_fov.to_radians();
+        let wanted = widening(speed, camera.speed_fov);
+        camera.widened = widen_towards(camera.widened, wanted, time.delta_secs());
         if !away && let Projection::Perspective(perspective) = &mut *projection {
-            (perspective.fov, perspective.near) = camera.lens();
+            let (fov, near) = camera.lens();
+            if (perspective.fov, perspective.near) != (fov, near) {
+                (perspective.fov, perspective.near) = (fov, near);
+            }
         }
     }
 }
@@ -278,5 +318,55 @@ pub fn follow(
             .y
             .max(terrain.sample(position.x, position.z).0 + 0.5);
         *transform = Transform::from_translation(position).looking_at(target, Vec3::Y);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn widening_eases_in_from_town_to_motorway_speed() {
+        let amount = 10f32.to_radians();
+        assert_eq!(widening(0.0, amount), 0.0);
+        assert_eq!(widening(WIDEN_FROM, amount), 0.0);
+        let half = widening((WIDEN_FROM + WIDEN_TO) / 2.0, amount);
+        assert!((half - amount / 2.0).abs() < 1e-6, "{half}");
+        assert_eq!(widening(WIDEN_TO, amount), amount);
+        assert_eq!(widening(WIDEN_TO * 2.0, amount), amount, "saturates");
+        assert_eq!(widening(WIDEN_TO, 0.0), 0.0, "off");
+        // Rising all the way, gently at both ends.
+        let at = |kmh: f32| widening(kmh / 3.6, amount);
+        assert!((50..200).all(|kmh| at(kmh as f32 + 1.0) >= at(kmh as f32)));
+        assert!(at(60.0) < amount * 0.05 && at(190.0) > amount * 0.95);
+    }
+
+    #[test]
+    fn widening_follows_the_speed_with_a_lag() {
+        let amount = 15f32.to_radians();
+        let dt = 1.0 / 60.0;
+        // A crash from motorway speed to a standstill: no frame's change is big enough
+        // to see as a jump, and it settles in a few seconds.
+        let mut now = amount;
+        let mut largest: f32 = 0.0;
+        for frame in 0..(60 * 4) {
+            let next = widen_towards(now, widening(0.0, amount), dt);
+            largest = largest.max((now - next).abs());
+            now = next;
+            if frame == 59 {
+                assert!(now > amount * 0.25, "a second on: {now}");
+            }
+        }
+        assert!(largest < 0.5f32.to_radians(), "{}", largest.to_degrees());
+        assert!(now < amount * 0.01, "{now}");
+        // A bump's one-frame drop of speed hardly shows.
+        let after = widen_towards(amount, widening(WIDEN_FROM, amount), dt);
+        assert!(amount - after < 0.3f32.to_radians());
+        // The same however the frames come.
+        let (fine, coarse) = (
+            (0..10).fold(0.0, |now, _| widen_towards(now, amount, 0.01)),
+            widen_towards(0.0, amount, 0.1),
+        );
+        assert!((fine - coarse).abs() < 1e-6);
     }
 }

@@ -110,4 +110,9 @@ menus are the server's, drawn on the kit by `events::menus` (see "Events").
   (`sound.cfg`), display in `Display` (`display.cfg`; `camera::apply_fov` puts the
   fields of view on the lens unless a shop's scene has it), graphics in the `visuals`
   skill.
+- "Wider with speed (chase)" (Display, beside the fields of view; user's decision on
+  the place): the chase view widens from town to motorway speed (`camera::widening`),
+  following the followed car's speed with a lag (`WIDEN_RATE`), so no frame's change
+  counts as a cut for motion blur (`skip_cuts` looks only at the camera's place and
+  turn) or smears. The driver's view never widens. Off by default.
 - Whom one may watch is `watching::why_not`; Quit is `client::leave`.

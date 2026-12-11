@@ -46,6 +46,9 @@ settled with the user.
   (`Live` holds every game's fields flat); medium risk in server logic (the user's call).
 - Motion blur counts as taste (no preset sets it, so High leaves it off); its Low and
   High strengths (`graphics::Blur`).
+- FOV with speed (Display): off by default (a taste, and sims don't widen by default);
+  the chase view only, never the driver's (its FOV is set to the screen's geometry);
+  50 to 200 km/h, up to 15° ("Settings" in "The central menu", `camera::widening`).
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
 
