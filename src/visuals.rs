@@ -783,6 +783,8 @@ mod tests {
                 brake: lens(),
                 reverse: lens(),
                 indicator: lens(),
+                dark_head: lens(),
+                dark_tail: lens(),
             };
             let (brake, reverse) = (glow.brake.clone(), glow.reverse.clone());
             let (head, indicator) = (glow.head.clone(), glow.indicator.clone());

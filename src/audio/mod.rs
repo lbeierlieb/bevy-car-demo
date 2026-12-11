@@ -1406,7 +1406,10 @@ fn hear_others(
     mut synths: ResMut<Assets<EngineSynth>>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
     listening: Res<Listening>,
-    cars: Query<(Entity, &GlobalTransform, AnyOf<(&Looks, &Rig)>, &Motion), Without<Car>>,
+    cars: Query<
+        (Entity, &GlobalTransform, AnyOf<(&Looks, &Rig)>, &Motion),
+        (Without<Car>, Without<crate::traffic::parked::Parked>),
+    >,
     mut voices: Query<(Entity, &mut Voice)>,
 ) {
     let now = time.elapsed_secs_f64();

@@ -430,15 +430,18 @@ fn emit(
     terrain: Option<Res<Terrain>>,
     mut spray: ResMut<Spray>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
-    cars: Query<(
-        Entity,
-        &Looks,
-        &Motion,
-        Option<&Moving>,
-        &Transform,
-        &InheritedVisibility,
-        Option<&Wade>,
-    )>,
+    cars: Query<
+        (
+            Entity,
+            &Looks,
+            &Motion,
+            Option<&Moving>,
+            &Transform,
+            &InheritedVisibility,
+            Option<&Wade>,
+        ),
+        Without<crate::traffic::parked::Parked>,
+    >,
 ) {
     let dt = time.delta_secs();
     let spray = &mut *spray;

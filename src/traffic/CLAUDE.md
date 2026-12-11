@@ -27,7 +27,8 @@ file needs of them is `pub(super)`.
   `admit`. `spawn.rs`: `Spawner`, `populate`. `density.rs`: `Busy`, `level`.
   `lorry.rs`: `TrafficCar::lorry`, `Temperament::lorry`, the lorry's figures and `Rig`.
   `tractor.rs`: the same for tractors, `may_drive`, `among_fields`. `fields.rs`: field
-  tractors (`Plot`, `plot`, `Work`, `work`, `due`).
+  tractors (`Plot`, `plot`, `Work`, `work`, `due`). `parked.rs` (a `pub mod`, no glob):
+  parked cars (`spots`, `cars`, `ParkedPlugin`, `ShowParkedPlugin`).
 - `network.rs`, `junctions.rs`, `lights.rs`: the map's side, pure functions of it.
   `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`.
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
@@ -126,6 +127,37 @@ backlog).
   a road tractor.
 - Anything that checks whether a traffic car is driven looks at `work` too (`step`,
   `crash`, `populate`'s reach, the tests' `step_all`).
+
+### Parked cars
+
+`parked.rs` (its header). User's decisions: in front of houses and in farm yards, off the
+road, solid (the server knows them); never on parking lots (they stay empty for drifting
+and meeting), streets or sidewalks. The shares, the static choice and the looks are to
+confirm (the backlog).
+
+- **Nothing is sent**: the spots are a pure function of the map (`spots`, against the
+  map's obstacles), the cars of the spots and the catalogue (`cars`: chassis by
+  `Chassis::traffic` among those fitting `SLOT_LENGTH` by `SLOT_WIDTH`, a factory paint,
+  both by the spot's hash). The server and every game (`ParkedPlugin` in `WorldPlugin`)
+  work them out alike; keep the decisions to `+ - * /`, square roots and comparisons
+  (a native server and a web game must agree on every spot).
+- They are static boxes at the end of `Terrain::obstacles` (`Obstacles::with_parked`,
+  `Obstacles::parked`): everything that meets the map's obstacles meets them (players'
+  cars on the server and in prediction, wrecks, AI racing lines, the rescue). `park`
+  puts them back whenever the obstacles are built anew (a map switch, a test's
+  `obstacles::build`) and changes them with the catalogue (none without one, e.g. after
+  leaving).
+- A spot keeps `ROAD_GAP` off every road, path, sidewalk and waterway (as the gardens'
+  fences, for the AI drivers' lines), `LOT_GAP` off lots, clear of houses, fences,
+  trunks and bushes, on garden, yard or paved ground, nearly level, well inside the
+  barricades. Events' places, shops' markers, spawns and the rescue are all on roads, so
+  they keep clear too.
+- The game draws those within `SHOW` of the camera (`ShowParkedPlugin`) with a `Parked`
+  marker: never heard (`hear_others`), no spray or wading, lamps dark (`night.rs`'s
+  `dark_head`, `dark_tail`).
+- Tests: `parked_cars_keep_off_roads_lanes_and_lots`,
+  `some_houses_in_gerach_have_a_car_parked`, `parked_cars_are_the_same_on_every_side`,
+  `a_parked_car_stops_a_car_here_and_on_the_server`.
 
 ### Temperaments
 

@@ -47,5 +47,6 @@ Each step leaves the game working.
    `src/traffic/CLAUDE.md`.
 5. ~~Tractors: model, on roads, working fields.~~ Built: see "Tractors" in
    `src/traffic/CLAUDE.md`.
-6. Parked cars in driveways and yards.
+6. ~~Parked cars in driveways and yards.~~ Built: see "Parked cars" in
+   `src/traffic/CLAUDE.md`.
 7. Rails and the train.

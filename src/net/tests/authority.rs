@@ -860,3 +860,96 @@ fn no_wake_comes_from_another_realm() {
     assert!(compared >= 20, "{compared} compared");
     assert_eq!(corrected, 0, "the server towed Anna's car");
 }
+
+/// Anna drives into a car parked in front of a house: it stops her car where it stands,
+/// in her game as on the server (both have it among the map's obstacles), and nothing
+/// of hers is corrected.
+#[test]
+fn a_parked_car_stops_a_car_here_and_on_the_server() {
+    use crate::traffic::parked::{self, ParkedPlugin};
+    let mut terrain = Terrain::baked();
+    terrain.obstacles = crate::obstacles::build(&terrain);
+    let spots = parked::spots(&terrain, &terrain.obstacles);
+    let cars = parked::cars(&terrain, &spots, &crate::catalogue::builtin());
+    // One with clear ground behind it, near the spawn.
+    let clear = |p: Vec2, reach: f32| {
+        (terrain.obstacles.near(p, reach + 3.0))
+            .all(|o| o.center.distance(p) > reach + o.half.length())
+    };
+    let (solid, forward, start) = (cars.iter())
+        .map(|car| {
+            let forward = Vec2::from_angle(car.solid.angle);
+            let start = car.solid.center - forward * (car.solid.half.x + 9.0);
+            (car.solid, forward, start)
+        })
+        .filter(|(solid, forward, start)| {
+            (1..=8).all(|i| clear(*start + *forward * i as f32, 1.5))
+                && clear(*start, 3.0)
+                && (terrain.land(start.x, start.y).0
+                    - terrain.land(solid.center.x, solid.center.y).0)
+                    .abs()
+                    < 0.5
+        })
+        .min_by(|a, b| {
+            let d = |p: Vec2| p.distance(Spawn::DEFAULT.at);
+            d(a.2).total_cmp(&d(b.2))
+        })
+        .expect("a parked car to drive into");
+    let listener = LoopbackListener::default();
+    let mut server = app_on(Terrain::baked());
+    let mut there = Server::new(listener.clone());
+    there.trust_placements = true;
+    server
+        .add_plugins((
+            crate::obstacles::ObstaclesPlugin,
+            ParkedPlugin,
+            ServerPlugin,
+        ))
+        .insert_resource(there);
+    let yaw = (-forward.x).atan2(-forward.y);
+    let mut anna = player_facing(listener.connect(), "Anna", (start, yaw), Terrain::baked());
+    anna.add_plugins((crate::obstacles::ObstaclesPlugin, ParkedPlugin));
+    teleport(&mut anna, |car| {
+        let engine = car.setup.engine.clone();
+        car.drivetrain.shift_to(&engine, 1);
+    });
+    run(&mut [&mut server, &mut anna], 240);
+    let parked_here = |app: &App| app.world().resource::<Terrain>().obstacles.parked().len();
+    assert_eq!(
+        parked_here(&anna),
+        cars.len(),
+        "the parked cars in her game"
+    );
+    assert_eq!(
+        parked_here(&server),
+        cars.len(),
+        "the parked cars on the server"
+    );
+    anna.world_mut()
+        .resource_mut::<crate::input::WheelInput>()
+        .throttle = Some(0.6);
+    // How far her car's nose gets towards the parked car's middle (m, along its way).
+    let mut nearest = f32::MIN;
+    for _ in 0..360 {
+        run(&mut [&mut server, &mut anna], 1);
+        let car = car(&mut anna);
+        let along = (car.body.position.xz() - solid.center).dot(forward);
+        nearest = nearest.max(along + car.setup.hull.half.z);
+    }
+    println!(
+        "Anna's nose got {:.2} m from the parked car's tail",
+        -solid.half.x - nearest
+    );
+    assert!(
+        nearest > -solid.half.x - 0.5,
+        "she didn't get there: {nearest}"
+    );
+    assert!(
+        nearest < -solid.half.x + 0.3,
+        "she drove through it: {nearest}"
+    );
+    let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+    let (corrected, compared) = prediction.corrections();
+    assert!(compared >= 5, "{compared} compared");
+    assert_eq!(corrected, 0, "the server's copy went its own way");
+}

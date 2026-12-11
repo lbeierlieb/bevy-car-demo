@@ -46,6 +46,7 @@ mod motorway;
 mod narrows;
 pub mod network;
 mod overtaking;
+pub mod parked;
 mod path;
 mod powertrain;
 mod spawn;

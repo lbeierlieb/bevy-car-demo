@@ -162,7 +162,8 @@ parts, see "Owning cars and parts"), owned and changed through the server.
 - **Collisions** (`collision.rs`, `obstacles.rs`): a car's body is one box
   (`CarSetup::hull`). Houses, tree trunks, fences, bridge parapets, foot bridges' piers
   and the edge barricades are `Upright` boxes in `Terrain::obstacles`, built by a startup
-  system: **empty in tests unless set**. A race's barriers are more, for its racers only
+  system: **empty in tests unless set**. Parked cars are boxes at its end (see "Parked
+  cars" in `src/traffic/CLAUDE.md`). A race's barriers are more, for its racers only
   (`sim::step_car_among`).
   - Car against car is the server's (`sim::collide_cars`, after the players' cars'
     steps). The game steps only its own car and pushes it off the others as the server has

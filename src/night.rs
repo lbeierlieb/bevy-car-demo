@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use crate::grade::Darkness;
 use crate::looks::{Ghost, Looks, Motion};
 use crate::scenery::{ReflectorGlow, WindowGlow};
+use crate::traffic::parked::Parked;
 
 /// How the lamps and windows glow at full dark (emissive, linear).
 const HEAD_GLOW: LinearRgba = LinearRgba::rgb(16.0, 15.0, 12.0);
@@ -78,6 +79,9 @@ pub struct Glow {
     pub brake: Handle<StandardMaterial>,
     pub reverse: Handle<StandardMaterial>,
     pub indicator: Handle<StandardMaterial>,
+    /// A parked car's head and tail lamps (`traffic::parked::Parked`), never lit.
+    pub dark_head: Handle<StandardMaterial>,
+    pub dark_tail: Handle<StandardMaterial>,
 }
 
 /// A part of a car's tail lamps (the inner one is the reverse lamp), lit by what `car`'s
@@ -132,6 +136,8 @@ fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>
         brake: lens(Color::srgb(0.9, 0.05, 0.03)),
         reverse: lens(Color::srgb(0.95, 0.95, 0.92)),
         indicator: lens(Color::srgb(1.0, 0.55, 0.05)),
+        dark_head: lens(Color::srgb(0.95, 0.93, 0.8)),
+        dark_tail: lens(Color::srgb(0.75, 0.04, 0.03)),
     });
 }
 
@@ -187,10 +193,11 @@ fn rear_material(
 }
 
 /// Every car's rear lamps take the material for how it's driven (one of the shared
-/// handles, so many cars still batch); a ghost's are hidden (solid on a see-through car).
+/// handles, so many cars still batch), a parked car's stay dark; a ghost's are hidden
+/// (solid on a see-through car).
 pub(crate) fn light_rear_lamps(
     glow: Option<Res<Glow>>,
-    cars: Query<(&Motion, Has<Ghost>)>,
+    cars: Query<(&Motion, Has<Ghost>, Has<Parked>)>,
     mut lamps: Query<(
         &RearLamp,
         &mut MeshMaterial3d<StandardMaterial>,
@@ -199,10 +206,14 @@ pub(crate) fn light_rear_lamps(
 ) {
     let Some(glow) = glow else { return };
     for (lamp, mut material, mut visibility) in &mut lamps {
-        let Ok((motion, ghost)) = cars.get(lamp.car) else {
+        let Ok((motion, ghost, parked)) = cars.get(lamp.car) else {
             continue;
         };
-        let want = rear_material(&glow, motion.lamps, lamp.inner);
+        let want = if parked {
+            &glow.dark_tail
+        } else {
+            rear_material(&glow, motion.lamps, lamp.inner)
+        };
         if material.0 != *want {
             material.0 = want.clone();
         }
@@ -237,11 +248,12 @@ fn indicator_material(
 }
 
 /// Every car's indicators blink while they're on, else glow as the lamp they're part of
-/// (one of the shared handles, swapped only when it changes); a ghost's are hidden.
+/// (one of the shared handles, swapped only when it changes); a parked car's stay dark;
+/// a ghost's are hidden.
 pub(crate) fn light_indicators(
     time: Res<Time>,
     glow: Option<Res<Glow>>,
-    cars: Query<(&Motion, Has<Ghost>)>,
+    cars: Query<(&Motion, Has<Ghost>, Has<Parked>)>,
     mut lamps: Query<(
         &Indicator,
         &mut MeshMaterial3d<StandardMaterial>,
@@ -251,11 +263,15 @@ pub(crate) fn light_indicators(
     let Some(glow) = glow else { return };
     let now = time.elapsed_secs_wrapped();
     for (lamp, mut material, mut visibility) in &mut lamps {
-        let Ok((motion, ghost)) = cars.get(lamp.car) else {
+        let Ok((motion, ghost, parked)) = cars.get(lamp.car) else {
             continue;
         };
         let lit = blink_lit(now, lamp.car);
-        let want = indicator_material(&glow, motion.lamps, lamp.corner, lit);
+        let want = match (parked, lamp.corner < 2) {
+            (true, true) => &glow.dark_head,
+            (true, false) => &glow.dark_tail,
+            (false, _) => indicator_material(&glow, motion.lamps, lamp.corner, lit),
+        };
         if material.0 != *want {
             material.0 = want.clone();
         }
@@ -263,14 +279,25 @@ pub(crate) fn light_indicators(
     }
 }
 
-/// A ghost's head lamps are hidden too.
+/// A ghost's head lamps are hidden too, and a parked car's stay dark.
 pub(crate) fn hide_a_ghosts_head_lamps(
-    cars: Query<Has<Ghost>, With<Motion>>,
-    mut lamps: Query<(&HeadLamp, &mut Visibility)>,
+    glow: Option<Res<Glow>>,
+    cars: Query<(Has<Ghost>, Has<Parked>), With<Motion>>,
+    mut lamps: Query<(
+        &HeadLamp,
+        &mut Visibility,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
 ) {
-    for (lamp, mut visibility) in &mut lamps {
-        if let Ok(ghost) = cars.get(lamp.car) {
+    for (lamp, mut visibility, mut material) in &mut lamps {
+        if let Ok((ghost, parked)) = cars.get(lamp.car) {
             visibility.set_if_neq(lamp_shown(ghost));
+            if let Some(glow) = &glow
+                && parked
+                && material.0 != glow.dark_head
+            {
+                material.0 = glow.dark_head.clone();
+            }
         }
     }
 }
@@ -367,6 +394,8 @@ mod tests {
             brake: add(),
             reverse: add(),
             indicator: add(),
+            dark_head: add(),
+            dark_tail: add(),
         };
         let lamps = |braking, reversing| crate::looks::Lamps {
             braking,
@@ -396,6 +425,8 @@ mod tests {
             brake: add(),
             reverse: add(),
             indicator: add(),
+            dark_head: add(),
+            dark_tail: add(),
         };
         let lamps = |braking, indicators| crate::looks::Lamps {
             braking,

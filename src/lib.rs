@@ -145,6 +145,7 @@ impl Plugin for WorldPlugin {
             obstacles::ObstaclesPlugin,
             sim::SimPlugin,
             traffic::NetworkPlugin,
+            traffic::parked::ParkedPlugin,
         ));
     }
 }
@@ -184,6 +185,7 @@ impl Plugin for CorePlugin {
                 graphics::GraphicsPlugin,
                 night::NightPlugin,
                 traffic::lights::LightsPlugin,
+                traffic::parked::ShowParkedPlugin,
                 spray::SprayPlugin,
                 blended::BlendedPlugin,
                 (wading::WadingPlugin, wake::WakePlugin),

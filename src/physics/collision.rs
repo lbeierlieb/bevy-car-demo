@@ -588,9 +588,29 @@ pub struct Obstacles {
     /// Where each cell's list starts in `items` (one more than there are cells).
     starts: Vec<u32>,
     items: Vec<u32>,
+    /// How many of `boxes`, the last ones, are parked cars (`traffic::parked`).
+    parked: usize,
 }
 
 impl Obstacles {
+    /// The boxes of the parked cars among them.
+    pub fn parked(&self) -> &[Upright] {
+        &self.boxes[self.boxes.len() - self.parked..]
+    }
+
+    /// The same obstacles with `parked` as the parked cars' boxes in place of the ones
+    /// it had.
+    pub fn with_parked(&self, parked: Vec<Upright>) -> Self {
+        let mut boxes = self.boxes[..self.boxes.len() - self.parked].to_vec();
+        let count = parked.len();
+        boxes.extend(parked);
+        // (An empty grid made by `default` has no cell size.)
+        let cell = if self.cell > 0.0 { self.cell } else { 8.0 };
+        let mut grid = Self::new(boxes, cell);
+        grid.parked = count;
+        grid
+    }
+
     /// The grid over `boxes`, in cells of `cell` metres.
     pub fn new(boxes: Vec<Upright>, cell: f32) -> Self {
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
@@ -611,6 +631,7 @@ impl Obstacles {
             rows,
             starts: Vec::new(),
             items: Vec::new(),
+            parked: 0,
         };
         // Count, then fill: one flat list, no list per cell.
         let mut counts = vec![0u32; columns * rows + 1];

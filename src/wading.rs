@@ -208,14 +208,17 @@ fn track(
     time: Res<Time>,
     terrain: Option<Res<Terrain>>,
     cameras: Query<&GlobalTransform, With<Camera3d>>,
-    mut cars: Query<(
-        Entity,
-        &Looks,
-        &Motion,
-        &Transform,
-        &InheritedVisibility,
-        Option<&mut Wade>,
-    )>,
+    mut cars: Query<
+        (
+            Entity,
+            &Looks,
+            &Motion,
+            &Transform,
+            &InheritedVisibility,
+            Option<&mut Wade>,
+        ),
+        Without<crate::traffic::parked::Parked>,
+    >,
 ) {
     let dt = time.delta_secs();
     let eye = cameras.single().ok().map(|camera| camera.translation());

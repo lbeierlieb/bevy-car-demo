@@ -83,6 +83,12 @@ settled with the user.
   on on the road), bulb turns in 14 m headlands; the models (`tools/models/tractor.py`,
   `tractor_cultivator.py`: about a 130 hp tractor, six farm paints) wait for the user's
   review.
+- Parked cars (`traffic/parked.rs`, "Parked cars" in the traffic notes): static, like a
+  house (nothing pushes them, no damage), chosen as the safe way with server authority;
+  35% of houses with room (`HOUSE_SHARE`, any building the map calls a house, untagged
+  ones too) and 50% of farm buildings with room in their yard (`FARM_SHARE`); beside the
+  house nose to the street or in front of it, 70% nose in; factory paints only, lamps
+  dark at night.
 
 ## Known bugs
 
@@ -283,6 +289,10 @@ Cars and handling:
 
 Traffic, events, the rest:
 
+- Parked cars (`traffic/parked.rs`): placed by a rule from the houses' outlines and
+  fronts, not on the map's driveways (`service=driveway` is a road, so they keep off
+  it), so some stand on a front lawn behind its garden fence; the drawn car's box is the
+  chassis', but a spot keeps room for any car; drawn within `SHOW` of the camera only.
 - Lorries: tractor and trailer are one rigid box (no articulation: on the motorway's
   bends the trailer swings out a few cm less than a real one's); their wheels are the
   game's plain wheels on the rig's axles; their engine is a car's synth set to a big six
