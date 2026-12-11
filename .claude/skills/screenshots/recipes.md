@@ -283,8 +283,10 @@ opens with the focus on "Leave".
 - Barriers (only while our round runs): a time trial on the Grubenholz-Schleife (the
   chooser's focus starts on "Time trial", the trial's lobby on "Start"):
   `PLACE_EXACT=1 PLACE="-73,2290,150"
-  TAPS="Enter@194;Enter@200;ArrowDown@206;ArrowDown@208;ArrowRight@210;ArrowUp@214;ArrowUp@216;Enter@220"`,
-  250 frames; the barrier at (−2942, −1938) from the route's road
+  TAPS="Enter@194;Enter@200;ArrowDown@204;ArrowDown@206;ArrowDown@208;ArrowRight@210;ArrowUp@212;ArrowUp@214;ArrowUp@216;Enter@220"`
+  (the lobby's rows: Start, Leave, "You drive", Route), 250 frames. The trial's car
+  choice: `TAPS="Enter@194;Enter@200;ArrowDown@206;ArrowDown@208;ArrowRight@212"`, 240
+  frames (the first trim, with the note on lending); the barrier at (−2942, −1938) from the route's road
   `EYE="-2958,-1935,2,-2942,-1938.4"` (close: `EYE="-2949,-1934,1.6,-2942,-1938.4"`),
   at night with the night config dir (see "Lamps"); the map with `;KeyM@236` added to
   `TAPS` (the keys argument `m` opens it too early: the marker then takes no Enter). In
