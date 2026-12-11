@@ -133,11 +133,12 @@ fn with_one_coming(temper: Temperament, coming: f32) -> (bool, bool, bool) {
 }
 
 /// Behind a slow driver with one coming the other way, a calm driver doesn't pull out
-/// before it's gone by; an aggressive one pulls out at once and gets past.
+/// before it's gone by; an aggressive one pulls out at once and gets past. (500 m off: a
+/// pass takes longer than that, counted from what the car speeds up.)
 #[test]
 fn aggressive_drivers_pass_where_calm_ones_dont() {
-    let calm = with_one_coming(Temperament::keen(0.92), 400.0);
-    let wild = with_one_coming(Temperament::aggressive(0.5, -1.0), 400.0);
+    let calm = with_one_coming(Temperament::keen(0.92), 500.0);
+    let wild = with_one_coming(Temperament::aggressive(0.5, -1.0), 500.0);
     println!("calm (out early, past, crashed): {calm:?}; aggressive: {wild:?}");
     assert!(!calm.0 && !calm.2, "calm: {calm:?}");
     assert!(wild.0 && wild.1, "aggressive: {wild:?}");
@@ -232,7 +233,7 @@ fn nobody_passes_into_a_bend() {
 }
 
 /// A player's car standing in the lane on a straight: the queue of drivers coming up
-/// behind it gets past it, one after another, at a walk; nobody touches anyone.
+/// behind it gets past it, one after another; nobody touches anyone.
 #[test]
 fn a_queue_gets_past_a_players_car_standing_in_the_lane() {
     let terrain = Terrain::baked();
@@ -290,4 +291,133 @@ fn a_queue_gets_past_a_players_car_standing_in_the_lane() {
     }
     println!("all three past the player's car after {time:.1} s");
     assert!(time < 90.0, "all got past");
+}
+
+/// What a passing driver's body did over a pass, from pulling out until back in its lane:
+/// the most its heading was off the way its middle moved (deg), the most it turned from
+/// the road's direction (deg) and how fast (deg/s), its top speed (m/s), and how long the
+/// pass took (s).
+#[derive(Debug, Default)]
+struct PassSeen {
+    slip: f32,
+    yaw: f32,
+    turning: f32,
+    top: f32,
+    took: f32,
+}
+
+/// Steps `cars` (and `visitors`) for at most `seconds`, watching `cars[1]` pass along a
+/// road going `direction`; nobody touches anyone.
+fn watch_pass(
+    (network, terrain): (&Network, &Terrain),
+    cars: &mut [TrafficCar],
+    visitors: &[Visitor],
+    direction: Vec2,
+    seconds: f32,
+) -> PassSeen {
+    let dt = 1.0 / 60.0;
+    let mut seen = PassSeen::default();
+    let (mut was, mut heading_was) = (cars[1].body.position.xz(), None);
+    let mut out_at = None;
+    for step in 0..(seconds / dt) as usize {
+        assert_eq!(step_all((network, terrain), cars, visitors, true, dt), 0);
+        let car = &cars[1];
+        let driver = car.driver.as_ref().unwrap();
+        let at = car.body.position.xz();
+        let moved = at - was;
+        was = at;
+        let t = step as f32 * dt;
+        let heading = (car.body.rotation * Vec3::NEG_Z).xz().normalize();
+        let turned = heading_was.map(|h: Vec2| h.angle_to(heading).abs().to_degrees() / dt);
+        heading_was = Some(heading);
+        if driver.overtake.is_some() && out_at.is_none() {
+            out_at = Some(t);
+        }
+        let Some(out_at) = out_at else {
+            continue;
+        };
+        if moved.length() > 0.01 {
+            seen.slip = seen.slip.max(heading.angle_to(moved).abs().to_degrees());
+        }
+        seen.yaw = seen.yaw.max(heading.angle_to(direction).abs().to_degrees());
+        seen.turning = seen.turning.max(turned.unwrap_or(0.0));
+        seen.top = seen.top.max(driver.speed);
+        if driver.overtake.is_none() {
+            seen.took = t - out_at;
+            return seen;
+        }
+    }
+    panic!("still passing after {seconds} s: {seen:?}");
+}
+
+/// Passing a slow driver on a straight, a keen one moves out and back in smoothly (no
+/// step in its steering, its body pointing where it goes, as a car's on its wheels), and
+/// floors it while out: it gets near the limit.
+#[test]
+fn a_pass_is_a_smooth_lane_change() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let (leg, s, direction) = a_straight(&network, 400.0, 100.0 / 3.6);
+    let limit = network.limit(leg, s);
+    let slow = Temperament::keen(0.45);
+    let mut cars = vec![
+        set_off(world, leg, s + 25.0, slow, 0.45 * limit, 3),
+        set_off(world, leg, s, Temperament::keen(KEEN.1), 0.45 * limit, 5),
+    ];
+    let seen = watch_pass((&network, &terrain), &mut cars, &[], direction, 40.0);
+    println!("{:.0} km/h limit: {seen:?}", limit * 3.6);
+    assert!(seen.slip < 2.0, "pointing where it goes: {seen:?}");
+    assert!(seen.yaw < 10.0 && seen.turning < 15.0, "smooth: {seen:?}");
+    assert!(seen.top > 0.85 * limit, "floored it: {seen:?}");
+}
+
+/// A player's car standing in the lane on a straight: a driver coming up behind it goes
+/// round it into the other lane at speed; one standing behind it pulls out at a walk,
+/// floors it once out, and is past and back in within a few seconds.
+#[test]
+fn a_driver_goes_round_a_standing_car_briskly() {
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let (leg, s, direction) = a_straight(&network, 400.0, 100.0 / 3.6);
+    let limit = network.limit(leg, s);
+    let lane = network.lane(leg);
+    let visitor = {
+        let at = s + 100.0;
+        let (p, d) = (lane.point(at), lane.direction(at));
+        let mut car = TrafficCar::parked(&catalogue, 0, 0);
+        let half = car.wheels.wheelbase / 2.0;
+        car.body.position.y = f32::NEG_INFINITY;
+        car.place(&terrain, p + d * half, p - d * half, 0.0, 0.0);
+        Visitor {
+            body: car.body.clone(),
+            hull: car.hull,
+            horn: false,
+        }
+    };
+    // (The first car is gone: the one watched is `cars[1]`.)
+    let pass = |s: f32, speed: f32| {
+        let mut cars = vec![
+            set_off(world, reverse(leg), 0.0, Temperament::keen(0.5), 0.0, 3),
+            set_off(world, leg, s, Temperament::keen(KEEN.1), speed, 5),
+        ];
+        cars[0].driver = None;
+        cars[0].gone = true;
+        let visitors = std::slice::from_ref(&visitor);
+        watch_pass((&network, &terrain), &mut cars, visitors, direction, 60.0)
+    };
+    let coming = pass(s, 0.5 * limit);
+    let length = 2.0 * TrafficCar::parked(&catalogue, 0, 0).hull.half.z;
+    let standing = pass(s + 100.0 - overtaking::ROUND_GAP - length, 0.0);
+    println!(
+        "{:.0} km/h limit; coming up: {coming:?}; standing behind: {standing:?}",
+        limit * 3.6
+    );
+    assert!(coming.slip < 2.0 && coming.yaw < 10.0, "{coming:?}");
+    assert!(coming.top > 0.6 * limit, "{coming:?}");
+    assert!(standing.slip < 6.0 && standing.yaw < 25.0, "{standing:?}");
+    assert!(standing.top > 9.0 && standing.took < 9.0, "{standing:?}");
 }

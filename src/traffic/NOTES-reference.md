@@ -78,8 +78,11 @@ What `overtaking.rs` checks, in order; its header gives the idea, this the condi
   passing, followed for the temperament's patience (`STANDING_PATIENCE` for one
   standing). Looked at again every `LOOK_AGAIN`, not for `REST` after a pass, never out
   longer than `LONGEST`.
-- The distance needed: what it takes at its own speed to gain the gap, both lengths and
-  the room to pull back in (`BACK_GAP`, `BACK_TIME`), plus `PULL_TIME`.
+- The distance needed: the time to gain the gap, both lengths and the room to pull back
+  in (`BACK_GAP`, `BACK_TIME`), speeding up at `COUNT_ON` of what its car gives flooring
+  it (`Shifter::floored_acceleration`) up to `PASS_SHARE` of the limit (at a walk: its
+  temperament's acceleration up to `PASS_SLOW`), plus `PULL_TIME`; and the way it goes
+  meanwhile.
 - The road: two-way that far and a little more, no junction within it (nor one it's
   still in), no narrow part near.
 - Sight: the path stays within `SIGHT_WIDTH` of straight ahead for that distance plus
@@ -88,8 +91,23 @@ What `overtaking.rs` checks, in order; its header gives the idea, this the condi
 - Nothing in the way: anything near the oncoming line (`IN_THE_WAY`) standing or going
   its way within the distance, or coming and there before it's back with its care to
   spare, stops it.
-- Out: the other way's lane (`network::lanes_apart`), or for something standing only its
-  far side plus `ROOM`; past standing things at `PASS_SLOW`.
+- Out: the other way's lane (`network::lanes_apart`), flooring it (`PASS_ACCELERATION`,
+  the engine limits it) up to `PASS_SHARE` of the limit; after, `Driver::boost` eases off
+  at `SETTLE`. Something standing is passed so where that's clear (and its far side plus
+  `ROOM` is within the other lane), else at a walk (`PASS_SLOW`) only as far out as its
+  far side plus `ROOM`, which needs a far shorter clear way.
+- Moving over: a quintic in the distance driven (`Swerve`, level at both ends, starting
+  from the slope and bend it has, so dropping back mid-move has no kink) over
+  `SWERVE_TIME` at the speed it'll have halfway (`DROP_TIME` dropping back); round
+  something standing short enough to be out far enough before it, not under
+  `TIGHTEST`. While moving over it goes no faster than its temperament takes a bend as
+  sharp as the move's sharpest left (`CORNERING`): from standing behind something it
+  pulls out at a walk, then floors it.
+- Behind something standing that isn't queued nor passing, where it might go round it
+  (`may_go_round`: two-way road, no narrow part, no junction within `ROUND_JUNCTION`
+  past it), a driver stops `ROUND_GAP` back instead of `STANDSTILL_GAP`: room to pull
+  out. Closer (a car stopping right in front of it), the move goes on at `CREEP` while it
+  stands: it turns out on the spot.
 
 ## One-way roads and slip lanes
 

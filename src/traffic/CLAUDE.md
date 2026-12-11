@@ -120,6 +120,13 @@ reasonable behaviour; German lights, the numbers first guesses.
   `Vehicle::queued`) isn't passed, so a queue behind a wreck goes round it one by one.
   On one-way and single-lane roads a wreck holds the queue until it despawns, its
   hazards blinking.
+- A pass is a smooth lane change out and back, the body pointing where the car goes, and
+  the driver floors it while out, round something standing too where the way is clear,
+  then settles back to its own speed (user's decisions). The offset moves along the
+  distance driven, never with time (`overtaking::Swerve`): nothing moves a traffic car
+  sideways while it stands, but squeezing out from closer than `ROUND_GAP` behind
+  something standing (`CREEP`, traffic never reverses). Following while out goes along
+  the offsets ahead (`Overtake::ahead`), not the offset now.
 - Indicators (`signal`): decided once per junction and kept until through it. Traffic
   doesn't react to players' indicators (user's decision: not wanted, not a backlog
   item).

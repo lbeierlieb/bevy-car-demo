@@ -54,6 +54,9 @@ settled with the user.
   `delineators::RANGE` (see "Delineator posts" in the `visuals` skill).
 - Traffic overtakes across solid centre lines (`traffic/overtaking.rs`; the paint is
   looks only); making calm drivers respect them is the user's call.
+- Traffic passing: up to 10% over the limit while out (`overtaking::PASS_SHARE`), and
+  stopping `ROUND_GAP` back behind a player's car or wreck standing where it might go
+  round it (also behind a player waiting in a queue mid-street) are assumptions.
 
 ## Known bugs
 
@@ -253,6 +256,8 @@ Traffic, events, the rest:
 
 - Traffic: overtaking judges the view only along the planned path and straight ahead
   beyond, so drivers seldom pass at speed (`traffic/overtaking.rs`).
+- Traffic never reverses: one stopped closer than `ROUND_GAP` behind something standing
+  turns out on the spot to go round it (`overtaking::CREEP`).
 - Traffic: single-lane stretches over `LONG` stay out of the network
   (`traffic/network.rs`); a ring of several lanes is driven in its outer lane only.
 - Traffic on the motorway: drivers come off the entry ramps slow and wait at the merge

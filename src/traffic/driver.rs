@@ -199,15 +199,29 @@ pub(super) fn drive(
         Some(l) if l.lane >= 0 => &path.kept,
         _ => &path.bends,
     };
-    let mut allowed = temper.speed * path.limits[first.saturating_sub(1)];
+    // Passing (not at a walk) up to `overtaking::PASS_SHARE` of the limit, easing back
+    // to its own share after; what it would go passing, to decide whether to.
+    if driver.overtake.is_some_and(|o| !o.slow) {
+        driver.boost = (overtaking::PASS_SHARE - temper.speed).max(0.0);
+    } else {
+        driver.boost = (driver.boost - overtaking::SETTLE * dt).max(0.0);
+    }
+    let shares = [
+        temper.speed + driver.boost,
+        temper.speed.max(overtaking::PASS_SHARE),
+    ];
+    let mut allowed = shares.map(|share| share * path.limits[first.saturating_sub(1)]);
     for k in first..path.points.len() {
         let d = path.at[k] - along;
         if d > LOOKAHEAD {
             break;
         }
-        let v = (temper.speed * path.limits[k]).min(temper.bend(bends[k]));
-        allowed = allowed.min((v * v + 2.0 * temper.braking * d).sqrt());
+        for (allowed, share) in allowed.iter_mut().zip(shares) {
+            let v = (share * path.limits[k]).min(temper.bend(bends[k]));
+            *allowed = allowed.min((v * v + 2.0 * temper.braking * d).sqrt());
+        }
     }
+    let [allowed, passing] = allowed;
     // On a carriageway: keeping its lane or changing; merging, where it waits if it must.
     let merge_line = motorway::lanes(
         network,
@@ -252,20 +266,26 @@ pub(super) fn drive(
             FOLLOW_RANGE,
         ),
     };
-    let cap = overtaking::overtaking(network, driver, &path, vehicles, me, leader, allowed, dt);
+    let pace = overtaking::Pace {
+        own: allowed,
+        passing,
+        pull: driver
+            .shifter
+            .floored_acceleration(mass, driver.speed, grade),
+    };
+    let cap = overtaking::overtaking(network, driver, &path, vehicles, me, leader, pace, dt);
     let allowed = cap.map_or(allowed, |cap| allowed.min(cap));
-    let offset = driver.overtake.map_or(0.0, |o| o.offset);
-    let leader = if driver.overtake.is_some() {
-        ahead(
+    // Passing: along the line it's moving over on.
+    let leader = match driver.overtake {
+        Some(o) => ahead(
             &path,
             along,
             (vehicles, me),
             wheelbase,
-            |_| offset,
+            |k| o.ahead(path.at[k] - along),
             FOLLOW_RANGE,
-        )
-    } else {
-        leader
+        ),
+        None => leader,
     };
     // The car it follows (which, how fast), for honking at.
     let car_ahead = leader.map(|(j, _, speed)| (j, speed));
@@ -294,15 +314,35 @@ pub(super) fn drive(
             by_line = true;
         }
     }
+    // Behind something standing it might go round (not queued: a player's car, a wreck),
+    // it stops with room to pull out.
+    if let Some((gap, speed)) = leader.as_mut()
+        && let Some((j, _)) = car_ahead
+        && !by_line
+        && driver.overtake.is_none()
+        && *speed < CRAWLING
+        && !vehicles[j].queued
+        && !vehicles[j].passing
+        && overtaking::may_go_round(network, driver, *gap)
+    {
+        *gap -= overtaking::ROUND_GAP - STANDSTILL_GAP;
+    }
 
-    // The intelligent driver model. Merging onto the motorway it floors it.
+    // The intelligent driver model. Merging onto the motorway it floors it, and pulling
+    // out to pass (not at a walk) until it pulls back in.
     let merging = driver.lanes.is_some_and(|l| l.merging);
-    driver.shifter.floored = merging;
+    let pulling = driver.overtake.is_some_and(|o| !o.slow && !o.back);
+    driver.shifter.floored = merging || pulling;
     let mut temper = temper;
     if merging {
         temper.acceleration = temper.acceleration.max(MERGE_ACCELERATION);
     }
-    let mut acceleration = temper.acceleration * (1.0 - (v / allowed.max(0.1)).powi(4));
+    let pull = if pulling {
+        PASS_ACCELERATION
+    } else {
+        temper.acceleration
+    };
+    let mut acceleration = pull * (1.0 - (v / allowed.max(0.1)).powi(4));
     // Over what's allowed, it brakes enough to get back to it quickly.
     if v > allowed {
         acceleration = acceleration.min((allowed - v) / TRACKING);
@@ -347,6 +387,9 @@ pub(super) fn drive(
     let (front, direction) = driver.front(&path);
     let old = (front - driver.rear).normalize_or(direction);
     driver.along += driver.speed * dt;
+    if let Some(o) = driver.overtake.as_mut() {
+        o.advance(driver.speed * dt, driver.speed < CRAWLING, dt);
+    }
 
     // The front axle on the path (or beside it, passing), the rear dragged after it.
     let (front, direction) = driver.front(&path);

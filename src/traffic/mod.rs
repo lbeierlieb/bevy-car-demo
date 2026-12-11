@@ -182,6 +182,9 @@ const AGGRESSIVE_CHANGE: f32 = 2.5;
 /// Merging onto the motorway drivers speed up this hard at least (m/s², the intelligent
 /// driver model's), with all the engine (`Shifter::floored`).
 const MERGE_ACCELERATION: f32 = 2.5;
+/// Passing, drivers speed up this hard (m/s², the intelligent driver model's; more than any
+/// car gives, so as hard as theirs can), with all the engine.
+const PASS_ACCELERATION: f32 = 8.0;
 /// The share of traffic cars painted at a paint shop (the rest in their factory paint).
 const PAINTED: f32 = 0.2;
 /// Masses of an engine and gearbox, added to a chassis' (kg).
@@ -412,6 +415,9 @@ struct Driver {
     overtake: Option<overtaking::Overtake>,
     behind: f32,
     rest: f32,
+    /// How much more of the limit than its own share it goes: passing up to
+    /// `overtaking::PASS_SHARE`, easing off after.
+    boost: f32,
     /// Following something near (within the gap it wants and `QUEUED`) or held at a line:
     /// held up (nobody passes it alone).
     blocked: bool,
@@ -535,6 +541,7 @@ impl TrafficCar {
             overtake: None,
             behind: 0.0,
             rest: 0.0,
+            boost: 0.0,
             blocked: false,
             came: None,
             lanes: None,

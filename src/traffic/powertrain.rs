@@ -291,6 +291,26 @@ impl Shifter {
         calm.max(LEAST_PULL.min((full - drag) / mass))
     }
 
+    /// The most a car of `mass` going at `speed` (m/s) up a `grade` (the sine of the
+    /// slope) speeds up flooring it in the gear that gives the most below the redline (m/s²):
+    /// what a driver about to pass counts on.
+    pub fn floored_acceleration(&self, mass: f32, speed: f32, grade: f32) -> f32 {
+        let p = self.powertrain.clone();
+        let drag = p.force(mass, speed, 0.0, grade);
+        let last = p.gears.len() - 1;
+        let full = (0..p.gears.len())
+            .filter(|&gear| gear == last || p.locked(gear, speed) <= p.redline)
+            .map(|gear| {
+                let mut rpm = p.locked(gear, speed).max(p.idle);
+                if gear == 0 {
+                    rpm = rpm.max(self.launch());
+                }
+                p.torque_at(rpm) * p.gears[gear] * p.final_drive * EFFICIENCY / p.radius
+            })
+            .fold(0.0, f32::max);
+        (full - drag) / mass
+    }
+
     /// Whether a car of `mass` going at `speed` (m/s), speeding up at `acceleration`
     /// (m/s²) up a `grade` (the sine of the slope), is on the brakes: slowing more than
     /// rolling, the air and the engine's drag do (`ENGINE_BRAKING`).
