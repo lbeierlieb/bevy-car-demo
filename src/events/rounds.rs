@@ -6,7 +6,7 @@
 //! A race's AI drivers (`race::Settings::ai`, set in the lobby) are spawned at its start
 //! as players of their own (`Peer::bot`), on the grid after the players, and despawned
 //! once it's over. A race set to one trim for everyone (`race::Settings::cars`) lends
-//! the players a stock car of it at the start, as a hunt can, and gives
+//! the players a stock car of it at the start, as a hunt and a time trial can, and gives
 //! them their own back once it's over for them.
 
 use std::collections::{HashMap, HashSet};
@@ -559,11 +559,12 @@ pub fn run_rounds(
                             settings.clamp_ai(most, catalogue.trims.len(), start_trim);
                             Game::Race(settings)
                         }
-                        Game::Trial(settings) => Game::Trial(race::Settings {
-                            ai: Vec::new(),
-                            cars: race::Cars::Own,
-                            ..settings.clamped(routes)
-                        }),
+                        // No AI drivers; a lent car one of the catalogue's trims.
+                        Game::Trial(settings) => {
+                            let mut settings = settings.clamped(routes);
+                            settings.clamp_ai(0, catalogue.trims.len(), start_trim);
+                            Game::Trial(settings)
+                        }
                         // An AI opponent only while the host is alone, if the server
                         // takes one.
                         Game::Drag(settings) => Game::Drag(settings.clamped(
@@ -894,6 +895,11 @@ pub fn run_rounds(
             .filter_map(|&p| Some((p, present.get(&p)?.1?.xz())))
             .collect();
         let key = live.best_key();
+        // (The car a time trial's laps are driven in, for its best times.)
+        let car = match live.round.lent_trim() {
+            Some(trim) => race::shown::menus::trim_name(&catalogue.0, trim),
+            None => race::OWN_CAR.to_string(),
+        };
         let Phase::Running {
             start,
             play: Play::Race(standing),
@@ -935,6 +941,7 @@ pub fn run_rounds(
                         key,
                         Best {
                             name: racer.name.clone(),
+                            car: car.clone(),
                             time: lap,
                         },
                     ));
@@ -1028,8 +1035,7 @@ pub fn run_rounds(
                 }
                 settings.ai.iter().map(|driver| driver.trim).collect()
             }
-            Game::Hunt(_) | Game::Infected(_) => Vec::new(),
-            Game::Trial(_) => continue,
+            Game::Hunt(_) | Game::Infected(_) | Game::Trial(_) => Vec::new(),
         };
         let mut preparing = false;
         for trim in drivers.into_iter().chain(lent) {
@@ -1053,7 +1059,7 @@ pub fn run_rounds(
     // A loop's laps and a sprint's whole way go on the list of best times.
     for (key, best) in new_best {
         let list = rounds.best.entry(key).or_default();
-        match list.iter_mut().find(|b| b.name == best.name) {
+        match (list.iter_mut()).find(|b| (&b.name, &b.car) == (&best.name, &best.car)) {
             Some(theirs) if theirs.time <= best.time => continue,
             Some(theirs) => theirs.time = best.time,
             None => list.push(best),

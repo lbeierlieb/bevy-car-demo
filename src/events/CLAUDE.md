@@ -187,8 +187,15 @@ then `x z` lines, its checkpoints, **each a gate**. A route needn't start at the
     map's obstacles, solid for everyone (see "The map's edge" in `src/editor/CLAUDE.md`).
 - Gates' object ids are `GATE_IDS` + the gate's place in a lap, so passing one changes
   looks, not entities.
+- **Lent cars**: a race's lobby (the host) and a time trial's (its driver) choose the
+  players' own cars or one trim for everyone (`race::Cars`, the rows of
+  `menus::players_cars`); the server puts the start car's trim for one the catalogue
+  hasn't (`race::known_trims`), waits for its maps, lends it at the start and gives the
+  own car back once it's over for them (`Round::lent_trim`). A time trial started again
+  keeps the lent car as it is (not refuelled, tires as worn), like an own car.
 - Best times: time trials only, per (event, route, traffic), for the session
-  (`Rounds::best`).
+  (`Rounds::best`): each driver's best in each car (`Best::car`: the lent trim's name
+  or `OWN_CAR`), shown with the car.
 
 ### AI drivers
 

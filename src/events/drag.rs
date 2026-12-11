@@ -796,7 +796,7 @@ pub mod shown {
         }
         more.push(Row::section(rows::CARS, "Cars"));
         let ids = (rows::PLAYERS_DRIVE, rows::LENT);
-        race::players_cars(settings.cars, catalogue, ids, &mut more);
+        race::players_cars(settings.cars, catalogue, ids, false, &mut more);
         list.extend(more.into_iter().map(|row| {
             let enabled = row.enabled && host;
             row.enabled(enabled)

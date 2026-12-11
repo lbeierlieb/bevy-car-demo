@@ -1030,7 +1030,82 @@ fn a_time_trial_puts_its_lap_on_the_best_times() {
     let time = results.entries[0].time.unwrap();
     assert_eq!(after.best.len(), 1);
     assert_eq!(after.best[0].name, "Anna");
+    assert_eq!(
+        after.best[0].car,
+        crate::events::race::OWN_CAR,
+        "in her own car"
+    );
     assert!((after.best[0].time - time).abs() < 0.01);
     // Ben's lobby, on the same route, sees it too.
     assert_eq!(round(all[2]).unwrap().best, after.best);
+}
+
+/// A time trial in a lent car, as a race's: its lobby offers the catalogue's trims ("You
+/// drive"), a trim the catalogue hasn't got is the start car's, and the start lends the
+/// trim chosen, stock and full (the server's the same); leaving gives the own car back
+/// as it was.
+#[test]
+fn a_time_trial_on_a_set_trim_lends_it() {
+    use crate::events::race::{Cars, Settings};
+    use crate::events::round::{Action, Game};
+    use crate::spec::CarSpec;
+    let listener = LoopbackListener::default();
+    let mut server = race_server(&listener);
+    let mut anna = racer(&listener, "Anna", 0.0);
+    teleport(&mut anna, move |car| car.refuel(0.4));
+    let mut all = [&mut server, &mut anna];
+    run(&mut all, 20);
+    act(all[1], Action::Trial(0));
+    run(&mut all, 5);
+    assert!(row(all[1], "You drive").is_some(), "the choice is offered");
+    let own = |app: &mut App| {
+        let car = car(app);
+        (CarSpec::of(&car.setup), car.fuel.litres())
+    };
+    let annas = own(all[1]);
+    let catalogue = crate::catalogue::builtin();
+    // Not a trim of the catalogue's: the start car's.
+    let unknown = Settings {
+        cars: Cars::Trim(u16::MAX),
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Trial(unknown)));
+    run(&mut all, 5);
+    let start = crate::events::ai::start_trim(&catalogue);
+    assert_eq!(race_settings(all[1]).cars, Cars::Trim(start));
+    // The roadster.
+    let settings = Settings {
+        laps: 1,
+        cars: Cars::Trim(trim("merrow.r80")),
+        ..Settings::default()
+    };
+    act(all[1], Action::Game(Game::Trial(settings.clone())));
+    run(&mut all, 5);
+    assert_eq!(race_settings(all[1]), settings);
+    assert!(!round(all[1]).unwrap().preparing);
+    act(all[1], Action::Start);
+    run(&mut all, 10);
+    assert!(round(all[1]).unwrap().running());
+    let lent = CarSpec::of(&CarSetup::of_trim(&catalogue, "merrow.r80").unwrap());
+    assert_ne!(annas.0, lent);
+    let car = car(all[1]);
+    assert_eq!(CarSpec::of(&car.setup), lent, "lent");
+    assert!(
+        (car.fuel.litres() - car.setup.tank.litres).abs() < 0.01,
+        "full"
+    );
+    let on_server = |server: &mut App| {
+        let world = server.world_mut();
+        let mut peers = world.query::<&server::Peer>();
+        let peer = peers.iter(world).next().unwrap();
+        peer.shadow.spec().cloned().unwrap()
+    };
+    assert_eq!(on_server(all[0]), lent, "the server's the same");
+    // Left: her own car back as it was.
+    act(all[1], Action::Leave);
+    run(&mut all, 10);
+    let back = own(all[1]);
+    assert_eq!(back.0, annas.0, "Anna's own car");
+    assert!((back.1 - annas.1).abs() < 0.01, "as it was");
+    assert_eq!(on_server(all[0]), annas.0);
 }

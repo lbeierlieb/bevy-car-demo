@@ -35,6 +35,9 @@ settled with the user.
   diverter valve flutters lifting off boost (`FLUTTER`, `FLUTTER_RATE`, `FLUTTER_DECAY`);
   heard from other cars too (`EngineRun::dead`, `EngineRun::cut`,
   `ExhaustSound::carburetted`, `ExhaustSound::surges`; "Engine pulses" in "Audio").
+- Time trials in a lent trim: best times are kept per driver and car on one list per
+  route and traffic (not a list per car), an own car shows as "own car" (not its model),
+  and a restart keeps the lent car as it is (not refuelled) ("Races and time trials").
 - Diesel clatter (traffic's lorries and tractors): its level, tones and how it follows
   revs and load, by ear (`KNOCK`, `KNOCK_TONES`, `KNOCK_HIGH`, `KNOCK_IDLE`; "Engine
   pulses" in "Audio"; `write_rig_wavs`).

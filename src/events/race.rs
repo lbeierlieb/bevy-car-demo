@@ -13,7 +13,7 @@
 //! checkpoints from the second on and the first again (passing the first from the grid
 //! is the start, not a gate). Once the first racer is through, the others have
 //! `FINISH_GRACE` to finish. A time trial's times go on the server's list of best times
-//! (for the session), per route and traffic.
+//! (for the session), per route and traffic, each with the car it was driven in.
 
 use std::cmp::Ordering;
 
@@ -441,7 +441,7 @@ pub struct Settings {
     /// Whether R calls the rescue helicopter, which puts the car back at the last gate it
     /// passed (its flight is the penalty). Races only: a time trial is restarted instead.
     pub resets: bool,
-    /// The players' cars (races only: a time trial is driven in one's own).
+    /// The players' cars (a time trial's driver's: their own or a lent trim).
     pub cars: Cars,
     /// The AI drivers on the grid after the players (races only), and how good they are
     /// (an index into `DIFFICULTIES`).
@@ -600,16 +600,21 @@ impl Results {
     }
 }
 
+/// What a best time driven in one's own car says it was driven in.
+pub const OWN_CAR: &str = "own car";
+
 /// A time as minutes, seconds and tenths.
 pub fn clock(seconds: f32) -> String {
     let tenths = (seconds.max(0.0) * 10.0).round() as u32;
     format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
 }
 
-/// A best time on the server's list.
+/// A best time on the server's list: each driver's best in each car.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Best {
     pub name: String,
+    /// The car it was driven in, for people: the lent trim's name, or `OWN_CAR`.
+    pub car: String,
     /// A loop's lap, a sprint's whole way (s).
     pub time: f32,
 }
@@ -685,26 +690,32 @@ pub mod shown {
 
         /// Which cars a lobby's players race in (a drag race's too): "Players drive" their
         /// own or one of the catalogue's trims, and what that means; `ids` the choice's and
-        /// the note's rows.
+        /// the note's rows. `alone`: a time trial's driver ("You drive").
         pub fn players_cars(
             cars: Cars,
             catalogue: &crate::catalogue::Catalogue,
             ids: (u16, u16),
+            alone: bool,
             list: &mut Vec<Row>,
         ) {
-            list.push(cars_row(
-                ids.0,
-                "Players drive",
-                "Their own cars",
-                cars,
-                catalogue,
-            ));
-            if cars != Cars::Own {
-                list.push(Row::note(
-                    ids.1,
+            let (label, own, note) = if alone {
+                (
+                    "You drive",
+                    "Your own car",
+                    "You're lent this car for the time trial: stock, full and on fresh tires. \
+                     Your own comes back afterwards as it was.",
+                )
+            } else {
+                (
+                    "Players drive",
+                    "Their own cars",
                     "Everyone is lent this car for the race: stock, full and on fresh tires. \
                      Your own comes back afterwards as it was.",
-                ));
+                )
+            };
+            list.push(cars_row(ids.0, label, own, cars, catalogue));
+            if cars != Cars::Own {
+                list.push(Row::note(ids.1, note));
             }
         }
 
@@ -963,7 +974,9 @@ pub mod shown {
         let racers = round.players.len() + settings.ai.len();
         let mut list = Vec::new();
         // How it starts, or why not.
-        if trial {
+        if trial && round.preparing {
+            list.push(Row::note(rows::WAITING, "Preparing the car…"));
+        } else if trial {
             list.push(Row::button(rows::START, "Start"));
         } else if !host {
             let text = format!(
@@ -1040,7 +1053,7 @@ pub mod shown {
             // The players' cars and the AI drivers.
             let mut more = vec![Row::section(rows::CARS, "Cars")];
             let ids = (rows::PLAYERS_DRIVE, rows::LENT);
-            menus::players_cars(settings.cars, catalogue, ids, &mut more);
+            menus::players_cars(settings.cars, catalogue, ids, false, &mut more);
             more.push(Row::section(rows::AI, "AI drivers"));
             let why_not = menus::why_no_ai(settings, round, spots);
             let add = Row::button(rows::ADD_AI, "Add AI driver");
@@ -1061,6 +1074,11 @@ pub mod shown {
                 more.push(Row::button_with(id + 1, "    Remove", name));
             }
             list.extend(theirs(more));
+        } else {
+            // The car the time trial is driven in.
+            list.push(Row::section(rows::CARS, "Car"));
+            let ids = (rows::PLAYERS_DRIVE, rows::LENT);
+            menus::players_cars(settings.cars, catalogue, ids, true, &mut list);
         }
         // The race's own.
         list.push(Row::section(rows::RACE, "The race"));
@@ -1119,7 +1137,7 @@ pub mod shown {
             };
             list.push(Row::section(rows::BEST, format!("{what} (time trials)")));
             for (i, best) in round.best.iter().enumerate() {
-                let label = format!("{}. {}", i + 1, best.name);
+                let label = format!("{}. {} ({})", i + 1, best.name, best.car);
                 let id = rows::BEST_ROWS + i as u16;
                 list.push(Row::info(id, label, clock(best.time)));
             }

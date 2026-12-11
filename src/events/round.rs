@@ -216,15 +216,14 @@ impl Round {
     }
 
     /// The trim (its place in the server's catalogue) lent to the round's players (not
-    /// to AI drivers, who drive their own), if it lends one: a hunt's, race's or drag
-    /// race's `Cars::Trim`.
+    /// to AI drivers, who drive their own), if it lends one: a hunt's, race's, time
+    /// trial's or drag race's `Cars::Trim`.
     pub fn lent_trim(&self) -> Option<u16> {
         let cars = match &self.game {
             Game::Hunt(settings) => settings.cars,
-            Game::Race(settings) => settings.cars,
+            Game::Race(settings) | Game::Trial(settings) => settings.cars,
             Game::Drag(settings) => settings.cars,
             Game::Infected(settings) => settings.cars,
-            Game::Trial(_) => return None,
         };
         match cars {
             race::Cars::Trim(trim) => Some(trim),
