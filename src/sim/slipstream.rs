@@ -10,6 +10,12 @@
 //! leader's velocity (a sliding car's wake goes where it goes). The shares don't depend
 //! on speed; the forces go with its square, so a tow matters at motorway speeds.
 //! The numbers are from published road-car and platoon figures, to be tuned by driving.
+//!
+//! Side by side (`alongside`), overlapped along their length, the air between two cars
+//! runs faster and its pressure drops: each is pulled sideways towards the other, where
+//! they overlap (a car with its nose beside another's tail turns its nose towards it; the
+//! one in front, pulled less, its tail). A few percent of the car's own drag at close
+//! quarters, as wind-tunnel figures of cars side by side have it.
 
 use bevy::prelude::*;
 
@@ -47,6 +53,12 @@ const COOLING_LOSS: f32 = 1.5;
 const COOLING_MOST: f32 = 0.8;
 /// The frontal area as a share of the box's width times height.
 const FRONTAL: f32 = 0.85;
+/// Side by side: the most sideways pull, as a share of the car's own drag, wholly
+/// overlapped with no gap between the boxes; fading with the gap over `SIDE_FADE` (m,
+/// e-folding), and the car further ahead feeling `SIDE_FRONT` of it.
+const SIDE_MOST: f32 = 0.05;
+const SIDE_FADE: f32 = 0.8;
+const SIDE_FRONT: f32 = 0.5;
 
 /// The air a car meets in a step, as factors on what it would meet alone.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +69,11 @@ pub struct Air {
     pub downforce: [f32; 2],
     /// On the air through the radiator and onto the brakes.
     pub cooling: f32,
+    /// The pull of cars alongside (world, flat): the force over the car's own drag at its
+    /// speed (its dynamic pressure times its drag area), and its torque about the box's
+    /// middle over the same (m).
+    pub pull: Vec3,
+    pub twist: Vec3,
 }
 
 impl Air {
@@ -65,6 +82,8 @@ impl Air {
         drag: 1.0,
         downforce: [1.0, 1.0],
         cooling: 1.0,
+        pull: Vec3::ZERO,
+        twist: Vec3::ZERO,
     };
 }
 
@@ -83,6 +102,7 @@ pub fn air<'a>(
     let own = Mover::of(own);
     // What's left of the drag behind each car ahead, and in front of each behind.
     let (mut towed, mut pushed) = (1.0, 1.0);
+    let (mut pull, mut twist) = (Vec3::ZERO, Vec3::ZERO);
     let mut any = false;
     for other in others {
         let other = Mover::of(other);
@@ -102,6 +122,11 @@ pub fn air<'a>(
             pushed *= 1.0 - share * behind.reach;
             any = true;
         }
+        if let Some((force, torque)) = alongside(&own, &other) {
+            pull += force;
+            twist += torque;
+            any = true;
+        }
     }
     if !any {
         return Air::CLEAR;
@@ -112,6 +137,8 @@ pub fn air<'a>(
         drag: (1.0 - towed) * (1.0 - pushed),
         downforce: DOWNFORCE_LOSS.map(|loss| (1.0 - loss * towed).max(0.0)),
         cooling: (1.0 - (COOLING_LOSS * towed).min(COOLING_MOST)).sqrt(),
+        pull,
+        twist,
     }
 }
 
@@ -188,6 +215,50 @@ fn behind(leader: &Mover, follower: &Mover) -> Option<Behind> {
         gap,
         reach: across * facing * fade,
     })
+}
+
+/// The pull on `own` from `other` beside it, overlapped along their length (and its
+/// torque about `own`'s middle), both over `own`'s drag; none apart, going different
+/// ways, slowly or one above the other.
+fn alongside(own: &Mover, other: &Mover) -> Option<(Vec3, Vec3)> {
+    let moving = |mover: &Mover| {
+        let speed = mover.velocity.length();
+        ((speed - WAKE_FROM) / (WAKE_FULL - WAKE_FROM)).clamp(0.0, 1.0)
+    };
+    let fade = moving(own) * moving(other);
+    if fade <= 0.0 {
+        return None;
+    }
+    let ahead = own.velocity.with_y(0.0).normalize_or_zero();
+    let facing = other.velocity.with_y(0.0).normalize_or_zero().dot(ahead);
+    let facing = ((facing - ALIGNED) / (1.0 - ALIGNED)).clamp(0.0, 1.0);
+    if facing <= 0.0 || ahead == Vec3::ZERO {
+        return None;
+    }
+    let apart = other.hull.center - own.hull.center;
+    if apart.y.abs() > own.hull.half.y + other.hull.half.y {
+        return None;
+    }
+    let along = apart.dot(ahead);
+    let across = apart.with_y(0.0) - ahead * along;
+    let side = across.length();
+    let towards = across.normalize_or_zero();
+    if towards == Vec3::ZERO {
+        return None;
+    }
+    let gap = (side - own.reach(towards) - other.reach(towards)).max(0.0);
+    // Where they overlap along `own`'s way, from its middle.
+    let (a, b) = (own.reach(ahead), other.reach(ahead));
+    let (from, to) = ((along - b).max(-a), (along + b).min(a));
+    if to <= from {
+        return None;
+    }
+    let overlap = (to - from) / (2.0 * a.min(b));
+    let front = if along < 0.0 { SIDE_FRONT } else { 1.0 };
+    let share = SIDE_MOST * overlap * (-gap / SIDE_FADE).exp() * facing * fade * front;
+    let force = towards * share;
+    let torque = (ahead * (from + to) / 2.0).cross(force);
+    Some((force, torque))
 }
 
 #[cfg(test)]
@@ -297,6 +368,56 @@ mod tests {
         assert!(two.drag < one.drag, "{two:?} against {one:?}");
     }
 
+    /// The pull (over its drag, sideways towards +x) and the twist (about up) on a sedan
+    /// at 150 km/h with another `x` m to its right (middles), `z` m along (-: ahead).
+    fn pulled(x: f32, z: f32) -> (f32, f32) {
+        let own = going(0.0, 0.0, 0.0, 150.0);
+        let other = going(x, z, 0.0, 150.0);
+        let air = air((&own, &sedan()), [(&other, &sedan())]);
+        (air.pull.x, air.twist.y)
+    }
+
+    #[test]
+    fn a_car_alongside_pulls_towards_it() {
+        // Half a metre between the boxes, wholly beside it.
+        let (close, twist) = pulled(2.3, 0.0);
+        println!("alongside 0.5 m apart: {close} of the drag");
+        assert!((0.01..0.05).contains(&close), "{close}");
+        assert!(twist.abs() < 1e-4, "{twist}");
+        // On the other side, the other way.
+        assert_eq!(pulled(-2.3, 0.0).0, -close);
+        // A lane over, hardly; far off, behind or above it, none.
+        let lane = pulled(3.5, 0.0).0;
+        assert!(lane > 0.0 && lane < 0.3 * close, "{lane}");
+        assert!(pulled(8.0, 0.0).0 < 1e-4);
+        assert_eq!(pulled(2.3, 6.0), (0.0, 0.0));
+        let mut above = going(2.3, 0.0, 0.0, 150.0);
+        above.position.y = 6.0;
+        let own = going(0.0, 0.0, 0.0, 150.0);
+        assert_eq!(air((&own, &sedan()), [(&above, &sedan())]), Air::CLEAR);
+        // Slowly, or the other way, none.
+        let slow = going(2.3, 0.0, 0.0, 10.0);
+        let own_slow = going(0.0, 0.0, 0.0, 10.0);
+        assert_eq!(air((&own_slow, &sedan()), [(&slow, &sedan())]), Air::CLEAR);
+        let oncoming = going(2.3, 0.0, std::f32::consts::PI, 150.0);
+        assert_eq!(air((&own, &sedan()), [(&oncoming, &sedan())]), Air::CLEAR);
+    }
+
+    #[test]
+    fn half_overlapped_the_one_behind_turns_its_nose_in() {
+        // The other half a length ahead, to the right: the pull on the front half, turning
+        // the nose right (towards -y about up, heading -z).
+        let (behind, twist) = pulled(2.3, -2.25);
+        assert!(behind > 0.0 && twist < 0.0, "{behind}, {twist}");
+        // The one in front, pulled less, at its back: its tail comes left, towards it.
+        let (front, its_twist) = pulled(-2.3, 2.25);
+        println!("half overlapped: {behind} behind, {front} in front, twist {twist}");
+        assert!(front < 0.0 && -front < behind, "{front} against {behind}");
+        assert!(its_twist < 0.0, "{its_twist}");
+        // Less than wholly alongside.
+        assert!(behind < pulled(2.3, 0.0).0);
+    }
+
     #[test]
     fn a_tow_costs_the_front_more_downforce_and_some_cooling() {
         let leader = going(0.0, -9.0, 0.0, 150.0);
@@ -384,6 +505,61 @@ pub(super) mod driving {
         println!("coasting 3 s from 150 km/h: lost {alone} m/s alone, {towed} 10 m behind");
         assert!(towed < 0.95 * alone, "{towed} against {alone}");
         assert!(towed > 0.6 * alone, "{towed} against {alone}");
+    }
+
+    /// Two cars side by side at 150 km/h, 0.5 m between them, held at the speed and their
+    /// heading, for `seconds`, in each other's air (or each alone): how much nearer each
+    /// other they came sideways (m), and how far the left one turned towards the right
+    /// (rad).
+    fn side_by_side(together: bool, seconds: f32) -> (f32, f32) {
+        let terrain = Terrain::flat();
+        let width = 2.0 * CarSetup::default().hull.half.x;
+        let apart = width + 0.5;
+        let mut cars = [0.0, apart].map(|x| {
+            let mut car = Car::spawn_at(CarSetup::default(), &terrain, x, 1500.0, 0.0);
+            car.parking_brake = false;
+            car.warm_tires();
+            car.drivetrain.automatic = true;
+            car.drivetrain.shift_to(&car.setup.engine, 4);
+            car.rolling(150.0 / 3.6);
+            car
+        });
+        let start = cars[1].body.position.x - cars[0].body.position.x;
+        let way = heading(cars[0].body.rotation);
+        for _ in 0..(seconds * CHASSIS_HZ as f32) as usize {
+            let bodies = cars
+                .each_ref()
+                .map(|car| (car.body.clone(), car.setup.hull));
+            for (i, car) in cars.iter_mut().enumerate() {
+                let other = &bodies[1 - i];
+                car.controls.throttle =
+                    (0.5 + 0.5 * (150.0 / 3.6 - car.forward_speed())).clamp(0.0, 1.0);
+                car.controls.steer = steer_straight(car, way);
+                let air = match together {
+                    true => air((&car.body, &car.setup.hull), [(&other.0, &other.1)]),
+                    false => Air::CLEAR,
+                };
+                step_car_in(car, &terrain, None, air, STEP);
+            }
+        }
+        let end = cars[1].body.position.x - cars[0].body.position.x;
+        (start - end, way - heading(cars[0].body.rotation))
+    }
+
+    #[test]
+    fn side_by_side_they_drift_a_little_together() {
+        let (alone, _) = side_by_side(false, 4.0);
+        let (near, turned) = side_by_side(true, 4.0);
+        println!(
+            "4 s side by side at 150 km/h, 0.5 m apart, held straight: {near} m nearer \
+             ({alone} alone), turned {turned} rad"
+        );
+        assert!(alone.abs() < 0.01, "{alone}");
+        assert!(
+            (0.01..0.3).contains(&(near - alone)),
+            "{near} against {alone}"
+        );
+        assert!(turned.abs() < 0.01, "{turned}");
     }
 
     #[test]

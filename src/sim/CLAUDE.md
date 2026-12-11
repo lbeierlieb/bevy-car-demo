@@ -74,6 +74,12 @@ road-car and platoon figures, to be tuned by driving (user's decision).
   radiator and oil cooler (`Engine::airspeed`) and onto the brakes. The intercooler and
   the tires' cooling stay on the car's own speed. The shares don't depend on speed; the
   forces go with its square.
+- **Side by side** (`alongside`): overlapped along their length, a car is pulled
+  sideways towards the other where they overlap (`Air::pull`, `Air::twist`, over its own
+  drag): a nose beside another's tail turns in; the one in front feels less, at its tail.
+  A few percent of the drag at close quarters, nothing past a lane or so: held straight,
+  two cars a lane's half metre apart drift a few cm together in seconds. Kept modest so
+  it never unsettles a car at speed.
 - **Who**: every car in the same realm that isn't a ghost leaves a wake: players' cars
   where they collide (`Rounds::players_collide`), AI racers' shadows, traffic. Players'
   cars and AI racers feel it; traffic doesn't (its powertrain has no real physics). A car
@@ -84,5 +90,5 @@ road-car and platoon figures, to be tuned by driving (user's decision).
 - Shown: the telemetry (2) from `sim::AirMet` (the air the game's car met in its last
   step, never sent); heard: the wind's rush (see "Audio" in `src/audio/CLAUDE.md`).
 - Tests: the geometry in `slipstream.rs`; driving in its `driving` module (coasting
-  behind a car, the coolant) and `aero.rs` (the winged car in a fast bend close behind);
-  over the net in `net/tests/authority.rs`.
+  behind a car, the coolant, side by side) and `aero.rs` (the winged car in a fast bend
+  close behind); over the net in `net/tests/authority.rs` (behind and alongside).

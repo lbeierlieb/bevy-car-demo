@@ -175,7 +175,7 @@ pub fn step_car_among(
 
 /// A step of `car` that also runs into `barriers`, meeting `air` (other cars' wakes, see
 /// `slipstream`): on its drag, its downforce over each axle and the air cooling its
-/// radiator and brakes.
+/// radiator and brakes, and the pull of cars alongside.
 pub fn step_car_in(
     car: &mut Car,
     terrain: &Terrain,
@@ -287,6 +287,13 @@ pub fn step_car_in(
     body.add_force(force / SUBSTEPS as f32);
     body.add_force_at_center(GRAVITY * body.mass + drag + wade);
     body.add_torque(torque / SUBSTEPS as f32);
+    // Cars alongside pulling it towards them (see `slipstream`), where they overlap.
+    if air.pull != Vec3::ZERO {
+        let drag = pressure * setup.drag_area;
+        let pull = air.pull * drag;
+        body.add_force(pull);
+        body.add_torque(air.twist * drag + (body.rotation * setup.hull.center).cross(pull));
+    }
     let velocity = body.velocity;
     body.integrate_velocity(dt);
     // The body's box against the ground, then against houses and trees, before it moves.

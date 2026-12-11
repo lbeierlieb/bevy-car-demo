@@ -19,6 +19,9 @@ settled with the user.
   turn arrows on every lane with `turn:lanes`, main roads' lines running on through
   lesser junctions): "Road markings", the headers of `src/lanes.rs`, `markings.rs`,
   `traffic/network.rs`.
+- Side-draft ("Slipstream"): a few percent of the drag at close quarters
+  (`SIDE_MOST`), so held straight two cars side by side drift only centimetres
+  together; the car in front pulled at its tail, half as much.
 - Infected's start on the parking lot: rows along the lot's longest side, all facing its
   end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`infected.rs`, "Infected").
 - Infected's tint: a yellowish lime mixed in at 60 % (`INFECTED_TINT`), while the clean
@@ -436,10 +439,9 @@ Never measured:
   look too blocky (`tools/bake/src/split.rs`, `buildings.rs`).
 - Cars: a top-class formula car with an engine family of its own, after the Skerry
   (user's decision: later; "The cars and engines", Skerry).
-- Drafting, what's left ("Slipstream"): AI drivers seeking the tow; side-draft (half
-  overlapped, a pull and yaw towards the other car); buffeting in a wake; the
-  intercooler losing effect with less airflow (no airflow input to `Intercooler`);
-  traffic feeling the tow. Net tests not written: a traffic car ahead towing, a ghost
+- Drafting, what's left ("Slipstream"): AI drivers seeking the tow; buffeting in a
+  wake; the intercooler losing effect with less airflow (no airflow input to
+  `Intercooler`); traffic feeling the tow. Net tests not written: a traffic car ahead towing, a ghost
   ahead not.
 - Water: lapping at lakes and streams near the camera in the ambience's synth
   ("Ambience").

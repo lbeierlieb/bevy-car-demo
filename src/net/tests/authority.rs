@@ -771,20 +771,30 @@ fn a_horn_held_is_heard_by_the_server_and_other_players() {
     assert_eq!(honking(&mut server, &mut ben), (false, false));
 }
 
-/// Anna (100 ms from the server) and Ben drive at 150 km/h, Ben 10 m ahead (in another
-/// realm with `apart`): for `frames` frames each holding the speed, steering straight.
-/// After it: the drag Anna's car met on the server (its air from where the cars were) and
-/// in her game (from its `sim::Wakes`), the gap between them (m), how many of the server's
-/// states corrected her car of how many compared and the farthest correction (m), and
-/// her speed on the server and in her game (m/s).
-fn draft(apart: bool, frames: usize) -> ([f32; 2], f32, (usize, usize), f32, [f32; 2]) {
+/// Anna (100 ms from the server) and Ben drive at 150 km/h, Ben 10 m ahead (`beside`:
+/// alongside her, half a metre between them; in another realm with `apart`): for `frames`
+/// frames each holding the speed, steering straight. After it: the air Anna's car met on
+/// the server (from where the cars were) and in her game (from its `sim::Wakes`), the
+/// distance between their middles (m), how many of the server's states corrected her car
+/// of how many compared and the farthest correction (m), and her speed on the server and
+/// in her game (m/s).
+fn draft(
+    apart: bool,
+    beside: bool,
+    frames: usize,
+) -> ([crate::sim::Air; 2], f32, (usize, usize), f32, [f32; 2]) {
     use crate::sim::slipstream::air;
     let listener = LoopbackListener::default();
     let mut server = server(&listener);
     let slow = Slow::new(listener.connect(), 6);
     let mut anna = driver_over(slow, "Anna", Vec2::ZERO);
     let length = 2.0 * CarSetup::default().hull.half.z;
-    let mut ben = driver_at(&listener, "Ben", Vec2::new(0.0, -(length + 10.0)));
+    let width = 2.0 * CarSetup::default().hull.half.x;
+    let spot = match beside {
+        true => Vec2::new(width + 0.5, 0.0),
+        false => Vec2::new(0.0, -(length + 10.0)),
+    };
+    let mut ben = driver_at(&listener, "Ben", spot);
     run(&mut [&mut server, &mut anna, &mut ben], 240);
     if apart {
         super::world::move_to_realm(&mut server, "Ben", crate::traffic::Realm(7));
@@ -820,7 +830,7 @@ fn draft(apart: bool, frames: usize) -> ([f32; 2], f32, (usize, usize), f32, [f3
     };
     let (a, b) = (there("Anna"), there("Ben"));
     let on_server = air((&a.body, &a.setup.hull), [(&b.body, &b.setup.hull)]);
-    let gap = a.body.position.distance(b.body.position) - length;
+    let apart = a.body.position.distance(b.body.position);
     let speed_there = a.forward_speed();
     let wakes = anna.world().resource::<crate::sim::Wakes>().0.clone();
     let ours = car(&mut anna).clone();
@@ -830,8 +840,8 @@ fn draft(apart: bool, frames: usize) -> ([f32; 2], f32, (usize, usize), f32, [f3
     );
     let prediction = anna.world().resource::<crate::net::predict::Prediction>();
     (
-        [on_server.drag, here.drag],
-        gap,
+        [on_server, here],
+        apart,
         prediction.corrections(),
         prediction.farthest(),
         [speed_there, ours.forward_speed()],
@@ -840,7 +850,9 @@ fn draft(apart: bool, frames: usize) -> ([f32; 2], f32, (usize, usize), f32, [f3
 
 #[test]
 fn a_car_in_a_wake_is_towed_on_the_server_and_in_its_game_alike() {
-    let (drag, gap, (corrected, compared), farthest, speeds) = draft(false, 300);
+    let (air, apart, (corrected, compared), farthest, speeds) = draft(false, false, 300);
+    let gap = apart - 2.0 * CarSetup::default().hull.half.z;
+    let drag = air.map(|air| air.drag);
     println!(
         "{gap:.1} m behind: drag {drag:?}, {corrected} of {compared} states corrected, \
          the farthest {farthest} m; at {speeds:?} m/s"
@@ -854,9 +866,25 @@ fn a_car_in_a_wake_is_towed_on_the_server_and_in_its_game_alike() {
 }
 
 #[test]
+fn a_car_alongside_pulls_on_the_server_and_in_its_game_alike() {
+    let (air, apart, (corrected, compared), farthest, _) = draft(false, true, 300);
+    let pull = air.map(|air| air.pull.length());
+    println!(
+        "{apart:.2} m apart: pulled {pull:?}, {corrected} of {compared} states corrected, \
+         the farthest {farthest} m"
+    );
+    let width = 2.0 * CarSetup::default().hull.half.x;
+    assert!(apart < width + 1.0, "{apart} m apart");
+    assert!(pull[0] > 0.005 && pull[1] > 0.005, "{pull:?}");
+    assert!((pull[0] - pull[1]).abs() < 0.2 * pull[0], "{pull:?}");
+    assert!(compared >= 20, "{compared} compared");
+    assert!(farthest < 0.01, "corrected by up to {farthest} m");
+}
+
+#[test]
 fn no_wake_comes_from_another_realm() {
-    let (drag, _, (corrected, compared), _, _) = draft(true, 300);
-    assert_eq!(drag[1], 1.0, "a wake in Anna's game");
+    let (air, _, (corrected, compared), _, _) = draft(true, false, 300);
+    assert_eq!(air[1].drag, 1.0, "a wake in Anna's game");
     assert!(compared >= 20, "{compared} compared");
     assert_eq!(corrected, 0, "the server towed Anna's car");
 }
