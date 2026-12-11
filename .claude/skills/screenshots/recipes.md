@@ -58,7 +58,13 @@ must bake maps for a few seconds later).
 - A burnout (tire smoke): the Merrow with traction control off in the shot's config
   (`settings/aids.cfg`: `traction_control false`), `TRIM=1,0 STEP=0.02 PARKED=1
   TAPS="KeyE@30"`, keys `w`, 120 frames (`CARCAM="-7,1.8,3"` from the side); the Vireo
-  floored from the spawn without `STEP` runs onto a meadow by frame 150.
+  floored from the spawn without `STEP` runs onto a meadow by frame 150. A car comes with
+  its engine off: hold `i` with the keys to start it (the starter stays on while held).
+- Tire marks (arcs on REWE Baunach's lot), the Merrow as above: `TRIM=1,0 STEP=0.03
+  PLACE_EXACT=1 PLACE="-102,2272,150,0" TAPS="KeyE@240" KEYSHELD="200,470"
+  CARCAM="-9,7,0"`, keys `iwa`, 470 frames: the engine catches and first gear goes in
+  about frame 240, the car spins up and slides round, off the lot onto the meadow by the
+  shot; whether the engine catches in time varies from run to run (try again).
 - A flat tire (popped: drawn flat, the car down on that corner): `PARKED=1 STEP=0.05
   FLAT="front left" CARCAM="-3.2,0.5,0,1.3"`, 260 frames (it pops at frame 160).
 

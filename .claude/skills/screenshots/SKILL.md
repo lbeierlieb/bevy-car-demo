@@ -23,7 +23,7 @@ the root note's "Sandbox workflow"). Keep shots in the scratchpad and delete the
 - Keys are pressed from a third of the frames until the shot (`m` opens the map, `2`
   shows the telemetry panel, `f` shows the gizmos (off by default), `c` the driver's
   view, `b` looks back; keys stay held through the shot's frame), so clicks on a window
-  must come after that. The letters are `w a s d e c b m r`, `f` the key 1, `2`–`6`
+  must come after that. The letters are `w a s d e c b m r`, `i` (the ignition: held, the starter), `f` the key 1, `2`–`6`
   themselves (the map editor's tools), `E` Enter, anything else Space (`key` in
   `src/shot.rs`). The keys argument only presses `ButtonInput` (the chat's T is a
   window key event: `TAPS`).

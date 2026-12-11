@@ -465,6 +465,7 @@ fn key(c: char) -> KeyCode {
     match c {
         'w' => KeyCode::KeyW,
         'e' => KeyCode::KeyE,
+        'i' => KeyCode::KeyI,
         'a' => KeyCode::KeyA,
         'd' => KeyCode::KeyD,
         's' => KeyCode::KeyS,
