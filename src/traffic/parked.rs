@@ -494,7 +494,8 @@ fn show_parked(
         let transform =
             Transform::from_translation(car.position - car.rotation * looks.body_offset)
                 .with_rotation(car.rotation);
-        let entity = commands.spawn((Parked(i), looks, motion, transform)).id();
+        let entity =
+            (commands.spawn((Parked(i), looks, motion, transform, Visibility::default()))).id();
         shown.0.insert(i, entity);
     }
 }
