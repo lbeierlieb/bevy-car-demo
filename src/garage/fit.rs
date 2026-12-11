@@ -35,6 +35,7 @@ use crate::net::Connection;
 use crate::owned::name;
 use crate::physics::engine::hardware::{Collector, Made};
 use crate::shops::{Shop, ShopKind};
+use crate::trade::worn_name;
 use crate::wheels::{self, Rim, TireSize, Wheel};
 
 /// The window's screens, in a stack (the first the car's slots).
@@ -288,26 +289,9 @@ fn block_above<'a>(catalogue: &Catalogue, tree: Tree<'a>, path: &[u8]) -> Option
     })
 }
 
-/// How worn a part is, if it carries wear and has any: "worn 40 %" (its worst cylinder's
-/// or rib's), "failed".
-pub fn wear_note(item: &Item) -> Option<String> {
-    let worst = item.wear.iter().copied().fold(0.0, f32::max);
-    if worst >= 1.0 {
-        Some("failed".into())
-    } else if worst >= 0.005 {
-        Some(format!("worn {:.0} %", 100.0 * worst))
-    } else {
-        None
-    }
-}
-
-/// A part's name with how worn it is, if it is.
-fn worn_name(catalogue: &Catalogue, item: &Item) -> String {
-    let name = name(catalogue, item);
-    match wear_note(item) {
-        Some(wear) => format!("{name} ({wear})"),
-        None => name,
-    }
+/// Whether a part, or one fitted into it, carries wear (so its condition is worth a row).
+fn wears(catalogue: &Catalogue, item: &Item) -> bool {
+    (item.all().iter()).any(|part| !part.def(catalogue).wear.is_empty())
 }
 
 /// What a fitted part is called in a slot's row, short (a part standing for nothing:
@@ -957,9 +941,8 @@ fn slot_screen(
             "Mass",
             &format!("{:.1} kg", crate::cargo::mass(catalogue, item)),
         );
-        if !item.def(catalogue).wear.is_empty() {
-            let wear = wear_note(item).unwrap_or_else(|| "as new".into());
-            kit::info(ui, "Condition", &wear);
+        if wears(catalogue, item) {
+            kit::info(ui, "Condition", &crate::trade::condition(catalogue, item));
         }
         if let Does::FrontSubframe { linkage, wider } | Does::RearSubframe { linkage, wider, .. } =
             item.def(catalogue).does
@@ -1675,9 +1658,8 @@ fn ware_screen(
                 "Mass",
                 &format!("{:.1} kg", crate::cargo::mass(catalogue, &item)),
             );
-            if !item.def(catalogue).wear.is_empty() {
-                let wear = wear_note(&item).unwrap_or_else(|| "as new".into());
-                kit::info(ui, "Condition", &wear);
+            if wears(catalogue, &item) {
+                kit::info(ui, "Condition", &crate::trade::condition(catalogue, &item));
             }
             if let Does::EngineSubframe(_) = item.def(catalogue).does {
                 kit::note(

@@ -257,12 +257,12 @@ pub fn button(ui: &mut Ui, label: &str) -> Response {
 }
 
 pub fn button_with(ui: &mut Ui, label: &str, detail: &str) -> Response {
-    labelled(ui, label, detail, 14.0)
+    labelled(ui, label, detail, 14.0, WEAK)
 }
 
-/// A clickable row with `label` on the left and `detail` weaker on the right, `inset`
+/// A clickable row with `label` on the left and `detail` on the right in `color`, `inset`
 /// from the edge.
-fn labelled(ui: &mut Ui, label: &str, detail: &str, inset: f32) -> Response {
+fn labelled(ui: &mut Ui, label: &str, detail: &str, inset: f32, color: Color32) -> Response {
     let (rect, response) = row(ui, ROW, Sense::click());
     let painter = ui.painter();
     let y = rect.center().y;
@@ -279,7 +279,7 @@ fn labelled(ui: &mut Ui, label: &str, detail: &str, inset: f32) -> Response {
             Align2::RIGHT_CENTER,
             detail,
             FontId::proportional(15.0),
-            WEAK,
+            color,
         );
     }
     response
@@ -292,7 +292,12 @@ pub fn submenu(ui: &mut Ui, label: &str) -> Response {
 
 /// `submenu` showing what's set there (left of the chevron).
 pub fn submenu_with(ui: &mut Ui, label: &str, value: &str) -> Response {
-    let response = labelled(ui, label, value, 34.0);
+    submenu_toned(ui, label, value, Tone::Quiet)
+}
+
+/// `submenu_with` with the value in `tone`'s colour (quiet: as `submenu_with`).
+pub fn submenu_toned(ui: &mut Ui, label: &str, value: &str, tone: Tone) -> Response {
+    let response = labelled(ui, label, value, 34.0, tone.color());
     let r = response.rect;
     let c = pos2(r.right() - 18.0, r.center().y);
     ui.painter().add(egui::Shape::line(
@@ -323,6 +328,17 @@ pub enum Tone {
     Quiet,
     Caution,
     Alarm,
+}
+
+impl Tone {
+    /// Its colour: weak, the accent, red.
+    pub fn color(self) -> Color32 {
+        match self {
+            Tone::Quiet => WEAK,
+            Tone::Caution => ACCENT,
+            Tone::Alarm => Color32::from_rgb(255, 110, 90),
+        }
+    }
 }
 
 /// What a press on a tree's row was.
@@ -402,11 +418,7 @@ pub fn branch(ui: &mut Ui, id: egui::Id, row: Branch) -> Pressed {
         WEAK,
     );
     if let Some((why, tone)) = row.why {
-        let color = match tone {
-            Tone::Quiet => WEAK,
-            Tone::Caution => ACCENT,
-            Tone::Alarm => Color32::from_rgb(255, 110, 90),
-        };
+        let color = tone.color();
         let mut job = egui::text::LayoutJob::simple_singleline(
             why.to_string(),
             FontId::proportional(13.0),
@@ -432,7 +444,7 @@ pub fn branch(ui: &mut Ui, id: egui::Id, row: Branch) -> Pressed {
 /// picked): choose (or a click) picks it, the caller keeps which. Greyed (disabled) where
 /// it can't be picked.
 pub fn option(ui: &mut Ui, label: &str, picked: bool) -> Response {
-    let response = labelled(ui, label, "", 14.0);
+    let response = labelled(ui, label, "", 14.0, WEAK);
     let color = if ui.is_enabled() { ACCENT } else { WEAK };
     let c = pos2(response.rect.right() - 24.0, response.rect.center().y);
     ui.painter().circle_stroke(c, 8.0, Stroke::new(2.0, color));
@@ -883,10 +895,17 @@ fn field(ui: &mut Ui, text: &mut String, hint: &str, rows: usize, secret: bool) 
 
 /// A line of text (not focusable), with a value on the right.
 pub fn info(ui: &mut Ui, label: &str, value: &str) {
+    info_toned(ui, label, value, Tone::Quiet);
+}
+
+/// `info` with the value in `tone`'s colour (quiet: as `info`).
+pub fn info_toned(ui: &mut Ui, label: &str, value: &str, tone: Tone) {
     let width = ui.available_width();
     let fonts = (FontId::proportional(16.0), FontId::proportional(15.0));
     let label = ui.painter().layout_no_wrap(label.into(), fonts.0, TEXT);
-    let value = ui.painter().layout_no_wrap(value.into(), fonts.1, WEAK);
+    let value = ui
+        .painter()
+        .layout_no_wrap(value.into(), fonts.1, tone.color());
     // A value too long to go beside its label goes on a line of its own under it.
     let beside = label.size().x + value.size().x + 3.0 * 14.0 <= width;
     let height = if beside { 28.0 } else { 48.0 };
@@ -903,7 +922,7 @@ pub fn info(ui: &mut Ui, label: &str, value: &str) {
         bottom - value.size().y / 2.0,
     );
     painter.galley(left, label, TEXT);
-    painter.galley(right, value, WEAK);
+    painter.galley(right, value, tone.color());
 }
 
 #[cfg(test)]

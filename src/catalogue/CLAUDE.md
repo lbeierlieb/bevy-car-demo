@@ -147,6 +147,11 @@ The game is about tuning every aspect of a car.
   puts a car's live damage on its parts and reads it back around every shop's work
   (`Condition::put_on`, `of_parts`, `stash::try_work`), so a part taken off keeps its
   wear.
+- **How worn, for people** is one wording everywhere (shops, dealers, trunks):
+  `trade::wear_note` (counting what's fitted inside, so an engine with failed pistons
+  says "a part failed"), `trade::condition` ("like new" when new), `trade::worn_name`.
+  Every trunk, garage and held row shows it after the mass, red (`kit::Tone::Alarm`)
+  when something failed (`trade::failed`); the trunk's Part screen has a Condition row.
 - **Fixtures** (`catalogue/fixtures.rs`) hold reworks of the tree to the physics: a
   fingerprint of what every trim and a few changed cars give the simulation, and the
   same cars as saved before (`catalogue/testdata/saved`), which must keep loading as

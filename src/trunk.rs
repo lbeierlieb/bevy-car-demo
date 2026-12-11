@@ -12,7 +12,7 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use crate::car::Car;
 use crate::catalogue::{Catalogue, Current};
 use crate::items::{Does, Item};
-use crate::menu::kit::{self, Panel, Place};
+use crate::menu::kit::{self, Panel, Place, Tone};
 use crate::net::Connection;
 use crate::net::protocol::ToServer;
 use crate::owned::{Source, Stash, name};
@@ -76,9 +76,29 @@ pub fn car_name(catalogue: &Catalogue, car: &Item) -> String {
     }
 }
 
-/// A part's mass with what's fitted to it, and its box, for a row's right side.
-fn detail(catalogue: &Catalogue, item: &Item) -> String {
-    format!("{:.0} kg", crate::cargo::mass(catalogue, item))
+/// A part's row's right side: its mass with what's fitted to it, and how worn it is if it
+/// is ("18 kg · worn 73 %", "18 kg · failed"), in red when something in it failed.
+fn detail(catalogue: &Catalogue, item: &Item) -> (String, Tone) {
+    let wear = crate::trade::wear_note(catalogue, item);
+    let text = row_detail(crate::cargo::mass(catalogue, item), wear.as_deref());
+    (text, tone(item))
+}
+
+/// A row's right side of a part of `mass` (kg) with its `wear_note`.
+fn row_detail(mass: f32, wear: Option<&str>) -> String {
+    match wear {
+        Some(wear) => format!("{mass:.0} kg · {wear}"),
+        None => format!("{mass:.0} kg"),
+    }
+}
+
+/// How a part's condition is drawn: red when it, or something in it, failed.
+fn tone(item: &Item) -> Tone {
+    if crate::trade::failed(item) {
+        Tone::Alarm
+    } else {
+        Tone::Quiet
+    }
 }
 
 /// What's in the trunk (`cargo`), to look at anywhere (the central menu's): each part and
@@ -92,7 +112,8 @@ pub fn look_inside(ui: &mut egui::Ui, catalogue: &Catalogue, cargo: &[Item]) {
         kit::note(ui, "Nothing.");
     }
     for item in cargo {
-        kit::info(ui, &name(catalogue, item), &detail(catalogue, item));
+        let (detail, tone) = detail(catalogue, item);
+        kit::info_toned(ui, &name(catalogue, item), &detail, tone);
     }
     kit::note(
         ui,
@@ -160,9 +181,8 @@ fn window(
                         kit::note(ui, "Nothing.");
                     }
                     for (i, item) in trunk.iter().enumerate() {
-                        if kit::submenu_with(ui, &name(catalogue, item), &detail(catalogue, item))
-                            .clicked()
-                        {
+                        let (detail, tone) = detail(catalogue, item);
+                        if kit::submenu_toned(ui, &name(catalogue, item), &detail, tone).clicked() {
                             go = Some(Screen::Item(Source::Trunk, i));
                         }
                     }
@@ -176,9 +196,8 @@ fn window(
                         kit::note(ui, "Nothing.");
                     }
                     for (i, item) in held.iter().enumerate() {
-                        if kit::submenu_with(ui, &name(catalogue, item), &detail(catalogue, item))
-                            .clicked()
-                        {
+                        let (detail, tone) = detail(catalogue, item);
+                        if kit::submenu_toned(ui, &name(catalogue, item), &detail, tone).clicked() {
                             go = Some(Screen::Item(Source::Here, i));
                         }
                     }
@@ -202,7 +221,10 @@ fn window(
                     };
                     let def = item.def(catalogue);
                     kit::info(ui, "Part", &name(catalogue, item));
-                    kit::info(ui, "Mass", &detail(catalogue, item));
+                    let mass = crate::cargo::mass(catalogue, item);
+                    kit::info(ui, "Mass", &format!("{mass:.0} kg"));
+                    let condition = crate::trade::condition(catalogue, item);
+                    kit::info_toned(ui, "Condition", &condition, tone(item));
                     let [l, w, h] = def.size.map(|m| (m * 100.0).round());
                     kit::info(ui, "Size", &format!("{l} × {w} × {h} cm"));
                     let item = i as u16;
@@ -295,7 +317,8 @@ fn window(
                         go = Some(Screen::Deal(look));
                     }
                     for item in &parked.cargo {
-                        kit::info(ui, "In the trunk", &name(catalogue, item));
+                        let name = crate::trade::worn_name(catalogue, item);
+                        kit::info_toned(ui, "In the trunk", &name, tone(item));
                     }
                     if kit::button(ui, "Drive it").clicked() {
                         ask = Some(Stash::Drive { car: i as u16 });
@@ -323,4 +346,30 @@ fn window(
         at.stash.pop();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rows_detail_says_the_mass_and_how_worn() {
+        assert_eq!(row_detail(18.2, None), "18 kg");
+        assert_eq!(row_detail(18.2, Some("worn 73 %")), "18 kg · worn 73 %");
+        assert_eq!(row_detail(7.0, Some("failed")), "7 kg · failed");
+        // A part of the catalogue: new, then failed (in red).
+        let catalogue = crate::catalogue::builtin();
+        let turbo = (catalogue.defs.iter())
+            .position(|def| def.kind == crate::items::Kind::Turbo)
+            .unwrap();
+        let mut item = Item::new(&catalogue, turbo, 0);
+        let mass = crate::cargo::mass(&catalogue, &item);
+        assert_eq!(
+            detail(&catalogue, &item),
+            (row_detail(mass, None), Tone::Quiet)
+        );
+        item.wear = vec![1.0];
+        let failed = row_detail(mass, Some("failed"));
+        assert_eq!(detail(&catalogue, &item), (failed, Tone::Alarm));
+    }
 }

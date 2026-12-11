@@ -136,10 +136,7 @@ fn rows(ui: &mut bevy_egui::egui::Ui, catalogue: &Catalogue, item: &Item, depth:
             continue;
         };
         let label = format!("{}{}", "    ".repeat(depth), slot.name);
-        let detail = match crate::garage::fit::wear_note(part) {
-            Some(wear) => format!("{} ({wear})", name(catalogue, part)),
-            None => name(catalogue, part),
-        };
+        let detail = trade::worn_name(catalogue, part);
         kit::button_with(ui, &label, &detail);
         rows(ui, catalogue, part, depth + 1);
     }

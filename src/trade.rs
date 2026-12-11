@@ -184,16 +184,49 @@ pub fn wear_share(catalogue: &Catalogue, item: &Item) -> f32 {
     (1.0 - worn_value(catalogue, item) as f64 / new as f64).clamp(0.0, 1.0) as f32
 }
 
-/// How worn a part is, with what's fitted into it, for people: "like new", "worn 40 %",
-/// "failed" (a part of its own past its limit).
-pub fn condition(catalogue: &Catalogue, item: &Item) -> String {
-    let share = wear_share(catalogue, item);
-    if item.slots.iter().all(Option::is_none) && worst_wear(item) >= 1.0 {
-        "failed".into()
-    } else if share < 0.005 {
-        "like new".into()
+/// How worn a part is with what's fitted into it, for people, if it is at all: "failed"
+/// (the part itself past its limit), "worn 40 %" (a part of its own: its worst cylinder's
+/// or rib's; with parts fitted into it, by what each is worth: `wear_share`), with ", a
+/// part failed" when one fitted into it has; none under half a percent. The one wording
+/// of a part's wear in every screen (shops, dealers, trunks).
+pub fn wear_note(catalogue: &Catalogue, item: &Item) -> Option<String> {
+    let own = worst_wear(item);
+    if own >= 1.0 {
+        return Some("failed".into());
+    }
+    let bare = item.slots.iter().all(Option::is_none);
+    let share = if bare {
+        own
     } else {
-        format!("worn {:.0} %", 100.0 * share)
+        wear_share(catalogue, item)
+    };
+    let failed_inside = !bare && (item.all().iter().skip(1)).any(|part| worst_wear(part) >= 1.0);
+    // (At least 1 %: whatever is worn at all says so.)
+    let percent = (100.0 * share).round().max(1.0);
+    let worn = (share >= 0.005).then(|| format!("worn {percent:.0} %"));
+    match (worn, failed_inside) {
+        (Some(worn), true) => Some(format!("{worn}, a part failed")),
+        (None, true) => Some("a part failed".into()),
+        (worn, false) => worn,
+    }
+}
+
+/// Whether `wear_note` says something bad: the part, or one fitted into it, failed.
+pub fn failed(item: &Item) -> bool {
+    item.all().iter().any(|part| worst_wear(part) >= 1.0)
+}
+
+/// `wear_note`, or "like new".
+pub fn condition(catalogue: &Catalogue, item: &Item) -> String {
+    wear_note(catalogue, item).unwrap_or_else(|| "like new".into())
+}
+
+/// A part's name with how worn it is, if it is: "Turbo (failed)".
+pub fn worn_name(catalogue: &Catalogue, item: &Item) -> String {
+    let name = crate::owned::name(catalogue, item);
+    match wear_note(catalogue, item) {
+        Some(wear) => format!("{name} ({wear})"),
+        None => name,
     }
 }
 
@@ -639,6 +672,82 @@ mod tests {
     use super::*;
     use crate::catalogue::builtin;
     use crate::net::wire::{decode_with, encode};
+
+    /// The first part fitted inside `item` (not itself) that carries wear.
+    fn wearing_inside<'a>(catalogue: &Catalogue, item: &'a mut Item) -> Option<&'a mut Item> {
+        for part in item.slots.iter_mut().flatten() {
+            if !part.def(catalogue).wear.is_empty() {
+                return Some(part);
+            }
+            if let Some(found) = wearing_inside(catalogue, part) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_parts_condition_reads_at_its_edges() {
+        let catalogue = builtin();
+        let turbo = (catalogue.defs.iter())
+            .position(|def| def.kind == Kind::Turbo)
+            .unwrap();
+        let mut item = Item::new(&catalogue, turbo, 0);
+        let note = |item: &Item| wear_note(&catalogue, item);
+        assert_eq!(note(&item), None);
+        assert_eq!(condition(&catalogue, &item), "like new");
+        assert!(!failed(&item));
+        for (wear, says) in [
+            (0.004, None),
+            (0.005, Some("worn 1 %")),
+            (0.73, Some("worn 73 %")),
+            (1.0, Some("failed")),
+        ] {
+            item.wear = vec![wear];
+            assert_eq!(note(&item).as_deref(), says, "{wear}");
+        }
+        assert!(failed(&item));
+        assert_eq!(
+            worn_name(&catalogue, &item),
+            format!("{} (failed)", crate::owned::name(&catalogue, &item))
+        );
+        // An engine with a failed part inside says so, with how worn it is as a whole.
+        let setup = crate::car::CarSetup::default();
+        let catalogue: &Catalogue = &setup.build.catalogue;
+        let mut engine = (setup.car.all().into_iter())
+            .find(|item| item.def(catalogue).kind == Kind::LongBlock)
+            .unwrap()
+            .clone();
+        assert_eq!(wear_note(catalogue, &engine), None);
+        let part = wearing_inside(catalogue, &mut engine).unwrap();
+        part.wear = vec![1.0];
+        let says = wear_note(catalogue, &engine).unwrap();
+        assert!(
+            says.starts_with("worn ") && says.ends_with(" %, a part failed"),
+            "{says}"
+        );
+        assert!(failed(&engine));
+    }
+
+    #[test]
+    fn a_worn_turbo_in_the_trunk_keeps_its_wear_over_the_wire() {
+        let setup = crate::car::CarSetup::default();
+        let catalogue: &Catalogue = &setup.build.catalogue;
+        let mut spec = crate::spec::CarSpec::of(&setup);
+        let turbo = (catalogue.defs.iter())
+            .position(|def| def.kind == Kind::Turbo)
+            .unwrap();
+        let mut worn = Item::new(catalogue, turbo, 0);
+        worn.wear = vec![1.0];
+        let mut new = Item::new(catalogue, turbo, 0);
+        new.wear = vec![0.25];
+        spec.cargo = vec![worn, new];
+        let read: crate::spec::CarSpec =
+            decode_with(&encode(&spec), Some(&setup.build.catalogue)).unwrap();
+        assert_eq!(read.cargo, spec.cargo);
+        assert_eq!(condition(catalogue, &read.cargo[0]), "failed");
+        assert_eq!(condition(catalogue, &read.cargo[1]), "worn 25 %");
+    }
 
     #[test]
     fn amounts_read_well() {
