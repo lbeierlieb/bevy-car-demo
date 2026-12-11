@@ -243,6 +243,12 @@ impl Round {
         })
     }
 
+    /// The colour mixed into `player`'s car's paint while the round runs, if any: in
+    /// Infected the infected's.
+    pub fn tint(&self, player: PlayerId) -> Option<super::view::Rgba> {
+        (self.spread()?.infected(player)).then_some(infected::INFECTED_TINT)
+    }
+
     /// How a drag race under way stands.
     pub fn run(&self) -> Option<&drag::Run> {
         match &self.phase {

@@ -27,6 +27,12 @@ impl Plugin for LooksPlugin {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Ghost;
 
+/// A colour an event's round mixes into a car's paint (an infected car's, see "Infected"),
+/// its alpha how much: the body's paint only, not its glass, lamps or wheels
+/// (`body::Dress::tinted`). The server's word (`ToClient::Tint`), on our car and others'.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Tint(pub crate::events::view::Rgba);
+
 /// What a car is built like, as far as it's seen and heard.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct Looks {

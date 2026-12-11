@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 192;
+pub const PROTOCOL: u32 = 193;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -216,6 +216,12 @@ pub enum ToClient {
     Tag {
         car: CarId,
         tag: Option<NameTag>,
+    },
+    /// The colour a car's paint is mixed with from now on (its alpha: how much), or none:
+    /// what an event's round says (an infected car's), for every car near and our own.
+    Tint {
+        car: CarId,
+        tint: Option<Rgba>,
     },
     /// A car out of range, or gone altogether.
     Gone {
@@ -513,6 +519,7 @@ tagged!(ToClient {
     42 => Clock(reading),
     43 => Rig { car, rig },
     44 => Train(looks),
+    45 => Tint { car, tint },
 });
 
 fields!(NameTag { name, color });

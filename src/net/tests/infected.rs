@@ -1,6 +1,7 @@
 //! Infected.
 
 use super::*;
+use crate::events::view::Rgba;
 
 /// The events with Infected at the origin, fenced in to a square, with road spots of its
 /// own (the test's flat map has no roads to find them on).
@@ -26,15 +27,31 @@ fn tag_color(app: &mut App) -> crate::events::view::Rgba {
     tags[0]
 }
 
+/// The tints a player's game shows: its own car's, and the other car's.
+fn tints(app: &mut App) -> (Option<Rgba>, Option<Rgba>) {
+    use crate::looks::Tint;
+    let mut ours = app
+        .world_mut()
+        .query_filtered::<Option<&Tint>, With<crate::car::Car>>();
+    let ours: Vec<_> = ours.iter(app.world()).map(|t| t.map(|t| t.0)).collect();
+    let mut others = app
+        .world_mut()
+        .query_filtered::<Option<&Tint>, With<RemoteCar>>();
+    let others: Vec<_> = others.iter(app.world()).map(|t| t.map(|t| t.0)).collect();
+    assert_eq!((ours.len(), others.len()), (1, 1), "our car and one other");
+    (ours[0], others[0])
+}
+
 /// A round of Infected: two players in the lobby, the start inside the area, the fence
 /// solid on the server, a car out of the area put back in, R to a road inside; after the
-/// spread time one infected at random (their name tags coloured), and touching the
-/// other infects them: everyone infected, it's over. Then again, and the infected one
+/// spread time one infected at random (their name tags coloured, their car tinted in
+/// every game), and touching the other infects them: everyone infected, it's over (no
+/// tints left). Then again, and the infected one
 /// leaving: the clean one won.
 #[test]
 fn infected_spreads_by_touch() {
     use crate::car::ResetRule;
-    use crate::events::infected::{CLEAN_COLOR, Ending, INFECTED_COLOR, Settings};
+    use crate::events::infected::{CLEAN_COLOR, Ending, INFECTED_COLOR, INFECTED_TINT, Settings};
     use crate::events::round::{Action, Game, Outcome, Phase};
     use crate::events::view::Rgba;
     let listener = LoopbackListener::default();
@@ -70,8 +87,10 @@ fn infected_spreads_by_touch() {
     for i in [1, 2] {
         all[i].world_mut().resource_mut::<WantsGhost>().0 = false;
     }
-    // Nobody infected yet: white tags, the fence in the world and on the server.
+    // Nobody infected yet: white tags, no tints, the fence in the world and on the
+    // server.
     assert_eq!(tag_color(all[1]), Rgba::WHITE);
+    assert_eq!(tints(all[1]), (None, None));
     let view = connection(all[1]).view.clone().unwrap();
     assert!(view.rules.private && view.rules.held_until.is_none());
     let fence = infected_events()[0].area.as_ref().unwrap().fence.len();
@@ -117,6 +136,9 @@ fn infected_spreads_by_touch() {
     run(&mut all, 10);
     assert_eq!(tag_color(all[well]), INFECTED_COLOR);
     assert_eq!(tag_color(all[sick]), CLEAN_COLOR);
+    let sick_tint = Some(INFECTED_TINT);
+    assert_eq!(tints(all[sick]), (sick_tint, None));
+    assert_eq!(tints(all[well]), (None, sick_tint));
     // The infected car into the clean one: everyone infected, it's over.
     let at = car(all[well]).body.position;
     teleport(all[sick], move |car| car.body.position = at + Vec3::X * 1.5);
@@ -138,6 +160,9 @@ fn infected_spreads_by_touch() {
         Some((names[well], names[sick]))
     );
     assert_eq!(after.players.len(), 2, "both in the lobby");
+    for i in [1, 2] {
+        assert_eq!(tints(all[i]), (None, None));
+    }
     // Again; once one is infected, they leave: the clean one won.
     run(&mut all, 30);
     act(all[1], Action::Start);

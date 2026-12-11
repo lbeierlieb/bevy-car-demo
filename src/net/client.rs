@@ -33,7 +33,7 @@ use crate::car::{Car, DriverInput, ServerDriven, Spectating, StepInput, heading}
 use crate::catalogue::{Current, Shared};
 use crate::events::Listed;
 use crate::heli::HeliPose;
-use crate::looks::{Bulk, Ghost, Looks, Motion, Moving, Rig, WheelMotion};
+use crate::looks::{Bulk, Ghost, Looks, Motion, Moving, Rig, Tint, WheelMotion};
 use crate::owned::OwnedView;
 use crate::physics::collision::Obb;
 use crate::physics::engine::maps::EngineMaps;
@@ -150,6 +150,7 @@ impl Plugin for ClientPlugin {
                 // despawn it.)
                 move_cars,
                 remove_cars,
+                tint_cars,
                 spectate,
             )
                 .chain()
@@ -455,6 +456,8 @@ pub struct Connection {
     timeline: Option<(u32, f64)>,
     /// What we've been told of each car (a state may overtake it, or come later).
     known: HashMap<CarId, Known>,
+    /// The tints the server says cars have (`ToClient::Tint`), our own car's too.
+    pub tints: HashMap<CarId, crate::events::view::Rgba>,
     /// The body models of rigs we've asked the server for (`ToClient::Rig`).
     models_asked: HashSet<u64>,
     /// The other players the server shows on our map, and when each was heard of (s).
@@ -672,6 +675,7 @@ impl Connection {
             clock: ClockOffset::default(),
             timeline: None,
             known: HashMap::new(),
+            tints: HashMap::new(),
             models_asked: HashSet::new(),
             map: HashMap::new(),
             sent: f64::NEG_INFINITY,
@@ -1163,8 +1167,20 @@ fn receive(
                     }
                 }
             }
+            ToClient::Tint { car, tint } => match tint {
+                Some(tint) => {
+                    connection.tints.insert(car, tint);
+                }
+                None => {
+                    connection.tints.remove(&car);
+                }
+            },
             ToClient::Gone { car } => {
                 fresh.retain(|(id, _)| *id != car);
+                // (Told afresh when it's back; our own car's is told wherever it is.)
+                if connection.car != Some(car) {
+                    connection.tints.remove(&car);
+                }
                 for (entity, remote, ..) in &cars {
                     if remote.id == car && gone.insert(entity) {
                         commands.entity(entity).despawn();
@@ -1493,6 +1509,30 @@ fn dress_cars(
         }
         if !has_tag && let Some(tag) = &known.tag {
             commands.entity(entity).insert(Tag(tag.clone()));
+        }
+    }
+}
+
+/// Every car shows the tint the server says it has (`Connection::tints`): the others'
+/// by their number, our own by ours.
+#[allow(clippy::type_complexity)]
+fn tint_cars(
+    mut commands: Commands,
+    connection: Res<Connection>,
+    cars: Query<(Entity, Option<&RemoteCar>, Option<&Tint>), Or<(With<RemoteCar>, With<Car>)>>,
+) {
+    for (entity, remote, shown) in &cars {
+        let id = remote.map(|remote| remote.id).or(connection.car);
+        let tint = id.and_then(|id| connection.tints.get(&id)).copied();
+        match (tint, shown) {
+            (Some(tint), Some(shown)) if shown.0 == tint => {}
+            (Some(tint), _) => {
+                commands.entity(entity).try_insert(Tint(tint));
+            }
+            (None, Some(_)) => {
+                commands.entity(entity).try_remove::<Tint>();
+            }
+            (None, None) => {}
         }
     }
 }

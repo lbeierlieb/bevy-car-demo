@@ -133,6 +133,9 @@ the marker on the Laimbachtalhalle's parking lot (user's wish).
 - Once someone is infected, the infected's name tags are red and the clean ones' green
   (`Round::tag_color`; the client's only part is the tag's colour, `ToClient::Tag`); the
   map's cars likewise.
+- **An infected car's paint is tinted green** for everyone, its driver too (user's
+  decision; `INFECTED_TINT`, `Round::tint`): sent as `ToClient::Tint` (generic: the game
+  only mixes the colour into the paint, `looks::Tint`), gone when the round ends.
 - A fence of a few hundred barriers makes the view some 16 KB, resent on every
   infection: `gerachs_area_is_fenced_clear_of_the_houses` caps it (and checks the fence
   is clear of every house and near the ground).

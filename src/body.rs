@@ -184,6 +184,23 @@ impl Dress {
         self
     }
 
+    /// With every paint (the shell's, the pieces', the flares') mixed with `tint` by its
+    /// alpha (`looks::Tint`).
+    pub fn tinted(mut self, tint: crate::events::view::Rgba) -> Self {
+        let [r, g, b, a] = tint.0.map(|c| f32::from(c) / 255.0);
+        let mix = |color: &mut [f32; 3]| {
+            for (c, t) in color.iter_mut().zip([r, g, b]) {
+                *c += (t - *c) * a;
+            }
+        };
+        mix(&mut self.shell);
+        self.pieces.iter_mut().for_each(|piece| mix(&mut piece.2));
+        if let Some(flares) = &mut self.flares {
+            mix(flares);
+        }
+        self
+    }
+
     /// A key for caching meshes of this dress.
     pub fn key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
@@ -420,6 +437,24 @@ impl Body {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tint mixes into every paint by its alpha, and only the paint.
+    #[test]
+    fn a_tint_mixes_into_the_paint() {
+        use crate::events::view::Rgba;
+        let mut dress = Dress::stock([0.2, 0.4, 0.6]);
+        dress.flares = Some([0.2, 0.4, 0.6]);
+        let none = dress.clone().tinted(Rgba::rgb(255, 0, 0).with_alpha(0));
+        assert_eq!(none, dress);
+        let half = dress.clone().tinted(Rgba::rgb(0, 255, 0).with_alpha(51));
+        let mixed = [0.16, 0.52, 0.48];
+        let near = |a: [f32; 3]| a.iter().zip(mixed).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(near(half.shell), "{:?}", half.shell);
+        assert!(half.pieces.iter().all(|piece| near(piece.2)));
+        assert!(near(half.flares.unwrap()));
+        assert_eq!((half.wing, half.wide), (dress.wing, dress.wide));
+        assert_ne!(half.key(), dress.key());
+    }
 
     fn positions(mesh: &Mesh) -> Vec<Vec3> {
         let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =

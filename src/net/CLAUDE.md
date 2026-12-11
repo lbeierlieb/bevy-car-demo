@@ -211,7 +211,10 @@ from.
   one counter (`traffic::CarNumbers`, `CarId`) for traffic and players' cars, never tied
   to a `PlayerId` on the wire. `ToClient::Cars` is unreliable; `Looks`, `Tag` (the name a
   car shows, if any, and its colour: white unless a round says otherwise,
-  `Rounds::tag_color`) and `Gone` are reliable. What a player was told of a car
+  `Rounds::tag_color`), `Tint` (a colour a round mixes into a car's paint,
+  `Rounds::tint`: told for every car near, and for our own car wherever it is, so a
+  `Gone` doesn't drop ours; `Connection::tints`, shown by `client::tint_cars`) and
+  `Gone` are reliable. What a player was told of a car
   (`server::Told`) is forgotten when it leaves range.
   - Clock: every state is stamped on the server's clock, and the game has one clock
     offset (`Connection::clock`, `ClockOffset`). Anything that feeds a clock offset times

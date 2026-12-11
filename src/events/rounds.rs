@@ -265,6 +265,14 @@ impl Rounds {
             .unwrap_or(Rgba::WHITE)
     }
 
+    /// The colour the round running with `player` in it mixes into their car's paint, if
+    /// any.
+    pub fn tint(&self, player: PlayerId) -> Option<Rgba> {
+        (self.list.iter())
+            .find(|live| live.round.running() && live.has(player))
+            .and_then(|live| live.round.tint(player))
+    }
+
     /// The rounds there are.
     pub fn iter(&self) -> impl Iterator<Item = &Round> {
         self.list.iter().map(|live| &live.round)

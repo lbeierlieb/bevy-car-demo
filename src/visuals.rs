@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 
-use crate::looks::{Ghost, Looks, Motion, Rig};
+use crate::looks::{Ghost, Looks, Motion, Rig, Tint};
 use crate::night::{HeadLamp, Indicator, RearLamp};
 use crate::wading::Wade;
 
@@ -62,6 +62,7 @@ impl Plugin for VisualsPlugin {
                 Update,
                 (
                     redraw_when_models_come,
+                    retint,
                     add_car_meshes,
                     add_rig_meshes,
                     refinish,
@@ -149,6 +150,7 @@ type NewCar = (
     &'static Looks,
     Option<&'static Children>,
     Has<Ghost>,
+    Option<&'static Tint>,
 );
 
 /// What every car's meshes share: the materials (a set per finish), the wheel and bar
@@ -301,10 +303,21 @@ impl Materials {
     }
 }
 
-/// The meshes of every car whose looks are new or changed (the old ones go).
+/// A car whose tint goes is drawn again (one that comes or changes is `add_car_meshes`'
+/// own).
+fn retint(mut gone: RemovedComponents<Tint>, mut cars: Query<&mut Looks>) {
+    for entity in gone.read() {
+        if let Ok(mut looks) = cars.get_mut(entity) {
+            looks.set_changed();
+        }
+    }
+}
+
+/// The meshes of every car whose looks or tint are new or changed (the old ones go).
+#[allow(clippy::type_complexity)]
 fn add_car_meshes(
     mut commands: Commands,
-    cars: Query<NewCar, Changed<Looks>>,
+    cars: Query<NewCar, Or<(Changed<Looks>, Changed<Tint>)>>,
     old: Query<(), CarMeshes>,
     mut shared: ResMut<Shared>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -316,14 +329,17 @@ fn add_car_meshes(
         shared.wheel = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(14).build());
         shared.bar = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     }
-    for (entity, looks, children, ghost) in &cars {
+    for (entity, looks, children, ghost, tint) in &cars {
         for &child in children.into_iter().flatten() {
             if old.contains(child) {
                 commands.entity(child).despawn();
             }
         }
         let build = &looks.build;
-        let dress = crate::items::dress(&build.catalogue, &looks.car);
+        let mut dress = crate::items::dress(&build.catalogue, &looks.car);
+        if let Some(tint) = tint {
+            dress = dress.tinted(tint.0);
+        }
         // No body until its model comes.
         let key = (build.catalogue.fingerprint(), build.chassis);
         let body = match shared.bodies.get(&(key.0, key.1, dress.key())) {

@@ -39,6 +39,7 @@ use crate::catalogue::{Catalogue, Current};
 use crate::events::Event;
 use crate::events::ai::{Other, SEE, Sense};
 use crate::events::rounds::{EventAction, EventMenuAct, Lines, Rounds, build_lines, run_rounds};
+use crate::events::view::Rgba;
 use crate::looks::{Looks, Motion, Rig};
 use crate::owned::Owned;
 use crate::physics::collision::Obb;
@@ -392,8 +393,9 @@ pub struct Peer {
     pub looks: Option<Looks>,
     looks_of: Option<CarSpec>,
     revision: u32,
-    /// What they've been told of each car near them.
+    /// What they've been told of each car near them, and of their own car's tint.
     told: HashMap<CarId, Told>,
+    tint_told: Option<Rgba>,
     /// When they wrote their latest chat lines (s), the last `CHAT_LINES`.
     chatted: VecDeque<f64>,
     /// Their car as the server drives it from their inputs.
@@ -439,11 +441,12 @@ pub struct Peer {
     pub following: Option<(PlayerId, CarId)>,
 }
 
-/// What a player has been told of a car: its looks' revision and the name it shows, and
-/// when its next state is due (s).
+/// What a player has been told of a car: its looks' revision, the name it shows and its
+/// tint, and when its next state is due (s).
 struct Told {
     revision: u32,
     tag: Option<NameTag>,
+    tint: Option<Rgba>,
     due: f64,
 }
 
@@ -472,6 +475,7 @@ impl Peer {
             looks_of: None,
             revision: 0,
             told: HashMap::new(),
+            tint_told: None,
             chatted: VecDeque::new(),
             shadow,
             ghost: false,
@@ -579,6 +583,7 @@ fn accept(
             looks_of: None,
             revision: 0,
             told: HashMap::new(),
+            tint_told: None,
             chatted: VecDeque::new(),
             shadow: Shadow::default(),
             ghost: false,
@@ -1852,6 +1857,8 @@ fn send(
         looks: Result<Looks, Rig>,
         revision: u32,
         tag: Option<NameTag>,
+        /// The colour a round mixes into its paint, if any.
+        tint: Option<Rgba>,
         /// Whose it is, for the map.
         player: Option<PlayerId>,
         realm: Realm,
@@ -1874,6 +1881,7 @@ fn send(
                         name: crate::events::racing::marked(name, peer.bot.is_some()),
                         color: rounds.tag_color(peer.id),
                     }),
+                tint: rounds.tint(peer.id),
                 player: Some(peer.id),
                 realm: Realm::of(realm),
             })
@@ -1905,6 +1913,7 @@ fn send(
             looks,
             revision: 1,
             tag: None,
+            tint: None,
             player: None,
             realm: Realm::of(realm),
         }
@@ -1969,6 +1978,7 @@ fn send(
                     let told = peer.told.entry(car.id).or_insert(Told {
                         revision: 0,
                         tag: None,
+                        tint: None,
                         due: 0.0,
                     });
                     if told.revision != car.revision {
@@ -1989,12 +1999,29 @@ fn send(
                         told.tag.clone_from(&tag);
                         messages.push(ToClient::Tag { car: car.id, tag });
                     }
+                    // (Our own car's tint is told whether it's near or not, below.)
+                    if !ours && told.tint != car.tint {
+                        told.tint = car.tint;
+                        messages.push(ToClient::Tint {
+                            car: car.id,
+                            tint: car.tint,
+                        });
+                    }
                     if now >= told.due {
                         states.push((car.id, car.state));
                         told.due = due_after(distance);
                     }
                 }
             }
+        }
+        // Our own car's tint, wherever it is.
+        let tint = rounds.tint(peer.id);
+        if peer.tint_told != tint {
+            peer.tint_told = tint;
+            messages.push(ToClient::Tint {
+                car: peer.car,
+                tint,
+            });
         }
         // What's out of range (or gone) goes, and is told afresh when it's back.
         peer.told.retain(|&car, _| {

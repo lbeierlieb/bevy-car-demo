@@ -850,6 +850,8 @@ pub mod shown {
 /// The infected's colour and the clean ones' (name tags, the map, the bar).
 pub const INFECTED_COLOR: super::view::Rgba = super::view::Rgba::rgb(255, 60, 40);
 pub const CLEAN_COLOR: super::view::Rgba = super::view::Rgba::rgb(90, 230, 90);
+/// What an infected car's paint is mixed with (its alpha: how much), seen by everyone.
+pub const INFECTED_TINT: super::view::Rgba = super::view::Rgba::rgb(130, 200, 40).with_alpha(150);
 
 #[cfg(test)]
 mod tests {

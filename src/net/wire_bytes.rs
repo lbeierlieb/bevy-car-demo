@@ -679,6 +679,14 @@ fn samples() -> Vec<Sample> {
         },
     );
     down("Tag.none", ToClient::Tag { car: 8, tag: None });
+    down(
+        "Tint",
+        ToClient::Tint {
+            car: 7,
+            tint: Some(Rgba::rgb(130, 200, 40).with_alpha(150)),
+        },
+    );
+    down("Tint.none", ToClient::Tint { car: 8, tint: None });
     down("Gone", ToClient::Gone { car: 9 });
     down(
         "Map",
