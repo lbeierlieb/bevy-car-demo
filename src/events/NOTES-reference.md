@@ -44,8 +44,8 @@ speed aren't measured anywhere (`measure_routes` with `AI_TRACE` prints one car'
 Skill 0.96 (hard), each car alone, flying laps (a sprint's whole run), from
 `measure_routes`; every run clean (every lap, no touch, never stuck or rescued) but as
 said. The same runs on the line kept on the road (`AI_CUT=0`) are up to 1.5 % slower on the
-short sprints and the Hillclimb, 2–5 % on the loops and Autobahn Lang (the
-Grubenholz-Schleife 5–10 %).
+short sprints and the Hillclimb, 2–5 % on the loops (the Grubenholz-Schleife 5–10 %);
+the reference car's lap on the motorways about 1 %.
 
 | Route | Vireo B16 | Merrow | the other six cars |
 |---|---|---|---|
@@ -55,11 +55,11 @@ Grubenholz-Schleife 5–10 %).
 | Geracher Dorfrunde (2239 m) | 118.3 s | 104.1 s | 111.2 to 121.4 s |
 | Geracher Waldrunde (4895 m) | 277.2 s | 251.6 s | 267.8 to 293.3 s |
 | Rattelsdorfer Runde (3153 m) | 158.3 s | 136.8 s | 147.5 to 161.5 s |
-| Güßbach-Mitte-Nord-Schleife (3795 m) | 164.6 s | 140.0 s | 150.2 to 165.5 s |
+| Güßbach-Mitte-Nord-Schleife (3795 m) | 148.7 s | 124.5 s | 133.2 to 147.6 s |
 | Gerach-Rattelsdorf-Sprint (12199 m) | 388.7 s | 325.8 s | 350.1 to 386.6 s |
 | Rattelsdorf-Ebing-Sprint (2258 m) | 100.3 s | 83.1 s | 90.4 to 100.1 s |
-| Autobahn Kurz (4997 m) | 118.8 s | 84.3 s | 92.8 to 115.3 s |
-| Autobahn Lang (19686 m) | 448.7 s | 328.3 s | 357.9 to 441.1 s |
+| Autobahn Kurz (4997 m) | 112.7 s | 78.4 s | 86.8 to 109.6 s |
+| Autobahn Lang (19686 m) | 399.6 s | 281.1 s | 304.2 to 393.9 s |
 
 On Autobahn Lang's last bends (hard braking through an S) a fast car may graze a fence
 for a step or two now and then (none in these runs; the backlog). The Skerry: the
@@ -68,9 +68,11 @@ backlog.
 Eight cars racing each other (`AI_TOGETHER=1`,
 `AI_CARS=Corwin,Vireo,Aldine,Tessel,Bothy,Linnet,Harlow,Merrow`, the slower drivers in
 front): clean on the Hillclimb, the Grubenholz-Schleife, the Dorfrunde, the Waldrunde,
-the Rattelsdorfer Runde, the Rattelsdorf-Ebing-Sprint and the Güßbach loop (its fourth
-checkpoint is where a wide junction's mouth narrows into a one-lane road at 120 km/h:
-the merge below). The RING's grid isn't made for eight (they tangle right after the
+the Rattelsdorfer Runde and the Rattelsdorf-Ebing-Sprint; on the Güßbach loop but for
+a bump off its grid (its fourth checkpoint is where a wide junction's mouth narrows
+into a one-lane road at 120 km/h: the merge below). Off the grids on the narrow
+on-ramp of the Güßbach loop and Autobahn Kurz they bump, now and then one into the
+fence: the backlog. The RING's grid isn't made for eight (they tangle right after the
 start).
 
 The lines' build, all eleven together: ~1.5 s (`the_racing_line_leaves_the_road_where_that_is_quicker`

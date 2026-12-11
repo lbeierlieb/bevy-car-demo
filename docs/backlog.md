@@ -125,9 +125,9 @@ settled with the user.
   Grubenholz-Schleife; no route test drives it (`measure_routes`, `AI_CARS=Skerry`).
 - AI drivers: the ignored `passing_and_getting_back_hold_up` fails 7 of its 74 cases: nose
   to a wall after the start; round a car on pole on the two sprints.
-- AI drivers: the Güßbach loop's racing line zigzags where it passes under the bridge at
-  (2381, 4294) (`clear` shut there, as if the bridge's railings stood on the road
-  below; the reference car loses some 3 s a lap; `measure_routes`).
+- AI drivers: eight cars leaving a grid on a narrow on-ramp (the Güßbach loop's,
+  Autobahn Kurz's) bump into each other at the start, now and then one into the fence
+  (two stuck and rescued on Autobahn Kurz; `measure_routes`, `AI_TOGETHER=1`).
 - AI drivers: braking through a quick S-bend a car weaves up to a metre off the line,
   more than `KEEP_OFF` leaves beside a fence (grazes on Autobahn Lang's last bends).
 - Water: where another land use area overlaps a lake, its bed still follows the cells'

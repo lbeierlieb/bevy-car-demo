@@ -220,7 +220,10 @@ What's there (`ai.rs`, server only; tests drive it as the server does):
   - On the road first: the centre line smoothed, the room either side (`road_room`: the
     road less the widest car and `LINE_MARGIN`), offsets solved for least curvature
     (`least_curvature`), then `clear` narrows the room by each house, tree or fence
-    nearer than `KEEP_OFF` and it's solved again.
+    nearer than `KEEP_OFF` and it's solved again. Only what stands at the road's own
+    height counts (`levels`: followed along the line, so a bridge's railings over the
+    road don't; on the highest surface they shut the room under every overpass, the
+    motorways' too).
   - **Off the road where that's quicker**: `verge::beside` (`src/events/ai/verge.rs`)
     walks out from the road's edge at each point over `Terrain::ground` and says how far
     a car can drive there. It stops at water, woods, a kerb (a step onto paving: no

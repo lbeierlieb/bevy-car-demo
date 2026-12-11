@@ -609,10 +609,12 @@ fn racing_line(
         .collect();
     let wide = road_room(&reference, &normals, centre, &wide, looped);
     let mut walls = vec![(f32::NEG_INFINITY, f32::INFINITY); n];
+    let heights = levels(&reference, looped, terrain);
     let lines = (&reference[..], &normals[..]);
+    let walled = (&reference[..], &normals[..], &heights[..]);
     let on_road = (KEEP_OFF, None);
     let narrowed = clear(
-        &mut room, &mut walls, &wide, &offsets, lines, terrain, on_road,
+        &mut room, &mut walls, &wide, &offsets, walled, terrain, on_road,
     );
     if narrowed {
         solve(&room, LINE_SWEEPS, &mut offsets);
@@ -717,7 +719,7 @@ fn racing_line(
             &mut cut_walls,
             &wide,
             &offsets,
-            lines,
+            walled,
             terrain,
             (KEEP_OFF + VERGE_KEEP_OFF, Some(barriers)),
         );
@@ -1257,9 +1259,26 @@ const KEEP_OFF_REACH: f32 = 3.0;
 /// through a quick S-bend the cars are up to a metre off the line.
 const VERGE_KEEP_OFF: f32 = 0.7;
 
+/// The road's height at each of `points` along it, followed from the lowest surface at the
+/// first (round a loop once before, so its start is followed too): a bridge over the road
+/// is above it, a bridge the road takes under it.
+fn levels(points: &[Vec2], looped: bool, terrain: &Terrain) -> Vec<f32> {
+    let mut level = f32::NEG_INFINITY;
+    let mut at = |p: &Vec2| {
+        level = terrain.ground(p.x, p.y, level + 0.5).height;
+        level
+    };
+    if looped {
+        points.iter().for_each(|p| {
+            at(p);
+        });
+    }
+    points.iter().map(at).collect()
+}
+
 /// The line's `room` at each point (the least and most offset on `normals` from `centre`)
 /// narrowed so its middle keeps `keep_off` from the houses, trees and fences on `terrain`
-/// at the road's height: each one shuts the offsets that come nearer it, and the line
+/// at the road's height there (`heights`; not a bridge's railings over it): each one shuts the offsets that come nearer it, and the line
 /// keeps to the side of it with room, the side the line is on (`offsets`) if it can.
 /// Where one leaves no room either side (a house's corner in the road), the line may use
 /// the `wide` room (the road less the car's half width alone). `walls` (from no limits)
@@ -1271,14 +1290,14 @@ fn clear(
     walls: &mut [(f32, f32)],
     wide: &[(f32, f32)],
     offsets: &[f32],
-    (centre, normals): (&[Vec2], &[Vec2]),
+    (centre, normals, heights): (&[Vec2], &[Vec2], &[f32]),
     terrain: &Terrain,
     (keep_off, barriers): (f32, Option<&Obstacles>),
 ) -> bool {
     let mut narrowed = false;
     for (i, (&c, &normal)) in centre.iter().zip(normals).enumerate() {
         let (mut least, mut most) = room[i];
-        let height = terrain.ground(c.x, c.y, f32::INFINITY).height;
+        let height = heights[i];
         let reach = least.abs().max(most.abs()) + keep_off + KEEP_OFF_REACH;
         let barriers = barriers
             .into_iter()
@@ -3713,9 +3732,9 @@ mod tests {
             })
             .fold(f32::NEG_INFINITY, f32::max);
         // The nearest the line's points come to what stands by the road at its height.
-        let nearest = (path.points.iter().zip(&centre))
-            .map(|(&p, &c)| {
-                let height = terrain.ground(c.x, c.y, f32::INFINITY).height;
+        let heights = levels(&centre, true, &terrain);
+        let nearest = (path.points.iter().zip(&heights))
+            .map(|(&p, &height)| {
                 (terrain.obstacles.near(p, 6.0))
                     .filter(|o| o.bottom < height + 1.5 && o.top > height + 0.3)
                     .map(|o| {
