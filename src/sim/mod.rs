@@ -78,6 +78,7 @@ impl Plugin for SimPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(CHASSIS_HZ))
             .init_resource::<Barriers>()
+            .init_resource::<Wakes>()
             .add_systems(FixedUpdate, simulate);
     }
 }
@@ -94,14 +95,23 @@ impl Barriers {
     }
 }
 
+/// The other cars whose wakes the game's car may meet in this step (see `slipstream`):
+/// their bodies and boxes as the step starts, as the server has them when it drives the
+/// step (filled by `net::client` before `simulate`; none while our car is a ghost or
+/// nobody's at the wheel). On the server, `Shadow::step` takes them.
+#[derive(Resource, Default)]
+pub struct Wakes(pub Vec<(RigidBody, Obb)>);
+
 /// A step of the game's car (the only one it simulates: what it runs into of other cars
-/// is the server's word, see `net::client`).
+/// is the server's word, see `net::client`), in the other cars' wakes.
 pub fn simulate(
-    (terrain, barriers): (Res<Terrain>, Res<Barriers>),
+    (terrain, barriers, wakes): (Res<Terrain>, Res<Barriers>, Res<Wakes>),
     mut cars: Query<&mut Car, Without<crate::car::ServerDriven>>,
 ) {
     if let Ok(mut car) = cars.single_mut() {
-        step_car_among(&mut car, &terrain, barriers.get(), STEP);
+        let others = wakes.0.iter().map(|(body, hull)| (body, hull));
+        let air = slipstream::air((&car.body, &car.setup.hull), others);
+        step_car_in(&mut car, &terrain, barriers.get(), air, STEP);
     }
 }
 

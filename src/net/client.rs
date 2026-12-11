@@ -169,6 +169,9 @@ impl Plugin for ClientPlugin {
                 record_input
                     .after(crate::car::take_input)
                     .before(crate::car::drive),
+                find_wakes
+                    .after(crate::car::drive)
+                    .before(crate::sim::simulate),
                 (place_bodies, push_off_remote_cars)
                     .chain()
                     .after(crate::sim::simulate),
@@ -198,6 +201,7 @@ impl Plugin for ClientPlugin {
                     reset::<crate::car::Presses>,
                     reset::<crate::car::Correction>,
                     reset::<crate::sim::Barriers>,
+                    reset::<crate::sim::Wakes>,
                 )
                     .in_set(Leaving::Reset),
             );
@@ -1644,6 +1648,44 @@ fn place_bodies(
             car.met = connection.meet_time(step, heard, car.id, latest);
         }
     }
+}
+
+/// In each simulation step, before our car's: the remote cars whose wakes it may meet
+/// (`sim::Wakes`), where they are as the step starts, i.e. as of our step before (the
+/// server drives our step from where every car was after its step before). None while
+/// our car is a ghost or nobody's at the wheel, as on the server.
+fn find_wakes(
+    (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
+    (connection, step): (Res<Connection>, Res<StepInput>),
+    mut wakes: ResMut<crate::sim::Wakes>,
+    ours: Query<Has<Ghost>, (With<Car>, Without<ServerDriven>)>,
+    remote: SolidCars,
+) {
+    wakes.0.clear();
+    let (Some(last), Some(heard), Ok(false)) = (
+        connection.last_step(),
+        connection.clock.their(super::stamp(&time, &fixed)),
+        ours.single(),
+    ) else {
+        return;
+    };
+    if step.input.away {
+        return;
+    }
+    let others = wakes_at(&connection, last, heard, &remote);
+    wakes.0.extend(others);
+}
+
+/// The remote cars whose wakes our car meets in our step `step` (not ghosts), where they
+/// are as it starts: as of our step before.
+pub(super) fn wakes_at(
+    connection: &Connection,
+    step: u32,
+    heard: f64,
+    remote: &SolidCars,
+) -> impl Iterator<Item = (RigidBody, Obb)> {
+    let before = step.wrapping_sub(1);
+    (others_at(connection, before, heard, remote).into_iter()).map(|(_, body, hull)| (body, hull))
 }
 
 /// How a car moves at some moment.

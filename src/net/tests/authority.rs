@@ -770,3 +770,93 @@ fn a_horn_held_is_heard_by_the_server_and_other_players() {
     run(&mut [&mut server, &mut anna, &mut ben], 30);
     assert_eq!(honking(&mut server, &mut ben), (false, false));
 }
+
+/// Anna (100 ms from the server) and Ben drive at 150 km/h, Ben 10 m ahead (in another
+/// realm with `apart`): for `frames` frames each holding the speed, steering straight.
+/// After it: the drag Anna's car met on the server (its air from where the cars were) and
+/// in her game (from its `sim::Wakes`), the gap between them (m), how many of the server's
+/// states corrected her car of how many compared and the farthest correction (m), and
+/// her speed on the server and in her game (m/s).
+fn draft(apart: bool, frames: usize) -> ([f32; 2], f32, (usize, usize), f32, [f32; 2]) {
+    use crate::sim::slipstream::air;
+    let listener = LoopbackListener::default();
+    let mut server = server(&listener);
+    let slow = Slow::new(listener.connect(), 6);
+    let mut anna = driver_over(slow, "Anna", Vec2::ZERO);
+    let length = 2.0 * CarSetup::default().hull.half.z;
+    let mut ben = driver_at(&listener, "Ben", Vec2::new(0.0, -(length + 10.0)));
+    run(&mut [&mut server, &mut anna, &mut ben], 240);
+    if apart {
+        super::world::move_to_realm(&mut server, "Ben", crate::traffic::Realm(7));
+    }
+    let speed = 150.0 / 3.6;
+    for app in [&mut anna, &mut ben] {
+        teleport(app, move |car| {
+            let engine = car.setup.engine.clone();
+            car.drivetrain.shift_to(&engine, engine.gears.len() as i8);
+            car.rolling(speed);
+        });
+    }
+    let hold = |app: &mut App| {
+        let car = car(app);
+        let throttle = (0.4 + 0.5 * (speed - car.forward_speed())).clamp(0.0, 1.0);
+        let steer = crate::sim::steer_straight(&car, 0.0);
+        let mut wheel = app.world_mut().resource_mut::<crate::input::WheelInput>();
+        wheel.throttle = Some(throttle);
+        wheel.steer = Some(steer);
+    };
+    for _ in 0..frames {
+        hold(&mut anna);
+        hold(&mut ben);
+        run(&mut [&mut server, &mut anna, &mut ben], 1);
+    }
+    let mut peers = server.world_mut().query::<&crate::net::server::Peer>();
+    let peers: Vec<_> = peers.iter(server.world()).collect();
+    let there = |name: &str| {
+        (peers.iter())
+            .find(|peer| peer.name.as_deref() == Some(name))
+            .and_then(|peer| peer.shadow.car())
+            .unwrap()
+    };
+    let (a, b) = (there("Anna"), there("Ben"));
+    let on_server = air((&a.body, &a.setup.hull), [(&b.body, &b.setup.hull)]);
+    let gap = a.body.position.distance(b.body.position) - length;
+    let speed_there = a.forward_speed();
+    let wakes = anna.world().resource::<crate::sim::Wakes>().0.clone();
+    let ours = car(&mut anna).clone();
+    let here = air(
+        (&ours.body, &ours.setup.hull),
+        wakes.iter().map(|(body, hull)| (body, hull)),
+    );
+    let prediction = anna.world().resource::<crate::net::predict::Prediction>();
+    (
+        [on_server.drag, here.drag],
+        gap,
+        prediction.corrections(),
+        prediction.farthest(),
+        [speed_there, ours.forward_speed()],
+    )
+}
+
+#[test]
+fn a_car_in_a_wake_is_towed_on_the_server_and_in_its_game_alike() {
+    let (drag, gap, (corrected, compared), farthest, speeds) = draft(false, 300);
+    println!(
+        "{gap:.1} m behind: drag {drag:?}, {corrected} of {compared} states corrected, \
+         the farthest {farthest} m; at {speeds:?} m/s"
+    );
+    assert!((5.0..15.0).contains(&gap), "{gap} m behind");
+    assert!(drag[0] < 0.92 && drag[1] < 0.92, "{drag:?}");
+    assert!((drag[0] - drag[1]).abs() < 0.01, "{drag:?}");
+    assert!(compared >= 20, "{compared} compared");
+    assert!(farthest < 0.01, "corrected by up to {farthest} m");
+    assert!((speeds[0] - speeds[1]).abs() < 1.0, "{speeds:?}");
+}
+
+#[test]
+fn no_wake_comes_from_another_realm() {
+    let (drag, _, (corrected, compared), _, _) = draft(true, 300);
+    assert_eq!(drag[1], 1.0, "a wake in Anna's game");
+    assert!(compared >= 20, "{compared} compared");
+    assert_eq!(corrected, 0, "the server towed Anna's car");
+}

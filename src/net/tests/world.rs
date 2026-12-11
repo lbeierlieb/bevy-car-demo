@@ -292,7 +292,7 @@ fn cars_are_numbered_apart_from_players() {
 }
 
 /// Puts the player called `name` into `realm` on the server.
-fn move_to_realm(server: &mut App, name: &str, realm: crate::traffic::Realm) {
+pub(super) fn move_to_realm(server: &mut App, name: &str, realm: crate::traffic::Realm) {
     let entity = (server.world_mut().query::<(Entity, &server::Peer)>())
         .iter(server.world())
         .find(|(_, peer)| peer.name.as_deref() == Some(name))

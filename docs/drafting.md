@@ -113,8 +113,25 @@ reckoning doesn't go wrong.
    `driving` and `aero.rs`; the coolant test floors the W20 a minute 3 m behind a body
    kept at that gap: the thermostat holds the coolant, so it's only about 0.7 K hotter,
    the oil 2.4 K).
-3. Server and game together: `step_shadows`, `sim::Wakes`, `reconcile`; the net test;
-   `PROTOCOL` bump.
+3. ~~Server and game together: `step_shadows`, `sim::Wakes`, `reconcile`; the net test;
+   `PROTOCOL` bump.~~ Done. As built:
+   - `client::find_wakes` (after `drive`, before `simulate`): `last_step` there is
+     already the step being simulated (`record_input` runs before `drive`), so the wakes
+     are the remote cars as of `last_step − 1` (`client::wakes_at`, `reconcile` the same
+     per step). Measured: with `last_step` itself the farthest correction was 5.7 mm, with
+     `− 1` 1.9 mm.
+   - The server leaves out the wakes of other players' cars where they don't collide
+     (`Rounds::players_collide`), matching the game, whose `GhostPlayers` makes them
+     `Ghost`s; players count as in the collisions (`Peer::state` some, not a ghost,
+     `Shadow::car`). A car meets clear air when its step's input is away (a shop's scene,
+     held, carried) or it's a ghost, on both sides.
+   - `Shadow::step` takes the others as an iterator of bodies and boxes.
+   - The `PROTOCOL` bump made `messages_are_encoded_as_recorded` fail (the recorded file
+     carries the version), so the wire bytes were re-recorded: only that line changed.
+   - The net tests (`net/tests/authority.rs`, `draft`): Anna 10 m behind Ben at 150 km/h
+     over a 100 ms link, and Ben in another realm. Not covered: traffic towing, a ghost.
+   - Traffic's boxes reach down to the ground, so a traffic car's wake is a little bigger
+     than a player's car of the same body.
 4. The telemetry line.
 5. The wind rush and its drop in a tow.
 6. Notes ("Slipstream" in `src/sim/CLAUDE.md`, the prediction in `src/net/CLAUDE.md`);

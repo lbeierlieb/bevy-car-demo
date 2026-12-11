@@ -43,6 +43,7 @@ use crate::owned::Owned;
 use crate::physics::collision::Obb;
 use crate::physics::engine::maps::EngineMaps;
 use crate::physics::engine::store;
+use crate::physics::rigid_body::RigidBody;
 use crate::shops::{Shop, ShopKind};
 use crate::spec::CarSpec;
 use crate::terrain::{Spawn, Terrain};
@@ -1567,16 +1568,19 @@ impl Costs {
 #[derive(Resource, Default)]
 pub struct Contacts(pub Vec<(PlayerId, PlayerId)>);
 
-/// A server step: drives each player's car on the server one step (see `shadow`), then
-/// lets them meet: players' cars push each other (in the same world, neither a ghost,
-/// not in a race without collisions), and push themselves off the traffic, which moves
-/// itself (`traffic::step`) against where the players' cars are (`Visitor`).
+/// A server step: drives each player's car on the server one step (see `shadow`), in the
+/// wakes of the cars about as the step starts (see `slipstream`: players' and AI drivers'
+/// cars, neither a ghost, the same as they collide, and the traffic, in the same world),
+/// then lets them meet: players' cars push each other (in the same world, neither a
+/// ghost, not in a race without collisions), and push themselves off the traffic, which
+/// moves itself (`traffic::step`) against where the players' cars are (`Visitor`).
+#[allow(clippy::type_complexity)]
 fn step_shadows(
     mut tick: ResMut<Tick>,
     (mut contacts, mut load): (ResMut<Contacts>, ResMut<Load>),
     (time, fixed): (Res<Time<Real>>, Res<Time<Fixed>>),
     (terrain, rounds, lines): (Res<Terrain>, Res<Rounds>, Res<Lines>),
-    mut peers: Query<(&mut Peer, Option<&Realm>, Option<&mut Visitor>)>,
+    mut peers: Query<(Entity, &mut Peer, Option<&Realm>, Option<&mut Visitor>)>,
     traffic: Query<(&TrafficCar, Option<&Realm>)>,
 ) {
     tick.0 = tick.0.wrapping_add(1);
@@ -1584,13 +1588,33 @@ fn step_shadows(
     // step comes after the players' cars', within the same step).
     let end = super::stamp(&time, &fixed);
     let (started, mut car_steps) = (Instant::now(), 0);
-    for (mut peer, realm, _) in &mut peers {
+    let solid = |peer: &Peer| peer.state.is_some() && !peer.ghost;
+    // The players' cars as the step starts (as their games have them: see "Server
+    // authority"), each leaving a wake for the others.
+    let wakes: Vec<(Entity, Realm, RigidBody, Obb)> = (peers.iter())
+        .filter(|(_, peer, ..)| solid(peer))
+        .filter_map(|(entity, peer, realm, _)| {
+            let car = peer.shadow.car()?;
+            Some((entity, Realm::of(realm), car.body.clone(), car.setup.hull))
+        })
+        .collect();
+    for (entity, mut peer, realm, _) in &mut peers {
         if peer.shadow.car().is_some() {
             car_steps += 1;
         }
+        let realm = Realm::of(realm);
         // The barriers of the race running in its realm, or the fence of the Infected.
-        peer.shadow.barriers = rounds.barriers_in(Realm::of(realm), &lines);
-        let stepped = peer.shadow.step(tick.0, end, &terrain);
+        peer.shadow.barriers = rounds.barriers_in(realm, &lines);
+        // A ghost meets no wake; players' cars only where they collide.
+        let (ghost, players) = (peer.ghost, rounds.players_collide(realm));
+        let players = (wakes.iter())
+            .filter(|(other, at, ..)| players && *other != entity && *at == realm)
+            .map(|(_, _, body, hull)| (body, hull));
+        let traffic = (traffic.iter())
+            .filter(|(_, at)| Realm::of(*at) == realm)
+            .map(|(car, _)| (&car.body, &car.hull));
+        let others = players.chain(traffic).filter(|_| !ghost);
+        let stepped = peer.shadow.step(tick.0, end, &terrain, others);
         super::logging::step(&mut peer, stepped);
         // A drag racer's car is timed at every step.
         let peer = &mut *peer;
@@ -1599,9 +1623,8 @@ fn step_shadows(
         }
     }
     let stepped = Instant::now();
-    let solid = |peer: &Peer| peer.state.is_some() && !peer.ghost;
     let mut pairs = peers.iter_combinations_mut();
-    while let Some([(mut a, ra, _), (mut b, rb, _)]) = pairs.fetch_next() {
+    while let Some([(_, mut a, ra, _), (_, mut b, rb, _)]) = pairs.fetch_next() {
         let realm = Realm::of(ra);
         if realm != Realm::of(rb) || !solid(&a) || !solid(&b) || !rounds.players_collide(realm) {
             continue;
@@ -1615,7 +1638,7 @@ fn step_shadows(
         }
     }
     let mut finishing = Duration::ZERO;
-    for (mut peer, realm, visitor) in &mut peers {
+    for (_, mut peer, realm, visitor) in &mut peers {
         let solid = solid(&peer);
         if let Some(car) = peer.shadow.car_mut().filter(|_| solid) {
             let near = (traffic.iter())

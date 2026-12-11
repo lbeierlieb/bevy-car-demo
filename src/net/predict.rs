@@ -21,7 +21,7 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 
 use super::Connection;
-use super::client::{SolidCars, Status, meet_again, others_at};
+use super::client::{SolidCars, Status, meet_again, others_at, wakes_at};
 use super::protocol::Yours;
 use crate::car::{Car, Correction, DriverInput, Spectating, StepInput};
 use crate::looks::Ghost;
@@ -108,6 +108,12 @@ impl Prediction {
         }
         car.knocks = default();
         Some(car)
+    }
+
+    /// How far the farthest correction since the last log moved our car (m; for tests).
+    #[cfg(test)]
+    pub fn farthest(&self) -> f32 {
+        self.report.farthest
     }
 
     /// How many of the server's starts and moves of our car we took up.
@@ -235,7 +241,16 @@ pub fn reconcile(
     for (step, input, kept) in prediction.history.iter_mut().skip(later) {
         car.in_scene(input.away);
         car.drive(input, STEP);
-        crate::sim::step_car_among(&mut car, &terrain, barriers.get(), STEP);
+        // In the wakes of the remote cars as the step started (as `client::find_wakes`).
+        let air = match heard.filter(|_| !ghost && !input.away) {
+            Some(heard) => {
+                let wakes: Vec<_> = wakes_at(&connection, *step, heard, &remote).collect();
+                let others = wakes.iter().map(|(body, hull)| (body, hull));
+                crate::sim::slipstream::air((&car.body, &car.setup.hull), others)
+            }
+            None => crate::sim::Air::CLEAR,
+        };
+        crate::sim::step_car_in(&mut car, &terrain, barriers.get(), air, STEP);
         if let Some(heard) = heard.filter(|_| !ghost) {
             meet_again(&mut car, &others_at(&connection, *step, heard, &remote));
         }

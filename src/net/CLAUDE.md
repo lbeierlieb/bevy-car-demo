@@ -71,7 +71,10 @@ parameters, purchases).
   tests) only.
 - **Prediction** (`predict.rs`): `reconcile` (Update, after `receive`) takes up a
   differing state and drives the kept steps after it again, meeting the remote cars as of
-  each step (`others_at`, `meet_again`). A move is taken up whatever step it's for and
+  each step (`others_at`, `meet_again`), and in their wakes as the step started
+  (`wakes_at`: as of the step before, as `find_wakes` fills `sim::Wakes` for `simulate`
+  and the server's `step_shadows` collects them; drafting makes small corrections, mm).
+  A move is taken up whatever step it's for and
   isn't a correction. No reconciling while `away` (a shop's scene) unless moved: there
   the game's car may differ from the server's on purpose (the dyno's rollers, a shop's
   preview), so all a server does to a car in a shop comes as a move. A corrected car
