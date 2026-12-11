@@ -118,8 +118,7 @@ settled with the user.
 
 ## Known bugs
 
-- Autobahn corridor: a rest area's exit joins with no merge lane mapped; two ramps slow
-  traffic to a crawl just before the join ("Traffic").
+- Autobahn corridor: a rest area's exit joins with no merge lane mapped ("Traffic").
 - Autobahn corridor, the map: the carriageways come under 1 m apart at one spot; the
   paint lies under the ground at two vertices; one two-way `highway=motorway` piece;
   short carriageway pieces fade a lane in fast ("Map editing").

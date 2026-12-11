@@ -586,7 +586,8 @@ pub struct Network {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub narrows: Narrows,
-    /// Turns not taken (into, out of a junction): those slip lanes replace (`slip_turns`).
+    /// Turns not taken (into, out of a junction): those slip lanes replace (`slip_turns`),
+    /// and hairpins from one slip road into another (`hairpins`).
     pub dropped: HashSet<(Leg, Leg)>,
     /// Legs whose every way on ends inside the map with nothing legal on (a rest area's
     /// branch off the motorway into its service roads, which aren't in the network): no
@@ -835,6 +836,8 @@ impl Network {
         rails(&mut network, terrain);
         network.narrows = Narrows::new(&network);
         network.dropped = slip_turns(&network);
+        let hairpins = hairpins(&network);
+        network.dropped.extend(hairpins);
         network.stranded = stranded(&network, terrain);
         network.junctions = Junctions::new(&network, terrain);
         network
@@ -953,6 +956,38 @@ impl Network {
                 forward: self.edges[edge as usize].ends[0] == node,
             })
     }
+}
+
+/// A turn from one slip road into another turning back more than this (rad): an exit's
+/// end where a loop ramp back onto the same carriageway starts (Gerach's motorway has two).
+const HAIRPIN: f32 = 120.0 * std::f32::consts::PI / 180.0;
+
+/// The turns from one slip road (one-way, single-lane) into another that turn back more
+/// than `HAIRPIN`, where another way on is left: drivers took them at a walk, off the
+/// motorway and straight back on.
+fn hairpins(network: &Network) -> HashSet<(Leg, Leg)> {
+    let slip = |leg: Leg| {
+        let edge = &network.edges[leg.edge as usize];
+        edge.single && edge.oneway != 0
+    };
+    let mut dropped = HashSet::new();
+    for edge in 0..network.edges.len() as u32 {
+        for forward in [true, false] {
+            let leg = Leg { edge, forward };
+            if !network.legal(leg) || !slip(leg) {
+                continue;
+            }
+            let lane = network.lane(leg);
+            let out = lane.direction(lane.length());
+            let (sharp, rest): (Vec<Leg>, Vec<Leg>) = network.next(leg).partition(|&next| {
+                slip(next) && out.angle_to(network.lane(next).direction(0.0)).abs() > HAIRPIN
+            });
+            if !rest.is_empty() {
+                dropped.extend(sharp.into_iter().map(|next| (leg, next)));
+            }
+        }
+    }
+    dropped
 }
 
 /// The legs every way on from which ends with nothing legal on and no turning back inside
@@ -2132,6 +2167,25 @@ mod tests {
             );
         }
         assert!(rest_areas <= 3, "{rest_areas} one-way ends at rest areas");
+        // No turn from one slip road into another turns back (`hairpins`): off the
+        // motorway and straight back on, at a walk.
+        let slip =
+            |leg: Leg| edges[leg.edge as usize].single && edges[leg.edge as usize].oneway != 0;
+        let mut hairpins = 0;
+        for leg in legs().filter(|&leg| network.legal(leg) && slip(leg)) {
+            let lane = network.lane(leg);
+            let out = lane.direction(lane.length());
+            for next in network.next(leg).filter(|&next| slip(next)) {
+                assert!(out.angle_to(network.lane(next).direction(0.0)).abs() <= HAIRPIN);
+            }
+            hairpins += network
+                .dropped
+                .iter()
+                .filter(|d| d.0 == leg && slip(d.1))
+                .count();
+        }
+        eprintln!("{hairpins} hairpins dropped");
+        assert!(hairpins >= 2);
         // Only what leads there is stranded: the motorway's carriageways never are.
         eprintln!("{} legs stranded", network.stranded.len());
         assert!(network.stranded.len() <= 3 * rest_areas);

@@ -296,6 +296,10 @@ Where the lanes lie is `network.rs`' header.
 - A slip lane drops the corner turn it replaces at a junction of the same two roads
   within `SLIP_REACH` (`Network::dropped`; user's decision), so right-turners take the
   slip lane.
+- A turn from one slip road into another turning back more than `HAIRPIN` is dropped too
+  (`network::hairpins`, where another way on is left): where an exit ends at the node a
+  loop ramp back onto the same carriageway starts, drivers went off the motorway and
+  straight back on at a walk.
 - Traffic ignores the motorway's hard shoulder: a car or wreck standing on it holds no
   one (R sets cars down there; one set down in a merge or exit lane in its place holds
   that lane as any car standing in a path does). See "Beginner help" for R.
