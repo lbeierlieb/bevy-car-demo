@@ -159,7 +159,10 @@ from.
 - **Alone is joining a server of the game's own** (user's decision: one way to play):
   `net::local::start` runs `net::server_app` on a thread, joined over `Loopback`, with
   the repo's shops and events, one player, chat off, and an SQLite file under
-  `storage::data_dir()`. Dropping the `LocalLink` stops it (it waits for the saves).
+  `storage::data_dir()`. Dropping the `LocalLink` stops it, saving the player's car,
+  without waiting for that: the next game's own server waits for the ones stopped before
+  to end before it opens the file, and the game's `main` waits for them after its run
+  (`local::wait_for_saves`, capped).
   `online::Menu::alone` says the server is the game's own.
 - **Leaving** (user's decision: the central menu's Quit goes back to the start menu with
   the server selection, natively and on the web; natively the start menu's "Quit game"

@@ -279,8 +279,6 @@ Traffic, events, the rest:
 - Menus: no default driving bindings for gamepads; typing on a controller ("Menus").
 - Net: checking a client's inputs (rates); rate limits on what a player sends beyond
   chat ("Server authority").
-- Quit to the start menu: playing alone, leaving holds the frame until the game's own
-  server has saved (`local::LAST_SAVE`).
 - Wheel: force feedback runs at the frame rate, so the hands-off swing grows at 60 fps
   (`wheel_in_the_loop`); would need the wheel read and the force sent off the frame
   ("Wheel support").

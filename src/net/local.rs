@@ -3,9 +3,13 @@
 //! so playing alone is playing online with nobody else there. What the player has is kept
 //! in an SQLite file in the game's data folder (`alone.db`, as the default user). It stops
 //! when its link is dropped (the `Connection` goes), saving the player's car first.
+//!
+//! Leaving doesn't wait for that save: the stopping server's thread is kept in `SAVING`,
+//! and the next one waits for it before it opens the file; the game, quitting, waits for
+//! it (`wait_for_saves`).
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -24,8 +28,25 @@ const SHOPS: &str = include_str!("../../assets/shops.cfg");
 const EVENTS: &str = include_str!("../../assets/events.cfg");
 /// Traffic cars around the player, unless told otherwise (`start`).
 pub const TRAFFIC: usize = crate::traffic::DEFAULT_CARS;
-/// How long quitting waits for the server to save the player's car (s).
+/// How long quitting the game waits for the server to save the player's car (s).
 const LAST_SAVE: f32 = 4.0;
+
+/// The threads of the game's own servers that were stopped (saving, or done).
+static SAVING: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
+
+fn saving() -> Vec<JoinHandle<()>> {
+    std::mem::take(&mut *SAVING.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Waits for the stopped servers to have saved, a little, not for ever: for the game's
+/// end (natively, after its `App::run`).
+pub fn wait_for_saves() {
+    let started = std::time::Instant::now();
+    let threads = saving();
+    while threads.iter().any(|t| !t.is_finished()) && started.elapsed().as_secs_f32() < LAST_SAVE {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
 
 /// Where playing alone keeps what the player has (tests keep nothing).
 fn database() -> Option<String> {
@@ -48,6 +69,11 @@ pub fn start(traffic: usize) -> LocalLink {
     let link = listener.connect();
     let stop = Arc::new(AtomicBool::new(false));
     let stopping = stop.clone();
+    // The servers stopped before: this one opens the file once they've saved.
+    let before = saving();
+    let waiting = Arc::new(AtomicBool::new(false));
+    let hold = Arc::new(AtomicBool::new(false));
+    let (waits, held) = (waiting.clone(), hold.clone());
     let thread = std::thread::Builder::new()
         .name("local server".into())
         .spawn(move || {
@@ -82,6 +108,11 @@ pub fn start(traffic: usize) -> LocalLink {
                     Vec::new()
                 }))
                 .with_events(events(app.world().resource::<Terrain>()));
+            waits.store(true, Ordering::Relaxed);
+            for thread in before {
+                let _ = thread.join();
+            }
+            waits.store(false, Ordering::Relaxed);
             let accounts = database().map(|url| Accounts::alone(&url).map_err(|e| (url, e)));
             let server = match accounts {
                 Some(Ok(accounts)) => server.with_accounts(accounts),
@@ -98,7 +129,8 @@ pub fn start(traffic: usize) -> LocalLink {
                       catalogue: Res<Current>,
                       mut saved: Local<bool>,
                       mut exit: MessageWriter<AppExit>| {
-                    if stopping.load(Ordering::Relaxed) && !*saved {
+                    if stopping.load(Ordering::Relaxed) && !*saved && !held.load(Ordering::Relaxed)
+                    {
                         *saved = true;
                         server.save_everyone(peers.iter_mut().map(|p| p.into_inner()), &catalogue);
                         exit.write(AppExit::Success);
@@ -113,6 +145,8 @@ pub fn start(traffic: usize) -> LocalLink {
         link,
         stop,
         thread: Some(thread),
+        waiting,
+        hold,
     }
 }
 
@@ -141,12 +175,30 @@ pub struct LocalLink {
     link: Loopback,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// The server waits for the ones stopped before to have saved.
+    #[cfg_attr(not(test), allow(dead_code))]
+    waiting: Arc<AtomicBool>,
+    /// Holds the server's last save off while set (the tests' slow save).
+    #[cfg_attr(not(test), allow(dead_code))]
+    hold: Arc<AtomicBool>,
 }
 
 impl LocalLink {
     /// Whether the server's thread has ended (stopped, or panicked).
     fn ended(&self) -> bool {
         self.thread.as_ref().is_none_or(|t| t.is_finished())
+    }
+
+    /// Set while the server waits for the ones stopped before to have saved (tests).
+    #[cfg(test)]
+    pub fn waiting(&self) -> Arc<AtomicBool> {
+        self.waiting.clone()
+    }
+
+    /// Holds the server's last save off while set (tests: a slow save).
+    #[cfg(test)]
+    pub fn hold(&self) -> Arc<AtomicBool> {
+        self.hold.clone()
     }
 }
 
@@ -181,13 +233,13 @@ impl Link for LocalLink {
 impl Drop for LocalLink {
     fn drop(&mut self) {
         self.close();
-        // The server saves the player's car before it stops: quitting waits for that a
-        // little, not for ever.
+        // The server saves the player's car before it stops: the next one, and the game's
+        // end, wait for that.
         if let Some(thread) = self.thread.take() {
-            let started = std::time::Instant::now();
-            while !thread.is_finished() && started.elapsed().as_secs_f32() < LAST_SAVE {
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            SAVING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(thread);
         }
     }
 }
