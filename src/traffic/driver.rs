@@ -194,13 +194,18 @@ pub(super) fn drive(
     let along = driver.along;
     let first = path.at.partition_point(|&a| a <= along);
     let temper = driver.temper;
+    // Out of the merge or exit lane its path is in: the bends of the lane it's in.
+    let bends = match driver.lanes {
+        Some(l) if l.lane >= 0 => &path.kept,
+        _ => &path.bends,
+    };
     let mut allowed = temper.speed * path.limits[first.saturating_sub(1)];
     for k in first..path.points.len() {
         let d = path.at[k] - along;
         if d > LOOKAHEAD {
             break;
         }
-        let v = (temper.speed * path.limits[k]).min(temper.bend(path.bends[k]));
+        let v = (temper.speed * path.limits[k]).min(temper.bend(bends[k]));
         allowed = allowed.min((v * v + 2.0 * temper.braking * d).sqrt());
     }
     // On a carriageway: keeping its lane or changing; merging, where it waits if it must.

@@ -12,6 +12,12 @@ pub(super) struct Path {
     pub(super) limits: Vec<f32>,
     /// The speed the bend at each point allows (m/s).
     pub(super) bends: Vec<f32>,
+    /// On a carriageway, the speed the bend allows at each point for one out of the merge
+    /// or exit lane the path is in: the larger of `bends` and the bend of the through lane
+    /// beside the path (`own` back right), so the path's moving over into or out of that
+    /// lane (its tapers) holds back only one in it, and where the through lane jumps over
+    /// to a slip road beside a closing path the path's own bend counts.
+    pub(super) kept: Vec<f32>,
     /// Where the second leg begins (past the corner into it), if there's one, and where
     /// the corner out of it begins (or the path ends).
     pub(super) seam: Option<f32>,
@@ -32,6 +38,7 @@ impl Path {
         self.at.clear();
         self.limits.clear();
         self.bends.clear();
+        self.kept.clear();
         self.legs.clear();
         self.choices.clear();
         self.beside.clear();
@@ -174,23 +181,93 @@ impl Path {
             }
             from = into;
         }
+        let chord = |k: usize| {
+            if wide.get(k) == Some(&true) {
+                LONG_CHORD
+            } else {
+                CHORD
+            }
+        };
+        let line = Line {
+            points: &self.points,
+            at: &self.at,
+        };
         self.bends = (0..self.points.len())
-            .map(|k| {
-                let chord = if wide.get(k) == Some(&true) {
-                    LONG_CHORD
-                } else {
-                    CHORD
-                };
-                let (back, _) = self.point(self.at[k] - chord);
-                let (ahead, _) = self.point(self.at[k] + chord);
-                let p = self.points[k];
-                let turn = (p - back).angle_to(ahead - p).abs();
-                (CORNERING * chord / turn.max(1e-3)).sqrt()
-            })
+            .map(|k| line.bend(k, chord(k)))
             .collect();
+        self.kept = if self.own.iter().all(|&own| own == 0.0) {
+            self.bends.clone()
+        } else {
+            // The through lane beside the path: `own` right of it.
+            let through: Vec<Vec2> = (0..self.points.len())
+                .map(|k| {
+                    let left = overtaking::left(line.direction(self.at[k]));
+                    self.points[k] - left * self.own[k]
+                })
+                .collect();
+            let through = Line {
+                points: &through,
+                at: &self.at,
+            };
+            (0..self.points.len())
+                .map(|k| self.bends[k].max(through.bend(k, chord(k))))
+                .collect()
+        };
         self.choices = lanes;
     }
 }
+
+/// A line along the path: its points and how far along the path each is (m).
+struct Line<'a> {
+    points: &'a [Vec2],
+    at: &'a [f32],
+}
+
+impl Line<'_> {
+    /// The point `d` along it, clamped to its ends.
+    fn inside(&self, d: f32) -> Vec2 {
+        let n = self.points.len();
+        if n < 2 {
+            return self.points[0];
+        }
+        let i = self.at.partition_point(|&a| a <= d).clamp(1, n - 1) - 1;
+        let span = (self.at[i + 1] - self.at[i]).max(1e-6);
+        let t = ((d - self.at[i]) / span).clamp(0.0, 1.0);
+        self.points[i].lerp(self.points[i + 1], t)
+    }
+
+    /// Its direction at `d` along it, over `STEADY` either way (within it): points can lie
+    /// millimetres apart, too close for a direction.
+    fn direction(&self, d: f32) -> Vec2 {
+        let length = self.at[self.at.len() - 1];
+        let (from, to) = ((d - STEADY).max(0.0), (d + STEADY).min(length));
+        (self.inside(to) - self.inside(from)).normalize_or(Vec2::Y)
+    }
+
+    /// The point `d` along it; beyond its ends, straight on.
+    fn point(&self, d: f32) -> Vec2 {
+        let length = self.at[self.at.len() - 1];
+        if d < 0.0 {
+            self.inside(0.0) + self.direction(0.0) * d
+        } else if d > length {
+            self.inside(length) + self.direction(length) * (d - length)
+        } else {
+            self.inside(d)
+        }
+    }
+
+    /// The speed (m/s) the bend at its point `k` allows, judged over `chord` either way.
+    fn bend(&self, k: usize, chord: f32) -> f32 {
+        let (p, d) = (self.points[k], self.at[k]);
+        let turn = (p - self.point(d - chord))
+            .angle_to(self.point(d + chord) - p)
+            .abs();
+        (CORNERING * chord / turn.max(1e-3)).sqrt()
+    }
+}
+
+/// Over how far either way a line's direction is judged (m).
+const STEADY: f32 = 1.0;
 
 /// Which indicator a driver heading along `heading` and going from `leg` into `next` along
 /// `path` switches on (left, right): the side it turns to, if the way out of the corner

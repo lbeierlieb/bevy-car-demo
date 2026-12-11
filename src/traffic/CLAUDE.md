@@ -166,6 +166,12 @@ back right. MOBIL and the rest are assumptions.
 - On carriageways (`Edge::carriageway`) drivers aim at `network::MOTORWAY` × their
   share, appear at that speed, and judge bends over `LONG_CHORD` (the map's 1–2° kinks
   aren't sharp bends).
+- One out of the merge or exit lane its path is in (`Lanes::lane` 0 or more) judges the
+  bends of the through lane beside the path (`Path::kept`), not the path's: the path's
+  moving over into or out of that lane (a merge lane's closing taper) would hold it far
+  under the limit. Bends at a path's start (rebuilt at each leg, often mid-taper) are
+  judged straight on beyond it along its direction over a metre (`Line::direction`):
+  points there lie millimetres apart.
 - The merge or exit lane is a carriageway leg's turn lane to the right (`Edge::turns`).
   `choices` takes it into a slip road and off one; merging needs the leg before the
   route (`Driver::came`). OSM's ramps meet the carriageway's middle:

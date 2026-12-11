@@ -1228,3 +1228,70 @@ fn cars_up_every_ramp_get_up_to_speed() {
     }
     assert!(measured > 10, "{measured} of {} ramps", ramps.len());
 }
+
+/// Alone up each ramp onto a merge lane, a driver liking the limit, once out of the merge
+/// lane, speeds up to its cruise and never slows down by more than `DROP` on its way
+/// within `ON_FOR`: it judges the bends of the lane it's in (`Path::kept`), not the merge
+/// lane's closing taper it left behind, and the bends where its path begins steadily
+/// (`Line::direction`); either alone left some slowing by 20 km/h and more.
+#[test]
+fn merged_drivers_dont_slow_for_the_merge_lanes_taper() {
+    /// How much it may slow down from the fastest it went since merging, and for how far
+    /// on it's watched (m/s, m).
+    const DROP: f32 = 5.0 / 3.6;
+    const ON_FOR: f32 = 600.0;
+    let terrain = Terrain::baked();
+    let network = Network::new(&terrain);
+    let catalogue = crate::catalogue::builtin();
+    let world = (&catalogue, &network, &terrain);
+    let ramps = ramps(&network);
+    let mut measured = 0;
+    let mut worst = 0.0f32;
+    for &(ramp, on) in &ramps {
+        let mut route = vec![ramp];
+        route.extend(carriageway_on(&network, on, 2.0 * ON_FOR));
+        let mut car = on_route(world, &route, 20.0, 7);
+        car.driver.as_mut().unwrap().speed = 15.0;
+        let mut cars = vec![car];
+        let dt = 1.0 / 60.0;
+        let (mut driven, mut merged, mut fastest, mut drop) = (0.0, None, 0.0f32, (0.0f32, 0.0));
+        for _ in 0..120 * 60 {
+            step_all((&network, &terrain), &mut cars, &[], false, dt);
+            let Some(d) = cars[0].driver.as_ref() else {
+                break;
+            };
+            driven += d.speed * dt;
+            if merged.is_none() && d.lanes.is_some_and(|l| l.lane >= 0 && l.change.is_none()) {
+                merged = Some(driven);
+            }
+            if let Some(merged) = merged {
+                if driven - merged > ON_FOR {
+                    break;
+                }
+                fastest = fastest.max(d.speed);
+                if fastest - d.speed > drop.0 {
+                    drop = (fastest - d.speed, driven - merged);
+                }
+            }
+        }
+        let Some(merged) = merged else { continue };
+        if driven - merged < ON_FOR {
+            continue;
+        }
+        println!(
+            "up {ramp:?} onto {on:?}: merged {merged:.0} m on, then slowed by {:.0} km/h \
+             ({:.0} m after, down to {:.0} km/h)",
+            drop.0 * 3.6,
+            drop.1,
+            (fastest - drop.0) * 3.6,
+        );
+        measured += 1;
+        worst = worst.max(drop.0);
+    }
+    println!(
+        "{measured} ramps, slowed by {:.0} km/h at most",
+        worst * 3.6
+    );
+    assert!(measured > 10, "{measured} of {} ramps", ramps.len());
+    assert!(worst < DROP, "slowed by {:.0} km/h", worst * 3.6);
+}

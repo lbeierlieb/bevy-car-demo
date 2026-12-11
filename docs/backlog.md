@@ -117,9 +117,6 @@ settled with the user.
   first drives back to where the corner begins, turning round (`Path::build`, `to`
   before `from`); `to.max(from)` fixes that but left `traffic_lights_hold_drivers_on_red`
   in a gridlock around Gerach's busiest signalled junction, to look into first.
-- Traffic on the motorway: bends are judged along a driver's path, so one already out of
-  its merge lane still slows for the lane's closing taper (to about 75 km/h after the
-  first ramp) (`Path::build`, `bends`).
 - Pedal clutch: a locked clutch drags the engine down to a stall when spinning wheels
   catch grip while traction control has the gas shut ("Cars").
 - The Corwin's automatic held in first, floored, without traction control spins the car
