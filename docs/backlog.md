@@ -344,9 +344,10 @@ Traffic, events, the rest:
   turns out on the spot to go round it (`overtaking::CREEP`).
 - Traffic: single-lane stretches over `LONG` stay out of the network
   (`traffic/network.rs`); a ring of several lanes is driven in its outer lane only.
-- Traffic on the motorway: drivers come off the entry ramps slow and wait at the merge
-  lane's end in a dense stream; no faster queue on the right; a lane that ends is left
-  without a look (`traffic/motorway.rs`).
+- Traffic on the motorway: drivers come off the loop ramps at 40-60 km/h (their bends at
+  `CORNERING`) and may wait at the merge lane's end in a dense stream; lane 1 doesn't
+  ease off for a merger (only polite ones move left); no faster queue on the right; a
+  lane that ends is left without a look (`traffic/motorway.rs`).
 - Traffic lights: fixed cycles, phases by direction only, no stop line painted, players
   may run a red unpunished, not on the map (M) (`traffic/lights.rs`).
 - Drag races: the tree is only drawn (cars pass through); no foul for leaving the lane;
