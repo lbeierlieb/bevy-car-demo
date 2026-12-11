@@ -35,14 +35,24 @@ fn traffic_is_shared_by_players_near_each_other() {
         .map(|car| car.body.position.xz())
         .collect();
     let around = |c: Vec2| cars.iter().filter(|p| p.distance(c) <= DESPAWN).count();
+    // What the roads around them want (without a clock, at the day's level).
+    let spawner = app.world().resource::<Spawner>();
+    let wanted = |c: Vec2| wanted_around(spawner, c, &levels(None), DEFAULT_CARS).1;
+    let (near, other) = (spawn + Vec2::new(80.0, 0.0), wanted(far));
     println!(
-        "{} cars: {} around the two, {} around the far one",
+        "{} cars: {} around the two (wanted {}, {}), {} around the far one (wanted {other})",
         cars.len(),
         around(spawn),
-        around(far)
+        wanted(spawn),
+        wanted(near),
+        around(far),
     );
-    assert!(around(spawn) >= DEFAULT_CARS && around(far) >= DEFAULT_CARS);
-    assert!(cars.len() < 3 * DEFAULT_CARS, "the two near players share");
+    assert!(around(spawn) >= wanted(spawn) && around(far) >= other);
+    let shared = wanted(spawn).max(wanted(near)) + other;
+    assert!(
+        cars.len() <= shared + shared / SLACK,
+        "the two near players share"
+    );
 }
 
 /// A driver coming up to a car standing in its lane brakes (its brake lamps lit, as

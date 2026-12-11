@@ -41,7 +41,7 @@
 
 /// The command line, printed for a wrong option.
 #[cfg(not(target_arch = "wasm32"))]
-const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 20] [--max-players 32]\n       \
+const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 30] [--max-players 32]\n       \
     [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       \
     [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]\n       \
     [--day-minutes 120] [--day-start 9:00]\n       \
@@ -166,7 +166,7 @@ impl Options {
             port: car_sim::net::PORT,
             cert: None,
             key: None,
-            traffic: 20,
+            traffic: car_sim::traffic::DEFAULT_CARS,
             max_players: 32,
             map_players: car_sim::net::MapPlayers::Near(car_sim::net::server::MAP_NEAR),
             chat: true,

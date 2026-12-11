@@ -39,7 +39,8 @@ Each step leaves the game working.
 1. ~~Server game clock, sent to the players; the sky option "Server time".~~ Built: see
    "The game clock" in `src/net/CLAUDE.md`, the `daytime::Daytime` resource for the
    steps after.
-2. Traffic density per road and by the clock.
+2. ~~Traffic density per road and by the clock.~~ Built: see "How busy the roads are"
+   in `src/traffic/CLAUDE.md`.
 3. Parking lots as asphalt areas in the bake; out of traffic's network and spawns.
 4. LKWs: model, motorway-only traffic.
 5. Tractors: model, on roads, working fields.

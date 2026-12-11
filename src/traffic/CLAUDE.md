@@ -7,8 +7,9 @@ Reference in `src/traffic/NOTES-reference.md`: the reasons behind rules the head
 ## Traffic
 
 User's decisions: no real physics needed; following the roads matters; crashes at
-junctions are fine (a few); 0 to `MOST_CARS` cars, `DEFAULT_CARS` by default (the
-server's `--traffic`); gridlock, or anyone waiting for good, is not fine.
+junctions are fine (a few); the most cars around a player 0 to `MOST_CARS`,
+`DEFAULT_CARS` by default (the server's `--traffic`; fewer where the roads want fewer,
+see "How busy the roads are"); gridlock, or anyone waiting for good, is not fine.
 
 ### What's in which file
 
@@ -23,7 +24,7 @@ file needs of them is `pub(super)`.
 - `temperament.rs`: `Temperament`. `path.rs`: `Path`, `signal`, `turn_side`, `choices`,
   `corner`. `driver.rs`: `Driver::plan`, `ahead`, `drive`. `yielding.rs`:
   `crossings_ahead`, `yielding`, `give_way`, `may_go`. `narrows.rs`: `approaching`,
-  `admit`. `spawn.rs`: `Spawner`, `populate`.
+  `admit`. `spawn.rs`: `Spawner`, `populate`. `density.rs`: `Busy`, `level`.
 - `network.rs`, `junctions.rs`, `lights.rs`: the map's side, pure functions of it.
   `overtaking.rs`, `motorway.rs`, `powertrain.rs`, `horns.rs`.
 - `tests/`: the drivers' tests by topic (`drivers.rs`, `lanes.rs`, `bridge.rs` the
@@ -50,6 +51,27 @@ file needs of them is `pub(super)`.
 - Following needs no lane ids: only what reaches into the driver's own path counts.
 - No lane changes but into a turn lane, passing and on the motorway.
 - German rules throughout are an assumption, not the user's; so are the numbers.
+
+### How busy the roads are
+
+`density.rs`, `spawn.rs`. User's decisions: the bigger the road the busier, the
+motorway the most, village streets far less, so a lone country road has its own share
+and not everyone's; rush hours in the morning and evening, the night quiet, by the
+server's clock (`net::daytime::Daytime`). The numbers and the curve's shape are guesses.
+
+- Each road wants cars per km and lane its way by its kind (`Busy::of`: the class, a
+  carriageway apart from its ramps; `DENSITY`), times the day's `level` (`DAY_LEVELS`
+  plus `RUSH` by the kind's `RUSH_SHARE`: the main roads' rush the most). Living
+  streets, service roads and tracks want none: no car appears there (car parks among
+  them), though drivers may still turn in.
+- Round each player the cars wanted are those of the spots within `DESPAWN`
+  (`wanted_around`), at most the realm's number (`Traffic::cars_in`; scaled down
+  together). A new car appears on the kind of road lacking the most round the player
+  lacking the most (drivers wander from main roads into streets; picking by kind keeps
+  each kind near its share), at a spot picked by what it wants. Too many (past `SLACK`)
+  and the farthest car goes, as at night.
+- Without `Daytime` (tests without a server) the level is 1, the day's. Tests wanting a
+  time insert a `Daytime`.
 
 ### Temperaments
 

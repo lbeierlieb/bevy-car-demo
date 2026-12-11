@@ -24,6 +24,8 @@ counts and times for Gerach come from them, not from the notes:
   `MotorwayRun::check` says what each holds to. Their bounds come from
   `motorway_runs_over_seeds` (ignored, about a minute): each measure's mean, spread and
   range over many seeds each way (`MOTORWAY_SEEDS`).
+- `the_roads_around_a_player_decide_how_busy`: the cars per km by kind of road round
+  a village and round a lone country road after a minute at midday.
 - `cars_up_every_ramp_get_up_to_speed`: how soon after coming on a lone driver up each
   ramp is up to speed.
 
@@ -178,6 +180,8 @@ What `overtaking.rs` checks, in order; its header gives the idea, this the condi
 A crashed car is a loose `RigidBody` on its box with ground and obstacle contacts,
 asleep once still. Cars spawn in a ring round each player (`SPAWN_NEAR` to `SPAWN_FAR`;
 `SPAWN_FIRST` at the start) and despawn past `DESPAWN` (`DESPAWN_CRASHED` for wrecks).
+How many and on which roads is "How busy the roads are" in the notes; the spots are
+kept in cells (`spawn::CELL`) so a player's are found without going through all.
 
 ## Honking
 

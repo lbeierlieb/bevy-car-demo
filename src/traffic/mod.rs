@@ -12,7 +12,8 @@
 //! doesn't hold up the through lane, but one moving over follows a car already there), no quicker than the engine pulls in the gear the driver's in (`powertrain.rs`,
 //! which also runs the engine for its sound). Any knock against another car (or the player's) ends the drive: the car is a
 //! loose rigid body on its box from then on, sliding and tumbling to a stop. Cars come
-//! and go out of sight around the players: every `Anchor` (the server's players).
+//! and go out of sight around the players (every `Anchor`, the server's players), as many as
+//! the roads around them want at the time of day (`density.rs`).
 //! Before a narrow part (`network::Narrows`: a single-lane stretch) a driver waits at its
 //! waiting line while someone inside comes the other way or someone at the other end came
 //! first (`approaching`, `admit`; user's decisions: no side has priority, the sides take
@@ -31,6 +32,7 @@
 //! `NetworkPlugin` is the road network, which players use too. Each car also has the `Looks` and `Motion` of its chassis as it
 //! leaves the factory (`show`), so it's drawn (and sent to players) like any other car.
 
+mod density;
 mod driver;
 mod horns;
 pub mod junctions;
@@ -57,6 +59,7 @@ use crate::physics::GRAVITY;
 use crate::physics::collision::{self, Contact, GROUND, OBSTACLE, Obb};
 use crate::physics::rigid_body::RigidBody;
 use crate::terrain::Terrain;
+use density::*;
 use driver::*;
 use narrows::*;
 use network::{Across, AtLine, LaneChoice, Leg, Network};
@@ -66,8 +69,9 @@ use spawn::*;
 use temperament::*;
 use yielding::*;
 
-/// How many traffic cars there are around the player by default.
-pub const DEFAULT_CARS: usize = 20;
+/// The most traffic cars around a player by default (fewer where the roads around want
+/// fewer, `density.rs`), and the most a server may ask for (its load).
+pub const DEFAULT_CARS: usize = 30;
 pub const MOST_CARS: usize = 60;
 /// Cars appear this far from the player (closer only when the game starts, before
 /// anything is seen), and go once they're farther than this, or this when crashed (m).
@@ -80,8 +84,33 @@ const DESPAWN_CRASHED: f32 = 350.0;
 const SPAWN_GAP: f32 = 30.0;
 /// ... nor on the motorway closer than it goes in this long (s).
 const SPAWN_TIME: f32 = 2.5;
+/// Too many cars round a player are more than it wants by a car per this many it wants:
+/// slack so a player moving on doesn't make cars go and come.
+const SLACK: usize = 10;
 /// Where cars may appear: a spot every so far along the roads (m).
 const SPAWN_STEP: f32 = 30.0;
+/// Cars per km and lane driven at the day's level, by `density::Busy` (user's decision:
+/// the motorway the busiest, then the bigger roads, village streets few; the numbers are
+/// guesses), and the share of the rush hours' extra each gets.
+const DENSITY: [f32; 8] = [5.0, 1.5, 4.0, 3.0, 2.0, 1.0, 0.3, 0.0];
+const RUSH_SHARE: [f32; 8] = [1.0, 1.0, 1.0, 1.0, 0.8, 0.6, 0.4, 0.0];
+/// The day's level of traffic through the day (hour, level; between them linearly):
+/// quiet at night, 1 from late morning through the afternoon (user's decision: the
+/// night quiet).
+const DAY_LEVELS: [(f32, f32); 9] = [
+    (0.0, 0.15),
+    (4.5, 0.1),
+    (6.0, 0.5),
+    (8.0, 0.9),
+    (10.0, 1.0),
+    (16.0, 1.0),
+    (19.0, 0.75),
+    (22.0, 0.35),
+    (24.0, 0.15),
+];
+/// The rush hours on top (user's decision: the mornings and evenings busier): peak hour,
+/// spread (h) and how much more at the peak (of the day's level 1).
+const RUSH: [(f32, f32, f32); 2] = [(7.5, 0.8, 0.6), (17.0, 1.1, 0.5)];
 
 /// How far ahead a driver plans the route and looks for bends and limits, and for cars
 /// to follow (m).
@@ -194,8 +223,9 @@ const DRIVETRAIN_MASS: f32 = 230.0;
 const STILL: f32 = 0.05;
 const SETTLE_TIME: f32 = 2.0;
 
-/// How many traffic cars drive around each player (the server's `--traffic`), and in
-/// the realms that want another number (e.g. none in an event's round without traffic).
+/// The most traffic cars around each player (the server's `--traffic`; fewer where the
+/// roads around want fewer, `density.rs`), and in the realms that want another number
+/// (e.g. none in an event's round without traffic).
 #[derive(Resource)]
 pub struct Traffic {
     pub cars: usize,
@@ -212,7 +242,7 @@ impl Default for Traffic {
 }
 
 impl Traffic {
-    /// How many cars drive around each player in `realm`.
+    /// The most cars around each player in `realm`.
     pub fn cars_in(&self, realm: Realm) -> usize {
         self.realms.get(&realm).copied().unwrap_or(self.cars)
     }

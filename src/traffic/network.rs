@@ -190,6 +190,8 @@ pub struct Edge {
     pub oneway: i8,
     /// A motorway carriageway (`Road::shoulder`): one way, two lanes or more.
     pub carriageway: bool,
+    /// Its road's class (`Road::class`): how busy it is (`spawn::Density`).
+    pub class: RoadClass,
     /// Part of a roundabout's ring (`Road::roundabout`).
     pub roundabout: bool,
     /// On a carriageway, per way (the legal one only) the lanes beside the through lane at
@@ -706,6 +708,7 @@ impl Network {
                     oneway: road.oneway,
                     carriageway: road.shoulder && road.oneway != 0,
                     roundabout: road.roundabout,
+                    class: road.class,
                     across: Default::default(),
                     road: line.road as u32,
                     along: [along[0], along[along.len() - 1]],

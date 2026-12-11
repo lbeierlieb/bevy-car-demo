@@ -1,15 +1,26 @@
 //! Cars coming and going out of sight around the players: where they may appear
-//! (`Spawner`) and the system that spawns and despawns them (`populate`).
+//! (`Spawner`) and the system that spawns and despawns them (`populate`), keeping the
+//! cars around each player near what the roads around them want (`density.rs`).
 
 use super::*;
+use crate::net::daytime::Daytime;
 
-/// Where cars may appear, and the meshes and materials they're made of.
+/// The spots are kept in square cells this wide, to find those near a point (m).
+const CELL: f32 = 200.0;
+
+/// Where cars may appear, and how many each place wants.
 #[derive(Resource)]
 pub(super) struct Spawner {
     /// (leg, distance along its lane, position) every `SPAWN_STEP` along the roads the
     /// way they may be driven (not two-way single-lane ones, nor between them and their
     /// waiting lines: someone may be coming the other way).
     pub(super) spots: Vec<(Leg, f32, Vec2)>,
+    /// Each spot's kind of road, and the cars its `SPAWN_STEP` of road wants at the day's
+    /// level (its kind's `per_km` times the lanes there its way).
+    busy: Vec<Busy>,
+    pub(super) wants: Vec<f32>,
+    /// The spots in each `CELL`.
+    cells: HashMap<(i32, i32), Vec<u32>>,
     rng: Rng,
     /// The first cars may appear nearer, before anything is seen.
     started: bool,
@@ -55,16 +66,69 @@ impl Spawner {
                 }
             }
         }
+        let busy: Vec<Busy> = (spots.iter())
+            .map(|&(leg, ..)| Busy::of(&edges[leg.edge as usize]))
+            .collect();
+        let wants = (spots.iter().zip(&busy))
+            .map(|(&(leg, s, _), &busy)| {
+                let lanes = 1 + network.across(leg, s).left;
+                busy.per_km() * f32::from(lanes) * SPAWN_STEP / 1000.0
+            })
+            .collect();
+        let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (i, &(.., p)) in spots.iter().enumerate() {
+            cells.entry(cell(p)).or_default().push(i as u32);
+        }
         Self {
             spots,
+            busy,
+            wants,
+            cells,
             rng: Rng(0x2545_f491_4f6c_dd1d),
             started: false,
         }
     }
+
+    /// The spots within `reach` of `p`.
+    fn near(&self, p: Vec2, reach: f32) -> impl Iterator<Item = usize> + '_ {
+        let (low, high) = (cell(p - reach), cell(p + reach));
+        (low.0..=high.0)
+            .flat_map(move |x| (low.1..=high.1).map(move |z| (x, z)))
+            .filter_map(|key| self.cells.get(&key))
+            .flatten()
+            .map(|&i| i as usize)
+            .filter(move |&i| self.spots[i].2.distance(p) <= reach)
+    }
+
+    /// How many cars of each kind of road the roads within `DESPAWN` of `p` want at
+    /// `levels` (the day's, per kind).
+    pub(super) fn wanted(
+        &self,
+        p: Vec2,
+        levels: &[f32; Busy::ALL.len()],
+    ) -> [f32; Busy::ALL.len()] {
+        let mut wanted = [0.0; Busy::ALL.len()];
+        for i in self.near(p, DESPAWN) {
+            let busy = self.busy[i] as usize;
+            wanted[busy] += self.wants[i] * levels[busy];
+        }
+        wanted
+    }
 }
 
-/// Keeps the number of cars around each player at what's asked for: new ones appear out
-/// of everyone's sight on the roads around the player with the fewest, ones left far
+fn cell(p: Vec2) -> (i32, i32) {
+    ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32)
+}
+
+/// The day's level per kind of road at `daytime` (1 without a clock).
+pub(super) fn levels(daytime: Option<&Daytime>) -> [f32; Busy::ALL.len()] {
+    Busy::ALL.map(|busy| daytime.map_or(1.0, |d| level(d.hour(), busy)))
+}
+
+/// Keeps the cars around each player near what the roads around them want
+/// (`Spawner::wanted` at the day's levels by the server's clock), at most what's asked
+/// for (`Traffic::cars_in`): new ones appear out of everyone's sight on the roads around
+/// the player lacking the most, on the kind of road lacking the most; ones left far
 /// behind by everyone go (and when there are too many, the one farthest from anyone,
 /// among those only near players with too many). Players near each other share the cars
 /// around them, so the traffic is as dense where many drive as where one does. Each realm
@@ -73,6 +137,7 @@ impl Spawner {
 pub(super) fn populate(
     mut commands: Commands,
     traffic: Res<Traffic>,
+    daytime: Option<Res<Daytime>>,
     network: Res<Network>,
     terrain: Res<Terrain>,
     mut spawner: ResMut<Spawner>,
@@ -92,6 +157,7 @@ pub(super) fn populate(
         let entry = realms.entry(Realm::of(realm)).or_default();
         entry.1.push((entity, car));
     }
+    let levels = levels(daytime.as_deref());
     let mut started = true;
     for (realm, (centres, cars)) in realms {
         if centres.is_empty() {
@@ -103,7 +169,8 @@ pub(super) fn populate(
         }
         let around = Around {
             realm,
-            wanted: traffic.cars_in(realm),
+            most: traffic.cars_in(realm),
+            levels,
             centres: &centres,
             cars: &cars,
         };
@@ -122,15 +189,35 @@ pub(super) fn populate(
 /// The players of a realm, and its traffic.
 struct Around<'a> {
     realm: Realm,
-    /// How many cars each player should have around them.
-    wanted: usize,
+    /// The most cars each player may have around them.
+    most: usize,
+    /// The day's level per kind of road.
+    levels: [f32; Busy::ALL.len()],
     centres: &'a [Vec2],
     cars: &'a [(Entity, &'a TrafficCar)],
 }
 
+/// How many cars around a player the roads want, at most `most`: per kind of road (scaled
+/// down to `most` together), and all told.
+pub(super) fn wanted_around(
+    spawner: &Spawner,
+    p: Vec2,
+    levels: &[f32; Busy::ALL.len()],
+    most: usize,
+) -> ([f32; Busy::ALL.len()], usize) {
+    let mut wanted = spawner.wanted(p, levels);
+    let all: f32 = wanted.iter().sum();
+    if all > most as f32 {
+        for w in &mut wanted {
+            *w *= most as f32 / all;
+        }
+    }
+    (wanted, (all.round() as usize).min(most))
+}
+
 impl Around<'_> {
     /// Spawns or despawns a car, if any needs to, and says whether every player had
-    /// what they asked for or no room for more (the start is over).
+    /// what they want or no room for more (the start is over).
     fn populate(
         &self,
         commands: &mut Commands,
@@ -141,12 +228,16 @@ impl Around<'_> {
         numbers: &mut CarNumbers,
     ) -> bool {
         let centres = self.centres;
-        let wanted = self.wanted;
         let nearest =
             |p: Vec2| (centres.iter().map(|c| c.distance(p))).fold(f32::INFINITY, f32::min);
-        // The cars that stay, and how many are around each player.
+        let wanted: Vec<_> = (centres.iter())
+            .map(|&c| wanted_around(spawner, c, &self.levels, self.most))
+            .collect();
+        // The cars that stay, and how many are around each player, all told and driving
+        // on each kind of road.
         let mut kept = Vec::new();
         let mut around = vec![0; centres.len()];
+        let mut by_kind = vec![[0usize; Busy::ALL.len()]; centres.len()];
         for &(entity, car) in self.cars {
             let p = car.body.position.xz();
             let reach = if car.driver.is_some() {
@@ -158,29 +249,38 @@ impl Around<'_> {
                 commands.entity(entity).despawn();
                 continue;
             }
-            for (count, c) in around.iter_mut().zip(centres) {
-                *count += usize::from(c.distance(p) <= DESPAWN);
+            let busy = (car.driver.as_ref())
+                .and_then(|driver| driver.route.front())
+                .map(|leg| Busy::of(&network.edges[leg.edge as usize]));
+            for (i, c) in centres.iter().enumerate() {
+                if c.distance(p) <= DESPAWN {
+                    around[i] += 1;
+                    if let Some(busy) = busy {
+                        by_kind[i][busy as usize] += 1;
+                    }
+                }
             }
             kept.push((entity, p));
         }
-        // Too many: the car farthest from anyone, whose players all have too many.
+        // Too many (past a little slack, so a player moving on doesn't make cars go and
+        // come): the car farthest from anyone, whose players all have too many.
+        let over = |i: usize| around[i] > wanted[i].1 + wanted[i].1 / SLACK;
         let surplus = kept
             .iter()
             .filter(|&&(_, p)| {
-                (around.iter().zip(centres))
-                    .all(|(&count, c)| c.distance(p) > DESPAWN || count > wanted)
+                (centres.iter().enumerate()).all(|(i, c)| c.distance(p) > DESPAWN || over(i))
             })
             .max_by(|a, b| nearest(a.1).total_cmp(&nearest(b.1)));
-        if around.iter().any(|&count| count > wanted)
+        if (0..centres.len()).any(over)
             && let Some(&(entity, _)) = surplus
         {
             commands.entity(entity).despawn();
             return false;
         }
-        // Too few: one more around the player who has the fewest.
-        let Some((lacking, _)) = (around.iter().enumerate())
-            .filter(|&(_, &count)| count < wanted)
-            .min_by_key(|&(_, &count)| count)
+        // Too few: one more around the player who lacks the most.
+        let Some(lacking) = (0..centres.len())
+            .filter(|&i| around[i] < wanted[i].1)
+            .max_by_key(|&i| wanted[i].1 - around[i])
         else {
             return true;
         };
@@ -205,21 +305,33 @@ impl Around<'_> {
         let taken: Vec<Vec2> = (kept.iter().map(|&(_, p)| p))
             .chain(centres.iter().copied())
             .collect();
-        let free: Vec<usize> = (0..spawner.spots.len())
+        let free: Vec<usize> = (spawner.near(center, SPAWN_FAR))
             .filter(|&i| {
                 let p = spawner.spots[i].2;
-                p.distance(center) < SPAWN_FAR
+                spawner.wants[i] > 0.0
                     && nearest(p) > near
                     && terrain.inside(p.x, p.y)
                     && taken.iter().all(|t| t.distance(p) > gap(i))
             })
             .collect();
+        // On the kind of road that lacks the most and has room, else any.
+        let lacks =
+            |busy: Busy| wanted[lacking].0[busy as usize] - by_kind[lacking][busy as usize] as f32;
+        let kind = (free.iter().map(|&i| spawner.busy[i]))
+            .filter(|&busy| lacks(busy) > 0.0)
+            .max_by(|&a, &b| lacks(a).total_cmp(&lacks(b)));
+        let free: Vec<usize> = match kind {
+            Some(kind) => free
+                .into_iter()
+                .filter(|&i| spawner.busy[i] == kind)
+                .collect(),
+            None => free,
+        };
         if free.is_empty() {
             return true;
         }
         let rng = &mut spawner.rng;
-        let (leg, s, _) =
-            spawner.spots[free[(rng.next() * free.len() as f32) as usize % free.len()]];
+        let (leg, s, _) = spawner.spots[free[rng.pick(free.iter().map(|&i| spawner.wants[i]))]];
         let chassis = rng.pick(catalogue.chassis.iter().map(|chassis| chassis.traffic));
         // Mostly a dull factory paint (any, so that one chassis doesn't make all traffic
         // look alike), now and then one from a paint shop, as players' cars might be.
@@ -245,5 +357,17 @@ impl Around<'_> {
             self.realm,
         ));
         false
+    }
+}
+
+#[cfg(test)]
+impl Spawner {
+    /// The km of `busy` roads' lanes within `DESPAWN` of `p`, by their spots.
+    pub(super) fn near_km(&self, p: Vec2, busy: Busy) -> f32 {
+        self.near(p, DESPAWN)
+            .filter(|&i| self.busy[i] == busy)
+            .count() as f32
+            * SPAWN_STEP
+            / 1000.0
     }
 }

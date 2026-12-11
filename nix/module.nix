@@ -103,8 +103,8 @@ in
 
     traffic = mkOption {
       type = types.ints.between 0 60;
-      default = 20;
-      description = "How many traffic cars drive around each player.";
+      default = 30;
+      description = "The most traffic cars around each player (fewer where the roads around are quiet or at night).";
     };
 
     maxPlayers = mkOption {

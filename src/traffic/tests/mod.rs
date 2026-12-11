@@ -6,6 +6,7 @@ use crate::terrain::Spawn;
 
 mod bridge;
 mod carriageways;
+mod density;
 mod drivers;
 mod giving_way;
 mod lanes;
