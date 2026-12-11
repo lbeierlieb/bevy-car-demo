@@ -22,7 +22,7 @@ mod file;
 mod fixtures;
 pub mod format;
 pub mod grid;
-mod lots;
+pub mod lots;
 #[cfg(test)]
 mod mask_tests;
 mod mesh;

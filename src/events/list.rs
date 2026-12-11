@@ -378,17 +378,21 @@ pub fn resolve_route(roads: &routes::Roads, route: &mut race::Route) -> Result<(
 const SPOT_RANGE: f32 = 300.0;
 const SPOTS: usize = 32;
 
-/// Where the car of the player in `slot` waits by an event's marker at `at`: a lane spot
-/// nearby (by the nearest road without the road network).
+/// Where the car of the player in `slot` waits by an event's marker at `at`: a spot nearby
+/// in a lane or on a parking lot, clear of the `markers` (`net::spots::car_spots`; by the
+/// nearest road without the road network).
 pub fn marker_spot(
     terrain: &Terrain,
     network: Option<&Network>,
     at: Vec2,
+    markers: &[Vec2],
     slot: usize,
 ) -> (Vec2, f32) {
     let (marker, yaw) = crate::shops::kerb(terrain, at);
     let spots = network
-        .map(|network| crate::net::spots::lane_spots(network, at, SPOT_RANGE, SPOTS))
+        .map(|network| {
+            crate::net::spots::car_spots(terrain, network, at, SPOT_RANGE, SPOTS, markers)
+        })
         .unwrap_or_default();
     (spots.get(slot % spots.len().max(1)).copied()).unwrap_or((marker, yaw))
 }
@@ -407,7 +411,8 @@ pub fn start_spot(
 ) -> Option<(Vec2, f32)> {
     let slot = round.slot(player);
     match round.game {
-        round::Game::Hunt(_) => Some(marker_spot(terrain, network, at, slot)),
+        // (In the round's own world: no markers there.)
+        round::Game::Hunt(_) => Some(marker_spot(terrain, network, at, &[], slot)),
         round::Game::Infected(_) => {
             let area = area?;
             // On the marker's parking lot; on none, the lanes round it.

@@ -14,6 +14,7 @@ use bevy::math::Vec2;
 use super::barriers::Barrier;
 use crate::net::protocol::PlayerId;
 use crate::terrain::Terrain;
+use crate::terrain::lots::LOT_IN;
 
 /// What the host can set the spread time and the time after it to (s).
 pub const SPREAD: (u16, u16) = (10, 300);
@@ -220,13 +221,6 @@ const SHORTEST: f32 = 1.5;
 /// found this far apart along the roads (m).
 pub const SPOT_IN: f32 = 15.0;
 const SPOT_EVERY: f32 = 25.0;
-/// The start spots on the marker's parking lot (`Area::lot_spots`): this far apart along
-/// the lot (rows, m) and across it (side by side, m), each car's middle this far inside
-/// the lot (and the area) at least, and this far clear of any obstacle (m).
-const LOT_ROWS: f32 = 8.0;
-const LOT_COLUMNS: f32 = 4.5;
-const LOT_IN: f32 = 4.0;
-const LOT_CLEAR: f32 = 3.5;
 /// The most points in an outline.
 pub const MOST_POINTS: usize = 256;
 
@@ -354,52 +348,13 @@ impl Area {
     }
 
     /// The start spots on the parking lot the marker at `at` is on (none if it's on
-    /// none): side by side in rows along the lot's longest side, facing its end nearer a
-    /// road for cars (the way out), each `LOT_IN` inside the lot and the area and
-    /// `LOT_CLEAR` clear of every obstacle (a lamp post, a tree, a parked car), the
-    /// nearest the marker first. As (position in xz, yaw).
+    /// none): `Terrain::lot_spots`, inside the area by `LOT_IN` too, the nearest the
+    /// marker first.
     pub fn lot_spots(&self, terrain: &Terrain, at: Vec2) -> Vec<(Vec2, f32)> {
         let Some(lot) = terrain.lot_at(at) else {
             return Vec::new();
         };
-        // Along the longest side, towards the end nearer the road.
-        let Some(along) = (lot.rings.iter().flat_map(|ring| ring.windows(2)))
-            .map(|w| w[1] - w[0])
-            .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
-            .and_then(|side| side.try_normalize())
-        else {
-            return Vec::new();
-        };
-        let (lo, hi) = lot.bounds();
-        let middle = (lo + hi) / 2.0;
-        let reach = (hi - lo).length() / 2.0;
-        let along = match terrain.paved_road_near(middle) {
-            Some((road, ..)) if (road - middle).dot(along) < 0.0 => -along,
-            _ => along,
-        };
-        let across = along.perp();
-        let clear = |p: Vec2| {
-            (terrain.obstacles.near(p, LOT_CLEAR + 1.0)).all(|b| {
-                // (`p` in the box's own frame.)
-                let local = Vec2::from_angle(-b.angle).rotate(p - b.center);
-                let outside = (local.abs() - b.half).max(Vec2::ZERO);
-                outside.length() >= LOT_CLEAR
-            })
-        };
-        let rows = (reach / LOT_ROWS).ceil() as i32;
-        let columns = (reach / LOT_COLUMNS).ceil() as i32;
-        let mut spots = Vec::new();
-        for row in -rows..=rows {
-            for column in -columns..=columns {
-                let p = at + along * row as f32 * LOT_ROWS + across * column as f32 * LOT_COLUMNS;
-                if lot.depth(p) >= LOT_IN && self.depth(p) >= LOT_IN && clear(p) {
-                    spots.push(p);
-                }
-            }
-        }
-        spots.sort_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
-        let yaw = (-along.x).atan2(-along.y);
-        spots.into_iter().map(|p| (p, yaw)).collect()
+        terrain.lot_spots(lot, at, |p| self.depth(p) >= LOT_IN)
     }
 
     /// The outline closed, for a line on the map.
@@ -1205,18 +1160,34 @@ mod gerach {
         let spots = area.lot_spots(&terrain, at);
         println!("{} start spots on the lot", spots.len());
         assert!(spots.len() >= 16, "{}", spots.len());
-        assert!(spots[0].0.distance(at) < super::LOT_ROWS, "{:?}", spots[0]);
+        assert!(
+            spots[0].0.distance(at) < crate::terrain::lots::LOT_ROWS,
+            "{:?}",
+            spots[0]
+        );
         for (i, &(p, yaw)) in spots.iter().enumerate() {
-            assert!(lot.depth(p) >= super::LOT_IN, "{p} off the lot");
-            assert!(area.depth(p) >= super::LOT_IN, "{p} by the fence");
+            assert!(
+                lot.depth(p) >= crate::terrain::lots::LOT_IN,
+                "{p} off the lot"
+            );
+            assert!(
+                area.depth(p) >= crate::terrain::lots::LOT_IN,
+                "{p} by the fence"
+            );
             assert_eq!(yaw, spots[0].1);
             for b in terrain.obstacles.near(p, 10.0) {
                 let local = bevy::math::Vec2::from_angle(-b.angle).rotate(p - b.center);
                 let gap = (local.abs() - b.half).max(bevy::math::Vec2::ZERO).length();
-                assert!(gap >= super::LOT_CLEAR, "{p} {gap} m from an obstacle");
+                assert!(
+                    gap >= crate::terrain::lots::LOT_CLEAR,
+                    "{p} {gap} m from an obstacle"
+                );
             }
             for &(q, _) in &spots[..i] {
-                assert!(p.distance(q) >= super::LOT_COLUMNS - 0.01, "{p} by {q}");
+                assert!(
+                    p.distance(q) >= crate::terrain::lots::LOT_COLUMNS - 0.01,
+                    "{p} by {q}"
+                );
             }
         }
     }

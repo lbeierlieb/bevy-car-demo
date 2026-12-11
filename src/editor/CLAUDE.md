@@ -63,6 +63,9 @@ markings, no parked cars, no traffic. The tags are in the mapping guide.
   that outside it); `Terrain::land_class` says paved anywhere inside a lot (trees,
   crops, the map (M) go by it); `cell_class` is the file's.
 - Traffic keeps out (see "Traffic" in `src/traffic/CLAUDE.md`).
+- Where cars are put on one (`Terrain::lot_spots`: rows along its longest side facing
+  its end nearer a road): the server's join and event spots when nearer than a lane
+  (see "Server settings for gameplay" in `src/net/CLAUDE.md`), Infected's start.
 
 **Railways**: rails are roads of their own kind (`RoadKind::Ballast`, paths), the lines
 trains run on chained from train routes: see "Railway" in `src/rail/CLAUDE.md`.

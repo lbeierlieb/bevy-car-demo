@@ -294,8 +294,11 @@ from.
     carries each car on (`Connection::on_map`), and `online.rs` hands them to the map as
     `map::MapCars`.
   - The spawn (`--spawn`, default `Spawn::for_map`) is the server's alone; the game
-    isn't told. Players start on lane spots around it by player id
-    (`net::spots::join_spot`).
+    isn't told. Players start on spots around it by player id (`net::spots::join_spot`):
+    in the lanes or on a parking lot, whichever are nearest it (`car_spots`), clear of
+    every shop's and event's marker (`MARKER_CLEAR`, `Server::marker_points`). An event
+    puts its players back by its marker the same way (`events::marker_spot`). R stays
+    road-only (see "Beginner help").
   - Name tags (`--name-tags`; no client toggle, user's decision): `name_tags.rs`.
     Systems that move the camera after `Update` go before `name_tags::PlaceTags`.
   - Chat (`--chat`) is `chat.rs`; ping is QUIC's round-trip time (`Link::rtt`,

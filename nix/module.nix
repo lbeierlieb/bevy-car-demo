@@ -233,7 +233,8 @@ in
         heading = 180;
       };
       description = ''
-        Where players start: they're placed on the paved road nearest that map point. Null:
+        Where players start: each on a spot of their own in the lanes or on a parking lot,
+        whichever are nearest that map point, clear of the shops' and events' markers. Null:
         the game's default in Gerach, or on another map the paved road nearest its centre.
       '';
     };

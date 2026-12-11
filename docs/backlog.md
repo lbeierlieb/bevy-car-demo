@@ -23,7 +23,7 @@ settled with the user.
   (`SIDE_MOST`), so held straight two cars side by side drift only centimetres
   together; the car in front pulled at its tail, half as much.
 - Infected's start on the parking lot: rows along the lot's longest side, all facing its
-  end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`infected.rs`, "Infected").
+  end nearer a road, `LOT_ROWS` by `LOT_COLUMNS` apart (`terrain/lots.rs`, "Infected").
 - Infected's tint: a yellowish lime mixed in at 60 % (`INFECTED_TINT`), while the clean
   ones' name tags are green ("Infected").
 - Infected's sting: its sound and level by ear (a falling tritone stab over a thump,

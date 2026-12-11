@@ -15,10 +15,11 @@
 //! it, Gerach: `assets/gerach.terrain` from the working directory, else the built-in
 //! copy); the shops, events and spawn are on that map, and players on another get it from
 //! the server (and cache it). `--spawn` is where players
-//! start: a map point (x east, z south, m, as the gizmos (1) and the map show them) and a
-//! compass heading to face along the road there (without one, the way with more road
-//! behind); without it, the game's default in Gerach, or on another map the paved road
-//! nearest its centre.
+//! start: a map point (x east, z south, m, as the gizmos (1) and the map show them), each
+//! on a spot of their own in the lanes or on a parking lot, whichever are nearest it, clear
+//! of the shops' and events' markers, facing the way their lane goes or the lot's way
+//! out (a heading may follow, as for the other apps' start); without it, the game's default in Gerach, or on another
+//! map the paved road nearest its centre.
 //!
 //! With `--database` (`sqlite:///var/lib/car-sim/car-sim.db`, a plain path to an SQLite
 //! file, `mysql://user:password@host/db` or `postgres://user:password@host/db`) players log

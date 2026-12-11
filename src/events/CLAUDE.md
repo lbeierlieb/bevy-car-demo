@@ -91,8 +91,9 @@ builds. Shops aren't done this way yet (user's decision).
   player's menu (`views::stamp`: the revision rises when it changes, the latest act's
   `seq` is acked). Row ids: a player's row is `player_row`, an AI driver's from `AI_ROWS`.
 - One lobby per event; a round that's over merges into the waiting one. The server puts
-  cars at `net::spots::lane_spots` near the marker by slot, holds them, and sends a lent
-  car and our own back as `YourCar`.
+  cars by the marker by slot (`marker_spot`: `net::spots::car_spots`, in the lanes or
+  on a parking lot, whichever nearer, clear of the markers), holds them, and sends a
+  lent car and our own back as `YourCar`.
 - Builders' tests read the bar with `HudLine::text_at`.
 
 ### Car Hunt
@@ -126,8 +127,8 @@ the marker on the Laimbachtalhalle's parking lot (user's wish).
   round runs (ids from `FENCE_IDS`), solid for players only (traffic drives through, as
   in races; off by default). Its obstacles are built once with the racing lines
   (`Lines::fence`). The outline is a map line, in the lobby too.
-- **The start is on the marker's parking lot** (user's decision; `Area::lot_spots`, from
-  the lot's outline in the terrain, `Terrain::lot_at`): rows along its longest side,
+- **The start is on the marker's parking lot** (user's decision; `Area::lot_spots`,
+  `Terrain::lot_spots` inside the area, `Terrain::lot_at`): rows along its longest side,
   facing its end nearer a road, each inside the lot and clear of obstacles (parked cars
   included), the nearest the marker first. A marker on no lot: the marker's lane spots
   within the area (the area's own road spots without a road network).

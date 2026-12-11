@@ -3,9 +3,17 @@
 //! physics drives on what's drawn), drawn in their surface's colour cut cleanly along
 //! their outlines (`cut`); their land use is paved (`Terrain::land_class`), and what they
 //! are drives as their kind (`Terrain::ground`). Traffic keeps out of them (`Terrain::
-//! in_lot`, the network).
+//! in_lot`, the network). Where cars may be put on one: `Terrain::lot_spots`.
 
 use super::*;
+
+/// Spots for cars on a lot (`Terrain::lot_spots`): this far apart along the lot (rows, m)
+/// and across it (side by side, m), each car's middle this far inside the lot at least,
+/// and this far clear of any obstacle (m).
+pub const LOT_ROWS: f32 = 8.0;
+pub const LOT_COLUMNS: f32 = 4.5;
+pub const LOT_IN: f32 = 4.0;
+pub const LOT_CLEAR: f32 = 3.5;
 
 /// A parking lot: its surface and its outline.
 #[derive(Clone)]
@@ -53,14 +61,20 @@ impl Lot {
 
     /// How far inside `p` is (m from the outline; negative outside).
     pub fn depth(&self, p: Vec2) -> f32 {
-        let edge = (self.rings.iter().flat_map(|r| r.windows(2)))
+        let edge = self.closest(p).distance(p);
+        if self.contains(p) { edge } else { -edge }
+    }
+
+    /// The point on the outline nearest `p`.
+    pub fn closest(&self, p: Vec2) -> Vec2 {
+        (self.rings.iter().flat_map(|r| r.windows(2)))
             .map(|w| {
                 let (a, b) = (w[0], w[1]);
                 let t = ((p - a).dot(b - a) / (b - a).length_squared().max(1e-9)).clamp(0.0, 1.0);
-                a.lerp(b, t).distance(p)
+                a.lerp(b, t)
             })
-            .fold(f32::INFINITY, f32::min);
-        if self.contains(p) { edge } else { -edge }
+            .min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))
+            .unwrap_or(p)
     }
 }
 
@@ -111,6 +125,59 @@ impl Terrain {
     /// Whether `p` is in a parking lot at least `margin` in from its outline.
     pub fn in_lot(&self, p: Vec2, margin: f32) -> bool {
         self.lot_at(p).is_some_and(|lot| lot.depth(p) >= margin)
+    }
+
+    /// Spots for cars on `lot`, nearest `at` first: side by side in rows along its longest
+    /// side, lined up on `at` (on the outline's point nearest it if it's outside), all
+    /// facing the lot's end nearer a road for cars (the way out); each `LOT_IN` inside the
+    /// lot, `LOT_CLEAR` clear of every obstacle (a lamp post, a tree, a parked car), where
+    /// a car may be set down, and where `keep` says. As (position in xz, yaw). No bays:
+    /// lots have none (see "Parking lots" in `src/editor/CLAUDE.md`).
+    pub fn lot_spots(&self, lot: &Lot, at: Vec2, keep: impl Fn(Vec2) -> bool) -> Vec<(Vec2, f32)> {
+        // Along the longest side, towards the end nearer the road.
+        let Some(along) = (lot.rings.iter().flat_map(|ring| ring.windows(2)))
+            .map(|w| w[1] - w[0])
+            .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+            .and_then(|side| side.try_normalize())
+        else {
+            return Vec::new();
+        };
+        let (lo, hi) = lot.bounds();
+        let middle = (lo + hi) / 2.0;
+        let along = match self.paved_road_near(middle) {
+            Some((road, ..)) if (road - middle).dot(along) < 0.0 => -along,
+            _ => along,
+        };
+        let across = along.perp();
+        let from = if lot.contains(at) {
+            at
+        } else {
+            lot.closest(at)
+        };
+        // (Far enough each way from `from` to cover the lot.)
+        let reach = (hi - lo).length() / 2.0 + from.distance(middle);
+        let clear = |p: Vec2| {
+            (self.obstacles.near(p, LOT_CLEAR + 1.0)).all(|b| {
+                // (`p` in the box's own frame.)
+                let local = Vec2::from_angle(-b.angle).rotate(p - b.center);
+                let outside = (local.abs() - b.half).max(Vec2::ZERO);
+                outside.length() >= LOT_CLEAR
+            })
+        };
+        let rows = (reach / LOT_ROWS).ceil() as i32;
+        let columns = (reach / LOT_COLUMNS).ceil() as i32;
+        let mut spots = Vec::new();
+        for row in -rows..=rows {
+            for column in -columns..=columns {
+                let p = from + along * row as f32 * LOT_ROWS + across * column as f32 * LOT_COLUMNS;
+                if lot.depth(p) >= LOT_IN && self.set_down_inside(p) && clear(p) && keep(p) {
+                    spots.push(p);
+                }
+            }
+        }
+        spots.sort_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
+        let yaw = (-along.x).atan2(-along.y);
+        spots.into_iter().map(|p| (p, yaw)).collect()
     }
 
     /// The lots reaching into chunk `index` (by their place in `lots`).

@@ -1337,7 +1337,8 @@ pub fn run_rounds(
                         (live.round.event, live.round.slot(peer.id))
                     });
                     if let Some(at) = at(event) {
-                        let (at, yaw) = marker_spot(&terrain, network, at, slot);
+                        let markers = server.marker_points(&terrain);
+                        let (at, yaw) = marker_spot(&terrain, network, at, &markers, slot);
                         let spot = Spot {
                             at,
                             yaw,

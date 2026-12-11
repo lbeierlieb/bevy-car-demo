@@ -276,8 +276,8 @@ Where the lanes lie is `network.rs`' header.
 - A driver takes a leg's turn lane where its route turns that way at the leg's end
   (`choices`, judged as `signal` does). `plan` plans past such legs, so **a leg's lane
   never changes once planned**.
-- The server's join and event spots are on through lanes (`net::spots::lane_spots`),
-  never on single-lane edges.
+- The server's join and event spots in the lanes are on through lanes
+  (`net::spots::lane_spots`, `car_spots`), never on single-lane edges.
 - Two-way single-lane roads are in the network up to `LONG`; longer stretches stay out
   (user's decision). Each chain of them is a narrow part (`Narrows`) with waiting lines,
   and `admit` decides who goes. User's decisions: first come first served, no side has

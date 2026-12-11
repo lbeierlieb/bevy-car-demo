@@ -52,7 +52,7 @@
 //! `MERGE` before a joint with one (a smoothstep on top of `smoothed`, so the lanes meet
 //! there); at a junction they're joined by the path's corners as anywhere. No one spawns
 //! on a two-way single-lane edge (someone may come the other way; on one-way ones they
-//! do), nor joins on any (`net::spots::lane_spots`).
+//! do), nor joins on any (`net::spots::lane_spots`, `car_spots`).
 //!
 //! Each chain of two-way single-lane edges through nodes of two edges (a junction or a
 //! dead end ends it; one-way ones need no waiting) is a narrow part (`Narrows`, `Network::narrows`), with a waiting line on each

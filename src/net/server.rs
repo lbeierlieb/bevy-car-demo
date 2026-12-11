@@ -342,6 +342,23 @@ impl Server {
         &self.events
     }
 
+    /// Every shop's and event's marker, and the shop's place in the list if it's a
+    /// shop's (where `haunt` makes a car stopped on one a ghost).
+    pub fn markers(&self, terrain: &Terrain) -> Vec<Marker> {
+        let shops = (self.shops.iter().enumerate())
+            .map(|(i, shop)| (crate::shops::kerb(terrain, shop.at).0, Some(i)));
+        let events = self.events.iter().map(|event| (event.at, None));
+        shops.chain(events).collect()
+    }
+
+    /// Where the markers are (`markers`), to put cars clear of them.
+    pub fn marker_points(&self, terrain: &Terrain) -> Vec<Vec2> {
+        self.markers(terrain)
+            .into_iter()
+            .map(|(at, _)| at)
+            .collect()
+    }
+
     /// How many times the events were put on the map anew (`set_events`).
     pub fn events_version(&self) -> u32 {
         self.events_version
@@ -1115,8 +1132,10 @@ fn admit(
     } = admitted;
     info!("{name} joined (player {})", peer.id);
     let id = peer.id;
-    // Their car starts by the spawn (on a lane spot of its own, where there are roads).
-    let spot = network.and_then(|network| join_spot(terrain, network, &server.spawn, id));
+    // Their car starts by the spawn (on a spot of its own in a lane or on a parking lot,
+    // where there are roads).
+    let markers = server.marker_points(terrain);
+    let spot = network.and_then(|network| join_spot(terrain, network, &server.spawn, &markers, id));
     let (at, yaw) = spot.unwrap_or((server.spawn.at, 0.0));
     let spot = Spot {
         at,
@@ -1328,11 +1347,11 @@ fn market(mut server: ResMut<Server>, mut peers: Query<&mut Peer>, catalogue: Re
 }
 
 /// A marker on the map, and the shop's place in the list if it's a shop's.
-type Marker = (Vec2, Option<usize>);
+pub type Marker = (Vec2, Option<usize>);
 
 /// A car stopped on a shop's or event's marker (`shops::MARKER_STOPPED`) is a ghost until
 /// this far from it (m): a little farther than the game lets go.
-const MARKER_LEAVE: f32 = 9.0;
+pub const MARKER_LEAVE: f32 = 9.0;
 
 /// Which players' cars are ghosts, which nothing collides with, by the server's word: a
 /// car the rescue helicopter has, one whose driver is away in a shop's room, one stopped
@@ -1347,12 +1366,7 @@ fn haunt(
     traffic: Query<(&TrafficCar, Option<&Realm>)>,
 ) {
     // Each marker, and whether it's a gas station's.
-    let markers = markers.get_or_insert_with(|| {
-        let shops = (server.shops.iter().enumerate())
-            .map(|(i, shop)| (crate::shops::kerb(&terrain, shop.at).0, Some(i)));
-        let events = server.events.iter().map(|event| (event.at, None));
-        shops.chain(events).collect()
-    });
+    let markers = markers.get_or_insert_with(|| server.markers(&terrain));
     let in_lobby: HashSet<PlayerId> = (rounds.iter())
         .filter(|round| !round.running())
         .flat_map(|round| round.players.iter().copied())
