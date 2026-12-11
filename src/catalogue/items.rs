@@ -1115,8 +1115,10 @@ fn body_aero(part: &str) -> Aero {
 /// A formula car's body parts (see `Layout::formula`): the nose with the front wing on it,
 /// the engine cover, mirrors, rear wings (high downforce and low drag) and the diffuser
 /// (the shaped floor's), their numbers at the wings' `WING_REFERENCE` angle: about 2.8 m²
-/// of downforce area at the factory angle, 40 % of it at the front, against ~0.9 m² of
-/// drag area with the chassis'. The floor's share grows nearer the ground (`ground`).
+/// of downforce area at the factory angle, under a third of it at the front, against
+/// ~0.9 m² of drag area with the chassis'. The floor's share grows nearer the ground
+/// (`ground`). The downforce's balance sits behind the weight's, so the car grows more
+/// stable as the air takes over (see "Skerry").
 fn formula_body(id: &str, car: &Car, add: &mut impl FnMut(Def)) {
     let aero = |drag, downforce, ground, wing| Aero {
         drag,
@@ -1139,7 +1141,7 @@ fn formula_body(id: &str, car: &Car, add: &mut impl FnMut(Def)) {
             Panel::FrontLip,
             [1.4, 0.5, 0.25],
             6.0,
-            aero(0.12, [1.25, 0.0], 0.0, true),
+            aero(0.12, [0.9, 0.0], 0.0, true),
         ),
         (
             "bonnet",
@@ -1163,7 +1165,7 @@ fn formula_body(id: &str, car: &Car, add: &mut impl FnMut(Def)) {
             Panel::RearSpoiler,
             [1.0, 0.5, 0.6],
             7.0,
-            aero(0.3, [0.0, 1.5], 0.0, true),
+            aero(0.3, [0.0, 1.85], 0.0, true),
         ),
         (
             "diffuser",
@@ -1171,7 +1173,7 @@ fn formula_body(id: &str, car: &Car, add: &mut impl FnMut(Def)) {
             Panel::Diffuser,
             [1.0, 0.9, 0.2],
             5.0,
-            aero(-0.02, [0.28, 0.58], 0.04, false),
+            aero(-0.02, [0.24, 0.64], 0.04, false),
         ),
     ];
     for (part, title, panel, size, mass, aero) in parts {
@@ -1191,13 +1193,14 @@ fn formula_body(id: &str, car: &Car, add: &mut impl FnMut(Def)) {
         }
         add(def);
     }
-    // A flatter, smaller rear wing for fast roads: half the drag, not much over half the
-    // downforce.
+    // A flatter, smaller rear wing for fast roads: half the drag, some 60 % of the
+    // downforce, so that with the factory front wing the balance stays a little behind the
+    // weight's.
     add(Def::new(
         &format!("{id}.rear-spoiler.low-drag"),
         "Low-drag rear wing",
         Kind::Body(Panel::RearSpoiler),
-        Does::Body(aero(0.15, [0.0, 0.85], 0.0, true)),
+        Does::Body(aero(0.15, [0.0, 1.15], 0.0, true)),
         [1.0, 0.4, 0.5],
         5.0,
     )

@@ -46,10 +46,36 @@ fn speed_of_its_own_weight(setup: &CarSetup) -> f32 {
 }
 
 /// The lateral acceleration (g) the car turns at, going round a left-hand circle on warm
-/// tires from `kmh`, the circle as tight as `asked` g would need: steering for the circle,
-/// the throttle for the speed, averaged over the last of three seconds; and its speed then
-/// against `kmh`. Short of `asked`, it ran wide. All the way it meets `air`.
+/// tires from `kmh`, the circle as tight as `asked` g would need, and its speed then
+/// against `kmh` (see `circling`). Short of `asked`, it ran wide.
 fn held(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> (f32, f32) {
+    let balance = circling(setup, kmh, asked, air);
+    (balance.felt, balance.pace)
+}
+
+/// How the car balances in a steady turn (see `circling`), averaged over its last second.
+#[derive(Clone, Copy, Debug)]
+struct Balance {
+    /// Lateral acceleration (g), and the speed against what was asked.
+    felt: f32,
+    pace: f32,
+    /// The front wheels' steering angle (degrees).
+    steer: f32,
+    /// The front and the rear tires' slip angles (degrees, the same way as the turn's).
+    front: f32,
+    rear: f32,
+    /// The body's slip angle at its centre of mass (degrees, positive with the tail out).
+    body: f32,
+    /// The understeer gradient: the steering beyond what the circle's geometry needs, per
+    /// g (degrees/g; positive understeers, below zero the car is past its critical speed
+    /// and the driver holds it with opposite lock).
+    gradient: f32,
+}
+
+/// A driver going round a left-hand circle on warm tires from `kmh`, the circle as tight
+/// as `asked` g would need: steering for the circle, the throttle for the speed, for four
+/// seconds. All the way it meets `air`.
+fn circling(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> Balance {
     let terrain = Terrain::flat();
     let speed = kmh / 3.6;
     let radius = speed * speed / (asked * 9.81);
@@ -59,9 +85,11 @@ fn held(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> (f32, f32) {
     car.drivetrain
         .shift_to(&car.setup.engine, gear_for(&car.setup, speed));
     car.rolling(speed);
+    let wheelbase = car.setup.rear_z - car.setup.front_z;
     let dt = 1.0 / CHASSIS_HZ as f32;
-    let steps = 3 * CHASSIS_HZ as usize;
-    let (mut felt, mut pace, mut count) = (0.0, 0.0, 0.0);
+    let steps = 4 * CHASSIS_HZ as usize;
+    let mut sum = [0.0; 7];
+    let mut count = 0.0;
     for step in 0..steps {
         let forward = car.forward_speed();
         let (_, yaw) = slip_and_yaw(&car);
@@ -71,12 +99,74 @@ fn held(setup: CarSetup, kmh: f32, asked: f32, air: Air) -> (f32, f32) {
         c.throttle = (0.4 + 0.6 * (speed - forward)).clamp(0.0, 1.0);
         step_car_in(&mut car, &terrain, None, air, dt);
         if step >= steps - CHASSIS_HZ as usize {
-            felt += car.forward_speed() * slip_and_yaw(&car).1 / 9.81;
-            pace += car.forward_speed() / speed;
+            let forward = car.forward_speed();
+            let (slip, yaw) = slip_and_yaw(&car);
+            let felt = forward * yaw / 9.81;
+            let steer = car.corners[0].steer.to_degrees();
+            let axle = |i: usize| {
+                (car.corners[i].slips[1].atan() + car.corners[i + 1].slips[1].atan()).to_degrees()
+                    / 2.0
+            };
+            let geometry = (wheelbase * yaw / forward.max(1.0)).to_degrees();
+            let sample = [
+                felt,
+                forward / speed,
+                steer,
+                axle(0),
+                axle(2),
+                -slip.to_degrees(),
+                (steer - geometry) / felt.max(0.05),
+            ];
+            for (s, v) in sum.iter_mut().zip(sample) {
+                *s += v;
+            }
             count += 1.0;
         }
     }
-    (felt / count, pace / count)
+    let [felt, pace, steer, front, rear, body, gradient] = sum.map(|s| s / count);
+    Balance {
+        felt,
+        pace,
+        steer,
+        front,
+        rear,
+        body,
+        gradient,
+    }
+}
+
+/// What the car does when the driver, steady round a left-hand circle at `kmh` and
+/// `asked` g in `gear`, holds the wheel still and puts the throttle to `throttle` for a
+/// second and a half: the most its yaw rate grows by (a share of what it was) and the
+/// most the tail swings out (the body's slip angle, degrees, beyond what it was).
+fn throttle_step(setup: CarSetup, kmh: f32, asked: f32, gear: i8, throttle: f32) -> (f32, f32) {
+    let terrain = Terrain::flat();
+    let speed = kmh / 3.6;
+    let radius = speed * speed / (asked * 9.81);
+    let mut car = Car::spawn_at(setup, &terrain, 0.0, 0.0, 0.0);
+    car.warm_tires();
+    car.drivetrain.shift_to(&car.setup.engine, gear);
+    car.rolling(speed);
+    let dt = 1.0 / CHASSIS_HZ as f32;
+    for _ in 0..4 * CHASSIS_HZ as usize {
+        let forward = car.forward_speed();
+        let (_, yaw) = slip_and_yaw(&car);
+        let wanted = forward.max(1.0) / radius;
+        let c = &mut car.controls;
+        c.steer = (c.steer + 4.0 * (wanted - yaw) * dt).clamp(-1.0, 1.0);
+        c.throttle = (0.4 + 0.6 * (speed - forward)).clamp(0.0, 1.0);
+        step_car_in(&mut car, &terrain, None, Air::CLEAR, dt);
+    }
+    let (slip, yaw) = slip_and_yaw(&car);
+    let (mut most_yaw, mut most_slip) = (yaw, -slip);
+    car.controls.throttle = throttle;
+    for _ in 0..(1.5 * CHASSIS_HZ as f32) as usize {
+        step_car_in(&mut car, &terrain, None, Air::CLEAR, dt);
+        let (s, y) = slip_and_yaw(&car);
+        most_yaw = most_yaw.max(y);
+        most_slip = most_slip.max(-s);
+    }
+    (most_yaw / yaw - 1.0, (most_slip + slip).to_degrees())
 }
 
 /// The lowest gear that turns the engine below 85 % of its redline at `speed` (m/s).
@@ -187,14 +277,58 @@ fn the_formula_car_carries_its_weight_on_the_air_at_speed() {
     let setup = skerry();
     let speed = speed_of_its_own_weight(&setup);
     assert!((190.0..240.0).contains(&speed), "{speed} km/h");
-    // The balance near its weight's: it neither pushes nor spins as the air takes over.
+    // The balance behind its weight's, but not far: it grows more stable as the air takes
+    // over (see `the_formula_car_grows_more_stable_with_speed`) without pushing wide.
     let [front, rear] = setup.downforce([0.0, 0.0]);
     let balance = front / (front + rear);
     let weight = setup.front_weight_with(setup.tank.litres);
     assert!(
-        (balance - weight).abs() < 0.05,
+        (weight - 0.12..weight - 0.03).contains(&balance),
         "{balance} against {weight}"
     );
+}
+
+/// In a steady turn it understeers a little at any speed, and no less at 180 km/h than at
+/// 120 as the downforce takes over: the rear tires never slip more than the fronts.
+#[test]
+fn the_formula_car_grows_more_stable_with_speed() {
+    for trim in ["skerry.2-0", "skerry.2-0s"] {
+        let setup = formula(trim);
+        for asked in [0.6, 1.2] {
+            let [mid, fast] = [120.0, 180.0].map(|kmh| {
+                let b = circling(setup.clone(), kmh, asked, Air::CLEAR);
+                println!("{trim} at {kmh} km/h, {asked} g: {b:?}");
+                assert!(b.felt > 0.95 * asked, "{trim}: {b:?}");
+                assert!(b.gradient > 0.03, "{trim} at {kmh} km/h oversteers: {b:?}");
+                assert!(b.rear <= b.front, "{trim} at {kmh} km/h: {b:?}");
+                b.gradient
+            });
+            assert!(
+                fast > mid - 0.02,
+                "{trim} at {asked} g: {mid} then {fast} °/g"
+            );
+        }
+    }
+}
+
+/// Turning hard at speed (four fifths of what it holds), the steering held still: the
+/// throttle opened in fourth, part way or all the way, or shut in fifth tightens its line
+/// only a little and never swings the tail out.
+#[test]
+fn the_formula_car_keeps_its_line_on_and_off_the_throttle_at_speed() {
+    for trim in ["skerry.2-0", "skerry.2-0s"] {
+        let setup = formula(trim);
+        for (kmh, gear, throttle) in [(150.0, 4, 0.6), (150.0, 4, 1.0), (180.0, 5, 0.0)] {
+            let asked = 0.8 * grip_at(&setup, kmh);
+            let (yaw, tail) = throttle_step(setup.clone(), kmh, asked, gear, throttle);
+            println!(
+                "{trim} at {kmh} km/h and {asked:.2} g in {gear}th, throttle to {throttle}: \
+                 yaw up {:.0} %, tail out {tail:.2}°",
+                100.0 * yaw
+            );
+            assert!(yaw < 0.2 && tail < 1.0, "{trim}: {yaw} up, {tail}° out");
+        }
+    }
 }
 
 /// It holds far more in a fast bend than in a slow one: the downforce grows with the
@@ -280,4 +414,38 @@ fn the_floor_stays_off_the_road_at_top_speed() {
     assert!(car.forward_speed() > 0.95 * top, "{}", car.forward_speed());
     assert!((0.005..0.05).contains(&lower), "{lower} m lower");
     assert_eq!(car.knocks, 0.0, "the floor touched");
+}
+
+/// Prints the formula car's balance in steady turns and when the throttle changes in one:
+/// `cargo test --profile release-dev formula_car_balance -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn formula_car_balance() {
+    for trim in ["skerry.2-0", "skerry.2-0s"] {
+        let setup = formula(trim);
+        println!("{trim}:");
+        for kmh in [60.0, 120.0, 180.0] {
+            let limit = grip_at(&setup, kmh);
+            for asked in [0.6, 1.2, 0.8 * limit] {
+                let b = circling(setup.clone(), kmh, asked, Air::CLEAR);
+                println!(
+                    "{kmh:.0} km/h, {asked:.2} g (limit {limit:.2}): held {:.2} g, steer \
+                     {:.2}°, slip front {:.2}° rear {:.2}°, body {:.2}°, K {:.2}°/g",
+                    b.felt, b.steer, b.front, b.rear, b.body, b.gradient
+                );
+            }
+        }
+        for (kmh, gear) in [(120.0, 3), (150.0, 4), (180.0, 5)] {
+            let limit = grip_at(&setup, kmh);
+            for throttle in [1.0, 0.6, 0.0] {
+                let (yaw, slip) = throttle_step(setup.clone(), kmh, 0.8 * limit, gear, throttle);
+                println!(
+                    "{kmh:.0} km/h in {gear}th at {:.2} g, throttle to {throttle}: yaw up {:.0} %, \
+                     tail out {slip:.2}°",
+                    0.8 * limit,
+                    100.0 * yaw
+                );
+            }
+        }
+    }
 }

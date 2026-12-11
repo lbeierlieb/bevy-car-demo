@@ -24,7 +24,7 @@ workflow"); each one's doc comment lists its environment variables.
 - Steering and input: `steering_feel` and `wheel_in_the_loop` (see "Wheel support"),
   `key_runs`, `stick_runs`, `knuckle_drifts`, `keys_and_pads_with_knuckles`.
 - Others: `hard_crashes_report` (`sim/crashes.rs`), `formula_car_numbers` (the formula
-  car's aero).
+  car's aero), `formula_car_balance` (its balance in turns and on the throttle).
 - Engines (`engine/mod.rs` unless said): `factory_engines_on_their_manifolds` (every
   factory engine's peaks on each of its family's manifolds; `MEASURE=B16,K20R`),
   `factory_power_and_knock` (peaks and settled knock), `factory_tip_in_knock` and

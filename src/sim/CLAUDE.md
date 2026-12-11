@@ -52,6 +52,24 @@ bot that floors it in a circle and catches the slide.
   - R moves the car as it is: still flat. Elsewhere: the hint (`help.rs`), saved and sold
     (`Wear::Cords`), heard (see "Audio"), drawn (`WheelMotion::flat`).
 
+## Aero balance
+
+`sim/aero.rs` measures the winged car (the Skerry) in steady turns (`circling`: steering,
+the tires' and the body's slip, the understeer gradient) and with the throttle opened or
+shut mid-turn, the steering held (`throttle_step`); the printer `formula_car_balance`.
+
+- **A winged car's aero balance sits behind its weight balance** (its front share of the
+  downforce below the front's share of the weight, but not by far): as the downforce
+  grows it grows more stable. Forward of it, the car got looser with speed and stepped
+  out on the throttle in a fast bend. Held by
+  `the_formula_car_carries_its_weight_on_the_air_at_speed`,
+  `the_formula_car_grows_more_stable_with_speed` (understeer at any speed, no less at
+  180 km/h than at 120, the rears never slipping more than the fronts) and
+  `the_formula_car_keeps_its_line_on_and_off_the_throttle_at_speed`.
+- Tune it with the parts' data (the wings' and the diffuser's shares in
+  `catalogue/items.rs`), not the physics: the downforce acts at the axles, with no aero
+  yaw damping.
+
 ## Slipstream
 
 `sim/slipstream.rs` (`src/wake.rs` is the water's): the air a car meets in other cars'

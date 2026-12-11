@@ -20,7 +20,8 @@ Tests are found by name; these are the ignored ones that print or measure, run w
 - Shafts, for setting `Car::shafts`: `shaft_torques_of_the_stock_cars`,
   `shaft_torques_of_a_power_build`.
 - Cars: `zero_to_hundred`, `roll_stiffness`, `power_slides` and `trace_power_slide`
-  (reads `SLIDE_GEAR`, `SLIDE_TC`), `formula_car_numbers` (the Skerry's aero).
+  (reads `SLIDE_GEAR`, `SLIDE_TC`), `formula_car_numbers` (the Skerry's aero),
+  `formula_car_balance` (its balance in turns and on the throttle).
 - The database's other dialects: `on_another_database` with
   `CAR_SIM_TEST_DB=postgres://…` or `mysql://…` (a server started by hand from nixpkgs
   in the scratchpad); every other test uses `sqlite::memory:`.

@@ -489,6 +489,10 @@ their numbers are there and in the tests that hold them, not here.
   - Its body's roll inertia is a box as wide as the track (`CarSetup::new`): as wide
     as the tub, the car shook itself up standing still.
   - The rear wing's angle is `CarBuild::wing`; the front wing's lives only in the tree.
+  - **Its aero balance sits behind its weight balance** (the rule for any winged car, see
+    "Aero balance" in `src/sim/CLAUDE.md`): most of the downforce is the rear wing's and
+    the diffuser's rear share; the low-drag rear wing still keeps it behind with the
+    factory front wing.
 
 ## The chassis shop
 
