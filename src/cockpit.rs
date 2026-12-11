@@ -20,6 +20,13 @@ const SPEEDO_TOP: f32 = 260.0;
 /// How far ahead of the eye the dashboard's rear face is (it's 0.35 m deep); the gauges
 /// and the steering wheel stand nearer.
 pub(crate) const DASH_REACH: f32 = 0.43;
+/// The least gap between a gauge's layers (rim, face, ticks, needle). Far out on the map
+/// an f32 world position resolves only about a millimetre, so every vertex is that much
+/// off, each its own way: layers nearer than a few of those cross and flicker through
+/// each other (the depth buffer isn't the limit here).
+pub(crate) const LAYER: f32 = 0.004;
+/// How thick the ticks and needles are.
+const THIN: f32 = 0.001;
 
 pub struct CockpitPlugin;
 
@@ -133,6 +140,12 @@ fn add_interior(
 
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     let disc = meshes.add(Circle::new(1.0).mesh().resolution(24));
+    // The rim: a ring behind the face, reaching in under its edge so no gap shows.
+    let bezel_ring = meshes.add(
+        Annulus::new(GAUGE_RADIUS - LAYER, GAUGE_RADIUS + 0.004)
+            .mesh()
+            .resolution(24),
+    );
     let rim = meshes.add(
         Torus::new(0.118, 0.142)
             .mesh()
@@ -207,19 +220,15 @@ fn add_interior(
             ] {
                 let on_face =
                     |z: f32, size: Vec3| mount * Transform::from_xyz(0.0, 0.0, z).with_scale(size);
-                fixed(
-                    on_face(-0.001, Vec3::splat(GAUGE_RADIUS + 0.004)),
-                    &disc,
-                    &bezel,
-                );
+                fixed(on_face(-LAYER, Vec3::ONE), &bezel_ring, &bezel);
                 fixed(on_face(0.0, Vec3::splat(GAUGE_RADIUS)), &disc, &face);
                 for k in 0..=ticks {
                     let fraction = k as f32 / ticks as f32;
                     let angle = needle_angle(fraction);
                     let tick = mount
                         * Transform::from_rotation(Quat::from_rotation_z(angle))
-                        * Transform::from_xyz(GAUGE_RADIUS - 0.007, 0.0, 0.001)
-                            .with_scale(Vec3::new(0.008, 0.0025, 0.001));
+                        * Transform::from_xyz(GAUGE_RADIUS - 0.007, 0.0, LAYER + THIN / 2.0)
+                            .with_scale(Vec3::new(0.008, 0.0025, THIN));
                     let color = if fraction >= red_from - 1e-3 {
                         &red
                     } else {
@@ -242,12 +251,13 @@ fn add_interior(
                     NotShadowCaster,
                 ));
             };
+            // A layer above the ticks.
             for (kind, mount) in [
                 (Dial::Tach, gauge_mount(eye, -0.055)),
                 (Dial::Speedo, gauge_mount(eye, 0.055)),
             ] {
-                let local = Transform::from_xyz(0.014, 0.0, 0.003)
-                    .with_scale(Vec3::new(0.042, 0.003, 0.001));
+                let local = Transform::from_xyz(0.014, 0.0, 2.0 * LAYER + 1.5 * THIN)
+                    .with_scale(Vec3::new(0.042, 0.003, THIN));
                 dial(kind, mount, local, &cube, &needle);
             }
             // Steering wheel: rim, hub, and three spokes.

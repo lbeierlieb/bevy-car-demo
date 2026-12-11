@@ -108,6 +108,12 @@ of one loft per part). What they don't say, or what is easy to get wrong:
     body. Nothing of the game's interior may come nearer the eye than `DASH_REACH`
     below its height (the gauges stand just inside it; `mechanicals.rs`' dash block
     stops there).
+  - Layered interior parts (a gauge's rim, face, ticks, needle; the two dash blocks'
+    rear faces) stay `cockpit::LAYER` apart or more. Far out on the map (the motorway
+    is some 14 km from the origin) f32 world positions resolve only about a
+    millimetre, so parts nearer than that flicker through each other (a depth bias
+    can't help: the depth buffer is precise enough, the vertices themselves are off).
+    A rim goes round a face as a ring, not a disc behind it.
   - Moving the eye moves the seats' mass: keep the car's centre with `mass_at`.
   - The roof lining follows `Body::roof`: the cabin outline's stretch flatter than
     `ROOF_SLOPE`. Sample both glass slopes steeper than that and the roof flatter, or a

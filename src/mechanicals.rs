@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use crate::body::{Body, Builder, CARPET, DARK, METAL, TRIM, Wheels};
 use crate::catalogue::{Catalogue, Shared};
 use crate::chassis::{Chassis, EngineBay, GearboxKind, Orientation};
-use crate::cockpit::DASH_REACH;
+use crate::cockpit::{DASH_REACH, LAYER};
 use crate::items::{BONNET_CUT_OUT, Does, Item, Kind, Panel, Seat};
 use crate::physics::engine::hardware::{CamDrive, EngineHardware};
 
@@ -879,10 +879,11 @@ fn cabin(b: &mut Builder, frame: &Frame, catalogue: &Catalogue, chassis: &Chassi
     let deck = body.deck_height(start + 0.2);
     let width = 2.0 * body.cabin_half_width(start + 0.3);
     // No nearer the driver than the cockpit's dash (`cockpit.rs`), or it hides the gauges
-    // (the Merrow's eye is close behind the cockpit's start).
+    // (the Merrow's eye is close behind the cockpit's start); a `LAYER` short of its rear
+    // face, or the two flicker through each other far out on the map.
     // (A formula car's tub is its dash and its floor: the model's.)
     let open = body.open_wheels;
-    let depth = (eye - DASH_REACH - start).clamp(0.1, 0.4);
+    let depth = (eye - DASH_REACH - LAYER - start).clamp(0.1, 0.4);
     if !open {
         b.cuboid(
             frame.at(start + depth / 2.0, deck - 0.1, 0.0),
