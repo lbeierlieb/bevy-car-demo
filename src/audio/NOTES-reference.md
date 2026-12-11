@@ -20,13 +20,17 @@ headless browser.
   peak 0.83, nothing over 0.9; the pull's RMS 0.23–0.34 (outside).
 - D23T: the whistle's band rises with the shaft over the pull (1.6, 2.3, 2.9 kHz at
   3500, 5000, 6100 rpm), 12–18 dB over the 1.2–6 kHz band's median.
-- D23T diverter valves at full level (`VALVE_FLOW`), against its exhaust idling outside
-  (RMS 0.028; `a_blow_off_valve_is_as_loud_as_the_idle` prints them): vented hiss
-  +8.7 dB, recirculating whoosh −7.5 dB (−8.6 inside), the whistle at the shaft's limit
-  −8.4 dB. In `write_blow_off_wavs`' render (RMS over idle, outside): the pull's end
-  +15.6 dB; the first 0.2 s after lifting at 5500 rpm +15.1 vented, +6.0 recirculating
-  (the overrun exhaust dominates; the whoosh ~10 dB under it); inside the two differ by
-  under 0.5 dB (the cabin's low-pass).
+- D23T diverter valves at full level (`VALVE_FLOW`) as a burst starts, against its
+  exhaust idling outside (RMS 0.028; `a_blow_off_valve_is_as_loud_as_the_idle` prints
+  them): vented hiss +9.4 dB, recirculating whoosh −7.9 dB (−7.2 inside), the whistle at
+  the shaft's limit −8.4 dB. In `write_blow_off_wavs`' render (RMS over idle, outside):
+  the pull's end +15.8 dB; the first 0.2 s after lifting at 5500 rpm +12.7 vented, +3.5
+  recirculating (the overrun exhaust dominates; the whoosh ~10 dB under it); inside the
+  two differ by under 0.5 dB (the cabin's low-pass).
+- The valves alone (`a_diverter_valve_bursts_and_falls_silent_while_coasting` prints
+  them, RMS over 0.1 s): lifting after a pull at 4000 rpm (0.28 kg/s) the burst 0.085
+  vented, 0.0074 recirculating; from a second after it, still coasting at 3000 rpm with
+  the valve open, 31–35 dB under that; idling and after a 0.2 s blip silent.
 - Diesel clatter (`rigs_clatter_as_diesels` prints, outside): the lorry idling RMS
   0.2045 against 0.2026 as petrol (the clatter ~17 dB under the exhaust unweighted, near
   it A-weighted: the exhaust's ~60 Hz loses ~20 dB), its second differences (above

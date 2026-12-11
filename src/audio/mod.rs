@@ -298,13 +298,20 @@ const ROOTS_POCKETS: f32 = 6.0;
 const WHISTLE_MIN: f32 = 100.0;
 const WHISTLE_MAX: f32 = 6000.0;
 /// The diverter valves: the air one lets out (kg/s) at its full level, about what the
-/// D23T's lets out lifting off at 1 bar of boost; its level goes with the square of the
-/// air (a sharp start as it dumps the boost, dying as the shaft spins down; a smaller lift
-/// a puff), up to `VALVE_MOST`. The sound follows, rising over `WHOOSH_RISE` or
-/// `HISS_RISE` (s) and dying over `VALVE_FALL`. Each turbo's valve is heard as one of its
-/// own (uncorrelated: two are √2 as loud as one).
+/// D23T's lets out lifting off at 1 bar of boost; its level goes with the cube of the air
+/// (`VALVE_POWER`: the valve wide open, the air goes with the root of the pressure it
+/// drops, and a jet's noise climbs steeply with its speed), up to `VALVE_MOST`: a sharp
+/// start as it dumps the boost, a small lift a faint puff. Heard as a burst: the level
+/// can't stay above what the air rose by, dying over `VALVE_DECAY` (s), so the air the
+/// still-spinning compressor keeps pumping round the open valve while coasting or idling
+/// (little pressure behind it) is silent; only a fresh rise in the air starts a new burst.
+/// The sound follows, rising over `WHOOSH_RISE` or `HISS_RISE` (s) and dying over
+/// `VALVE_FALL`. Each turbo's valve is heard as one of its own (uncorrelated: two are √2
+/// as loud as one).
 const VALVE_FLOW: f32 = 0.2;
+const VALVE_POWER: i32 = 3;
 const VALVE_MOST: f32 = 1.5;
+const VALVE_DECAY: f32 = 0.25;
 const VALVE_FALL: f32 = 0.08;
 /// A recirculating valve's whoosh: a broad band of noise low down (centre Hz, Q), its
 /// root mean square level at full flow, rising over this long (s), and the share of it
@@ -343,8 +350,8 @@ const FLUTTER: f32 = 0.2;
 const FLUTTER_BEAT: f32 = 0.3;
 const FLUTTER_RISE: f32 = 0.02;
 const FLUTTER_FALL: f32 = 0.1;
-/// Below this share of its full level a valve counts as shut (where a new hiss starts
-/// sharp).
+/// Below this share of its full level a valve counts as shut: silent, and where a new
+/// hiss starts sharp.
 const VALVE_SHUT: f32 = 0.02;
 
 /// Other cars are heard up to this far (m), fading out over the last fifth, and a car
@@ -1014,10 +1021,13 @@ struct EngineVoice {
     whistle: [Resonator; 2],
     whistle_tuned: f32,
     /// The diverter valves: how loud now (gliding after the air they let out), the
-    /// sharp start of a hiss (1 at its start, dying), how far inside the car it's heard
-    /// from (0..1, gliding), the whoosh's and the hiss's filters and the Doppler factor
-    /// they're tuned for, and whether they were shut.
+    /// burst's level (rising as the air does, dying over `VALVE_DECAY`) and the air's
+    /// level last sample, the sharp start of a hiss (1 at its start, dying), how far
+    /// inside the car it's heard from (0..1, gliding), the whoosh's and the hiss's filters
+    /// and the Doppler factor they're tuned for, and whether they were shut.
     valve: f32,
+    valve_burst: f32,
+    valve_air: f32,
     crack: f32,
     valve_inside: f32,
     whoosh: Resonator,
@@ -1082,6 +1092,8 @@ impl EngineVoice {
             whistle: Default::default(),
             whistle_tuned: 0.0,
             valve: 0.0,
+            valve_burst: 0.0,
+            valve_air: 0.0,
             crack: 0.0,
             valve_inside: 0.0,
             whoosh: Resonator::default(),
@@ -1176,14 +1188,19 @@ impl EngineVoice {
         } else {
             0.0
         };
-        let target = (flow / turbos.max(1.0) / VALVE_FLOW)
-            .powi(2)
+        let air = (flow / turbos.max(1.0) / VALVE_FLOW)
+            .powi(VALVE_POWER)
             .min(VALVE_MOST);
-        let shut = target < VALVE_SHUT;
+        let shut = air < VALVE_SHUT;
         if vented && self.valve_shut && !shut {
             self.crack = 1.0;
         }
         self.valve_shut = shut;
+        // A burst: rising as the air does, dying however much still comes through.
+        let rise = (air - self.valve_air).max(0.0);
+        self.valve_air = air;
+        self.valve_burst = self.valve_burst * (1.0 - 1.0 / (VALVE_DECAY * rate)) + rise;
+        let target = if shut { 0.0 } else { air.min(self.valve_burst) };
         let time = if target < self.valve {
             VALVE_FALL
         } else if vented {
@@ -2340,9 +2357,11 @@ mod tests {
         assert_eq!(eight.turbo_limit, 0.0);
     }
 
-    /// Root mean square of the left channel over the second second of `exhaust`'s engine
-    /// standing still with its valves letting out `flow` (kg/s), heard from outside our
-    /// car or inside: the valves alone.
+    /// Root mean square of the left channel at the start of a burst of `exhaust`'s engine
+    /// standing still with its valves starting to let out `flow` (kg/s), heard from
+    /// outside our car or inside: the valves alone, from 0.05 to 0.15 s (past the hiss's
+    /// sharp start) and scaled back up by the burst's dying there (to its level as it
+    /// starts). Silent from the first second on, the air kept up.
     fn valve_level(exhaust: ExhaustSound, flow: f32, inside: bool) -> f32 {
         let targets = Arc::new(Targets::new());
         targets.set_exhaust(exhaust);
@@ -2350,15 +2369,21 @@ mod tests {
         targets.set(0.0, 0.0, 1.0);
         targets.set_valve(flow);
         let mut voice = EngineVoice::new(targets);
-        let mut sum = 0.0;
+        let (mut sum, mut later) = (0.0, 0.0f32);
+        let (from, to) = (SAMPLE_RATE / 20, 3 * SAMPLE_RATE / 20);
         for i in 0..2 * SAMPLE_RATE {
             let (left, right) = voice.frame();
             assert!(left.is_finite() && left.abs() <= 1.0 && right.abs() <= 1.0);
-            if i >= SAMPLE_RATE {
+            if (from..to).contains(&i) {
                 sum += left * left;
             }
+            if i >= SAMPLE_RATE {
+                later = later.max(left.abs());
+            }
         }
-        (sum / SAMPLE_RATE as f32).sqrt()
+        let level = (sum / (to - from) as f32).sqrt() * (0.1 / VALVE_DECAY).exp();
+        assert!(later <= 0.1 * level, "still heard: {later} after {level}");
+        level
     }
 
     /// The diverter valve is heard only with a turbo, and only while it lets air out (the
@@ -2388,7 +2413,7 @@ mod tests {
         let hiss = valve_level(vented, VALVE_FLOW, false);
         assert!(whoosh > 0.0 && hiss > 4.0 * whoosh, "{whoosh} {hiss}");
         for exhaust in [recirculating, vented] {
-            let puff = valve_level(exhaust, 0.2 * VALVE_FLOW, false);
+            let puff = valve_level(exhaust, 0.4 * VALVE_FLOW, false);
             let full = valve_level(exhaust, VALVE_FLOW, false);
             assert!(full > 10.0 * puff && puff > 0.0, "{puff} {full}");
         }
@@ -2464,6 +2489,90 @@ mod tests {
             hiss >= idle && whoosh < 0.5 * idle,
             "{idle} {whoosh} {hiss}"
         );
+    }
+
+    /// The D23T's engine model through a pull on boost, then 3 s with the throttle shut at
+    /// 3000 rpm and 3 s idling: each diverter valve is heard as a burst as the throttle
+    /// shuts, gone within a second, though the valve stays open and the still-spinning
+    /// compressor keeps pumping air round it; a short blip of the throttle while
+    /// coasting brings no more than a faint puff.
+    #[test]
+    fn a_diverter_valve_bursts_and_falls_silent_while_coasting() {
+        use crate::physics::engine::{Engine, EngineBuild};
+        let catalogue = crate::catalogue::builtin();
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
+        const TICK: f32 = 1.0 / 60.0;
+        // (Seconds, engine speed, throttle.)
+        let program = [
+            (2.0, 4000.0, 1.0),
+            (3.0, 3000.0, 0.0),
+            (3.0, 850.0, 0.0),
+            (0.2, 3000.0, 0.3),
+            (1.5, 3000.0, 0.0),
+        ];
+        for valve in [0, 1] {
+            let mut parts = setup.engine.parts.clone();
+            parts.chosen[crate::catalogue::DIVERTER] = valve;
+            let build = EngineBuild::of_parts(&parts);
+            let exhaust = ExhaustSound::of(&build.hardware);
+            assert_eq!(exhaust.vented, valve as f32);
+            let targets = Arc::new(Targets::new());
+            targets.set_exhaust(exhaust);
+            let mut voice = EngineVoice::new(targets.clone());
+            let mut engine = Engine::default();
+            for _ in 0..240 {
+                engine.step(&build, 0.0, 850.0, true, 1.0 / 120.0);
+            }
+            // Each segment's root mean squares over a tenth of a second, and the air.
+            let per_tick = (TICK * SAMPLE_RATE as f32) as usize;
+            let mut segments = Vec::new();
+            for &(length, rpm, throttle) in &program {
+                let (mut levels, mut sum, mut most) = (Vec::new(), 0.0, 0.0f32);
+                for tick in 0..(length / TICK).round() as usize {
+                    for _ in 0..2 {
+                        engine.step(&build, throttle, rpm, true, TICK / 2.0);
+                    }
+                    most = most.max(engine.diverted);
+                    targets.set_valve(engine.diverted);
+                    for _ in 0..per_tick {
+                        let sample = voice.valve(1.0, 0.0);
+                        sum += sample * sample;
+                    }
+                    if tick % 6 == 5 {
+                        levels.push((sum / (6 * per_tick) as f32).sqrt());
+                        sum = 0.0;
+                    }
+                }
+                segments.push((levels, most));
+            }
+            let (burst, lifted) = (
+                segments[1].0[..3].iter().cloned().fold(0.0, f32::max),
+                segments[1].1,
+            );
+            // The burst as the throttle shuts; the valve still lets air out idling.
+            let (_, idling) = segments[2];
+            assert!(burst > 0.002, "{valve}: {burst}");
+            assert!(
+                idling > 0.005,
+                "{valve}: the valve lets out {idling} kg/s idling"
+            );
+            let after =
+                |levels: &[f32], from: usize| levels[from..].iter().cloned().fold(0.0, f32::max);
+            let coasting = after(&segments[1].0, 10);
+            let idle = after(&segments[2].0, 0);
+            assert!(
+                coasting < burst / 20.0 && idle < burst / 100.0,
+                "{valve}: {burst} lifting ({lifted} kg/s), then {coasting} coasting, {idle} \
+                 idling"
+            );
+            let blip = after(&segments[4].0, 0);
+            assert!(blip < burst / 10.0, "{valve}: {burst}, a blip {blip}");
+            println!(
+                "valve {valve}: lift {lifted:.3} kg/s, burst {burst:.4}, coasting {coasting:.6}, \
+                 idle {idle:.6}, blip {blip:.5} ({:.3} kg/s)",
+                segments[4].1
+            );
+        }
     }
 
     #[test]

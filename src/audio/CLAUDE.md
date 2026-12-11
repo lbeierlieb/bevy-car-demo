@@ -77,6 +77,12 @@ Rules:
   (`Engine::diverted`, sent as `EngineRun::diverted`; traffic and the showroom send
   none) and their kind (`ExhaustSound::vented`). Nothing with the throttle open, nothing
   without a turbo; a supercharger's bypass is silent.
+- The valve is heard as a burst (`VALVE_DECAY`): the level can't stay above what the air
+  rose by, dying however much still comes through, and is steep in the air
+  (`VALVE_POWER`), with `VALVE_SHUT` as silence. The model's valve stays wide open
+  whenever the throttle is shut (the manifold's vacuum opens it) and the still-spinning
+  compressor keeps pumping air round it, coasting and idling, for seconds: heard as it
+  comes, it would be a steady hiss off the gas: don't drive the sound from the air alone.
 - Without a diverter valve (`ExhaustSound::surges`, `NO_DIVERTER`) a turbo flutters as
   the throttle shuts on boost (`EngineVoice::flutter`): beats of noise, quicker and
   louder the more boost it shut on. The boost is guessed from the fill (past 1), held
