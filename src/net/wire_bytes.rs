@@ -692,6 +692,13 @@ fn samples() -> Vec<Sample> {
     );
     down("Pings", ToClient::Pings(vec![(1, 35), (2, 250)]));
     down(
+        "Clock",
+        ToClient::Clock(super::daytime::Reading {
+            seconds: 9.5 * 3600.0,
+            rate: 12.0,
+        }),
+    );
+    down(
         "Chat",
         ToClient::Chat {
             from: 0,

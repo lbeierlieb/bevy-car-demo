@@ -153,6 +153,21 @@ in
       '';
     };
 
+    dayMinutes = mkOption {
+      type = types.ints.between 1 1440;
+      default = 120;
+      description = ''
+        How many real minutes a day of the game's clock takes (the sky, and what goes by
+        the time of day). 1440: real time.
+      '';
+    };
+
+    dayStart = mkOption {
+      type = types.strMatching "[0-9]{1,2}(:[0-5][0-9])?";
+      default = "9:00";
+      description = "The time of day the game's clock starts at as the server starts (h or h:mm).";
+    };
+
     map = mkOption {
       type = types.nullOr types.path;
       default = null;
@@ -364,6 +379,10 @@ in
               (if cfg.nameTags then "on" else "off")
               "--ai-cars"
               cfg.aiCars
+              "--day-minutes"
+              cfg.dayMinutes
+              "--day-start"
+              cfg.dayStart
             ]
             ++ lib.optionals (cfg.map != null) [
               "--map"

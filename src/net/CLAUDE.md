@@ -292,6 +292,16 @@ from.
     Systems that move the camera after `Update` go before `name_tags::PlaceTags`.
   - Chat (`--chat`) is `chat.rs`; ping is QUIC's round-trip time (`Link::rtt`,
     `ToClient::Pings`).
+  - **The game clock** (`--day-minutes`, `--day-start`; `daytime.rs`; user's decision:
+    one time of day per server, faster than real time): `GameClock` is the start and the
+    server's elapsed time alone, so nothing of it is stepped or saved (a restart starts
+    the day again). The server keeps it as the resource `daytime::Daytime` (read it, as
+    of the frame's start, for anything that goes by the time of day: traffic, a
+    timetable) and tells each player its `Reading` (`ToClient::Clock`) once let in and
+    every `TELL_EVERY` after (`Peer::clock_told`); the game keeps it on its own
+    `Time<Real>` (`Connection::daytime`, none before it's told) and runs it on itself. The
+    sky's "Server time" follows it (see the `visuals` skill), and so do the church bells
+    (see "Ambience"). The game's own server runs the defaults.
 - Timing logs: the server warns when it didn't keep up; the game logs how far new
   states of near cars landed from their prediction and how many of the server's states
   of our car it corrected.

@@ -7,6 +7,7 @@
 
 pub mod accounts;
 pub mod client;
+pub mod daytime;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub mod follow;
 pub mod following;

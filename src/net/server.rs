@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 
 use super::accounts::{AccountId, Accounts, Admitted};
+use super::daytime::{Daytime, GameClock, TELL_EVERY};
 use super::link::{Link, Listener};
 use super::protocol::{
     CarId, CarState, MapPlayer, NameTag, PROTOCOL, PlayerId, SERVER, ToClient, ToServer, clean_chat,
@@ -106,12 +107,14 @@ impl Plugin for ServerPlugin {
             .init_resource::<BakedMaps>()
             .init_resource::<super::trials::Trials>()
             .init_resource::<Tick>()
+            .init_resource::<Daytime>()
             .init_resource::<Contacts>()
             .init_resource::<Load>()
             .insert_resource(Time::<Fixed>::from_hz(crate::sim::CHASSIS_HZ))
             .add_systems(
                 Update,
                 (
+                    keep_time,
                     accept,
                     receive,
                     send_map,
@@ -199,6 +202,8 @@ pub struct Server {
     /// refused), and the pieces it's sent in (bytes).
     map_file: Option<std::sync::Arc<[u8]>>,
     map_piece: u32,
+    /// The game clock (`daytime`).
+    clock: GameClock,
 }
 
 impl Server {
@@ -231,6 +236,7 @@ impl Server {
             ai_cars: AI_CARS,
             map_file: None,
             map_piece: super::map_file::PIECE,
+            clock: GameClock::default(),
         }
     }
 
@@ -250,6 +256,11 @@ impl Server {
             map_piece: piece,
             ..self
         }
+    }
+
+    /// Keeps the time of day by `clock` (on the server's elapsed time; see `daytime`).
+    pub fn with_clock(self, clock: GameClock) -> Self {
+        Self { clock, ..self }
     }
 
     /// At most `ai_cars` AI drivers racing at once, in all rounds (0: none).
@@ -416,6 +427,8 @@ pub struct Peer {
     /// The pieces of the map they asked for (on another map, before they're let in), to
     /// be sent as `send_map` gets to them.
     map_asked: VecDeque<u32>,
+    /// When they were last told the game clock (s; `daytime::TELL_EVERY`).
+    clock_told: f64,
     /// Their ECU logs: recording, and the one not saved yet.
     pub(super) logging: super::logging::Logging,
     /// The dyno's trial build whose maps they wait for (see `trials`).
@@ -472,6 +485,7 @@ impl Peer {
             market_waiting: 0,
             offering: VecDeque::new(),
             map_asked: VecDeque::new(),
+            clock_told: f64::NEG_INFINITY,
             logging: Default::default(),
             trial: None,
             follow_asked: None,
@@ -533,6 +547,16 @@ fn now(time: &Time<Real>) -> f64 {
     time.elapsed_secs_f64()
 }
 
+/// Keeps the game clock's time of day (`Daytime`) as the frame starts, on the server's
+/// elapsed time.
+fn keep_time(server: Res<Server>, time: Res<Time<Real>>, mut daytime: ResMut<Daytime>) {
+    let clock = server.clock;
+    *daytime = Daytime {
+        clock,
+        seconds: clock.at(now(&time)),
+    };
+}
+
 fn accept(
     mut commands: Commands,
     mut server: ResMut<Server>,
@@ -568,6 +592,7 @@ fn accept(
             market_waiting: 0,
             offering: VecDeque::new(),
             map_asked: VecDeque::new(),
+            clock_told: f64::NEG_INFINITY,
             logging: Default::default(),
             trial: None,
             follow_asked: None,
@@ -1754,7 +1779,7 @@ fn state_of(peer: &Peer, stamp: f64) -> Option<CarState> {
 /// Sends each player the states of the cars near them (with their looks and name when
 /// they're new to them or changed), each as often as its distance asks for, the traffic's
 /// and the other players' alike; and every `1 / MAP_RATE` seconds the players on their
-/// map.
+/// map; and the game clock to a player let in, and again every `TELL_EVERY`.
 fn send(
     mut server: ResMut<Server>,
     time: Res<Time<Real>>,
@@ -1795,6 +1820,14 @@ fn send(
             if peer.name.is_some() {
                 peer.tell(&message);
             }
+        }
+    }
+    // The game clock: to a player just let in, and again every while.
+    let clock = ToClient::Clock(server.clock.reading(now));
+    for (mut peer, _) in &mut peers {
+        if peer.name.is_some() && peer.bot.is_none() && now - peer.clock_told >= TELL_EVERY {
+            peer.clock_told = now;
+            peer.tell(&clock);
         }
     }
 

@@ -440,6 +440,8 @@ pub struct Connection {
     /// We have no car, and are in the hall of this garage park (its place in `shops`)
     /// until a car comes.
     pub carless: Option<u16>,
+    /// The server's game clock (see `daytime`), on our `Time<Real>` (`now`), as last told.
+    pub daytime: Option<super::daytime::GameClock>,
     /// The server's clock against ours (every state comes on it).
     clock: ClockOffset,
     /// Our latest step the server's word came for, and when the server drove it (its
@@ -651,6 +653,7 @@ impl Connection {
             following: None,
             watchers: BTreeSet::new(),
             watch_notice: None,
+            daytime: None,
             busy: HashMap::new(),
             hunt_heli: None,
             carless_said: None,
@@ -1301,6 +1304,9 @@ fn receive(
             }
             ToClient::Pings(pings) => {
                 connection.pings = pings.into_iter().collect();
+            }
+            ToClient::Clock(reading) => {
+                connection.daytime = Some(super::daytime::GameClock::showing(reading, now));
             }
             ToClient::Chat { from, text } => {
                 let from = match (from, &connection.status) {

@@ -39,7 +39,7 @@ use crate::trade::{Market, Stock, Trade};
 use crate::wheels::{Rim, TireSize, Wheel};
 
 /// Changes whenever the messages do: a client and server must agree on it.
-pub const PROTOCOL: u32 = 189;
+pub const PROTOCOL: u32 = 190;
 
 /// A player, numbered by the server.
 pub type PlayerId = u32;
@@ -221,6 +221,9 @@ pub enum ToClient {
     Map(Vec<MapPlayer>),
     /// Every player's round trip to the server (ms), ours too.
     Pings(Vec<(PlayerId, u16)>),
+    /// The server's game clock as it reads now (see `daytime`): on joining, and every
+    /// `daytime::TELL_EVERY` after.
+    Clock(super::daytime::Reading),
     /// A chat line from a player (ours too, back from the server) or the server (`SERVER`).
     Chat {
         from: PlayerId,
@@ -499,6 +502,7 @@ tagged!(ToClient {
     39 => Watched { by, on },
     40 => EventView(view),
     41 => Retuned { ecu, why },
+    42 => Clock(reading),
 });
 
 fields!(NameTag { name, color });

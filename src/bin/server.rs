@@ -9,7 +9,9 @@
 //! shops are from a file (e.g. `assets/shops.cfg`; without one there are none), `--events`
 //! where the events are (e.g. `assets/events.cfg`; likewise). `--ai-cars` is the most AI
 //! drivers racing at once in all race lobbies (0: none; each car costs the server about
-//! 2 % of a core). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
+//! 2 % of a core). `--day-minutes` is how many real minutes a day of the game's clock
+//! takes, `--day-start` the time of day it starts at as the server starts (`h` or `h:mm`;
+//! see `net::daytime`). `--map` is the baked map to run (e.g. a re-baked `assets/gerach.terrain`; without
 //! it, Gerach: `assets/gerach.terrain` from the working directory, else the built-in
 //! copy); the shops, events and spawn are on that map, and players on another get it from
 //! the server (and cache it). `--spawn` is where players
@@ -42,6 +44,7 @@
 const USAGE: &str = "usage: server [--port 4433] [--cert fullchain.pem --key key.pem] [--traffic 20] [--max-players 32]\n       \
     [--map-players self|near|all] [--map-near 200] [--chat on|off]\n       \
     [--name-tags on|off] [--shops shops.cfg] [--events events.cfg] [--ai-cars 24]\n       \
+    [--day-minutes 120] [--day-start 9:00]\n       \
     [--map map.terrain] [--spawn \"x z [heading]\"] [--telegram-token-file token --telegram-chat-file chat]\n       \
     [--database URL | --database-file file] [--guests on|off]\n       \
     server --database URL user add|password|remove NAME | user list";
@@ -110,6 +113,7 @@ fn main() {
             .with_spawn(options.spawn)
             .with_events(options.events)
             .with_ai_cars(options.ai_cars)
+            .with_clock(options.clock)
             .with_map_file(options.map_file),
         options.terrain.expect("parsed with the map"),
         options.traffic,
@@ -144,6 +148,7 @@ struct Options {
     shops: Vec<car_sim::shops::Shop>,
     events: Vec<car_sim::events::Event>,
     ai_cars: usize,
+    clock: car_sim::net::daytime::GameClock,
     spawn: car_sim::terrain::Spawn,
     /// The map (always there once parsed), and its baked file (sent to players on another).
     terrain: Option<car_sim::terrain::Terrain>,
@@ -169,6 +174,7 @@ impl Options {
             shops: Vec::new(),
             events: Vec::new(),
             ai_cars: car_sim::net::server::AI_CARS,
+            clock: Default::default(),
             spawn: car_sim::terrain::Spawn::DEFAULT,
             terrain: None,
             map_file: Vec::new(),
@@ -190,6 +196,8 @@ impl Options {
         let mut events: Option<std::path::PathBuf> = None;
         let mut map: Option<std::path::PathBuf> = None;
         let mut spawn = None;
+        use car_sim::net::daytime;
+        let (mut day_minutes, mut day_start) = (daytime::DAY_MINUTES, daytime::START_HOUR);
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--port" => options.port = number(&arg, args.next())?,
@@ -207,6 +215,12 @@ impl Options {
                 "--shops" => shops = Some(args.next().ok_or("--shops needs a file")?.into()),
                 "--events" => events = Some(args.next().ok_or("--events needs a file")?.into()),
                 "--ai-cars" => options.ai_cars = number(&arg, args.next())?,
+                "--day-minutes" => day_minutes = number(&arg, args.next())?,
+                "--day-start" => {
+                    let text = args.next().ok_or("--day-start needs a time (h or h:mm)")?;
+                    day_start =
+                        daytime::parse_hour(&text).map_err(|e| format!("--day-start: {e}"))?;
+                }
                 "--map" => map = Some(args.next().ok_or("--map needs a file")?.into()),
                 "--spawn" => {
                     let text = args.next().ok_or("--spawn needs \"x z [heading]\"")?;
@@ -257,6 +271,14 @@ impl Options {
             "all" => MapPlayers::Everyone,
             other => return Err(format!("--map-players: self, near or all, not {other}")),
         };
+        if !daytime::DAY_MINUTES_RANGE.contains(&day_minutes) {
+            return Err(format!(
+                "--day-minutes: from {} to {}, not {day_minutes}",
+                daytime::DAY_MINUTES_RANGE.start(),
+                daytime::DAY_MINUTES_RANGE.end()
+            ));
+        }
+        options.clock = daytime::GameClock::new(day_minutes, day_start);
         if !(map_near.is_finite() && map_near >= 0.0) {
             return Err(format!("--map-near: not a distance: {map_near}"));
         }

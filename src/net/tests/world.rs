@@ -372,3 +372,35 @@ fn realms_see_only_themselves() {
     assert_eq!(said(&cleo), ["Ben: Hi Cleo"]);
     assert_eq!(said(&anna), ["Anna: Anyone?"]);
 }
+
+#[test]
+fn a_joining_player_is_told_the_servers_time_of_day() {
+    use crate::net::daytime::{Daytime, GameClock};
+    let listener = LoopbackListener::default();
+    let mut server = app();
+    // A day in an hour, from six in the evening.
+    server
+        .add_plugins(ServerPlugin)
+        .insert_resource(Server::new(listener.clone()).with_clock(GameClock::new(60.0, 18.0)));
+    let mut anna = player(&listener, "Anna", 0.0);
+    // How far apart the player's clock and the server's are (game s).
+    let apart = |server: &App, anna: &App| {
+        let real = anna.world().resource::<Time<Real>>().elapsed_secs_f64();
+        let ours = connection(anna).daytime.expect("told the time").at(real);
+        let theirs = server.world().resource::<Daytime>().seconds;
+        let d = (ours - theirs).abs();
+        d.min(crate::net::daytime::DAY - d)
+    };
+    run(&mut [&mut server, &mut anna], 10);
+    let daytime = *server.world().resource::<Daytime>();
+    assert_eq!(daytime.clock.rate, 24.0);
+    assert!((daytime.hour() - 18.0).abs() < 0.01, "{}", daytime.hour());
+    // In step but for the frames the message took (24 game s a real second).
+    assert!(apart(&server, &anna) < 10.0, "{}", apart(&server, &anna));
+    // The player's runs on by itself (the server tells it again only every
+    // `TELL_EVERY`).
+    run(&mut [&mut server, &mut anna], 120);
+    assert!(apart(&server, &anna) < 10.0, "{}", apart(&server, &anna));
+    let later = server.world().resource::<Daytime>().seconds - daytime.seconds;
+    assert!((later - 2.0 * 24.0).abs() < 1.0, "{later}");
+}
