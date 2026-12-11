@@ -15,8 +15,8 @@ by ear, and levels are measured from renders (see "Listening offline").
 - The engines (`audio/mod.rs`): ours, and other cars' (`hear_others`: any car with
   `Looks` and `Motion` that isn't a `Car`, the nearest `VOICES` within `HEARING`).
 - The effects (`audio/effects.rs`): the driven car's only (squeal, grinding, crashes and
-  scrapes, the starter, the countdown trumpet, a flat tire's flapping), since `Motion`
-  has no slip.
+  scrapes, the starter, the countdown trumpet, a flat tire's flapping, the wind's rush),
+  since `Motion` has no slip.
   Heard from every car, ours and others', nothing sent for them: water
   (`audio/water.rs`, from `wading::Wade`), helicopters (`audio/heli.rs`, every `Heli` on
   screen), tires bursting (`audio/flats.rs`, from `Motion`'s wheels' `flat`) and horns
@@ -46,6 +46,13 @@ Rules:
   without an engine is silent (`Drivetrain::cranking` false).
 - A car first seen with a flat doesn't bang.
 - The trumpet is `racing::countdown` through `Effects::call`.
+- **The wind's rush** (`audio/rush.rs`, user's decision): our car's only, from its speed
+  and the air it met in its last step (`sim::AirMet`, see "Slipstream" in
+  `src/sim/CLAUDE.md`); nothing sent. Steep with the airspeed (`rush::rush`): nothing in
+  town, clear on the motorway, levelling off under the engine. In a tow it's heard at the
+  speed times the drag's factor (more than the air really slows, so the tow is plain to
+  hear): quieter and duller. Mixed before the cabin. Separate from the ambience's wind
+  (the world's, around the camera).
 
 **Engine pulses** (`audio/mod.rs`, `sound`).
 
@@ -113,8 +120,9 @@ sound around the camera. Client only, nothing sent.
 
 Ignored tests render to WAV, the same program every time, so renders before and after a
 change compare: `write_engine_wavs`, `write_effects_wav`, `write_water_wav`,
-`write_heli_wav`, `write_horn_wavs`, `write_blow_off_wavs`, `write_ambience_wavs`. How
-to run and measure them, and the levels to compare against: the reference.
+`write_heli_wav`, `write_horn_wavs`, `write_blow_off_wavs`, `write_ambience_wavs`,
+`write_rush_wav`. How to run and measure them, and the levels to compare against: the
+reference.
 
 ### Output gotchas
 

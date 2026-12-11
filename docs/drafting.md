@@ -134,7 +134,8 @@ reckoning doesn't go wrong.
      than a player's car of the same body.
 4. ~~The telemetry line.~~ Done (`sim::AirMet`, kept by `simulate`; the telemetry's
    downforce and drag line counts the air met too).
-5. The wind rush and its drop in a tow.
+5. ~~The wind rush and its drop in a tow.~~ Done (`audio/rush.rs`; heard at the speed
+   times the drag's factor, not its root, so 15 % saved is −3.8 dB).
 6. Notes ("Slipstream" in `src/sim/CLAUDE.md`, the prediction in `src/net/CLAUDE.md`);
    the backlog item replaced by what's left; this file deleted.
 

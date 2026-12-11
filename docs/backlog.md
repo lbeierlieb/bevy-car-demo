@@ -19,6 +19,8 @@ settled with the user.
   turn arrows on every lane with `turn:lanes`, main roads' lines running on through
   lesser junctions): "Road markings", the headers of `src/lanes.rs`, `markings.rs`,
   `traffic/network.rs`.
+- The wind's rush: its level by ear, and that a tow is heard at the speed times the
+  drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
 - Road markings' looks wait for the user's judgement (a country road, a village
   junction, the motorway, day and night).
 - Open country's density; avenue trees solid close to the road's edge; generated field

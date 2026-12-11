@@ -51,6 +51,7 @@ mod heli;
 mod horns;
 mod paths;
 mod placing;
+mod rush;
 mod water;
 
 use placing::Reach;
