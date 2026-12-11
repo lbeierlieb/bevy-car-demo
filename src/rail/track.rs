@@ -19,8 +19,8 @@ const SLEEPER_GAP: f32 = 0.65;
 const SLEEPER_LENGTH: f32 = 2.6;
 const SLEEPER_WIDTH: f32 = 0.26;
 const SLEEPER_TOP: f32 = 0.05;
-/// Flush in a road: the rails' top this far above its surface (m).
-const FLUSH: f32 = 0.004;
+/// Flush in a road: the rails' top this far above its surface (m; over the ribbons' lift).
+const FLUSH: f32 = 0.016;
 /// The rails are drawn in pieces about this long (m).
 const PIECE: f32 = 2.0;
 
