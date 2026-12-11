@@ -50,6 +50,7 @@ pub(super) const ENGINE: EngineCharacter = EngineCharacter {
         turbos: 1.0,
         vented: 0.0,
         carburetted: 0.0,
+        surges: 0.0,
     },
     turbo_limit: 10_000.0,
     displacement: 0.0045,

@@ -17,7 +17,9 @@
 //! with its shaft speed, louder as it spools under load. When the throttle shuts on boost
 //! its diverter valve lets the boost out: a recirculating one (every factory turbo's) with
 //! a quiet, dull whoosh heard mostly from inside, a vented blow-off valve with a loud hiss,
-//! both as loud as the air they let out.
+//! both as loud as the air they let out; without one the compressor surges, fluttering.
+//! A dead cylinder misses its firings; a dog box's ignition cut cracks in the exhaust, and
+//! a carburettor pops there on the overrun.
 //!
 //! The cars around (other players' and traffic) are heard too, the nearest few within
 //! 150 m, each its own sound: one source panned to where it is from the camera, quieter
@@ -304,6 +306,26 @@ const HISS: f32 = 0.06;
 const HISS_RISE: f32 = 0.003;
 const HISS_CRACK: f32 = 1.0;
 const HISS_CRACK_TIME: f32 = 0.03;
+/// A turbo without a diverter valve flutters as the throttle shuts on boost: its
+/// compressor surges, the air pushed back out of it in beats. The boost it shuts on is
+/// how far the cylinders filled past 1 (all of it at `FLUTTER_BOOST` past), held at its
+/// most and bleeding away over `FLUTTER_DECAY` (s) (the model's shaft spins down far
+/// slower than a surging one). Heard from none
+/// with the cylinders filling to the first `FLUTTER_FILL` to the most at the second (the
+/// throttle shut), as loud as the boost; beats at the first `FLUTTER_RATE` (Hz) at no
+/// boost, the second at all of it; each beat a band of noise (`FLUTTER_CENTRE` Hz,
+/// `FLUTTER_Q`) of root mean square `FLUTTER`, dying over `FLUTTER_BEAT` of the beat; the
+/// level rising over `FLUTTER_RISE` (s) and falling over `FLUTTER_FALL`.
+const FLUTTER_BOOST: f32 = 0.6;
+const FLUTTER_DECAY: f32 = 0.5;
+const FLUTTER_FILL: (f32, f32) = (0.4, 0.15);
+const FLUTTER_RATE: (f32, f32) = (9.0, 18.0);
+const FLUTTER_CENTRE: f32 = 1100.0;
+const FLUTTER_Q: f32 = 1.2;
+const FLUTTER: f32 = 0.2;
+const FLUTTER_BEAT: f32 = 0.3;
+const FLUTTER_RISE: f32 = 0.02;
+const FLUTTER_FALL: f32 = 0.1;
 /// Below this share of its full level a valve counts as shut (where a new hiss starts
 /// sharp).
 const VALVE_SHUT: f32 = 0.02;
@@ -417,6 +439,9 @@ pub struct ExhaustSound {
     pub vented: f32,
     /// 1 fed by a carburettor (it pops on the overrun), 0 injected.
     pub carburetted: f32,
+    /// 1 with turbos and no diverter valve (`NO_DIVERTER`: their compressors surge,
+    /// fluttering, when the throttle shuts on boost), else 0.
+    pub surges: f32,
 }
 
 impl ExhaustSound {
@@ -452,6 +477,10 @@ impl ExhaustSound {
                 1.0
             } else {
                 0.0
+            },
+            surges: match hardware.turbo {
+                Some(turbo) if turbo.diverter.is_none() => 1.0,
+                _ => 0.0,
             },
         }
     }
@@ -570,7 +599,7 @@ struct Targets {
     /// The engine's layout, as its place in `Layout::ALL`.
     layout: AtomicU32,
     /// `ExhaustSound`'s fields.
-    exhaust: [AtomicU32; 7],
+    exhaust: [AtomicU32; 8],
     /// Air the diverter valves let out (kg/s, all together).
     valve: AtomicU32,
     /// Turbo shaft speed (revolutions per second), and that relative to its limit.
@@ -651,6 +680,7 @@ impl Targets {
             sound.turbos,
             sound.vented,
             sound.carburetted,
+            sound.surges,
         ];
         for (atomic, value) in self.exhaust.iter().zip(values) {
             store(atomic, value);
@@ -658,8 +688,16 @@ impl Targets {
     }
 
     fn exhaust(&self) -> ExhaustSound {
-        let [muffle, bore, header, turbine, turbos, vented, carburetted] =
-            self.exhaust.each_ref().map(read);
+        let [
+            muffle,
+            bore,
+            header,
+            turbine,
+            turbos,
+            vented,
+            carburetted,
+            surges,
+        ] = self.exhaust.each_ref().map(read);
         ExhaustSound {
             muffle,
             bore,
@@ -668,6 +706,7 @@ impl Targets {
             turbos,
             vented,
             carburetted,
+            surges,
         }
     }
 
@@ -961,6 +1000,14 @@ struct EngineVoice {
     hiss: Resonator,
     valve_tuned: f32,
     valve_shut: bool,
+    /// The flutter (`FLUTTER`): the boost it flutters with (0..1), how loud now
+    /// (gliding), where in its beat it is (0..1), its band and the Doppler factor that's
+    /// tuned for.
+    boost: f32,
+    flutter: f32,
+    beat: f32,
+    flutter_band: Resonator,
+    flutter_tuned: f32,
     /// The supercharger's whine: where in its cycle it is (0..1).
     whine: f32,
     /// Where it's heard from (see `Targets::place`), gliding, and the low-pass's state.
@@ -1012,6 +1059,11 @@ impl EngineVoice {
             hiss: Resonator::default(),
             valve_tuned: 0.0,
             valve_shut: true,
+            boost: 0.0,
+            flutter: 0.0,
+            beat: 0.0,
+            flutter_band: Resonator::default(),
+            flutter_tuned: 0.0,
             whine: 0.0,
             pan,
             cutoff,
@@ -1137,6 +1189,44 @@ impl EngineVoice {
         sound * self.valve * valves
     }
 
+    /// A turbo's flutter without a diverter valve: its next sample, `doppler` shifting its
+    /// pitch and pace.
+    fn flutter(&mut self, doppler: f32) -> f32 {
+        let rate = SAMPLE_RATE as f32;
+        let share = |x: f32, (none, most): (f32, f32)| ((x - none) / (most - none)).clamp(0.0, 1.0);
+        let shut = share(self.fill, FLUTTER_FILL);
+        // (Held at its most: the fill glides down through less boost as the throttle
+        // shuts.)
+        let boost = ((self.fill - 1.0) / FLUTTER_BOOST).clamp(0.0, 1.0);
+        self.boost = (self.boost * (1.0 - 1.0 / (FLUTTER_DECAY * rate))).max(boost);
+        let target = if self.exhaust.surges > 0.5 && self.exhaust.turbos > 0.0 {
+            self.boost * shut
+        } else {
+            0.0
+        };
+        let time = if target > self.flutter {
+            FLUTTER_RISE
+        } else {
+            FLUTTER_FALL
+        };
+        self.flutter += (target - self.flutter) / (time * rate);
+        if self.flutter < 1e-5 {
+            self.beat = 0.0;
+            return 0.0;
+        }
+        let pace = FLUTTER_RATE.0 + (FLUTTER_RATE.1 - FLUTTER_RATE.0) * self.boost;
+        self.beat = (self.beat + doppler * pace / rate).fract();
+        if (doppler / self.flutter_tuned.max(1e-3) - 1.0).abs() > 0.005 {
+            self.flutter_band.tune(FLUTTER_CENTRE * doppler, FLUTTER_Q);
+            self.flutter_tuned = doppler;
+        }
+        // Scaled to a root mean square of 1 (as the valves'), then beating.
+        let band = (PI * FLUTTER_CENTRE * doppler / (FLUTTER_Q * rate)).sqrt() / 3f32.sqrt();
+        let noise = self.noise();
+        let beat = (-self.beat / FLUTTER_BEAT).exp();
+        FLUTTER * self.flutter * beat * self.flutter_band.process(noise) / band
+    }
+
     /// The engine heard from outside (its valves' whoosh as heard from inside our car to
     /// the share `inside`).
     fn engine(&mut self, inside: f32) -> (f32, f32) {
@@ -1172,6 +1262,7 @@ impl EngineVoice {
         self.exhaust.turbos = exhaust.turbos.round().clamp(0.0, 12.0);
         self.exhaust.vented = exhaust.vented.round().clamp(0.0, 1.0);
         self.exhaust.carburetted = exhaust.carburetted.round().clamp(0.0, 1.0);
+        self.exhaust.surges = exhaust.surges.round().clamp(0.0, 1.0);
         let (revolutions, share) = self.targets.turbo();
         glide(&mut self.turbo_speed, revolutions.max(0.0), GLIDE);
         glide(&mut self.turbo_share, share.clamp(0.0, 1.5), GLIDE);
@@ -1317,7 +1408,8 @@ impl EngineVoice {
         };
         // The diverter valves, heard alike on both sides.
         let valve = self.valve(doppler, inside);
-        let whine = whine + valve;
+        let flutter = self.flutter(doppler);
+        let whine = whine + valve + flutter;
         // Each side's (a V's twin turbos one on each bank, each as loud there as one turbo),
         // and both together.
         let sides = if twins {
@@ -2010,6 +2102,7 @@ mod tests {
             turbos: 2.0,
             vented: 1.0,
             carburetted: 1.0,
+            surges: 1.0,
         };
         for (i, layout) in Layout::ALL.into_iter().enumerate() {
             targets.set_layout(layout);
@@ -2650,6 +2743,159 @@ mod tests {
             write_wav(&path, &render(&character, &runs));
             println!("{}", path.display());
         }
+    }
+
+    /// Root mean square over 10 ms windows of the flutter of `exhaust`'s turbo over a
+    /// second from lifting off (the cylinders filling to `lifted`), after half a second on
+    /// the gas (filling to `open`); and the flutter's largest sample on the gas.
+    fn flutter_beats(exhaust: ExhaustSound, open: f32, lifted: f32) -> (Vec<f32>, f32) {
+        let mut voice = EngineVoice::new(Arc::new(Targets::new()));
+        voice.exhaust = exhaust;
+        voice.fill = open;
+        let mut most = 0.0f32;
+        for _ in 0..SAMPLE_RATE / 2 {
+            most = most.max(voice.flutter(1.0).abs());
+        }
+        voice.fill = lifted;
+        let window = SAMPLE_RATE as usize / 100;
+        let mut windows = Vec::new();
+        let mut sum = 0.0;
+        for i in 0..SAMPLE_RATE as usize {
+            let flutter = voice.flutter(1.0);
+            assert!(flutter.is_finite() && flutter.abs() < 1.0);
+            sum += flutter * flutter;
+            if (i + 1) % window == 0 {
+                windows.push((sum / window as f32).sqrt());
+                sum = 0.0;
+            }
+        }
+        (windows, most)
+    }
+
+    /// A turbo without a diverter valve flutters as the throttle shuts on boost: in beats,
+    /// dying away with the boost, louder and quicker the more boost it shut on. None on the
+    /// gas, with a valve, lifting off boost, or without a turbo.
+    #[test]
+    fn a_turbo_without_a_diverter_flutters_on_lifting() {
+        let turbo = ExhaustSound {
+            turbine: 1.0,
+            turbos: 1.0,
+            ..ExhaustSound::default()
+        };
+        let bare = ExhaustSound {
+            surges: 1.0,
+            ..turbo
+        };
+        let rms = |windows: &[f32]| {
+            (windows.iter().map(|x| x * x).sum::<f32>() / windows.len() as f32).sqrt()
+        };
+        let (lifted, on_the_gas) = flutter_beats(bare, 1.8, 0.0);
+        assert_eq!(on_the_gas, 0.0);
+        let start = rms(&lifted[..25]);
+        assert!(start > 0.2 * FLUTTER, "{start}");
+        // Dying with the boost.
+        let end = rms(&lifted[75..]);
+        assert!(end < 0.3 * start, "{start} {end}");
+        // In beats: loud windows and nearly silent ones, at about the fastest pace at
+        // first.
+        let first = &lifted[..30];
+        let loud = first.iter().copied().fold(0.0, f32::max);
+        let quiet = first.iter().copied().fold(f32::MAX, f32::min);
+        assert!(quiet < 0.2 * loud, "{quiet} {loud}");
+        let onsets = (first.windows(2))
+            .filter(|pair| pair[1] > 0.5 * loud && pair[0] <= 0.5 * loud)
+            .count();
+        let fastest = FLUTTER_RATE.1 * 0.3;
+        assert!((onsets as f32 - fastest).abs() <= 2.0, "{onsets} beats");
+        // Less boost, less flutter; none lifting off boost.
+        let (less, _) = flutter_beats(bare, 1.3, 0.0);
+        let less = rms(&less[..25]);
+        assert!(less > 0.0 && less < 0.7 * start, "{less} {start}");
+        assert_eq!(rms(&flutter_beats(bare, 0.9, 0.0).0), 0.0);
+        assert_eq!(rms(&flutter_beats(turbo, 1.8, 0.0).0), 0.0);
+        let no_turbo = ExhaustSound {
+            surges: 1.0,
+            ..ExhaustSound::default()
+        };
+        assert_eq!(rms(&flutter_beats(no_turbo, 1.8, 0.0).0), 0.0);
+    }
+
+    /// Renders the D23T (the Harlow 2.3T's) without a diverter valve (the engine model
+    /// itself, as `write_blow_off_wavs` does) to `<FLUTTER_WAV>/flutter.wav` (default
+    /// `flutter-wav`): idling, a pull on full throttle from 2500 to 5500 rpm and lifting
+    /// off there, idling, a stab of boost at 3500 and lifting, idling.
+    #[test]
+    #[ignore]
+    fn write_flutter_wav() {
+        use crate::physics::engine::{Engine, EngineBuild};
+        let catalogue = crate::catalogue::builtin();
+        let dir = std::env::var("FLUTTER_WAV").unwrap_or("flutter-wav".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        const TICK: f32 = 1.0 / 60.0;
+        const IDLE: f32 = 850.0;
+        let setup = crate::car::CarSetup::of_trim(&catalogue, "harlow.2-3t").unwrap();
+        let mut parts = setup.engine.parts.clone();
+        parts.chosen[crate::catalogue::DIVERTER] = crate::catalogue::NO_DIVERTER;
+        let build = EngineBuild::of_parts(&parts);
+        let hardware = &build.hardware;
+        assert!(hardware.turbo.is_some_and(|turbo| turbo.diverter.is_none()));
+        let character = EngineCharacter {
+            layout: setup.engine.parts.family().layout,
+            exhaust: ExhaustSound::of(hardware),
+            turbo_limit: hardware.turbo.map_or(0.0, |turbo| turbo.max_speed()),
+            displacement: hardware.displacement(),
+            whine: 0.0,
+        };
+        type Segment = (f32, fn(f32) -> (f32, f32));
+        let program: [Segment; 6] = [
+            (1.0, |_| (IDLE, 0.0)),
+            (4.0, |t| (2500.0 + 750.0 * t, 1.0)),
+            (2.5, |t| {
+                (5500.0 + (IDLE - 5500.0) * (t / 2.0).min(1.0), 0.0)
+            }),
+            (1.5, |t| {
+                (3500.0 + 300.0 * t, if t > 0.3 { 1.0 } else { 0.0 })
+            }),
+            (2.0, |t| {
+                (3950.0 + (IDLE - 3950.0) * (t / 1.5).min(1.0), 0.0)
+            }),
+            (1.0, |_| (IDLE, 0.0)),
+        ];
+        let mut engine = Engine::default();
+        for _ in 0..240 {
+            engine.step(&build, 0.0, IDLE, true, 1.0 / 120.0);
+        }
+        let mut runs = Vec::new();
+        for (length, at) in &program {
+            for tick in 0..(length / TICK) as usize {
+                let (rpm, throttle) = at(tick as f32 * TICK);
+                for _ in 0..2 {
+                    engine.step(&build, throttle, rpm, true, TICK / 2.0);
+                }
+                let cycle = engine.cycle(&build, rpm);
+                let fill = if cycle.indicated > 0.0 {
+                    cycle.load
+                } else {
+                    0.0
+                };
+                if tick % 15 == 0 {
+                    println!(
+                        "{rpm:.0} rpm, throttle {throttle}: fill {fill:.2}, shaft {:.2}",
+                        engine.turbo_speed / character.turbo_limit
+                    );
+                }
+                runs.push(EngineRun {
+                    running: true,
+                    rpm,
+                    fill,
+                    turbo_speed: engine.turbo_speed,
+                    ..EngineRun::default()
+                });
+            }
+        }
+        let path = std::path::Path::new(&dir).join("flutter.wav");
+        write_wav(&path, &render(&character, &runs));
+        println!("{}", path.display());
     }
 
     /// A dead cylinder's firing is missed, a puff where the others fire: the rhythm

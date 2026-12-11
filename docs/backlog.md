@@ -31,9 +31,10 @@ settled with the user.
 - Engine troubles heard, all levels by ear: a dead cylinder's firing is a puff `MISSED`
   of a firing's; a dog box's ignition cut cracks as it starts and as the spark comes back
   with a few crackles between (`CRACK`, `CRACKLE_CHANCE`, `CRACK_BACK`); a carburettor
-  pops on the overrun at high revs (`POP_CHANCE`, `POP`, `POP_REVS`); heard from other
-  cars too (`EngineRun::dead`, `EngineRun::cut`, `ExhaustSound::carburetted`; "Engine
-  pulses" in "Audio").
+  pops on the overrun at high revs (`POP_CHANCE`, `POP`, `POP_REVS`); a turbo without a
+  diverter valve flutters lifting off boost (`FLUTTER`, `FLUTTER_RATE`, `FLUTTER_DECAY`);
+  heard from other cars too (`EngineRun::dead`, `EngineRun::cut`,
+  `ExhaustSound::carburetted`, `ExhaustSound::surges`; "Engine pulses" in "Audio").
 - The wind's rush: its level by ear, and that a tow is heard at the speed times the
   drag's factor (more than the air really slows) so it's plain (`audio/rush.rs`).
 - Tire marks: tied to the tire smoke and dirt setting (off: none; low and high: how
@@ -240,8 +241,9 @@ Map, water, scenery:
 Sound:
 
 - Audio: propagation delay and occlusion for other cars; no four-barrel intake roar; a
-  turbo without a diverter valve
-  (`NO_DIVERTER`) doesn't flutter on lifting ("Audio").
+  turbo without a diverter valve flutters from the boost the sound guesses from the
+  fill, not the model's compressor (its shaft spins down far slower than a surging one)
+  ("Audio").
 - Ambience: the traffic hum is the loudest busy road only, from the map's classes; no
   echo for the bells; nothing in tunnels or under bridges; in a shop's scene it plays
   what the map has there; the birds are a small synthesised repertoire ("Ambience").
