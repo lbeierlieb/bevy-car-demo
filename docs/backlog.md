@@ -355,8 +355,11 @@ Never measured:
   look too blocky (`tools/bake/src/split.rs`, `buildings.rs`).
 - Cars: a top-class formula car with an engine family of its own, after the Skerry
   (user's decision: later; "The cars and engines", Skerry).
-- Aero: slipstream and dirty air; needs the other cars' places in each step, which the
-  game's prediction hasn't (user's decision: later; `sim/aero.rs`).
+- Drafting, what's left ("Slipstream"): AI drivers seeking the tow; side-draft (half
+  overlapped, a pull and yaw towards the other car); buffeting in a wake; the
+  intercooler losing effect with less airflow (no airflow input to `Intercooler`);
+  traffic feeling the tow. Net tests not written: a traffic car ahead towing, a ghost
+  ahead not.
 - Water: lapping at lakes and streams near the camera in the ambience's synth
   ("Ambience").
 - Code, considered and deferred: the car's two axles as an array instead of pairs of

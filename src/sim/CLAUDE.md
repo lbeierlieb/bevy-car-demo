@@ -51,3 +51,38 @@ bot that floors it in a circle and catches the slide.
     cools, never wears. A bare rim never pops.
   - R moves the car as it is: still flat. Elsewhere: the hint (`help.rs`), saved and sold
     (`Wear::Cords`), heard (see "Audio"), drawn (`WheelMotion::flat`).
+
+## Slipstream
+
+`sim/slipstream.rs` (`src/wake.rs` is the water's): the air a car meets in other cars'
+wakes, wanted for races on the motorway. Strength as planned by Claude from published
+road-car and platoon figures, to be tuned by driving (user's decision).
+
+- **No state**: `slipstream::air(own, others) -> Air` works it out from the cars' bodies
+  and boxes as the step starts, so nothing goes into `snapshot!`. `Air` holds factors on
+  the drag, the downforce over each axle and the cooling airflow; `Air::CLEAR` (all 1)
+  steps bit-identically to `step_car_among` (`clear_air_steps_bit_identically`): keep it
+  so when changing `step_car_in`.
+- **From the box alone**: a wake's size is the leader's frontal area (its `Obb`) against
+  the follower's, never its Cd: the game knows no remote car's. Its axis runs back
+  against the leader's velocity; it fades with the gap along it, sideways and by the
+  follower's heading, and up or down only past what a taller leader covers (else a
+  lorry cut its own wake). Several wakes multiply, capped. A slow or oncoming car leaves
+  none. The car in front gains a little drag from one close behind.
+- **What it does** (`step_car_in`): the drag; the downforce, the front losing more than
+  the rear (a winged car understeers close behind; user's decision); the air through the
+  radiator and oil cooler (`Engine::airspeed`) and onto the brakes. The intercooler and
+  the tires' cooling stay on the car's own speed. The shares don't depend on speed; the
+  forces go with its square.
+- **Who**: every car in the same realm that isn't a ghost leaves a wake: players' cars
+  where they collide (`Rounds::players_collide`), AI racers' shadows, traffic. Players'
+  cars and AI racers feel it; traffic doesn't (its powertrain has no real physics). A car
+  whose step's input is away (a shop's scene, held, carried) meets clear air. Computed on
+  both sides alike (see "Server authority" in `src/net/CLAUDE.md`).
+- `ai::Grip::of` never counts downforce and `Profile` has no drag, so the AI's reckoning
+  ignores the tow; AI drivers don't seek it.
+- Shown: the telemetry (2) from `sim::AirMet` (the air the game's car met in its last
+  step, never sent); heard: the wind's rush (see "Audio" in `src/audio/CLAUDE.md`).
+- Tests: the geometry in `slipstream.rs`; driving in its `driving` module (coasting
+  behind a car, the coolant) and `aero.rs` (the winged car in a fast bend close behind);
+  over the net in `net/tests/authority.rs`.

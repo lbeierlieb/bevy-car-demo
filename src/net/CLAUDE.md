@@ -115,6 +115,16 @@ parameters, purchases).
   traffic; traffic reacts to the server's car (`Visitor`). Contacts between players go to
   `server::Contacts` (the car hunt reads them). The game still pushes its car off remote
   cars, as its prediction.
+- **Drafting** (see "Slipstream" in `src/sim/CLAUDE.md`) is worked out on both sides
+  from the same cars, never sent (a factor from the server would lag a round trip): the
+  server's `step_shadows` collects every car's body and box as the step starts (players'
+  where they collide, AI drivers', traffic; none for a ghost, only the same realm) and
+  `Shadow::step` steps each car in their wakes; the game fills `sim::Wakes` with the solid
+  remote cars as of the step before (`find_wakes`, `wakes_at`; empty while a ghost or
+  away) and `reconcile` does the same for each step it drives again. Keep the two sides'
+  lists alike: a car counted on one side only is a steady correction. The only error left
+  is the remote cars' dead reckoning (corrections of a few mm, `draft` in
+  `net/tests/authority.rs`).
 - **Ghosts** by the server's word (`server::haunt`, `Peer::ghost`): rescued, away,
   stopped on a shop's or event's marker until off it (normal world only), in a lobby; a
   ghost stays one while it overlaps a car. The game decides its own `Ghost` for its
